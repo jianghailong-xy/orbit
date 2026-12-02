@@ -9,8 +9,25 @@
     "cellPixels": 2,
     "regionPixels": 10
   },
-  "masks": {},
-  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): areas that change from run to run on their own (relative times on the Mac, a spinner). On the web, elements whose words are a time are masked from their layout boxes.",
+  "masks": {
+    "*-*-mac": [
+      [
+        244,
+        516,
+        28,
+        30
+      ]
+    ],
+    "*-*-web": [
+      [
+        14,
+        530,
+        22,
+        22
+      ]
+    ]
+  },
+  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): what changes from run to run on its own. *-*-mac: the sidebar's progress spinner beside the project Checkout v2. *-*-web: the sidebar's pulsing status dot of that project. Times need no rectangle: words that read as a time (\"2m ago\", \"8:19 AM\") are masked from the layout boxes, the web's DOM and the Mac's text lines (ocr.swift).",
   "accepted": [
     {
       "page": "shell",

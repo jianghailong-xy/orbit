@@ -42,13 +42,16 @@ the verdict for each page and size says which client moved:
 - **Layout boxes (web).** `harness/web-shots.mjs` writes `<page>-<size>-web.boxes.json` beside each picture.
   It lists every visible element that has its own words or is a control, with its box, colours, type, corner
   radius and border. The check matches these with the accepted boxes, so a region also names the element that
-  moved, resized, changed colour or type, changed its words, appeared or went away. The Mac has no layout boxes,
-  because in-process accessibility returns nothing for SwiftUI's views on a CI Mac (run 46779490674). Its
-  regions come from the pixels alone.
+  moved, resized, changed colour or type, changed its words, appeared or went away.
+- **Text lines (Mac).** In-process accessibility returns nothing for SwiftUI's views on a CI Mac (run
+  46779490674). Instead, `ocr.swift` reads each Mac picture's lines of text with Vision, for this run's pictures
+  and for the accepted ones. A Mac region then names the line that moved, changed its words, appeared or went
+  away. Colours and type come from the pixels alone.
 - **Time.** `check.sh` sets the host clock to `baseline.json`'s `clock` just before seeding: 08:19 UTC on
   2026-12-02, the minute the signed-off run seeded. Seeded dates and clock times therefore read as they do on
-  the board. Run-to-run time is still masked: on the web, every element whose words are a time ("2m ago",
-  "8:19 AM"); on both clients, the rectangles in `baseline.json`'s `masks`.
+  the board. Run-to-run time is still masked: every web element and Mac text line whose words are a time
+  ("2m ago", "8:19 AM"). So are the rectangles in `baseline.json`'s `masks`: the Mac sidebar's progress spinner
+  and the web sidebar's pulsing project dot.
 
 ## The baseline
 
@@ -56,7 +59,8 @@ the verdict for each page and size says which client moved:
   report under their page. A row the owner rejects gets `"status": "rejected by the owner"`. It is then reported
   as a known difference still to fix.
 - Accepted pictures: `baseline/<page>-<size>-<side>.png` when present, otherwise the signed-off board's
-  `../shots/final/`. The web's accepted layout boxes are in `baseline/`.
+  `../shots/final/`. The web's accepted layout boxes are in `baseline/` (from run 46850532710 at the signed-off
+  code, whose web pictures matched the board's). The Mac's are read from the accepted pictures on every run.
 - After an intended change (for example, the web changed and the Mac was aligned to it), accept the run's shots
   for those pages: `node parity/compare.mjs --accept --shots <run's shots dir> --pages <keys>`, then commit
   `parity/baseline/`. `--boxes-only` takes only the web's layout boxes.

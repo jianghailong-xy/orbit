@@ -10,10 +10,11 @@
 // Per page, size and side (web, Mac) it diffs the new shot against the accepted one: a pixel counts as changed only
 // if no pixel within one point of it on the other picture is close in colour, both ways, so font antialiasing and
 // subpixel placement do not count; changed pixels are gathered into regions on an 8-point grid, and each region is
-// named by where it sits on the page (sidebar, page head, page body). On the web, the page's layout boxes (every
-// element with its own text or a control: tag, text, box, colours, type; web-shots.mjs writes them) are matched
-// against the accepted ones, so a region also says which element moved, resized, recoloured, changed its words,
-// appeared or went. Masked: the baseline's masks (baseline.json) and, on the web, every element whose words are a
+// named by where it sits on the page (sidebar, page head, page body). Each page's layout boxes are matched against
+// the accepted ones, so a region also says which element moved, resized, recoloured, changed its words, appeared or
+// went: on the web every element with its own text or a control (tag, text, box, colours, type; web-shots.mjs
+// writes them), on the Mac every line of text Vision reads on the picture (ocr.swift; check.sh runs it on this
+// run's and the accepted pictures). Masked: the baseline's masks (baseline.json) and every box whose words are a
 // clock time or a relative time ("2m ago"), which change from run to run.
 //
 // A page whose web changed while its Mac did not is the drift this exists for: the Mac has to follow. A Mac that
@@ -46,6 +47,11 @@ const only = opt('--pages')?.split(',').filter(Boolean);
 const pages = ALL_PAGES.filter((p) => !only || only.includes(p.key));
 const file = (page, size, side) => `${page}-${size}-${side}.png`;
 const boxesFile = (page, size) => `${page}-${size}-web.boxes.json`;
+const macBoxesFile = (page, size) => `${page}-${size}-mac.boxes.json`;
+// Words that read differently from run to run: relative times, clock times. Loose on purpose, since OCR may read
+// "1m ago" as "Im ago".
+const TIME = /\bago\b|\bjust now\b|\b\d{1,2}:\d{2}\b|\bin \d+\s?[a-z]+\b/i;
+const inPoints = (b, scale) => ({ ...b, x: Math.round(b.x / scale), y: Math.round(b.y / scale), w: Math.round(b.w / scale), h: Math.round(b.h / scale) });
 
 if (flag('--accept')) {
   mkdirSync(ACCEPTED_DIR, { recursive: true });
@@ -64,6 +70,13 @@ if (flag('--accept')) {
   process.exit(0);
 }
 
+// The accepted Mac pictures, for ocr.swift to read (check.sh): one path a line.
+if (flag('--list-accepted')) {
+  for (const p of pages) for (const s of SIZES) { const path = acceptedPath(file(p.key, s.key, 'mac')); if (path) console.log(path); }
+  process.exit(0);
+}
+// Where ocr.swift wrote the accepted Mac pictures' text lines.
+const ACCEPTED_OCR = resolve(opt('--accepted-ocr') ?? join(SHOTS, 'accepted-ocr'));
 const OUT = resolve(opt('--out') ?? join(SHOTS, 'parity'));
 mkdirSync(join(OUT, 'diff'), { recursive: true });
 mkdirSync(join(OUT, 'pairs'), { recursive: true });
@@ -289,15 +302,17 @@ for (const p of pages) {
         continue;
       }
       const scale = after.width / s.width;
-      const masks = [...(config.masks?.[`${p.key}-${s.key}-${side}`] ?? []), ...(config.masks?.[`*-${s.key}-${side}`] ?? []), ...(config.masks?.[`${p.key}-*-${side}`] ?? [])].map((r) => r.map((v) => v * scale));
+      const masks = [...(config.masks?.[`${p.key}-${s.key}-${side}`] ?? []), ...(config.masks?.[`*-${s.key}-${side}`] ?? []), ...(config.masks?.[`${p.key}-*-${side}`] ?? []), ...(config.masks?.[`*-*-${side}`] ?? [])].map((r) => r.map((v) => v * scale));
       let changes = [];
-      if (side === 'web') {
-        const beforeBoxes = readJson(acceptedPath(boxesFile(p.key, s.key)) ?? join(ACCEPTED_DIR, boxesFile(p.key, s.key)));
-        const afterBoxes = readJson(join(SHOTS, boxesFile(p.key, s.key)));
-        for (const b of [...(beforeBoxes ?? []), ...(afterBoxes ?? [])]) if (b.volatile) masks.push([b.x * scale - 2, b.y * scale - 2, b.w * scale + 4, b.h * scale + 4]);
-        if (beforeBoxes && afterBoxes) { changes = boxChanges(beforeBoxes, afterBoxes); out.boxes = true; }
-        else out.findings.push(`web ${s.key}: no layout boxes to compare (${beforeBoxes ? 'this run wrote none' : 'the baseline has none'}); pixels only.`);
+      // Layout boxes in points: the web's from its DOM (web-shots.mjs), the Mac's text lines from Vision (ocr.swift, in pixels).
+      const [beforeBoxes, afterBoxes] = side === 'web'
+        ? [readJson(join(ACCEPTED_DIR, boxesFile(p.key, s.key))), readJson(join(SHOTS, boxesFile(p.key, s.key)))]
+        : [readJson(join(ACCEPTED_OCR, macBoxesFile(p.key, s.key))), readJson(join(SHOTS, macBoxesFile(p.key, s.key)))].map((list) => list?.map((b) => inPoints(b, scale)) ?? null);
+      for (const b of [...(beforeBoxes ?? []), ...(afterBoxes ?? [])]) {
+        if (b.volatile || TIME.test(b.text)) { b.volatile = true; masks.push([b.x * scale - 2, b.y * scale - 2, b.w * scale + 4, b.h * scale + 4]); }
       }
+      if (beforeBoxes && afterBoxes) { changes = boxChanges(beforeBoxes, afterBoxes); out.boxes = true; }
+      else out.findings.push(`${SIDE_NAME[side]} ${s.key}: no layout boxes to compare (${beforeBoxes ? 'this run wrote none' : 'the baseline has none'}); pixels only.`);
       const changed = changedPixels(before, after, maskOf(after.width, after.height, masks));
       const regions = regionsOf(changed, after.width, after.height);
       for (const r of regions) {
@@ -355,7 +370,7 @@ for (const p of results) {
       if (!s) continue;
       for (const f of s.findings) lines.push(`- ${f}`);
       for (const r of s.regions.slice(0, MAX_REGIONS)) {
-        const why = r.elements.length ? ':' : s.boxes ? ': no element’s box, colours or words changed there (an icon, an image or a drawing); see the picture.' : '';
+        const why = r.elements.length ? ':' : !s.boxes ? '' : side === 'web' ? ': no element’s box, colours or words changed there (an icon, an image or a drawing); see the picture.' : ': no line of text changed there (an icon, a colour or a drawing); see the picture.';
         lines.push(`- ${SIDE_NAME[side]}, ${r.zone}, x ${r.x}–${r.x + r.w} y ${r.y}–${r.y + r.h} pt (${fmt(r.pixels)} pixels changed)${why}`);
         for (const el of r.elements) lines.push(`  - ${el}`);
         if (r.moreElements) lines.push(`  - and ${r.moreElements} more`);

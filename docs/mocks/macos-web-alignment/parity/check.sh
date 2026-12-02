@@ -21,6 +21,14 @@ bash "$HERE/../harness/run.sh"
 SHOT=$?
 [ "$SHOT" = 0 ] || echo "the harness exited $SHOT: the report says which shots are missing"
 
+# The Mac pictures' text lines (Vision), this run's and the accepted ones: the Mac's layout boxes, and its times to mask.
+if [ "$(uname)" = Darwin ] && command -v swift > /dev/null; then
+  swift "$HERE/ocr.swift" "$SHOTS" "$SHOTS"/*-mac.png > "$SHOTS/ocr.log" 2>&1 || echo "OCR of this run's Mac pictures failed: see ocr.log"
+  node "$HERE/compare.mjs" --list-accepted --shots "$SHOTS" | xargs swift "$HERE/ocr.swift" "$SHOTS/accepted-ocr" >> "$SHOTS/ocr.log" 2>&1 \
+    || echo "OCR of the accepted Mac pictures failed: see ocr.log"
+  tail -3 "$SHOTS/ocr.log"
+fi
+
 ONLY=()
 [ "$PAGES" != "$ALL" ] && ONLY=(--pages "$PAGES")
 node "$HERE/compare.mjs" --shots "$SHOTS" --out "$REPORT" ${ONLY[@]+"${ONLY[@]}"}

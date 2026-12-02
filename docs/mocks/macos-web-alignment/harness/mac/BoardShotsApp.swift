@@ -140,13 +140,18 @@ enum Board {
         await model.agents?.load()
         try? await Task.sleep(for: .seconds(4))
 
-        for (sizeKey, width, height) in sizes {
-            resize(width, height)
-            try? await Task.sleep(for: .seconds(2))
-            for page in pages {
-                guard await open(page, model, seed, out: out) else { continue }
-                try? await Task.sleep(for: .seconds(settle))
-                shoot(to: "\(out)/\(page)-\(sizeKey)-mac.png")
+        // The board pages at every size first, then Settings' own pages: the board pages are shot as long after the
+        // seed as in a run without Settings' pages, so their relative times ("1m ago") read the same.
+        let groups = [pages.filter { settingsRows[$0] == nil }, pages.filter { settingsRows[$0] != nil }]
+        for group in groups where !group.isEmpty {
+            for (sizeKey, width, height) in sizes {
+                resize(width, height)
+                try? await Task.sleep(for: .seconds(2))
+                for page in group {
+                    guard await open(page, model, seed, out: out) else { continue }
+                    try? await Task.sleep(for: .seconds(settle))
+                    shoot(to: "\(out)/\(page)-\(sizeKey)-mac.png")
+                }
             }
         }
         await keyWalk(model, out: out)
@@ -257,6 +262,8 @@ enum Board {
     static func open(_ page: String, _ model: AppModel, _ seed: Seed, out: String) async -> Bool {
         log("open \(page)")
         if let row = settingsRows[page] {
+            // A machine the board's Machines page opened would stay selected under Settings' own rows.
+            model.selectedRunnerID = nil
             if model.selectedSection != .settings && model.selectedSection != .runners { model.selectedSection = .settings }
             try? await Task.sleep(for: .seconds(1.5))
             return await pressSidebarRow(row, dumpTo: "\(out)/\(page)-no-row-mac.png")
