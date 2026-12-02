@@ -69,7 +69,7 @@ export const DSH_NOT_INSTALLED_ERROR =
   'DSH_NOT_INSTALLED: DeepSeek Harness is not installed on this runner, or the runner has not reported it yet; ' +
   'install it from the Machines & models page, then try again';
 export const DSH_PLATFORM_UNSUPPORTED_ERROR =
-  'DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 runners with Node 26 only; ' +
+  'DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only; ' +
   'use a runner that can run it';
 export const DSH_VERSION_INCOMPATIBLE_ERROR =
   'DSH_VERSION_INCOMPATIBLE: this runner has a DeepSeek Harness version Orbit does not support; ' +

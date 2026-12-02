@@ -134,10 +134,24 @@ class RunnerUpdatingViewsTest {
     @Test fun aFullRunnersPopoverOffersRunNowWithWhatItDoesUnderIt() {
         var pressed = 0
         openFull(full) { pressed++ }
-        assertEquals("HPC is running 16 of 16 sessions. This message is sent as soon as one finishes.\nWaiting 5 min.", text("runner-updating-pop:text"))
+        // docs/mocks/runner-full-popover ④: the count, a meter of its 16 slots, then when it is sent.
+        assertEquals("HPC is running 16 of 16 sessions", text("capacity-pop:headline"))
+        assertEquals(16, compose.onAllNodesWithTag("capacity-meter:turn", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertTrue(compose.onAllNodesWithTag("capacity-legend", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        assertEquals("Sent as soon as one finishes. Waiting 5 min.", text("runner-updating-pop:text"))
         assertEquals("Starts it as the 17th session on HPC. This turn only; the limit stays 16.", text("run-now:note"))
         compose.onNodeWithTag("run-now").assertTextEquals("Run now").assertIsEnabled().performClick()
         assertEquals(1, pressed)
+    }
+
+    /** docs/mocks/runner-full-popover ④: turns, slots background jobs hold, and a turn past the limit, each its own segment. */
+    @Test fun theMeterCountsTurnsJobsAndATurnPastTheLimit() {
+        openFull(full.copy(queuedActive = 17, queuedHeldByJobs = 4)) {}
+        fun count(kind: String) = compose.onAllNodesWithTag("capacity-meter:$kind", useUnmergedTree = true).fetchSemanticsNodes().size
+        assertEquals(listOf(13, 3, 0, 1), listOf("turn", "job", "free", "over").map(::count))
+        assertEquals("HPC is using all 16 slots", text("capacity-pop:headline"))
+        compose.onNode(hasText("13 running a turn"), useUnmergedTree = true).assertExists()
+        compose.onNode(hasText("4 background jobs"), useUnmergedTree = true).assertExists()
     }
 
     /** ③: at the extra cap the button explains, it does not run. */

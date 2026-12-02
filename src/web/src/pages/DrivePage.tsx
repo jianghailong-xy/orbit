@@ -28,7 +28,7 @@ import { DriveMoveDialog } from '../components/drive/DriveMoveDialog';
 import { DriveShareDialog } from '../components/drive/DriveShareDialog';
 import { DriveAgentsButton } from '../components/drive/DriveAgentsButton';
 import { DrivePendingActions, pendingStatus } from '../components/drive/DrivePendingActions';
-import { DriveSettingsMenu } from '../components/drive/DriveSettingsMenu';
+import { DriveStoragePill, DriveTrashLink } from '../components/drive/DriveStorage';
 import { DriveTrash } from '../components/drive/DriveTrash';
 import { Button } from '../components/ui/Button';
 import { ImagePreview } from '../components/ui/ImagePreview';
@@ -788,7 +788,8 @@ function DriveBrowser() {
   useEffect(() => {
     if (selectedId) changes.opened(selectedId);
   }, [selectedId, changes]);
-  // A press on a row: plain selects it and opens its details; ⌘/Ctrl toggles it; Shift takes the range from the last one.
+  // A press on a row: plain opens a folder, opens a picture in the viewer, or selects any other file and shows its details;
+  // ⌘/Ctrl toggles it; Shift takes the range from the last one.
   const pressRow = (event: ReactMouseEvent, entry: DriveEntry) => {
     if (event.shiftKey && anchor.current) {
       const from = entries.findIndex((e) => e.id === anchor.current);
@@ -808,6 +809,8 @@ function DriveBrowser() {
       select(next.length === 1 ? next[0]! : null);
       return;
     }
+    if (entry.kind === 'FOLDER') return openFolder(entry.id);
+    if (isViewable(entry)) return openViewer(entry);
     setPicked([entry.id]);
     select(entry.id);
   };
@@ -984,6 +987,7 @@ function DriveBrowser() {
               </>
             )}
           </h1>
+          <DriveStoragePill />
           <div className="files-head-actions">
             <Input
               className="files-search-box"
@@ -999,7 +1003,7 @@ function DriveBrowser() {
             <Button icon={<UploadOutlined />} onClick={() => picker.current?.click()}>
               Upload
             </Button>
-            <DriveSettingsMenu />
+            <DriveTrashLink compact />
             <DriveAgentsButton agents={agents} />
             <input
               ref={picker}
@@ -1016,20 +1020,23 @@ function DriveBrowser() {
           </div>
         </header>
         <div className="files-body">
-          <nav className="files-tree" role="tree" aria-label="Folders">
-            {rootId && (
-              <TreeFolder
-                folder={{ id: rootId, name: 'Drive', root: true }}
-                depth={0}
-                current={folder?.id ?? ''}
-                open={open}
-                toggle={toggle}
-                onOpen={openFolder}
-                onDropFiles={(event, target) => dropInto(event, target)}
-                markOf={changes.markOf}
-              />
-            )}
-          </nav>
+          <div className="files-side">
+            <nav className="files-tree" role="tree" aria-label="Folders">
+              {rootId && (
+                <TreeFolder
+                  folder={{ id: rootId, name: 'Drive', root: true }}
+                  depth={0}
+                  current={folder?.id ?? ''}
+                  open={open}
+                  toggle={toggle}
+                  onOpen={openFolder}
+                  onDropFiles={(event, target) => dropInto(event, target)}
+                  markOf={changes.markOf}
+                />
+              )}
+            </nav>
+            <DriveTrashLink />
+          </div>
           <section
             className={`files-list-wrap${dropOver ? ' drop-over' : ''}`}
             aria-label={`${folderName} contents`}
@@ -1126,10 +1133,6 @@ function DriveBrowser() {
                       className={`files-row${entry.id === selectedId || pickedIds.includes(entry.id) ? ' selected' : ''}${changes.markOf(entry.id) ? ' marked' : ''}`}
                       aria-selected={entry.id === selectedId || pickedIds.includes(entry.id)}
                       onClick={(event) => pressRow(event, entry)}
-                      onDoubleClick={() => {
-                        if (entry.kind === 'FOLDER') openFolder(entry.id);
-                        else if (isViewable(entry)) openViewer(entry);
-                      }}
                     >
                       <td className="files-col-name">
                         <span className="files-name-cell">

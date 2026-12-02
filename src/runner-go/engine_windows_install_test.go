@@ -258,14 +258,18 @@ func TestUnpackCursorZip(t *testing.T) {
 	}
 }
 
-// DeepSeek Harness's Node on Windows is the official x64 zip, pinned beside Linux's tarball, and it unpacks under
-// its one top directory with node.exe at the top.
+// DeepSeek Harness's Node on Windows is the official zip of each architecture, pinned beside the other platforms'
+// tarballs, and it unpacks under its one top directory with node.exe at the top.
 func TestDshNodeWindowsBuild(t *testing.T) {
-	build := dshNodeBuilds["windows"]
-	if build.name != "node-v26.10.0-win-x64" || build.size != 41688989 ||
-		build.sha256 != "9fef7eca6743a6b910989cd8e78712376b394fcb9b6e1e9c44a0799a287f90c5" {
-		t.Fatalf("Windows Node build = %+v", build)
+	for platform, want := range map[string]dshNodeTarball{
+		"windows/amd64": {name: "node-v26.10.0-win-x64", sha256: "9fef7eca6743a6b910989cd8e78712376b394fcb9b6e1e9c44a0799a287f90c5", size: 41688989},
+		"windows/arm64": {name: "node-v26.10.0-win-arm64", sha256: "b778640d7271566bcaa9679912cdf0684c13e824c114e41a8b696fb14af7a7aa", size: 37149989},
+	} {
+		if got := dshNodeBuilds[platform]; got != want {
+			t.Errorf("%s Node build = %+v, want %+v", platform, got, want)
+		}
 	}
+	build := dshNodeBuilds["windows/amd64"]
 	prior := dshNodeBuild
 	t.Cleanup(func() { dshNodeBuild = prior })
 	dshNodeBuild = build

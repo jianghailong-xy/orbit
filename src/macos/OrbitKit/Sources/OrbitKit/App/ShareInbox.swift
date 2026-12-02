@@ -248,13 +248,18 @@ public struct RecentSessionsSnapshot: Codable, Equatable, Sendable {
         public var workspaceId: String
         public var workspaceName: String
         public var updatedAt: Date
+        /// When the person last sent in it (`Session.ownerLastSentAt`): the sheet orders by it before
+        /// `updatedAt`. nil when they never have, and in a snapshot an older build wrote.
+        public var ownerLastSentAt: Date?
 
-        public init(id: String, title: String, workspaceId: String, workspaceName: String, updatedAt: Date) {
+        public init(id: String, title: String, workspaceId: String, workspaceName: String, updatedAt: Date,
+                    ownerLastSentAt: Date? = nil) {
             self.id = id
             self.title = title
             self.workspaceId = workspaceId
             self.workspaceName = workspaceName
             self.updatedAt = updatedAt
+            self.ownerLastSentAt = ownerLastSentAt
         }
     }
 
@@ -262,16 +267,29 @@ public struct RecentSessionsSnapshot: Codable, Equatable, Sendable {
     public struct Workspace: Codable, Equatable, Sendable {
         public var id: String
         public var name: String
+        /// Its machine was known to be offline when the app wrote the snapshot: the workspace page
+        /// dims it and says so. False when online or unknown, and in a snapshot an older build wrote.
+        public var offline: Bool
 
-        public init(id: String, name: String) {
+        public init(id: String, name: String, offline: Bool = false) {
             self.id = id
             self.name = name
+            self.offline = offline
+        }
+
+        private enum CodingKeys: String, CodingKey { case id, name, offline }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            name = try c.decode(String.self, forKey: .name)
+            offline = try c.decodeIfPresent(Bool.self, forKey: .offline) ?? false
         }
     }
 
     public var sessions: [Row]
-    /// The workspaces New session can start in, the app's default first. Empty in a snapshot an
-    /// older build wrote; the picker then offers New session only when a session names a workspace.
+    /// The workspaces New session can start in, the one the person is using in the app first. Empty
+    /// in a snapshot an older build wrote: read `choices`, which falls back to the sessions' own.
     public var workspaces: [Workspace]
 
     public init(sessions: [Row], workspaces: [Workspace] = []) {
@@ -287,12 +305,22 @@ public struct RecentSessionsSnapshot: Codable, Equatable, Sendable {
         workspaces = try c.decodeIfPresent([Workspace].self, forKey: .workspaces) ?? []
     }
 
-    /// Where New session goes unless the person picks another: the app's default workspace, else
-    /// the newest session's.
+    /// Where New session goes unless the person picks another: the workspace they are using in the
+    /// app (written first), else the newest session's.
     public var defaultWorkspace: Workspace? {
         if let first = workspaces.first { return first }
         guard let newest = sessions.max(by: { $0.updatedAt < $1.updatedAt }) else { return nil }
         return Workspace(id: newest.workspaceId, name: newest.workspaceName)
+    }
+
+    /// Every workspace the sheet can choose: `workspaces`, or — from an older build's snapshot that
+    /// has none — each workspace a session names, once, newest first.
+    public var choices: [Workspace] {
+        guard workspaces.isEmpty else { return workspaces }
+        var seen = Set<String>()
+        return sessions.sorted { $0.updatedAt > $1.updatedAt }.compactMap { row in
+            seen.insert(row.workspaceId).inserted ? Workspace(id: row.workspaceId, name: row.workspaceName) : nil
+        }
     }
 }
 

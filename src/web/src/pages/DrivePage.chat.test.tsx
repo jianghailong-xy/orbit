@@ -211,6 +211,7 @@ const frame = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk
 const title = (): string | null => document.querySelector('.wk-chat-title .t')?.textContent ?? null;
 const shownSession = (): string | null => document.querySelector('.conversation')?.getAttribute('data-session') ?? null;
 const chips = (): string[] => [...document.querySelectorAll('.wk-chat-chip')].map((chip) => chip.textContent?.replace(/\s+/g, ' ').trim() ?? '');
+const scope = (): string | null => document.querySelector('.wk-chat-scope')?.textContent ?? null;
 const byLabel = (label: string): HTMLElement | null => document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
 const field = (): HTMLTextAreaElement => document.querySelector<HTMLTextAreaElement>('.wk-chat-composer .composer-field textarea')!;
 const press = async (node: Element | null | undefined): Promise<void> => {
@@ -265,6 +266,9 @@ describe('open by default (board ②, owner Q1 A)', () => {
     expect(panel()?.classList.contains('is-over')).toBe(true);
     expect(frame()?.classList.contains('is-columned')).toBe(false);
     expect(document.querySelector('.wk-scrim')).toBeNull();
+    // Over the list it covers the Agents button, so it has its own ✕ (board drive-chat 03 ② ①).
+    await press(byLabel('Hide chat'));
+    expect(panel()).toBeNull();
 
     windowWidth(500);
     storage.session.clear();
@@ -272,6 +276,7 @@ describe('open by default (board ②, owner Q1 A)', () => {
     expect(panel()).toBeNull();
     await press(fab());
     expect(panel()?.classList.contains('is-sheet')).toBe(true);
+    expect(byLabel('Hide chat')).toBeTruthy();
   });
 
   it('is not on Trash', async () => {
@@ -299,10 +304,16 @@ describe('open by default (board ②, owner Q1 A)', () => {
   });
 });
 
-describe('✕ (board ② note 1)', () => {
-  it('is remembered per account on this device until Agents is pressed', async () => {
+describe('closing (board ② note 1, drive-chat 03 ② ①)', () => {
+  it('docked, the head has no ✕ and no ↗: Agents closes it, remembered per account on this device until Agents opens it', async () => {
     await open('/drive');
-    await press(byLabel('Hide chat'));
+    expect(byLabel('Hide chat')).toBeNull();
+    expect(byLabel('Open as a full session')).toBeNull();
+    expect([...document.querySelectorAll('.wk-chat-head button')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
+      'New chat',
+      'New chat',
+    ]);
+    await press(fab());
     expect(panel()).toBeNull();
     expect(fab()?.getAttribute('aria-pressed')).toBe('false');
     expect(JSON.parse(storage.local.get('orbit.driveChat.closed')!)).toEqual({ u1: true });
@@ -335,7 +346,7 @@ describe('✕ (board ② note 1)', () => {
     storage.local.set('orbit.wikiChat.closed', JSON.stringify({ orbit: true }));
     await open('/drive');
     expect(panel()).toBeTruthy();
-    await press(byLabel('Hide chat'));
+    await press(fab());
     expect(JSON.parse(storage.local.get('orbit.wikiChat.closed')!)).toEqual({ orbit: true });
   });
 });
@@ -374,19 +385,22 @@ describe('the Agents button (board drive-web 01 ①④)', () => {
 });
 
 describe('a new chat (board ②, drive-chat 02)', () => {
-  it('says it runs on Orbit Cloud with no picker, shows the empty state and three examples that fill the box without sending', async () => {
+  it('is the examples alone over a composer of + and Send: no Runs on line, no picker, no empty-state words', async () => {
     await open('/drive?folder=scans');
-    const run = document.querySelector('.wk-chat-run')!;
-    expect(run.querySelector('.k')?.textContent).toBe('Runs on Orbit Cloud');
-    expect(document.querySelector('.wk-chat-run select, .wk-chat-choose, .wk-chat-pick'), 'no workspace picker').toBeNull();
-    expect(document.querySelector('.wk-chat-empty')?.textContent).toContain('Ask about your files, or say how to sort them.');
-    expect(document.querySelector('.wk-chat-empty')?.textContent).toContain('Every change it makes shows here, and can be undone.');
+    expect(document.querySelector('.wk-chat-run'), 'no Runs on line').toBeNull();
+    expect(document.querySelector('.wk-chat-choose, .wk-chat-pick'), 'no workspace picker').toBeNull();
+    expect(document.querySelector('.wk-chat-empty'), 'no empty-state words').toBeNull();
     expect(field().getAttribute('placeholder')).toBe('Ask about your files, or say how to sort them');
-    const examples = [...document.querySelectorAll<HTMLButtonElement>('.wk-chat-example')];
+    // The composer is + and Send: no mode, model, account or gauges (owner Q2 A).
+    const toolbar = document.querySelector('.wk-chat-composer .composer-toolbar')!;
+    expect(toolbar.querySelector('.composer-pill, .composer-model-chip, .composer-usage')).toBeNull();
+    expect(toolbar.querySelector('.composer-attach-btn')).toBeTruthy();
+    expect(byLabel('Send')).toBeTruthy();
+    const examples = [...document.querySelectorAll<HTMLButtonElement>('.wk-chat-examples.is-rows .wk-chat-example')];
     expect(examples.map((b) => b.textContent)).toEqual([
-      '“Sort these receipts into Receipts 2026 by month”',
-      '“What’s taking up the most space?”',
-      '“Find the lease and tell me when the notice period ends”',
+      'Sort these receipts into Receipts 2026 by month',
+      'What’s taking up the most space?',
+      'Find the lease and tell me when the notice period ends',
     ]);
     await press(examples[1]);
     expect(field().value).toBe('What’s taking up the most space?');
@@ -397,9 +411,8 @@ describe('a new chat (board ②, drive-chat 02)', () => {
   it('works on the first chat, before the hidden workspace exists: no workspace read, the seed\'s model, and a create that names no workspace', async () => {
     expect(chats.workspace).toBeNull();
     await open('/drive?folder=scans');
-    // The composer is drawn from cloud.seed (Claude Code's models), not from a workspace row.
+    // The composer is drawn from cloud.seed, not from a workspace row.
     expect(document.querySelector('.wk-chat-composer')).not.toBeNull();
-    expect(document.body.textContent).toContain('Claude Opus 5.5');
     await type('Sort these scans by month');
     await press(byLabel('Send'));
     const created = writes.find((w) => w.path === '/api/drive/chats')!;
@@ -501,7 +514,7 @@ describe('the frames of cloud.state (board drive-chat 02)', () => {
     expect(where()).toBe('/settings/machines/managed');
   });
 
-  it('a READY: the composer under Runs on Orbit Cloud, no asleep note', async () => {
+  it('a READY: the composer, with no Runs on line and no asleep note', async () => {
     await open('/drive');
     expect(text()).toBe('');
     expect(document.querySelector('.wk-chat-asleep')).toBeNull();
@@ -536,17 +549,11 @@ describe('the frames of cloud.state (board drive-chat 02)', () => {
       { slug: 'deepseek', label: 'DeepSeek', runtime: 'claude', presetSlug: 'deepseek', models: [{ label: 'DeepSeek V4 Flash', value: 'deepseek-flash' }] },
     ];
   };
-  const modelMenuText = async (): Promise<string> => {
-    await press(document.querySelector('.composer-model-chip'));
-    return [...document.querySelectorAll('[role="menu"]')].map((menu) => menu.textContent ?? '').join(' | ');
-  };
-
-  it('offers only Claude Code’s models for a new chat when the owner has Codex and DeepSeek providers', async () => {
+  it('names no other engine’s model for a new chat when the owner has Codex and DeepSeek providers (no model control, owner Q2 A)', async () => {
     otherEngines();
     await open('/drive');
-    const menu = await modelMenuText();
-    expect(menu).toContain('Claude Opus 5.5');
-    expect(menu).not.toMatch(/GPT-5|Codex|DeepSeek/u);
+    expect(document.querySelector('.composer-model-chip')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/GPT-5|Codex|DeepSeek/u);
     await type('What is here?');
     await press(byLabel('Send'));
     const body = writes.find((w) => w.path === '/api/drive/chats')?.body;
@@ -554,13 +561,14 @@ describe('the frames of cloud.state (board drive-chat 02)', () => {
     expect(body?.model ?? 'claude-opus-5-5').not.toBe('gpt-5-codex');
   });
 
-  it('reads a seed that names another engine as Claude Code, never offering that engine’s models', async () => {
+  it('reads a seed that names another engine as Claude Code, never sending that engine’s model', async () => {
     otherEngines();
     chats.cloud = { ...READY, seed: { engine: 'codex', provider: 'codex-key', providerBuiltin: false, model: 'gpt-5-codex', effort: null } };
     await open('/drive');
-    const menu = await modelMenuText();
-    expect(menu).toContain('Claude Opus 5.5');
-    expect(menu).not.toMatch(/GPT-5|Codex/u);
+    expect(document.body.textContent).not.toMatch(/GPT-5|Codex/u);
+    await type('What is here?');
+    await press(byLabel('Send'));
+    expect(writes.find((w) => w.path === '/api/drive/chats')?.body?.model ?? 'claude-opus-5-5').not.toBe('gpt-5-codex');
   });
 
   it('keeps the Drive chat’s composer for an older chat on a workspace that is in no list', async () => {
@@ -571,52 +579,31 @@ describe('the frames of cloud.state (board drive-chat 02)', () => {
   });
 });
 
-describe('the folder chip (board ② note 3)', () => {
-  it('attaches the folder open as Folder · <name>, follows the folder, and once crossed out is not sent', async () => {
+describe('the scope line (board drive-chat 03 ② ④, owner Q3 A)', () => {
+  it('says the folder open under the box with no chip, follows the folder, and sends it; at the top level it is all of Drive, sent as null', async () => {
     chats.chats = [row({ sessionId: 'S1' })];
     await open('/drive?folder=scans');
     expect(shownSession()).toBe('S1');
-    expect(chips()).toEqual(['Folder · Scans']);
+    expect(chips()).toEqual([]);
+    expect(scope()).toBe('In Scans');
     await type('What is in here?');
     await press(byLabel('Send'));
     const first = writes.find((w) => w.path === '/api/sessions/S1/turns/current-work-routing')!;
     expect(first.body).toMatchObject({ content: 'What is in here?', driveContext: { folderId: 'scans', entryIds: [] } });
 
-    await press(byLabel('Remove Folder · Scans'));
-    expect(chips()).toEqual([]);
-    await type('And in general?');
-    await press(byLabel('Send'));
-    const second = writes.filter((w) => w.path === '/api/sessions/S1/turns/current-work-routing')[1]!;
-    expect(second.body.content).toBe('And in general?');
-    expect(second.body).not.toHaveProperty('driveContext');
-
-    // After a message the folder is attached again; at the top level it is the drive itself, sent as null.
     await press([...document.querySelectorAll('.files-title a')].find((a) => a.textContent === 'Drive'));
-    expect(chips()).toEqual(['Folder · Drive']);
+    expect(scope()).toBe('In all of Drive');
     await type('Anything big?');
     await press(byLabel('Send'));
-    const third = writes.filter((w) => w.path === '/api/sessions/S1/turns/current-work-routing')[2]!;
-    expect(third.body).toMatchObject({ driveContext: { folderId: null, entryIds: [] } });
+    const second = writes.filter((w) => w.path === '/api/sessions/S1/turns/current-work-routing')[1]!;
+    expect(second.body).toMatchObject({ driveContext: { folderId: null, entryIds: [] } });
     expect(shownSession(), 'turning folders keeps the chat').toBe('S1');
   });
-});
 
-describe('the folder chip on a new chat (board ② note 3: what is not shown is not sent)', () => {
-  it('crossed out, the first message names no folder: noFolder, and no folderId the server would read as the top level', async () => {
-    await open('/drive?folder=scans');
-    expect(chips()).toEqual(['Folder · Scans']);
-    await press(byLabel('Remove Folder · Scans'));
-    expect(chips()).toEqual([]);
-    await type('What is taking up the most space?');
-    await press(byLabel('Send'));
-    const created = writes.find((w) => w.path === '/api/drive/chats')!;
-    expect(created.body).toMatchObject({ text: 'What is taking up the most space?', noFolder: true });
-    expect(created.body).not.toHaveProperty('folderId');
-  });
-
-  it('at the top level, shown, it goes as folderId null', async () => {
+  it('on a new chat at the top level the first message goes as folderId null', async () => {
     await open('/drive');
-    expect(chips()).toEqual(['Folder · Drive']);
+    expect(chips()).toEqual([]);
+    expect(scope()).toBe('In all of Drive');
     await type('Anything big?');
     await press(byLabel('Send'));
     const created = writes.find((w) => w.path === '/api/drive/chats')!;

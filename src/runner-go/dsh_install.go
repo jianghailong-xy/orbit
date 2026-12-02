@@ -43,19 +43,13 @@ func dshVersionCompatible(version string) bool {
 }
 
 func dshPlatformAdmission(goos, arch, nodeVersion string) error {
-	if !dshPlatformSupported(goos, arch) {
-		return fmt.Errorf("DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness %s is supported only on Linux x64 and Windows x64; this runner is %s/%s", dshSupportedVersion, goos, arch)
+	if _, ok := dshNodeBuilds[goos+"/"+arch]; !ok {
+		return fmt.Errorf("DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness %s is supported only on Linux (x64, arm64), macOS and Windows (x64, arm64); this runner is %s/%s", dshSupportedVersion, goos, arch)
 	}
 	if !dshNodeVersionPattern.MatchString(strings.TrimSpace(nodeVersion)) {
 		return fmt.Errorf("DSH_NODE_UNSUPPORTED: DeepSeek Harness %s requires the P0 Node 26 baseline; the service Node version is incompatible", dshSupportedVersion)
 	}
 	return nil
-}
-
-// dshPlatformSupported is where DeepSeek Harness runs: Linux x64, measured by P0, and Windows x64, whose Node
-// build Orbit fetches (dsh_node.go) and whose package lock carries the win32-x64 native modules.
-func dshPlatformSupported(goos, arch string) bool {
-	return arch == "amd64" && (goos == "linux" || goos == "windows")
 }
 
 // Probes never inherit a user's Harness configuration, credentials or project .env.
@@ -75,9 +69,9 @@ func dshProbeEnv(path, home string) []string {
 	return env
 }
 
-// dshPlatform admits this runner and names the Node its dsh runs on (dshNode).
+// dshPlatform admits this runner, Linux, macOS or Windows, and names the Node its dsh runs on (dshNode).
 func dshPlatform() (string, error) {
-	if !dshPlatformSupported(runtime.GOOS, runtime.GOARCH) {
+	if _, ok := dshNodeBuilds[runtime.GOOS+"/"+runtime.GOARCH]; !ok {
 		return "", dshPlatformAdmission(runtime.GOOS, runtime.GOARCH, "")
 	}
 	return dshNode()

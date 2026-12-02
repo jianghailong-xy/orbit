@@ -135,8 +135,9 @@ export class SessionsController {
     return this.sessions.create(
       user.userId,
       { ...dto, workspaceId: dto.workspaceId ?? dto.agentId },
-      // The owner's own words: Settings › Translation applies (sessions/turn-translation.ts).
-      { credential: user.credential, translate: true },
+      // The owner's own words: Settings › Translation applies (sessions/turn-translation.ts), and the opening is
+      // their send (session-owner-last-sent.ts).
+      { credential: user.credential, translate: true, ownerSent: true },
     );
   }
 
