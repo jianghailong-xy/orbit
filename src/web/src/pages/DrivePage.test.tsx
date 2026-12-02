@@ -386,6 +386,13 @@ describe('the folder tree and the list', () => {
     expect(location).toBe('/drive?folder=f-data');
   });
 
+  it('opens a folder row on a single click', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('screens')).toBeTruthy());
+    await click(row('screens'));
+    expect(location).toBe('/drive?folder=f-screens');
+  });
+
   it('previews a Markdown file rendered, and a picture drawn from its bytes', async () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:picture', revokeObjectURL: () => {} }));
     await visit('/drive?folder=f-ui&file=notes');
@@ -399,10 +406,6 @@ describe('the folder tree and the list', () => {
     const viewer = () => document.querySelector<HTMLElement>('.orbit-image-preview');
     const shown = () => viewer()?.querySelector<HTMLImageElement>('.orbit-image-preview-img');
     const caption = () => viewer()?.querySelector('.files-viewer-caption')?.textContent ?? '';
-    const dblclick = async (element: Element) => {
-      await act(async () => element.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
-      await settle();
-    };
     beforeEach(() => {
       vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:${b.size}`, revokeObjectURL: () => {} }));
       entries.push(
@@ -411,11 +414,11 @@ describe('the folder tree and the list', () => {
       );
     });
 
-    it('opens a picture row on a double-click and pages the folder’s pictures, leaving the last one selected', async () => {
+    it('opens a picture row on a single click and pages the folder’s pictures, leaving the last one selected', async () => {
       await visit('/drive?folder=f-ui');
-      await dblclick(row('migration-notes.md'));
+      await click(row('migration-notes.md'));
       expect(viewer()).toBeNull();
-      await dblclick(row('home.png'));
+      await click(row('home.png'));
       await until(() => expect(shown()?.getAttribute('src')).toBe('blob:4'));
       expect(location).toBe('/drive?folder=f-ui&file=home');
       expect(viewer()!.querySelector('.orbit-image-preview-progress')?.textContent).toBe('1 / 3');
