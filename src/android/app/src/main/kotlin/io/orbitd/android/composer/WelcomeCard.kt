@@ -350,6 +350,7 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
                         shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(choice) }
                 }
             }
+            if (platform == "Windows") StepHelp(RunnerCopy.WINDOWS_NOTE, Modifier.padding(top = 8.dp))
             Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1C1C1E)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SelectionContainer { Text(buildAnnotatedString { withStyle(SpanStyle(color = Color.Gray)) { append("$ ") }; append(command) },

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -61,6 +62,12 @@ func rewriteLocalMarkdownImagesWithUploader(ctx context.Context, text string, ro
 // A link with a colon in it is no file this misses: `session.go:77` is a place in code, `orbit-task:…` an Orbit object.
 // A file:// link is the exception, since it can only name a local file: left as written, a client drops its scheme and
 // shows a broken image, and the agent would never be told.
+// windowsDrivePath is whether raw is a path on a Windows drive (C:\x, C:/x): a file, whose colon is not a URL
+// scheme's. Always false elsewhere.
+func windowsDrivePath(raw string) bool {
+	return runtime.GOOS == "windows" && filepath.VolumeName(raw) != "" && filepath.IsAbs(raw)
+}
+
 func rewriteLocalMarkdownLinks(ctx context.Context, text string, roots []string, upload artifactUploader,
 	resolveDrive func(context.Context, string) (string, error)) (string, []string, []string) {
 	if text == "" {
@@ -117,7 +124,7 @@ func rewriteLocalMarkdownLinks(ctx context.Context, text string, roots []string,
 			if errors.As(err, &refused) && refused.reason == localFileOutsideTheSession && !slices.Contains(outside, raw) {
 				outside = append(outside, raw)
 			}
-			if errors.Is(err, fs.ErrNotExist) && (isFileURL || !strings.Contains(raw, ":")) && !slices.Contains(missing, raw) {
+			if errors.Is(err, fs.ErrNotExist) && (isFileURL || !strings.Contains(raw, ":") || windowsDrivePath(raw)) && !slices.Contains(missing, raw) {
 				missing = append(missing, raw)
 			}
 			return match

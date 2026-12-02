@@ -12,13 +12,14 @@ import { DriveService } from './drive.service';
 import { RunnerDriveController } from './runner-drive.controller';
 import { RunnerDriveSyncsController } from './runner-drive-syncs.controller';
 import { DriveSyncsService } from './drive-syncs.service';
+import { DriveUsageWorker } from './drive-usage.service';
 
 // The drive (docs/drive-technical-design.md): the chunk door and the name layer, with the owner's routes and
-// the runner drive door.
+// the runner drive door, and the worker that keeps each account's stored Drive usage current.
 // PrismaService, FilesService and RealtimeService come from their global modules.
 @Module({
   controllers: [DriveController, DriveDownloadController, RunnerDriveController, RunnerDriveSyncsController, DriveChatChangesController],
-  providers: [DriveService, DriveActivity, DriveChatChanges, DriveChunksService, DriveUploadsService, DriveContentService, DriveDownloadLinks, DriveSyncsService, DriveQuotaService],
-  exports: [DriveService, DriveChunksService, DriveContentService, DriveQuotaService],
+  providers: [DriveService, DriveActivity, DriveChatChanges, DriveChunksService, DriveUploadsService, DriveContentService, DriveDownloadLinks, DriveSyncsService, DriveQuotaService, DriveUsageWorker],
+  exports: [DriveService, DriveChunksService, DriveContentService, DriveQuotaService, DriveUsageWorker],
 })
 export class DriveModule {}

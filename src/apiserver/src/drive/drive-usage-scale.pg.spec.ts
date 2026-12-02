@@ -7,7 +7,8 @@
  * One account with 200,000 version chunks, 10,000 staging chunks and 20,000 attachments. The old statement asked
  * `sha256 NOT IN (SELECT sha256 FROM held)` for every attachment; past work_mem that is a scan of every held content per
  * attachment, and production's largest account did not answer in 300 s. Here driveUsage must answer the right figures
- * within 5 s: a ceiling for CI, not the target.
+ * within 5 s: a ceiling for CI, not the target. DriveUsageWorker's pass() over the same account (§B1.8) settles its
+ * stored figure, its time logged, within the same ceiling.
  *
  * Not destructive: every row belongs to a user this run creates.
  */
@@ -27,6 +28,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { DriveChunksService } from './drive-chunks.service';
 import { DriveQuotaService } from './drive-quota.service';
+import { DriveUsageWorker } from './drive-usage.service';
 import { DriveService } from './drive.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -112,5 +114,17 @@ test('Drive usage: a large account answers within 5 s', { skip: !URL, concurrenc
     t.diagnostic(`usageByOwner: ${ms} ms`);
     assert.equal(used, driveBytes);
     assert.ok(ms < 5_000, `usageByOwner took ${ms} ms`);
+  });
+
+  await t.test('one pass() of the stored-usage worker settles the account, within 5 s', async () => {
+    await sql.query('UPDATE drive_usage SET stale = true WHERE owner_id = $1', [owner]);
+    const started = Date.now();
+    await new DriveUsageWorker(db as never, { loop: false }).pass();
+    const ms = Date.now() - started;
+    t.diagnostic(`pass: ${ms} ms over ${VERSION_CHUNKS + STAGING_CHUNKS + 1} chunk rows`);
+    const { rows: [row] } = await sql.query<{ drive_bytes: string; trash_bytes: string; stale: boolean }>(
+      'SELECT drive_bytes::text, trash_bytes::text, stale FROM drive_usage WHERE owner_id = $1', [owner]);
+    assert.deepEqual(row, { drive_bytes: String(driveBytes), trash_bytes: '0', stale: false });
+    assert.ok(ms < 5_000, `pass took ${ms} ms`);
   });
 });

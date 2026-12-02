@@ -1389,19 +1389,12 @@ private struct DriveStorageColumn: View {
 }
 
 private struct DriveStorageRankings: View {
-    @Environment(AppModel.self) private var app
     let model: DriveModel
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if let storage = model.storage {
-                    section("Largest projects", storage.projects.map { RankRow(id: $0.id, name: $0.title, bytes: $0.bytes) }) { id in
-                        app.openProjectSessions(id, inColumn: true)
-                    }
-                    section("Largest tasks", storage.tasks.map { RankRow(id: $0.id, name: $0.title, bytes: $0.bytes) }) { id in
-                        app.route(to: .task(id))
-                    }
                     section("Added each week",
                             storage.weeks.reversed().map { RankRow(id: $0.id, name: DriveLogic.weekLabel($0.weekStart), bytes: $0.bytes) },
                             open: nil)

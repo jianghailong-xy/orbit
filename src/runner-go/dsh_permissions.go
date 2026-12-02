@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -436,6 +437,10 @@ var (
 // whose dsh process still runs under the grants of an older launch reaches its cache (the owner's
 // sign-off on that boundary).
 func dshWritableRoots(workspace string) []string {
+	if runtime.GOOS == "windows" {
+		// No /tmp there: "/tmp" would name \tmp on the current drive, a directory nobody gave the session.
+		return []string{workspace, os.TempDir(), runnerCacheRoot()}
+	}
 	return []string{workspace, "/tmp", os.TempDir(), runnerCacheRoot()}
 }
 

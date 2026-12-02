@@ -19,6 +19,7 @@ func TestIntegrationJobTildeWorkDir(t *testing.T) {
 	r := newIntegrationRepo(t)
 	home := filepath.Dir(r.work)
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows' home (os.UserHomeDir)
 
 	r.checkoutNew("task/tilde", "main")
 	r.write("tilde.txt", "landed from a tilde work dir\n")

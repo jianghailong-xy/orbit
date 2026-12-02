@@ -23,7 +23,7 @@ const codelessCheckoutCapabilityV1 = "codeless-checkout/v1"
 // detached checkout, re-attached when this session's is already there. A repository with no commit, or a
 // checkout git will not add, runs in the workDir, as a run with a branch would in the same case.
 func setupCodelessCheckout(job *ClaimedSession, baseDir string) string {
-	repoRoot, err := git(baseDir, "rev-parse", "--show-toplevel")
+	repoRoot, err := gitPathOut(git(baseDir, "rev-parse", "--show-toplevel"))
 	if err != nil || repoRoot == "" {
 		job.IsolationStatus = isoSharedNoGit
 		return baseDir

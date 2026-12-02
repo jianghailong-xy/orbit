@@ -174,7 +174,7 @@ func checkSecretFilePath(raw string, workDirs []string) (*secretFileTarget, erro
 			return nil, secretPathRefusal(secretPathCodeExists,
 				"%q already exists: Orbit writes a secret only to a file that does not exist yet, so nothing of yours is overwritten", raw)
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
+		if isLinkMode(info.Mode()) {
 			return nil, secretPathRefusal(secretPathCodeLink, "%q goes through a symbolic link at %s", raw, at)
 		}
 		if !info.IsDir() {

@@ -282,7 +282,7 @@ func TestWatchHelpIsReachableFromEveryDoor(t *testing.T) {
 }
 
 func TestAgentInstructionsSendOrbitWaitsToWatches(t *testing.T) {
-	const exe = "/usr/local/bin/orbit"
+	exe := orbitCLIPermissionExecutable(testOrbitExe) // the form the rules name
 	instructions := orbitCLIInstructions(exe, true, true, true, true)
 	for _, phrase := range []string{"never poll or sleep", "task_await", "session_await", "end your turn"} {
 		if !strings.Contains(instructions, phrase) {

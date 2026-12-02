@@ -200,7 +200,7 @@ func (s *secretStore) writeLedgerLocked() error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if err := chmodPrivate(dir, 0o700); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(secretLedgerFile{Version: 1, Entries: s.ledger}, "", "  ")
@@ -212,7 +212,7 @@ func (s *secretStore) writeLedgerLocked() error {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
+	if err := fchmodPrivate(tmp, 0o600); err != nil {
 		tmp.Close()
 		return err
 	}

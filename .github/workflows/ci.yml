@@ -326,6 +326,48 @@ jobs:
         working-directory: src/runner-go
         run: go test -timeout 30m ./...
 
+  # The runner on Windows: built for amd64 and arm64 with its windowless launcher (cmd/orbit-launcher), vetted, and its tests run less the ones
+  # src/runner-go/windows-test-skips.txt lists, each with why it does not run on Windows yet and which part of the
+  # Windows work owns it. cmd/windows-tests fails when the list misses a test Windows leaves out, and when a test it
+  # ran did not pass; windows-test-results.txt has every result and the output of each that did not. Bash, not the
+  # default pwsh: pwsh goes on past a failed native command and the step would end on the last one's exit code.
+  go-runner-windows:
+    name: Go runner (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: src/runner-go
+    steps:
+      # The runner image's Git ships core.autocrlf=true, which would check every source file out with CRLF; the
+      # tests that read the runner's own source match it line by line, as on Linux and macOS.
+      - name: Check out with the repository's own line endings
+        working-directory: .
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: src/runner-go/go.sum
+      - name: Build for Windows amd64 and arm64
+        run: |
+          GOARCH=amd64 go build -o "$RUNNER_TEMP/orbit-amd64.exe" .
+          GOARCH=arm64 go build -o "$RUNNER_TEMP/orbit-arm64.exe" .
+          GOARCH=amd64 go build -ldflags=-H=windowsgui -o "$RUNNER_TEMP/orbit-launcher-amd64.exe" ./cmd/orbit-launcher
+          GOARCH=arm64 go build -ldflags=-H=windowsgui -o "$RUNNER_TEMP/orbit-launcher-arm64.exe" ./cmd/orbit-launcher
+      - name: Vet
+        run: go vet ./...
+      - name: Test runner, less the skip list
+        run: go run ./cmd/windows-tests run
+      - name: Upload the test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-test-results
+          path: src/runner-go/windows-test-results.txt
+          if-no-files-found: warn
+
   # The agent-contract eval's deterministic layer (docs/agent-contract-eval.md): the Orbit Agent Contract's scenarios
   # played by a scripted agent through the real `orbit mcp` and CLI against the eval's control plane, the graders held
   # by an agent per forbidden move, and the report and the per-turn telemetry held to carry no credential and no

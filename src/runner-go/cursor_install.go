@@ -60,9 +60,10 @@ type cursorArtifact struct {
 }
 
 // cursorArtifacts are the platforms the pinned build was measured on, by GOOS/GOARCH: Linux x64 (P0a) and
-// macOS on Apple silicon (P0b, §18.1). Linux arm64 and Intel Macs wait for measurements of their own
-// (contract §17.1, item 11), so a runner on either is told its platform is unsupported rather than handed a
-// download nobody checked. Tests replace it with a tarball of their own.
+// macOS on Apple silicon (P0b, §18.1), and Intel Macs (2026-12-02: the darwin/x64 tarball of the same build,
+// fetched beside the darwin/arm64 one, which still matched its pin, and run under Rosetta on the Mac mini).
+// Linux arm64 waits for a measurement of its own (contract §17.1, item 11), so a runner there is told its
+// platform is unsupported rather than handed a download nobody checked. Tests replace it with a tarball of their own.
 var cursorArtifacts = map[string]cursorArtifact{
 	"linux/amd64": {
 		path:   "linux/x64",
@@ -73,6 +74,11 @@ var cursorArtifacts = map[string]cursorArtifact{
 		path:   "darwin/arm64",
 		sha256: "c6d9e2eaa1b1e24221517e0b4206b1f1593792e6f0d8a52e9b507bbe7ab0cc77",
 		size:   178006204,
+	},
+	"darwin/amd64": {
+		path:   "darwin/x64",
+		sha256: "10fbd5d213ab7edfc7377dd00d32e856d8a99c2ec42c3b4d265338c9e533f723",
+		size:   185427841,
 	},
 }
 
