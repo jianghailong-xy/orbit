@@ -360,6 +360,11 @@ func (s *bgJobService) resolveDir(cwd string) (string, error) {
 	}
 	abs := cwd
 	if !filepath.IsAbs(abs) {
+		// On Windows `/etc`, as the agent's shell writes a path, is no drive's absolute path but names the root of
+		// one, never a place inside the checkout. Unix never gets here with one.
+		if os.IsPathSeparator(abs[0]) {
+			return "", fmt.Errorf("cwd must be inside %s", s.execDir)
+		}
 		abs = filepath.Join(s.execDir, cwd)
 	}
 	abs = filepath.Clean(abs)
