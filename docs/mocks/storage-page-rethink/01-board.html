@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Storage, rethought</title>
+<style>
+  :root {
+    --accent: #3356d6; --accent-bg: #edf1fd; --text-1: #1f2329; --text-2: #646a73; --text-3: #8f959e;
+    --border: #dee0e3; --border-subtle: #eceef1; --canvas: #f2f3f5; --warning: #c2710c; --warning-bg: #fff4e6;
+    --warning-border: #ffd591; --error: #d83931; --error-bg: #fdecec;
+    --seg-files: #3356d6; --seg-trash: #a9aeb8; --seg-other: #3fa37a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9eaee; font: 14px/1.45 -apple-system, BlinkMacSystemFont, Inter, 'Noto Sans SC', sans-serif; color: var(--text-1); }
+  code { font: 12px 'JetBrains Mono', monospace; background: var(--canvas); padding: 1px 5px; border-radius: 4px; }
+  .board { width: 2200px; padding: 48px; background: #fafafb; }
+  h1.b-title { font-size: 34px; margin: 0 0 6px; }
+  .b-sub { color: var(--text-2); font-size: 17px; margin-bottom: 32px; max-width: 1600px; }
+  .row { display: flex; gap: 36px; align-items: flex-start; margin-bottom: 40px; }
+  .frame { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.04); }
+  .f-label { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; }
+  .f-label .n { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--text-1); color: #fff; align-items: center; justify-content: center; font-size: 14px; flex: none; }
+  .f-label.new .n { background: var(--accent); }
+  .f-cap { color: var(--text-2); font-size: 13px; margin-top: 12px; max-width: 720px; }
+  .f-cap b { color: var(--text-1); }
+  .mk { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: #e5484d; color: #fff; font-size: 12px; font-weight: 700; align-items: center; justify-content: center; position: absolute; box-shadow: 0 0 0 2px #fff; z-index: 5; }
+  .rel { position: relative; }
+
+  /* today */
+  .shot { position: relative; width: 1024px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .shot img { display: block; width: 1024px; }
+  .ring { position: absolute; border: 2px solid #e5484d; border-radius: 8px; }
+  .probs { width: 620px; }
+  .probs ol { margin: 0; padding-left: 0; list-style: none; }
+  .probs li { display: flex; gap: 12px; margin-bottom: 16px; font-size: 14.5px; }
+  .probs li .mk { position: static; flex: none; margin-top: 1px; }
+  .probs li b { display: block; margin-bottom: 2px; }
+  .probs li span { color: var(--text-2); }
+  .probs li span.mk { color: #fff; }
+  .probs li span b { display: inline; color: var(--text-1); }
+
+  /* settings window */
+  .settings { width: 1120px; padding: 8px; display: flex; gap: 8px; background: var(--canvas); border-radius: 10px; border: 1px solid var(--border); }
+  .s-nav { width: 220px; padding: 14px 10px; font-size: 13.5px; }
+  .s-nav .back { color: var(--text-2); font-size: 13px; padding: 4px 8px 10px; }
+  .s-nav h3 { font-size: 18px; margin: 0 8px 12px; }
+  .s-nav .sbox { height: 32px; border: 1px solid var(--border); border-radius: 8px; background: #fff; margin: 0 4px 14px; color: var(--text-3); padding: 6px 10px; font-size: 13px; }
+  .s-nav .g { color: var(--text-3); font-size: 12px; font-weight: 600; margin: 12px 8px 4px; }
+  .s-nav .r { padding: 6px 8px; border-radius: 7px; }
+  .s-nav .r.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+  .s-main { flex: 1; background: #fff; border-radius: 12px; border: 1px solid var(--border-subtle); padding: 36px 64px 40px; }
+  .s-main h2 { font-size: 22px; margin: 0 0 22px; }
+
+  /* proposal pieces */
+  .hero { margin-bottom: 22px; }
+  .hero .big { font-size: 30px; font-weight: 600; letter-spacing: -.01em; }
+  .hero .big small { font-size: 15px; font-weight: 400; color: var(--text-2); margin-left: 6px; }
+  .bar { height: 10px; border-radius: 5px; background: var(--border-subtle); margin: 12px 0 9px; overflow: hidden; display: flex; gap: 2px; }
+  .bar i { display: block; height: 100%; }
+  .bar.thin { height: 8px; margin: 10px 0 8px; }
+  .legend { display: flex; gap: 18px; font-size: 13px; color: var(--text-2); }
+  .legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .card { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 18px; background: #fff; }
+  .blk { padding: 16px 18px; }
+  .blk + .blk { border-top: 1px solid var(--border-subtle); }
+  .hd { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+  .hd .t { font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .hd .v { color: var(--text-1); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .hd .v .of { color: var(--text-2); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin-top: 3px; }
+  .link { color: var(--accent); font-size: 13px; white-space: nowrap; }
+  .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+  .badge { font-size: 11.5px; font-weight: 600; border-radius: 4px; padding: 1px 6px; }
+  .badge.amber { color: var(--warning); background: var(--warning-bg); }
+  .badge.red { color: var(--error); background: var(--error-bg); }
+  .note { font-size: 12.5px; margin-top: 8px; }
+  .note.amber { color: var(--warning); } .note.red { color: var(--error); }
+  .wk-title { font-size: 12.5px; font-weight: 600; color: var(--text-2); margin: 2px 0 4px; display: flex; justify-content: space-between; }
+  .wk-title span { font-weight: 400; }
+  .wk { display: grid; grid-template-columns: 130px 1fr 150px 14px; align-items: center; gap: 14px; padding: 7px 0; font-size: 13.5px; border-top: 1px solid var(--border-subtle); }
+  .wk:first-of-type { border-top: 0; }
+  .wk .track { height: 6px; border-radius: 3px; background: transparent; position: relative; }
+  .wk .track i { position: absolute; left: 0; top: 0; height: 6px; border-radius: 3px; background: #c8e6d8; }
+  .wk .track b { position: absolute; left: 0; top: 0; height: 6px; border-radius: 3px; background: var(--seg-other); }
+  .wk .n { text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .wk .n em { font-style: normal; color: var(--text-3); }
+  .wk .chev { color: var(--text-3); }
+  .wk.zero { color: var(--text-3); }
+
+  /* chart option */
+  .chart { display: flex; align-items: flex-end; gap: 14px; height: 150px; padding: 8px 4px 0; border-bottom: 1px solid var(--border); }
+  .chart .c { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; font-size: 11.5px; color: var(--text-2); }
+  .chart .c i { display: block; width: 100%; background: var(--seg-other); border-radius: 4px 4px 0 0; }
+  .chart .c.hov i { background: #2a7d5b; }
+  .chart-x { display: flex; gap: 14px; padding: 6px 4px 0; font-size: 11.5px; color: var(--text-3); }
+  .chart-x span { flex: 1; text-align: center; }
+  .tip { position: absolute; background: var(--text-1); color: #fff; font-size: 12px; padding: 6px 9px; border-radius: 6px; white-space: nowrap; }
+
+  .sm { width: 620px; }
+  .phone { width: 393px; background: #fff; border: 1px solid var(--border); border-radius: 28px; padding: 18px 16px 24px; }
+  .phone .pt { font-size: 26px; font-weight: 700; margin: 6px 4px 14px; }
+  .phone .wk { grid-template-columns: 96px 1fr 76px 10px; gap: 8px; font-size: 13px; }
+
+  /* tables */
+  .side { width: 1000px; }
+  h3.t2 { font-size: 19px; margin: 0 0 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-bottom: 30px; background: #fff; }
+  th { text-align: left; background: var(--canvas); color: var(--text-2); font-weight: 600; padding: 9px 12px; }
+  td { padding: 9px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+  .q { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .q h4 { margin: 0 0 8px; font-size: 15px; }
+  .q div { margin: 3px 0; font-size: 13.5px; }
+  .q .rec { color: var(--accent); }
+  .q div span.g { color: var(--text-2); }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1 class="b-title">Settings → Storage, rethought</h1>
+  <div class="b-sub">Board 01 · web · 2026-12-02. With the project and task rankings gone, what's left is three cards that each total something different. The page should answer three questions in this order: <b>how much do I keep</b>, <b>is any of it near a limit</b>, <b>what will free itself and what do I have to clear</b>. Proposal: one total at the top, then one card for each place the bytes live (Drive and Everything else), each saying what it holds and how it empties. The weeks move inside Everything else, because that's all they count.</div>
+
+  <!-- ① today -->
+  <div class="row">
+    <div class="frame">
+      <div class="f-label"><span class="n">1</span>Today (this branch, sample data)</div>
+      <div class="shot">
+        <img src="00-today.png">
+        <div class="ring" style="left:285px;top:88px;width:672px;height:74px"></div><span class="mk" style="left:948px;top:80px">1</span>
+        <div class="ring" style="left:285px;top:238px;width:672px;height:54px"></div><span class="mk" style="left:948px;top:230px">2</span>
+        <div class="ring" style="left:285px;top:294px;width:672px;height:38px"></div><span class="mk" style="left:948px;top:300px">1</span>
+        <div class="ring" style="left:285px;top:344px;width:672px;height:152px"></div><span class="mk" style="left:948px;top:336px">3</span>
+        <div class="ring" style="left:285px;top:168px;width:672px;height:66px"></div><span class="mk" style="left:948px;top:160px">4</span>
+      </div>
+    </div>
+    <div class="frame probs">
+      <div class="f-label">What's wrong with it</div>
+      <ol>
+        <li><span class="mk">1</span><div><b>Two totals that disagree.</b><span>"Stored files 1.4 GiB · 3,120 files" heads the page, and "Total 13.4 GiB" sits at the bottom of the next card. Which one is "how much I use"? The first one only counts the attachment table.</span></div></li>
+        <li><span class="mk">2</span><div><b>The same bytes twice.</b><span>"Everything else" is the bytes of "Stored files" over again (attachments the Drive doesn't name), on a different row with no file count. The page's own rule is "each byte once".</span></div></li>
+        <li><span class="mk">3</span><div><b>Weeks that add up to nothing.</b><span>A week counts everything that arrived, <b>including files that have since expired</b> (<code>files.service.ts</code> "says what arrived, not what is left"). The rows don't sum to any number on the page, they say nothing about the Drive, and eight equal rows hide the shape of the trend.</span></div></li>
+        <li><span class="mk">4</span><div><b>What's under a limit, and what to do about it, sits in the middle.</b><span>Only the Drive counts against a quota and only the Drive has an action (Trash). Everything else empties by itself (agent uploads expire after 14 days unless evidence keeps them or you pin them), but the page doesn't say so where the bytes are.</span></div></li>
+      </ol>
+    </div>
+  </div>
+
+  <!-- ② proposal A -->
+  <div class="row">
+    <div class="frame">
+      <div class="f-label new"><span class="n">2</span>Proposal A (recommended): one total, then a card for each place the bytes live</div>
+      <div class="settings">
+        <div class="s-nav">
+          <div class="back">‹ Back to Orbit</div>
+          <h3>Settings</h3>
+          <div class="sbox">Search settings</div>
+          <div class="g">Personal</div>
+          <div class="r">General</div><div class="r">Notifications</div><div class="r">Appearance</div>
+          <div class="r on">Storage</div><div class="r">Profile</div><div class="r">Shared links</div>
+          <div class="r">Access tokens</div><div class="r">Secrets</div>
+          <div class="g">Integrations</div><div class="r">Feishu</div><div class="r">GitHub</div>
+          <div class="g">Machines</div><div class="r">Baseline runner</div>
+        </div>
+        <div class="s-main">
+          <h2>Storage</h2>
+          <div class="hero rel">
+            <span class="mk" style="left:-30px;top:6px">1</span>
+            <div class="big">13.4 GiB<small>kept in this account, each file once</small></div>
+            <div class="bar"><i style="width:82.1%;background:var(--seg-files)"></i><i style="width:7.4%;background:var(--seg-trash)"></i><i style="width:10.5%;background:var(--seg-other)"></i></div>
+            <div class="legend"><span><span class="dot" style="background:var(--seg-files)"></span>Drive files 11 GiB</span><span><span class="dot" style="background:var(--seg-trash)"></span>Trash 1 GiB</span><span><span class="dot" style="background:var(--seg-other)"></span>Everything else 1.4 GiB</span></div>
+          </div>
+
+          <div class="card rel">
+            <span class="mk" style="left:-30px;top:14px">2</span>
+            <div class="blk">
+              <div class="hd"><span class="t">Drive</span><span class="v">12 GiB <span class="of">of 50 GiB</span></span></div>
+              <div class="bar thin"><i style="width:22%;background:var(--seg-files)"></i><i style="width:2%;background:var(--seg-trash)"></i></div>
+              <div class="foot"><span class="sub" style="margin:0">Files 11 GiB · Trash 1 GiB, older versions included. Stays until you delete it.</span><span class="link">Open Trash ›</span></div>
+            </div>
+          </div>
+
+          <div class="card rel">
+            <span class="mk" style="left:-30px;top:14px">3</span>
+            <div class="blk">
+              <div class="hd"><span class="t">Everything else</span><span class="v">1.4 GiB <span class="of">· 3,120 files</span></span></div>
+              <div class="sub">Conversation pictures, attachments, evidence files and earlier uploads. Not counted against the Drive's quota. Files agents upload expire after 14 days unless evidence keeps them or you pin them.</div>
+            </div>
+            <div class="blk rel">
+              <span class="mk" style="left:-30px;top:14px">4</span>
+              <div class="wk-title">Arrived in the last 8 weeks <span>still kept · arrived</span></div>
+              <div class="wk"><span>Week of Nov 30</span><span class="track"><i style="width:30%"></i><b style="width:28%"></b></span><span class="n">112 MiB <em>/ 118 MiB</em></span><span class="chev">›</span></div>
+              <div class="wk"><span>Week of Nov 23</span><span class="track"><i style="width:100%"></i><b style="width:61%"></b></span><span class="n">238 MiB <em>/ 390 MiB</em></span><span class="chev">›</span></div>
+              <div class="wk"><span>Week of Nov 16</span><span class="track"><i style="width:54%"></i><b style="width:9%"></b></span><span class="n">36 MiB <em>/ 210 MiB</em></span><span class="chev">›</span></div>
+              <div class="wk"><span>Week of Nov 9</span><span class="track"><i style="width:16%"></i><b style="width:4%"></b></span><span class="n">14 MiB <em>/ 64 MiB</em></span><span class="chev">›</span></div>
+              <div class="wk zero"><span>Week of Nov 2</span><span class="track"></span><span class="n">Nothing</span><span></span></div>
+              <div class="wk"><span>Week of Oct 26</span><span class="track"><i style="width:3%"></i><b style="width:3%"></b></span><span class="n">12 MiB <em>/ 12 MiB</em></span><span class="chev">›</span></div>
+              <div class="wk"><span>Week of Oct 19</span><span class="track"><i style="width:46%"></i><b style="width:2%"></b></span><span class="n">8 MiB <em>/ 180 MiB</em></span><span class="chev">›</span></div>
+              <div class="wk"><span>Week of Oct 12</span><span class="track"><i style="width:8%"></i><b style="width:1%"></b></span><span class="n">3 MiB <em>/ 30 MiB</em></span><span class="chev">›</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="frame sm">
+      <div class="f-label">What changes in ②</div>
+      <div class="f-cap" style="font-size:14px;max-width:none">
+        <p><span class="mk" style="position:static;display:inline-flex;margin-right:6px">1</span><b>One number for "how much do I keep".</b> The Drive's total plus everything else, each file once, the same number the server already sends as <code>totalBytes</code>. Under it, one bar in three parts with a legend, so the split shows at a glance. The "Stored files" card and the "Total" row go.</p>
+        <p><span class="mk" style="position:static;display:inline-flex;margin-right:6px">2</span><b>Drive: the only part with a quota and the only part you clear by hand.</b> Its bar is measured against the quota (no quota: no bar, as today). "Stays until you delete it" says how it empties; Open Trash stays.</p>
+        <p><span class="mk" style="position:static;display:inline-flex;margin-right:6px">3</span><b>Everything else: says it isn't limited and that it empties by itself.</b> The file count moves here from the old "Stored files" card. The expiry rule moves here from that card's description.</p>
+        <p><span class="mk" style="position:static;display:inline-flex;margin-right:6px">4</span><b>The weeks, inside the card they count.</b> Each row has a bar sized against the biggest week, the dark part still kept and the pale part already expired, plus <b>still kept / arrived</b>. A week with nothing in it is greyed and can't be opened. Opening a week goes to today's file list (Download, Pin, Delete) unchanged. "Still kept" needs one new server field (Q3).</p>
+        <p style="color:var(--text-3)">No new controls. The page reads and stops; cleanup is still Trash in Drive, or Delete on a file in a week's list.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ③ ④ ⑤ -->
+  <div class="row">
+    <div class="frame">
+      <div class="f-label"><span class="n">3</span>Option B for the weeks: a column chart</div>
+      <div class="card" style="width:620px">
+        <div class="blk">
+          <div class="hd"><span class="t">Everything else</span><span class="v">1.4 GiB <span class="of">· 3,120 files</span></span></div>
+          <div class="sub">Not counted against the Drive's quota. Files agents upload expire after 14 days unless evidence keeps them or you pin them.</div>
+        </div>
+        <div class="blk rel">
+          <div class="wk-title">Arrived in the last 8 weeks</div>
+          <div class="chart">
+            <div class="c"><i style="height:6%"></i></div><div class="c"><i style="height:44%"></i></div><div class="c"><i style="height:3%"></i></div><div class="c"><i style="height:1px;background:var(--border)"></i></div>
+            <div class="c"><i style="height:16%"></i></div><div class="c"><i style="height:52%"></i></div><div class="c hov"><i style="height:96%"></i></div><div class="c"><i style="height:29%"></i></div>
+          </div>
+          <div class="chart-x"><span>Oct 12</span><span>Oct 19</span><span>Oct 26</span><span>Nov 2</span><span>Nov 9</span><span>Nov 16</span><span>Nov 23</span><span>Nov 30</span></div>
+          <div class="tip" style="left:338px;top:4px">Week of Nov 23 · 390 MiB arrived · click to see the files</div>
+        </div>
+      </div>
+      <div class="f-cap">Oldest on the left, like any time axis, so the trend reads at a glance. But the figures only appear on hover (nothing to hover on a phone), clicking a 30 px column is fiddly, and arrived vs still kept would need a two-tone column that's hard to read at this size.</div>
+    </div>
+
+    <div class="frame">
+      <div class="f-label new"><span class="n">4</span>Near and at the Drive's limit; no Drive</div>
+      <div class="card" style="width:560px">
+        <div class="blk">
+          <div class="hd"><span class="t">Drive <span class="badge amber">92%</span></span><span class="v">46 GiB <span class="of">of 50 GiB</span></span></div>
+          <div class="bar thin"><i style="width:86.2%;background:var(--warning)"></i><i style="width:5.8%;background:var(--seg-trash)"></i></div>
+          <div class="foot"><span class="sub" style="margin:0">Files 43.1 GiB · Trash 2.9 GiB</span><span class="link">Open Trash ›</span></div>
+          <div class="note amber">Uploads stop at 50 GiB. Emptying Trash makes 2.9 GiB of room.</div>
+        </div>
+      </div>
+      <div class="card" style="width:560px">
+        <div class="blk">
+          <div class="hd"><span class="t">Drive <span class="badge red">Full</span></span><span class="v">52.1 GiB <span class="of">of 50 GiB</span></span></div>
+          <div class="bar thin"><i style="width:100%;background:var(--error)"></i></div>
+          <div class="foot"><span class="sub" style="margin:0">Files 50.4 GiB · Trash 1.7 GiB</span><span class="link">Open Trash ›</span></div>
+          <div class="note red">New uploads are refused until the Drive is under 50 GiB. Empty Trash or delete files to make room, or ask your administrator for a larger quota.</div>
+        </div>
+      </div>
+      <div class="hero" style="width:560px;margin:18px 0 0">
+        <div class="big" style="font-size:24px">1.4 GiB<small>kept in this account, each file once</small></div>
+        <div class="sub" style="margin-top:6px">Drive turned off on this server: no three-part bar and no Drive card, only the Everything else card.</div>
+      </div>
+      <div class="f-cap">The colours, thresholds and copy are today's (90% amber, at or over red). Only their place changes: they're in the Drive card, next to the Drive's own number.</div>
+    </div>
+
+    <div class="frame">
+      <div class="f-label new"><span class="n">5</span>Narrow window (≤ 600 px)</div>
+      <div class="phone">
+        <div class="pt">Storage</div>
+        <div class="hero" style="margin:0 4px 16px">
+          <div class="big" style="font-size:26px">13.4 GiB</div>
+          <div class="sub">kept in this account, each file once</div>
+          <div class="bar"><i style="width:82.1%;background:var(--seg-files)"></i><i style="width:7.4%;background:var(--seg-trash)"></i><i style="width:10.5%;background:var(--seg-other)"></i></div>
+          <div class="legend" style="flex-wrap:wrap;gap:4px 14px"><span><span class="dot" style="background:var(--seg-files)"></span>Drive 11 GiB</span><span><span class="dot" style="background:var(--seg-trash)"></span>Trash 1 GiB</span><span><span class="dot" style="background:var(--seg-other)"></span>Everything else 1.4 GiB</span></div>
+        </div>
+        <div class="card"><div class="blk">
+          <div class="hd"><span class="t">Drive</span><span class="v">12 GiB <span class="of">of 50 GiB</span></span></div>
+          <div class="bar thin"><i style="width:22%;background:var(--seg-files)"></i><i style="width:2%;background:var(--seg-trash)"></i></div>
+          <div class="sub">Files 11 GiB · Trash 1 GiB</div>
+          <div class="link" style="margin-top:8px">Open Trash ›</div>
+        </div></div>
+        <div class="card"><div class="blk">
+          <div class="hd"><span class="t">Everything else</span><span class="v">1.4 GiB</span></div>
+          <div class="sub">3,120 files · not limited · agent uploads expire after 14 days unless kept</div>
+        </div><div class="blk">
+          <div class="wk-title">Arrived in the last 8 weeks</div>
+          <div class="wk"><span>Nov 30</span><span class="track"><i style="width:30%"></i><b style="width:28%"></b></span><span class="n">112 MiB</span><span class="chev">›</span></div>
+          <div class="wk"><span>Nov 23</span><span class="track"><i style="width:100%"></i><b style="width:61%"></b></span><span class="n">238 MiB</span><span class="chev">›</span></div>
+          <div class="wk"><span>Nov 16</span><span class="track"><i style="width:54%"></i><b style="width:9%"></b></span><span class="n">36 MiB</span><span class="chev">›</span></div>
+          <div style="color:var(--text-3);font-size:13px;padding:7px 0 0;border-top:1px solid var(--border-subtle)">⋯ 5 more weeks</div>
+        </div></div>
+      </div>
+      <div class="f-cap" style="max-width:393px">On a narrow window a week row shows only what's still kept; "arrived" moves to the week's own page. Weeks after the third fold behind "5 more weeks".</div>
+    </div>
+  </div>
+
+  <!-- rules, files, decisions -->
+  <div class="row">
+    <div class="side">
+      <h3 class="t2">Rules</h3>
+      <table>
+        <tr><th style="width:36%">Case</th><th>What the page shows</th></tr>
+        <tr><td>Top number</td><td><code>drive/usage.totalBytes</code> (Drive + everything else, each file once). Before it arrives: "…"; if it can't be read: "Could not read this", as today.</td></tr>
+        <tr><td>Drive turned off on the server</td><td>The top number is everything else; no three-part bar, no Drive card.</td></tr>
+        <tr><td>Drive with no quota</td><td>"12 GiB", no bar in the card (the top bar still shows the split).</td></tr>
+        <tr><td>Drive ≥ 90% / full; server store nearly full</td><td>Today's badge, bar colour and note, inside the Drive card. The store warning stays a row under the Drive.</td></tr>
+        <tr><td>A week with nothing kept or arrived</td><td>Greyed "Nothing", can't be opened.</td></tr>
+        <tr><td>A week where everything expired</td><td>"0 B / 180 MiB": opens a list of expired files (what arrived and why it's gone).</td></tr>
+        <tr><td>Settings search "Stored files"</td><td>Lands on the top number (<code>PERSONAL_SETTINGS.storedFiles</code> renamed <code>storageTotal</code>; old anchor kept as an alias).</td></tr>
+        <tr><td>Old links <code>/settings/storage/projects|tasks/:id</code></td><td>Still open their file lists; nothing links to them now.</td></tr>
+      </table>
+      <h3 class="t2">Files it would touch</h3>
+      <table>
+        <tr><th style="width:44%">File</th><th>Change</th></tr>
+        <tr><td><code>web/src/pages/drive/StoragePage.tsx</code> + its test</td><td>Top number with the three-part bar; the Drive card; the Everything else card with the weeks inside it</td></tr>
+        <tr><td><code>web/src/index.css</code></td><td><code>.storage-total</code>, <code>.storage-week</code> rows with their bar</td></tr>
+        <tr><td><code>web/src/pages/settings/settingsIndex.ts</code></td><td>Stored files → the total's anchor</td></tr>
+        <tr><td><code>apiserver/src/files/files.service.ts</code>, <code>shared</code> type, a pg spec</td><td>Only with Q3 A: <code>weeks[].keptBytes</code> (same query, <code>expired_at IS NULL</code> summed apart)</td></tr>
+      </table>
+    </div>
+    <div class="side" style="width:1000px">
+      <h3 class="t2">Decisions for you</h3>
+      <div class="q"><h4>Q1 · The page's shape</h4>
+        <div><b>A · One total, then a Drive card and an Everything else card</b> <span class="rec">(recommended)</span> <span class="g">②: each byte appears once, the weeks sit in the card they count</span></div>
+        <div><b>B · Today's order, minus the duplicates</b> <span class="g">drop the "Stored files" card and move its file count onto "Everything else"; nothing else moves</span></div>
+      </div>
+      <div class="q"><h4>Q2 · How the weeks are drawn</h4>
+        <div><b>A · Rows with a bar</b> <span class="rec">(recommended)</span> <span class="g">② ④: figures always visible, each row easy to click and to read on a phone</span></div>
+        <div><b>B · Column chart</b> <span class="g">③: the trend reads best, the figures only on hover</span></div>
+        <div><b>C · No weeks</b> <span class="g">the page is just the total and two cards; a week's file list is no longer reachable</span></div>
+      </div>
+      <div class="q"><h4>Q3 · What a week's number means</h4>
+        <div><b>A · Still kept, with what arrived beside it</b> <span class="rec">(recommended)</span> <span class="g">one new server field; the rows then say what's taking space now and how much has already emptied itself</span></div>
+        <div><b>B · What arrived, labelled as such</b> <span class="g">no server change; the heading says "arrived, expired files included", so nobody tries to add the rows up to the total</span></div>
+      </div>
+      <div class="q"><h4>Q4 · Which clients</h4>
+        <div><b>A · Web first</b> <span class="rec">(recommended)</span> <span class="g">once it's approved, iOS, Mac and Android each get a board for their own Storage page (the project and task rankings are already gone from all four)</span></div>
+        <div><b>B · All four together</b> <span class="g">one native board next, then build all four at once</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
