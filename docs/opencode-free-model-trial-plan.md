@@ -1,6 +1,8 @@
 # OpenCode free models as a first-run trial — findings and plan
 
 Status: proposal, 2026-12-02. Nothing here is built. The decisions at the end are the owner's.
+Boards: `docs/mocks/free-model-trial/` (01 the one-tap card, 02 the OpenCode approval process). Draft approval
+request: `docs/opencode-free-model-approval-request.md`.
 
 ## The question
 
