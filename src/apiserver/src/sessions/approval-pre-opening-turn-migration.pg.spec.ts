@@ -172,6 +172,9 @@ async function approval(
   return { id: row.id, toolUseId };
 }
 
+/** The table migration 2011 dropped and 0258 still reads; the spec stands it up for the length of its run. */
+const LEGACY_TABLE = 'tool_call';
+
 /**
  * The engine's record of the call, as the table migration 2011 dropped held it; `finishedAt` null is a call that is
  * still running. 0258 reads that table, so the spec makes the columns it reads (legacyToolCallTable) and fills them.
@@ -184,14 +187,14 @@ async function toolCall(
   finishedAt: Date | null,
 ): Promise<void> {
   await sql.query(
-    `INSERT INTO "tool_call" ("session_id", "tool_use_id", "started_at", "finished_at") VALUES ($1, $2, $3, $4)`,
+    `INSERT INTO "${LEGACY_TABLE}" ("session_id", "tool_use_id", "started_at", "finished_at") VALUES ($1, $2, $3, $4)`,
     [sessionId, toolUseId, startedAt, finishedAt],
   );
 }
 
 /** The columns of the dropped `tool_call` table that 0258 reads; the spec drops it again when it is done. */
 async function legacyToolCallTable(sql: Client): Promise<void> {
-  await sql.query(`CREATE TABLE "tool_call" (
+  await sql.query(`CREATE TABLE "${LEGACY_TABLE}" (
     "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     "session_id" uuid NOT NULL REFERENCES "session"("id") ON DELETE CASCADE,
     "tool_use_id" text,
@@ -229,7 +232,7 @@ test('0258 settles the pre-0252 approvals nothing is asking any more, and only t
   const db = prismaClientFor(url);
   await legacyToolCallTable(sql);
   t.after(async () => {
-    await sql.query('DROP TABLE IF EXISTS "tool_call"').catch(() => undefined);
+    await sql.query(`DROP TABLE IF EXISTS "${LEGACY_TABLE}"`).catch(() => undefined);
     await db.$disconnect().catch(() => undefined);
     await sql.end().catch(() => undefined);
   });
