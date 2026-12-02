@@ -182,6 +182,7 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertEqual(DriveLogic.kindLine(png), "PNG · 1.2 MB")
         XCTAssertEqual(DriveLogic.systemImage(png), "photo")
         XCTAssertTrue(DriveLogic.thumbnailed(png))
+        XCTAssertFalse(DriveLogic.thumbnailed(png, size: 7 * 1024 * 1024))
         XCTAssertFalse(DriveLogic.thumbnailed(DriveEntry(id: "3", parentId: "r", kind: "FILE", name: "b.jpg",
                                                          sizeBytes: 6 * 1024 * 1024 + 1)))
         XCTAssertFalse(DriveLogic.thumbnailed(DriveEntry(id: "4", parentId: "r", kind: "FILE", name: "c.pdf", sizeBytes: 10)))

@@ -254,16 +254,17 @@ enum DriveWriterText {
     }
 }
 
-/// A row's icon: a blue folder, a picture's own thumbnail once it is read (given the `model` to read it with), or the
-/// file kind's symbol.
+/// A row's icon: a blue folder, a picture's own thumbnail once it is read (given the `model` to read it with; an
+/// earlier version's when the row draws that `version`), or the file kind's symbol.
 struct DriveEntryIcon: View {
     let entry: DriveEntry
     var size: CGFloat = 30
     var model: DriveModel?
+    var version: DriveModel.ThumbnailVersion?
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        if let image = model?.thumbnail(for: entry) {
+        if let image = model?.thumbnail(for: entry, version: version) {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
@@ -275,8 +276,8 @@ struct DriveEntryIcon: View {
                 .imageScale(.large)
                 .foregroundStyle(entry.isFolder ? Color.accentColor : .secondary)
                 .frame(width: size, height: size)
-                .task(id: "\(entry.id):\(entry.currentVersionId ?? "")") {
-                    await model?.loadThumbnail(entry, pixels: Int((size * scale).rounded(.up)))
+                .task(id: "\(entry.id):\(version?.id ?? entry.currentVersionId ?? "")") {
+                    await model?.loadThumbnail(entry, version: version, pixels: Int((size * scale).rounded(.up)))
                 }
         }
     }
@@ -1006,7 +1007,8 @@ private struct DriveVersionRow: View {
             Button("Download") { Task { await download() } }
         } label: {
             HStack(spacing: 12) {
-                DriveEntryIcon(entry: entry)
+                DriveEntryIcon(entry: entry, model: model,
+                               version: DriveModel.ThumbnailVersion(id: version.id, sizeBytes: version.sizeBytes))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.name).foregroundStyle(.primary)
                     Text(DriveLogic.versionLine(version, writer: model.writerName(version.writer)))
@@ -1482,7 +1484,13 @@ private struct DriveTrashGroupCard: View {
         let size = row.version ? DriveLogic.formatSize(group.version?.sizeBytes ?? 0)
             : (row.entry.isFile ? DriveLogic.formatSize(row.entry.sizeBytes) : "")
         return HStack(spacing: 12) {
-            DriveEntryIcon(entry: row.entry)
+            // Frame 11: an earlier version shows its own picture; a deleted file keeps its icon.
+            if row.version, let version = group.version {
+                DriveEntryIcon(entry: row.entry, model: model,
+                               version: DriveModel.ThumbnailVersion(id: version.id, sizeBytes: version.sizeBytes))
+            } else {
+                DriveEntryIcon(entry: row.entry)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.entry.name).foregroundStyle(.primary).lineLimit(1).truncationMode(.middle)
                 Text(line).font(.orbitListSubtitle).foregroundStyle(.secondary).multilineTextAlignment(.leading)

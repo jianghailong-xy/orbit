@@ -206,9 +206,10 @@ public enum DriveLogic {
     /// A row draws a picture's own thumbnail up to this size, as Android does; a bigger one keeps its icon.
     public static let thumbnailBytes = 6 * 1024 * 1024
 
-    /// Whether a row draws the file's own thumbnail instead of its icon (board frame 3).
-    public static func thumbnailed(_ entry: DriveEntry) -> Bool {
-        entry.isFile && pictures.contains(ext(entry.name)) && entry.sizeBytes <= thumbnailBytes
+    /// Whether a row draws the file's own thumbnail instead of its icon (board frames 3 and 11); `size` is an earlier
+    /// version's, when the row draws that version.
+    public static func thumbnailed(_ entry: DriveEntry, size: Int? = nil) -> Bool {
+        entry.isFile && pictures.contains(ext(entry.name)) && (size ?? entry.sizeBytes) <= thumbnailBytes
     }
 
     private static func ext(_ name: String) -> String {

@@ -335,19 +335,37 @@ final class DriveModel {
     }
 
     #if os(iOS)
-    /// Rows' picture thumbnails, by `<entry id>:<version id>` (board frame 3).
+    /// Rows' picture thumbnails, by `<entry id>:<version id>` (board frames 3 and 11).
     private(set) var thumbnails: [String: UIImage] = [:]
     /// The thumbnails read or being read, so a row scrolled back into view does not read its picture again.
     private var thumbnailsAsked: Set<String> = []
 
-    func thumbnail(for entry: DriveEntry) -> UIImage? { thumbnails[previewKey(entry)] }
+    /// An earlier version a row draws instead of the file's current one.
+    struct ThumbnailVersion {
+        let id: String
+        let sizeBytes: Int
+    }
+
+    private func thumbnailKey(_ entry: DriveEntry, _ version: ThumbnailVersion?) -> String {
+        version.map { "\(entry.id):\($0.id)" } ?? previewKey(entry)
+    }
+
+    func thumbnail(for entry: DriveEntry, version: ThumbnailVersion? = nil) -> UIImage? {
+        thumbnails[thumbnailKey(entry, version)]
+    }
 
     /// Reads a picture small enough to thumbnail and keeps it at `pixels` on its longer side; a failed read keeps
     /// the row's icon.
-    func loadThumbnail(_ entry: DriveEntry, pixels: Int) async {
-        let key = previewKey(entry)
-        guard DriveLogic.thumbnailed(entry), thumbnailsAsked.insert(key).inserted else { return }
-        guard let data = try? await api.driveContent(entry.id) else { return }
+    func loadThumbnail(_ entry: DriveEntry, version: ThumbnailVersion? = nil, pixels: Int) async {
+        let key = thumbnailKey(entry, version)
+        guard DriveLogic.thumbnailed(entry, size: version?.sizeBytes), thumbnailsAsked.insert(key).inserted else { return }
+        let read: Data?
+        if let version {
+            read = try? await api.driveContent(version.id, version: true)
+        } else {
+            read = try? await api.driveContent(entry.id)
+        }
+        guard let data = read else { return }
         let image = await Task.detached(priority: .utility) { () -> UIImage? in
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
