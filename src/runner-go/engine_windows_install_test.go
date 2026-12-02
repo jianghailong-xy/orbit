@@ -306,3 +306,39 @@ func TestDshNpmCLI(t *testing.T) {
 		t.Fatalf("an npm elsewhere was run on this node: %q", got)
 	}
 }
+
+// Orbit's ripgrep on Windows is the MSVC build's zip, pinned per architecture, and unpacks rg.exe and its licence
+// from the zip's one top directory, nothing else.
+func TestManagedRgWindowsBuild(t *testing.T) {
+	prior := managedRgOS
+	t.Cleanup(func() { managedRgOS = prior })
+	managedRgOS = "windows"
+	build := managedRgBuilds["windows/amd64"]
+	if build.target != "x86_64-pc-windows-msvc" || build.size != 1789611 ||
+		build.sha256 != "71b2fef860abe467217a538ff31de02f5258807c0129f771846f87bd029aafc5" {
+		t.Fatalf("Windows x64 ripgrep = %+v", build)
+	}
+	if got := build.url(); !strings.HasSuffix(got, "/15.2.0/ripgrep-15.2.0-x86_64-pc-windows-msvc.zip") {
+		t.Fatalf("url = %s", got)
+	}
+	if _, ok := managedRgBuilds["windows/arm64"]; !ok {
+		t.Fatal("no Windows arm64 ripgrep")
+	}
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "rg.zip")
+	root := build.name() + "/"
+	writeTestZip(t, archive, map[string]string{root + "rg.exe": "exe", root + "COPYING": "c", root + "README.md": "r"})
+	out := filepath.Join(dir, "out")
+	if err := unpackManagedRg(archive, build, out); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(out)
+	if len(entries) != 2 {
+		t.Fatalf("unpacked %d files, want rg.exe and COPYING", len(entries))
+	}
+	empty := filepath.Join(dir, "empty.zip")
+	writeTestZip(t, empty, map[string]string{root + "COPYING": "c"})
+	if err := unpackManagedRg(empty, build, filepath.Join(dir, "none")); err == nil {
+		t.Fatal("a zip without rg.exe was accepted")
+	}
+}
