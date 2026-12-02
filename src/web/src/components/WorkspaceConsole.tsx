@@ -32,6 +32,9 @@ export function WorkspaceConsole() {
     queryKey: ['runners'],
     queryFn: () => api<any[]>('/runners'),
     refetchInterval: 60_000,
+    // No stream event says a runner came online, and the poll skips hidden tabs: a tab back in front
+    // reads again, so a machine that woke meanwhile is not shown (and refused) as offline until a reload.
+    refetchOnWindowFocus: true,
   });
 
   // /workspaces/<workspace> names the workspace (its runner is derived below); /sessions/<id>

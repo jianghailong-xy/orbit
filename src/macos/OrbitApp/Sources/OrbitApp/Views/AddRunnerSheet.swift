@@ -8,6 +8,18 @@ import OrbitKit
 // `orbit register` prints there, looked up so its name and hostname show before it is approved or
 // denied from here (the web's /enroll page, the same three routes).
 
+extension View {
+    /// Hosts the approve sheet an `/enroll?code=…` link raises (`AppModel.openEnrollLink`), over whichever
+    /// shell is showing. Applied at the signed-in root, so a link that arrived before sign-in shows once
+    /// the owner is in.
+    func enrollSheet(_ model: AppModel) -> some View {
+        sheet(isPresented: Binding(get: { model.enrollCode != nil }, set: { if !$0 { model.enrollCode = nil } })) {
+            // A second link while the sheet is up starts the sheet over on its code.
+            AddRunnerSheet(enrollCode: model.enrollCode).id(model.enrollCode)
+        }
+    }
+}
+
 struct AddRunnerSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -30,16 +42,28 @@ struct AddRunnerSheet: View {
     /// Why the last lookup, approval or denial didn't go through (`APIClient.failureReason`).
     @State private var message: String?
 
+    /// The code an `/enroll?code=…` link carried (`AppModel.enrollCode`): the sheet is then that one
+    /// machine's approval — the web's /enroll page — and none of the ways to set up a new one.
+    private let enrollCode: String?
+
+    init(enrollCode: String? = nil) {
+        self.enrollCode = enrollCode
+        _code = State(initialValue: enrollCode ?? "")
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                commandSection
-                waitSection
+                if enrollCode == nil {
+                    agentSection
+                    commandSection
+                    waitSection
+                }
                 deviceSection
             }
             .formStyle(.grouped)
             .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface` behind the grouped form
-            .navigationTitle(RunnerPageCopy.RUNNER_ADD)
+            .navigationTitle(enrollCode == nil ? RunnerPageCopy.RUNNER_ADD : "Approve this machine")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -53,7 +77,10 @@ struct AddRunnerSheet: View {
         #if os(macOS)
         .frame(minWidth: 460, idealWidth: 500, minHeight: 560, idealHeight: 640)
         #endif
-        .task { await wait() }
+        .task {
+            // A link's code is whole already: read it at once, as typing the last character would.
+            if let enrollCode { lookUp(enrollCode) } else { await wait() }
+        }
         .onChange(of: code) { _, typed in
             // The whole code is in: read it, once — lookups are rate-limited per account.
             guard let complete = RunnerPageFormat.deviceCode(typed), complete != lookedUp else { return }
@@ -63,6 +90,29 @@ struct AddRunnerSheet: View {
 
     // MARK: sections
 
+    /// The agent already on the new machine does the setup: what to paste there, first (the web's Add a
+    /// machine page). Clear row, inset like the command section below, for the same corners.
+    private var agentSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(RunnerPageCopy.RUNNER_ASK_AGENT)
+                    .fontWeight(.semibold)
+                    .padding(.horizontal, 16)
+                Text(RunnerPageCopy.RUNNER_ASK_AGENT_HELP)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                AgentSetupPromptBox()
+                    .padding(.top, 4)
+            }
+            .padding(.top, 4)
+            .padding(.bottom, 10)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+        }
+    }
+
     /// What to run on the new machine, for the platform it is. The row is clear, but a list still
     /// clips it to its own rounded corners, which are larger than anything drawn in it: the lead
     /// stands in from the edge (flush, its first letter sat under the top corner and was cut), and
@@ -70,9 +120,16 @@ struct AddRunnerSheet: View {
     private var commandSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 16) {
-                Text(RunnerPageCopy.RUNNER_ADD_LEAD)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 16)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(RunnerPageCopy.RUNNER_RUN_YOURSELF)
+                        .fontWeight(.semibold)
+                    // The same small, secondary help as the agent section's above, so neither way in outweighs the other.
+                    Text(RunnerPageCopy.RUNNER_ADD_LEAD)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 16)
                 Picker(RunnerPageCopy.RUNNER_ADD, selection: $platform) {
                     ForEach(RunnerPageFormat.Platform.allCases) { platform in
                         Text(platform.label).tag(platform)
@@ -154,9 +211,11 @@ struct AddRunnerSheet: View {
                     .foregroundStyle(RunnerInk.red)
             }
         } header: {
-            RunnerSectionHeader(RunnerPageCopy.RUNNER_NO_BROWSER)
+            if enrollCode == nil { RunnerSectionHeader(RunnerPageCopy.RUNNER_NO_BROWSER) }
         } footer: {
-            Text(runnerStyledText(RunnerPageCopy.RUNNER_DEVICE_CODE_FOOTER, code: ["orbit register"]))
+            if enrollCode == nil {
+                Text(runnerStyledText(RunnerPageCopy.RUNNER_DEVICE_CODE_FOOTER, code: ["orbit register"]))
+            }
         }
     }
 
@@ -361,5 +420,51 @@ private struct RunnerCommandButton: ViewModifier {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(Color.white.opacity(0.14), in: Capsule())
+    }
+}
+
+/// The sentence for the agent already on that computer (docs/mocks/add-runner-with-agent): it installs Orbit,
+/// registers in the background and brings the person the approval. Copy, or Share to the computer from a
+/// phone. A new account's welcome card's first step, and Add a machine's first section.
+struct AgentSetupPromptBox: View {
+    @Environment(AppModel.self) private var model
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(prompt)
+                .font(.orbitLabel)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button(action: copyPrompt) {
+                    Label(copied ? "Copied" : WelcomeCopy.WELCOME_COPY_PROMPT,
+                          systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.borderedProminent)
+                SwiftUI.ShareLink(item: prompt) {
+                    Label(RunnerPageCopy.RUNNER_SHARE, systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.bordered)
+            }
+            .controlSize(.small)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var prompt: String {
+        WelcomeCopy.welcomeAgentPrompt(origin: model.baseURL.map(RunnerPageFormat.origin) ?? "")
+    }
+
+    private func copyPrompt() {
+        PlatformPasteboard.copyString(prompt)
+        PlatformHaptics.success()
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            copied = false
+        }
     }
 }

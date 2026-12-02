@@ -13,8 +13,19 @@ public enum WelcomeCopy {
         "Orbit gives a coding agent a computer and a task, and keeps the conversation and its results here — on the web and on your phone."
 
     public static let WELCOME_COMPUTER = "A computer to work on"
-    public static let WELCOME_COMPUTER_OWN = "Connect the computer you want the agent to work on. Run this there:"
-    public static let WELCOME_WAITING_CONNECT = "Waiting for it to connect… this page moves on by itself."
+    // Step 1's two ways in (docs/mocks/add-runner-with-agent, welcome-card): the agent on that computer first, the
+    // command under it.
+    public static let WELCOME_COMPUTER_OWN =
+        "Connect the computer you want the agent to work on. If Claude Code, Codex, or Kimi is on it, paste this there and it does the setup:"
+    /// The sentence to paste into that computer's agent; `origin` is the server's, as the install command's.
+    public static func welcomeAgentPrompt(origin: String) -> String {
+        "Add this machine to my Orbit at \(origin). Follow \(origin)/runner-setup.md and tell me when it needs my approval."
+    }
+    public static let WELCOME_COPY_PROMPT = "Copy prompt"
+    public static let WELCOME_RUN_YOURSELF = "Or run this there yourself:"
+    public static let WELCOME_WAITING_CONNECT =
+        "Waiting for it to connect… approve it in the browser tab that opens, and this page moves on by itself."
+    public static let WELCOME_NO_BROWSER = "No browser on that machine? Enter its code"
     public static let WELCOME_HAVING_TROUBLE = "Having trouble?"
 
     public static let WELCOME_MODEL = "A model to think with"

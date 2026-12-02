@@ -61,6 +61,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
 import { TasksService } from './tasks.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -201,15 +202,13 @@ suite('a project task is decided against the standard it declares, or its own', 
       },
     });
     const cited = `toolu_${label}`;
-    await db.toolCall.create({
-      data: {
+    await seedToolCalls(db, {
         sessionId: runSessionId,
         name: 'Bash',
         toolUseId: cited,
         input: { command: 'npm --prefix src/apiserver test', description: label },
         isError: false,
-      },
-    });
+      });
     return { id: created.id, key: uuidToBase62(created.id), runSessionId, cited };
   }
 

@@ -18,6 +18,7 @@ import {
   sessionStateWord,
   isSessionWorking,
 } from './sessionState';
+import { waitingNoticeFor } from './runnerSlots';
 
 describe('sessionRunStateOf', () => {
   it('treats runState as authoritative without letting lifecycle membership change the outcome', () => {
@@ -294,6 +295,15 @@ describe('sessionIsStarting', () => {
   // a permanent lie in place of a five-second one.
   it('treats an absent field as "keep the old two-state behaviour"', () => {
     expect(sessionIsStarting({ runState: 'RUNNING' })).toBe(false);
+  });
+
+  // An unreachable runner's turn is running on its machine; the server just cannot hear it.
+  it('is not said of a session whose runner is unreachable, and still is of a reachable one', () => {
+    const unheard = { runState: 'RUNNING', engineStartedAt: null };
+    expect(sessionIsStarting({ ...unheard, runnerUnreachable: true })).toBe(false);
+    expect(waitingNoticeFor({ ...unheard, runnerUnreachable: true })).toBeNull();
+    expect(sessionIsStarting({ ...unheard, runnerUnreachable: false })).toBe(true);
+    expect(waitingNoticeFor({ ...unheard, runnerUnreachable: false })?.kind).toBe('starting');
   });
 
   // Starting is a refinement of RUNNING, not a state of its own: a queued session has no engine

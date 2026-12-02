@@ -263,3 +263,23 @@ func TestStartupBeatLine(t *testing.T) {
 		t.Fatalf("line = %q\nwant   %q", got, want)
 	}
 }
+
+// The startup work that spawns engine CLIs of its own waits for the first probe: a managed runner's first heartbeat
+// waits for the probe, and a CLI starting beside it is what made the probe take 10 s on a Cloud runner (2026-11-28).
+// The region check is not among them: it is a network check, and Claude's auth probe must wait for its verdict.
+func TestRunLoopHoldsStartupCLIWorkUntilTheProbeAnswers(t *testing.T) {
+	src, err := os.ReadFile("runloop.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(src)
+	for what, want := range map[string]string{
+		"the slash registry":         "\t\tawaitFirstEngineProbe(loopCtx, firstProbe)\n\t\t// Publish the disk scan first",
+		"the model catalog":          "\t\tawaitFirstEngineProbe(loopCtx, firstProbe)\n\t\trefreshModelCatalog()",
+		"the runtime default models": "\t\tawaitFirstEngineProbe(loopCtx, firstProbe)\n\t\trefreshRuntimeDefaults()",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("%s does not wait for the first engine probe before its first spawn", what)
+		}
+	}
+}

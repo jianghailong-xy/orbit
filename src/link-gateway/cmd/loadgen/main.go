@@ -56,6 +56,10 @@ type options struct {
 	// session's beats on which its worktree snapshot moved.
 	volatile      bool
 	volatileEdits float64
+	// processFacts sends a new connection's first beat by digest when Welcome says the gateway keeps the facts for the
+	// process (process_facts), as runner-go does (link_work.go), so that a reconnect exercises the gateways' fact
+	// lookup; and takes a want_facts as the gateway asking, not as an error.
+	processFacts bool
 	// liveRate is the live deltas a second across the fleet, on the sessions somebody watches (live.go); 0 sends none.
 	liveRate float64
 	// shard is -shard, i/n: this process plays the fleet's runners k with k mod n = i. Empty, it plays all of them.
@@ -131,6 +135,7 @@ func run(args []string) int {
 	fs.DurationVar(&o.renewBefore, "renew-before", 5*time.Minute, "a connection is replaced this long before its link token expires (linkRenewBefore)")
 	fs.BoolVar(&o.spreadRenewals, "spread-renewals", true, "renew each runner's first connection at a random point of its token's life, as a fleet that has run for a while does")
 	fs.BoolVar(&o.volatile, "volatile", false, "move the reports that move in production at the runner's own rates: plan usage, directory probes, running sessions' worktrees, engine checks (volatile.go)")
+	fs.BoolVar(&o.processFacts, "process-facts", false, "send a new connection's first beat by digest when Welcome says process_facts, as runner-go does, and take want_facts as a request rather than an error")
 	fs.Float64Var(&o.volatileEdits, "volatile-edits", 0.5, "with -volatile, the share of a running session's beats on which its worktree snapshot moved")
 	fs.Float64Var(&o.liveRate, "live-rate", 0, "live reply deltas per second across the fleet, shared by the running sessions somebody watches (live.go); 0 sends none")
 	fs.StringVar(&o.shard, "shard", "", "i/n: play shard i of n, the fleet's runners whose place k in it (among the first -runners) has k mod n = i; "+
@@ -488,7 +493,7 @@ func (g *loadgen) run(ctx context.Context) (*summary, int) {
 			RampRate: o.rampRate, Duration: o.duration.String(), Settle: o.settle.String(), FlushMin: o.flushMin.String(), FlushMax: o.flushMax.String(),
 			MaxBatch: o.maxBatch, RenewBefore: o.renewBefore.String(), SpreadRenewals: o.spreadRenewals, API: o.api,
 			LinkURL: o.linkURL, Connect: o.connect, Seed: o.seed, EventCycle: cycle, BoundaryEvent: "tool_result",
-			Volatile: o.volatile, VolatileEdits: o.volatileEdits, LiveRate: o.liveRate,
+			Volatile: o.volatile, VolatileEdits: o.volatileEdits, LiveRate: o.liveRate, ProcessFacts: o.processFacts,
 		},
 		StartedAt: started.UTC().Format(time.RFC3339Nano), EndedAt: ended.UTC().Format(time.RFC3339Nano),
 		RampSeconds: round1(rampSeconds), EverConnected: everConnected,
@@ -569,6 +574,8 @@ type summaryConfig struct {
 	VolatileEdits  float64  `json:"volatileEdits"`
 	// LiveRate is -live-rate; left out at 0, as every live figure is, so a run without it writes what it wrote before.
 	LiveRate float64 `json:"liveRate,omitempty"`
+	// ProcessFacts is -process-facts; left out when off, so a run without it writes what it wrote before.
+	ProcessFacts bool `json:"processFacts,omitempty"`
 	// Shard is -shard's, and Sources -source's: left out without them, so a run without them writes what it wrote before.
 	Shard   *shardSummary `json:"shard,omitempty"`
 	Sources []string      `json:"sources,omitempty"`

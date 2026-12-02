@@ -1250,6 +1250,10 @@ export const restoreSession = (sessionId: string) =>
 export const purgeSession = (sessionId: string) =>
   api(`/sessions/${sessionId}/purge`, { method: 'DELETE' });
 
+/** Empty Trash: permanently delete every session one workspace's Trash lists (irreversible). */
+export const emptySessionTrash = (workspaceId: string) =>
+  api<{ purged: number }>(`/sessions/trash?workspaceId=${encodeURIComponent(workspaceId)}`, { method: 'DELETE' });
+
 // ── Session folders (docs/session-folders-move-design.md §3) ──
 
 /** A folder the owner files sessions in. It belongs to one workspace, a session is in at most one,
@@ -2192,6 +2196,8 @@ export interface SessionDetail {
    *  `scheduleRunId` names the run. Optional, because an older server does not send them. */
   runSource?: string | null;
   scheduleRunId?: string | null;
+  /** The folder of its workspace it is filed in; null (or absent, from an older server) for none. */
+  folderId?: string | null;
   /** On an account pool: the member its last claim dispatched on (null before the first). */
   poolMemberProviderId?: string | null;
   /** On a shared pool: the key its last claim chose (null before the first, or when none could run). */

@@ -1,0 +1,207 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Drive quota per account</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef0f3;font-family:-apple-system,Inter,'Noto Sans SC',sans-serif;color:#1f2329}
+.board{width:2360px;padding:48px;background:#eef0f3}
+h1{font-size:34px;margin:0 0 6px}
+.sub{color:#646a73;font-size:17px;margin-bottom:32px;line-height:1.5}
+.row{display:flex;gap:32px;align-items:flex-start;margin-bottom:32px}
+.frame{background:#fff;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:22px 24px 26px}
+.ftitle{font-size:15px;font-weight:600;color:#3370ff;margin-bottom:14px;letter-spacing:.2px}
+.ftitle.today{color:#8f959e}
+.cap{font-size:14px;color:#646a73;margin-top:12px;line-height:1.5}
+img.shot{display:block;border:1px solid #e5e6eb;border-radius:8px}
+/* in-frame: the admin users page */
+.p-tabs{display:flex;gap:28px;border-bottom:1px solid #e5e6eb;font-size:15px;margin-bottom:18px}
+.p-tabs span{padding:0 4px 10px}
+.p-tabs .on{color:#3370ff;border-bottom:2px solid #3370ff}
+.p-h{font-size:22px;font-weight:700;margin:0}
+.p-meta{color:#8f959e;font-size:13px;margin:4px 0 16px}
+table.p{border-collapse:collapse;width:100%;font-size:14px}
+table.p th{font-weight:400;color:#8f959e;text-align:left;padding:8px 10px;border-bottom:1px solid #e5e6eb}
+table.p td{padding:11px 10px;border-bottom:1px solid #e5e6eb;vertical-align:middle}
+.p-av{width:32px;height:32px;border-radius:50%;background:#c9cdd4;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:14px;vertical-align:middle;margin-right:10px}
+.p-name{display:inline-block;vertical-align:middle;line-height:1.3}
+.p-name small{display:block;color:#8f959e;font-size:12.5px}
+.p-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#34c759;margin-right:6px}
+.p-quiet{color:#8f959e}
+.p-kebab{color:#646a73;font-size:18px;text-align:right}
+.p-badge{display:inline-block;font-size:11.5px;padding:1px 6px;border-radius:4px;margin-left:6px;vertical-align:1px}
+.p-badge.gold{background:#fff7e6;color:#d48806}
+.p-badge.gray{background:#f2f3f5;color:#646a73}
+.p-badge.red{background:#fff1f0;color:#e5484d}
+.q{min-width:150px}
+.q .nums{font-size:13px;white-space:nowrap}
+.q .nums b{font-weight:500}
+.q .nums .of{color:#8f959e}
+.q .bar{height:4px;background:#f2f3f5;border-radius:2px;margin-top:5px;width:130px;overflow:hidden}
+.q .bar i{display:block;height:100%;background:#3370ff;border-radius:2px}
+.q.full .nums b{color:#e5484d}.q.full .bar i{background:#e5484d}
+.q.none .nums{color:#8f959e}
+.new{outline:2px dashed #3370ff;outline-offset:3px;border-radius:6px}
+.p-menu{position:absolute;background:#fff;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.14);padding:6px 0;font-size:14px;width:200px}
+.p-menu div{padding:8px 16px}
+.p-menu .sep{height:1px;background:#e5e6eb;padding:0;margin:5px 0}
+.p-menu .danger{color:#e5484d}
+.p-menu .hl{background:#eef3ff;color:#3370ff;font-weight:500}
+/* dialog */
+.dlg{width:460px;background:#fff;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.18);padding:22px 24px;font-size:14px}
+.dlg h3{margin:0 0 4px;font-size:17px}
+.dlg .who{color:#8f959e;font-size:13px;margin-bottom:16px}
+.dlg .use{background:#f7f8fa;border-radius:8px;padding:10px 12px;margin-bottom:16px;font-size:13px;color:#4e5969;line-height:1.5}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:8px 0}
+.radio{width:16px;height:16px;border-radius:50%;border:1.5px solid #c9cdd4;flex:none;margin-top:2px}
+.radio.on{border:5px solid #3370ff}
+.opt .t{font-weight:500}.opt .d{color:#8f959e;font-size:12.5px;margin-top:2px}
+.inp{display:inline-flex;gap:6px;margin-top:6px}
+.inp span{border:1px solid #3370ff;border-radius:6px;padding:5px 10px;min-width:70px}
+.inp span.u{border-color:#c9cdd4;min-width:64px}
+.warn{background:#fff7e6;color:#ad6800;border-radius:8px;padding:9px 12px;font-size:12.5px;margin-top:10px;line-height:1.5}
+.btns{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.btn{border:1px solid #c9cdd4;border-radius:6px;padding:6px 14px}
+.btn.pri{background:#3370ff;border-color:#3370ff;color:#fff}
+/* account side */
+.toast{display:flex;gap:10px;background:#fff;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.14);padding:12px 16px;font-size:14px;width:520px;line-height:1.45}
+.toast .x{color:#e5484d;font-weight:700}
+.stor{width:520px;border:1px solid #e5e6eb;border-radius:10px;padding:14px 16px;font-size:14px}
+.stor .big{font-size:20px;font-weight:600}.stor .big span{font-size:14px;color:#8f959e;font-weight:400}
+.stor .bar{height:6px;background:#f2f3f5;border-radius:3px;margin:10px 0 8px;overflow:hidden}
+.stor .bar i{display:block;height:100%;background:#e5484d;width:100%}
+.term{background:#1f2329;color:#e5e6eb;font-family:'JetBrains Mono',monospace;font-size:13px;border-radius:8px;padding:12px 14px;width:520px;line-height:1.6}
+.term .e{color:#ff7875}
+/* notes */
+.notes{font-size:15px;line-height:1.55}
+.notes h2{font-size:19px;margin:0 0 12px}
+table.r{border-collapse:collapse;width:100%;font-size:14px}
+table.r td,table.r th{border-bottom:1px solid #e5e6eb;padding:8px 10px;text-align:left;vertical-align:top}
+table.r th{color:#646a73;font-weight:500;background:#f7f8fa}
+code{font-family:'JetBrains Mono',monospace;font-size:12.5px;background:#f2f3f5;padding:1px 5px;border-radius:4px}
+.dec{border-left:4px solid #ff8800;background:#fffaf2;border-radius:6px;padding:12px 16px;margin-bottom:14px}
+.dec b.k{color:#d46b08}
+.rec{color:#00a870;font-weight:600}
+.mark{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#3370ff;color:#fff;font-size:13px;font-weight:700;align-items:center;justify-content:center;margin-right:6px;vertical-align:1px}
+</style></head>
+<body><div class="board">
+<h1>Drive quota per account — design board</h1>
+<div class="sub">An administrator sets each account's Drive limit on Admin → Users; accounts without one get the instance default (<code>ORBIT_DRIVE_QUOTA_BYTES</code>, 50 GiB on prod).
+The quota now limits <b>Drive only</b>: attachments (<code>file_upload</code>, conversation pictures) are no longer limited. Waiting for your OK on the frames and on D1–D2 before any code.</div>
+
+<div class="row">
+  <div class="frame" style="width:760px">
+    <div class="ftitle today">① TODAY — Admin → Users, row menu (built, admin-users-redesign/05)</div>
+    <img class="shot" src="../admin-users-redesign/05-built-menu.png" width="710">
+    <div class="cap">No storage figure per account, no limit to set. One instance-wide number applies to everyone, and it limits attachments, not Drive.</div>
+  </div>
+
+  <div class="frame" style="width:1472px;position:relative">
+    <div class="ftitle">② PROPOSAL — a Drive column, and “Drive quota…” in the row menu</div>
+    <div class="p-tabs"><span class="on">Users</span><span>Sign-in</span></div>
+    <p class="p-h">Users</p>
+    <div class="p-meta">9 accounts · 2 administrators · 1 disabled</div>
+    <table class="p">
+      <tr><th>User</th><th>Sign-in</th><th>Status</th><th class="new" style="color:#3370ff">Drive</th><th>Last active</th><th>Created</th><th></th></tr>
+      <tr><td><span class="p-av">B</span><span class="p-name">Baseline Reviewer<span class="p-badge gold">Admin</span><small>reviewer@example.test</small></span></td><td>Password</td><td><span class="p-dot"></span>Active</td>
+        <td class="q"><div class="nums"><b>12.4 GiB</b> <span class="of">of 50 GiB</span></div><div class="bar"><i style="width:25%"></i></div></td><td>40m ago</td><td>May 2, 2026</td><td class="p-kebab">⋮</td></tr>
+      <tr><td><span class="p-av">M</span><span class="p-name">Mira<small>mira@example.test</small></span></td><td>Google</td><td><span class="p-dot"></span>Active</td>
+        <td class="q"><div class="nums"><b>380 GiB</b> <span class="of">of 1 TiB</span><span class="p-badge gray">Custom</span></div><div class="bar"><i style="width:37%"></i></div></td><td>2h ago</td><td>Sep 3, 2026</td><td class="p-kebab">⋮</td></tr>
+      <tr><td><span class="p-av">D</span><span class="p-name">Dev<small>dev@example.test</small></span></td><td>Password · Google</td><td><span class="p-dot"></span>Active</td>
+        <td class="q full"><div class="nums"><b>52.1 GiB</b> <span class="of">of 50 GiB</span><span class="p-badge red">Full</span></div><div class="bar"><i style="width:100%"></i></div></td><td>2h 30m ago</td><td>Aug 29, 2026</td><td class="p-kebab" style="color:#3370ff">⋮</td></tr>
+      <tr><td><span class="p-av">L</span><span class="p-name">Lin<small>lin@orbit.local</small></span></td><td>Password</td><td><span class="p-dot"></span>Active</td>
+        <td class="q none"><div class="nums">0 B <span class="of">of 50 GiB</span></div><div class="bar"><i style="width:0"></i></div></td><td>7d ago</td><td>Jun 21, 2026</td><td class="p-kebab">⋮</td></tr>
+      <tr><td><span class="p-av">O</span><span class="p-name">Ops Lead<span class="p-badge gold">Admin</span><small>ops-lead@example.test</small></span></td><td>Password</td><td><span class="p-dot"></span>Active</td>
+        <td class="q"><div class="nums"><b>3.2 TiB</b> <span class="of">· No limit</span><span class="p-badge gray">Custom</span></div></td><td>1d 3h ago</td><td>Jun 3, 2026</td><td class="p-kebab">⋮</td></tr>
+    </table>
+    <div class="p-menu" style="right:40px;top:378px">
+      <div>Reset password</div><div>Access tokens</div><div class="hl"><span class="mark">1</span>Drive quota…</div><div>Make admin</div>
+      <div class="sep"></div><div class="danger">Disable</div><div class="danger">Delete</div>
+    </div>
+    <div class="cap" style="margin-right:240px">Drive = what the account's Drive keeps: current files, older versions and Trash (D2). The bar turns red with a <b>Full</b> tag at or past the limit. <b>Custom</b> marks an account with its own limit. Phones: the Drive figure is the row's second line under the status; the menu item is the same.</div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="frame" style="width:560px">
+    <div class="ftitle"><span class="mark">1</span>“Drive quota…” dialog</div>
+    <div class="dlg">
+      <h3>Drive quota</h3>
+      <div class="who">Mira · mira@example.test</div>
+      <div class="use">Uses <b>380 GiB</b> of Drive: files, their older versions and Trash.</div>
+      <div class="opt"><span class="radio"></span><div><div class="t">Instance default · 50 GiB</div><div class="d">Follows ORBIT_DRIVE_QUOTA_BYTES, and any later change to it.</div></div></div>
+      <div class="opt"><span class="radio on"></span><div><div class="t">Custom</div><div class="inp"><span>1</span><span class="u">TiB ▾</span></div></div></div>
+      <div class="opt"><span class="radio"></span><div><div class="t">No limit</div></div></div>
+      <div class="btns"><span class="btn">Cancel</span><span class="btn pri">Save</span></div>
+    </div>
+    <div class="cap">Units GiB / TiB, the same on the column, so 50 GiB reads back as 50 GiB (the app's <code>formatSize</code> is decimal: it would say 54 GB). Saving applies at once; no confirmation card.</div>
+  </div>
+
+  <div class="frame" style="width:560px">
+    <div class="ftitle"><span class="mark">2</span>Lowering it below what the account keeps</div>
+    <div class="dlg">
+      <h3>Drive quota</h3>
+      <div class="who">Dev · dev@example.test</div>
+      <div class="use">Uses <b>52.1 GiB</b> of Drive: files, their older versions and Trash.</div>
+      <div class="opt"><span class="radio"></span><div><div class="t">Instance default · 50 GiB</div></div></div>
+      <div class="opt"><span class="radio on"></span><div><div class="t">Custom</div><div class="inp"><span>20</span><span class="u">GiB ▾</span></div>
+        <div class="warn">Dev already keeps 52.1 GiB. Nothing is deleted; new Drive writes are refused until they are under 20 GiB.</div></div></div>
+      <div class="opt"><span class="radio"></span><div><div class="t">No limit</div></div></div>
+      <div class="btns"><span class="btn">Cancel</span><span class="btn pri">Save</span></div>
+    </div>
+  </div>
+
+  <div class="frame" style="width:1112px">
+    <div class="ftitle">③ What the account sees when its Drive is full</div>
+    <div style="display:flex;gap:24px;flex-wrap:wrap">
+      <div><div class="cap" style="margin:0 0 8px"><b>Web upload</b> — refused before any bytes are sent</div>
+        <div class="toast"><span class="x">!</span><div><b>Drive is full</b><br>52.1 GiB of 50 GiB in use, so “dataset.tar” (3.4 GiB) was not uploaded. Empty Trash or delete files to make room, or ask your administrator for a larger quota.</div></div></div>
+      <div><div class="cap" style="margin:0 0 8px"><b>Files → Storage</b></div>
+        <div class="stor"><div class="big">52.1 GiB <span>of 50 GiB · Full</span></div><div class="bar"><i></i></div><div class="p-quiet" style="font-size:13px">Files 41.0 GiB · Older versions 6.3 GiB · Trash 4.8 GiB</div></div></div>
+      <div><div class="cap" style="margin:0 0 8px"><b>Mounted drive on a runner</b> (agents, <code>cp</code>, editors)</div>
+        <div class="term">$ cp model.bin /drive/models/<br><span class="e">cp: error writing '/drive/models/model.bin': No space left on device</span><br>$ df -h /drive<br>Filesystem  Size  Used Avail Use%<br>orbit-drive  50G   53G     0 100%</div></div>
+      <div><div class="cap" style="margin:0 0 8px"><b>Attachments</b> — never refused by the quota any more</div>
+        <div class="term">file_upload report.html  → ok (Drive full does not matter)</div></div>
+    </div>
+    <div class="cap">The mount already turns <code>DRIVE_STORAGE_FULL</code> into <code>ENOSPC</code> (<code>drivefs/fs.go:319</code>); its <code>df</code> starts showing the quota as Size and Drive usage as Used.</div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="frame notes" style="width:1130px">
+    <h2>Rules</h2>
+    <table class="r">
+      <tr><th style="width:34%">Case</th><th>Behaviour</th></tr>
+      <tr><td>Account's limit</td><td>Its own (Custom or No limit) if set; otherwise <code>ORBIT_DRIVE_QUOTA_BYTES</code>; neither set → no limit (self-hosted default unchanged).</td></tr>
+      <tr><td>What counts</td><td>Drive's share as Files → Storage reports it: each content once across current files, older versions, Trash and in-flight uploads (D2).</td></tr>
+      <tr><td>Refused at the limit</td><td>Anything that adds bytes: web upload start, runner staging chunks, mount commits that grow a file. Answer <code>507 DRIVE_STORAGE_FULL</code> with used/quota.</td></tr>
+      <tr><td>Always allowed</td><td>Reads, renames, moves, deletes, Trash, restore from Trash (already counted), writes of content the account already keeps (no new bytes).</td></tr>
+      <tr><td>Race at the limit</td><td>Checked without a lock, like today's attachment check: parallel writes may pass it by what they carry; it bounds use, it doesn't count the last byte.</td></tr>
+      <tr><td>Attachments</td><td>No quota at all; <code>assertWithinQuota</code> and <code>FILE_QUOTA_EXCEEDED</code> go. The shared store cap (10 TiB, 80% warning) is unchanged.</td></tr>
+      <tr><td>Who may set it</td><td>Admins only (<code>AdminRoleGuard</code>), including on their own account. Every change logged with who/old/new.</td></tr>
+    </table>
+    <h2 style="margin-top:22px">Files it would touch</h2>
+    <div style="font-size:14px;line-height:1.7">
+      <code>apiserver/prisma</code> migration: <code>user.drive_quota_bytes</code> bigint null + <code>drive_quota_unlimited</code> bool ·
+      <code>users/admin.controller.ts</code> <code>PATCH users/:id/drive-quota</code>, list returns usage + limit ·
+      <code>drive/drive-uploads.service.ts</code>, <code>runner-drive.controller.ts</code> (stagings, chunks, commit, batch) check ·
+      <code>files/files.service.ts</code> drop the attachment check; <code>StorageUsage.quotaBytes</code> → Drive's limit ·
+      <code>drive.service.ts</code> <code>usage()</code> (mount <code>df</code>) ·
+      <code>web/pages/AdminUsersPage.tsx</code> column + dialog · <code>web</code> Drive upload error + Storage strip ·
+      <code>docs/configuration.md</code>, <code>docs/api-reference.md</code>, <code>.env.example</code> · Android/iOS: show the new 507 message where Drive uploads exist.
+    </div>
+  </div>
+
+  <div class="frame notes" style="width:1102px">
+    <h2>Waiting for you</h2>
+    <div class="dec"><b class="k">D1 · What the upgrade does on prod.</b> Today prod's 50 GiB limits attachments only. After this ships it would start limiting every account's Drive — a limit switching on with an upgrade.<br>
+      <b>A.</b> Keep the name: the 50 GiB you set becomes the Drive default the moment it deploys. Before deploying I list every account over 50 GiB of Drive and you decide (raise theirs right after the deploy, e.g. ricober.33@gmail.com → 1 TiB; if they are over 50 GiB they are refused Drive writes for those few minutes).<br>
+      <b>B.</b> New name <code>ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES</code>, unset after the upgrade → no Drive limit until you set it; the old name is ignored.<br>
+      <span class="rec">Recommended: A</span> — you set 50 GiB on 11-27 as a per-account limit, and the pre-deploy list tells you who would be cut off before it happens.</div>
+    <div class="dec"><b class="k">D2 · What counts toward it.</b><br>
+      <b>A.</b> Everything Drive keeps: current files + older versions + Trash (what Storage shows; what actually costs disk).<br>
+      <b>B.</b> Current files only (what the mount's <code>df</code> shows today); versions and Trash are free.<br>
+      <span class="rec">Recommended: A</span> — B lets an account grow without bound through versions and Trash; with A, Empty Trash is the obvious way to make room.</div>
+    <h2 style="margin-top:18px">Rollout</h2>
+    <div style="font-size:14px;line-height:1.7">1 server + migration + admin API → 2 Drive checks + attachment check removed → 3 web dialog, column, errors → 4 clients' 507 message → 5 deploy, then set ricober.33@gmail.com to 1 TiB in the new dialog (with D1-A: right after the deploy, before anything else).</div>
+  </div>
+</div>
+</div></body></html>

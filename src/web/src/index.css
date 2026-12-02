@@ -3296,6 +3296,52 @@ button.toast--pill:focus-visible {
 /* Search row. Shaped like the field it opens instead of a bare magnifier, so it reads as
    "search" without a tooltip, and full-width so it's a real target on touch — the one place
    ⌘K can't be pressed. Sits under New session and stays quiet: same column, lower priority. */
+/* Rows picked with Shift/⌘-click (docs/mocks/session-multi-select-trash): the bar in the search field's place,
+   and the picked rows tinted as the open one is. */
+.session-picked-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 34px;
+  margin: 0 0 8px;
+  padding: 0 4px 0 10px;
+  border-radius: 8px;
+  background: var(--brand-tint);
+  color: var(--text-1);
+  font-size: 14px;
+}
+.session-picked-count {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.session-picked-bar .orbit-button {
+  flex: none;
+}
+/* Trash's own line: what it holds, and Empty Trash… */
+.session-trash-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  margin: -2px 4px 6px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.session-trash-empty {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--error);
+  font: inherit;
+  cursor: pointer;
+}
+.session-trash-empty:hover {
+  text-decoration: underline;
+}
 .session-search {
   display: flex;
   align-items: center;
@@ -5600,6 +5646,21 @@ button.toast--pill:focus-visible {
   background: var(--brand-tint-hover);
   --session-menu-surface: var(--brand-tint-hover);
 }
+/* A picked row (Shift/⌘-click) keeps its tint under the pointer and the focus the click gave it. */
+.session-row.picked {
+  background: var(--brand-tint);
+  --session-menu-surface: var(--brand-tint);
+}
+.session-row.picked:hover,
+.session-row.picked:focus-visible {
+  background: var(--brand-tint-hover);
+  --session-menu-surface: var(--brand-tint-hover);
+}
+/* While rows are picked, the tint says which: the open conversation's row is not one unless it is picked. */
+.session-col-list.picking .session-row.active:not(.picked):not(:hover) {
+  background: transparent;
+  --session-menu-surface: var(--bg-base);
+}
 /* Trash rows are managed, not opened — no pointer affordance. */
 .session-row.no-open {
   cursor: default;
@@ -7417,28 +7478,114 @@ button.toast--pill:focus-visible {
   border-color: var(--success-solid);
 }
 
-/* live status bar: waiting (blue) ↔ connected (green) */
-.runner-status {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 20px;
-  padding: 16px 18px;
+.runner-copy.primary {
+  color: #fff;
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.runner-copy.primary:hover {
+  color: #fff;
+  opacity: 0.9;
+}
+.runner-copy.primary.copied {
+  background: var(--success-solid);
+  border-color: var(--success-solid);
+}
+
+/* the two ways in: the agent's prompt (first, brand-edged) and today's command, either one, with an "or" between */
+.runner-way {
+  padding: 16px 16px 14px;
+  border: 1px solid var(--border);
   border-radius: 10px;
 }
-.runner-status.waiting {
-  background: rgba(51, 112, 255, 0.07);
-  border: 1px solid rgba(51, 112, 255, 0.18);
+.runner-ways-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+  font-size: 12.5px;
+  color: var(--text-3);
 }
-.runner-status.connected {
-  background: rgba(46, 161, 33, 0.09);
-  border: 1px solid rgba(46, 161, 33, 0.22);
+.runner-ways-or::before,
+.runner-ways-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border-subtle);
 }
-.runner-spinner {
+.runner-way-agent {
+  border-color: rgba(51, 112, 255, 0.35);
+  background: rgba(51, 112, 255, 0.03);
+}
+.runner-way-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.runner-way-spark {
+  color: var(--brand);
+}
+.runner-way-help {
+  margin: 4px 0 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.runner-way .runner-os.orbit-segmented {
+  margin-bottom: 10px;
+}
+.runner-prompt {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 10px 11px 14px;
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.runner-prompt-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* the four steps that replace the waiting bar */
+.runner-steps {
+  margin-top: 18px;
+  padding: 4px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+}
+.runner-step {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
+}
+.runner-step + .runner-step {
+  border-top: 1px solid var(--border-subtle);
+}
+.runner-step-dot {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 22px;
   height: 22px;
+  margin-top: 1px;
   border-radius: 50%;
+  border: 1.5px solid var(--border);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.runner-step.waiting .runner-step-dot {
   border: 2.5px solid rgba(51, 112, 255, 0.22);
   border-top-color: var(--brand);
   animation: runner-spin 0.7s linear infinite;
@@ -7448,37 +7595,145 @@ button.toast--pill:focus-visible {
     transform: rotate(360deg);
   }
 }
-.runner-status-icon {
-  display: flex;
-  flex: none;
-  font-size: 24px;
-  color: var(--success-solid);
+.runner-step.current .runner-step-dot {
+  border-color: var(--brand);
+  color: var(--brand);
 }
-.runner-status-text {
+.runner-step.done .runner-step-dot {
+  border-color: var(--success-solid);
+  background: var(--success-solid);
+  color: #fff;
+}
+.runner-step.warn .runner-step-dot {
+  border-color: var(--warning);
+  background: var(--warning);
+  color: #fff;
+}
+.runner-step-body {
   flex: 1;
   min-width: 0;
 }
-.runner-status-title {
+.runner-step-title {
   font-size: 14px;
   font-weight: 600;
   color: var(--text-1);
 }
-.runner-status.connected .runner-status-title {
-  color: var(--success-solid);
+.runner-step.later .runner-step-title {
+  font-weight: 500;
+  color: var(--text-3);
 }
-.runner-status-sub {
+.runner-step-sub {
   margin-top: 2px;
   font-size: 13px;
   color: var(--text-2);
 }
-.runner-help-link {
+.runner-step-aside {
   flex: none;
+  align-self: center;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.runner-link {
+  padding: 0;
+  margin-top: 6px;
+  font: inherit;
   font-size: 13px;
   color: var(--brand);
+  background: none;
+  border: none;
   cursor: pointer;
 }
-.runner-help-link:hover {
+.runner-link:hover {
   text-decoration: underline;
+}
+.runner-code-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 9px;
+}
+.runner-code-row .runner-code-input {
+  flex: 0 0 200px;
+  width: 200px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.04em;
+}
+.runner-code-note {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.runner-code-note.error {
+  color: var(--error);
+}
+.runner-request {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-raised);
+}
+.runner-request .enroll-facts {
+  margin: 8px 0 0;
+}
+.runner-request-conflict {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--warning);
+}
+.runner-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.runner-request-warning {
+  flex: 1 1 200px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.runner-engines {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 5px 24px;
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.runner-engines > div {
+  display: contents;
+}
+.runner-engines dt {
+  color: var(--text-1);
+}
+.runner-engines dd {
+  margin: 0;
+  color: var(--text-2);
+}
+.runner-engines dd.ok {
+  color: var(--success-solid);
+}
+.runner-done-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.runner-trouble-entry {
+  margin-top: 10px;
+}
+.runner-trouble {
+  margin-top: 10px;
+}
+.runner-trouble .runner-prompt {
+  margin-top: 8px;
+}
+.runner-trouble.warn {
+  padding: 12px 14px;
+  border: 1px solid rgba(222, 120, 2, 0.22);
+  border-radius: 8px;
+  background: rgba(222, 120, 2, 0.07);
+}
+.runner-trouble.warn .runner-prompt {
+  background: var(--bg-raised);
 }
 .runner-done-btn {
   flex: none;
@@ -8158,6 +8413,8 @@ button.toast--pill:focus-visible {
 .composer-chip--task,
 .composer-chip--drive,
 .composer-chip--session,
+.composer-chip--workspace,
+.composer-chip--machine,
 .composer-chip--project {
   background: color-mix(in srgb, var(--brand) 10%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 38%, transparent);
@@ -8323,6 +8580,29 @@ button.toast--pill:focus-visible {
 .composer-ref-mark--square {
   border-radius: 2px;
 }
+/* A workspace's folder and a machine's screen: green when up, red when down. */
+.composer-ref-icon {
+  width: 13px;
+  height: 13px;
+  margin-left: -2px;
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.4;
+}
+.composer-ref-icon.is-ok {
+  stroke: var(--success-solid);
+}
+.composer-ref-icon.is-fail {
+  stroke: var(--error-solid);
+}
+.composer-ref-group {
+  padding: 8px 10px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
 .composer-ref-mark.is-run {
   background: var(--brand);
   opacity: 1;
@@ -8374,6 +8654,9 @@ button.toast--pill:focus-visible {
 }
 .composer-ref-state.is-run {
   color: var(--brand);
+}
+.composer-ref-state.is-ok {
+  color: var(--success);
 }
 .composer-ref-state.is-fail {
   color: var(--error);
@@ -9543,8 +9826,10 @@ button.chat-jump-start:hover {
   font-size: 12px;
   color: var(--text-2);
 }
+/* A step smaller than "Running" and nearly flat, as on the board (docs/mocks/queued-run-now, frame 2). */
 .chat-over-limit {
-  padding: 2px 6px;
+  padding: 1px 6px;
+  font-size: 11px;
   border: 1px solid var(--warning-border);
   border-radius: 5px;
   background: var(--warning-bg);
@@ -11073,21 +11358,55 @@ button.chat-jump-start:hover {
   margin-top: 0;
 }
 
-/* A clone's progress in the waiting card (docs/mocks/clone-progress-wait-card ②): git's percentage between
-   the title and where it runs, on the bar the conversation's first line uses, drawn wider here. */
+/* A clone's progress in the waiting card (docs/mocks/clone-progress-wait-card ②): under the title and where it
+   runs, the stage on the left and git's percentage on the right, over a bar as wide as both. One width at most,
+   and narrower on a phone. */
 .chat-clone-meter {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
+  flex-direction: column;
+  gap: 6px;
+  width: 280px;
+  max-width: 100%;
+  margin-top: 6px;
+  font-size: 12px;
   color: var(--text-2);
 }
-.chat-clone-meter .msc-clone-bar {
-  width: 220px;
+.chat-clone-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
 }
-.chat-clone-meter .msc-clone-pct {
-  min-width: 34px;
-  text-align: left;
+/* span.: outranks .chat-slot-wait span:first-child, which bolds a waiting note's first words. */
+.chat-clone-labels span.chat-clone-stage {
+  color: var(--text-2);
+  font-weight: 400;
+}
+.chat-clone-meter .msc-clone-bar {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+}
+.chat-clone-meter .msc-clone-bar i {
+  border-radius: 3px;
+}
+/* No percentage yet: a segment slides across instead of a fill. */
+.chat-clone-meter .chat-clone-bar-moving i {
+  position: absolute;
+  top: 0;
+  width: 30%;
+  animation: chat-clone-slide 1.4s ease-in-out infinite;
+}
+@keyframes chat-clone-slide {
+  from { left: -30%; }
+  to { left: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-clone-meter .chat-clone-bar-moving i {
+    animation: none;
+    left: 35%;
+  }
 }
 .chat-queued-desc.chat-clone-desc {
   max-width: 480px;
@@ -13892,6 +14211,48 @@ button.chat-jump-start:hover {
 }
 .start-card-dialog .orbit-overlay-title:empty {
   display: none;
+}
+/* From 1200px the start dialog is wide and two columns (docs/mocks/start-review-graph-left, board 02):
+   the card's head, then the project's name and who asked across the top, the plan's graph on the left
+   and the coordinator's words, the criteria and how it runs on the right, each column scrolling on
+   its own, and the presses at the right under them. The graph's column is 680px: wide enough for it
+   to keep the fit the start-card-web-width board ruled (0.7x or more, else the plan by level) and to
+   draw larger than that. Keep the breakpoint identical to START_REVIEW_WIDE_QUERY. */
+@media (min-width: 1200px) {
+  .orbit-dialog-viewport:has(> .start-card-dialog) {
+    --start-review-width: min(1320px, calc(100vw - 48px));
+    padding: 24px 0;
+  }
+  .start-card-dialog { display: flex; flex-direction: column; height: min(820px, calc(100dvh - 48px)); }
+  .start-card-dialog > .orbit-overlay-body { display: flex; flex: 1; min-height: 0; }
+  .start-card-dialog .start-card { display: flex; flex-direction: column; width: 100%; min-height: 0; }
+  .start-card-dialog .start-card > .approval-body {
+    flex: 1; min-height: 0; max-height: none;
+    display: grid; grid-template-columns: minmax(0, 680px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+    padding: 0; overflow: hidden;
+  }
+  .start-card-dialog .start-card-head {
+    grid-column: 1 / -1; grid-row: 1; padding: 10px 14px 12px; border-bottom: 1px solid var(--border-subtle);
+  }
+  .start-card-dialog .start-card-side,
+  .start-card-dialog .start-card-main {
+    grid-row: 2; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 14px 12px;
+  }
+  .start-card-dialog .start-card-side {
+    grid-column: 1; border-right: 1px solid var(--border-subtle); display: flex; flex-direction: column;
+  }
+  /* A plan too big to draw whole (StartPlanGraph's `is-explorable`) is drawn to pan and zoom: its canvas
+     fills the column's height rather than the page strip's fixed one, with View tasks under it. */
+  .start-card-dialog .start-card-side > .start-card-plan { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .start-card-dialog .start-card-plan > .start-card-link { align-self: flex-start; }
+  .start-card-dialog .start-card-graph.is-explorable { display: flex; flex-direction: column; flex: 1; min-height: 320px; }
+  .start-card-dialog .start-card-graph.is-explorable > .pdg-canvas { flex: 1; height: auto !important; }
+  .start-card-dialog .start-card-main { grid-column: 2; }
+  .start-card-dialog .start-card-side > .start-card-section:first-child,
+  .start-card-dialog .start-card-main > :first-child { margin-top: 14px; }
+  .start-card-dialog .start-card > .approval-body > .settlement-card-error { grid-column: 1 / -1; grid-row: 3; margin: 8px 14px; }
+  .start-card-dialog .start-card-bar .card-actions { justify-content: flex-end; }
+  .start-card-dialog .start-card-caption { text-align: right; }
 }
 /* The plan as the project page's task graph (`StartPlanGraph`), drawn only while it fits. */
 .start-card-graph {
@@ -22080,13 +22441,12 @@ button.chat-jump-start:hover {
 .np-card.open .np-chev {
   color: var(--brand-strong);
 }
-/* One line for the two things a switch changes: which model, and whose money. */
+/* One line for the two things a switch changes: which model, and whose money. It flows as one
+   sentence: a flex row squeezed each part into its own wrapping column on a phone. */
 .np-summary {
   margin-top: 14px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
   font-size: 12px;
+  line-height: 1.5;
   color: var(--text-3);
 }
 .np-summary b {
@@ -22094,11 +22454,13 @@ button.chat-jump-start:hover {
   font-weight: 600;
 }
 .np-summary .np-dot {
+  margin: 0 8px;
   color: var(--text-4);
 }
 .np-summary a {
   color: var(--brand);
   text-decoration: none;
+  white-space: nowrap;
 }
 .np-summary a:hover {
   color: var(--brand-strong);
@@ -22106,6 +22468,10 @@ button.chat-jump-start:hover {
 /* The draft moved off what its workspace last ran on (board new-session-usable-default ② ③). */
 .np-summary.np-fallback {
   color: var(--warning);
+}
+/* A machine's name in a sentence never breaks at its hyphens (windows-t4-walk). */
+.np-machine {
+  white-space: nowrap;
 }
 /* Nothing on the machine runs the draft (board ④): the way out, under the reason. */
 .np-cant-run {
@@ -25348,11 +25714,95 @@ div.landing-jobs-open {
   color: var(--text-3);
   text-align: center;
 }
+/* An account's Drive against its quota (docs/mocks/drive-account-quota): the figures over a thin bar, red once full. */
+.admin-users-drive {
+  display: grid;
+  gap: 5px;
+}
+.admin-users-drive-nums {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.admin-users-drive-used {
+  color: var(--text-1);
+  font-weight: 500;
+}
+.admin-users-drive-of {
+  color: var(--text-3);
+  margin-right: 2px;
+}
+.admin-users-drive-bar {
+  display: block;
+  width: 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fill-muted);
+  overflow: hidden;
+}
+.admin-users-drive-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--brand);
+}
+.admin-users-drive-full .admin-users-drive-used {
+  color: var(--error);
+}
+.admin-users-drive-full .admin-users-drive-bar > span {
+  background: var(--error);
+}
+/* Where the Drive column gives way, the account's Drive is a line under its email instead. */
+.admin-users-drive-inline {
+  display: none;
+  margin-top: 4px;
+}
+/* The Drive quota dialog: who, what their Drive keeps, the three choices, and the size beside Custom. */
+.admin-drive-quota-who {
+  color: var(--text-3);
+  font-size: 13px;
+}
+.admin-drive-quota-use {
+  align-self: stretch;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: 13px;
+}
+.admin-drive-quota .admin-signin-policy {
+  align-self: stretch;
+}
+.admin-drive-quota-size {
+  display: flex;
+  gap: 6px;
+  margin: -4px 0 0 26px;
+}
+.admin-drive-quota-warning {
+  align-self: stretch;
+  padding: 8px 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: 6px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 12.5px;
+}
 /* Each step is the width the columns still shown need at most (a 280px account, its widest text in
-   every other column, Enable or View as beside the menu), with some to spare. */
-@container admin-users (max-width: 929px) {
+   every other column, Enable or View as beside the menu), with some to spare. Created gives way first,
+   then Drive (to a line under the account), then Sign-in, Status and Last active. */
+@container admin-users (max-width: 1099px) {
   .admin-users-table .admin-users-col-created {
     display: none;
+  }
+}
+@container admin-users (max-width: 929px) {
+  .admin-users-table .admin-users-col-drive {
+    display: none;
+  }
+  .admin-users-drive-inline {
+    display: block;
   }
 }
 @container admin-users (max-width: 819px) {
@@ -30761,6 +31211,16 @@ button.agent-progress-agent:hover {
 .wk-chat-choice .m { font-size: 12px; color: var(--text-3); }
 .wk-chat-body { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
 .wk-chat-empty { margin: 34px 16px; text-align: center; font-size: 13.5px; line-height: 1.7; color: var(--text-2); }
+/* A Drive chat's Orbit Cloud frames (board drive-chat 02): the state, the server's reason, the one action that helps. */
+.wk-chat-cloud .h { font-weight: 600; color: var(--text-1); }
+.wk-chat-cloud .p { margin-top: 4px; font-size: 12.5px; color: var(--text-3); }
+.wk-chat-cloud-link { margin-top: 10px; padding: 0; border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--brand); cursor: pointer; }
+.wk-chat-cloud-link:hover { text-decoration: underline; }
+.wk-chat-cloud-btn { margin-top: 12px; height: 32px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--brand); color: var(--on-brand, #fff);
+                     font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.wk-chat-asleep { margin: 0 4px 8px; font-size: 12px; color: var(--text-3); }
+.wk-chat-waking { flex: none; margin: 8px 14px 0; text-align: center; font-size: 12.5px; color: var(--text-3); }
+.wk-chat-waking .h { color: var(--text-2); }
 /* A new Drive chat's examples under its empty state (board drive-chat 01 ②): a press fills the box and sends nothing. */
 .wk-chat-examples { margin: 14px 0 0; padding-left: 18px; text-align: left; font-size: 12.5px; color: var(--text-2); }
 .wk-chat-examples li { margin: 4px 0; }
@@ -31550,6 +32010,43 @@ td > .routing-report-tier + .model-routing-flag {
   color: var(--text-1);
   font-weight: 600;
 }
+/* Under a GIT_IDENTITY_MISSING line: the name and email to save to that repository's .git/config. */
+.mck-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 520px;
+  margin: 2px 0 10px 20px;
+}
+.mck-identity-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 12px;
+}
+.mck-identity-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.mck-identity-label {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.mck-identity-note {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.mck-identity-error {
+  color: var(--error);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.mck-identity-actions {
+  display: flex;
+}
 .mck-link {
   padding: 0;
   border: 0;
@@ -31672,10 +32169,25 @@ td > .routing-report-tier + .model-routing-flag {
 .mck-drawer-actions > .mck-btn {
   padding: 6px 12px;
 }
-.mck-drawer-actions-more {
+.mck-drawer-actions-row {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
+}
+.mck-drawer-actions-row > .mck-btn {
+  padding: 6px 12px;
+}
+.mck-drawer-actions-row > .mck-btn:first-child {
+  flex: 1;
+  min-width: 0;
+}
+/* Board main-checkout-more-menu ②1: a bordered square beside Discard (or Commit), not a bare glyph on its own row. */
+.mck-drawer-actions-row > .mck-btn-more {
+  width: 34px;
+  padding: 6px 0;
+  border-color: var(--border);
+  background: var(--bg-raised);
+  color: var(--text-2);
 }
 .wt-iso-body p {
   margin: 0 0 10px;

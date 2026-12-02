@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main checkout: the More menu under Commit and Discard</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #e9e9ee; }
+.board { width: 1760px; padding: 44px 48px 56px; background: #f4f4f7; color: #16161a;
+  font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; -webkit-font-smoothing: antialiased; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -.01em; margin: 0 0 10px; }
+.lede { color: #4a4a54; font-size: 15.5px; max-width: 1500px; margin: 0 0 26px; }
+code { font: 12.5px "JetBrains Mono", monospace; background: #e3e3ea; border-radius: 4px; padding: 1px 5px; }
+.section { display: flex; align-items: baseline; gap: 14px; margin: 34px 0 16px; padding-top: 18px; border-top: 1px solid #dcdce3; }
+.section.first { border-top: 0; padding-top: 0; margin-top: 0; }
+.sec { flex: none; font-size: 15px; font-weight: 700; border-radius: 999px; padding: 3px 14px; }
+.sec.now { background: #ffe0dc; color: #8f1d13; }
+.sec.after { background: #d9e6ff; color: #14428f; }
+.sec.edge { background: #e2f3e4; color: #1d5e2a; }
+.sec.ask { background: #fff0c2; color: #6b4a00; }
+.sec-sub { color: #5a5a64; font-size: 14.5px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; align-items: start; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; align-items: start; }
+.tile { min-width: 0; margin: 0; background: #fff; border-radius: 16px; padding: 18px 20px 16px; box-shadow: 0 0 0 1px rgba(0,0,0,.05), 0 2px 8px rgba(0,0,0,.04); }
+.tile-title { font-size: 16px; font-weight: 650; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+.num { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: #e5372b; color: #fff;
+  font-size: 12.5px; font-weight: 700; align-items: center; justify-content: center; flex: none; }
+.notes { list-style: none; margin: 12px 0 0; padding: 0; font-size: 14px; line-height: 1.6; color: #34343c; }
+.notes li { display: flex; gap: 10px; margin: 6px 0; }
+.notes li .num { margin-top: 1px; width: 20px; height: 20px; font-size: 11.5px; }
+.cmp { width: 100%; border-collapse: collapse; font-size: 14px; }
+.cmp th, .cmp td { text-align: left; vertical-align: top; padding: 9px 10px; border-top: 1px solid #ececf1; line-height: 1.55; }
+.cmp th { border-top: 0; color: #6a6a74; font-size: 13px; font-weight: 600; }
+.cmp td:first-child { width: 230px; font-weight: 600; }
+
+/* ---- product surface: tokens and .mck-* rules from src/web/src/index.css ---- */
+.ui { --bg-raised:#fff; --bg-hover:#f5f6f7; --bg-sunken:#f7f8fa; --border:#dee0e3; --border-subtle:#eceef1;
+  --text-1:#1f2329; --text-2:#646a73; --text-3:#8f959e; --brand:#3370ff; --error:#cf3b35; --error-bg:#fdeceb;
+  --menu-bg:#fff; --menu-shadow: 0 6px 24px rgba(0,0,0,.12), 0 0 0 1px rgba(0,0,0,.06); --page:#fff;
+  font: 13px/1.45 Inter, "Noto Sans SC", sans-serif; color: var(--text-1);
+  background: var(--page); border: 1px solid #e3e4e8; border-radius: 12px; position: relative;
+  height: 430px; overflow: hidden; display: flex; }
+.ui.dark { --bg-raised:#2b2b2e; --bg-hover:#343437; --bg-sunken:#232326; --border:#424246; --border-subtle:#38383c;
+  --text-1:#e6e7ea; --text-2:#a6a9b0; --text-3:#7c8088; --brand:#4c82ff; --error:#f0645c; --error-bg:#3a2523;
+  --menu-bg:#2b2b2e; --menu-shadow: 0 6px 24px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.08); --page:#1e1e20;
+  border-color: #333; }
+.col { width: 300px; flex: none; border-right: 1px solid var(--border-subtle); padding: 10px 14px 12px; display: flex; flex-direction: column; }
+.diffpane { flex: 1; background: var(--bg-sunken); }
+.choose { font-size: 12px; color: var(--text-2); margin-bottom: 6px; display: flex; gap: 6px; align-items: center; }
+.frow { display: flex; align-items: center; gap: 8px; padding: 4px 2px; font: 12px "JetBrains Mono", monospace; color: var(--text-1); }
+.cb { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--border); flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.cb.on { background: var(--brand); border-color: var(--brand); }
+.cb.on::after { content: ""; width: 7px; height: 4px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px,-1px); }
+.cb.mixed { background: var(--brand); border-color: var(--brand); }
+.cb.mixed::after { content: ""; width: 7px; height: 2px; background: #fff; }
+.st { margin-left: auto; font-size: 11px; color: var(--text-3); }
+.sp { flex: 1; }
+.ign { border-top: 1px solid var(--border-subtle); padding-top: 8px; margin-top: 8px; color: var(--text-3); font-size: 12px; line-height: 1.5; }
+.foot { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.btn { padding: 4px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-raised); color: var(--text-1);
+  font: 13px Inter, sans-serif; text-align: center; white-space: nowrap; }
+.foot > .btn, .row > .btn { padding: 6px 12px; }
+.btn.pri { border-color: var(--brand); background: var(--brand); color: #fff; }
+.btn.dan { color: var(--error); }
+.btn.dis { opacity: .5; }
+.btn.bare { border-color: transparent; background: none; color: var(--text-3); align-self: flex-start; }
+.row { display: flex; gap: 8px; align-items: stretch; }
+.row > .grow { flex: 1; }
+.more { width: 34px; padding: 6px 0 !important; color: var(--text-2); font-size: 15px; line-height: 17px; letter-spacing: 1px; }
+.more.open { background: var(--bg-hover); }
+.menu { position: absolute; background: var(--menu-bg); border-radius: 8px; box-shadow: var(--menu-shadow); padding: 4px; z-index: 5; }
+.mi { padding: 6px 10px; border-radius: 5px; display: flex; gap: 10px; align-items: flex-start; }
+.mi.hl { background: var(--bg-hover); }
+.mi .t { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.mi .l { color: var(--text-1); }
+.mi .h { color: var(--text-3); font-size: 12px; line-height: 1.45; }
+.mi.dis .l { opacity: .45; }
+.mi .arr { color: var(--text-3); font-size: 11px; margin-top: 2px; }
+.mi code, .mi .br { font: 12px "JetBrains Mono", monospace; color: var(--text-3); background: none; padding: 0; }
+.sep { height: 1px; background: var(--border-subtle); margin: 4px 2px; }
+.tip { position: absolute; background: #1f2329; color: #fff; font-size: 12px; padding: 4px 8px; border-radius: 6px; z-index: 6; white-space: nowrap; }
+.mark { position: absolute; z-index: 9; }
+.ring { position: absolute; border: 2px solid #e5372b; border-radius: 8px; z-index: 8; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="board">
+<h1>Main checkout: the <code>⋯</code> under Commit and Discard</h1>
+<p class="lede">The owner chose option B: the <code>⋯</code> becomes a bordered button on the same row as Discard. Its menu gathers what is not Commit or Discard:
+<b>Move to a worktree</b> (now a submenu, no longer its own button) and, under a divider, <b>Save all to a rescue branch and clean</b>.
+Every frame shows 3 uncommitted files with 2 chosen, so you can see which actions follow the selection and which act on the whole checkout.</p>
+
+<!-- ============ TODAY ============ -->
+<div class="section first"><span class="sec now">① Today</span><span class="sec-sub"><code>MainCheckoutDrawer.tsx:459-484</code>: a borderless grey <code>⋯</code> with one item in it</span></div>
+<div class="grid3">
+  <figure class="tile">
+    <div class="tile-title"><span class="num">1</span>No other sessions to move to: a stray <code>⋯</code></div>
+    <div class="ui" id="t1"></div>
+    <ul class="notes">
+      <li><span class="num">1</span><span>It has no border and is grey, and it sits alone at the left edge under two full-width buttons. It reads as leftover text or a loading indicator, not as something to click.</span></li>
+    </ul>
+  </figure>
+  <figure class="tile">
+    <div class="tile-title"><span class="num">2</span>Its menu holds a single item</div>
+    <div class="ui" id="t2"></div>
+    <ul class="notes">
+      <li><span class="num">2</span><span>One click to reach one action. That action saves and cleans <b>all 3</b> files, not the 2 chosen above, but nothing on screen says so.</span></li>
+    </ul>
+  </figure>
+  <figure class="tile">
+    <div class="tile-title"><span class="num">3</span>With other sessions: Move ▾ and a bare <code>⋯</code></div>
+    <div class="ui" id="t3"></div>
+    <ul class="notes">
+      <li><span class="num">3</span><span>“Move to a worktree ▾” comes and goes with the target list, so this row changes shape between sessions.</span></li>
+    </ul>
+  </figure>
+</div>
+
+<!-- ============ PROPOSAL ============ -->
+<div class="section"><span class="sec after">② Proposal (B)</span><span class="sec-sub">Commit stays alone on row 1; Discard and a square <code>⋯</code> share row 2; the menu opens upwards, aligned to the button's right edge</span></div>
+<div class="grid3">
+  <figure class="tile">
+    <div class="tile-title"><span class="num">1</span>Closed, with the pointer on <code>⋯</code></div>
+    <div class="ui" id="p1"></div>
+    <ul class="notes">
+      <li><span class="num">1</span><span>The <code>⋯</code> has Discard's height and border and is 34px wide. It uses <code>--text-2</code> (not <code>--text-3</code>), and its tooltip says “More actions”, the same as its aria-label today.</span></li>
+    </ul>
+  </figure>
+  <figure class="tile">
+    <div class="tile-title"><span class="num">2</span>Open</div>
+    <div class="ui" id="p2"></div>
+    <ul class="notes">
+      <li><span class="num">2</span><span>Actions on the <b>chosen</b> files come first, and their label carries the count: “Move 2 files to a worktree ▸”.</span></li>
+      <li><span class="num">3</span><span>Below the divider are <b>whole-checkout</b> actions, which say “all” and the total count: “Save all 3 files to a rescue branch and clean”. The hint text is unchanged.</span></li>
+    </ul>
+  </figure>
+  <figure class="tile">
+    <div class="tile-title"><span class="num">4</span>Move ▸ opens its level</div>
+    <div class="ui" id="p3"></div>
+    <ul class="notes">
+      <li><span class="num">4</span><span>The level is today's target list, moved as it is: the session it was opened from comes first, and busy sessions are visible but can't be chosen, with the same hints. It uses <code>Menu</code>'s existing <code>children</code> support, so no new primitive is needed.</span></li>
+    </ul>
+  </figure>
+</div>
+
+<!-- ============ EDGE CASES ============ -->
+<div class="section"><span class="sec edge">③ Edge cases</span><span class="sec-sub">The <code>⋯</code> always trails the last button, so it never ends up alone on a row</span></div>
+<div class="grid3">
+  <figure class="tile">
+    <div class="tile-title"><span class="num">1</span>Nothing chosen</div>
+    <div class="ui" id="e1"></div>
+    <ul class="notes">
+      <li><span class="num">1</span><span>Commit and Discard are disabled, but <code>⋯</code> stays enabled because Rescue doesn't depend on the selection. Move is disabled with the hint “Choose files first”. Today the whole Move button disappears in this state instead.</span></li>
+    </ul>
+  </figure>
+  <figure class="tile">
+    <div class="tile-title"><span class="num">2</span>No other session to move to</div>
+    <div class="ui" id="e2"></div>
+    <ul class="notes">
+      <li><span class="num">2</span><span>Move stays in the menu, disabled, with the hint “No other session in this workspace”. The menu keeps the same shape everywhere, and the hint tells people the action exists. <b>Open question A.</b></span></li>
+    </ul>
+  </figure>
+  <figure class="tile">
+    <div class="tile-title"><span class="num">3</span>Discard not supported on this host</div>
+    <div class="ui" id="e3"></div>
+    <ul class="notes">
+      <li><span class="num">3</span><span>With no Discard, <code>⋯</code> moves up beside Commit. It is never left alone at the left or the right of a row.</span></li>
+    </ul>
+  </figure>
+  <figure class="tile">
+    <div class="tile-title"><span class="num">4</span>Committing</div>
+    <div class="ui" id="e4"></div>
+    <ul class="notes">
+      <li><span class="num">4</span><span>While an action is running, every button, including <code>⋯</code>, is disabled. Today Move and Rescue are already disabled while busy; this only disables the trigger too, so the menu can't open onto dead items.</span></li>
+    </ul>
+  </figure>
+  <figure class="tile">
+    <div class="tile-title"><span class="num">5</span>Dark theme, open</div>
+    <div class="ui dark" id="e5"></div>
+    <ul class="notes">
+      <li><span class="num">5</span><span>Same tokens as the rest of the drawer. The bordered <code>⋯</code> stays visible against the dark column; today's borderless one is hard to see here.</span></li>
+    </ul>
+  </figure>
+  <figure class="tile">
+    <div class="tile-title">Rules</div>
+    <table class="cmp">
+      <tr><th>State</th><th>⋯ button</th></tr>
+      <tr><td>Files chosen, idle</td><td>Enabled; Move and Rescue enabled</td></tr>
+      <tr><td>Nothing chosen</td><td>Enabled; Move disabled (“Choose files first”)</td></tr>
+      <tr><td>No targets</td><td>Enabled; Move disabled (“No other session…”)</td></tr>
+      <tr><td>Busy (any action running)</td><td>Disabled</td></tr>
+      <tr><td>No Discard</td><td>Sits beside Commit</td></tr>
+      <tr><td>Actions unsupported</td><td>Whole foot hidden, as today</td></tr>
+    </table>
+  </figure>
+</div>
+
+<div class="section"><span class="sec ask">④ For you to decide</span><span class="sec-sub">and what it would change</span></div>
+<div class="grid2">
+  <figure class="tile">
+    <div class="tile-title">Open questions</div>
+    <table class="cmp">
+      <tr><th></th><th>Default I'd build</th><th>Alternative</th></tr>
+      <tr><td>A. Move when there is nowhere to move to</td><td>Show it disabled with a hint (③2)</td><td>Hide it; the menu then holds only Rescue, as it does today</td></tr>
+      <tr><td>B. Rescue's label</td><td>“Save all 3 files to a rescue branch and clean”</td><td>Keep today's “Save to a rescue branch and clean”, without the count</td></tr>
+      <tr><td>C. Native clients</td><td>Web only in this change</td><td>Make the same change in the macOS and Android drawers (<code>MainCheckoutCopy.swift</code>, <code>MainCheckout.kt</code>)</td></tr>
+    </table>
+  </figure>
+  <figure class="tile">
+    <div class="tile-title">Files it would touch</div>
+    <table class="cmp">
+      <tr><td><code>MainCheckoutDrawer.tsx</code></td><td>Discard and <code>⋯</code> on one row; the Move button becomes a submenu item; separator; disable the trigger while busy</td></tr>
+      <tr><td><code>index.css</code></td><td>Bordered <code>.mck-btn-more</code>, 34px wide, <code>--text-2</code>; a row class for Discard + <code>⋯</code></td></tr>
+      <tr><td><code>shared/mainCheckoutGit.ts</code></td><td>Copy: <code>moveFiles(n)</code>, <code>saveAllAndClean(n)</code>, the two disabled hints</td></tr>
+      <tr><td><code>MainCheckoutDrawer.test.tsx</code></td><td>Menu items, disabled states and the trigger's position in each edge case</td></tr>
+    </table>
+  </figure>
+</div>
+</div>
+
+<script>
+const FILES = [['src/web/src/App.tsx', 'M', 1], ['src/web/src/index.css', 'M', 1], ['notes/scratch.md', '?', 0]];
+function col({ chosen = [1, 1, 0], layout = 'b', commit = 'Commit 2 files to master', dis = false, discard = true, moreOpen = false, moreHover = false, today = 'none' } = {}) {
+  const n = chosen.filter(Boolean).length;
+  const all = n === FILES.length, none = n === 0;
+  let h = `<div class="col"><div class="choose"><span class="cb ${all ? 'on' : none ? '' : 'mixed'}"></span>${n} of ${FILES.length} chosen</div>`;
+  FILES.forEach(([p, s], i) => { h += `<div class="frow"><span class="cb ${chosen[i] ? 'on' : ''}"></span>${p}<span class="st">${s}</span></div>`; });
+  h += `<div class="sp"></div><div class="ign">Not shown: files your .gitignore ignores. Untracked files are included.</div><div class="foot">`;
+  const cdis = dis || none ? ' dis' : '';
+  const busy = dis;
+  const more = `<span class="btn more${moreOpen ? ' open' : ''}${busy ? ' dis' : ''}" data-more>⋯</span>`;
+  if (layout === 'today') {
+    h += `<span class="btn pri${cdis}">${commit}</span><span class="btn dan${cdis}">Discard ${n} files</span>`;
+    h += `<div class="row" style="gap:8px">${today === 'move' ? `<span class="btn">Move to a worktree ▾</span>` : ''}<span class="btn bare" data-more>⋯</span></div>`;
+  } else if (!discard) {
+    h += `<div class="row"><span class="btn pri grow${cdis}">${commit}</span>${more}</div>`;
+  } else {
+    h += `<span class="btn pri${cdis}">${commit}</span><div class="row"><span class="btn dan grow${cdis}">Discard ${n} files</span>${more}</div>`;
+  }
+  return h + `</div></div><div class="diffpane"></div>`;
+}
+function item(label, hint, { hl = false, dis = false, arr = false } = {}) {
+  return `<div class="mi${hl ? ' hl' : ''}${dis ? ' dis' : ''}"><span class="t"><span class="l">${label}</span>${hint ? `<span class="h">${hint}</span>` : ''}</span>${arr ? '<span class="arr">▸</span>' : ''}</div>`;
+}
+const RESCUE_HINT = 'Keeps everything on orbit/rescue-…, then returns the main checkout to its last commit. Ignored files are left alone.';
+function proposalMenu({ n = 2, moveHint = '', moveDis = false, moveHl = false } = {}) {
+  return item(`Move ${n} files to a worktree`, moveHint, { dis: moveDis, arr: !moveDis, hl: moveHl }) + '<div class="sep"></div>' +
+    item('Save all 3 files to a rescue branch and clean', RESCUE_HINT);
+}
+function place(id, html, menuHtml, { width = 290, gapAbove = 6, align = 'end' } = {}) {
+  const ui = document.getElementById(id);
+  ui.innerHTML = html;
+  if (!menuHtml) return null;
+  const btn = ui.querySelector('[data-more]').getBoundingClientRect(), box = ui.getBoundingClientRect();
+  const m = document.createElement('div');
+  m.className = 'menu'; m.style.width = width + 'px'; m.innerHTML = menuHtml;
+  ui.appendChild(m);
+  const left = align === 'end' ? btn.right - box.left - width : btn.left - box.left;
+  m.style.left = Math.max(6, left) + 'px';
+  m.style.top = (btn.top - box.top - m.offsetHeight - gapAbove) + 'px';
+  return m;
+}
+function ring(id, sel, pad = 4, num) {
+  const ui = document.getElementById(id), el = ui.querySelector(sel);
+  const r = el.getBoundingClientRect(), b = ui.getBoundingClientRect();
+  const d = document.createElement('div'); d.className = 'ring';
+  Object.assign(d.style, { left: r.left - b.left - pad + 'px', top: r.top - b.top - pad + 'px', width: r.width + 2 * pad + 'px', height: r.height + 2 * pad + 'px' });
+  ui.appendChild(d);
+  if (num) mark(id, r.right - b.left + pad - 12, r.top - b.top - pad - 12, num);
+}
+function mark(id, x, y, num) {
+  const ui = document.getElementById(id), s = document.createElement('span');
+  s.className = 'num mark'; s.textContent = num; s.style.left = x + 'px'; s.style.top = y + 'px'; ui.appendChild(s);
+}
+function markEl(id, el, num, dx = 0, dy = 0) {
+  const ui = document.getElementById(id), r = el.getBoundingClientRect(), b = ui.getBoundingClientRect();
+  mark(id, r.right - b.left - 14 + dx, r.top - b.top - 10 + dy, num);
+}
+
+window.redraw = function () {
+// ① today
+place('t1', col({ layout: 'today' })); ring('t1', '[data-more]', 3, 1);
+const tm = place('t2', col({ layout: 'today' }), item('Save to a rescue branch and clean', RESCUE_HINT), { width: 290, align: 'start' });
+markEl('t2', tm, 2);
+place('t3', col({ layout: 'today', today: 'move' })); ring('t3', '.row', 3, 3);
+
+// ② proposal
+place('p1', col({ moreHover: true }));
+(() => { const ui = document.getElementById('p1'), b = ui.querySelector('[data-more]').getBoundingClientRect(), box = ui.getBoundingClientRect();
+  ui.querySelector('[data-more]').style.background = 'var(--bg-hover)';
+  const t = document.createElement('div'); t.className = 'tip'; t.textContent = 'More actions'; ui.appendChild(t);
+  t.style.left = (b.right - box.left + 10) + 'px'; t.style.top = (b.top - box.top + b.height / 2 - t.offsetHeight / 2) + 'px';
+  ring('p1', '[data-more]', 3, 1); })();
+const p2 = place('p2', col({ moreOpen: true }), proposalMenu());
+markEl('p2', p2.querySelector('.mi'), 2, 26, 6); markEl('p2', p2.querySelectorAll('.mi')[1], 3, 26, 6);
+const p3 = place('p3', col({ moreOpen: true }), proposalMenu({ moveHl: true }));
+(() => { const ui = document.getElementById('p3'), mv = p3.querySelector('.mi').getBoundingClientRect(), box = ui.getBoundingClientRect();
+  const s = document.createElement('div'); s.className = 'menu'; s.style.width = '250px';
+  s.innerHTML = item('Fix login redirect <span class="br">orbit/login-3f2a</span>', 'Opened from here', { hl: true }) +
+    item('Speed up the file list <span class="br">orbit/list-91c0</span>', '') +
+    item('Docs pass <span class="br">orbit/docs-77be</span>', 'Working now — available when this turn ends', { dis: true });
+  ui.appendChild(s);
+  s.style.left = Math.min(mv.right - box.left - 4, box.width - 256) + 'px';
+  s.style.top = (mv.top - box.top - 4) + 'px';
+  markEl('p3', s, 4); })();
+
+// ③ edge cases
+const e1 = place('e1', col({ chosen: [0, 0, 0], commit: 'Commit 0 files to master', moreOpen: true }), proposalMenu({ n: 0, moveDis: true, moveHint: 'Choose files first' }).replace('Move 0 files to a worktree', 'Move files to a worktree'));
+markEl('e1', e1, 1);
+const e2 = place('e2', col({ moreOpen: true }), proposalMenu({ moveDis: true, moveHint: 'No other session in this workspace' }));
+markEl('e2', e2, 2);
+place('e3', col({ discard: false })); ring('e3', '.foot .row', 3, 3);
+place('e4', col({ commit: 'Committing…', dis: true })); ring('e4', '[data-more]', 3, 4);
+place('e5', col({ moreOpen: true }), proposalMenu());
+};
+redraw();
+</script>
+</body>
+</html>

@@ -72,11 +72,6 @@ final class SubagentSettingsTests: XCTestCase {
         XCTAssertNil(sparse.raters, "no tooltip without an average")
     }
 
-    func testTableSkipsProvidersWithoutModels() throws {
-        XCTAssertEqual(SubagentSettings.tableProviders(try tiers().providers).map(\.slug),
-                       ["deepseek", "claude", "codex", "my-endpoint"])
-    }
-
     func testTierText() {
         XCTAssertEqual(SubagentSettings.tierText([]), "Not set")
         XCTAssertTrue(SubagentSettings.tierIsUnset([]))
@@ -216,38 +211,21 @@ final class SubagentSettingsTests: XCTestCase {
                               as: UTF8.self), #"{"subagentBlockedProviders":["codex"]}"#)
     }
 
-    /// One model on several providers is one block: its rows together, the first naming it, the others pooled with it.
-    func testTableRowsDrawOneBlockPerModel() throws {
-        let json = """
-        {"providers":[
-          {"slug":"kimi","label":"Kimi Code","kind":"builtin","providerId":null,"billing":"subscription",
-           "models":[{"model":"kimi-code/k3","levels":["S"],"identity":{"key":"k3","name":"Kimi K3"}}]},
-          {"slug":"claude","label":"Claude Code","kind":"builtin","providerId":null,"billing":"subscription",
-           "models":[{"model":"claude-sonnet-5-5","levels":["S","M"],"identity":{"key":"claude-sonnet-5-5","name":"Claude Sonnet 5.5"}}]},
-          {"slug":"moonshot","label":"Kimi (Moonshot)","kind":"key","providerId":"p3","billing":"key",
-           "models":[{"model":"kimi-k3","levels":["S"],"identity":{"key":"k3","name":"Kimi K3"}},
-                     {"model":"old-model","levels":[]}]}
-        ]}
-        """
-        let providers = try JSONDecoder().decode(SubagentTiersResponse.self, from: Data(json.utf8)).providers
-        let rows = SubagentSettings.tableRows(providers)
-        XCTAssertEqual(rows.map { "\($0.provider.slug) \($0.name)" },
-                       ["kimi Kimi K3", "moonshot Kimi K3", "claude Claude Sonnet 5.5", "moonshot old-model"])
-        XCTAssertEqual(rows.map(\.continues), [false, true, false, false])
-        XCTAssertEqual(rows.map(\.continued), [true, false, false, false])
-        XCTAssertEqual(rows[0].pooledWith, ["Kimi (Moonshot)"])
-        XCTAssertEqual(rows[2].pooledWith, [])
-        XCTAssertEqual(rows[3].model.identity, nil, "an older server sends none: the row is its own block")
-    }
-
-    /// "Pooled across N providers" only where there is a figure to explain.
-    func testPooledLineOnlyWithAFigure() {
-        let rated = ModelQuality(tasks: ModelTaskQuality(firstPassRate: 0.8, firstPassTaskCount: 8, completedTaskCount: 10))
-        let unrated = ModelQuality(subagent: ModelSubagentQuality(runCount: 3), tasks: ModelTaskQuality(completedTaskCount: 2))
-        XCTAssertEqual(SubagentSettings.pooledText(SubagentSettings.qualityLines(rated), pooledWith: ["Codex Pool"]),
-                       "Pooled across 2 providers")
-        XCTAssertNil(SubagentSettings.pooledText(SubagentSettings.qualityLines(unrated), pooledWith: ["Codex Pool"]))
-        XCTAssertNil(SubagentSettings.pooledText(SubagentSettings.qualityLines(rated), pooledWith: []))
-        XCTAssertEqual(SubagentSettings.pooledTip(["Cursor CLI", "Codex Pool"]), "Runs on Cursor CLI, Codex Pool are counted too")
+    /// Quality on one line: the figures there are, Not enough data with neither, No runs yet with no run; both lines in
+    /// full and who rated as its detail.
+    func testQualitySummaryIsOneLine() {
+        let both = ModelQuality(
+            subagent: ModelSubagentQuality(averageRating: 4.4, ratedCount: 23, runCount: 41,
+                                           raters: [ModelQualityRater(provider: "claude", label: "Opus 5.5", count: 15)]),
+            tasks: ModelTaskQuality(firstPassRate: 0.86, firstPassTaskCount: 45, completedTaskCount: 52))
+        let summary = SubagentSettings.qualitySummary(both)
+        XCTAssertEqual(summary.text, "Rated 4.4 (23) · 86% first pass · 52 tasks")
+        XCTAssertFalse(summary.muted)
+        XCTAssertEqual(summary.detail, "SubAgents: 4.4 · 23 rated of 41\nTasks: 86% first pass · 52 tasks\nRated by Opus 5.5 (15)")
+        let thin = SubagentSettings.qualitySummary(ModelQuality(subagent: ModelSubagentQuality(runCount: 3),
+                                                               tasks: ModelTaskQuality(completedTaskCount: 2)))
+        XCTAssertEqual(thin.text, "Not enough data")
+        XCTAssertTrue(thin.muted)
+        XCTAssertEqual(SubagentSettings.qualitySummary(.none), QualitySummary(text: "No runs yet", muted: true, detail: nil))
     }
 }

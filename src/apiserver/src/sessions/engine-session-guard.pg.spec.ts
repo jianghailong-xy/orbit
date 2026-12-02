@@ -391,6 +391,14 @@ const RUNNER_DRIVERS: Readonly<Record<string, Drive>> = {
     s.providers.recordCursorKeyCheck(w.runnerId, id, { state: 'INVALID', keyFingerprint: '0123456789abcdef' }, w.ownerId),
   'POST /runner/sessions/:id/turns/:turnId/suggestion': (s, w, id) =>
     s.api.turnSuggestion({ id: w.runnerId, ownerId: w.ownerId } as never, id, randomUUID()),
+  // It reads the turn a reply belongs to before filing a wake; a turn in the landing session is what
+  // gets it past the DROPPED answer and to the door.
+  'POST /runner/sessions/:id/reply-file-wake': async (s, w, id) => {
+    const replied = await s.db.conversationTurn.create({ data: { sessionId: id, seq: 1, clientTurnId: `reply-${randomUUID()}` } });
+    return s.api.replyFileWake({ id: w.runnerId, ownerId: w.ownerId } as never, id, {
+      turnId: replied.id, message: 'the reply links a file outside its directories',
+    } as never);
+  },
   'POST /runner/sessions/:id/turn-complete': (s, w, id) =>
     s.api.turnComplete({ id: w.runnerId, ownerId: w.ownerId } as never, id, { turnId: randomUUID(), status: 'SUCCEEDED' } as never),
   'POST /runner/sessions/:id/events': (s, w, id) =>

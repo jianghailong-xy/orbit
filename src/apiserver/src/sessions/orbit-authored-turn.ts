@@ -6,6 +6,7 @@ import { OPEN_ITEM_TURN_PREFIX, OWNER_ANSWER_TURN_PREFIX } from '../projects/pro
 import { PROJECT_STARTED_TURN_PREFIX } from '../projects/project-started';
 import { UPDATE_NOW_CONTINUATION_TURN_PREFIX } from '../managed-runners/managed-runner-update-cut';
 import { BACKGROUND_WAKE_TURN_PREFIX } from '../runner-api/background-job-wake';
+import { REPLY_FILE_WAKE_TURN_PREFIX } from '../runner-api/reply-file-wake';
 import { TASK_ACCEPTANCE_CLIENT_TURN_PREFIX } from '../tasks/executable-acceptance-round';
 import { TASK_RUN_TURN_PREFIX } from '../tasks/task-run-identity';
 import {
@@ -32,7 +33,8 @@ import { PULL_REQUEST_FIX_TURN_KEY_PREFIX } from './pull-request-fix-turn';
  * revision handed to the session that dispatched its task, and a send-back's note handed to the
  * run that submitted the revision, a coordinator asked for its handoff note (`coordinator-handoff:v1:`),
  * a failed landing handed to its task's own work session (`landing-fix:v1:`), a session Merge's failed
- * pull request check handed back to that session (`pull-request-fix:v1:`),
+ * pull request check handed back to that session (`pull-request-fix:v1:`), a reply's files the runner could not
+ * attach handed back to the agent that linked them (`reply-file-wake:v1:`),
  * and the re-send of any of those after a failed turn
  * (`auto-retry:orbit:`; a re-send of somebody's own words keeps the bare `auto-retry:` key). A coordinator's
  * wake delivery and a criteria decision's reply are keyed by `derivedUuid`, which no client mints.
@@ -67,6 +69,7 @@ export function isOrbitAuthoredTurn(clientTurnId: string | null | undefined): bo
     LANDING_FIX_TURN_KEY_PREFIX,
     PULL_REQUEST_FIX_TURN_KEY_PREFIX,
     UPDATE_NOW_CONTINUATION_TURN_PREFIX,
+    REPLY_FILE_WAKE_TURN_PREFIX,
   ];
   return prefixes.some((prefix) => clientTurnId.startsWith(prefix)) || isDerivedUuid(clientTurnId);
 }

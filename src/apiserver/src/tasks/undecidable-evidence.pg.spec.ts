@@ -50,6 +50,7 @@ import {
 import { TasksService } from './tasks.service';
 import { standardDigest, undecidableEvidenceTurnId, type HeldStandard } from './undecidable-evidence';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * ONE SHARED PATH WHEN AN UNANSWERED REVISION BECOMES UNDECIDABLE
@@ -306,15 +307,13 @@ async function world(
     ? { taskId: task, status: RunStatus.SUCCEEDED, ended: true }
     : { taskId: task, status: RunStatus.RUNNING });
   const cited = `toolu_${label}_${task.slice(0, 8)}`;
-  await db.toolCall.create({
-    data: {
+  await seedToolCalls(db, {
       sessionId: run,
       name: 'Bash',
       toolUseId: cited,
       input: { command: 'npm test', description: 'the command this evidence is about' },
       isError: false,
-    },
-  });
+    });
   const w: World = {
     label, ...ids, project: p.id, coord: p.coord, criterion1: criterion1!, criterion2: criterion2!,
     task, title, run, cited, evidenceId: '',

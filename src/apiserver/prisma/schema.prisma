@@ -291,6 +291,14 @@ model User {
   // §5.5, migration 0396). A disabled account cannot sign in, refresh or use any credential it holds,
   // and nothing it owns is deleted: enabling it again lets it back in.
   disabledAt            DateTime? @map("disabled_at")
+  // The account's own Drive quota, set by an administrator (migration 1970). Neither set: the instance default,
+  // ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES (no limit when unset). Bytes: that limit. Unlimited: no limit. Never both.
+  driveQuotaBytes       BigInt?   @map("drive_quota_bytes")
+  driveQuotaUnlimited   Boolean   @default(false) @map("drive_quota_unlimited")
+  // When the account's owner deleted it (migration 1913, users/account-closure.ts); null while it is
+  // open. A closed account is also disabled, holds no credential or identity, and has its email, name
+  // and photo replaced; what it owns waits for the purge that erases it within 30 days.
+  closedAt              DateTime? @map("closed_at")
   // DEPRECATED, unread: a Claude subscription token (`claude setup-token`) the control plane used
   // to hold and inject on every runner. Claude now authenticates per runner — a session that finds
   // no local login surfaces the sign-in card (RunnerSignIn) — so nothing writes or reads these.
@@ -697,9 +705,9 @@ model UserIdentity {
   id           String    @id @default(uuid(7)) @db.Uuid
   userId       String    @map("user_id") @db.Uuid
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  /// `google`.
+  /// `google` or `apple`.
   provider     String
-  /// Google's `sub`.
+  /// The provider's `sub`.
   subject      String
   /// The email Google gave at the last sign-in.
   email        String
@@ -707,6 +715,9 @@ model UserIdentity {
   hostedDomain String?   @map("hosted_domain")
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   lastSignInAt DateTime? @map("last_sign_in_at") @db.Timestamptz(3)
+  /// Apple only: the refresh token Apple issued, encrypted (provider-crypto), kept so deleting the
+  /// account can revoke it at Apple (migration 1913). Null without a Sign in with Apple key.
+  refreshTokenEnc String? @map("refresh_token_enc")
 
   @@unique([provider, subject])
   @@unique([userId, provider])
@@ -1385,12 +1396,16 @@ model RunnerMassDisconnect {
 model ApiserverProcess {
   /// Drawn by the process when it starts; also the key of the advisory lock it holds while it is
   /// connected (realtime/control-plane-leader.ts).
-  id         String    @id @db.Uuid
-  startedAt  DateTime  @default(now()) @map("started_at")
+  id          String    @id @db.Uuid
+  startedAt   DateTime  @default(now()) @map("started_at")
   /// When it last wrote its row, at the database's clock.
-  seenAt     DateTime  @default(now()) @map("seen_at")
+  seenAt      DateTime  @default(now()) @map("seen_at")
   /// When a heartbeat it took last failed to be written, or it last came back from being quiet.
-  beatLostAt DateTime? @map("beat_lost_at")
+  beatLostAt  DateTime? @map("beat_lost_at")
+  /// The runner image it pins (migration 2050; managed-runners/apiserver-runner-image.ts): the Kubernetes
+  /// profile's runner.image, `none` on Docker, `off` when managed runners are off or unavailable. NULL is a
+  /// process from a release before the column.
+  runnerImage String?   @map("runner_image")
 
   @@map("apiserver_process")
 }
@@ -1484,7 +1499,8 @@ model RunnerLinkRevocation {
   /// `runnerLinkCredential(token_hash)` (runner-api/runner-link-token.ts) of the credential that stopped.
   credential String
   runnerId   String   @map("runner_id") @db.Uuid
-  ownerId    String   @map("owner_id") @db.Uuid
+  /// The runner's account; NULL once that account was purged (1951, users/account-purge.ts).
+  ownerId    String?  @map("owner_id") @db.Uuid
   /// `RUNNER_DELETED` | `CREDENTIAL_REPLACED` (a CHECK in 0443).
   reason     String
   revokedAt  DateTime @default(now()) @map("revoked_at") @db.Timestamptz(3)
@@ -1667,8 +1683,9 @@ model Workspace {
   // `workspace_clone_credential_chk` (migration 0880). NULL until a report names one.
   cloneCredential      String?   @map("clone_credential")
   // How finished work reaches a protected GitHub branch (docs/design/protected-branch-landing.md §3, migration
-  // 1527): NULL is PULL_REQUEST, the default; PUSH_AS_ME is the owner's opt-in (`workspace_landing_mode_chk`).
-  landingMode          String?   @map("landing_mode")
+  // 1527): PULL_REQUEST or PUSH_AS_ME (`workspace_landing_mode_chk`); NULL reads PULL_REQUEST. New workspaces store
+  // PUSH_AS_ME, the default since migration 1870, which pinned every earlier workspace to PULL_REQUEST.
+  landingMode          String?   @default("PUSH_AS_ME") @map("landing_mode")
   // The last refusal GitHub gave a Push as me landing here, in GitHub's words: `{ at, branch, message }`.
   // Cleared by the next accepted Push as me (§5.5, §11.1).
   pushAsMeRefusal      Json?     @map("push_as_me_refusal")
@@ -1683,6 +1700,14 @@ model Workspace {
   // Sidebar display order set by drag-to-reorder; NULL sorts last (after positioned
   // workspaces, by createdAt) so existing/new ones stay oldest-first until reordered.
   position            Int?      @map("position")
+  /// A workspace Orbit made for itself (migration 2047); NULL for every workspace a person made. DRIVE_CHAT is the
+  /// owner's one Drive-chat workspace on their Orbit Cloud runner, workDir /home/orbit/Drive
+  /// (docs/drive-chat-runs-on-cloud.md): hidden from every owner-facing workspace read (workspaces/visible-workspace.ts)
+  /// and taking no session but a Drive chat. The CHECK (`workspace_system_purpose_chk`: DRIVE_CHAT, with a runner) and
+  /// the partial unique index (`workspace_owner_system_purpose_key` on (owner_id, system_purpose) WHERE system_purpose
+  /// IS NOT NULL AND deleted_at IS NULL: one per owner) live in the migration because schema.prisma cannot express a
+  /// partial index, as `Agent.name`'s does.
+  systemPurpose       String?   @map("system_purpose")
 
   sessions      Session[]
   subagentRuns  SubagentRun[] // remote SubAgent runs that ran here (docs/subagent-design.md §10)
@@ -2238,9 +2263,6 @@ model Session {
   actualPermissionMode   String?   @map("actual_permission_mode")
   actualPermissionModeAt DateTime? @map("actual_permission_mode_at")
 
-  // Its runner reported that Codex's sandbox cannot start there (an Orbit Cloud runner whose probe
-  // failed), so Codex Auto runs with the sandbox off. Read by the session's permission semantics.
-  codexSandboxUnavailable Boolean @default(false) @map("codex_sandbox_unavailable")
   // Claude effort level (low|medium|high|xhigh|max); null omits --effort so claude
   // uses the model's default.
   effort               String?
@@ -2732,6 +2754,13 @@ model Session {
   // re-send is written only while the claim it was claimed for is still this column's value.
   // Partially indexed in 0366 (`session_retry_claimed_at_idx`), which schema.prisma cannot express.
   retryClaimedAt       DateTime? @map("retry_claimed_at")
+  // When the reaper kept this auto-run task's run HELD for its silent runner instead of releasing it (migration 1880,
+  // sessions/lost-runner-run.ts): its turn failed `runner offline`, its retry armed, its inbox lease reserved for a
+  // claim. It is the clock the auto-retry waits MAX_OFFLINE_WAIT_MS on, and the mark the task scheduler's replacement
+  // looks for once that retry is spent. Read only beside held, parked and a reserved lease, so a runner that takes the
+  // session back ends the hold whatever else it leaves; kept on the row the replacement releases, and cleared by a
+  // revive. Partially indexed in 1880 (`session_runner_lost_held_idx`), which schema.prisma cannot express.
+  runnerLostAt         DateTime? @map("runner_lost_at") @db.Timestamptz(3)
   createdAt            DateTime  @default(now()) @map("created_at")
   updatedAt            DateTime  @updatedAt @map("updated_at")
 
@@ -3217,6 +3246,13 @@ model RunEvent {
   ingestedByRunnerId String? @map("ingested_by_runner_id") @db.Uuid
   ingestedUnderLeaseGeneration String? @map("ingested_under_lease_generation") @db.Uuid
 
+  // Partial and expression indexes Prisma cannot spell live in their migrations alone: run_event_renderable_idx
+  // (0069), run_event_text_trgm (0068/0095), run_event_session_type_idx (0420), and 1943's three that find a tool
+  // call: run_event_tool_use_session_call_idx (session_id, (payload->>'id')) WHERE type = 'tool_use',
+  // run_event_tool_result_session_call_idx (session_id, (payload->>'toolUseId')) WHERE type = 'tool_result', and
+  // run_event_tool_use_call_idx ((payload->>'id')) WHERE type = 'tool_use'; and 1947's run_event_tool_error_session_idx
+  // (session_id) WHERE type = 'tool_result' AND the result's isError is truthy. The lookups that use them are in
+  // scripts/run-event-tool-call-lookups.sql.
   @@unique([sessionId, seq])
   @@index([turnId])
   @@map("run_event")
@@ -9538,7 +9574,6 @@ model WikiEntryRevision {
   authorKind       String  @map("author_kind")
   authorUserId     String? @map("author_user_id") @db.Uuid
   authorSessionId  String? @map("author_session_id") @db.Uuid
-  authorToolCallId String? @map("author_tool_call_id") @db.Uuid
   /// The op that produced it.
   changesetOpId    String? @map("changeset_op_id") @db.Uuid
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -9622,7 +9657,6 @@ model WikiChangeset {
   /// changesets are one run to the circuit breaker, and the server's run has no session to be one by. A
   /// history reference with no foreign key, as wiki_maintenance_run.job_id is; NULL for every session's.
   jobId      String? @map("job_id") @db.Uuid
-  toolCallId String? @map("tool_call_id") @db.Uuid
   rationale  String?
   /// The owner's key and the digest of the normalized request, set together: the same key with the
   /// same digest is a replay, with another digest a refusal.

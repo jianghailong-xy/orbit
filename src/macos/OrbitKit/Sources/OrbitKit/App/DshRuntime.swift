@@ -24,6 +24,13 @@ public enum DshRuntime {
     public static let connectFix = "dsh-connect"
     /// What DeepSeek Harness says in the hero while there is no DeepSeek key to run on.
     public static let connectKey = "Connect a DeepSeek key"
+    /// The press under its row on a machine that can run it (web's Add key): opens the web's form for a
+    /// DeepSeek key (`/providers/new/deepseek`). Keys are the account's, so it works with the machine offline.
+    public static let addKey = "Add key"
+    /// Whether the row offers Add key: only where the machine can run Harness, its status Uses API keys.
+    public static func offersAddKey(_ health: RunnerEngineHealth, runner: Runner) -> Bool {
+        health.engine == "dsh" && state(of: runner) == .ready
+    }
     /// Its engine page on a machine that can run it (board iOS 1 ⑥): a session runs on the DeepSeek key
     /// it was started with — any of the user's, not a key of Harness's own.
     public static let readyLine = "Ready · each session uses the DeepSeek key it was started with"

@@ -31,6 +31,16 @@ private struct RunnerUpdatingQueuedKey: EnvironmentKey {
     static let defaultValue: RunnerUpdatingFoot? = nil
 }
 
+/// The message whose turn its owner started over the runner's limit, and by how much.
+struct RunningOverLimitFoot: Equatable {
+    let bubbleID: String
+    let overflow: RunningOverLimit
+}
+
+private struct RunningOverLimitFootKey: EnvironmentKey {
+    static let defaultValue: RunningOverLimitFoot? = nil
+}
+
 extension EnvironmentValues {
     /// Set by `TranscriptView`: the held tag's Cancel under a message no runner has taken yet
     /// (`HeldCancel.offers`). Nil where there is no console to act through.
@@ -42,6 +52,11 @@ extension EnvironmentValues {
     var runnerUpdatingFoot: RunnerUpdatingFoot? {
         get { self[RunnerUpdatingFootKey.self] }
         set { self[RunnerUpdatingFootKey.self] = newValue }
+    }
+    /// Set by `TranscriptView` while a turn started over its runner's limit runs (Run now).
+    var runningOverLimitFoot: RunningOverLimitFoot? {
+        get { self[RunningOverLimitFootKey.self] }
+        set { self[RunningOverLimitFootKey.self] = newValue }
     }
     /// Set on a queued-tail row the update holds (`RunnerUpdating.holdsQueued`): its queued line reads
     /// `Queued · runner updating` (docs/mocks/queued-card-runner-updating ②⑤).
@@ -194,6 +209,52 @@ struct RunnerUpdatingTagView: View {
     }
 }
 
+/// `Running` and an amber `over limit · 17/16` at the end of the meta row of the message whose turn its
+/// owner started over the runner's limit, while it runs (docs/mocks/queued-run-now ②; web
+/// `RunningOverLimitFoot`, Android's). The tag is a step smaller than `Running` and nearly flat, as on the
+/// board; a press says who started it over whose limit.
+struct RunningOverLimitTagView: View {
+    let overflow: RunningOverLimit
+    @State private var open = false
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .caption2) private var tagSize: CGFloat = 10
+    #else
+    @ScaledMetric(relativeTo: .caption2) private var tagSize: CGFloat = 9
+    #endif
+
+    // The web's --warning, --warning-bg and --warning-border.
+    private static let ink = Color(light: Color(red: 0xC2 / 255, green: 0x71 / 255, blue: 0x0C / 255),
+                                   dark: Color(red: 0xE0 / 255, green: 0xA2 / 255, blue: 0x3B / 255))
+    private static let fill = Color(light: Color(red: 1, green: 0xF4 / 255, blue: 0xE6 / 255),
+                                    dark: Color(red: 0xFA / 255, green: 0x8C / 255, blue: 0x16 / 255).opacity(0.15))
+    private static let edge = Color(light: Color(red: 1, green: 0xD5 / 255, blue: 0x91 / 255),
+                                    dark: Color(red: 0xFA / 255, green: 0x8C / 255, blue: 0x16 / 255).opacity(0.38))
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(QueuedCapacity.RUNNING_WORD).font(.orbitMeta).foregroundStyle(.secondary)
+            Button { open = true } label: {
+                Text(QueuedCapacity.overLimitTag(overflow))
+                    .font(.orbitTag(tagSize))
+                    .foregroundStyle(Self.ink)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Self.fill, in: RoundedRectangle(cornerRadius: 5))
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Self.edge, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .help(QueuedCapacity.overLimitHint(overflow))
+            .popover(isPresented: $open) {
+                Text(QueuedCapacity.overLimitHint(overflow)).font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12)
+                    .presentationCompactAdaptation(.popover)
+            }
+            .accessibilityIdentifier("over-limit")
+        }
+        .accessibilityIdentifier("over-limit-foot")
+    }
+}
+
 /// A session Keep Free holds (`QueuedDiskLow`), as web draws it under a transcript (`.chat-disk-low`): a
 /// warning row — the icon, the reason left-aligned, and Start anyway at its end, which starts the session
 /// below the floor regardless. A refused press says why in an alert; the row goes once the lists say the
@@ -244,9 +305,9 @@ struct DiskLowCardView: View {
 }
 
 /// The waiting card of a session held by its GitHub workspace's clone (web `CloneWaitNotice`, board
-/// docs/mocks/clone-progress-wait-card ②): what is cloning, git's percentage once the stream has relayed one, and
-/// where. `compact` is the one under a transcript; the full-height one stands alone on an empty conversation. Neither
-/// has a waiting animation of its own, so the spinner shows while there is no percentage.
+/// docs/mocks/clone-progress-wait-card ②): what is cloning and where, then the stage and git's percentage over a bar,
+/// under both lines. Before git has said a percentage a segment slides along the bar. `compact` is the one under a
+/// transcript; the full-height one stands alone on an empty conversation.
 struct CloneWaitCardView: View {
     let card: QueuedClone.Card
     let machine: String?
@@ -254,31 +315,66 @@ struct CloneWaitCardView: View {
 
     var body: some View {
         VStack(spacing: compact ? 4 : 10) {
-            HStack(spacing: 6) {
-                if card.progress == nil { ProgressView().controlSize(.small) }
-                Text(card.title).font(compact ? .subheadline.weight(.semibold) : .headline)
-            }
-            if let progress = card.progress {
-                HStack(spacing: 8) {
-                    Capsule().fill(.quaternary).frame(width: 160, height: 4)
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(Color.accentColor).frame(width: 160 * CGFloat(progress) / 100, height: 4)
-                        }
-                        .accessibilityElement()
-                        .accessibilityLabel(card.title)
-                        .accessibilityValue("\(progress)%")
-                    Text(verbatim: "\(progress)%").font(.footnote).monospacedDigit().foregroundStyle(.secondary)
-                }
-            }
+            Text(card.title).font(compact ? .subheadline.weight(.semibold) : .headline)
+                .multilineTextAlignment(.center)
             Text(QueuedClone.sentence(machine: machine))
                 .font(compact ? .footnote : .callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            VStack(spacing: 6) {
+                HStack {
+                    Text(card.stage)
+                    Spacer(minLength: 8)
+                    if let progress = card.progress { Text(verbatim: "\(progress)%").monospacedDigit() }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                CloneBar(progress: card.progress)
+                    .accessibilityElement()
+                    .accessibilityLabel(card.title)
+                    .accessibilityValue(card.progress.map { "\($0)%" } ?? card.stage)
+            }
+            .frame(maxWidth: 280)
+            .padding(.top, compact ? 4 : 2)
         }
         .padding(.horizontal, compact ? 16 : 32)
         .padding(.vertical, compact ? 10 : 0)
         .frame(maxWidth: compact ? .infinity : 420)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(compact ? "clone-wait-compact" : "clone-wait")
+    }
+}
+
+/// The clone's bar: filled to git's percentage, or, before there is one, a segment sliding across (still when Reduce
+/// Motion is on). Web `.chat-clone-bar-moving`.
+private struct CloneBar: View {
+    let progress: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sliding = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary)
+                if let progress {
+                    Capsule().fill(Color.accentColor).frame(width: width * CGFloat(progress) / 100)
+                        .animation(.easeOut(duration: 0.3), value: progress)
+                } else {
+                    Capsule().fill(Color.accentColor).frame(width: width * 0.3)
+                        .offset(x: reduceMotion ? width * 0.35 : (sliding ? width : -width * 0.3))
+                }
+            }
+            .clipShape(Capsule())
+        }
+        .frame(height: 6)
+        .onAppear { startSliding() }
+        .onChange(of: progress == nil) { _, _ in startSliding() }
+    }
+
+    private func startSliding() {
+        guard progress == nil, !reduceMotion else { return }
+        sliding = false
+        withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: false)) { sliding = true }
     }
 }

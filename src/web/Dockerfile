@@ -23,7 +23,7 @@ RUN npm ci
 COPY src/web ./src/web
 COPY src/shared ./src/shared
 RUN npm run build -w @orbit/shared
-# Public origin baked into the web bundle (the "Add a runner" install commands). Declared
+# Public origin baked into the web bundle (the "Add a machine" install commands). Declared
 # here, after npm ci and the shared build, so changing it only rebuilds the web bundle.
 ARG PUBLIC_ORIGIN
 ENV PUBLIC_ORIGIN=$PUBLIC_ORIGIN
@@ -91,6 +91,8 @@ FROM nginx:alpine AS runtime
 ARG PUBLIC_ORIGIN
 COPY src/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/src/web/dist /usr/share/nginx/html
+# The App Link and Associated Domains files (nginx.conf `/.well-known/`), copied as they are.
+COPY src/web/well-known /usr/share/nginx/html/.well-known
 COPY --from=binbuild /app/dist-bin /usr/share/nginx/html/dl
 # The release the replaced image published, kept at /dl/previous/ beside this one's: the release the
 # control plane holds runners at during a staged rollout and rolls them back to
@@ -100,8 +102,9 @@ RUN --mount=type=bind,from=previous-release,target=/previous-release \
     sh /tmp/retain-runner-release.sh /previous-release/usr/share/nginx/html/dl /usr/share/nginx/html/dl
 # install.sh is a static asset (Vite copies it verbatim, no substitution), so rewrite its
 # baked-in default BASE_URL to this deployment's origin — then `curl .../install.sh | bash`
-# pulls the runner from here with no ORBIT_BASE_URL override.
+# pulls the runner from here with no ORBIT_BASE_URL override. runner-setup.md, the runbook
+# Add a machine's prompt sends an agent to, names the same origin and is rewritten with it.
 RUN if [ -n "$PUBLIC_ORIGIN" ]; then \
-      sed -i "s|https://orbitd.io|$PUBLIC_ORIGIN|g" /usr/share/nginx/html/install.sh; \
+      sed -i "s|https://orbitd.io|$PUBLIC_ORIGIN|g" /usr/share/nginx/html/install.sh /usr/share/nginx/html/runner-setup.md; \
     fi
 EXPOSE 80

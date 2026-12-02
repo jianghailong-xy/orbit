@@ -536,6 +536,9 @@ runner 本地的两种暂存，回滚和降级时这样处理：
 - **链路网关**：3 个节点，每个 2 核 4 GB，前面是四层负载均衡。推算：坏一个节点时每个节点 7,500 条连接，占 1.12 GiB；全单元 1.46 核（证据 23）。实测只有一个节点，带全部 1.5 万条连接：均值 0.79 核、2,298 MiB，带实时流时 1.54 核（证据 24、27）。
 - **apiserver**：6 个进程，每个 2 GB。实测：带单元级实时流时，每个进程主线程的 10 秒峰值 0.490–0.518（证据 29）；不带时 0.332–0.372（证据 26）；每个进程内存不到 600 MiB（证据 25、28）。推算：高峰时每个主线程 52% 忙，坏一个进程时 62%（证据 23）。
 - **数据库**：11 核、32 GB 内存、独占的高速磁盘。实测：判定运行整小时的 10 秒峰值 5.85 核，占 11 核的 53.2%，落在 `run_event` 的 autovacuum 里，vacuum 窗口外 43.4%（证据 26）；带实时流的那一小时 50.3%（证据 29）。同样的 5.85 核按原来的 8 核算是 73.1%。推算：均值 4.17 核，10 秒峰值 6.26 核（证据 23）。
+  - 2026-12-01 在新代码上重跑判定小时（任务 356ufaRkBDYN9f33iep3p，同型机器，6 个 apiserver、数据库 11 核，两个网关节点经负载均衡，含 1900、2000、2010 三个迁移）：10 秒峰值 6.32 核，占 11 核的 57.5%，均值 4.99 核；EventAck p99 411 ms，调用方没有看到错误。实时流那一小时没有重跑。
+  - 重跑之前，同一台机器上每条事件的数据库开销已从 C2b 的 1.032 ms 涨到 1.91 ms，峰值 74%。原因是 C2b 之后的两处改动：事件正文的 trigram 索引改成每条在插入时直接写进 GIN（迁移 1220），而合并后的链路调用一条 INSERT 带约 100 条事件，一次全付；Open 列表计数器（迁移 0484 到 1464）把每行变动的会话转成 JSON 比较，并逐个 owner 各跑一次 bump。迁移 2010 让这个索引重新排队写入（pending list 256 kB），2000 先比较入库会写的那几列，计数器一条语句 bump 完。之后每条事件 1.226 ms，每次心跳 5.07 ms（C2b 3.35 ms，修复前 5.91 ms）。
+  - 余量比 C2b 小：按这些开销、带实时流、峰值按均值的 1.5 倍推算（`cell-inputs.json` 的规则），要 14 核和 7 个 apiserver；实测这一小时（不带实时流）峰值是均值的 1.27 倍。
   - 压测栈的数据库容器只有 16 GiB 内存，两小时里一直顶在这个上限上：页缓存反复被逐出再读回，没有 OOM，CPU 也在标准以内（证据 26、29）。32 GB 是 O3 的推算，没有实测。
 - **NATS**：1 个节点，1 核。实测带实时流时 0.34 核（证据 28），推算 0.31 核。
 
@@ -666,6 +669,12 @@ runner 本地的两种暂存，回滚和降级时这样处理：
 - 起因：2026-11-05 一台 MacBook runner（`01a11ee9`）的出口网络反复断约 2 分钟。网关日志里 13:44:42 断、13:46:49 回，而 reaper 在 13:45:54 就以 90 秒静默把两条仍在产出事件的会话判成 `runner offline`，比 runner 回来早 55 秒。近 7 天 21 次 `runner offline` 全部落在这台 runner 上，每次距它最后一条事件入库只有 68–208 秒，其中 7 条已经跑完 34–139 轮。
 - 现在：`RUNNER_REAP_AFTER_MS = 5 分钟`（`src/apiserver/src/realtime/reaper.service.ts`），reaper 用它判 RUNNING 会话的 `runner offline`；runner 列表、派发前的在线检查等仍用 `RUNNER_OFFLINE_AFTER_MS = 90 秒`。`silenceHold` 的各项窗口也按 5 分钟读，因为它们要覆盖被判静默的整段时间。
 - 取舍：单台真死机的会话晚 3.5 分钟回收和重派；换来 1–3 分钟的网络抖动不再丢掉正在跑的 turn。大面积断线的保护（10 分 45 秒）不变。
+
+**托管 runner 保留现在的回收（2026-11-30，项目 356PVW9RuVhZopj4IrpNs）**
+
+- 规则：runner 断网时，普通会话和自动运行的任务按本项目的新行为处理（断线的工作保留，不因静默回收）；托管 runner 保留现在的回收：照旧按现在的规则回收，现在的各项保留也照旧：静默满 `RUNNER_REAP_AFTER_MS`（5 分钟）后会话被 reaper 判 `runner offline`；启动宽限期、控制面自己的数据库拒绝、大面积断线的保护（最多 `MASS_DISCONNECT_HOLD_MS`，10 分 45 秒）对它和对别的 runner 一样适用。依据是 `reaper.service.ts` 的 `signedOff()`：托管 runner 的 OFFLINE 不算自己签退（`runner.status === 'OFFLINE' && !runner.managedRunner`），所以 `offlineFromSilence()` 对它为真，它的静默和别的 runner 一样走 `silenceHold` / `massDisconnectOf`。
+- 原因：对托管 runner，OFFLINE 是它的管理器（`managed-runners/managed-runner-manager.ts`）对一次停止的记录——管理器记下已证实的停止时，在同一事务里把 runner 行标成 OFFLINE，然后在同一块卷上启动下一代，下一代回收这台 runner 的 RUNNING 会话（`realtime/reaper.service.ts` 约 232 行的说明）。如果为了"保住断线的工作"而让旧的、被分区的 pod 继续活着，它就和下一代同时占着同一块卷，是同一卷上的两个实例。所以对托管 runner，宁可回收、由下一代接手，也不保留旧实例。
+- 不改产品代码。现有的托管 runner 回收规格（如 `managed-runners/managed-runner-oom-recovery.pg.spec.ts`）继续作为这条规则的回归检查。
 
 ### 15.7 同一 seq 上来了不同的事件：照常确认，但记错误日志并计数
 
@@ -995,3 +1004,40 @@ runner 本地的两种暂存，回滚和降级时这样处理：
   - **测试。**
     - 网关（`compression_test.go`）：不提议的 runner 拿到不压缩的连接，7,201 字节的部分在线上 7,400 字节；提议的拿到 `server_no_context_takeover`，同一部分 280 字节；保留上下文的提议也按不保留回答；三种都照常转发、对账。
     - runner（`link_facts_test.go`）：对不接受压缩的网关，4,911 字节的部分线上 5,153 字节；对接受的网关 410 字节；两种都照常转发。
+
+### 15.18 普通对话不因 runner 静默被回收：显示"Runner unreachable"，排队的消息到点退回，槽位留在它自己的 runner 上
+
+出处：项目 356PVW9RuVhZopj4IrpNs（runner 断网保住工作，ssh + tmux 语义）第 3 步。涉及 §6.5、§15.6。
+
+- **规则。** 没有任务的会话（普通对话）有 turn 在跑、runner 静默超过 `RUNNER_REAP_AFTER_MS`（5 分钟）时，reaper 不再判 `runner offline` 把它结束（`realtime/unreachable-conversation.ts` 的 `keptThroughRunnerSilence`）。turn 留在 IN_FLIGHT，收件租约不动；runner 回来时它的事件照常入库，心跳不会把它列进 `leaseLostSessionIds`，引擎接着跑。它没在跑 turn、只有 SubAgent 或后台任务在跑时也一样：这些不再被当成丢失的工作结束（`lost-runner-work.ts` 不调用），它们在那台机器上还在跑，runner 回来会再报。
+- **不变的。** 绑定任务的会话、托管 runner 上的会话（§15.6 那条托管规则）、runner 签退（OFFLINE）的会话，照旧回收。"签退"指写了 OFFLINE 的 runner：托管 runner 由它的管理器写，HTTP 路径的 runner 自己上报；链路 runner 被干净地停掉（SIGTERM、`systemctl stop orbit-runner`）不写 OFFLINE，不算签退，它的对话照这一节留着，显示成"已停止"（见下面的"干净停止"）。启动宽限、数据库拒绝、大面积断线这些保留对普通对话同样先起作用：保留期间连退回也不做。
+- **显示。** 会话列表的行带 `runnerUnreachable`：会话在执行（`phase` 为 RUNNING）而它的 runner 按在场判离线（`runners/runner-presence.ts` 的 `runnerIsOnline`）。web 把它画成灰色标记"Runner unreachable"（`lib/sessionDisplay.ts`）。旁边的 `runnerAway` 说为什么离开：`STOPPED` 或 `UNREACHABLE`，不离开时为 null（`realtime/unreachable-conversation.ts` 的 `runnerAwayOf`）；会话详情也带这两个字段。`runnerUnreachable` 两种情况都照旧为真，给老客户端读。
+- **干净停止（STOPPED）。** 链路 runner 收到 SIGTERM 时先排空：心跳带 `draining=true` 且没有更新阶段（`runnerDrainIsStop`，"Runner stopping"那条规则），`release-leases` 交还 turn 的租约，把 turn 按"为关机撒手（可恢复）"放下，以"the runner is stopping"关掉链路。网关不把关闭告诉控制面，所以服务端记下的就是排空时已经写的那份记录：runner 行上的 `heartbeat_draining`，加上 `self_update` 里没有更新阶段。它在场时读作"正在停止"；按在场判离线以后读作 STOPPED，停止的时刻就是它最后在场的时刻（`runnerPresentAt`），不另加列、不加迁移。下一个进程的第一次心跳写 `draining=false`，标记就清掉；只有新进程的 Welcome 还不行，因为新进程刷新不了旧进程的在场（§15.16），这中间只差几毫秒。STOPPED 期间行为和 Runner unreachable 一样：会话不结束，排队的消息在同一条 `QUEUED_TURN_BOUNCE_AFTER_MS` 线上退回；runner 再启动时 reclaim、takeover-leases 从停掉的进程接过租约，被切断的 turn 重新交给新进程，对话接着跑。为更新排空（阶段 `draining` 或 `restarting`）之后静默的 runner、没排空就静默的 runner，仍读 UNREACHABLE。web 对 STOPPED 不再画运行中的 turn：状态字是"Runner stopped"（等待的时钟图标，不转圈，也不再加"Runner unreachable"标记），列表行的第二行和打开的对话里那条 turn 的脚注都是"Runner stopped — resumes when it restarts"，不显示"Working…"或"Starting…"。原生客户端不在这次范围里，它们照旧读 `runnerUnreachable`。
+- **排队的消息到点退回。** 每次清扫，排在这个 turn 后面、发出已满 `QUEUED_TURN_BOUNCE_AFTER_MS`（5 分钟）的 turn 被退回（`ReaperService.bounceQueuedTurns`）：消息和 `!cmd` 原地答掉，`outcome` FAILED，`error` 是"Not delivered: this session's runner was unreachable for 5 minutes after you sent it. Send it again once the runner is back."；排队列表把它作为未送达列给发送人（`deliveryCode` RUNNER_UNREACHABLE），发送人可以丢弃。CURRENT_WORK 的插话按它原来的未送达回执处理。挂在被退回的 turn 上的东西按撤回处理：Watch 唤醒进死信（`OBSERVER_RUNNER_UNREACHABLE`），后台任务的唤醒和到期的定时唤醒照撤回结算，异常条目留给协调者，别的会话的请求关成 UNDELIVERED（`RUNNER_UNREACHABLE`，告诉请求方原因）。runner 已经领走的 turn 不退；还没领走时，队头那条也不退：领取已经为它在 runner 上占了槽位，和 `SessionsService.interrupt` 不肯丢它是同一个原因。所以没有消息会无限期地等。
+- **槽位。** 在跑的 turn 继续占它自己那台 runner 上的一个活动 turn 槽位（`session-tree-sql.ts` 的 `runnerActiveTurns`），也照旧计入批次和派生树的上限：引擎确实还在那台机器上跑。释放它的是：runner 回来、turn 结束（turn-complete）；主人结束会话（取消宽限 `CANCEL_GRACE_MS` 到期后 reaper 不等 runner 直接结束）；runner 签退（照旧回收）。一台再也不回来的机器，它的槽位不影响别的机器派活。
+- **测试。** `realtime/reap-then-reconnect.pg.spec.ts`：普通对话过了回收线不被结束、槽位仍是 1、列表行 `runnerUnreachable` 为真；排队消息各自到点退回、列为未送达、可丢弃；runner 回来后事件入库、租约不丢、槽位仍是 1，turn 结束后槽位为 0、会话停在 Open；只有后台任务的空闲对话，任务不被结束。自动运行任务的会话见 §15.19。`realtime/runner-stopped-conversation.pg.spec.ts`：排空心跳、交还租约、静默以后 runner 读 STOPPED，列表行和详情带 `runnerAway: 'STOPPED'`；过了回收线会话不结束、排队消息到点退回；新进程的 Welcome 之后仍是 STOPPED，第一次心跳清掉，之后再静默读 UNREACHABLE；reclaim、takeover 之后被切断的 turn 交给新进程；只静默的和为更新排空的 runner 读 UNREACHABLE。web：`lib/sessionDisplay.test.tsx`、`components/WorkspaceView.sessionLine.test.tsx`、`components/WorkspaceView.runnerStopped.test.tsx`。
+
+### 15.19 自动运行的任务：回收线上在同一个会话上挂重试，旧会话只在派发替代运行的那个事务里释放
+
+出处：项目 356PVW9RuVhZopj4IrpNs（runner 断网保住工作，ssh + tmux 语义）第 4 步。涉及 §6.5、§15.6、§15.18。
+
+- **以前。** 自动运行任务（`auto_run_when_ready`）的会话在 turn 进行中、runner 静默过 `RUNNER_REAP_AFTER_MS` 时，reaper 把它判 `runner offline` 并释放（`finished_at`），任务退回 OPEN；调度器随后起一个新会话，也就是新的 worktree、新的分支，旧 worktree 里没提交的改动被丢下。
+- **现在：在回收线上把会话"留给它的 runner"**（`sessions/lost-runner-run.ts`，`ReaperService.forceFinalize` 的 `holdForRunner`）。条件和 §15.18 留下普通对话的一样，只是会话属于一个自动运行的任务：runner 在、没有自己签退、不是托管 runner。同一条带条件的写：turn 判失败（`runner offline`，turn 结果 FAILED），会话停成空闲（不再有 turn 在跑），在同一个会话上挂好重试（`retry_at`），收件租约交给一个"等待领取"的占位所有者（`newTerminalResumeHandoffOwner`，和复活一样），写 `runner_lost_at`（迁移 1880）；**不写** `finished_at`，也不写 `cancel_requested_at`。所以会话仍然占着任务唯一的那个活会话名额（迁移 1426 的部分唯一索引 `session_task_execution_claim_idx_finished_at`），任务不退回 OPEN，调度器的每一个扫描（都要求没有占着任务的会话）都让开。排在后面的 turn 照回收时一样清掉；异常条目留给协调者（`TURN_INTERRUPTED`）。
+- **runner 先回来。** 原来那个进程下一次心跳时这个会话在 `leaseLostSessionIds` 里，它的 supervisor 撒手、引擎停下（第 5 步加"已释放"信号之前就是这样）；它断网期间的事件被拒，但拒的是"会再打开"的（`SESSION_CLOSED_REVIVABLE`，`runner-api/link-events.ts` 的 `sessionRevivable`：会话还被持有、租约在占位所有者手里），runner 把它们留在 spool 里。自动重试的清扫看到 runner 在线，就在**同一个会话**上重发那条消息（`AutoRetryService`；会话还被持有，走 `createTurn`，turn 排队等领取）；同一台 runner 领取时从占位所有者接过租约（takeover-leases），新的 supervisor 先把 spool 发完再接着编号。runner 按会话 id 定 worktree，所以是同一个 worktree、同一条分支，没提交的改动还在。
+- **runner 一直不回来。** 自动重试按 `runner_lost_at` 计时等 runner（被持有的会话在能力推导里不算 RUNNER_OFFLINE，否则会把重发排进一个可能再也不回来的 runner 的队列里），每 30 秒重挂一次，不花重试次数；等满 `MAX_OFFLINE_WAIT_MS`（30 分钟）就放弃（`retry_at` 清空），会话仍被持有。之后调度器的下一轮对账（`TasksService.replaceLostRuns`，每 60 秒，在其它扫描之前）给任务起一个替代运行：自动派发，请求名是 `lost-runner:<任务>:<旧会话>`（`TASK_RUN_TRIGGER.lostRunner`），所以一个被持有的运行只会被替代一次；计划是带 `releasesLostRunId` 的 CREATE（`planWorkspaceRun`），旧会话由 `releaseLostRun` 在插入新会话的同一个事务里释放（`SessionsService.create` 的 `releasesLostRun`，先过请求的 fence、再释放、再插入）。释放写 `finished_at` 和 `cancel_requested_at`，它的失败（`runner offline`、FAILED）在持有时已经写好，所以读起来是"因失败释放"。替代运行的会话通常仍在同一个工作区、同一台 runner 上，等它回来再跑。重试放弃之后、替代运行之前 runner 回来了，也算 runner 先回来：这一轮对账替代之前先看 runner 在不在（`runnerOfflineSql`），在就不替代，把这个会话的重试重新挂上（立即到期），由自动重试在同一个会话上续跑。
+- **一个任务永远只有一个活会话，调度器也不会重试第二次。** 重试挂着或正被领取（`retry_at` 或 `retry_claimed_at` 非空）时，`replaceLostRuns` 不选它，被持有的会话本身也让所有扫描让开；人按 Run 会被拒（任务已在运行）。`releaseLostRun` 只在会话仍是"留给丢失的 runner"、重试既没挂也没被领取、没有要求结束、没归档时才写，否则什么都不释放，新会话的插入就在唯一索引上输掉（23505，拒成"任务已在运行"）。反过来，替代运行已经提交之后，任何对旧会话的恢复都是复活，在同一个索引上输掉：分类器把 23505 判成永久错误，事务只跑一次；自动重试按它自己的退避（`BACKOFF_MS`）往后挂，不会空转。对不自动运行的任务，会话照旧带着重试被释放（没有别人会重试它）；它的开关在那之后被打开时，调度器的重试策略在 `retry_at` 或 `retry_claimed_at` 非空时都答 RUN_RETRY_ARMED（以前只看 `retry_at`，领取进行中那一小段会再起一个）。
+- **"已持有"怎么判。** `runner_lost_at` 非空、会话被持有、空闲（没有排队或在跑的 turn）、租约仍在占位所有者手里，四个一起成立（`isHeldForLostRunner` / `heldForLostRunnerSql`）。所以不管哪条路让它继续往下走——排了新 turn、runner 接走了租约、被释放——都自动不再算，不需要每条路都去清这一列。`runner_lost_at` 只被复活清空；被替代释放的那一行留着它，说明它为什么被释放（第 5 步的"已释放"信号可以读它）。部分索引 `session_runner_lost_held_idx` 只含被持有且有这一列的行，调度器每分钟读一次。
+- **旧 runner 的 spool。** 会话被持有期间（不论重试还挂着还是已放弃）都算"会再打开"，spool 留着，等同一台 runner 领取。替代运行释放它之后就不会再被复活：拒绝变成最终的，runner 丢掉这份 spool，旧会话断网期间的事件不入库；改动留在旧 worktree 里（第 5 步：收到"已释放"时先提交 WIP）。
+- **不变的。** 托管 runner 上的会话、runner 自己签退的会话、被归档或进了回收站的会话，照旧释放并退回任务，不挂重试，由调度器重新派发。
+- **测试。** `realtime/reap-then-reconnect.pg.spec.ts`：回收线上被持有（不释放、任务仍是 IN_PROGRESS、租约换成占位所有者、只有一个活会话），回连的批次被拒成可复活，心跳报租约丢失；runner 先回来时自动重试在同一个会话上重发，同一台 runner、同一条分支，任务没有第二个运行，领取之后 spool 的每个 seq 只存一次。`realtime/lost-runner-replacement.pg.spec.ts`：重试挂着和被领取时，整轮对账什么都不起，人按 Run 被拒；自动重试按 `runner_lost_at` 等待不花次数，过 `MAX_OFFLINE_WAIT_MS` 放弃；之后一轮对账起一个替代运行，旧会话和新会话的 `xmin` 相同（同一个事务），再跑几轮也不起第二个，旧 runner 的 spool 被最终拒绝；对被释放的旧会话的恢复在唯一索引上输掉，`sessions.resume` 的事务只跑一次、判成永久错误，重试退避 `BACKOFF_MS[0]`；反过来，旧会话先排上 turn，替代运行的插入在同一个索引上输掉，什么都不释放；重试放弃后 runner 在替代之前回来，对账重新挂上重试而不替代，同一个会话续跑。
+
+### 15.20 "已释放"信号：被替代运行释放的会话先 WIP 提交再撒手，被新进程接管的仍然什么都不提交
+
+出处：项目 356PVW9RuVhZopj4IrpNs（runner 断网保住工作，ssh + tmux 语义）第 5 步。接 §15.19。
+
+- **以前。** 心跳回答里的 `leaseLostSessionIds` 同时表示两件事：同一台机器上更新的 runner 进程接管了这个会话（takeover），或者控制面因为替代运行已经起来而释放了它（§15.19 的 `releaseLostRun`）。runner 对两者一样处理：supervisor 撒手（`detachExpectedForTakeover`），不 finalize、不提交。接管时这是对的——worktree 归新进程了；释放时不对——没有别人会再碰这个 worktree，断网期间做的改动就散在里面，迟早被回收清扫删掉。
+- **现在。** 心跳回答多一个字段 `releasedSessionIds`（`@orbit/shared` `RunnerHeartbeatResponse`），是 `leaseLostSessionIds` 的子集：其中被替代运行释放的那些。判定在 `sessions/lost-runner-run.ts` 的 `readReleasedLostRuns`：分配给这台 runner、`runner_lost_at` 非空且 `finished_at` 非空——持有时写前者，替代运行的事务里 `releaseLostRun` 写后者，只有复活会清 `runner_lost_at`（同时清 `finished_at`）。还被持有、重试挂着的会话不算（它会在同一个 worktree 里续跑）。只回答给声明了 `session-released-v1`（`SESSION_RELEASED_V1`）的 runner，名单为空时不带这个字段；读失败时也不带，runner 就按接管处理，什么都不提交。
+- **runner 收到时。** `runloop.go` 的 `applyLeaseLoss` 先处理 `releasedSessionIds`：`detachExpectedForRelease` 把 supervisor 标成"因释放而撒手"再撒手（仍然不 finalize，控制面已经把会话结了）；其余丢失的租约照旧 `detachExpectedForTakeover`。已经在为接管撒手的 supervisor 不会被改成释放。被释放的 supervisor 退出时（`runInteractiveSession` 最早注册、最后执行的 defer：引擎已停、worktree 围栏还在、`pool.finish` 之前；冷 supervisor 在 `runloop.go` 的提前返回处）调 `saveReleasedWork`：`git add -A`（跳过持有的密钥文件和 SubAgent 正在写的路径），有东西就以 `WIP: <diffstat>` 加 `Orbit-Saved: released` 提交到会话检出的分支上，`--no-verify`，不调 LLM，不上报。HEAD 游离或没有自己 worktree 的会话不提交。
+- **兼容。** 老 runner 不声明能力，收不到这个字段，行为不变；老控制面不发这个字段，新 runner 把所有丢失的租约都当接管，行为也不变。
+- **没做的。** 这个 WIP 提交不报给控制面：被释放的会话已经结束，它的 `branchSha` 停在最后一次上报。runner 在被释放之后才重启、没有这个会话的 supervisor 时，心跳里不会有它，worktree 里的改动仍然没人提交。
+- **测试。** `src/runner-go/reap_reconnect_today_test.go`：真实 supervisor 和脚本化引擎、真实 git worktree，接管时不发 `/finalize`、不提交；被释放时 supervisor 一消失，分支上就有一个只含引擎未提交文件的 WIP 提交，worktree 干净，也不发 `/finalize`。`session_pool_test.go` 的 `TestApplyLeaseLossTellsReleaseFromTakeover`、`TestSaveReleasedWorkEdges`。`runner-api/session-released-heartbeat.pg.spec.ts`：真实的回收、自动重试、调度器对账把会话先持有再释放；持有期间和被接管的会话只在 `leaseLostSessionIds` 里；释放后声明了能力的 runner 收到 `releasedSessionIds: [旧会话]`，没声明的收不到这个字段。

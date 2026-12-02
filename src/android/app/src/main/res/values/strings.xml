@@ -54,6 +54,13 @@
     <string name="auth_google_account_mismatch">The Orbit account with this email address is connected to a different Google account. Continue with that Google account, or sign in with your password.</string>
     <string name="auth_google_email_not_authoritative">Google can\'t confirm that this email address is still yours. Sign in with your password, then connect Google on your profile page in Orbit on the web.</string>
     <string name="auth_google_account_not_found">No Orbit account uses this Google account yet. Ask an administrator to create one for your email address, then continue with Google again.</string>
+    <string name="auth_apple_not_configured">Sign in with Apple is turned off on this server. Sign in with your email and password.</string>
+    <string name="auth_apple_sign_in_failed">Orbit couldn\'t confirm your sign-in with Apple. Try again.</string>
+    <string name="auth_apple_email_missing">Apple didn\'t share an email address for this Apple ID. Sign in with your password or Google instead.</string>
+    <string name="auth_apple_email_ambiguous">More than one Orbit account uses your Apple ID\'s email address, differing only in capital letters. Ask an administrator to remove the duplicate, or sign in with your password.</string>
+    <string name="auth_apple_account_mismatch">The Orbit account with this email address is connected to a different Apple ID. Sign in with that Apple ID, or with your password.</string>
+    <string name="auth_apple_email_not_authoritative">Apple can\'t confirm that this email address is still yours. Sign in with your password or Google instead.</string>
+    <string name="auth_apple_account_not_found">No Orbit account uses this Apple ID yet. Ask an administrator to create one for your email address, or sign in another way.</string>
     <string name="build_information">Build information</string>
     <string name="back">Back</string>
     <string name="package_label">Package</string>

@@ -179,7 +179,7 @@ async function scheduleOf(w: World): Promise<string> {
       ownerId: w.ownerId, workspaceId: w.workspaceId, intent: 'When Ceph is above 90%, look at what can be cleared',
       title: 'Ceph capacity guard', prompt: 'Look at what can be cleared.', rule: { kind: 'WHEN' }, timezone: 'UTC',
       startAt: clockNow, accessLevel: 'CHECK_ONLY', envelopeWorkspaceId: w.workspaceId, envelopeAccessLevel: 'CHECK_ONLY',
-      envelopeRunsPerWeek: 7, envelopeRunLimitMinutes: 30,
+      envelopeRunsPerWeek: 7,
     },
   });
   return row.id;

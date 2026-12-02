@@ -22,6 +22,7 @@ import type { AccountNeedsAction } from '../providers/account-health.service';
 import { AgentProvider, ENGINE_CLI_NAMES, RUN_NOTICE_MESSAGE_MAX, TRANSLATION_TIMEOUT_MS, uuidToBase62, type LoginEngine } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { returnedToolCalls, toolCallKey } from '../common/run-event-tool-calls';
 import { readOwnerItemSessionIds, readOwnerRequestSessionIds } from '../projects/owner-decision-signal';
 import {
   SESSION_ENDING_SELECT,
@@ -1978,13 +1979,10 @@ export class PushService {
     const turnCalls = (outsideTurn ?? []).flatMap((r) => outsideTurnCards(r)
       .filter((card) => card.backgroundJobId == null && card.toolUseId)
       .map((card) => ({ sessionId: r.id, toolUseId: card.toolUseId as string })));
-    const returned = turnCalls.length === 0 ? new Set<string>() : new Set((await this.prisma.toolCall.findMany({
-      where: { OR: turnCalls.map((c) => ({ sessionId: c.sessionId, toolUseId: c.toolUseId })), finishedAt: { not: null } },
-      select: { sessionId: true, toolUseId: true },
-    })).map((call) => `${call.sessionId}:${call.toolUseId}`));
+    const returned = await returnedToolCalls(this.prisma, turnCalls);
     const outsideTurnIds: string[] = [];
     for (const r of outsideTurn ?? []) {
-      const cards = outsideTurnCards(r).filter((card) => !card.toolUseId || !returned.has(`${r.id}:${card.toolUseId}`));
+      const cards = outsideTurnCards(r).filter((card) => !card.toolUseId || !returned.has(toolCallKey(r.id, card.toolUseId)));
       if (cards.length > 0 && (!r.taskId || (await visibleQuestions(this.prisma, cards)).length > 0)) outsideTurnIds.push(r.id);
     }
     return [...new Set([
@@ -2107,6 +2105,10 @@ export class PushService {
           await this.prisma.deviceToken.deleteMany({ where });
         } else if (res.status >= 400) {
           this.log.warn(`APNs ${res.status} ${res.reason ?? ''} for ${environment} (${host})`);
+        } else if (res.status === 0) {
+          // send() folds a connection error and its 10 s timeout into status 0: without this line a
+          // push that never reached Apple left no trace, indistinguishable from one Apple accepted.
+          this.log.warn(`APNs no response (connection error or timeout) for ${environment} (${host})`);
         }
         return res.status >= 200 && res.status < 300;
       } catch {

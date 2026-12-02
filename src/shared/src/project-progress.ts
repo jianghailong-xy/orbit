@@ -1687,6 +1687,8 @@ export const COORDINATOR_DELIVERY_KINDS = [
   'LOOKS_FINISHED',
   /** `PROJECT_SETTLED_UNMERGED`: the project settled with commits on its line and not on main. */
   'SETTLED_UNMERGED',
+  /** `PROJECT_MERGED_INTO_UPSTREAM`: one of the project's promotions merged its line into main. */
+  'MERGED_INTO_MAIN',
   /** The owner approved the session's criteria proposal. */
   'CRITERIA_APPROVED',
   /** The owner refused the session's criteria proposal. */

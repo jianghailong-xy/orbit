@@ -162,7 +162,7 @@ func handOffUnderSudo(args []string) bool {
 	// not be read may still be able to.
 	if can, err := accountCanRun(account, exe); err == nil && !can {
 		return fail(fmt.Sprintf("%s cannot run %s", account.Username, exe),
-			fmt.Sprintf("Install orbit as %s, with the command under Add a runner, then run it there: orbit %s", account.Username, args[0]))
+			fmt.Sprintf("Install orbit as %s, with the command under Add a machine, then run it there: orbit %s", account.Username, args[0]))
 	}
 	where := ""
 	if home := os.Getenv("ORBIT_HOME"); home != "" {
@@ -241,9 +241,16 @@ func serviceNamesMachineHome(goos string, u *user.User) bool {
 		return err == nil && strings.Contains(string(unit), "\nEnvironment=ORBIT_HOME="+home+"\n")
 	case "darwin":
 		plist, err := os.ReadFile(launchAgentPath(userHome()))
-		return err == nil && strings.Contains(string(plist), "<key>ORBIT_HOME</key><string>"+home+"</string>")
+		return err == nil && plistNamesHome(string(plist), home)
 	}
 	return false
+}
+
+// plistNamesHome reports whether a LaunchAgent plist sets ORBIT_HOME to home, however it is laid
+// out: agents installed by earlier releases put the key and its string on separate lines.
+func plistNamesHome(plist, home string) bool {
+	squeeze := func(s string) string { return strings.Join(strings.Fields(s), "") }
+	return strings.Contains(squeeze(plist), squeeze("<key>ORBIT_HOME</key><string>"+home+"</string>"))
 }
 
 func fileExists(path string) bool {

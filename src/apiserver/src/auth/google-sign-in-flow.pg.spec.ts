@@ -133,6 +133,7 @@ test('Google sign-in on PostgreSQL: the 0391 tables, the flow end to end, a tick
       'hosted_domain text NULL',
       'created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP',
       'last_sign_in_at timestamptz NULL',
+      'refresh_token_enc text NULL',
     ]);
     assert.deepEqual(await columns('oauth_login_flow'), [
       'id uuid NOT NULL',

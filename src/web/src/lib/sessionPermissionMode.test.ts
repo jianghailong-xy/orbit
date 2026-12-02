@@ -7,6 +7,7 @@ import {
   modeChangeLines,
   modeCorrectionRefusals,
   type ModeFacts,
+  pickBecomesAccountDefault,
   standingRefusal,
 } from './sessionPermissionMode';
 
@@ -294,5 +295,20 @@ describe('the claim’s line from the server’s requestedMode and reason', () =
     expect(said(modeChangeLines([claim('SCHEDULED_RUN', 'default')], { ...OPUS, intent: 'default', scheduled: true, actual: 'auto' }))).toEqual([
       'Started in [Auto] — scheduled runs always use Auto',
     ]);
+  });
+});
+
+// One Plan session made Plan the account's default (2026-12-01), and an agent's session_create then opened a session
+// that refused every command. A pick of Plan or Default stays on its session.
+describe('pickBecomesAccountDefault', () => {
+  it('keeps Plan and Default on the session they were picked for', () => {
+    expect(pickBecomesAccountDefault('plan')).toBe(false);
+    expect(pickBecomesAccountDefault('default')).toBe(false);
+  });
+
+  it('writes back every other mode', () => {
+    for (const mode of ['auto', 'acceptEdits', 'dontAsk', 'bypassPermissions']) {
+      expect(pickBecomesAccountDefault(mode)).toBe(true);
+    }
   });
 });

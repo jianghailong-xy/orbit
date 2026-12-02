@@ -61,7 +61,7 @@ struct OwnerRequestCard: View {
     @State private var resend: ((Bool) -> Void)?
     var onChat: ((OwnerRequest) -> Void)? = nil
 
-    private enum Field: Hashable { case secret, answer, reason }
+    private enum Field: Hashable { case secret, answer, reason, gitName, gitEmail }
 
     /// The key being typed lives here and nowhere else: not in the model, not on disk, not in a URL.
     /// SwiftUI drops it with the card, and a press empties it before the request goes out.
@@ -70,6 +70,9 @@ struct OwnerRequestCard: View {
     @State private var text = ""
     /// CHANGE: the Max Concurrent the stepper holds, prefilled with the requested value.
     @State private var maxValue: Int
+    /// GIT_IDENTITY: the name and email typed. The request carries none git already has, so both start empty.
+    @State private var gitName = ""
+    @State private var gitEmail = ""
     @State private var declining = false
     @State private var reason = ""
     @State private var busy = false
@@ -219,6 +222,8 @@ struct OwnerRequestCard: View {
             EmptyView()
         case .change:
             if let spec = request.changeSpec { changeSetting(spec) }
+        case .gitIdentity:
+            if let facts = GitIdentityRequest(request) { gitIdentity(facts) }
         case .browserSignIn:
             VStack(alignment: .leading, spacing: 6) {
                 if let from = BrowserSignInCopy.fromSessionLine(request) {
@@ -229,6 +234,45 @@ struct OwnerRequestCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// A GIT_IDENTITY card's form (web `GitIdentityForm`): name and email, where they are saved, and how many paused
+    /// writes run again.
+    private func gitIdentity(_ facts: GitIdentityRequest) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(GitIdentityCopy.nameLabel).font(.orbitSubtext.weight(.semibold))
+                TextField("", text: $gitName)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textContentType(.name)
+                    #endif
+                    .focused($field, equals: .gitName)
+                    .accessibilityLabel(GitIdentityCopy.nameLabel)
+                    .accessibilityIdentifier("owner-request-git-name")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(GitIdentityCopy.emailLabel).font(.orbitSubtext.weight(.semibold))
+                TextField("", text: $gitEmail)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textContentType(.emailAddress)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .focused($field, equals: .gitEmail)
+                    .accessibilityLabel(GitIdentityCopy.emailLabel)
+                    .accessibilityIdentifier("owner-request-git-email")
+            }
+            Text(facts.whereSaved).font(.orbitLabel).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let paused = facts.pausedLine {
+                Text(paused).font(.orbitLabel).foregroundStyle(.secondary)
+            }
+        }
+        .disabled(busy || closed)
     }
 
     /// A CHANGE card's setting block: live value → stepper, what is running, and what the number would do.
@@ -425,7 +469,8 @@ struct OwnerRequestCard: View {
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(busy || grant?.state == .removing
-                          || !OwnerRequests.canSubmit(request, draft: draft, option: chosen, text: text))
+                          || !OwnerRequests.canSubmit(request, draft: draft, option: chosen, text: text,
+                                                     identity: GitIdentityCopy.body(name: gitName, email: gitEmail)))
                 .accessibilityIdentifier("owner-request-primary")
                 if request.kind == .secret, draft.savedID == nil, let saved = model.savedSecrets.first {
                     Button {
@@ -505,7 +550,7 @@ struct OwnerRequestCard: View {
     }
 
     /// A BROWSER_SIGN_IN card's (Orbit Cloud browser board): Open browser opens the runner's browser tab on the web and
-    /// answers nothing, since Signed in is pressed there; Not now declines.
+    /// answers nothing; I'm signed in answers the card as the tab's banner does; Not now declines.
     private var browserSignInActions: some View {
         VStack(alignment: .leading, spacing: 10) {
             ApprovalActions {
@@ -521,6 +566,12 @@ struct OwnerRequestCard: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(busy || closed || request.browserRunnerId == nil)
                 .accessibilityIdentifier("owner-request-primary")
+                Button { run { try await model.complete(request, OwnerRequestDoneBody()) } } label: {
+                    Text(BrowserSignInCopy.imSignedIn).approvalActionLabel()
+                }
+                .buttonStyle(.bordered)
+                .disabled(busy || closed)
+                .accessibilityIdentifier("owner-request-signed-in")
                 Button { run { try await model.decline(request, reason: BrowserSignInCopy.notNow) } } label: {
                     Text(BrowserSignInCopy.notNow).approvalActionLabel()
                 }
@@ -555,6 +606,12 @@ struct OwnerRequestCard: View {
     }
 
     private func pressPrimary() {
+        if request.kind == .gitIdentity {
+            guard let body = GitIdentityCopy.body(name: gitName, email: gitEmail) else { return }
+            field = nil
+            run(failureText: GitIdentityCopy.refusal) { try await model.answerGitIdentity(request, body) }
+            return
+        }
         if request.kind == .change {
             let value = maxValue
             run { try await model.applyChange(request, maxConcurrent: value) }
@@ -578,7 +635,9 @@ struct OwnerRequestCard: View {
 
     /// `resend` is the press again, for an answer whose words could not be translated (Retry with
     /// `false`, Send as written with `true`).
-    private func run(resend: ((Bool) -> Void)? = nil, _ work: @escaping @MainActor () async throws -> Void) {
+    private func run(resend: ((Bool) -> Void)? = nil,
+                     failureText: @escaping (Error) -> String = { $0.localizedDescription },
+                     _ work: @escaping @MainActor () async throws -> Void) {
         busy = true
         failure = nil
         self.resend = nil
@@ -587,7 +646,7 @@ struct OwnerRequestCard: View {
                 if let resend, OwnerCardTranslations.refused(error) {
                     self.resend = { asWritten in resend(asWritten) }
                 } else {
-                    failure = error.localizedDescription
+                    failure = failureText(error)
                 }
             }
             busy = false

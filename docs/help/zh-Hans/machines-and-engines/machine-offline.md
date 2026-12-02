@@ -37,7 +37,7 @@ Runner 作为服务运行。要重启它：
 ## 4. 仍然离线？
 
 - 机器可能无法访问你的 Orbit 服务器（网络、VPN、防火墙或代理）。长文指南里有两个 `curl` 检查。
-- 凭据被撤销的 Runner 会被拒绝。从 **Register a machine** 重新注册它。
+- 凭据被撤销的 Runner 会被拒绝。从 **Add a machine** 重新注册它。
 
 ## 更新不算离线
 

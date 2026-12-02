@@ -1,5 +1,18 @@
 import Foundation
 
+/// A turn running over its runner's limit, as `GET /sessions` says it (web `RunningOverLimit`).
+public struct RunningOverLimit: Codable, Equatable, Sendable {
+    public let active: Int
+    public let limit: Int
+    public let runnerName: String?
+
+    public init(active: Int, limit: Int, runnerName: String? = nil) {
+        self.active = active
+        self.limit = limit
+        self.runnerName = runnerName
+    }
+}
+
 /// A session queued behind a full runner, run or batch (queuedReason `runner_at_capacity`,
 /// `tree_at_capacity`, `batch_at_capacity`) — the native port of web `queuedCapacity.ts`
 /// (docs/mocks/queued-card-runner-full, approved as recommended): the list's and header's word, the
@@ -22,6 +35,29 @@ public enum QueuedCapacity {
     /// session-row-runner-full, the owner's pick C). The row's own time already counts the wait, so
     /// the line adds no clock; which gate is full is the row's tooltip (`rowHint`) on the Mac.
     public static let CAPACITY_HELD_LINE = "Waiting for a free slot"
+
+    /// The word before the over-limit tag (web `RunningOverLimitFoot`).
+    public static let RUNNING_WORD = "Running"
+
+    /// The amber tag beside `Running` under a turn started over its runner's limit (board ②). Web
+    /// `runningOverLimitTag`.
+    public static func overLimitTag(_ o: RunningOverLimit) -> String { "over limit · \(o.active)/\(o.limit)" }
+
+    /// What the tag explains when pressed. Web `runningOverLimitHint`.
+    public static func overLimitHint(_ o: RunningOverLimit) -> String {
+        let runner = o.runnerName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return runner.isEmpty ? "Started over the runner's limit by you" : "Started over \(runner)'s limit by you"
+    }
+
+    /// The message whose turn runs over the limit: the last one that opened a turn (a steer joins the
+    /// running turn rather than opening one, and a message no runner has taken opened nothing). Web
+    /// `lastUserEventSeq(events, true)`.
+    public static func overLimitBubbleID(_ items: [TranscriptItem]) -> String? {
+        for item in items.reversed() {
+            if case .user(let bubble) = item, !bubble.steer, !bubble.pending, !bubble.queued { return bubble.id }
+        }
+        return nil
+    }
 
     /// Whether a full runner, run or batch holds this session: queued, and the server named that gate.
     public static func holds(_ s: Session) -> Bool {

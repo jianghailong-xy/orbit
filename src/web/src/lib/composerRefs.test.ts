@@ -239,3 +239,22 @@ describe('referenceToken after a pick', () => {
     expect(referenceToken('#Upgrade jerry deployment', '#', picked)).toBe('Upgrade jerry deployment');
   });
 });
+
+describe('@ workspaces and machines (docs/mocks/at-workspace-machine)', () => {
+  it('are typed with @, chip like a session, and go out as their own links', () => {
+    const first = applyReferencePick('why is @orbit-w', 'orbit-ws01', { kind: 'workspace', id: 'W1' }, {});
+    expect(first.text).toBe('why is @orbit-ws01 ');
+    const second = applyReferencePick(`${first.text}slow on @hp`, 'hpc', { kind: 'machine', id: 'M1' }, first.refs);
+    expect(second.text).toBe('why is @orbit-ws01 slow on @hpc ');
+
+    expect(segmentComposer(second.text, second.refs).filter((s) => s.type === 'ref')).toEqual([
+      { type: 'ref', text: '@orbit-ws01', kind: 'workspace' },
+      { type: 'ref', text: '@hpc', kind: 'machine' },
+    ]);
+    expect(materializeReferences(second.text, second.refs)).toBe(
+      'why is [orbit-ws01](orbit-workspace:W1) slow on [hpc](orbit-machine:M1) ',
+    );
+    // The picked chip is not a new query: the menu does not reopen on it.
+    expect(referenceToken('why is @orbit-ws01 ', '@', first.refs)).toBeNull();
+  });
+});

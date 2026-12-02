@@ -189,6 +189,20 @@ describe('planProjectGraphViewport', () => {
     expect(plan.viewport.zoom).toBe(0.75);
   });
 
+  it('opens the frontier near the top rather than centred when asked to: the start dialog\'s plan column', () => {
+    const overview = overviewOf(chain(118, 12));
+    const centred = planProjectGraphViewport(overview, STRIP, 0.12)!;
+    const top = planProjectGraphViewport(overview, STRIP, 0.12, false, true)!;
+
+    expect(top.fitted).toBe(false);
+    expect(top.viewport.zoom).toBe(0.75);
+    // Same column, a different row: the frontier's top edge sits just under the canvas's summary.
+    expect(top.viewport.x).toBe(centred.viewport.x);
+    expect(top.viewport.y + overview.frontier!.y * top.viewport.zoom).toBe(56);
+    // A plan that fits is fitted whichever way it was asked.
+    expect(planProjectGraphViewport(overviewOf(chain(6, 2)), STRIP, 0.12, false, true)!.fitted).toBe(true);
+  });
+
   it('makes no plan against a canvas that has not been measured yet', () => {
     const unmeasured = { width: 0, height: 0 };
     expect(planProjectGraphViewport(overviewOf(chain(6, 2)), unmeasured, 0.12)).toBeNull();

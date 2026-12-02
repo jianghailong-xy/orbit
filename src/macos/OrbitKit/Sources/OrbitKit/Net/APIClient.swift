@@ -108,6 +108,14 @@ public final class APIClient: @unchecked Sendable {
         return res
     }
 
+    /// Sign in with Apple (`POST /auth/apple`): the server verifies Apple's identity token and answers
+    /// what `login` answers, kept the same way.
+    public func signInWithApple(_ request: AppleSignInRequest) async throws -> LoginResponse {
+        let res: LoginResponse = try await post("auth/apple", body: request)
+        try keepSession(res)
+        return res
+    }
+
     /// Store a new session's tokens, then read them back: the store can drop a write without saying
     /// so (see `TokenNotStoredError`), and half a session — an access token with no refresh token —
     /// would fail later just as silently.
@@ -159,6 +167,9 @@ public final class APIClient: @unchecked Sendable {
     }
     /// Remove the account's profile photo (`DELETE /users/me/avatar`); answers with the account.
     public func removeAvatar() async throws -> User { try await delete("users/me/avatar") }
+    /// Delete the account signed in (`DELETE /users/me`): closed at once — signed out everywhere — and
+    /// its content erased by the answer's `purgeBy`. The caller signs out after.
+    public func deleteAccount() async throws -> AccountClosed { try await delete("users/me") }
     /// The account's profile photo, as its bytes (`GET /users/me/avatar`). Bearer-guarded, so the
     /// app fetches it and draws it itself.
     public func avatar() async throws -> Data {
@@ -517,6 +528,12 @@ public final class APIClient: @unchecked Sendable {
     /// Hard-delete a trashed session and all its data — irreversible (the Trash tab's "Delete
     /// Permanently"). Server: `DELETE /sessions/:id/purge`.
     public func purgeSession(_ id: String) async throws { try await deleteRaw("sessions/\(id)/purge") }
+    /// Empty Trash: permanently delete every session one workspace's Trash lists. Answers how many went.
+    public func emptySessionTrash(workspaceID: String) async throws -> Int {
+        struct Purged: Decodable { let purged: Int }
+        let answer: Purged = try await delete("sessions/trash", query: [URLQueryItem(name: "workspaceId", value: workspaceID)])
+        return answer.purged
+    }
     /// Pin/unpin: personal ordering that floats the session to the top of every list (POST to set,
     /// DELETE to clear). After either the caller refetches the list to pick up the new order.
     public func pinSession(_ id: String) async throws { _ = try await postRaw("sessions/\(id)/pin", body: Optional<Empty>.none) }
@@ -1111,6 +1128,15 @@ public final class APIClient: @unchecked Sendable {
     /// A CHANGE card's Apply: writes the runner's Max Concurrent and settles the card DONE.
     public func applyOwnerRequestChange(_ id: String, _ body: OwnerRequestApplyBody) async throws -> OwnerRequest {
         try await post("owner-requests/\(id)/apply", body: body)
+    }
+
+    /// A GIT_IDENTITY card's Save and continue: the server saves the name and email to the repository's .git/config on its
+    /// runner, resumes the paused writes and settles the card DONE. 400 for a blank or multi-line value, nothing sent.
+    public func answerOwnerRequestGitIdentity(_ id: String, _ body: OwnerRequestGitIdentityBody) async throws -> OwnerRequest {
+        var request = try makeRequest("owner-requests/\(id)/git-identity", method: "POST", body: body)
+        // The server waits up to a minute for the runner to save it before answering, so this waits longer than that.
+        request.timeoutInterval = 75
+        return try decoder.decode(OwnerRequest.self, from: try await send(request))
     }
 
     /// A SETTINGS_CHANGE card's Save changes (design §5.2): writes the proposed values and settles the card DONE. A value
@@ -1962,6 +1988,12 @@ public final class APIClient: @unchecked Sendable {
     /// Every provider with its models' SubAgent tiers and prices (GET /providers/subagent-tiers): the
     /// Providers page's Model tiers table and the SubAgents settings' provider list.
     public func subagentTiers() async throws -> SubagentTiersResponse { try await get("providers/subagent-tiers") }
+    /// How each model's SubAgent runs went since `since` (GET /tasks/model-routing/report/subagents): the Model routing
+    /// page's runs beside each model's tier. Nil `since` is All time.
+    public func subagentRoutingReport(since: String?) async throws -> SubagentRoutingReport {
+        try await get("tasks/model-routing/report/subagents",
+                      query: since.map { [URLQueryItem(name: "since", value: $0)] } ?? [])
+    }
     /// Set or clear (nil) the owner's tier for one model, at the path SubagentSettings.tierPath names: a key of
     /// their own, or a built-in engine's catalogue.
     public func setModelTier(path: String, model: String, tier: String?) async throws {

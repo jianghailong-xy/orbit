@@ -10,7 +10,9 @@ import {
   mainCheckoutDiscardButton,
   mainCheckoutDiscardTitle,
   mainCheckoutManagedBranchWarning,
+  mainCheckoutMoveFiles,
   mainCheckoutResultLine,
+  mainCheckoutSaveAllAndClean,
   mainCheckoutUncommitted,
   shortSha,
   type MainCheckoutActionKind,
@@ -50,6 +52,7 @@ const VERB: Record<MainCheckoutActionKind, string> = {
   push: 'push',
   rescue: 'save the main checkout',
   discard: 'discard the files',
+  set_identity: 'set the git name and email',
 };
 
 export function checkedAgo(iso: string | undefined, now = Date.now()): string {
@@ -96,6 +99,8 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
   const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(new Set());
   const [inFlight, setInFlight] = useState<{ requestId: string; kind: MainCheckoutActionKind } | null>(null);
   const [lastResult, setLastResult] = useState<MainCheckoutActionResult | null>(null);
+  // The action behind lastResult, as asked: what a GIT_IDENTITY_MISSING line in the drawer sends again.
+  const [lastRequest, setLastRequest] = useState<Omit<MainCheckoutActionRequest, 'requestId'> | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -109,6 +114,7 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
     setPath(null);
     setUnchecked(new Set());
     setLastResult(null);
+    setLastRequest(null);
   }, [ws]);
 
   const viewQ = useQuery({
@@ -154,6 +160,8 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
   const settle = useCallback(
     (result: MainCheckoutActionResult) => {
       if (!ws) return;
+      // set_identity answers the identity form, which says its own outcome; the line it answers stays until the retry's.
+      if (result.kind === 'set_identity') return;
       setLastResult(result);
       void qc.invalidateQueries({ queryKey: ['workspaces'] });
       // A stale refusal is answered by reading the checkout again: the open drawer redraws what is there now.
@@ -174,8 +182,8 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
   );
 
   const run = useCallback(
-    async (req: Omit<MainCheckoutActionRequest, 'requestId'>) => {
-      if (!ws) return;
+    async (req: Omit<MainCheckoutActionRequest, 'requestId'>): Promise<MainCheckoutActionResult | null> => {
+      if (!ws) return null;
       const requestId = newRequestId();
       const post: MainCheckoutActionPost = {
         ...req,
@@ -183,18 +191,23 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
         ...(o.sessionId ? { initiatedFromSessionId: o.sessionId } : {}),
       };
       setInFlight({ requestId, kind: req.kind });
-      setLastResult(null);
+      if (req.kind !== 'set_identity') {
+        setLastResult(null);
+        setLastRequest(req);
+      }
       try {
         let answer = await postMainCheckoutAction(ws, post);
         const deadline = Date.now() + (MAIN_CHECKOUT_ACTION_TIMEOUT_SECONDS + 30) * 1000;
         while (answer.status === 'pending' && answer.result?.status !== 'waiting' && Date.now() < deadline) {
           await sleep(POLL_MS);
-          if (!mounted.current) return;
+          if (!mounted.current) return null;
           answer = await postMainCheckoutAction(ws, post);
         }
         if (answer.result && mounted.current) settle(answer.result);
+        return answer.result ?? null;
       } catch (e) {
         if (mounted.current) message.error(`Couldn't ${VERB[req.kind]}`, (e as Error).message);
+        return null;
       } finally {
         if (mounted.current) setInFlight((cur) => (cur?.requestId === requestId ? null : cur));
       }
@@ -218,6 +231,16 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
     const s = fresh.snapshot;
     void run({ kind: 'push', root: s.root, fingerprint: s.fingerprint });
   }, [ws, qc, run, message]);
+
+  // set_identity first; only once it is done is the refused action sent again, through its usual fingerprint check.
+  const setIdentity = useCallback(
+    async (i: { name: string; email: string; retry: Omit<MainCheckoutActionRequest, 'requestId'> }) => {
+      const result = await run({ kind: 'set_identity', root: i.retry.root, fingerprint: i.retry.fingerprint, name: i.name, email: i.email });
+      if (result?.status === 'done') void run(i.retry);
+      return result;
+    },
+    [run],
+  );
 
   const cancel = useCallback(
     (requestId: string) => {
@@ -252,13 +275,14 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
             rescue: (i) => void run({ kind: 'rescue', ...i }),
             push: () => void push(),
             cancel,
+            setIdentity,
             askAgent: o.askAgent,
             openNewSession: o.openNewSession,
             cleanUp: o.cleanUp,
             viewChanges: o.viewChanges,
           }
         : null,
-    [ws, o.sessionId, o.sessionTitle, o.sessionBranch, o.actionsSupported, o.health, o.targets, inFlight, run, push, cancel,
+    [ws, o.sessionId, o.sessionTitle, o.sessionBranch, o.actionsSupported, o.health, o.targets, inFlight, run, push, cancel, setIdentity,
       o.askAgent, o.openNewSession, o.cleanUp, o.viewChanges],
   );
 
@@ -278,6 +302,7 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
         unchecked={unchecked}
         setUnchecked={setUnchecked}
         lastResult={lastResult}
+        lastRequest={lastRequest}
         onCommit={(chosen) =>
           snapshot &&
           void run({
@@ -338,6 +363,7 @@ export function MainCheckoutDrawer({
   unchecked,
   setUnchecked,
   lastResult,
+  lastRequest,
   onCommit,
   onMove,
   onRescue,
@@ -356,6 +382,7 @@ export function MainCheckoutDrawer({
   unchecked: ReadonlySet<string>;
   setUnchecked: (next: ReadonlySet<string>) => void;
   lastResult: MainCheckoutActionResult | null;
+  lastRequest?: Omit<MainCheckoutActionRequest, 'requestId'> | null;
   onCommit: (files: string[]) => void;
   onMove: (files: string[], targetSessionId: string) => void;
   onRescue: () => void;
@@ -413,6 +440,61 @@ export function MainCheckoutDrawer({
     onSelect: () => onMove(chosen, t.id),
   }));
 
+  const commitButton = (
+    <button type="button" className="mck-btn mck-btn-primary" disabled={!canCommit} onClick={() => onCommit(chosen)}>
+      {host.inFlight?.kind === 'commit' ? 'Committing…' : mainCheckoutCommitButton(chosen.length, branch)}
+    </button>
+  );
+  // Board main-checkout-more-menu ②: what acts on the chosen files first, then what acts on the whole checkout. Move is
+  // left out when there is no other session to move to.
+  const moreItems: MenuItem[] = [];
+  if (moveItems.length > 0) {
+    const moveLabel = mainCheckoutMoveFiles(chosen.length);
+    moreItems.push(
+      chosen.length > 0
+        ? { key: 'move', textValue: moveLabel, label: moveLabel, children: moveItems }
+        : {
+            key: 'move',
+            disabled: true,
+            textValue: moveLabel,
+            label: (
+              <span className="mck-menu-row">
+                <span className="mck-menu-label">{moveLabel}</span>
+                <span className="mck-menu-hint">{MAIN_CHECKOUT_COPY.chooseFilesFirst}</span>
+              </span>
+            ),
+          },
+      { type: 'separator', key: 'whole-checkout' },
+    );
+  }
+  const saveLabel = mainCheckoutSaveAllAndClean(total, !!snapshot?.truncated);
+  moreItems.push({
+    key: 'rescue',
+    textValue: saveLabel,
+    label: (
+      <span className="mck-menu-row">
+        <span className="mck-menu-label">{saveLabel}</span>
+        <span className="mck-menu-hint">{MAIN_CHECKOUT_COPY.saveAndCleanHint}</span>
+      </span>
+    ),
+    onSelect: onRescue,
+  });
+  const moreMenu = (
+    <Menu
+      side="top"
+      align="end"
+      popupClassName="mck-menu"
+      items={moreItems}
+      disabled={busy}
+      tooltip={MAIN_CHECKOUT_COPY.moreActions}
+      trigger={
+        <button type="button" className="mck-btn mck-btn-more" disabled={busy} aria-label={MAIN_CHECKOUT_COPY.moreActions}>
+          ⋯
+        </button>
+      }
+    />
+  );
+
   // Under the file list, in the left column: what is chosen there is what these act on.
   const actionPanel = actions ? (
     <div className="mck-drawer-foot">
@@ -422,67 +504,33 @@ export function MainCheckoutDrawer({
             noticeKind: 'main-checkout-action-result',
             notice: mainCheckoutResultLine(lastResult, { sessionId: host.sessionId, isolated: !!host.sessionBranch }).text,
             result: lastResult,
+            ...(lastResult.code === 'GIT_IDENTITY_MISSING' && lastRequest ? { retry: lastRequest } : {}),
           }}
           isolated={!!host.sessionBranch}
+          identityHost={host}
         />
       )}
       {view?.managedBranch && (
         <div className="mck-managed">{mainCheckoutManagedBranchWarning(view.managedBranch.projectTitle)}</div>
       )}
       <div className="mck-drawer-actions">
-        <button
-          type="button"
-          className="mck-btn mck-btn-primary"
-          disabled={!canCommit}
-          onClick={() => onCommit(chosen)}
-        >
-          {host.inFlight?.kind === 'commit' ? 'Committing…' : mainCheckoutCommitButton(chosen.length, branch)}
-        </button>
-        {view?.discardSupported && (
-          <button type="button" className="mck-btn mck-btn-danger" disabled={!canDiscard} onClick={() => onDiscard(chosen)}>
-            {host.inFlight?.kind === 'discard' ? 'Discarding…' : mainCheckoutDiscardButton(chosen.length)}
-          </button>
-        )}
-        <div className="mck-drawer-actions-more">
-          {moveItems.length > 0 && (
-            <Menu
-              side="top"
-              align="start"
-              popupClassName="mck-menu"
-              items={moveItems}
-              disabled={busy || chosen.length === 0}
-              trigger={
-                <button type="button" className="mck-btn" disabled={busy || chosen.length === 0}>
-                  {MAIN_CHECKOUT_COPY.moveToAWorktree} ▾
-                </button>
-              }
-            />
-          )}
-          <Menu
-            side="top"
-            align="start"
-            popupClassName="mck-menu"
-            items={[
-              {
-                key: 'rescue',
-                disabled: busy,
-                textValue: MAIN_CHECKOUT_COPY.saveAndClean,
-                label: (
-                  <span className="mck-menu-row">
-                    <span className="mck-menu-label">{MAIN_CHECKOUT_COPY.saveAndClean}</span>
-                    <span className="mck-menu-hint">{MAIN_CHECKOUT_COPY.saveAndCleanHint}</span>
-                  </span>
-                ),
-                onSelect: onRescue,
-              },
-            ]}
-            trigger={
-              <button type="button" className="mck-btn mck-btn-more" aria-label="More actions">
-                ⋯
+        {view?.discardSupported ? (
+          <>
+            {commitButton}
+            <div className="mck-drawer-actions-row">
+              <button type="button" className="mck-btn mck-btn-danger" disabled={!canDiscard} onClick={() => onDiscard(chosen)}>
+                {host.inFlight?.kind === 'discard' ? 'Discarding…' : mainCheckoutDiscardButton(chosen.length)}
               </button>
-            }
-          />
-        </div>
+              {moreMenu}
+            </div>
+          </>
+        ) : (
+          // Board main-checkout-more-menu ③3: with no Discard, ⋯ sits beside Commit rather than alone on a row.
+          <div className="mck-drawer-actions-row">
+            {commitButton}
+            {moreMenu}
+          </div>
+        )}
       </div>
     </div>
   ) : undefined;

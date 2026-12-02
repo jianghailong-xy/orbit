@@ -44,6 +44,17 @@ final class Phase3LogicTests: XCTestCase {
         XCTAssertNotEqual(ReferenceLink.route(URL(string: "orbit-list:\(listUUID)")!), .list(listUUID))
     }
 
+    /// What the composer's `@` names besides a session (docs/mocks/at-workspace-machine): a machine
+    /// opens its page in Machines & models; a workspace has no page here, so its name reads as prose.
+    func testAtMachineRoutesAndAtWorkspaceReadsAsProse() {
+        XCTAssertEqual(ReferenceLink.route(URL(string: "orbit-machine:34MUgGQQWqTXPwyihadZ7")!),
+                       .runner("34MUgGQQWqTXPwyihadZ7"))
+        XCTAssertFalse(ReferenceLink.isInert(URL(string: "orbit-machine:34MUgGQQWqTXPwyihadZ7")!))
+        let workspace = URL(string: "orbit-workspace:34MUgGQQWqTXPwyihadZ7")!
+        XCTAssertNil(ReferenceLink.route(workspace))
+        XCTAssertTrue(ReferenceLink.isInert(workspace))
+    }
+
     /// A project is not inert either — it opens its own page, which is not a `Route`, through the
     /// app's own link door. So `route` has nothing to return for it, but a view must still draw its
     /// title as a link (`isInert` false), because a tap does lead somewhere.

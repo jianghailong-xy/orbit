@@ -215,11 +215,16 @@ object ObjectId {
     }
 }
 
+/** The `recordId` prefix of Machines & models opened by an `/enroll?code=…` link: the rest is the machine's code. */
+const val ENROLL_RECORD = "enroll:"
+
 object OrbitLinks {
     private val references = mapOf("session" to Destination.SESSION, "task" to Destination.TASK,
-        "project" to Destination.PROJECT, "wiki" to Destination.WIKI_ENTRY, "list" to Destination.LIST)
+        "project" to Destination.PROJECT, "wiki" to Destination.WIKI_ENTRY, "list" to Destination.LIST,
+        // What the composer's `@` names besides a session (docs/mocks/at-workspace-machine): the workspace's page, the machine's.
+        "workspace" to Destination.WORKSPACE, "machine" to Destination.RUNNER)
     // `orbit://project/<id>` is a merge push's (A11-9): the project's sessions page. Like `orbit://wiki/<space>`, no iOS DeepLink host.
-    private val deepLinks = references.filterKeys { it !in setOf("project", "wiki") } +
+    private val deepLinks = references.filterKeys { it !in setOf("project", "wiki", "workspace", "machine") } +
         mapOf("watch" to Destination.WATCH, "runner" to Destination.RUNNER, "wiki" to Destination.WIKI, "project" to Destination.PROJECT_SESSIONS,
             // `orbit://schedule/<id>`: a scheduled task's push that names no run session opens the Scheduled page, its detail sheet open.
             "schedule" to Destination.SCHEDULED)
@@ -236,6 +241,9 @@ object OrbitLinks {
      * java.net.URI refuses `orbit://` and `orbit:`, and reads no host in `orbit://%20`. Group 1 is the host. */
     private val home = Regex("""orbit:(?:(?!//).*|//(?:[^/?#@\s]*@)?([^/?#:@\s]*)(?::\d*)?(?:[/?#].*)?)""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
+    /** An `https:`/`http:` address: a page of some server, which only the server signed in to can say is one of its own. */
+    fun isWebLink(raw: String) = runCatching { URI(raw).scheme?.lowercase() in setOf("https", "http") }.getOrDefault(false)
 
     fun parse(raw: String, server: String? = null, origin: Origin = Origin.LINK): OrbitRoute? { return try {
         home.matchEntire(raw)?.let {
@@ -278,6 +286,13 @@ object OrbitLinks {
             val prefix = base.path.orEmpty().trimEnd('/') + "/"
             if (!uri.path.startsWith(prefix)) return null
             val parts = uri.path.removePrefix(prefix).trimEnd('/').split('/')
+            // `/enroll?code=<code>`, the link `orbit register` prints: Machines & models with that machine's approval open over it,
+            // in place of the browser's /enroll page (OrbitKit `OrbitLinkParser.enrollCode`).
+            if (parts == listOf("enroll")) {
+                val code = uri.rawQuery?.split('&')?.firstOrNull { it.startsWith("code=") }?.substringAfter('=')
+                    ?.let { URLDecoder.decode(it, "UTF-8") }?.let(io.orbitd.android.management.RunnerPage::deviceCode) ?: return null
+                return OrbitRoute(Destination.RUNNER, recordId = "$ENROLL_RECORD$code", origin = origin)
+            }
             if (parts.size == 2) {
                 kind = mapOf("sessions" to Destination.SESSION, "tasks" to Destination.TASK,
                     "projects" to Destination.PROJECT, "lists" to Destination.LIST)[parts[0]]
@@ -291,7 +306,8 @@ object OrbitLinks {
             val query = uri.rawQuery ?: if (uri.isOpaque) uri.rawSchemeSpecificPart.substringAfter('?', "") else null
             val record = if (kind == Destination.SESSION) query?.split('&')?.firstOrNull { it.startsWith("at=") }
                 ?.substringAfter('=')?.let { URLDecoder.decode(it, "UTF-8") }?.let(ObjectId::canonical) else null
-            OrbitRoute(kind, canonical, recordId = record, origin = origin)
+            // A workspace's page is its own root: the workspace it is entered over is itself, as the drawer opens it.
+            OrbitRoute(kind, canonical, workspaceId = canonical.takeIf { kind == Destination.WORKSPACE }, recordId = record, origin = origin)
         }
     } catch (_: Exception) { null } }
 }

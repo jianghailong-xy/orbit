@@ -235,7 +235,11 @@ struct AgentContentColumn: View {
             if let address = app.projectSessionsColumn, rowNavigation == .selection {
                 SessionProjectPage(address: address, rowNavigation: rowNavigation)
             } else {
-                if let address = app.folderColumn {
+                // `rowNavigation == .selection` for the same reason as the project page above: a
+                // phone's folder frame is at the bottom of its stack too, so without it this root
+                // swapped its list for a hidden copy of the pushed folder page, and the list came
+                // back from Back rebuilt, scrolled to the top.
+                if let address = app.folderColumn, rowNavigation == .selection {
                     SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)
                 } else {
                     workspaceList
@@ -389,6 +393,13 @@ struct AgentPanes: View {
     let rowNavigation: SessionRowNavigation
     @State private var view: SessionView = .open
     @State private var showSettings = false
+    #if os(macOS)
+    /// Rows picked with Shift/⌘-click, when more than one is (docs/mocks/session-multi-select-trash). One
+    /// picked row is simply the open one (`selectedSessionID`); see `listSelection`.
+    @State private var picked: Set<String> = []
+    @State private var confirmPurgePicked = false
+    @State private var confirmEmptyTrash = false
+    #endif
     /// The row whose "Tags…" action was tapped — drives the tag picker sheet. Owned by the list (not
     /// the row's context menu) so the sheet presents reliably.
     @State private var taggingSession: Session?
@@ -617,11 +628,39 @@ struct AgentPanes: View {
         // The scope over the list it filters, centred and content-width; the pane's own surface
         // shows behind it, so it adds no band of chrome.
         .safeAreaInset(edge: .top, spacing: 0) {
-            scopePicker
-                .fixedSize()
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+            VStack(spacing: 0) {
+                scopePicker
+                    .fixedSize()
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                pickedBar
+                trashLine
+            }
+        }
+        // Picked rows act through a picked row's own menu too (`SessionRow`).
+        .environment(\.sessionPick, pickedSessionIDs.isEmpty ? nil : SessionPick(ids: pickedSessionIDs, act: runPicked))
+        // Delete (⌫) runs the bar's red button on the picked rows; Esc lets go of them.
+        .onDeleteCommand { if !pickedSessionIDs.isEmpty { runPicked(view == .trash ? .purge : .trash) } }
+        .onExitCommand { picked = [] }
+        .onChange(of: view) { _, _ in picked = [] }
+        .orbitConfirmation("Delete \(AppModel.sessionCount(pickedSessionIDs.count)) permanently?", isPresented: $confirmPurgePicked) {
+            Button("Delete Permanently", role: .destructive) {
+                let ids = pickedSessionIDs
+                picked = []
+                app.purgeSessions(ids)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("These sessions and their full transcripts will be permanently deleted. This can't be undone.")
+        }
+        .orbitConfirmation("Empty Trash?", isPresented: $confirmEmptyTrash) {
+            Button("Empty Trash", role: .destructive) {
+                app.emptyTrash(workspaceID: agent.id, listed: agents.agentSessions.map(\.id))
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Every session in \(agent.name)'s Trash and its full transcript will be permanently deleted. They can't be recovered.")
         }
         #endif
         .toolbar {
@@ -873,9 +912,95 @@ struct AgentPanes: View {
     /// What the List's selection is bound to: the projection onto the section's stack in the
     /// three-column shape, nothing at all in the compact one (whose rows carry their own
     /// destinations). Written as its own property so its type is decided here, not at the call site.
+    #if os(macOS)
+    /// The Mac's list selects several rows with Shift/⌘-click, as a Mac list does. A selection of one
+    /// is the open session, as before; a selection of more is `picked`, and leaves the open one be.
+    private var listSelection: Binding<Set<String>>? {
+        guard rowNavigation == .selection else { return nil }
+        return Binding(
+            get: { picked.count > 1 ? picked : Set(selectedSessionID.map { [$0] } ?? []) },
+            set: { next in
+                if next.count > 1 {
+                    picked = next
+                } else {
+                    picked = []
+                    selectedSessionID = next.first
+                }
+            })
+    }
+
+    /// The picked rows a bulk action takes, in list order: plain sessions of this list (a project's row
+    /// stands for its project, and is left out, as web leaves it).
+    private var pickedSessionIDs: [String] {
+        guard picked.count > 1 else { return [] }
+        return agents.agentSessions
+            .filter { picked.contains($0.id) && $0.projectMembership?.role != .coordinator }
+            .map(\.id)
+    }
+
+    private func runPicked(_ action: SessionPickAction) {
+        let ids = pickedSessionIDs
+        guard !ids.isEmpty else { return }
+        switch action {
+        case .trash:
+            picked = []
+            app.deleteSessions(ids)
+        case .restore:
+            picked = []
+            app.restoreSessions(ids)
+        case .purge:
+            confirmPurgePicked = true
+        }
+    }
+
+    /// What the picked rows can do, over the list in the search field's place on web: Move to Trash in
+    /// Open and Completed; Move to Open and Delete… in Trash.
+    @ViewBuilder private var pickedBar: some View {
+        let count = pickedSessionIDs.count
+        if count > 1 {
+            HStack(spacing: 6) {
+                Text("\(count) selected").fontWeight(.semibold).lineLimit(1)
+                Spacer(minLength: 4)
+                if view == .trash {
+                    Button("Move to Open") { runPicked(.restore) }
+                    Button("Delete…", role: .destructive) { runPicked(.purge) }
+                        .tint(.red)
+                } else {
+                    Button("Move to Trash", role: .destructive) { runPicked(.trash) }
+                        .tint(.red)
+                    Button("Done") { picked = [] }
+                }
+            }
+            .controlSize(.small)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 6)
+        }
+    }
+
+    /// Trash's own line: what it holds, and Empty Trash… behind a confirmation.
+    @ViewBuilder private var trashLine: some View {
+        let count = agents.agentSessions.count
+        if view == .trash, count > 0, pickedSessionIDs.isEmpty {
+            HStack {
+                Text("\(AppModel.sessionCount(count)) in Trash").foregroundStyle(.secondary)
+                Spacer()
+                Button("Empty Trash…") { confirmEmptyTrash = true }
+                    .buttonStyle(.link)
+                    .foregroundStyle(.red)
+            }
+            .font(.callout)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 6)
+        }
+    }
+    #else
     private var listSelection: Binding<String?>? {
         rowNavigation == .selection ? $selectedSessionID : nil
     }
+    #endif
 
     #if os(iOS)
     /// One presentation decision shared by scope chrome and row density. Only an explicit compact

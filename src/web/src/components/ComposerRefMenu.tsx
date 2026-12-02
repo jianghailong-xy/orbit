@@ -7,16 +7,21 @@ import type { ReactNode } from 'react';
  * lives, and on the right the time — with a state word only when it is worth one. Not the `/`
  * command menu it used to borrow: a reference is a thing with a state, not a command name.
  */
-export type RefMenuTone = 'run' | 'fail' | 'wait' | 'idle';
+export type RefMenuTone = 'run' | 'fail' | 'wait' | 'idle' | 'ok';
 
 export interface RefMenuRow {
   key: string;
-  /** A session is a round mark, a project or task a square one, so the two never read alike. */
-  shape: 'round' | 'square';
+  /** A session is a round mark, a project or task a square one, so the two never read alike; a
+   *  workspace is a folder and a machine a screen (board docs/mocks/at-workspace-machine). */
+  shape: 'round' | 'square' | 'workspace' | 'machine';
+  /** The group label drawn above the first row of a run of rows that share it. */
+  group?: string;
   tone: RefMenuTone;
   title: string;
   sub: string;
   state?: string | null;
+  /** The state word's colour when it is not the mark's: a workspace's "4 running" beside a green folder. */
+  stateTone?: RefMenuTone;
   time?: string | null;
 }
 
@@ -58,6 +63,22 @@ function marked(text: string, query: string): ReactNode {
   );
 }
 
+/** A workspace's folder or a machine's screen, coloured by whether it is up. */
+function KindIcon({ kind, tone }: { kind: 'workspace' | 'machine'; tone: RefMenuTone }) {
+  return (
+    <svg className={`composer-ref-icon is-${tone}`} viewBox="0 0 16 16" aria-hidden="true">
+      {kind === 'workspace' ? (
+        <path d="M1.5 4.5a1 1 0 0 1 1-1h3.6l1.4 1.6h6a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" />
+      ) : (
+        <>
+          <rect x="1.5" y="2.5" width="13" height="8.5" rx="1.3" />
+          <path d="M5 14h6M8 11v3" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 export function ComposerRefMenu({
   heading,
   query,
@@ -87,7 +108,8 @@ export function ComposerRefMenu({
     <div className="composer-ref-menu" role="listbox" aria-label={heading} style={{ left }}>
       <div className="composer-ref-head">
         <span>{heading}</span>
-        {q && <span className="composer-ref-query">matching “{q}”</span>}
+        {/* A grouped list says what it matched in its heading; its groups label the rows. */}
+        {q && !rows.some((row) => row.group) && <span className="composer-ref-query">matching “{q}”</span>}
       </div>
       {loading && rows.length === 0 ? (
         <div aria-hidden="true">
@@ -99,7 +121,12 @@ export function ComposerRefMenu({
         <div className="composer-ref-empty">Nothing matches. Keep typing, or press Esc to write it as text.</div>
       ) : (
         <div className="composer-ref-rows">
-          {rows.map((row, i) => (
+          {rows.map((row, i) => [
+            row.group && row.group !== rows[i - 1]?.group ? (
+              <div key={`group:${row.group}`} className="composer-ref-group" role="presentation">
+                {row.group}
+              </div>
+            ) : null,
             <div
               key={row.key}
               role="option"
@@ -112,17 +139,21 @@ export function ComposerRefMenu({
               }}
               onMouseEnter={() => onHover(i)}
             >
-              <span className={`composer-ref-mark composer-ref-mark--${row.shape} is-${row.tone}`} aria-hidden="true" />
+              {row.shape === 'workspace' || row.shape === 'machine' ? (
+                <KindIcon kind={row.shape} tone={row.tone} />
+              ) : (
+                <span className={`composer-ref-mark composer-ref-mark--${row.shape} is-${row.tone}`} aria-hidden="true" />
+              )}
               <span className="composer-ref-main">
                 <span className="composer-ref-title">{marked(row.title, q)}</span>
                 <span className="composer-ref-sub">{row.sub}</span>
               </span>
               <span className="composer-ref-side">
-                {row.state && <span className={`composer-ref-state is-${row.tone}`}>{row.state}</span>}
+                {row.state && <span className={`composer-ref-state is-${row.stateTone ?? row.tone}`}>{row.state}</span>}
                 {row.time && <span className="composer-ref-time">{row.time}</span>}
               </span>
-            </div>
-          ))}
+            </div>,
+          ])}
         </div>
       )}
       <div className="composer-ref-foot">

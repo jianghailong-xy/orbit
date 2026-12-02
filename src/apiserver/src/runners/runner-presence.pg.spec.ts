@@ -56,6 +56,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, SessionDispatchOrigin, type PrismaClient } from '@prisma/client';
+import { taskBoundSession } from '../test-support/task-bound-session';
 import { RunStatus } from '@orbit/shared';
 import { toUuid } from '@orbit/shared';
 import { Client } from 'pg';
@@ -280,6 +281,8 @@ test('runner presence: an UNLOGGED table every heartbeat upserts, and the one so
       const id = randomUUID();
       await db.session.create({
         data: {
+          // On a task: a plain conversation is kept through its runner's silence, and the reap is what this exercises.
+          ...(await taskBoundSession(db, on.ownerId, title)),
           id, ownerId: on.ownerId, creatorId: on.ownerId, workspaceId: on.workspaceId, assignedRunnerId: on.runnerId, title, prompt: title,
           provider: 'claude', providerBuiltin: true, turnState: 'IN_FLIGHT', runtimeSessionId: randomUUID(),
           startedAt: new Date(now - 10 * MINUTE), runClaimedAt: new Date(now - 10 * MINUTE),
