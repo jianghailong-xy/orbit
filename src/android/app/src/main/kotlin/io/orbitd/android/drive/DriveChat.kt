@@ -290,7 +290,7 @@ private fun DriveNewChatOpen(store: DriveStore, door: ChatDoor, scope: @Composab
             fontSize = 14.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val session = remember(detailOf) { SessionState(target.key, snapshot = SessionSnapshot(detailOf, emptyList(), emptyList(), emptyList(), emptyMap()), fresh = true) }
         Box(Modifier.heightIn(max = 320.dp)) {
-            SessionComposer(app, handle, target.key, session, target, placeholder = DriveChatCopy.PLACEHOLDER, bare = true)
+            SessionComposer(app, handle, target.key, session, target, placeholder = DriveChatCopy.PLACEHOLDER)
         }
         scope()
     }

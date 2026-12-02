@@ -114,7 +114,7 @@ internal object DriveChatFake {
 
 /**
  * The Drive chat on Android (board docs/mocks/drive-chat/02-native.html frames 9–12, owner Q1 A; 03-panel-redesign): the round button over
- * Upload, the non-modal sheet on a new chat with only its examples over a bare composer and the scope line under it, the first message through `POST /api/drive/chats`, a
+ * Upload, the non-modal sheet on a new chat with only its examples over the session page's composer and the scope line under it, the first message through `POST /api/drive/chats`, a
  * chat's change card with Undo and its overwrite card with Keep both, and the marks its changes leave on the list.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -162,12 +162,10 @@ class DriveChatShellTest {
         assertTrue("the examples stack one under the other", examples.zipWithNext().all { (a, b) -> a.bottom <= b.top })
         assertTrue("the last example stands just over the box", examples.last().bottom <= box.top && box.top - examples.last().bottom < 80f)
         assertTrue("each example is a full-width row", examples.all { it.width > sheet.width * 0.8f })
-        // ③: the composer is + and Send; no mode, model, account or gauges.
+        // ③: the composer is the session page's whole one: the mode and the model are there.
         await { exists("composer-send") }
-        compose.onAllNodesWithTag("composer-mode").assertCountEquals(0)
-        compose.onAllNodesWithTag("composer-model").assertCountEquals(0)
-        compose.onAllNodesWithTag("composer-context").assertCountEquals(0)
-        compose.onAllNodesWithTag("composer-pool-account").assertCountEquals(0)
+        compose.onNodeWithTag("composer-mode").assertExists()
+        compose.onNodeWithTag("composer-model").assertExists()
         // ④: no chips; one grey line under the box says what a message carries.
         compose.onAllNodesWithTag("drive-chat-folder-chip").assertCountEquals(0)
         compose.onAllNodesWithTag("drive-chat-file-chip").assertCountEquals(0)
@@ -239,7 +237,7 @@ class DriveChatShellTest {
         await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
         compose.onAllNodesWithTag("drive-chat-runs-in").assertCountEquals(0)
         await { compose.onAllNodes(hasTestTag("composer-send")).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodesWithTag("composer-model").assertCountEquals(0)
+        compose.onNodeWithTag("composer-model").assertExists()
     }
 
     @Test fun asleepSaysSendingWakesItAboveTheComposer() {
@@ -287,25 +285,39 @@ class DriveChatShellTest {
     @Test fun noModelLinksToAddingOne() = blocked("NO_MODEL", "x", "Orbit Cloud needs a model", "Sign in to an engine or add a model key to chat about your files.", "Add a model")
     @Test fun notProvisionedOffersSetUp() = blocked("NOT_PROVISIONED", "x", "Drive chat runs on Orbit Cloud", "Orbit runs a runner for you on this server.", "Set up Orbit Cloud")
 
-    /** The owner's runner also has Codex and DeepSeek Harness signed in: the new Drive chat's bare composer offers no model to pick. */
-    @Test fun theNewChatsComposerOffersNoModelWhereCodexAndDeepSeekAreAvailable() {
-        DriveChatFake.richCatalog = true
+    private fun openNewChatModelMenu() {
         openDrive()
         await { exists("chat-fab") }
         compose.onNodeWithTag("chat-fab").performClick()
-        await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 && exists("composer-send") }
-        compose.onAllNodesWithTag("composer-model").assertCountEquals(0)
-        compose.onAllNodesWithTag("composer-mode").assertCountEquals(0)
-        compose.onAllNodesWithTag("new-session-engine").assertCountEquals(0)
+        await { exists("drive-chat-scope") && exists("composer-model") }
+        compose.onNodeWithTag("composer-model").performClick()
+        await { compose.onAllNodes(hasText("Provider") and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        await { compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun assertOnlyClaudeCodeIsOffered() {
+        compose.onNodeWithTag("composer-engine-title").assertTextEquals("Claude Code")
+        compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(1)
+        compose.onAllNodes(hasText("GPT", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+        compose.onAllNodes(hasText("Codex", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+        compose.onAllNodes(hasText("DeepSeek V4", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+        compose.onAllNodes(hasTestTag("new-session-engine")).assertCountEquals(0)
+    }
+
+    /** The owner's runner also has Codex and DeepSeek Harness signed in: the new Drive chat's model menu still offers Claude Code's alone. */
+    @Test fun theNewChatsModelMenuOffersOnlyClaudeCodeWhereCodexAndDeepSeekAreAvailable() {
+        DriveChatFake.richCatalog = true
+        openNewChatModelMenu()
+        assertOnlyClaudeCodeIsOffered()
+        compose.onNodeWithTag("composer-mode").assertExists()
     }
 
     /** A seed that names another engine (the server never sends one) still starts the composer on Claude Code, and the chat is created without it. */
     @Test fun aSeedNamingAnotherEngineStillStartsTheComposerOnClaudeCode() {
         DriveChatFake.richCatalog = true; DriveChatFake.seedEngine = "codex"; DriveChatFake.seedModel = "gpt-6"
-        openDrive()
-        await { exists("chat-fab") }
-        compose.onNodeWithTag("chat-fab").performClick()
-        await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
+        openNewChatModelMenu()
+        assertOnlyClaudeCodeIsOffered()
+        compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
         compose.onAllNodesWithTag("chat-example")[0].performClick()
         await { compose.onAllNodes(hasTestTag("composer-send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer-send").performClick()
@@ -318,22 +330,26 @@ class DriveChatShellTest {
         assertNotEquals("gpt-6", sent["model"]?.jsonPrimitive?.content)
     }
 
-    /** An open chat's composer in the sheet is bare as well: + and Send, the scope line under it, no → in the head. */
-    @Test fun anOpenChatsComposerIsBareWithTheScopeLineUnderIt() {
+    /** An older Drive chat on another workspace keeps its own engine: its composer is the session's, with Codex's models, not Claude Code's.
+     *  The sheet still has no → in the head, ✕ kept, and the scope line under the composer. */
+    @Test fun anExistingChatOnAnotherEngineKeepsItsOwnEngineChoices() {
         DriveChatFake.richCatalog = true; NavShell.sessionEngine = "codex"
         DriveChatFake.withAChat()
         openDrive()
         await { exists("chat-fab") }
         compose.onNodeWithTag("chat-fab").performClick()
-        await { exists("chat-sheet-half") && exists("composer-send") }
+        await { exists("chat-sheet-half") && exists("composer-model") }
         compose.onNodeWithTag("chat-title").assertTextContains("Sort October receipts")
         compose.onAllNodesWithTag("chat-open-session").assertCountEquals(0)
         compose.onNodeWithTag("chat-close").assertExists()
-        compose.onAllNodesWithTag("composer-model").assertCountEquals(0)
-        compose.onAllNodesWithTag("composer-mode").assertCountEquals(0)
-        compose.onAllNodesWithTag("composer-context").assertCountEquals(0)
+        compose.onNodeWithTag("composer-mode").assertExists()
         await { exists("drive-chat-scope") }
         compose.onNodeWithText("In all of Drive").assertExists()
+        compose.onNodeWithTag("composer-model").performClick()
+        await { exists("composer-engine-title") }
+        compose.onNodeWithTag("composer-engine-title").assertTextEquals("Codex")
+        await { compose.onAllNodes(hasText("GPT-6", substring = true) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
     }
 
     /** In a folder the line names it; on a file's page it adds the file the message carries (folder id and entry id). */
