@@ -82,6 +82,8 @@ struct SettingsMacRow<Control: View>: View {
     let title: String
     var description: String? = nil
     var first = false
+    /// A line with words of its own weight (the Model row's bold model name), in place of `description`.
+    var detail: Text? = nil
     @ViewBuilder let control: Control
 
     var body: some View {
@@ -90,8 +92,8 @@ struct SettingsMacRow<Control: View>: View {
                 Text(title)
                     .font(.orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
-                if let description, !description.isEmpty {
-                    Text(description)
+                if let line = detail ?? description.flatMap({ $0.isEmpty ? nil : Text($0) }) {
+                    line
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text2)
                         .frame(maxWidth: 600, alignment: .leading)
@@ -1111,7 +1113,6 @@ struct SettingsMacWorkspacePage: View {
     @State private var workDir = ""
     @State private var repoUrl = ""
     @State private var seededFor: String?
-    @State private var editing = false
     @State private var viewingTools = false
     @State private var managingRules = false
     @State private var confirmingDelete = false
@@ -1134,7 +1135,6 @@ struct SettingsMacWorkspacePage: View {
             .onAppear { seed(workspace) }
             .onChange(of: workspaceID) { _, _ in seed(workspace) }
             .task(id: workspaceID) { await readDetail(agents) }
-            .sheet(isPresented: $editing) { AgentSettingsSheet(agents: agents, agent: workspace) }
             .sheet(isPresented: $viewingTools) {
                 AgentToolsSheet(
                     mode: .workspace(
@@ -1144,7 +1144,7 @@ struct SettingsMacWorkspacePage: View {
                     onDone: { viewingTools = false },
                     onEditInstructions: {
                         viewingTools = false
-                        editing = true
+                        model.workspaceDrawer = .instructions(workspace.id)
                     })
             }
             .sheet(isPresented: $managingRules) {
@@ -1372,8 +1372,8 @@ struct SettingsMacWorkspacePage: View {
                         .tint(OrbitTokens.Palette.brand)
                 }
                 .help(WorktreeIsolationDialog.switchDetail)
-                SettingsMacRow(title: "Model", description: Self.modelLine(workspace, agents,
-                                                                         smart: model.user?.preferences?.smartModelSelection ?? true)) {
+                SettingsMacRow(title: "Model", detail: Self.modelLine(workspace, agents,
+                                                                    smart: model.user?.preferences?.smartModelSelection ?? true)) {
                     EmptyView()
                 }
                 if claudeInstalled {
@@ -1404,15 +1404,16 @@ struct SettingsMacWorkspacePage: View {
         let instructions = (workspace.appendSystemPrompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return SettingsMacSection(title: "Agent environment") {
             SettingsMacCard {
+                // Each opens its own drawer at the window's right, as the web's (`WorkspaceDrawerHost`).
                 SettingsMacRow(title: "Environment variables", description: env.isEmpty ? "None" : env.joined(separator: ", "),
                                first: true) {
-                    Button("Edit") { editing = true }.buttonStyle(MacWebButtonStyle())
+                    Button("Edit") { model.workspaceDrawer = .environment(workspace.id) }.buttonStyle(MacWebButtonStyle())
                 }
                 SettingsMacRow(title: "Instructions",
                                description: instructions.isEmpty
                                    ? "Added to every run's runtime instructions · none yet"
                                    : "Added to every run's runtime instructions · \(instructions.count) characters") {
-                    Button("Edit") { editing = true }.buttonStyle(MacWebButtonStyle())
+                    Button("Edit") { model.workspaceDrawer = .instructions(workspace.id) }.buttonStyle(MacWebButtonStyle())
                 }
                 SettingsMacRow(title: "Agent tools", description: AgentToolsCopy.workspaceRow) {
                     Button("View") { viewingTools = true }.buttonStyle(MacWebButtonStyle())
@@ -1488,16 +1489,20 @@ struct SettingsMacWorkspacePage: View {
 
     /// The Model row's line, as the web's: what a new session here starts on — the model by its catalogue name, and the
     /// engine and credential it runs through — and, while Route by tier is on, that task runs pick their own.
-    static func modelLine(_ workspace: Agent, _ agents: AgentsModel, smart: Bool) -> String {
+    /// In the web's `.rd-form-derived` words: 12pt grey, the model's name in its `<b>` (11.5 monospaced, medium, darker).
+    static func modelLine(_ workspace: Agent, _ agents: AgentsModel, smart: Bool) -> Text {
+        func words(_ text: String) -> Text { Text(text).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3) }
         let configured = agents.configuredProviders
         let engine = workspace.defaultEngine(configured: configured)
         let via = SessionProviderChoices.engineVia(engine: engine, provider: workspace.defaultProvider, configured: configured)
         let id = agents.effectiveDefaultModel(for: workspace)
-        let name = id.isEmpty ? "Managed by the provider"
-            : AgentDefaults.friendlyName(id, catalog: agents.modelCatalog(for: workspace.runnerId))
+        let name = Text(id.isEmpty ? "Managed by the provider"
+            : AgentDefaults.friendlyName(id, catalog: agents.modelCatalog(for: workspace.runnerId)))
+            .font(.orbitMono).fontWeight(.medium).foregroundStyle(OrbitTokens.Palette.text2)
         return smart
-            ? "Task runs: model picked per task by smart selection. Sessions you open yourself: \(name) · \(via) on this runner."
-            : "Model \(name) · \(via) on this runner. Pick a different one from the session composer."
+            ? words("Task runs: model picked per task by smart selection. Sessions you open yourself: ") + name
+                + words(" · \(via) on this runner.")
+            : words("Model ") + name + words(" · \(via) on this runner. Pick a different one from the session composer.")
     }
 
     static func alwaysAllowedLine(_ count: Int) -> String {
@@ -1623,6 +1628,228 @@ private struct SettingsMacAlwaysAllowedSheet: View {
         failure = await agents.removePermissionRule(workspaceID, ruleID: rule.id)
         if failure == nil { rules = await agents.permissionRules(workspaceID) ?? rules?.filter { $0.id != rule.id } }
         revoking = nil
+    }
+}
+// MARK: - A workspace's drawers
+
+/// Which of a workspace's drawers is open (`AppModel.workspaceDrawer`), and for which workspace.
+enum WorkspaceDrawer: Equatable {
+    case environment(String)
+    case instructions(String)
+
+    var workspaceID: String {
+        switch self {
+        case .environment(let id), .instructions(let id): return id
+        }
+    }
+}
+
+/// The open workspace drawer, over the whole window. It goes when Settings does.
+struct WorkspaceDrawerHost: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Group {
+            if let drawer = model.workspaceDrawer, let agents = model.agents, let workspace = agents.agent(drawer.workspaceID) {
+                switch drawer {
+                case .environment:
+                    WorkspaceEnvDrawer(workspace: workspace, agents: agents) { model.workspaceDrawer = nil }
+                case .instructions:
+                    WorkspaceInstructionsDrawer(workspace: workspace, agents: agents) { model.workspaceDrawer = nil }
+                }
+            }
+        }
+        .onChange(of: model.selectedSection) { _, _ in model.workspaceDrawer = nil }
+    }
+}
+
+/// The web's `Drawer` at the window's right edge (`.orbit-drawer[data-placement='right']`): the page dimmed behind it, a
+/// panel `width` wide with its left corners rounded; a head with ✕ before the title, the body, the foot with its presses.
+/// A click on the dimmed page or Escape closes it.
+struct MacSideDrawer<Content: View, Footer: View>: View {
+    let title: String
+    var width: CGFloat = 520
+    let close: () -> Void
+    @ViewBuilder let content: Content
+    @ViewBuilder let footer: Footer
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture(perform: close)
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Button(action: close) {
+                        Image(systemName: "xmark")
+                            .font(.orbitGlyph)
+                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityLabel("Close")
+                    Text(title)
+                        .font(.orbitProjectCardTitle)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+                ScrollView {
+                    content
+                        .padding(24)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+                HStack(spacing: 8) {
+                    footer
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+            .frame(width: width)
+            .frame(maxHeight: .infinity)
+            .background(OrbitTokens.Palette.bgBase)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, style: .continuous))
+            .overlay {
+                UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(0.08), radius: 16, x: -12)
+            .ignoresSafeArea()
+        }
+    }
+}
+
+/// The web's `.orbit-input`: a framed 32pt field.
+private struct MacDrawerField<Field: View>: View {
+    @ViewBuilder let field: Field
+
+    var body: some View {
+        field
+            .textFieldStyle(.plain)
+            .font(.orbitControl)
+            .padding(.horizontal, 11)
+            .frame(height: 32)
+            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+    }
+}
+
+/// Environment variables (web `EnvDrawer`): a row per variable — its name, its value masked, Remove — then Add variable;
+/// Save writes them all at once, without the rows whose name is empty.
+private struct WorkspaceEnvDrawer: View {
+    let workspace: Agent
+    let agents: AgentsModel
+    let close: () -> Void
+
+    private struct Row: Identifiable {
+        let id = UUID()
+        var key: String
+        var value: String
+    }
+
+    @State private var rows: [Row] = []
+
+    var body: some View {
+        MacSideDrawer(title: "Environment variables", close: close) {
+            VStack(spacing: 8) {
+                ForEach($rows) { $row in
+                    HStack(spacing: 8) {
+                        // The web's 38% of the drawer's body.
+                        MacDrawerField { TextField("KEY", text: $row.key) }
+                            .frame(width: 179)
+                        // These commonly hold tokens, so the value is masked, as on the web.
+                        MacDrawerField { SecureField("value", text: $row.value) }
+                        Button { rows.removeAll { $0.id == row.id } } label: {
+                            Image(systemName: "trash")
+                                .font(.orbitGlyph)
+                                .foregroundStyle(OrbitTokens.Palette.text2)
+                                .frame(width: 32, height: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove")
+                        .accessibilityLabel("Remove")
+                    }
+                }
+                Button { rows.append(Row(key: "", value: "")) } label: {
+                    Label("Add variable", systemImage: "plus")
+                        .font(.orbitListTitle)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 32)
+                        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+                            .strokeBorder(OrbitTokens.Palette.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        } footer: {
+            Button("Cancel", action: close).buttonStyle(MacWebButtonStyle())
+            Button("Save") {
+                var env: [String: String] = [:]
+                for row in rows {
+                    let key = row.key.trimmingCharacters(in: .whitespaces)
+                    if !key.isEmpty { env[key] = row.value }
+                }
+                Task { await agents.save(workspace.id, UpdateAgentRequest(env: env)) }
+                close()
+            }
+            .buttonStyle(MacWebButtonStyle(kind: .primary))
+        }
+        .onAppear {
+            rows = (workspace.env ?? [:]).sorted { $0.key < $1.key }.map { Row(key: $0.key, value: $0.value) }
+        }
+    }
+}
+
+/// Instructions (web `InstructionsDrawer`): one twelve-line box for what is added to every run's runtime instructions;
+/// Save writes it trimmed, so an emptied box clears it.
+private struct WorkspaceInstructionsDrawer: View {
+    let workspace: Agent
+    let agents: AgentsModel
+    let close: () -> Void
+
+    @State private var draft = ""
+
+    var body: some View {
+        MacSideDrawer(title: "Instructions", close: close) {
+            TextEditor(text: $draft)
+                .font(.orbitControl)
+                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 5)
+                .frame(height: 12 * 22 + 10)
+                .overlay(alignment: .topLeading) {
+                    if draft.isEmpty {
+                        Text("Added to every run's runtime instructions (optional)")
+                            .font(.orbitControl)
+                            .foregroundStyle(OrbitTokens.Palette.text4)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+                .accessibilityLabel("Instructions")
+        } footer: {
+            Button("Cancel", action: close).buttonStyle(MacWebButtonStyle())
+            Button("Save") {
+                let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                Task { await agents.save(workspace.id, UpdateAgentRequest(appendSystemPrompt: value)) }
+                close()
+            }
+            .buttonStyle(MacWebButtonStyle(kind: .primary))
+        }
+        .onAppear { draft = workspace.appendSystemPrompt ?? "" }
     }
 }
 #endif

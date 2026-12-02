@@ -45,6 +45,19 @@ export const SETTINGS_PAGES = [
   { key: 'settings-pools', title: 'Settings: Account pools', mac: 'Account pools', web: () => '/settings/providers/pools' },
   { key: 'settings-routing', title: 'Settings: Model routing', mac: 'Model routing', web: () => '/settings/providers/routing' },
   { key: 'settings-workspace', title: 'Settings: a workspace', mac: 'storefront-web', web: (s) => `/settings/workspaces/${s.pub.workspaces.web}` },
+  // The workspace page with its Environment variables or Instructions drawer open, as its row's Edit opens it (task
+  // 357xOBtua4T5wbmoYku54). The Mac harness opens the drawer through AppModel.workspaceDrawer.
+  { key: 'settings-workspace-env', title: 'Settings: a workspace, Environment variables', mac: 'storefront-web',
+    web: (s) => `/settings/workspaces/${s.pub.workspaces.web}`, webAct: (page) => openRowEdit(page, 'Environment variables') },
+  { key: 'settings-workspace-instructions', title: 'Settings: a workspace, Instructions', mac: 'storefront-web',
+    web: (s) => `/settings/workspaces/${s.pub.workspaces.web}`, webAct: (page) => openRowEdit(page, 'Instructions') },
   { key: 'settings-updates', title: 'Settings: Updates (Mac only)', mac: 'Updates' },
   { key: 'settings-machines', title: 'Settings: Machines & models (Mac only)', mac: 'Machines & models' },
 ].map((p) => ({ ...p, swift: SETTINGS_SWIFT }));
+
+/** Presses Edit on the settings row titled `title` and waits for its drawer to slide in. */
+async function openRowEdit(page, title) {
+  const row = page.locator('.settings-row').filter({ has: page.getByText(title, { exact: true }) });
+  await row.getByRole('button', { name: 'Edit' }).first().click();
+  await page.waitForTimeout(1000);
+}

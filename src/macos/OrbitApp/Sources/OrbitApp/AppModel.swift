@@ -133,6 +133,11 @@ final class AppModel {
     /// stack: the page under it keeps its section, its stack and its scroll, and closing the task
     /// is clearing this. Nil on a phone, which pushes the task over the console instead.
     var taskOverPageID: String?
+    #if os(macOS)
+    /// A workspace's Environment variables or Instructions drawer, open over the window as the web's are (Settings ›
+    /// workspace; `WorkspaceDrawerHost`). Nil when none is open.
+    var workspaceDrawer: WorkspaceDrawer?
+    #endif
     /// The Settings row an `orbit-settings:` link asked to be shown: its page scrolls to it and flashes it, then
     /// clears this (`SettingsAnchorScroll`).
     var settingsAnchor: String?

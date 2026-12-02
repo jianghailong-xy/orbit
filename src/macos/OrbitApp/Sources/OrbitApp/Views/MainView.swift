@@ -89,6 +89,8 @@ struct MainView: View {
                 let was = old == .settings || old == .runners
                 if (now == .settings || now == .runners) && !was { settingsNav.back = old }
             }
+            // A workspace's Environment variables and Instructions drawers, over the whole window as the web's.
+            .overlay { WorkspaceDrawerHost() }
             .orbitWebWindowChrome()
             // The web's brand blue, not the reader's system accent, for links, controls and the selection.
             .tint(OrbitTokens.Palette.brand)
