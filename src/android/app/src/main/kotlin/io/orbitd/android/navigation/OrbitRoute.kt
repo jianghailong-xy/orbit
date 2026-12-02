@@ -242,6 +242,9 @@ object OrbitLinks {
     private val home = Regex("""orbit:(?:(?!//).*|//(?:[^/?#@\s]*@)?([^/?#:@\s]*)(?::\d*)?(?:[/?#].*)?)""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
+    /** An `https:`/`http:` address: a page of some server, which only the server signed in to can say is one of its own. */
+    fun isWebLink(raw: String) = runCatching { URI(raw).scheme?.lowercase() in setOf("https", "http") }.getOrDefault(false)
+
     fun parse(raw: String, server: String? = null, origin: Origin = Origin.LINK): OrbitRoute? { return try {
         home.matchEntire(raw)?.let {
             if (URLDecoder.decode(it.groupValues[1], "UTF-8").lowercase() in setOf("", "active")) return OrbitRoute(Destination.WORKSPACES, origin = origin)
