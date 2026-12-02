@@ -605,6 +605,7 @@ import {
   autoMenuNote,
   type ModeCapsule,
   modeCorrectionRefusals,
+  pickBecomesAccountDefault,
   standingRefusal,
 } from '../lib/sessionPermissionMode';
 import { usePermissionModeChangeHistory } from '../lib/permissionModeChangeHistory';
@@ -7722,8 +7723,9 @@ export function WorkspaceView({
       // The Mode pick is different: without a write-back it lived on that one session only, and
       // a task-launched run inherits the ACCOUNT default server-side, so an edited pick is written
       // back there — one place, not one per checkout, which is the point of the move off Workspace.
-      // Best-effort: a failed PATCH costs a remembered default, never a wrong dispatch.
-      if (created && sentMode && sentMode !== accountDefaultPermissionMode) {
+      // Best-effort: a failed PATCH costs a remembered default, never a wrong dispatch. Plan and Default stay on
+      // this session (pickBecomesAccountDefault).
+      if (created && sentMode && sentMode !== accountDefaultPermissionMode && pickBecomesAccountDefault(sentMode)) {
         qc.setQueryData<any>(meQuery().queryKey, (old: any) =>
           old ? { ...old, preferences: { ...old.preferences, defaultPermissionMode: sentMode } } : old,
         );
