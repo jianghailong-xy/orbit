@@ -6,7 +6,8 @@ import OrbitKit
 // real apiserver, with one start sheet opened over a project the way its button opens it, each step saved as a PNG
 // drawn by the windows themselves (cacheDisplay: no Screen Recording permission). Adapted from the Documents harness
 // (DocShot). Environment: SHOT_SERVER, SHOT_EMAIL, SHOT_PASSWORD, SHOT_OUT, SHOT_MODE (owner | requested),
-// SHOT_PROJECT (a project nobody asked to start), SHOT_ASKED_PROJECT (one whose coordinator asked), and the two hooks
+// SHOT_PROJECT (a project nobody asked to start), SHOT_ASKED_PROJECT (one whose coordinator asked), SHOT_WINDOW (the
+// main window's content size, WxH, 1440x900 by default), and the two hooks
 // build-shot.sh reads: SHOT_PAGE_SHEET, SHOT_SESSION_START.
 
 /// MenuBarContent names the runner window by this id; StartShot has no such window.
@@ -34,7 +35,7 @@ struct StartShotApp: App {
             }
             .environment(model)
             .environmentObject(updater)
-            .frame(minWidth: 1280, minHeight: 820)
+            .frame(minWidth: 820, minHeight: 520)
             .preferredColorScheme(.light)
             .task { await Shooter(model: model).run() }
         }
@@ -48,6 +49,7 @@ final class Shooter {
     var results: [String] = []
     lazy var out = URL(fileURLWithPath: env["SHOT_OUT"]!)
     lazy var mode = env["SHOT_MODE"] ?? "owner"
+    lazy var windowSize = env["SHOT_WINDOW"] ?? "1440x900"
 
     init(model: AppModel) { self.model = model }
 
@@ -57,7 +59,7 @@ final class Shooter {
     }
 
     func check(_ name: String, _ ok: Bool, _ detail: String = "") {
-        let line = "\(ok ? "PASS" : "FAIL") [\(mode)] \(name)\(detail.isEmpty ? "" : " — \(detail)")"
+        let line = "\(ok ? "PASS" : "FAIL") [\(mode) \(windowSize)] \(name)\(detail.isEmpty ? "" : " — \(detail)")"
         results.append(line)
         say(line)
     }
@@ -69,7 +71,7 @@ final class Shooter {
         } catch {
             check("walk finished", false, "\(error)")
         }
-        try? (results.joined(separator: "\n") + "\n").write(to: out.appendingPathComponent("results-\(mode).txt"),
+        try? (results.joined(separator: "\n") + "\n").write(to: out.appendingPathComponent("results-\(mode)-\(windowSize).txt"),
                                                             atomically: true, encoding: .utf8)
         exit(results.contains { $0.hasPrefix("FAIL") } ? 1 : 0)
     }
@@ -191,7 +193,13 @@ final class Shooter {
         check("signed in", model.signedIn, model.errorText ?? "")
         guard model.signedIn else { return }
         try await until("the window") { window != nil }
-        window?.setContentSize(NSSize(width: 1440, height: 900))
+        // The window at its content size, its title bar above: setFrame, which does not pull it inside the screen.
+        let wanted = windowSize.split(separator: "x").compactMap { Double($0) }
+        if let w = window, wanted.count == 2 {
+            w.setFrame(NSRect(x: 0, y: 0, width: wanted[0], height: wanted[1] + w.frame.height - w.contentLayoutRect.height),
+                       display: true)
+            say("window \(w.frame) content \(w.contentLayoutRect.size) screen \(String(describing: w.screen?.frame))")
+        }
         hideEverything()
         await model.agents?.load()
         try await Task.sleep(nanoseconds: 2_000_000_000)
@@ -199,11 +207,11 @@ final class Shooter {
         let title: String
         if mode == "owner" {
             // The project page's own Start…, on a project nobody asked to start.
-            title = "M-01-owner-start-sheet"
+            title = "M-01-owner-start-sheet-\(windowSize)"
             model.openProject(env["SHOT_PROJECT"]!)
         } else {
             // The coordinator's request, opened from the project's sessions page (Review and start).
-            title = "M-02-project-page-requested-review"
+            title = "M-02-project-page-requested-review-\(windowSize)"
             for _ in 0..<3 {
                 model.openProjectSessions(env["SHOT_ASKED_PROJECT"]!, inColumn: true)
                 try await Task.sleep(nanoseconds: 2_000_000_000)
@@ -224,15 +232,26 @@ final class Shooter {
         try? describe(tree).write(to: out.appendingPathComponent("\(title)-tree.txt"), atomically: true, encoding: .utf8)
         await shot(title)
 
+        // The size the sheet opens at over this window, and the layout that width takes
+        // (docs/design/start-card-system.md, sections 3 and 8): 1320 wide, two columns, over 1440 x 900;
+        // 820, one column, over 900 x 800. And the owner can still resize it.
+        if let parent = window?.frame.size,
+           let size = StartProject.reviewSheetSize(windowWidth: Double(parent.width), windowHeight: Double(parent.height)) {
+            let layout = StartProject.reviewLayout(width: Double(sheet.frame.width))
+            check("the sheet opened \(Int(size.width)) wide over its \(Int(parent.width)) x \(Int(parent.height)) window",
+                  abs(Double(sheet.frame.width) - size.width) <= 1, "\(sheet.frame.size)")
+            check("its layout is \(StartProject.reviewLayout(width: size.width))",
+                  layout == StartProject.reviewLayout(width: size.width), "\(layout)")
+            check("the sheet is resizable", sheet.styleMask.contains(.resizable), "styleMask \(sheet.styleMask.rawValue)")
+        }
+
         // One header (docs/design/start-card-system.md, section 6): the title once, its badge, one Close, no window
         // toolbar on the sheet; Chat about this only where it can be sent (nowhere over the project page).
-        // The tree can come back empty in this process (no accessibility client attached, as on the CI Mac): then
-        // the pictures are the record and nothing below is asserted.
-        guard !tree.isEmpty else {
-            results.append("INFO [\(mode)] accessibility tree empty in process; the pictures are the record")
+        // The tree can come back empty in this process, or with bare groups and no labels (no accessibility client
+        // attached, as on the CI Mac): then the pictures are the record and nothing below is asserted.
+        guard tree.contains(where: { !$0.label.isEmpty }) else {
+            results.append("INFO [\(mode)] accessibility tree empty in process (no labels); the pictures are the record")
             say("sheet \(sheet.frame) title '\(sheet.title)'")
-            check("the sheet opened at the regular width or wider (720 pt)", sheet.frame.width >= 720,
-                  "\(sheet.frame.size)")
             return
         }
         let titles = tree.filter { $0.label == StartProject.title }

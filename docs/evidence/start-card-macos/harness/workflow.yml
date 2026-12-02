@@ -32,6 +32,14 @@ jobs:
           echo "$(brew --prefix postgresql@16)/bin" >> "$GITHUB_PATH"
       - name: Toolchain
         run: node --version; swift --version; xcodebuild -version; sw_vers
+      # The runner's display is 1024 x 768, and AppKit keeps a resizable sheet on its screen: a 1440 x 900 window
+      # and its 1320 pt sheet need a larger one.
+      - name: A 1920 x 1080 display
+        run: |
+          brew install jakehilborn/jakehilborn/displayplacer
+          id=$(displayplacer list | awk '/Persistent screen id:/{print $4; exit}')
+          displayplacer "id:$id res:1920x1080 scaling:off origin:(0,0) degree:0"
+          displayplacer list | grep -m1 '^Resolution'
       - name: Build, seed, open, shoot
         id: shoot
         continue-on-error: true
