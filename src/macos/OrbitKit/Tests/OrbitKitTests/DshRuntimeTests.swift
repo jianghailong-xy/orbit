@@ -255,6 +255,20 @@ final class DshRuntimeTests: XCTestCase {
         XCTAssertEqual(ComposerSlash.forEngine(items: items, engine: "claude"), items)
     }
 
+    /// Add key under the row only where the machine can run Harness (web's DshRunnerStatus), even offline.
+    func testAddKeyOnlyWhereTheMachineCanRunHarness() throws {
+        func runner(_ fields: String) throws -> Runner {
+            try JSONDecoder().decode(Runner.self, from: Data(#"{"id":"r","name":"hpc",\#(fields)}"#.utf8))
+        }
+        let ready = try runner(#""online":false,"capabilities":["provider:dsh"],"engines":[{"engine":"dsh","installed":true}]"#)
+        XCTAssertTrue(DshRuntime.offersAddKey(health(), runner: ready))
+        XCTAssertFalse(DshRuntime.offersAddKey(RunnerEngineHealth(engine: "claude", installed: true), runner: ready))
+        let missing = try runner(#""capabilities":["provider:dsh"],"engines":[{"engine":"dsh","installed":false}]"#)
+        XCTAssertFalse(DshRuntime.offersAddKey(health(installed: false), runner: missing))
+        XCTAssertFalse(DshRuntime.offersAddKey(health(), runner: try runner(#""engines":[]"#)))
+        XCTAssertEqual(DshRuntime.addKey, "Add key")
+    }
+
     /// Native and web say the same things (web `lib/dshRuntime.ts`, `Transcript.tsx`).
     func testCopyMatchesWeb() throws {
         let lib = try source("src/web/src/lib/dshRuntime.ts")
