@@ -18,7 +18,7 @@ import {
   type SubagentProvider,
   type SubagentRoutingInput,
 } from './model-routing';
-import { STARTING_MODEL_TIERS } from '../test-support/starting-model-tiers';
+import { startingTiersAndEverySize } from '../test-support/starting-model-tiers';
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 22, 8, 0);
@@ -27,15 +27,20 @@ const SONNET = 'claude-sonnet-5-5';
 const OPUS = 'claude-opus-5-5';
 const SOL = 'gpt-6.2-sol';
 const K3 = 'kimi-code/k3';
+// A table where Sol serves every size and K3 stops at M, Sonnet's ceiling, so that Intelligence weighs those two alike
+// and the owner's order and the quota are what these cases turn on.
+const TIERS = startingTiersAndEverySize(SOL).map((row) => (row.name === 'Kimi K3' ? { ...row, tiers: { S: 'low', M: 'high' } } : row));
 
 const CATALOG: RunnerModelCatalog = {
   claude: [
     { value: OPUS, label: 'Opus 5.5', priority: 0 },
     { value: SONNET, label: 'Sonnet 5.5', priority: 2 },
   ],
-  codex: [{ value: SOL, label: 'GPT-6.2 Sol' }],
-  // K3.1 Pro listed: K3 is tiered S and M only, so its ceiling is Sonnet's (M) and Intelligence weighs them alike.
-  kimi: [{ value: K3, label: 'K3' }, { value: 'kimi-code/k3.1-pro', label: 'K3.1 Pro' }],
+  codex: [{ value: SOL, label: 'GPT-6.2 Sol', reasoningLevels: ['low', 'medium', 'high', 'xhigh'] }],
+  kimi: [
+    { value: K3, label: 'K3', reasoningLevels: ['low', 'high', 'max'] },
+    { value: 'kimi-code/k3.1-pro', label: 'K3.1 Pro', reasoningLevels: ['low', 'high', 'max'] },
+  ],
 };
 
 type Account = NonNullable<SubagentProvider['account']>;
@@ -61,7 +66,7 @@ function input(optimizeFor: ModelRoutingOptimizeFor, providers: SubagentProvider
     parent: { engine: 'claude', provider: 'claude', model: OPUS, effort: 'high' },
     providers, blockedProviders: [],
     engines: { claude: { installed: true }, codex: { installed: true }, kimi: { installed: true } },
-    modelCatalog: CATALOG, runtimeDefaultModels: { codex: SOL }, modelTiers: STARTING_MODEL_TIERS, now: NOW,
+    modelCatalog: CATALOG, runtimeDefaultModels: { codex: SOL }, modelTiers: TIERS, now: NOW,
     ...over,
   };
 }

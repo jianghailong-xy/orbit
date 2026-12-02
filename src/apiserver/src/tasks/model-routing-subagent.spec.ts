@@ -11,23 +11,26 @@ import {
   modelTierRowOf,
   routeSubagent,
   SUBAGENT_ROUTING_POLICY_VERSION,
+  subagentEngineRows,
   type SubagentModelRow,
   type SubagentPoolMember,
   type SubagentProvider,
   type SubagentRoutingInput,
 } from './model-routing';
-import { modelTierRow, STARTING_MODEL_TIERS } from '../test-support/starting-model-tiers';
+import { modelTierRow, STARTING_MODEL_TIERS, startingTiersAndEverySize } from '../test-support/starting-model-tiers';
 
 const OPUS = 'claude-opus-5-5';
 const SONNET = 'claude-sonnet-5-5';
 const GPT = 'gpt-5.6';
+// No starting row is this id: here an admin gave it one at every size.
+const TIERS = startingTiersAndEverySize(GPT);
 
 const CATALOG: RunnerModelCatalog = {
   claude: [
     { value: OPUS, label: 'Opus 5.5', priority: 0 },
     { value: SONNET, label: 'Sonnet 5.5', priority: 2 },
   ],
-  codex: [{ value: GPT, label: 'GPT-5.6' }],
+  codex: [{ value: GPT, label: 'GPT-5.6', reasoningLevels: ['low', 'medium', 'high', 'xhigh'] }],
   kimi: [{ value: 'kimi-code', label: 'Kimi Code' }],
 };
 
@@ -64,7 +67,7 @@ function input(over: Partial<SubagentRoutingInput> = {}): SubagentRoutingInput {
     },
     modelCatalog: CATALOG,
     runtimeDefaultModels: { codex: GPT },
-    modelTiers: STARTING_MODEL_TIERS,
+    modelTiers: TIERS,
     ...over,
   };
 }
@@ -255,21 +258,91 @@ test('each removal is recorded with its reason', () => {
   assert.match(atLimit.reasons.at(-1)!, /NO_SUBAGENT_PROVIDER/);
 });
 
-test("Kimi's sign-in is routed through the built-in tier table, weighed by its quota like the others", () => {
-  const kimi = (quota: number): SubagentProvider => ({
-    slug: 'kimi', billing: 'subscription', inScope: true, credential: { kind: 'login', engine: 'kimi' }, engines: [{ engine: 'kimi' }],
-    account: { quota: { utilization: quota, window: '5-hour' }, paused: false },
-  });
-  const catalog = (...values: string[]): RunnerModelCatalog => ({ ...CATALOG, kimi: values.map((value) => ({ value, label: value })) });
-  const at = (level: 'S' | 'M' | 'L' | 'XL', modelCatalog: RunnerModelCatalog) => route(input({
+// Codex and Kimi Code route by the model tier table like every other engine (docs/model-tier-table-design.md §5, B1).
+const CODEX_LEVELS = ['low', 'medium', 'high', 'xhigh'];
+const CODEX_ONLY: RunnerModelCatalog = {
+  codex: ['gpt-6.2-sol', 'gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol']
+    .map((value) => ({ value, label: value, reasoningLevels: CODEX_LEVELS })),
+};
+const KIMI_LEVELS = ['low', 'high', 'max'];
+const kimiCatalog = (...values: string[]): RunnerModelCatalog =>
+  ({ kimi: values.map((value) => ({ value, label: value, reasoningLevels: KIMI_LEVELS })) });
+const kimiLogin = (quota = 0): SubagentProvider => ({
+  slug: 'kimi', billing: 'subscription', inScope: true, credential: { kind: 'login', engine: 'kimi' }, engines: [{ engine: 'kimi' }],
+  account: { quota: { utilization: quota, window: '5-hour' }, paused: false },
+});
+const rowsOf = (engine: string, modelCatalog: RunnerModelCatalog) =>
+  subagentEngineRows({ engine }, { modelCatalog, modelTiers: STARTING_MODEL_TIERS })
+    .filter((row) => row.level).map((row) => [row.level, row.model, row.effort]);
+
+test('a Codex catalogue is tiered by the table: the GPT rows serve S and M, no Codex model L or XL', () => {
+  assert.deepEqual(rowsOf('codex', CODEX_ONLY), [
+    ['S', 'gpt-5.6-sol', 'low'], ['S', 'gpt-5.6-terra', 'low'], ['S', 'gpt-5.6-luna', 'low'],
+    ['M', 'gpt-5.6-sol', 'medium'], ['M', 'gpt-5.6-terra', 'medium'], ['M', 'gpt-5.6-luna', 'medium'],
+  ], "table order, whatever the runner lists first or names as its default");
+  const at = (size: 'S' | 'M' | 'L' | 'XL', providers: SubagentProvider[]) => route(input({
+    caller: { size }, providers, modelCatalog: { ...CATALOG, ...CODEX_ONLY }, runtimeDefaultModels: { codex: 'gpt-6.2-sol' },
+  }));
+  for (const [size, effort] of [['S', 'low'], ['M', 'medium']] as const) {
+    const d = at(size, [codex()]);
+    assert.deepEqual([d.model, d.effort, d.pickLevel], ['gpt-5.6-sol', effort, size]);
+  }
+  for (const size of ['L', 'XL'] as const) {
+    // Beside an engine that serves the tier, Codex is not picked, however much more quota it has left.
+    const d = at(size, [codex(), claude({ account: { quota: { utilization: 80, window: '5-hour' } } })]);
+    assert.equal(d.provider, 'claude', size);
+    assert.ok(d.fallbacks.filter((f) => f.provider === 'codex').every((f) => f.level === 'S' || f.level === 'M'), size);
+    // Alone, it is the router's lower-tier fallback, as for any engine, and the reasons say so.
+    const alone = at(size, [codex()]);
+    assert.deepEqual([alone.model, alone.effort, alone.pickLevel], ['gpt-5.6-sol', 'medium', 'M']);
+    assert.ok(alone.reasons.some((r) => r.endsWith('the nearest tier below is M')), alone.reasons.join(' | '));
+  }
+});
+
+test('B1: Kimi K3 serves every tier, behind K3.1 Pro at L and XL, and takes them alone without it', () => {
+  const full = kimiCatalog('kimi-code/kimi-for-coding', 'kimi-code/k3', 'kimi-code/k3.1-pro');
+  assert.deepEqual(rowsOf('kimi', full), [
+    ['S', 'kimi-code/k3', 'low'],
+    ['M', 'kimi-code/k3', 'high'],
+    ['L', 'kimi-code/k3.1-pro', 'high'], ['L', 'kimi-code/k3', 'high'],
+    ['XL', 'kimi-code/k3.1-pro', 'max'], ['XL', 'kimi-code/k3', 'max'],
+  ]);
+  const at = (size: 'S' | 'M' | 'L' | 'XL', modelCatalog: RunnerModelCatalog, provider = kimiLogin()) =>
+    route(input({ caller: { size }, providers: [provider], engines: { kimi: { installed: true } }, modelCatalog }));
+  for (const [size, effort] of [['L', 'high'], ['XL', 'max']] as const) {
+    const d = at(size, full);
+    assert.deepEqual([d.model, d.effort, d.pickLevel], ['kimi-code/k3.1-pro', effort, size]);
+    assert.deepEqual([d.fallbacks[0].model, d.fallbacks[0].effort, d.fallbacks[0].level], ['kimi-code/k3', effort, size]);
+    const alone = at(size, kimiCatalog('kimi-code/k3'));
+    assert.deepEqual([alone.model, alone.effort, alone.pickLevel], ['kimi-code/k3', effort, size]);
+    // Pro listed but taken off the account by health: K3 takes the tier, which the old table could not do.
+    const proOut = at(size, full, { ...kimiLogin(), account: { quota: null, health: [{
+      state: 'cooldown', model: 'kimi-code/k3.1-pro', kind: 'CAPACITY', since: 0, last: 0, until: 60_000, trips: 1, subject: 'kimi',
+    }] } });
+    assert.deepEqual([proOut.model, proOut.effort, proOut.pickLevel], ['kimi-code/k3', effort, size]);
+  }
+});
+
+test("B1 in Intelligence: K3's row reaches XL, so at S it outranks Sonnet, which stops at M", () => {
+  const d = route(input({
+    caller: { size: 'S' }, optimizeFor: 'intelligence', providers: [claude(), kimiLogin()],
+    engines: { claude: { installed: true }, kimi: { installed: true } },
+    modelCatalog: { ...CATALOG, ...kimiCatalog('kimi-code/k3', 'kimi-code/k3.1-pro') }, modelTiers: STARTING_MODEL_TIERS,
+  }));
+  assert.deepEqual([d.model, d.effort], ['kimi-code/k3', 'low']);
+});
+
+test("Kimi's sign-in is routed by the model tier table, weighed by its quota like the others", () => {
+  const kimi = kimiLogin;
+  const full: RunnerModelCatalog = { ...CATALOG, ...kimiCatalog('kimi-code/kimi-for-coding', 'kimi-code/k3', 'kimi-code/k3.1-pro') };
+  const at = (level: 'S' | 'M' | 'L' | 'XL') => route(input({
     caller: { size: level },
     providers: [codex({ account: { quota: { utilization: 40, window: '5-hour' } } }), kimi(10)],
     engines: { claude: { installed: true }, codex: { installed: true }, kimi: { installed: true } },
-    modelCatalog,
+    modelCatalog: { ...full, ...CODEX_ONLY },
   }));
-  const full = catalog('kimi-code/kimi-for-coding', 'kimi-code/k3', 'kimi-code/k3.1-pro');
-  assert.deepEqual(['S', 'M', 'L', 'XL'].map((level) => {
-    const d = at(level as 'S', full);
+  assert.deepEqual((['S', 'M', 'L', 'XL'] as const).map((level) => {
+    const d = at(level);
     return [d.provider, d.model, d.effort];
   }), [
     ['kimi', 'kimi-code/k3', 'low'],
@@ -277,22 +350,19 @@ test("Kimi's sign-in is routed through the built-in tier table, weighed by its q
     ['kimi', 'kimi-code/k3.1-pro', 'high'],
     ['kimi', 'kimi-code/k3.1-pro', 'max'],
   ], 'more headroom than Codex: Kimi is picked at every tier');
-  // Without K3.1 Pro on the runner, L and XL fall back to K3.
-  const k3Only = at('XL', catalog('kimi-code/k3'));
-  assert.deepEqual([k3Only.model, k3Only.effort], ['kimi-code/k3', 'max']);
   // Less headroom than Codex: Codex first, Kimi its fallback.
   const busy = route(input({
     caller: { size: 'M' },
     providers: [codex({ account: { quota: { utilization: 40, window: '5-hour' } } }), kimi(70)],
     engines: { claude: { installed: true }, codex: { installed: true }, kimi: { installed: true } },
-    modelCatalog: full,
+    modelCatalog: { ...full, codex: [{ value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', reasoningLevels: CODEX_LEVELS }] },
   }));
   assert.equal(busy.provider, 'codex');
   assert.deepEqual(busy.fallbacks.map((f) => [f.provider, f.model, f.effort]), [
     ['kimi', 'kimi-code/k3', 'high'],
-    ['codex', GPT, 'high'], ['kimi', 'kimi-code/k3.1-pro', 'high'],
-    ['codex', GPT, 'xhigh'], ['kimi', 'kimi-code/k3.1-pro', 'max'],
-    ['codex', GPT, 'low'], ['kimi', 'kimi-code/k3', 'low'],
+    ['kimi', 'kimi-code/k3.1-pro', 'high'], ['kimi', 'kimi-code/k3', 'high'],
+    ['kimi', 'kimi-code/k3.1-pro', 'max'], ['kimi', 'kimi-code/k3', 'max'],
+    ['codex', 'gpt-5.6-sol', 'low'], ['kimi', 'kimi-code/k3', 'low'],
   ]);
   // At the quota limit, or signed out, it is removed with the reason, as Claude and Codex are.
   const spent = route(input({ caller: { size: 'M' }, providers: [codex(), kimi(95)], engines: { codex: { installed: true }, kimi: { installed: true } }, modelCatalog: full }));
@@ -533,7 +603,7 @@ test('an owner tier on a built-in engine: a model of no row routes at it, overri
   assert.deepEqual(at('XL', { cursor: { 'kimi-k3': 'XL' } }), ['claude-opus-5-5', 'max', 'XL']);
 });
 
-test('owner tiers apply to the tabled engines too, and with none set Claude, Codex and Kimi rows are unchanged', () => {
+test("owner tiers apply to Claude, Codex and Kimi catalogues too, and with none set the table's rows stand", () => {
   const kimi: SubagentProvider = {
     slug: 'kimi', billing: 'subscription', inScope: true, credential: { kind: 'login', engine: 'kimi' }, engines: [{ engine: 'kimi' }],
     account: { quota: null },
@@ -541,7 +611,10 @@ test('owner tiers apply to the tabled engines too, and with none set Claude, Cod
   const modelCatalog: RunnerModelCatalog = {
     ...CATALOG,
     codex: [{ value: GPT, label: 'GPT-5.6', reasoningLevels: ['low', 'medium', 'high', 'xhigh'] }, { value: 'gpt-5.6-mini', label: 'Mini' }],
-    kimi: [{ value: 'kimi-code/k3', label: 'K3' }, { value: 'kimi-code/k3.1-pro', label: 'K3.1 Pro' }],
+    kimi: [
+      { value: 'kimi-code/k3', label: 'K3', reasoningLevels: ['low', 'high', 'max'] },
+      { value: 'kimi-code/k3.1-pro', label: 'K3.1 Pro', reasoningLevels: ['low', 'high', 'max'] },
+    ],
   };
   const engines = { claude: { installed: true }, codex: { installed: true }, kimi: { installed: true } };
   const picks = (builtinModelTiers?: SubagentRoutingInput['builtinModelTiers']) =>
