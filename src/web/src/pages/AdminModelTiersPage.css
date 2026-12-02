@@ -120,6 +120,9 @@
   color: var(--text-2);
   font-size: 12px;
 }
+.model-tiers-source {
+  white-space: nowrap;
+}
 .model-tiers-source small {
   display: block;
   color: var(--text-3);
