@@ -259,7 +259,7 @@ enum Board {
         if let row = settingsRows[page] {
             if model.selectedSection != .settings && model.selectedSection != .runners { model.selectedSection = .settings }
             try? await Task.sleep(for: .seconds(1.5))
-            return pressSidebarRow(row, dumpTo: "\(out)/ax-\(page).txt")
+            return await pressSidebarRow(row, dumpTo: "\(out)/\(page)-no-row-mac.png")
         }
         switch page {
         case "shell":
@@ -292,55 +292,66 @@ enum Board {
         return true
     }
 
-    /// Presses the Settings sidebar's row titled `title`, found in the window's accessibility tree within the
-    /// sidebar's strip (the first 300 points), as a person's click would. When there is none, every label the tree
-    /// holds goes to `dumpTo`, so the log says what the sidebar listed instead.
+    /// Opens the Settings page whose sidebar row is titled `title`, as a person would: types the title into "Search
+    /// settings" (which leaves that row alone, first under its group's head), clicks the row, and clears the search.
+    /// False when the search shows no row (the Mac has no such page); the sidebar's picture then goes to `dumpTo`.
+    /// In-process accessibility answers nothing for SwiftUI's rows on a CI Mac (run 46779490674), hence the pixels.
     @MainActor
-    static func pressSidebarRow(_ title: String, dumpTo path: String) -> Bool {
-        guard let window = mainWindow, let root = window.contentView else { log("settings: no window"); return false }
-        // The accessibility getters, read by selector: SwiftUI's elements answer some and not others.
-        func get(_ el: NSObject, _ key: String) -> Any? {
-            el.responds(to: NSSelectorFromString(key)) ? el.value(forKey: key) : nil
+    static func pressSidebarRow(_ title: String, dumpTo path: String) async -> Bool {
+        guard let window = mainWindow else { log("settings: no window"); return false }
+        let searchY = CGFloat(Double(arg("-board.searchY") ?? "161") ?? 161)
+        let rowY = CGFloat(Double(arg("-board.firstRowY") ?? "229") ?? 229)
+        guard await type(title, window: window, searchY: searchY) else { return false }
+        try? await Task.sleep(for: .seconds(1))
+        let found = inked(window, x: 40...240, y: (rowY - 12)...(rowY + 12))
+        if found {
+            click(window, x: 90, yFromTop: rowY)
+            try? await Task.sleep(for: .seconds(0.8))
+            log("settings: clicked \"\(title)\" at y \(rowY)")
+        } else {
+            shoot(to: path)
+            log("settings: no sidebar row \"\(title)\"")
         }
-        func text(_ el: NSObject) -> String {
-            let label = get(el, "accessibilityLabel") as? String ?? ""
-            return label.isEmpty ? (get(el, "accessibilityTitle") as? String ?? "") : label
+        _ = await type("", window: window, searchY: searchY)
+        window.makeFirstResponder(nil)
+        return found
+    }
+
+    /// Puts `text` in the search field: a click gives it the keyboard, then its field editor's text is replaced.
+    @MainActor
+    static func type(_ text: String, window: NSWindow, searchY: CGFloat) async -> Bool {
+        if !(window.firstResponder is NSTextView) {
+            click(window, x: 140, yFromTop: searchY)
+            try? await Task.sleep(for: .seconds(0.5))
         }
-        func role(_ el: NSObject) -> String { get(el, "accessibilityRole") as? String ?? "-" }
-        func frame(_ el: NSObject) -> NSRect { (get(el, "accessibilityFrame") as? NSValue)?.rectValue ?? .zero }
-        var labels: [String] = []
-        var found: NSObject?
-        func walk(_ el: NSObject, _ depth: Int) {
-            guard found == nil, depth < 60 else { return }
-            let t = text(el)
-            let f = frame(el)
-            if !t.isEmpty { labels.append("\(String(repeating: " ", count: min(depth, 30)))\(t) role=\(role(el)) frame=\(f)") }
-            if f.width > 0, f.minX - window.frame.minX < 300, t == title || t.hasSuffix(", \(title)") {
-                var node: NSObject? = el
-                while let n = node, role(n) != NSAccessibility.Role.button.rawValue {
-                    node = get(n, "accessibilityParent") as? NSObject
-                }
-                found = node ?? el
-                return
-            }
-            for child in get(el, "accessibilityChildren") as? [Any] ?? [] {
-                if let child = child as? NSObject { walk(child, depth + 1) }
-            }
-        }
-        walk(root, 0)
-        guard let row = found else {
-            try? (labels.joined(separator: "\n") + "\n").write(toFile: path, atomically: true, encoding: .utf8)
-            log("settings: no sidebar row \"\(title)\" (\(labels.count) labels in \(path))")
+        guard let editor = window.firstResponder as? NSTextView else {
+            log("settings: the search field did not take the keyboard (\(String(describing: window.firstResponder)))")
             return false
         }
-        let f = frame(row)
-        if (get(row, "accessibilityPerformPress") as? NSNumber)?.boolValue == true {
-            log("settings: pressed \"\(title)\" at \(f)")
-        } else {
-            click(window, x: f.midX - window.frame.minX, yFromTop: window.frame.maxY - f.midY)
-            log("settings: clicked \"\(title)\" at \(f)")
-        }
+        editor.selectAll(nil)
+        editor.insertText(text, replacementRange: editor.selectedRange())
         return true
+    }
+
+    /// Whether the window's picture has ink (text or an icon) in this rectangle of points from its top-left.
+    @MainActor
+    static func inked(_ window: NSWindow, x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) -> Bool {
+        guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
+                                                  [.boundsIgnoreFraming, .bestResolution]) else { return false }
+        let rep = NSBitmapImageRep(cgImage: image)
+        let scale = CGFloat(image.width) / max(window.frame.width, 1)
+        var dark = 0
+        var py = Int(y.lowerBound * scale)
+        while py < min(Int(y.upperBound * scale), rep.pixelsHigh) {
+            var px = Int(x.lowerBound * scale)
+            while px < min(Int(x.upperBound * scale), rep.pixelsWide) {
+                if let c = rep.colorAt(x: px, y: py)?.usingColorSpace(.sRGB),
+                   0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent < 0.6 { dark += 1 }
+                px += 1
+            }
+            py += 1
+        }
+        return dark > 20
     }
 
     static var mainWindow: NSWindow? {

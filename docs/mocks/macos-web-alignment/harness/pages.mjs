@@ -22,7 +22,7 @@ export const PAGES = [
 
 // Settings' own pages (task 357IEEfGVGpReQ3DaE6ob): every entry of the web's Settings sidebar, plus the Mac's two
 // extras (Updates, the machines overview). Not board rows: shot only when named (`PAGES=settings-…` in run.sh).
-// `mac` is the Mac sidebar row's title the harness presses (mac/BoardShotsApp.swift); none = the web's alone.
+// `mac` is the Mac sidebar row the harness opens by searching for this title and clicking the row (mac/BoardShotsApp.swift); none = the web's alone.
 export const SETTINGS_PAGES = [
   { key: 'settings-general', title: 'Settings: General', mac: 'General', web: () => '/settings/general' },
   { key: 'settings-notifications', title: 'Settings: Notifications', mac: 'Notifications', web: () => '/settings/notifications' },
