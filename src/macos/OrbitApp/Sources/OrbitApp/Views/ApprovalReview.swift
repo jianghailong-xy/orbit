@@ -431,6 +431,7 @@ private struct StartReviewSheetSizingMac: ViewModifier {
             content
                 .frame(minWidth: 520, idealWidth: parent == .zero ? nil : width, maxWidth: .infinity,
                        minHeight: 560, idealHeight: parent == .zero ? nil : height, maxHeight: .infinity)
+                .background(SheetHeightLimit(height: parent == .zero ? 0 : height))
                 .presentationSizing(.fitted)
         } else {
             // macOS 14 has no fitted sizing: the sheet takes its minimum, so that is its opening size.
@@ -438,6 +439,46 @@ private struct StartReviewSheetSizingMac: ViewModifier {
                 .frame(minWidth: parent == .zero ? 520 : width, maxWidth: .infinity,
                        minHeight: parent == .zero ? 560 : height, maxHeight: .infinity)
         }
+    }
+}
+
+/// The sheet's own window bar — its Close while the card loads — is measured into the fitted height,
+/// and the window keeps that height once the card's one header hides the bar: then, with the bar
+/// gone, the sheet is brought back to the height its window allows. Once, and never after the owner
+/// has resized it by hand, so a sheet stays as they leave it.
+private struct SheetHeightLimit: NSViewRepresentable {
+    let height: CGFloat
+
+    final class Keeper: NSView {
+        var height: CGFloat = 0
+        private var settled = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            settle()
+        }
+
+        override func setFrameSize(_ size: NSSize) {
+            super.setFrameSize(size)
+            settle()
+        }
+
+        func settle() {
+            guard !settled, height > 0, let window, window.sheetParent != nil else { return }
+            if window.inLiveResize { settled = true; return }
+            guard window.toolbar?.isVisible != true, window.frame.height > height + 0.5 else { return }
+            settled = true
+            var frame = window.frame
+            frame.origin.y += frame.height - height
+            frame.size.height = height
+            DispatchQueue.main.async { window.setFrame(frame, display: true) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Keeper { Keeper() }
+    func updateNSView(_ view: Keeper, context: Context) {
+        view.height = height
+        view.settle()
     }
 }
 #endif

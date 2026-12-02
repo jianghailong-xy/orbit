@@ -38,7 +38,7 @@ Delete the probe branch afterwards.
 
    Each run writes `results-<mode>-<window>.txt`: the sheet opened at the width `StartProject.reviewSheetSize`
    gives over its window (1320 over 1440 × 900, 820 over 900 × 800), in the layout that width takes (wide, two
-   columns; regular, one column), and resizable. It also tries to read the sheet's
+   columns; regular, one column), no taller than 820 nor than its window leaves, and resizable. It also tries to read the sheet's
    accessibility tree in process (`*-tree.txt`) and, where that is readable, asserts one title, one Close on the
    header's row, no window toolbar on the sheet, no Chat about this and Start the project there. On the GitHub Mac
    the tree comes back without labels (no accessibility client attached), so the pictures are the record.
