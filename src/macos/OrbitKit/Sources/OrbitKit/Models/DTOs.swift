@@ -706,6 +706,11 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// sent, a turn ended on the owner, ended or completed), never on streamed activity. nil from an
     /// older control plane, which reads as `createdAt`. `lastTurnAt` is the liveness clock instead.
     public let listedAt: String?
+    /// When the account owner last sent this session a message of their own (ISO-8601): their words at any of
+    /// their clients, or the opening of a conversation they started. Agents', coordinators', SubAgents' and
+    /// Orbit's own messages never move it. nil when they never have, and from an older control plane. The
+    /// share sheet orders by it (`SharePicker.rows`).
+    public let ownerLastSentAt: String?
     /// When the turn now in flight was handed to the runner (ISO-8601), or nil when the session is
     /// not mid-turn. Distinct from `lastTurnAt`, which the server rewrites on every state move and
     /// so reads as a few seconds old on *every* running session — a list of them all says "just
@@ -1005,6 +1010,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         createdAt = try values.decodeIfPresent(String.self, forKey: .createdAt)
         lastTurnAt = try values.decodeIfPresent(String.self, forKey: .lastTurnAt)
         listedAt = try values.decodeIfPresent(String.self, forKey: .listedAt)
+        ownerLastSentAt = try values.decodeIfPresent(String.self, forKey: .ownerLastSentAt)
         currentTurnStartedAt = try values.decodeIfPresent(String.self, forKey: .currentTurnStartedAt)
         pinnedAt = try values.decodeIfPresent(String.self, forKey: .pinnedAt)
         model = try values.decodeIfPresent(String.self, forKey: .model)
@@ -1098,6 +1104,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 sourceRefusalDetail: SourceRefusalDetail? = nil, forkSource: String? = nil,
                 pinnedAt: String? = nil, createdAt: String? = nil, lastTurnAt: String? = nil,
                 listedAt: String? = nil,
+                ownerLastSentAt: String? = nil,
                 currentTurnStartedAt: String? = nil,
                 tags: [SessionTag]? = nil, retryAt: String? = nil,
                 poolMemberProviderId: String? = nil, poolKeyId: String? = nil,
@@ -1197,6 +1204,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         self.createdAt = createdAt
         self.lastTurnAt = lastTurnAt
         self.listedAt = listedAt
+        self.ownerLastSentAt = ownerLastSentAt
         self.currentTurnStartedAt = currentTurnStartedAt
         self.tags = tags
         self.folderId = folderId
