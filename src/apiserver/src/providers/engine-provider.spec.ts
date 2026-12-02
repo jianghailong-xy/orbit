@@ -23,6 +23,7 @@ import { ProvidersService } from './providers.service';
 import { readBatchPlan, readExecuteTarget, taskRunEngine } from '../tasks/task-run-receipt';
 import { routeTaskRun, type ModelRoutingInput, type SubagentProvider } from '../tasks/model-routing';
 import { TasksService } from '../tasks/tasks.service';
+import { STARTING_MODEL_TIERS } from '../test-support/starting-model-tiers';
 
 process.env.PROVIDER_SECRET_KEY ??= 'engine-provider-spec';
 
@@ -392,7 +393,7 @@ function routedAway(providers: SubagentProvider[]): ModelRoutingInput {
       parent: { engine: 'claude', provider: providers[0].slug, model: '', effort: null },
       providers, blockedProviders: [],
       engines: { claude: { installed: true, signedOut: true }, codex: { installed: true } },
-      modelCatalog: CATALOG, runtimeDefaultModels: { codex: 'gpt-default' },
+      modelCatalog: CATALOG, runtimeDefaultModels: { codex: 'gpt-default' }, modelTiers: STARTING_MODEL_TIERS,
     },
   };
 }

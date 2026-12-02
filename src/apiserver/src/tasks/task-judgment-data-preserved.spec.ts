@@ -3757,6 +3757,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2137 adds schedule.envelope_diagnostic_commands and schedule_run.refused_commands (TEXT[] NOT NULL DEFAULT
       // '{}'); no row is rewritten, and no preserved relation, trigger, function or DONE fence changes.
       '2137_schedule_diagnostic_commands',
+      // 2143 creates model_tier (the server-wide model tier table, docs/model-tier-table-design.md §7.1) and inserts its
+      // 14 starting rows. Only the new table is written; no `task`, `session`, ledger table or preserved
+      // trigger/function is named.
+      '2143_model_tier',
       // 2144 adds the nullable user.free_model_trial_consented_at and session.free_trial (BOOLEAN NOT NULL DEFAULT
       // false), each ALTER in 2 s lock tries with a COMMIT between them. Catalog changes only: no row is written, and no
       // task, preserved relation, trigger, function or DONE fence is named.

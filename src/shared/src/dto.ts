@@ -3521,15 +3521,16 @@ export interface ProviderModelTier {
   model: string;
   /** The tiers this model fills, lowest first, at whatever effort each takes. Empty: ranked after tiered models. */
   levels: SubagentSize[];
-  /** `catalogue`: the preset, the built-in tier table or the model's family. `owner`: set on this page. Null: nobody has. */
+  /** `catalogue`: the preset or the model tier table. `owner`: set on this page. Null: nobody has. */
   source: 'catalogue' | 'owner' | null;
   /** The owner may set or clear it: a model of a key's own list that the catalogue gives no tier
    *  (PATCH /providers/mine/:providerId/model-tier), or any model of a built-in engine's catalogue
    *  (PATCH /providers/builtin/:slug/model-tier, which overrides the catalogue's tier). */
   editable: boolean;
-  /** Set on a built-in engine's untiered model whose family's newest model, this one, is tiered on that engine:
-   *  routing deliberately uses the newest, so the client reads "Older · uses <model>", not "Not set". Display only. */
-  supersededBy?: string;
+  /** The model tier table row whose tiers this model takes as a later version (matchCatalogue), by name: its tiers
+   *  are unmeasured, so the client reads "<tiers> · Inherits <row> · Unmeasured". Absent on every other model, and on
+   *  one the owner tiers. Display only. */
+  inheritedFrom?: string;
   /** USD per million output tokens, when known (models.dev); null for a subscription or an unpriced key. */
   outputPricePerMTok: number | null;
   /** How well this model completed work, for display only: routing never reads it (docs/subagent-design.md §7.1).
@@ -3624,6 +3625,54 @@ export interface ProviderTierRow {
 
 export interface SubagentTiersResponse {
   providers: ProviderTierRow[];
+}
+
+/** One row of the server's model tier table, as `/admin/model-tiers` answers it
+ *  (docs/model-tier-table-design.md §7.1). */
+export interface ModelTierTableRow {
+  id: string;
+  /** The table's one order: within a size the lower position is chosen first. */
+  position: number;
+  name: string;
+  /** The model's spellings as written. */
+  ids: string[];
+  /** Size → effort, for the sizes the model serves. */
+  tiers: Partial<Record<SubagentSize, string>>;
+  /** The day (`YYYY-MM-DD`) it was measured against the size benchmarks; null when it never was. */
+  measuredOn: string | null;
+  addedBy: 'initial' | 'admin' | 'schedule';
+  addedById: string | null;
+  sourceUrl: string | null;
+  updatedAt: string;
+}
+
+/** One model id offered now, and the row of the table routing gives it. */
+export interface ModelTierOffered {
+  model: string;
+  offeredBy: Array<{ slug: string; label: string }>;
+  /** Null: no row, so no tier. */
+  row: { id: string; name: string } | null;
+  /** The id is not the row's own: a newer version that inherits it. */
+  inherited: boolean;
+}
+
+/** GET /admin/model-tiers. */
+export interface ModelTiersResponse {
+  rows: ModelTierTableRow[];
+  onServer: ModelTierOffered[];
+}
+
+/** POST /admin/model-tiers; PATCH /admin/model-tiers/:id takes any of its fields. */
+export interface ModelTierWrite {
+  name: string;
+  ids: string[];
+  tiers: Partial<Record<SubagentSize, string>>;
+  measuredOn?: string | null;
+}
+
+/** PUT /admin/model-tiers/order: every row's id, in the new order. */
+export interface ModelTierOrder {
+  ids: string[];
 }
 
 /** PATCH /providers/mine/:id/model-tier, or PATCH /providers/builtin/:engine/model-tier: set or clear (null) the
