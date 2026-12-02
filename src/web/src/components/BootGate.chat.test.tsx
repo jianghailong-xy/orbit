@@ -37,9 +37,18 @@ vi.mock('../api', async (importOriginal) => ({
     id === h.sessionId ? { id, assignedRunnerId: 'R1', workspace: { id: h.workspaceId }, ...h.filed } : Promise.reject(new Error('404'))),
   getSessionEventPage: vi.fn(async () => ({ events: [], hasMore: false })),
   api: vi.fn(async (path: string) => {
-    if (path === '/workspaces') return [{ id: h.workspaceId, runnerId: 'R1', name: 'orbit' }];
+    if (path === '/workspaces') {
+      const answer = [{ id: h.workspaceId, runnerId: 'R1', name: 'orbit' }];
+      if (h.held === path) return new Promise((done) => { h.release = () => done(answer); });
+      return answer;
+    }
     if (path === '/runners') return [{ id: 'R1', name: 'runner' }];
     if (path === '/users/me') return { id: 'U1', email: 'owner@example.com' };
+    // The left drawer's reads (TasksSidePanel), held like a list read when the test names one.
+    if (path === '/wiki/spaces' || path === '/sessions/counts') {
+      if (h.held && path === h.held) return new Promise((done) => { h.release = () => done([]); });
+      return [];
+    }
     if (path.startsWith('/sessions?') || path.startsWith('/sessions/listing?')) {
       h.listReads.push(path);
       const answer = path.startsWith('/sessions/listing?') ? { entries: [], folders: [], next: null } : [];
@@ -127,7 +136,8 @@ describe('BootGate on a session reload', () => {
     await boot(`/sessions/${h.sessionId}`);
     await advance(1000);
     expect(splash()?.classList.contains('hide'), 'lifted before the chat was on screen').toBe(false);
-    expect(document.getElementById('boot-fill')?.style.width).toBe('80%');
+    // Mounted plus four settled milestones (runners, the session, its list, the drawer) of six, the chat the last.
+    expect(document.getElementById('boot-fill')?.style.width).toBe('83%');
 
     await act(async () => h.show());
     expect(splash()?.classList.contains('hide')).toBe(true);
@@ -192,5 +202,30 @@ describe('BootGate on a session reload', () => {
   it('warms the workspace\'s own list for a session in no folder', async () => {
     await boot(`/sessions/${h.sessionId}`);
     expect(h.listReads).toEqual([`/sessions?runnerId=R1&workspaceId=${h.workspaceId}&view=open&limit=40`]);
+  });
+
+  // The left drawer reads its Workspaces group, its Wiki group and each workspace's counts as it mounts. On a session
+  // reload the workspaces list was never warmed, and none of the three was waited on, so the drawer filled in after
+  // the splash lifted.
+  for (const held of ['/workspaces', '/wiki/spaces', '/sessions/counts']) {
+    it(`holds the splash for the left drawer's ${held} on a session reload`, async () => {
+      h.held = held;
+      await boot(`/sessions/${h.sessionId}`, { mounts: false });
+      await advance(1000);
+      expect(app(), `mounted before ${held} was read`).toBeNull();
+      await act(async () => h.release());
+      await advance(10);
+      expect(app()).not.toBeNull();
+    });
+  }
+
+  it('holds the splash for the left drawer on a workspace page too', async () => {
+    h.held = '/wiki/spaces';
+    await boot(`/workspaces/${h.workspaceId}`, { mounts: false });
+    await advance(1000);
+    expect(app()).toBeNull();
+    await act(async () => h.release());
+    await advance(10);
+    expect(app()).not.toBeNull();
   });
 });
