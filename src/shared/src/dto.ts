@@ -3527,9 +3527,10 @@ export interface ProviderModelTier {
    *  (PATCH /providers/mine/:providerId/model-tier), or any model of a built-in engine's catalogue
    *  (PATCH /providers/builtin/:slug/model-tier, which overrides the catalogue's tier). */
   editable: boolean;
-  /** Set on a built-in engine's untiered model whose family's newest model, this one, is tiered on that engine:
-   *  routing deliberately uses the newest, so the client reads "Older · uses <model>", not "Not set". Display only. */
-  supersededBy?: string;
+  /** The model tier table row whose tiers this model takes as a later version (matchCatalogue), by name: its tiers
+   *  are unmeasured, so the client reads "<tiers> · Inherits <row> · Unmeasured". Absent on every other model, and on
+   *  one the owner tiers. Display only. */
+  inheritedFrom?: string;
   /** USD per million output tokens, when known (models.dev); null for a subscription or an unpriced key. */
   outputPricePerMTok: number | null;
   /** How well this model completed work, for display only: routing never reads it (docs/subagent-design.md §7.1).
