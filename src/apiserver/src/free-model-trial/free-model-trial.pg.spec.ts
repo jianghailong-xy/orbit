@@ -12,7 +12,8 @@
  *   4. an account pool the owner owns, or a shared pool they are a person in → ACCOUNT_POOL;
  *   5. OpenCode missing from the report, reported not installed, never reported at all → OPENCODE_NOT_INSTALLED;
  *      reported with an installation error → OPENCODE_INSTALLATION_ERROR;
- *   6. a managed (Cloud) runner with OpenCode installed → MANAGED_RUNNER;
+ *   6. a managed (Cloud) runner with OpenCode installed → MANAGED_RUNNER while ORBIT_OPENCODE_FREE_TRIAL_CLOUD is unset,
+ *      as it ships; eligible on a second server started with it `true`;
  *   7. another account's runner answers 404, as an id that names nothing does; no runnerId is a 400; no login 401.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/free-model-trial/free-model-trial.pg.spec.ts
@@ -61,6 +62,8 @@ test('the free-model trial eligibility read: offered only to an owner with no re
 
   const jwtSecret = `free-model-trial-${randomUUID()}`;
   const jwt = new JwtService({ secret: jwtSecret });
+  // The Cloud switch as it ships: unset (startApiserver hands the child this process's environment).
+  delete process.env.ORBIT_OPENCODE_FREE_TRIAL_CLOUD;
   server = await startApiserver(url, jwtSecret);
 
   let n = 0;
@@ -178,13 +181,24 @@ test('the free-model trial eligibility read: offered only to an owner with no re
     );
   });
 
-  await t.test('6. a managed (Cloud) runner with OpenCode installed: MANAGED_RUNNER', async () => {
+  await t.test('6. a managed (Cloud) runner with OpenCode installed: MANAGED_RUNNER unless the Cloud switch is on', async () => {
     const a = await owner('managed');
     const at = await runner(a.id, NOTHING_SIGNED_IN);
     await db.managedRunner.create({
       data: { ownerId: a.id, runnerId: at, clusterKey: `free-trial-${RUN}`, namespace: 'free-trial', pvcName: `mr-data-${at}` },
     });
-    assert.deepEqual(await answer(a.login, at), NOT('MANAGED_RUNNER'));
+    assert.deepEqual(await answer(a.login, at), NOT('MANAGED_RUNNER'), 'the switch unset');
+
+    // The same rows read by a server started with ORBIT_OPENCODE_FREE_TRIAL_CLOUD=true: the card may be offered there.
+    const on = await startApiserver(url, jwtSecret, { ORBIT_OPENCODE_FREE_TRIAL_CLOUD: 'true' });
+    try {
+      const reply = await call(on, 'GET', `/api/free-model-trial?runnerId=${at}`, a.login);
+      assert.equal(reply.status, 200, reply.text.slice(0, 600));
+      assert.deepEqual({ eligible: reply.json.eligible, reason: reply.json.reason }, { eligible: true, reason: null }, 'the switch on');
+    } finally {
+      await on.stop();
+    }
+    assert.deepEqual(await answer(a.login, at), NOT('MANAGED_RUNNER'), 'the first server, still unset');
   });
 
   await t.test('7. another account\'s runner is 404, no runnerId 400, no login 401', async () => {
