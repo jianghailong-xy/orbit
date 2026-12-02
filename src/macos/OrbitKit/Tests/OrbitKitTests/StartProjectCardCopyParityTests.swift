@@ -131,7 +131,7 @@ final class StartProjectCardCopyParityTests: XCTestCase {
         assertDeclares(web, "START_VIEW_DETAILS_AND_ACT", StartProject.viewDetailsAndAct)
         assertDeclares(web, "START_VIEW_DETAILS", StartProject.viewDetails)
         // The foot of the one-column plan preview (section 4, rule 3).
-        assertDeclares(web, "START_OPEN_WHOLE_GRAPH", StartProject.tapToOpenGraph)
+        assertDeclares(web, "START_OPEN_WHOLE_GRAPH", StartProject.openWholeGraph)
         // The landing check row on a main line (section 5).
         assertDeclares(web, "RUN_LANDING_CHECK_NOT_USED", RunSettings.landingCheckNotUsed)
         assertSentence(web, StartProject.previewSummary(Self.title, criteria: Self.count, tasks: 24),

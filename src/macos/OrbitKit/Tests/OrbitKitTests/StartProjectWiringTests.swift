@@ -247,7 +247,7 @@ final class StartProjectWiringTests: XCTestCase {
                       "the plan is drawn by OrbitKit's rule")
         XCTAssertTrue(start.contains("planArea(drawing, height: CGFloat(StartProject.planPreviewHeight), interactive: false)"),
                       "a plan that does not fit one column is a fixed-height preview, not pannable inside")
-        XCTAssertTrue(start.contains("Text(StartProject.tapToOpenGraph)"), "which says a press opens the whole graph")
+        XCTAssertTrue(start.contains("Text(StartProject.openWholeGraph)"), "which says a press opens the whole graph")
         XCTAssertTrue(start.contains("ProjectGraphFullScreen(graph: graph, expanded: $graphExpanded, onOpenTask: openTask)"),
                       "and a plan listed by level opens the project page's task graph full screen")
         XCTAssertTrue(start.contains("graph: console.projectGraph,"),
