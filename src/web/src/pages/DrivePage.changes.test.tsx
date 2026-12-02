@@ -62,7 +62,7 @@ const entryView = (f: { id: string; parentId: string | null; name: string }) => 
   createdAt: AT, updatedAt: AT, lastWriter: { kind: 'OWNER', sessionId: null, runnerId: null, at: AT }, trashedAt: null, trashGroupId: null,
 });
 const fileView = (id: string, name: string) => ({ ...entryView({ id, parentId: 'root', name }), kind: 'FILE', sizeBytes: 1200 });
-const files = [fileView('fa', 'a.pdf'), fileView('fb', 'b.pdf'), fileView('fc', 'c.pdf')];
+const files = [fileView('fa', 'a.pdf'), fileView('fb', 'b.pdf'), fileView('fc', 'c.pdf'), fileView('fd', 'd.zip')];
 let groups: unknown[] = [];
 let syncList: unknown[] = [];
 
@@ -434,14 +434,21 @@ describe('list marks (board ③ note 4)', () => {
 
 describe('file links and the details rule (board ④ note 2)', () => {
   it('a link to a file selects it on the left and opens its details', async () => {
+    await open('/drive?file=fd');
+    expect(rowOf('d.zip')!.classList.contains('selected')).toBe(true);
+    expect(document.querySelector('.files-pane')?.getAttribute('aria-label')).toBe('d.zip details');
+  });
+
+  it('a link to a file with a preview selects it and opens it in the viewer, with no details pane (board drive-file-viewer 01)', async () => {
     await open('/drive?file=fb');
     expect(rowOf('b.pdf')!.classList.contains('selected')).toBe(true);
-    expect(document.querySelector('.files-pane')?.getAttribute('aria-label')).toBe('b.pdf details');
+    expect(document.querySelector('.orbit-image-preview .files-viewer-name')?.textContent).toBe('b.pdf');
+    expect(document.querySelector('.files-pane')).toBeNull();
   });
 
   it('with the chat open under 1760, details overlay the list with ✕ and Esc; at ≥ 1760 and with the chat closed they are a column', async () => {
     windowWidth(1440);
-    await open('/drive?file=fb');
+    await open('/drive?file=fd');
     const pane = () => document.querySelector('.files-pane');
     expect(pane()?.classList.contains('is-over')).toBe(true);
     expect(document.querySelector('.files-page')?.classList.contains('details-over')).toBe(true);
@@ -458,18 +465,18 @@ describe('file links and the details rule (board ④ note 2)', () => {
     expect(pane()).toBeNull();
     expect(where()).toBe('/drive');
 
-    await open('/drive?file=fb');
+    await open('/drive?file=fd');
     await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     await settle();
     expect(pane()).toBeNull();
 
     windowWidth(1760);
-    await open('/drive?file=fb');
+    await open('/drive?file=fd');
     expect(pane()?.classList.contains('is-over')).toBe(false);
     expect(byLabel('Close details')).toBeNull();
 
     windowWidth(1440);
-    await open('/drive?file=fb');
+    await open('/drive?file=fd');
     await press(fab());
     expect(pane()?.classList.contains('is-over')).toBe(false);
   });
