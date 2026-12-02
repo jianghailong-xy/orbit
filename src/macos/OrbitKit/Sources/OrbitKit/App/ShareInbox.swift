@@ -248,13 +248,18 @@ public struct RecentSessionsSnapshot: Codable, Equatable, Sendable {
         public var workspaceId: String
         public var workspaceName: String
         public var updatedAt: Date
+        /// When the person last sent in it (`Session.ownerLastSentAt`): the sheet orders by it before
+        /// `updatedAt`. nil when they never have, and in a snapshot an older build wrote.
+        public var ownerLastSentAt: Date?
 
-        public init(id: String, title: String, workspaceId: String, workspaceName: String, updatedAt: Date) {
+        public init(id: String, title: String, workspaceId: String, workspaceName: String, updatedAt: Date,
+                    ownerLastSentAt: Date? = nil) {
             self.id = id
             self.title = title
             self.workspaceId = workspaceId
             self.workspaceName = workspaceName
             self.updatedAt = updatedAt
+            self.ownerLastSentAt = ownerLastSentAt
         }
     }
 

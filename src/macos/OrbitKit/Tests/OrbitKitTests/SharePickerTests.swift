@@ -111,6 +111,98 @@ final class SharePickerTests: XCTestCase {
         XCTAssertEqual(RecentSessionsSnapshotStore(root: dir).load(), snap)
     }
 
+    // MARK: ordered by the owner's own last send
+
+    private func at(_ s: Double) -> Date { Date(timeIntervalSince1970: s) }
+
+    /// Agents move a session's activity all the time; the person's own send is what the sheet orders by.
+    private var busyWorkspace: RecentSessionsSnapshot {
+        RecentSessionsSnapshot(sessions: [
+            .init(id: "agent-busy", title: "Task: busy", workspaceId: "w1", workspaceName: "ws", updatedAt: at(1_000)),
+            .init(id: "sent-old", title: "Windows", workspaceId: "w1", workspaceName: "ws", updatedAt: at(400),
+                  ownerLastSentAt: at(200)),
+            .init(id: "agent-idle", title: "Task: idle", workspaceId: "w1", workspaceName: "ws", updatedAt: at(500)),
+            .init(id: "sent-new", title: "Runner shells", workspaceId: "w1", workspaceName: "ws", updatedAt: at(300),
+                  ownerLastSentAt: at(300)),
+        ])
+    }
+
+    func testRowsPutTheSessionsYouSentInFirstNewestSendFirstThenTheRestByActivity() {
+        XCTAssertEqual(SharePicker.rows(busyWorkspace, workspaceId: "w1").map(\.id),
+                       ["sent-new", "sent-old", "agent-busy", "agent-idle"],
+                       "your sends first by your last send, however busy an agent keeps the others")
+        XCTAssertEqual(SharePicker.rows(busyWorkspace, workspaceId: "w1", query: "task").map(\.id),
+                       ["agent-busy", "agent-idle"])
+    }
+
+    func testTheAllSessionsPageSplitsYouSentRecentlyFromOtherOpenSessions() {
+        let groups = SharePicker.sessionGroups(busyWorkspace, workspaceId: "w1")
+        XCTAssertEqual(groups.sent.map(\.id), ["sent-new", "sent-old"])
+        XCTAssertEqual(groups.others.map(\.id), ["agent-busy", "agent-idle"])
+        XCTAssertEqual(ShareCopy.youSentRecently, "You sent recently")
+        XCTAssertEqual(ShareCopy.otherOpenSessions, "Other open sessions")
+    }
+
+    func testTheSubtitleSaysYouSentForASessionOrderedByYourSendElseActive() {
+        let now = at(10_000)
+        let sent = RecentSessionsSnapshot.Row(id: "a", title: "t", workspaceId: "w", workspaceName: "ws",
+                                              updatedAt: now.addingTimeInterval(-60), ownerLastSentAt: now.addingTimeInterval(-40 * 60))
+        let active = RecentSessionsSnapshot.Row(id: "b", title: "t", workspaceId: "w", workspaceName: "ws",
+                                                updatedAt: now.addingTimeInterval(-41 * 60))
+        XCTAssertEqual(ShareCopy.sessionSubtitle(sent, now: now), "you sent 40m ago")
+        XCTAssertEqual(ShareCopy.sessionSubtitle(active, now: now), "active 41m ago")
+    }
+
+    func testRecentWorkspacesOrderByYourLastSendWherePresent() {
+        let snap = RecentSessionsSnapshot(
+            sessions: [
+                .init(id: "s1", title: "t", workspaceId: "busy", workspaceName: "busy", updatedAt: at(900)),
+                .init(id: "s2", title: "t", workspaceId: "mine", workspaceName: "mine", updatedAt: at(100),
+                      ownerLastSentAt: at(100)),
+                .init(id: "s3", title: "t", workspaceId: "older", workspaceName: "older", updatedAt: at(800),
+                      ownerLastSentAt: at(50)),
+            ],
+            workspaces: ["chosen", "busy", "mine", "older"].map { .init(id: $0, name: $0) })
+        XCTAssertEqual(SharePicker.workspaceGroups(snap, chosen: "chosen").recent.map(\.id), ["chosen", "mine", "older"],
+                       "the ones you sent in last, before one only agents keep busy")
+    }
+
+    func testASnapshotWithoutTheSendFieldStillLoadsAndOrdersByActivity() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // What a build before ownerLastSentAt wrote: rows with updatedAt alone.
+        let json = #"{"version":1,"snapshot":{"sessions":["#
+            + #"{"id":"a","title":"A","workspaceId":"w1","workspaceName":"ws","updatedAt":100000},"#
+            + #"{"id":"b","title":"B","workspaceId":"w1","workspaceName":"ws","updatedAt":300000},"#
+            + #"{"id":"c","title":"C","workspaceId":"w1","workspaceName":"ws","updatedAt":200000}]}}"#
+        try Data(json.utf8).write(to: dir.appendingPathComponent("RecentSessions.json"))
+        let snap = try XCTUnwrap(RecentSessionsSnapshotStore(root: dir).load(), "an older snapshot no longer loads")
+        XCTAssertEqual(snap.sessions.map(\.ownerLastSentAt), [nil, nil, nil])
+        XCTAssertEqual(SharePicker.rows(snap, workspaceId: "w1").map(\.id), ["b", "c", "a"])
+        XCTAssertEqual(SharePicker.sessionGroups(snap, workspaceId: "w1").sent.map(\.id), [])
+        XCTAssertEqual(ShareCopy.sessionSubtitle(snap.sessions[0], now: at(100 + 41 * 60)), "active 41m ago")
+
+        try RecentSessionsSnapshotStore(root: dir).save(busyWorkspace)
+        XCTAssertEqual(RecentSessionsSnapshotStore(root: dir).load(), busyWorkspace, "the send round-trips")
+    }
+
+    func testTheSnapshotCarriesTheSessionsOwnerLastSentAt() throws {
+        let decode = { (json: String) in try JSONDecoder().decode(Session.self, from: Data(json.utf8)) }
+        let sessions = try [
+            decode(#"{"id":"busy","title":"Task: busy","status":"RUNNING","agentId":"w1","updatedAt":"2026-12-02T10:00:00.000Z"}"#),
+            decode(#"{"id":"mine","title":"Mine","status":"AWAITING_INPUT","agentId":"w1","#
+                + #""updatedAt":"2026-12-02T09:00:00.000Z","ownerLastSentAt":"2026-12-02T08:30:00.000Z"}"#),
+            decode(#"{"id":"old","title":"Old server","status":"AWAITING_INPUT","agentId":"w1","updatedAt":"2026-12-02T09:30:00.000Z","ownerLastSentAt":null}"#),
+        ]
+        XCTAssertEqual(sessions[1].ownerLastSentAt, "2026-12-02T08:30:00.000Z")
+        XCTAssertNil(sessions[2].ownerLastSentAt)
+        let snap = RecentSessionsSnapshot.from(sessions: sessions, workspaces: [.init(id: "w1", name: "ws")])
+        XCTAssertEqual(snap.sessions.map(\.id), ["mine", "busy", "old"])
+        XCTAssertEqual(snap.sessions[0].ownerLastSentAt, RelativeTime.parse("2026-12-02T08:30:00.000Z"))
+        XCTAssertNil(snap.sessions[1].ownerLastSentAt)
+    }
+
     func testComposerTextJoinsTheSharedTexts() {
         XCTAssertEqual(SharePicker.composerText(sharedTexts: [" https://x.dev ", "look"]), "https://x.dev\n\nlook")
         XCTAssertNil(SharePicker.composerText(sharedTexts: ["  "]))

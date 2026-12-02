@@ -14,6 +14,9 @@ public enum ShareCopy {
     public static let workspace = "Workspace"
     public static let recent = "Recent"
     public static let allWorkspaces = "All workspaces"
+    /// The all-sessions page's (panel D) two groups: the sessions the person sent in, then the rest.
+    public static let youSentRecently = "You sent recently"
+    public static let otherOpenSessions = "Other open sessions"
     public static let offline = "Offline"
     public static let noMatches = "No sessions match"
     public static let noWorkspacesMatch = "No workspaces match"
@@ -52,6 +55,16 @@ public enum ShareCopy {
 
     /// The search field over one workspace's sessions.
     public static func searchSessions(in name: String) -> String { "Search sessions in \(name)" }
+
+    /// A session row's subtitle: "you sent 40m ago" for one ordered by the person's own last message,
+    /// "active 41m ago" for one ordered by its activity.
+    public static func sessionSubtitle(_ row: RecentSessionsSnapshot.Row, now: Date = Date()) -> String? {
+        let iso = { ISO8601DateFormatter().string(from: $0) }
+        if let sent = row.ownerLastSentAt {
+            return RelativeTime.format(iso(sent), now: now).map { "you sent \($0)" }
+        }
+        return RelativeTime.format(iso(row.updatedAt), now: now).map { "active \($0)" }
+    }
 
     /// The search field over the workspace list.
     public static func searchWorkspaces(_ count: Int) -> String { "Search \(count) workspaces" }
@@ -133,18 +146,36 @@ public enum SharePicker {
     /// From this many workspaces up, the workspace page has a search field.
     public static let workspaceSearchFrom = 6
 
-    /// One workspace's sessions, newest first, narrowed by a search on the title.
+    /// The sheet's session order: the sessions the person sent in first, newest send first, then the
+    /// rest by activity. Agents move a session's activity all the time; only the person moves their send.
+    public static func ownerFirst(_ a: RecentSessionsSnapshot.Row, _ b: RecentSessionsSnapshot.Row) -> Bool {
+        switch (a.ownerLastSentAt, b.ownerLastSentAt) {
+        case let (sa?, sb?): return sa > sb
+        case (.some, nil): return true
+        case (nil, .some): return false
+        case (nil, nil): return a.updatedAt > b.updatedAt
+        }
+    }
+
+    /// One workspace's sessions in `ownerFirst` order, narrowed by a search on the title.
     public static func rows(_ snapshot: RecentSessionsSnapshot, workspaceId: String,
                             query: String = "") -> [RecentSessionsSnapshot.Row] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return snapshot.sessions
             .filter { $0.workspaceId == workspaceId }
-            .sorted { $0.updatedAt > $1.updatedAt }
+            .sorted(by: ownerFirst)
             .filter { q.isEmpty || $0.title.localizedCaseInsensitiveContains(q) }
     }
 
-    /// The workspace page's two groups. Recent: the chosen workspace, then the ones whose sessions
-    /// moved last, up to `recentWorkspaces`. All workspaces: the rest by name ("ws2" before "ws10"),
+    /// The all-sessions page's (panel D) groups over `rows`: You sent recently, then Other open sessions.
+    public static func sessionGroups(_ snapshot: RecentSessionsSnapshot, workspaceId: String, query: String = "")
+        -> (sent: [RecentSessionsSnapshot.Row], others: [RecentSessionsSnapshot.Row]) {
+        let all = rows(snapshot, workspaceId: workspaceId, query: query)
+        return (all.filter { $0.ownerLastSentAt != nil }, all.filter { $0.ownerLastSentAt == nil })
+    }
+
+    /// The workspace page's two groups. Recent: the chosen workspace, then the ones the person last
+    /// sent in, then — where they sent in none — the ones whose sessions moved last, up to `recentWorkspaces`. All workspaces: the rest by name ("ws2" before "ws10"),
     /// each listed once. A search lists every match by name under All workspaces alone.
     public static func workspaceGroups(_ snapshot: RecentSessionsSnapshot, chosen: String?, query: String = "")
         -> (recent: [RecentSessionsSnapshot.Workspace], all: [RecentSessionsSnapshot.Workspace]) {
@@ -155,11 +186,14 @@ public enum SharePicker {
         if !q.isEmpty {
             return ([], byName(snapshot.choices.filter { $0.name.localizedCaseInsensitiveContains(q) }))
         }
-        var lastMoved: [String: Date] = [:]
-        for row in snapshot.sessions { lastMoved[row.workspaceId] = max(lastMoved[row.workspaceId] ?? .distantPast, row.updatedAt) }
+        // Each workspace's newest session in the sheet's own order: its newest send, or its newest activity.
+        var newest: [String: RecentSessionsSnapshot.Row] = [:]
+        for row in snapshot.sessions where newest[row.workspaceId].map({ ownerFirst(row, $0) }) ?? true {
+            newest[row.workspaceId] = row
+        }
         let others = snapshot.choices
-            .filter { $0.id != chosen && lastMoved[$0.id] != nil }
-            .sorted { lastMoved[$0.id]! > lastMoved[$1.id]! }
+            .filter { $0.id != chosen && newest[$0.id] != nil }
+            .sorted { ownerFirst(newest[$0.id]!, newest[$1.id]!) }
         let first = snapshot.choices.filter { $0.id == chosen }
         let recent = Array((first + others).prefix(recentWorkspaces))
         let recentIDs = Set(recent.map(\.id))
@@ -244,8 +278,9 @@ extension RecentSessionsSnapshot {
     /// How many sessions the picker is given: enough to search, small enough to read at once.
     public static let maxSessions = 40
 
-    /// The snapshot the app writes from its Open list: newest first, titled as the lists title
-    /// them. `workspaces` is the app's default first.
+    /// The snapshot the app writes from its Open list: in the sheet's order (`SharePicker.ownerFirst`), so
+    /// the cap keeps the sessions the person sent in, titled as the lists title them. `workspaces` is the
+    /// app's default first.
     public static func from(sessions: [Session], workspaces: [Workspace]) -> RecentSessionsSnapshot {
         let rows: [Row] = sessions.compactMap { s in
             guard s.deletedAt == nil, let workspaceId = s.agent?.id ?? s.agentId else { return nil }
@@ -253,9 +288,10 @@ extension RecentSessionsSnapshot {
             let name = s.agent?.name ?? workspaces.first(where: { $0.id == workspaceId })?.name ?? ""
             let updated = (s.updatedAt ?? s.createdAt).flatMap(RelativeTime.parse) ?? .distantPast
             return Row(id: s.id, title: title.isEmpty ? SessionMessageCard.untitled : title,
-                       workspaceId: workspaceId, workspaceName: name, updatedAt: updated)
+                       workspaceId: workspaceId, workspaceName: name, updatedAt: updated,
+                       ownerLastSentAt: s.ownerLastSentAt.flatMap(RelativeTime.parse))
         }
-        let newest = rows.sorted { $0.updatedAt > $1.updatedAt }.prefix(maxSessions)
+        let newest = rows.sorted(by: SharePicker.ownerFirst).prefix(maxSessions)
         return RecentSessionsSnapshot(sessions: Array(newest), workspaces: workspaces)
     }
 }
