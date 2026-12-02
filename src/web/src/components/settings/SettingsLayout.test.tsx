@@ -289,6 +289,7 @@ describe('the Settings window', () => {
       ['General', '/settings/general'],
       ['Notifications', '/settings/notifications'],
       ['Appearance', '/settings/appearance'],
+      ['Storage', '/settings/storage'],
       ['Profile', '/settings/profile'],
       ['Shared links', '/settings/shared-links'],
       ['Access tokens', '/settings/access-tokens'],

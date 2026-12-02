@@ -31,7 +31,7 @@ const NOT_READY: Array<[string, unknown, string]> = [
   ['dsh not installed', [{ engine: 'dsh', installed: false, auth: 'unknown',
     installationError: "DSH_NOT_INSTALLED: DeepSeek Harness 0.2.0-rc.2 is not installed in Orbit's version directory" }], DSH_NOT_INSTALLED_ERROR],
   ['a Windows runner', [{ engine: 'dsh', installed: false, auth: 'unknown',
-    installationError: 'DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness 0.2.0-rc.2 is supported only on Linux x64 and macOS; this runner is windows/amd64' }], DSH_PLATFORM_UNSUPPORTED_ERROR],
+    installationError: 'DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness 0.2.0-rc.2 is supported only on Linux (x64, arm64) and macOS; this runner is windows/amd64' }], DSH_PLATFORM_UNSUPPORTED_ERROR],
   ['an installed CLI without Node 26', [{ engine: 'dsh', installed: true, auth: 'unknown',
     installationError: 'DSH_NODE_UNSUPPORTED: the service Node version is incompatible', dsh: { versionCompatible: false, ...health } }], DSH_PLATFORM_UNSUPPORTED_ERROR],
   ['another version in the directory', [{ engine: 'dsh', installed: true, version: '0.2.0-rc.1', auth: 'unknown',

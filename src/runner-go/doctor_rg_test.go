@@ -24,7 +24,8 @@ func fakeNpmCodex(t *testing.T, version string, bundledRg bool) string {
 	t.Helper()
 	root := t.TempDir()
 	pkg := filepath.Join(root, "lib", "node_modules", "@openai", "codex")
-	launcher := writeFakeBin(t, mkdirAll(t, filepath.Join(pkg, "bin")), "codex.js", "exit 0")
+	writeFakeBin(t, mkdirAll(t, filepath.Join(pkg, "bin")), "codex.js", "exit 0")
+	launcher := filepath.Join(pkg, "bin", "codex.js") // the script itself, not a Windows launcher beside it
 	native := mkdirAll(t, filepath.Join(pkg, "node_modules", "@openai", "codex-linux-x64", "vendor", "x86_64-unknown-linux-musl"))
 	manifest := `{"layoutVersion": 1, "version": "` + version + `", "entrypoint": "bin/codex", "pathDir": "codex-path"}`
 	if err := os.WriteFile(filepath.Join(native, "codex-package.json"), []byte(manifest), 0o644); err != nil {

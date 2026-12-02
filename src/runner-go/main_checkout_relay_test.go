@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 package main
 
 import (
@@ -381,7 +379,7 @@ func TestMainCheckoutRelayGitFailureIsActionFailed(t *testing.T) {
 				t.Fatal(err)
 			}
 			return c
-		}, "not a directory"},
+		}, notADirectoryText},
 		{"push whose upstream remote is refused", func(t *testing.T) relayCase {
 			c := pushRelayCase(t)
 			mustGit(t, c.root, "config", "branch.main.remote", "-evil")

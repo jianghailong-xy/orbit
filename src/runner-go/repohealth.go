@@ -113,7 +113,7 @@ func scanRepoHealth(dirs []agentWorkDir) []RepoHealthReport {
 			continue
 		}
 		dir := expandTilde(d.Dir)
-		root, err := git(dir, "rev-parse", "--show-toplevel")
+		root, err := gitPathOut(git(dir, "rev-parse", "--show-toplevel"))
 		if err != nil || root == "" {
 			continue
 		}
@@ -177,7 +177,7 @@ func cleanupRepoRoot(dir string, allowed func(string) bool) repoCleanupOutcome {
 	defer mergeLock.Unlock()
 	defer lockMainCheckout(dir)()
 
-	root, err := git(expandTilde(dir), "rev-parse", "--show-toplevel")
+	root, err := gitPathOut(git(expandTilde(dir), "rev-parse", "--show-toplevel"))
 	if err != nil || root == "" {
 		return repoCleanupOutcome{Status: "failed", Message: "not a git repository on this machine"}
 	}

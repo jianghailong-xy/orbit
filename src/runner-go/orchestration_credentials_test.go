@@ -75,9 +75,6 @@ func TestOrchestrationCredentialStorageIsPrivateAndAtomic(t *testing.T) {
 
 func TestOrchestrationCredentialStorageRejectsSymlink(t *testing.T) {
 	useTempOrbitHome(t)
-	if runtime.GOOS == "windows" {
-		t.Skip("symlink creation may require elevated privileges on Windows")
-	}
 	if err := storeOrchestrationCredential("session-1", "token"); err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +87,9 @@ func TestOrchestrationCredentialStorageRejectsSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, path); err != nil {
+		if symlinkRefused(err) {
+			t.Skip(err)
+		}
 		t.Fatal(err)
 	}
 	if _, err := loadOrchestrationCredential("session-1"); err == nil || !strings.Contains(err.Error(), "private regular file") {
@@ -110,20 +110,19 @@ func TestOrchestrationCredentialStorageRejectsUnsafePathsAndModes(t *testing.T) 
 			t.Errorf("store accepted unsafe session id %q", id)
 		}
 	}
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows does not expose Unix credential permission bits")
-	}
 	if err := storeOrchestrationCredential("session-1", "token"); err != nil {
 		t.Fatal(err)
 	}
 	path, _ := orchestrationCredentialPath("session-1")
-	if err := os.Chmod(path, 0o644); err != nil {
-		t.Fatal(err)
+	loosen(t, path, 0o644)
+	says := "want 0600"
+	if !modeBitsMeanAccess {
+		says = "not only this account"
 	}
-	if _, err := loadOrchestrationCredential("session-1"); err == nil || !strings.Contains(err.Error(), "want 0600") {
+	if _, err := loadOrchestrationCredential("session-1"); err == nil || !strings.Contains(err.Error(), says) {
 		t.Fatalf("load insecure credential error = %v", err)
 	}
-	if err := storeOrchestrationCredential("session-1", "replacement"); err == nil || !strings.Contains(err.Error(), "want 0600") {
+	if err := storeOrchestrationCredential("session-1", "replacement"); err == nil || !strings.Contains(err.Error(), says) {
 		t.Fatalf("replace insecure credential error = %v", err)
 	}
 }

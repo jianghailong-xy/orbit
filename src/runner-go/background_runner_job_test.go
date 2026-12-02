@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 package main
 
 import (
@@ -9,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -98,7 +95,7 @@ func (e *bgJobEvents) awaitTerminal(t *testing.T, jobID string, timeout time.Dur
 
 // processAlive asks the kernel, with signal 0, whether that pid is still there.
 func processAlive(pid int) bool {
-	return pid > 0 && syscall.Kill(pid, 0) == nil
+	return pid > 0 && testKill(pid, 0) == nil
 }
 
 func waitProcessGone(t *testing.T, pid int, timeout time.Duration) {

@@ -1,11 +1,8 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import { UnorderedListOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useChatHost } from '../ChatHost';
 import type { ChatOrigin } from '../WikiChatPanel';
 import {
-  DRIVE_CHAT_EMPTY_HINT,
-  DRIVE_CHAT_EMPTY_NOTE,
   DRIVE_CHAT_EXAMPLES,
   DRIVE_CHAT_HISTORY,
   DRIVE_CHAT_NO_HISTORY,
@@ -15,7 +12,7 @@ import {
   createDriveChat,
   driveChatContext,
   driveChatFab,
-  driveChatFolderLabel,
+  driveChatScope,
   driveChatsQuery,
   driveChatToOpen,
 } from '../../lib/driveChat';
@@ -25,15 +22,12 @@ import { useDriveChanges } from '../../lib/useDriveChanges';
 import { syncRunning, useDriveSyncs } from '../../lib/driveSyncs';
 import { useDriveUploads } from '../../lib/driveUploads';
 import {
-  DRIVE_ACTIVITY_CLOSE,
-  DRIVE_ACTIVITY_OPEN,
   DRIVE_ACTIVITY_TITLE,
   readDrivePanelView,
   syncNeedsYou,
   writeDrivePanelView,
   type DrivePanelView,
 } from '../../lib/driveActivity';
-import { Tooltip } from '../ui/Tooltip';
 import { DriveActivityView } from './DriveActivityView';
 
 /** The Agents button's state (board drive-web 01 ①④): pressed while the panel is open, a ring while work runs, an amber count. */
@@ -49,10 +43,13 @@ export interface DriveAgents {
  * Drive's chat (board docs/mocks/drive-chat/01-board.html ② ⑤, owner Q1 A, Q3 A): the Wiki's host, docked beside the
  * drive. At ≥ 1200 it opens by default as the right-hand panel on the chat that needs the owner, else the most recent
  * open one, else New chat; ✕ is remembered per account on this device until the Agents button is pressed. The folder
- * open is the composer's first chip, `Folder · <name>`; a new chat runs on Orbit Cloud, whose state the panel draws.
- * Only the files view hosts it: Trash, Storage and share pages do not.
+ * open and the rows selected ride with each message, said in one grey line under the box; a new chat runs on Orbit Cloud,
+ * whose state the panel draws only when Cloud cannot take the chat. Only the files view hosts it: Trash, Storage and
+ * share pages do not.
  *
- * The page's own Agents button (not the round one) opens and closes the panel: see `DriveAgents`.
+ * The panel is the quiet one (board drive-chat 03 ②, owner 12-02 Q1–Q3 A): the page's own Agents button (not the round
+ * one) opens and closes it, so where it docks it has no ✕ (see `DriveAgents`); Activity is the history's first row,
+ * with what waits on the owner counted beside the title.
  */
 export function DriveChatHost({
   folderId,
@@ -115,29 +112,10 @@ export function DriveChatHost({
     if (was !== null && host.chat !== null && was !== host.chat) showView('chat');
   }, [host.chat]);
   const activityOpen = view === 'activity';
-  const count = agents.count;
-  const activityIcon = (
-    <Tooltip content={activityOpen ? DRIVE_ACTIVITY_CLOSE : DRIVE_ACTIVITY_OPEN} side="bottom">
-      <button
-        type="button"
-        className={`wk-chat-ib files-activity${activityOpen ? ' is-open' : ''}`}
-        aria-label={activityOpen ? DRIVE_ACTIVITY_CLOSE : DRIVE_ACTIVITY_OPEN}
-        aria-pressed={activityOpen}
-        onClick={() => showView(activityOpen ? 'chat' : 'activity')}
-      >
-        <UnorderedListOutlined />
-        {count > 0 && (
-          <span className="files-activity-count" aria-label={`${count} need you`}>
-            {count > 99 ? '99+' : count}
-          </span>
-        )}
-      </button>
-    </Tooltip>
-  );
 
   const [attachments, dispatch] = useReducer(wikiChatAttach, WIKI_CHAT_NO_ATTACHMENTS);
   const page = useMemo<WikiChatPage | null>(
-    () => (folderName === null ? null : { kind: 'folder', folderId, label: driveChatFolderLabel(folderName) }),
+    () => (folderName === null ? null : { kind: 'folder', folderId, label: folderName }),
     [folderId, folderName],
   );
   useEffect(() => dispatch({ type: 'follow', page }), [page]);
@@ -148,8 +126,6 @@ export function DriveChatHost({
       copy: {
         history: DRIVE_CHAT_HISTORY,
         noHistory: DRIVE_CHAT_NO_HISTORY,
-        emptyHint: DRIVE_CHAT_EMPTY_HINT,
-        emptyNote: DRIVE_CHAT_EMPTY_NOTE,
         placeholder: DRIVE_CHAT_PLACEHOLDER,
         examples: DRIVE_CHAT_EXAMPLES,
       },
@@ -160,6 +136,7 @@ export function DriveChatHost({
         return driveContext ? { driveContext } : undefined;
       },
       cards: true,
+      quiet: { scope: driveChatScope },
     }),
     [],
   );
@@ -168,10 +145,11 @@ export function DriveChatHost({
     origin,
     attachments,
     dispatch,
-    headerActions: activityIcon,
+    activity: { label: DRIVE_ACTIVITY_TITLE, count: agents.count, onOpen: () => showView('activity') },
     view: activityOpen
       ? {
           title: DRIVE_ACTIVITY_TITLE,
+          onLeave: () => showView('chat'),
           body: (
             <DriveActivityView
               held={changes.held}

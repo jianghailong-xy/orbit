@@ -15,8 +15,16 @@ import (
 
 func assertPrivateMode(t *testing.T, path string, want os.FileMode) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows does not expose Unix permission bits")
+	if !modeBitsMeanAccess {
+		// The access list is what says it on Windows: private when the mode would admit no one else.
+		problem := privateACLProblem(path)
+		if want&0o077 == 0 && problem != nil {
+			t.Fatalf("%s is not private: %v", path, problem)
+		}
+		if want&0o077 != 0 && problem == nil {
+			t.Fatalf("%s admits only this account, want it as open as %04o", path, want)
+		}
+		return
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -173,6 +181,7 @@ func TestMachineHomeDefaultsToHomeOrbit(t *testing.T) {
 	t.Setenv("ORBIT_HOME", "")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // where Windows reads a home from
 	if got, want := machineHome(), filepath.Join(home, ".orbit"); got != want {
 		t.Fatalf("machineHome = %q, want %q", got, want)
 	}
@@ -241,12 +250,8 @@ func TestLoadConfigDoesNotChangeAgentSelectedStorage(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"runnerToken":"secret"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(home, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(path, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	loosen(t, home, 0o755)
+	loosen(t, path, 0o644)
 
 	cfg := loadConfig()
 	if cfg == nil || cfg.RunnerToken != "secret" {
@@ -263,9 +268,7 @@ func TestLoadConfigMissingDoesNotChmodOrbitHome(t *testing.T) {
 	if err := os.Mkdir(home, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(home, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	loosen(t, home, 0o755)
 	t.Setenv("ORBIT_HOME", home)
 	if cfg := loadConfig(); cfg != nil {
 		t.Fatalf("want nil for a missing config, got %+v", cfg)
