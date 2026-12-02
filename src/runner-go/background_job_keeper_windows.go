@@ -74,6 +74,7 @@ func runBgJobKeeper(args []string) int {
 	if job != 0 {
 		// What it left running goes with it, as when the runner reaps a job it started (waitSessionProcessTree).
 		_ = windows.TerminateJobObject(job, 1)
+		awaitJobObjectEmpty(job, jobObjectEmptyWait)
 		_ = windows.CloseHandle(job)
 	}
 	writeBgJobExit(exitPath, code)
@@ -154,13 +155,14 @@ func (k *keptJob) kill() {
 	if k.h == 0 {
 		return
 	}
-	const jobObjectTerminate = 0x0008
+	const jobObjectTerminate = 0x0008 | 0x0004 // JOB_OBJECT_TERMINATE, and JOB_OBJECT_QUERY for awaitJobObjectEmpty
 	var job uintptr
 	if name, err := windows.UTF16PtrFromString(bgJobObjectName(k.jobID)); err == nil {
 		job, _, _ = procOpenJobObjectW.Call(jobObjectTerminate, 0, uintptr(unsafe.Pointer(name)))
 	}
 	if job != 0 {
 		_ = windows.TerminateJobObject(windows.Handle(job), 1)
+		awaitJobObjectEmpty(windows.Handle(job), jobObjectEmptyWait)
 		_ = windows.CloseHandle(windows.Handle(job))
 		_ = windows.TerminateProcess(k.h, 1)
 		return

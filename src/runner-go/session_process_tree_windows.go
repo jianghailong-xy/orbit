@@ -40,6 +40,7 @@ func terminateSessionProcessTree(cmd *exec.Cmd) error {
 	}
 	if job, ok := sessionProcessJobs.LoadAndDelete(cmd); ok {
 		_ = windows.TerminateJobObject(job.(windows.Handle), 1)
+		awaitJobObjectEmpty(job.(windows.Handle), jobObjectEmptyWait)
 		_ = windows.CloseHandle(job.(windows.Handle))
 	}
 	// A process already waited for has no handle keeping its pid, which Windows hands to the next process it
@@ -58,6 +59,31 @@ func terminateSessionProcessTree(cmd *exec.Cmd) error {
 		return nil
 	}
 	return err
+}
+
+// jobObjectBasicAccounting is JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, which golang.org/x/sys does not declare.
+type jobObjectBasicAccounting struct {
+	TotalUserTime, TotalKernelTime, ThisPeriodTotalUserTime, ThisPeriodTotalKernelTime int64
+	TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminatedProcesses     uint32
+}
+
+// jobObjectEmptyWait bounds how long ending a job object waits for the last of its processes to go.
+const jobObjectEmptyWait = 5 * time.Second
+
+// awaitJobObjectEmpty waits, for at most limit, until no process is left in job. TerminateJobObject only begins
+// the end of each: until a process has gone it still holds its files and its working directory, which Windows then
+// refuses to delete — a job's output, its checkout.
+func awaitJobObjectEmpty(job windows.Handle, limit time.Duration) {
+	deadline := time.Now().Add(limit)
+	for {
+		var info jobObjectBasicAccounting
+		if windows.QueryInformationJobObject(job, windows.JobObjectBasicAccountingInformation,
+			uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil) != nil ||
+			info.ActiveProcesses == 0 || time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // freezeWindowsDescendants suspends root and every process below it, reading the tree again until a read
