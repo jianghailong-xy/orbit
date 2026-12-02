@@ -1476,29 +1476,40 @@ private struct RequestedStartProjectSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                card
-                    .padding()
-                    .frame(maxWidth: 640)
-                    .frame(maxWidth: .infinity)
-            }
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            // The one review surface the conversation's card opens (docs/design/start-card-system.md,
+            // 1.2): the card draws its own heading, pinned header and footer; until it can be drawn,
+            // the sheet's own bar closes it.
+            card
+                .environment(\.inApprovalReview, true)
+                .environment(\.dismissApprovalReview, { dismiss() })
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ApprovalReviewCloseButton { dismiss() } }
+                #else
+                // A desktop sheet's one header holds the Close once the card is drawn (Esc closes
+                // it), so the sheet's own bar is only for the wait before (section 6, One header).
+                .toolbar { if shownRow == nil { ApprovalReviewCloseButton { dismiss() } } }
+                #endif
         }
         .task { await store.loadStartCard() }
+        .startReviewSheetSizing()
     }
 
+    /// The request the card is drawn for — the one standing now, or the one it was first drawn for —
+    /// once the document and the seal are read; nil while the card is not on screen.
+    private var shownRow: ProjectOpenItemRow? {
+        guard store.document != nil, store.confirmation != nil else { return nil }
+        let live = store.document.flatMap { StartProject.live(openItems: store.openItems, started: $0.started) }
+        guard let row = live ?? held, row.startRequest != nil else { return nil }
+        return row
+    }
+
+    // No Chat about this: the coordinator's conversation, where a reply could be sent, is not under
+    // this sheet (docs/design/start-card-system.md, section 6: asked, opened outside the conversation).
     @ViewBuilder
     private var card: some View {
-        let live = store.document.flatMap { StartProject.live(openItems: store.openItems, started: $0.started) }
-        if let document = store.document, let confirmation = store.confirmation,
-           let row = live ?? held, let request = row.startRequest {
+        if let row = shownRow, let document = store.document, let confirmation = store.confirmation,
+           let request = row.startRequest {
             let draft = edited ?? StartSettingsDraft(request.settings)
             StartProjectCard(
                 projectID: document.id,
@@ -1528,14 +1539,14 @@ private struct RequestedStartProjectSheet: View {
             Text(StartProject.requestGone)
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding()
         } else if store.confirmationUnread {
             Text(AcceptanceConfirmations.staleExplanation(nil) ?? "")
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding()
         } else {
-            ProgressView().frame(maxWidth: .infinity)
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

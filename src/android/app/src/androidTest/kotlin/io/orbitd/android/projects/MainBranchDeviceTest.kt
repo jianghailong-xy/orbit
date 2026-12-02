@@ -82,17 +82,15 @@ class MainBranchDeviceTest {
                 await { exists(hasTestTag("project-sessions-review-start")) }
                 compose.onNodeWithTag("project-sessions-review-start").performClick()
                 await { exists(hasTestTag("project-start-request-main-branch")) }
-                compose.onNodeWithTag("project-start-request-main-branch").performScrollTo().assertTextEquals("master")
-                compose.onNodeWithTag("project-start-request-automatic-says", useUnmergedTree = true)
-                    .assertTextEquals(RunSettings.automaticSays(true, "PROJECT_BRANCH", true, "master"))
-                compose.onNodeWithTag("project-start-request-at-most").performScrollTo()
+                compose.onNodeWithTag("project-start-request-main-branch-value", useUnmergedTree = true).performScrollTo().assertTextEquals("master")
+                compose.onNodeWithTag("project-start-request-at-most", useUnmergedTree = true).performScrollTo()
                 capture("01-start-card-main-branch")
-                // ③ The picker: the reported branches, the value ticked, what the choice decides under them.
-                tap("project-start-request-main-branch"); await { exists(hasTestTag("project-start-request-main-branch-picker")) }
+                // ③ The picker, open in place under its row: the reported branches, the value ticked, what the choice decides under them.
+                tap("project-start-request-main-branch"); await { exists(hasTestTag("project-start-request-main-branch-editor")) }
                 compose.onNodeWithTag("project-start-request-main-branch-picker-head", useUnmergedTree = true).assertTextEquals("Branches in payments-api")
                 compose.onNodeWithTag("project-start-request-main-branch-picker:master").assertTextContains("✓")
                 capture("03-picker")
-                tap("project-start-request-main-branch-picker-cancel"); awaitGone("project-start-request-main-branch-picker")
+                tap("project-start-request-main-branch"); awaitGone("project-start-request-main-branch-editor")
                 // ⑫ Tasks land on's menu names the branch; ⑬–⑮ Automatic off, and the merge check opened.
                 tap("project-start-request-line"); await { exists(hasTestTag("project-start-request-line:MAIN")) }
                 compose.onNode(hasText("Directly into master") and hasAnyAncestor(hasTestTag("project-start-request-line:MAIN")), useUnmergedTree = true).assertExists()
@@ -100,8 +98,6 @@ class MainBranchDeviceTest {
                 tap("project-start-request-line:PROJECT_BRANCH"); settle()
                 tap("project-start-request-automatic")
                 tap("project-start-request-merge-check")
-                compose.onNodeWithTag("project-start-request-automatic-says", useUnmergedTree = true)
-                    .assertTextEquals("You decide when each task is done and when the branch goes into master.")
                 compose.onNodeWithTag("project-start-request-comes-to-you").performScrollTo()
                 assertTrue(exists(hasText("Merging the branch into master") and hasAnyAncestor(hasTestTag("project-start-request-comes-to-you")), unmerged = true))
                 capture("13-automatic-off")
@@ -114,9 +110,9 @@ class MainBranchDeviceTest {
                 await { exists(hasTestTag("project-start-request-main-branch-picker-use")) }
                 compose.onNodeWithTag("project-start-request-main-branch-picker-use").assertTextEquals("Use “release/3.0”")
                 capture("05-typed")
-                tap("project-start-request-main-branch-picker-use"); awaitGone("project-start-request-main-branch-picker")
-                compose.onNodeWithTag("project-start-request-main-branch").performScrollTo().assertTextEquals("release/3.0")
-                compose.onNodeWithTag("project-start-request-confirm").performScrollTo().performClick()
+                tap("project-start-request-main-branch-picker-use"); awaitGone("project-start-request-main-branch-editor")
+                compose.onNodeWithTag("project-start-request-main-branch-value", useUnmergedTree = true).performScrollTo().assertTextEquals("release/3.0")
+                compose.onNodeWithTag("project-start-request-confirm").performClick()
                 await { writes.any { it.first == "POST /api/projects/$asked/start" } }
                 writes.last { it.first == "POST /api/projects/$asked/start" }.second.let { body ->
                     assertEquals("refs/heads/release/3.0", body["upstreamRef"]?.jsonPrimitive?.content)
@@ -127,15 +123,16 @@ class MainBranchDeviceTest {
                 // ② The second project in the repository: nobody asked, and it opens on the owner's last choice, saying so.
                 open("orbit-project:$second"); awaitScrollTo("project-detail", hasTestTag("project-start-own"))
                 tap("project-start-own"); await { exists(hasTestTag("project-start-main-branch")) }
-                compose.onNodeWithTag("project-start-main-branch").performScrollTo().assertTextEquals("master")
-                compose.onNodeWithTag("project-start-main-branch-last", useUnmergedTree = true).assertTextEquals("Your last choice for acme/payments-api")
-                compose.onNodeWithTag("project-start-at-most").performScrollTo()
+                compose.onNodeWithTag("project-start-main-branch-value", useUnmergedTree = true).performScrollTo().assertTextEquals("master")
+                compose.onNodeWithTag("project-start-at-most", useUnmergedTree = true).performScrollTo()
                 capture("06-second-project-last-choice")
-                tap("project-start-main-branch"); await { exists(hasTestTag("project-start-main-branch-picker")) }
+                // Where it came from is said in its editor, open in place.
+                tap("project-start-main-branch"); await { exists(hasTestTag("project-start-main-branch-editor")) }
+                compose.onNodeWithTag("project-start-main-branch-last", useUnmergedTree = true).assertTextEquals("Your last choice for acme/payments-api")
                 compose.onNodeWithTag("project-start-main-branch-picker:master").assertTextContains("last chosen").assertTextContains("✓")
                 capture("07-picker-last-chosen")
-                tap("project-start-main-branch-picker-cancel"); awaitGone("project-start-main-branch-picker")
-                compose.onNodeWithTag("project-start-confirm").performScrollTo().performClick()
+                tap("project-start-main-branch"); awaitGone("project-start-main-branch-editor")
+                compose.onNodeWithTag("project-start-confirm").performClick()
                 await { writes.any { it.first == "POST /api/projects/$second/start" } }
                 assertEquals("refs/heads/master", writes.last { it.first == "POST /api/projects/$second/start" }.second["upstreamRef"]?.jsonPrimitive?.content)
                 awaitGone("project-start-sheet")
@@ -147,7 +144,7 @@ class MainBranchDeviceTest {
                 assertFalse(exists(hasTestTag("project-start-main-branch")))
                 assertFalse(exists(hasText(RunSettings.mainBranch)))
                 capture("edge-e-no-repository")
-                compose.onNodeWithTag("project-start-confirm").performScrollTo().performClick()
+                compose.onNodeWithTag("project-start-confirm").performClick()
                 await { writes.any { it.first == "POST /api/projects/$bare/start" } }
                 assertNull(writes.last { it.first == "POST /api/projects/$bare/start" }.second["upstreamRef"])
                 awaitGone("project-start-sheet")
