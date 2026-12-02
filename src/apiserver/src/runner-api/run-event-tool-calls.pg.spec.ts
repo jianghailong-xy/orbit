@@ -331,7 +331,7 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
     /** What each case finds: the session of the call it names and its result, or nothing. */
     const found: Array<[string, unknown] | null> = [
       [s1.sessionId, 'abc123'],
-      [s2.sessionId, undefined],
+      null, //                       a session outside the task
       [s1.sessionId, 'abc123'],
       [s2.sessionId, undefined],
       [s1.sessionId, 'second'],
