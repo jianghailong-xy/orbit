@@ -220,6 +220,17 @@ internal object RunnerCopy {
     fun deviceLastOnline(whenText: String) = "Last online $whenText."
     const val DEVICE_NAME_TAKEN_DETAIL = "Approving gives it a new credential and the old one stops working; its workspaces and history stay. " +
         "A different computer with the same name? Deny, then run orbit register --name <new-name> on it."
+    // The request a register link opened, drawn as the web /enroll page draws it: its title, the lines under it, and the page a link past
+    // its ten minutes opens on.
+    const val ENROLL_TITLE = "Approve this machine?"
+    const val ENROLL_REREGISTER_TITLE = "Re-register this machine?"
+    const val ENROLL_LEAD = "A terminal ran orbit register and is waiting. Approve only if that was you, just now."
+    const val ENROLL_CODE_HINT = "It should match the code in your terminal."
+    const val ENROLL_NOTE = "Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any " +
+        "time in Settings → Machines & models."
+    const val ENROLL_EXPIRED = "This link has expired"
+    const val ENROLL_EXPIRED_DETAIL =
+        "A register link works once, for 10 minutes. Run orbit register on the machine again — it prints a new one."
     fun installCommandUnix(origin: String) = "curl -fsSL $origin/install.sh | bash"
     /** Under the Windows tab, outside the command box: the command is for a Linux shell inside WSL. */
     const val WINDOWS_NOTE = "Windows isn’t supported yet. Use WSL, and run this Linux command inside it."
