@@ -1865,7 +1865,7 @@ func TestSaveLocalFileReplacesItsOwnFileAndLeavesNoTemporary(t *testing.T) {
 	if len(entries) != 1 {
 		t.Errorf("the directory holds %v", entries)
 	}
-	if info, err := os.Stat(second.Path); err != nil || info.Mode().Perm() != 0o644 {
+	if info, err := os.Stat(second.Path); err != nil || (modeBitsMeanAccess && info.Mode().Perm() != 0o644) {
 		t.Errorf("mode %v, %v", info.Mode(), err)
 	}
 }

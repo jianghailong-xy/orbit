@@ -784,6 +784,7 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		CodelessCheckout:   r.CodelessCheckout,
 		CodelessBranch:     r.CodelessBranch,
 		CreateWorkDir:      r.CreateWorkDir,
+		DriveChat:          r.DriveChat,
 		WorkSubdir:         r.WorkSubdir,
 		MergeTarget:        r.MergeTarget,
 		AgentID:            r.AgentID,
@@ -1679,25 +1680,35 @@ func (l *runnerAgentList) snapshot() []RunnerAgent {
 }
 
 // assetRoots is what the slash-asset scan reads: each agent's workDir, tagged with the agent. Never
-// the runner's own workDir (see RunnerConfig.WorkDir): this scan repeats every five minutes.
+// the runner's own workDir (see RunnerConfig.WorkDir): this scan repeats every five minutes. Nor the
+// drive (drive_chat_cwd.go, S7d): its commands and skills are nobody's configuration, and a walk of it
+// would go over the mount every time.
 func (l *runnerAgentList) assetRoots() []assetRoot {
 	var roots []assetRoot
 	for _, a := range l.snapshot() {
+		if onDrive(a.WorkDir) {
+			continue
+		}
 		roots = append(roots, assetRoot{base: a.WorkDir, agentID: a.ID})
 	}
 	return roots
 }
 
 // repoDirs is what the shared-checkout health scan reads: each agent's workDir, and for the reason
-// assetRoots gives, never the runner's own. This scan repeats every minute.
+// assetRoots gives, never the runner's own. This scan repeats every minute. Never the drive either
+// (drive_chat_cwd.go, S7d): a .git at its top level is no repository of the workspace's.
 func (l *runnerAgentList) repoDirs() []agentWorkDir {
 	var dirs []agentWorkDir
 	for _, a := range l.snapshot() {
-		dirs = append(dirs, agentWorkDir{AgentID: a.ID, Dir: a.WorkDir})
+		if !onDrive(a.WorkDir) {
+			dirs = append(dirs, agentWorkDir{AgentID: a.ID, Dir: a.WorkDir})
+		}
 	}
 	l.mu.Lock()
 	for _, d := range l.sessionDirs {
-		dirs = append(dirs, d.agentWorkDir)
+		if !onDrive(d.Dir) {
+			dirs = append(dirs, d.agentWorkDir)
+		}
 	}
 	l.mu.Unlock()
 	return dirs
@@ -2592,6 +2603,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					if err := t.mergeResult(req.SessionID, MergeResultRequest{
 						OperationID: req.OperationID, LeaseOwner: req.LeaseOwner,
 						Status: res.Status, MergedSha: res.MergedSha, SourceSha: res.SourceSha, Message: res.Message,
+						Code: res.Code, Root: res.Root,
 						TargetBranch: res.TargetBranch, TargetShaBefore: res.TargetShaBefore,
 						RebaseBaseSha: res.RebaseBase, Conflicts: res.Conflicts,
 						AlreadyMerged: res.AlreadyMerged,
@@ -2677,6 +2689,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					if err := t.commitResult(req.SessionID, CommitResultRequest{
 						OperationID: req.OperationID, LeaseOwner: req.LeaseOwner,
 						Status: res.Status, Message: res.Message, Summary: res.Summary,
+						Code: res.Code, Root: res.Root,
 					}); err != nil {
 						logln("commit-result POST failed for", req.SessionID+":", err)
 						if !isRetryableTransportError(err) {
@@ -2867,7 +2880,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				syncManagedVolume("a checkout cleanup", expandTilde(rc.Root))
 				if err := t.repoCleanupResult(RepoCleanupResultRequest{
 					Root: rc.Root, Status: out.Status, State: out.State,
-					RescueBranch: out.RescueBranch, Message: out.Message,
+					RescueBranch: out.RescueBranch, Message: out.Message, Code: out.Code,
 				}); err != nil {
 					logln("repo-cleanup-result POST failed:", err)
 				}
@@ -3074,6 +3087,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		if job.HelpAsk != nil {
 			// An Ask runs in no workspace and no repository: a scratch folder of help articles (help_ask.go).
 			execDir = prepareHelpAskDir(cfg.ServerURL, job)
+		} else if isDriveChat(job) {
+			// A Drive chat works in the mounted drive, which is never made, checked out or probed here; its uploads
+			// directory is made now, before any engine or job of it starts (drive_chat_cwd.go).
+			execDir = prepareDriveChatDir(job, sessionExecDir(job.WorkDir))
 		} else {
 			execDir = pool.setupSupervisorCheckout(job, sessionExecDir(job.WorkDir), initiallyActive)
 			settleSessionCheckout(job, execDir)

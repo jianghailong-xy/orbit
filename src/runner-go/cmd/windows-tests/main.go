@@ -40,8 +40,10 @@ const (
 	chunkTimeout = 20 * time.Minute
 )
 
-// areas are the parts of the Windows runner work a skipped test can belong to.
-var areas = []string{"env/PATH", "service", "self-update", "shells/process", "files/ACL", "background jobs", "engines"}
+// areas are the parts of the Windows runner work a skipped test can belong to, and "not Windows": a test of a
+// mechanism a Windows runner does not have by design (a managed runner's Linux Pod, /proc, statfs, reflink clones,
+// named pipes in the file system), whose reason says what Windows does instead. No Windows work owns those.
+var areas = []string{"env/PATH", "service", "self-update", "shells/process", "files/ACL", "background jobs", "engines", "not Windows"}
 
 type skipEntry struct {
 	name, area, reason string

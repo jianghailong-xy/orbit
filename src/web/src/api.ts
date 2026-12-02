@@ -1250,6 +1250,10 @@ export const restoreSession = (sessionId: string) =>
 export const purgeSession = (sessionId: string) =>
   api(`/sessions/${sessionId}/purge`, { method: 'DELETE' });
 
+/** Empty Trash: permanently delete every session one workspace's Trash lists (irreversible). */
+export const emptySessionTrash = (workspaceId: string) =>
+  api<{ purged: number }>(`/sessions/trash?workspaceId=${encodeURIComponent(workspaceId)}`, { method: 'DELETE' });
+
 // ── Session folders (docs/session-folders-move-design.md §3) ──
 
 /** A folder the owner files sessions in. It belongs to one workspace, a session is in at most one,

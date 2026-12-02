@@ -34,6 +34,8 @@ func startSessionEngine(cmd *exec.Cmd, sessionID string) error {
 		return err
 	}
 	trackMemoryRoots(sessionID, false, cmd.Process.Pid)
+	// What a Drive chat's remount check reads of its warm engine (drive_chat_cwd.go).
+	noteSessionEngine(sessionID, cmd.Process.Pid)
 	return nil
 }
 

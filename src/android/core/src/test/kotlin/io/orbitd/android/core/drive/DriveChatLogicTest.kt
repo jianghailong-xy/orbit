@@ -104,17 +104,16 @@ class DriveChatLogicTest {
 
     @Test fun aNewChatSendsTheFolderShownOrSaysNoFolder() {
         val composer = JsonObject(mapOf("model" to JsonPrimitive("claude-opus-5-5"), "account" to JsonPrimitive("x")))
-        val body = DriveChatLogic.createBody("Sort these", "11111111-1111-4111-8111-111111111111", "ws", DriveChatContext("f1"), composer)
+        val body = DriveChatLogic.createBody("Sort these", "11111111-1111-4111-8111-111111111111", DriveChatContext("f1"), composer)
         assertEquals("Sort these", body["text"]!!.jsonPrimitive.content)
-        assertEquals("ws", body["workspaceId"]!!.jsonPrimitive.content)
+        assertFalse("every Drive chat runs on Orbit Cloud: no workspace is named", "workspaceId" in body)
         assertEquals("f1", body["folderId"]!!.jsonPrimitive.content)
         assertEquals("claude-opus-5-5", body["model"]!!.jsonPrimitive.content)
         assertFalse("only the composer's own fields", "account" in body)
         assertFalse("noFolder" in body)
-        val top = DriveChatLogic.createBody("x", "id", null, DriveChatContext(null))
+        val top = DriveChatLogic.createBody("x", "id", DriveChatContext(null))
         assertTrue("the top level is a null folder", top.containsKey("folderId") && top["folderId"] is kotlinx.serialization.json.JsonNull)
-        assertFalse("workspaceId" in top)
-        val crossed = DriveChatLogic.createBody("x", "id", "", null)
+        val crossed = DriveChatLogic.createBody("x", "id", null)
         assertEquals(true, crossed["noFolder"]!!.jsonPrimitive.content.toBoolean())
         assertFalse("folderId" in crossed)
     }
@@ -141,6 +140,80 @@ class DriveChatLogicTest {
             DriveChatQuestion.serializer())
         assertTrue(DriveChatLogic.questionNeedsYou(question))
         assertEquals("/Documents/Home/lease-2026.pdf", question.existing.path)
+    }
+
+    private fun cloud(state: String, message: String? = null, seed: String = """{"engine":"claude","provider":"claude","providerBuiltin":true,"model":"claude-opus-5-5","effort":null}""") =
+        Wire.decode("""{"workspace":null,"workspaceFrom":null,"cloud":{"state":"$state","runner":"Orbit Cloud","online":false,"runnerId":"r-cloud",
+            ${message?.let { "\"reason\":{\"code\":\"C\",\"message\":\"$it\"}," } ?: ""}"seed":$seed},"fab":{"needsYou":0,"working":false},"chats":[],"more":false}"""
+            .encodeToByteArray(), DriveChatList.serializer()).cloud
+
+    @Test fun theCloudFieldDecodesWithItsSeedAndReason() {
+        val list = Wire.decode("""{"workspace":null,"workspaceFrom":null,"cloud":{"state":"NO_MODEL","runner":null,"online":true,"runnerId":"r1",
+            "reason":{"code":"MODEL_UNAVAILABLE","message":"no model"},"seed":{"engine":"claude","provider":"claude","providerBuiltin":true,"model":null,"effort":null}},
+            "fab":{"needsYou":0,"working":false},"chats":[],"more":false}""".encodeToByteArray(), DriveChatList.serializer())
+        assertNull("the hidden workspace is absent before the first chat", list.workspace)
+        assertEquals("NO_MODEL", list.cloud.state)
+        assertEquals("MODEL_UNAVAILABLE", list.cloud.reason?.code)
+        assertEquals("claude", list.cloud.seed?.provider)
+        assertEquals("a server that sends no cloud reads as ready", "READY", Wire.decode("""{"chats":[]}""".encodeToByteArray(), DriveChatList.serializer()).cloud.state)
+        val nullSeed = Wire.decode("""{"cloud":{"state":"NOT_PROVISIONED","runner":null,"online":false,"runnerId":null,"seed":null}}""".encodeToByteArray(), DriveChatList.serializer())
+        assertNull(nullSeed.cloud.seed)
+    }
+
+    @Test fun anEmptyChatIsDrawnForReadyAndAsleepAndAsleepSaysSendingWakesIt() {
+        assertEquals(DriveChatFrame.Open(asleep = false), DriveChatLogic.frame(cloud("READY")))
+        assertEquals(DriveChatFrame.Open(asleep = true), DriveChatLogic.frame(cloud("ASLEEP")))
+        assertEquals("Runs on Orbit Cloud", DriveChatCopy.RUNS_ON_CLOUD)
+        assertEquals("Orbit Cloud is asleep. Sending wakes it.", DriveChatCopy.CLOUD_ASLEEP)
+        assertEquals("Waking Orbit Cloud…", DriveChatCopy.CLOUD_WAKING)
+        assertEquals("Your message runs once it is up.", DriveChatCopy.CLOUD_WAKING_NOTE)
+    }
+
+    @Test fun eachRefusalHasItsFrameWithAButtonOnlyWhereItFixesTheProblem() {
+        assertEquals(DriveChatFrame.Blocked("Drive chat is not available on this server"), DriveChatLogic.frame(cloud("OFF")))
+        assertEquals(DriveChatFrame.Blocked("Drive chat needs Orbit Cloud, which is not available for this account"), DriveChatLogic.frame(cloud("UNAVAILABLE")))
+        assertEquals(DriveChatFrame.Blocked("Orbit Cloud is updating; try again in a few minutes"), DriveChatLogic.frame(cloud("UPDATING")))
+        assertEquals(DriveChatFrame.Blocked("Orbit Cloud needs a model", "Sign in to an engine or add a model key to chat about your files.", DriveChatAction.ADD_MODEL),
+            DriveChatLogic.frame(cloud("NO_MODEL")))
+        assertEquals(DriveChatFrame.Blocked("Drive chat runs on Orbit Cloud", "Orbit runs a runner for you on this server.", DriveChatAction.SET_UP),
+            DriveChatLogic.frame(cloud("NOT_PROVISIONED")))
+        assertEquals("Set up Orbit Cloud", DriveChatAction.SET_UP.label)
+        assertEquals("Add a model", DriveChatAction.ADD_MODEL.label)
+    }
+
+    @Test fun aFailedCloudSaysItsStateInTheTitleAndTheServersReasonUnderIt() {
+        // Owner ruling 2026-12-01: Failed and Fencing link "Open Orbit Cloud"; Deleting has no link.
+        assertEquals(DriveChatFrame.Blocked("Orbit Cloud failed", "Orbit Cloud is FAILED (x).", DriveChatAction.OPEN_CLOUD),
+            DriveChatLogic.frame(cloud("FAILED", "Orbit Cloud is FAILED (x).")))
+        assertEquals(DriveChatFrame.Blocked("Orbit Cloud is waiting for an operator", "Orbit Cloud is FENCING.", DriveChatAction.OPEN_CLOUD),
+            DriveChatLogic.frame(cloud("FAILED", "Orbit Cloud is FENCING.")))
+        assertEquals(DriveChatFrame.Blocked("Orbit Cloud is being removed", "Orbit Cloud is DELETING.", null),
+            DriveChatLogic.frame(cloud("FAILED", "Orbit Cloud is DELETING.")))
+        assertEquals("Open Orbit Cloud", DriveChatAction.OPEN_CLOUD.label)
+    }
+
+    @Test fun theComposerReadsTheSeedOfTheCloudRunnerOnTheFirstChatAndOnTheHiddenWorkspace() {
+        val first = DriveChatLogic.composerDetail(cloud("READY"), null)
+        assertEquals("r-cloud", first["runnerId"]!!.jsonPrimitive.content)
+        assertEquals("claude", first["lastEngine"]!!.jsonPrimitive.content)
+        assertEquals("claude", first["lastProvider"]!!.jsonPrimitive.content)
+        assertEquals("claude-opus-5-5", first["lastModel"]!!.jsonPrimitive.content)
+        assertEquals("", first["id"]!!.jsonPrimitive.content)
+        val hidden = DriveChatLogic.composerDetail(cloud("ASLEEP"), DriveChatWorkspace("w-hidden", "Drive"))
+        assertEquals("w-hidden", hidden["id"]!!.jsonPrimitive.content)
+        assertEquals("claude-opus-5-5", hidden["lastModel"]!!.jsonPrimitive.content)
+        val none = DriveChatLogic.composerDetail(cloud("READY", seed = "null"), null)
+        assertEquals("with no seed the engine is still one Drive chats run on", "claude", none["lastEngine"]!!.jsonPrimitive.content)
+        assertEquals(listOf("claude"), DriveChatLogic.ENGINES)
+    }
+
+    @Test fun aSeedThatNamesAnotherEngineStillStartsTheComposerOnClaudeCode() {
+        val codex = DriveChatLogic.composerDetail(cloud("READY", seed = """{"engine":"codex","provider":"codex","providerBuiltin":true,"model":"gpt-6","effort":null}"""), null)
+        assertEquals("claude", codex["lastEngine"]!!.jsonPrimitive.content)
+        assertEquals("claude", codex["lastProvider"]!!.jsonPrimitive.content)
+        assertFalse("the other engine's model is not carried over", "lastModel" in codex)
+        val unknown = DriveChatLogic.composerDetail(cloud("READY", seed = """{"engine":null,"provider":"my-key","providerBuiltin":false,"model":null,"effort":null}"""), null)
+        assertEquals("claude", unknown["lastEngine"]!!.jsonPrimitive.content)
     }
 
     @Test fun theNoteUnderTheMessageNamesTheFolderAndTheSelection() {

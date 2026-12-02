@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"os"
+
+	"golang.org/x/sys/windows"
 )
 
 // unixStat is what a Unix stat says of a file beyond os.FileInfo. Windows has no uid, gid or inode
@@ -33,4 +35,39 @@ func canReadAndSearch(path string) bool {
 	defer f.Close()
 	_, err = f.Readdirnames(1)
 	return err == nil || errors.Is(err, io.EOF)
+}
+
+// fileLinksOf is the volume, file index and link count of the file at path, which Windows gives only for an open
+// handle: os.FileInfo carries none of them. The file is opened for no access, its links as they are.
+func fileLinksOf(path string, _ os.FileInfo) (unixStat, bool) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return unixStat{}, false
+	}
+	h, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return unixStat{}, false
+	}
+	defer windows.CloseHandle(h)
+	var d windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &d); err != nil {
+		return unixStat{}, false
+	}
+	return unixStat{
+		dev:   uint64(d.VolumeSerialNumber),
+		ino:   uint64(d.FileIndexHigh)<<32 | uint64(d.FileIndexLow),
+		nlink: uint64(d.NumberOfLinks),
+	}, true
+}
+
+// fileApparentSize is the size of the file at path as a Unix stat gives it. Windows gives a symbolic link none, where
+// Unix gives it the length of its target, which is also what git stores for it.
+func fileApparentSize(path string, fi os.FileInfo) int64 {
+	if fi.Mode()&os.ModeSymlink != 0 {
+		if target, err := os.Readlink(path); err == nil {
+			return int64(len(target))
+		}
+	}
+	return fi.Size()
 }

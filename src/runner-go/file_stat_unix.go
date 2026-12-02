@@ -35,3 +35,13 @@ func canReadAndSearch(path string) bool {
 	const readAndSearch = 0o4 | 0o1 // R_OK | X_OK
 	return syscall.Access(path, readAndSearch) == nil
 }
+
+// fileLinksOf is the device, inode and link count of the file at path, read from its fi.
+func fileLinksOf(_ string, fi os.FileInfo) (unixStat, bool) {
+	return unixStatOf(fi)
+}
+
+// fileApparentSize is the size stat gives the file at path, a symbolic link's being the length of its target.
+func fileApparentSize(_ string, fi os.FileInfo) int64 {
+	return fi.Size()
+}

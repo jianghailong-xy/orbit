@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -133,30 +132,26 @@ func codexStateRoot() string { return filepath.Join(machineHome(), "codex-state"
 // by another account either.
 func privateProbeDir(name string) (string, error) {
 	home := machineHome()
-	if runtime.GOOS != "windows" {
-		info, err := os.Lstat(home)
-		if err != nil {
-			return "", fmt.Errorf("inspect runner home: %w", err)
-		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
-			return "", fmt.Errorf("runner home %s is not a private directory", home)
-		}
+	info, err := os.Lstat(home)
+	if err != nil {
+		return "", fmt.Errorf("inspect runner home: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() || (modeBitsMeanAccess && info.Mode().Perm()&0o077 != 0) || privateACLProblem(home) != nil {
+		return "", fmt.Errorf("runner home %s is not a private directory", home)
 	}
 	dir := filepath.Join(home, name)
 	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
 		return "", fmt.Errorf("create private probe directory: %w", err)
 	}
-	info, err := os.Lstat(dir)
+	info, err = os.Lstat(dir)
 	if err != nil {
 		return "", fmt.Errorf("inspect private probe directory: %w", err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return "", fmt.Errorf("probe directory %s is not a private directory", dir)
 	}
-	if runtime.GOOS != "windows" {
-		if err := os.Chmod(dir, 0o700); err != nil {
-			return "", fmt.Errorf("secure private probe directory: %w", err)
-		}
+	if err := chmodPrivate(dir, 0o700); err != nil {
+		return "", fmt.Errorf("secure private probe directory: %w", err)
 	}
 	return dir, nil
 }
@@ -196,9 +191,6 @@ func readRunnerConfig() (*RunnerConfig, error) {
 // the environment-selected path; trusted runner startup/save paths perform the
 // one-time migration via hardenConfigStorage.
 func configStoragePrivate() error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
 	dirInfo, err := os.Lstat(machineHome())
 	if err != nil {
 		return err
@@ -206,8 +198,11 @@ func configStoragePrivate() error {
 	if dirInfo.Mode()&os.ModeSymlink != 0 || !dirInfo.IsDir() {
 		return fmt.Errorf("%s is not a private directory", machineHome())
 	}
-	if dirInfo.Mode().Perm()&0o077 != 0 {
+	if modeBitsMeanAccess && dirInfo.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("%s has permissions %04o, want 0700", machineHome(), dirInfo.Mode().Perm())
+	}
+	if err := privateACLProblem(machineHome()); err != nil {
+		return err
 	}
 	fileInfo, err := os.Lstat(configPath())
 	if err != nil {
@@ -216,14 +211,17 @@ func configStoragePrivate() error {
 	if fileInfo.Mode()&os.ModeSymlink != 0 || !fileInfo.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a private regular file", configPath())
 	}
-	if fileInfo.Mode().Perm()&0o077 != 0 {
+	if modeBitsMeanAccess && fileInfo.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("%s has permissions %04o, want 0600", configPath(), fileInfo.Mode().Perm())
 	}
-	return nil
+	return privateACLProblem(configPath())
 }
 
 func hardenMachineHomeDir() error {
-	return os.Chmod(machineHome(), machineHomePerm)
+	if err := chmodPrivate(machineHome(), machineHomePerm); err != nil {
+		return err
+	}
+	return protectPrivateRoot(machineHome())
 }
 
 func hardenConfigStorage() error {
@@ -237,7 +235,7 @@ func hardenConfigStorage() error {
 		}
 		return err
 	}
-	if err := f.Chmod(configFilePerm); err != nil {
+	if err := fchmodPrivate(f, configFilePerm); err != nil {
 		_ = f.Close()
 		return err
 	}
@@ -291,7 +289,7 @@ func saveConfig(c *RunnerConfig) error {
 	// Change the mode on the opened file before truncating it. Besides avoiding
 	// a path race, this leaves an existing config intact if its mode cannot be
 	// secured.
-	if err := f.Chmod(configFilePerm); err != nil {
+	if err := fchmodPrivate(f, configFilePerm); err != nil {
 		_ = f.Close()
 		return err
 	}
