@@ -65,6 +65,12 @@ func dshProbeEnv(path, home string) []string {
 	env := append(windowsProcessEnv(), "PATH="+path, "HOME="+userHome(), "DSH_HOME="+home, "DSH_TELEMETRY_DISABLED=1")
 	if runtime.GOOS == "windows" {
 		env = append(env, "USERPROFILE="+userHome())
+		// Install scripts keep their caches there: koffi's fails without them ("Missing LOCALAPPDATA and APPDATA").
+		for _, key := range []string{"APPDATA", "LOCALAPPDATA"} {
+			if v := os.Getenv(key); v != "" {
+				env = append(env, key+"="+v)
+			}
+		}
 	}
 	return env
 }

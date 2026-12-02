@@ -286,6 +286,22 @@ func TestDshNodeWindowsBuild(t *testing.T) {
 	}
 }
 
+// DeepSeek Harness's install runs package install scripts, and on Windows those keep their caches under APPDATA and
+// LOCALAPPDATA: koffi's refuses to run without them, which failed the install on the Windows VM.
+func TestDshProbeEnvKeepsWindowsAppData(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("APPDATA and LOCALAPPDATA are Windows's")
+	}
+	t.Setenv("APPDATA", `C:\Users\u\AppData\Roaming`)
+	t.Setenv("LOCALAPPDATA", `C:\Users\u\AppData\Local`)
+	env := strings.Join(dshProbeEnv(`C:\Windows`, t.TempDir()), "\n")
+	for _, want := range []string{`APPDATA=C:\Users\u\AppData\Roaming`, `LOCALAPPDATA=C:\Users\u\AppData\Local`} {
+		if !strings.Contains(env, want) {
+			t.Errorf("the install environment has no %s:\n%s", want, env)
+		}
+	}
+}
+
 // npm.cmd beside the Node DeepSeek Harness runs on is run as npm's own script on that node, on Windows only.
 func TestDshNpmCLI(t *testing.T) {
 	dir := t.TempDir()
