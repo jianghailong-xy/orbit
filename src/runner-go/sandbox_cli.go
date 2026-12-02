@@ -459,12 +459,22 @@ type sandboxExecClient struct {
 	sleep          func(time.Duration)
 	backoff        func(attempt int) time.Duration
 	resizeEvery    time.Duration
+	// commandIDFile, when set, is where the command's id is written once the sandbox names it: the runner reads it
+	// to kill a bg_run {sandbox} job's command by its id (envSandboxCommandIDFile).
+	commandIDFile string
 }
 
 // newSandboxExecClient is the client `orbit sandbox exec` and `cp` use: the runner's credential, with this process's
 // session when it runs in one (S9, S17).
 func newSandboxExecClient(t *Transport, id string, in io.Reader, out, errW io.Writer) *sandboxExecClient {
-	session := strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID"))
+	c := newSandboxExecClientFor(t, id, strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")), in, out, errW)
+	c.commandIDFile = strings.TrimSpace(os.Getenv(envSandboxCommandIDFile))
+	return c
+}
+
+// newSandboxExecClientFor is the same client for a named session: the runner's own calls, the seed and the kill of a
+// bg_run {sandbox} job, which run in the runner rather than in the session's environment.
+func newSandboxExecClientFor(t *Transport, id, session string, in io.Reader, out, errW io.Writer) *sandboxExecClient {
 	base := strings.TrimRight(t.baseURL, "/") + "/api/sandboxes/" + url.PathEscape(id) + "/exec"
 	c := &sandboxExecClient{
 		stdin: in, stdout: out, stderr: errW,
@@ -780,6 +790,7 @@ func (c *sandboxExecClient) session(ctx context.Context, conn *websocket.Conn, s
 				if m.Offset != nil {
 					s.offset = *m.Offset
 				}
+				c.noteCommandID(m.ID)
 			case "exit":
 				code := sandboxExecFailed
 				if m.Code != nil {
@@ -808,6 +819,22 @@ func (c *sandboxExecClient) session(ctx context.Context, conn *websocket.Conn, s
 				refusal = m.Message
 			}
 		}
+	}
+}
+
+// noteCommandID writes the command's id where the runner reads it (commandIDFile), replacing it atomically so a reader
+// never sees half of one.
+func (c *sandboxExecClient) noteCommandID(id string) {
+	if c.commandIDFile == "" || id == "" {
+		return
+	}
+	tmp := c.commandIDFile + ".tmp"
+	if err := os.WriteFile(tmp, []byte(id), 0o600); err != nil {
+		fmt.Fprintln(c.stderr, "orbit sandbox exec: could not record the command's id: "+err.Error())
+		return
+	}
+	if err := os.Rename(tmp, c.commandIDFile); err != nil {
+		fmt.Fprintln(c.stderr, "orbit sandbox exec: could not record the command's id: "+err.Error())
 	}
 }
 

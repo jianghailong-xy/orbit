@@ -501,6 +501,22 @@ from their own terminal (S17) runs for no session.
   there up to 30 days after it stops. It also warns that a wake does not reseed: `/work` is as the sandbox left it, so
   copy newer changes in with `cp`.
 
+**As built (T16).** `src/runner-go/sandbox_seed.go`, and two runner routes in `sandbox.controller.ts`:
+- **Who seeds.** `sandbox_create` (or `orbit sandbox create --seed checkout`) with `seed: checkout` asks the runner's
+  job service, over its socket, to seed. The service watches the sandbox (every 5 s, for at most 2 h) and seeds
+  once it reads `SEEDING`. Without a session there is no checkout, so the create is refused and says to use `cp`.
+- **The bundle is one commit.** The bundle holds `HEAD`'s tree as a single commit on the checkout's branch, not its
+  history. This repository's full history is a 2.44 GB bundle, over the 2 GiB cap on its own. The commit's message
+  names the branch and `HEAD`'s sha. Paths a sparse checkout leaves out are left out of it too.
+- **The copy.** The bundle and the list of deletions go to `/var/tmp/orbit-seed` by `tar-in`, a script clones
+  them into `/work` (it refuses a `/work` that is not empty and an image with no `git`), and then a second `tar-in`
+  writes the changed and untracked files into `/work`. Regular files and symlinks are copied; anything else is not.
+- **The routes.** `POST /runner/sandboxes/:id/seed/progress` (204) restarts `SEEDING`'s stall allowance whenever
+  10 s of bytes have moved. `POST /runner/sandboxes/:id/seed/end` with `{failure}` (null when the seed is in) moves the
+  sandbox to `RUNNING`, with the failure in `seedFailure`, and the session is told. Only the session the sandbox runs
+  for may call them, through its runner (403 `SANDBOX_SEED_REFUSED` otherwise; another account's sandbox is 404).
+  The owner's door has no seed route.
+
 ### 7.2 CLI
 
 | Command | What it does |
@@ -558,6 +574,22 @@ from their own terminal (S17) runs for no session.
 - **`bg_kill`** is done by the runner's job service itself, on every OS. It calls the sandbox's kill for the job's
   command id, then ends the CLI process. On Windows that end is `taskkill /F` (`session_process_tree_windows.go`),
   which gives the CLI no chance to act. A connection lost mid-job is §8's reattach.
+
+**As built (T16).** `src/runner-go/background_job.go`, `background_gate.go` and `apiserver common/permission-rules.ts`:
+- **The argv.** The job's process is `orbit sandbox exec <id> -- sh -c <script> orbit-bg-run <command>`. The script
+  makes and enters `/work`, then runs `bash -lc "$1"`, or `sh -c "$1"` without bash. The command is one argv word, so
+  no shell on the runner reads it. `cwd` and `env` are refused with `sandbox`.
+- **The card.** Its input is `{command, cwd: "/work", kind, runsOn: "sandbox <id>", sandbox}`.
+- **Rules.**
+  - An "always allow" on such a card is stored as a `SandboxBash` rule (`npm test:*`). Only a sandbox job's card is
+    answered by `SandboxBash` rules, and `Bash` rules never answer it. `SandboxBash` rules are never handed to an
+    engine.
+  - No client derives a rule for `orbit sandbox …`: `sandbox` is in `RUNS_GIVEN_CODE` for `orbit`, in all four ports
+    and in the shared fixture. The server neither stores nor honors `orbit:*`, `orbit sandbox:*` or
+    `orbit sandbox exec:*`.
+- **The kill.** On `started`, the CLI writes the command's id to the file `ORBIT_SANDBOX_COMMAND_ID_FILE` names. The
+  job service reads it and sends `op=kill` with the session's header before it ends the CLI, and so does a job
+  adopted after a self-update, whose record keeps the sandbox.
 
 This is the verification path: the test run an agent cites happened in the sandbox and is recorded as every job is.
 

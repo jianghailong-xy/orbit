@@ -142,3 +142,31 @@ test('the runner reads the start off its poll only when the owner chose it', asy
     assert.equal('startAfterCreate' in answer, false, JSON.stringify(row));
   }
 });
+
+test('T16 an always allow on a bg_run {sandbox} card is stored as SandboxBash, on a machine job card as Bash', async () => {
+  for (const [input, toolName] of [
+    [{ command: 'npm test', cwd: '/work', kind: 'job', runsOn: 'sandbox sbx-12', sandbox: 'sbx-12' }, 'SandboxBash'],
+    [{ command: 'npm test', cwd: '/repo', kind: 'job' }, 'Bash'],
+  ] as const) {
+    const stored: unknown[] = [];
+    const prisma = {
+      session: { findFirst: async () => ({ id: 's1', workspaceId: 'w1', sessionKind: 'CONVERSATION' }) },
+      approval: {
+        updateMany: async () => ({ count: 1 }),
+        findFirst: async () => ({
+          id: 'a1', sessionId: 's1', toolName: 'Bash', input, toolUseId: 'bgj_1', backgroundJobId: 'bgj_1',
+          status: 'PENDING', message: null, createdAt: new Date(), decidedAt: null,
+        }),
+      },
+      workspacePermissionRule: { createMany: async (args: { data: unknown[] }) => { stored.push(...args.data); return { count: args.data.length }; } },
+    } as never;
+    (prisma as { $transaction: unknown }).$transaction = async (fn: (tx: unknown) => unknown) => fn(prisma);
+    const service = new SessionsService(prisma, {} as never, { publish: () => {} } as never);
+    await service.decideApproval('owner-1', 's1', 'a1', {
+      behavior: 'allow',
+      rememberRules: [{ toolName: 'Bash', ruleContent: 'npm test:*' }, { toolName: 'Edit', ruleContent: '' }],
+    });
+    const want = toolName === 'SandboxBash' ? [['SandboxBash', 'npm test:*']] : [['Bash', 'npm test:*'], ['Edit', '']];
+    assert.deepEqual(stored.map((r) => [(r as { toolName: string }).toolName, (r as { ruleContent: string }).ruleContent]), want, toolName);
+  }
+});

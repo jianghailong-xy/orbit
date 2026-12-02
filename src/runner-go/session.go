@@ -1236,6 +1236,8 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// of ending them (handOffJobs). Should that image never come, they are ended after this supervisor
 	// has returned, and reported through its event stream all the same — past the gates, which closed
 	// with it. Jobs the runner adopted for this session across such a re-exec are this supervisor's now.
+	// A bg_run {sandbox} job's kill calls the sandbox with the runner's credential, for this session (§7.3).
+	bg.sandboxCallsVia(t, job.SessionID)
 	bg.recordJobs(sessionID, pool, func(payload map[string]interface{}) error {
 		emitThrough(&eventEmissionGate{}, "", evBackgroundTask, payload)
 		reportCtx, cancelReport := context.WithTimeout(context.Background(), bgHandedOnReportTimeout)
