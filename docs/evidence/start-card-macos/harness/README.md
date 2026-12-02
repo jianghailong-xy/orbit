@@ -28,13 +28,17 @@ Delete the probe branch afterwards.
    project sessions page's start sheet take their first value from `SHOT_PAGE_SHEET` / `SHOT_SESSION_START`, so a
    launch opens the sheet its button opens. The sheets themselves are the app's.
 2. Starts PostgreSQL and the apiserver and seeds it (the iPhone harness's `stack.sh`).
-3. Runs `StartShot` twice, each signed in through `AppModel.login()` in a 1440 × 900 window, pictures drawn by the
-   windows themselves (`cacheDisplay`, the sheet composited over its window):
-   - `owner`: the project page of **own** (no start request), its Start… sheet: `M-01-owner-start-sheet`;
+3. Sets the runner's display to 1920 × 1080 (it starts at 1024 × 768, and AppKit keeps a resizable sheet on its
+   screen), then runs `StartShot` four times — each sheet over a 1440 × 900 window and over a 900 × 800 one
+   (`SHOT_WINDOW`) — each signed in through `AppModel.login()`, pictures drawn by the windows themselves
+   (`cacheDisplay`, the sheet composited over its window):
+   - `owner`: the project page of **own** (no start request), its Start… sheet: `M-01-owner-start-sheet-<window>`;
    - `requested`: the sessions page of **p7** (the coordinator asked), its Review and start sheet:
-     `M-02-project-page-requested-review`.
+     `M-02-project-page-requested-review-<window>`.
 
-   Each run writes `results-<mode>.txt`: the sheet opened at 720 pt or wider. It also tries to read the sheet's
+   Each run writes `results-<mode>-<window>.txt`: the sheet opened at the width `StartProject.reviewSheetSize`
+   gives over its window (1320 over 1440 × 900, 820 over 900 × 800), in the layout that width takes (wide, two
+   columns; regular, one column), and resizable. It also tries to read the sheet's
    accessibility tree in process (`*-tree.txt`) and, where that is readable, asserts one title, one Close on the
    header's row, no window toolbar on the sheet, no Chat about this and Start the project there. On the GitHub Mac
-   the tree comes back empty (no accessibility client attached), so the pictures are the record.
+   the tree comes back without labels (no accessibility client attached), so the pictures are the record.

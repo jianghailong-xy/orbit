@@ -43,18 +43,19 @@ cp "$OUT/seed.json" "$SHOTS/seed.json"
 seed() { python3 -c "import json,sys; d=json.load(open('$OUT/seed.json')); print(eval(sys.argv[1]))" "$1"; }
 
 BIN=${PKG:-/tmp/startshot-pkg}/.build/debug/StartShot
-for mode in owner requested; do
-  step "StartShot $mode"
+for run in owner:1440x900 requested:1440x900 owner:900x800 requested:900x800; do
+  mode=${run%%:*}; win=${run##*:}
+  step "StartShot $mode $win"
   SHOT_SERVER="http://127.0.0.1:$API_PORT" SHOT_EMAIL="$(seed "d['owner']['email']")" \
-  SHOT_PASSWORD="$(seed "d['owner']['password']")" SHOT_MODE=$mode SHOT_OUT="$SHOTS" \
+  SHOT_PASSWORD="$(seed "d['owner']['password']")" SHOT_MODE=$mode SHOT_WINDOW=$win SHOT_OUT="$SHOTS" \
   SHOT_PROJECT="$(seed "d['own']['project']" )" SHOT_ASKED_PROJECT="$(seed "d['p7']['project']")" \
   SHOT_PAGE_SHEET=$([ $mode = owner ] && echo start) SHOT_SESSION_START=$([ $mode = requested ] && echo asked) \
-    "$BIN" > "$SHOTS/startshot-$mode.log" 2>&1 &
+    "$BIN" > "$SHOTS/startshot-$mode-$win.log" 2>&1 &
   PID=$!
   ( sleep 300; kill $PID 2>/dev/null ) &
   wait $PID; rc=$?
-  echo "StartShot $mode exit $rc"; [ $rc = 0 ] || STATUS=1
-  tail -30 "$SHOTS/startshot-$mode.log"
+  echo "StartShot $mode $win exit $rc"; [ $rc = 0 ] || STATUS=1
+  tail -30 "$SHOTS/startshot-$mode-$win.log"
 done
 cp "$OUT/apiserver.log" "$OUT/stack.out" "$SHOTS/" 2>/dev/null || true
 cat "$SHOTS"/results-*.txt 2>/dev/null
