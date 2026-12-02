@@ -1,0 +1,67 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+)
+
+// model_tier_add (docs/model-tier-table-design.md §7.1): the one write a session has on the server's model tier
+// table, for the daily new-model schedule, since Admin's routes take no token. The server refuses it unless the
+// session's owner is an admin, and adds one unmeasured row at the end of the table; nothing here changes, deletes or
+// reorders a row.
+
+const modelTierAddTool = "model_tier_add"
+
+const modelTierAddDescription = "Add a newly released model, found by research, to this server's model tier table " +
+	"(Admin → Model tiers), which routing picks models for each task size from. It only adds one row, at the end of " +
+	"the table (chosen last within a size), recorded as added by a schedule, not measured, with your sourceUrl; it " +
+	"cannot change, delete or reorder a row. Refused unless this session's owner is an admin of the server, and " +
+	"refused when one of the ids is already in a row, naming that row: do not add that model under another spelling."
+
+func modelTierToolDescriptor(obj func(map[string]interface{}, ...string) map[string]interface{}) map[string]interface{} {
+	effort := map[string]interface{}{"type": "string", "enum": []string{"minimal", "low", "medium", "high", "xhigh", "max"}}
+	return map[string]interface{}{
+		"name":        modelTierAddTool,
+		"description": modelTierAddDescription,
+		"inputSchema": obj(map[string]interface{}{
+			"name": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": 200, "description": "The model's name for people, such as \"Kimi K3\"."},
+			"ids": map[string]interface{}{
+				"type": "array", "minItems": 1, "maxItems": 20,
+				"items":       map[string]interface{}{"type": "string", "minLength": 1, "maxLength": 200},
+				"description": "Every spelling of this model's id on any engine or key, such as [\"kimi-k3\", \"kimi-code/k3\"].",
+			},
+			"tiers": map[string]interface{}{
+				"type": "object",
+				"properties":  map[string]interface{}{"S": effort, "M": effort, "L": effort, "XL": effort},
+				"description": "Each size the model serves, with the effort that size asks for, such as {\"L\": \"high\", \"XL\": \"max\"}.",
+			},
+			"sourceUrl": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": 2000, "description": "The http(s) address where you read of the model."},
+		}, "name", "ids", "tiers", "sourceUrl"),
+	}
+}
+
+// callModelTierTool runs model_tier_add for the session this server runs in, and reports whether it handled the name.
+func (s *mcpServer) callModelTierTool(name string, args map[string]interface{}) (map[string]interface{}, bool) {
+	if name != modelTierAddTool {
+		return nil, false
+	}
+	raw, err := addModelTier(s.t, strings.TrimSpace(s.sessionID), args)
+	if err != nil {
+		return toolResult(name+" failed: "+err.Error(), true), true
+	}
+	return toolResult(prettyJSON(raw), false), true
+}
+
+func addModelTier(t *Transport, sessionID string, args map[string]interface{}) (json.RawMessage, error) {
+	if sessionID == "" {
+		return nil, errors.New("it acts for the session it runs in, and there is no Orbit session here (ORBIT_SESSION_ID)")
+	}
+	body := map[string]interface{}{}
+	for _, key := range []string{"name", "ids", "tiers", "sourceUrl"} {
+		body[key] = args[key]
+	}
+	var out json.RawMessage
+	err := t.doHeaders(nil, "POST", "/runner/model-tiers", body, &out, taskOpTimeout, sessionHeader(sessionID))
+	return out, err
+}
