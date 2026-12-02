@@ -1059,10 +1059,14 @@ private struct MacPageHeader: View {
         case .tasks: return model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
         case .following: return AppSection.following.title
         case .settings: return AppSection.settings.title
-        // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Trash and Storage keep this one.
+        // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Storage and Trash are headed
+        // here, by their own names.
         case .drive:
-            guard let drive = model.drive, drive.place != .drive else { return nil }
-            return drive.folderTitle
+            switch model.drive?.place {
+            case .storage: return DriveLogic.storage
+            case .trash: return DriveLogic.trash
+            case .drive, nil: return nil
+            }
         case .admin: return AppSection.admin.title
         case .skills: return AppSection.skills.title
         case .scheduled, .wiki, .runners: return nil
