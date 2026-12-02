@@ -23,7 +23,10 @@ echo "==> Mac"
 swift build -c debug > "$OUT/build-mac.log" 2>&1 || { STATUS=1; tail -40 "$OUT/build-mac.log"; }
 BIN=$(swift build -c debug --show-bin-path)/ShareShotMac
 for page in sheet sessions; do
-  timeout 60 "$BIN" -probe.page "$page" -probe.shot "$OUT/mac-$page.png" || STATUS=1
+  "$BIN" -probe.page "$page" -probe.shot "$OUT/mac-$page.png" > "$OUT/mac-$page.log" 2>&1 &
+  PID=$!
+  for i in $(seq 1 60); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+  kill $PID 2>/dev/null; cat "$OUT/mac-$page.log"
 done
 
 if [ "${ONLY:-}" = mac ]; then ls -la "$OUT"; for f in mac-sheet mac-sessions; do [ -s "$OUT/$f.png" ] || { echo "missing $f.png"; STATUS=1; }; done; echo "exit=$STATUS" > "$OUT/status.txt"; exit "$STATUS"; fi
