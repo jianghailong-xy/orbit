@@ -59,9 +59,10 @@ the verdict for each page and size says which client moved:
 
 ## The baseline
 
-- `baseline.json` → `accepted`: the signed-off board's 51 remaining differences (`../final.html`), listed in the
-  report under their page. A row the owner rejects gets `"status": "rejected by the owner"`. It is then reported
-  as a known difference still to fix.
+- `baseline.json` → `accepted`: the signed-off board's 51 remaining differences (`../final.html`), less the 10 the
+  second alignment pass (task 357cgCLF) fixed and plus the 9 it left, so 50, listed in the report under their
+  page. A row the owner rejects gets `"status": "rejected by the owner"`. It is then reported as a known
+  difference still to fix.
 - Accepted pictures: `baseline/<page>-<size>-<side>.png` when present, otherwise the signed-off board's
   `../shots/final/`. The web's accepted layout boxes are in `baseline/` (from run 46850532710 at the signed-off
   code, whose web pictures matched the board's). The Mac's are read from the accepted pictures on every run.
