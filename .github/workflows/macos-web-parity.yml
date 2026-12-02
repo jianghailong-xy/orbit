@@ -1,0 +1,94 @@
+# The web-vs-Mac parity check (project "macOS client matches the web"): one seeded real apiserver, every board page
+# shot on the web and on the native Mac app at 1100x720 and 1600x1000, each shot compared with the accepted baseline
+# (the signed-off board), and a report naming each page and what changed. The shots, the per-page diff pictures and
+# the report come back as the `macos-web-parity` artifact; the report is also the run's summary.
+# docs/mocks/macos-web-alignment/parity/README.md says how to read it and how to accept a new baseline.
+name: macOS vs web parity
+
+on:
+  workflow_dispatch:
+    inputs:
+      pages:
+        description: "Comma-separated page keys (harness/pages.mjs); empty for every page"
+        default: ""
+  # Until this file is on the default branch, workflow_dispatch cannot start it; a push to a probe branch can.
+  push:
+    branches: ["probe/macos-web-parity-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-web-parity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    name: Shoot the web and the Mac app, compare with the baseline
+    runs-on: macos-15
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Select latest Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - name: PostgreSQL, XcodeGen
+        run: |
+          brew install postgresql@16 xcodegen
+          echo "$(brew --prefix postgresql@16)/bin" >> "$GITHUB_PATH"
+      - name: Toolchain and screen
+        run: |
+          node --version; swift --version; xcodebuild -version; sw_vers
+          system_profiler SPDisplaysDataType | grep -E "Resolution|Retina|Scale" || true
+      - name: Chromium for the web shots
+        run: |
+          npm ci --no-audit --no-fund
+          cd src/web && npx playwright install chromium
+      - name: Seed, shoot, compare
+        id: check
+        continue-on-error: true
+        env:
+          PAGES: ${{ inputs.pages }}
+          SHOTS: ${{ github.workspace }}/parity/shots
+          REPORT: ${{ github.workspace }}/parity/report
+        run: |
+          bash docs/mocks/macos-web-alignment/parity/check.sh 2>&1 | tee run-output.log
+          code="${PIPESTATUS[0]}"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          exit "$code"
+      - name: Put the clock back
+        if: always()
+        run: |
+          sudo systemsetup -setusingnetworktime on > /dev/null 2>&1 || true
+          sudo sntp -sS time.apple.com || true
+          date -u
+      - name: Report and logs
+        if: always()
+        run: |
+          mkdir -p parity/shots parity/report
+          cp run-output.log parity/ 2>/dev/null || true
+          cp docs/mocks/macos-web-alignment/harness/out/*.log parity/shots/ 2>/dev/null || true
+          {
+            echo "run=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "sha=${{ github.sha }}"
+            echo "check=${{ steps.check.outcome }} exit ${{ steps.check.outputs.code }}"
+          } > parity/outcome.txt
+          if [ -f parity/report/report.md ]; then cat parity/report/report.md >> "$GITHUB_STEP_SUMMARY"
+          else echo "No report: the check stopped before comparing (see run-output.log)." >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-web-parity
+          path: parity
+      - name: Fail on new differences
+        if: steps.check.outcome != 'success'
+        run: |
+          case "${{ steps.check.outputs.code }}" in
+            1) echo "::error::New web-vs-Mac differences: see the report (run summary, or report.md in the macos-web-parity artifact)";;
+            *) echo "::error::The parity check did not finish (exit ${{ steps.check.outputs.code }})";;
+          esac
+          exit 1

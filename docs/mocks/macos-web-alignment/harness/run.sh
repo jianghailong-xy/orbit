@@ -44,7 +44,13 @@ step "start postgres + apiserver, seed"
 PG_MODE="${PG_MODE:-native}" PORT="$API_PORT" PG_PORT="$PG_PORT" OUT="$OUT" bash "$HERE/stack.sh" > "$OUT/stack.out" 2>&1 &
 STACK=$!
 WEBSRV=""
-trap 'kill $STACK $WEBSRV 2>/dev/null; wait 2>/dev/null' EXIT
+restore_clock() {
+  [ -n "${SEED_CLOCK:-}" ] || return 0
+  sudo systemsetup -setusingnetworktime on > /dev/null 2>&1 || true
+  sudo sntp -sS time.apple.com > /dev/null 2>&1 || true
+  echo "==> clock back to $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+}
+trap 'kill $STACK $WEBSRV 2>/dev/null; wait 2>/dev/null; restore_clock' EXIT
 for i in $(seq 1 600); do
   [ -f "$OUT/.ready" ] && break
   kill -0 "$STACK" 2>/dev/null || { echo "stack died"; cat "$OUT/stack.out"; exit 1; }

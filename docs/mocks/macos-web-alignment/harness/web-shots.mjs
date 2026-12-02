@@ -4,7 +4,7 @@
 //   WEB=http://127.0.0.1:<web port> SEED=<out>/seed.json SHOTS=<dir> node web-shots.mjs [page…]
 //
 // Pages and their addresses come from pages.mjs, shared with the Mac harness's page list.
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +26,36 @@ const login = await fetch(`${WEB}/api/auth/login`, {
   body: JSON.stringify({ email: seed.owner.email, password: seed.owner.password }),
 }).then((r) => r.json());
 if (!login.accessToken) throw new Error(`login failed: ${JSON.stringify(login)}`);
+
+// Runs in the page: every visible element that has words of its own or is a control, with its box (CSS px from the
+// viewport's top left), the colours and type it is drawn with, and whether its words are a time that changes from
+// run to run ("2m ago", "8:19 AM"), which the parity check masks.
+function layoutBoxes() {
+  const TIME = /\b(just now|\d+\s?(s|m|h|d|w|mo|y)\s+ago|\d+\s+(second|minute|hour|day|week|month|year)s?\s+ago|in\s+\d+\s?(s|m|h|d|min|mins|minutes?|hours?|days?)\b|\d{1,2}:\d{2}(:\d{2})?(\s?[AP]M)?)/i;
+  const CONTROLS = new Set(['button', 'a', 'input', 'textarea', 'select', 'svg', 'img']);
+  const out = [];
+  for (const el of document.body.querySelectorAll('*')) {
+    const tag = el.tagName.toLowerCase();
+    if (tag !== 'svg' && el.closest('svg')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1 || r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth) continue;
+    const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
+    if (!own && !CONTROLS.has(tag) && !el.getAttribute('role')) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+    const text = (own || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || '').slice(0, 80);
+    out.push({
+      tag, text,
+      x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height),
+      style: {
+        color: cs.color, background: cs.backgroundColor, fontSize: cs.fontSize, fontWeight: cs.fontWeight,
+        borderRadius: cs.borderRadius, border: parseFloat(cs.borderTopWidth) ? `${cs.borderTopWidth} ${cs.borderTopColor}` : '', opacity: cs.opacity,
+      },
+      ...(TIME.test(own) ? { volatile: true } : {}),
+    });
+  }
+  return out;
+}
 
 const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 for (const size of SIZES.filter((s) => !process.env.SIZES || process.env.SIZES.split(',').includes(s.key))) {
@@ -50,6 +80,8 @@ for (const size of SIZES.filter((s) => !process.env.SIZES || process.env.SIZES.s
     if (p.webAct) await p.webAct(page, seed).catch((e) => console.log(`  ${p.key}: act failed: ${e.message}`));
     const file = join(SHOTS, `${p.key}-${size.key}-web.png`);
     await page.screenshot({ path: file });
+    // The page's layout boxes beside its picture, for the parity check (../parity/compare.mjs).
+    writeFileSync(join(SHOTS, `${p.key}-${size.key}-web.boxes.json`), JSON.stringify(await page.evaluate(layoutBoxes)));
     console.log(`${p.key} ${size.key}: ${url} -> ${file}`);
   }
   await context.close();

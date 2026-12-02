@@ -1,0 +1,271 @@
+{
+  "source": "the signed-off board final.html (51 remaining differences; shots/final at fe0588e8ee, runs 46836971049 and 46831187571)",
+  "shots": "../shots/final",
+  "clock": "120208192026.00",
+  "clockNote": "UTC, date(1) format MMDDhhmmCCYY.ss: the host clock is set to this just before the seed (check.sh, harness/stack.sh), the minute the signed-off run seeded (08:19 UTC, 2026-12-02), so seeded dates and times read as on the board.",
+  "tolerance": {
+    "colour": 40,
+    "cell": 8,
+    "cellPixels": 2,
+    "regionPixels": 10
+  },
+  "masks": {},
+  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): areas that change from run to run on their own (relative times on the Mac, a spinner). On the web, elements whose words are a time are masked from their layout boxes.",
+  "accepted": [
+    {
+      "page": "shell",
+      "text": "The + on Workspaces stays on the Mac.",
+      "by": "foundation 354BJR9z"
+    },
+    {
+      "page": "shell",
+      "text": "Projects has no ⌘P hint; the Mac has no such shortcut.",
+      "by": "foundation 354BJR9z"
+    },
+    {
+      "page": "shell",
+      "text": "The session list search opens the ⌘K session search instead of filtering in place.",
+      "by": "console 354BJRAm"
+    },
+    {
+      "page": "session",
+      "text": "The title row sits about 12 pt lower than the web, under the traffic-light band.",
+      "by": "console 354BJRAm"
+    },
+    {
+      "page": "session",
+      "text": "The legacy AppKit scroll bar takes 15 pt at the right of the transcript (runner setting).",
+      "by": "console 354BJRAm"
+    },
+    {
+      "page": "session",
+      "text": "The Create task glyph is OrbitKit’s checklist, not the web’s ticked square.",
+      "by": "console 354BJRAm"
+    },
+    {
+      "page": "session",
+      "text": "Create task cards now stand alone on the iPhone too (the one approved OrbitKit change, TranscriptRows.isGroupable).",
+      "by": "console 354BJRAm"
+    },
+    {
+      "page": "projects",
+      "text": "Title and rows sit about 5 pt low.",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "projects",
+      "text": "The New project draft lacks the web’s “engine · model · Manage” line.",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "projects",
+      "text": "The New project draft’s composer placeholder is “Reply…”; the web says “Send this workspace a task…”.",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "project",
+      "text": "Delete project is faded while the project has tasks.",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "project",
+      "text": "The ⋯ button is circled; the landing answer is not bold.",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "project",
+      "text": "Open items has chevrons and no divider.",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "project",
+      "text": "Goal has no icon and keeps a “More” link.",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "project",
+      "text": "Start coordinator is the system button under the text.",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "project",
+      "text": "No workspace square or pill ring on the tasks.",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "project",
+      "text": "The task graph is the Mac’s own drawing; a task opened from it fills the panel.",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "project",
+      "text": "Not compared by any shot: the page below its first screen, and states the seed lacks (History, running or failed tasks, batch dialogs, labels, a started coordinator).",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "tasks",
+      "text": "With a task open, the narrow list with pop-ups stays.",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "tasks",
+      "text": "No Batches view.",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "tasks",
+      "text": "Title sits about 5 pt low.",
+      "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "wiki",
+      "text": "Wiki category rows below Plan keep system chevrons.",
+      "by": "wiki/Drive 354BJRC2"
+    },
+    {
+      "page": "wiki",
+      "text": "The space switcher is a capsule.",
+      "by": "wiki/Drive 354BJRC2"
+    },
+    {
+      "page": "wiki",
+      "text": "Contents tree is 220 pt wide; the web’s is 180 pt.",
+      "by": "wiki/Drive 354BJRC2"
+    },
+    {
+      "page": "drive",
+      "text": "The gear is tinted.",
+      "by": "wiki/Drive 354BJRC2"
+    },
+    {
+      "page": "drive",
+      "text": "Folders show “N items” where the web shows “—”.",
+      "by": "wiki/Drive 354BJRC2"
+    },
+    {
+      "page": "drive",
+      "text": "The “Last written by” column is dropped.",
+      "by": "wiki/Drive 354BJRC2"
+    },
+    {
+      "page": "scheduled",
+      "text": "No difference left was listed for Scheduled (row time is now 14 pt).",
+      "by": "scheduled/settings/machines 354BJRCc"
+    },
+    {
+      "page": "following",
+      "text": "No difference left was listed for Following (progress bar fixed).",
+      "by": "scheduled/settings/machines 354BJRCc"
+    },
+    {
+      "page": "settings",
+      "text": "General: section titles and card grouping differ (“New sessions” and “Translation” cards vs one “Preferences” list).",
+      "by": "scheduled/settings/machines 354BJRCc"
+    },
+    {
+      "page": "settings",
+      "text": "The Mac caps the content column at 860 pt; the web’s is wider at 1600.",
+      "by": "Settings pages 357IEEfG"
+    },
+    {
+      "page": "settings",
+      "text": "The ⌘, window keeps one column.",
+      "by": "scheduled/settings/machines 354BJRCc"
+    },
+    {
+      "page": "machines",
+      "text": "The Resources tiles lack the web’s card borders.",
+      "by": "scheduled/settings/machines 354BJRCc"
+    },
+    {
+      "page": "machines",
+      "text": "Engines rows for engines the harness machine lacks (Kimi, DeepSeek Harness, Install) were not compared.",
+      "by": "scheduled/settings/machines 354BJRCc"
+    },
+    {
+      "page": "settings-notifications",
+      "text": "No “This browser” card (web push).",
+      "by": "Settings pages 357IEEfG"
+    },
+    {
+      "page": "settings-secrets",
+      "text": "Dialogs are native sheets, not the web’s dialogs.",
+      "by": "Settings pages 357IEEfG"
+    },
+    {
+      "page": "settings-feishu",
+      "text": "No Mac page: OrbitKit has no Feishu calls (coordinator ruled it out).",
+      "by": "Settings pages 357IEEfG"
+    },
+    {
+      "page": "settings-api-keys",
+      "text": "API keys is the Mac’s List sections, not the web’s cards.",
+      "by": "Settings pages 357IEEfG"
+    },
+    {
+      "page": "settings-api-keys",
+      "text": "Connect a provider and the empty “Add a provider” grid have no Mac page: OrbitKit has no create-provider call.",
+      "by": "Settings pages 357IEEfG"
+    },
+    {
+      "page": "settings-pools",
+      "text": "Account pools is the Mac’s List sections, not the web’s cards.",
+      "by": "Settings pages 357IEEfG"
+    },
+    {
+      "page": "settings-pools",
+      "text": "New pool has no Mac page: OrbitKit has no create-pool call.",
+      "by": "Settings pages 357IEEfG"
+    },
+    {
+      "page": "settings-routing",
+      "text": "Model routing is the shared grouped Form: no “Run pinned tasks elsewhere” row.",
+      "by": "Settings pages 357IEEfG"
+    },
+    {
+      "page": "settings-routing",
+      "text": "The models table has no SubAgents/Workflows tabs or All agents filter.",
+      "by": "Settings pages 357IEEfG"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "Lacks the Landing card, Compact Claude Code, SubAgents and Always-allowed rows.",
+      "by": "Settings pages 357IEEfG"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "The head lacks session count and last used, and the ⋯ menu; Repository URL is read-only.",
+      "by": "Settings pages 357IEEfG"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "Workspaces are not ordered by recent use.",
+      "by": "Settings pages 357IEEfG"
+    },
+    {
+      "page": "tokens",
+      "text": "Session time: Mac 12 pt, web 12.5 (TypeSize.meta).",
+      "by": "tokens 354BJRF4"
+    },
+    {
+      "page": "tokens",
+      "text": "Session column header: Mac 17 pt, web 15 (TypeSize.header).",
+      "by": "tokens 354BJRF4"
+    },
+    {
+      "page": "tokens",
+      "text": "Status pill radius: Mac 10, web 999 px (Radius.pill).",
+      "by": "tokens 354BJRF4"
+    },
+    {
+      "page": "tokens",
+      "text": "Sidebar width: Mac 280, web 264 (Sidebar.width).",
+      "by": "tokens 354BJRF4"
+    },
+    {
+      "page": "all",
+      "text": "Not shot: dark mode on any page; the iPhone (its own check task 354BJRET).",
+      "by": "all tasks"
+    }
+  ]
+}
