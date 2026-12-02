@@ -1129,9 +1129,22 @@ struct DrivePictureViewer: View {
         .accessibilityIdentifier("drive-picture-viewer")
     }
 
-    /// The name and "2 of 5" between Share and ✕ (the close button at the far end, as on every panel).
+    /// ✕ at the top left, the name and "2 of 5", and Share at the top right (owner, 12-02).
     private var bar: some View {
         HStack(spacing: 12) {
+            Button { close(entry.id) } label: {
+                Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 44, height: 44)
+            }
+            .background(.ultraThinMaterial, in: Circle())
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("drive-viewer-close")
+            VStack(spacing: 1) {
+                Text(entry.name).font(.orbitSubtext.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                if let position = DriveLogic.pagePosition(of: entry.id, in: pictures) {
+                    Text(position).font(.orbitMeta).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
             Button {
                 let shown = entry
                 Task { if let url = await model.downloadForSharing(shown) { shareFile = DriveSharedFile(url: url) } }
@@ -1140,19 +1153,6 @@ struct DrivePictureViewer: View {
             }
             .background(.ultraThinMaterial, in: Circle())
             .accessibilityLabel("Share")
-            VStack(spacing: 1) {
-                Text(entry.name).font(.orbitSubtext.weight(.semibold)).lineLimit(1).truncationMode(.middle)
-                if let position = DriveLogic.pagePosition(of: entry.id, in: pictures) {
-                    Text(position).font(.orbitMeta).foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            Button { close(entry.id) } label: {
-                Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 44, height: 44)
-            }
-            .background(.ultraThinMaterial, in: Circle())
-            .accessibilityLabel("Close")
-            .accessibilityIdentifier("drive-viewer-close")
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
