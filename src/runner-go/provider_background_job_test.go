@@ -64,9 +64,10 @@ func newProviderBgFixture(t *testing.T, executable, id string) *providerBgFixtur
 	capture := filepath.Join(home, "captured-transport")
 	// Two lines, always written: an engine spawned without the transport reports
 	// two empty ones, which is a legible failure rather than a missing file that
-	// could equally mean the fake never ran.
+	// could equally mean the fake never ran. Written aside and renamed into place,
+	// so the test never reads it half written: Windows CI caught it between the lines.
 	writeFakeBin(t, binDir, executable,
-		`printf '%s\n%s\n' "$ORBIT_BG_SOCKET" "$ORBIT_BG_TOKEN" > "$ORBIT_TEST_CAPTURE_FILE"`)
+		`printf '%s\n%s\n' "$ORBIT_BG_SOCKET" "$ORBIT_BG_TOKEN" > "$ORBIT_TEST_CAPTURE_FILE.tmp" && mv -f "$ORBIT_TEST_CAPTURE_FILE.tmp" "$ORBIT_TEST_CAPTURE_FILE"`)
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	job := &ClaimedSession{
