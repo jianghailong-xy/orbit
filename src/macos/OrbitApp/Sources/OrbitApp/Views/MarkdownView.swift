@@ -99,7 +99,7 @@ struct MarkdownView: View, Equatable {
                 }
             }
             if let tail, !tailInline {
-                tail.text.frame(maxWidth: .infinity, alignment: .leading)
+                tail.text.frame(maxWidth: .infinity, alignment: .leading).tailTint(tail)
             }
         }
         #else
@@ -1190,6 +1190,19 @@ struct MarkdownTail: Hashable {
             action.swiftUI.foregroundColor = .clear
         }
         return Text(lead + action).font(.orbitMeta)
+    }
+}
+
+extension View {
+    /// iOS draws a `Text`'s links in the tint whatever colour their runs carry, so a shown tail's action
+    /// would turn blue: the text holding it takes the tail's grey instead (docs/mocks/translation-bilingual-hover).
+    /// Any other link in that same text is grey too while the tail shows. macOS keeps the runs' own colour.
+    func tailTint(_ tail: MarkdownTail?) -> some View {
+        #if os(iOS)
+        tint(tail?.shown == true ? Color.secondary : nil)
+        #else
+        self
+        #endif
     }
 }
 

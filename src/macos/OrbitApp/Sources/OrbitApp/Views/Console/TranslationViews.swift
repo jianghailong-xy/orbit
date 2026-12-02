@@ -147,7 +147,7 @@ struct InterleavedReplyView: View {
             }
             // The reply ends in a task list, or in a pair with no original (code, a table).
             if let tail, !Self.endsInOriginal(runs) {
-                tail.text.frame(maxWidth: .infinity, alignment: .leading)
+                tail.text.frame(maxWidth: .infinity, alignment: .leading).tailTint(tail)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -191,6 +191,7 @@ struct InterleavedReplyView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
+                    .tailTint(last ? tail : nil)
                     .accessibilityIdentifier("translation.original")
             }
         }
@@ -233,6 +234,7 @@ struct BilingualEnglishView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
+                .tailTint(collapsed ? nil : tail)
                 .accessibilityIdentifier("translation.english")
             if collapsed {
                 HStack(spacing: 0) {
@@ -243,7 +245,7 @@ struct BilingualEnglishView: View {
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
                     .contentShape(Rectangle())
-                    tail?.text
+                    tail?.text.tailTint(tail)
                 }
             }
         }
