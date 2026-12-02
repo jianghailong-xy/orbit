@@ -235,7 +235,11 @@ struct AgentContentColumn: View {
             if let address = app.projectSessionsColumn, rowNavigation == .selection {
                 SessionProjectPage(address: address, rowNavigation: rowNavigation)
             } else {
-                if let address = app.folderColumn {
+                // `rowNavigation == .selection` for the same reason as the project page above: a
+                // phone's folder frame is at the bottom of its stack too, so without it this root
+                // swapped its list for a hidden copy of the pushed folder page, and the list came
+                // back from Back rebuilt, scrolled to the top.
+                if let address = app.folderColumn, rowNavigation == .selection {
                     SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)
                 } else {
                     workspaceList
@@ -395,6 +399,9 @@ struct AgentPanes: View {
     @State private var picked: Set<String> = []
     @State private var confirmPurgePicked = false
     @State private var confirmEmptyTrash = false
+    /// Picked rows a Complete would withdraw waiting questions from, while the list asks first.
+    @State private var completeWithdrawing: Set<String> = []
+    @State private var confirmCompletePicked = false
     #endif
     /// The row whose "Tags…" action was tapped — drives the tag picker sheet. Owned by the list (not
     /// the row's context menu) so the sheet presents reliably.
@@ -642,13 +649,29 @@ struct AgentPanes: View {
         } message: {
             Text("These sessions and their full transcripts will be permanently deleted. This can't be undone.")
         }
+        .orbitConfirmation(completeWithdrawing.count == 1 ? "One of them has questions waiting on you"
+                           : "\(completeWithdrawing.count) of them have questions waiting on you",
+                           isPresented: $confirmCompletePicked) {
+            Button("Complete and withdraw") {
+                let ids = pickedSessionIDs.filter { app.session(id: $0)?.capabilities?.canComplete != false }
+                picked = []
+                app.completeSessions(ids, withdrawing: completeWithdrawing)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Completing them withdraws those questions unanswered, and each session goes ahead as if nobody answered.")
+        }
         .orbitConfirmation("Empty Trash?", isPresented: $confirmEmptyTrash) {
             Button("Empty Trash", role: .destructive) {
                 app.emptyTrash(workspaceID: agent.id, listed: agents.agentSessions.map(\.id))
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Every session in \(agent.name)'s Trash and its full transcript will be permanently deleted. They can't be recovered.")
+            // The whole Trash is listed here, so the count is the one Empty Trash takes (Gmail names it too).
+            let n = agents.agentSessions.count
+            Text(n == 1
+                 ? "The 1 session in \(agent.name)'s Trash and its full transcript will be permanently deleted. It can't be recovered."
+                 : "All \(n) sessions in \(agent.name)'s Trash and their full transcripts will be permanently deleted. They can't be recovered.")
         }
         #else
         .toolbar {
@@ -1014,6 +1037,20 @@ struct AgentPanes: View {
         let ids = pickedSessionIDs
         guard !ids.isEmpty else { return }
         switch action {
+        case .complete:
+            // A row that can't be completed stays out of it, said once; questions waiting are asked about once.
+            let ready = ids.filter { app.session(id: $0)?.capabilities?.canComplete != false }
+            if ready.count < ids.count {
+                app.showToast("\(AppModel.sessionCount(ids.count - ready.count)) can't be completed right now", tone: .info)
+            }
+            guard !ready.isEmpty else { return }
+            completeWithdrawing = app.sessionsWithWaitingQuestions(ready)
+            if completeWithdrawing.isEmpty {
+                picked = []
+                app.completeSessions(ready)
+            } else {
+                confirmCompletePicked = true
+            }
         case .trash:
             picked = []
             app.deleteSessions(ids)
@@ -1025,23 +1062,41 @@ struct AgentPanes: View {
         }
     }
 
-    /// What the picked rows can do, over the list in the search field's place on web: Move to Trash in
-    /// Open and Completed; Move to Open and Delete… in Trash.
+    /// What the picked rows can do, over the list in the search field's place on web: Complete (Move to Open
+    /// in Completed) and Move to Trash in Open and Completed; Move to Open and Delete… in Trash; × lets go.
     @ViewBuilder private var pickedBar: some View {
         let count = pickedSessionIDs.count
         if count > 1 {
             HStack(spacing: 6) {
-                Text("\(count) selected").fontWeight(.semibold).lineLimit(1)
-                Spacer(minLength: 4)
-                if view == .trash {
-                    Button("Move to Open") { runPicked(.restore) }
-                    Button("Delete…", role: .destructive) { runPicked(.purge) }
-                        .tint(.red)
-                } else {
-                    Button("Move to Trash", role: .destructive) { runPicked(.trash) }
-                        .tint(.red)
-                    Button("Done") { picked = [] }
+                // The number alone when two actions and the × leave no room for the word, as on web.
+                ViewThatFits(in: .horizontal) {
+                    Text("\(count) selected")
+                    Text("\(count)").accessibilityLabel("\(count) selected")
                 }
+                .fontWeight(.semibold)
+                .lineLimit(1)
+                Spacer(minLength: 4)
+                // The buttons keep their full labels; the count gives way first (`ViewThatFits` above).
+                Group {
+                    if view == .trash {
+                        Button("Move to Open") { runPicked(.restore) }
+                        Button("Delete…", role: .destructive) { runPicked(.purge) }
+                            .tint(.red)
+                    } else {
+                        if view == .completed {
+                            Button("Move to Open") { runPicked(.restore) }
+                        } else {
+                            Button("Complete") { runPicked(.complete) }
+                        }
+                        Button("Move to Trash", role: .destructive) { runPicked(.trash) }
+                            .tint(.red)
+                    }
+                }
+                .fixedSize()
+                Button { picked = [] } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless)
+                    .help("Clear selection")
+                    .accessibilityLabel("Clear selection")
             }
             .controlSize(.small)
             .padding(.horizontal, 10)
@@ -1050,12 +1105,12 @@ struct AgentPanes: View {
         }
     }
 
-    /// Trash's own line: what it holds, and Empty Trash… behind a confirmation.
+    /// Trash's own line: that it empties itself after 30 days (the server's reaper), and Empty Trash… behind
+    /// a confirmation.
     @ViewBuilder private var trashLine: some View {
-        let count = agents.agentSessions.count
-        if view == .trash, count > 0, pickedSessionIDs.isEmpty {
+        if view == .trash, !agents.agentSessions.isEmpty, pickedSessionIDs.isEmpty {
             HStack {
-                Text("\(AppModel.sessionCount(count)) in Trash").foregroundStyle(.secondary)
+                Text("Auto-deletes after 30 days").foregroundStyle(.secondary)
                 Spacer()
                 Button("Empty Trash…") { confirmEmptyTrash = true }
                     .buttonStyle(.link)

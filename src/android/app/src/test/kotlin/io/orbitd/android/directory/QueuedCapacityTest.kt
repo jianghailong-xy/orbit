@@ -49,6 +49,31 @@ class QueuedCapacityTest {
         ), sentences())
     }
 
+    /** docs/mocks/runner-full-popover ④, case for case with web `capacityHeldPop`'s spec. */
+    private fun pops() = listOf(
+        QueuedCapacity.pop(gate("runner_at_capacity", 12, 12, 4), "HPC"),
+        QueuedCapacity.pop(gate("runner_at_capacity", 2, 2, 1), "HPC"),
+        QueuedCapacity.pop(gate("runner_at_capacity", held = 0), "Mr. X"),
+        QueuedCapacity.pop(gate("runner_at_capacity", 17, 16, 0), "HPC"),
+        QueuedCapacity.pop(gate("runner_at_capacity", null, null, null), "HPC"),
+        QueuedCapacity.pop(gate("tree_at_capacity", 3, 3, 2), "HPC"),
+    )
+
+    @Test fun thePopoverLeadsWithTheCountAndDrawsAMeter() {
+        val (jobs, one, noJobs, over, unknown, run) = pops()
+        assertEquals(QueuedCapacity.Pop("HPC is using all 12 slots", QueuedCapacity.SlotMeter(8, 4, 12),
+            listOf("8 running a turn", "4 background jobs"), "Sent as soon as one frees up."), jobs)
+        assertEquals(listOf("1 running a turn", "1 background job"), one.legend)
+        assertEquals(QueuedCapacity.Pop("Mr. X is running 16 of 16 sessions", QueuedCapacity.SlotMeter(16, 0, 16), emptyList(),
+            "Sent as soon as one finishes."), noJobs)
+        assertEquals(QueuedCapacity.SlotMeter(17, 0, 16), over.meter)
+        assertEquals(QueuedCapacity.Pop("HPC is using all its slots", null, emptyList(), "Sent as soon as one frees up."), unknown)
+        assertEquals(QueuedCapacity.Pop("This run is already using all its slots (3/3)", QueuedCapacity.SlotMeter(3, 0, 3), emptyList(),
+            "Sent as soon as one of its sessions finishes."), run)
+    }
+
+    private operator fun <T> List<T>.component6() = this[5]
+
     @Test fun theWaitCountsFromWhenTheSessionWentPending() {
         val g = gate("runner_at_capacity")
         val at = Instant.parse("2026-11-14T17:14:54.436Z")
@@ -120,6 +145,8 @@ class QueuedCapacityTest {
         ).forEach { (name, words) -> assertTrue("$name", copy.contains("export const $name = '$words';")) }
         QueuedCapacity.REASONS.forEach { assertTrue(it, copy.contains("reason === '$it'")) }
         sentences().forEach { assertTrue("queuedCapacity.test.ts no longer expects $it", spec.contains("'$it'")) }
+        pops().flatMap { listOf(it.headline, it.whenSent) + it.legend }.toSet()
+            .forEach { assertTrue("queuedCapacity.test.ts no longer expects $it", spec.contains("'$it'")) }
         // Run now's other words, which queuedCapacity.ts builds from parts: each template as the web writes it.
         listOf("export const RUN_NOW_FAILED = \"${QueuedCapacity.RUN_NOW_FAILED}\";",
             "return 'Starts this turn now. The limit stays the same.';",

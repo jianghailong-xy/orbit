@@ -26,7 +26,7 @@ struct MarkdownView: View, Equatable {
     /// so this renderer gives the words back the rest of their own inset, and the gap between a card
     /// and the words beside it is the bubble's usual block gap.
     var inBubble: Bool = false
-    /// macOS: words drawn at the end of the last line, e.g. a translated reply's flip. Ignored on iOS.
+    /// Words drawn at the end of the last line, e.g. a translated reply's flip.
     var tail: MarkdownTail? = nil
 
     /// `@Environment` can't take part in the synthesized `Equatable` (SwiftUI's `Environment` isn't
@@ -69,11 +69,17 @@ struct MarkdownView: View, Equatable {
         // they're selection "islands" between the prose runs; the block gaps within a run are baked
         // into the text (see ProseSegment).
         let groups = proseGroups(blocks, base: base)
+        // The tail ends the last run of prose when the text ends in one; otherwise its own line.
+        let tailInline: Bool = {
+            guard tail != nil, case .prose? = groups.last else { return false }
+            return true
+        }()
         let content = VStack(alignment: .leading, spacing: spacing) {
             ForEach(groups.indices, id: \.self) { i in
                 switch groups[i] {
                 case .prose(let segments):
-                    SelectableText(segments: segments, ink: ink)
+                    SelectableText(segments: segments, ink: ink,
+                                   tail: tailInline && i == groups.count - 1 ? tail : nil)
                         .frame(maxWidth: fillWidth ? .infinity : nil, alignment: .leading)
                         .modifier(BubbleProseInset(active: inset))
                 case .block(let block):
@@ -91,6 +97,9 @@ struct MarkdownView: View, Equatable {
                 case .document(let id, let label):
                     DriveLinkCard(entryID: id, label: label)
                 }
+            }
+            if let tail, !tailInline {
+                tail.text.frame(maxWidth: .infinity, alignment: .leading).tailTint(tail)
             }
         }
         #else
@@ -1164,11 +1173,15 @@ func inlineMarkdownAttributed(_ s: String) -> AttributedString {
     return LinkDetection.linkifying(parsed)
 }
 
-/// Words a `MarkdownView` draws at the end of its last line (macOS): a translated reply's
-/// "Translated · Show original" (docs/mocks/translation-reply-hover). Always in the line, so showing
-/// it never re-wraps the text; clear until `shown`, when `action` becomes a link to `url`, which the
-/// view holding it answers through `openURL`.
-struct MarkdownTail: Equatable {
+/// Words a `MarkdownView` draws at the end of its last line: a translated reply's
+/// "Translated · Show original" (docs/mocks/translation-reply-hover) or "Translated · Hide original"
+/// (docs/mocks/translation-bilingual-hover). Always in the line, so showing it never re-wraps the
+/// text; clear until `shown`, when `action` becomes a link to `url`, which the view holding it
+/// answers through `openURL` (on iOS, `SelectableText` draws it and hands its link there too).
+struct MarkdownTail: Hashable {
+    /// The scheme of the in-app links a tail opens (`orbit-translation:flip`, `:hide-original`).
+    static let scheme = "orbit-translation"
+
     var lead: String
     var action: String
     var url: URL
@@ -1206,6 +1219,19 @@ extension Text {
         } else {
             self
         }
+        #else
+        self
+        #endif
+    }
+}
+
+extension View {
+    /// iOS draws a `Text`'s links in the tint whatever colour their runs carry, so a shown tail's action
+    /// would turn blue: the text holding it takes the tail's grey instead (docs/mocks/translation-bilingual-hover).
+    /// Any other link in that same text is grey too while the tail shows. macOS keeps the runs' own colour.
+    func tailTint(_ tail: MarkdownTail?) -> some View {
+        #if os(iOS)
+        tint(tail?.shown == true ? Color.secondary : nil)
         #else
         self
         #endif

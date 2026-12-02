@@ -22,6 +22,14 @@ import { MODE_OPTIONS } from './workspaceDefaults';
  * still stands, so the gap shows whether or not its event is among those loaded.
  */
 
+/**
+ * Whether a mode picked for a new session is written back as the account's default. Plan and Default are not: a
+ * person picks them for the session in front of them, and as the default every session nobody picks a mode for (one
+ * an agent opens, a coordinator, a comment reply) would refuse or wait on every command. Settings > General still
+ * sets either one as the default.
+ */
+export const pickBecomesAccountDefault = (mode: string): boolean => mode !== 'plan' && mode !== 'default';
+
 /** A mode's word, as the capsule and the menu write it: `acceptEdits` → "Accept Edits". */
 export const permissionModeLabel = (mode: string): string =>
   MODE_OPTIONS.find((option) => option.value === mode)?.label ?? mode;

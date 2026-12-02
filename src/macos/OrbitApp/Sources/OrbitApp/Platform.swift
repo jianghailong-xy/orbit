@@ -122,6 +122,35 @@ enum PlatformPasteboard {
     }
 }
 
+#if os(iOS)
+/// Whether the clipboard holds an image, for the composers' "Paste image" menu item. Asking
+/// `UIPasteboard.hasImages` is a synchronous XPC round-trip to the pasteboard daemon; asked from a
+/// view body it ran on the main thread at every layout, and once that reply stalled during a
+/// background snapshot the watchdog killed the app (0x8BADF00D). So it is asked off the main thread
+/// when the app becomes active or the clipboard changes, and views read the cached answer.
+@Observable
+final class ClipboardImages {
+    static let shared = ClipboardImages()
+    private(set) var hasImages = false
+
+    private init() {
+        for name in [UIApplication.didBecomeActiveNotification, UIPasteboard.changedNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.refresh()
+            }
+        }
+        refresh()
+    }
+
+    private func refresh() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let has = UIPasteboard.general.hasImages
+            DispatchQueue.main.async { if self?.hasImages != has { self?.hasImages = has } }
+        }
+    }
+}
+#endif
+
 /// Fire a one-shot success haptic on iOS (e.g. to confirm a copy, where there's no hover/tooltip to
 /// lean on); a no-op on macOS, which has no haptic engine on the app surface.
 enum PlatformHaptics {

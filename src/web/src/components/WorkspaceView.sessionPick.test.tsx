@@ -257,7 +257,7 @@ describe('picking session rows with Shift and ⌘', () => {
     await pick(TARGET_ID, 'metaKey');
     await pick(THIRD_ID, 'metaKey');
     await openMenu(THIRD_ID);
-    expect(openMenuItems().map((el) => el.textContent?.trim())).toEqual(['Move 2 to Trash']);
+    expect(openMenuItems().map((el) => el.textContent?.trim())).toEqual(['Complete 2', 'Move 2 to Trash']);
     await click(item('Move 2 to Trash'));
     await until(() => expect(apiModule.deleteSession).toHaveBeenCalledTimes(2));
   });
@@ -274,6 +274,59 @@ describe('picking session rows with Shift and ⌘', () => {
     await until(() => expect(apiModule.purgeSession).toHaveBeenCalledTimes(3));
   });
 
+  it('Complete completes every picked row, with one Undo for them all, and leaves out a row that cannot', async () => {
+    rows[3].capabilities = { canComplete: false, canRestore: true };
+    await mount();
+    await pick(TARGET_ID, 'metaKey');
+    await pick(FOURTH_ID, 'shiftKey');
+    await until(() => expect(pickedTitles()).toEqual(['Menu target', 'Third', 'Fourth']));
+    await click(barButton('Complete'));
+    await until(() => expect(apiModule.completeSession).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(apiModule.completeSession).mock.calls.map(([id]) => id).sort()).toEqual([TARGET_ID, THIRD_ID].sort());
+    expect(apiModule.deleteSession).not.toHaveBeenCalled();
+    const toast = () => vi.mocked(toastStore.showToast).mock.calls.map(([t]) => t).find((t) => t.key === 'sessions-complete');
+    await until(() => expect(toast()?.message).toBe('2 sessions completed'));
+    expect(vi.mocked(toastStore.showToast).mock.calls.some(([t]) => t.message === "1 session can't be completed right now")).toBe(true);
+    await act(async () => toast()!.action!.onClick());
+    await until(() => expect(apiModule.restoreSession).toHaveBeenCalledTimes(2));
+  });
+
+  it('in Completed, the bar moves the picked rows back to Open', async () => {
+    await mount('completed');
+    await pick(TARGET_ID, 'metaKey');
+    await pick(THIRD_ID, 'metaKey');
+    expect(barButton('Complete')).toBeUndefined();
+    await click(barButton('Move to Open'));
+    await until(() => expect(apiModule.restoreSession).toHaveBeenCalledTimes(2));
+  });
+
+  it('the bar closes with its × in every view, Trash included', async () => {
+    await mount('trash');
+    await pick(TARGET_ID, 'metaKey');
+    await until(() => expect(bar()).not.toBeNull());
+    await click(bar()!.querySelector('button[aria-label="Clear selection"]'));
+    await until(() => expect(bar()).toBeNull());
+    expect(pickedTitles()).toEqual([]);
+  });
+
+  it("a row's checkbox picks it without opening it, Shift on one picks the run, and select-all takes every row", async () => {
+    await mount();
+    const box = (id: string) => row(id).querySelector<HTMLElement>('.session-pick-box [role="checkbox"]');
+    await click(box(TARGET_ID));
+    await until(() => expect(pickedTitles()).toEqual(['Menu target']));
+    expect(location).toBe(`/sessions/${OPEN_ID}`);
+    await act(async () => { box(FOURTH_ID)!.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); });
+    await until(() => expect(pickedTitles()).toEqual(['Menu target', 'Third', 'Fourth']));
+    const all = () => bar()!.querySelector<HTMLElement>('.session-picked-all [role="checkbox"]');
+    expect(all()?.getAttribute('aria-checked')).toBe('mixed');
+    await click(all());
+    await until(() => expect(pickedTitles()).toEqual(['Open conversation', 'Menu target', 'Third', 'Fourth']));
+    expect(all()?.getAttribute('aria-checked')).toBe('true');
+    await click(all());
+    await until(() => expect(bar()).toBeNull());
+    expect(location).toBe(`/sessions/${OPEN_ID}`);
+  });
+
   it('in Trash, Move to Open brings every picked row back', async () => {
     await mount('trash');
     await pick(TARGET_ID, 'metaKey');
@@ -287,11 +340,12 @@ describe('picking session rows with Shift and ⌘', () => {
 describe('Empty Trash', () => {
   const emptyLink = () => container!.querySelector<HTMLElement>('.session-trash-empty');
 
-  it('says it cannot be undone and empties only this workspace once confirmed', async () => {
+  it('says Trash empties itself, names how many go, and empties only this workspace once confirmed', async () => {
     await mount('trash');
-    await until(() => expect(container!.querySelector('.session-trash-line')?.textContent).toContain('3 sessions in Trash'));
+    await until(() => expect(container!.querySelector('.session-trash-line')?.textContent).toContain('Auto-deletes after 30 days'));
     await click(emptyLink());
-    await until(() => expect(confirmation()?.textContent).toContain('cannot be recovered'));
+    await until(() => expect(confirmation()?.textContent).toContain("All 3 sessions in orbit's Trash"));
+    expect(confirmation()?.textContent).toContain('cannot be recovered');
     expect(apiModule.emptySessionTrash).not.toHaveBeenCalled();
     await click(confirmButton('Empty Trash'));
     await until(() => expect(apiModule.emptySessionTrash).toHaveBeenCalledExactlyOnceWith(WORKSPACE_ID));

@@ -675,6 +675,7 @@ struct RunnerDetailContent: View {
     let runner: Runner
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
@@ -1500,6 +1501,25 @@ struct RunnerDetailContent: View {
                 Button(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE) { checkRegion() }
                     .buttonStyle(RunnerCapsuleButtonStyle())
                     .disabled(offline || runners.regionChecking.contains(runner.id))
+                    .padding(.leading, RunnerEngineRow.textInset)
+                    .padding(.bottom, 4)
+            }
+        } else if DshRuntime.offersAddKey(health, runner: runner), let base = model.baseURL {
+            // DeepSeek Harness runs on the account's DeepSeek keys: Add key opens the web's form for one, a
+            // press of its own beside the row's push. The keys are the account's, so offline doesn't hold it.
+            VStack(alignment: .leading, spacing: 0) {
+                Button { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } label: {
+                    row.foregroundStyle(Color.primary)
+                        .contentShape(Rectangle())
+                }
+                .runnerRowButtonStyle()
+                // The API keys list's "+ Add key": a blue text link, not a capsule (provider-engine-decoupling board).
+                Button { openURL(base.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")) } label: {
+                    Label(DshRuntime.addKey, systemImage: "plus")
+                        .font(.orbitListSubtitle)
+                        .foregroundStyle(Color.accentColor)
+                }
+                    .buttonStyle(.borderless)
                     .padding(.leading, RunnerEngineRow.textInset)
                     .padding(.bottom, 4)
             }

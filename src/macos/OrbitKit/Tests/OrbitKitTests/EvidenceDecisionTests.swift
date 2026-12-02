@@ -101,6 +101,21 @@ final class EvidenceDecisionTests: XCTestCase {
                        "2 checked for you · 1 did not hold")
     }
 
+    /// The meta line ends on when the revision was submitted, so a card says how long it has waited.
+    func testMetaEndsOnTheSubmittedTime() {
+        let r = row(gaps: [])
+        let submitted = EvidenceDecisionRow(
+            taskId: r.taskId, title: r.title, projectId: r.projectId, ownerCard: r.ownerCard,
+            criterion: r.criterion, evidenceRevision: r.evidenceRevision,
+            submittedAt: "2026-11-25T09:31:00.000Z", ageSeconds: r.ageSeconds, claim: r.claim,
+            gaps: r.gaps, citations: r.citations, decidability: r.decidability,
+            independence: r.independence)
+        let now = Date()
+        XCTAssertEqual(EvidenceDecisions.meta(submitted, now: now),
+                       "34LMiluvx0jK63cj8arWl · rev 1 · 6KG2mjp63PrtVvGwxRLvFY · "
+                           + EvidenceDecisions.receiptTime("2026-11-25T09:31:00.000Z", now: now))
+    }
+
     /// Evidence from before the envelope has no claim and quotes no criterion: the card says so
     /// rather than rendering a blank where its lead should be.
     func testEmptyClaimAndNoCriterionSaySo() {

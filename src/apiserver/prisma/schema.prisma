@@ -3915,6 +3915,8 @@ model DriveStagingChunk {
 
   @@id([stagingId, idx], map: "drive_staging_chunk_pkey")
   @@index([sha256], map: "drive_staging_chunk_sha256_idx")
+  /// INCLUDE ("size_bytes") in the migration only (2100), for Drive usage's per-account reads.
+  @@index([ownerId, sha256], map: "drive_staging_chunk_owner_sha256_idx")
   @@map("drive_staging_chunk")
 }
 
@@ -3934,6 +3936,8 @@ model DriveVersionChunk {
 
   @@id([versionId, idx], map: "drive_version_chunk_pkey")
   @@index([sha256], map: "drive_version_chunk_sha256_idx")
+  /// INCLUDE ("size_bytes") in the migration only (2090), for Drive usage's per-account reads.
+  @@index([ownerId, sha256], map: "drive_version_chunk_owner_sha256_idx")
   @@map("drive_version_chunk")
 }
 

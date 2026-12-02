@@ -2105,6 +2105,10 @@ export class PushService {
           await this.prisma.deviceToken.deleteMany({ where });
         } else if (res.status >= 400) {
           this.log.warn(`APNs ${res.status} ${res.reason ?? ''} for ${environment} (${host})`);
+        } else if (res.status === 0) {
+          // send() folds a connection error and its 10 s timeout into status 0: without this line a
+          // push that never reached Apple left no trace, indistinguishable from one Apple accepted.
+          this.log.warn(`APNs no response (connection error or timeout) for ${environment} (${host})`);
         }
         return res.status >= 200 && res.status < 300;
       } catch {
