@@ -108,6 +108,7 @@ const EXEMPT: Record<string, string> = {
   'src/pages/AdminUsersPage.tsx#1': "a user's avatar, versioned by the user row; no control-plane event announces it",
   'src/pages/AdminUsersPage.tsx#2': "the admin user list; no control-plane event announces account creation",
   'src/pages/AdminUsersPage.tsx#4': "access tokens are written from this tab; no control-plane event announces them",
+  'src/pages/DrivePage.tsx#2': "a video's play URL, keyed by the file's version; kept out of ['drive'] so a Drive refresh does not mint a new URL and restart playback",
   'src/pages/FeishuConnectGroupPage.tsx#1': "Feishu chat routing is integration configuration; no control-plane event announces it",
   'src/pages/FeishuIntegrationPage.tsx#1': "Feishu integration settings are written from this tab; no control-plane event announces them",
   'src/pages/settings/NotificationsPage.tsx#1': "the server's web push key, set in its environment; no control-plane event announces it",
