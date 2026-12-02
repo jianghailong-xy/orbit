@@ -128,6 +128,10 @@ func TestSandboxLab(t *testing.T) {
 	// The seeded /work: the checkout's branch and HEAD, its uncommitted changes, untracked files and deletions, and
 	// the probe the kit left untracked in the checkout (T16_LAB_PROBE, "<path>=<content>"), read back.
 	want := strings.TrimSpace(sandboxLabGit(t, checkout, "rev-parse", "--abbrev-ref", "HEAD"))
+	if want == "HEAD" {
+		// A detached checkout is seeded on a branch of its own (buildSandboxSeed), as /work needs one.
+		want = "orbit-seed"
+	}
 	wantStatus := sandboxLabSorted(sandboxLabGit(t, checkout, "status", "--porcelain", "--untracked-files=all"))
 	probePath, probeContent, _ := strings.Cut(os.Getenv("T16_LAB_PROBE"), "=")
 	st, out := wait(run(`printf 'pwd=%s\n' "$PWD"; printf 'branch=%s\n' "$(git rev-parse --abbrev-ref HEAD)"; git log -1 --format='commit: %s'; echo '--- status'; git status --porcelain --untracked-files=all | sort; echo '--- probe'; cat -- '`+probePath+`'`), 5*time.Minute)
