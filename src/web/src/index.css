@@ -895,8 +895,11 @@ button.toast--pill:focus-visible {
     max-width: 60%;
   }
 }
+/* Its own stacking context: the corner marks' z-index orders them over the folder only, so a row
+   scrolled under the sticky group head goes under it whole, marks included. */
 .tp-workspace-icon {
   position: relative;
+  isolation: isolate;
 }
 /* The Session list owns the live spinner. Keep Workspace identity stable and reduce the duplicate
    motion to a small, static aggregate mark on the folder — on the desktop sidebar and the <=960px
