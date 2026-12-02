@@ -346,6 +346,10 @@ type EngineUpdateReport struct {
 	// of them tells you the CLI is three versions behind the models it is being handed.
 	BehindSince string `json:"behindSince,omitempty"`
 	Message     string `json:"message,omitempty"`
+	// The last update left this engine unable to start and the runner could not repair it
+	// (engine_repair.go): every session on the engine fails until somebody reinstalls it, which is a
+	// warning for the machine page, not an update the next pass will quietly retry.
+	Broken bool `json:"broken,omitempty"`
 }
 
 // SessionLiveState is one running session's live worktree state, reported each heartbeat

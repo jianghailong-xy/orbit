@@ -34,6 +34,27 @@ final class SessionSettingsWiringTests: XCTestCase {
         return String(text[lower.lowerBound..<upper.upperBound])
     }
 
+    /// The conditional-compilation branches `needle` sits in, outermost first: `os(iOS)` inside an
+    /// `#if os(iOS)`, `!os(iOS)` inside its `#else`. Empty means every platform compiles it.
+    private func branches(of needle: String, in text: String,
+                          file: StaticString = #filePath, line: UInt = #line) throws -> [String] {
+        let at = try XCTUnwrap(text.range(of: needle), "no `\(needle)`", file: file, line: line)
+        var stack: [String] = []
+        for row in text[..<at.lowerBound].split(separator: "\n", omittingEmptySubsequences: false) {
+            let directive = row.components(separatedBy: "//")[0].trimmingCharacters(in: .whitespaces)
+            if directive.hasPrefix("#if ") {
+                stack.append(String(directive.dropFirst(4)))
+            } else if directive.hasPrefix("#elseif "), !stack.isEmpty {
+                stack[stack.count - 1] = String(directive.dropFirst(8))
+            } else if directive == "#else", let open = stack.popLast() {
+                stack.append("!" + open)
+            } else if directive == "#endif" {
+                _ = stack.popLast()
+            }
+        }
+        return stack
+    }
+
     private func code(_ text: String) -> String {
         text.split(separator: "\n", omittingEmptySubsequences: false)
             .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
@@ -52,18 +73,33 @@ final class SessionSettingsWiringTests: XCTestCase {
         XCTAssertEqual(SessionSettingsPanel.menuItem, "Settings…")
     }
 
-    func testTheMacToolbarAndThePhoneOpenTheSameSheet() throws {
+    func testTheMacHeaderAndThePhoneOpenTheSameSheet() throws {
         let console = code(try appSource("Views/Console/ConsoleView.swift"))
-        let mac = try slice(console, from: "ToolbarItem(placement: .primaryAction) {\n                if let session = appModel.session(id: sessionID), session.isLanding != true {",
-                            to: "#endif")
-        XCTAssertTrue(mac.contains("settingsSession = session"))
+        // Settings… is an item of the session's ⋯ menu, which the iPhone's nav bar and the Mac's header both open
+        // (docs/mocks/macos-web-alignment, session row "Header"); the Mac's window toolbar keeps none.
+        let menu = try slice(console, from: "private func sessionMenu(", to: ".orbitConfirmation(")
+        XCTAssertTrue(menu.contains("Button { settingsSession = session }"))
+        XCTAssertEqual(try branches(of: "private func sessionMenu(", in: console), [], "the menu is every platform's")
+        let mac = try slice(console, from: "@ViewBuilder private var macHeader: some View {", to: "#endif")
+        XCTAssertTrue(mac.contains("sessionMenu(session)"), "the Mac's header opens it")
+        XCTAssertFalse(console.contains("ToolbarItem(placement: .primaryAction) {\n                if let session = appModel.session(id: sessionID), session.isLanding != true {"),
+                       "no Settings… left in the Mac's window toolbar")
+        // The iPhone reaches Rename… and Settings… exactly as before: its nav bar's ⋯ is this menu.
+        let phone = try slice(console, from: "ToolbarItem(placement: .topBarTrailing) {", to: ".sessionRenameAlert(")
+        XCTAssertEqual(try branches(of: "ToolbarItem(placement: .topBarTrailing) {", in: console), ["os(iOS)"])
+        XCTAssertTrue(phone.contains("sessionMenu(session)"))
+        XCTAssertTrue(menu.contains("Label(\"Rename…\", systemImage: \"pencil\")"))
+        XCTAssertTrue(menu.contains("renaming = true"))
         XCTAssertEqual(console.components(separatedBy: ".sheet(item: $settingsSession)").count, 2, "one sheet")
         let sheet = try slice(console, from: ".sheet(item: $settingsSession)", to: ".environment(appModel)")
         XCTAssertTrue(sheet.contains("SessionSettingsSheet(sessionID: session.id,"))
-        // The flag both platforms set is declared outside the iOS-only state.
+        // The flags both platforms set are declared outside the iOS-only state.
         let declared = try XCTUnwrap(console.range(of: "@State private var settingsSession: Session?"))
-        let iosState = try XCTUnwrap(console.range(of: "#if os(iOS)\n    @State private var renaming = false"))
+        let renaming = try XCTUnwrap(console.range(of: "@State private var renaming = false"))
+        let iosState = try XCTUnwrap(console.range(of: "#if os(iOS)\n    @Environment(\\.horizontalSizeClass) private var hSize"))
         XCTAssertLessThan(declared.lowerBound, iosState.lowerBound)
+        XCTAssertLessThan(renaming.lowerBound, iosState.lowerBound)
+        XCTAssertEqual(try branches(of: "@State private var renaming = false", in: console), [])
         // Presented outside the platform branches, so both get it.
         let tail = String(console[console.range(of: ".sheet(item: $settingsSession)")!.lowerBound...])
         let before = String(console[..<console.range(of: ".sheet(item: $settingsSession)")!.lowerBound])

@@ -1,4 +1,4 @@
-import { IsInt, IsIn, IsOptional, IsString, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsIn, IsOptional, IsString, Min } from 'class-validator';
 import { IsPublicId } from '../common/public-id';
 
 /** `POST /drive/folders`: a new folder; a name already taken in the folder gets a suffix (§3.5). */
@@ -41,4 +41,6 @@ export class OpenDriveUploadDto {
 export class DriveDownloadLinkDto {
   /** A version of this file; its current one when absent. */
   @IsOptional() @IsPublicId() versionId?: string;
+  /** A URL a `<video>` streams from rather than a download: it lasts as long as an episode, and says the video's type. */
+  @IsOptional() @IsBoolean() play?: boolean;
 }

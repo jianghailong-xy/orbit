@@ -5115,7 +5115,7 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
   },
   {
     path: 'test-support/tool-call-events.ts',
-    why: 'A PostgreSQL-spec fixture helper. It appends the tool_use and tool_result run_event rows a runner\'s batch would have stored to sessions the specs created, so the specs of the tool-call readers seed events rather than tool_call rows. Imported by those specs alone, never by an application module or reachable from an HTTP route.',
+    why: 'A PostgreSQL-spec fixture helper. It appends the tool_use and tool_result run_event rows a runner\'s batch would have stored to sessions the specs created, so the specs of the tool-call readers seed events. Imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
   {
     path: 'test-support/past-create-allowance.ts',

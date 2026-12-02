@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clampWikiDirectoryWidth, readWikiDirectoryWidth, wikiDirectoryMax } from './wikiDirectoryWidth';
+import { clampWikiDirectoryWidth, readStoredColumnWidth, readWikiDirectoryWidth, wikiDirectoryMax } from './wikiDirectoryWidth';
 
 describe('the wiki directory column width', () => {
   beforeEach(() => {
@@ -33,5 +33,11 @@ describe('the wiki directory column width', () => {
     expect(readWikiDirectoryWidth()).toBe(480);
     localStorage.setItem('orbit:wiki-directory-width', 'junk');
     expect(readWikiDirectoryWidth()).toBe(248);
+  });
+
+  it('reads no width for a column never dragged, so its stylesheet default holds', () => {
+    expect(readStoredColumnWidth('orbit:drive-folders-width')).toBeNull();
+    localStorage.setItem('orbit:drive-folders-width', '150');
+    expect(readStoredColumnWidth('orbit:drive-folders-width')).toBe(200);
   });
 });

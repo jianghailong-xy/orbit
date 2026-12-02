@@ -263,15 +263,11 @@ async function event(h: Harness, sessionId: string, type: string, payload: Recor
   return id;
 }
 
-/** A tool call as the runner records it: its tool_use and tool_result events, and its tool_call row. */
+/** A tool call as the runner records it: its tool_use and tool_result events. */
 async function recordedCall(h: Harness, sessionId: string, name: string, input: Record<string, unknown>, output: string): Promise<{ call: string; use: string; result: string }> {
   const toolUseId = `toolu_${randomUUID().replace(/-/gu, '')}`;
   const use = await event(h, sessionId, 'tool_use', { id: toolUseId, name, input });
   const result = await event(h, sessionId, 'tool_result', { toolUseId, isError: false, content: output });
-  const id = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","tool_use_id","input","output") VALUES ($1,$2,$3,$4,$5,$6)`, [
-    id, sessionId, name, toolUseId, JSON.stringify(input), JSON.stringify(output),
-  ]);
   // `call` is its tool_use id: what a `tool_call` source names it by.
   return { call: toolUseId, use, result };
 }

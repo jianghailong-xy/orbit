@@ -29,18 +29,21 @@ struct TasksListView: View {
     var body: some View {
         if let tasks = model.tasks {
             @Bindable var tasks = tasks
-            VStack(spacing: 0) {
-                #if !os(iOS)
-                if tasks.overview.total > 0 { TaskProgressSummary(overview: tasks.overview) }
+            Group {
+                #if os(macOS)
+                // Nothing selected: the web's table over the whole panel. Beside a task, the narrow list.
+                if rowNavigation == .selection && model.selectedTaskID == nil && model.taskOverPageID == nil {
+                    MacTasksTable(tasks: tasks, decorate: { row, task in AnyView(rowActions(row, tasks, task)) }) {
+                        if let error = tasks.errorText { errorBanner(error, tasks: tasks) }
+                        if let conflict = tasks.runConflict { runConflictBanner(conflict, tasks: tasks) }
+                    }
+                } else {
+                    listColumn(tasks)
+                        .searchable(text: $tasks.searchText, prompt: "Search tasks")
+                }
+                #else
+                listColumn(tasks)
                 #endif
-                if let error = tasks.errorText { errorBanner(error, tasks: tasks) }
-                if let conflict = tasks.runConflict { runConflictBanner(conflict, tasks: tasks) }
-                #if !os(iOS)
-                if let creator = tasks.creatorFilter { creatorChip(creator, tasks: tasks) }
-                toolbar(tasks)
-                Divider()
-                #endif
-                taskList(tasks, selection: listSelection)
             }
             #if os(iOS)
             // The Sessions list's bar, which the Projects list took too: nothing in the middle — the
@@ -53,7 +56,6 @@ struct TasksListView: View {
                         prompt: tasks.viewMode == .batches ? TaskListCopy.searchLabels : TaskListCopy.searchTasks)
             #else
             .navigationTitle(tasks.scopeTitle)
-            .searchable(text: $tasks.searchText, prompt: "Search tasks")
             #endif
             .task { await navigationRefreshLoop(tasks) }
             .task(id: tasks.queryKey) { await listRefreshLoop(tasks) }
@@ -83,6 +85,22 @@ struct TasksListView: View {
             #endif
         } else {
             ProgressView()
+        }
+    }
+
+    private func listColumn(_ tasks: TasksModel) -> some View {
+        VStack(spacing: 0) {
+            #if !os(iOS)
+            if tasks.overview.total > 0 { TaskProgressSummary(overview: tasks.overview) }
+            #endif
+            if let error = tasks.errorText { errorBanner(error, tasks: tasks) }
+            if let conflict = tasks.runConflict { runConflictBanner(conflict, tasks: tasks) }
+            #if !os(iOS)
+            if let creator = tasks.creatorFilter { creatorChip(creator, tasks: tasks) }
+            toolbar(tasks)
+            Divider()
+            #endif
+            taskList(tasks, selection: listSelection)
         }
     }
 
@@ -361,6 +379,7 @@ struct TasksListView: View {
             }
         }
         .orbitRevealSurface()
+        .orbitListSelectionByRows()
         .overlay { emptyOverlay(tasks) }
         #endif
     }
@@ -521,6 +540,9 @@ struct TasksListView: View {
         switch rowNavigation {
         case .selection:
             rowActions(row, tasks, task).tag(task.id)
+                #if os(macOS)
+                .orbitListRow(selected: model.selectedTaskID == task.id, minHeight: OrbitTokens.ListRow.taskHeight)
+                #endif
         case .push:
             // A `Button`, not a `NavigationLink(value:)`: the link's disclosure indicator has no
             // usable hiding place on iOS 17/18 (see `AppModel.push` — which also keeps the detail
@@ -1068,6 +1090,19 @@ struct TaskStatusPill: View {
     let pill: TaskPill
 
     var body: some View {
+        #if os(macOS)
+        // The web's `.status-pill`: 22 high, 12 semibold, an 8pt dot (a square while in progress, a ring while open).
+        HStack(spacing: 5) {
+            if pill.kind == .running { SpinnerGlyph(color: color).scaleEffect(0.8).frame(width: 10, height: 10) }
+            else { dot.frame(width: 8, height: 8) }
+            Text(pill.label).font(.orbitLabel.weight(.semibold)).lineLimit(1)
+        }
+        .padding(.leading, 7)
+        .padding(.trailing, 9)
+        .frame(height: 22)
+        .background(fill, in: Capsule())
+        .foregroundStyle(ink)
+        #else
         HStack(spacing: 4) {
             // The session list's spinner, not `ProgressView`: that one bridges to a UIKit activity
             // indicator that draws blank once a List row is detached and reattached (open a task,
@@ -1080,7 +1115,36 @@ struct TaskStatusPill: View {
         .padding(.vertical, 2)
         .background(color.opacity(0.15), in: Capsule())
         .foregroundStyle(color)
+        #endif
     }
+
+    #if os(macOS)
+    @ViewBuilder private var dot: some View {
+        switch pill.kind {
+        case .open:       Circle().strokeBorder(OrbitTokens.Palette.text4, lineWidth: 1.5)
+        case .cancelled:  Circle().strokeBorder(OrbitTokens.Palette.border, lineWidth: 1.5)
+        case .inProgress: RoundedRectangle(cornerRadius: 2).fill(OrbitTokens.Palette.brand)
+        default:          Circle().fill(color)
+        }
+    }
+
+    private var fill: Color {
+        switch pill.kind {
+        case .open, .cancelled:     return OrbitTokens.Palette.fillMuted
+        case .inProgress, .running: return OrbitTokens.Palette.brandTint
+        default:                    return color.opacity(0.12)
+        }
+    }
+
+    private var ink: Color {
+        switch pill.kind {
+        case .open:                 return OrbitTokens.Palette.text2
+        case .cancelled:            return OrbitTokens.Palette.text3
+        case .inProgress, .running: return OrbitTokens.Palette.brandStrong
+        default:                    return color
+        }
+    }
+    #endif
 
     private var color: Color {
         switch pill.kind {
