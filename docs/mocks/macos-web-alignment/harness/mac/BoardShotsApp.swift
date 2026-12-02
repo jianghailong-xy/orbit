@@ -301,7 +301,7 @@ enum Board {
         guard let window = mainWindow else { log("settings: no window"); return false }
         let searchY = CGFloat(Double(arg("-board.searchY") ?? "161") ?? 161)
         let rowY = CGFloat(Double(arg("-board.firstRowY") ?? "229") ?? 229)
-        guard await type(title, window: window, searchY: searchY) else { return false }
+        guard await typeInSearch(title, window: window, searchY: searchY) else { return false }
         try? await Task.sleep(for: .seconds(1))
         let found = inked(window, x: 40...240, y: (rowY - 12)...(rowY + 12))
         if found {
@@ -312,14 +312,14 @@ enum Board {
             shoot(to: path)
             log("settings: no sidebar row \"\(title)\"")
         }
-        _ = await type("", window: window, searchY: searchY)
+        _ = await typeInSearch("", window: window, searchY: searchY)
         window.makeFirstResponder(nil)
         return found
     }
 
     /// Puts `text` in the search field: a click gives it the keyboard, then its field editor's text is replaced.
     @MainActor
-    static func type(_ text: String, window: NSWindow, searchY: CGFloat) async -> Bool {
+    static func typeInSearch(_ text: String, window: NSWindow, searchY: CGFloat) async -> Bool {
         if !(window.firstResponder is NSTextView) {
             click(window, x: 140, yFromTop: searchY)
             try? await Task.sleep(for: .seconds(0.5))
