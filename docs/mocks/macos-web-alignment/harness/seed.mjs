@@ -357,6 +357,18 @@ const SCHEDULES = [
   ['Weekly dependency updates', 'Open one PR with this week\'s safe dependency updates.', { kind: 'WEEKLY', time: '09:00', weekdays: ['MON'] }, apiWs, 'ACTIVE'],
   ['Docs link check', 'Check every link in the docs site and fix the broken ones.', { kind: 'DAILY', time: '06:30' }, docsWs, 'PAUSED'],
 ];
+// ── Settings: shared links and a saved secret (task 357IEEfGVGpReQ3DaE6ob) ──────────────────────────
+// Through the owner's own doors, as Share and Add secret make them: two live links (a session, the project) and one
+// the owner turned off, then a saved secret. A secret's value is never read back by any route.
+const shareOf = async (path, include) => http('PUT', `/${path}/share`, include ? { include } : {})
+  .catch((e) => { console.log('share:', e.message); return null; });
+await shareOf(`sessions/${pubOf(checkout)}`, { toolOutput: true });
+await shareOf(`projects/${project.id}`, { taskPages: true });
+const ended = await shareOf(`sessions/${pubOf(docsSession)}`);
+if (ended) await http('DELETE', `/sessions/${pubOf(docsSession)}/share`).catch((e) => console.log('unshare:', e.message));
+await http('POST', '/account-secrets', { label: 'Stripe test key', value: `sk_test_${randomUUID()}` })
+  .catch((e) => console.log('saved secret:', e.message));
+
 const schedules = [];
 for (const [title, prompt, rule, ws, state] of SCHEDULES) {
   const s = await db.schedule.create({
