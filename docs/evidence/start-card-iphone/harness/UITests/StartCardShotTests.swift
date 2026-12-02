@@ -38,22 +38,22 @@ final class StartCardShotTests: XCTestCase {
         shot(app, "02-review-top")
 
         let plan = element(app, "Plan · 7")
-        bring(app, plan, between: 140, and: 230, "p7-plan")
+        bring(app, plan, between: 140, and: 600, "p7-plan")
         settle(1.5)
         shot(app, "03-plan-7-fitted")
         // The foot of the plan drawn whole: T7 and View tasks above the pinned footer.
-        bring(app, element(app, "View tasks"), between: 380, and: 720, "p7-plan-foot")
+        bring(app, element(app, "View tasks"), between: 380, and: 740, "p7-plan-foot")
         settle(1.5)
         shot(app, "03b-plan-7-fitted-foot")
 
         let merge = buttons(app, beginning: "Merge check").first ?? element(app, "Merge check")
-        bring(app, merge, between: 230, and: 420, "p7-merge-check")
+        bring(app, merge, between: 180, and: 560, "p7-merge-check")
         press(merge)
         settle(1.5)
         // The editor holds the command and its budget (section 5): Times out after … seconds.
         let timeout = element(app, "Times out after")
         if waitFor(app, "Times out after", 10, "p7-merge-check-timeout") {
-            bring(app, timeout, between: 300, and: 640, "p7-merge-check-timeout")
+            bring(app, timeout, between: 200, and: 700, "p7-merge-check-timeout")
             settle(1.5)
         }
         note("merge check timeout field: exists=\(app.textFields["start-merge-check-timeout"].exists)")
@@ -63,7 +63,7 @@ final class StartCardShotTests: XCTestCase {
         // The Automatic sentence under the settings rows (section 5).
         let sentence = element(app, "Automatic is on by default")
         if waitFor(app, "Automatic is on by default", 10, "p7-automatic-sentence") {
-            bring(app, sentence, between: 260, and: 620, "p7-automatic-sentence")
+            bring(app, sentence, between: 200, and: 700, "p7-automatic-sentence")
             settle(1.5)
         }
         shot(app, "05c-automatic-sentence")
@@ -242,8 +242,9 @@ final class StartCardShotTests: XCTestCase {
             let below = exists ? frame.maxY > bottom : true
             let distance = exists ? (below ? frame.maxY - bottom : top - frame.minY) : 300
             let step = Swift.max(60, Swift.min(300, distance + 20))
-            // Mid-width, and away from the sheet's grabber and the pinned footer.
-            let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: below ? 0.6 : 0.35))
+            // In the left gutter (outside the plan's cards, which are buttons: a drag that starts on one
+            // can open its task), and away from the sheet's grabber and the pinned footer.
+            let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: below ? 0.6 : 0.35))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: below ? -step : step)),
                         withVelocity: .slow, thenHoldForDuration: 0.6)
             settle(0.6)
