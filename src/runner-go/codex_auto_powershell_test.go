@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -154,8 +155,9 @@ func TestDshCommandPlacesWindowsPaths(t *testing.T) {
 		if dshCommandStaysInWorkspace(`type %USERPROFILE%\x`, ws, ws) {
 			t.Error("a %VARIABLE% path was placed")
 		}
-		// Off Windows `..\..\secret` is one file name.
-		if dshCommandStaysInWorkspace(`cat ..\..\secret`, ws, ws) {
+		// Off Windows `..\..\secret` is one file name. Climbed to the drive's root: two levels up from a temporary
+		// workspace is still in the temporary directory, which is a writable root.
+		if dshCommandStaysInWorkspace(`cat `+strings.Repeat(`..\`, 40)+`secret`, ws, ws) {
 			t.Error("a path out of the workspace was placed")
 		}
 	}
