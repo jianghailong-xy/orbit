@@ -147,6 +147,10 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
 .wpill{height:54px;border-radius:27px;background:#2c2c2e;border:1px solid #3a3a3c;display:flex;align-items:center;gap:6px;padding:0 16px;font-size:15px;color:#fff;flex:none}
 .wpill .k{font-size:11px;color:#8e8e93;display:block;line-height:1.1}
 .big{flex:1;height:54px;border-radius:27px;background:#0a84ff;color:#fff;display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:600}
+.odot{width:9px;height:9px;border-radius:50%;background:#30d158;flex:none;display:inline-block;margin-right:2px}
+.odot.off{background:#636366}
+.row.off .tx{color:#8e8e93}
+.mac-tag{font-size:11px;color:#8e8e93;border:1px solid #48484a;border-radius:5px;padding:0 5px;margin-left:6px}
 .wchips{display:flex;gap:8px;overflow:hidden;border-radius:18px}
 .wc{flex:none;height:38px;padding:0 15px;border-radius:19px;background:#2c2c2e;border:1px solid #3a3a3c;display:flex;align-items:center;font-size:15px;color:#fff}
 .wc.on{background:#0a84ff;border-color:#0a84ff;font-weight:600}
@@ -242,9 +246,8 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
       <div class="card ring" style="position:relative;padding-bottom:12px"><span class="pin" style="right:-12px;top:-12px">3</span>
         <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
       </div>
-      <div class="lbl">Workspace</div>
-      <div class="wchips ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">4</span>
-        <span class="wc on">orbit-ws01</span><span class="wc">orbit-ws03</span><span class="wc">orbit-ws04</span><span class="wc">orbit-ws05</span>
+      <div class="card ring" style="position:relative;margin-top:14px"><span class="pin" style="right:-12px;top:-12px">4</span>
+        <div class="row"><span class="ic ex">▣</span>Workspace<span class="r" style="color:#fff"><span class="odot"></span>orbit-ws01 <span class="chev">⌃⌄</span></span></div>
       </div>
       <div class="lbl">In orbit-ws01</div>
       <div class="card ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">5</span>
@@ -256,32 +259,35 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
       </div>
     </div>
   </div>
-  <div class="b-cap"><strong>A · From the Orbit icon.</strong> Top to bottom: what you're sharing, <b>which workspace</b>, then <b>what to do there</b>. New session is the first row and goes straight to Orbit. The rows under it are that workspace's recent sessions, and each also goes straight there.</div>
+  <div class="b-cap"><strong>A · From the Orbit icon.</strong> Top to bottom: what you're sharing, <b>which workspace</b> (one row, whatever the count), then <b>what to do there</b>. New session is the first row and goes straight to Orbit. The rows under it are that workspace's recent sessions, and each also goes straight there.</div>
   </div>
 
-  <!-- C switch workspace -->
+  <!-- C workspace picker -->
   <div>
   <div class="ph">
     <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
     <div class="sheet">
-      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span style="width:86px"></span></div>
-      <div class="card" style="padding-bottom:12px">
-        <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
-      </div>
-      <div class="lbl">Workspace</div>
-      <div class="wchips">
-        <span class="wc">orbit-ws01</span><span class="wc on">orbit-ws03</span><span class="wc">orbit-ws04</span><span class="wc">orbit-ws05</span>
-      </div>
-      <div class="lbl">In orbit-ws03</div>
+      <div class="nav"><span class="gl back">‹ Back</span><span class="t">Workspace</span><span style="width:70px"></span></div>
+      <div class="search">⌕ Search 10 workspaces</div>
+      <div class="lbl" style="margin-top:0">Recent</div>
       <div class="card">
-        <div class="row"><span class="ic new">＋</span><div class="tx" style="color:#0a84ff;font-weight:600">New session</div><span class="go">›</span></div>
-        <div class="row"><div class="tx"><div class="tt">Task: T1b Suites, memory limit and through…</div><div class="sub">active 1h ago</div></div><span class="go">›</span></div>
-        <div class="row"><div class="tx"><div class="tt">Task: S7 lab runs on the k3s-in-Docker kit</div><div class="sub">you sent yesterday</div></div><span class="go">›</span></div>
-        <div class="row"><span style="color:#0a84ff">⌕ All sessions in orbit-ws03</span><span class="r"><span class="chev">›</span></span></div>
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws01</div><span class="r blue"><b>✓</b></span></div>
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws03</div></div>
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws05 <span class="mac-tag">Mac</span></div></div>
+      </div>
+      <div class="lbl">All workspaces</div>
+      <div class="card">
+        <div class="row"><span class="odot"></span><div class="tx">orbit-prod</div></div>
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws02</div></div>
+        <div class="row off"><span class="odot off"></span><div class="tx">orbit-ws04</div><span class="r">Offline</span></div>
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws06</div></div>
+        <div class="row off"><span class="odot off"></span><div class="tx">orbit-ws07</div><span class="r">Offline</span></div>
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws08</div></div>
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws09</div></div>
       </div>
     </div>
   </div>
-  <div class="b-cap"><strong>C · Another workspace.</strong> Tapping a chip only switches the list below. Nothing opens. New session now starts in orbit-ws03, and the rows are orbit-ws03's sessions. A workspace with no sessions shows only New session.</div>
+  <div class="b-cap"><strong>C · Picking from 10.</strong> Tapping the Workspace row pushes this page. <b>Recent</b> lists the three you used last, current one ticked. <b>All workspaces</b> lists the rest A–Z, each once. Search appears from 6 workspaces up. Offline machines are dimmed and labelled. Tapping a row goes back to A with that workspace's list.</div>
   </div>
 
   <!-- B existing via suggestion -->
@@ -334,7 +340,7 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
 <span class="b-n">1</span><b>The Orbit icon</b> opens A: choose a workspace, then start a session there or add to one of its sessions.<br>
 <span class="b-n">2</span><b>Session suggestions in iOS's row.</b> The app donates an <code>INSendMessageIntent</code> (conversation id = session id, name = title) when <i>you</i> send a message in a session, and deletes it when the session ends. The extension declares <code>IntentsSupported</code> and reads <code>extensionContext.intent</code> to open as B. Agent-only sessions are never donated, so they can't crowd the row.<br>
 <span class="b-n">3</span>Only what was shared, as tiles. <b>No message box</b> on any share screen: you type in Orbit's composer, which opens right after with the files attached and model and mode at hand.<br>
-<span class="b-n">4</span><b>Workspace first.</b> One chip per workspace. The selected one starts as the workspace you're using in Orbit and comes first. Chips scroll sideways if there are many. With one workspace, the chip row is hidden and the list title still names it.<br>
+<span class="b-n">4</span><b>Workspace first, as one row.</b> It shows the current choice with its online dot. It starts as the workspace you're using in Orbit and opens C. It works the same with 2 or 20 workspaces, and the choice is always visible. With one workspace the row is plain text, no chevrons. The app's snapshot gains each workspace's online state and last-used time.<br>
 <span class="b-n">5</span><b>Then the action, in that workspace.</b> New session is the first row (an action, not a selection). Then up to three of the workspace's open sessions, the ones you sent in first (by your last send, the Telegram lesson), then the most recently active. Then "All sessions in …" opens D. Every row goes straight to Orbit.<br>
 <span class="b-n">6</span>The destination is shown as an identity card, like a contact in Messages, so you can see where things are going before you tap.<br>
 <span class="b-n">7</span>A wrong suggestion costs one tap. Every button then does the same hand-off as today: write the inbox entry, open Orbit on the staged composer, and send nothing.
