@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # TEMPORARY evidence probe (never merged). Serve stub.py, build the iPhone probe app from the tree's own shell and
-# shared sources, and let BackgroundHangTests drive it. A watcher follows the stub's marks.log: at each `host` mark
-# from the test it samples the probe app's process with sample(1) (and at `flip` switches the simulator's
-# appearance twice). Adapted from docs/evidence/held-cancel-native/probe-harness/run.sh.
+# shared sources, and let BackgroundHangTests drive it. The app samples its own main thread during stalls
+# (MainStallWatch → stacks.log); a watcher follows the stub's marks.log and at the test's `flip` switches the
+# simulator's appearance twice. Adapted from docs/evidence/held-cancel-native/probe-harness/run.sh.
 set -uo pipefail
 cd "$(dirname "$0")"
 OUT="${OUT:-$PWD/shots}"
@@ -38,37 +38,17 @@ for domain in com.apple.Preferences com.apple.keyboard.preferences; do
 done
 
 probe_pid() { pgrep -n -x BhProbe; }
-# sample(1) read no stacks from a Simulator process on the runner (an empty call graph), so the main thread is
-# photographed with lldb instead: attach, print thread 1's backtrace, detach, again until the window closes.
-snapshots() {  # $1 name, $2 seconds
-  local pid end n=0; pid=$(probe_pid)
-  if [ -z "$pid" ]; then echo "$(date +%s) no BhProbe process for $1" >> "$OUT/ios/watcher.log"; return; fi
-  end=$(( $(date +%s) + $2 ))
-  echo "$(date +%s) snapshots $1 pid $pid for $2 s" >> "$OUT/ios/watcher.log"
-  while [ "$(date +%s)" -lt "$end" ]; do
-    n=$((n + 1))
-    { echo "=== $1 #$n at $(date +%s.%N)"
-      sudo xcrun lldb --batch -p "$pid" -o "thread backtrace -c 120 1" 2>&1 | grep -E 'frame #|thread #1' ; } >> "$OUT/ios/stacks-$1.txt"
-  done
-  echo "$(date +%s) $1: $n snapshots" >> "$OUT/ios/watcher.log"
-}
 watch_marks() {
   touch "$OUT/ios/marks.log"
   tail -n0 -F "$OUT/ios/marks.log" 2>/dev/null | while read -r _ kind _ what; do
     [ "$kind" = host ] || continue
     case "$what" in
-      fg-quiet) snapshots fg-quiet 18 & ;;
-      fg-busy) snapshots fg-busy 18 & ;;
-      home) snapshots home 20 & ;;
       flip)
-        snapshots flip 26 &
         sleep 3; xcrun simctl ui "$IPHONE_UDID" appearance dark; echo "$(date +%s) dark" >> "$OUT/ios/watcher.log"
         sleep 10; xcrun simctl ui "$IPHONE_UDID" appearance light; echo "$(date +%s) light" >> "$OUT/ios/watcher.log" ;;
-      back) snapshots back 9 & ;;
     esac
   done
 }
-sudo DevToolsSecurity -enable >/dev/null 2>&1 || true
 watch_marks &
 WATCH_PID=$!
 
@@ -99,31 +79,48 @@ for ms, ph, t in sorted(rows, reverse=True)[:60]:
     print("stall %6d ms  in %-10s at %s" % (ms, ph, t))
 print("total stalls:", len(rows), " >=1 s:", sum(1 for r in rows if r[0] >= 1000))
 PY
-# Per window: how many snapshots had each app function on the main thread (BhProbe frames only).
-for f in "$OUT"/ios/stacks-*.txt; do
-  [ -f "$f" ] || continue
-  python3 - "$f" > "${f%.txt}-summary.txt" <<'PY' || true
-import re, sys, collections
-snaps, cur = [], None
+# Per phase: how many main-thread samples taken during stalls had each frame (the app's own frames demangled).
+python3 - "$OUT/ios/marks.log" "$OUT/ios/stacks.log" > "$OUT/ios/stacks-summary.txt" <<'PY' || true
+import collections, subprocess, sys
+marks = []
 for line in open(sys.argv[1]):
-    if line.startswith("=== "): cur = []; snaps.append(cur); continue
-    if cur is not None and "frame #" in line: cur.append(line.strip())
-own, top = collections.Counter(), collections.Counter()
-for s in snaps:
-    seen = set()
-    for fr in s:
-        m = re.search(r"BhProbe`(.+?)(?: at |$)", fr)
-        if m: seen.add(m.group(1)[:160])
-    for name in seen: own[name] += 1
-    if s:
-        m = re.search(r"`(.+?)(?: \+ \d+)?(?: at |$)", s[0]); top[(m.group(1) if m else s[0])[:120]] += 1
-print("snapshots:", len(snaps))
-print("\n-- top of stack --")
-for k, v in top.most_common(15): print("%3d  %s" % (v, k))
-print("\n-- app functions on the stack (snapshots containing) --")
-for k, v in own.most_common(60): print("%3d  %s" % (v, k))
+    p = line.split(None, 3)
+    if len(p) == 4 and p[1] == "host": marks.append((float(p[2]), p[3].strip()))
+def phase(t):
+    name = "launch"
+    for at, what in marks:
+        if at <= t: name = what
+    return name
+by = collections.defaultdict(lambda: [0, 0, collections.Counter()])
+cur = None
+try:
+    for line in open(sys.argv[2]):
+        if line.startswith("=== "):
+            f = line.split()
+            cur = by[phase(float(f[1]))]
+            cur[0] += int(f[2].split("=")[1]); cur[1] += int(f[3].split("=")[1])
+        elif cur is not None and "\t" in line:
+            c, frame = line.rstrip("\n").split("\t", 1)
+            cur[2][frame] += int(c)
+except FileNotFoundError:
+    print("no stacks.log"); sys.exit(0)
+names = sorted({f for v in by.values() for f in v[2]})
+mangled = [n.split("`", 1)[1] for n in names]
+try:
+    out = subprocess.run(["xcrun", "swift-demangle", "--simplified"], input="\n".join(mangled), text=True,
+                         capture_output=True).stdout.split("\n")
+except Exception:
+    out = mangled
+pretty = {n: (n.split("`", 1)[0] + "`" + (out[i] if i < len(out) and out[i] else mangled[i])) for i, n in enumerate(names)}
+for ph, (ms, samples, counts) in by.items():
+    print("=== %s: stalled %d ms, %d samples" % (ph, ms, samples))
+    print("-- app frames --")
+    for f, c in counts.most_common():
+        if f.startswith("BhProbe"): print("%5d %5.1f%%  %s" % (c, 100.0 * c / max(samples, 1), pretty[f][:220]))
+    print("-- all frames, top 60 --")
+    for f, c in counts.most_common(60): print("%5d %5.1f%%  %s" % (c, 100.0 * c / max(samples, 1), pretty[f][:220]))
+    print()
 PY
-done
 grep -E '" 404 ' "$OUT/ios/requests.log" | sed -E 's/^[0-9:.]+ //' | sort | uniq -c | sort -rn > "$OUT/ios/not-served.txt" || true
 ls -la "$OUT/ios"
 exit "$STATUS"

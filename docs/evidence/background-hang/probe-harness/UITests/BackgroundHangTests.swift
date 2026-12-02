@@ -46,6 +46,11 @@ final class BackgroundHangTests: ProbeCase {
         host("fg-busy")             // 20 s of the foreground while rounds arrive
         settle(22)
 
+        // The busy app answers no UI query in time (round 2: "Timed out while evaluating UI query"): stop the growth and
+        // let it settle before looking for the composer, then start it again before Home.
+        grow(false)
+        host("calm")
+        settle(15)
         // The composer: the lowest text input on screen, tapped by its centre (a transcript row updated
         // under the query has no activation point, so no element is asked whether it is hittable).
         let inputs = app.textViews.allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty }
@@ -63,6 +68,8 @@ final class BackgroundHangTests: ProbeCase {
         settle(2)
         shot("02-composer-focused")
 
+        grow(true)
+        settle(8)
         host("home")                // run.sh samples the next 20 s
         XCUIDevice.shared.press(.home)
         settle(25)

@@ -6,8 +6,8 @@
 #       answer) that keeps growing: the live stream adds a tool call and an answer every second, as a busy agent's
 #       does, so the console keeps updating while the app goes to the background.
 #
-# POST /__mark and /__stall (from the app's MainStallWatch) and /__host (from run.sh) append to marks.log beside the
-# request log. Every request is logged; anything not served is a 404. All data is made up.
+# POST /__mark and /__stall (from the app's MainStallWatch) and /__host (from the test) append to marks.log beside the
+# request log; /__stack (a stall's main-thread samples) appends to stacks.log. Every request is logged; anything not served is a 404. All data is made up.
 import json
 import os
 import sys
@@ -213,6 +213,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parts = [p for p in urlparse(self.path).path.split("/") if p]
+        if parts == ["__stack"]:
+            n = int(self.headers.get("Content-Length") or 0)
+            text = self.rfile.read(n).decode("utf-8", "replace") if n else ""
+            with open(os.path.join(os.path.dirname(MARKS), "stacks.log"), "a") as f:
+                f.write("=== %s\n" % text)
+            return self.send(200, {"ok": True})
         if parts in (["__mark"], ["__stall"], ["__host"]):
             n = int(self.headers.get("Content-Length") or 0)
             text = self.rfile.read(n).decode("utf-8", "replace") if n else ""
