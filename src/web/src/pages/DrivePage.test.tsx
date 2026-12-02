@@ -512,6 +512,48 @@ describe('the folder tree and the list', () => {
       expect(document.querySelector('[role="dialog"]')?.textContent).toContain('migration-notes.md');
     });
 
+    it('plays a video from a play URL, says when the browser can’t, and Space plays and pauses (board drive-video-player 01)', async () => {
+      entries.push(
+        { id: 'ep1', parentId: 'f-data', kind: 'FILE', name: 'Episode 01.mkv', sizeBytes: 842_000_000, bytes: 'mkv' },
+        { id: 'ep2', parentId: 'f-data', kind: 'FILE', name: 'Episode 02.mp4', sizeBytes: 48_000_000, bytes: 'mp4' },
+      );
+      let paused = true;
+      const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async () => { paused = false; });
+      const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => { paused = true; });
+      const isPaused = vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(() => paused);
+      try {
+        await visit('/drive?folder=f-data');
+        await click(row('Episode 02.mp4'));
+        const player = () => viewer()?.querySelector<HTMLVideoElement>('video.files-video');
+        await until(() => expect(player()?.getAttribute('src')).toBe('/api/drive/dl/token-for-ep2'));
+        expect(calls.find((c) => c.path === '/drive/entries/ep2/download-link')?.body).toEqual({ play: true });
+        // Streamed by the browser from the URL: the page reads none of its bytes.
+        expect(reads()).not.toContain('/api/drive/entries/ep2/content');
+        expect(player()!.hasAttribute('controls')).toBe(true);
+        expect(player()!.getAttribute('preload')).toBe('metadata');
+        // Space plays and pauses, though focus starts on the close button.
+        await key(viewer()!.querySelector('[aria-label="Close"]')!, ' ');
+        expect(play).toHaveBeenCalledTimes(1);
+        await key(viewer()!.querySelector('[aria-label="Close"]')!, ' ');
+        expect(pause).toHaveBeenCalledTimes(1);
+        expect(viewer()).not.toBeNull();
+
+        // One the browser can't decode says so, with Download.
+        await key(document.body, 'ArrowLeft');
+        await until(() => expect(player()?.getAttribute('src')).toBe('/api/drive/dl/token-for-ep1'));
+        Object.defineProperty(player()!, 'error', { value: { code: 4 }, configurable: true });
+        await act(async () => player()!.dispatchEvent(new Event('error')));
+        const card = viewer()!.querySelector('.files-video-card')!;
+        expect(card.querySelector('h3')?.textContent).toBe("This browser can't play this video");
+        expect(button('Download (842 MB)', card)).toBeTruthy();
+        expect(player()).toBeNull();
+      } finally {
+        play.mockRestore();
+        pause.mockRestore();
+        isPaused.mockRestore();
+      }
+    });
+
     it('shows code coloured as written, plain text with the note for a long one, a page in a frame that runs nothing, and a PDF in a frame of its own', async () => {
       const made: Blob[] = [];
       vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:file-${made.push(b)}`, revokeObjectURL: () => {} }));

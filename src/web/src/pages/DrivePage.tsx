@@ -21,6 +21,7 @@ import {
   RightOutlined,
   SearchOutlined,
   UploadOutlined,
+  VideoCameraOutlined,
 } from '@ant-design/icons';
 import Markdown from '../components/Markdown';
 import { DriveChatHost, type DriveAgents } from '../components/drive/DriveChatHost';
@@ -39,6 +40,7 @@ import { OverlayScope } from '../components/ui/Overlay';
 import {
   createDriveFolder,
   driveBlob,
+  drivePlayUrl,
   downloadDriveFile,
   driveEntryQuery,
   driveFolderQuery,
@@ -54,6 +56,7 @@ import {
   isMarkdown,
   isPdf,
   isText,
+  isVideo,
   messageOf,
   PDF_PREVIEW_BYTES,
   PICTURE_PREVIEW_BYTES,
@@ -227,6 +230,7 @@ function TreeFolder({
 function EntryIcon({ entry }: { entry: Pick<DriveEntry, 'kind' | 'name'> }) {
   if (entry.kind === 'FOLDER') return <FolderOutlined className="files-folder-icon" aria-hidden="true" />;
   if (pictureType(entry.name)) return <FileImageOutlined className="files-file-icon picture" aria-hidden="true" />;
+  if (isVideo(entry.name)) return <VideoCameraOutlined className="files-file-icon" aria-hidden="true" />;
   if (isMarkdown(entry.name)) return <FileMarkdownOutlined className="files-file-icon" aria-hidden="true" />;
   if (isPdf(entry.name)) return <FilePdfOutlined className="files-file-icon" aria-hidden="true" />;
   if (isHtml(entry.name)) return <Html5Outlined className="files-file-icon" aria-hidden="true" />;
@@ -275,7 +279,7 @@ const pictureKey = (file: DriveEntry) => `${file.id}:${file.currentVersionId}:${
 const isViewable = (entry: DriveEntry) => entry.kind === 'FILE' && hasPreview(entry.name);
 
 /** Read as text (Markdown, web pages, text and code) rather than as whole bytes. */
-const readsAsText = (file: DriveEntry) => pictureType(file.name) == null && !isPdf(file.name);
+const readsAsText = (file: DriveEntry) => pictureType(file.name) == null && !isPdf(file.name) && !isVideo(file.name);
 
 /**
  * URLs for the viewer's pictures, read as each is shown and one either side ahead of it, so paging does not stop on an
@@ -401,8 +405,12 @@ function DriveViewer({
   );
 }
 
-/** A file other than a picture, as a page in the viewer: rendered Markdown, the browser's PDF viewer, a web page, or text. */
+/**
+ * A file other than a picture, in the viewer's stage: a video, rendered Markdown, the browser's PDF viewer, a web page,
+ * or text.
+ */
 function DocumentPage({ file }: { file: DriveEntry }) {
+  if (isVideo(file.name)) return <VideoPage file={file} />;
   if (isMarkdown(file.name)) return <MarkdownPage file={file} />;
   if (isPdf(file.name)) {
     if (file.sizeBytes > PDF_PREVIEW_BYTES) {
@@ -417,6 +425,93 @@ function DocumentPage({ file }: { file: DriveEntry }) {
 /** What stands in a page's place while it loads, or when it can't be shown. */
 function DocumentMessage({ children }: { children: ReactNode }) {
   return <div className="files-doc files-doc-message">{children}</div>;
+}
+
+/**
+ * A video in the browser's own player (board drive-video-player 01 ②), streamed from a play URL in ranges, so no
+ * byte of it is read into the page and a seek fetches from where it lands. It loads only its metadata until played.
+ * Space plays and pauses wherever focus is in the viewer. One the browser can't decode (an .mkv in Safari) says so,
+ * with Download (③).
+ */
+function VideoPage({ file }: { file: DriveEntry }) {
+  const toast = useToast();
+  // Kept out of ['drive']: a refresh of Drive after any change would mint a new URL and restart the video.
+  const url = useQuery({
+    queryKey: ['drive-play-url', file.id, file.currentVersionId, file.seq],
+    queryFn: () => drivePlayUrl(file.id),
+    staleTime: Infinity,
+  });
+  const [failure, setFailure] = useState<'unplayable' | 'failed' | null>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    // The viewer opens with focus on its close button, where Space would press it: here Space is the player's.
+    let ours = false;
+    const down = (event: KeyboardEvent) => {
+      const player = video.current;
+      if (event.key !== ' ' || !player) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target === player || target?.closest('input, textarea, select, [contenteditable="true"], [role="menu"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      ours = true;
+      if (event.repeat) return;
+      if (player.paused) void player.play().catch(() => {});
+      else player.pause();
+    };
+    const up = (event: KeyboardEvent) => {
+      if (event.key !== ' ' || !ours) return;
+      ours = false;
+      // A button pressed with Space acts on its keyup.
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('keyup', up, true);
+    return () => {
+      window.removeEventListener('keydown', down, true);
+      window.removeEventListener('keyup', up, true);
+    };
+  }, []);
+  if (url.isError) return <DocumentMessage>Couldn't load the video.</DocumentMessage>;
+  if (!url.data) return <DocumentMessage>Loading video…</DocumentMessage>;
+  if (failure) {
+    return (
+      <div className="files-doc-video">
+        <div className="files-video-card" role="alert">
+          <h3>{failure === 'unplayable' ? "This browser can't play this video" : "Couldn't load the video"}</h3>
+          <p>
+            {failure === 'unplayable'
+              ? 'Download it to watch it in a player such as VLC or IINA.'
+              : 'Try again, or download it to watch it in a player of your own.'}
+          </p>
+          <div className="files-video-card-actions">
+            <Button variant="primary" icon={<DownloadOutlined />} onClick={() => void download(toast, file.id, file.name)}>
+              Download ({formatSize(file.sizeBytes)})
+            </Button>
+            {failure === 'failed' && <Button onClick={() => setFailure(null)}>Try again</Button>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="files-doc-video">
+      <video
+        ref={video}
+        className="files-video"
+        src={url.data}
+        controls
+        preload="metadata"
+        playsInline
+        aria-label={file.name}
+        onError={(event) => {
+          // MediaError: 3 is MEDIA_ERR_DECODE, 4 MEDIA_ERR_SRC_NOT_SUPPORTED; 2, the network, is worth trying again.
+          const code = event.currentTarget.error?.code;
+          setFailure(code === 3 || code === 4 ? 'unplayable' : 'failed');
+        }}
+      />
+    </div>
+  );
 }
 
 /** A PDF in the browser's own viewer, in a frame (nginx.conf's frame-src admits the blob: URL). */
