@@ -30,7 +30,9 @@ Delete the probe branch afterwards.
    in place of `OrbitiOSApp.swift`. It signs in through the app's own login and opens one coordinator conversation.
 4. `UITests/StartCardShotTests.swift` drives it on an iPhone Pro simulator and photographs:
    `01-conversation-preview`, `02-review-top`, `03-plan-7-fitted` (and `03b-plan-7-fitted-foot`), `04-plan-21-preview` (and
-   `04b-plan-21-full-screen`), `05-setting-open` (Merge check), `06-stale-preview`, `07-stale-review`.
+   `04b-plan-21-full-screen`), `05-setting-open` (Merge check, with its Times out after field), `05c-automatic-sentence`,
+   `06-stale-preview`, `07-stale-review`, and the request opened from the project's own page (`-shots.project`):
+   `08a-project-page-start-row`, `08-project-page-requested-review` (no Chat about this).
    The stale pair is made the way it happens: the test adds a task to the project at the owner's door while the
    card is on screen, and the review re-reads as it opens.
 5. After the walk, each project's `GET /projects/:id/open-items` is saved beside the shots.
@@ -45,3 +47,5 @@ its plan filed as tasks with dependencies at the owner's doors, and its start re
 - **p7** "Runner disconnects keep their work": 7 criteria, the board's 7-task plan, a merge check suggested.
 - **p21** "Orbit Cloud sandboxes v1": 10 criteria, the board's 21-task plan (eleven levels, up to four wide).
 - **stale** "Spool retention follow-up": 3 criteria, 3 tasks in a row.
+- **own** "Machine page uptime line": 2 criteria, 2 tasks, no start request (the owner's own Start…; the macOS
+  harness opens it).

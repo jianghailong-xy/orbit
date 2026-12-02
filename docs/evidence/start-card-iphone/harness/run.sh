@@ -66,6 +66,7 @@ TEST_RUNNER_SHOTS_PASSWORD="$(seed "d['owner']['password']")" \
 TEST_RUNNER_SHOTS_TOKEN="$(seed "d['owner']['token']")" \
 TEST_RUNNER_SHOTS_WORKSPACE="$(seed "d['workspace']")" \
 TEST_RUNNER_SHOTS_P7_SESSION="$(seed "d['p7']['session']")" \
+TEST_RUNNER_SHOTS_P7_PROJECT="$(seed "d['p7']['project']")" \
 TEST_RUNNER_SHOTS_P21_SESSION="$(seed "d['p21']['session']")" \
 TEST_RUNNER_SHOTS_STALE_SESSION="$(seed "d['stale']['session']")" \
 TEST_RUNNER_SHOTS_STALE_PROJECT="$(seed "d['stale']['project']")" \
