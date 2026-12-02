@@ -31,7 +31,7 @@ func claudeConfigJSONPath(env []string, cwd string) (string, error) {
 		}
 		return filepath.Join(abs, ".claude.json"), nil
 	}
-	home := strings.TrimSpace(envValue(env, "HOME"))
+	home := envHome(env)
 	if home == "" {
 		home = userHome()
 	}

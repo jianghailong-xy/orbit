@@ -46,3 +46,15 @@ func windowsLocalAppData(home string) string {
 	}
 	return filepath.Join(home, "AppData", "Local")
 }
+
+// envHome is the user's home as an engine CLI started with env reads it: HOME, and on Windows USERPROFILE first,
+// which is what Node's os.homedir and Python's Path.home read there (a HOME on Windows, which Git Bash sets, is not
+// where the engines keep their logins). "" when env names none.
+func envHome(env []string) string {
+	if runtime.GOOS == "windows" {
+		if home := strings.TrimSpace(envValue(env, "USERPROFILE")); home != "" {
+			return home
+		}
+	}
+	return strings.TrimSpace(envValue(env, "HOME"))
+}

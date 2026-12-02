@@ -98,7 +98,7 @@ func effectiveCodexHome(env []string, cwd string) (string, error) {
 	if home := strings.TrimSpace(envValue(env, "CODEX_HOME")); home != "" {
 		return absoluteFrom(cwd, home)
 	}
-	home := strings.TrimSpace(envValue(env, "HOME"))
+	home := envHome(env)
 	if home == "" {
 		home = userHome()
 	}
