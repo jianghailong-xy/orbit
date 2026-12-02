@@ -191,8 +191,10 @@ export function scheduleCardView(request: ScheduleChangeRequest, ctx: ScheduleCa
             // the command verbatim, which is what Create approves.
             // And, on Orbit Cloud, that it keeps the workspace awake while it waits (§4.2).
             text: scheduleWhenLines(rule.condition, ctx.runners?.get(asked.workspaceId) ?? null).text,
+            // And, on its own line under the command, the diagnostic commands the same press approves (§7).
             condition: scheduleWhenLines(
               rule.condition, ctx.runners?.get(asked.workspaceId) ?? null, ctx.cloud?.has(asked.workspaceId) ?? false,
+              rule.diagnosticCommands ?? [],
             ),
           }
         : { ...when, text: scheduleCreateWhen({ when: when as never }, ctx.now, p.timezone ?? 'UTC').text, condition: null },
@@ -350,6 +352,8 @@ export function scheduleRunView(run: ScheduleRun) {
     heldReason: run.heldReason,
     /** Why the run did not start or ended, in English (an OVER_BUDGET slot says so); null when it has no reason. */
     reasonText: runReasonText(run),
+    /** A CONDITION run's requests the approval door refused because they were not its diagnostic commands (§7). */
+    refusedCommands: run.refusedCommands ?? [],
   };
 }
 
@@ -447,6 +451,7 @@ export function scheduleView(s: Schedule, workspaces: Map<string, string>, names
       runsPerWeek: s.envelopeRunsPerWeek,
       runLimitMinutes: SHIPPED_CLIENT_RUN_LIMIT_MINUTES,
       commandHash: s.envelopeCommandHash,
+      diagnosticCommands: s.envelopeDiagnosticCommands,
     },
     state: s.state,
     heldReason: s.heldReason,

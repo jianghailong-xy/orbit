@@ -452,7 +452,7 @@ struct AddRunnerSheet: View {
         linkTitle(conflict ? RunnerPageCopy.RUNNER_ENROLL_REREGISTER_TITLE : RunnerPageCopy.RUNNER_ENROLL_TITLE)
         linkLead(runnerStyledText(RunnerPageCopy.RUNNER_ENROLL_LEAD, code: ["orbit register"]))
         Text(device.userCode ?? lookedUp ?? "")
-            .font(.system(size: 26, weight: .semibold, design: .monospaced))
+            .font(.orbitCode)
             .tracking(2)
             .textSelection(.enabled)
             .padding(.horizontal, 22)
@@ -563,7 +563,7 @@ private struct EnrollMark: View {
     var body: some View {
         HStack(spacing: 0) {
             Image(systemName: "desktopcomputer")
-                .font(.system(size: 26))
+                .font(.orbitTileGlyph)
                 .foregroundStyle(.secondary)
                 .frame(width: 60, height: 60)
                 .background(Color.machineTile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -595,7 +595,7 @@ private struct EnrollMark: View {
             .stroke(Color.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [5, 6]))
             if let badge {
                 Image(systemName: badge.symbol)
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.orbitBarGlyph.bold())
                     .foregroundStyle(.white)
                     .frame(width: 28, height: 28)
                     .background(badge.colour, in: Circle())

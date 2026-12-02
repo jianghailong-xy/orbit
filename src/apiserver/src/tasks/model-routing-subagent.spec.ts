@@ -261,7 +261,7 @@ test('each removal is recorded with its reason', () => {
 // Codex and Kimi Code route by the model tier table like every other engine (docs/model-tier-table-design.md §5, B1).
 const CODEX_LEVELS = ['low', 'medium', 'high', 'xhigh'];
 const CODEX_ONLY: RunnerModelCatalog = {
-  codex: ['gpt-6.2-sol', 'gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol']
+  codex: ['gpt-6.2-astra', 'gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol']
     .map((value) => ({ value, label: value, reasoningLevels: CODEX_LEVELS })),
 };
 const KIMI_LEVELS = ['low', 'high', 'max'];
@@ -281,7 +281,7 @@ test('a Codex catalogue is tiered by the table: the GPT rows serve S and M, no C
     ['M', 'gpt-5.6-sol', 'medium'], ['M', 'gpt-5.6-terra', 'medium'], ['M', 'gpt-5.6-luna', 'medium'],
   ], "table order, whatever the runner lists first or names as its default");
   const at = (size: 'S' | 'M' | 'L' | 'XL', providers: SubagentProvider[]) => route(input({
-    caller: { size }, providers, modelCatalog: { ...CATALOG, ...CODEX_ONLY }, runtimeDefaultModels: { codex: 'gpt-6.2-sol' },
+    caller: { size }, providers, modelCatalog: { ...CATALOG, ...CODEX_ONLY }, runtimeDefaultModels: { codex: 'gpt-6.2-astra' },
   }));
   for (const [size, effort] of [['S', 'low'], ['M', 'medium']] as const) {
     const d = at(size, [codex()]);
@@ -297,6 +297,14 @@ test('a Codex catalogue is tiered by the table: the GPT rows serve S and M, no C
     assert.deepEqual([alone.model, alone.effort, alone.pickLevel], ['gpt-5.6-sol', 'medium', 'M']);
     assert.ok(alone.reasons.some((r) => r.endsWith('the nearest tier below is M')), alone.reasons.join(' | '));
   }
+});
+
+test('a later GPT on Codex inherits its row, just before it, and so serves no L or XL either', () => {
+  const later: RunnerModelCatalog = { codex: [...CODEX_ONLY.codex!, { value: 'gpt-6.2-sol', label: 'Sol', reasoningLevels: CODEX_LEVELS }] };
+  assert.deepEqual(rowsOf('codex', later).filter((row) => String(row[1]).endsWith('-sol')), [
+    ['S', 'gpt-6.2-sol', 'low'], ['S', 'gpt-5.6-sol', 'low'], ['M', 'gpt-6.2-sol', 'medium'], ['M', 'gpt-5.6-sol', 'medium'],
+  ]);
+  assert.ok(rowsOf('codex', later).every((row) => row[0] === 'S' || row[0] === 'M'));
 });
 
 test('B1: Kimi K3 serves every tier, behind K3.1 Pro at L and XL, and takes them alone without it', () => {
@@ -429,7 +437,7 @@ test('an engine with no tier table of its own is tiered by the model tier table:
   });
   const ladder = ['low', 'medium', 'high', 'xhigh', 'max'];
   const modelCatalog: RunnerModelCatalog = {
-    // Cursor's order is not the table's; a version the table has no row for (5-6) is untiered, newer or not.
+    // Cursor's order is not the table's; a later version than a row (5-6) inherits it, an older one (4-8) is untiered.
     cursor: [
       { value: 'default', label: 'Auto' },
       { value: 'claude-opus-5-6', label: 'Opus 5.6', reasoningLevels: ladder },
@@ -454,8 +462,8 @@ test('an engine with no tier table of its own is tiered by the model tier table:
     const d = route(input({ caller: { size }, providers: [login(slug)], engines, modelCatalog }));
     return [d.model, d.effort, d.pickLevel];
   };
-  assert.deepEqual(at('XL', 'cursor'), ['claude-opus-5-5', 'max', 'XL']);
-  assert.deepEqual(at('L', 'cursor'), ['claude-opus-5-5', 'high', 'L']);
+  assert.deepEqual(at('XL', 'cursor'), ['claude-opus-5-6', 'max', 'XL']);
+  assert.deepEqual(at('L', 'cursor'), ['claude-opus-5-6', 'high', 'L']);
   assert.deepEqual(at('M', 'cursor'), ['claude-sonnet-5-5', 'medium', 'M']);
   assert.deepEqual(at('S', 'cursor'), ['claude-sonnet-5-5', 'low', 'S'], 'Sonnet, the first row serving S');
   assert.deepEqual(at('XL', 'antigravity'), ['gemini-4-neon', 'high', 'XL']);
@@ -471,7 +479,7 @@ test('an engine with no tier table of its own is tiered by the model tier table:
   assert.ok(withoutPro.some((r) => r[0] === 'kimi-k3' && r[1] === 'high' && r[2] === 'M'));
   assert.ok(withoutPro.some((r) => r[0] === 'kimi-k3' && r[1] === 'high' && r[2] === 'L'));
   assert.ok(withoutPro.some((r) => r[0] === 'kimi-k3' && r[1] === 'high' && r[2] === 'XL'), 'clamped to its top level');
-  for (const untiered of ['kimi-k2.6', 'composer-2.5', 'claude-opus-5-6', 'claude-opus-4-8']) {
+  for (const untiered of ['kimi-k2.6', 'composer-2.5', 'claude-opus-4-8']) {
     assert.ok(!withoutPro.some((r) => r[0] === untiered && r[2]), `${untiered} has no row, so no tier`);
   }
   const withPro = tiers([...base, { value: 'kimi-k3.1-pro', label: 'K3.1 Pro', reasoningLevels: ['low', 'medium', 'high', 'max'] }]);
@@ -483,11 +491,11 @@ test('an engine with no tier table of its own is tiered by the model tier table:
   }
   // A tiered engine meets Claude in the same tier rather than after every higher one.
   const both = route(input({ caller: { size: 'L' }, providers: [claude(), login('cursor')], engines: { ...engines, claude: { installed: true } }, modelCatalog: { ...CATALOG, ...modelCatalog } }));
-  assert.deepEqual(both.fallbacks.map((f) => [f.provider, f.model, f.level]).slice(0, 1), [['cursor', 'claude-opus-5-5', 'L']]);
+  assert.deepEqual(both.fallbacks.map((f) => [f.provider, f.model, f.level]).slice(0, 1), [['cursor', 'claude-opus-5-6', 'L']]);
   // Models no row matches stay untiered, reachable by name.
   const cursorDrop = route(input({ caller: { size: 'M' }, providers: [login('cursor')], engines, modelCatalog })).candidates;
   assert.ok(cursorDrop.some((c) => c.model === 'default' && c.reason === 'The model has no tier'));
-  assert.ok(cursorDrop.some((c) => c.model === 'claude-opus-5-6' && c.reason === 'The model has no tier'));
+  assert.ok(cursorDrop.some((c) => c.model === 'claude-opus-4-8' && c.reason === 'The model has no tier'));
 });
 
 test('an id matches a row by modelRuleKey: vendor prefix, Cursor variant, Harness token, case and 5.5/5-5', () => {
@@ -705,7 +713,7 @@ test('modelTierRowOf: a key model takes the lowest tier of its row of the table;
   assert.equal(tier('grok-4.7'), 'S');
   assert.equal(tier('gpt-5.6-sol'), 'S');
   assert.equal(tier('gpt-5.6-luna'), 'S');
-  // No row, whatever family the name looks like (a newer version inheriting its predecessor's row is a later rule).
+  // No row of its own, whatever family the name looks like (inheriting is matchCatalogue's, over a catalogue).
   for (const model of ['claude-opus-5-6', 'claude-sonnet-4-5', 'gemini-4-argon', 'kimi-k2.6', 'qwen3.8-27b-uncensored-fp8',
     'gemini-pro-orchestrator-g1-pro', 'deepseek-v4-flash', 'gpt-6.2-sol', 'gpt-oss-120b', 'composer-2.5']) {
     assert.equal(modelTierRowOf(model, STARTING_MODEL_TIERS), null, model);
