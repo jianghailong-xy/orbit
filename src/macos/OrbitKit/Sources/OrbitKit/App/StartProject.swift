@@ -355,6 +355,16 @@ public enum StartProject {
     public static let viewTasks = "View tasks ›"
     /// Beside it, while the plan is drawn as levels: the project page's task graph, full screen.
     public static let taskGraph = "Task graph"
+    // The review's words (docs/design/start-card-system.md, sections 4 and 6), declared here with
+    // Android's `StartProjectCopy`, whose parity test holds every one of its words to this file. Its
+    // badge and the plan preview's foot are `provenance` and `openWholeGraph` below.
+    /// The pannable graph's chip ends with this, after the graph's own tally.
+    public static let zoomOutForWholePlan = "zoom out for the whole plan"
+    /// The control that opens the full-screen graph, and what it says to a screen reader.
+    public static let openGraph = "⤢"
+    public static let openGraphLabel = "Open the whole graph"
+    /// The key hint the primary button carries where the buttons are not stretched.
+    public static let enterHint = "⏎"
     public static let action = "Start the project"
     /// What the armed composer asks for, once "Chat about this" has handed the reply to it.
     public static let chatPlaceholder = "What should change before it starts?"
@@ -378,6 +388,20 @@ public enum StartProject {
         "This project has no coordinator yet. Orbit opens one where its tasks run when it starts."
     public static let now = "Now"
     public static let you = "You"
+    /// The conversation's preview of the card (docs/design/start-card-system.md, 1.1): the press that
+    /// opens the review, and the same press, only to look, once Start is dead.
+    public static let viewDetailsAndAct = "View details & act"
+    public static let viewDetails = "View details"
+    /// The badge beside the review's one heading.
+    public static let provenance = "FROM ORBIT"
+    /// Along the foot of the one-column preview of a plan too big to draw whole, which is one press
+    /// (web's `START_OPEN_WHOLE_GRAPH`).
+    public static let openWholeGraph = "Open the whole graph ⤢"
+
+    /// The preview's one line under its heading: "Orbit Cloud sandboxes v1 · 10 criteria · 21 tasks".
+    public static func previewSummary(_ title: String, criteria: Int, tasks: Int) -> String {
+        "\(title) · \(criteria) criteria · \(tasks) tasks"
+    }
 
     /// The most tasks a project may run at once, as the door bounds it
     /// (web's `START_MAX_CONCURRENT_TASKS`, the server's `MAX_PROJECT_CONCURRENT_TASKS`).
@@ -697,25 +721,140 @@ public enum StartProject {
             startsNow: (levels?.first ?? []).filter(\.now).map(\.label))
     }
 
-    /// The shrink below which the card lists the plan by level rather than drawing it: the browser's
+    /// The shrink below which the card stops drawing the whole plan and opens it at its frontier: the browser's
     /// `MIN_FIT_ZOOM`, the line its project page draws between fitting a plan and opening on its
     /// frontier (docs/mocks/start-card-web-width, board 02, approved 2026-10-09).
     public static let planGraphMinFit = 0.7
 
-    /// The plan as the project page's task graph, laid out top to bottom for a card
-    /// `availableWidth` points wide — or nil, and the card lists the plan by level with the graph
-    /// one press away, when the whole of it would have to shrink below `planGraphMinFit`, or the
-    /// read folded or cut the plan short: those marks stand for more tasks than a picture shows.
-    public static func planGraph(_ graph: ProjectDependencyGraph?, availableWidth: Double)
-        -> (layout: ProjectGraph.Layout, edges: [ProjectGraphEdge], scale: Double)? {
-        guard let graph, availableWidth > 0, !graph.truncated,
-              !graph.marks.contains(where: { $0.kind != .task }) else { return nil }
+    // The start card's other shared numbers (docs/design/start-card-system.md, section 7), in pt, with
+    // the fit scale above; `StartCardSystemParityTests` pins all six across the clients.
+
+    /// The review's layout is compact below this surface width, and regular from it.
+    public static let reviewCompactBelow = 720.0
+    /// The review's layout is wide from this surface width, and regular below it.
+    public static let reviewWideFrom = 1100.0
+    /// The plan column in the wide layout.
+    public static let reviewPlanColumn = 680.0
+    /// The scale the pannable plan graph opens at.
+    public static let planGraphReadableScale = 0.75
+    /// The fixed height of the one-column plan preview.
+    public static let planPreviewHeight = 260.0
+
+    // MARK: the review's layout, and the plan rule (docs/design/start-card-system.md, sections 3 and 4)
+
+    /// The review's layout for its own surface width — not the device's: 720 belongs to regular,
+    /// 1100 to wide.
+    public static func reviewLayout(width: Double) -> StartReviewLayout {
+        if width < reviewCompactBelow { return .compact }
+        return width < reviewWideFrom ? .regular : .wide
+    }
+
+    // MARK: iPadOS, the review sheet (docs/design/start-card-system.md, section 8)
+
+    /// The room an iPadOS review sheet keeps from its window's edges.
+    public static let reviewSheetMargin = 24.0
+    /// The widest the review grows: the web dialog's and the macOS sheet's 1320.
+    public static let reviewSheetMaxWidth = 1320.0
+    /// The tallest the macOS review sheet grows (the web dialog's 820).
+    public static let reviewSheetMaxHeight = 820.0
+    /// The widest a form-style sheet grows, in a window without room for the wide layout.
+    public static let reviewFormSheetWidth = 820.0
+
+    /// The iPadOS review sheet's size over a window `windowWidth` × `windowHeight`: page-style — as
+    /// wide as the window allows, up to `reviewSheetMaxWidth` — where that reaches the wide layout (an
+    /// iPad in landscape), and otherwise form-style, at most `reviewFormSheetWidth` (an iPad in
+    /// portrait, a split view): either way the layout is then the sheet's own measured width's to
+    /// say (`reviewLayout`). Nil in a window too narrow for a regular sheet, which keeps the
+    /// system's own.
+    public static func reviewSheetSize(windowWidth: Double, windowHeight: Double) -> StartReviewSheetSize? {
+        let room = windowWidth - 2 * reviewSheetMargin
+        guard room >= reviewCompactBelow else { return nil }
+        let height = max(0, windowHeight - 2 * reviewSheetMargin)
+        return StartReviewSheetSize(width: room >= reviewWideFrom ? min(room, reviewSheetMaxWidth)
+                                                                  : min(room, reviewFormSheetWidth),
+                                    height: height)
+    }
+
+    /// The pannable plan's chip: the graph's own summary, and while the plan is opened at a scale
+    /// the fit scale would not show whole, how to see it whole (web's `ProjectCanvas` panel).
+    public static func pannableChip(_ summary: String, zoom: Double) -> String {
+        zoom >= planGraphMinFit ? "\(summary) · \(zoomOutForWholePlan)" : summary
+    }
+
+    /// How far below the preview's top edge its frontier sits.
+    static let planPreviewTopInset = 12.0
+
+    /// How zone C draws, for a plan area `planWidth` wide in `layout`: the whole graph while it fits
+    /// at `planGraphMinFit` or better; otherwise, in the wide layout, the pannable graph at
+    /// `planGraphReadableScale`, and in one column a preview `planPreviewHeight` tall at the same
+    /// scale; both open at the frontier. The level list only when there is no graph to draw — none
+    /// read, a folded or truncated read, or no area measured yet — never because the plan is big.
+    public static func planOutcome(_ graph: ProjectDependencyGraph?, planWidth: Double,
+                                   layout: StartReviewLayout) -> StartPlanOutcome {
+        guard let graph, planWidth > 0, !graph.truncated,
+              !graph.marks.contains(where: { $0.kind != .task }) else { return .list }
         let prepared = ProjectGraph.prepare(graph, expanded: [])
-        guard !prepared.marks.isEmpty else { return nil }
-        let layout = ProjectGraph.layout(marks: prepared.marks, edges: prepared.edges, direction: .topToBottom,
-                                         availableWidth: availableWidth)
-        let scale = layout.fit(width: availableWidth)
-        return scale >= planGraphMinFit ? (layout, prepared.edges, scale) : nil
+        guard !prepared.marks.isEmpty else { return .list }
+        let drawn = ProjectGraph.layout(marks: prepared.marks, edges: prepared.edges, direction: .topToBottom,
+                                        availableWidth: planWidth)
+        let fit = drawn.fit(width: planWidth)
+        if fit >= planGraphMinFit {
+            return .fitted(StartPlanDrawing(layout: drawn, edges: prepared.edges, scale: fit,
+                                            origin: ProjectGraph.Point(x: (planWidth - drawn.width * fit) / 2, y: 0)))
+        }
+        let scale = planGraphReadableScale
+        let origin = frontierOrigin(drawn, scale: scale, planWidth: planWidth)
+        let drawing = StartPlanDrawing(layout: drawn, edges: prepared.edges, scale: scale, origin: origin)
+        return layout == .wide ? .pannable(drawing) : .preview(drawing)
+    }
+
+    /// Where the frontier is: the first mark, top to bottom and then left to right, that is not
+    /// finished — or the last one, where a finished plan's story ends (web's `projectGraphOverview`).
+    public static func planFrontier(_ layout: ProjectGraph.Layout) -> ProjectGraph.Box? {
+        let ordered = layout.placements.sorted { ($0.box.y, $0.box.x) < ($1.box.y, $1.box.x) }
+        return (ordered.first { ProjectGraph.state(of: $0.mark) != .complete } ?? ordered.last)?.box
+    }
+
+    /// The layout's origin in the plan area that puts the frontier near the top, centred across —
+    /// held so the drawing never leaves empty area beside it when it is wider than the area.
+    static func frontierOrigin(_ layout: ProjectGraph.Layout, scale: Double, planWidth: Double) -> ProjectGraph.Point {
+        let width = layout.width * scale
+        guard let frontier = planFrontier(layout) else { return ProjectGraph.Point(x: 0, y: 0) }
+        let x = width <= planWidth ? (planWidth - width) / 2
+            : min(0, max(planWidth - width, planWidth / 2 - frontier.midX * scale))
+        return ProjectGraph.Point(x: x, y: min(0, planPreviewTopInset - frontier.y * scale))
+    }
+
+    // MARK: How it runs, one row per setting (docs/design/start-card-system.md, section 5)
+
+    /// The rows under Automatic, in order, each with the value it shows at its right. A request with
+    /// no line draws `landsWhenCommits` in place of the line, its delivery, its main branch and its
+    /// landing check; Delivery is a row only on a main line, where the read offers the choice;
+    /// Main branch only for a project with a branch to name; the landing check reads Not used
+    /// directly on main, where it is not run, and its editor says why (web's `landingValue`).
+    public static func settingRows(_ draft: StartSettingsDraft) -> [StartSettingRow] {
+        var rows: [StartSettingRow] = []
+        if !draft.linePending {
+            rows.append(StartSettingRow(key: .line, name: RunSettings.tasksLandOn,
+                                        value: draft.line == .main ? RunSettings.lineMain(draft.main)
+                                                                   : RunSettings.lineProjectBranch))
+            if draft.deliveryMode != nil, draft.line == .main {
+                rows.append(StartSettingRow(key: .delivery, name: RunSettings.delivery,
+                                            value: RunSettings.deliveryLabel(draft.agentPushes ? .agentPush : .platform)))
+            }
+            if let upstream = draft.upstream {
+                rows.append(StartSettingRow(key: .mainBranch, name: RunSettings.mainBranch, value: upstream))
+            }
+            let command = draft.landingCheckCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+            rows.append(StartSettingRow(key: .landingCheck, name: LandingCheckCopy.label,
+                                        value: draft.line == .main ? RunSettings.landingCheckNotUsed
+                                            : command.isEmpty ? LandingCheckCopy.inherits : RunSettings.mergeCheckSet))
+        }
+        rows.append(StartSettingRow(key: .mergeCheck, name: RunSettings.mergeCheck,
+                                    value: draft.hasMergeCheck ? RunSettings.mergeCheckSet : RunSettings.mergeCheckNone))
+        rows.append(StartSettingRow(key: .atMost, name: RunSettings.atMost,
+                                    value: "\(draft.maxConcurrentTasks) \(RunSettings.tasksAtATime(draft.maxConcurrentTasks))"))
+        return rows
     }
 
     // MARK: the press
@@ -900,6 +1039,66 @@ public struct StartPlanView: Equatable, Sendable {
     }
 }
 
+/// The review's three layouts, chosen by its own surface width (`StartProject.reviewLayout`): one
+/// column A → B → C in compact and regular, and in wide the header across the top over the plan
+/// column and the decision column.
+public enum StartReviewLayout: Equatable, Sendable {
+    case compact, regular, wide
+}
+
+/// An iPadOS review sheet's size (`StartProject.reviewSheetSize`).
+public struct StartReviewSheetSize: Equatable, Sendable {
+    public let width: Double
+    public let height: Double
+
+    public init(width: Double, height: Double) {
+        self.width = width
+        self.height = height
+    }
+}
+
+/// The plan graph as zone C draws it: the layout, at `scale`, with its origin at `origin` in the plan
+/// area — centred for a fitted plan, and for a preview or the pannable graph where its frontier sits
+/// near the top.
+public struct StartPlanDrawing: Equatable, Sendable {
+    public let layout: ProjectGraph.Layout
+    public let edges: [ProjectGraphEdge]
+    public let scale: Double
+    public let origin: ProjectGraph.Point
+}
+
+/// How zone C draws (`StartProject.planOutcome`).
+public enum StartPlanOutcome: Equatable, Sendable {
+    /// The whole graph, as tall as it needs, no scrolling inside the plan.
+    case fitted(StartPlanDrawing)
+    /// The wide layout's left column: panned and zoomable, opened at the frontier.
+    case pannable(StartPlanDrawing)
+    /// One column: `StartProject.planPreviewHeight` tall, opened at the frontier, not pannable; a
+    /// press anywhere on it opens the full-screen graph.
+    case preview(StartPlanDrawing)
+    /// No graph to draw: the plan by level, and the graph a press away where there is one.
+    case list
+}
+
+/// One row of How it runs: the setting's name at the left, its value and a `›` at the right, and a
+/// press opens its editor in place.
+public struct StartSettingRow: Equatable, Sendable, Identifiable {
+    public enum Key: String, Equatable, Sendable {
+        case line, delivery, mainBranch, landingCheck, mergeCheck, atMost
+    }
+
+    public let key: Key
+    public let name: String
+    public let value: String
+    public var id: String { key.rawValue }
+
+    public init(key: Key, name: String, value: String) {
+        self.key = key
+        self.name = name
+        self.value = value
+    }
+}
+
 /// The settings as the card edits them. The count is always a number here — a Stepper has no empty
 /// state — but it is still bounded by the door's own limits (`complete`).
 public struct StartSettingsDraft: Equatable, Sendable {
@@ -1003,6 +1202,7 @@ public struct StartSettingsDraft: Equatable, Sendable {
     public var complete: Bool {
         line != .unknown && (1...StartProject.maxConcurrentTasks).contains(maxConcurrentTasks)
             && (landingCheckTimeoutSeconds.map { $0 > 0 } ?? true)
+            && (mergeCheckTimeoutSeconds.map { $0 > 0 } ?? true)
     }
 
     /// Whether a merge check is set: an empty one is a setting like any other, said as None.
@@ -1275,8 +1475,17 @@ public enum RunSettings {
 
     /// The merge check's row on the start card, folded to its value, and what an empty one means.
     public static let mergeCheckSet = "Set"
+    /// The landing check row's value on a main line, which has no landing step; its editor says why.
+    public static let landingCheckNotUsed = "Not used"
     public static let mergeCheckNone = "None"
     public static let mergeCheckNoneSays = "Work lands once it rebases cleanly."
+    /// The check's budget, under the command: the seconds it may run before the landing is stopped.
+    /// An empty box is the one-hour default the platform runs a check with no budget on.
+    public static let mergeCheckTimeout = "Times out after"
+    public static let mergeCheckTimeoutUnit = "seconds"
+    public static let mergeCheckTimeoutHint =
+        "How long the check may run on the combined tree before the landing is stopped. "
+        + "One hour unless set — leave the box empty for that."
 
     /// The words after the number: "At most 3 tasks at a time".
     public static func tasksAtATime(_ count: Int?) -> String {

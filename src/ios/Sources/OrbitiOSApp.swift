@@ -74,6 +74,9 @@ struct OrbitiOSApp: App {
                         // (an async write could be cut off mid-flight) before we lose the CPU —
                         // the open transcripts, and the lists a cold launch draws its first frame from.
                         didBackground = true
+                        // Stop re-rendering transcripts nobody can see: a busy one kept the main
+                        // thread past a background scene update's 10 s (ConsoleModel.holdsPublishes).
+                        model.consoleRegistry?.setInBackground(true)
                         model.consoleRegistry?.persistAll()
                         model.persistLaunchSnapshot()
                     case .active:
@@ -87,6 +90,7 @@ struct OrbitiOSApp: App {
                         // read timeout. Coming back from a banner has nothing to repair.
                         guard didBackground else { break }
                         didBackground = false
+                        model.consoleRegistry?.setInBackground(false)
                         // What started waiting while away is the lists' to show, not a burst of
                         // notices on the way back in (docs/mocks/needs-you-capsule/12-once).
                         model.retakeNeedsYouStock()

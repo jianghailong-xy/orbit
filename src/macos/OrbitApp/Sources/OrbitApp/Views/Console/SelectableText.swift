@@ -392,9 +392,11 @@ extension SelectableText {
                 }
             }
             // Everything else this app can open — a project reference, whose page is not a `Route`,
-            // and a page URL of this deployment written as a markdown link — goes through the app's
-            // own link door, the same one a card's tap uses.
-            if app?.orbitRef(for: url) != nil {
+            // a page URL of this deployment written as a markdown link, and an `/enroll?code=…` link,
+            // which raises the approve sheet — goes through the app's own link door, the same one a
+            // card's tap uses. Left to the system, a link to this deployment opens Safari: iOS never
+            // hands an app its own universal link back.
+            if app?.orbitRef(for: url) != nil || app?.enrollLinkCode(in: url) != nil {
                 return UIAction(title: "Open") { [weak self] _ in
                     guard let self else { return }
                     _ = self.app?.openOrbitLink(url, overConsole: self.opensOverConsole,
