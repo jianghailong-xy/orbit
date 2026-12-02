@@ -3704,6 +3704,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
       // function or DONE fence changes. Written as 1940, renumbered to 2010 with 2000.
       '2010_run_event_text_trgm_small_pending_list',
+      // 2011 drops the tool_call table, which run_event had replaced (ingest stopped writing it on 2026-12-01). No task,
+      // preserved relation, trigger, function or DONE fence is named; it reached main without this entry.
+      '2011_drop_tool_call',
       // 2020 creates the Orbit Cloud sandbox tables managed_sandbox and managed_sandbox_exec with their four enums
       // (docs/sandbox-design.md §10). Two new tables only: no task, preserved relation, trigger, function or DONE fence
       // is named, read or written, and no row is written.
@@ -3750,7 +3753,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2111 deletes the sandboxes' row of managed_runner_capacity (namespace orbit-cloud-sandboxes) and widens
       // managed_sandbox_stop_reason with NO_CAPACITY: the sandboxes' totals are the namespace's ResourceQuota alone.
       // Only those two sandbox objects: no task, session, preserved relation, trigger, function or DONE fence is named.
-      '2111_sandbox_capacity_is_the_quota'],
+      '2111_sandbox_capacity_is_the_quota',
+      // 2144 adds the nullable user.free_model_trial_consented_at and session.free_trial (BOOLEAN NOT NULL DEFAULT
+      // false), each ALTER in 2 s lock tries with a COMMIT between them. Catalog changes only: no row is written, and no
+      // task, preserved relation, trigger, function or DONE fence is named.
+      '2144_free_model_trial'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

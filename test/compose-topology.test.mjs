@@ -178,6 +178,12 @@
 // browser's (Orbit task 3571oISkxP13kIEyWLgwk, T19: the gate read it, and no Compose file passed it to the apiserver).
 // No service, mount or port is added; the managed runners' block below pins the line.
 //
+// On 2026-12-02 the OpenCode free-model trial's Cloud switch (project 357kd689yOprR7VGEPNiP, docs/configuration.md)
+// gained its apiserver environment line, ORBIT_OPENCODE_FREE_TRIAL_CLOUD, off unless the host's .env says true, right
+// after the sandboxes'. It stays off until OpenCode approves Cloud use in writing. No service, mount or port is added;
+// the managed runners' block below pins the line. The project's coordinator approved this pin on 2026-12-02 (Orbit task
+// 357qfMEHgcEJflO5SE36f).
+//
 // ce80000db8 then added one apiserver environment line, ORBIT_RUN_STOPPED_WAKE (on unless the host's .env sets
 // ORBIT_RUN_STOPPED_WAKE_MODE to off), and the three comment lines that explain it; the account owner approved it as a
 // deployment setting on 2026-11-20. No service, mount or port is added; the block below pins the line.
@@ -649,6 +655,7 @@ const APPROVED_APISERVER_BLOCKS = [
     '      ORBIT_DRIVE_ENABLED: "${ORBIT_DRIVE_ENABLED:-${ORBIT_DOCUMENTS_ENABLED:-${ORBIT_FILES_ENABLED:-false}}}"',
     '      ORBIT_MANAGED_RUNNER_BROWSER_ENABLED: "${ORBIT_MANAGED_RUNNER_BROWSER_ENABLED:-false}"',
     '      ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED: "${ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED:-false}"',
+    '      ORBIT_OPENCODE_FREE_TRIAL_CLOUD: "${ORBIT_OPENCODE_FREE_TRIAL_CLOUD:-false}"',
     '      ORBIT_MANAGED_RUNNERS_PROFILE: /var/lib/orbit-cloud-runners/profile.json',
     '    volumes:',
     '      - "${ORBIT_MANAGED_RUNNERS_DIR:-/dev/null}:/var/lib/orbit-cloud-runners:ro"',

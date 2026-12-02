@@ -30,6 +30,7 @@ export * from './coordinator-handoff';
 export * from './project-ruling';
 export * from './providerPresets';
 export * from './openCodeKeys';
+export * from './openCodeFreeModels';
 export * from './providerEngines';
 export * from './providerTransport';
 export * from './retry';
