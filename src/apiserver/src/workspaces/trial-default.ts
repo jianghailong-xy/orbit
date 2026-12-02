@@ -7,6 +7,7 @@ import { accountPoolRuntime, usableProviderScope } from '../providers/custom-pro
 import { resolvedCredentialEngines } from '../providers/engine-provider';
 import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
 import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
+import { visibleWorkspaceSql } from './visible-workspace';
 import type { AgentProviderSeed } from './workspace-provider';
 
 /**
@@ -47,7 +48,7 @@ export async function consentedWorkspaces(db: Prisma.TransactionClient, ids: str
     SELECT a.id AS workspace_id, w.owner_id::text AS consented_owner_id, w.runner_id::text AS runner_id, w.env,
            EXISTS (SELECT 1 FROM managed_runner m WHERE m.runner_id = w.runner_id) AS managed, s.free_trial AS last_trial
     FROM a
-    JOIN workspace w ON w.id = a.id
+    JOIN workspace w ON w.id = a.id AND ${visibleWorkspaceSql('w')}
     JOIN "user" u ON u.id = w.owner_id AND u.free_model_trial_consented_at IS NOT NULL
     LEFT JOIN LATERAL (
       SELECT free_trial

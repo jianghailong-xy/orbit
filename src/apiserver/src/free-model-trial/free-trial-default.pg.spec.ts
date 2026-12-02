@@ -146,9 +146,9 @@ test('a new session that names no provider: the free-model trial only while the 
 
   await t.test('1. no real model and the trial accepted: a new session starts on the trial, the default model pinned', async () => {
     const a = await owner('seeded');
-    const unaccepted = await create(a);
-    assert.deepEqual([unaccepted.start.engine, unaccepted.start.provider, unaccepted.start.freeTrial], ['claude', 'claude', false]);
-    await age(unaccepted.id, 120);
+    assert.deepEqual(await lastProvider(a), ['claude', 'claude', null], 'not accepted: the floor');
+    const unaccepted = await call(server!, 'POST', '/api/sessions', a.login, { prompt: 'Explain this repository', workspaceId: a.workspaceId });
+    assert.deepEqual([unaccepted.status, unaccepted.json.code], [409, 'ENGINE_SIGNED_OUT'], unaccepted.text.slice(0, 600));
 
     await trial(a, 'opencode/hy4-flash-free');
     assert.deepEqual(await lastProvider(a), ['opencode', 'opencode', OPENCODE_FREE_DEFAULT_MODEL]);
