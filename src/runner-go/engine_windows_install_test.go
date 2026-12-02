@@ -257,3 +257,52 @@ func TestUnpackCursorZip(t *testing.T) {
 		}
 	}
 }
+
+// DeepSeek Harness's Node on Windows is the official x64 zip, pinned beside Linux's tarball, and it unpacks under
+// its one top directory with node.exe at the top.
+func TestDshNodeWindowsBuild(t *testing.T) {
+	build := dshNodeBuilds["windows"]
+	if build.name != "node-v26.10.0-win-x64" || build.size != 41688989 ||
+		build.sha256 != "9fef7eca6743a6b910989cd8e78712376b394fcb9b6e1e9c44a0799a287f90c5" {
+		t.Fatalf("Windows Node build = %+v", build)
+	}
+	prior := dshNodeBuild
+	t.Cleanup(func() { dshNodeBuild = prior })
+	dshNodeBuild = build
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "node.zip")
+	writeTestZip(t, archive, map[string]string{build.name + "/node.exe": "exe", build.name + "/node_modules/npm/bin/npm-cli.js": "js"})
+	out := filepath.Join(dir, "out")
+	if err := unpackDshNodeZip(archive, out); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(out, "node.exe")); err != nil || string(data) != "exe" {
+		t.Fatalf("node.exe: %q %v", data, err)
+	}
+	bad := filepath.Join(dir, "bad.zip")
+	writeTestZip(t, bad, map[string]string{build.name + "/../escape": "x"})
+	if err := unpackDshNodeZip(bad, filepath.Join(dir, "bad")); err == nil {
+		t.Fatal("an entry outside the build was unpacked")
+	}
+}
+
+// npm.cmd beside the Node DeepSeek Harness runs on is run as npm's own script on that node, on Windows only.
+func TestDshNpmCLI(t *testing.T) {
+	dir := t.TempDir()
+	node, npm := filepath.Join(dir, "node.exe"), filepath.Join(dir, "npm.cmd")
+	cli := filepath.Join(dir, "node_modules", "npm", "bin", "npm-cli.js")
+	touch(t, cli)
+	got := dshNpmCLI(node, npm)
+	if runtime.GOOS != "windows" {
+		if got != "" {
+			t.Fatalf("off Windows npm is run as it is, got %q", got)
+		}
+		return
+	}
+	if got != cli {
+		t.Fatalf("npm-cli.js = %q, want %q", got, cli)
+	}
+	if got := dshNpmCLI(node, filepath.Join(t.TempDir(), "npm.cmd")); got != "" {
+		t.Fatalf("an npm elsewhere was run on this node: %q", got)
+	}
+}

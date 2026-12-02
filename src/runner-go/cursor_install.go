@@ -608,13 +608,7 @@ func cursorBaseEnv() []string {
 	keys := []string{"USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TMPDIR", "ORBIT_HOME",
 		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
 		"SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"}
-	if runtime.GOOS == "windows" {
-		// What any Windows program needs to start and reach the network: node cannot load its sockets without
-		// SystemRoot. None of these is a credential.
-		keys = append(keys, "SystemRoot", "windir", "ComSpec", "PATHEXT", "TEMP", "TMP", "USERNAME",
-			"PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS", "ProgramData", "ProgramFiles")
-	}
-	env := []string{"PATH=" + serviceLoginPath(), envRunnerChild + "=1"}
+	env := append([]string{"PATH=" + serviceLoginPath(), envRunnerChild + "=1"}, windowsProcessEnv()...)
 	proxied := false
 	for _, key := range keys {
 		if value, ok := os.LookupEnv(key); ok {

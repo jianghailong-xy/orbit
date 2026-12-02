@@ -207,13 +207,15 @@ func TestDshVersionAndPlatformAdmission(t *testing.T) {
 	if !dshVersionCompatible(dshSupportedVersion) {
 		t.Fatal("frozen P0 version rejected")
 	}
-	for _, platform := range [][3]string{{"darwin", "arm64", "v26.10.0"}, {"windows", "amd64", "v26.10.0"}, {"linux", "arm64", "v26.10.0"}, {"linux", "amd64", "v22.19.0"}, {"linux", "amd64", "v24.0.0"}, {"linux", "amd64", "v27.0.0"}} {
+	for _, platform := range [][3]string{{"darwin", "arm64", "v26.10.0"}, {"windows", "arm64", "v26.10.0"}, {"windows", "amd64", "v24.0.0"}, {"linux", "arm64", "v26.10.0"}, {"linux", "amd64", "v22.19.0"}, {"linux", "amd64", "v24.0.0"}, {"linux", "amd64", "v27.0.0"}} {
 		if dshPlatformAdmission(platform[0], platform[1], platform[2]) == nil {
 			t.Fatalf("unproven platform admitted: %v", platform)
 		}
 	}
-	if err := dshPlatformAdmission("linux", "amd64", "v26.10.0"); err != nil {
-		t.Fatal(err)
+	for _, goos := range []string{"linux", "windows"} {
+		if err := dshPlatformAdmission(goos, "amd64", "v26.10.0"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// Another Node on the service PATH is not one dsh runs on: the install fetches Node 26 instead
 	// (dsh_node_test.go), and here, with no build to fetch, it stops before npm runs at all.

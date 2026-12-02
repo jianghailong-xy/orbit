@@ -149,3 +149,20 @@ func cursorLauncherTarget(path string) ([]string, bool) {
 	}
 	return []string{node, script}, true
 }
+
+// windowsProcessEnv is what any Windows program needs from the runner's environment to start and reach the
+// network, for an engine process whose environment is otherwise built from nothing: node cannot load its sockets
+// without SystemRoot. None of these is a credential. Empty off Windows.
+func windowsProcessEnv() []string {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	var env []string
+	for _, key := range []string{"SystemRoot", "windir", "ComSpec", "PATHEXT", "TEMP", "TMP", "USERNAME",
+		"PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS", "ProgramData", "ProgramFiles"} {
+		if value, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+value)
+		}
+	}
+	return env
+}
