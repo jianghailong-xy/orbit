@@ -85,10 +85,10 @@ function LegacySessionRedirect() {
 // `/runners` lands on /infrastructure with the query it carried, which opens a machine's Settings page:
 // older macOS/iOS clients open `/runners` and `/providers` with `?runner=<id>&engine=<engine>` to sign an
 // engine in, and that machine's page still opens on that engine.
-/** The old /settings/storage/:kind/:id addresses of one Storage row's files, now under Drive. */
-function StorageSettingsRedirect() {
-  const { kind, id } = useParams();
-  return <Navigate to={`/drive/storage/${kind}/${id}`} replace />;
+/** Drive's old Storage addresses, /drive/storage and one row's files under it, now in Settings (docs/mocks/drive-settings-to-settings). */
+function DriveStorageRedirect() {
+  const { pathname, search } = useLocation();
+  return <Navigate to={{ pathname: pathname.replace(/^\/drive\/storage/, '/settings/storage'), search }} replace />;
 }
 
 /** The old /files/* and /documents/* addresses lead to /drive/* with the query kept. */
@@ -349,9 +349,9 @@ export function App() {
             <Route path="general" element={<GeneralSettingsPage />} />
             <Route path="notifications" element={<NotificationsSettingsPage />} />
             <Route path="appearance" element={<AppearanceSettingsPage />} />
-            {/* Storage moved into Drive (docs/mocks/drive, board choice a): the old addresses lead there. */}
-            <Route path="storage" element={<DriveGate notFound={notFound}><Navigate to="/drive/storage" replace /></DriveGate>} />
-            <Route path="storage/:kind/:id" element={<DriveGate notFound={notFound}><StorageSettingsRedirect /></DriveGate>} />
+            {/* What this account keeps, Drive's quota included (docs/mocks/drive-settings-to-settings): not found while Drive is off. */}
+            <Route path="storage" element={<DriveGate notFound={notFound}><StorageSettingsPage /></DriveGate>} />
+            <Route path="storage/:kind/:id" element={<DriveGate notFound={notFound}><StorageFilesPage /></DriveGate>} />
             <Route path="profile" element={<ProfilePage />} />
             {/* Old account-settings link, now Profile. Keep the redirect so existing
                 bookmarks/deep links don't 404. */}
@@ -435,8 +435,8 @@ export function App() {
                 </DriveGate>
               }
             />
-            <Route path="drive/storage" element={<DriveGate notFound={notFound}><FlushView><StorageSettingsPage /></FlushView></DriveGate>} />
-            <Route path="drive/storage/:kind/:id" element={<DriveGate notFound={notFound}><FlushView><StorageFilesPage /></FlushView></DriveGate>} />
+            <Route path="drive/storage" element={<DriveGate notFound={notFound}><DriveStorageRedirect /></DriveGate>} />
+            <Route path="drive/storage/:kind/:id" element={<DriveGate notFound={notFound}><DriveStorageRedirect /></DriveGate>} />
             <Route
               path="drive/trash"
               element={

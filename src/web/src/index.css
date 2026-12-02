@@ -33245,7 +33245,7 @@ td > .routing-report-tier + .model-routing-flag {
     border: 1px solid var(--border-subtle);
     border-radius: var(--panel-radius) var(--panel-radius) 0 0;
   }
-  .app-shell .files-page:has(.files-pane:not(.is-over)) .files-tree {
+  .app-shell .files-page:has(.files-pane:not(.is-over)) .files-side {
     background: var(--bg-base);
     border-left: 1px solid var(--border-subtle);
     border-bottom: 1px solid var(--border-subtle);

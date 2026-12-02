@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { RightOutlined } from '@ant-design/icons';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
 import { driveUsageQuery, storageUsageQuery, type DriveUsage, type StorageUsage } from '../../lib/queries';
 import { Badge } from '../../components/ui/Badge';
@@ -40,11 +40,12 @@ function UsageSection({ title, rows }: { title: string; rows: { key: string; nam
 
 /**
  * The Drive's row (docs/mocks/drive-account-quota/02-storage): what it keeps, against its quota where it has one, over a
- * bar blue below 90%, amber with the percent from 90% and red with Full at or past it (the Drive gear's thresholds), then
+ * bar blue below 90%, amber with the percent from 90% and red with Full at or past it (the Drive storage pill's thresholds), then
  * what it is made of and, near or at the limit, what happens and how to make room. Older versions live in Trash, so
  * Trash counts them.
  */
 function DriveBlock({ drive }: { drive: DriveUsage }) {
+  const navigate = useNavigate();
   const limit = drive.quotaBytes;
   const percent = limit !== undefined && limit > 0 ? Math.floor((drive.driveBytes / limit) * 100) : null;
   const level = percent === null ? null : drive.driveBytes >= limit! ? 'red' : percent >= 90 ? 'amber' : 'blue';
@@ -79,21 +80,20 @@ function DriveBlock({ drive }: { drive: DriveUsage }) {
           or ask your administrator for a larger quota.
         </div>
       )}
+      {/* Emptying Trash is how a Drive makes room, so its Trash is a step away (docs/mocks/drive-settings-to-settings ⑥). */}
+      <button type="button" className="storage-drive-trash" onClick={() => navigate('/drive/trash')}>
+        Open Trash <RightOutlined />
+      </button>
     </div>
   );
 }
 
-/** Files → Storage: what this account keeps in Drive, the drive and everything else, each byte once. Read when the page opens. */
+/** Settings → Storage: what this account keeps in Drive, the drive and everything else, each byte once. Read when the page opens. */
 export function StorageSettingsPage() {
   const { data: usage, isError } = useQuery(storageUsageQuery());
   const { data: drive } = useQuery(driveUsageQuery());
-  const navigate = useNavigate();
   return (
     <div className="settings-page">
-      <button type="button" className="settings-back storage-files-back" onClick={() => navigate('/drive')}>
-        <LeftOutlined />
-        <span>Drive</span>
-      </button>
       <SettingsHeader title="Storage" />
       <SettingsCard>
         <SettingsRow
@@ -134,11 +134,11 @@ export function StorageSettingsPage() {
         <>
           <UsageSection
             title="Largest projects"
-            rows={usage.projects.map(({ projectId, title, bytes }) => ({ key: projectId, name: title, size: formatBinarySize(bytes), to: `/drive/storage/projects/${encodeId(projectId)}` }))}
+            rows={usage.projects.map(({ projectId, title, bytes }) => ({ key: projectId, name: title, size: formatBinarySize(bytes), to: `/settings/storage/projects/${encodeId(projectId)}` }))}
           />
           <UsageSection
             title="Largest tasks"
-            rows={usage.tasks.map(({ taskId, title, bytes }) => ({ key: taskId, name: title, size: formatBinarySize(bytes), to: `/drive/storage/tasks/${encodeId(taskId)}` }))}
+            rows={usage.tasks.map(({ taskId, title, bytes }) => ({ key: taskId, name: title, size: formatBinarySize(bytes), to: `/settings/storage/tasks/${encodeId(taskId)}` }))}
           />
           <UsageSection
             title="Added each week"
@@ -146,7 +146,7 @@ export function StorageSettingsPage() {
               key: weekStart,
               name: `Week of ${weekLabel(weekStart)}`,
               size: formatBinarySize(bytes),
-              to: `/drive/storage/weeks/${weekStart}`,
+              to: `/settings/storage/weeks/${weekStart}`,
             }))}
           />
         </>

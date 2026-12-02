@@ -43,7 +43,7 @@ function render(answer?: StorageUsage, drive?: DriveUsage) {
 /** The page's text from its first row on, tags stripped. */
 const card = (html: string) => html.slice(html.indexOf('Stored files')).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
 
-describe('Files → Storage', () => {
+describe('Settings → Storage', () => {
   it('is a page of its own, headed Storage, with each ranking a section of rows', () => {
     const html = render(usage());
     expect(html).toMatch(/<h1[^>]*>Storage<\/h1>/);
@@ -105,7 +105,7 @@ describe('Files → Storage', () => {
   it('shows the drive, then everything else, then their total, with Trash inside the drive', () => {
     const text = render(usage(), { totalBytes: 300 * MB, driveBytes: 200 * MB, trashBytes: 20 * MB, otherBytes: 100 * MB })
       .replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
-    expect(text).toMatch(/\|Drive\|200 MiB\|Files 180 MiB · Trash 20 MiB, older versions included\|Everything else\|.*\|100 MiB\|Total\|300 MiB\|/);
+    expect(text).toMatch(/\|Drive\|200 MiB\|Files 180 MiB · Trash 20 MiB, older versions included\|Open Trash ?\|Everything else\|.*\|100 MiB\|Total\|300 MiB\|/);
   });
 
   it('shows the S3 quota warning from 80% and the drive storage full message from 100%', () => {
