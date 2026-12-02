@@ -205,7 +205,7 @@ struct DriveEntryRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 12) {
-                DriveEntryIcon(entry: entry)
+                DriveEntryIcon(entry: entry, model: model)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(entry.name).lineLimit(1).truncationMode(.middle).foregroundStyle(.primary)
@@ -254,17 +254,31 @@ enum DriveWriterText {
     }
 }
 
-/// A row's icon: a blue folder, a picture's own thumbnail-coloured tile, or the file kind's symbol.
+/// A row's icon: a blue folder, a picture's own thumbnail once it is read (given the `model` to read it with), or the
+/// file kind's symbol.
 struct DriveEntryIcon: View {
     let entry: DriveEntry
     var size: CGFloat = 30
+    var model: DriveModel?
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
-        Image(systemName: DriveLogic.systemImage(entry))
-            .font(.orbitGlyph)
-            .imageScale(.large)
-            .foregroundStyle(entry.isFolder ? Color.accentColor : .secondary)
-            .frame(width: size, height: size)
+        if let image = model?.thumbnail(for: entry) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        } else {
+            Image(systemName: DriveLogic.systemImage(entry))
+                .font(.orbitGlyph)
+                .imageScale(.large)
+                .foregroundStyle(entry.isFolder ? Color.accentColor : .secondary)
+                .frame(width: size, height: size)
+                .task(id: "\(entry.id):\(entry.currentVersionId ?? "")") {
+                    await model?.loadThumbnail(entry, pixels: Int((size * scale).rounded(.up)))
+                }
+        }
     }
 }
 
@@ -1166,7 +1180,7 @@ struct DrivePhoneShareSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
-                    DriveEntryIcon(entry: entry, size: 36)
+                    DriveEntryIcon(entry: entry, size: 36, model: model)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.name).font(.headline)
                         Text(DriveLogic.formatSize(entry.sizeBytes)).font(.orbitListSubtitle).foregroundStyle(.secondary)
@@ -1693,7 +1707,7 @@ struct DrivePickerSheet: View {
                 }
             } label: {
                 HStack(spacing: 12) {
-                    DriveEntryIcon(entry: entry)
+                    DriveEntryIcon(entry: entry, model: model)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.name).foregroundStyle(.primary).lineLimit(1).truncationMode(.middle)
                         if entry.isFile {

@@ -4,6 +4,7 @@ import OrbitKit
 #if os(macOS)
 import AppKit
 #elseif os(iOS)
+import ImageIO
 import UIKit
 #endif
 
@@ -332,6 +333,33 @@ final class DriveModel {
             previews[key] = .failed
         }
     }
+
+    #if os(iOS)
+    /// Rows' picture thumbnails, by `<entry id>:<version id>` (board frame 3).
+    private(set) var thumbnails: [String: UIImage] = [:]
+    /// The thumbnails read or being read, so a row scrolled back into view does not read its picture again.
+    private var thumbnailsAsked: Set<String> = []
+
+    func thumbnail(for entry: DriveEntry) -> UIImage? { thumbnails[previewKey(entry)] }
+
+    /// Reads a picture small enough to thumbnail and keeps it at `pixels` on its longer side; a failed read keeps
+    /// the row's icon.
+    func loadThumbnail(_ entry: DriveEntry, pixels: Int) async {
+        let key = previewKey(entry)
+        guard DriveLogic.thumbnailed(entry), thumbnailsAsked.insert(key).inserted else { return }
+        guard let data = try? await api.driveContent(entry.id) else { return }
+        let image = await Task.detached(priority: .utility) { () -> UIImage? in
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true,
+                      kCGImageSourceThumbnailMaxPixelSize: pixels,
+                  ] as CFDictionary) else { return nil }
+            return UIImage(cgImage: cg)
+        }.value
+        if let image { thumbnails[key] = image }
+    }
+    #endif
 
     /// The file's replaced versions, newest first.
     func earlierVersions(of entry: DriveEntry) -> [DriveVersion] {

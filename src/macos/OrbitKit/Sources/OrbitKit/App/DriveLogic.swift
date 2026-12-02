@@ -203,6 +203,13 @@ public enum DriveLogic {
     public static let textPreviewBytes = 1024 * 1024
     /// A picture or PDF preview is read whole up to this size; a bigger one is downloaded rather than drawn.
     public static let picturePreviewBytes = 30 * 1024 * 1024
+    /// A row draws a picture's own thumbnail up to this size, as Android does; a bigger one keeps its icon.
+    public static let thumbnailBytes = 6 * 1024 * 1024
+
+    /// Whether a row draws the file's own thumbnail instead of its icon (board frame 3).
+    public static func thumbnailed(_ entry: DriveEntry) -> Bool {
+        entry.isFile && pictures.contains(ext(entry.name)) && entry.sizeBytes <= thumbnailBytes
+    }
 
     private static func ext(_ name: String) -> String {
         guard let dot = name.lastIndex(of: "."), dot > name.startIndex else { return "" }
