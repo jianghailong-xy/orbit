@@ -104,8 +104,8 @@ const (
 )
 
 // The pinned build has a tarball for darwin/arm64 — the one P0b measured, from its own download path — and one
-// for Intel Macs, beside Linux x64's. A platform nobody measured is refused with CURSOR_PLATFORM_UNSUPPORTED,
-// naming the three that were, and so is a runner standing on one.
+// for Intel Macs, beside Linux x64's and Linux arm64's. A platform nobody measured is refused with
+// CURSOR_PLATFORM_UNSUPPORTED, naming the four that were, and so is a runner standing on one.
 func TestCursorPinnedBuildPerPlatform(t *testing.T) {
 	if cursorSupportedVersion != "2026.10.14-941492e" {
 		t.Fatalf("the pinned version is %s", cursorSupportedVersion)
@@ -115,6 +115,7 @@ func TestCursorPinnedBuildPerPlatform(t *testing.T) {
 		size                     int64
 	}{
 		{"darwin", "arm64", "darwin/arm64", "c6d9e2eaa1b1e24221517e0b4206b1f1593792e6f0d8a52e9b507bbe7ab0cc77", 178006204},
+		{"linux", "arm64", "linux/arm64", "cbba40d90d7f699874e133a5c15bf3854cee006565bd3bb00a6c79b49d62b0d0", 181758368},
 		{"darwin", "amd64", "darwin/x64", "10fbd5d213ab7edfc7377dd00d32e856d8a99c2ec42c3b4d265338c9e533f723", 185427841},
 		{"linux", "amd64", "linux/x64", "6f6bf39dd2df29dcd38643cdfab0155ce71699953889f732deec123f6562bb2d", 183861376},
 	} {
@@ -131,15 +132,15 @@ func TestCursorPinnedBuildPerPlatform(t *testing.T) {
 			t.Fatalf("a %s/%s runner: %v", c.goos, c.arch, err)
 		}
 	}
-	if len(cursorArtifacts) != 3 {
-		t.Fatalf("the pinned build has tarballs for %d platforms, want darwin/amd64, darwin/arm64 and linux/amd64 alone", len(cursorArtifacts))
+	if len(cursorArtifacts) != 4 {
+		t.Fatalf("the pinned build has tarballs for %d platforms, want darwin/amd64, darwin/arm64, linux/amd64 and linux/arm64 alone", len(cursorArtifacts))
 	}
-	for _, platform := range []string{"linux/arm64", "windows/amd64", "freebsd/amd64"} {
+	for _, platform := range []string{"windows/amd64", "windows/arm64", "freebsd/amd64"} {
 		goos, arch, _ := strings.Cut(platform, "/")
 		_, err := cursorArtifactFor(goos, arch)
 		if err == nil || !strings.HasPrefix(err.Error(), "CURSOR_PLATFORM_UNSUPPORTED:") ||
-			!strings.Contains(err.Error(), "only on darwin/amd64, darwin/arm64, linux/amd64 runners") || !strings.HasSuffix(err.Error(), "this runner is "+platform) {
-			t.Fatalf("%s: %v, want CURSOR_PLATFORM_UNSUPPORTED naming the three measured platforms", platform, err)
+			!strings.Contains(err.Error(), "only on darwin/amd64, darwin/arm64, linux/amd64, linux/arm64 runners") || !strings.HasSuffix(err.Error(), "this runner is "+platform) {
+			t.Fatalf("%s: %v, want CURSOR_PLATFORM_UNSUPPORTED naming the four measured platforms", platform, err)
 		}
 		useCursorPlatform(t, goos, arch)
 		if err := cursorPlatformError(); err == nil || !strings.HasPrefix(err.Error(), "CURSOR_PLATFORM_UNSUPPORTED:") {

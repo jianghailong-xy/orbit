@@ -1899,20 +1899,6 @@ struct DriveStoragePage: View {
                 } footer: {
                     Text(DriveLogic.storageFoot)
                 }
-                if !storage.projects.isEmpty {
-                    Section(DriveLogic.largestProjects) {
-                        ForEach(storage.projects) { project in
-                            rankRow(project.title, bytes: project.bytes) { app.openProjectSessions(project.id, inColumn: false) }
-                        }
-                    }
-                }
-                if !storage.tasks.isEmpty {
-                    Section(DriveLogic.largestTasks) {
-                        ForEach(storage.tasks) { task in
-                            rankRow(task.title, bytes: task.bytes) { app.route(to: .task(task.id)) }
-                        }
-                    }
-                }
                 if !storage.weeks.isEmpty {
                     Section(DriveLogic.addedEachWeek) {
                         ForEach(storage.weeks.reversed()) { week in

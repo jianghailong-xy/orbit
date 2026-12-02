@@ -25,7 +25,6 @@ import io.orbitd.android.core.drive.DriveLogic
 import io.orbitd.android.core.drive.DriveTrashGroup
 import io.orbitd.android.core.drive.DriveUsage
 import io.orbitd.android.core.drive.StorageUsage
-import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.wiki.PageBar
@@ -137,7 +136,7 @@ private fun TrashRow(store: DriveStore, entry: DriveEntry, line: AnnotatedString
  * account keeps besides — with the largest projects and tasks and what each week added. Android had no Settings → Storage; this is it.
  */
 @Composable
-internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (OrbitRoute) -> Unit) {
+internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute) {
     var usage by remember { mutableStateOf<DriveUsage?>(null) }
     var other by remember { mutableStateOf<StorageUsage?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -182,18 +181,6 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (Orbit
         if (rest != null) {
             item { SectionHeading(DriveLogic.OTHER_STORAGE) }
             item { StorageRow(DriveLogic.EVERYTHING_ELSE, DriveLogic.storedValue(rest), DriveLogic.everythingElseNote(shown)) }
-            if (rest.projects.isNotEmpty()) {
-                item { SectionHeading(DriveLogic.LARGEST_PROJECTS) }
-                items(rest.projects.take(5), key = { "p:${it.projectId}" }) { p ->
-                    StorageRow(p.title, DriveLogic.storageSize(p.bytes) + " ›") { open(OrbitRoute(Destination.PROJECT, ObjectId.canonical(p.projectId) ?: p.projectId)) }
-                }
-            }
-            if (rest.tasks.isNotEmpty()) {
-                item { SectionHeading(DriveLogic.LARGEST_TASKS) }
-                items(rest.tasks.take(5), key = { "t:${it.taskId}" }) { t ->
-                    StorageRow(t.title, DriveLogic.storageSize(t.bytes) + " ›") { open(OrbitRoute(Destination.TASK, ObjectId.canonical(t.taskId) ?: t.taskId)) }
-                }
-            }
             val weeks = rest.weeks.filter { it.bytes > 0 }
             if (weeks.isNotEmpty()) {
                 item { SectionHeading(DriveLogic.ADDED_EACH_WEEK) }
