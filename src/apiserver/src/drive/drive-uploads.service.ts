@@ -3,6 +3,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { DRIVE_CHUNK_MAX, DriveChunksService } from './drive-chunks.service';
 import { DriveQuotaService } from './drive-quota.service';
+import { flagDriveUsage } from './drive-usage-sql';
 import { assertDriveName, DriveService, OWNER_WRITER } from './drive.service';
 
 export const DRIVE_UPLOAD_INCOMPLETE = 'DRIVE_UPLOAD_INCOMPLETE';
@@ -158,6 +159,7 @@ export class DriveUploadsService {
   async abandon(ownerId: string, id: string): Promise<{ deleted: true }> {
     await this.find(ownerId, id);
     await this.prisma.driveStaging.deleteMany({ where: { id, ownerId, source: 'OWNER_UPLOAD' } });
+    await flagDriveUsage(this.prisma, [ownerId]);
     return { deleted: true };
   }
 

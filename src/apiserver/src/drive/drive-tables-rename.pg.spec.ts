@@ -42,8 +42,15 @@ const MIGRATION_1592 = migration('1592_drive_tables');
 const BASES = ['staging', 'staging_chunk', 'version_chunk', 'trash_group', 'entry', 'version', 'commit',
   'removed_entry', 'change', 'mount_credential'];
 const ALL = [...BASES, 'sync'];
-/** Names a migration after 1592 added to these tables, which 1592 itself cannot leave: 1781's index on drive_version. */
-const ADDED_AFTER_1592 = ['index drive_version.drive_version_owner_created_idx'];
+/**
+ * Names a migration after 1592 added to these tables, which 1592 itself cannot leave: 1781's index on drive_version, and
+ * the (owner_id, sha256) indexes 2090 and 2100 build on the two chunk tables for Drive usage's reads.
+ */
+const ADDED_AFTER_1592 = [
+  'index drive_version.drive_version_owner_created_idx',
+  'index drive_version_chunk.drive_version_chunk_owner_sha256_idx',
+  'index drive_staging_chunk.drive_staging_chunk_owner_sha256_idx',
+];
 type Prefix = 'drive_' | 'document_';
 
 /** Every name a schema's drive or document tables carry: the tables, their constraints, indexes and owned sequences. */

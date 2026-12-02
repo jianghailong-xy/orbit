@@ -113,6 +113,18 @@ final class ExternalLinkTests: XCTestCase {
         XCTAssertTrue(cards.contains("ExternalLink.mayLeaveTheApp(url) ? .systemAction : .discarded"))
     }
 
+    /// A conversation's link on a phone is answered by the transcript's own text view, which hands the system
+    /// whatever the app's link door does not claim first — and the system sends an orbitd.io link to Safari, since
+    /// iOS never gives an app its own universal link back. An `/enroll?code=…` link is no object card
+    /// (`orbitRef`), so the door has to be asked about it by name, or it leaves for the browser's /enroll page.
+    func testTheTranscriptKeepsAnEnrollLinkInTheApp() throws {
+        let text = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SelectableText.swift")
+        XCTAssertTrue(text.contains("if app?.orbitRef(for: url) != nil || app?.enrollLinkCode(in: url) != nil {"))
+        let cards = try source("src/macos/OrbitApp/Sources/OrbitApp/OrbitLinkCards.swift")
+        XCTAssertTrue(cards.contains("guard let code = enrollLinkCode(in: url) else { return false }"))
+        XCTAssertTrue(cards.contains("if openEnrollLink(url) { return true }"))
+    }
+
     func testBothShellsAskAfterTheAppsOwnLinks() throws {
         for path in Self.shells {
             XCTAssertTrue(try source(path).contains("model.openOrbitLink(url) ? .handled : .leaving(url)"), path)

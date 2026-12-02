@@ -167,8 +167,6 @@ extension DriveLogic {
     public static let storedFiles = "Stored files"
     public static let storageFoot = "Each file counts once, however many sessions use it. These are kept under their own rules " +
         "and are not in the drive."
-    public static let largestProjects = "Largest projects"
-    public static let largestTasks = "Largest tasks"
     public static let addedEachWeek = "Added each week"
 
     // MARK: uploads (frames 8, 16-18)

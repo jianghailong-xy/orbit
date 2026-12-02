@@ -235,6 +235,14 @@ final class ConsoleRegistry {
         for (id, model) in models { persist(id, model) }
     }
 
+    /// The iOS app went to the background or came back: every console holds its transcript publishes
+    /// while it is away (`ConsoleModel.holdsPublishes`), and a console made meanwhile starts holding.
+    func setInBackground(_ away: Bool) {
+        inBackground = away
+        for model in models.values { model.holdsPublishes = away }
+    }
+    @ObservationIgnored private var inBackground = false
+
     /// Nudge every cached console to reconnect its live stream now — called when the app returns to
     /// the foreground, where a socket suspended in the background can be dead but not yet erroring.
     /// Only the focused console has a running stream loop; for the rest this sets a flag that's
@@ -307,6 +315,7 @@ final class ConsoleRegistry {
         wireAccountDefaults(model)
         model.managedRunner = managedRunner
         model.onRunnersRead = { [weak self] rows in self?.onRunnersRead(rows) }
+        model.holdsPublishes = inBackground
         seedSessionContext(model)
         if let record = pendingRecords.removeValue(forKey: sessionID) { model.openRecord(record) }
         return model

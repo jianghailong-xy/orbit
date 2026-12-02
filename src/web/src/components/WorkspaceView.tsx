@@ -584,6 +584,8 @@ import { Image } from './ui/Image';
 import { Menu, type MenuItem } from './ui/Menu';
 import {
   SessionListRow,
+  setTitleDragImage,
+  useRowKeyFocus,
   type SessionRowController,
   type SessionRowPress,
   type SessionRowSwipe,
@@ -1179,8 +1181,9 @@ const PICKED_COPY = {
     action === 'complete' ? `Complete ${n}`
       : action === 'delete' ? `Move ${n} to Trash` : action === 'restore' ? `Move ${n} to Open` : `Delete ${n} Permanently…`,
   clear: 'Clear selection',
+  filed: (n: number, folder: string | null) =>
+    `${n === 1 ? '1 session' : `${n} sessions`} ${folder ? `moved to “${folder}”` : 'moved out of their folders'}`,
   selectAll: 'Select all',
-  selectRow: (title: string) => `Select ${title}`,
   purgeTitle: (n: number) => `Delete ${n === 1 ? '1 session' : `${n} sessions`} permanently?`,
   purgeBody: (n: number) =>
     `${n === 1 ? 'This session and its' : `These ${n} sessions and their`} full transcripts will be permanently deleted. This cannot be undone.`,
@@ -1971,12 +1974,15 @@ function SessionProjectOrphanRow({
   menuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
 }) {
+  const keyFocus = useRowKeyFocus();
   return (
     <div
-      className={`session-row session-project-row${menuOpen ? ' menu-open' : ''}`}
+      className={`session-row session-project-row${menuOpen ? ' menu-open' : ''}${keyFocus.className}`}
       data-project-id={project.projectId}
       role="button"
       tabIndex={0}
+      onFocus={keyFocus.onFocus}
+      onBlur={keyFocus.onBlur}
       onClick={onOpen}
       onContextMenu={(e) => { e.preventDefault(); onMenuOpenChange(true); }}
       onKeyDown={(e) => {
@@ -2242,19 +2248,6 @@ const SessionEntryRow = memo(function SessionEntryRow({
     >
       <span className="session-icon">
         <StatusIcon session={actionSession} watching={watching?.word} machine={machine} />
-        {/* Gmail's row checkbox (docs/mocks/session-pick-checkbox): in the icon's place on hover, on the
-            focused row, and on every row while any is picked. A click on it picks, as ⌘-click does;
-            Shift with it picks the run. It never opens the row. */}
-        {!page && !rows.touch && (
-          <span className="session-pick-box" onClick={(e) => e.stopPropagation()}>
-            <Checkbox
-              checked={picked > 0}
-              tabIndex={-1}
-              aria-label={PICKED_COPY.selectRow(s.title || 'Untitled session')}
-              onCheckedChange={(_, event) => actions.current.pick(s.id, (event as MouseEvent).shiftKey === true)}
-            />
-          </span>
-        )}
       </span>
       <div className="session-main">
         {renaming ? (
@@ -2321,6 +2314,7 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
   pressAt,
   swipeAt,
   dragging,
+  picked,
   rows,
   actions,
 }: {
@@ -2333,6 +2327,8 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
   pressAt: SessionRowPress | null;
   swipeAt: SessionRowSwipeState | null;
   dragging: boolean;
+  /** How many rows are picked when its coordinator is one of them, else 0. */
+  picked: number;
   rows: SessionRowController;
   actions: RefObject<SessionListActions>;
 }) {
@@ -2341,7 +2337,19 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
   const runStateAction = (): void => {
     if (stateAction) actions.current.projectState(s, stateAction);
   };
-  const projectMenu = (close: () => void): MenuItem[] => [
+  // Picked with other rows, the project's row acts on its coordinator with them (as a session row's menu does).
+  const pickedMenu = (close: () => void): MenuItem[] => {
+    const item = (action: PickedAction, icon: ReactNode): MenuItem => ({
+      key: `picked-${action}`, icon, danger: action === 'delete' || action === 'purge',
+      label: PICKED_COPY.menu(action, picked),
+      onSelect: () => { close(); actions.current.picked(action); },
+    });
+    return view === 'trash'
+      ? [item('restore', <UndoOutlined />), { key: 'divider', type: 'separator' }, item('purge', <DeleteOutlined />)]
+      : [item(view === 'completed' ? 'restore' : 'complete', view === 'completed' ? <UndoOutlined /> : <CheckOutlined />),
+          { key: 'divider', type: 'separator' }, item('delete', <DeleteOutlined />)];
+  };
+  const projectMenu = (close: () => void): MenuItem[] => picked > 1 ? pickedMenu(close) : [
     // A finished project's row can leave Open: Complete moves its coordinator and
     // the members still open to Completed (§4.3; board 2026-11-07, part ④).
     ...(view === 'open' && (s.status === 'DONE' || s.status === 'CANCELLED') ? [
@@ -2424,7 +2432,12 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
       pressAt={pressAt}
       swipeAt={swipeAt}
       dragging={dragging}
-      onOpen={() => actions.current.openProjectRow(s, coordinator.id)}
+      picked={picked > 0}
+      onPick={page || rows.touch ? undefined : (range) => actions.current.pick(coordinator.id, range)}
+      onOpen={() => {
+        if (!page) actions.current.unpick(coordinator.id);
+        actions.current.openProjectRow(s, coordinator.id);
+      }}
     >
       <SessionProjectRowContent project={s} />
     </SessionListRow>
@@ -4951,7 +4964,9 @@ export function WorkspaceView({
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const pickAnchor = useRef<string | null>(null);
   const pickableIds = useMemo(
-    () => listProjectId ? [] : sections.flatMap((sec) => sec.sessions.flatMap((e) => (e.kind === 'project' ? [] : [e.id]))),
+    () => listProjectId ? [] : sections.flatMap((sec) => sec.sessions.flatMap((e) => (
+      // A project's row picks its coordinator, the session behind it; one with none has nothing to pick.
+      e.kind === 'project' ? (e.coordinator ? [e.coordinator.id] : []) : [e.id]))),
     [sections, listProjectId],
   );
   const pickedIds = useMemo(() => pickableIds.filter((id) => picked.has(id)), [pickableIds, picked]);
@@ -10688,7 +10703,8 @@ export function WorkspaceView({
   const dropTargetsShown = !listProjectId && !onScheduledRuns && !!scopeWorkspaceId &&
     (!!openFolder || (folderListing?.folders.length ?? 0) > 0);
   const { fileInFolder } = useSessionFolderFiling();
-  const [draggedSession, setDraggedSession] = useState<DraggedSession | null>(null);
+  // A picked row carries the rows picked with it that may be filed too (sessionRowDraggable's rule).
+  const [draggedSession, setDraggedSession] = useState<(DraggedSession & { with?: DraggedSession[] }) | null>(null);
   // The target under the pointer that would take the drop: a folder's id, or null for No Folder.
   const [dropHover, setDropHover] = useState<string | null | undefined>(undefined);
   const knownFolderIds = useMemo(() => new Set(workspaceFolders.map((f) => f.id)), [workspaceFolders]);
@@ -10700,8 +10716,15 @@ export function WorkspaceView({
     e.dataTransfer.effectAllowed = 'move';
     setSwipeOpen(null);
     setMenuOpenId(null);
-    setDraggedSession({ id: s.id, title: s.title, workspaceId, folderId: s.folderId ?? null,
-      projectId: s.projectMembership?.projectId });
+    const dragged = (row: any): DraggedSession => ({ id: row.id, title: row.title,
+      workspaceId: row.workspaceId ?? row.workspace?.id ?? workspaceId, folderId: row.folderId ?? null,
+      projectId: row.projectMembership?.projectId });
+    // Dragged from among the picked rows, the drag takes them all (Finder's and Gmail's way).
+    const group = pickedSet.has(s.id) && pickedIds.length > 1
+      ? pickedRows().filter((row) => sessionMovable(row) || !!row.projectMark).map(dragged)
+      : [];
+    if (group.length > 1) setTitleDragImage(e.dataTransfer, PICKED_COPY.sessions(group.length));
+    setDraggedSession({ ...dragged(s), ...(group.length > 1 ? { with: group } : {}) });
   };
   const endSessionDrag = (): void => {
     setDraggedSession(null);
@@ -10711,9 +10734,12 @@ export function WorkspaceView({
   // would move (not its own folder, not another workspace's), and only that one lights up.
   const folderDropProps = (folder: SessionFolder | null) => {
     const folderId = folder?.id ?? null;
+    // The rows a drop here would file: each of the dragged ones not already in it.
+    const moving = (): DraggedSession[] => !draggedSession || !scopeWorkspaceId ? []
+      : (draggedSession.with ?? [draggedSession]).filter((d) =>
+        folderDropVerdict(d, { workspaceId: scopeWorkspaceId, folderId }, knownFolderIds) === 'move');
     const takes = (e: ReactDragEvent): boolean =>
-      !!draggedSession && !!scopeWorkspaceId && dragCarriesSession(e.dataTransfer?.types) &&
-      folderDropVerdict(draggedSession, { workspaceId: scopeWorkspaceId, folderId }, knownFolderIds) === 'move';
+      dragCarriesSession(e.dataTransfer?.types) && moving().length > 0;
     return {
       onDragEnter: (e: ReactDragEvent) => {
         if (!takes(e)) return;
@@ -10733,10 +10759,19 @@ export function WorkspaceView({
       onDrop: (e: ReactDragEvent) => {
         const dragged = draggedSession;
         if (!dragged || !takes(e)) return;
+        const files = moving();
         e.preventDefault();
         endSessionDrag();
-        const origin = workspaceFolders.find((f) => f.id === dragged.folderId) ?? null;
-        void fileInFolder(dragged, folder, origin);
+        if (files.length === 1) {
+          const origin = workspaceFolders.find((f) => f.id === files[0].folderId) ?? null;
+          void fileInFolder(files[0], folder, origin);
+          return;
+        }
+        clearPicked();
+        void Promise.all(files.map((d) => fileInFolder(d, folder, null, true))).then((done) => {
+          const n = done.filter(Boolean).length;
+          if (n) message.success(PICKED_COPY.filed(n, folder?.name ?? null));
+        });
       },
     };
   };
@@ -12133,6 +12168,7 @@ export function WorkspaceView({
           pressAt={pressMenu?.id === s.id ? pressMenu : null}
           swipeAt={swipeStates.get(s.id) ?? null}
           dragging={!!s.coordinator && draggedSession?.id === s.coordinator.id}
+          picked={!pageProjectId && !!s.coordinator && pickedSet.has(s.coordinator.id) ? pickedIds.length : 0}
           rows={rowController}
           actions={listActions}
         />
@@ -14142,6 +14178,9 @@ export interface SessionComposerProps {
   /** The prompt optimizer's ✦ Optimize (docs/prompt-optimizer-design.md): where the draft's context
    *  comes from. Absent, the composer offers no optimizer. */
   promptOptimizer?: PromptOptimizerTarget;
+  /** Drive's chat panel (board drive-chat 03 ②, owner Q2 A): `+` and Send only. The mode, the model, the account and
+   *  the gauges are not drawn (the account's defaults apply), and the translation tag only while the translator fails. */
+  bare?: boolean;
 }
 
 /** The title a link preview answers with, or null when the object cannot be shown. */
@@ -14226,6 +14265,7 @@ export function SessionComposer({
   defaultSendIntent,
   contextActions,
   promptOptimizer,
+  bare = false,
 }: SessionComposerProps) {
   const capsule: ModeCapsule = shownCapsule ?? {
     mode: MODE_TO_PERMISSION[shownMode] ?? shownMode,
@@ -14252,7 +14292,7 @@ export function SessionComposer({
         : translationTag(translationLanguageOf(me.data), agentLanguageOf(me.data)))
     : null;
   const showsTranslationTag = translationTagText !== null && text === ''
-    && (!offeredSuggestion || translationUnavailable);
+    && (!offeredSuggestion || translationUnavailable) && (!bare || translationUnavailable);
   const translationTagRef = useRef<HTMLButtonElement>(null);
   const [translationTagWidth, setTranslationTagWidth] = useState(0);
   useLayoutEffect(() => {
@@ -15286,6 +15326,7 @@ export function SessionComposer({
         {/* Mode: the mode the engine actually runs in, as the server recorded it, and the gap from the
             intent the menu's check stays on (docs/mocks/permission-mode-actual, A1 and C1). The reason
             for a gap is said on hover and at the head of the menu. */}
+        {!bare && (
         <Tooltip content={capsule.reason ? `${capsule.reason.lead} ${capsule.reason.rest}` : null} popupClassName="composer-mode-tip">
         <span className="composer-pill">
           <Select
@@ -15339,11 +15380,13 @@ export function SessionComposer({
           />
         </span>
         </Tooltip>
+        )}
         <span className="composer-pill-spacer" />
         {/* Provider, model, effort and — on a model with a fast lane — speed are one control, the
             way a reference composer writes "model · effort" as one button: the model in the
             label's colour, the effort after it in the secondary one. The menu behind it
             (`modelMenuItems`) keeps each field's own rules. */}
+          {!bare && (
           <span className="composer-pill composer-model-pill">
             <Menu
               side="top"
@@ -15391,14 +15434,15 @@ export function SessionComposer({
               }
             />
           </span>
-        {shownPool && shownPoolAccount && (
+          )}
+        {!bare && shownPool && shownPoolAccount && (
           <Tooltip content={poolAccountHelp(shownPool, shownPoolAccount)}>
             <span className="composer-pill composer-account" data-pool-account={shownPoolAccount.member.id}>
               <span className="composer-account-name">{shownPoolAccount.member.label}</span>
             </span>
           </Tooltip>
         )}
-        {shownPlanUsage && (
+        {!bare && shownPlanUsage && (
           <PlanUsageIndicator
             usage={shownPlanUsage}
             // The pill's number is the quota the model the control names spends, not another model's.
@@ -15409,7 +15453,7 @@ export function SessionComposer({
         )}
         {/* Context stays visible even before the first turn reports tokens — a New Session reads
             "—". Rightmost pill, to the right of plan usage. */}
-        {!(shownEngine === AgentProvider.OPENCODE && shownModel === '') && (
+        {!bare && !(shownEngine === AgentProvider.OPENCODE && shownModel === '') && (
           <ContextWindowIndicator
             tokens={contextTokens}
             reportedWindow={reportedContextWindow}

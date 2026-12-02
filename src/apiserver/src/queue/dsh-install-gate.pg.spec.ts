@@ -39,7 +39,7 @@ const ENGINES = {
     installationError: "DSH_NOT_INSTALLED: DeepSeek Harness 0.2.0-rc.2 is not installed in Orbit's version directory: stat engines/dsh/0.2.0-rc.2: no such file or directory" }],
   installed: [{ engine: 'dsh', installed: true, version: '0.2.0-rc.2', auth: 'unknown', dsh: { ...health, versionCompatible: true } }],
   windows: [{ engine: 'dsh', installed: false, auth: 'unknown',
-    installationError: 'DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness 0.2.0-rc.2 is supported only on Linux x64 and macOS; this runner is windows/amd64' }],
+    installationError: 'DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness 0.2.0-rc.2 is supported only on Linux (x64, arm64) and macOS; this runner is windows/amd64' }],
   otherVersion: [{ engine: 'dsh', installed: true, version: '0.2.0-rc.1', auth: 'unknown',
     installationError: 'DSH_VERSION_INCOMPATIBLE: DeepSeek Harness version incompatible: supported version is exactly 0.2.0-rc.2', dsh: { ...health, versionCompatible: false } }],
 };
