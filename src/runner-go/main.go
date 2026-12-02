@@ -395,6 +395,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == sessionScopeCommand {
 		os.Exit(runSessionScope(os.Args[2:]))
 	}
+	// A background job's keeper on Windows (background_job_keeper_windows.go), as early and for the same reason.
+	if len(os.Args) > 1 && os.Args[1] == bgJobKeeperCommand {
+		os.Exit(runBgJobKeeper(os.Args[2:]))
+	}
 	// The browser tool's stdio proxy (browser_mcp.go), a child of the engine like `orbit mcp`.
 	if len(os.Args) > 1 && os.Args[1] == browserMCPCommand {
 		cmdBrowserMCP()
