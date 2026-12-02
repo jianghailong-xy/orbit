@@ -114,7 +114,7 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
         <div class="tile" style="background:transparent;border:1px solid #48484a"><span class="fi" style="width:30px;height:22px">IPS</span><span class="nm">Orbit-2026-12-02-005326.ips · 26 KB</span></div></div>
       <div class="search ring r" style="margin-top:16px;position:relative"><span class="pin r" style="right:-12px;top:-12px">2</span>⌕ Search sessions</div>
       <div class="card ring r" style="position:relative"><span class="pin r" style="right:-12px;top:-12px">3</span>
-        <div class="row">New session<span class="r blue">orbit-ws01 ⌃⌄ <b>✓</b></span></div></div>
+        <div class="row">New session<span class="r blue">orbit-ws01 <svg width="9" height="14" viewBox="0 0 9 14" style="vertical-align:-2px"><path d="M1.5 5 4.5 2 7.5 5M1.5 9 4.5 12 7.5 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> <b>✓</b></span></div></div>
       <div class="lbl">Recent</div>
       <div class="card">
         <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, socke…</div><div class="sub">orbit-ws01 · 40m ago</div></div></div>
@@ -247,7 +247,7 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
         <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
       </div>
       <div class="card ring" style="position:relative;margin-top:14px"><span class="pin" style="right:-12px;top:-12px">4</span>
-        <div class="row"><span class="ic ex">▣</span>Workspace<span class="r" style="color:#fff"><span class="odot"></span>orbit-ws01 <span class="chev">⌃⌄</span></span></div>
+        <div class="row"><span class="ic ex">▣</span>Workspace<span class="r"><span class="odot"></span>orbit-ws01 <span class="chev">›</span></span></div>
       </div>
       <div class="lbl">In orbit-ws01</div>
       <div class="card ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">5</span>
@@ -340,7 +340,7 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
 <span class="b-n">1</span><b>The Orbit icon</b> opens A: choose a workspace, then start a session there or add to one of its sessions.<br>
 <span class="b-n">2</span><b>Session suggestions in iOS's row.</b> The app donates an <code>INSendMessageIntent</code> (conversation id = session id, name = title) when <i>you</i> send a message in a session, and deletes it when the session ends. The extension declares <code>IntentsSupported</code> and reads <code>extensionContext.intent</code> to open as B. Agent-only sessions are never donated, so they can't crowd the row.<br>
 <span class="b-n">3</span>Only what was shared, as tiles. <b>No message box</b> on any share screen: you type in Orbit's composer, which opens right after with the files attached and model and mode at hand.<br>
-<span class="b-n">4</span><b>Workspace first, as one row.</b> It shows the current choice with its online dot. It starts as the workspace you're using in Orbit and opens C. It works the same with 2 or 20 workspaces, and the choice is always visible. With one workspace the row is plain text, no chevrons. The app's snapshot gains each workspace's online state and last-used time.<br>
+<span class="b-n">4</span><b>Workspace first, as one row.</b> It shows the current choice with its online dot. It starts as the workspace you're using in Orbit and opens C. It works the same with 2 or 20 workspaces, and the choice is always visible. It ends in <b>›</b> because it opens a page (C), like "All sessions". Up-down chevrons would mean a menu that opens in place. With one workspace the row has no ›. The app's snapshot gains each workspace's online state and last-used time.<br>
 <span class="b-n">5</span><b>Then the action, in that workspace.</b> New session is the first row (an action, not a selection). Then up to three of the workspace's open sessions, the ones you sent in first (by your last send, the Telegram lesson), then the most recently active. Then "All sessions in …" opens D. Every row goes straight to Orbit.<br>
 <span class="b-n">6</span>The destination is shown as an identity card, like a contact in Messages, so you can see where things are going before you tap.<br>
 <span class="b-n">7</span>A wrong suggestion costs one tap. Every button then does the same hand-off as today: write the inbox entry, open Orbit on the staged composer, and send nothing.
