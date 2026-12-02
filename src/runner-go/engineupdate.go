@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"regexp"
@@ -617,7 +616,7 @@ func updateEngine(ctx context.Context, spec engineSpec, servicePath string, prox
 	}
 	cmdCtx, cancel := context.WithTimeout(ctx, engineUpdateTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(cmdCtx, "sh", "-c", cmdStr)
+	cmd := installerCommand(cmdCtx, cmdStr)
 	env := append(os.Environ(), "PATH="+servicePath)
 	for _, v := range proxyVars {
 		env = append(env, v.K+"="+v.V)

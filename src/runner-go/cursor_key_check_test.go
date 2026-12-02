@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -146,7 +145,7 @@ func TestCursorKeyCheckAnswersByTheDeadline(t *testing.T) {
 			held := callsWith(r.calls(t), c.held)
 			asked := len(held) > before
 			if asked && c.mode == "slow" {
-				if p := held[len(held)-1].PID; syscall.Kill(p, 0) != nil {
+				if p := held[len(held)-1].PID; testKill(p, 0) != nil {
 					t.Fatalf("%s: answered once the version probe (pid %d) had ended, not by the deadline", c.name, p)
 				}
 			}

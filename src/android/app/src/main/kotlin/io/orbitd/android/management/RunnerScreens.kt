@@ -1913,6 +1913,8 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, enrollCo
                                 shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(choice) }
                         }
                     }
+                    if (platform == "Windows") Text(RunnerCopy.WINDOWS_NOTE, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp).testTag("windows-note"))
                     Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1E)).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SelectionContainer { Text(buildAnnotatedString { withStyle(SpanStyle(color = Color.Gray)) { append("$ ") }; append(command) },

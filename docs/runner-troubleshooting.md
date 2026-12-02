@@ -175,7 +175,11 @@ the second time immediately before it goes:
 - Nothing of the session is at work on the runner: no turn, no resident engine, no background job, no merge or
   commit under way. An idle session with no engine does not count as work.
 - No process has its working directory or executable in the checkout, or holds a file in it open, and nothing
-  is mounted inside it. This is read from `/proc`, so on macOS and Windows these checkouts are never reclaimed.
+  is mounted inside it. On Linux this is read from `/proc`. On Windows it is read from the process list, the
+  system's handle table (every file or directory a process of the runner's account holds open, its working
+  directory among them) and the list of mounted volumes; while a process of the runner's own account cannot be
+  looked into, as an elevated one cannot from a runner that is not, every checkout is kept. macOS has neither, so
+  there these checkouts are never reclaimed.
 - Nothing in it is written while the runner reads it. Writes under a dependency directory (`node_modules`,
   `.venv`, `venv`, `__pycache__`, `vendor`, `Pods` or `.gradle`) do not count.
 - `git status` reports nothing, untracked files included, whatever the repository's own settings say, and no
@@ -208,7 +212,7 @@ minutes, below the floor or over the 64, within two limits:
   look over the 64 that finds nothing starts no wait: it reads only the checkouts past the 64.
   The wait ends early once a sweep finds free space back above the floor: the next time the disk is short, the runner
   looks at once. A look that could not finish starts no wait, and the next sweep looks again: the control plane
-  did not answer, `/proc` could not be read, or a checkout could not be marked or moved aside. The wait is only in
+  did not answer, `/proc` (on Windows, the handle table) could not be read, or a checkout could not be marked or moved aside. The wait is only in
   memory, so restarting the runner forgets it.
   - **Under a storage budget's floor the wait is 7.5 minutes.** The runner logs `gc: no resumable checkout can go
     and the storage budget is still under its floor; not looking again until <time>, or sooner once a newer

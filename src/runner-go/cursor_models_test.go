@@ -158,7 +158,7 @@ func TestCursorModelCatalogProbe(t *testing.T) {
 			t.Fatal("the catalogue was not read with the Default account's login")
 		}
 		assertProbeHome(t, call, home)
-		if err := syscall.Kill(call.PID, 0); !errors.Is(err, syscall.ESRCH) {
+		if err := testKill(call.PID, 0); !errors.Is(err, syscall.ESRCH) {
 			t.Fatalf("the probe left `agent acp` (pid %d) running: %v", call.PID, err)
 		}
 		// Ended with SIGTERM, which the CLI handles by exiting: the in-use marker it keeps in its version

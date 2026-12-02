@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
@@ -110,10 +109,8 @@ func prepareKimiHomeOverlay(scratchDir, realHome string) (string, error) {
 		return "", err
 	}
 	// MkdirAll applies the umask; the links inside reach credentials.
-	if runtime.GOOS != "windows" {
-		if err := os.Chmod(dir, machineHomePerm); err != nil {
-			return "", err
-		}
+	if err := chmodPrivate(dir, machineHomePerm); err != nil {
+		return "", err
 	}
 	for _, name := range kimiHomeOverlayEntries {
 		target := filepath.Join(realHome, name)
@@ -125,7 +122,7 @@ func prepareKimiHomeOverlay(scratchDir, realHome string) (string, error) {
 			}
 			return "", err
 		}
-		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+		if err := linkPath(target, filepath.Join(dir, name)); err != nil {
 			return "", err
 		}
 	}

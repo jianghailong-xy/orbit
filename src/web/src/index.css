@@ -3332,27 +3332,6 @@ button.toast--pill:focus-visible {
     white-space: nowrap;
   }
 }
-/* The row checkbox (docs/mocks/session-pick-checkbox): it takes the status icon's place on a hovered or
-   focused row, and on every row while any is picked. */
-.session-pick-box {
-  display: none;
-}
-.session-col-list.picking .session-pick-box,
-.session-row:focus-visible .session-pick-box {
-  display: flex;
-}
-.session-col-list.picking .session-icon:has(.session-pick-box) > :not(.session-pick-box),
-.session-row:focus-visible .session-icon:has(.session-pick-box) > :not(.session-pick-box) {
-  display: none;
-}
-@media (hover: hover) {
-  .session-row:hover .session-pick-box {
-    display: flex;
-  }
-  .session-row:hover .session-icon:has(.session-pick-box) > :not(.session-pick-box) {
-    display: none;
-  }
-}
 /* Trash's own line: what it holds, and Empty Trash… */
 .session-trash-line {
   display: flex;
@@ -31238,6 +31217,8 @@ button.agent-progress-agent:hover {
 .wk-chat-ib { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0;
               border-radius: 6px; background: none; color: var(--text-2); font-size: 15px; cursor: pointer; }
 .wk-chat-ib:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
+/* Drive's quiet panel draws its + as the session header draws ⋯ and Share (SessionHeaderIcons). */
+.wk-chat-ib.is-header { width: 30px; height: 30px; color: var(--text-1); font-size: 18px; }
 .wk-chat-ib:disabled { color: var(--text-4); cursor: default; }
 /* The history the title opens over the whole panel (board 45 ④). */
 .wk-chat-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -31309,6 +31290,18 @@ button.agent-progress-agent:hover {
 .wk-chat-examples li { margin: 4px 0; }
 .wk-chat-example { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .wk-chat-example:hover { color: var(--brand); }
+/* Drive's quiet panel (board drive-chat 03 ②): the examples alone, as rows over the composer; the count beside the title
+   (what waits on the owner, Activity being the history's first row); and the grey line under the box. */
+.wk-chat-examples.is-rows { margin: auto 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.wk-chat-examples.is-rows li { margin: 0; }
+.wk-chat-examples.is-rows .wk-chat-example { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px;
+                                             background: var(--bg-raised); font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.wk-chat-examples.is-rows .wk-chat-example:hover { background: var(--bg-hover); color: var(--text-1); }
+.wk-chat-count { flex: none; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--warning-solid);
+                 color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.wk-chat-scope { display: flex; align-items: center; gap: 5px; margin: 6px 4px 0; font-size: 11.5px; color: var(--text-3);
+                 overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wk-chat-scope .ic { flex: none; font-size: 11px; }
 /* The panel's composer is the session page's (board 43): its box 12px in from the panel's edges, as the short one it
    replaced was — 374 wide in the default panel, where its toolbar keeps one line as it is. Dragged narrower (to 320),
    the toolbar does what the session page's does on a phone (the 600px block of .composer-toolbar): tighter gaps, the
@@ -33245,7 +33238,7 @@ td > .routing-report-tier + .model-routing-flag {
     border: 1px solid var(--border-subtle);
     border-radius: var(--panel-radius) var(--panel-radius) 0 0;
   }
-  .app-shell .files-page:has(.files-pane:not(.is-over)) .files-tree {
+  .app-shell .files-page:has(.files-pane:not(.is-over)) .files-side {
     background: var(--bg-base);
     border-left: 1px solid var(--border-subtle);
     border-bottom: 1px solid var(--border-subtle);
@@ -33299,11 +33292,7 @@ td > .routing-report-tier + .model-routing-flag {
 .files-pending-actions button { padding: 0; border: 0; background: none; font: inherit; color: var(--brand); cursor: pointer; }
 .files-pending-actions button:hover { text-decoration: underline; }
 
-/* The activity icon in the Drive chat panel's header and its view (board drive-web 01 ④⑤). */
-.files-activity { position: relative; }
-.files-activity.is-open { background: var(--brand-bg, var(--bg-hover)); color: var(--brand); }
-.files-activity-count { position: absolute; top: -3px; right: -4px; min-width: 15px; height: 15px; padding: 0 4px; box-sizing: border-box; border-radius: 8px;
-                        background: var(--warning-solid); color: #fff; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center; }
+/* Drive's activity view, opened from the first row of the chat panel's history (board drive-web 01 ⑤, drive-chat 03 ②). */
 .wk-chat-title.is-static { cursor: default; }
 .wk-chat-view { flex: 1; min-height: 0; overflow-y: auto; }
 .drive-act { padding: 4px 14px 16px; font-size: 12.5px; }

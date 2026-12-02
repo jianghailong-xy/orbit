@@ -309,14 +309,11 @@ describe('picking session rows with Shift and ⌘', () => {
     expect(pickedTitles()).toEqual([]);
   });
 
-  it("a row's checkbox picks it without opening it, Shift on one picks the run, and select-all takes every row", async () => {
+  it('rows carry no checkbox: the tint is the pick; select-all on the bar takes every row, then none', async () => {
     await mount();
-    const box = (id: string) => row(id).querySelector<HTMLElement>('.session-pick-box [role="checkbox"]');
-    await click(box(TARGET_ID));
+    expect(container!.querySelector('.session-row [role="checkbox"]')).toBeNull();
+    await pick(TARGET_ID, 'metaKey');
     await until(() => expect(pickedTitles()).toEqual(['Menu target']));
-    expect(location).toBe(`/sessions/${OPEN_ID}`);
-    await act(async () => { box(FOURTH_ID)!.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); });
-    await until(() => expect(pickedTitles()).toEqual(['Menu target', 'Third', 'Fourth']));
     const all = () => bar()!.querySelector<HTMLElement>('.session-picked-all [role="checkbox"]');
     expect(all()?.getAttribute('aria-checked')).toBe('mixed');
     await click(all());

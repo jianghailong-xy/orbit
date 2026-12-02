@@ -3596,6 +3596,7 @@ type cliCapabilitiesDocument struct {
 }
 
 func buildCLICapabilities(executable string) cliCapabilitiesDocument {
+	executable = orbitCLIArgvExecutable(executable)
 	// Who this process acts as (docs/personal-access-token-design.md §7.2) decides what it is offered,
 	// by the same resolution every command acts on.
 	identity := resolveCLIIdentity()

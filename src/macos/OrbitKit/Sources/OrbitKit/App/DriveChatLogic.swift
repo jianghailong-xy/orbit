@@ -27,6 +27,15 @@ public enum DriveChatCopy {
     /// The folder chip: `Folder · Scans`, `Folder · Drive` at the top level.
     public static func folderLabel(_ name: String) -> String { "Folder · \(name)" }
 
+    /// The web's grey line under the box (board drive-chat 03 ② ④, `driveChatScope`): what a message carries, as
+    /// `In all of Drive`, `In Scans`, `In Scans · 3 files selected`; nil until the folder is read and nothing is selected.
+    public static func scope(folderName: String?, topLevel: Bool, selected n: Int) -> String? {
+        let picked = n == 0 ? nil : "\(n) \(n == 1 ? "file" : "files") selected"
+        guard let folderName else { return picked }
+        let place = topLevel ? "In all of Drive" : "In \(folderName)"
+        return picked.map { "\(place) · \($0)" } ?? place
+    }
+
     // The cards (board ② ③ ⑦ ⑧).
     public static let changesTitle = "Drive changes"
     public static let needsYou = "Needs you"
@@ -76,8 +85,6 @@ public enum DriveChatCopy {
 
     /// Every `DRIVE_*` string the web libs export, by its name.
     public static let web: [String: String] = [
-        "DRIVE_CHAT_EMPTY_HINT": emptyHint,
-        "DRIVE_CHAT_EMPTY_NOTE": emptyNote,
         "DRIVE_CHAT_PLACEHOLDER": placeholder,
         "DRIVE_CHAT_HISTORY": history,
         "DRIVE_CHAT_NO_HISTORY": noHistory,
