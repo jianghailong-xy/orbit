@@ -1,6 +1,7 @@
 # 模型档位表：按模型定档，取代模型家族（设计）
 
-状态：设计稿，待 owner 看板拍板（2026-12-02）。看板：`docs/mocks/model-tier-table/board.html`。
+状态：设计稿（2026-12-02）。看板：`docs/mocks/model-tier-table/board.html`（定档）、`docs/mocks/model-tier-table/admin.html`（Admin 配置）。
+owner 2026-12-02 定了：后继沿用上一版档位；Codex 也按模型表；A2；B1；表进数据库、在 Admin 配置；每日新模型任务直接写表。
 
 ## 1. 为什么改
 
@@ -101,14 +102,28 @@ Tier 列（web `ModelTiers.tsx` / `subagentTiers.ts`，Mac `SubagentSettings.swi
 - 新增 `inheritedFrom`：沿用的后继显示 `S · M · Inherits GPT-5.6 Sol · Unmeasured`，可以像未定档的模型一样由 owner 改档；
   owner 一改，就成了 owner 的档位，不再显示沿用。
 
-## 7. 待定 · 要你拍板
+## 7. 已定（owner 2026-12-02）
 
-- **A. 后继在档里排哪儿**：A1 排在该档所有入表模型之后（推荐：没测过的不该抢在测过的前面）；A2 紧跟在它的前一版前面（新版通常更强）。
-- **B. Kimi K3 在 L/XL**：B1 一律作 K3.1 Pro 之后的替补（推荐：表达简单，不需要 `unless`）；B2 保留「目录没有 Pro 才顶上」。
+- **A2**：沿用的后继紧跟在它的前一版**前面**（新版通常更强）：`gpt-6.2-sol` 先于 GPT-5.6 Sol。
+- **B1**：Kimi K3 一行四档，L/XL 排在 K3.1 Pro 之后作替补，不要 `unless` 特例。
+
+## 7.1 表进数据库，在 Admin 配置
+
+- 表 `model_tier`：`position`（全表一个顺序）、`name`、`ids text[]`、`rule_keys text[]`（`modelRuleKey(ids)`，跨行唯一由服务端检查）、
+  `tiers jsonb`（档 → effort）、`measured_on date null`、`added_by`（`initial` / `admin` / `schedule`）、`added_by_id`、`source_url`、`updated_at`。
+  迁移写入 §4 的初始 14 行；代码里不再有档位表。
+- 路由读表的内存副本；本进程写入后立刻刷新，其他 apiserver 进程约 30 s 内重读。路由函数仍是纯函数：表作为输入传进去。
+- Admin → Server → **Model tiers**（`AdminRoleGuard`，和 Users 同一道门）：表（拖动改顺序、每档 effort、IDs、Measured、Added by）、
+  编辑框（Name、IDs、Sizes、Measured）、Delete，以及 **On this server now**（今天目录里每个 id 用到哪一行，可一键 Add as model）。
+- 接口：`GET/POST /admin/model-tiers`、`PATCH/DELETE /admin/model-tiers/:id`、`PUT /admin/model-tiers/order`。
+- 每日新模型任务**直接写表**：Admin 接口不接受 PAT（`PatForbidden('ADMIN')`），所以给它一个 MCP 工具 `model_tier_add`：只在
+  会话的 owner 是 admin 时可用，只能加行（记 `added_by = schedule`、来源链接、未测评），新行放在表的最后。
+- 每个人在 Providers 里给自己定的档（`builtinModelTiers`、key 的 `model_tiers`）仍然优先于这张表。
 
 ## 8. 落地（按代价排）
 
-1. apiserver：`MODEL_TIER_TABLE` + 匹配（id、后继），替换 `MODEL_FAMILY_TIERS`、`familyNewest`、`familyTier`、
+0. 数据库：`model_tier` 表 + 迁移写入初始 14 行；Admin 接口、`model_tier_add` 工具、Admin → Model tiers 页（§7.1）。
+1. apiserver：读 `model_tier` + 匹配（id、后继），替换 `MODEL_FAMILY_TIERS`、`familyNewest`、`familyTier`、
    `DEFAULT_MODEL_TIER_TABLE`、`markSuperseded`；`priorLevel` 查表；spec 跟着改。
 2. shared DTO：`supersededBy` → `inheritedFrom`（老客户端读不到新字段就显示无档位，不报错）。
 3. web、Mac、Android 的 Tier 列文案和测试。
