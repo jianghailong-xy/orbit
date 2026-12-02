@@ -1,28 +1,33 @@
 // The board's pages and window sizes: one list for the web shooter (web-shots.mjs), the board
 // builder (board.mjs) and, by key, the Mac harness (mac/BoardShots.swift reads `-board.page <key>`).
-// `web` gives the page's address from seed.json (public ids under `pub`).
+// `web` gives the page's address from seed.json (public ids under `pub`). `swift` lists the Mac views that draw the
+// page, under src/macos/OrbitApp/Sources/OrbitApp/, beside SHARED_SWIFT (the frame, sidebar and type every page uses):
+// the files a parity task to align that page starts from (parity/file-task.mjs).
 export const SIZES = [
   { key: '1100x720', width: 1100, height: 720 },
   { key: '1600x1000', width: 1600, height: 1000 },
 ];
 
+export const SHARED_SWIFT = ['Views/MainView.swift', 'Views/MacPageControls.swift', 'Views/Typography.swift', 'Platform.swift'];
+
 export const PAGES = [
-  { key: 'shell', title: 'Shell and sidebar', web: () => '/' },
-  { key: 'session', title: 'Session console and composer (with cards)', web: (s) => `/sessions/${s.pub.sessions.checkout}` },
-  { key: 'projects', title: 'Projects', web: () => '/projects' },
-  { key: 'project', title: 'Project page', web: (s) => `/projects/${s.pub.project}` },
-  { key: 'tasks', title: 'Tasks', web: () => '/tasks' },
-  { key: 'wiki', title: 'Wiki', web: (s) => `/wiki/${s.wiki.slug}` },
-  { key: 'drive', title: 'Drive', web: () => '/drive' },
-  { key: 'scheduled', title: 'Scheduled', web: () => '/scheduled' },
-  { key: 'following', title: 'Following', web: () => '/following' },
-  { key: 'settings', title: 'Settings', web: () => '/settings/general' },
-  { key: 'machines', title: 'Machines and models', web: (s) => `/settings/machines/${s.pub.runners.studio}` },
+  { key: 'shell', title: 'Shell and sidebar', web: () => '/', swift: ['Views/AgentsView.swift', 'Views/SessionListRow.swift', 'AppModel.swift'] },
+  { key: 'session', title: 'Session console and composer (with cards)', web: (s) => `/sessions/${s.pub.sessions.checkout}`, swift: ['Views/AgentsView.swift', 'Views/Console/ConsoleView.swift', 'Views/Console/MessageBubbles.swift', 'Views/Console/ToolCards.swift', 'Views/ComposerView.swift', 'Views/MarkdownView.swift', 'Views/OrbitTurnCardViews.swift'] },
+  { key: 'projects', title: 'Projects', web: () => '/projects', swift: ['Views/MacProjectsPage.swift', 'Views/ProjectsView.swift'] },
+  { key: 'project', title: 'Project page', web: (s) => `/projects/${s.pub.project}`, swift: ['Views/ProjectsView.swift', 'Views/ProjectLandingCard.swift', 'Views/ProjectGraphView.swift'] },
+  { key: 'tasks', title: 'Tasks', web: () => '/tasks', swift: ['Views/MacTasksTable.swift', 'Views/TasksView.swift', 'Views/TaskListParts.swift'] },
+  { key: 'wiki', title: 'Wiki', web: (s) => `/wiki/${s.wiki.slug}`, swift: ['Views/WikiContentsColumn.swift', 'Views/WikiScreens.swift', 'Views/WikiArticleView.swift', 'Views/WikiChatViews.swift'] },
+  { key: 'drive', title: 'Drive', web: () => '/drive', swift: ['Views/DriveViews.swift', 'Views/DriveChatViews.swift'] },
+  { key: 'scheduled', title: 'Scheduled', web: () => '/scheduled', swift: ['Views/ScheduledMacPage.swift', 'Views/ScheduleCards.swift'] },
+  { key: 'following', title: 'Following', web: () => '/following', swift: ['Views/FollowingMacPage.swift', 'Views/FollowingView.swift', 'Views/WatchViews.swift'] },
+  { key: 'settings', title: 'Settings', web: () => '/settings/general', swift: ['Views/SettingsMacShell.swift', 'Views/SettingsMacPages.swift', 'Views/SettingsAdminView.swift'] },
+  { key: 'machines', title: 'Machines and models', web: (s) => `/settings/machines/${s.pub.runners.studio}`, swift: ['Views/SkillsRunnersView.swift', 'Views/MachinesAndModelsSections.swift', 'Views/RunnerPageParts.swift', 'Views/RunnerEnginePage.swift', 'Views/RunnerEngineTable.swift'] },
 ];
 
 // Settings' own pages (task 357IEEfGVGpReQ3DaE6ob): every entry of the web's Settings sidebar, plus the Mac's two
 // extras (Updates, the machines overview). Not board rows: shot only when named (`PAGES=settings-…` in run.sh).
 // `mac` is the Mac sidebar row the harness opens by searching for this title and clicking the row (mac/BoardShotsApp.swift); none = the web's alone.
+const SETTINGS_SWIFT = ['Views/SettingsMacShell.swift', 'Views/SettingsMacPages.swift', 'Views/SettingsAdminView.swift'];
 export const SETTINGS_PAGES = [
   { key: 'settings-general', title: 'Settings: General', mac: 'General', web: () => '/settings/general' },
   { key: 'settings-notifications', title: 'Settings: Notifications', mac: 'Notifications', web: () => '/settings/notifications' },
@@ -39,4 +44,4 @@ export const SETTINGS_PAGES = [
   { key: 'settings-workspace', title: 'Settings: a workspace', mac: 'storefront-web', web: (s) => `/settings/workspaces/${s.pub.workspaces.web}` },
   { key: 'settings-updates', title: 'Settings: Updates (Mac only)', mac: 'Updates' },
   { key: 'settings-machines', title: 'Settings: Machines & models (Mac only)', mac: 'Machines & models' },
-];
+].map((p) => ({ ...p, swift: SETTINGS_SWIFT }));
