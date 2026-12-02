@@ -15833,9 +15833,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // A workspace holds no provider column (migration 0088): the seed is derived from that
         // agent's own last session, which is exactly what the New Session screen shows for it — the
         // engine it ran on and the credential it spent, both carried.
-        engine: resolved.engine,
-        provider: resolved.provider,
-        ...(model != null ? { model } : {}),
+        // A trial seed (trial-default.ts) is asked for as one, which pins its free model and marks the session.
+        ...(seed.freeTrial
+          ? { freeTrial: true }
+          : { engine: resolved.engine, provider: resolved.provider, ...(model != null ? { model } : {}) }),
       } as never,
       {
         source: 'user',
