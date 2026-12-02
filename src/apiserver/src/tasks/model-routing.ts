@@ -347,6 +347,8 @@ export interface ModelRoutingEngineState {
   nearLimit?: boolean;
   /** That account's Opus weekly window, in percent; null when none is live. At ENGINE_QUOTA_LIMIT Opus is not routed onto. */
   opusUtilization?: number | null;
+  /** That account's Fable weekly limit, in percent; null when none is live. At ENGINE_QUOTA_LIMIT Fable is not routed onto. */
+  fableUtilization?: number | null;
   /** What account health says of that account (docs/routing-account-health-design.md §7.1); absent: healthy. */
   health?: readonly RoutingHealthEntry[];
 }
@@ -971,6 +973,8 @@ export interface SubagentPoolMember {
   nearLimit?: boolean;
   /** Its Opus weekly window, in percent; null when none is live. */
   opusUtilization?: number | null;
+  /** Its Fable weekly limit, in percent; null when none is live. */
+  fableUtilization?: number | null;
   /** What account health says of it (docs/routing-account-health-design.md §7.1); absent: healthy. */
   health?: readonly RoutingHealthEntry[];
 }
@@ -990,7 +994,7 @@ export interface SubagentProvider {
   account?: {
     quota?: ModelRoutingEngineState['quota']; paused?: boolean; refused?: boolean; unreadable?: boolean;
     expiresAt?: number | null; expiryWindowMins?: number | null; nearLimit?: boolean; opusUtilization?: number | null;
-    health?: readonly RoutingHealthEntry[];
+    fableUtilization?: number | null; health?: readonly RoutingHealthEntry[];
   } | null;
   /** An account pool: a subscription on its members' own credentials, whose headroom is its best member's. */
   pool?: { members: readonly SubagentPoolMember[] };
@@ -1467,7 +1471,7 @@ function providerRefusal(input: SubagentRoutingInput, provider: SubagentProvider
  */
 type EngineVerdict = { reason: string; health?: RoutingHealthEntry } | {
   quota: ModelRoutingEngineState['quota']; quotaUnknown: boolean; expiresAt: number | null; expiryWindowMins: number | null;
-  nearLimit: boolean; opusUtilization: number | null; poolMember?: string;
+  nearLimit: boolean; opusUtilization: number | null; fableUtilization: number | null; poolMember?: string;
   /** What account health leaves of the account (§7.1, §7.2). */
   suspect: boolean; trial: RoutingHealthEntry | null; modelHealth: Map<string, RoutingHealthEntry>;
 };
@@ -1491,7 +1495,8 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
       quota: best.member.quota, quotaUnknown: best.member.unreadable === true,
       expiresAt: best.member.expiresAt ?? null, expiryWindowMins: best.member.expiryWindowMins ?? null,
       nearLimit: best.member.nearLimit === true,
-      opusUtilization: best.member.opusUtilization ?? null, poolMember: best.member.label,
+      opusUtilization: best.member.opusUtilization ?? null, fableUtilization: best.member.fableUtilization ?? null,
+      poolMember: best.member.label,
       ...healthStanding(best.member.health),
     };
   }
@@ -1516,11 +1521,15 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
       expiresAt: provider.account?.expiresAt ?? null, expiryWindowMins: provider.account?.expiryWindowMins ?? null,
       nearLimit: provider.account?.nearLimit === true,
       opusUtilization: provider.account?.opusUtilization ?? null,
+      fableUtilization: provider.account?.fableUtilization ?? null,
       ...standing,
     };
   }
   if (healthOut) return healthOut;
-  return { quota, quotaUnknown: false, expiresAt: null, expiryWindowMins: null, nearLimit: false, opusUtilization: null, ...standing };
+  return {
+    quota, quotaUnknown: false, expiresAt: null, expiryWindowMins: null, nearLimit: false, opusUtilization: null,
+    fableUtilization: null, ...standing,
+  };
 }
 
 /**
@@ -1723,11 +1732,18 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       const { engine } = spec;
       const verdict = engineVerdict(input, provider, engine);
       if ('reason' in verdict) return drop(slug, engine, null, null, verdict.reason, verdict.health);
-      const { quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, opusUtilization, poolMember, suspect, trial, modelHealth } = verdict;
+      const {
+        quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, opusUtilization, fableUtilization, poolMember, suspect,
+        trial, modelHealth,
+      } = verdict;
       // Opus has a weekly window of its own on a Claude account: at the limit, Opus is not run there; Sonnet still is.
       const opusOut = (row: SubagentModelRow) => engine === AgentProvider.CLAUDE && row.model.startsWith('claude-opus-')
         && opusUtilization !== null && opusUtilization >= ENGINE_QUOTA_LIMIT;
       const opusReason = `Opus's weekly quota is at ${opusUtilization}% on this account`;
+      // Fable's weekly limit the same way: at the limit Fable is not run there, and Opus takes its tier.
+      const fableOut = (row: SubagentModelRow) => engine === AgentProvider.CLAUDE && row.model.startsWith('claude-fable-')
+        && fableUtilization !== null && fableUtilization >= ENGINE_QUOTA_LIMIT;
+      const fableReason = `Fable's weekly quota is at ${fableUtilization}% on this account`;
       const rows = subagentEngineRows(spec, input);
       // Where a row's tier came from (step 1, §4.2): the owner's, or a rule's or a preset's.
       const origin = (row: SubagentModelRow): SubagentTierOrigin => {
@@ -1770,6 +1786,10 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
         }
         if (opusOut(row)) {
           drop(slug, engine, row.model, row.effort, opusReason);
+          continue;
+        }
+        if (fableOut(row)) {
+          drop(slug, engine, row.model, row.effort, fableReason);
           continue;
         }
         const out = modelOut(row);

@@ -186,6 +186,8 @@ account codex-pool: its quota resets first, a subscription pool whose account �
 那个目标现在起不来就拒绝（`SUBAGENT_RESUME_CANNOT_START`），不换到别处；runner 把 `resumeOf` 带上，服务端据此识别本机续跑。
 
 **Opus 的周窗口**：Claude 账号的 Opus 周额度 ≥ 90% 时，该账号上的 Opus 行去掉（`Opus's weekly quota is at …`），Sonnet 照常；
+Fable 的周额度（用量接口 `limits[]` 里 `weekly_scoped`、显示名 `Fable` 的那一项）≥ 90% 时同样去掉该账号上的 Fable 行
+（`Fable's weekly quota is at …`），L/XL 由 Opus 接上（2026-12-02）；
 模型家族的窗口不算进账号的「快用完」和过期时刻。runner 自己的登录报「未登录」只去掉那个登录，订阅 token 的 key 用自己的 token，不受影响。
 
 ### 4.3 失败

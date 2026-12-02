@@ -273,18 +273,26 @@ function windowName(window: PlanUsageWindow | undefined, slot: string): string {
 export function quotaTiming(
   snapshot: PlanUsageSnapshot | null | undefined,
   now: Date,
-): { expiresAt: number | null; expiryWindowMins: number | null; nearLimit: boolean; opusUtilization: number | null } {
-  // A model family's own window (Opus or Sonnet weekly) caps that family, not the account: it moves the family's
-  // rows (opusUtilization), never the account's place.
+): {
+  expiresAt: number | null; expiryWindowMins: number | null; nearLimit: boolean;
+  opusUtilization: number | null; fableUtilization: number | null;
+} {
+  // A model family's own window (Opus or Sonnet weekly, Fable's weekly limit) caps that family, not the account: it
+  // moves the family's rows (opusUtilization, fableUtilization), never the account's place.
+  // modelLimits is display-only for the account's place too: it never fed quotaExpiry or quotaNearLimit.
   const account = snapshot ? { ...snapshot, sevenDayOpus: undefined, sevenDaySonnet: undefined } : snapshot;
   const { at, mins } = quotaExpiry(account, now);
   const opus = snapshot?.sevenDayOpus;
   const live = opus && !(Date.parse(opus.resetsAt ?? '') <= now.getTime());
+  // The endpoint names Fable's limit by display name only (`scope.model.id` is null): "Fable".
+  const fable = snapshot?.modelLimits?.find((limit) => /^fable\b/i.test(limit.model.trim()));
+  const fableLive = fable && !(Date.parse(fable.resetsAt ?? '') <= now.getTime());
   return {
     expiresAt: Number.isFinite(at) ? at : null,
     expiryWindowMins: Number.isFinite(at) ? mins : null,
     nearLimit: quotaNearLimit(account, now),
     opusUtilization: live ? opus.utilization : null,
+    fableUtilization: fableLive ? fable.utilization : null,
   };
 }
 

@@ -802,6 +802,36 @@ test("Opus's own weekly window at the limit takes Opus out on that account; Sonn
   assert.deepEqual([open.model, open.effort], [OPUS, 'high'], 'under the limit, Opus as before');
 });
 
+test("Fable's own weekly limit at the limit takes Fable out on that account; Opus takes its tier there", () => {
+  const FABLE = 'claude-fable-5-2';
+  const modelCatalog: RunnerModelCatalog = { ...CATALOG, claude: [...CATALOG.claude!, { value: FABLE, label: 'Fable 5.2', priority: 1 }] };
+  // The table as seeded has Fable above Opus, so it is Fable that serves L and XL while it has quota.
+  const only = (size: 'L' | 'XL', over: Partial<SubagentProvider>) => route(input({ caller: { size }, modelCatalog, providers: [claude(over)] }));
+  for (const [size, effort] of [['L', 'high'], ['XL', 'max']] as const) {
+    const blocked = only(size, { account: { quota: null, fableUtilization: 90 } });
+    assert.deepEqual([blocked.provider, blocked.model, blocked.effort], ['claude', OPUS, effort], 'Opus at the same tier');
+    assert.deepEqual([...new Set(blocked.candidates.filter((c) => c.model === FABLE).map((c) => c.reason))],
+      ["Fable's weekly quota is at 90% on this account"]);
+    const open = only(size, { account: { quota: null, fableUtilization: 89 } });
+    assert.deepEqual([open.model, open.effort], [FABLE, effort], 'under the limit, Fable');
+  }
+  const spent = claude({ account: { quota: null, fableUtilization: 92 } });
+  const spare = claude({ slug: 'claude-other', account: { quota: null, fableUtilization: 60 } });
+  const spentFirst = route(input({ caller: { size: 'XL' }, modelCatalog, providers: [spent, spare] }));
+  assert.deepEqual(spentFirst.candidates.filter((c) => c.model === FABLE && c.reason).map((c) => c.provider), ['claude', 'claude'],
+    'only the spent account loses Fable (its L and XL rows)');
+  // The owner's provider order still decides between accounts: the first runs Opus, the other's Fable stands behind it.
+  assert.deepEqual([spentFirst.provider, spentFirst.model], ['claude', OPUS]);
+  assert.ok(spentFirst.fallbacks.some((f) => f.provider === 'claude-other' && f.model === FABLE), 'Fable is still offered there');
+  const spareFirst = route(input({ caller: { size: 'XL' }, modelCatalog, providers: [spare, spent] }));
+  assert.deepEqual([spareFirst.provider, spareFirst.model], ['claude-other', FABLE], 'another account below the limit still gets Fable');
+  const pooled = only('L', {
+    account: undefined, credential: { kind: 'pool', engine: 'claude' },
+    pool: { members: [{ label: 'a', quota: null, fableUtilization: 95 }] },
+  });
+  assert.equal(pooled.model, OPUS, "a pool is judged by its best member's Fable limit too");
+});
+
 test("a runner's signed-out sign-in removes only that sign-in, not a subscription key that runs on its own token", () => {
   const token: SubagentProvider = {
     slug: 'team-token', billing: 'subscription', inScope: true, credential: { kind: 'key', presetSlug: 'anthropic' },

@@ -231,6 +231,7 @@ export async function subagentRouteInput(
         expiresAt: states[slug].expiresAt ?? null, expiryWindowMins: states[slug].expiryWindowMins ?? null,
         nearLimit: states[slug].nearLimit === true,
         opusUtilization: states[slug].opusUtilization ?? null,
+        fableUtilization: states[slug].fableUtilization ?? null,
         ...(states[slug].health ? { health: states[slug].health } : {}),
       },
     } : {}),
