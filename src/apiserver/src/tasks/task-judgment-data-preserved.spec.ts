@@ -3754,6 +3754,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // managed_sandbox_stop_reason with NO_CAPACITY: the sandboxes' totals are the namespace's ResourceQuota alone.
       // Only those two sandbox objects: no task, session, preserved relation, trigger, function or DONE fence is named.
       '2111_sandbox_capacity_is_the_quota',
+      // 2137 adds schedule.envelope_diagnostic_commands and schedule_run.refused_commands (TEXT[] NOT NULL DEFAULT
+      // '{}'); no row is rewritten, and no preserved relation, trigger, function or DONE fence changes.
+      '2137_schedule_diagnostic_commands',
       // 2143 creates model_tier (the server-wide model tier table, docs/model-tier-table-design.md §7.1) and inserts its
       // 14 starting rows. Only the new table is written; no `task`, `session`, ledger table or preserved
       // trigger/function is named.
