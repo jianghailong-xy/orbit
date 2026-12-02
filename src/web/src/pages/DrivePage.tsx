@@ -788,7 +788,8 @@ function DriveBrowser() {
   useEffect(() => {
     if (selectedId) changes.opened(selectedId);
   }, [selectedId, changes]);
-  // A press on a row: plain selects it and opens its details; ⌘/Ctrl toggles it; Shift takes the range from the last one.
+  // A press on a row: plain opens a folder, opens a picture in the viewer, or selects any other file and shows its details;
+  // ⌘/Ctrl toggles it; Shift takes the range from the last one.
   const pressRow = (event: ReactMouseEvent, entry: DriveEntry) => {
     if (event.shiftKey && anchor.current) {
       const from = entries.findIndex((e) => e.id === anchor.current);
@@ -808,6 +809,8 @@ function DriveBrowser() {
       select(next.length === 1 ? next[0]! : null);
       return;
     }
+    if (entry.kind === 'FOLDER') return openFolder(entry.id);
+    if (isViewable(entry)) return openViewer(entry);
     setPicked([entry.id]);
     select(entry.id);
   };
@@ -1126,10 +1129,6 @@ function DriveBrowser() {
                       className={`files-row${entry.id === selectedId || pickedIds.includes(entry.id) ? ' selected' : ''}${changes.markOf(entry.id) ? ' marked' : ''}`}
                       aria-selected={entry.id === selectedId || pickedIds.includes(entry.id)}
                       onClick={(event) => pressRow(event, entry)}
-                      onDoubleClick={() => {
-                        if (entry.kind === 'FOLDER') openFolder(entry.id);
-                        else if (isViewable(entry)) openViewer(entry);
-                      }}
                     >
                       <td className="files-col-name">
                         <span className="files-name-cell">

@@ -1,7 +1,7 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { driveShareSql } from './drive-usage-sql';
 
 /** The code of a Drive write refused because the account's Drive is at its quota (`507`). The mount answers it ENOSPC. */
 export const DRIVE_STORAGE_FULL = 'DRIVE_STORAGE_FULL';
@@ -81,26 +81,8 @@ export class DriveQuotaService {
 
   /** What each account's Drive keeps, by account id; an account with nothing in its Drive is not in the map. */
   async usageByOwner(ownerId?: string): Promise<Map<string, number>> {
-    const owner = ownerId ? Prisma.sql`AND c.owner_id = ${ownerId}::uuid` : Prisma.empty;
-    const stagingOwner = ownerId ? Prisma.sql`AND sc.owner_id = ${ownerId}::uuid` : Prisma.empty;
-    // The drive's share as FilesService.driveUsage counts it: each sha256 once per account across its versions' chunks
-    // (current or in Trash) and the chunks of its writes not committed yet.
-    const rows = await this.prisma.$queryRaw<Array<{ owner_id: string; bytes: bigint }>>`
-      WITH held AS (
-        SELECT c.owner_id, c.sha256, MAX(c.size_bytes) AS size
-          FROM drive_version_chunk c
-          JOIN drive_version v ON v.id = c.version_id AND v.owner_id = c.owner_id
-          JOIN drive_entry e ON e.id = v.entry_id AND e.owner_id = v.owner_id
-         WHERE TRUE ${owner}
-         GROUP BY c.owner_id, c.sha256
-        UNION ALL
-        SELECT sc.owner_id, sc.sha256, MAX(sc.size_bytes)
-          FROM drive_staging_chunk sc
-         WHERE NOT EXISTS (SELECT 1 FROM drive_version_chunk c WHERE c.owner_id = sc.owner_id AND c.sha256 = sc.sha256)
-               ${stagingOwner}
-         GROUP BY sc.owner_id, sc.sha256
-      )
-      SELECT owner_id::text AS owner_id, COALESCE(SUM(size), 0)::bigint AS bytes FROM held GROUP BY owner_id`;
+    // The drive's share as FilesService.driveUsage counts it, from the same SQL (drive-usage-sql.ts).
+    const rows = await this.prisma.$queryRaw<Array<{ owner_id: string; bytes: bigint }>>(driveShareSql(ownerId));
     return new Map(rows.map((row) => [row.owner_id, Number(row.bytes)]));
   }
 
