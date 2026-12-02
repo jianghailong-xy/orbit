@@ -617,7 +617,7 @@ public enum Approvals {
     /// The name a program word runs: its last path element, in lower case and without `.exe`, so that `Node.exe`
     /// and `C:\Windows\System32\cmd.exe` are `node` and `cmd`. A port of `programName` in `@orbit/shared`.
     static func programName(_ program: String) -> String {
-        let name = (program.split(whereSeparator: { $0 == "/" || $0 == "\\" }, omittingEmptySubsequences: false).last
+        let name = (program.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "/" || $0 == "\\" }).last
             .map(String.init) ?? program).lowercased()
         return name.hasSuffix(".exe") ? String(name.dropLast(4)) : name
     }
