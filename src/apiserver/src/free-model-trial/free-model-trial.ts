@@ -6,9 +6,10 @@ import {
   openCodeFreeModel,
   type FreeModelTrialReason,
   type FreeTrialCreateRefusal,
+  type LoginEngine,
 } from '@orbit/shared';
 
-import { isLoginEngine, LOGIN_ENGINES, usedRunnerEngines } from '../common/runner-engines';
+import { LOGIN_ENGINES, usedRunnerEngines } from '../common/runner-engines';
 import { usableProviderScope } from '../providers/custom-provider';
 import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
 import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
@@ -32,17 +33,33 @@ import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
  * not offered it at all (managedRunnerOffersTrial).
  *
  * Null when the runner is not the owner's, which the endpoint answers as one that names nothing.
+ *
+ * The workspace default reads the same two halves (ownerModels, trialOnRunner) for every workspace of an owner at
+ * once (workspaces/trial-default.ts).
  */
 export async function freeModelTrialEligibility(
-  db: Pick<Prisma.TransactionClient, 'runner' | 'managedRunner' | 'modelProvider' | 'providerPool' | 'providerPoolPerson' | 'user'>,
+  db: ModelFactsDb & Pick<Prisma.TransactionClient, 'managedRunner'>,
   ownerId: string,
   runnerId: string,
   /** The environment of the workspace the session would run in (Workspace.env), when there is one. */
   workspace?: { env: unknown },
-): Promise<{ eligible: true; reason: null } | { eligible: false; reason: FreeModelTrialReason } | null> {
-  const [runners, managed, key, ownPool, sharedPool] = await Promise.all([
-    db.runner.findMany({ where: { ownerId }, select: { id: true, engines: true, accountNames: true, defaultRemoved: true } }),
+): Promise<TrialAnswer | null> {
+  const [owner, managed] = await Promise.all([
+    ownerModels(db, ownerId),
     db.managedRunner.findUnique({ where: { runnerId }, select: { id: true } }),
+  ]);
+  const runner = owner.runners.find((row) => row.id === runnerId);
+  return runner ? trialOnRunner(owner, runner, !!managed, workspace) : null;
+}
+
+type ModelFactsDb = Pick<Prisma.TransactionClient, 'runner' | 'modelProvider' | 'providerPool' | 'providerPoolPerson' | 'user'>;
+
+type TrialAnswer = { eligible: true; reason: null } | { eligible: false; reason: FreeModelTrialReason };
+
+/** The owner's runners, and which real model the account itself has, if any: a sign-in, a key or a pool. */
+export async function ownerModels(db: ModelFactsDb, ownerId: string) {
+  const [runners, key, ownPool, sharedPool] = await Promise.all([
+    db.runner.findMany({ where: { ownerId }, select: { id: true, engines: true, accountNames: true, defaultRemoved: true } }),
     db.modelProvider.findFirst({
       where: { AND: [await usableProviderScope(db, ownerId), { enabled: true, slug: { not: LANDING_PROVIDER_SLUG } }] },
       select: { id: true },
@@ -50,13 +67,23 @@ export async function freeModelTrialEligibility(
     db.providerPool.findFirst({ where: { ownerId }, select: { id: true } }),
     db.providerPoolPerson.findFirst({ where: { userId: ownerId }, select: { poolId: true } }),
   ]);
-  const runner = runners.find((row) => row.id === runnerId);
-  if (!runner) return null;
-  const no = (reason: FreeModelTrialReason) => ({ eligible: false as const, reason });
+  const real: FreeModelTrialReason | null = runners.some((runner) => signedInEngines(runner).length > 0)
+    ? 'ENGINE_SIGNED_IN'
+    : key ? 'MODEL_KEY' : ownPool || sharedPool ? 'ACCOUNT_POOL' : null;
+  return { runners, real };
+}
 
-  if (runners.some(hasSignedInEngine)) return no('ENGINE_SIGNED_IN');
-  if (key) return no('MODEL_KEY');
-  if (ownPool || sharedPool) return no('ACCOUNT_POOL');
+export type OwnerModels = Awaited<ReturnType<typeof ownerModels>>;
+
+/** Whether the trial is offered to this owner on one of their runners (freeModelTrialEligibility's rule). */
+export function trialOnRunner(
+  owner: OwnerModels,
+  runner: OwnerModels['runners'][number],
+  managed: boolean,
+  workspace?: { env: unknown },
+): TrialAnswer {
+  const no = (reason: FreeModelTrialReason) => ({ eligible: false as const, reason });
+  if (owner.real) return no(owner.real);
   if (workspace && workspaceBringsCredential(workspace.env)) return no('WORKSPACE_CREDENTIAL');
   if (managed && !managedRunnerOffersTrial()) return no('MANAGED_RUNNER');
   const openCode = usedRunnerEngines(runner)?.find((entry) => entry.engine === 'opencode');
@@ -84,12 +111,12 @@ export function workspaceBringsCredential(env: unknown): boolean {
   return LOGIN_ENGINES.some((engine) => bringsOwnEnvCredential(engine, env));
 }
 
-/** A login engine on this runner, or one of its accounts, answered `auth: yes` on the last heartbeat. */
-function hasSignedInEngine(runner: { engines: unknown; accountNames: unknown; defaultRemoved: unknown }): boolean {
-  return (usedRunnerEngines(runner) ?? []).some(
-    (entry) => isLoginEngine(entry.engine)
-      && (entry.auth === 'yes' || (entry.accounts ?? []).some((account) => account.auth === 'yes')),
-  );
+/** The login engines this runner, or one of their accounts on it, answered `auth: yes` for on the last heartbeat. */
+export function signedInEngines(runner: { engines: unknown; accountNames: unknown; defaultRemoved: unknown }): LoginEngine[] {
+  const signedIn = (usedRunnerEngines(runner) ?? []).filter(
+    (entry) => entry.auth === 'yes' || (entry.accounts ?? []).some((account) => account.auth === 'yes'),
+  ).map((entry) => entry.engine);
+  return LOGIN_ENGINES.filter((engine) => signedIn.includes(engine));
 }
 
 /**

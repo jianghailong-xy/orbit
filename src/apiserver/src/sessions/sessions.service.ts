@@ -162,6 +162,7 @@ import {
   supportsTargetBoundCurrentWorkSteer,
   uuidToBase62,
   toUuid,
+  openCodeFreeModel,
   accountToMoveTo,
   isAccountEngine,
   planUsageBlockedUntil,
@@ -292,6 +293,7 @@ import { trashHoldOf } from '../files/file-retention';
 import { FilesService } from '../files/files.service';
 import { attachmentDisposition } from '../files/user-file-response';
 import { assertFreeTrialOffered, readFreeTrialRequest } from '../free-model-trial/free-model-trial';
+import { newWorkspaceTrialSeed } from '../workspaces/trial-default';
 import {
   CreateSessionDto,
   MoveSessionDto,
@@ -1728,10 +1730,22 @@ export class SessionsService {
       });
       if (managed) newWorkspaceProvider = managed.initialProvider ?? await managedFirstSessionKey(this.prisma, ownerId) ?? undefined;
     }
-    const resolved = await this.startResolution(ownerId, { ...asked, provider: asked.provider ?? newWorkspaceProvider, anchor: opts?.anchor });
+    // A workspace made with this session has none to seed the free-model trial from either (trial-default.ts).
+    let trialSeed: ReadSeed | null = newWorkspace && !asked.engine && !asked.provider && !opts?.anchor
+      ? await newWorkspaceTrialSeed(this.prisma, ownerId, newWorkspace.runnerId)
+      : null;
+    const resolved = await this.startResolution(
+      ownerId,
+      { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider, anchor: opts?.anchor },
+      (read) => { trialSeed = read?.freeTrial ? read : null; },
+    );
     const { provider, providerBuiltin } = resolved;
-    // The model as asked; an old OpenCode request's `orbit-<key>/<model>` is stored as its bare id.
-    const model = resolved.model ?? undefined;
+    // The model as asked; an old OpenCode request's `orbit-<key>/<model>` is stored as its bare id. A start on a
+    // trial seed that names none runs the seed's, never OpenCode's own keyless default.
+    const model = resolved.model ?? trialSeed?.model ?? undefined;
+    // Asked as a trial, or started on the trial seed with a free model: the session is one (Session.freeTrial).
+    const onFreeTrial = !!freeTrial
+      || (!!trialSeed && resolved.provider === AgentProvider.OPENCODE && !!openCodeFreeModel(model ?? ''));
     // A key or an account pool brings its own credential; only an engine's own sign-in is the runner's.
     const bringsOwnCredentials = resolved.credential.kind !== 'login';
     await this.assertOwnedRefs(ownerId, { workspaceId: dto.workspaceId, assignedRunnerId }, workspaceScope);
@@ -2122,7 +2136,7 @@ export class SessionsService {
         // An Ask for its whole life, from this statement (migration 0850); the guard refuses every later write of it.
         ...(opts?.helpAsk ? { helpAsk: opts.helpAsk as unknown as Prisma.InputJsonValue } : {}),
         // What clients label it by ("<model> · Free trial"), from this statement.
-        ...(freeTrial ? { freeTrial: true } : {}),
+        ...(onFreeTrial ? { freeTrial: true } : {}),
       },
     });
     // The account's acceptance of the free-model trial, in the transaction that inserts its first trial session (every
