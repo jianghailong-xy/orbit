@@ -249,7 +249,8 @@ struct SectionSidebar: View {
             // Documents under the Wiki, no count (board 03-mac ①), only while the server has it on.
             drive: model.drive?.shown == true)
         // Trash and Storage, the rows under Drive (③): data too, one flat row array.
-        // The web has no rows for them: Trash and Storage are the Drive page's own gear menu (`DriveListColumn.header`).
+        // The web has no rows for them: the Drive page's gear opens Storage (`DriveListColumn.header`), and Trash
+        // is opened from Storage.
         let drivePlaces: [DrivePlace] = []
         let openProjects = model.projects?.drawerProjects(coordinators: model.projectCoordinators) ?? []
         let projects = AgentListLogic.sidebarProjects(openProjects, coordinators: model.projectCoordinators)
