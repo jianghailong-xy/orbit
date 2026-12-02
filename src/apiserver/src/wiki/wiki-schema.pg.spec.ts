@@ -181,10 +181,6 @@ async function seed(client: Client): Promise<void> {
      VALUES ($1,'the session a proposal came from','p',$2,$2,now())`,
     [SESSION, OWNER],
   );
-  await client.query(`INSERT INTO "tool_call"("id","session_id","name") VALUES ($1,$2,'mcp__orbit__wiki_propose')`, [
-    TOOL_CALL,
-    SESSION,
-  ]);
   // Both owners take the slug `orbit` and the same repository: each is unique per owner, not globally.
   await insert(client, 'wiki_space', spaceRow({ repo_url_norm: 'github.com/wiki-spec/orbit' }));
   await insert(client, 'wiki_space', spaceRow({ id: SPACE_OTHER, owner_id: OTHER, repo_url_norm: 'github.com/wiki-spec/orbit' }));
@@ -722,7 +718,7 @@ test('0307 · the Orbit Wiki data model', { skip, concurrency: 1, timeout: 300_0
     }
   });
 
-  await t.test('deleting the session and tool call a wiki row names leaves the row, and the id, standing', async () => {
+  await t.test('deleting the session a wiki row names leaves the row, and the id, standing', async () => {
     await seed(client);
     await insert(client, 'wiki_changeset', changesetRow({ id: id(55), session_id: SESSION }));
     await insert(client, 'wiki_entry_revision', revisionRow({
@@ -731,10 +727,8 @@ test('0307 · the Orbit Wiki data model', { skip, concurrency: 1, timeout: 300_0
     await insert(client, 'wiki_exposure', exposureRow({ id: id(83) }));
     await insert(client, 'wiki_source', sourceRow({ id: id(73), kind: 'tool_call', ref: TOOL_CALL }));
 
-    // The session takes its tool call with it (tool_call's own key); the wiki keeps what it recorded.
+    // The wiki keeps what it recorded of the session.
     await client.query(`DELETE FROM "session" WHERE "id" = $1`, [SESSION]);
-    const toolCalls = await client.query(`SELECT 1 FROM "tool_call" WHERE "id" = $1`, [TOOL_CALL]);
-    assert.equal(toolCalls.rowCount, 0, 'the tool call outlived its session: the fixture is not what this case claims');
     const kept = await client.query(
       `SELECT (SELECT "session_id"::text FROM "wiki_changeset" WHERE "id" = $1) AS changeset_session,
               (SELECT "author_session_id"::text FROM "wiki_entry_revision" WHERE "id" = $2) AS revision_session,

@@ -10,8 +10,7 @@
  *   2. The sub-agent title of the session list (listRows and the Open list's probe): the newest launch's
  *      `description`, read from its tool_use event.
  *   3. Ingest's launch read-back, through the real events door: a background launch confirmed by a result in a later
- *      batch, by a result that arrived before its tool_use, and by the later of two results. The `tool_call` rows the
- *      ingest still writes are deleted after every batch, so only `run_event` can give the answer.
+ *      batch, by a result that arrived before its tool_use, and by the later of two results.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/sessions/tool-call-readers-from-run-event.pg.spec.ts
  *
@@ -160,12 +159,6 @@ async function seedCall(sql: Client, sessionId: string, which: Case, toolUseId: 
   }
 }
 
-async function noToolCallRows(sql: Client, sessionIds: string[]): Promise<void> {
-  const { rows } = await sql.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM "tool_call" WHERE "session_id" = ANY($1::uuid[])`, [sessionIds]);
-  assert.equal(rows[0].n, 0, 'no tool_call row: every answer below comes from run_event');
-}
-
 test('"has the call returned": approval clean-up, the card list and needs-you, from run_event alone', {
   skip, concurrency: 1, timeout: 300_000,
 }, async (t) => {
@@ -183,7 +176,6 @@ test('"has the call returned": approval clean-up, the card list and needs-you, f
     for (const which of CASES) await seedCall(stack.sql, s.sessionId, which, idOf(which));
     // The same id, returned in another session: not this session's call.
     await seedCall(stack.sql, other.sessionId, 'split', idOf('running'));
-    await noToolCallRows(stack.sql, [s.sessionId, other.sessionId]);
     // Cards raised where no turn was in flight, after their calls' events were stored: the turn rule cannot reach
     // them, and nothing collected them at ingest, so the call rule alone decides.
     const cards = new Map<Case, string>();
@@ -210,7 +202,6 @@ test('"has the call returned": approval clean-up, the card list and needs-you, f
   await t.test('(2) the card list offers the cards of the calls still out, and not the returned ones', async () => {
     const s = await conversation(stack.db, o, 'card list');
     for (const which of CASES) await seedCall(stack.sql, s.sessionId, which, idOf(which));
-    await noToolCallRows(stack.sql, [s.sessionId]);
     const cards = new Map<string, Case>();
     for (const which of CASES) {
       const card = await stack.db.approval.create({
@@ -233,7 +224,6 @@ test('"has the call returned": approval clean-up, the card list and needs-you, f
       });
       sessions.set(which, s.sessionId);
     }
-    await noToolCallRows(stack.sql, [...sessions.values()]);
     const needsYou = new Set(await stack.push.needsYouSessions(o.ownerId));
     for (const which of CASES) {
       assert.equal(needsYou.has(sessions.get(which)!), !RETURNED.includes(which),
@@ -263,8 +253,6 @@ test('the session list\'s sub-agent title is the newest launch\'s description, f
         payload: { id: agent, name: 'Agent', input: { description: '  Survey the code  ', prompt: 'p' } } },
     ],
   });
-  await stack.sql.query(`DELETE FROM "tool_call" WHERE "session_id" = $1::uuid`, [s.sessionId]);
-  await noToolCallRows(stack.sql, [s.sessionId]);
   const parent = await stack.db.session.findUniqueOrThrow({ where: { id: s.sessionId }, select: { runningSubagents: true } });
   assert.equal(parent.runningSubagents.at(-1), agent, 'the newest launch is the last of the running set');
 
@@ -294,7 +282,6 @@ test('the session list\'s sub-agent title is the newest launch\'s description, f
     await stored(stack.sql, s.sessionId, 'tool_use', { id: agent, name: 'Agent', input: { description: 'Survey the tests', prompt: 'p' } });
     assert.notEqual(await tokenOf(s.sessionId), before, 'the probe sees the new title');
     assert.equal(await titleOf(s.sessionId), 'Survey the tests');
-    await noToolCallRows(stack.sql, [s.sessionId]);
   });
 });
 
@@ -309,14 +296,13 @@ test('ingest\'s launch read-back confirms a background launch from run_event: a 
   const o = await owner(stack.db, 'launch');
   const s = await conversation(stack.db, o, 'launches');
   let seq = 0;
-  /** One batch through the real events door; the tool_call rows it writes are deleted, so no reader can use them. */
+  /** One batch through the real events door. */
   const batch = async (...events: Array<{ type: RunEventType; payload: Record<string, unknown>; seq?: number }>) => {
     await stack.api.events({ id: o.runnerId }, s.sessionId, {
       events: events.map((e) => ({
         seq: e.seq ?? ++seq, type: e.type, ts: new Date().toISOString(), turnId: s.turnId ?? undefined, payload: e.payload,
       })),
     });
-    await stack.sql.query(`DELETE FROM "tool_call" WHERE "session_id" = $1::uuid`, [s.sessionId]);
   };
   const shells = async () =>
     (await stack.db.session.findUniqueOrThrow({ where: { id: s.sessionId }, select: { runningBgShells: true } })).runningBgShells;
@@ -341,7 +327,7 @@ test('ingest\'s launch read-back confirms a background launch from run_event: a 
     assert.deepEqual(await shells(), ['toolu_split'], 'a result with no launch yet confirms nothing');
     await batch({ ...launch('toolu_early'), seq: useSeq });
     assert.deepEqual(await shells(), ['toolu_split', 'toolu_early'],
-      'the launch arrives and is paired with the result already stored (tool_call lost such a result)');
+      'the launch arrives and is paired with the result already stored');
   });
 
   await t.test('(3) of two results, the later one decides', async () => {
@@ -349,6 +335,5 @@ test('ingest\'s launch read-back confirms a background launch from run_event: a 
     assert.deepEqual(await shells(), ['toolu_split', 'toolu_early'], 'refused: not a running process');
     await batch(receipt('toolu_twice', 'b3'));
     assert.deepEqual(await shells(), ['toolu_split', 'toolu_early', 'toolu_twice'], 'the later result says it started');
-    await noToolCallRows(stack.sql, [s.sessionId]);
   });
 });

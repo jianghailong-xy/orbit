@@ -1121,8 +1121,9 @@ async function session(h: Harness, ownerId: string): Promise<string> {
 /** `count` tool calls of a session, none of them a web read: what the taint check reads, op after op. */
 async function toolCalls(h: Harness, sessionId: string, count: number): Promise<void> {
   await h.sql.query(
-    `INSERT INTO "tool_call"("id","session_id","name","output")
-     SELECT gen_random_uuid(), $1::uuid, (ARRAY['Bash','Read','Edit','Grep'])[1 + g % 4], '"ok"'::jsonb
+    `INSERT INTO "run_event"("id","session_id","seq","type","payload")
+     SELECT gen_random_uuid(), $1::uuid, (SELECT COALESCE(MAX("seq"), 0) FROM "run_event" WHERE "session_id" = $1::uuid) + g, 'tool_use',
+            jsonb_build_object('id', 'toolu_scale_' || g, 'name', (ARRAY['Bash','Read','Edit','Grep'])[1 + g % 4], 'input', '{}'::jsonb)
        FROM generate_series(1, $2::int) g`,
     [sessionId, count],
   );
