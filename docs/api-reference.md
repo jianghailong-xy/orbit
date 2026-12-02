@@ -268,7 +268,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/drive/versions/:id/content` | path `id` | `DriveController.downloadVersion` |
 | `POST` | `/api/drive/versions/:id/restore` | body `RestoreDriveVersionDto`; path `id` | `DriveController.restoreVersion` |
 | `GET` | `/api/events` | query `hints` | `EventsController.events` |
-| `GET` | `/api/free-model-trial` | query `runnerId` | `FreeModelTrialController.eligibility` |
+| `GET` | `/api/free-model-trial` | query `runnerId`, `workspaceId` | `FreeModelTrialController.eligibility` |
 | `GET` | `/api/guest-sessions` | — | `GuestSessionsController.list` |
 | `GET` | `/api/guest-sessions/:id` | path `id`; query `limit`, `maxPayload` | `GuestSessionsController.get` |
 | `POST` | `/api/guest-sessions/:id/attachments` | path `id` | `GuestSessionsController.uploadImage` |

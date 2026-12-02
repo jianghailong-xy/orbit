@@ -6,12 +6,15 @@ import { PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { PrismaService } from '../prisma/prisma.service';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { freeModelTrialEligibility } from './free-model-trial';
 
 /**
- * GET /api/free-model-trial?runnerId=…: whether a first message the owner sends on that runner may be offered
- * the OpenCode free-model card (freeModelTrialEligibility), with the models on offer. A runner that is not the
- * caller's answers 404, as one that names nothing does.
+ * GET /api/free-model-trial?runnerId=…[&workspaceId=…]: whether a first message the owner sends on that runner, in
+ * that workspace when one is named, may be offered the OpenCode free-model card (freeModelTrialEligibility), with the
+ * models on offer and whether the account has accepted the trial already (then a trial session starts without the
+ * card). A workspace names its runner, so `runnerId` may then be left out; named both, they have to agree. A runner or
+ * a workspace that is not the caller's answers 404, as one that names nothing does.
  */
 @UseGuards(JwtAuthGuard)
 @Controller('free-model-trial')
@@ -23,14 +26,28 @@ export class FreeModelTrialController {
   async eligibility(
     @CurrentUser() user: AuthUser,
     @Query('runnerId', PublicIdPipe) runnerId?: string,
+    @Query('workspaceId', PublicIdPipe) workspaceId?: string,
   ): Promise<FreeModelTrialEligibility> {
-    if (!runnerId) throw new BadRequestException('runnerId is required');
-    const answer = await freeModelTrialEligibility(this.prisma, user.userId, runnerId);
+    const workspace = workspaceId
+      ? await this.prisma.workspace.findFirst({
+          where: { id: workspaceId, ownerId: user.userId, ...VISIBLE_WORKSPACE },
+          select: { runnerId: true, env: true },
+        })
+      : null;
+    if (workspaceId && !workspace) throw new NotFoundException('workspace not found');
+    if (workspace && runnerId && workspace.runnerId !== runnerId) {
+      throw new BadRequestException('the workspace is not on that runner');
+    }
+    const on = runnerId ?? workspace?.runnerId ?? undefined;
+    if (!on) throw new BadRequestException(workspace ? 'the workspace is bound to no runner' : 'runnerId is required');
+    const [answer, account] = await Promise.all([
+      freeModelTrialEligibility(this.prisma, user.userId, on, workspace ?? undefined),
+      this.prisma.user.findUnique({ where: { id: user.userId }, select: { freeModelTrialConsentedAt: true } }),
+    ]);
     if (!answer) throw new NotFoundException('runner not found');
     return {
       ...answer,
-      // Consent is recorded once per account by the trial session-create task, which reads it here.
-      consented: false,
+      consented: account?.freeModelTrialConsentedAt != null,
       models: OPENCODE_FREE_MODELS.map((model) => ({ ...model })),
       defaultModel: OPENCODE_FREE_DEFAULT_MODEL,
     };
