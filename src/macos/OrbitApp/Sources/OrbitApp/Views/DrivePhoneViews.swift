@@ -737,12 +737,22 @@ struct DriveSyncDetailsSheet: View {
 struct DriveFilePage: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var scale
     let entryID: String
     @State private var actions = DriveRowActions()
     @State private var gone = false
+    /// The picture swiped to, when it is not the one the page opened on (05-ios-picture-viewer, frame 2 ③).
+    @State private var shownID: String?
+    /// The folder's pictures this one pages through, in the folder's order; empty until they are read.
+    @State private var pictures: [DriveEntry] = []
+    /// The picture open full screen (frame 3).
+    @State private var viewing: DriveEntry?
+    @State private var pageSize: CGSize = .zero
+
+    private var currentID: String { shownID ?? entryID }
 
     var body: some View {
-        if let model = app.drive, let entry = model.known[entryID] {
+        if let model = app.drive, let entry = model.known[currentID] ?? model.known[entryID] {
             page(model, entry)
         } else if gone {
             ContentUnavailableView(DriveLogic.cardGone(trashed: false), systemImage: "doc")
@@ -755,8 +765,11 @@ struct DriveFilePage: View {
         let kind = DriveLogic.preview(name: entry.name, size: entry.sizeBytes)
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                DrivePreview(model: model, entry: entry)
-                    .padding(.horizontal, kind == .picture ? 0 : 16)
+                if kind == .picture {
+                    picturePager(model, entry)
+                } else {
+                    DrivePreview(model: model, entry: entry).padding(.horizontal, 16)
+                }
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(entry.name).font(.title2.weight(.bold)).textSelection(.enabled)
@@ -793,6 +806,11 @@ struct DriveFilePage: View {
             .padding(.bottom, 24)
         }
         .background(Color(.systemGroupedBackground))
+        .background(GeometryReader { geometry in
+            Color.clear
+                .onAppear { pageSize = geometry.size }
+                .onChange(of: geometry.size) { _, size in pageSize = size }
+        })
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -817,22 +835,63 @@ struct DriveFilePage: View {
                 .accessibilityIdentifier("drive-file-more")
             }
         }
-        .task(id: "\(model.changes):\(entry.currentVersionId ?? "")") {
-            if let fresh = await model.entry(entryID) { await model.inspect(fresh) } else { gone = true }
+        .task(id: "\(model.changes):\(entry.id):\(entry.currentVersionId ?? "")") {
+            if let fresh = await model.entry(entry.id) { await model.inspect(fresh) } else { gone = true }
+        }
+        .task(id: "\(model.changes):\(entry.parentId ?? "")") {
+            guard kind == .picture, let read = try? await model.read(folder: entry.parentId) else { return }
+            let found = DriveLogic.pagedPictures(read.entries)
+            pictures = found.contains { $0.id == entry.id } ? found : []
+        }
+        .fullScreenCover(item: $viewing) { start in
+            DrivePictureViewer(model: model, pictures: pictures.isEmpty ? [start] : pictures, startID: start.id) { last in
+                shownID = last
+                viewing = nil
+            }
         }
         .driveActionSheets(model: model, actions: $actions, here: nil)
     }
 
+    /// The picture sized to the page, and a sideways swipe to the folder's other pictures (05-ios-picture-viewer,
+    /// frame 2): as wide as fits and up to 58% of the page's height, never past its own pixels; a tap opens frame 3.
+    @ViewBuilder
+    private func picturePager(_ model: DriveModel, _ entry: DriveEntry) -> some View {
+        let paged = pictures.isEmpty ? [entry] : pictures
+        DrivePicturePager(pictures: paged, current: Binding(get: { currentID }, set: { if let id = $0 { shownID = id } })) { picture in
+            DrivePagePicture(model: model, entry: picture) { viewing = picture }
+        }
+        // 12 pt above and below, so the scroll view does not cut the picture's shadow.
+        .frame(height: pictureHeight(model, entry) + 24)
+        .animation(.easeInOut(duration: 0.2), value: pictureHeight(model, entry))
+        if (2...12).contains(paged.count) {
+            HStack(spacing: 7) {
+                ForEach(paged) { picture in
+                    Circle().fill(picture.id == entry.id ? Color.secondary : Color(.tertiaryLabel)).frame(width: 7, height: 7)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func pictureHeight(_ model: DriveModel, _ entry: DriveEntry) -> CGFloat {
+        let limit = max(240, pageSize.height * 0.58)
+        guard let image = model.pictureImage(for: entry), image.size.width > 0, pageSize.width > 32 else { return limit }
+        let points = CGSize(width: image.size.width * image.scale / scale, height: image.size.height * image.scale / scale)
+        let width = min(pageSize.width - 32, points.width)
+        return min(limit, width * points.height / points.width)
+    }
+
     private func facts(_ model: DriveModel, _ entry: DriveEntry) -> String {
         var pixels: (Int, Int)?
-        if case .data(let data)? = model.preview(for: entry),
-           DriveLogic.preview(name: entry.name, size: entry.sizeBytes) == .picture,
-           let image = UIImage(data: data)?.cgImage {
+        if DriveLogic.preview(name: entry.name, size: entry.sizeBytes) == .picture,
+           let image = model.pictureImage(for: entry)?.cgImage {
             pixels = (image.width, image.height)
         }
         let folder = model.entryDetails[entry.id]?.path.map { DriveLogic.cardTrail($0) }
             .flatMap { $0.split(separator: "›").last.map { $0.trimmingCharacters(in: .whitespaces) } }
-        return DriveLogic.fileFacts(entry, pixels: pixels, folder: folder)
+        return DriveLogic.fileFacts(entry, pixels: pixels, folder: folder,
+                                    position: DriveLogic.pagePosition(of: entry.id, in: pictures))
     }
 
     @ViewBuilder
@@ -888,11 +947,14 @@ struct DriveFilePage: View {
     }
 }
 
-/// A picture drawn on black edge to edge, Markdown rendered as the Wiki renders it (read-only), text as written, and
-/// any other file its icon (frames 4-5).
+/// A picture fitted to the room it is given, framed on the page's grey (05-ios-picture-viewer, frame 2), Markdown
+/// rendered as the Wiki renders it (read-only), text as written, and any other file its icon (frames 4-5).
 struct DrivePreview: View {
     let model: DriveModel
     let entry: DriveEntry
+    /// What a tap on the picture does: open it full screen.
+    var open: (() -> Void)?
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
         let kind = DriveLogic.preview(name: entry.name, size: entry.sizeBytes)
@@ -915,13 +977,22 @@ struct DrivePreview: View {
     private func content(_ kind: DriveLogic.Preview, _ data: Data) -> some View {
         switch kind {
         case .picture:
-            if let image = UIImage(data: data) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(.vertical, 20)
-                    .frame(maxWidth: .infinity, maxHeight: 420)
-                    .background(Color.black)
+            if let image = model.pictureImage(for: entry) {
+                Button { open?() } label: {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(.separator), lineWidth: 0.5))
+                        .shadow(color: .black.opacity(0.10), radius: 9, y: 4)
+                        // Never drawn past its own pixels: a small picture stays small.
+                        .frame(maxWidth: image.size.width * image.scale / scale,
+                               maxHeight: image.size.height * image.scale / scale)
+                }
+                .buttonStyle(.plain)
+                .disabled(open == nil)
+                .accessibilityLabel(entry.name)
+                .accessibilityHint("Opens the picture full screen")
             } else {
                 icon(note: "Couldn't load the preview.")
             }
@@ -951,6 +1022,298 @@ struct DrivePreview: View {
         }
         .frame(maxWidth: .infinity, minHeight: 160)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+// MARK: - paging and the full-screen viewer (05-ios-picture-viewer, frames 2-3)
+
+/// One page of a picture's page: the picture fitted inside the pager's height and the page's margins.
+private struct DrivePagePicture: View {
+    let model: DriveModel
+    let entry: DriveEntry
+    let open: () -> Void
+
+    var body: some View {
+        DrivePreview(model: model, entry: entry, open: open)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            // A neighbour reads its bytes as soon as the pager lays it out, before it is swiped to.
+            .task(id: "\(entry.id):\(entry.currentVersionId ?? "")") { await model.loadPreview(entry) }
+    }
+}
+
+/// Pages sideways through a folder's pictures, one page each, keeping `current` on the one in view. `locked` stops
+/// the paging (a zoomed picture pans instead).
+private struct DrivePicturePager<Page: View>: View {
+    let pictures: [DriveEntry]
+    @Binding var current: String?
+    var locked = false
+    @ViewBuilder let page: (DriveEntry) -> Page
+    /// Where the scroll view is. It reports back only once it has been put on `current`, so laying out from the
+    /// first picture never moves the page.
+    @State private var position: String?
+    @State private var settled = false
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(pictures) { picture in
+                        page(picture).containerRelativeFrame(.horizontal).id(picture.id)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $position)
+            .scrollIndicators(.hidden)
+            .scrollDisabled(locked || pictures.count < 2)
+            .onAppear {
+                position = current
+                if let current { proxy.scrollTo(current) }
+                Task { settled = true }
+            }
+            .onChange(of: position) { _, id in
+                if settled, let id, id != current { current = id }
+            }
+            .onChange(of: current) { _, id in
+                guard let id, id != position else { return }
+                position = id
+                proxy.scrollTo(id)
+            }
+        }
+        // A new list (the folder read, a picture added) starts a new scroll view on `current`.
+        .id(pictures.map(\.id))
+    }
+}
+
+/// A folder's pictures full screen on black (frame 3): pinch or double-tap zooms up to the picture's own pixels, a
+/// tap hides the bars, pulling down closes, and sideways swipes page while the picture is not zoomed in. `close` is
+/// told the picture last shown, so the page opens on it.
+struct DrivePictureViewer: View {
+    let model: DriveModel
+    let pictures: [DriveEntry]
+    let close: (String) -> Void
+    @State private var current: String?
+    @State private var barsShown = true
+    @State private var zoomed = false
+    @State private var pull: CGFloat = 0
+    @State private var shareFile: DriveSharedFile?
+
+    init(model: DriveModel, pictures: [DriveEntry], startID: String, close: @escaping (String) -> Void) {
+        self.model = model
+        self.pictures = pictures
+        self.close = close
+        _current = State(initialValue: startID)
+    }
+
+    private var entry: DriveEntry { pictures.first { $0.id == current } ?? pictures[0] }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(1 - min(0.7, pull / 400)).ignoresSafeArea()
+            DrivePicturePager(pictures: pictures, current: $current, locked: zoomed) { picture in
+                DriveViewerPage(model: model, entry: picture,
+                                tap: { withAnimation(.easeInOut(duration: 0.2)) { barsShown.toggle() } },
+                                zoom: { zoomed = $0 }, pull: { pull = $0 },
+                                dismiss: { close(picture.id) })
+            }
+            .ignoresSafeArea()
+            if barsShown && pull == 0 { bar.transition(.opacity) }
+        }
+        .statusBarHidden(!barsShown)
+        .persistentSystemOverlays(barsShown ? .automatic : .hidden)
+        .environment(\.colorScheme, .dark)
+        .sheet(item: $shareFile) { file in DriveActivityView(items: [file.url]).ignoresSafeArea() }
+        .accessibilityIdentifier("drive-picture-viewer")
+    }
+
+    /// The name and "2 of 5" between Share and ✕ (the close button at the far end, as on every panel).
+    private var bar: some View {
+        HStack(spacing: 12) {
+            Button {
+                let shown = entry
+                Task { if let url = await model.downloadForSharing(shown) { shareFile = DriveSharedFile(url: url) } }
+            } label: {
+                Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+            }
+            .background(.ultraThinMaterial, in: Circle())
+            .accessibilityLabel("Share")
+            VStack(spacing: 1) {
+                Text(entry.name).font(.orbitSubtext.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                if let position = DriveLogic.pagePosition(of: entry.id, in: pictures) {
+                    Text(position).font(.orbitMeta).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            Button { close(entry.id) } label: {
+                Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 44, height: 44)
+            }
+            .background(.ultraThinMaterial, in: Circle())
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("drive-viewer-close")
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+    }
+}
+
+/// One picture of the viewer, read if the page had not read it yet.
+private struct DriveViewerPage: View {
+    let model: DriveModel
+    let entry: DriveEntry
+    let tap: () -> Void
+    let zoom: (Bool) -> Void
+    let pull: (CGFloat) -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        Group {
+            if let image = model.pictureImage(for: entry) {
+                DriveZoomableImage(image: image, tap: tap, zoom: zoom, pull: pull, dismiss: dismiss)
+            } else if case .failed? = model.preview(for: entry) {
+                Text("Couldn't load the preview.").font(.orbitLabel).foregroundStyle(.secondary)
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: "\(entry.id):\(entry.currentVersionId ?? "")") { await model.loadPreview(entry) }
+    }
+}
+
+/// A picture in a UIScrollView, for the zoom SwiftUI has no control for: fitted at first, pinch or double-tap up to
+/// its own pixels, a single tap passed on, and a pull down past 110 pt (or a quick flick) passed on as `dismiss`.
+private struct DriveZoomableImage: UIViewRepresentable {
+    let image: UIImage
+    let tap: () -> Void
+    let zoom: (Bool) -> Void
+    let pull: (CGFloat) -> Void
+    let dismiss: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> FittingScrollView {
+        let scroll = FittingScrollView()
+        scroll.delegate = context.coordinator
+        scroll.showsVerticalScrollIndicator = false
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.alwaysBounceVertical = true
+        scroll.decelerationRate = .fast
+        scroll.addSubview(context.coordinator.imageView)
+        scroll.relayout = { [weak coordinator = context.coordinator, weak scroll] in
+            if let coordinator, let scroll { coordinator.fit(scroll) }
+        }
+        let double = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTapped(_:)))
+        double.numberOfTapsRequired = 2
+        scroll.addGestureRecognizer(double)
+        let single = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
+        single.require(toFail: double)
+        scroll.addGestureRecognizer(single)
+        return scroll
+    }
+
+    func updateUIView(_ scroll: FittingScrollView, context: Context) {
+        context.coordinator.parent = self
+        if context.coordinator.imageView.image !== image {
+            context.coordinator.imageView.image = image
+            context.coordinator.fittedFor = .zero
+            scroll.setNeedsLayout()
+        }
+    }
+
+    /// Tells the coordinator when its size changes, so the picture is fitted again (a rotation, the first layout).
+    final class FittingScrollView: UIScrollView {
+        var relayout: (() -> Void)?
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            relayout?()
+        }
+    }
+
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        var parent: DriveZoomableImage
+        let imageView = UIImageView()
+        var fittedFor: CGSize = .zero
+        private var zoomed = false
+
+        init(_ parent: DriveZoomableImage) {
+            self.parent = parent
+            imageView.contentMode = .scaleAspectFit
+        }
+
+        func fit(_ scroll: UIScrollView) {
+            guard scroll.bounds.size != fittedFor, scroll.bounds.width > 0, let image = imageView.image,
+                  image.size.width > 0, image.size.height > 0 else { return }
+            fittedFor = scroll.bounds.size
+            scroll.minimumZoomScale = 1
+            scroll.zoomScale = 1
+            let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+            let screen = scroll.traitCollection.displayScale
+            // Fitted to the screen, but never past its own pixels.
+            let fit = min(scroll.bounds.width / pixels.width * screen, scroll.bounds.height / pixels.height * screen, 1)
+            let size = CGSize(width: pixels.width / screen * fit, height: pixels.height / screen * fit)
+            imageView.frame = CGRect(origin: .zero, size: size)
+            scroll.contentSize = size
+            scroll.maximumZoomScale = max(1, 1 / fit)
+            center(scroll)
+        }
+
+        private func center(_ scroll: UIScrollView) {
+            let dx = max(0, (scroll.bounds.width - scroll.contentSize.width) / 2)
+            let dy = max(0, (scroll.bounds.height - scroll.contentSize.height) / 2)
+            scroll.contentInset = UIEdgeInsets(top: dy, left: dx, bottom: dy, right: dx)
+        }
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+        func scrollViewDidZoom(_ scroll: UIScrollView) {
+            center(scroll)
+            let now = scroll.zoomScale > scroll.minimumZoomScale + 0.01
+            if now != zoomed {
+                zoomed = now
+                parent.zoom(now)
+            }
+        }
+
+        /// How far the fitted picture is pulled down past its resting place.
+        private func pulled(_ scroll: UIScrollView) -> CGFloat {
+            guard !zoomed else { return 0 }
+            return max(0, -(scroll.contentOffset.y + scroll.contentInset.top))
+        }
+
+        func scrollViewDidScroll(_ scroll: UIScrollView) {
+            if scroll.isTracking || scroll.isDecelerating { parent.pull(pulled(scroll)) }
+        }
+
+        func scrollViewWillEndDragging(_ scroll: UIScrollView, withVelocity velocity: CGPoint,
+                                       targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+            let distance = pulled(scroll)
+            if distance > 110 || (distance > 20 && velocity.y < -1.2) {
+                parent.dismiss()
+            } else {
+                parent.pull(0)
+            }
+        }
+
+        @objc func tapped() { parent.tap() }
+
+        @objc func doubleTapped(_ recognizer: UITapGestureRecognizer) {
+            guard let scroll = recognizer.view as? UIScrollView else { return }
+            if zoomed {
+                scroll.setZoomScale(scroll.minimumZoomScale, animated: true)
+                return
+            }
+            guard scroll.maximumZoomScale > 1 else { return }
+            let scale = min(scroll.maximumZoomScale, max(2, scroll.maximumZoomScale / 2))
+            let point = recognizer.location(in: imageView)
+            let size = CGSize(width: scroll.bounds.width / scale, height: scroll.bounds.height / scale)
+            scroll.zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2,
+                                   width: size.width, height: size.height), animated: true)
+        }
     }
 }
 

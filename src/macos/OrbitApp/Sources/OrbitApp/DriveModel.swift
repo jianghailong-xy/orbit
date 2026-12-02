@@ -321,7 +321,8 @@ final class DriveModel {
 
     func preview(for entry: DriveEntry) -> Preview? { previews[previewKey(entry)] }
 
-    private func loadPreview(_ entry: DriveEntry) async {
+    /// Reads a file's preview once per version; a picture's page also reads its neighbours' before they are swiped to.
+    func loadPreview(_ entry: DriveEntry) async {
         let kind = DriveLogic.preview(name: entry.name, size: entry.sizeBytes)
         let key = previewKey(entry)
         guard kind != .none, previews[key] == nil || previews[key] == .failed else { return }
@@ -335,6 +336,19 @@ final class DriveModel {
     }
 
     #if os(iOS)
+    /// Pictures decoded from their previews, so a picture's page and its viewer don't decode the bytes on every draw.
+    @ObservationIgnored private let pictureImages = NSCache<NSString, UIImage>()
+
+    /// A picture's preview, decoded; nil until its bytes are read, or when they aren't a picture.
+    func pictureImage(for entry: DriveEntry) -> UIImage? {
+        guard case .data(let data)? = preview(for: entry) else { return nil }
+        let key = previewKey(entry) as NSString
+        if let image = pictureImages.object(forKey: key) { return image }
+        guard let image = UIImage(data: data) else { return nil }
+        pictureImages.setObject(image, forKey: key, cost: data.count)
+        return image
+    }
+
     /// Rows' picture thumbnails, by `<entry id>:<version id>` (board frames 3 and 11).
     private(set) var thumbnails: [String: UIImage] = [:]
     /// The thumbnails read or being read, so a row scrolled back into view does not read its picture again.
