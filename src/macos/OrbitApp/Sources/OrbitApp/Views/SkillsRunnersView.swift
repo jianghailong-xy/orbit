@@ -736,6 +736,18 @@ struct RunnerDetailContent: View {
             if !items.isEmpty {
                 attentionSection(items, now: now)
             }
+            #if os(macOS)
+            // The web's order: Resources, Engines, then Capacity. The iPhone keeps its own below.
+            if managedWaiting {
+                managedWaitingSection(RunnerPageCopy.RUNNER_RESOURCES)
+                managedWaitingSection(RunnerPageCopy.RUNNER_ENGINES)
+                capacitySection(now: now)
+            } else {
+                resourcesSection(workspaces, now: now)
+                enginesSection(offline: offline, now: now)
+                capacitySection(now: now)
+            }
+            #else
             if managedWaiting {
                 managedWaitingSection(RunnerPageCopy.RUNNER_RESOURCES)
                 capacitySection(now: now)
@@ -745,6 +757,7 @@ struct RunnerDetailContent: View {
                 capacitySection(now: now)
                 enginesSection(offline: offline, now: now)
             }
+            #endif
             workspacesSection(workspaces)
             terminalsSection(now: now)
             aboutSection(now: now)
@@ -805,10 +818,44 @@ struct RunnerDetailContent: View {
     /// tone's colour.
     @ViewBuilder private func head(now: Date) -> some View {
         // The country its IP is in, ahead of the host and version.
-        let host = [RunnerPageFormat.location(runner), RunnerPageFormat.hostLine(runner, managed: managedRow != nil)]
+        #if os(macOS)
+        // The web's head ends with when the machine last checked in.
+        let checkIn = RunnerPageFormat.lastCheckIn(runner, now: now).map { RunnerPageCopy.RUNNER_ABOUT_LAST_CHECK_IN + " " + $0 }
+        #else
+        let checkIn: String? = nil
+        #endif
+        let host = [RunnerPageFormat.location(runner), RunnerPageFormat.hostLine(runner, managed: managedRow != nil), checkIn]
             .compactMap { $0?.isEmpty == false ? $0 : nil }
             .joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
         Section {
+            #if os(macOS)
+            // The web's head: the name, a status pill ("Online · 0 of 6 running") and the host line; no tile.
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Text(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID))
+                        .font(.orbitMachineName)
+                        .lineLimit(2)
+                    HStack(spacing: 6) {
+                        RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: now), size: 8)
+                        if let managed = managedRow {
+                            Text(managed.label).foregroundStyle(managed.ink)
+                        } else {
+                            Text(statusLine(now: now)).foregroundStyle(OrbitTokens.Palette.text1)
+                        }
+                    }
+                    .font(.orbitMeta)
+                    .padding(.horizontal, 10).padding(.vertical, 3)
+                    .background(OrbitTokens.Palette.fillMuted, in: Capsule())
+                    Spacer(minLength: 0)
+                }
+                if !host.isEmpty {
+                    Text(host).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
+                }
+            }
+            .padding(.horizontal, 4)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            #else
             HStack(spacing: 14) {
                 RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now))
                 VStack(alignment: .leading, spacing: 2) {
@@ -835,6 +882,7 @@ struct RunnerDetailContent: View {
             .padding(.horizontal, 4)
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            #endif
         }
     }
 
@@ -1422,6 +1470,20 @@ struct RunnerDetailContent: View {
     /// An engine the machine has opens its page, as does one it lacks whose page installs it; any other is
     /// only a line.
     @ViewBuilder private func engineRow(_ health: RunnerEngineHealth, offline: Bool, now: Date) -> some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 0) {
+            RunnerEngineTableRow(health: health, runner: runner, offline: offline, now: now,
+                                 open: RunnerEngineRow.opensPage(health, runner: runner)
+                                    ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil)
+            if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
+                Button(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE) { checkRegion() }
+                    .buttonStyle(RunnerCapsuleButtonStyle())
+                    .disabled(offline || runners.regionChecking.contains(runner.id))
+                    .padding(.leading, RunnerEngineRow.textInset)
+                    .padding(.bottom, 4)
+            }
+        }
+        #else
         let row = RunnerEngineRow(health: health, runner: runner, offline: offline, now: now)
         if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
             // Check Again stands where Sign In would (board 03), and is a press of its own: the row's
@@ -1470,6 +1532,7 @@ struct RunnerDetailContent: View {
         } else {
             row
         }
+        #endif
     }
 
     @ViewBuilder private func aboutRow(_ label: String, _ value: String?) -> some View {

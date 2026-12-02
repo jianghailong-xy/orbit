@@ -10,6 +10,12 @@ import OrbitKit
 /// seeding writes nothing; the period reads the report again.
 struct ModelRoutingPage: View {
     @Environment(AppModel.self) private var model
+    /// Off where a page head above already says it (the Mac's Settings page, as on the web).
+    private let showsDescription: Bool
+
+    init(showsDescription: Bool = true) {
+        self.showsDescription = showsDescription
+    }
 
     /// Route by tier. Absent on the server means on.
     @State private var modelRouting = true
@@ -31,14 +37,16 @@ struct ModelRoutingPage: View {
                 SettingChangedLineView(key: "modelRouting")
             } header: {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(ModelRouting.description)
-                        .font(.orbitListSubtitle)
-                        .foregroundStyle(.secondary)
-                        .textCase(nil)
+                    if showsDescription {
+                        Text(ModelRouting.description)
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(.secondary)
+                            .textCase(nil)
+                    }
                     RunnerSectionHeader(ModelRouting.routingHeader)
                 }
             } footer: {
-                Text(SettingsCopy.smartModelSelectionHint)
+                Text(SettingsCopy.smartModelSelectionHint).routingHint()
             }
             // Only Route by tier reads it, so it shows only while that is on (owner, 2026-11-20).
             if modelRouting {
@@ -50,7 +58,7 @@ struct ModelRoutingPage: View {
                     .settingRow("optimizeFor")
                     SettingChangedLineView(key: "optimizeFor")
                 } footer: {
-                    Text(SettingsCopy.optimizeForHint)
+                    Text(SettingsCopy.optimizeForHint).routingHint()
                 }
             }
             models
@@ -534,5 +542,17 @@ struct ModelTierCell: View {
                 app.showToast(failure, tone: .error)
             }
         }
+    }
+}
+
+private extension View {
+    /// A setting's hint under its row, on the left as on the web: a grouped Form on macOS sets a footer flush
+    /// right. The iPhone's footers are already on the left.
+    @ViewBuilder func routingHint() -> some View {
+        #if os(macOS)
+        multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        #else
+        self
+        #endif
     }
 }
