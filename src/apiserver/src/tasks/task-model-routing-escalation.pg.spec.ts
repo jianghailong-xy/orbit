@@ -527,16 +527,17 @@ test('a task with no suggestion still escalates; with no tier on record, the mod
 
       const afterPin = await runNow(services, target, unpinned);
 
+      // Sonnet 5.5's row of the model tier table serves S and M: a run with no tier counts at its lowest, S.
       row = await decisionOf(db, afterPin);
       assert.deepEqual(routed(row), {
-        level: 'L', applied: true, model: OPUS, effort: 'high',
-        lastRun: { ordinal: 1, level: 'M', model: SONNET, outcome: 'FAILED' },
-        escalatedFrom: 'M',
+        level: 'M', applied: true, model: SONNET, effort: 'medium',
+        lastRun: { ordinal: 1, level: 'S', model: SONNET, outcome: 'FAILED' },
+        escalatedFrom: 'S',
       });
       assert.deepEqual(row.reasons, [
-        '[escalate] Tier L — raised after run 1 (M) failed', `[escalate] Run 1 used Sonnet 5.5 · ${AGENT_EFFORT}, which counts as tier M`, ...AT.L,
+        '[escalate] Tier M — raised after run 1 (S) failed', `[escalate] Run 1 used Sonnet 5.5 · ${AGENT_EFFORT}, which counts as tier S`, ...AT.M,
       ]);
-      assert.deepEqual(await sessionOf(db, afterPin), { provider: 'claude', model: OPUS, effort: 'high' });
+      assert.deepEqual(await sessionOf(db, afterPin), { provider: 'claude', model: SONNET, effort: 'medium' });
     } finally {
       await services.db.$disconnect();
     }

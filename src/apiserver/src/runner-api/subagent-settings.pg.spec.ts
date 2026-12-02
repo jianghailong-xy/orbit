@@ -351,7 +351,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
           cursor: [
             { value: 'default', label: 'Auto' },
             { value: 'muse-spark-1.3', label: 'Muse Spark 1.3', reasoningLevels: ['low', 'medium', 'high'] },
-            { value: 'claude-opus-5-6', label: 'Opus 5.6', reasoningLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+            { value: 'claude-opus-5-5', label: 'Opus 5.5', reasoningLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
           ],
         },
       },
@@ -370,15 +370,15 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
     const tier = async (model: string, value: 'S' | 'M' | 'L' | 'XL' | null) =>
       providersDoor.setBuiltinModelTier(user, 'cursor', await asSent(UpdateProviderModelTierDto, { model, tier: value }));
 
-    // Before: the family tiers Opus; muse-spark-1.3 and Auto are of no family, listed Not set, and the owner's to tier.
+    // Before: the model tier table tiers Opus; muse-spark-1.3 and Auto match no row, listed Not set, and the owner's to tier.
     assert.deepEqual(await cursor(), [
-      { model: 'claude-opus-5-6', levels: ['L', 'XL'], source: 'catalogue', editable: true, outputPricePerMTok: null, identity: { key: 'claude-opus-5-6', name: null } },
+      { model: 'claude-opus-5-5', levels: ['L', 'XL'], source: 'catalogue', editable: true, outputPricePerMTok: null, identity: { key: 'claude-opus-5-5', name: 'Claude Opus 5.5' } },
       { model: 'default', levels: [], source: null, editable: true, outputPricePerMTok: null, identity: { key: 'default', name: null } },
       { model: 'muse-spark-1.3', levels: [], source: null, editable: true, outputPricePerMTok: null, identity: { key: 'muse-spark-1-3', name: 'Muse Spark 1.3' } },
     ]);
     const before = await plan('S');
     t.diagnostic(`before: ${JSON.stringify(before)}`);
-    assert.deepEqual([before.provider, before.model, before.pickLevel], ['cursor', 'claude-opus-5-6', 'L'], 'nothing at S: the tier up');
+    assert.deepEqual([before.provider, before.model, before.pickLevel], ['cursor', 'claude-opus-5-5', 'L'], 'nothing at S: the tier up');
     assert.ok(before.candidates.some((c) => c.model === 'muse-spark-1.3' && c.reason === 'The model has no tier'));
 
     // Set muse-spark-1.3 to S: stored under the engine, listed as the owner's, and routed at S at its clamped effort.
@@ -391,26 +391,26 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
     const set = await plan('S');
     assert.deepEqual([set.provider, set.model, set.effort, set.pickLevel], ['cursor', 'muse-spark-1.3', 'low', 'S']);
 
-    // The owner's tier overrides the family's: Opus at S leaves L and XL with nothing but the tier below.
-    await tier('claude-opus-5-6', 'S');
-    assert.deepEqual((await cursor())?.find((row) => row.model === 'claude-opus-5-6'),
-      { model: 'claude-opus-5-6', levels: ['S'], source: 'owner', editable: true, outputPricePerMTok: null, identity: { key: 'claude-opus-5-6', name: null } });
+    // The owner's tier overrides the table's: Opus at S leaves L and XL with nothing but the tier below.
+    await tier('claude-opus-5-5', 'S');
+    assert.deepEqual((await cursor())?.find((row) => row.model === 'claude-opus-5-5'),
+      { model: 'claude-opus-5-5', levels: ['S'], source: 'owner', editable: true, outputPricePerMTok: null, identity: { key: 'claude-opus-5-5', name: 'Claude Opus 5.5' } });
     const opus = await plan('XL');
-    assert.equal(opus.pickLevel, 'S', 'the family rows are gone; S is the nearest');
-    assert.deepEqual([opus, ...opus.fallbacks].filter((pick) => pick.model === 'claude-opus-5-6')
+    assert.equal(opus.pickLevel, 'S', 'the table rows are gone; S is the nearest');
+    assert.deepEqual([opus, ...opus.fallbacks].filter((pick) => pick.model === 'claude-opus-5-5')
       .map((pick) => ('pickLevel' in pick ? pick.pickLevel : pick.level)), ['S']);
 
-    // Clearing restores the family tier and returns muse-spark-1.3 to Not set and untiered.
-    await tier('claude-opus-5-6', null);
+    // Clearing restores the table's tier and returns muse-spark-1.3 to Not set and untiered.
+    await tier('claude-opus-5-5', null);
     await tier('muse-spark-1.3', null);
     assert.deepEqual(
       ((await prisma.user.findUniqueOrThrow({ where: { id: ownerId } })).preferences as Record<string, unknown>).builtinModelTiers,
       { cursor: {} });
     assert.deepEqual((await cursor())?.map((row) => [row.model, row.levels, row.source]), [
-      ['claude-opus-5-6', ['L', 'XL'], 'catalogue'], ['default', [], null], ['muse-spark-1.3', [], null],
+      ['claude-opus-5-5', ['L', 'XL'], 'catalogue'], ['default', [], null], ['muse-spark-1.3', [], null],
     ]);
     const cleared = await plan('S');
-    assert.deepEqual([cleared.model, cleared.pickLevel], ['claude-opus-5-6', 'L']);
+    assert.deepEqual([cleared.model, cleared.pickLevel], ['claude-opus-5-5', 'L']);
     assert.ok(cleared.candidates.some((c) => c.model === 'muse-spark-1.3' && c.reason === 'The model has no tier'));
     assert.deepEqual(await tier('muse-spark-1.3', null), { engine: 'cursor', model: 'muse-spark-1.3', tier: null }, 'a second clear is taken');
 
