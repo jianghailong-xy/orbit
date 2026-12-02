@@ -80,7 +80,7 @@ const ACCEPTED_OCR = resolve(opt('--accepted-ocr') ?? join(SHOTS, 'accepted-ocr'
 const OUT = resolve(opt('--out') ?? join(SHOTS, 'parity'));
 mkdirSync(join(OUT, 'diff'), { recursive: true });
 mkdirSync(join(OUT, 'pairs'), { recursive: true });
-const TOL = { colour: 40, cell: 8, cellPixels: 2, regionPixels: 10, ...config.tolerance };
+const TOL = { colour: 40, blurred: 24, cell: 8, cellPixels: 2, regionPixels: 10, ...config.tolerance };
 
 /** The accepted picture: one taken with --accept, else the signed-off board's. */
 function acceptedPath(name) {
@@ -101,33 +101,90 @@ function maskOf(width, height, rects) {
   return mask;
 }
 
-/** Changed pixels of `b` against `a`, tolerant of a one-pixel shift in either direction (antialiasing). */
-function changedPixels(a, b, mask) {
+/** Each channel averaged over the pixel's 3×3 neighbourhood. */
+function boxBlur({ width: w, height: h, data }) {
+  const rows = new Float32Array(w * h * 3), out = new Float32Array(w * h * 3);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      for (let c = 0; c < 3; c++) {
+        let sum = 0, n = 0;
+        for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx >= 0 && xx < w) { sum += data[(y * w + xx) * 4 + c]; n++; } }
+        rows[(y * w + x) * 3 + c] = sum / n;
+      }
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      for (let c = 0; c < 3; c++) {
+        let sum = 0, n = 0;
+        for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy >= 0 && yy < h) { sum += rows[(yy * w + x) * 3 + c]; n++; } }
+        out[(y * w + x) * 3 + c] = sum / n;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The pixel test, tolerant of antialiasing: pixel (x, y) of `a` against pixel (x + dx, y + dy) of `b` differs only if
+ * no pixel within one pixel of it on the other picture is close in colour (both ways), and the two pictures blurred
+ * over 3×3 still differ there. The blur absorbs text drawn half a pixel off, which spreads a stroke's ink over two
+ * pixels.
+ */
+function pixelTest(a, b) {
   const { width: w, height: h } = a;
   const A = a.data, B = b.data, T = TOL.colour;
+  let blurA = null, blurB = null;
   const close = (P, i, Q, j) => Math.abs(P[i] - Q[j]) <= T && Math.abs(P[i + 1] - Q[j + 1]) <= T && Math.abs(P[i + 2] - Q[j + 2]) <= T;
-  const near = (P, x, y, Q) => {
+  // Whether pixel (x, y) of P is close to some pixel of Q within one pixel of (qx, qy).
+  const near = (P, x, y, Q, qx, qy) => {
     const i = (y * w + x) * 4;
     for (let dy = -1; dy <= 1; dy++) {
-      const yy = y + dy;
+      const yy = qy + dy;
       if (yy < 0 || yy >= h) continue;
       for (let dx = -1; dx <= 1; dx++) {
-        const xx = x + dx;
+        const xx = qx + dx;
         if (xx >= 0 && xx < w && close(P, i, Q, (yy * w + xx) * 4)) return true;
       }
     }
     return false;
   };
+  return (x, y, dx = 0, dy = 0) => {
+    const bx = x + dx, by = y + dy;
+    if (bx < 0 || by < 0 || bx >= w || by >= h) return true;
+    const i = y * w + x, j = by * w + bx;
+    if (close(A, i * 4, B, j * 4)) return false;
+    if (near(A, x, y, B, bx, by) && near(B, bx, by, A, x, y)) return false;
+    if (!blurA) { blurA = boxBlur(a); blurB = boxBlur(b); }
+    return Math.max(Math.abs(blurA[i * 3] - blurB[j * 3]), Math.abs(blurA[i * 3 + 1] - blurB[j * 3 + 1]), Math.abs(blurA[i * 3 + 2] - blurB[j * 3 + 2])) > TOL.blurred;
+  };
+}
+
+/** Changed pixels of `b` against `a`, outside the mask. */
+function changedPixels(differs, w, h, mask) {
   const changed = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      if (mask[i] || close(A, i * 4, B, i * 4)) continue;
-      if (near(A, x, y, B) && near(B, x, y, A)) continue;
-      changed[i] = 1;
-    }
+    for (let x = 0; x < w; x++) if (!mask[y * w + x] && differs(x, y)) changed[y * w + x] = 1;
   }
   return changed;
+}
+
+/**
+ * Whether a region is the accepted one drawn up to one pixel off (text whose line or column moved by a fraction of a
+ * point): shifted by the best of the nine offsets within one pixel, fewer than `regionPixels` of its pixels differ.
+ */
+function subPixelMove(differs, r, mask, w) {
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      let left = 0;
+      for (let y = r.y; y < r.y + r.h && left < TOL.regionPixels; y++) {
+        for (let x = r.x; x < r.x + r.w && left < TOL.regionPixels; x++) if (!mask[y * w + x] && differs(x, y, dx, dy)) left++;
+      }
+      if (left < TOL.regionPixels) return true;
+    }
+  }
+  return false;
 }
 
 /** Changed pixels gathered on a grid into regions: { x, y, w, h, pixels }, in pixels. */
@@ -313,8 +370,12 @@ for (const p of pages) {
       }
       if (beforeBoxes && afterBoxes) { changes = boxChanges(beforeBoxes, afterBoxes); out.boxes = true; }
       else out.findings.push(`${SIDE_NAME[side]} ${s.key}: no layout boxes to compare (${beforeBoxes ? 'this run wrote none' : 'the baseline has none'}); pixels only.`);
-      const changed = changedPixels(before, after, maskOf(after.width, after.height, masks));
-      const regions = regionsOf(changed, after.width, after.height);
+      const mask = maskOf(after.width, after.height, masks);
+      const differs = pixelTest(before, after);
+      const changed = changedPixels(differs, after.width, after.height, mask);
+      const found = regionsOf(changed, after.width, after.height);
+      const regions = found.filter((r) => !subPixelMove(differs, r, mask, after.width));
+      if (found.length > regions.length) out.subPixel = found.length - regions.length;
       for (const r of regions) {
         const pt = { x: Math.round(r.x / scale), y: Math.round(r.y / scale), w: Math.round(r.w / scale), h: Math.round(r.h / scale) };
         const elements = changes.filter((c) => overlaps(c.box, pt, 2) || (c.was && overlaps(c.was, pt, 2))).map((c) => c.text);

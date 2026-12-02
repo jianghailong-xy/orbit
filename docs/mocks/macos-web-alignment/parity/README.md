@@ -35,10 +35,13 @@ the verdict for each page and size says which client moved:
 - **Mac changed, web did not**: the Mac moved away from the accepted state.
 - **both changed**: someone has to compare the two, then accept the new shots.
 
-- **Pixels.** A pixel counts as changed only when no pixel within one point of it on the other picture is close
-  in colour (40 of 255 per channel), in both directions. Font antialiasing and subpixel placement therefore don't
-  count. Changed pixels are grouped on an 8-point grid into regions, and each region is reported with its box in
-  points and its zone: sidebar, page head (the top 80 pt of the panel) or page body.
+- **Pixels.** A pixel counts as changed only when (a) no pixel within one point of it on the other picture is
+  close in colour (40 of 255 per channel), in both directions, and (b) the two pictures blurred over 3×3 still
+  differ there by more than 24. Font antialiasing and text drawn half a point off therefore don't count. Changed
+  pixels are grouped on an 8-point grid into regions. A region is dropped when shifting it by one pixel in some
+  direction makes it match: the same content, moved by a fraction of a point (for example, centred text in a column
+  whose width rounded differently). Each remaining region is reported with its box in points and its zone: sidebar,
+  page head (the top 80 pt of the panel) or page body.
 - **Layout boxes (web).** `harness/web-shots.mjs` writes `<page>-<size>-web.boxes.json` beside each picture.
   It lists every visible element that has its own words or is a control, with its box, colours, type, corner
   radius and border. The check matches these with the accepted boxes, so a region also names the element that

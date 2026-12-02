@@ -5,6 +5,7 @@
   "clockNote": "UTC, date(1) format MMDDhhmmCCYY.ss: the host clock is set to this just before the seed (check.sh, harness/stack.sh), the minute the signed-off run seeded (08:19 UTC, 2026-12-02), so seeded dates and times read as on the board.",
   "tolerance": {
     "colour": 40,
+    "blurred": 24,
     "cell": 8,
     "cellPixels": 2,
     "regionPixels": 10
