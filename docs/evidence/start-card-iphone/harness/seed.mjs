@@ -2,7 +2,7 @@
 //
 //   DATABASE_URL=… API=http://127.0.0.1:<port> OUT=<dir> node seed.mjs
 //
-// Three unstarted projects, each with its coordinator conversation and a start request the server
+// Four unstarted projects, each with its coordinator conversation, three with a start request the server
 // filed through its own door (`ProjectOpenItemService.requestStart`, what `project_request_start`
 // calls), so the start card the iPhone draws reads only what the server built:
 //
@@ -11,6 +11,7 @@
 //          drawn whole.
 //   p21    "Orbit Cloud sandboxes v1" — 10 criteria, the board's 21-task plan (T0 ready, up to four
 //          side by side, eleven levels): too wide for a phone, so it is the fixed-height preview.
+//   own    "Machine page uptime line" — 2 criteria, 2 tasks, and no start request: the owner's own Start….
 //   stale  "Spool retention follow-up" — 3 criteria, 3 tasks; the UI test adds a task while the card
 //          is on screen, so the request stops standing under it.
 //
@@ -176,6 +177,8 @@ async function project({ key, title, goal, criteria, levels, edges, request }) {
   for (const [from, to] of edges) {
     await http('POST', `/tasks/${pub(ids[to])}/dependencies`, { dependsOnTaskId: pub(ids[from]) });
   }
+  // No request: nobody asked, so the project page offers the owner's own Start….
+  if (!request) return { project: pub(projectId), session: pub(coordinator), request: null };
   const filed = await openItems.requestStart(ownerId, projectId, coordinator, request);
   console.log(key, 'request', filed.itemId, 'findings', JSON.stringify(filed.warnings.map((w) => w.code)));
   await coordinatorTurn2(coordinator, 'The plan is filed and passed the ready check. I asked you to start it.');
@@ -252,6 +255,16 @@ const stale = await project({
   },
 });
 
+const own = await project({
+  key: 'own',
+  title: 'Machine page uptime line',
+  goal: 'The machine page says how long the runner has been online.',
+  criteria: CRIT(2, 'the machine page shows the runner’s uptime and it resets when the runner restarts.'),
+  levels: [[['U1', 'Report uptime from the runner']], [['U2', 'Draw the uptime line on the machine page']]],
+  edges: [['U1', 'U2']],
+  request: null,
+});
+
 const seed = {
   api: API,
   owner: { email: OWNER.email, password: OWNER.password, token },
@@ -259,6 +272,7 @@ const seed = {
   p7: small,
   p21: big,
   stale,
+  own,
 };
 writeFileSync(join(OUT, 'seed.json'), JSON.stringify(seed, null, 2));
 console.log(JSON.stringify(seed, null, 2));

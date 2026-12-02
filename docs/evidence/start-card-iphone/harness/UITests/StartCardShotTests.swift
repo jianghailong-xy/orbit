@@ -3,7 +3,8 @@ import XCTest
 // The iPhone start card against a real apiserver (seed.mjs), driven and photographed the way a
 // person reads it: the conversation's preview, the review sheet it opens, the plan (the 7-task plan
 // drawn whole, the 21-task plan as the fixed-height preview and the full-screen graph it opens),
-// one setting opened in place, and a request that stops standing while it is on screen.
+// one setting opened in place (the merge check with its timeout field) and the Automatic sentence,
+// a request that stops standing while it is on screen, and the request opened from the project page.
 //
 // What the run needs reaches the runner as TEST_RUNNER_SHOTS_* (run.sh): the server, the owner's
 // sign-in and token, and the seeded ids. Every picture is kept in the result bundle and, when
@@ -49,7 +50,42 @@ final class StartCardShotTests: XCTestCase {
         bring(app, merge, between: 230, and: 420, "p7-merge-check")
         press(merge)
         settle(1.5)
+        // The editor holds the command and its budget (section 5): Times out after … seconds.
+        let timeout = element(app, "Times out after")
+        if waitFor(app, "Times out after", 10, "p7-merge-check-timeout") {
+            bring(app, timeout, between: 300, and: 640, "p7-merge-check-timeout")
+            settle(1.5)
+        }
+        note("merge check timeout field: exists=\(app.textFields["start-merge-check-timeout"].exists)")
+        XCTAssertTrue(app.textFields["start-merge-check-timeout"].exists, "the Merge check editor has its timeout field")
         shot(app, "05-setting-open")
+
+        // The Automatic sentence under the settings rows (section 5).
+        let sentence = element(app, "Automatic is on by default")
+        if waitFor(app, "Automatic is on by default", 10, "p7-automatic-sentence") {
+            bring(app, sentence, between: 260, and: 620, "p7-automatic-sentence")
+            settle(1.5)
+        }
+        shot(app, "05c-automatic-sentence")
+    }
+
+    /// The coordinator's request opened from the project's own page (RequestedStartProjectSheet):
+    /// the same review, and no Chat about this, since no composer is under it (section 6).
+    func test4ProjectPageRequestedReview() {
+        let app = open(project: "SHOTS_P7_PROJECT", "p7-project-page")
+        guard waitFor(app, "Review and start", 120, "project-page-start-row") else { return }
+        settle(2)
+        shot(app, "08a-project-page-start-row")
+        press(app.buttons["Review and start"].firstMatch.exists ? app.buttons["Review and start"].firstMatch
+              : element(app, "Review and start"))
+        guard waitFor(app, "FROM ORBIT", 30, "project-page-review") else { return }
+        settle(3)
+        let chat = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Chat about this")).count
+        let start = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Start the project")).count
+        note("project-page review: Chat about this buttons=\(chat), Start the project buttons=\(start)")
+        XCTAssertEqual(chat, 0, "a review opened outside the conversation has no Chat about this")
+        XCTAssertGreaterThan(start, 0)
+        shot(app, "08-project-page-requested-review")
     }
 
     /// The 21-task plan: the fixed-height preview at its frontier, and the full-screen graph it opens.
@@ -60,8 +96,8 @@ final class StartCardShotTests: XCTestCase {
         press(element(app, "View details & act"))
         guard waitFor(app, "FROM ORBIT", 30, "p21-review") else { return }
         settle(3)
-        let tap = element(app, "Tap to open the whole graph")
-        guard waitFor(app, "Tap to open the whole graph", 20, "p21-plan") else {
+        let tap = element(app, "Open the whole graph")
+        guard waitFor(app, "Open the whole graph", 20, "p21-plan") else {
             write(app.debugDescription, "missing-p21-tap.txt"); return
         }
         bring(app, tap, between: 330, and: 730, "p21-plan")
@@ -149,9 +185,14 @@ final class StartCardShotTests: XCTestCase {
 
     // MARK: driving
 
-    private func open(session key: String, _ name: String) -> XCUIApplication {
+    /// Opened on a project's own page (its sessions page) rather than on a conversation.
+    private func open(project key: String, _ name: String) -> XCUIApplication {
+        open(session: "SHOTS_P7_SESSION", name, extra: ["-shots.project", seeded(key)])
+    }
+
+    private func open(session key: String, _ name: String, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-shots.server", seeded("SHOTS_SERVER"), "-shots.email", seeded("SHOTS_EMAIL"),
+        app.launchArguments = extra + ["-shots.server", seeded("SHOTS_SERVER"), "-shots.email", seeded("SHOTS_EMAIL"),
                                "-shots.password", seeded("SHOTS_PASSWORD"), "-shots.session", seeded(key),
                                "-shots.agent", seeded("SHOTS_WORKSPACE"),
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]

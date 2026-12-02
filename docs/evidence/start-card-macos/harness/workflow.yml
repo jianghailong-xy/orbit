@@ -1,0 +1,59 @@
+# The macOS start-card shots (README.md). Not a workflow of the repository: a probe branch carries a copy of this
+# file as .github/workflows/start-card-macos.yml, a push to that branch runs it, and the shots come back as the
+# `start-card-macos-shots` artifact (`gh run download <run> -n start-card-macos-shots`).
+name: macOS start card shots
+
+on:
+  push:
+    branches: ["probe/start-card-macos-shots-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: start-card-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    name: Seed a real apiserver, open the Mac app's start sheets
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Select latest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+      - name: PostgreSQL
+        run: |
+          brew install postgresql@16
+          echo "$(brew --prefix postgresql@16)/bin" >> "$GITHUB_PATH"
+      - name: Toolchain
+        run: node --version; swift --version; xcodebuild -version; sw_vers
+      - name: Build, seed, open, shoot
+        id: shoot
+        continue-on-error: true
+        env:
+          SHOTS: ${{ github.workspace }}/start-card-shots
+        run: |
+          bash docs/evidence/start-card-macos/harness/run.sh 2>&1 | tee run-output.log
+          exit "${PIPESTATUS[0]}"
+      - name: Keep the logs beside the shots
+        if: always()
+        run: |
+          mkdir -p start-card-shots
+          cp run-output.log start-card-shots/ 2>/dev/null || true
+          cp docs/evidence/start-card-macos/harness/out/*.log start-card-shots/ 2>/dev/null || true
+          echo "run=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > start-card-shots/outcome.txt
+          echo "sha=${{ github.sha }}" >> start-card-shots/outcome.txt
+          echo "shoot=${{ steps.shoot.outcome }}" >> start-card-shots/outcome.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: start-card-macos-shots
+          path: start-card-shots
+      - name: Fail as the shots did
+        if: steps.shoot.outcome != 'success'
+        run: exit 1

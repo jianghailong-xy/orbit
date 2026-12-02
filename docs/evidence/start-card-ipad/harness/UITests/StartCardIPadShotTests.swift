@@ -37,7 +37,7 @@ final class StartCardIPadShotTests: XCTestCase {
         assertOneColumn(app, "P-p7", plan: "Plan · 7")
         bring(app, element(app, "Plan · 7"), between: 160, and: 420, "P-p7-plan")
         settle(1.5)
-        assertNo(app, ["Tap to open the whole graph", "zoom out for the whole plan"], "P-p7: drawn whole")
+        assertNo(app, ["Open the whole graph", "zoom out for the whole plan"], "P-p7: drawn whole")
         shot(app, "P-03-plan-7-fitted")
     }
 
@@ -47,7 +47,7 @@ final class StartCardIPadShotTests: XCTestCase {
         bring(app, element(app, "Plan · 21"), between: 160, and: 420, "P-p21-plan")
         settle(1.5)
         // Four side by side (736 pt) fit the 768 pt plan area at 0.7 or better: drawn whole.
-        assertNo(app, ["Tap to open the whole graph", "zoom out for the whole plan"], "P-p21: drawn whole")
+        assertNo(app, ["Open the whole graph", "zoom out for the whole plan"], "P-p21: drawn whole")
         shot(app, "P-04-plan-21-fitted")
         bring(app, element(app, "View tasks"), between: 700, and: 1180, "P-p21-foot")
         settle(1.5)
@@ -57,12 +57,12 @@ final class StartCardIPadShotTests: XCTestCase {
     func test3PortraitSevenWidePlan() {
         guard let app = review("SHOTS_PW_SESSION", "P-pw", .portrait) else { return }
         assertOneColumn(app, "P-pw", plan: "Plan · 9")
-        guard waitFor(app, "Tap to open the whole graph", 20, "P-pw-preview") else { return }
-        bring(app, element(app, "Tap to open the whole graph"), between: 420, and: 1180, "P-pw-preview")
+        guard waitFor(app, "Open the whole graph", 20, "P-pw-preview") else { return }
+        bring(app, element(app, "Open the whole graph"), between: 420, and: 1180, "P-pw-preview")
         settle(1.5)
         assertNo(app, ["zoom out for the whole plan"], "P-pw: one column never pans")
         shot(app, "P-05-plan-wide-preview")
-        press(element(app, "Tap to open the whole graph"))
+        press(element(app, "Open the whole graph"))
         if app.buttons["Done"].firstMatch.waitForExistence(timeout: 20) {
             settle(2)
             shot(app, "P-05b-plan-wide-full-screen")
@@ -76,15 +76,22 @@ final class StartCardIPadShotTests: XCTestCase {
     func test4LandscapeSevenTaskPlan() {
         guard let app = review("SHOTS_P7_SESSION", "L-p7", .landscapeLeft, preview: "L-01-conversation-preview") else { return }
         assertTwoColumns(app, "L-p7", plan: "Plan · 7")
-        assertNo(app, ["Tap to open the whole graph", "zoom out for the whole plan"], "L-p7: drawn whole")
+        assertNo(app, ["Open the whole graph", "zoom out for the whole plan"], "L-p7: drawn whole")
         shot(app, "L-02-review-7-fitted")
+        // The decision column scrolled to How it runs: the Automatic sentence under the rows (section 5).
+        if waitFor(app, "Automatic is on by default", 10, "L-p7-automatic-sentence") {
+            bring(app, element(app, "Automatic is on by default"), between: 300, and: 860, "L-p7-automatic-sentence",
+                  dx: 0.78)
+            settle(1.5)
+        }
+        shot(app, "L-02b-automatic-sentence")
     }
 
     func test5LandscapeTwentyOneTaskPlan() {
         guard let app = review("SHOTS_P21_SESSION", "L-p21", .landscapeLeft) else { return }
         assertTwoColumns(app, "L-p21", plan: "Plan · 21")
         // Four side by side fit the 648 pt column at 0.88: drawn whole, the column scrolling.
-        assertNo(app, ["Tap to open the whole graph", "zoom out for the whole plan"], "L-p21: drawn whole")
+        assertNo(app, ["Open the whole graph", "zoom out for the whole plan"], "L-p21: drawn whole")
         shot(app, "L-03-review-21-fitted")
     }
 
@@ -92,7 +99,7 @@ final class StartCardIPadShotTests: XCTestCase {
         guard let app = review("SHOTS_PW_SESSION", "L-pw", .landscapeLeft) else { return }
         assertTwoColumns(app, "L-pw", plan: "Plan · 9")
         guard waitFor(app, "zoom out for the whole plan", 20, "L-pw-pannable") else { return }
-        assertNo(app, ["Tap to open the whole graph"], "L-pw: the wide column pans, it does not preview")
+        assertNo(app, ["Open the whole graph"], "L-pw: the wide column pans, it does not preview")
         settle(1)
         shot(app, "L-04-review-wide-pannable")
 
@@ -249,7 +256,7 @@ final class StartCardIPadShotTests: XCTestCase {
 
     /// Drag until `element` sits between `top` and `bottom`, in points from the window's top.
     private func bring(_ app: XCUIApplication, _ element: XCUIElement, between top: CGFloat, and bottom: CGFloat,
-                       _ name: String) {
+                       _ name: String, dx: CGFloat = 0.5) {
         let window = app.windows.firstMatch
         for attempt in 1...24 {
             let exists = element.exists
@@ -261,7 +268,7 @@ final class StartCardIPadShotTests: XCTestCase {
             let below = exists ? frame.maxY > bottom : true
             let distance = exists ? (below ? frame.maxY - bottom : top - frame.minY) : 300
             let step = Swift.max(60, Swift.min(400, distance + 20))
-            let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: below ? 0.6 : 0.35))
+            let start = window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: below ? 0.6 : 0.35))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: below ? -step : step)),
                         withVelocity: .slow, thenHoldForDuration: 0.6)
             settle(0.6)

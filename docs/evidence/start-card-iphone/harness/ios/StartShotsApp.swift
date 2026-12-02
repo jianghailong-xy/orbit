@@ -87,8 +87,13 @@ enum Shots {
             try? await Task.sleep(for: .seconds(2))
             model.selectedSection = .agents
             model.selectedAgentID = arg("-shots.agent") ?? model.agents?.items.first?.id
-            model.route(to: .session(session))
+            // -shots.project: the project's own page (its sessions page), as its drawer row opens it.
+            if let project = arg("-shots.project") {
+                model.openProjectSessions(project, inColumn: false)
+            } else {
+                model.route(to: .session(session))
+            }
         }
-        log("routed to \(session)")
+        log("routed to \(arg("-shots.project") ?? session)")
     }
 }
