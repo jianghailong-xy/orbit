@@ -385,11 +385,9 @@ test('durable events over the runner link: one bad event fails alone, seqs stay 
 
   /**
    * The tool calls the ingest recorded for the session, read from run_event as every reader reads them
-   * (common/run-event-tool-calls.ts): how many calls each tool id has, and its outcome. Ingest writes no tool_call row.
+   * (common/run-event-tool-calls.ts): how many calls each tool id has, and its outcome.
    */
   async function toolCalls(sessionId: string) {
-    const { rows: [{ n }] } = await sql.query<{ n: number }>('SELECT count(*)::int AS n FROM "tool_call" WHERE session_id = $1', [sessionId]);
-    assert.equal(n, 0, 'ingest writes no tool_call row');
     const calls = new Map<string | null, { toolUseId: string | null; rows: number; output: unknown }>();
     for (const call of await listToolCalls(prisma, [sessionId], { output: true })) {
       const seen = calls.get(call.toolUseId);

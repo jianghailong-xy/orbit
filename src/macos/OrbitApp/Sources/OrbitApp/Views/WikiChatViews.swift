@@ -125,6 +125,17 @@ struct WikiChatHost: ViewModifier {
         #endif
     }
 
+    /// Whether the panel stays folded until the button opens it: a phone, and on a Mac a window narrower than the web's
+    /// docking width (`WIKI_CHAT_WIDTH.docked`, 1200), where the web shows only the round button. The window is the
+    /// page's width plus the rail and the panel's gap.
+    private var foldedUntilOpened: Bool {
+        #if os(macOS)
+        return available + OrbitTokens.Sidebar.width + OrbitTokens.Space.panelGap < 1200
+        #else
+        return compact
+        #endif
+    }
+
     func body(content: Content) -> some View {
         if let chat = model.wikiChat, let space = model.wiki?.currentSpace {
             hosted(content, chat: chat, space: space)
@@ -175,7 +186,7 @@ struct WikiChatHost: ViewModifier {
             .onChange(of: chat.focusedSessionID) { _, _ in model.syncConsoleFocus() }
             .onAppear { model.syncConsoleFocus() }
             .onDisappear { model.syncConsoleFocus() }
-            .onChange(of: compact, initial: true) { _, sheet in
+            .onChange(of: foldedUntilOpened, initial: true) { _, sheet in
                 chat.asSheet = sheet
                 // A panel the page opened folds away at a phone's width and comes back at a wide one.
                 chat.openByDefault(spaceID: space.id, settingsOnTop: model.nav.wikiSettingsOnTop)
@@ -355,15 +366,18 @@ struct WikiChatPanel: View {
             if !compact {
                 headButton("plus", WikiChatCopy.newChat) { chat.newChat() }
             }
-            headButton("arrow.right", WikiChatCopy.openSession,
-                       disabled: chat.chat == WikiChatLogic.newChat || chat.history != nil) {
-                // The full session page, where #-references, model switching and slash commands are (design §4.1).
-                let session = chat.chat
-                let folded = chat.foldForSheet()
-                if !folded { chat.close() }
-                Task { @MainActor in
-                    if folded { try? await Task.sleep(nanoseconds: 350_000_000) }
-                    model.route(to: .session(session))
+            // Drive's panel has no ↗ (board drive-chat 03 ②): its history row's menu opens a chat as a full session.
+            if chat.origin != .drive {
+                headButton("arrow.right", WikiChatCopy.openSession,
+                           disabled: chat.chat == WikiChatLogic.newChat || chat.history != nil) {
+                    // The full session page, where #-references, model switching and slash commands are (design §4.1).
+                    let session = chat.chat
+                    let folded = chat.foldForSheet()
+                    if !folded { chat.close() }
+                    Task { @MainActor in
+                        if folded { try? await Task.sleep(nanoseconds: 350_000_000) }
+                        model.route(to: .session(session))
+                    }
                 }
             }
             // ✕ is the owner saying no: the page no longer opens with the panel until the button opens it (board 45).
@@ -699,7 +713,7 @@ private struct WikiChatNewBody: View {
                     case .choose(let choices, _)?:
                         choose(choices)
                     case .chosen?, nil:
-                        (Text(chat.copy.emptyHint) + Text("\n") + Text(chat.copy.emptyNote))
+                        (Text(chat.copy.emptyHint ?? "") + Text("\n") + Text(chat.copy.emptyNote ?? ""))
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("wiki-chat-empty")
@@ -943,10 +957,24 @@ struct WikiChatComposer: View {
                 }
                 .padding(.bottom, .composerBandGap)
             }
+            // Drive's composer is the session page's, with no chips: what a message carries is one grey line under the
+            // box (board drive-chat 03 ② ④, the web's `quiet`).
+            let drive = chat.origin == .drive
             ComposerView(console: console,
                          emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,
-                         leadingAttachments: shown.page == nil && shown.quote == nil && WikiChatLogic.shownFiles(chat.attachments) == nil
+                         leadingAttachments: drive || (shown.page == nil && shown.quote == nil)
                              ? nil : AnyView(WikiChatChips(chat: chat)))
+            if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {
+                Label(scope, systemImage: "folder")
+                    .font(.orbitMeta)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("drive-chat-scope")
+            }
         }
         .onAppear { console.wikiChat = composing }
         .onDisappear { console.wikiChat = nil }
@@ -1042,18 +1070,7 @@ private struct WikiChatChips: View {
         HStack(spacing: 8) {
             if let page = shown.page { pageChip(page) }
             if let quote = shown.quote { quoteChip(quote) }
-            if let files = WikiChatLogic.shownFiles(chat.attachments) { filesChip(files) }
         }
-    }
-
-    /// Drive: the files beside the folder — `lease-2026.pdf`, or `12 files` (board drive-chat 02 ③).
-    private func filesChip(_ files: WikiChatLogic.Files) -> some View {
-        let label = DriveChatCopy.selection(files.names)
-        return chip(remove: WikiChatCopy.remove(label), cross: { chat.crossFiles() }) {
-            Text(label).lineLimit(1).truncationMode(.middle)
-        }
-        .help(files.names.joined(separator: "\n"))
-        .accessibilityIdentifier("drive-chat-files-chip")
     }
 
     private func pageChip(_ page: WikiChatLogic.Page) -> some View {

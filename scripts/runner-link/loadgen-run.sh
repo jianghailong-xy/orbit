@@ -325,7 +325,7 @@ psql_at -c "SELECT json_build_object('statements', count(*), 'calls', coalesce(s
   FROM pg_stat_statements" > "$out/pgss-totals.json"
 psql_at -c "SELECT s.relname, pg_size_pretty(pg_total_relation_size(s.relid)), s.n_live_tup, s.n_dead_tup
   FROM pg_stat_user_tables s
-  WHERE s.schemaname = 'public' AND s.relname IN ('run_event', 'tool_call', 'session', 'runner', 'runner_presence', 'workspace')" > "$out/sizes.txt"
+  WHERE s.schemaname = 'public' AND s.relname IN ('run_event', 'session', 'runner', 'runner_presence', 'workspace')" > "$out/sizes.txt"
 df -h / "$state" >> "$out/sizes.txt"
 for svc in "${services[@]}"; do
   docker logs --since "$started" "$project-$svc" > "$out/logs/$svc.log" 2>&1 || true

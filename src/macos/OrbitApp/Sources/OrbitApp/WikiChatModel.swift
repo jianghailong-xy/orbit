@@ -58,8 +58,9 @@ enum ChatOrigin: Equatable {
     struct Copy {
         let history: String
         let noHistory: String
-        let emptyHint: String
-        let emptyNote: String
+        /// A new chat's empty state; Drive's panel has none (its examples alone, board drive-chat 03 ②).
+        let emptyHint: String?
+        let emptyNote: String?
         let placeholder: String
     }
 
@@ -69,8 +70,8 @@ enum ChatOrigin: Equatable {
             return Copy(history: WikiChatCopy.history, noHistory: WikiChatCopy.noHistory, emptyHint: WikiChatCopy.emptyHint,
                         emptyNote: WikiChatCopy.emptyNote, placeholder: WikiChatCopy.placeholder)
         case .drive:
-            return Copy(history: DriveChatCopy.history, noHistory: DriveChatCopy.noHistory, emptyHint: DriveChatCopy.emptyHint,
-                        emptyNote: DriveChatCopy.emptyNote, placeholder: DriveChatCopy.placeholder)
+            return Copy(history: DriveChatCopy.history, noHistory: DriveChatCopy.noHistory, emptyHint: nil,
+                        emptyNote: nil, placeholder: DriveChatCopy.placeholder)
         }
     }
 }
@@ -604,10 +605,6 @@ final class WikiChatModel {
     /// Drive: the files the chip names beside the folder (the selection, or the file open).
     func files(_ files: WikiChatLogic.Files?) {
         attachments = WikiChatLogic.attach(attachments, .files(files))
-    }
-
-    func crossFiles() {
-        attachments = WikiChatLogic.attach(attachments, .crossFiles)
     }
 
     // MARK: a new chat (contract `chat.create`)

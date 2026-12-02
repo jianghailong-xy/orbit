@@ -172,24 +172,34 @@ async function approval(
   return { id: row.id, toolUseId };
 }
 
-/** The engine's record of the call; `finishedAt` null is a call that is still running. */
+/** The table migration 2011 dropped and 0258 still reads; the spec stands it up for the length of its run. */
+const LEGACY_TABLE = 'tool_call';
+
+/**
+ * The engine's record of the call, as the table migration 2011 dropped held it; `finishedAt` null is a call that is
+ * still running. 0258 reads that table, so the spec makes the columns it reads (legacyToolCallTable) and fills them.
+ */
 async function toolCall(
-  db: PrismaClient,
+  sql: Client,
   sessionId: string,
   toolUseId: string,
   startedAt: Date,
   finishedAt: Date | null,
 ): Promise<void> {
-  await db.toolCall.create({
-    data: {
-      sessionId,
-      name: 'AskUserQuestion',
-      toolUseId,
-      startedAt,
-      finishedAt,
-      ...(finishedAt ? { isError: true, output: 'approval poll failed: connection reset by peer' } : {}),
-    },
-  });
+  await sql.query(
+    `INSERT INTO "${LEGACY_TABLE}" ("session_id", "tool_use_id", "started_at", "finished_at") VALUES ($1, $2, $3, $4)`,
+    [sessionId, toolUseId, startedAt, finishedAt],
+  );
+}
+
+/** The columns of the dropped `tool_call` table that 0258 reads; the spec drops it again when it is done. */
+async function legacyToolCallTable(sql: Client): Promise<void> {
+  await sql.query(`CREATE TABLE "${LEGACY_TABLE}" (
+    "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    "session_id" uuid NOT NULL REFERENCES "session"("id") ON DELETE CASCADE,
+    "tool_use_id" text,
+    "started_at" timestamp(3),
+    "finished_at" timestamp(3))`);
 }
 
 /** Every column of these sessions' approvals, as text, by id: what "untouched" is measured on. */
@@ -220,7 +230,9 @@ test('0258 settles the pre-0252 approvals nothing is asking any more, and only t
   // database deploy D3 left, as the D4 down script restores it.
   await restoreStatusColumn(sql);
   const db = prismaClientFor(url);
+  await legacyToolCallTable(sql);
   t.after(async () => {
+    await sql.query(`DROP TABLE IF EXISTS "${LEGACY_TABLE}"`).catch(() => undefined);
     await db.$disconnect().catch(() => undefined);
     await sql.end().catch(() => undefined);
   });
@@ -247,7 +259,7 @@ test('0258 settles the pre-0252 approvals nothing is asking any more, and only t
   const inEndedSession = await approval(db, ended, { createdAt: beforeLanding });
   const inIdleSession = await approval(db, idle, { createdAt: beforeLanding });
   const callHasResult = await approval(db, dispatched, { createdAt: beforeLanding });
-  await toolCall(db, dispatched, callHasResult.toolUseId, beforeLanding,
+  await toolCall(sql, dispatched, callHasResult.toolUseId, beforeLanding,
     new Date(beforeLanding.getTime() + 60_000));
 
   // What it must leave alone.
@@ -268,7 +280,7 @@ test('0258 settles the pre-0252 approvals nothing is asking any more, and only t
   const filedAfterLanding = await approval(db, ended, { createdAt: afterLanding });
   const askedInDispatchedTurn = await approval(db, dispatched, { createdAt: beforeLanding });
   const askedInSelfDrivenTurn = await approval(db, selfDriven, { createdAt: beforeLanding });
-  await toolCall(db, selfDriven, askedInSelfDrivenTurn.toolUseId, beforeLanding, null);
+  await toolCall(sql, selfDriven, askedInSelfDrivenTurn.toolUseId, beforeLanding, null);
   const decided = await approval(db, ended, { createdAt: beforeLanding, decidedBy: o.ownerId });
 
   const seeded = await snapshot(sql, sessions);

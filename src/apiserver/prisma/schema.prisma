@@ -2791,7 +2791,6 @@ model Session {
   keyGatewayUsage       KeyGatewayUsage[]
   poolLoginTokens       PoolLoginToken[]
   poolLoginUsage        PoolLoginUsage[]
-  toolCalls             ToolCall[]
   llmUsage              LlmUsage[]
   approvals             Approval[]
   inboxLeaseGenerations InboxLeaseGeneration[]
@@ -3295,29 +3294,6 @@ model SessionPermissionModeChange {
   @@index([sessionId, createdAt])
   @@index([sessionId, seq])
   @@map("session_permission_mode_change")
-}
-
-// Audit of every tool the agent invoked during a session.
-model ToolCall {
-  id         String    @id @default(uuid(7)) @db.Uuid
-  sessionId  String    @map("session_id") @db.Uuid
-  session    Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  name       String
-  // The tool_use id the runtime assigned this call. A tool_result event arrives in a
-  // later event batch than its tool_use, so it can only be joined back to this row by
-  // (sessionId, toolUseId) — without the column, output/isError/finishedAt below were
-  // unreachable and stayed NULL forever. Nullable because very old runners never sent an
-  // id, and because it is the pairing key, the result update skips rows where it is unset.
-  toolUseId  String?   @map("tool_use_id")
-  input      Json?
-  output     Json?
-  isError    Boolean   @default(false) @map("is_error")
-  startedAt  DateTime? @map("started_at")
-  finishedAt DateTime? @map("finished_at")
-
-  @@index([sessionId])
-  @@index([sessionId, toolUseId])
-  @@map("tool_call")
 }
 
 // Per-model token/cost detail for billing rollups.

@@ -86,8 +86,11 @@ final class SettingsCopyParityTests: XCTestCase {
         assertSays(try web(Self.appearance), "<SettingsHeader title=\"\(SettingsHome.title(.appearance))\"",
                    in: Self.appearance)
         XCTAssertEqual(SessionSettings.title(.orchestration), "Session orchestration")
-        // The nav draws the Personal rows from PERSONAL_PAGES, which names them.
-        assertSays(try web(Self.settingsNav), "{PERSONAL_PAGES.map((page) => (", in: Self.settingsNav)
+        // The nav draws the Personal rows from PERSONAL_PAGES, which names them. A filter may sit in
+        // front of the map (Storage shows only with Drive), so pin the source and the map, not the filter.
+        let nav = try web(Self.settingsNav)
+        assertSays(nav, "{PERSONAL_PAGES", in: Self.settingsNav)
+        assertSays(nav, ".map((page) => (", in: Self.settingsNav)
         let index = try web(Self.settingsIndex)
         assertSays(index, "{ path: '/settings/shared-links', label: '\(SettingsHome.title(.sharedLinks))' },",
                    in: Self.settingsIndex)

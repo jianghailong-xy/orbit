@@ -1,8 +1,6 @@
 /**
- * A tool call as the runner's ingest records it, for the wiki's pg specs (project 356v5h8LCV5f0GRibgpOd, "Remove the
- * tool_call table"): its `tool_use` event, its `tool_result` event, and — while the table exists — the `tool_call` row
- * ingest copied from them until it stopped writing the table. The wiki reads calls from the events
- * (common/run-event-tool-calls.ts); the row is what a `tool_call` source recorded before the move names by its id.
+ * A tool call as the runner's ingest records it, for the wiki's pg specs: its `tool_use` event and its `tool_result`
+ * event. The wiki reads calls from the events (common/run-event-tool-calls.ts).
  *
  * Payloads are the shapes ingest stores: a tool_use `{ id, name, input }`, a tool_result `{ toolUseId, content, isError }`.
  */
@@ -14,15 +12,13 @@ export interface SqlRunner {
 }
 
 export interface RecordedToolCall {
-  /** The tool_call row's id; null when none was written (`row: false`). */
-  id: string | null;
   toolUseId: string | null;
   useEventId: string;
   resultEventId: string | null;
 }
 
 /**
- * A uuid(7) of this moment, as Prisma mints the ids of run_event and tool_call rows at ingest: their order is the order
+ * A uuid(7) of this moment, as Prisma mints the ids of run_event rows at ingest: their order is the order
  * they were written in, which a settle's `storedBefore` reads.
  */
 export function uuidV7Now(): string {
@@ -50,8 +46,6 @@ export async function recordToolCall(
     toolUseId?: string | null;
     /** false: the call has not returned, no tool_result. */
     result?: boolean;
-    /** false: no tool_call row, as after ingest stops writing one. */
-    row?: boolean;
     at?: Date;
   },
 ): Promise<RecordedToolCall> {
@@ -72,25 +66,13 @@ export async function recordToolCall(
       [resultEventId, call.sessionId, JSON.stringify({ toolUseId, content: call.output ?? null, isError: call.isError === true }), at],
     );
   }
-  let id: string | null = null;
-  if (call.row !== false) {
-    id = uuidV7Now();
-    await sql.query(
-      `INSERT INTO "tool_call"("id","session_id","name","tool_use_id","input","output","is_error","started_at","finished_at")
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [
-        id, call.sessionId, call.name, toolUseId, JSON.stringify(input),
-        returned ? JSON.stringify(call.output ?? null) : null, returned && call.isError === true, at, returned ? at : null,
-      ],
-    );
-  }
-  return { id, toolUseId, useEventId, resultEventId };
+  return { toolUseId, useEventId, resultEventId };
 }
 
-/** A tool_result of a call delivered in a later batch than its tool_use, filling its tool_call row as ingest does. */
+/** A tool_result of a call delivered in a later batch than its tool_use, . */
 export async function recordToolResult(
   sql: SqlRunner,
-  call: { sessionId: string; toolUseId: string; output: unknown; isError?: boolean; row?: boolean; at?: Date },
+  call: { sessionId: string; toolUseId: string; output: unknown; isError?: boolean; at?: Date },
 ): Promise<string> {
   const id = uuidV7Now();
   const at = call.at ?? new Date();
@@ -98,11 +80,5 @@ export async function recordToolResult(
     `INSERT INTO "run_event"("id","session_id","seq","type","payload","created_at") VALUES ($1,$2,${NEXT_SEQ},'tool_result',$3,$4)`,
     [id, call.sessionId, JSON.stringify({ toolUseId: call.toolUseId, content: call.output ?? null, isError: call.isError === true }), at],
   );
-  if (call.row !== false) {
-    await sql.query(
-      `UPDATE "tool_call" SET "output" = $3, "is_error" = $4, "finished_at" = $5 WHERE "session_id" = $1 AND "tool_use_id" = $2`,
-      [call.sessionId, call.toolUseId, JSON.stringify(call.output ?? null), call.isError === true, at],
-    );
-  }
   return id;
 }
