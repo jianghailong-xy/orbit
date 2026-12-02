@@ -320,6 +320,8 @@ import { orderWorkspaces, workspaceRunnerId } from '../lib/workspaceOrder';
 import { runnerUpdateIndicator } from '../lib/runnerUpdateIndicator';
 import { CreatedWorkspaceLine } from './CreatedWorkspaceLine';
 import { MachineSetupCard, RevealedOnArrival, setupCredentialOf, type HistoryChoice } from './MachineSetupCard';
+import { FreeModelCard } from './FreeModelCard';
+import { freeModelTrialQuery, freeTrialPillLabel, trialModelOf } from '../lib/freeModelTrial';
 import { startHistoryImport } from '../lib/claudeHistoryImport';
 import { ManagedRunnerNotice } from './ManagedRunnerNotice';
 import { useNewAccount } from './WelcomeCard';
@@ -641,6 +643,7 @@ import {
 import { failureFollowsAnsweredMessage, lastTypedUserMessage } from '../lib/deliveredMessage';
 import {
   firstEngineOn,
+  installedLogins,
   isConnecting,
   machineDraftPath,
   machineName,
@@ -881,6 +884,11 @@ interface ComposerSendVars {
   /** A new session's first message waiting as a bubble: the create request's own key, so its Retry
    *  answers with the session a lost answer may already have made (migration 1730). */
   clientRequestId?: string;
+  /** A new session on the free-model trial (board free-model-trial/01): OpenCode on this pinned free model, and
+   *  whether this press is the account's acceptance (`freeTrialConsent`). */
+  freeTrial?: { model: string; consent: boolean };
+  /** A new session on the engine a sign-in from the free-model card just made work, on that sign-in. */
+  signedInEngine?: string;
 }
 
 /** Navigation state for opening a project's page from here: its "← Back" comes back to this
@@ -7685,6 +7693,27 @@ export function WorkspaceView({
             : providerResolved
               ? MODE_TO_PERMISSION[pickedModeSeed ?? mode]
               : undefined;
+        // The free-model card's press: OpenCode's own provider on the pinned free model, nothing else of the draft's
+        // engine (its account, its effort). The server checks the owner is still offered it, and records the consent
+        // with the session in one transaction.
+        if (vars.freeTrial) {
+          const created = await createInteractiveSession({
+            prompt: content,
+            assignedRunnerId: runner.id,
+            workspaceId,
+            engine: AgentProvider.OPENCODE,
+            provider: AgentProvider.OPENCODE,
+            model: vars.freeTrial.model,
+            freeTrial: true,
+            ...(vars.freeTrial.consent ? { freeTrialConsent: true } : {}),
+            permissionMode: createPermissionMode,
+            attachmentIds,
+            ...(openFolder && openFolder.workspaceId === workspaceId ? { folderId: openFolder.id } : {}),
+            ...vars.optimized,
+            ...(vars.clientRequestId ? { clientRequestId: vars.clientRequestId } : {}),
+          }, signal);
+          return { id: created.id, created: true, clientTurnId: operation.clientTurnId };
+        }
         const created = await createInteractiveSession({
           prompt: content,
           assignedRunnerId: runner.id,
@@ -7692,8 +7721,11 @@ export function WorkspaceView({
           // Only an explicit pick travels, and it is the pair — the engine the hero picked and the
           // credential of it (docs/provider-engine-contract.md §3.2). Leaving both off keeps the
           // server's inherit-from-workspace path, which re-checks that pair as it starts the session.
-          // A fallback travels too: the workspace's pair is the one that can't run here.
-          ...(draftHere || fallback ? { engine: pickedEngine, provider: pickedProvider } : {}),
+          // A fallback travels too: the workspace's pair is the one that can't run here. A sign-in the
+          // free-model card just made work is the pair the held message runs on.
+          ...(vars.signedInEngine
+            ? { engine: vars.signedInEngine, provider: vars.signedInEngine }
+            : draftHere || fallback ? { engine: pickedEngine, provider: pickedProvider } : {}),
           model: createModel,
           permissionMode: createPermissionMode,
           // Send even '' (Default) explicitly: the composer already seeds the pill from the workspace's
@@ -9226,6 +9258,40 @@ export function WorkspaceView({
     },
   });
 
+  // The free-model trial (board free-model-trial/01): whether a new session's first message here is offered an
+  // OpenCode free model, because the owner has no model connected. Asked on the new-session page only; with a
+  // workspace, about that workspace too (its environment may carry a key).
+  const [heldForTrial, setHeldForTrial] = useState<{ key: string; connecting: boolean } | null>(null);
+  const trialEligibility = useQuery({
+    ...freeModelTrialQuery(runner.id, workspaceId),
+    // Once the draft's workspace is known: asked without one only where the machine has none yet.
+    enabled: !selectedId && !machineDraft && (!!workspaceId || (workspacesQ.isSuccess && workspacesForRunner.length === 0)),
+    // While the card shows the connect options, a key added in another tab or a sign-in is seen without a reload.
+    refetchInterval: heldForTrial?.connecting ? 5_000 : false,
+  });
+  const trialOffer = !selectedId && trialEligibility.data?.eligible ? trialModelOf(trialEligibility.data) : null;
+  // The card's own sign-ins: the login CLIs this machine has installed.
+  const trialSignInEngines = installedLogins(runner.engines);
+  // The held first message goes, as it was typed: on the trial (the card's press), on the engine a sign-in from
+  // the card made work, or — a model connected some other way — as any first message goes.
+  const releaseHeld = (extra: Pick<ComposerSendVars, 'freeTrial' | 'signedInEngine'>): void => {
+    const held = heldForTrial && pendingSendsRef.current.get(heldForTrial.key);
+    if (!heldForTrial || !held || send.isPending) return;
+    const next = { ...held, ...extra };
+    pendingSendsRef.current.set(heldForTrial.key, next);
+    setHeldForTrial(null);
+    setDraftPending((turn) =>
+      turn?.key === heldForTrial.key ? { ...turn, pending: { state: 'sending', afterSeq: 0 } } : turn,
+    );
+    send.mutate(next);
+  };
+  const heldEligibility = heldForTrial ? trialEligibility.data : undefined;
+  useEffect(() => {
+    // Connected while the message waited (a key, a sign-in elsewhere): the card is no longer the question.
+    if (heldEligibility && !heldEligibility.eligible) releaseHeld({});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [heldEligibility]);
+
   // A machine's own page sends nothing: with no workspace it is the setup card's, which makes one, and
   // with one it is on its way to that workspace's page.
   const sendFromComposer = (vars: ComposerSendVars): void => {
@@ -9237,7 +9303,18 @@ export function WorkspaceView({
     if (!selected && !vars.shell && !vars.held) {
       const clientRequestId = compatibleUuid();
       const key = `pending:${clientRequestId}`;
-      const pendingVars = { ...vars, clientRequestId, pendingKey: key };
+      // No model connected and the trial offered: an account that accepted it once goes straight onto it; one
+      // that has not holds the message under the card ('Not sent yet'), which sends it.
+      const trial = trialOffer && trialEligibility.data
+        ? { model: trialOffer.id, consented: trialEligibility.data.consented }
+        : null;
+      const pendingVars: ComposerSendVars = {
+        ...vars,
+        clientRequestId,
+        pendingKey: key,
+        ...(trial?.consented ? { freeTrial: { model: trial.model, consent: false } } : {}),
+      };
+      const holds = !!trial && !trial.consented;
       pendingSendsRef.current.set(key, pendingVars);
       setDraftPending({
         key,
@@ -9246,12 +9323,13 @@ export function WorkspaceView({
         text: vars.content,
         acceptedAt: new Date().toISOString(),
         attachments: pendingAttachmentsOf(vars),
-        pending: { state: 'sending', afterSeq: 0 },
+        pending: { state: holds ? 'held' : 'sending', afterSeq: 0 },
       });
       setText('');
       setComposerRefs({});
       setImages([]);
-      send.mutate(pendingVars);
+      if (holds) setHeldForTrial({ key, connecting: false });
+      else send.mutate(pendingVars);
       return;
     }
     if (selected && !vars.shell && !vars.held) {
@@ -13615,6 +13693,18 @@ export function WorkspaceView({
                 // first bubble on, in the hero's place.
                 <PendingSendCtx.Provider value={pendingSend}>
                   <Transcript events={draftPendingEvents} />
+                  {heldForTrial?.key === draftPending.key && trialOffer && (
+                    <FreeModelCard
+                      model={trialOffer}
+                      runnerId={runner.id}
+                      signInEngines={trialSignInEngines}
+                      onUse={() => releaseHeld({ freeTrial: { model: trialOffer.id, consent: true } })}
+                      onSignedIn={(engine) => releaseHeld({ signedInEngine: engine })}
+                      onConnecting={(connecting) =>
+                        setHeldForTrial((held) => (held ? { ...held, connecting } : held))
+                      }
+                    />
+                  )}
                 </PendingSendCtx.Provider>
               ) : !machineDraft && (
                 <NewSessionProviderHero
@@ -13935,6 +14025,7 @@ export function WorkspaceView({
           modelMenuItems={modelMenuItems}
           smartRoute={smartRoute}
           shownModelLabel={shownModelLabel}
+          freeTrialLabel={selectedSession?.freeTrial ? freeTrialPillLabel(shownModel, shownModelLabel) : null}
           shownEffortLabel={shownEffortLabel}
           cursorAuto={cursorAuto}
           fastModeUsable={fastModeUsable}
@@ -14189,6 +14280,8 @@ export interface SessionComposerProps {
   /** A task run's smart-selection pick, while the chip still shows it: the chip carries its ✦. */
   smartRoute: object | null;
   shownModelLabel: string;
+  /** A free-trial session's pill, "<label> · Free trial", for the whole session (board free-model-trial/01 ③). */
+  freeTrialLabel?: string | null;
   shownEffortLabel: string;
   cursorAuto: boolean;
   fastModeUsable: boolean;
@@ -14277,6 +14370,7 @@ export function SessionComposer({
   modelMenuItems,
   smartRoute,
   shownModelLabel,
+  freeTrialLabel,
   shownEffortLabel,
   cursorAuto,
   fastModeUsable,
@@ -15442,9 +15536,9 @@ export function SessionComposer({
               trigger={
                 <button
                   type="button"
-                  className={`composer-model-chip${smartRoute ? ' is-smart' : ''}`}
+                  className={`composer-model-chip${smartRoute ? ' is-smart' : ''}${freeTrialLabel ? ' is-free-trial' : ''}`}
                   disabled={!configEditable}
-                  aria-label={`Model ${shownModelLabel}, effort ${shownEffortLabel}${
+                  aria-label={freeTrialLabel ? `Model ${freeTrialLabel}` : `Model ${shownModelLabel}, effort ${shownEffortLabel}${
                     smartRoute ? ', picked by smart selection' : ''
                   }`}
                 >
@@ -15453,10 +15547,11 @@ export function SessionComposer({
                       ✦
                     </span>
                   )}
-                  <span className="composer-model-name">{shownModelLabel}</span>
+                  <span className="composer-model-name">{freeTrialLabel ?? shownModelLabel}</span>
                   {/* Auto on Cursor CLI has no effort to name; a Cursor model names its context and fast
-                      lane after it ("Claude Opus 5.5 High · 1M · Fast", board Web 5 ⑤). */}
-                  {!cursorAuto && (
+                      lane after it ("Claude Opus 5.5 High · 1M · Fast", board Web 5 ⑤). A free trial names
+                      only its model and that it is a trial. */}
+                  {!cursorAuto && !freeTrialLabel && (
                     <span className="composer-model-effort">
                       {fastModeUsable && shownFastMode
                         ? `${shownEffortLabel} · Fast`

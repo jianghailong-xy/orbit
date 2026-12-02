@@ -8893,6 +8893,16 @@ button.toast--pill:focus-visible {
 .composer-model-chip.is-smart .composer-model-name {
   color: var(--brand-strong);
 }
+/* A free-model trial session (board free-model-trial/01 ③): "<label> · Free trial" on a green ground, for the
+   whole session, so weaker results are understood. */
+.composer-model-chip.is-free-trial {
+  border: 1px solid var(--success-border);
+  background: var(--success-bg);
+}
+.composer-model-chip.is-free-trial .composer-model-name {
+  color: var(--success);
+  font-weight: 600;
+}
 .composer-model-spark {
   align-self: center;
   color: var(--brand);

@@ -89,6 +89,7 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 export { ExportCtx, Pre, relPath, type ExportMode };
 import { copyText } from '../lib/clipboard';
 import { PENDING_SEND_DELIVERY } from '../lib/acceptedUserTurn';
+import { FREE_TRIAL_NOT_SENT_YET } from '../lib/freeModelTrial';
 import { splitRecordedNote } from '../lib/deliveredMessage';
 import { offersSteerWithdraw, steerDeliveryState, WITHDRAWN_DELIVERY } from '../lib/steerDelivery';
 import { BatchGraph } from './BatchGraph';
@@ -2294,7 +2295,8 @@ function NodeList({
     const head =
       item.kind === 'node' && item.node.kind === 'user' && item.node.turnHead
         && item.node.delivery !== PENDING_SEND_DELIVERY.sending
-        && item.node.delivery !== PENDING_SEND_DELIVERY.notSent ? (
+        && item.node.delivery !== PENDING_SEND_DELIVERY.notSent
+        && item.node.delivery !== PENDING_SEND_DELIVERY.held ? (
         <TurnHead key={`head-${item.node.seq}`} startTs={item.node.ts} endTs={item.node.turnHead.endTs} live={live} />
       ) : null;
     return [
@@ -3808,6 +3810,9 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   const status =
     sending ? (
       <div className="chat-steer-state">Sending…</div>
+    ) : node.delivery === PENDING_SEND_DELIVERY.held ? (
+      // Held for the free-model card under it (board free-model-trial/01): waiting for an answer, not failed.
+      <div className="chat-steer-state">{FREE_TRIAL_NOT_SENT_YET}</div>
     ) : node.delivery === PENDING_SEND_DELIVERY.notSent ? (
       <Tooltip content={node.deliveryReason} delay={TEXT_TOOLTIP_DELAY_MS}>
         <div className="chat-undelivered">
