@@ -13,6 +13,7 @@ import { LOGIN_ENGINES, usedRunnerEngines } from '../common/runner-engines';
 import { usableProviderScope } from '../providers/custom-provider';
 import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
 import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
+import { openCodeFreeTrialCloudOn } from './free-model-trial-cloud-switch';
 
 /**
  * Whether an owner may be offered the OpenCode free-model trial on one of their runners (project
@@ -30,7 +31,7 @@ import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
  * the engine sign-in preflight reads it (bringsOwnEnvCredential, any login engine's), so a session there is not moved
  * onto the trial (WORKSPACE_CREDENTIAL).
  * Then the runner: OpenCode reported installed there with no installation error (openCodeInstallationError). A managed (Cloud) runner is
- * not offered it at all (managedRunnerOffersTrial).
+ * offered it only while the Cloud switch is on (ORBIT_OPENCODE_FREE_TRIAL_CLOUD, off by default).
  *
  * Null when the runner is not the owner's, which the endpoint answers as one that names nothing.
  *
@@ -85,7 +86,7 @@ export function trialOnRunner(
   const no = (reason: FreeModelTrialReason) => ({ eligible: false as const, reason });
   if (owner.real) return no(owner.real);
   if (workspace && workspaceBringsCredential(workspace.env)) return no('WORKSPACE_CREDENTIAL');
-  if (managed && !managedRunnerOffersTrial()) return no('MANAGED_RUNNER');
+  if (managed && !openCodeFreeTrialCloudOn()) return no('MANAGED_RUNNER');
   const openCode = usedRunnerEngines(runner)?.find((entry) => entry.engine === 'opencode');
   if (!openCode?.installed) return no('OPENCODE_NOT_INSTALLED');
   if (openCodeInstallationError(runner.engines)) return no('OPENCODE_INSTALLATION_ERROR');
@@ -98,7 +99,7 @@ export function trialOnRunner(
  * which name paths on the machine). No runner sends one for OpenCode today; one that does is not a healthy
  * OpenCode. Its first report of an engine is the one that counts, as sanitizeRunnerEngines takes it.
  */
-function openCodeInstallationError(engines: unknown): boolean {
+export function openCodeInstallationError(engines: unknown): boolean {
   if (!Array.isArray(engines)) return false;
   const reported = engines.find((entry) => (entry as { engine?: unknown } | null)?.engine === 'opencode') as
     | { installationError?: unknown }
@@ -117,15 +118,6 @@ export function signedInEngines(runner: { engines: unknown; accountNames: unknow
     (entry) => entry.auth === 'yes' || (entry.accounts ?? []).some((account) => account.auth === 'yes'),
   ).map((entry) => entry.engine);
   return LOGIN_ENGINES.filter((engine) => signedIn.includes(engine));
-}
-
-/**
- * Whether a managed (Orbit Cloud) runner offers the trial. Never, for now: OpenCode's terms need their written
- * approval before Orbit runs their free models for its users, and the owner has not had it. The Cloud switch
- * (ORBIT_OPENCODE_FREE_TRIAL_CLOUD, off by default) is to be read here, and nowhere else.
- */
-function managedRunnerOffersTrial(): boolean {
-  return false;
 }
 
 /** What a POST /sessions asking for a free-model trial session asked for: the pinned model and whether it consents now. */

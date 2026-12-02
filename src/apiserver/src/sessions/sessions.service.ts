@@ -2022,12 +2022,14 @@ export class SessionsService {
     // A managed runner installs no engine on demand, so its first session runs on a runtime it reported
     // ready — the default derived above is the one it became READY with — or is refused MODEL_UNAVAILABLE
     // here (docs/managed-runner-design.md, "Provisioning retry wake and sleep" 3). Keyed on the runner,
-    // whichever workspace the session is in or makes (docs/managed-runner-no-default-workspace.md).
+    // whichever workspace the session is in or makes (docs/managed-runner-no-default-workspace.md). A free-trial
+    // session counts OpenCode there only while ORBIT_OPENCODE_FREE_TRIAL_CLOUD is on.
     if (targetRunner?.managedRunner) {
       await assertManagedFirstSessionRuntime(this.prisma, {
         runnerId: assignedRunnerId,
         runtime,
         bringsOwnCredentials,
+        freeTrial: !!freeTrial,
         workspaceEnv,
         runner: targetRunner,
       });
