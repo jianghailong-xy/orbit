@@ -27,8 +27,9 @@ have: `node parity/compare.mjs --shots <dir> --out <dir>`. Exit codes: 0 no new 
 
 ## When a web change lands
 
-A push to `main` or to the project line that changes `src/web/src/**` runs the check by itself (the workflow's
-`web-change` job decides; probe branches always run). When that run reports new differences, `file-task.mjs` files
+A push to `main` or to the project line that changes `src/web/src/**`, the Mac app's sources
+(`src/macos/OrbitApp/Sources/**`) or `parity/baseline/` runs the check by itself (the workflow's `web-change` job
+decides, in seconds on Linux; probe branches always run), so the run after an alignment lands is the next report. When that run reports new differences, `file-task.mjs` files
 one Orbit task under the project for an agent to align the Mac. The task carries the report, the drifted pages'
 pictures (web | Mac now, accepted | now) as attachments, the push's web commits and files, each page's Swift files
 (`swift` in `../harness/pages.mjs`, beside `SHARED_SWIFT`) and the steps to finish: align, re-run on a probe branch,
