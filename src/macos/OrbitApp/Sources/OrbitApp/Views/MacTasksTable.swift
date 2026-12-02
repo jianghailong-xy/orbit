@@ -215,14 +215,13 @@ struct MacTasksTable<Banners: View>: View {
 
     private func scopeNote(_ inProjects: TaskInProjectsCount) -> some View {
         let words = TaskListCopy.scopeNote(tasks: inProjects.tasks, projects: inProjects.projects)
+        // One run of words that wraps in a narrow list (beside an open task), the link beside it, as the web's.
         return HStack(spacing: 7) {
             Image(systemName: "square.grid.2x2")
-            HStack(spacing: 4) {
-                Text(words.lead)
-                Text(words.count).fontWeight(.semibold).foregroundStyle(OrbitTokens.Palette.text2)
-                Text(words.tail)
-            }
-            .lineLimit(1)
+            (Text(words.lead + " ")
+                + Text(words.count).fontWeight(.semibold).foregroundStyle(OrbitTokens.Palette.text2)
+                + Text(" " + words.tail))
+                .fixedSize(horizontal: false, vertical: true)
             Button(TaskListCopy.projectsLink) {
                 model.selectedSection = .projects
                 model.selectedProjectID = nil
@@ -247,31 +246,42 @@ struct MacTasksTable<Banners: View>: View {
         !taskOpen && Set((tasks.visiblePinned + tasks.visibleRest).map { $0.assignee?.name }).count > 1
     }
 
+    /// The web's wrapping filter row: tabs, search, Labels and the chip on one line when they fit; else Labels and the
+    /// chip on the next; in the narrow list beside an open task the tabs scroll, search and Labels go under them (side
+    /// by side, or one over the other at full width), and the chip under those.
     private var filterBar: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
                 tabs
                 searchField
-                labelMenu
+                labelMenu()
                 Spacer(minLength: 0)
                 assigneeChip
             }
-            VStack(alignment: .trailing, spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     tabs
                     searchField
-                    labelMenu
                     Spacer(minLength: 0)
                 }
-                assigneeChip
+                HStack(spacing: 12) {
+                    labelMenu()
+                    Spacer(minLength: 0)
+                    assigneeChip
+                }
             }
-            // The panel beside an open task (web: the tabs scroll, search and Labels under them).
             VStack(alignment: .leading, spacing: 8) {
                 ScrollView(.horizontal, showsIndicators: false) { tabs }
-                HStack(spacing: 12) {
-                    searchField
-                    labelMenu
-                    Spacer(minLength: 0)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        searchField
+                        labelMenu()
+                        Spacer(minLength: 0)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        MacSearchField(prompt: "Search tasks", text: searchText, height: 24)
+                        labelMenu(fill: true)
+                    }
                 }
                 assigneeChip
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -290,13 +300,18 @@ struct MacTasksTable<Banners: View>: View {
         .fixedSize()
     }
 
-    private var searchField: some View {
-        @Bindable var tasks = tasks
-        return MacSearchField(prompt: "Search tasks", text: $tasks.searchText, height: 24)
-            .frame(maxWidth: 200)
+    private var searchText: Binding<String> {
+        Binding(get: { tasks.searchText }, set: { tasks.searchText = $0 })
     }
 
-    @ViewBuilder private var labelMenu: some View {
+    private var searchField: some View {
+        MacSearchField(prompt: "Search tasks", text: searchText, height: 24)
+            .frame(minWidth: 120, maxWidth: 200)
+    }
+
+    /// The web's Labels select: a framed 24pt box, 168 wide (the row's whole width when stacked), its words grey
+    /// until a label is picked, and a chevron; it opens the labels to tick.
+    @ViewBuilder private func labelMenu(fill: Bool = false) -> some View {
         let rows = tasks.labelSummary?.items ?? []
         if !rows.isEmpty {
             Menu {
@@ -309,11 +324,28 @@ struct MacTasksTable<Banners: View>: View {
                         }))
                 }
             } label: {
-                Text(tasks.labelFilter.isEmpty ? "Labels" : tasks.labelFilter.joined(separator: ", "))
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(tasks.labelFilter.isEmpty ? "Labels" : tasks.labelFilter.joined(separator: ", "))
+                        .foregroundStyle(tasks.labelFilter.isEmpty ? OrbitTokens.Palette.text4 : OrbitTokens.Palette.text1)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .font(.orbitChevron)
+                        .foregroundStyle(OrbitTokens.Palette.text4)
+                }
+                .font(.orbitSubtext)
+                .padding(.horizontal, 11)
+                .frame(height: 24)
+                .frame(maxWidth: fill ? .infinity : 168)
+                .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: 220)
-            .fixedSize()
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .frame(width: fill ? nil : 168)
+            .frame(maxWidth: fill ? .infinity : nil)
         }
     }
 
