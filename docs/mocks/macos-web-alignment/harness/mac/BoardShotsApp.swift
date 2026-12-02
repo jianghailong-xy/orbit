@@ -305,7 +305,7 @@ enum Board {
         try? await Task.sleep(for: .seconds(1))
         let found = inked(window, x: 40...240, y: (rowY - 12)...(rowY + 12))
         if found {
-            click(window, x: 90, yFromTop: rowY)
+            trackedClick(window, x: 90, yFromTop: rowY)
             try? await Task.sleep(for: .seconds(0.8))
             log("settings: clicked \"\(title)\" at y \(rowY)")
         } else {
@@ -317,11 +317,17 @@ enum Board {
         return found
     }
 
-    /// Puts `text` in the search field: a click gives it the keyboard, then its field editor's text is replaced.
+    /// Puts `text` in the search field: the field (found by its placeholder) is given the keyboard, then its field
+    /// editor's text is replaced. A synthesized click on a text field would never return: its mouse-down runs a
+    /// tracking loop that waits for a mouse-up from the event queue (run 46783421900 hung there).
     @MainActor
     static func typeInSearch(_ text: String, window: NSWindow, searchY: CGFloat) async -> Bool {
         if !(window.firstResponder is NSTextView) {
-            click(window, x: 140, yFromTop: searchY)
+            if let field = textField(placeholder: "Search settings", in: window.contentView?.superview ?? window.contentView) {
+                window.makeFirstResponder(field)
+            } else {
+                trackedClick(window, x: 140, yFromTop: searchY)
+            }
             try? await Task.sleep(for: .seconds(0.5))
         }
         guard let editor = window.firstResponder as? NSTextView else {
@@ -331,6 +337,31 @@ enum Board {
         editor.selectAll(nil)
         editor.insertText(text, replacementRange: editor.selectedRange())
         return true
+    }
+
+    @MainActor
+    static func textField(placeholder: String, in view: NSView?) -> NSTextField? {
+        guard let view else { return nil }
+        if let field = view as? NSTextField, field.isEditable,
+           field.placeholderString == placeholder || field.placeholderAttributedString?.string == placeholder {
+            return field
+        }
+        for sub in view.subviews { if let hit = textField(placeholder: placeholder, in: sub) { return hit } }
+        return nil
+    }
+
+    /// A left click whose mouse-up is queued first, so a control that tracks the mouse after its mouse-down finds it.
+    @MainActor
+    static func trackedClick(_ window: NSWindow, x: CGFloat, yFromTop: CGFloat) {
+        let point = NSPoint(x: x, y: window.frame.height - yFromTop)
+        func event(_ type: NSEvent.EventType) -> NSEvent? {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                               pressure: type == .leftMouseDown ? 1 : 0)
+        }
+        guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
+        NSApp.postEvent(up, atStart: false)
+        window.sendEvent(down)
     }
 
     /// Whether the window's picture has ink (text or an icon) in this rectangle of points from its top-left.
