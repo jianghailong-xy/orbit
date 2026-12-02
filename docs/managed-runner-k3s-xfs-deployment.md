@@ -353,6 +353,15 @@ of them sampled were not in the registry (404), so GC could remove old rollback 
   - With `orbitd.io` unreachable from k3s, the manager's exec is refused, and an operator's `kubectl exec` into a
     runner Pod still works.
 - **k3s `node-name: workstation`**, after the incident below.
+- **The policy across a k3s restart** (owner-approved, 15:55:42Z, with node-name pinned).
+  - The sandbox webhook admits no hand-made Pod in `orbit-cloud-sandboxes`. So the confined probe ran in a scratch
+    namespace, under a copy of `sandbox-egress` whose spec was checked identical. Before the restart, the copy gave
+    the same full matrix as the original.
+  - The probe checked once a second from 15:55:27Z to 15:59:46Z, the restart included: 209 checks, the API at
+    `192.168.1.11:6443` never reached, `1.1.1.1:443` always reached.
+  - An unconfined probe reached that API in 205 of its 207 checks over the same window.
+  - The node stayed `workstation`. The four runners kept running (0 restarts), every volume stayed attached, and
+    csi-attacher kept its lease.
 
 ## Incident 2026-12-02: a k3s restart under a new host name
 
