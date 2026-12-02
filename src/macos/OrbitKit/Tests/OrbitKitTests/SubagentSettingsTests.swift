@@ -78,13 +78,29 @@ final class SubagentSettingsTests: XCTestCase {
         XCTAssertEqual(SubagentSettings.tierText(["S", "M", "L", "XL"]), "S–XL by effort")
         XCTAssertEqual(SubagentSettings.tierText(["L", "XL"]), "L · XL")
         XCTAssertEqual(SubagentSettings.tierText(["M"]), "M")
-        let older = ProviderModelTier(model: "claude-opus-5", levels: [], supersededBy: "claude-opus-5-5")
-        XCTAssertEqual(SubagentSettings.modelTierText(older), "Older · uses claude-opus-5-5")
-        XCTAssertTrue(SubagentSettings.tierIsOlder(older))
-        let tiered = ProviderModelTier(model: "claude-opus-5", levels: ["M"], supersededBy: "claude-opus-5-5")
-        XCTAssertEqual(SubagentSettings.modelTierText(tiered), "M")
+        let heir = ProviderModelTier(model: "gpt-6.2-sol", levels: ["S", "M"], inheritedFrom: "GPT-5.6 Sol")
+        XCTAssertEqual(SubagentSettings.modelTierText(heir), "S · M · Inherits GPT-5.6 Sol · Unmeasured")
+        XCTAssertTrue(SubagentSettings.tierIsInherited(heir))
+        let every = ProviderModelTier(model: "kimi-k4", levels: ["S", "M", "L", "XL"], inheritedFrom: "Kimi K3")
+        XCTAssertEqual(SubagentSettings.modelTierText(every), "S–XL by effort · Inherits Kimi K3 · Unmeasured")
+        // A model tiered on its own, and one with no tier, read as before; nothing reads "Older" any more.
+        let tiered = ProviderModelTier(model: "gpt-5.6-sol", levels: ["S", "M"])
+        XCTAssertEqual(SubagentSettings.modelTierText(tiered), "S · M")
+        XCTAssertFalse(SubagentSettings.tierIsInherited(tiered))
         XCTAssertEqual(SubagentSettings.modelTierText(ProviderModelTier(model: "grok", levels: [])), "Not set")
         XCTAssertFalse(SubagentSettings.tierIsUnset(["M"]))
+    }
+
+    /// A row with inheritedFrom decodes it; one without (every other model, and an older server's rows) decodes with none.
+    func testARowDecodesWithAndWithoutInheritedFrom() throws {
+        let rows = try JSONDecoder().decode([ProviderModelTier].self, from: Data(#"""
+            [{"model":"gpt-6.2-sol","levels":["S","M"],"source":"catalogue","editable":true,"outputPricePerMTok":null,"inheritedFrom":"GPT-5.6 Sol"},
+             {"model":"gpt-5.6-sol","levels":["S","M"],"source":"catalogue","editable":true,"outputPricePerMTok":null}]
+            """#.utf8))
+        XCTAssertEqual(rows[0].inheritedFrom, "GPT-5.6 Sol")
+        XCTAssertEqual(SubagentSettings.modelTierText(rows[0]), "S · M · Inherits GPT-5.6 Sol · Unmeasured")
+        XCTAssertNil(rows[1].inheritedFrom)
+        XCTAssertEqual(SubagentSettings.modelTierText(rows[1]), "S · M")
     }
 
     /// The tier write's door, Clear and the Yours tag (board 2026-11-20): a built-in engine's every model is the owner's
