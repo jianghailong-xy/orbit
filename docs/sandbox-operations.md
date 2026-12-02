@@ -83,6 +83,14 @@ docker exec -i orbit-apiserver node -e '
    It prints `sandbox readiness: … is ready` for the runtime, the storage and the network, in some order. Until the
    network is ready, `sandbox_create` and `sandbox_wake` are refused with `SANDBOX_NETWORK_UNPROVEN`.
 
+   On a deployment with a single apiserver, the first canary after a restart can fail with
+   `SANDBOX_NETWORK_UNPROVEN: the canary Pod could not be run (HTTP 500) … failed calling webhook
+   "pods.sandboxes.orbit.dev" … context deadline exceeded`. The canary starts a moment before the apiserver
+   listens, and the cluster's webhook call for the canary Pod comes back to that same apiserver. A failed canary
+   runs again at the next sweep, so `the sandbox network is ready` follows about a minute later; creates are
+   refused until then. On `.3` on 2026-12-02 the first canary failed at 23:16:34Z and the second passed at
+   23:17:36Z. A canary that still fails after the apiserver is up is a real failure: read its reason.
+
 ## Check
 
 After switching on, and after any change to the node, the policy or the profile:
