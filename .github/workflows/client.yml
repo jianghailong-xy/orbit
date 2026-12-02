@@ -61,6 +61,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  share-owner-sent-shots:
+    name: Share sheet shots (Mac + iPhone)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select latest Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build, open and photograph
+        run: bash .share-probe/run.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: share-owner-sent-shots
+          path: .share-probe/shots
+
   # Type-ramp guard: views must use the semantic tokens in Views/Typography.swift (the one file
   # allowed to hold fixed sizes) so iOS/macOS sizing stays platform-appropriate and Dynamic Type
   # keeps working. Hard fail — the sweep landed; add a token instead of a bare size.
@@ -99,7 +119,7 @@ jobs:
   macos:
     name: macOS (build + test)
     # macOS runners bill at 10× — only on PRs or an explicit dispatch, not every branch push.
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: false  # probe: the task branch's own dispatch builds these
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -125,7 +145,7 @@ jobs:
   ios:
     name: iOS (generate + build)
     # macOS runners bill at 10× — only on PRs or an explicit dispatch, not every branch push.
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: false  # probe: the task branch's own dispatch builds these
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
