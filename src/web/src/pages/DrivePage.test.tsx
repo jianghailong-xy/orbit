@@ -386,6 +386,13 @@ describe('the folder tree and the list', () => {
     expect(location).toBe('/drive?folder=f-data');
   });
 
+  it('opens a folder row on a single click', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('screens')).toBeTruthy());
+    await click(row('screens'));
+    expect(location).toBe('/drive?folder=f-screens');
+  });
+
   it('previews a Markdown file rendered, and a picture drawn from its bytes', async () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:picture', revokeObjectURL: () => {} }));
     await visit('/drive?folder=f-ui&file=notes');
@@ -399,10 +406,6 @@ describe('the folder tree and the list', () => {
     const viewer = () => document.querySelector<HTMLElement>('.orbit-image-preview');
     const shown = () => viewer()?.querySelector<HTMLImageElement>('.orbit-image-preview-img');
     const caption = () => viewer()?.querySelector('.files-viewer-caption')?.textContent ?? '';
-    const dblclick = async (element: Element) => {
-      await act(async () => element.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
-      await settle();
-    };
     beforeEach(() => {
       vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:${b.size}`, revokeObjectURL: () => {} }));
       entries.push(
@@ -411,11 +414,11 @@ describe('the folder tree and the list', () => {
       );
     });
 
-    it('opens a picture row on a double-click and pages the folder’s pictures, leaving the last one selected', async () => {
+    it('opens a picture row on a single click and pages the folder’s pictures, leaving the last one selected', async () => {
       await visit('/drive?folder=f-ui');
-      await dblclick(row('migration-notes.md'));
+      await click(row('migration-notes.md'));
       expect(viewer()).toBeNull();
-      await dblclick(row('home.png'));
+      await click(row('home.png'));
       await until(() => expect(shown()?.getAttribute('src')).toBe('blob:4'));
       expect(location).toBe('/drive?folder=f-ui&file=home');
       expect(viewer()!.querySelector('.orbit-image-preview-progress')?.textContent).toBe('1 / 3');
@@ -522,24 +525,23 @@ describe('the folder tree and the list', () => {
 
 describe('the header', () => {
   // Project acceptance: these controls in this order, and none of what they replaced.
-  it('holds Search Drive, New folder, Upload, an icon-only Settings and a primary Agents, and nothing it replaced', async () => {
+  it('holds Search Drive, New folder, Upload, the narrow-only Trash icon and a primary Agents; no Settings gear', async () => {
     await visit('/drive?folder=f-ui');
     await until(() => expect(row('sign-in-v3.png')).toBeTruthy());
     const controls = [
       ...document.querySelectorAll<HTMLElement>('.files-head-actions input:not([type="file"]), .files-head-actions button'),
     ];
     const names = controls.map((c) => c.getAttribute('aria-label') ?? c.textContent!.trim());
-    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Settings', 'Agents']);
-    const [search, , , settings, agents] = controls;
+    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Trash', 'Agents']);
+    const [search, , , trash, agents] = controls;
     expect(search.getAttribute('placeholder')).toBe('Search Drive');
-    expect(settings.textContent).toBe('');
-    expect(settings.querySelector('.anticon-setting')).toBeTruthy();
+    expect(trash.classList.contains('drive-trash-icon')).toBe(true);
     expect(controls.filter((c) => c.classList.contains('orbit-button-primary'))).toEqual([agents]);
 
-    const replaced = [...document.querySelectorAll('button, a')].filter((el) =>
-      /^(Trash|Storage)\b/.test((el.getAttribute('aria-label') ?? el.textContent ?? '').trim()),
-    );
-    expect(replaced.map((el) => el.outerHTML)).toEqual([]);
+    // Storage is Settings' (docs/mocks/drive-settings-to-settings); Trash is the tree's last row.
+    expect(document.querySelector('[aria-label="Settings"], .anticon-setting')).toBeNull();
+    expect(document.querySelector('.files-side > .drive-trash-row')).toBeTruthy();
+    expect([...document.querySelectorAll('button, a')].filter((el) => /^Storage\b/.test((el.textContent ?? '').trim()))).toEqual([]);
     expect(document.querySelector('.files-crumbs')).toBeNull();
     expect(document.querySelector('.files-tray')).toBeNull();
     expect(document.querySelector('.wk-chat-fab')).toBeNull();
