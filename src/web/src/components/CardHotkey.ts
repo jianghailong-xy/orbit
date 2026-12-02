@@ -60,8 +60,10 @@ export function refreshCardKeys(): void {
   announce();
 }
 
+/** The review form on top: one opened over another (the full-screen graph over the start review) is
+ *  later in the document. */
 function reviewDialog(): Element | null {
-  return document.querySelector('.review-card-content[data-review-open="true"]');
+  return [...document.querySelectorAll('.review-card-content[data-review-open="true"]')].at(-1) ?? null;
 }
 
 /** The claim the keys belong to: the asking card drawn highest on the page. */
