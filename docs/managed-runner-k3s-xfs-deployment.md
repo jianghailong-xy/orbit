@@ -258,8 +258,8 @@ configuration rollout.
 
 ## Sandboxes
 
-The inputs for [Orbit Cloud sandboxes](sandbox-design.md) on `.3` (its §14 T2). **Nothing here is applied yet**, and
-collecting it changed nothing on `.3`; the rollout is T19.
+The inputs for [Orbit Cloud sandboxes](sandbox-design.md) on `.3` (its §14 T2), and what T19 applied (below).
+Collecting the inputs changed nothing on `.3`.
 
 **Who decided:** the account owner, who answered each item on an Orbit request card on 2026-12-01 (times in UTC).
 "Measured" means a read-only check of `.3` the owner allowed the same day (09:25Z), run from workspace `orbit-ws03`.
@@ -295,10 +295,10 @@ attachments have no quota line; the quota bounds PVCs instead.
 | --- | --- | --- |
 | Ceph bytes (all kept sandboxes) | 1 TiB | 10 TiB → 9 TiB usable |
 | CPU requests | 4 | 8 → 4 |
-| Memory requests | 16 GiB | 32 → 16 GiB |
+| Memory requests | 24 GiB (owner, 2026-12-02) | 32 → 16 GiB |
 | Ephemeral storage | 8 GiB | 32 → 24 GiB |
 | Pods | 8 | 32 → 24 |
-| Volume attachments | 8 | 32 → 24 |
+| Volume attachments | no quota line; PVCs at most 100 (owner, 2026-12-02) | 32 → 24 |
 
 ### Network lists
 
@@ -327,6 +327,70 @@ used, 255 GB free).
 
 When GC does run, it can remove unused images. 27 `orbit-cloud-runner` digests on the node were unused, and the three
 of them sampled were not in the registry (404), so GC could remove old rollback images for good.
+
+### Applied by T19 (2026-12-02, with the owner's approval)
+
+- **Adopted from T1b, not recreated:** gVisor `release-20261123.2` with its shim and `gvisor-bin/` sidecars, the
+  `gvisor` RuntimeClass, StorageClass `sandbox-data-xfs`, namespace `orbit-cloud-sandboxes` and its NetworkPolicy
+  `sandbox-egress`. Each now carries T8's label `app.kubernetes.io/name: orbit-sandbox`.
+  - `sandbox-data-xfs` differs from T8's template as `runner-data-xfs` does on .3: it has the node-publish secret
+    parameters and no explicit `tryOtherMounters`, which defaults to false.
+- **The policy** gained the fourth public `/32`. A gVisor probe Pod under it was refused, at once, at every private
+  target: both node addresses' API and kubelet, every Ceph monitor and an OSD, the registry, the API service, cluster
+  DNS over TCP and UDP, and a runner Pod. It was also refused at the public `/32`s and at a temporary listener on
+  .3's own public address. It still resolved through `1.1.1.1` and `8.8.8.8` and reached
+  `https://one.one.one.one`. The same Pod without the policy reached every one of them.
+- **Q7 on k3s v1.37.2:** a WebSocket `pods/exec` gets 403 with `get` alone and 403 with `create` alone, and 101 with
+  both.
+- **The manager's identity** (`manager-rbac.json`) and its long-lived token Secret `orbit-sandbox-manager-token`.
+  With that token alone, it is refused every read and exec in `orbit-cloud`.
+- **ResourceQuota `sandbox-budget`:** `requests.cpu` 4, `requests.memory` and `limits.memory` 24Gi,
+  `requests.ephemeral-storage` and `limits.ephemeral-storage` 8Gi, `requests.storage` 1Ti (also for
+  `sandbox-data-xfs`), `pods` 8, `persistentvolumeclaims` 100.
+- **Both sandbox webhooks** (`orbit-cloud-sandbox-pods`, `orbit-cloud-sandbox-exec`), with no `caBundle`
+  (`orbitd.io`'s certificate is publicly trusted).
+  - While the switch is off, they refuse every sandbox Pod and every manager exec (`NO_SANDBOXES`).
+  - With `orbitd.io` unreachable from k3s, the manager's exec is refused, and an operator's `kubectl exec` into a
+    runner Pod still works.
+- **k3s `node-name: workstation`**, after the incident below.
+
+## Incident 2026-12-02: a k3s restart under a new host name
+
+At 09:38Z .3's host name was changed from `workstation` to `gateway`, because it clashed with the Ceph host's when
+.3 got its Ceph monitor. k3s had no `node-name`, so the next restart, T19's at 15:22:37Z, registered a second node,
+`gateway`.
+- Its kubelet stopped every container of node `workstation`: the four Orbit Cloud runners (all READY, killed with
+  exit 137) and the CSI node plugins.
+- The manager started the runners' next generations, and the scheduler put them on `gateway`.
+- `node-name: workstation`, pinned at 15:26:38Z in `/etc/rancher/k3s/config.yaml.d/90-node-name.yaml`, brought the
+  node back at 15:26:46Z, before any eviction.
+- Deleting node `gateway` (15:30:40Z) left those four Pods `Failed` by the taint manager without having started.
+  That is no proof of a stop, so each runner waited in `FENCING` (`PREDECESSOR_STOP_UNPROVEN`).
+- No session was lost. The one session on those runners was idle between turns; the reaper settled no work.
+
+**Recovery, with the owner's approval (15:36Z):** a storage fence per runner, following [Failover](managed-runner-kubernetes-operations.md#failover).
+- The only Ceph client of each runner image was an idle, unmounted `rbd-nbd` re-attach on .3. It was unmapped
+  through the Ceph-CSI node plugin, and its client blocklisted by address and nonce.
+- A `STORAGE_FENCE` receipt was written as ConfigMap `mr-fence-<runner uuid>`, and the stop-report finalizer was
+  removed with the UID-tested patch.
+- The runners were READY on `workstation` again at about 15:42Z.
+
+**Ceph blocklist entries this left** (OSD map epoch 441). Each names one dead `rbd-nbd` instance by its random nonce,
+so it matches no other client. They run to Ceph's maximum, 2106-02-07, because a receipt accepts no expiring fence:
+
+| Entry | Runner image (pool `kubernetes`) |
+| --- | --- |
+| `192.168.1.11:0/4089012878` | `csi-vol-d858346b-0440-40a1-acfc-4ec3d63f44fb` |
+| `192.168.1.11:0/3292658088` | `csi-vol-e03b2341-4ec0-44a3-82e7-6819a19d7c87` |
+| `192.168.1.11:0/3802907078` | `csi-vol-0b6f84c1-d86e-4bf1-9fcf-1ad5fda8623c` |
+| `192.168.1.11:0/3038498112` | `csi-vol-33853311-d881-4a98-a0e3-4598fce1af7c` |
+
+`ceph osd blocklist ls` lists them. Leave them: removing one (`ceph osd blocklist rm <entry>`) gains nothing. The
+four `mr-fence-*` ConfigMaps in `orbit-cloud` are the receipts; the manager has recorded them.
+
+**Before any k3s restart on .3,** check that `node-name` is still pinned and that `kubectl get nodes` lists only
+`workstation`. Also check the conditions of [the kubelet change's step 3](managed-runner-kubernetes-operations.md#out-of-memory-kills-one-process-the-kubelets-singleprocessoomkill):
+no runner mid-turn, and no volume attaching.
 
 ## Rollback
 

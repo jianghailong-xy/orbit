@@ -28,6 +28,10 @@ Each of these must hold on every node that may run a sandbox. None is written by
    Check: `runsc --version`, and `grep -n runsc /var/lib/rancher/k3s/agent/etc/containerd/config.toml`.
 2. **The network policy controller.** k3s runs kube-router's unless `--disable-network-policy` is set.
    Check: `iptables-save | grep -c '^:KUBE-NWPLCY'` prints a number above zero.
+   Installing gVisor means a k3s restart. Before it, check that the node comes back under its own name: `hostname`
+   must equal the node's name, or `node-name` must be set in k3s's configuration. Otherwise a renamed host registers
+   a second node, whose kubelet stops every runner on the first
+   ([the .3 incident](managed-runner-k3s-xfs-deployment.md#incident-2026-12-02-a-k3s-restart-under-a-new-host-name)).
 3. **The cluster objects**, applied in this order. Fill in each template's placeholders first (the README above):
    `namespace.json`, `runtimeclass.json`, `storageclass.json`, `network-policy.json`, `resource-quota.json`,
    `manager-rbac.json`, then both sandbox webhook configurations from `deploy/managed-runner/admission`. Before
