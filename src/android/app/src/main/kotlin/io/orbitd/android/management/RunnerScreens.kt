@@ -2040,7 +2040,7 @@ private fun EnrollLinkPage(code: String, device: JsonObject?, looking: Boolean, 
                 title(RunnerCopy.DEVICE_APPROVED)
                 lead(RunnerCopy.deviceApprovedDetail(name), strong = name)
                 Text(MachineSetupCopy.REGISTER_NEXT, Modifier.fillMaxWidth().padding(top = 24.dp).clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(14.dp), color = muted,
+                    .background(enrollFill()).padding(14.dp), color = muted,
                     style = MaterialTheme.typography.bodySmall)
                 info.str("runnerId")?.let { runnerId ->
                     Button(onClick = { start(runnerId) }, Modifier.fillMaxWidth().padding(top = 20.dp).heightIn(min = 50.dp)) {
@@ -2059,12 +2059,12 @@ private fun EnrollLinkPage(code: String, device: JsonObject?, looking: Boolean, 
                 lead(RunnerCopy.ENROLL_LEAD)
                 SelectionContainer {
                     Text(info.str("userCode") ?: code, Modifier.padding(top = 24.dp).clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 22.dp, vertical = 12.dp),
+                        .background(enrollFill()).padding(horizontal = 22.dp, vertical = 12.dp),
                         fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, letterSpacing = 2.sp)
                 }
                 Text(RunnerCopy.ENROLL_CODE_HINT, Modifier.padding(top = 8.dp), color = muted, style = MaterialTheme.typography.bodySmall)
                 Column(Modifier.fillMaxWidth().padding(top = 24.dp).clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp)) {
+                    .background(enrollFill()).padding(horizontal = 14.dp)) {
                     @Composable fun fact(label: String, value: String, strong: Boolean = false) =
                         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
                             Text(label, Modifier.weight(1f), color = muted)
@@ -2079,7 +2079,8 @@ private fun EnrollLinkPage(code: String, device: JsonObject?, looking: Boolean, 
                 if (conflict) Column(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(14.dp))
                     .background(Ink.amber.copy(alpha = 0.1f)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(RunnerCopy.deviceNameTaken(name), color = Ink.amber, fontWeight = FontWeight.SemiBold)
-                    Text(RunnerPage.deviceNameTakenDetail(info, System.currentTimeMillis()), color = Ink.amber,
+                    Text(enrollStyled(RunnerPage.deviceNameTakenDetail(info, System.currentTimeMillis()), null,
+                        code = "orbit register --name <new-name>"), color = Ink.amber,
                         style = MaterialTheme.typography.bodySmall)
                 }
                 message?.let { Text(it, Modifier.padding(top = 16.dp), color = Ink.red, style = MaterialTheme.typography.labelMedium,
@@ -2102,14 +2103,18 @@ private fun EnrollLinkPage(code: String, device: JsonObject?, looking: Boolean, 
     }
 }
 
-/** A sentence with `orbit register` in monospace on a faint chip, and [strong] (a machine's name) in the weight of a title. */
+/** The code's chip, the facts card and the command's chip: a neutral grey, as iOS draws them (the scheme's containers are tinted). */
 @Composable
-private fun enrollStyled(text: String, strong: String?): AnnotatedString {
+private fun enrollFill() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+
+/** A sentence with `orbit register` (or [code]) in monospace on a faint chip, and [strong] (a machine's name) in the weight of a title. */
+@Composable
+private fun enrollStyled(text: String, strong: String?, code: String = "orbit register"): AnnotatedString {
     val chip = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     return buildAnnotatedString {
         append(text)
-        val at = text.indexOf("orbit register")
-        if (at >= 0) addStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = chip), at, at + "orbit register".length)
+        val at = text.indexOf(code)
+        if (at >= 0) addStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = chip), at, at + code.length)
         if (!strong.isNullOrEmpty()) text.indexOf(strong).takeIf { it >= 0 }?.let {
             addStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface), it, it + strong.length)
         }
@@ -2163,7 +2168,7 @@ private fun RegisterCommandChip(modifier: Modifier = Modifier) {
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+    Row(modifier.clip(RoundedCornerShape(16.dp)).background(enrollFill())
         .clickable(onClickLabel = "Copy orbit register", role = Role.Button) { copyText(context, "Command", "orbit register"); copied = true }
         .padding(horizontal = 22.dp, vertical = 14.dp).testTag("enroll-register-command"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
