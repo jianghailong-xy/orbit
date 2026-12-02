@@ -32,6 +32,7 @@ const row = (over: Partial<ModelTierTableRow> & Pick<ModelTierTableRow, 'id' | '
   ...over,
 });
 
+const ASTRA = '01a23a7c-ff00-7000-8000-000000000005';
 let table: ModelTiersResponse;
 let requests: Array<{ path: string; method: string; body?: unknown }>;
 let refuseOrder: string | null;
@@ -139,9 +140,11 @@ beforeEach(() => {
       row({ id: 'r2', position: 2, name: 'Claude Fable 5.2', ids: ['claude-fable-5-2'], tiers: { L: 'high', XL: 'max' }, measuredOn: '2026-11-21' }),
       row({ id: 'r3', position: 3, name: 'Kimi K3', ids: ['kimi-k3', 'kimi-code/k3'], tiers: { S: 'low', M: 'high', L: 'high', XL: 'max' } }),
       row({ id: 'r4', position: 4, name: 'GPT-5.6 Sol', ids: ['gpt-5.6-sol'], tiers: { S: 'low', M: 'medium' }, addedBy: 'admin', addedById: 'U1' }),
+      // A UUIDv7 made on Dec 3, as the server's are: when a row was added is read from its id, as updatedAt moves on
+      // every reorder.
       row({
-        id: 'r5', position: 5, name: 'GPT-6.2 Astra', ids: ['gpt-6.2-astra'], tiers: { L: 'high', XL: 'max' },
-        addedBy: 'schedule', sourceUrl: 'https://openai.com/index/gpt-6-2', updatedAt: '2026-12-03T08:00:00.000Z',
+        id: ASTRA, position: 5, name: 'GPT-6.2 Astra', ids: ['gpt-6.2-astra'], tiers: { L: 'high', XL: 'max' },
+        addedBy: 'schedule', sourceUrl: 'https://openai.com/index/gpt-6-2', updatedAt: '2026-12-05T08:00:00.000Z',
       }),
     ],
     onServer: [
@@ -348,7 +351,7 @@ describe('Admin → Model tiers', { timeout: 60_000 }, () => {
       await open();
       await drag('GPT-5.6 Sol', -3 * ROW_HEIGHT);
       expect(writes()).toEqual([
-        { path: '/admin/model-tiers/order', method: 'PUT', body: { ids: ['r4', 'r1', 'r2', 'r3', 'r5'] } },
+        { path: '/admin/model-tiers/order', method: 'PUT', body: { ids: ['r4', 'r1', 'r2', 'r3', ASTRA] } },
       ]);
       expect(modelOrder()).toEqual(['GPT-5.6 Sol', 'Claude Sonnet 5.5', 'Claude Fable 5.2', 'Kimi K3', 'GPT-6.2 Astra']);
     });

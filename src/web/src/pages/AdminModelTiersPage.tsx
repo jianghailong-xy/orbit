@@ -4,7 +4,7 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { EllipsisOutlined, HolderOutlined, PlusOutlined } from '@ant-design/icons';
-import type { ModelTierOffered, ModelTiersResponse, ModelTierTableRow, ModelTierWrite, SubagentSize } from '@orbit/shared';
+import { toUuid, type ModelTierOffered, type ModelTiersResponse, type ModelTierTableRow, type ModelTierWrite, type SubagentSize } from '@orbit/shared';
 import { api } from '../api';
 import { SettingsHeader, SettingsSection } from '../components/settings';
 import { Button } from '../components/ui/Button';
@@ -35,6 +35,17 @@ const DEFAULT_EFFORT: Record<SubagentSize, string> = { S: 'low', M: 'medium', L:
 /** "Nov 21": a stored day or instant, read in UTC as the server writes it. */
 const dayText = (value: string): string =>
   new Date(value.length === 10 ? `${value}T00:00:00Z` : value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+/** When a row was added. Its id is a UUIDv7 (model_tier.id defaults to uuid(7)), whose first 48 bits are the time it
+ *  was made; `updatedAt` cannot say, as every reorder moves it. Null for an id of another version. */
+function addedAt(id: string): string | null {
+  try {
+    const hex = toUuid(id).replace(/-/g, '');
+    return hex[12] === '7' ? new Date(parseInt(hex.slice(0, 12), 16)).toISOString() : null;
+  } catch {
+    return null;
+  }
+}
 
 /** "openai.com/…": where a row came from, short enough for its cell. */
 function sourceText(url: string): string {
@@ -142,14 +153,15 @@ function Models({ rows, onEdit }: { rows: ModelTierTableRow[]; onEdit: (row: Mod
   const addedBy = (row: ModelTierTableRow) => {
     if (row.addedBy === 'initial') return 'Initial table';
     if (row.addedBy === 'schedule') {
+      const added = addedAt(row.id);
       return (
         <>
           Daily new-model check
           <small>
-            {dayText(row.updatedAt)}
+            {added && dayText(added)}
+            {added && row.sourceUrl && ' · '}
             {row.sourceUrl && (
               <>
-                {' · '}
                 <a href={row.sourceUrl} target="_blank" rel="noreferrer">
                   {sourceText(row.sourceUrl)}
                 </a>
@@ -279,7 +291,7 @@ function ModelRow({
           ))}
         </div>
       </td>
-      <td className="model-tiers-muted">
+      <td className="model-tiers-muted model-tiers-measured-cell">
         {row.measuredOn ? dayText(row.measuredOn) : row.addedBy === 'initial' ? '—' : 'Not measured'}
       </td>
       <td className="model-tiers-muted model-tiers-source">{addedBy}</td>

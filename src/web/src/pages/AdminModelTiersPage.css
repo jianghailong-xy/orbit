@@ -1,4 +1,8 @@
-/* Admin → Model tiers (docs/mocks/model-tier-table/admin.html, parts 1-2). */
+/* Admin → Model tiers (docs/mocks/model-tier-table/admin.html, parts 1-2): the board's 1160px column, as ten columns
+   do not fit Settings' 880px. */
+.settings-column:has(> .settings-page.model-tiers-page) {
+  max-width: 1160px;
+}
 .model-tiers-table td,
 .model-tiers-table th {
   padding-top: 7px;
@@ -19,8 +23,10 @@
 .model-tiers-table tbody tr.model-tiers-row--dragging > td {
   background: var(--bg-raised);
 }
-.model-tiers-handle-cell {
-  width: 14px;
+.model-tiers-table .model-tiers-handle-cell {
+  width: 18px;
+  padding-left: 12px;
+  padding-right: 0;
 }
 .model-tiers-handle {
   display: inline-flex;
@@ -40,6 +46,10 @@
   background: var(--fill-inset);
 }
 .model-tiers-name {
+  min-width: 120px;
+}
+.model-tiers-table td[data-size],
+.model-tiers-measured-cell {
   white-space: nowrap;
 }
 .model-tiers-effort {
