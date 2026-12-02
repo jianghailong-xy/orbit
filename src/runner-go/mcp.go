@@ -574,7 +574,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 	if result, handled := s.callScheduleTool(name, args); handled {
 		return result
 	}
-	// model_tier_add adds a row to the model tier table as this session (model_tier_tools.go).
+	// model_tier_list and model_tier_add read and add to the model tier table as this session (model_tier_tools.go).
 	if result, handled := s.callModelTierTool(name, args); handled {
 		return result
 	}

@@ -574,7 +574,8 @@ func TestCatalogCoversTheContractBaselineGap(t *testing.T) {
 	wantMCPOnly := []string{
 		"ask_owner", "bg_kill", "bg_list", "bg_output", "bg_run", "condition_get", "criterion_check_report",
 		"criterion_check_start", "criterion_confirm", "criterion_confirmation_withdraw",
-		"integration_abandon", "integration_observe", "integration_retry", "model_tier_add", "open_item_hand_over",
+		"integration_abandon", "integration_observe", "integration_retry", "model_tier_add", "model_tier_list",
+		"open_item_hand_over",
 		"open_item_resolve", "permission_prompt", "project_ruling_record", "schedule_create",
 		"schedule_delete", "schedule_end", "schedule_get", "schedule_list", "schedule_pause",
 		"schedule_resume", "schedule_run_now", "schedule_run_report", "schedule_run_stop",
