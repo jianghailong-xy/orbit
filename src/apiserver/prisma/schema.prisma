@@ -2330,6 +2330,12 @@ model Session {
   // when the session changes for its owner: created, a person's message, a turn ending on the owner, ended or completed
   // (the last two by the session_listed_at_settle trigger). Null only on a row an older server inserted mid-deploy.
   listedAt             DateTime? @default(now()) @map("listed_at")
+  // When the account owner last sent this session a message of their own (migration 2097,
+  // sessions/session-owner-last-sent.ts): a person's turn at the owner's doors, or the opening prompt of a
+  // conversation they opened. Another session's, a coordinator's, a SubAgent's, a guest's, a Feishu
+  // sender's and the platform's own messages leave it alone. Null when the owner never has. The share sheet
+  // orders a workspace's sessions by it.
+  ownerLastSentAt      DateTime? @map("owner_last_sent_at")
   cancelRequestedAt    DateTime? @map("cancel_requested_at")
   startedAt            DateTime? @map("started_at")
   finishedAt           DateTime? @map("finished_at")

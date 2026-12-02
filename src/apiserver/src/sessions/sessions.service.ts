@@ -411,6 +411,7 @@ import {
   type TranscriptRecordKind,
 } from './transcript-around';
 import { readSessionTurns } from './session-turns';
+import { ownerSentColumns } from './session-owner-last-sent';
 import {
   ClaudeRegionConflict,
   EngineSignedOutConflict,
@@ -1493,6 +1494,11 @@ export class SessionsService {
        */
       openedBy?: SessionOpenedBy;
       /**
+       * The account owner wrote this session's opening (POST /sessions, SessionsController.create): a conversation
+       * they open with words or files and no task counts as their send (session-owner-last-sent.ts). Internal.
+       */
+      ownerSent?: boolean;
+      /**
        * The session this start follows when the request names neither an engine nor a provider
        * (start-anchor.ts, docs/workspace-default-model-design.md §2.1): a project's coordinator for its
        * task runs, the previous coordinator for a new one, the parent for an MCP child. Null falls back
@@ -2015,6 +2021,10 @@ export class SessionsService {
         titleBeforeProjectManagement: null,
         promptByOrbit: opts?.promptByOrbit ?? false,
         openedBy: opts?.openedBy ?? SESSION_OPENED_BY_PERSON,
+        // The owner's own opening, as their message at the turn door counts (session-owner-last-sent.ts).
+        ...(opts?.ownerSent && !dto.taskId && !dto.shell && (dto.prompt?.trim() || dto.attachmentIds?.length)
+          ? { ownerLastSentAt: new Date() }
+          : {}),
         branch,
         workSubdir,
         prompt: dto.prompt,
@@ -5413,6 +5423,7 @@ export class SessionsService {
       createdAt: Date;
       lastTurnAt: Date | null;
       listedAt: Date | null;
+      ownerLastSentAt: Date | null;
       currentTurnStartedAt: Date | null;
       startedAt: Date | null;
       numTurns: number;
@@ -5530,6 +5541,8 @@ export class SessionsService {
         -- The list's order key (migration 1490): moved only when the session changes for its owner. NULL only on a row
         -- an older server inserted mid-deploy, which is read as its creation.
         COALESCE(s.listed_at, s.created_at) AS "listedAt",
+        -- When the owner last sent it a message of their own (migration 2097, session-owner-last-sent.ts); NULL when never.
+        s.owner_last_sent_at AS "ownerLastSentAt",
         -- When the turn now in flight was handed to the runner. last_turn_at cannot answer this:
         -- it is rewritten on every state move (turn delivered, awaiting input, the reaper's
         -- idle-clock reset), so on a running session it sits seconds behind now and a list of
@@ -5815,6 +5828,8 @@ export class SessionsService {
         lastTurnAt: r.lastTurnAt,
         // Where the row sits: the clients sort by this, never by lastTurnAt, which moves with every event.
         listedAt: r.listedAt,
+        // The share sheet's order: the owner's own last message, not activity (session-owner-last-sent.ts).
+        ownerLastSentAt: r.ownerLastSentAt,
         currentTurnStartedAt: r.currentTurnStartedAt,
         startedAt: r.startedAt,
         numTurns: r.numTurns,
@@ -8797,6 +8812,8 @@ export class SessionsService {
           lastTurnAt: new Date(),
           // A person's message moves the row; anything else that queues a turn leaves it where it is.
           ...(opts?.listed ? { listedAt: new Date() } : {}),
+          // The owner's own message is what the share sheet orders by (session-owner-last-sent.ts).
+          ...ownerSentColumns(turn, { listed: opts?.listed, externalSender: opts?.externalSender, senderSessionId: opts?.senderSessionId }),
           // The message the list previews while it waits to be answered. Written here, at
           // enqueue, rather than when the runner reports the user turn: between the two lies the
           // whole wait — for a runner slot, and for a message queued behind a running turn the
@@ -8923,6 +8940,8 @@ export class SessionsService {
       data: {
         lastTurnAt: new Date(),
         ...(listed ? { listedAt: new Date() } : {}),
+        // Held for translation only at the owner's own doors (session-owner-last-sent.ts).
+        ...ownerSentColumns(turn, { listed }),
         // The owner's own words, as they wrote them.
         ...pendingMessageColumns(content, null, null),
         // The owner took over, as in createTurn.
@@ -9430,6 +9449,7 @@ export class SessionsService {
           turnState: nextTurn,
           lastTurnAt: new Date(),
           ...(opts?.listed ? { listedAt: new Date() } : {}),
+          ...ownerSentColumns(turn, { listed: opts?.listed, senderSessionId: opts?.senderSessionId }),
           // The redirected message is what the session is waiting on now — previewed from here
           // exactly as in createTurn, with who sent it.
           ...(content ? pendingMessageColumns(content, sentBy, sentByOrbit) : {}),
@@ -12596,6 +12616,7 @@ export class SessionsService {
           result: null,
           lastTurnAt: new Date(),
           ...(opts?.listed ? { listedAt: new Date() } : {}),
+          ...ownerSentColumns(turn, { listed: opts?.listed, externalSender: opts?.externalSender, senderSessionId: opts?.senderSessionId }),
           // Previewed from enqueue, as in createTurn: a revive waits for a slot like any other
           // turn, and until the runner reports it the row would show the reply from before. With
           // its sender, as there.

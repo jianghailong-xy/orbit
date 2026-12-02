@@ -3716,7 +3716,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2083 widens `project_coordinator_wake_event_chk` by `PROJECT_MERGED_INTO_UPSTREAM` and changes nothing else: no
       // row is written, and no `task`, `session`, ledger table or preserved trigger/function is named, so it is not
       // another writer of the DONE fence.
-      '2083_project_merged_into_upstream_wake'],
+      '2083_project_merged_into_upstream_wake',
+      // 2097 adds the nullable session.owner_last_sent_at (catalog only, no default) and fills it from conversation_turn's
+      // owner-sent rows and the session's own opening columns. It writes that one `session` column and nothing else: no
+      // task, preserved relation, trigger, function or DONE fence is named, read or changed.
+      '2097_session_owner_last_sent_at'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
