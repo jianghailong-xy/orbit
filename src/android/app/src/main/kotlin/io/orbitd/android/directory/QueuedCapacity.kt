@@ -98,26 +98,52 @@ internal object QueuedCapacity {
         return " ($active/$limit)"
     }
 
-    /** What the tag opens (board ③ and ⑤; web `capacityHeldMessageText`). */
+    /** What the tag opens (board ③ and ⑤; web `capacityHeldMessageText`); the list row's tooltip and a scheduled run still say it. */
     fun messageText(gate: QueuedGate, machine: String?): String {
+        val w = words(gate, machine)
+        return "${w.headline}${w.split?.let { ": $it" } ?: ""}. This message is sent ${w.whenSent}."
+    }
+
+    private class Words(val headline: String, val split: String?, val whenSent: String)
+
+    /** The sentence's three parts, which the popover lays out apart (web `capacityHeldWords`). */
+    private fun words(gate: QueuedGate, machine: String?): Words {
         if (gate.queuedReason == "tree_at_capacity") {
-            return "This run is already using all its slots${counted(gate)}. This message is sent as soon as one of its sessions finishes."
+            return Words("This run is already using all its slots${counted(gate)}", null, "as soon as one of its sessions finishes")
         }
         if (gate.queuedReason == "batch_at_capacity") {
-            return "This batch is running its maximum${counted(gate)}. This message is sent as soon as one of its sessions finishes."
+            return Words("This batch is running its maximum${counted(gate)}", null, "as soon as one of its sessions finishes")
         }
         val who = machine?.trim()?.takeIf { it.isNotEmpty() } ?: RunnerUpdating.THE_RUNNER
         val active = gate.queuedActive
         val limit = gate.queuedLimit
-        if (active == null || limit == null) return "$who is using all its slots. This message is sent as soon as one frees up."
+        if (active == null || limit == null) return Words("$who is using all its slots", null, "as soon as one frees up")
         val held = gate.queuedHeldByJobs ?: 0
         if (held > 0) {
             val turns = maxOf(0, active - held)
             val running = if (turns == 1) "1 session is running a turn" else "$turns sessions are running a turn"
-            return "$who is using all $limit slots: $running and $held ${if (held == 1) "holds" else "hold"} a slot with a background job. This message is sent as soon as one frees up."
+            return Words("$who is using all $limit slots",
+                "$running and $held ${if (held == 1) "holds" else "hold"} a slot with a background job", "as soon as one frees up")
         }
         val sessions = if (limit == 1) "1 session" else "$limit sessions"
-        return "$who is running $active of $sessions. This message is sent as soon as one finishes."
+        return Words("$who is running $active of $sessions", null, "as soon as one finishes")
+    }
+
+    /** The slots a full gate counts, as the popover's meter draws them (web `SlotMeter`). */
+    data class SlotMeter(val turns: Int, val jobs: Int, val limit: Int)
+
+    /** The popover as the owner picked it (docs/mocks/runner-full-popover ④; web `capacityHeldPop`). */
+    data class Pop(val headline: String, val meter: SlotMeter?, val legend: List<String>, val whenSent: String)
+
+    fun pop(gate: QueuedGate, machine: String?): Pop {
+        val active = gate.queuedActive
+        val limit = gate.queuedLimit
+        val held = if (active != null && limit != null && gate.queuedReason == "runner_at_capacity") minOf(gate.queuedHeldByJobs ?: 0, active) else 0
+        val meter = if (active != null && limit != null && limit > 0) SlotMeter(active - held, held, limit) else null
+        val legend = if (meter != null && held > 0) listOf("${meter.turns} running a turn", if (held == 1) "1 background job" else "$held background jobs")
+            else emptyList()
+        val w = words(gate, machine)
+        return Pop(w.headline, meter, legend, "Sent ${w.whenSent}.")
     }
 
     /** The same gate's sentence, said of a scheduled run waiting for its first turn. */

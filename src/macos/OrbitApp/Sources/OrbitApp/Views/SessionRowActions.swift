@@ -41,7 +41,7 @@ enum SessionRowAction {
 }
 
 /// What can be done to the rows picked with Shift/⌘-click on the Mac's list, all at once.
-enum SessionPickAction { case trash, restore, purge }
+enum SessionPickAction { case complete, trash, restore, purge }
 
 /// The rows picked on the Mac's list (more than one) and what acts on them: a picked row's menu offers
 /// the bulk actions in place of its own (docs/mocks/session-multi-select-trash).
@@ -142,6 +142,12 @@ struct SessionRow: View {
                 Label("Delete \(n) Permanently…", systemImage: "trash.slash")
             }
         } else {
+            if isCompleted {
+                Button { pick.act(.restore) } label: { Label("Move \(n) to Open", systemImage: "tray.and.arrow.up") }
+            } else {
+                Button { pick.act(.complete) } label: { Label("Complete \(n)", systemImage: "checkmark.circle") }
+            }
+            Divider()
             Button(role: .destructive) { pick.act(.trash) } label: { Label("Move \(n) to Trash", systemImage: "trash") }
         }
     }

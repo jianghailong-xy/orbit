@@ -19,7 +19,7 @@
 | apiserver + web | 最终候选 a5d3d20d7（迁移至 `0382_pool_credential_throttle`；dsh 领取保护 0377；派发前读取心跳 `engines[dsh]` 的安装门禁） | 早于 P1b 的服务端：没有 dsh 门禁，不得与本文的 runner 混用 |
 | runner | 由最终候选构建，心跳声明 `provider:dsh`（`X-Orbit-Supported-Providers: claude,codex,opencode,antigravity,dsh`），并上报 `engines[dsh]` | ≤ 0.1.211（D1 修复之前的发布版，不声明 dsh）：服务端不派发 dsh，dsh 工作停在 PENDING 并提示升级 |
 | DeepSeek Harness CLI | `@deepseek-ai/dsh@0.2.0-rc.2`（官方标签 dsh-v0.2.0-rc.2），`lib/bin.js` sha256 `1a03dee18683483ff6a1b27b2a1e650230da6bcca9a0f55f7d81b3308c3f307f`，安装在 `${ORBIT_HOME}/engines/dsh/0.2.0-rc.2` | 用户 PATH 上的 dsh、npm latest 以及其他版本都不会被使用 |
-| 平台 | Linux x64 上的 Node 26（实测 v26.10.0）：服务 PATH 中有就用它，没有时安装先下载官方 v26.10.0 到 `${ORBIT_HOME}/engines/node/v26.10.0`（见[运行时环境](deepseek-harness-runtime-environment.md#固定版本安装)） | macOS、Windows、arm64：runner 返回 `DSH_PLATFORM_UNSUPPORTED`（未在真实 macOS runner 上实测，见第 6 节）；官方 Node 26 构建在本机起不来时，安装返回 `DSH_NODE_UNSUPPORTED` |
+| 平台 | Linux x64 和 macOS（arm64 实测，x64 未实测）上的 Node 26（实测 v26.10.0）：服务 PATH 中有就用它，没有时安装先下载官方 v26.10.0 到 `${ORBIT_HOME}/engines/node/v26.10.0`（见[运行时环境](deepseek-harness-runtime-environment.md#固定版本安装)） | Windows、Linux arm64：runner 返回 `DSH_PLATFORM_UNSUPPORTED`；官方 Node 26 构建在本机起不来时，安装返回 `DSH_NODE_UNSUPPORTED` |
 | 凭据【解耦后】 | DeepSeek API key：preset `deepseek`，或自定义且主机为 `api.deepseek.com`；Anthropic 方言，不是 Claude 订阅 token（Web 表单、`POST /api/providers/mine`；CLI/MCP 建的自定义 key 只要主机是它也算）。同一把 key 同时用于 Claude Code、OpenCode 和 DeepSeek Harness；DeepSeek Harness 会话可以在多把 DeepSeek key 之间选择和切换。原 preset `deepseek-harness`、runtime `dsh` 的配置由存量迁移并入 DeepSeek key，旧 slug 仍解析为该 key + DeepSeek Harness | DeepSeek 账号登录（第三阶段） |
 | 模型 | 运行时目录实测返回 deepseek-v4-flash（默认） | — |
 | 任务判据 | EXECUTABLE（验收命令由 runner 在工作区执行，不经过 dsh 和模型）、EVIDENCE_JUDGMENT、OWNER_CONFIRMED；用户手动输入的 `!` shell 同样由 runner 在工作区执行，不经过 dsh | — |
@@ -30,7 +30,7 @@
 ## 2. 启用前提（逐台 runner 核对）
 
 1. 服务端已部署最终候选：`GET /api/health` 返回 ok；`_prisma_migrations` 的最新一条与候选版本一致。
-2. runner 主机为 Linux x64；`npm ci` 能访问 registry（安装使用内嵌锁文件）。服务账户 PATH 中没有 Node 26 时，安装还要能访问 nodejs.org，下载官方 Node v26.10.0。
+2. runner 主机为 Linux x64 或 macOS；`npm ci` 能访问 registry（安装使用内嵌锁文件）。服务账户 PATH 中没有 Node 26 时，安装还要能访问 nodejs.org，下载官方 Node v26.10.0。
 3. runner 的 AutoInstallEngines 已关闭（新注册默认开启，用 `--no-auto-install-engines` 关闭）。dsh 必须显式安装：在 Web 的 Infrastructure 页点 DeepSeek Harness 的 Install（按机器列出；机器详情页的 DeepSeek Harness 行只读）、调用 `POST /api/runners/:id/install {"engine":"dsh"}`，或在 runner 上运行 `orbit doctor`。
 4. 获准使用 dsh 的用户已连接 DeepSeek key（与 Claude Code、OpenCode 共用同一把）。Key 只能经加密存储和派发进入 runner，不得写入 runner 环境、日志、文档或证据。
 
@@ -124,7 +124,7 @@
 | 【解耦后】创建返回 400 `DeepSeek Harness runs on a DeepSeek API key; connect one, then try again` | 只选了 DeepSeek Harness，用户没有启用的 DeepSeek key | 连接或启用一把 DeepSeek key |
 | 【解耦后】创建或切换返回 400 `provider "<slug>" cannot run on DeepSeek Harness; …` | 选的 key 不是 DeepSeek key | 改选一把 DeepSeek key |
 | 会话 PENDING，错误为 `Provider is unavailable; check its configuration` | 会话所用的 DeepSeek key 在停用或删除期间收到了新消息 | 重新启用后自动执行；也可以把会话切到另一把 DeepSeek key，engine 不变，在原 ACP 会话上续聊 |
-| `DSH_PLATFORM_UNSUPPORTED` / `DSH_NODE_UNSUPPORTED` | 非 Linux x64，或 Node 不是 26 | 不要在这台 runner 上启用 dsh |
+| `DSH_PLATFORM_UNSUPPORTED` / `DSH_NODE_UNSUPPORTED` | 既不是 Linux x64 也不是 macOS，或 Node 不是 26 | 不要在这台 runner 上启用 dsh |
 | `DSH_INSTALL_FAILED` / `DSH_VERSION_INCOMPATIBLE` | npm 安装失败，或已有目录的版本不对 | 查看 runner 日志；不要手动覆盖已发布的目录（`DSH_VERSION_INCOMPATIBLE` 没有客户端修复卡，见第 6 节） |
 | `DSH_CREDENTIAL_MISSING` | 派发时没有 DeepSeek key：解耦前建的内置 `dsh` 会话，用户既没有 DeepSeek key，工作区 env 里也没有手写的 key | 连接一把 DeepSeek key |
 | `DSH_CREDENTIAL_INVALID`，Web 显示 "Update the API key" | DeepSeek 拒绝了这把 Key（真实 401） | 更新 Key；轮次已如实记为 FAILED |
@@ -140,6 +140,6 @@
 1. 已发布的安装目录事后消失时，在 runner 下一次引擎探测（5 分钟以内）上报之前，加上其后一个领取长轮询（25 秒以内），即最多约 5 分钟加 25 秒，会话仍可能被领取，并在 runner 上以 `DSH_NOT_INSTALLED` 失败。从未安装过的 runner 不存在这个窗口。
 2. `DSH_VERSION_INCOMPATIBLE` 没有客户端修复卡。
 3. runner 完成首次引擎探测之前，Web/macOS 的 runner 状态显示 ready，与服务端「未安装」的判定不一致；以服务端 409 和 `engines[dsh]` 为准。
-4. 平台不准入的提示（`DSH_PLATFORM_UNSUPPORTED` / `DSH_NODE_UNSUPPORTED`）未在真实 macOS runner 上实测。
+4. 平台不准入的提示（`DSH_PLATFORM_UNSUPPORTED` / `DSH_NODE_UNSUPPORTED`）未在真实 Windows runner 上实测。
 5. 【解耦后】没有全局或按 key 的 dsh 开关，dsh 的回退只在 runner 级：卸载 dsh 或回退 runner（第 4 节）。按 key 停用会同时停掉这把 key 在 Claude Code、OpenCode 和 DeepSeek Harness 上的会话，不能当作 dsh 的回退。
 6. 未选模型时，首轮 `session.model` 为空字符串，模型目录到达后才填上（F3）。

@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
@@ -122,13 +123,68 @@ internal fun RunnerUpdatingFoot(gate: QueuedGate, machine: String?, modifier: Mo
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (full) QueuedCapacity.title(gate) else RunnerUpdating.runnerUpdatingTitle(gate),
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                val waited = if (full) QueuedCapacity.waited(gate, now) else RunnerUpdating.runnerUpdatingWaited(gate, now)
-                val said = if (full) QueuedCapacity.messageText(gate, machine) else RunnerUpdating.runnerUpdatingMessageText(gate, machine)
-                Text(said + (waited?.let { "\n$it." } ?: ""),
-                    Modifier.testTag("runner-updating-pop:text"), style = MaterialTheme.typography.bodyMedium)
+                if (full) CapacityHeldPopBody(QueuedCapacity.pop(gate, machine), QueuedCapacity.waited(gate, now))
+                else {
+                    val waited = RunnerUpdating.runnerUpdatingWaited(gate, now)
+                    Text(RunnerUpdating.runnerUpdatingMessageText(gate, machine) + (waited?.let { "\n$it." } ?: ""),
+                        Modifier.testTag("runner-updating-pop:text"), style = MaterialTheme.typography.bodyMedium)
+                }
                 if (full) runNow?.invoke() else later?.invoke()
             }
         }
+    }
+}
+
+/**
+ * A full runner's, run's or batch's popover as the owner picked it (docs/mocks/runner-full-popover ④; web `CapacityHeldTag`): the count,
+ * a meter of its slots — turns, slots background jobs hold (striped), free, and any turn past the limit in the warning colour — with a
+ * legend where jobs hold any, then when the message is sent and how long it has waited.
+ */
+@Composable
+private fun CapacityHeldPopBody(pop: QueuedCapacity.Pop, waited: String?) {
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val turn = MaterialTheme.colorScheme.primary
+    val job = turn.copy(alpha = 0.35f)
+    val stripe = Modifier.drawBehind {
+        drawRect(job.copy(alpha = 0.15f))
+        val step = 6.dp.toPx()
+        var x = -size.height
+        while (x < size.width) {
+            drawLine(job, Offset(x, size.height), Offset(x + size.height, 0f), strokeWidth = 3.dp.toPx() / 1.414f)
+            x += step
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(pop.headline, Modifier.testTag("capacity-pop:headline"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        pop.meter?.let { meter ->
+            val used = meter.turns + meter.jobs
+            val free = MaterialTheme.colorScheme.surfaceVariant
+            val over = LocalOrbitColors.current.needsYou
+            Row(Modifier.fillMaxWidth().height(8.dp).testTag("capacity-meter"), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                repeat(maxOf(used, meter.limit)) { i ->
+                    val kind = when { i >= meter.limit -> "over"; i < meter.turns -> "turn"; i < used -> "job"; else -> "free" }
+                    val paint = when (kind) {
+                        "turn" -> Modifier.background(turn)
+                        "job" -> stripe
+                        "free" -> Modifier.background(free)
+                        else -> Modifier.background(over)
+                    }
+                    Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(2.dp)).then(paint).testTag("capacity-meter:$kind"))
+                }
+            }
+        }
+        if (pop.legend.size == 2) Row(Modifier.testTag("capacity-legend"), horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            val shape = RoundedCornerShape(2.dp)
+            listOf(Modifier.clip(shape).background(turn), Modifier.clip(shape).then(stripe)).zip(pop.legend).forEach { (swatch, words) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(Modifier.size(9.dp).then(swatch))
+                    Text(words, style = MaterialTheme.typography.bodySmall, color = secondary)
+                }
+            }
+        }
+        Text(pop.whenSent + (waited?.let { " $it." } ?: ""), Modifier.testTag("runner-updating-pop:text"),
+            style = MaterialTheme.typography.bodyMedium, color = secondary)
     }
 }
 
@@ -164,14 +220,15 @@ internal fun DiskLowCard(pending: Boolean, press: () -> Unit, modifier: Modifier
 @Composable
 internal fun RunNowAction(gate: QueuedGate, machine: String?, runnerActive: Int?, runnerLimit: Int?, pending: Boolean, press: () -> Unit) {
     val note = QueuedCapacity.runNowNote(gate, machine, runnerActive, runnerLimit) ?: return
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Button(press, Modifier.align(Alignment.End).testTag("run-now"),
-            enabled = !pending && gate.runNowAvailable && gate.runNowRefusal.isNullOrEmpty()) {
+    // Under a hairline, what pressing does beside the button it explains (docs/mocks/runner-full-popover ④).
+    HorizontalDivider(Modifier.padding(top = 4.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(note, Modifier.weight(1f).testTag("run-now:note"), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(press, Modifier.testTag("run-now"), enabled = !pending && gate.runNowAvailable && gate.runNowRefusal.isNullOrEmpty()) {
             if (pending) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(16.dp), strokeWidth = 2.dp)
             Text(QueuedCapacity.RUN_NOW)
         }
-        Text(note, Modifier.testTag("run-now:note"), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
