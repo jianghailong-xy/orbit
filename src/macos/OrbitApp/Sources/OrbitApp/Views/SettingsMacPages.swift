@@ -963,12 +963,13 @@ struct SettingsMacKeysPage: View {
 
     var body: some View {
         let lists = MachinesAndModelsLists(model)
-        List {
+        Form {
             MachinesAndModelsKeysSection(keys: lists.keys, balances: model.agents?.deepSeekBalances ?? [:],
                                          cursorModel: MachinesAndModels.cursorModel(lists.runners.filter { $0.online == true }),
                                          health: model.runners.map { AccountHealthRows($0) } ?? AccountHealthRows())
         }
         .orbitRevealSurface()
+        .formStyle(.grouped)
         .task { await model.agents?.loadOwnKeys() }
         .task { await model.agents?.loadDeepSeekBalances() }
     }
@@ -980,7 +981,7 @@ struct SettingsMacPoolsPage: View {
 
     var body: some View {
         let lists = MachinesAndModelsLists(model)
-        List {
+        Form {
             if lists.memberPools.isEmpty && lists.ownPools.isEmpty {
                 Section {
                     Text("No account pools yet.").foregroundStyle(.secondary)
@@ -991,6 +992,7 @@ struct SettingsMacPoolsPage: View {
             MachinesAndModelsPoolsSection(memberPools: lists.memberPools, ownPools: lists.ownPools, open: nil)
         }
         .orbitRevealSurface()
+        .formStyle(.grouped)
         .task { await model.agents?.reloadPools() }
         .task { await model.sharedPools?.load() }
     }
