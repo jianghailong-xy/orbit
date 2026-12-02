@@ -35,13 +35,14 @@ import (
 // job was given reaches its shell unchanged.
 const bgJobKeeperCommand = "bg-job-keeper"
 
-// bgJobCommand is the process a job runs as: its keeper, running the agent's login shell on its command.
-func bgJobCommand(ctx context.Context, command, jobID, exitPath string) (*exec.Cmd, error) {
+// bgJobCommand is the process a job runs as: its keeper, running name with args (the agent's login shell on its
+// command, or the sandbox CLI).
+func bgJobCommand(ctx context.Context, name string, args []string, jobID, exitPath string) (*exec.Cmd, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("finding the runner's executable to run the job under: %w", err)
 	}
-	return exec.CommandContext(ctx, exe, bgJobKeeperCommand, jobID, exitPath, "--", agentBash(), "-lc", command), nil
+	return exec.CommandContext(ctx, exe, append([]string{bgJobKeeperCommand, jobID, exitPath, "--", name}, args...)...), nil
 }
 
 // bgJobObjectName names the job object a job's keeper holds its shell in. Local: the runner that adopts the job

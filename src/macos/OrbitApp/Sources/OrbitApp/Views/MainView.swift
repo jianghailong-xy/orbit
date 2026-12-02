@@ -201,6 +201,9 @@ struct SectionSidebar: View {
     @AppStorage("sidebar.wikiExpanded") private var wikiExpanded = true
     /// The workspace whose settings its row's menu opened.
     @State private var editingWorkspace: Agent?
+    /// The Shared with me row whose Leave… is asking first, and why the last leave failed.
+    @State private var leavingShared: GuestSessionSummary?
+    @State private var leaveFailure: String?
     /// The rail's ONE selection. A row's click writes this value; the navigation it asks for runs
     /// in `.onChange(of: selection)`, after the rail has drawn the update — never inside a Binding
     /// setter, where a model write would land in the middle of SwiftUI's own update.
@@ -346,6 +349,22 @@ struct SectionSidebar: View {
         }
         .sheet(item: $editingWorkspace) { agent in
             if let agents = model.agents { AgentSettingsSheet(agents: agents, agent: agent) }
+        }
+        // Leave… asks first: it cannot be undone, only its owner inviting you again brings it back.
+        .alert(leavingShared.map(SharedWithMe.leaveTitle) ?? "", isPresented: Binding(
+            get: { leavingShared != nil }, set: { if !$0 { leavingShared = nil } }), presenting: leavingShared) { session in
+            Button(SharedWithMe.leaveConfirm, role: .destructive) {
+                Task { leaveFailure = await model.leaveSharedSession(session) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { session in
+            Text(SharedWithMe.leaveMessage(session))
+        }
+        .alert("Couldn\u{2019}t leave", isPresented: Binding(
+            get: { leaveFailure != nil }, set: { if !$0 { leaveFailure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(leaveFailure ?? "")
         }
         .task { await model.loadAgentsThenLand() }
         // Whether the Wiki row is drawn at all is the spaces read's answer (WIKI_DISABLED, `WikiLogic.shown`) —
@@ -714,23 +733,37 @@ enum SidebarKeyboardOrder {
 
 #if os(macOS)
 extension SectionSidebar {
-    /// A Shared with me row: the session's title, who shared it and how it stands, and when it last
-    /// moved — the web's row (`GuestSessionRow`).
+    /// A Shared with me row, one line: the session's title and when it last moved — the web's row
+    /// (`GuestSessionRow`, board docs/mocks/share-links/15-shared-with-me-tidy). Who shared it and how
+    /// it stands are its tooltip and the head of its menu: Open, Copy link and Leave….
     func sharedWithMeRow(_ session: GuestSessionSummary) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        let about = SharedWithMe.about(session)
+        return HStack(spacing: 8) {
             Image(systemName: "person.2").foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(SharedWithMe.title(session)).lineLimit(1)
-                Text(SharedWithMe.subtitle(session))
-                    .font(.orbitMeta)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            Text(SharedWithMe.title(session)).lineLimit(1)
             Spacer(minLength: 6)
             Text(SharedWithMe.ago(session))
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
+        }
+        .help(about)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(SharedWithMe.title(session)), \(about)")
+        .contextMenu {
+            // A bare `Text` in a menu is dropped by AppKit: who shared it and how it stands head the
+            // menu as its section's title instead.
+            Section(about) {
+                Button(SharedWithMe.open) { model.openGuestSession(session.id) }
+                if let url = model.sessionWebURL(session.id) {
+                    Button(SharedWithMe.copyLink) {
+                        PlatformPasteboard.copyString(url.absoluteString)
+                        model.showToast(SharePanelCopy.linkCopied)
+                    }
+                }
+            }
+            Divider()
+            Button(SharedWithMe.leave, role: .destructive) { leavingShared = session }
         }
         .padding(.vertical, 6)
         .sidebarRow(.guestSession(session.id), selection: $selection)

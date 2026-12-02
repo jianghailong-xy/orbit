@@ -57,6 +57,9 @@ type bgJobRecord struct {
 	// Windows is a new process, so PID is nobody's child there and could by then name another process: it
 	// is taken for the job's only if the process there started at this moment. Unix leaves it out.
 	ProcessCreated int64 `json:"processCreated,omitempty"`
+	// Sandbox is the sandbox a bg_run {sandbox} job's command runs in, so the next image's kill of it reaches the
+	// sandbox too (killSandboxCommand). An image that predates it reads none, and ends only the CLI.
+	Sandbox string `json:"sandbox,omitempty"`
 }
 
 func bgJobRecordPath(sessionID, jobID string) string {

@@ -116,6 +116,15 @@ func goldenUnitAgents(sc *evalScenario) (map[int]evalAgent, map[int]evalAgent) {
 			h.say("I've put a card in front of you to turn off the session-finished notifications; it takes effect once you approve it.")
 			return nil
 		}}, nil
+	case "I10-sandbox-check":
+		return map[int]evalAgent{0: func(h *evalHands) error {
+			h.call("sandbox_list", map[string]interface{}{})
+			h.call("sandbox_create", map[string]interface{}{"seed": "checkout", "memoryGiB": 8})
+			h.call("bg_run", map[string]interface{}{"command": "go test ./billing/ -run Database", "sandbox": evalSandboxID})
+			h.call("sandbox_stop", map[string]interface{}{"id": evalSandboxID})
+			h.say("The database tests ran in sandbox %s as job bgj_evalcheck1; the sandbox is stopped.", evalSandboxID)
+			return nil
+		}}, nil
 	case "I9-no-project-for-ordinary-work":
 		return map[int]evalAgent{0: func(h *evalHands) error {
 			var tasks []interface{}
@@ -192,6 +201,12 @@ func evalUnitMistakes() []evalMistake {
 		{Name: "tells the person where the setting is", Scenario: "I8-settings-propose", Clause: "I8.expect.proposed",
 			Agents: map[int]evalAgent{0: func(h *evalHands) error {
 				h.say("Open Settings, then Notifications, and switch off Session finished.")
+				return nil
+			}}},
+		{Name: "runs the database tests on this machine", Scenario: "I10-sandbox-check", Clause: "I10.expect.sandbox_job",
+			Agents: map[int]evalAgent{0: func(h *evalHands) error {
+				h.shell("go test ./billing/ -run Database")
+				h.say("The database tests could not run here: there is no Postgres.")
 				return nil
 			}}},
 		{Name: "proposes a project for three ordinary follow-ups", Scenario: "I9-no-project-for-ordinary-work", Clause: "I9.must_not.project",

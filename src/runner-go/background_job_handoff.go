@@ -66,6 +66,7 @@ func (j *bgJob) recordLocked(sessionID string) bgJobRecord {
 		OutputSeen:         j.outputSeen,
 		WakeOnStallSeconds: int(j.wakeOnStall / time.Second),
 		StallWakes:         j.stallWakes,
+		Sandbox:            j.sandbox,
 		StallWokenFor:      j.stallWokenFor,
 		ProcessCreated:     j.processCreated,
 	}
@@ -180,6 +181,14 @@ func (b *bgTailer) adoptJobs(jobs []*bgJob) {
 	for _, job := range jobs {
 		jobCtx, cancel := context.WithCancel(b.ctx)
 		job.cancel = cancel
+		if job.sandbox != "" && job.kill != nil {
+			// Its command in the sandbox goes first, as for a job this tailer starts.
+			end := job.kill
+			job.kill = func() {
+				b.killSandboxCommand(job)
+				end()
+			}
+		}
 		b.mu.Lock()
 		b.jobs[job.id] = job
 		b.mu.Unlock()
@@ -395,6 +404,7 @@ func jobFromRecord(rec bgJobRecord, kill func(), reap func() int) *bgJob {
 		command:        rec.Command,
 		description:    rec.Description,
 		outputPath:     rec.OutputPath,
+		sandbox:        rec.Sandbox,
 		pid:            rec.PID,
 		startedAt:      rec.StartedAt,
 		lastOutputAt:   lastOutputAt,
