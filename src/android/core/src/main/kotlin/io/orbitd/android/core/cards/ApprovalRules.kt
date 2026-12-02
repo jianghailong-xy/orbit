@@ -39,7 +39,15 @@ object ApprovalRules {
         // Shells and interpreters: a rule for one covers every script it is given.
         "sh", "bash", "zsh", "dash", "ksh", "fish", "node", "ruby", "perl", "php", "osascript", "awk", "gawk", "mawk",
         // `find -delete`/`-exec` and `sed -i` change files.
-        "find", "sed")
+        "find", "sed",
+        // Windows' shells, which run whatever they are given as well.
+        "powershell", "pwsh", "cmd")
+    /** The shells a Windows line can hand code to (`powershell -Command …`, `cmd /c …`), named as [programName] reads them. */
+    private val windowsShells = setOf("powershell", "pwsh", "cmd")
+    /** The name a program word runs: its last path element, in lower case and without `.exe`, so that `Node.exe` and
+     * `C:\Windows\System32\cmd.exe` are `node` and `cmd`, which they are on Windows. */
+    private fun programName(program: String): String =
+        program.substring(maxOf(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1).lowercase().removeSuffix(".exe")
     /** `python`, `python3`, `python3.12`: interpreters too. */
     private val python = Regex("^python[0-9.]*$")
     /** Sub-commands that run any code or package they are given (`bun run x.ts`, `npm exec`), per program. */
@@ -156,7 +164,7 @@ object ApprovalRules {
         val program = words.getOrNull(i)?.takeIf { it !in constructHeaders && Regex("^[A-Za-z./_-][\\w./-]*$").matches(it) }
             ?: return null
         val name = program.substringAfterLast('/')
-        if (name in neverRemembered || python.matches(name)) return null
+        if (programName(program) in neverRemembered || python.matches(programName(program))) return null
         if (name !in subcommandPrograms) return program
         val sub = words.getOrNull(i + 1)?.takeIf { Regex("^[A-Za-z][\\w-]*$").matches(it) && it !in runsGivenCode[name].orEmpty() }
             ?: return null
@@ -228,6 +236,8 @@ object ApprovalRules {
         heads += head.toString()
         val tokens = segments.map { segment -> segment.trim().split(Regex("\\s+"))
             .dropWhile { Regex("^[A-Za-z_][A-Za-z0-9_]*=.*").matches(it) } }
+        // A Windows shell given anything at all: its options are spelled many ways (-c, -Command, -enc, /c, /k).
+        if (tokens.any { it.size > 1 && programName(it.first()) in windowsShells }) return emptyList()
         if (tokens.any { it.firstOrNull() in shells &&
                 (it.getOrNull(1) == "--command" || Regex("^-[A-Za-z]*c[A-Za-z]*$").matches(it.getOrNull(1) ?: "")) }) return emptyList()
         return heads.mapNotNull(::rememberedPrefix).filter { it !in commandKeywords }.distinct().map { PermissionRule("Bash", "$it:*") }

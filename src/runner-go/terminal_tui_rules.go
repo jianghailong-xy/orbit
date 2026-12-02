@@ -52,7 +52,12 @@ var (
 		// Shells and interpreters: a rule for one covers every script it is given.
 		"sh", "bash", "zsh", "dash", "ksh", "fish", "node", "ruby", "perl", "php", "osascript", "awk", "gawk", "mawk",
 		// `find -delete`/`-exec` and `sed -i` change files.
-		"find", "sed")
+		"find", "sed",
+		// Windows' shells, which run whatever they are given as well.
+		"powershell", "pwsh", "cmd")
+	// The shells a Windows line can hand code to (`powershell -Command …`, `cmd /c …`), named as bashProgramName
+	// reads them.
+	bashWindowsShells = bashWordSet("powershell", "pwsh", "cmd")
 	// `python`, `python3`, `python3.12`: interpreters too.
 	bashPython = regexp.MustCompile(`^python[0-9.]*$`)
 	// Sub-commands that run any code or package they are given (`bun run x.ts`, `npm exec`), per program.
@@ -96,10 +101,26 @@ func bashShellWrapperCommand(segment string) bool {
 	for i < len(words) && bashAssignment.MatchString(words[i]) {
 		i++
 	}
-	if i >= len(words) || !bashShellWrappers[words[i]] {
+	if i >= len(words) {
+		return false
+	}
+	// A Windows shell given anything at all: its options are spelled many ways (-c, -Command, -enc, /c, /k), and
+	// one rule for it would allow every command.
+	if bashWindowsShells[bashProgramName(words[i])] {
+		return i+1 < len(words)
+	}
+	if !bashShellWrappers[words[i]] {
 		return false
 	}
 	return i+1 < len(words) && (words[i+1] == "--command" || bashWrapperOption.MatchString(words[i+1]))
+}
+
+// bashProgramName is the name a program word runs, as the lists above hold it: its last path element, in lower
+// case and without .exe, so that `Node.exe` and `C:\Windows\System32\cmd.exe` are node and cmd, which they are on
+// Windows.
+func bashProgramName(program string) string {
+	name := program[strings.LastIndexAny(program, `/\`)+1:]
+	return strings.TrimSuffix(strings.ToLower(name), ".exe")
 }
 
 // bashRememberedPrefix is what one sub-command, read with its substitutions replaced by `$_`, may
@@ -117,7 +138,7 @@ func bashRememberedPrefix(head string) string {
 	}
 	program := words[i]
 	name := program[strings.LastIndex(program, "/")+1:]
-	if bashNeverRemembered[name] || bashPython.MatchString(name) {
+	if bashNeverRemembered[bashProgramName(program)] || bashPython.MatchString(bashProgramName(program)) {
 		return ""
 	}
 	if !bashSubcommandPrograms[name] {

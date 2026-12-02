@@ -607,7 +607,20 @@ public enum Approvals {
         "sh", "bash", "zsh", "dash", "ksh", "fish", "node", "ruby", "perl", "php", "osascript", "awk", "gawk", "mawk",
         // `find -delete`/`-exec` and `sed -i` change files.
         "find", "sed",
+        // Windows' shells, which run whatever they are given as well.
+        "powershell", "pwsh", "cmd",
     ]
+    /// The shells a Windows line can hand code to (`powershell -Command …`, `cmd /c …`), named as `programName`
+    /// reads them. A port of `WINDOWS_SHELLS` in `@orbit/shared`.
+    private static let windowsShells: Set<String> = ["powershell", "pwsh", "cmd"]
+
+    /// The name a program word runs: its last path element, in lower case and without `.exe`, so that `Node.exe`
+    /// and `C:\Windows\System32\cmd.exe` are `node` and `cmd`. A port of `programName` in `@orbit/shared`.
+    static func programName(_ program: String) -> String {
+        let name = (program.split(whereSeparator: { $0 == "/" || $0 == "\\" }, omittingEmptySubsequences: false).last
+            .map(String.init) ?? program).lowercased()
+        return name.hasSuffix(".exe") ? String(name.dropLast(4)) : name
+    }
     /// Sub-commands that run any code or package they are given (`bun run x.ts`, `npm exec`), per
     /// program. A port of `RUNS_GIVEN_CODE` in `@orbit/shared`.
     private static let runsGivenCode: [String: Set<String>] = [
@@ -632,7 +645,7 @@ public enum Approvals {
         guard i < toks.count, !constructHeaders.contains(toks[i]), isCleanProgram(toks[i]) else { return nil }
         let prog = toks[i]
         let name = prog.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? prog
-        if neverRemembered.contains(name) || isPython(name) { return nil }
+        if neverRemembered.contains(programName(prog)) || isPython(programName(prog)) { return nil }
         guard subcommandPrograms.contains(name) else { return prog }
         guard i + 1 < toks.count, isSubcommand(toks[i + 1]), !(runsGivenCode[name]?.contains(toks[i + 1]) ?? false)
         else { return nil }
@@ -646,6 +659,8 @@ public enum Approvals {
         let toks = segment.split(whereSeparator: \.isWhitespace).map(String.init)
         var i = 0
         while i < toks.count, isEnvAssignment(toks[i]) { i += 1 }
+        // A Windows shell given anything at all: its options are spelled many ways (-c, -Command, -enc, /c, /k).
+        if i < toks.count, windowsShells.contains(programName(toks[i])) { return i + 1 < toks.count }
         guard i < toks.count,
               ["bash", "/bin/bash", "/usr/bin/bash", "sh", "/bin/sh", "/usr/bin/sh",
                "zsh", "/bin/zsh", "/usr/bin/zsh"].contains(toks[i]),

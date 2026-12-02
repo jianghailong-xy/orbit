@@ -616,6 +616,41 @@
       "name": "a runner's sub-command that runs any code it is given is never remembered; its others are",
       "command": "bun run x.ts; bun x cowsay; deno run x.ts; deno eval 1; npm exec foo; pnpm dlx foo; yarn dlx foo; bun test; deno fmt; npm test; pnpm install",
       "rules": ["bun test", "deno fmt", "npm test", "pnpm install"]
+    },
+    {
+      "name": "a Windows shell running a command remembers nothing: powershell:* would allow every command",
+      "command": "powershell -NoProfile -Command \"Get-ChildItem\"",
+      "rules": []
+    },
+    {
+      "name": "pwsh named with .exe is the same shell",
+      "command": "pwsh.exe -c git status",
+      "rules": []
+    },
+    {
+      "name": "cmd /c is a Windows shell running a command",
+      "command": "cmd /c dir",
+      "rules": []
+    },
+    {
+      "name": "a Windows shell is read whatever its case",
+      "command": "PowerShell.EXE -EncodedCommand ZABpAHIA",
+      "rules": []
+    },
+    {
+      "name": "a Windows shell anywhere in the line remembers nothing for the rest of it",
+      "command": "git status && powershell -c Remove-Item x",
+      "rules": []
+    },
+    {
+      "name": "a Windows shell alone is still a shell",
+      "command": "cmd",
+      "rules": []
+    },
+    {
+      "name": "an interpreter named with .exe is that interpreter",
+      "command": "Node.exe server.js",
+      "rules": []
     }
   ]
 }
