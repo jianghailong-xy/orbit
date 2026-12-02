@@ -40,41 +40,41 @@ function render(answer?: StorageUsage, drive?: DriveUsage) {
   );
 }
 
-/** The page's text from its first row on, tags stripped. */
-const card = (html: string) => html.slice(html.indexOf('Stored files')).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+/** The page's text from its heading on, tags stripped. */
+const card = (html: string) => html.slice(html.indexOf('>Storage<')).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+
+const drive: DriveUsage = { totalBytes: 60 * GB, driveBytes: 12 * GB, trashBytes: GB, otherBytes: 48 * GB };
 
 describe('Settings → Storage', () => {
-  it('is a page of its own, headed Storage, with the weeks a section of rows and no projects or tasks ranking', () => {
-    const html = render(usage());
+  it('is one total, then the Drive, then everything else, with no rankings and no weeks', () => {
+    const html = render(usage(), drive);
     expect(html).toMatch(/<h1[^>]*>Storage<\/h1>/);
-    const sections = [...html.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1]);
-    // Project and task files are counted into usage retroactively, so they are not ranked here.
-    expect(sections).toEqual(['Added each week']);
+    expect([...html.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)]).toEqual([]);
+    const text = card(html);
+    // Every size on the page in binary units (docs/mocks/drive-account-quota/02-storage, D1 A).
+    expect(text).toMatch(
+      /^>Storage\|60 GiB\|kept in this account, each file once\|Drive files 11 GiB\|Trash 1 GiB\|Everything else 48 GiB\|Drive\|12 GiB\|Files 11 GiB · Trash 1 GiB, older versions included\. Stays until you delete it\.\|Open Trash ?\|Everything else\|Conversation pictures.*\|48 GiB · 3,120 files\|$/,
+    );
+    for (const gone of ['Stored files', 'Total', 'Largest', 'Web evidence card', 'Added each week', 'Week of']) expect(text).not.toContain(gone);
   });
 
-  it('says what the account keeps and what each week added', () => {
-    const text = card(render(usage()));
-    // Every size on the page in binary units (docs/mocks/drive-account-quota/02-storage, D1 A).
-    expect(text).toContain('|1.5 GiB · 3,120 files|');
-    expect(text).not.toContain('Web evidence card');
-    expect(text).toContain('Added each week|Week of Nov 2|118 MiB|Week of Oct 26|5 MiB|');
-    expect(text).not.toContain(' of 1');
-    expect(text).not.toContain('Your storage is full');
+  it('splits the total bar into the Drive files, Trash and everything else', () => {
+    const html = render(usage(), drive);
+    const widths = [...html.matchAll(/class="storage-part-(\w+)" style="width:([\d.]+)%"/g)].map((m) => [m[1], Number(m[2]).toFixed(1)]);
+    expect(widths).toEqual([['files', '18.3'], ['trash', '1.7'], ['other', '80.0']]);
   });
 
   it('shows the Drive against its quota: a blue bar under 90%, amber with the percent from 90%, red and Full at it', () => {
-    const drive = { totalBytes: 60 * GB, driveBytes: 12 * GB, trashBytes: GB, otherBytes: 48 * GB };
     const text = (d: DriveUsage) => render(usage(), d).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
     const level = (d: DriveUsage) => /class="storage-drive"(?: data-level="(\w+)")?/.exec(render(usage(), d))?.[1] ?? null;
 
     expect(level(drive), 'no quota, no bar').toBeNull();
-    expect(text(drive)).toContain('|Drive|12 GiB|Files 11 GiB · Trash 1 GiB, older versions included|');
-    expect(text(drive)).not.toContain('not limited');
+    expect(text(drive)).not.toContain("Not counted against the Drive's quota");
 
     const under = { ...drive, quotaBytes: 50 * GB };
     expect(level(under)).toBe('blue');
     expect(text(under)).toContain('|Drive|12 GiB| of 50 GiB|');
-    expect(text(under)).toContain('earlier file uploads · not limited|');
+    expect(text(under)).toContain("earlier uploads. Not counted against the Drive&#x27;s quota.");
     expect(text(under)).not.toContain('Uploads stop');
 
     const near = { ...drive, driveBytes: 46 * GB, trashBytes: 2.9 * GB, quotaBytes: 50 * GB };
@@ -88,28 +88,24 @@ describe('Settings → Storage', () => {
     expect(text(full)).toContain('New uploads are refused until the Drive is under 50 GiB.');
   });
 
-  it('counts one file as one', () => {
-    const text = card(render(usage({ totalBytes: 10, fileCount: 1, projects: [], tasks: [], weeks: [{ weekStart: '2026-11-02', bytes: 10 }] })));
-    expect(text).toContain('|10 B · 1 file|');
-    expect(text).toContain('Added each week|Week of Nov 2|10 B|');
+  it('with no Drive, the total is everything else: no bar, no Drive card, and one file counts as one', () => {
+    const html = render(usage({ totalBytes: 10, fileCount: 1 }));
+    const text = card(html);
+    expect(text).toMatch(/^>Storage\|10 B\|kept in this account, each file once\|Everything else\|.*\|10 B · 1 file\|$/);
+    expect(html).not.toContain('storage-total-bar');
+    expect(html).not.toContain('storage-drive');
   });
 
   it('holds its place while the answer is on its way', () => {
     const text = card(render());
     expect(text).toContain('|…|');
-    expect(text).not.toContain('Added each week');
+    expect(text).not.toContain('Everything else');
   });
 
-  it('shows the drive, then everything else, then their total, with Trash inside the drive', () => {
-    const text = render(usage(), { totalBytes: 300 * MB, driveBytes: 200 * MB, trashBytes: 20 * MB, otherBytes: 100 * MB })
-      .replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
-    expect(text).toMatch(/\|Drive\|200 MiB\|Files 180 MiB · Trash 20 MiB, older versions included\|Open Trash ?\|Everything else\|.*\|100 MiB\|Total\|300 MiB\|/);
-  });
-
-  it('shows the S3 quota warning from 80% and the drive storage full message from 100%', () => {
-    const drive = { totalBytes: 300, driveBytes: 200, trashBytes: 20, otherBytes: 100 };
-    const quota = { ...drive, storeQuotaBytes: 1000 };
-    expect(render(usage(), drive)).not.toContain('Drive storage');
+  it('keeps the store warning under the Drive from 80%, and the full message from 100%', () => {
+    const small = { totalBytes: 300, driveBytes: 200, trashBytes: 20, otherBytes: 100 };
+    const quota = { ...small, storeQuotaBytes: 1000 };
+    expect(render(usage(), small)).not.toContain('Drive storage');
     expect(render(usage(), { ...quota, storeUsedBytes: 799, nearQuota: false })).not.toContain('Drive storage');
     for (const percent of [80, 83]) {
       const html = render(usage(), { ...quota, storeUsedBytes: percent * 10, nearQuota: true });
