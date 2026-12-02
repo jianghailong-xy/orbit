@@ -22,6 +22,7 @@ import io.orbitd.android.composer.FollowManagedRunner
 import io.orbitd.android.composer.ManagedRunner
 import io.orbitd.android.composer.rememberManagedRunner
 import io.orbitd.android.navigation.Destination
+import io.orbitd.android.navigation.ENROLL_RECORD
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
 import kotlinx.coroutines.CancellationException
@@ -124,6 +125,8 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
     val now = rememberNow()
     val scope = rememberCoroutineScope()
     var adding by rememberSaveable { mutableStateOf(false) }
+    // Opened by an `/enroll?code=…` link ([record] `enroll:<code>`): that machine's approval, over the page, until it is closed.
+    var enrolling by rememberSaveable(record) { mutableStateOf(record?.takeIf { it.startsWith(ENROLL_RECORD) }?.removePrefix(ENROLL_RECORD)) }
     var removing by remember { mutableStateOf<JsonObject?>(null) }
     val notice = remember { Notice() }
     // The account's managed runner: nothing is read without the capability (no GET managed-runner), and no section or label without a
@@ -227,6 +230,7 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
             }, dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } })
     }
     if (confirmingSetup) ManagedRunnerSetupConfirm(onDismiss = { confirmingSetup = false }) { confirmingSetup = false; setUp() }
+    enrolling?.let { code -> AddRunnerDialog(api, onDismiss = { enrolling = null }, enrollCode = code) { enrolling = null } }
     if (adding) AddRunnerDialog(api, onDismiss = { adding = false }) { id ->
         adding = false
         val ws = machines.workspacesOf(id).firstOrNull()?.text("id")

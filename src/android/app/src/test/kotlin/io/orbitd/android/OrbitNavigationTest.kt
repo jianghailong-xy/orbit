@@ -239,6 +239,17 @@ class OrbitNavigationTest {
      * goes where iOS sends it. The two lists are what OrbitKit's own DeepLink.parse answered for these links over Foundation's
      * URL(string:) (swift-foundation, Swift 6.1.3): a blank inside the host is no URL there, so nothing opens; one after it is
      * percent-encoded and never read. Text that is no `orbit:` link stays no link, and the object links keep their pages. */
+    /** The link `orbit register` prints opens Machines & models with that machine's approval over it — this server's link only. */
+    @Test fun anEnrollLinkOpensMachinesAndModelsOnItsCode() {
+        val expected = OrbitRoute(Destination.RUNNER, recordId = "${ENROLL_RECORD}MY5C2-F8HSW", origin = Origin.LINK)
+        listOf("https://orbitd.io/enroll?code=MY5C2-F8HSW", "https://orbitd.io/enroll/?code=my5c2f8hsw",
+            "https://orbitd.io:443/enroll?x=1&code=MY5C2-F8HSW#top").forEach { assertEquals(it, expected, OrbitLinks.parse(it, "https://orbitd.io")) }
+        listOf("https://example.com/enroll?code=MY5C2-F8HSW", "https://orbitd.io:8443/enroll?code=MY5C2-F8HSW",
+            "https://orbitd.io/enroll?code=MY5C2", "https://orbitd.io/enroll", "https://orbitd.io/x/enroll?code=MY5C2-F8HSW").forEach {
+            assertNull(it, OrbitLinks.parse(it, "https://orbitd.io"))
+        }
+    }
+
     @Test fun aBareOrbitLinkAndEachOfItsVariantsGoWhereIosDeepLinkSendsThem() {
         val home = OrbitRoute(Destination.WORKSPACES, origin = Origin.EXTERNAL)
         listOf("orbit://", "orbit:///", "ORBIT://", "Orbit://", "ORBIT:///", "orbit:/// ", "orbit:///\n", "orbit://?x=1", "orbit://#top",

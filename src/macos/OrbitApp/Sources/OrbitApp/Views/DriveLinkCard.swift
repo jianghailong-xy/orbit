@@ -24,7 +24,7 @@ struct DriveLinkCard: View {
             case .found(let entry) where entry.trashedAt == nil:
                 Button { app?.openDriveEntry(entry, overConsole: overConsole) } label: {
                     card(icon: DriveLogic.systemImage(entry), name: entry.name, line: DriveLogic.cardLine(entry),
-                         live: true)
+                         live: true, entry: entry)
                 }
                 .buttonStyle(.plain)
             case .found:
@@ -47,13 +47,18 @@ struct DriveLinkCard: View {
         .accessibilityIdentifier("drive-link-card")
     }
 
-    private func card(icon: String, name: String, line: String, live: Bool) -> some View {
+    private func card(icon: String, name: String, line: String, live: Bool, entry: DriveEntry? = nil) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.orbitGlyph)
-                .imageScale(.large)
-                .foregroundStyle(live ? Color.accentColor : .secondary)
-                .frame(width: 32, height: 32)
+            #if os(iOS)
+            // A picture shows itself, as the drive's rows do (01-ios ⑮).
+            if let entry, let drive = app?.drive, DriveLogic.thumbnailed(entry) {
+                DriveEntryIcon(entry: entry, size: 32, model: drive)
+            } else {
+                glyph(icon, live: live)
+            }
+            #else
+            glyph(icon, live: live)
+            #endif
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.orbitSubtext.weight(.semibold)).foregroundStyle(live ? Color.primary : .secondary)
                     .lineLimit(1).truncationMode(.middle)
@@ -67,5 +72,13 @@ struct DriveLinkCard: View {
         .background(.background, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
         .contentShape(Rectangle())
+    }
+
+    private func glyph(_ icon: String, live: Bool) -> some View {
+        Image(systemName: icon)
+            .font(.orbitGlyph)
+            .imageScale(.large)
+            .foregroundStyle(live ? Color.accentColor : .secondary)
+            .frame(width: 32, height: 32)
     }
 }

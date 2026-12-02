@@ -9849,15 +9849,65 @@ button.chat-jump-start:hover {
   justify-content: center;
   margin-top: 12px;
 }
+/* Runner full, as the owner picked it (docs/mocks/runner-full-popover ④): the count, a meter of its slots
+   with a legend, when the message goes, then the cost of Run now beside the button under a hairline. */
+.runner-updating-pop .capacity-held-headline {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+.capacity-meter {
+  display: flex;
+  gap: 3px;
+  margin: 8px 0 6px;
+}
+.capacity-meter span {
+  flex: 1;
+  min-width: 0;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--brand);
+}
+.capacity-meter .is-job,
+.capacity-held-legend .is-job {
+  background: repeating-linear-gradient(135deg, var(--brand-border) 0 3px, var(--brand-tint) 3px 6px);
+}
+.capacity-meter .is-free {
+  background: var(--fill-muted);
+}
+.capacity-meter .is-over {
+  background: var(--warning-solid);
+}
+.runner-updating-pop .capacity-held-legend {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+}
+.capacity-held-legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  border-radius: 2px;
+  vertical-align: -1px;
+  background: var(--brand);
+}
+.runner-updating-pop .capacity-held-when {
+  margin-top: 8px;
+}
 .queued-run-now-action {
   display: flex;
-  justify-content: flex-end;
-  margin-top: 12px;
+  align-items: center;
+  gap: 14px;
+  margin: 12px -12px 0;
+  padding: 12px 12px 0;
+  border-top: 1px solid var(--border-subtle);
 }
 .runner-updating-pop .queued-run-now-note {
-  margin-top: 8px;
+  flex: 1;
   font-size: 12px;
-  color: var(--text-2);
+  line-height: 1.5;
+  color: var(--text-3);
 }
 /* A step smaller than "Running" and nearly flat, as on the board (docs/mocks/queued-run-now, frame 2). */
 .chat-over-limit {

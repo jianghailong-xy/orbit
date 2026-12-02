@@ -40,6 +40,7 @@ import { IMAGE_HEADER_BYTES, imageSizeOf, type ImageSize } from './image-size';
 import { S3FileStore } from './s3-file-store';
 import { parseTestReport, type TestReportSummary, type TEST_REPORT_UPLOAD } from './test-report';
 import { attachmentDisposition, inlineType } from './user-file-response';
+import { driveShareSql, otherSql, trashOnlySql } from '../drive/drive-usage-sql';
 
 /** A FilesConfig to use instead of the environment's; nothing provides one but a spec. */
 export const FILES_CONFIG = Symbol('FILES_CONFIG');
@@ -874,30 +875,9 @@ export class FilesService implements OnApplicationBootstrap {
    */
   async driveUsage(ownerId: string): Promise<DriveUsage> {
     const [row] = await this.prisma.$queryRaw<Array<{ drive: bigint; trash: bigint; other: bigint }>>`
-      WITH held AS (
-        SELECT c.sha256, MAX(c.size_bytes) AS size,
-               BOOL_OR(v.trash_group_id IS NULL AND e.trashed_at IS NULL) AS live
-          FROM drive_version_chunk c
-          JOIN drive_version v ON v.id = c.version_id AND v.owner_id = c.owner_id
-          JOIN drive_entry e ON e.id = v.entry_id AND e.owner_id = v.owner_id
-         WHERE c.owner_id = ${ownerId}::uuid
-         GROUP BY c.sha256
-        UNION ALL
-        SELECT sc.sha256, MAX(sc.size_bytes), TRUE
-          FROM drive_staging_chunk sc
-         WHERE sc.owner_id = ${ownerId}::uuid
-           AND NOT EXISTS (SELECT 1 FROM drive_version_chunk c WHERE c.owner_id = sc.owner_id AND c.sha256 = sc.sha256)
-         GROUP BY sc.sha256
-      ), other AS (
-        SELECT MAX(size_bytes) AS size
-          FROM attachment
-         WHERE owner_id = ${ownerId}::uuid AND expired_at IS NULL
-           AND (sha256 IS NULL OR sha256 NOT IN (SELECT sha256 FROM held))
-         GROUP BY COALESCE(sha256, id::text)
-      )
-      SELECT (SELECT COALESCE(SUM(size), 0) FROM held)::bigint AS drive,
-             (SELECT COALESCE(SUM(size), 0) FROM held WHERE NOT live)::bigint AS trash,
-             (SELECT COALESCE(SUM(size), 0) FROM other)::bigint AS other`;
+      SELECT COALESCE((SELECT bytes FROM (${driveShareSql(ownerId)}) AS d), 0)::bigint AS drive,
+             (${trashOnlySql(ownerId)}) AS trash,
+             (${otherSql(ownerId)}) AS other`;
     const driveBytes = Number(row.drive);
     const otherBytes = Number(row.other);
     const usage = { totalBytes: driveBytes + otherBytes, driveBytes, trashBytes: Number(row.trash), otherBytes };

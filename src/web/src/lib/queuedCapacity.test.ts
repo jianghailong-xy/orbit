@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   capacityHeldMessageText,
+  capacityHeldPop,
   capacityHeldTag,
   capacityHeldTitle,
   capacityHeldWaited,
@@ -64,6 +65,49 @@ describe('a queued message a full runner, run or batch holds', () => {
     expect(capacityHeldMessageText({ queuedReason: 'batch_at_capacity', queuedActive: 4, queuedLimit: 4 })).toBe(
       'This batch is running its maximum (4/4). This message is sent as soon as one of its sessions finishes.',
     );
+  });
+
+  // docs/mocks/runner-full-popover ④, the owner's pick: the count, a meter with its legend, when it is sent.
+  it('lays the popover out as a headline, a slot meter with its legend and when it is sent', () => {
+    expect(capacityHeldPop({ ...hpc, queuedActive: 12, queuedLimit: 12, queuedHeldByJobs: 4 }, 'HPC')).toEqual({
+      headline: 'HPC is using all 12 slots',
+      meter: { turns: 8, jobs: 4, limit: 12 },
+      legend: ['8 running a turn', '4 background jobs'],
+      when: 'Sent as soon as one frees up.',
+    });
+    expect(capacityHeldPop({ ...hpc, queuedActive: 2, queuedLimit: 2, queuedHeldByJobs: 1 }, 'HPC')).toEqual({
+      headline: 'HPC is using all 2 slots',
+      meter: { turns: 1, jobs: 1, limit: 2 },
+      legend: ['1 running a turn', '1 background job'],
+      when: 'Sent as soon as one frees up.',
+    });
+    // No job holds a slot: one colour, no legend; the headline counts the sessions.
+    expect(capacityHeldPop({ ...hpc, queuedHeldByJobs: 0 }, 'Mr. X')).toEqual({
+      headline: 'Mr. X is running 16 of 16 sessions',
+      meter: { turns: 16, jobs: 0, limit: 16 },
+      legend: [],
+      when: 'Sent as soon as one finishes.',
+    });
+    // Over the limit after a Run now: the meter carries the extra turn past the limit.
+    expect(capacityHeldPop({ ...hpc, queuedActive: 17, queuedHeldByJobs: 0 }, 'HPC')).toEqual({
+      headline: 'HPC is running 17 of 16 sessions',
+      meter: { turns: 17, jobs: 0, limit: 16 },
+      legend: [],
+      when: 'Sent as soon as one finishes.',
+    });
+    // No counts from the server: no meter.
+    expect(capacityHeldPop({ queuedReason: 'runner_at_capacity' }, 'HPC')).toEqual({
+      headline: 'HPC is using all its slots',
+      meter: null,
+      legend: [],
+      when: 'Sent as soon as one frees up.',
+    });
+    expect(capacityHeldPop({ queuedReason: 'tree_at_capacity', queuedActive: 3, queuedLimit: 3, queuedHeldByJobs: 2 }, 'HPC')).toEqual({
+      headline: 'This run is already using all its slots (3/3)',
+      meter: { turns: 3, jobs: 0, limit: 3 },
+      legend: [],
+      when: 'Sent as soon as one of its sessions finishes.',
+    });
   });
 
   it('counts the wait from when the session went PENDING', () => {

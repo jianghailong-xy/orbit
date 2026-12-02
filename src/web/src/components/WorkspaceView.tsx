@@ -770,8 +770,8 @@ import {
 import {
   CAPACITY_HELD_LINE,
   capacityHeldHint,
-  capacityHeldMessageText,
   capacityHeldTag,
+  capacityHeldPop,
   capacityHeldTitle,
   capacityHeldWaited,
   isCapacityHeld,
@@ -782,6 +782,7 @@ import {
   runningOverLimitTag,
   type CapacityGate,
   type RunningOverLimit,
+  type SlotMeter,
   slotWaitGate,
 } from '../lib/queuedCapacity';
 import { type QueuedTurn, type RunEvent, useSessionStream } from '../lib/useSessionStream';
@@ -2898,6 +2899,7 @@ export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, onRu
   const waited = capacityHeldWaited(gate, now);
   const note = onRunNow ? runNowNote(gate, machine, runnerActive, runnerLimit) : null;
   if (!isCapacityHeld(gate)) return null;
+  const pop = capacityHeldPop(gate, machine);
   return (
     <span className="chat-runner-updating">
       Queued
@@ -2915,29 +2917,46 @@ export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, onRu
         }
       >
         <div className="runner-updating-pop">
-          <p>
-            {capacityHeldMessageText(gate, machine)}
-            {waited && (
-              <>
-                <br />
-                {waited}.
-              </>
-            )}
+          <p className="capacity-held-headline">{pop.headline}</p>
+          {pop.meter && <CapacityMeter meter={pop.meter} />}
+          {pop.legend.length > 0 && (
+            <p className="capacity-held-legend">
+              <span><i className="is-turn" />{pop.legend[0]}</span>
+              <span><i className="is-job" />{pop.legend[1]}</span>
+            </p>
+          )}
+          <p className="capacity-held-when">
+            {pop.when}
+            {waited && ` ${waited}.`}
           </p>
           {note && (
-            <>
-              <div className="queued-run-now-action">
-                <Button variant="primary" size="small" loading={pending}
-                  disabled={gate.runNowAvailable !== true || !!gate.runNowRefusal} onClick={onRunNow}>
-                  {RUN_NOW}
-                </Button>
-              </div>
+            <div className="queued-run-now-action">
               <p className="queued-run-now-note">{note}</p>
-            </>
+              <Button variant="primary" size="small" loading={pending}
+                disabled={gate.runNowAvailable !== true || !!gate.runNowRefusal} onClick={onRunNow}>
+                {RUN_NOW}
+              </Button>
+            </div>
           )}
         </div>
       </Popover>
     </span>
+  );
+}
+
+/**
+ * The popover's slot meter (board runner-full-popover ④): one segment a slot — turns, then slots background jobs
+ * hold, then any free — and a session over the limit adds a segment past it, in the warning colour. The legend
+ * under it says the counts in words, so the meter itself is hidden from screen readers.
+ */
+function CapacityMeter({ meter }: { meter: SlotMeter }) {
+  const used = meter.turns + meter.jobs;
+  const segments = Array.from({ length: Math.max(used, meter.limit) }, (_, i) =>
+    i >= meter.limit ? 'is-over' : i < meter.turns ? 'is-turn' : i < used ? 'is-job' : 'is-free');
+  return (
+    <div className="capacity-meter" aria-hidden="true">
+      {segments.map((kind, i) => <span key={i} className={kind} />)}
+    </div>
   );
 }
 

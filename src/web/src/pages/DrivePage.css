@@ -326,13 +326,58 @@ span.files-title-parent {
   padding: 16px;
   border-left: 1px solid var(--border-subtle);
 }
+/* The pane's picture is a way into the viewer (board drive-image-preview 01 ③): the pane's width, up to 45% of the
+   window's height, on a sunken stage, with a checkerboard behind a transparent picture and an Open chip on hover. */
+.files-preview-open {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--bg-sunken);
+  cursor: zoom-in;
+}
+.files-preview-open:focus-visible {
+  outline: var(--orbit-focus-width) solid var(--orbit-focus-color);
+  outline-offset: var(--orbit-focus-offset);
+}
 .files-preview-picture {
   display: block;
   max-width: 100%;
-  max-height: 260px;
-  margin: 0 auto 12px;
-  border-radius: 8px;
-  background: var(--bg-sunken);
+  max-height: 45vh;
+  border-radius: 4px;
+  background: repeating-conic-gradient(#e6e8eb 0% 25%, #fff 0% 50%) 50% / 16px 16px;
+}
+.files-preview-open-chip {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.files-preview-open:hover .files-preview-open-chip,
+.files-preview-open:focus-visible .files-preview-open-chip {
+  opacity: 1;
+}
+/* The viewer's caption: the name in white, the facts as the viewer's footer writes them, the writer's link in kind. */
+.files-viewer-name {
+  color: rgba(255, 255, 255, 0.9);
+  font-weight: 600;
+}
+.files-viewer-caption .files-writer-agent {
+  color: inherit;
+  text-decoration: underline;
 }
 .files-preview-markdown {
   max-height: 360px;
