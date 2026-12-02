@@ -1025,6 +1025,8 @@ func cmdRun() {
 	// anything runs Git there, it looks at what the last stop left.
 	recoverManagedRepositories()
 	logManagedVolumeSyncs()
+	// The binaries earlier self-updates moved aside on Windows (selfupdate_restart_windows.go).
+	removeReplacedExecutables()
 	runWithSelfUpdates(cfg, selfUpdate, func() (bool, func()) { return runLoop(cfg) })
 	// Its Pod ends Failed, not Succeeded: the instance did not finish, it was retired or fenced.
 	if managedInstanceRevokedSeen.Load() {

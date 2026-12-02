@@ -3,11 +3,9 @@ import Foundation
 /// The Drive chat's words on iOS and macOS: the web's (src/web/src/lib/driveChat.ts, driveChanges.ts; the shared
 /// `DRIVE_CHAT_COPY`), word for word — `DriveChatCopyParityTests` holds them to it.
 public enum DriveChatCopy {
-    // The panel (board drive-chat 02 ① ⑥).
-    public static let emptyHint = "Ask about your files, or say how to sort them."
-    public static let emptyNote = "Every change it makes shows here, and can be undone."
+    // The panel (board drive-chat 02 ① ⑥, 03 ②).
     public static let placeholder = "Ask about your files, or say how to sort them"
-    /// Under a new chat's empty state while its box is empty; a press fills the box and sends nothing.
+    /// A new chat's empty state, rows over the box while it is empty; a press fills the box and sends nothing.
     public static let examples = [
         "Sort these receipts into Receipts 2026 by month",
         "What’s taking up the most space?",
@@ -15,7 +13,6 @@ public enum DriveChatCopy {
     ]
     public static let history = "Drive chats"
     public static let noHistory = "No Drive chats yet"
-    public static let runsOnCloud = "Runs on Orbit Cloud"
     public static let asleep = "Orbit Cloud is asleep. Sending wakes it."
     public static let waking = "Waking Orbit Cloud…"
     public static let queued = "Your message runs once it is up."
@@ -24,7 +21,7 @@ public enum DriveChatCopy {
     /// The session header's origin tag.
     public static let fromDrive = "From Drive"
 
-    /// The folder chip: `Folder · Scans`, `Folder · Drive` at the top level.
+    /// The folder as the "Orbit attached:" line under a sent message names it: `Folder · Scans`, `Folder · Drive`.
     public static func folderLabel(_ name: String) -> String { "Folder · \(name)" }
 
     /// The web's grey line under the box (board drive-chat 03 ② ④, `driveChatScope`): what a message carries, as
@@ -68,10 +65,6 @@ public enum DriveChatCopy {
     public static func more(_ n: Int) -> String { "and \(n) more" }
     /// `2 left as they are`.
     public static func skipped(_ n: Int) -> String { "\(n) left as \(n == 1 ? "it is" : "they are")" }
-    /// The chip of a selection: `12 files`; one name when there is one.
-    public static func selection(_ names: [String]) -> String {
-        names.count == 1 ? names[0] : plural(names.count, "file", "files")
-    }
 
     /// The marks a chat's changes leave on the list (board ② ⑤).
     public static let markNew = "New"
@@ -223,6 +216,16 @@ public enum DriveChatLogic {
 
     /// The folder and the files a message carries (`driveChatContext`): what the composer's chips show; nil when it
     /// shows neither, which a new chat sends as `noFolder`.
+    /// The grey line under the box (board drive-chat 03 ② ④): the folder open, by its name, and the files selected, as
+    /// what the message carries — the web's `driveChatScope`.
+    public static func scopeLine(_ attachments: WikiChatLogic.Attachments) -> String? {
+        let selected = WikiChatLogic.shownFiles(attachments)?.ids.count ?? 0
+        guard case .folder(let folderId, let name)? = WikiChatLogic.shown(attachments).page else {
+            return DriveChatCopy.scope(folderName: nil, topLevel: false, selected: selected)
+        }
+        return DriveChatCopy.scope(folderName: name, topLevel: folderId == nil, selected: selected)
+    }
+
     public static func context(_ attachments: WikiChatLogic.Attachments) -> DriveChatContext? {
         let (page, _) = WikiChatLogic.shown(attachments)
         let files = WikiChatLogic.shownFiles(attachments)

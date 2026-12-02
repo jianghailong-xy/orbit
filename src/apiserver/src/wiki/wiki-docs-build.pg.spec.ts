@@ -603,7 +603,7 @@ test('a tool call cited by its tool_use id is read from its events alone: stored
   // A call of the project's task session, recorded as the runner's events with no tool_call row (as after ingest stops
   // writing one); its result came in a later batch, twice — the later one is the call's.
   const WORDS = 'TOOL-USE-WORDS: the flaky suite needs ulimit -n 4096 on this host';
-  const failing = await recordToolCall(h.sql, { sessionId: s.taskSession, name: 'Bash', input: { command: 'make check' }, output: 'an earlier attempt', isError: true, row: false });
+  const failing = await recordToolCall(h.sql, { sessionId: s.taskSession, name: 'Bash', input: { command: 'make check' }, output: 'an earlier attempt', isError: true });
   const latest = randomUUID();
   await h.sql.query(
     `INSERT INTO "run_event"("id","session_id","seq","type","payload")

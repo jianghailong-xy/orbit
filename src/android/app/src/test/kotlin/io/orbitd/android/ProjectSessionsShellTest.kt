@@ -146,19 +146,19 @@ class ProjectSessionsShellTest {
         await { exists(hasTestTag("project-detail")) }
     }
 
-    /** A11-13: both start sheets of this page draw the plan by the card's rule — the task graph while it fits at 0.7, the levels and a
-     * "Task graph" press otherwise — off the dependency graph they read as they open. */
-    @Test fun theCoordinatorsStartSheetListsAWidePlanByLevelWithTheTaskGraphAPressAway() {
+    /** A11-13: both start sheets of this page draw the plan by the review's rule — the graph whole while it fits at 0.7, the
+     * fixed-height preview that opens the full-screen graph otherwise (docs/design/start-card-system.md, section 4) — off the
+     * dependency graph they read as they open. */
+    @Test fun theCoordinatorsStartSheetPreviewsAWidePlanAndOpensTheWholeGraph() {
         ProjectShell.started = false; ProjectShell.startRequest = true
         ProjectShell.plan = graph(listOf("a" to "A · Contract", "b" to "B · Server", "c" to "C · Web", "d" to "D · Android"), listOf("a" to "b", "a" to "c", "a" to "d"))
         signIn(); openAlpha()
         compose.openProjectSessionsPage(ProjectShell.LAUNCH)
         await { exists(hasTestTag("project-sessions-review-start")) }
         compose.onNodeWithTag("project-sessions-review-start").performClick()
-        await { exists(hasTestTag("project-start-request-task-graph")) }
-        compose.onNodeWithTag("project-start-request-plan-graph").assertDoesNotExist()
-        compose.onNodeWithTag("project-start-request-level:2").assertExists()
-        compose.onNodeWithTag("project-start-request-task-graph").performScrollTo().performClick()
+        await { exists(hasTestTag("project-start-request-plan-preview")) }
+        compose.onNodeWithTag("project-start-request-level:2").assertDoesNotExist()
+        compose.onNodeWithTag("project-start-request-plan-preview").performScrollTo().performClick()
         await { exists(hasTestTag("project-graph-fullscreen")) }
     }
 

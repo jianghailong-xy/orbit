@@ -1,8 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { DeleteOutlined } from '@ant-design/icons';
 import { driveUsageQuery } from '../../lib/queries';
-import { formatSize } from '../../lib/drive';
 
 export type DriveStorageLevel = 'ok' | 'amber' | 'red';
 
@@ -43,27 +41,6 @@ export function DriveStoragePill() {
   return (
     <button type="button" className="drive-storage-pill" data-level={s.level} onClick={() => navigate('/settings/storage')}>
       {label}
-    </button>
-  );
-}
-
-/** Drive's Trash, with what it holds: the last row under the folder tree, or an icon in the header where the tree is
- *  hidden (docs/mocks/drive-settings-to-settings ③). */
-export function DriveTrashLink({ compact = false }: { compact?: boolean }) {
-  const navigate = useNavigate();
-  const { data: drive } = useQuery(driveUsageQuery());
-  if (compact) {
-    return (
-      <button type="button" className="drive-trash-icon" aria-label="Trash" onClick={() => navigate('/drive/trash')}>
-        <DeleteOutlined />
-      </button>
-    );
-  }
-  return (
-    <button type="button" className="files-tree-row drive-trash-row" data-row-focus="" onClick={() => navigate('/drive/trash')}>
-      <DeleteOutlined className="files-folder-icon" />
-      <span className="files-tree-name">Trash</span>
-      <span className="drive-trash-size">{drive ? formatSize(drive.trashBytes) : ''}</span>
     </button>
   );
 }

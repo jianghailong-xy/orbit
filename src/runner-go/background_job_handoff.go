@@ -70,9 +70,10 @@ func (j *bgJob) recordLocked(sessionID string) bgJobRecord {
 }
 
 // runnerSelfUpdatingLocked reports whether the runner is stopping to re-execute into a self-update,
-// with a pool to hand this tailer's jobs to. Caller holds b.mu.
+// with a pool to hand this tailer's jobs to. Never on Windows, where the restart is a new process
+// (selfUpdateHandsOnJobs). Caller holds b.mu.
 func (b *bgTailer) runnerSelfUpdatingLocked() bool {
-	return b.pool != nil && b.runnerStoppingLocked() && errors.Is(context.Cause(b.shutdown), errRunnerSelfUpdate)
+	return selfUpdateHandsOnJobs && b.pool != nil && b.runnerStoppingLocked() && errors.Is(context.Cause(b.shutdown), errRunnerSelfUpdate)
 }
 
 // handOffJobs is the drain of a runner stopping to re-execute into a self-update. A service is killed
