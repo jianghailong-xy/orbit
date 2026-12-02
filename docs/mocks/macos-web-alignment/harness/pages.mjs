@@ -12,6 +12,9 @@ export const PAGES = [
   { key: 'projects', title: 'Projects', web: () => '/projects' },
   { key: 'project', title: 'Project page', web: (s) => `/projects/${s.pub.project}` },
   { key: 'tasks', title: 'Tasks', web: () => '/tasks' },
+  // The Tasks page with a task open beside its rows, and its Batches view (task 357cgCLFGGIRATNqKEUgC).
+  { key: 'tasks-open', title: 'Tasks: a task open', web: (s) => `/tasks/${s.pub.loose.open}` },
+  { key: 'tasks-batches', title: 'Tasks: Batches', web: () => '/tasks?view=batches' },
   { key: 'wiki', title: 'Wiki', web: (s) => `/wiki/${s.wiki.slug}` },
   { key: 'drive', title: 'Drive', web: () => '/drive' },
   { key: 'scheduled', title: 'Scheduled', web: () => '/scheduled' },

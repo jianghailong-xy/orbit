@@ -112,7 +112,7 @@ enum Board {
         return Seed(email: email, password: password, pub: json["pub"] as? [String: Any] ?? [:])
     }
 
-    static let allPages = ["shell", "session", "projects", "project", "tasks", "wiki", "drive", "scheduled",
+    static let allPages = ["shell", "session", "projects", "project", "tasks", "tasks-open", "tasks-batches", "wiki", "drive", "scheduled",
                            "following", "settings", "machines"]
 
     @MainActor
@@ -286,6 +286,15 @@ enum Board {
         case "tasks":
             model.selectedSection = .tasks
             model.selectedTaskID = nil
+            model.tasks?.viewMode = .tasks
+        case "tasks-open":
+            model.selectedSection = .tasks
+            model.tasks?.viewMode = .tasks
+            model.selectedTaskID = seed.id("loose.open")
+        case "tasks-batches":
+            model.selectedSection = .tasks
+            model.selectedTaskID = nil
+            model.tasks?.viewMode = .batches
         case "wiki": model.selectedSection = .wiki
         case "drive": model.selectedSection = .drive
         case "scheduled": model.selectedSection = .scheduled
