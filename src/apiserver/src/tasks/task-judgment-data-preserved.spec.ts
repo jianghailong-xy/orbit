@@ -3720,7 +3720,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2090 and 2100 build one index each, CONCURRENTLY, on the Drive chunk tables (owner_id, sha256) for Drive usage's
       // reads; no row is written and no `task`, `session`, ledger table or preserved trigger/function is named.
       '2090_drive_version_chunk_owner_sha256_idx',
-      '2100_drive_staging_chunk_owner_sha256_idx'],
+      '2100_drive_staging_chunk_owner_sha256_idx',
+      // 2110 creates drive_usage (one row per account, cascading with `user`) and inserts a flagged row for every
+      // account with a Drive version or staging. Only the new table is written; no `task`, `session`, ledger table or
+      // preserved trigger/function is named.
+      '2110_drive_usage'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
