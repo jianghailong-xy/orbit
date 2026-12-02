@@ -127,7 +127,7 @@ class LandingAndStartDeviceTest {
 
                 // ⑥ Blocked: who is in front of the merge, on the card, in its review and in the conversation's review.
                 integration = line(listOf(job("j-sync", state = "QUEUED", title = "Sync the project line with main")), blocking = true)
-                promotion = BLOCKED
+                promotion = blocked()
                 // The card can show a moment before the page's next landing read names the new landing: wait for its sentence.
                 await { text("project-merge-card:blocked-by") == "Blocked by: $BEHIND" }
                 compose.onNodeWithTag("project-merge-card:blocked-by").performScrollTo()
@@ -208,6 +208,8 @@ class LandingAndStartDeviceTest {
 
     // MARK: the fixture
 
+    // Decided after the coordinator's conversation began: a blocked candidate older than it is not drawn (CoordinatorCleanStart).
+    private fun blocked() = BLOCKED.replace("\"askedAt\":null", "\"askedAt\":null,\"decidedAt\":\"${ago(600)}\"")
     private fun ago(seconds: Long) = Instant.now().minusSeconds(seconds).toString()
     private fun job(id: String, state: String = "RUNNING", title: String = "Wire the page", timedOut: Boolean = false, heartbeat: Long = 0) =
         Triple(id, state, """{"jobId":"$id","kind":"LAND_TASK","state":"$state","phase":${if (state == "RUNNING") "\"CHECK\"" else "null"},"taskId":"t-$id",
@@ -262,7 +264,9 @@ class LandingAndStartDeviceTest {
                 path == "/api/runners" -> """[{"id":"r1","name":"Fixture runner","online":true}]"""
                 path == "/api/sessions" && project == aurora -> "[]"
                 path == "/api/sessions" -> if (view == "open") "[${session(coord)},${session(worker)}]" else "[]"
-                parts[0] == "sessions" && parts.size == 2 && request.method == "GET" -> session(parts[1])
+                parts[0] == "sessions" && parts.size == 2 && request.method == "GET" ->
+                    // The client may ask for a session by its UUID form; the answer carries the id it asked with.
+                    session(parts[1]).replace(parts[1], path.removePrefix("/api/").substringAfter('/'))
                 parts[0] == "sessions" && parts.last() == "events" -> return heartbeatStream()
                 parts[0] == "sessions" && parts.last() == "page" -> """{"events":[],"hasMore":false,"lastSeq":0,"latestSeq":0}"""
                 path == "/api/events" -> return heartbeatStream()
