@@ -1,0 +1,116 @@
+# 模型档位表：按模型定档，取代模型家族（设计）
+
+状态：设计稿，待 owner 看板拍板（2026-12-02）。看板：`docs/mocks/model-tier-table/board.html`。
+
+## 1. 为什么改
+
+今天 `MODEL_FAMILY_TIERS`（`src/apiserver/src/tasks/model-routing.ts`）按**家族**定档：一条正则对一组 id，每档取该家族
+**版本号最新**的那个。owner 2026-12-02：同一家族里的模型性能也可能差很多，不该有「家族」这个概念，应该是
+**模型 → 档位 → 匹配规则**（同一个模型在不同引擎、不同 key 上 id 写法不同）。
+
+用 HPC runner 今天真实上报的目录（67 个 id）对照现在的规则，问题都是「家族」带来的：
+
+| 现象 | 原因 |
+|---|---|
+| gemini key 上 `gemini-4-carbon`、`gemini-4-hydrogen`、旧的 `gemini-3.1-pro` 都是 L/XL | 「Gemini」正则把一切非 Flash 的 Gemini 都算 Pro 级；key 的模型逐个按家族定档（`familyTier`） |
+| 内置 Antigravity 上三个 Gemini 4 只取一个进 L/XL，取谁只看目录顺序，另两个显示「Older」 | 内置目录每档只取家族里版本号最新的；三者版本号相同，打平就看排列 |
+| GPT-6 七个 id、`deepseek-v4-*` 全无档位 | 测评过的家族只能钉死到 id，钉死后新版本就进不来 |
+| OpenCode 的 `opencode/*` 永远匹配不上 | 正则从 `^` 开始，不认前缀 |
+| `kimi-k3` 在 L/XL 要靠 `unless` 特例顶替 | 家族只能整体有档或无档，表达不了「替补」 |
+
+Claude 引擎的内置表（`DEFAULT_MODEL_TIER_TABLE.claude`）按前缀 `claude-opus-`、`claude-sonnet-` 取，也是家族；
+Codex 是「默认模型 × 四档 effort」，不看模型是谁。
+
+## 2. 新模型：一张模型表
+
+```ts
+interface ModelTierRow {
+  model: string;                                   // 'Claude Opus 5.5'：给人看的名字
+  ids: readonly string[];                          // 这个模型的各种 id 写法：['kimi-k3', 'kimi-code/k3']
+  tiers: Partial<Record<'S' | 'M' | 'L' | 'XL', string>>;  // 档 → effort
+  measured: string | null;                         // 对着档位基准测评的日期；null = 没测过
+}
+export const MODEL_TIER_TABLE: readonly ModelTierRow[];   // 顺序 = 同一档里的优先顺序
+```
+
+- **同一档的先后只看表里的顺序。** 没有「取最新」，没有正则。
+- **所有引擎共用这一张表**：Claude、Codex、Kimi Code 的内置表一并去掉（owner 2026-12-02 定 Codex 也按模型表）。
+- 每档的 effort 写在行里，一个模型在不同档可以不同（Kimi K3：S low、M high）；仍按模型自己报的等级夹取（`clampEffort`）。
+- Fable / Opus 的周额度闸门按 id 前缀判断账号窗口，那是 Anthropic 账号的事实，不属于定档，不变。
+
+## 3. 匹配规则
+
+一个目录 id 按顺序找它的行，找到即停：
+
+1. **owner 的档位**（`builtinModelTiers`；key 上的 `model_provider.model_tiers`）和 **preset 自带的档位**：和今天一样优先。
+2. **id 相同**：`modelRuleKey(id)`（`runner-api/model-identity.ts`，今天只用于显示）等于某行任一 id 的 key。它去掉
+   大小写、`vendor/` 前缀（`opencode/x`、`kimi-code/k3`）、Cursor 变体 `[context=1m]`、DeepSeek Harness 的 token
+   外壳，并把 `5.5` 写成 `5-5`。Antigravity 的 `-high` 等级后缀照旧由调用方先去掉（`antigravityBaseModel`）。
+   `kimi-code/k3` 去掉前缀是 `k3`，和 `kimi-k3` 不同：这类写法差异直接列进行的 `ids`。
+3. **后继版本**（owner 2026-12-02 定「暂时沿用上一版的档位」）：把 id 的 key 拆成「模板 + 版本号」——版本号是第一段
+   只由数字和 `-` 组成的部分，其余是模板（`gpt-5-6-sol` → `gpt-{v}-sol`，版本 [5, 6]）。模板和某行一样、版本更高的 id，
+   **每行只取版本最高的那一个**，沿用该行的档位，标「沿用 <行名> · 未测评」。名字不同的同版本模型（`gemini-4-hydrogen`
+   对 `gemini-4-neon`）模板不同，**不**沿用。表里已有自己一行的 id 不算后继。
+4. 都不是：**无档位**。路由不自动选它，只能按名字固定，或由 owner 在设置里给它定档。
+
+DeepSeek 学到的身份（`model_identity` 表）不参与路由：它是异步、由模型判断的，路由要确定、可复现。
+
+### 用今天的真实目录跑一遍（原型 `/var/tmp/model-table-mock/proto.mjs`）
+
+- id 命中 15 个：四个 Claude、三个 GPT-5.6、`kimi-k3` / `kimi-code/k3`、`kimi-k3.1-pro`、`gemini-4-neon`、
+  `gemini-3.8-flash`、`gemini-pro-orchestrator-neon`、`deepseek-flash` 和它的 Harness token。
+- 沿用 3 个：`gpt-6.2-sol` ← GPT-5.6 Sol，`gpt-6.1-terra` ← GPT-5.6 Terra，`gpt-6-luna` ← GPT-5.6 Luna。
+- 无档位：`gemini-4-carbon`、`gemini-4-hydrogen`、`gemini-3.1-pro`、`gemini-3.7/3.6-flash`、`gpt-6.2-astra`、
+  `kimi-k3.1-pro-highspeed`、`deepseek-v4-*`、Qwen / GLM / MiniMax 等。
+
+## 4. 初始表（从今天的规则平移）
+
+| # | 模型 | S | M | L | XL | ids | 测评 |
+|---|---|---|---|---|---|---|---|
+| 1 | Claude Sonnet 5.5 | low | medium | | | `claude-sonnet-5-5` | |
+| 2 | Claude Fable 5.2 | | | high | max | `claude-fable-5-2` | 2026-11-21 |
+| 3 | Claude Opus 5.5 | | | high | max | `claude-opus-5-5` | |
+| 4 | Gemini 3.8 Flash | low | medium | | | `gemini-3.8-flash` | |
+| 5 | Gemini 4 Neon | | | high | max | `gemini-4-neon` | |
+| 6 | Claude Haiku 5.5 | low | | | | `claude-haiku-5-5` | |
+| 7 | Kimi K3.1 Pro | | | high | max | `kimi-k3.1-pro`, `kimi-code/k3.1-pro` | |
+| 8 | Kimi K3 | low | high | high | max | `kimi-k3`, `kimi-code/k3` | |
+| 9 | Gemini Pro Orchestrator Neon | | | high | max | `gemini-pro-orchestrator-neon` | 2026-11-21 |
+| 10 | DeepSeek Flash | low | medium | | | `deepseek-flash` | 2026-11-21 |
+| 11 | Grok 4.7 | low | medium | | | `grok-4.7` | 2026-11-21 |
+| 12 | GPT-5.6 Sol | low | medium | | | `gpt-5.6-sol` | 2026-11-21 |
+| 13 | GPT-5.6 Terra | low | medium | | | `gpt-5.6-terra` | 2026-11-21 |
+| 14 | GPT-5.6 Luna | low | medium | | | `gpt-5.6-luna` | 2026-11-21 |
+
+去掉的：Composer（`composer-\d`，今天没有 Cursor 目录可查它测的是哪个 id，等 Cursor 解封后补一行）；
+`gpt-oss-120b` 照旧不入表（S 档全挂）。
+
+## 5. 行为变化
+
+- **Codex 不再上 L/XL**：表里的 GPT 只到 S/M（2026-11-21 测评 XL 未过），所以在 GPT-6 有自己一行之前，L/XL 不会路由到 Codex。
+  今天 Codex 是默认模型 high / xhigh。
+- **Kimi K3 在 L/XL 永远是 K3.1 Pro 之后的替补**，不再是「目录里没有 Pro 才顶上」；Pro 因额度或健康被拿掉时 K3 会接上。
+- **旧版本不再自动让位给新版本**：`gemini-3.7-flash` 今天显示「Older · uses gemini-3.8-flash」，以后就是无档位。
+- **失败升档的「上一次算几档」**（`priorLevel`，只用于没记档的旧 run）：查表取该行最低档，不再按前缀。Sonnet 的旧 run 从 M 变成 S。
+
+## 6. 客户端
+
+Tier 列（web `ModelTiers.tsx` / `subagentTiers.ts`，Mac `SubagentSettings.swift`，Android `Subagents.kt`）：
+
+- 去掉 `supersededBy` 和「Older · uses <newest>」。
+- 新增 `inheritedFrom`：沿用的后继显示 `S · M · Inherits GPT-5.6 Sol · Unmeasured`，可以像未定档的模型一样由 owner 改档；
+  owner 一改，就成了 owner 的档位，不再显示沿用。
+
+## 7. 待定 · 要你拍板
+
+- **A. 后继在档里排哪儿**：A1 排在该档所有入表模型之后（推荐：没测过的不该抢在测过的前面）；A2 紧跟在它的前一版前面（新版通常更强）。
+- **B. Kimi K3 在 L/XL**：B1 一律作 K3.1 Pro 之后的替补（推荐：表达简单，不需要 `unless`）；B2 保留「目录没有 Pro 才顶上」。
+
+## 8. 落地（按代价排）
+
+1. apiserver：`MODEL_TIER_TABLE` + 匹配（id、后继），替换 `MODEL_FAMILY_TIERS`、`familyNewest`、`familyTier`、
+   `DEFAULT_MODEL_TIER_TABLE`、`markSuperseded`；`priorLevel` 查表；spec 跟着改。
+2. shared DTO：`supersededBy` → `inheritedFrom`（老客户端读不到新字段就显示无档位，不报错）。
+3. web、Mac、Android 的 Tier 列文案和测试。
+4. 文档：`docs/subagent-design.md` §4.2、`docs/model-routing-design.md` 的档位表、`mcp.go` 和 coordinator 开场里的「Fable · high, else Opus」。
+5. 每日新模型定时任务的 prompt：从「加家族」改为「加一行：模型、档位、ids」。
