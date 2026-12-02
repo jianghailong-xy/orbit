@@ -1884,6 +1884,28 @@ Managed runners are switched in `.env`, and only there. An upgrade never writes 
   `scripts/install-server.sh --enable-managed-runner-firewall`. Turning the firewall off and removing its rules are in
   [the runbook](managed-runner-docker-operations.md#turn-it-off).
 
+### Sandboxes
+
+With managed runners on Kubernetes, a deployment can also offer agents **Orbit Cloud sandboxes**: a disposable
+machine from any public container image, run under gVisor in its own namespace, with its own volume and no route to
+the cluster's private network ([design](sandbox-design.md)). They are off unless `.env` says
+`ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true`, and neither the install nor an upgrade writes that line. Under the Docker
+backend they stay off, with one warning in the apiserver's log.
+
+Switching them on takes work on the cluster that Orbit does not do for you:
+
+- gVisor and its containerd shim on every node, and k3s's network policy controller left on;
+- the objects in [deploy/managed-runner/sandbox](../deploy/managed-runner/sandbox/README.md): the namespace, the
+  `gvisor` RuntimeClass, the StorageClass, the egress NetworkPolicy, the ResourceQuota that holds the sandboxes'
+  totals, the manager's own ServiceAccount and Role, and two admission webhook configurations;
+- the release's sandbox images in your registry (`deploy/two-stage/publish-sandbox-images.sh`), and a `sandbox`
+  section in the managed-runner profile naming them, the manager's kubeconfig, your hosts' public addresses to refuse,
+  and the addresses a sandbox's network check must find refused.
+
+[The sandbox runbook](sandbox-operations.md) gives each step, how to check that the network is confined before an
+agent gets a sandbox, and how to turn them off. Turning them off stops every running sandbox and keeps the stopped
+ones' volumes until their 30-day purge.
+
 ### What an upgrade does
 
 An upgrade (the `/upgrade` skill's script, or the steps under [Upgrading](#upgrading)) never writes `.env`, so
