@@ -9,7 +9,8 @@ import (
 )
 
 // A runner that re-executes into a self-update does not end the jobs it hosts. The exec keeps the
-// pid, so a job nobody reaped is still this process's child when the new image starts; the old image
+// pid, so a job nobody reaped is still this process's child when the new image starts (on Windows,
+// where the restart is a new process, the job's keeper keeps its exit code instead); the old image
 // hands each job on (handOffJobs) and the new one adopts it from the record written when it was
 // spawned (adoptRecordedJobs). Between the two, and for as long as no supervisor hosts it, the job is
 // kept by the session pool. Only a re-exec hands a job on: a signal, a drain that runs out of time and
@@ -65,7 +66,9 @@ func (j *bgJob) recordLocked(sessionID string) bgJobRecord {
 		OutputSeen:         j.outputSeen,
 		WakeOnStallSeconds: int(j.wakeOnStall / time.Second),
 		StallWakes:         j.stallWakes,
+		Sandbox:            j.sandbox,
 		StallWokenFor:      j.stallWokenFor,
+		ProcessCreated:     j.processCreated,
 	}
 }
 
@@ -178,6 +181,14 @@ func (b *bgTailer) adoptJobs(jobs []*bgJob) {
 	for _, job := range jobs {
 		jobCtx, cancel := context.WithCancel(b.ctx)
 		job.cancel = cancel
+		if job.sandbox != "" && job.kill != nil {
+			// Its command in the sandbox goes first, as for a job this tailer starts.
+			end := job.kill
+			job.kill = func() {
+				b.killSandboxCommand(job)
+				end()
+			}
+		}
 		b.mu.Lock()
 		b.jobs[job.id] = job
 		b.mu.Unlock()
@@ -370,4 +381,46 @@ func (p *sessionPool) endAdoptedJob(sessionID string, job *bgJob, reason string)
 	removeBgJobRecord(sessionID, job.id)
 	logln(fmt.Sprintf("background %s %s of session %s ended with no supervisor to report it (%s, exit %d)",
 		job.kind, job.id, sessionID, reason, exit))
+}
+
+// jobFromRecord is a job rebuilt from its record, which the runner image that adopted it kills with kill
+// and reaps with reap: it has no exec.Cmd, which stayed with the image that started it.
+func jobFromRecord(rec bgJobRecord, kill func(), reap func() int) *bgJob {
+	// When its output last moved, as the image that handed it on saw it, so its silence — the
+	// `idleMs` it reports, and the wait for a stall wake — goes on from when it really began rather
+	// than starting over at the re-exec.
+	lastOutputAt, outputSeen := rec.LastOutputAt, rec.OutputSeen
+	if lastOutputAt.IsZero() {
+		// A record from an image that kept neither. A job whose output has been silent since it
+		// started (the honest reading of "no output before the re-exec") reports its age from its
+		// real start, so one that was already hung before the self-update is stale at once rather
+		// than after a fresh ten minutes; and what its file holds now is taken as seen, so the first
+		// read of the tail this image starts is not mistaken for output written at the re-exec.
+		lastOutputAt, outputSeen = rec.StartedAt, outputSizeOf(rec.OutputPath)
+	}
+	return &bgJob{
+		id:             rec.JobID,
+		kind:           rec.Kind,
+		command:        rec.Command,
+		description:    rec.Description,
+		outputPath:     rec.OutputPath,
+		sandbox:        rec.Sandbox,
+		pid:            rec.PID,
+		startedAt:      rec.StartedAt,
+		lastOutputAt:   lastOutputAt,
+		outputSeen:     outputSeen,
+		done:           make(chan struct{}),
+		wakeOnExit:     rec.WakeOnExit,
+		wakeOnOutput:   rec.WakeOnOutput,
+		wakeOnStall:    time.Duration(rec.WakeOnStallSeconds) * time.Second,
+		status:         bgStatusRunning,
+		wokenThrough:   rec.WokenThrough,
+		outputWakes:    rec.OutputWakes,
+		stallWakes:     rec.StallWakes,
+		stallWokenFor:  rec.StallWokenFor,
+		processCreated: rec.ProcessCreated,
+		recorded:       true,
+		kill:           kill,
+		reap:           reap,
+	}
 }

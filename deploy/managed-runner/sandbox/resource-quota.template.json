@@ -1,0 +1,27 @@
+{
+  "apiVersion": "v1",
+  "kind": "ResourceQuota",
+  "metadata": {
+    "name": "sandbox-budget",
+    "namespace": "orbit-cloud-sandboxes",
+    "labels": {
+      "app.kubernetes.io/name": "orbit-sandbox"
+    },
+    "annotations": {
+      "orbit.dev/totals": "The only place the sandboxes' totals exist. The cluster operator sets every value here directly; Orbit neither writes nor reads this object, and no profile field templates it. On .3, requests.memory and limits.memory are 24Gi."
+    }
+  },
+  "spec": {
+    "hard": {
+      "requests.cpu": "__QUOTA_CPU__",
+      "requests.memory": "__QUOTA_MEMORY__",
+      "limits.memory": "__QUOTA_MEMORY__",
+      "requests.ephemeral-storage": "__QUOTA_EPHEMERAL_STORAGE__",
+      "limits.ephemeral-storage": "__QUOTA_EPHEMERAL_STORAGE__",
+      "requests.storage": "__QUOTA_STORAGE__",
+      "sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage": "__QUOTA_STORAGE__",
+      "pods": "__QUOTA_PODS__",
+      "persistentvolumeclaims": "__QUOTA_PVCS__"
+    }
+  }
+}

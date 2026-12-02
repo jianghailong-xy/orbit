@@ -4,13 +4,16 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -176,6 +179,9 @@ type bgJobSpec struct {
 	// BrowserOpener: the session's browser is on, so on the Orbit Cloud runner the job's pages open in its shared
 	// Chrome, as they do from the engine's own shell (browser_opener.go).
 	BrowserOpener bool
+	// Sandbox, when set, is the Orbit Cloud sandbox the command runs in (docs/sandbox-design.md §7.3): the process
+	// is `orbit sandbox exec <id> -- …` with Command as one argv word, run in /work there (sandboxJobArgv).
+	Sandbox string
 }
 
 // bgStallConfig is a job's wakeOnStall as bg_run takes it and bg_list shows it.
@@ -209,6 +215,8 @@ type bgJobStatus struct {
 	// Reason is why a killed job was killed (killReason): "requested" for bg_kill,
 	// bgStoppedByOwnerReason for the owner's stop, and so on. Empty for a job that was not killed.
 	Reason string `json:"reason,omitempty"`
+	// Sandbox is the sandbox the command runs in, for a bg_run {sandbox} job.
+	Sandbox string `json:"sandbox,omitempty"`
 }
 
 // bgJobOutput is one incremental read of a job's output file.
@@ -231,10 +239,16 @@ type bgJob struct {
 	command     string
 	description string
 	outputPath  string
-	pid         int
-	startedAt   time.Time
-	cancel      context.CancelFunc // kills this job's process group, and only this one
-	done        chan struct{}      // closed after the terminal event has been emitted
+	// sandbox is the sandbox a bg_run {sandbox} job's command runs in, "" for a job on this machine; its CLI writes
+	// the command's id to sandboxCommandIDPath(outputPath), which a kill reads (killSandboxCommand).
+	sandbox   string
+	pid       int
+	startedAt time.Time
+	cancel    context.CancelFunc // kills this job's process group, and only this one
+	done      chan struct{}      // closed after the terminal event has been emitted
+	// processCreated is when pid started, where a record needs it to tell the job's process from a later
+	// one with the same pid (bgJobRecord.ProcessCreated); zero elsewhere.
+	processCreated int64
 
 	wakeOnExit   bool
 	wakeOnOutput bool
@@ -320,6 +334,7 @@ func (j *bgJob) statusLocked() bgJobStatus {
 		HoldsWorktree: j.status == bgStatusRunning,
 		WakeOnExit:    j.wakeOnExit,
 		WakeOnOutput:  j.wakeOnOutput,
+		Sandbox:       j.sandbox,
 	}
 	if j.wakeOnStall > 0 {
 		st.WakeOnStall = &bgStallConfig{AfterSeconds: int(j.wakeOnStall / time.Second)}
@@ -356,6 +371,9 @@ func validateBgJobSpec(spec bgJobSpec) error {
 	}
 	if strings.TrimSpace(spec.Command) == "" {
 		return errors.New("command is required")
+	}
+	if spec.Sandbox != "" && !sandboxIDPattern.MatchString(spec.Sandbox) {
+		return fmt.Errorf("sandbox %q is not a sandbox id: give the id sandbox_create or sandbox_list returned", spec.Sandbox)
 	}
 	return nil
 }
@@ -424,7 +442,30 @@ func (b *bgTailer) prepareJob(spec bgJobSpec) (*bgPreparedJob, error) {
 	// A child of the tailer's context (the session), never the engine's — and its
 	// own child at that, so one job can be killed without touching the others.
 	jobCtx, cancel := context.WithCancel(b.ctx)
-	cmd := exec.CommandContext(jobCtx, agentBash(), "-lc", spec.Command)
+	name, args := agentBash(), []string{"-lc", spec.Command}
+	if spec.Sandbox != "" {
+		exe := sandboxJobExecutable()
+		if exe == "" {
+			cancel()
+			f.Close()
+			b.wg.Done()
+			return nil, errors.New("the orbit executable could not be resolved, so nothing can run in a sandbox")
+		}
+		name, args = exe, sandboxJobArgv(spec.Sandbox, spec.Command)
+	}
+	// A job that may be recorded leaves its exit code where a runner that was not running when it ended can read it, on
+	// a platform whose runner cannot reap a job a runner before it started (bgJobCommand).
+	exitPath := ""
+	if b.pool != nil {
+		exitPath = bgJobExitPath(b.sessionID, jobID)
+	}
+	cmd, err := bgJobCommand(jobCtx, name, args, jobID, exitPath)
+	if err != nil {
+		cancel()
+		f.Close()
+		b.wg.Done()
+		return nil, err
+	}
 	configureSessionProcessTree(cmd)
 	job := &bgJob{
 		id:           jobID,
@@ -432,18 +473,22 @@ func (b *bgTailer) prepareJob(spec bgJobSpec) (*bgPreparedJob, error) {
 		command:      spec.Command,
 		description:  spec.Description,
 		outputPath:   outputPath,
+		sandbox:      spec.Sandbox,
 		cancel:       cancel,
 		done:         make(chan struct{}),
 		wakeOnExit:   spec.WakeOnExit,
 		wakeOnOutput: spec.WakeOnOutput,
 		wakeOnStall:  spec.WakeOnStall,
 		status:       bgStatusRunning,
-		kill:         func() { _ = terminateSessionProcessTree(cmd) },
 		reap: func() int {
 			waitErr := waitSessionProcessTree(cmd)
 			f.Close()
 			return exitCodeFromWait(cmd, waitErr)
 		},
+	}
+	job.kill = func() {
+		b.killSandboxCommand(job)
+		_ = terminateSessionProcessTree(cmd)
 	}
 	// A job handed on to the runner's next image is not this image's to kill, although the context it
 	// was started under ends with this image's supervisor. Nor is there anything to wait out after a
@@ -452,6 +497,7 @@ func (b *bgTailer) prepareJob(spec bgJobSpec) (*bgPreparedJob, error) {
 		if !b.killable(job) {
 			return os.ErrProcessDone
 		}
+		b.killSandboxCommand(job)
 		return terminateSessionProcessTree(cmd)
 	}
 	cmd.WaitDelay = 0
@@ -483,6 +529,12 @@ func (b *bgTailer) prepareJob(spec bgJobSpec) (*bgPreparedJob, error) {
 	// runner hands out (`newBgJobID`), the spelling `bg_list`/`bg_output` take.
 	cmd.Env = append(cmd.Env, envBgJobID+"="+jobID)
 	cmd.Env = browserOpenerEnv(cmd.Env, spec.BrowserOpener)
+	if spec.Sandbox != "" {
+		// Where the CLI says which command the sandbox started: the runner's kill names it (killSandboxCommand). The
+		// CLI forwards no variable of this environment into the sandbox (§7.3).
+		_ = os.Remove(sandboxCommandIDPath(outputPath))
+		cmd.Env = append(cmd.Env, envSandboxCommandIDFile+"="+sandboxCommandIDPath(outputPath))
+	}
 	cmd.Stdout = f
 	cmd.Stderr = f
 	return &bgPreparedJob{job: job, cmd: cmd, output: f, ctx: jobCtx, cancel: cancel, spec: spec}, nil
@@ -503,6 +555,7 @@ func (b *bgTailer) launchJob(p *bgPreparedJob) (bgJobStatus, error) {
 	trackMemoryRoots(spec.SessionID, true, cmd.Process.Pid)
 	b.mu.Lock()
 	job.pid = cmd.Process.Pid
+	job.processCreated = processCreatedAt(job.pid)
 	job.startedAt = time.Now()
 	// A job that has produced nothing yet has produced nothing since it existed: its first report
 	// says its age, not an instant. See bgJob.lastOutputAt.
@@ -1401,4 +1454,101 @@ func (b *bgTailer) drainReasonsLocked() (service, overBudget string) {
 		return bgSessionCancelledReason, bgSessionCancelledReason
 	}
 	return "drain", bgDrainCapReason
+}
+
+// ---- bg_run {sandbox} (docs/sandbox-design.md §7.3) -------------------------------------------------------------------
+
+// envSandboxCommandIDFile names the file `orbit sandbox exec` writes its command's id to, once the sandbox has
+// started it. Only a bg_run {sandbox} job's environment carries it, from the runner.
+const envSandboxCommandIDFile = "ORBIT_SANDBOX_COMMAND_ID_FILE"
+
+// sandboxJobDir is where a sandbox job's command runs.
+const sandboxJobDir = "/work"
+
+// sandboxIDPattern is a sandbox id as the control routes hand it out, the shape `orbit sandbox cp` reads too.
+var sandboxIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{2,64}$`)
+
+// sandboxJobScript runs a bg_run {sandbox} job's command, given as $1: in /work, made if it is not there, under
+// `bash -lc`, or `sh -c` in an image without bash. It is fixed: the agent's command reaches it as one argv word,
+// so no shell on the runner ever reads the command line.
+//
+// The login shell keeps the image's PATH in front of the one its profile sets: Debian's /etc/profile resets PATH,
+// which took /usr/local/go/bin out of golang images (`go: command not found`). The command is then read by
+// `eval "set --; $1"`, so it sees no arguments, as it would under `bash -lc "$1"`.
+const sandboxJobScript = `mkdir -p /work && cd /work || exit; if command -v bash >/dev/null 2>&1; then export ORBIT_IMAGE_PATH="$PATH"; ` +
+	`exec bash -lc 'PATH="${ORBIT_IMAGE_PATH:+$ORBIT_IMAGE_PATH:}$PATH"; unset ORBIT_IMAGE_PATH; eval "set --; $1"' bash "$1"; fi; exec sh -c "$1"`
+
+// sandboxJobExecutable is the orbit executable a sandbox job runs, this runner's own; a variable for the tests.
+var sandboxJobExecutable = orbitCLIExecutable
+
+// sandboxJobArgv is the arguments of `orbit` for a job that runs command in sandbox id.
+func sandboxJobArgv(id, command string) []string {
+	return []string{"sandbox", "exec", id, "--", "sh", "-c", sandboxJobScript, "orbit-bg-run", command}
+}
+
+// sandboxCommandIDPath is where a sandbox job's CLI writes its command's id: beside its output, in the runner's own
+// scratch directory.
+func sandboxCommandIDPath(outputPath string) string {
+	return strings.TrimSuffix(outputPath, ".output") + ".sandbox-command"
+}
+
+// sandboxKillTimeout bounds the sandbox's kill of one command, which a job's end waits for before ending its CLI.
+var sandboxKillTimeout = 20 * time.Second
+
+// sandboxCaller is who the runner's own sandbox calls are made as: its credential, naming the session (§7.1).
+type sandboxCaller struct {
+	t       *Transport
+	session string
+}
+
+// killSandboxCommand asks the sandbox to kill a sandbox job's command by its id, before the job's CLI is ended: the
+// CLI ended on Windows (taskkill /F) or by SIGKILL has no chance to say anything, and a command left without a client
+// would run on for 10 minutes (§7.3, §8). A job whose command has not been named yet has nothing to kill there.
+func (b *bgTailer) killSandboxCommand(job *bgJob) {
+	if job.sandbox == "" {
+		return
+	}
+	data, err := os.ReadFile(sandboxCommandIDPath(job.outputPath))
+	commandID := strings.TrimSpace(string(data))
+	if err != nil || commandID == "" {
+		return
+	}
+	if b.sandboxCalls == nil {
+		logln(fmt.Sprintf("background job %s: no credential to kill its command %s in sandbox %s; it ends when its client is gone 10 minutes", job.id, commandID, job.sandbox))
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sandboxKillTimeout)
+	defer cancel()
+	c := newSandboxExecClientFor(b.sandboxCalls.t, job.sandbox, b.sandboxCalls.session, nil, io.Discard, io.Discard)
+	if err := killSandboxCommand(ctx, c, commandID); err != nil {
+		logln(fmt.Sprintf("background job %s: the kill of its command %s in sandbox %s failed: %v", job.id, commandID, job.sandbox, err))
+	}
+}
+
+// killSandboxCommand is op=kill for commandID: done once the sandbox answers that it killed it.
+func killSandboxCommand(ctx context.Context, c *sandboxExecClient, commandID string) error {
+	conn, err := c.dial(ctx, url.Values{"v": {sandboxExecProtocol}, "op": {"kill"}, "id": {commandID}}, nil)
+	if err != nil {
+		return errors.New(c.refusalMessage(ctx, err, false))
+	}
+	defer conn.CloseNow()
+	for {
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			return errors.New("the sandbox did not answer the kill")
+		}
+		if len(data) == 0 || data[0] != sandboxKindControl {
+			continue
+		}
+		var m sandboxCopyControl
+		if json.Unmarshal(data[1:], &m) != nil {
+			continue
+		}
+		switch m.Type {
+		case "kill", "exit":
+			return nil
+		case "error":
+			return errors.New(m.Message)
+		}
+	}
 }

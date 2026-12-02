@@ -155,6 +155,7 @@ func antigravityPermissionRules(job *ClaimedSession, orbitExe string) (allow, de
 		orbitCLIPermissionExecutable(orbitExe),
 		job.AllowOrchestration && strings.TrimSpace(job.OrchestrationToken) != "",
 		job.BrowserEnabled,
+		job.SandboxEnabled,
 	)...)
 	for _, rule := range rules {
 		allow = appendUnique(allow, antigravityRule(rule, false)...)

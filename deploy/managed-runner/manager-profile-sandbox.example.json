@@ -1,0 +1,37 @@
+{
+  "context": {
+    "kubeconfig": "/REPLACE_ME/sandbox-kubeconfig.json",
+    "context": "REPLACE_ME",
+    "apiServer": "https://REPLACE_ME",
+    "namespace": "orbit-cloud-sandboxes",
+    "username": "system:serviceaccount:orbit-cloud-sandboxes:REPLACE_ME"
+  },
+  "runtimeClass": "REPLACE_ME",
+  "baseImage": "REPLACE_ME/orbit-sandbox-base@sha256:REPLACE_ME",
+  "defaultImage": {
+    "image": "REPLACE_ME/orbit-sandbox@sha256:REPLACE_ME",
+    "env": ["REPLACE_ME"],
+    "workingDir": null,
+    "sizeBytes": null
+  },
+  "storageClass": "sandbox-data-xfs",
+  "sandboxBlockedCidrs": ["REPLACE_ME"],
+  "sandboxProbeTargets": ["REPLACE_ME"],
+  "sandboxResolvers": ["REPLACE_ME"],
+  "sizes": {
+    "cpuMillis": { "default": 1000, "ceiling": 2000 },
+    "memoryMiB": { "default": 4096, "ceiling": 8192 },
+    "diskGiB": { "default": 10, "ceiling": 20 },
+    "ephemeralMiB": 1024,
+    "cpuLimitFactor": 2
+  },
+  "deadlines": {
+    "resolvingSeconds": 60,
+    "provisioningSeconds": 300,
+    "unpacking": { "pullSeconds": 300, "megabytesPerSecond": 10 },
+    "startingSeconds": 300,
+    "seeding": { "stallSeconds": 120, "capSeconds": 3600 },
+    "wakingSeconds": 600,
+    "stoppingSeconds": 300
+  }
+}

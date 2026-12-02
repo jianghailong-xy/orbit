@@ -17,6 +17,9 @@ func TestTheHeartbeatNamesTheSessionsAJobAloneHoldsASlotFor(t *testing.T) {
 	pool := newSessionPool(5)
 	registerPoolSession(t, pool, "turn", true)
 	ctx, cancel := context.WithCancel(context.Background())
+	// The first TempDir registers the removal of them all: before the cleanup below, so that it runs after the jobs
+	// working in them have ended. Windows removes no directory a process is working in.
+	_ = t.TempDir()
 	var tailers []*bgTailer
 	tailerFor := func(sessionID string) *bgTailer {
 		events := &bgJobEvents{}
@@ -118,6 +121,12 @@ func sleepJobs(t *testing.T, pool *sessionPool, sessionIDs ...string) (stop func
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	tailers := map[string]*bgTailer{}
+	// Made before the cleanup below is registered, so that they are removed after it has ended the jobs running in
+	// them: Windows removes no directory a process is working in.
+	dirs := map[string][2]string{}
+	for _, id := range sessionIDs {
+		dirs[id] = [2]string{t.TempDir(), t.TempDir()}
+	}
 	t.Cleanup(func() {
 		for _, bg := range tailers {
 			for _, job := range bg.listJobs(false) {
@@ -131,7 +140,7 @@ func sleepJobs(t *testing.T, pool *sessionPool, sessionIDs ...string) (stop func
 		events := &bgJobEvents{}
 		bg := newBgTailer(ctx, events.emit, pool.worktreeHoldsFor(id))
 		tailers[id] = bg
-		if _, err := bg.startJob(bgJobSpec{Command: "exec sleep 300", Kind: bgKindJob, Dir: t.TempDir(), ScratchDir: t.TempDir()}); err != nil {
+		if _, err := bg.startJob(bgJobSpec{Command: "exec sleep 300", Kind: bgKindJob, Dir: dirs[id][0], ScratchDir: dirs[id][1]}); err != nil {
 			t.Fatalf("the job of %s was refused: %v", id, err)
 		}
 	}

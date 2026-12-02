@@ -2656,6 +2656,22 @@ final class AppModel {
         }
     }
 
+    /// Leave a shared session (a Shared with me row's Leave…, after its confirm): its row goes at once,
+    /// and its guest view, when it is the one showing, closes — its door answers 404 from now on.
+    /// Why it didn't, or nil.
+    func leaveSharedSession(_ session: GuestSessionSummary) async -> String? {
+        guard let api else { return nil }
+        do {
+            try await api.leaveGuestSession(session.id)
+        } catch {
+            return APIClient.failureReason(error)
+        }
+        let key = PublicID.storageKey(session.id)
+        sharedWithMe.removeAll { PublicID.storageKey($0.id) == key }
+        if let open = nav.guestSessionOnTop, PublicID.storageKey(open) == key { nav.popToRoot() }
+        return nil
+    }
+
     /// Open a shared session's guest view: the Shared with me row's own page, over nothing.
     func openGuestSession(_ id: String) {
         settingsPresented = false
