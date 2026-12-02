@@ -1000,19 +1000,23 @@ struct AgentPanes: View {
                 .fontWeight(.semibold)
                 .lineLimit(1)
                 Spacer(minLength: 4)
-                if view == .trash {
-                    Button("Move to Open") { runPicked(.restore) }
-                    Button("Delete…", role: .destructive) { runPicked(.purge) }
-                        .tint(.red)
-                } else {
-                    if view == .completed {
+                // The buttons keep their full labels; the count gives way first (`ViewThatFits` above).
+                Group {
+                    if view == .trash {
                         Button("Move to Open") { runPicked(.restore) }
+                        Button("Delete…", role: .destructive) { runPicked(.purge) }
+                            .tint(.red)
                     } else {
-                        Button("Complete") { runPicked(.complete) }
+                        if view == .completed {
+                            Button("Move to Open") { runPicked(.restore) }
+                        } else {
+                            Button("Complete") { runPicked(.complete) }
+                        }
+                        Button("Move to Trash", role: .destructive) { runPicked(.trash) }
+                            .tint(.red)
                     }
-                    Button("Move to Trash", role: .destructive) { runPicked(.trash) }
-                        .tint(.red)
                 }
+                .fixedSize()
                 Button { picked = [] } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)
                     .help("Clear selection")
