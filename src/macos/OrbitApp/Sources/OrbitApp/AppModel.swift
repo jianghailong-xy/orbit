@@ -258,6 +258,9 @@ final class AppModel {
     var selectedAgentID: String? {
         didSet {
             if let id = selectedAgentID { UserDefaults.standard.set(id, forKey: Self.lastAgentKey) }
+            // The share sheet starts New session in the workspace last opened. Only over a loaded
+            // list: an earlier write would replace the extension's sessions with none.
+            if selectedAgentID != nil, selectedAgentID != oldValue, openListLoaded { writeShareSnapshot() }
         }
     }
     /// The agent session whose console fills the detail pane — the row drawn as selected, the
