@@ -22469,6 +22469,10 @@ button.chat-jump-start:hover {
 .np-summary.np-fallback {
   color: var(--warning);
 }
+/* A machine's name in a sentence never breaks at its hyphens (windows-t4-walk). */
+.np-machine {
+  white-space: nowrap;
+}
 /* Nothing on the machine runs the draft (board ④): the way out, under the reason. */
 .np-cant-run {
   margin-top: 10px;
