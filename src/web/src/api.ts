@@ -1948,6 +1948,9 @@ export const removeSessionGuest = (sessionId: string, userId: string) =>
 
 /** Shared with me: the sessions the caller is a guest of. */
 export const listGuestSessions = () => api<{ sessions: GuestSessionSummary[] }>('/guest-sessions');
+/** Leave a session shared with you: it leaves Shared with me, and its guest door answers 404 after. */
+export const leaveGuestSession = (id: string) =>
+  api<{ ok: true }>(`/guest-sessions/${encodeURIComponent(id)}/leave`, { method: 'POST' });
 
 /** What the guest door adds to the public page's reads: who shared it, and whether its agent waits on them. */
 export interface GuestSession extends SharedSession {
