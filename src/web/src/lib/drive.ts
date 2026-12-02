@@ -239,6 +239,18 @@ export async function downloadDriveFile(fileId: string, versionId?: string): Pro
   a.remove();
 }
 
+/**
+ * A URL a `<video>` streams a video from (apiserver drive-download-links.ts): it needs no login header, answers ranges
+ * with the video's type, and lasts six hours, so an episode plays and seeks to its end.
+ */
+export async function drivePlayUrl(fileId: string): Promise<string> {
+  const { path } = await api<{ path: string; expiresAt: string }>(`/drive/entries/${enc(fileId)}/download-link`, {
+    method: 'POST',
+    body: { play: true },
+  });
+  return path;
+}
+
 /** A file's bytes (or one version's) as a blob, for a preview: `maxBytes` reads only the start. Never a download. */
 export async function driveBlob(path: 'entries' | 'versions', id: string, maxBytes?: number): Promise<Blob> {
   const res = await authedFetch(`/api/drive/${path}/${enc(id)}/content`, {
@@ -345,6 +357,24 @@ export const isText = (name: string): boolean => TEXT.has(extension(name)) || TE
 export const isHtml = (name: string): boolean => ['html', 'htm'].includes(extension(name));
 
 export const isPdf = (name: string): boolean => extension(name) === 'pdf';
+
+/** The videos the viewer plays (board drive-video-player 01, Q1 A); a browser that can't decode one says so. */
+export const isVideo = (name: string): boolean => ['mp4', 'm4v', 'mov', 'webm', 'mkv'].includes(extension(name));
+
+/** Whether Drive can show a file at all: a picture, a video, Markdown, a PDF, a web page, or text or code. */
+export const hasPreview = (name: string): boolean =>
+  pictureType(name) != null || isVideo(name) || isMarkdown(name) || isPdf(name) || isHtml(name) || isText(name);
+
+/** highlight.js's name (from its common set) for the code a file holds; null for plain text, which is not coloured. */
+const CODE: Record<string, string> = {
+  json: 'json', jsonl: 'json', ndjson: 'json', yaml: 'yaml', yml: 'yaml', toml: 'ini', ini: 'ini', cfg: 'ini',
+  conf: 'ini', properties: 'ini', xml: 'xml', sql: 'sql', sh: 'bash', bash: 'bash', zsh: 'bash', py: 'python',
+  rb: 'ruby', go: 'go', rs: 'rust', ts: 'typescript', tsx: 'typescript', js: 'javascript', jsx: 'javascript',
+  mjs: 'javascript', cjs: 'javascript', css: 'css', scss: 'scss', less: 'less', swift: 'swift', kt: 'kotlin',
+  kts: 'kotlin', java: 'java', c: 'c', h: 'c', cc: 'cpp', cpp: 'cpp', hpp: 'cpp', cs: 'csharp', php: 'php', lua: 'lua',
+  r: 'r', pl: 'perl', diff: 'diff', patch: 'diff', graphql: 'graphql', makefile: 'makefile',
+};
+export const codeLanguage = (name: string): string | null => CODE[extension(name)] ?? CODE[name.toLowerCase()] ?? null;
 
 /** A Markdown, text, code or HTML preview reads at most this much of the file. */
 export const TEXT_PREVIEW_BYTES = 1024 * 1024;

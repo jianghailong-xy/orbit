@@ -54,6 +54,9 @@ jobs:
           else
             echo "::notice::main has no contracts/runner-link yet, so there is no earlier protocol to compare with"
           fi
+      # The Mac's design tokens are generated from the web's index.css; fail when the Swift file is stale.
+      - name: Check the Mac's design tokens match index.css
+        run: node scripts/gen-mac-tokens.mjs --check
       - name: Test documentation checks
         run: npm run test:docs
       - name: Test ALREADY_COORDINATING Agent interaction contract and negative outputs

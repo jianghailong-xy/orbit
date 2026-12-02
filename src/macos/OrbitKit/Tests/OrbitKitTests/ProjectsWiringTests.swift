@@ -239,15 +239,16 @@ final class ProjectsWiringTests: XCTestCase {
     /// In the column the drawer closes nothing, its title and search ride the column's bar beside the
     /// system's sidebar toggle, and a work row only switches section, as the source list did: the list
     /// column is on screen anyway, and the detail keeps the page it had.
-    /// The Mac's source list is the drawer's rail (the owner's picks on docs/mocks/macos-sidebar, 01, 2026-11-12):
-    /// the work first with its amber counts, then the Workspaces one line each with the drawer's
-    /// row and a ⌘ hint, then every open project. No New session in the rail, and no Following, Settings
-    /// or Admin rows: the footer's gear and account menu reach them.
+    /// The Mac's rail is the drawer's (the owner's picks on docs/mocks/macos-sidebar, 01, 2026-11-12), drawn as the
+    /// web's (docs/mocks/macos-web-alignment, Shared foundation): the work first with its amber counts, then the
+    /// Workspaces group one line each with the drawer's row and a ⌘ hint, then every open project. No New session in
+    /// the rail, and no Following, Settings or Admin rows: the footer's account menu (and ⌘,) reach them — with no
+    /// gear beside it (owner ruling 3, 2026-12-01).
     func testTheMacSidebarIsTheDrawersRail() throws {
         let main = code(try appSource("Views/MainView.swift"))
         let sidebar = try slice(main, from: "struct SectionSidebar: View {", to: "struct AccountFooter: View {")
         try assertInOrder(sidebar, ["ForEach(sections) { row in",
-                                    "Section(isExpanded: $workspacesExpanded)", "Text(AppSection.agents.title)",
+                                    "SidebarGroup(title: AppSection.agents.title", "expanded: $workspacesExpanded",
                                     "ForEach(projects) { row in"],
                           "the drawer's order")
         XCTAssertTrue(sidebar.contains("model.projects?.drawerProjects(coordinators: model.projectCoordinators)"),
@@ -267,12 +268,13 @@ final class ProjectsWiringTests: XCTestCase {
                                  "Button(\"Copy Path\")", "Button(\"Show Machine\")"], "the menu's items")
         XCTAssertTrue(sidebar.contains(".contextMenu { workspaceMenu(agent) }"))
         let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")
-        try assertInOrder(footer, ["Button { model.selectedSection = .settings }",
-                                   "Button(AppSection.settings.title) { model.selectedSection = .settings }",
+        try assertInOrder(footer, ["Button(AppSection.settings.title) { model.selectedSection = .settings }",
                                    "if isAdmin {", "Button(AppSection.admin.title) { model.selectedSection = .admin }",
                                    "Button(AppSection.following.title) { model.selectedSection = .following }",
                                    "Button(\"Sign out\", role: .destructive)"],
-                          "the gear, then the account menu")
+                          "the account menu")
+        XCTAssertFalse(footer.contains("Button { model.selectedSection = .settings }"),
+                       "no gear beside the account (owner ruling 3): Settings is the menu's first item, and ⌘,")
     }
 
     /// The `#if os(macOS)` … `#endif` blocks at the top level of a file, nested `#if`s inside them

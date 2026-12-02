@@ -2266,7 +2266,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   // The same handler under /drive and its /documents alias (drive/drive-routes.ts).
   ...Object.fromEntries(underEveryDrivePrefix('GET /drive/dl/:token').map((route) => [route,
     'a download URL the owner\'s Files page minted (POST /drive/entries/:id/download-link, behind the owner\'s login): the '
-    + 'token is the credential, signed with a key of its own and expiring in five minutes, and it names its owner, file '
+    + 'token is the credential, signed with a key of its own and expiring in five minutes (six hours for a video\'s play '
+    + 'URL, which answers with the video\'s type), and it names its owner, file '
     + 'and version itself; the version is read WHERE id, owner and file are the token\'s, and a forged, expired or stale '
     + 'one is the one 404 — drive-download-links.ts:78, :84; nothing in the request but the token names an object — '
     + 'drive.controller.ts:279'])),

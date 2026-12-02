@@ -220,6 +220,23 @@
 :root[data-theme='dark'] .hljs-attribute {
   color: #ffa657;
 }
+/* github.css draws these near-black or on light tints, which vanish on a dark page. */
+:root[data-theme='dark'] .hljs-subst,
+:root[data-theme='dark'] .hljs-emphasis,
+:root[data-theme='dark'] .hljs-strong {
+  color: #c9d1d9;
+}
+:root[data-theme='dark'] .hljs-bullet {
+  color: #e3b341;
+}
+:root[data-theme='dark'] .hljs-addition {
+  color: #7ee787;
+  background-color: rgba(46, 160, 67, 0.15);
+}
+:root[data-theme='dark'] .hljs-deletion {
+  color: #ffa198;
+  background-color: rgba(248, 81, 73, 0.15);
+}
 
 *,
 *::before,
@@ -13841,6 +13858,10 @@ button.chat-jump-start:hover {
   overflow-wrap: anywhere;
   /* The text keeps its paragraphs and list items on lines of their own (`markdownToPlainLines`). */
   white-space: pre-wrap;
+}
+/* The box drawn as Markdown (`OwnerConfirmationMarkdown`): the document spaces its own blocks. */
+.owner-confirmation-value.is-markdown {
+  white-space: normal;
 }
 /* What counts as done, folded to one row that opens in place: the key, how many items, a caret. */
 .owner-confirmation-fold {
@@ -33337,7 +33358,7 @@ td > .routing-report-tier + .model-routing-flag {
   }
   .app-shell .files-page:has(.files-pane:not(.is-over)) {
     display: grid;
-    grid-template-columns: 220px minmax(0, 1fr) auto;
+    grid-template-columns: var(--files-side-w, 220px) minmax(0, 1fr) auto;
     grid-template-rows: auto minmax(0, 1fr);
   }
   .app-shell .files-page:has(.files-pane:not(.is-over)) > .files-body {
