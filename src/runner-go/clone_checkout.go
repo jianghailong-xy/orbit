@@ -111,11 +111,11 @@ func fileDevice(path string) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	st, ok := info.Sys().(*syscall.Stat_t)
+	st, ok := unixStatOf(info)
 	if !ok {
 		return 0, fmt.Errorf("%s: no device number", path)
 	}
-	return uint64(st.Dev), nil
+	return st.dev, nil
 }
 
 // errnoNames are the names the log gives the errnos that cloning and the probe fail with. Linux has one number for

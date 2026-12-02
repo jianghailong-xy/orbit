@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 package main
 
 import (
@@ -31,8 +29,11 @@ func TestCodexStateInitFileLockSerializesAndIsPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := info.Mode().Perm(); got != configFilePerm {
+	if got := info.Mode().Perm(); modeBitsMeanAccess && got != configFilePerm {
 		t.Fatalf("lock mode = %04o, want %04o", got, configFilePerm)
+	}
+	if err := privateACLProblem(path); err != nil {
+		t.Fatalf("lock is not private: %v", err)
 	}
 
 	unlock()

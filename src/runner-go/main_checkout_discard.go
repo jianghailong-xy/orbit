@@ -188,7 +188,7 @@ func discardMainCheckoutFiles(cmd MainCheckoutActionCommand, deps mainCheckoutDe
 
 // discardJournalPath is where a Discard keeps its journal (a moveJournal) until it ends.
 func discardJournalPath(root, requestID string) (string, error) {
-	dir, err := git(root, "rev-parse", "--git-common-dir")
+	dir, err := gitPathOut(git(root, "rev-parse", "--git-common-dir"))
 	if err != nil || dir == "" {
 		return "", fmt.Errorf("git dir: %s", gitStderr(err))
 	}

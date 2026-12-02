@@ -472,7 +472,8 @@ func TestTheClaimLoopHoldsItsReconciliationsWhileAClaimWaitsForItsAnswer(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := string(src)
+	// A Windows checkout has CRLF line endings.
+	body := strings.ReplaceAll(string(src), "\r\n", "\n")
 	body = body[strings.Index(body, "func runLoop("):]
 	body = body[:strings.Index(body, "\n}\n")]
 	loop := strings.Index(body, "\tfor loopCtx.Err() == nil {")

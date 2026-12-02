@@ -99,7 +99,7 @@ func commitMainCheckout(ctx context.Context, cmd MainCheckoutActionCommand) (Mai
 		return finish(res)
 	}
 
-	gitDir, err := mcTrim(mcGit(ctx, root, nil, "rev-parse", "--absolute-git-dir"))
+	gitDir, err := gitPathOut(mcTrim(mcGit(ctx, root, nil, "rev-parse", "--absolute-git-dir")))
 	if err != nil {
 		return res, err
 	}
