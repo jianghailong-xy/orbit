@@ -70,6 +70,10 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(views.contains("(Text(Self.inline(english)) + (collapsed ? Text(\"\") : tail?.text ?? Text(\"\")))"))
         let markdown = try source(app + "Views/MarkdownView.swift")
         XCTAssertTrue(markdown.contains("tail: tailInline && i == groups.count - 1 ? tail : nil)"), "iOS draws the tail too")
+        // iOS tints a Text's links: a shown tail keeps its grey, wherever it is drawn as a SwiftUI Text.
+        XCTAssertTrue(markdown.contains("tint(tail?.shown == true ? Color.secondary : nil)"))
+        XCTAssertTrue(views.contains(".tailTint(last ? tail : nil)"))
+        XCTAssertTrue(views.contains(".tailTint(collapsed ? nil : tail)"))
         let selectable = try source(app + "Views/Console/SelectableText.swift")
         XCTAssertTrue(selectable.contains("if url.scheme == MarkdownTail.scheme {"))
         let console = try source(app + "Views/Console/ConsoleView.swift")
