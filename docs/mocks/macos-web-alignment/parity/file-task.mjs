@@ -1,13 +1,15 @@
 // After a parity run that found new drift, file one Orbit task for an agent to align the Mac side, so a web UI change
 // reaches the Mac without the owner aligning the page by hand (project "macOS client matches the web", criterion 6).
 //
-//   node file-task.mjs --report <dir> [--dry-run]
+//   node file-task.mjs --report <dir> [--dry-run | --probe]
 //
 // Reads <dir>/report.json (compare.mjs), uploads report.md and each drifted page's pictures (web | Mac now, and the
 // accepted | now diffs) as attachments, and files the task under ORBIT_PROJECT_ID, assigned to ORBIT_ASSIGNEE_ID,
 // with the report's findings, the web change that set it off (the push event's commits) and the Swift files each page
 // is drawn by (harness/pages.mjs). A page that an open parity task already covers (label `parity:<page>`) is left to
-// that task. --dry-run prints the task instead of filing it.
+// that task. --dry-run sends nothing and prints, in order, every request it would send (the token left out).
+// --probe files it for real but held from running (autoRunWhenReady false), titled and labelled as a probe of this
+// filer (`parity-probe`, never `parity-drift`), for a probe branch to show the whole path; cancel it afterwards.
 //
 // Environment: ORBIT_PARITY_TOKEN (a personal access token with tasks:read and tasks:write), ORBIT_SERVER_URL
 // (default https://orbitd.io), ORBIT_PROJECT_ID, ORBIT_ASSIGNEE_ID; GITHUB_* and GITHUB_EVENT_PATH from Actions.
@@ -23,9 +25,10 @@ const MAX_PICTURES = 24;
 const argv = process.argv.slice(2);
 const opt = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
 const DRY = argv.includes('--dry-run');
+const PROBE = argv.includes('--probe');
 const REPORT = opt('--report');
 if (!REPORT) {
-  console.error('usage: node file-task.mjs --report <dir> [--dry-run]');
+  console.error('usage: node file-task.mjs --report <dir> [--dry-run | --probe]');
   process.exit(2);
 }
 const env = (name, fallback) => {
@@ -43,7 +46,17 @@ const byKey = Object.fromEntries([...PAGES, ...SETTINGS_PAGES].map((p) => [p.key
 const drifted = report.pages.filter((p) => p.drift);
 if (!drifted.length) { console.log('no new differences: nothing to file'); process.exit(0); }
 
+// One request to the Orbit API. A dry run prints it instead and answers as the server would, with placeholders.
 async function api(method, path, body) {
+  if (DRY) {
+    const shown = body instanceof FormData
+      ? `multipart/form-data: ${[...body.entries()].map(([k, v]) => `${k}=${v.name} (${v.type}, ${v.size} bytes)`).join(', ')}`
+      : body ? JSON.stringify(body, null, 2) : '';
+    console.log(`\n${method} ${SERVER}/api${path}\nAuthorization: Bearer <ORBIT_PARITY_TOKEN>${shown ? `\n${shown}` : ''}`);
+    if (path.startsWith('/tasks/page')) return { items: [], nextCursor: null };
+    if (path === '/attachments') return { id: `<id of ${[...body.values()][0].name}>` };
+    return { publicId: '<new task id>' };
+  }
   const res = await fetch(`${SERVER}/api${path}`, {
     method,
     headers: { Authorization: `Bearer ${TOKEN}`, ...(body && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}) },
@@ -56,15 +69,13 @@ async function api(method, path, body) {
 
 // Pages an open parity task is already aligning.
 const covered = new Set();
-if (!DRY) {
-  let cursor;
-  do {
-    const q = new URLSearchParams({ projectId: PROJECT, status: 'ONGOING', labels: 'parity-drift', limit: '100', ...(cursor ? { cursor } : {}) });
-    const page = await api('GET', `/tasks/page?${q}`);
-    for (const t of page.items) for (const l of t.labels ?? []) if (l.startsWith('parity:')) covered.add(l.slice('parity:'.length));
-    cursor = page.nextCursor;
-  } while (cursor);
-}
+let cursor;
+do {
+  const q = new URLSearchParams({ projectId: PROJECT, status: 'ONGOING', labels: 'parity-drift', limit: '100', ...(cursor ? { cursor } : {}) });
+  const page = await api('GET', `/tasks/page?${q}`);
+  for (const t of page.items) for (const l of t.labels ?? []) if (l.startsWith('parity:')) covered.add(l.slice('parity:'.length));
+  cursor = page.nextCursor;
+} while (cursor);
 const pages = drifted.filter((p) => !covered.has(p.key));
 for (const p of drifted) if (covered.has(p.key)) console.log(`${p.key}: an open parity task already covers it`);
 if (!pages.length) { console.log('every drifted page is covered by an open parity task: nothing to file'); process.exit(0); }
@@ -82,19 +93,18 @@ const repo = process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY ? `$
 const pictures = pages.flatMap((p) => p.sizes.filter((e) => e.drift).flatMap((e) => [e.pair, ...Object.values(e.sides).map((s) => s.diff)])).filter(Boolean);
 const files = ['report.md', ...pictures.slice(0, MAX_PICTURES)].filter((f) => existsSync(join(REPORT, f)));
 const attachmentIds = [];
-if (!DRY) {
-  for (const f of files) {
-    const form = new FormData();
-    const type = f.endsWith('.png') ? 'image/png' : 'text/markdown';
-    form.append('file', new Blob([readFileSync(join(REPORT, f))], { type }), f.replaceAll('/', '-'));
-    attachmentIds.push((await api('POST', '/attachments', form)).id);
-  }
+for (const f of files) {
+  const form = new FormData();
+  const type = f.endsWith('.png') ? 'image/png' : 'text/markdown';
+  form.append('file', new Blob([readFileSync(join(REPORT, f))], { type }), f.replaceAll('/', '-'));
+  attachmentIds.push((await api('POST', '/attachments', form)).id);
 }
 
 const keys = pages.map((p) => p.key);
 const names = pages.map((p) => p.title).join(', ');
 const lines = [
-  `The web-vs-Mac parity check found new differences on ${pages.length === 1 ? 'one page' : `${pages.length} pages`} after a web UI change${ref ? ` landed on \`${ref}\`` : ''}. Align the Mac (SwiftUI) side to the web.`,
+  ...(PROBE ? ['**A probe of the parity filer, filed from a probe branch with an injected drift. Do not run it: cancel it.**', ''] : []),
+  `The web-vs-Mac parity check found new differences on ${pages.length === 1 ? 'one page' : `${pages.length} pages`}${ref ? ` on \`${ref}\`` : ''}. Align the Mac (SwiftUI) side to the web.`,
   '',
   `- Run: ${run ?? '(local run)'}${run ? ` (artifact \`macos-web-parity\`: shots, diffs, report; \`gh run download ${run.split('/').pop()} -n macos-web-parity\`)` : ''}`,
   `- Commit: ${repo ? `${repo}/commit/${sha}` : sha}`,
@@ -102,7 +112,9 @@ const lines = [
   '',
   '## The web change',
   '',
-  ...(commits.length ? commits.map((c) => `- ${c.id.slice(0, 10)} ${c.message.split('\n')[0]}`) : ['- (no push event: see the commit above)']),
+  ...(commits.length ? commits.map((c) => `- ${c.id.slice(0, 10)} ${c.message.split('\n')[0]}`)
+    : process.env.GITHUB_EVENT_NAME === 'schedule' ? [`- The daily run: the commits to \`${ref}\` in the day before ${sha.slice(0, 10)}${repo ? ` (${repo}/commits/${sha})` : ''}.`]
+    : ['- (no push event: see the commit above)']),
   ...(webFiles.length ? ['', 'Web files it touched:', '', ...webFiles.map((f) => `- \`${f}\``)] : []),
   '',
 ];
@@ -133,25 +145,27 @@ lines.push(
 );
 
 const task = {
-  title: `Align the Mac to the web: ${names}`.slice(0, 200),
+  title: `${PROBE ? 'Probe of the parity filer: ' : ''}Align the Mac to the web: ${names}`.slice(0, 200),
   description: lines.join('\n'),
   acceptanceCriteria: `A parity run of this task's branch reports no new difference for ${keys.map((k) => `\`${k}\``).join(', ')}, with the Mac following the web change (web | Mac pictures cited), after a Swift change scoped to macOS and an accepted baseline for those pages. The runs, the Swift change and the baseline commit are cited.`,
   completionCriterion: 'EVIDENCE_JUDGMENT',
   projectId: PROJECT,
   assigneeId: ASSIGNEE,
-  labels: ['parity-drift', ...keys.map((k) => `parity:${k}`)],
-  idempotencyKey: `parity-drift:${sha}:${keys.join(',')}`.slice(0, 200),
+  labels: PROBE ? ['parity-probe'] : ['parity-drift', ...keys.map((k) => `parity:${k}`)],
+  idempotencyKey: `${PROBE ? 'parity-probe' : 'parity-drift'}:${sha}:${keys.join(',')}`.slice(0, 200),
   attachmentIds,
+  ...(PROBE ? { autoRunWhenReady: false } : {}),
 };
-if (DRY) {
-  console.log(JSON.stringify({ ...task, attachments: files }, null, 2));
-  process.exit(0);
-}
 const created = await api('POST', '/tasks', task);
 const id = created?.publicId ?? created?.id ?? created?.entity?.publicId;
+if (DRY) {
+  console.log(`\ndry run: nothing was sent; a real run would file "${task.title}" for ${keys.join(', ')}`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n\n**Dry run:** a run on main or the project line would file "${task.title}" for ${keys.join(', ')}; the requests are in the "File an alignment task" step's log.\n`);
+  process.exit(0);
+}
 console.log(`filed task ${id}: ${task.title}`);
 console.log(`${SERVER}/tasks/${id}`);
 if (process.env.GITHUB_STEP_SUMMARY) {
-  appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n\n**Alignment task filed:** [${task.title}](${SERVER}/tasks/${id}) for ${keys.join(', ')}.\n`);
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n\n**${PROBE ? 'Probe task filed (held)' : 'Alignment task filed'}:** [${task.title}](${SERVER}/tasks/${id}) for ${keys.join(', ')}.\n`);
 }
 if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `task=${id}\n`);
