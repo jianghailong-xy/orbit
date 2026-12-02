@@ -25,6 +25,7 @@ import io.orbitd.android.core.schedule.ConditionDisplay
 import io.orbitd.android.core.schedule.ConditionView
 import io.orbitd.android.core.schedule.ScheduleCard
 import io.orbitd.android.core.schedule.ScheduleChangeOpening
+import io.orbitd.android.core.schedule.ScheduleConditionCopy
 import io.orbitd.android.core.schedule.ScheduleChangeRecord
 import io.orbitd.android.core.schedule.ScheduleCopy
 import io.orbitd.android.core.schedule.ScheduleCopy as SC
