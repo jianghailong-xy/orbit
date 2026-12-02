@@ -711,7 +711,7 @@ private struct MacBatchesTable: View {
         } label: {
             HStack(spacing: 12) {
                 Text(row.label)
-                    .font(.system(size: 12.5, design: .monospaced))
+                    .font(.orbitBatchLabel)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .lineLimit(1).truncationMode(.tail)
                     .frame(minWidth: 150, idealWidth: 220, maxWidth: 220, alignment: .leading)
@@ -724,7 +724,7 @@ private struct MacBatchesTable: View {
                     .frame(width: Self.number, alignment: .trailing)
                 Spacer(minLength: 0)
             }
-            .font(.system(size: 12.5))
+            .font(.orbitNote)
             .monospacedDigit()
             .padding(.horizontal, 16)
             .frame(height: 34)
