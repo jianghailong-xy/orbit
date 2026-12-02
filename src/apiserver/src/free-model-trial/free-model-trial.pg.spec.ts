@@ -14,8 +14,9 @@
  *      reported with an installation error → OPENCODE_INSTALLATION_ERROR;
  *   6. a managed (Cloud) runner with OpenCode installed → MANAGED_RUNNER while ORBIT_OPENCODE_FREE_TRIAL_CLOUD is unset,
  *      as it ships, and POST /api/sessions refuses a trial there (FREE_TRIAL_NOT_ELIGIBLE) as it refuses any other
- *      first session (MODEL_UNAVAILABLE); on a second server started with it `true`: eligible, a session that is not a
- *      trial is still refused MODEL_UNAVAILABLE, and a trial session is created;
+ *      first session (ENGINE_SIGNED_OUT on the signed-out Claude Code floor, MODEL_UNAVAILABLE on OpenCode); on a second
+ *      server started with it `true`: eligible, a session that is not a trial is refused exactly the same, and a trial
+ *      session is created;
  *   7. another account's runner answers 404, as an id that names nothing does; no runnerId is a 400; no login 401.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/free-model-trial/free-model-trial.pg.spec.ts
@@ -202,9 +203,18 @@ test('the free-model trial eligibility read: offered only to an owner with no re
     const trialOff = await create(server!, { freeTrial: true, freeTrialConsent: true });
     assert.equal(trialOff.status, 409, trialOff.text.slice(0, 600));
     assert.deepEqual([trialOff.json.code, trialOff.json.reason], ['FREE_TRIAL_NOT_ELIGIBLE', 'MANAGED_RUNNER'], 'switch unset: no trial on Cloud');
-    const plainOff = await create(server!, {});
-    assert.equal(plainOff.status, 409, plainOff.text.slice(0, 600));
-    assert.equal(plainOff.json.code, 'MODEL_UNAVAILABLE', 'switch unset: a first session refused as before');
+    // A session that is not a trial is refused as it always was: on its default (the Claude Code floor, installed and
+    // signed out on this runner) by the signed-out check, on OpenCode with no credential by the managed runner's.
+    const NOT_TRIAL: Array<[Record<string, unknown>, string]> = [
+      [{}, 'ENGINE_SIGNED_OUT'],
+      [{ provider: 'claude' }, 'ENGINE_SIGNED_OUT'],
+      [{ engine: 'opencode', provider: 'opencode' }, 'MODEL_UNAVAILABLE'],
+    ];
+    for (const [body, code] of NOT_TRIAL) {
+      const plain = await create(server!, body);
+      assert.equal(plain.status, 409, `${JSON.stringify(body)}: ${plain.text.slice(0, 600)}`);
+      assert.equal(plain.json.code, code, `switch unset, ${JSON.stringify(body)}: refused as before`);
+    }
     assert.equal(await sessions(), 0, 'nothing was created');
 
     // The same rows read by a server started with ORBIT_OPENCODE_FREE_TRIAL_CLOUD=true: the card may be offered there.
@@ -213,11 +223,11 @@ test('the free-model trial eligibility read: offered only to an owner with no re
       const reply = await call(on, 'GET', `/api/free-model-trial?runnerId=${at}`, a.login);
       assert.equal(reply.status, 200, reply.text.slice(0, 600));
       assert.deepEqual({ eligible: reply.json.eligible, reason: reply.json.reason }, { eligible: true, reason: null }, 'the switch on');
-      // A session that is not a trial still needs a sign-in or a key there: OpenCode, its own default and Claude Code alike.
-      for (const body of [{}, { engine: 'opencode', provider: 'opencode' }, { provider: 'claude' }]) {
+      // A session that is not a trial still needs a sign-in or a key there, refused exactly as with the switch unset.
+      for (const [body, code] of NOT_TRIAL) {
         const plain = await create(on, body);
         assert.equal(plain.status, 409, `${JSON.stringify(body)}: ${plain.text.slice(0, 600)}`);
-        assert.equal(plain.json.code, 'MODEL_UNAVAILABLE', `${JSON.stringify(body)}: refused as before`);
+        assert.equal(plain.json.code, code, `switch on, ${JSON.stringify(body)}: refused as before`);
       }
       assert.equal(await sessions(), 0, 'nothing was created');
       // The trial session is taken, on OpenCode with the default free model pinned.
