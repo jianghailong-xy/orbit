@@ -925,7 +925,12 @@ private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, 
             // DeepSeek Harness runs on the account's DeepSeek keys: where it is ready, Add key opens the web's form for one. The keys are
             // the account's, so an offline machine doesn't hold it.
             else if (engine == ProviderEngines.DSH && status?.first == RunnerCopy.USES_API_KEYS) Box(Modifier.testTag("engine-row:dsh:add-key")) {
-                AttentionButton(RunnerCopy.ADD_KEY, onClick = addKey)
+                // The API keys list's "+ Add key": a blue text link, not a filled press (provider-engine-decoupling board).
+                TextButton(onClick = addKey, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
+                    Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(RunnerCopy.ADD_KEY, style = MaterialTheme.typography.labelLarge)
+                }
             }
             else if (hint != null) Text(hint, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
             else if (RunnerPage.needsSignIn(health, runner)) Text(RunnerCopy.SIGN_IN, Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50))

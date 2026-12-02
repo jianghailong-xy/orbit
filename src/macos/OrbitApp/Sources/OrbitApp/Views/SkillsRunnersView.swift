@@ -1451,8 +1451,13 @@ struct RunnerDetailContent: View {
                         .contentShape(Rectangle())
                 }
                 .runnerRowButtonStyle()
-                Button(DshRuntime.addKey) { openURL(base.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")) }
-                    .buttonStyle(RunnerCapsuleButtonStyle())
+                // The API keys list's "+ Add key": a blue text link, not a capsule (provider-engine-decoupling board).
+                Button { openURL(base.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")) } label: {
+                    Label(DshRuntime.addKey, systemImage: "plus")
+                        .font(.orbitListSubtitle)
+                        .foregroundStyle(Color.accentColor)
+                }
+                    .buttonStyle(.borderless)
                     .padding(.leading, RunnerEngineRow.textInset)
                     .padding(.bottom, 4)
             }
