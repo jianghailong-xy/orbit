@@ -41,7 +41,7 @@ func effectiveClaudeConfigDir(env []string, cwd string) (string, error) {
 	if dir := strings.TrimSpace(envValue(env, "CLAUDE_CONFIG_DIR")); dir != "" {
 		return absoluteFrom(cwd, dir)
 	}
-	home := envHome(env)
+	home := strings.TrimSpace(envValue(env, "HOME"))
 	if home == "" {
 		home = userHome()
 	}

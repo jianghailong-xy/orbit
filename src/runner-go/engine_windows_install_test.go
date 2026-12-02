@@ -358,22 +358,3 @@ func TestManagedRgWindowsBuild(t *testing.T) {
 		t.Fatal("a zip without rg.exe was accepted")
 	}
 }
-
-// An engine's login is looked for under the home the engine itself reads: on Windows USERPROFILE, which wins over
-// a HOME Git Bash may have set, and HOME everywhere else.
-func TestEnvHome(t *testing.T) {
-	env := []string{"HOME=/git/bash/home", `USERPROFILE=C:\Users\u`}
-	want := "/git/bash/home"
-	if runtime.GOOS == "windows" {
-		want = `C:\Users\u`
-	}
-	if got := envHome(env); got != want {
-		t.Fatalf("envHome = %q, want %q", got, want)
-	}
-	if got := envHome([]string{"HOME=/h"}); got != "/h" {
-		t.Fatalf("with HOME alone: %q", got)
-	}
-	if codex, err := effectiveCodexHome(env, ""); err != nil || codex != filepath.Join(want, ".codex") {
-		t.Fatalf("Codex home = %q, %v", codex, err)
-	}
-}
