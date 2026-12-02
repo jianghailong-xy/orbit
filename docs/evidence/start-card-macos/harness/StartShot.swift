@@ -226,6 +226,15 @@ final class Shooter {
 
         // One header (docs/design/start-card-system.md, section 6): the title once, its badge, one Close, no window
         // toolbar on the sheet; Chat about this only where it can be sent (nowhere over the project page).
+        // The tree can come back empty in this process (no accessibility client attached, as on the CI Mac): then
+        // the pictures are the record and nothing below is asserted.
+        guard !tree.isEmpty else {
+            results.append("INFO [\(mode)] accessibility tree empty in process; the pictures are the record")
+            say("sheet \(sheet.frame) title '\(sheet.title)'")
+            check("the sheet opened at the regular width or wider (720 pt)", sheet.frame.width >= 720,
+                  "\(sheet.frame.size)")
+            return
+        }
         let titles = tree.filter { $0.label == StartProject.title }
         let badges = tree.filter { $0.label.contains(StartProject.provenance) }
         let closes = tree.filter { $0.label == "Close" }

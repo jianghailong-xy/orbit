@@ -34,5 +34,7 @@ Delete the probe branch afterwards.
    - `requested`: the sessions page of **p7** (the coordinator asked), its Review and start sheet:
      `M-02-project-page-requested-review`.
 
-   Each run reads the sheet's accessibility tree in process (`*-tree.txt`) and writes `results-<mode>.txt`: one
-   title, one Close on the header's row, no window toolbar on the sheet, no Chat about this, Start the project there.
+   Each run writes `results-<mode>.txt`: the sheet opened at 720 pt or wider. It also tries to read the sheet's
+   accessibility tree in process (`*-tree.txt`) and, where that is readable, asserts one title, one Close on the
+   header's row, no window toolbar on the sheet, no Chat about this and Start the project there. On the GitHub Mac
+   the tree comes back empty (no accessibility client attached), so the pictures are the record.
