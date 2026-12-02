@@ -41,7 +41,7 @@ struct SettingsMacSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.orbitCardTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                 if let count {
                     Text(count).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
@@ -88,11 +88,11 @@ struct SettingsMacRow<Control: View>: View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 14))
+                    .font(.orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                 if let description, !description.isEmpty {
                     Text(description)
-                        .font(.system(size: 12.5))
+                        .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text2)
                         .frame(maxWidth: 600, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -133,9 +133,9 @@ struct SettingsMacTabs<Value: Hashable>: View {
                 let on = tab.value == selection
                 Button { selection = tab.value } label: {
                     HStack(spacing: 6) {
-                        Text(tab.label).font(.system(size: 13, weight: on ? .semibold : .regular))
+                        Text(tab.label).font(.orbitTableCell.weight(on ? .semibold : .regular))
                         Text("\(tab.count)")
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(.orbitBadge.monospaced())
                             .foregroundStyle(OrbitTokens.Palette.text3)
                     }
                     .foregroundStyle(on ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
@@ -170,7 +170,7 @@ struct SettingsMacTable<Rows: View>: View {
             HStack(spacing: 12) {
                 ForEach(Array(heads.enumerated()), id: \.offset) { _, head in
                     Text(head.0)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.orbitLabel.weight(.medium))
                         .foregroundStyle(OrbitTokens.Palette.text2)
                         .settingsMacColumn(head.1)
                 }
@@ -357,7 +357,7 @@ struct SettingsMacSharedLinksPage: View {
     private var head: some View {
         columns(kind: { Color.clear }, item: { Text("Shared item") }, includes: { Text("Includes") },
                 updates: { Text("Updates") }, views: { Text("Views") }, actions: { Color.clear.frame(height: 1) })
-            .font(.system(size: 12))
+            .font(.orbitLabel)
             .foregroundStyle(OrbitTokens.Palette.text3)
             .padding(.horizontal, 12)
             .accessibilityHidden(true)
@@ -384,11 +384,11 @@ struct SettingsMacSharedLinksPage: View {
             item: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(link.root.title ?? SharedLinksList.kindWord(link.kind))
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.orbitListTitle.weight(.semibold))
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .lineLimit(1)
                     whereLine(link)
-                        .font(.system(size: 12))
+                        .font(.orbitLabel)
                         .foregroundStyle(OrbitTokens.Palette.text3)
                         .lineLimit(1)
                 }
@@ -397,7 +397,7 @@ struct SettingsMacSharedLinksPage: View {
                 HStack(spacing: 4) {
                     ForEach(Self.includeChips(link), id: \.label) { chip in
                         Text(chip.label)
-                            .font(.system(size: 12))
+                            .font(.orbitLabel)
                             .foregroundStyle(chip.warn ? OrbitTokens.Palette.warningSolid : OrbitTokens.Palette.text2)
                             .padding(.horizontal, 6)
                             .background(chip.warn ? OrbitTokens.Palette.warningSolid.opacity(0.12) : OrbitTokens.Palette.fillMuted,
@@ -408,14 +408,14 @@ struct SettingsMacSharedLinksPage: View {
             updates: {
                 Text(link.expiresAt != nil && link.state != .ended
                      ? "Live · until \(link.expiresAt.flatMap(SharePanelCopy.shortDate) ?? "")" : "Live")
-                    .font(.system(size: 12)).foregroundStyle(OrbitTokens.Palette.text1)
+                    .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text1)
             },
             views: {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(Self.views(link)).foregroundStyle(OrbitTokens.Palette.text1)
                     Text("since \(SharePanelCopy.shortDate(link.createdAt) ?? "")").foregroundStyle(OrbitTokens.Palette.text3)
                 }
-                .font(.system(size: 12))
+                .font(.orbitLabel)
             },
             actions: { actions(link, opens: opens, openRoots: openRoots) }
         )
@@ -469,7 +469,7 @@ struct SettingsMacSharedLinksPage: View {
                 .accessibilityLabel(SharedLinksList.moreLabel(link))
             }
             Image(systemName: "chevron.right")
-                .font(.system(size: 11))
+                .font(.orbitBadge)
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .frame(width: 16)
                 .opacity(opens ? 1 : 0)
@@ -486,7 +486,7 @@ struct SettingsMacSharedLinksPage: View {
             }
         }()
         return Text(letter)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.orbitLabel.weight(.semibold))
             .foregroundStyle(ink)
             .frame(width: 26, height: 26)
             .background(fill, in: RoundedRectangle(cornerRadius: 6))
@@ -648,7 +648,7 @@ struct SettingsMacSecretsPage: View {
         }()
         return HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(grant.label).font(.system(size: 13, weight: .semibold)).foregroundStyle(OrbitTokens.Palette.text1)
+                Text(grant.label).font(.orbitTableCell.weight(.semibold)).foregroundStyle(OrbitTokens.Palette.text1)
                 sub("\(grant.savedSecretId != nil ? "from saved" : "entered on card") · \(SecretsWords.shortWhen(grant.createdAt, now: now))")
             }
             .settingsMacColumn(nil)
@@ -671,7 +671,7 @@ struct SettingsMacSecretsPage: View {
             VStack(alignment: .leading, spacing: 2) {
                 badge(view)
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(line.0).font(.system(size: 12)).foregroundStyle(line.1)
+                    Text(line.0).font(.orbitLabel).foregroundStyle(line.1)
                 }
             }
             .settingsMacColumn(170)
@@ -709,7 +709,7 @@ struct SettingsMacSecretsPage: View {
                         let waiting = !mine.isEmpty && mine.allSatisfy { $0.state == "PENDING_DELIVERY" }
                         let copies = secret.liveCopies ?? .init(count: 0, runnerNames: [])
                         HStack(alignment: .center, spacing: 12) {
-                            Text(secret.label).font(.system(size: 13, weight: .semibold)).settingsMacColumn(nil)
+                            Text(secret.label).font(.orbitTableCell.weight(.semibold)).settingsMacColumn(nil)
                             Text(SecretsWords.dayOf(secret.createdAt)).settingsMacColumn(90)
                             Text(SecretsWords.lastUsedWhen(secret.lastUsedAt, now: now)).settingsMacColumn(110)
                             Group {
@@ -735,20 +735,20 @@ struct SettingsMacSecretsPage: View {
                 }
             }
             Text("Replacing a saved secret only affects future uses. Copies already on machines keep the old value until their task or session ends, or until you revoke them.")
-                .font(.system(size: 12))
+                .font(.orbitLabel)
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func sub(_ text: String) -> some View {
-        Text(text).font(.system(size: 12)).foregroundStyle(OrbitTokens.Palette.text3)
+        Text(text).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
     }
 
     private func chip(_ label: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 12))
+                .font(.orbitLabel)
                 .foregroundStyle(on ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .background(on ? OrbitTokens.Palette.brandTint : Color.clear, in: Capsule())
@@ -769,7 +769,7 @@ struct SettingsMacSecretsPage: View {
             }
         }()
         return Text(SecretsWords.chip(view))
-            .font(.system(size: 12))
+            .font(.orbitLabel)
             .foregroundStyle(ink)
             .padding(.horizontal, 6).padding(.vertical, 1)
             .background(ink.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
@@ -921,7 +921,7 @@ private struct SecretDeleteSheet: View {
                         Text("Also revoke the \(SecretsWords.copies(n))")
                         Text(one.map { "The \($0.taskId != nil ? "task" : "session") “\($0.taskTitle ?? $0.sessionTitle ?? "Untitled")” will lose \(SecretsWords.exposedName($0)) within about 30 s." }
                              ?? "Each task or session using one loses it within about 30 s.")
-                            .font(.system(size: 12)).foregroundStyle(OrbitTokens.Palette.text3)
+                            .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
                     }
                 }
                 .toggleStyle(.checkbox)
@@ -1071,7 +1071,7 @@ struct SettingsMacWorkspacePage: View {
                             } label: {
                                 HStack(spacing: 4) {
                                     Text(RunnerPageFormat.displayName(machine))
-                                    Image(systemName: "chevron.right").font(.system(size: 10))
+                                    Image(systemName: "chevron.right").font(.orbitChevronFine)
                                 }
                             }
                             .buttonStyle(MacWebButtonStyle(kind: .link))
