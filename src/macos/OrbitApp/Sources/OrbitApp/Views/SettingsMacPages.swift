@@ -974,188 +974,460 @@ private struct SecretDeleteSheet: View {
 
 // MARK: - Providers
 
-/// Settings → Providers → API keys (web `SettingsKeysPage`): the account's keys, by vendor, usable from every machine.
-/// Connecting a key is the web's (OrbitKit has no call to create a provider); each key's page is iOS's.
+/// Settings → Providers → API keys (web `SettingsKeysPage`): the account's keys, a section per vendor (its name and how
+/// many keys) with the vendor's keys in one card, each row its mark, its name, the model a session on it starts on and
+/// the engines it runs on. Connecting a key is the web's (OrbitKit has no call to create a provider), so neither the
+/// page's Add key nor a vendor's Add is drawn; each key's page is iOS's.
 struct SettingsMacKeysPage: View {
     @Environment(AppModel.self) private var model
 
+    /// The web's `VENDOR_NAMES` (ProviderGallery.tsx), a section's head.
+    private static let vendorNames = [
+        "anthropic": "Anthropic", "openai": "OpenAI", "gemini": "Google Gemini", "deepseek": "DeepSeek",
+        "moonshot": "Moonshot (Kimi)", "glm": "Z.AI (GLM)", "minimax": "MiniMax", "qwen": "Qwen", "custom": "Custom",
+    ]
+
     var body: some View {
         let lists = MachinesAndModelsLists(model)
-        Form {
-            MachinesAndModelsKeysSection(keys: lists.keys, balances: model.agents?.deepSeekBalances ?? [:],
-                                         cursorModel: MachinesAndModels.cursorModel(lists.runners.filter { $0.online == true }),
-                                         health: model.runners.map { AccountHealthRows($0) } ?? AccountHealthRows())
+        let groups = Self.vendors(lists.keys)
+        let balances = model.agents?.deepSeekBalances ?? [:]
+        let cursorModel = MachinesAndModels.cursorModel(lists.runners.filter { $0.online == true })
+        let health = model.runners.map { AccountHealthRows($0) } ?? AccountHealthRows()
+        SettingsMacPageBody {
+            if groups.isEmpty {
+                SettingsMacCard {
+                    SettingsMacRow(title: ProvidersOverview.noKeys, description: ProvidersOverview.editOnWeb, first: true) { EmptyView() }
+                }
+            }
+            ForEach(groups, id: \.vendor) { group in
+                SettingsMacSection(title: Self.vendorNames[group.vendor] ?? group.vendor,
+                                   count: group.keys.count == 1 ? "1 key" : "\(group.keys.count) keys") {
+                    SettingsMacCard {
+                        ForEach(Array(group.keys.enumerated()), id: \.offset) { index, key in
+                            keyRow(key, first: index == 0, balance: key.providerID.flatMap { balances[$0] }, cursorModel: cursorModel)
+                            if let id = key.providerID, let block = AccountHealth.block(health.blocks, providerID: id) {
+                                health.row(block).padding(.leading, 40).padding(.bottom, 10)
+                            }
+                        }
+                    }
+                }
+            }
         }
-        .orbitRevealSurface()
-        .formStyle(.grouped)
         .task { await model.agents?.loadOwnKeys() }
         .task { await model.agents?.loadDeepSeekBalances() }
     }
+
+    /// The keys by vendor, in the order of each vendor's first key (`ProvidersOverview.byVendor`'s groups).
+    static func vendors(_ keys: [ConfiguredProvider]) -> [(vendor: String, keys: [ConfiguredProvider])] {
+        var out: [(vendor: String, keys: [ConfiguredProvider])] = []
+        for key in ProvidersOverview.byVendor(keys) {
+            let preset = key.presetSlug ?? ""
+            let vendor = preset.isEmpty ? "custom" : (preset == DshRuntime.presetSlug ? "deepseek" : preset)
+            if let i = out.firstIndex(where: { $0.vendor == vendor }) { out[i].keys.append(key) }
+            else { out.append((vendor, [key])) }
+        }
+        return out
+    }
+
+    private func keyRow(_ key: ConfiguredProvider, first: Bool, balance: ProviderBalanceReading?, cursorModel: String) -> some View {
+        HStack(spacing: 12) {
+            ProviderMark(provider: key.slug, size: 28, brandKey: key.presetSlug, label: key.label)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(MachinesAndModels.keyLabel(key.label, presetSlug: key.presetSlug))
+                    .font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1).lineLimit(1)
+                let model = CursorRuntime.isKey(key) ? cursorModel : MachinesAndModels.defaultModel(key)
+                Text([model, ProvidersOverview.keyLine(key)].compactMap { $0 }.joined(separator: " · "))
+                    .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if key.enabled == false {
+                Text(MachinesAndModels.disabled).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
+            } else if CursorRuntime.keyCheck(key) == .rejected {
+                Text(CursorRuntime.keyRejectedTag).font(.orbitSubtext).foregroundStyle(Color.orange)
+            } else if let balance, let value = DeepSeekBalance.rowValue(DeepSeekBalance.state(balance)) {
+                Text(value.label).font(.orbitSubtext).foregroundStyle(PoolTone.color(value.tone)).monospacedDigit()
+            }
+        }
+        .padding(.vertical, 12)
+        .overlay(alignment: .top) {
+            if !first { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
+        }
+    }
 }
 
-/// Settings → Providers → Account pools (web `SettingsPoolsPage`): several accounts under one name.
+/// Settings → Providers → Account pools (web `SettingsPoolsPage`, `AccountPools`): no page head, the section's own
+/// "Account pools" and its line, then one card of pools, each row its engine's mark, its name and where it stands.
+/// Making a pool is the web's (OrbitKit has no create call), so its New pool button is not drawn.
 struct SettingsMacPoolsPage: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let lists = MachinesAndModelsLists(model)
-        Form {
-            if lists.memberPools.isEmpty && lists.ownPools.isEmpty {
-                // The page's head already says what a pool is; making one is the web's (OrbitKit has no create call).
-                Section {
-                    Text("No account pools yet.").foregroundStyle(.secondary)
+        SettingsMacPageBody {
+            SettingsMacSection(title: ProvidersOverview.accountPools, note: ProvidersOverview.accountPoolsDetail) {
+                if !lists.memberPools.isEmpty || !lists.ownPools.isEmpty {
+                    SettingsMacCard {
+                        ForEach(Array(lists.memberPools.enumerated()), id: \.element.id) { index, pool in
+                            poolRow(first: index == 0) { CodexPoolRowLabel(pool: SharedPools.asProviderPool(pool)) }
+                        }
+                        ForEach(Array(lists.ownPools.enumerated()), id: \.element.id) { index, pool in
+                            poolRow(first: index == 0 && lists.memberPools.isEmpty) {
+                                if ProviderPools.runsCodex(pool) {
+                                    CodexPoolRowLabel(pool: pool)
+                                } else {
+                                    PoolRowLabel(engine: "claude", title: pool.label, line: nil,
+                                                 value: ProvidersOverview.poolSummary(pool))
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            MachinesAndModelsPoolsSection(memberPools: lists.memberPools, ownPools: lists.ownPools, open: nil)
         }
-        .orbitRevealSurface()
-        .formStyle(.grouped)
         .task { await model.agents?.reloadPools() }
         .task { await model.sharedPools?.load() }
+    }
+
+    private func poolRow<Label: View>(first: Bool, @ViewBuilder _ label: () -> Label) -> some View {
+        label()
+            .font(.orbitListTitle)
+            .padding(.vertical, 12)
+            .overlay(alignment: .top) {
+                if !first { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
+            }
     }
 }
 
 // MARK: - A workspace
 
-/// Settings → Workspaces → one workspace (web `WorkspaceSettingsPage.tsx`): Location, Sessions, Agent environment and
-/// Danger zone, each a card of rows, each change written as it is made. What the web edits in a drawer — environment
-/// variables, instructions, SubAgents — opens the Mac's own workspace form.
+/// Settings → Workspaces → one workspace (web `WorkspaceSettingsPage.tsx`): its head (the machine, how many sessions and
+/// when it was last used, and a ⋯ menu), then Location, Landing, Sessions, SubAgents, Agent environment and Danger zone,
+/// each change written as it is made. What the web edits in a drawer — environment variables and instructions — opens
+/// the Mac's own workspace form; Always allowed opens a sheet of its answers.
 struct SettingsMacWorkspacePage: View {
     @Environment(AppModel.self) private var model
     let workspaceID: String
     @State private var name = ""
     @State private var workDir = ""
+    @State private var repoUrl = ""
     @State private var seededFor: String?
     @State private var editing = false
     @State private var viewingTools = false
+    @State private var managingRules = false
     @State private var confirmingDelete = false
+    /// The workspace's own read (GET /agents/:id): its session count and landing setting, which the list leaves out.
+    @State private var detail: Agent?
+    /// Its always-allowed answers; nil until read.
+    @State private var rules: [WorkspacePermissionRule]?
+    @State private var landingSaving = false
+    @State private var landingError: String?
 
     var body: some View {
         if let agents = model.agents, let workspace = agents.agent(workspaceID) {
-            page(workspace, agents)
-                .onAppear { seed(workspace) }
-                .onChange(of: workspaceID) { _, _ in seed(workspace) }
-                .sheet(isPresented: $editing) { AgentSettingsSheet(agents: agents, agent: workspace) }
-                .sheet(isPresented: $viewingTools) {
-                    AgentToolsSheet(
-                        mode: .workspace(
-                            name: workspace.name, instructions: workspace.appendSystemPrompt ?? "",
-                            baseInstructions: !(workspace.systemPrompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                            orchestrationOn: model.user?.preferences?.enableOrchestration ?? true),
-                        onDone: { viewingTools = false },
-                        onEditInstructions: {
-                            viewingTools = false
-                            editing = true
-                        })
+            VStack(alignment: .leading, spacing: 0) {
+                SettingsMacHead(title: workspace.name,
+                                subtitle: Self.headline(workspace, detail: detail, runners: model.runners?.runners ?? [])) {
+                    actionsMenu(workspace)
                 }
-                .orbitConfirmation("Delete workspace “\(workspace.name)”?", isPresented: $confirmingDelete) {
-                    Button("Delete", role: .destructive) {
-                        Task {
-                            await agents.delete(workspace.id)
-                            model.selectedSection = .settings
-                        }
+                page(workspace, agents)
+            }
+            .onAppear { seed(workspace) }
+            .onChange(of: workspaceID) { _, _ in seed(workspace) }
+            .task(id: workspaceID) { await readDetail(agents) }
+            .sheet(isPresented: $editing) { AgentSettingsSheet(agents: agents, agent: workspace) }
+            .sheet(isPresented: $viewingTools) {
+                AgentToolsSheet(
+                    mode: .workspace(
+                        name: workspace.name, instructions: workspace.appendSystemPrompt ?? "",
+                        baseInstructions: !(workspace.systemPrompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                        orchestrationOn: model.user?.preferences?.enableOrchestration ?? true),
+                    onDone: { viewingTools = false },
+                    onEditInstructions: {
+                        viewingTools = false
+                        editing = true
+                    })
+            }
+            .sheet(isPresented: $managingRules) {
+                SettingsMacAlwaysAllowedSheet(workspaceID: workspace.id, agents: agents, rules: $rules)
+            }
+            .orbitConfirmation("Delete workspace “\(workspace.name)”?", isPresented: $confirmingDelete) {
+                Button("Delete", role: .destructive) {
+                    Task {
+                        await agents.delete(workspace.id)
+                        model.selectedSection = .settings
                     }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it. To park one you still use, disable it instead.")
                 }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it. To park one you still use, disable it instead.")
+            }
         } else {
             Text("This workspace doesn't exist, or isn't yours.")
                 .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
+                .padding(.top, 16)
         }
+    }
+
+    /// The head's ⋯ (web: Open console, Duplicate). Duplicate is the web's alone: OrbitKit's create call cannot carry a
+    /// workspace's accounts or its worktree setting, so a copy made here would differ from the one it copies.
+    private func actionsMenu(_ workspace: Agent) -> some View {
+        Menu {
+            Button {
+                model.openAgent(workspace.id)
+            } label: {
+                Label("Open console", systemImage: "bubble.left")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.orbitListTitle)
+                .foregroundStyle(OrbitTokens.Palette.text2)
+                .frame(width: 32, height: 32)
+                .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Actions")
+        .accessibilityLabel("Actions")
     }
 
     private func page(_ workspace: Agent, _ agents: AgentsModel) -> some View {
         let machine = workspace.runnerId.flatMap { id in model.runners?.runners.first { $0.id == id } }
-        let env = (workspace.env ?? [:]).keys.sorted()
-        let instructions = workspace.appendSystemPrompt ?? ""
         return SettingsMacPageBody {
-            SettingsMacSection(title: "Location") {
-                SettingsMacCard {
-                    SettingsMacRow(title: "Name", first: true) {
-                        TextField("Name", text: $name)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 260)
-                            .onSubmit { commit(workspace, agents, UpdateAgentRequest(name: name)) { $0.name != name && !name.isEmpty } }
-                    }
-                    SettingsMacRow(title: "Machine", description: "A workspace is a folder on one machine.") {
-                        if let machine {
-                            Button {
-                                model.selectedRunnerID = machine.id
-                                model.selectedSection = .runners
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(RunnerPageFormat.displayName(machine)).font(.orbitTableCell)
-                                    Image(systemName: "chevron.right").font(.orbitChevronFine)
-                                }
-                                .foregroundStyle(OrbitTokens.Palette.text2)
-                                .contentShape(Rectangle())
+            location(workspace, agents, machine: machine)
+            if let landing = detail?.landing {
+                landingSection(workspace, landing)
+            }
+            sessions(workspace, agents, machine: machine)
+            SettingsMacSubagentsGroup(workspace: workspace, agents: agents)
+            environment(workspace)
+            danger(workspace, agents)
+        }
+    }
+
+    private func location(_ workspace: Agent, _ agents: AgentsModel, machine: Runner?) -> some View {
+        SettingsMacSection(title: "Location") {
+            SettingsMacCard {
+                SettingsMacRow(title: "Name", first: true) {
+                    field("Name", text: $name)
+                        .onSubmit { commit(workspace, agents, UpdateAgentRequest(name: name)) { $0.name != name && !name.isEmpty } }
+                }
+                SettingsMacRow(title: "Machine", description: "A workspace is a folder on one machine.") {
+                    if let machine {
+                        Button {
+                            model.selectedRunnerID = machine.id
+                            model.selectedSection = .runners
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(RunnerPageFormat.displayName(machine)).font(.orbitTableCell)
+                                Image(systemName: "chevron.right").font(.orbitChevronFine)
                             }
-                            .buttonStyle(.plain)
-                        } else {
-                            Text("—").foregroundStyle(OrbitTokens.Palette.text2)
+                            .foregroundStyle(OrbitTokens.Palette.text2)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Text("—").foregroundStyle(OrbitTokens.Palette.text2)
+                    }
+                }
+                SettingsMacRow(title: "Working directory") {
+                    field("/path/to/project on the runner", text: $workDir, mono: true)
+                        .onSubmit { commit(workspace, agents, UpdateAgentRequest(workDir: workDir)) { ($0.workDir ?? "") != workDir } }
+                }
+                SettingsMacRow(title: "Repository URL", description: "Used for project integration. Detected from origin when empty.") {
+                    // "" clears it, so the runner detects origin again on its next scan.
+                    field("https://github.com/owner/repo", text: $repoUrl, mono: true)
+                        .onSubmit {
+                            let url = repoUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+                            commit(workspace, agents, UpdateAgentRequest(repoUrl: url)) { ($0.repoUrl ?? "") != url }
+                        }
+                }
+            }
+        }
+    }
+
+    /// The web's `TextSetting`: a 300pt framed field, written on Return.
+    private func field(_ prompt: String, text: Binding<String>, mono: Bool = false) -> some View {
+        TextField(prompt, text: text)
+            .textFieldStyle(.plain)
+            .font(mono ? .orbitInlineCode : .orbitListTitle)
+            .padding(.horizontal, 11)
+            .frame(width: 300, height: 30)
+            .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+    }
+
+    /// Landing (web `WorkspaceLandingSetting`): both choices visible, or, for a workspace not from GitHub, the one line
+    /// that says how landings push.
+    private func landingSection(_ workspace: Agent, _ landing: WorkspaceLandingView) -> some View {
+        SettingsMacSection(title: WorkspaceLandingCopy.section) {
+            SettingsMacCard {
+                if landing.mode == nil {
+                    Text(WorkspaceLandingCopy.notGithub)
+                        .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+                        .padding(.vertical, 12).padding(.horizontal, 16)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(WorkspaceLandingCopy.lead).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+                        landingChoice(WorkspaceLandingCopy.pushAsMe, badge: WorkspaceLandingCopy.defaultBadge,
+                                      body: WorkspaceLandingCopy.pushAsMeBody, mode: "PUSH_AS_ME", workspace, landing)
+                        landingChoice(WorkspaceLandingCopy.pullRequest, badge: nil,
+                                      body: WorkspaceLandingCopy.pullRequestBody, mode: "PULL_REQUEST", workspace, landing)
+                        if let pending = landing.permissionsPending {
+                            landingNotice(WorkspaceLandingCopy.permissionsText(account: pending.account))
+                        }
+                        if let refusal = WorkspaceLandingCopy.refusal(landing) {
+                            landingNotice(WorkspaceLandingCopy.refused + " " + WorkspaceLandingCopy.refusalText(
+                                branch: refusal.branch, repo: WorkspaceLandingCopy.repoSlug(workspace.repoUrl), message: refusal.message))
+                        }
+                        if let landingError {
+                            Text(landingError).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.errorSolid)
                         }
                     }
-                    SettingsMacRow(title: "Working directory") {
-                        TextField("/path/to/project on the runner", text: $workDir)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.orbitInlineCode)
-                            .frame(width: 260)
-                            .onSubmit { commit(workspace, agents, UpdateAgentRequest(workDir: workDir)) { ($0.workDir ?? "") != workDir } }
-                    }
-                    SettingsMacRow(title: "Repository URL", description: "Used for project integration. Detected from origin when empty.") {
-                        Text(workspace.repoUrl ?? "—")
-                            .font(.orbitInlineCode)
-                            .foregroundStyle(OrbitTokens.Palette.text2)
-                            .lineLimit(1)
-                            .frame(width: 260, alignment: .leading)
-                            .textSelection(.enabled)
-                    }
+                    .padding(.vertical, 14)
                 }
             }
-            SettingsMacSection(title: "Sessions") {
-                SettingsMacCard {
-                    WorktreeIsolationSwitch(workspace: workspace)
-                        .toggleStyle(.switch)
-                        .tint(OrbitTokens.Palette.brand)
-                        .padding(.vertical, 12)
-                    SettingsMacRow(title: "Model",
-                                   description: "Model \(workspace.lastModel ?? "—") on this runner. Pick a different one from the session composer.") {
-                        EmptyView()
+        }
+    }
+
+    private func landingChoice(_ name: String, badge: String?, body: String, mode: String, _ workspace: Agent,
+                               _ landing: WorkspaceLandingView) -> some View {
+        let selected = landing.mode == mode
+        let unavailable = mode == "PUSH_AS_ME" && !landing.pushAsMe.available
+        return Button { chooseLanding(mode, workspace) } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(name).font(.orbitListTitle.weight(.medium)).foregroundStyle(OrbitTokens.Palette.text1)
+                        if let badge {
+                            Text(badge).font(.orbitBadge)
+                                .foregroundStyle(OrbitTokens.Palette.brand)
+                                .padding(.horizontal, 6).padding(.vertical, 1)
+                                .background(OrbitTokens.Palette.brandTint, in: Capsule())
+                        }
+                    }
+                    Text(body).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if mode == "PUSH_AS_ME", landing.pushAsMe.reason == "GITHUB_NOT_CONNECTED" {
+                        Text(WorkspaceLandingCopy.notConnected).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
                     }
                 }
+                Spacer(minLength: 0)
             }
-            SettingsMacSection(title: "Agent environment") {
-                SettingsMacCard {
-                    SettingsMacRow(title: "Environment variables", description: env.isEmpty ? "None" : env.joined(separator: ", "),
-                                   first: true) {
-                        Button("Edit") { editing = true }.buttonStyle(MacWebButtonStyle())
+            .padding(12)
+            .background(selected ? OrbitTokens.Palette.brandTint : Color.clear,
+                        in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+                .strokeBorder(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.border, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(landingSaving || unavailable)
+        .opacity(unavailable ? 0.55 : 1)
+        .accessibilityIdentifier("landing-choice-\(mode)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func landingNotice(_ text: String) -> some View {
+        Text(text)
+            .font(.orbitNote)
+            .foregroundStyle(ProjectPalette.warningInk)
+            .fixedSize(horizontal: false, vertical: true)
+            .orbitAmberNotice()
+    }
+
+    private func chooseLanding(_ mode: String, _ workspace: Agent) {
+        guard detail?.landing?.mode != mode else { return }
+        landingSaving = true
+        landingError = nil
+        Task {
+            if let why = await model.setLandingMode(mode, inWorkspace: workspace.id) { landingError = why }
+            else { detail = await model.workspaceDetail(workspace.id) }
+            landingSaving = false
+        }
+    }
+
+    private func sessions(_ workspace: Agent, _ agents: AgentsModel, machine: Runner?) -> some View {
+        let claudeInstalled = machine?.engines?.contains { $0.engine == "claude" && $0.installed == true } ?? false
+        let env = workspace.env ?? [:]
+        let compact = SessionSettingsPanel.compactValue(env)
+        return SettingsMacSection(title: "Sessions") {
+            SettingsMacCard {
+                WorktreeIsolationSwitch(workspace: workspace)
+                    .toggleStyle(.switch)
+                    .tint(OrbitTokens.Palette.brand)
+                    .padding(.vertical, 12)
+                SettingsMacRow(title: "Model",
+                               description: "Model \(workspace.lastModel ?? "—") on this runner. Pick a different one from the session composer.") {
+                    EmptyView()
+                }
+                if claudeInstalled {
+                    // The web's AutoCompactSelect: its label over a full-width Select, the hint under it.
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Compact Claude Code sessions at")
+                            .font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+                        MacWebSelect(label: "Compact Claude Code sessions at",
+                                     options: SessionSettingsPanel.compactOptions(current: compact).map { MacWebSelect<String>.Option(value: $0.value, label: $0.label) },
+                                     selection: Binding(get: { compact }, set: { size in
+                                         guard size != compact else { return }
+                                         Task { await agents.save(workspace.id, UpdateAgentRequest(env: SessionSettingsPanel.env(env, compactAt: size))) }
+                                     }))
+                        Text("Claude Code summarizes a conversation when it gets close to this size. A smaller size spends less quota on long sessions, but they can lose detail. Applies from the next time a session starts.")
+                            .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    SettingsMacRow(title: "Instructions",
-                                   description: instructions.isEmpty
-                                       ? "Added to every run's runtime instructions · none yet"
-                                       : "Added to every run's runtime instructions · \(instructions.count) characters") {
-                        Button("Edit") { editing = true }.buttonStyle(MacWebButtonStyle())
-                    }
-                    SettingsMacRow(title: "Agent tools", description: AgentToolsCopy.workspaceRow) {
-                        Button("View") { viewingTools = true }.buttonStyle(MacWebButtonStyle())
-                    }
+                    .padding(.vertical, 12)
+                    .overlay(alignment: .top) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
                 }
             }
-            SettingsMacSection(title: "Danger zone") {
-                SettingsMacCard {
-                    SettingsMacRow(title: "Disable workspace",
-                                   description: "Park it: no new sessions start here until you turn it back on.", first: true) {
-                        SettingsMacSwitch(label: "Disable workspace", isOn: Binding(
-                            get: { workspace.enabled == false },
-                            set: { off in Task { await agents.save(workspace.id, UpdateAgentRequest(enabled: !off)) } }))
-                    }
-                    SettingsMacRow(title: "Delete workspace",
-                                   description: "Leaves your list; its sessions and tasks are kept and stay linked to it.") {
-                        Button("Delete") { confirmingDelete = true }.buttonStyle(MacWebButtonStyle(kind: .danger))
-                    }
+        }
+    }
+
+    private func environment(_ workspace: Agent) -> some View {
+        let env = (workspace.env ?? [:]).keys.sorted()
+        let instructions = (workspace.appendSystemPrompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return SettingsMacSection(title: "Agent environment") {
+            SettingsMacCard {
+                SettingsMacRow(title: "Environment variables", description: env.isEmpty ? "None" : env.joined(separator: ", "),
+                               first: true) {
+                    Button("Edit") { editing = true }.buttonStyle(MacWebButtonStyle())
+                }
+                SettingsMacRow(title: "Instructions",
+                               description: instructions.isEmpty
+                                   ? "Added to every run's runtime instructions · none yet"
+                                   : "Added to every run's runtime instructions · \(instructions.count) characters") {
+                    Button("Edit") { editing = true }.buttonStyle(MacWebButtonStyle())
+                }
+                SettingsMacRow(title: "Agent tools", description: AgentToolsCopy.workspaceRow) {
+                    Button("View") { viewingTools = true }.buttonStyle(MacWebButtonStyle())
+                }
+                SettingsMacRow(title: "Always allowed", description: Self.alwaysAllowedLine(rules?.count ?? 0)) {
+                    Button("Manage") { managingRules = true }.buttonStyle(MacWebButtonStyle())
+                }
+            }
+        }
+    }
+
+    private func danger(_ workspace: Agent, _ agents: AgentsModel) -> some View {
+        SettingsMacSection(title: "Danger zone") {
+            SettingsMacCard {
+                SettingsMacRow(title: "Disable workspace",
+                               description: "Park it: no new sessions start here until you turn it back on.", first: true) {
+                    SettingsMacSwitch(label: "Disable workspace", isOn: Binding(
+                        get: { workspace.enabled == false },
+                        set: { off in Task { await agents.save(workspace.id, UpdateAgentRequest(enabled: !off)) } }))
+                }
+                SettingsMacRow(title: "Delete workspace",
+                               description: "Leaves your list; its sessions and tasks are kept and stay linked to it.") {
+                    Button("Delete") { confirmingDelete = true }.buttonStyle(MacWebButtonStyle(kind: .danger))
                 }
             }
         }
@@ -1166,6 +1438,16 @@ struct SettingsMacWorkspacePage: View {
         seededFor = workspace.id
         name = workspace.name
         workDir = workspace.workDir ?? ""
+        repoUrl = workspace.repoUrl ?? ""
+    }
+
+    private func readDetail(_ agents: AgentsModel) async {
+        detail = nil
+        rules = nil
+        async let read = model.workspaceDetail(workspaceID)
+        async let answers = agents.permissionRules(workspaceID)
+        detail = await read
+        rules = await answers
     }
 
     /// Writes the field when it differs from what the workspace has.
@@ -1174,10 +1456,151 @@ struct SettingsMacWorkspacePage: View {
         Task { await agents.save(workspace.id, req) }
     }
 
-    /// The line under the page's title, as the web's headline: "On mac-studio".
-    static func headline(_ workspace: Agent, runners: [Runner]) -> String {
+    /// The line under the page's title, as the web's headline: "On mac-studio · 3 sessions · last used 4m ago". The count
+    /// is the workspace's own read's; the last use is the list's when that read has not come back.
+    static func headline(_ workspace: Agent, detail: Agent?, runners: [Runner], now: Date = Date()) -> String {
         let machine = workspace.runnerId.flatMap { id in runners.first { $0.id == id } }
-        return machine.map { "On \(RunnerPageFormat.displayName($0))" } ?? "On no machine"
+        let count = detail?.sessionCount
+        let lastActive = detail?.lastActiveAt ?? workspace.lastActiveAt
+        return [
+            machine.map { "On \(RunnerPageFormat.displayName($0))" } ?? "On no machine",
+            count.map { $0 == 1 ? "1 session" : "\($0) sessions" },
+            lastActive.flatMap { iso in RelativeTime.parse(iso).map { "last used \(ago($0, now: now))" } },
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The web's `ago` (lib/runnerEngines.ts): just now, then minutes, hours and days.
+    static func ago(_ date: Date, now: Date) -> String {
+        let diff = now.timeIntervalSince(date)
+        if diff < 60 { return "just now" }
+        if diff < 3600 { return "\(Int(diff / 60))m ago" }
+        if diff < 86_400 { return "\(Int(diff / 3600))h ago" }
+        return "\(Int(diff / 86_400))d ago"
+    }
+
+    static func alwaysAllowedLine(_ count: Int) -> String {
+        count == 0 ? "Nothing yet" : "\(count) \(count == 1 ? "tool" : "tools") you said “don’t ask again” for"
+    }
+}
+
+/// The workspace page's SubAgents group (web `SubagentSettings`): a small-caps head over four rows — SubAgents,
+/// Workflows (which follows SubAgents), Providers (the account's block list) and Running at once — each written as it
+/// changes, as the web's page saves them.
+private struct SettingsMacSubagentsGroup: View {
+    @Environment(AppModel.self) private var app
+    let workspace: Agent
+    let agents: AgentsModel
+    @State private var editingProviders = false
+
+    var body: some View {
+        let enabled = workspace.subagentsEnabled ?? true
+        let blocked = app.user?.preferences?.subagentBlockedProviders ?? []
+        VStack(alignment: .leading, spacing: 0) {
+            Text(SubagentSettings.groupTitle.uppercased())
+                .font(.orbitSectionLabel)
+                .kerning(0.6)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .padding(.bottom, 8)
+            SettingsMacRow(title: SubagentSettings.enabledTitle, description: SubagentSettings.enabledDetail) {
+                SettingsMacSwitch(label: SubagentSettings.enabledTitle, isOn: Binding(
+                    get: { enabled }, set: { save(UpdateAgentRequest(subagentsEnabled: $0)) }))
+            }
+            SettingsMacRow(title: SubagentSettings.workflowsTitle, description: SubagentSettings.workflowsDetail) {
+                SettingsMacSwitch(label: SubagentSettings.workflowsTitle, isOn: Binding(
+                    get: { SubagentSettings.workflowsOn(subagentsEnabled: enabled, workflowsEnabled: workspace.workflowsEnabled ?? true) },
+                    set: { save(UpdateAgentRequest(workflowsEnabled: $0)) }))
+                    .disabled(!enabled)
+            }
+            SettingsMacRow(title: SubagentSettings.providers, description: SubagentSettings.providersDetail) {
+                Button(agents.subagentTiers.map { SubagentSettings.providersButton($0.providers, blocked: blocked) }
+                       ?? SubagentSettings.edit) { editingProviders = true }
+                    .buttonStyle(MacWebButtonStyle())
+                    .disabled(agents.subagentTiers == nil)
+                    .sheet(isPresented: $editingProviders) { SubagentProvidersSheet(agents: agents) }
+            }
+            SettingsMacRow(title: SubagentSettings.runningAtOnce, description: SubagentSettings.runningAtOnceDetail) {
+                Stepper(value: Binding(get: { SubagentSettings.maxRunning(workspace.subagentsMaxRunning) },
+                                       set: { save(UpdateAgentRequest(subagentsMaxRunning: $0)) }),
+                        in: SubagentSettings.maxRunningRange) {
+                    Text("\(SubagentSettings.maxRunning(workspace.subagentsMaxRunning))")
+                        .font(.orbitListTitle).monospacedDigit()
+                        .frame(width: 32, alignment: .trailing)
+                }
+                .fixedSize()
+                .accessibilityLabel(SubagentSettings.runningAtOnce)
+            }
+        }
+        .task { if agents.subagentTiers == nil { await agents.loadSubagentTiers() } }
+    }
+
+    private func save(_ req: UpdateAgentRequest) {
+        Task { await agents.save(workspace.id, req) }
+    }
+}
+
+/// Always allowed (web `WorkspacePermissionRules`, in its drawer): each call this workspace's sessions no longer ask
+/// about, with a button that has them ask again.
+private struct SettingsMacAlwaysAllowedSheet: View {
+    let workspaceID: String
+    let agents: AgentsModel
+    @Binding var rules: [WorkspacePermissionRule]?
+    @Environment(\.dismiss) private var dismiss
+    @State private var revoking: String?
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Always allowed").font(.orbitCardTitle).foregroundStyle(OrbitTokens.Palette.text1)
+            if let rules {
+                if rules.isEmpty {
+                    note("Nothing yet. Answering an approval with “always allow” records it here, and this workspace's sessions stop asking about that call.")
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(rules) { rule in
+                            HStack(spacing: 8) {
+                                Text(rule.ruleContent.isEmpty ? rule.toolName : "\(rule.toolName)(\(rule.ruleContent))")
+                                    .font(.orbitInlineCode)
+                                    .foregroundStyle(OrbitTokens.Palette.text1)
+                                    .lineLimit(2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Button { Task { await revoke(rule) } } label: { Image(systemName: "trash") }
+                                    .buttonStyle(MacWebButtonStyle(kind: .text, small: true))
+                                    .disabled(revoking == rule.id)
+                                    .help("Ask about this again")
+                                    .accessibilityLabel("Ask about this again")
+                            }
+                            .padding(.vertical, 8)
+                            .overlay(alignment: .top) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
+                        }
+                    }
+                    note("Handed to Claude when a session starts, and checked by Orbit when Codex or Kimi asks. A command skips the prompt only when every part of it is covered.")
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+            if let failure {
+                Text("Couldn't revoke the permission rule: \(failure)")
+                    .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.errorSolid)
+            }
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }.buttonStyle(MacWebButtonStyle()).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+        .task { if rules == nil { rules = await agents.permissionRules(workspaceID) } }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func revoke(_ rule: WorkspacePermissionRule) async {
+        revoking = rule.id
+        failure = await agents.removePermissionRule(workspaceID, ruleID: rule.id)
+        if failure == nil { rules = await agents.permissionRules(workspaceID) ?? rules?.filter { $0.id != rule.id } }
+        revoking = nil
     }
 }
 #endif
