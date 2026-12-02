@@ -558,6 +558,8 @@ export const SCHEDULE_CONDITION_COPY = {
   diagnosticsKeep: 'Keep the approved commands',
   diagnosticsNote: 'Runs its condition starts may run each of these, exactly as written, with nobody asked. Read them before you allow them.',
   diagnosticsNone: 'No diagnostic commands',
+  /** A condition run's record, when its door refused commands (§7): one line, the commands verbatim. */
+  refused: 'Refused: {commands}',
   /** The decline button of a card for a new probe command. */
   keep: 'Keep the approved command',
   /** Under a card for a new probe command: changing the command is changing what was approved (board ⑥). */
@@ -2183,6 +2185,12 @@ export function scheduleRunStripText(
     started: run.startedAt ? localParts(new Date(run.startedAt), timezone).time : '—',
     access: C.access[accessLevel].label,
   });
+}
+
+/** "Refused: ceph osd purge; rm -rf /tmp/x" for a run that asked to run commands its door refused; null for none. */
+export function scheduleRefusedText(run: Pick<ScheduleRunView, 'refusedCommands'>): string | null {
+  const commands = run.refusedCommands ?? [];
+  return commands.length > 0 ? scheduleFill(CC.refused, { commands: commands.join('; ') }) : null;
 }
 
 /** "run of Nov 13". */

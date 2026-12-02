@@ -10,6 +10,9 @@ import {
   COMMAND_WIDEN_CARD,
   CONDITIONS,
   CONDITION_NOW,
+  DIAGNOSTICS_CREATE_CARD,
+  DIAGNOSTICS_WIDEN_CARD,
+  REFUSED_RUN,
   IDS,
   MON_CANT_READ_ITEM,
   OSD_STILL_WAITING_ITEM,
@@ -220,6 +223,26 @@ describe('the cards (board ② ③) and the widen card for a changed command', (
     expect(text(host.querySelector('[data-fact="now"] code'))).toBe('ceph df -f json | jq .stats.total_used_raw_ratio');
     expect(text(host.querySelector('[data-fact="asked"] code'))).toBe("ceph df -f json | jq '.stats.total_used_raw_ratio * 100'");
     expect([...host.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Keep the approved command', 'Allow']);
+  });
+
+  it('draws the diagnostic commands on their own line under the probe command, and nothing when there are none', async () => {
+    await mount(<ScheduleCardView card={DIAGNOSTICS_CREATE_CARD as never} />);
+    const when = host.querySelector<HTMLElement>('[data-fact="when"]')!;
+    const line = when.querySelector<HTMLElement>('[data-when-diagnostics]')!;
+    expect(line.previousElementSibling!.getAttribute('data-when-command')).toBe('');
+    expect(text(line)).toBe('Its runs may runceph -sceph osd df');
+    expect([...line.querySelectorAll('code')].map(text)).toEqual(['ceph -s', 'ceph osd df']);
+    await mount(<ScheduleCardView card={WHEN_CREATE_CARD as never} />);
+    expect(host.querySelector('[data-when-diagnostics]')).toBeNull();
+  });
+
+  it('draws the diagnostic-commands widen card with its title, both sides and Keep the approved commands', async () => {
+    await mount(<ScheduleCardView card={DIAGNOSTICS_WIDEN_CARD as never} />);
+    expect(text(host.querySelector('.sched-card-head'))).toBe('Let Ceph capacity guard run new diagnostic commands?');
+    expect(text(host.querySelector('[data-fact="now"]'))).toBe('No diagnostic commands');
+    expect(text(host.querySelector('[data-fact="asked"]'))).toBe('ceph -s; ceph osd df');
+    expect(text(host.querySelector('.sched-card-note'))).toContain('exactly as written');
+    expect([...host.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Keep the approved commands', 'Allow']);
   });
 
   it("draws the task create card's Starts when, Today and If never", async () => {
