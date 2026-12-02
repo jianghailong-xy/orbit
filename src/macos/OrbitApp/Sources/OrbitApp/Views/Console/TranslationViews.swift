@@ -121,6 +121,9 @@ struct TranslationFootView: View {
 /// code and tables — the rows say the tasks as they are now, in no language of their own.
 struct InterleavedReplyView: View {
     let pairs: [BilingualPairs.Pair]
+    /// "Translated · Hide original", at the end of the last pair's original
+    /// (docs/mocks/translation-bilingual-hover); on a line of its own when that pair has none.
+    var tail: MarkdownTail? = nil
 
     /// Cards are drawn only where the app's card store is; elsewhere a reference stays its link.
     @Environment(AppModel.self) private var app: AppModel?
@@ -131,54 +134,64 @@ struct InterleavedReplyView: View {
             return OrbitLinkPlacement.loneTaskReference(pair.text)
         }
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(runs.enumerated()), id: \.offset) { _, run in
+            ForEach(Array(runs.enumerated()), id: \.offset) { i, run in
                 switch run {
                 case .tasks(let refs):
                     OrbitLinkTaskListView(refs: refs)
                         .task(id: refs.map(\.target.key)) { app?.linkCards?.note(refs) }
                 case .item(let pair):
-                    pairView(pair)
+                    pairView(pair, last: i == runs.count - 1)
                         .padding(.leading, CGFloat(pair.depth) * 16)
                         .padding(.top, pair.kind == .heading ? 4 : 0)
                 }
+            }
+            // The reply ends in a task list, or in a pair with no original (code, a table).
+            if let tail, !Self.endsInOriginal(runs) {
+                tail.text.frame(maxWidth: .infinity, alignment: .leading).tailTint(tail)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("translation.interleaved")
     }
 
-    @ViewBuilder private func pairView(_ pair: BilingualPairs.Pair) -> some View {
+    private static func endsInOriginal(_ runs: [OrbitTaskRun<BilingualPairs.Pair>]) -> Bool {
+        if case .item(let pair)? = runs.last { return pair.original != nil }
+        return false
+    }
+
+    @ViewBuilder private func pairView(_ pair: BilingualPairs.Pair, last: Bool) -> some View {
         switch pair.kind {
         case .item where app?.linkCards != nil && OrbitLinkPlacement.loneTaskReference(pair.text) != nil:
             // An item that is only a task card: the card, with no bullet floating beside it.
-            words(pair)
+            words(pair, last: last)
         case .item:
             // The marker drawn here, as MarkdownView draws a list's, so the original can sit under
             // the item's words rather than under its bullet.
             HStack(alignment: .top, spacing: 6) {
                 Text(pair.number.map { "\($0)." } ?? "•").monospacedDigit().foregroundStyle(.secondary)
-                words(pair)
+                words(pair, last: last)
             }
         case .quote:
             HStack(spacing: 8) {
                 RoundedRectangle(cornerRadius: 1.5).fill(Color.secondary.opacity(0.4)).frame(width: 3)
-                words(pair)
+                words(pair, last: last)
             }
         default:
-            words(pair)
+            words(pair, last: last)
         }
     }
 
-    private func words(_ pair: BilingualPairs.Pair) -> some View {
+    private func words(_ pair: BilingualPairs.Pair, last: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             MarkdownView(source: pair.text)
             if let original = pair.original {
-                Text(BilingualEnglishView.inline(original))
+                (Text(BilingualEnglishView.inline(original)) + (last ? tail?.text ?? Text("") : Text("")))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
+                    .tailTint(last ? tail : nil)
                     .accessibilityIdentifier("translation.original")
             }
         }
@@ -196,6 +209,10 @@ struct BilingualEnglishView: View {
     var agentLanguage: TranslationLanguage = .agentDefault
     var collapsible = false
     var alignment: HorizontalAlignment = .leading
+    /// A reply's "Translated · Hide original", at the end of the English's last line
+    /// (docs/mocks/translation-bilingual-hover); after "Show English · N lines" while that line is out
+    /// of sight.
+    var tail: MarkdownTail? = nil
     @State private var open = false
 
     var body: some View {
@@ -203,7 +220,7 @@ struct BilingualEnglishView: View {
         let collapsed = collapsible && !open && lines > BilingualEnglish.collapseLines
         VStack(alignment: alignment, spacing: 6) {
             DashedDivider()
-            Text(Self.inline(english))
+            (Text(Self.inline(english)) + (collapsed ? Text("") : tail?.text ?? Text("")))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .lineLimit(collapsed ? 2 : nil)
@@ -217,15 +234,19 @@ struct BilingualEnglishView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
+                .tailTint(collapsed ? nil : tail)
                 .accessibilityIdentifier("translation.english")
             if collapsed {
-                Button { open = true } label: {
-                    Text(TranslationCopy.showEnglishLabel(lines: lines, agentLanguage)).underline()
+                HStack(spacing: 0) {
+                    Button { open = true } label: {
+                        Text(TranslationCopy.showEnglishLabel(lines: lines, agentLanguage)).underline()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.orbitMeta)
+                    .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+                    tail?.text.tailTint(tail)
                 }
-                .buttonStyle(.plain)
-                .font(.orbitMeta)
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
             }
         }
     }

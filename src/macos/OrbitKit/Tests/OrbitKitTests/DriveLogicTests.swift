@@ -181,6 +181,12 @@ final class DriveLogicTests: XCTestCase {
         let png = DriveEntry(id: "1", parentId: "r", kind: "FILE", name: "a.png", sizeBytes: 1_200_000)
         XCTAssertEqual(DriveLogic.kindLine(png), "PNG · 1.2 MB")
         XCTAssertEqual(DriveLogic.systemImage(png), "photo")
+        XCTAssertTrue(DriveLogic.thumbnailed(png))
+        XCTAssertFalse(DriveLogic.thumbnailed(png, size: 7 * 1024 * 1024))
+        XCTAssertFalse(DriveLogic.thumbnailed(DriveEntry(id: "3", parentId: "r", kind: "FILE", name: "b.jpg",
+                                                         sizeBytes: 6 * 1024 * 1024 + 1)))
+        XCTAssertFalse(DriveLogic.thumbnailed(DriveEntry(id: "4", parentId: "r", kind: "FILE", name: "c.pdf", sizeBytes: 10)))
+        XCTAssertFalse(DriveLogic.thumbnailed(DriveEntry(id: "5", parentId: "r", kind: "FOLDER", name: "d.png")))
         XCTAssertEqual(DriveLogic.systemImage(DriveEntry(id: "2", parentId: "r", kind: "FOLDER", name: "x")), "folder.fill")
         XCTAssertEqual(DriveLogic.earlierVersions(0), "None")
         XCTAssertEqual(DriveLogic.earlierVersions(2), "2 versions in Trash")

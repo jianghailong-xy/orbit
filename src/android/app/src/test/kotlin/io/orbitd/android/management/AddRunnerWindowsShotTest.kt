@@ -45,7 +45,7 @@ class AddRunnerWindowsShotTest {
         val session = fixture.session()
         runBlocking { fixture.signIn(session) }
         val api = ManagementApi(session, (session.state.value as AuthState.SignedIn).handle)
-        compose.setContent { AddRunnerDialog(api, {}, {}) }
+        compose.setContent { AddRunnerDialog(api, {}) {} }
         compose.waitUntil(60_000) { compose.onAllNodesWithText("Windows").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Windows").performClick()
         compose.waitUntil(60_000) { compose.onAllNodesWithTag("windows-note").fetchSemanticsNodes().isNotEmpty() }

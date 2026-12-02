@@ -14,6 +14,7 @@ import {
   FolderAddOutlined,
   FolderOutlined,
   CloseOutlined,
+  ExpandAltOutlined,
   Html5Outlined,
   LinkOutlined,
   RightOutlined,
@@ -30,6 +31,7 @@ import { DrivePendingActions, pendingStatus } from '../components/drive/DrivePen
 import { DriveSettingsMenu } from '../components/drive/DriveSettingsMenu';
 import { DriveTrash } from '../components/drive/DriveTrash';
 import { Button } from '../components/ui/Button';
+import { ImagePreview } from '../components/ui/ImagePreview';
 import { Input } from '../components/ui/Input';
 import { Menu, type MenuItem } from '../components/ui/Menu';
 import {
@@ -255,12 +257,156 @@ function useFileUrl(file: DriveEntry, type: string): string | null | 'failed' {
   return failed ? 'failed' : url;
 }
 
-/** A picture drawn from its bytes. */
-function PicturePreview({ file }: { file: DriveEntry }) {
+/** Where a press opened the viewer from, for its opening zoom: the centre of what was pressed, or the middle. */
+type ViewerOrigin = { x: number; y: number } | null;
+
+/**
+ * A picture drawn from its bytes. It is a way into the viewer (board drive-image-preview 01 ③): a press opens it there,
+ * and its pixel size, once decoded, goes to `onSize` for the pane's size line.
+ */
+function PicturePreview({
+  file,
+  onOpen,
+  onSize,
+}: {
+  file: DriveEntry;
+  onOpen: (origin: ViewerOrigin) => void;
+  onSize: (size: { width: number; height: number }) => void;
+}) {
   const url = useFileUrl(file, pictureType(file.name)!);
   if (url === 'failed') return <div className="files-preview-none">Couldn't load the preview.</div>;
   if (!url) return <div className="files-preview-loading">Loading preview…</div>;
-  return <img className="files-preview-picture" src={url} alt={file.name} />;
+  return (
+    <button
+      type="button"
+      className="files-preview-open"
+      aria-label={`Open ${file.name}`}
+      onClick={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        onOpen({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+      }}
+    >
+      <img
+        className="files-preview-picture"
+        src={url}
+        alt={file.name}
+        onLoad={(event) => {
+          const img = event.currentTarget;
+          if (img.naturalWidth) onSize({ width: img.naturalWidth, height: img.naturalHeight });
+        }}
+      />
+      <span className="files-preview-open-chip" aria-hidden="true">
+        <ExpandAltOutlined /> Open
+      </span>
+    </button>
+  );
+}
+
+/** Which bytes a picture is: a new version or a rewrite reads it again. */
+const pictureKey = (file: DriveEntry) => `${file.id}:${file.currentVersionId}:${file.seq}`;
+
+/** A picture the viewer can show: one the pane would draw. */
+const isViewable = (entry: DriveEntry) => entry.kind === 'FILE' && pictureType(entry.name) != null;
+
+/**
+ * URLs for the viewer's pictures, read as each is shown and one either side ahead of it, so paging does not stop on an
+ * empty frame; those that could not be read are in `failed`. All are let go when the viewer closes.
+ */
+function usePictureUrls(pictures: readonly DriveEntry[], current: number) {
+  const [read, setRead] = useState<{ urls: ReadonlyMap<string, string>; failed: ReadonlySet<string> }>({
+    urls: new Map(),
+    failed: new Set(),
+  });
+  const asked = useRef(new Set<string>());
+  const made = useRef<string[]>([]);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      for (const url of made.current) if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+    };
+  }, []);
+  useEffect(() => {
+    for (const file of pictures.slice(Math.max(0, current - 1), current + 2)) {
+      const key = pictureKey(file);
+      if (asked.current.has(key) || file.sizeBytes > PICTURE_PREVIEW_BYTES) continue;
+      asked.current.add(key);
+      void driveBlob('entries', file.id)
+        .then((blob) => userFileUrl(new Blob([blob], { type: pictureType(file.name)! })))
+        .then(
+          (url) => {
+            made.current.push(url);
+            if (!alive.current) {
+              if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+              return;
+            }
+            setRead((was) => ({ ...was, urls: new Map(was.urls).set(key, url) }));
+          },
+          () => alive.current && setRead((was) => ({ ...was, failed: new Set(was.failed).add(key) })),
+        );
+    }
+  }, [pictures, current]);
+  return read;
+}
+
+/**
+ * The full-window viewer (board drive-image-preview 01 ③): the transcript's picture viewer, paging the folder's
+ * pictures in the list's order, with the pane's facts as its caption and Download and Share link… in its pill.
+ */
+function DriveViewer({
+  pictures,
+  file,
+  origin,
+  onView,
+  onClose,
+  onShare,
+}: {
+  pictures: readonly DriveEntry[];
+  file: DriveEntry;
+  origin: ViewerOrigin;
+  onView: (file: DriveEntry) => void;
+  onClose: () => void;
+  onShare: () => void;
+}) {
+  const toast = useToast();
+  const current = pictures.indexOf(file);
+  const { urls, failed } = usePictureUrls(pictures, current);
+  const tooLarge = file.sizeBytes > PICTURE_PREVIEW_BYTES;
+  return (
+    <ImagePreview
+      group
+      open
+      whole
+      items={pictures.map((each) => ({ src: urls.get(pictureKey(each)), alt: each.name }))}
+      current={current}
+      onCurrentChange={(index) => onView(pictures[index]!)}
+      onClose={onClose}
+      origin={origin}
+      caption={
+        <div className="files-viewer-caption">
+          <div className="files-viewer-name">{file.name}</div>
+          <div>
+            {formatSize(file.sizeBytes)} · <DriveWriterName writer={file.lastWriter} /> · {formatWhen(file.lastWriter.at)}
+          </div>
+          {tooLarge ? (
+            <div>Too large to preview ({formatSize(file.sizeBytes)}). Download it to open.</div>
+          ) : failed.has(pictureKey(file)) ? (
+            <div>Couldn't load the picture.</div>
+          ) : null}
+        </div>
+      }
+      actions={[
+        {
+          key: 'download',
+          label: 'Download',
+          icon: <DownloadOutlined aria-hidden />,
+          onClick: () => void download(toast, file.id, file.name),
+        },
+        { key: 'share', label: 'Share link…', icon: <LinkOutlined aria-hidden />, onClick: onShare },
+      ]}
+    />
+  );
 }
 
 /** A PDF in the browser's own viewer, in a frame of the pane (nginx.conf's frame-src admits the blob: URL). */
@@ -330,8 +476,18 @@ function MarkdownPreview({ file }: { file: DriveEntry }) {
   );
 }
 
-function Preview({ file }: { file: DriveEntry }) {
-  if (pictureType(file.name) && file.sizeBytes <= PICTURE_PREVIEW_BYTES) return <PicturePreview file={file} />;
+function Preview({
+  file,
+  onOpenPicture,
+  onPictureSize,
+}: {
+  file: DriveEntry;
+  onOpenPicture: (origin: ViewerOrigin) => void;
+  onPictureSize: (size: { width: number; height: number }) => void;
+}) {
+  if (pictureType(file.name) && file.sizeBytes <= PICTURE_PREVIEW_BYTES) {
+    return <PicturePreview file={file} onOpen={onOpenPicture} onSize={onPictureSize} />;
+  }
   if (isMarkdown(file.name)) return <MarkdownPreview file={file} />;
   if (isPdf(file.name)) {
     if (file.sizeBytes > PDF_PREVIEW_BYTES) {
@@ -411,6 +567,7 @@ function DetailsPane({
   menu,
   onShare,
   onOpenFolder,
+  onOpenPicture,
   overlay,
   onClose,
 }: {
@@ -419,6 +576,7 @@ function DetailsPane({
   menu: ReactNode;
   onShare: (moveToCurrent: boolean) => void;
   onOpenFolder: (id: string) => void;
+  onOpenPicture: (origin: ViewerOrigin) => void;
   /** Standing over the list's right (the chat is open in a window under 1760) rather than as a column. */
   overlay: boolean;
   onClose: () => void;
@@ -434,6 +592,9 @@ function DetailsPane({
   }, [overlay, onClose]);
   const detail = useQuery(driveEntryQuery(entry.id));
   const isFile = entry.kind === 'FILE';
+  // The picture's pixel size, read off the pane's own picture once it has decoded.
+  const [pixels, setPixels] = useState<{ key: string; width: number; height: number } | null>(null);
+  const shownPixels = isFile && pixels?.key === pictureKey(entry) ? pixels : null;
   return (
     <aside className={`files-pane${overlay ? ' is-over' : ''}`} aria-label={`${entry.name} details`}>
       {overlay && (
@@ -441,9 +602,18 @@ function DetailsPane({
           <CloseOutlined />
         </button>
       )}
-      {isFile && <Preview file={entry} />}
+      {isFile && (
+        <Preview
+          file={entry}
+          onOpenPicture={onOpenPicture}
+          onPictureSize={(size) => setPixels({ key: pictureKey(entry), ...size })}
+        />
+      )}
       <h2 className="files-pane-name">{entry.name}</h2>
-      <div className="files-pane-kind">{isFile ? formatSize(entry.sizeBytes) : 'Folder'}</div>
+      <div className="files-pane-kind">
+        {isFile ? formatSize(entry.sizeBytes) : 'Folder'}
+        {shownPixels && ` · ${shownPixels.width} × ${shownPixels.height}`}
+      </div>
       <dl className="files-pane-facts">
         <dt>Last written</dt>
         <dd>{formatWhen(entry.lastWriter.at)}</dd>
@@ -539,12 +709,17 @@ function DriveBrowser() {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
+  // The picture open in the full-window viewer, and where the press that opened it was.
+  const [viewing, setViewing] = useState<{ id: string; origin: ViewerOrigin } | null>(null);
   const [search, setSearch] = useState('');
   const [dropOver, setDropOver] = useState(false);
   // The rows picked with ⌘/Ctrl and Shift (board drive-chat 01 ③), and where a Shift range starts.
   const [picked, setPicked] = useState<readonly string[]>([]);
   const anchor = useRef<string | null>(null);
-  useEffect(() => setPicked([]), [folderId]);
+  useEffect(() => {
+    setPicked([]);
+    setViewing(null);
+  }, [folderId]);
   const changes = useDriveChanges();
   const picker = useRef<HTMLInputElement>(null);
   // Where a row menu puts focus when it closes: the name field after Rename, so the menu's own return to its ⋯ does
@@ -650,6 +825,31 @@ function DriveBrowser() {
   const settled = useSettled(search.trim());
   const found = useQuery({ ...driveSearchQuery(settled), enabled: settled !== '' });
   const selected = entries.find((entry) => entry.id === selectedId) ?? null;
+  // The pictures the viewer pages through: this folder's, in the list's order.
+  const pictures = useMemo(() => (listing.data?.entries ?? []).filter(isViewable), [listing.data]);
+  const viewed = viewing ? pictures.find((entry) => entry.id === viewing.id) ?? null : null;
+  const openViewer = (entry: DriveEntry, origin: ViewerOrigin = null) => {
+    setPicked([entry.id]);
+    select(entry.id);
+    setViewing({ id: entry.id, origin });
+  };
+  // Enter or Space opens the selected picture, as Finder's and Google Drive's do, unless a field, a button, a menu or a
+  // dialog has the key.
+  const selectedPicture = selected && isViewable(selected) && !viewing && !dialog && !renaming ? selected : null;
+  useEffect(() => {
+    if (!selectedPicture) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.isContentEditable) return;
+      if (target?.closest('input, textarea, select, button, a, [role="menu"], [role="menuitem"], [role="dialog"], [role="tree"]')) return;
+      event.preventDefault();
+      setViewing({ id: selectedPicture.id, origin: null });
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [selectedPicture]);
   const linkOf = (entry: DriveEntry) => links.data?.find((link) => link.root.id === entry.id) ?? null;
   const folderName = folder?.parentId ? folder.name : 'Drive';
 
@@ -716,7 +916,7 @@ function DriveBrowser() {
   const rowMenu = (entry: DriveEntry): MenuItem[] => [
     entry.kind === 'FOLDER'
       ? { key: 'open', label: 'Open', onSelect: () => openFolder(entry.id) }
-      : { key: 'open', label: 'Open', onSelect: () => select(entry.id) },
+      : { key: 'open', label: 'Open', onSelect: () => (isViewable(entry) ? openViewer(entry) : select(entry.id)) },
     ...(entry.kind === 'FILE'
       ? [
           { key: 'download', label: 'Download', onSelect: () => void download(toast, entry.id, entry.name) },
@@ -926,7 +1126,10 @@ function DriveBrowser() {
                       className={`files-row${entry.id === selectedId || pickedIds.includes(entry.id) ? ' selected' : ''}${changes.markOf(entry.id) ? ' marked' : ''}`}
                       aria-selected={entry.id === selectedId || pickedIds.includes(entry.id)}
                       onClick={(event) => pressRow(event, entry)}
-                      onDoubleClick={() => entry.kind === 'FOLDER' && openFolder(entry.id)}
+                      onDoubleClick={() => {
+                        if (entry.kind === 'FOLDER') openFolder(entry.id);
+                        else if (isViewable(entry)) openViewer(entry);
+                      }}
                     >
                       <td className="files-col-name">
                         <span className="files-name-cell">
@@ -1002,6 +1205,7 @@ function DriveBrowser() {
               menu={moreButton(selected, 'files-pane-more')}
               onShare={(moveToCurrent) => setDialog({ kind: 'share', entry: selected, moveToCurrent })}
               onOpenFolder={openFolder}
+              onOpenPicture={(origin) => openViewer(selected, origin)}
               overlay={overlay}
               onClose={() => {
                 setPicked([]);
@@ -1010,6 +1214,19 @@ function DriveBrowser() {
             />
           )}
         </div>
+        {viewed && (
+          <DriveViewer
+            pictures={pictures}
+            file={viewed}
+            origin={viewing?.origin ?? null}
+            onView={(entry) => openViewer(entry, viewing?.origin ?? null)}
+            onClose={() => setViewing(null)}
+            onShare={() => {
+              setViewing(null);
+              setDialog({ kind: 'share', entry: viewed, moveToCurrent: false });
+            }}
+          />
+        )}
         {dialog?.kind === 'move' && rootId && (
           <DriveMoveDialog entry={dialog.entry} rootId={rootId} onClose={() => setDialog(null)} />
         )}
