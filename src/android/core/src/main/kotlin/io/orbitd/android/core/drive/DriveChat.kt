@@ -191,7 +191,7 @@ data class DriveChatContext(val folderId: String?, val entryIds: List<String> = 
 
 /** The words of the Drive chat, as the web says them (lib/driveChat.ts, lib/driveChanges.ts). */
 object DriveChatCopy {
-    const val PLACEHOLDER = "Ask about your files, or say how to sort them"
+    const val PLACEHOLDER = "Ask about your files"
     /** A new chat's rows over the box while it is empty; a press fills the box and sends nothing. */
     val EXAMPLES = listOf(
         "Sort these receipts into Receipts 2026 by month",
