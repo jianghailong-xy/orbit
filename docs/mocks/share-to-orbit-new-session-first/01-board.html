@@ -147,6 +147,9 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
 .wpill{height:54px;border-radius:27px;background:#2c2c2e;border:1px solid #3a3a3c;display:flex;align-items:center;gap:6px;padding:0 16px;font-size:15px;color:#fff;flex:none}
 .wpill .k{font-size:11px;color:#8e8e93;display:block;line-height:1.1}
 .big{flex:1;height:54px;border-radius:27px;background:#0a84ff;color:#fff;display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:600}
+.wchips{display:flex;gap:8px;overflow:hidden;border-radius:18px}
+.wc{flex:none;height:38px;padding:0 15px;border-radius:19px;background:#2c2c2e;border:1px solid #3a3a3c;display:flex;align-items:center;font-size:15px;color:#fff}
+.wc.on{background:#0a84ff;border-color:#0a84ff;font-weight:600}
 .go{color:#5a5a5e;font-size:17px;margin-left:auto;flex:none}
 .msg.short{min-height:64px}
 /* system share sheet */
@@ -202,8 +205,8 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
 </section>
 
 <!-- ───────── 2 Redesign ───────── -->
-<section class="b-part">
-<div class="b-h"><b>② Redesign</b> Two entry points from iOS's share sheet. Tap Orbit for a new session; tap a suggested session for an existing one.</div>
+<section class="b-part" style="width:2200px">
+<div class="b-h"><b>② Redesign</b> Workspace first, then New session or one of its sessions. Suggested sessions in iOS's row skip straight to B.</div>
 <div class="b-row">
 
   <!-- S system sheet -->
@@ -235,26 +238,50 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
   <div class="ph">
     <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
     <div class="sheet">
-      <div class="nav"><span class="gl">Cancel</span><span class="t">New session</span><span style="width:86px"></span></div>
+      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span style="width:86px"></span></div>
       <div class="card ring" style="position:relative;padding-bottom:12px"><span class="pin" style="right:-12px;top:-12px">3</span>
         <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
       </div>
-      <div class="lbl">Or add to a session</div>
-      <div class="card ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">4</span>
-        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">orbit-ws01 · you sent 40m ago</div></div><span class="go">›</span></div>
-        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">orbit-ws01 · you sent 2h ago</div></div><span class="go">›</span></div>
-        <div class="row"><span style="color:#0a84ff">⌕ All sessions</span><span class="r"><span class="chev">›</span></span></div>
+      <div class="lbl">Workspace</div>
+      <div class="wchips ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">4</span>
+        <span class="wc on">orbit-ws01</span><span class="wc">orbit-ws03</span><span class="wc">orbit-ws04</span><span class="wc">orbit-ws05</span>
       </div>
-      <div class="lbl">New session starts in</div>
+      <div class="lbl">In orbit-ws01</div>
       <div class="card ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">5</span>
-        <div class="row">Workspace<span class="r">orbit-ws01 <span class="chev">⌃⌄</span></span></div>
-      </div>
-      <div class="bbar">
-        <span class="big">＋ Start session</span>
+        <div class="row"><span class="ic new">＋</span><div class="tx" style="color:#0a84ff;font-weight:600">New session</div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">you sent 40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">you sent 2h ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">active 41m ago</div></div><span class="go">›</span></div>
+        <div class="row"><span style="color:#0a84ff">⌕ All sessions in orbit-ws01</span><span class="r"><span class="chev">›</span></span></div>
       </div>
     </div>
   </div>
-  <div class="b-cap"><strong>A · From the Orbit icon.</strong> The title says what happens: <b>New session</b>. No message box: you write in Orbit's composer. The big button starts the session in one tap. A fallback for the rare existing session sits below, ordered by when you last sent, not by agent activity.</div>
+  <div class="b-cap"><strong>A · From the Orbit icon.</strong> Top to bottom: what you're sharing, <b>which workspace</b>, then <b>what to do there</b>. New session is the first row and goes straight to Orbit. The rows under it are that workspace's recent sessions, and each also goes straight there.</div>
+  </div>
+
+  <!-- C switch workspace -->
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
+    <div class="sheet">
+      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span style="width:86px"></span></div>
+      <div class="card" style="padding-bottom:12px">
+        <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
+      </div>
+      <div class="lbl">Workspace</div>
+      <div class="wchips">
+        <span class="wc">orbit-ws01</span><span class="wc on">orbit-ws03</span><span class="wc">orbit-ws04</span><span class="wc">orbit-ws05</span>
+      </div>
+      <div class="lbl">In orbit-ws03</div>
+      <div class="card">
+        <div class="row"><span class="ic new">＋</span><div class="tx" style="color:#0a84ff;font-weight:600">New session</div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: T1b Suites, memory limit and through…</div><div class="sub">active 1h ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: S7 lab runs on the k3s-in-Docker kit</div><div class="sub">you sent yesterday</div></div><span class="go">›</span></div>
+        <div class="row"><span style="color:#0a84ff">⌕ All sessions in orbit-ws03</span><span class="r"><span class="chev">›</span></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>C · Another workspace.</strong> Tapping a chip only switches the list below. Nothing opens. New session now starts in orbit-ws03, and the rows are orbit-ws03's sessions. A workspace with no sessions shows only New session.</div>
   </div>
 
   <!-- B existing via suggestion -->
@@ -283,32 +310,32 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
   <div class="ph">
     <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
     <div class="sheet">
-      <div class="nav"><span class="gl back">‹ Back</span><span class="t">All sessions</span><span style="width:70px"></span></div>
-      <div class="search">⌕ Search sessions</div>
+      <div class="nav"><span class="gl back">‹ Back</span><span class="t">orbit-ws01</span><span style="width:70px"></span></div>
+      <div class="search">⌕ Search sessions in orbit-ws01</div>
       <div class="lbl" style="margin-top:0">You sent recently</div>
       <div class="card">
-        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">orbit-ws01 · 40m ago</div></div><span class="go">›</span></div>
-        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">orbit-ws01 · 2h ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">2h ago</div></div><span class="go">›</span></div>
       </div>
       <div class="lbl">Other open sessions</div>
       <div class="card">
-        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">orbit-ws01 · active 41m ago</div></div><span class="go">›</span></div>
-        <div class="row"><div class="tx"><div class="tt">Task: Native apps answer the missing git id…</div><div class="sub">orbit-ws01 · active 47m ago</div></div><span class="go">›</span></div>
-        <div class="row"><div class="tx"><div class="tt">Task: T1b Suites, memory limit and through…</div><div class="sub">orbit-ws03 · active 1h ago</div></div><span class="go">›</span></div>
-        <div class="row"><div class="tx"><div class="tt">Judgment: Orbit Cloud sandboxes v1</div><div class="sub">orbit-ws01 · active 1h ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">active 41m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Native apps answer the missing git id…</div><div class="sub">active 47m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: S7: lab runs of gapless deploys that c…</div><div class="sub">active 51m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Judgment: Orbit Cloud sandboxes v1</div><div class="sub">active 1h ago</div></div><span class="go">›</span></div>
       </div>
     </div>
   </div>
-  <div class="b-cap"><strong>D · All sessions.</strong> Search on top. Sessions you sent in come first, then everything else open (that's where agent-run task sessions go). Tapping a row goes straight to Orbit.</div>
+  <div class="b-cap"><strong>D · All sessions in a workspace.</strong> Only that workspace's sessions, with search. Sessions you sent in come first, then everything else open there (agent-run task sessions). Tapping a row goes straight to Orbit.</div>
   </div>
 
 </div>
 <div class="b-notes">
-<span class="b-n">1</span><b>Orbit icon = new session.</b> It's the ChatGPT default, but with a way out (4). The workspace is the one you're using in Orbit.<br>
+<span class="b-n">1</span><b>The Orbit icon</b> opens A: choose a workspace, then start a session there or add to one of its sessions.<br>
 <span class="b-n">2</span><b>Session suggestions in iOS's row.</b> The app donates an <code>INSendMessageIntent</code> (conversation id = session id, name = title) when <i>you</i> send a message in a session, and deletes it when the session ends. The extension declares <code>IntentsSupported</code> and reads <code>extensionContext.intent</code> to open as B. Agent-only sessions are never donated, so they can't crowd the row.<br>
 <span class="b-n">3</span>Only what was shared, as tiles. <b>No message box</b> on any share screen: you type in Orbit's composer, which opens right after with the files attached and model and mode at hand.<br>
-<span class="b-n">4</span>The fallback list is two rows plus All sessions. It's ordered by your last send (the Telegram lesson), and the subtitle says "you sent 40m ago" so the order makes sense.<br>
-<span class="b-n">5</span><b>Workspace</b> is its own row under the session list, labelled "New session starts in". It opens a menu and only changes where Start goes. It defaults to the workspace you're using in Orbit and is hidden with one workspace.<br>
+<span class="b-n">4</span><b>Workspace first.</b> One chip per workspace. The selected one starts as the workspace you're using in Orbit and comes first. Chips scroll sideways if there are many. With one workspace, the chip row is hidden and the list title still names it.<br>
+<span class="b-n">5</span><b>Then the action, in that workspace.</b> New session is the first row (an action, not a selection). Then up to three of the workspace's open sessions, the ones you sent in first (by your last send, the Telegram lesson), then the most recently active. Then "All sessions in …" opens D. Every row goes straight to Orbit.<br>
 <span class="b-n">6</span>The destination is shown as an identity card, like a contact in Messages, so you can see where things are going before you tap.<br>
 <span class="b-n">7</span>A wrong suggestion costs one tap. Every button then does the same hand-off as today: write the inbox entry, open Orbit on the staged composer, and send nothing.
 </div>
@@ -318,10 +345,10 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
 <section class="b-part">
 <div class="b-h"><b>③ Choices and costs</b></div>
 <div class="dec">
-  <div><h5>Recommended: S + A + B + D</h5>
-  New session takes one tap from the Orbit icon. An existing session takes one tap from iOS's row, then one tap in B. That's the same count as Messages, and our sheet has no list in the common case. <span class="rec">Recommended.</span></div>
-  <div><h5>Smaller step: A + D only</h5>
-  Skip suggestions (no Intents work). Existing sessions go through "Or add to a session". Still fixes the default and the order, but reaching an old session takes two or three taps inside our sheet.</div>
+  <div><h5>Recommended: S + A/C + B + D</h5>
+  New session in your current workspace takes one tap in A (two if you switch workspace first). A recent session in that workspace also takes one tap. From iOS's row, a session takes one tap there plus one in B. <span class="rec">Recommended.</span></div>
+  <div><h5>Smaller step: A/C + D only</h5>
+  Skip suggestions (no Intents work). Everything goes through the workspace-first sheet. That's still one tap for a new session or a recent session in your current workspace. The cost is that sessions don't appear in iOS's own share row.</div>
   <div><h5>Risk and cost of suggestions</h5>
   Apple designed conversation suggestions for messaging. Orbit sessions are threads you message, as Slack channels are, so they fit, but App Review could question it. The work is about one donation call where the app sends a message, a delete when a session ends, an Info.plist key, and B.</div>
 </div>
