@@ -394,7 +394,8 @@ class TasksProjectsDeviceTest {
         compose.waitUntil(20_000) { journal().drop(before).any { it.text("path") == "/api/projects/$projectId/start" } && http("/__stats").text("case") == "normal" }
         assertEquals(buildJsonObject {
             put("criteriaDigest", "seal1"); put("line", "PROJECT_BRANCH"); put("projectBranchName", "refs/heads/project/a11"); put("automatic", true)
-            put("maxConcurrentTasks", 2); put("mergeCheckCommand", "true"); put("requestId", JsonNull)
+            put("maxConcurrentTasks", 2); put("mergeCheckCommand", "true"); put("landingCheckCommand", JsonNull)
+            put("landingCheckTimeoutSeconds", JsonNull); put("mergeCheckTimeoutSeconds", 600); put("requestId", JsonNull)
         }, journal().drop(before).last { it.text("path") == "/api/projects/$projectId/start" }.obj("body"))
         awaitGone("project-start-sheet")
     }
