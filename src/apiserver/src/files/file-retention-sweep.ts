@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { ControlPlaneLeader } from '../realtime/control-plane-leader';
 import { messageOf } from './file-store';
 import { FilesService } from './files.service';
@@ -173,12 +174,15 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
-  /** Step 0, a batch at a time. A staging a chunk is arriving for is skipped, and its touch moves it out of reach. */
+  /**
+   * Step 0, a batch at a time. A staging a chunk is arriving for is skipped, and its touch moves it out of reach. Each
+   * batch flags the stored Drive usage of the accounts it removed from (drive/drive-usage-sql.ts).
+   */
   private async removeIdleStagings(now: Date): Promise<number> {
     const before = new Date(now.getTime() - DRIVE_STAGING_IDLE_MS).toISOString();
     let total = 0;
     for (;;) {
-      const removed = await this.prisma.$executeRaw`
+      const rows = await this.prisma.$queryRaw<Array<{ owner_id: string }>>`
         DELETE FROM drive_staging
          WHERE id IN (
            SELECT id FROM drive_staging
@@ -188,7 +192,10 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
             LIMIT ${SWEEP_BATCH}
             FOR UPDATE SKIP LOCKED
          )
-           AND touched_at < ${before}::timestamptz`;
+           AND touched_at < ${before}::timestamptz
+        RETURNING owner_id::text AS owner_id`;
+      const removed = rows.length;
+      await flagDriveUsage(this.prisma, rows.map((row) => row.owner_id));
       total += removed;
       if (removed < SWEEP_BATCH) break;
     }
