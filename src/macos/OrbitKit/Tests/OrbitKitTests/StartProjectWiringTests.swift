@@ -226,6 +226,23 @@ final class StartProjectWiringTests: XCTestCase {
         XCTAssertTrue(start.contains("update { $0.chooseLine(line) }"))
         XCTAssertTrue(start.contains("editorHint(draft.hasMergeCheck ? draft.mergeCheckHint : RunSettings.mergeCheckNoneSays)"),
                       "the merge check's hint follows the delivery chosen, in its editor (`StartSettingsDraft.mergeCheckHint`)")
+        // The merge check's editor holds its budget too (section 5): a client without the field
+        // has a regression, and what is typed rides in the press (`StartProject.body`).
+        XCTAssertTrue(start.contains("Text(RunSettings.mergeCheckTimeout)")
+                      && start.contains("get: { draft.mergeCheckTimeoutSeconds },")
+                      && start.contains("set: { value in update { $0.mergeCheckTimeoutSeconds = value } }), format: .number)")
+                      && start.contains("Text(RunSettings.mergeCheckTimeoutUnit)")
+                      && start.contains("editorHint(RunSettings.mergeCheckTimeoutHint)"),
+                      "Times out after … seconds, in the Merge check editor")
+        // The Automatic sentence under the rows on every Apple platform (section 5), and the
+        // COORDINATOR head over the quote box (section 2, zone B).
+        let howItRuns = try section(start, from: "private func howItRunsSection(editable: Bool) -> some View {",
+                                    to: "private func update(")
+        XCTAssertTrue(howItRuns.contains("Text(StartProject.howItRunsNote(asked: asked, suggestedOff: asked && !request.settings.automatic))"))
+        XCTAssertFalse(howItRuns.contains("#if"), "drawn on iPhone, iPad and Mac alike")
+        let quote = try section(start, from: "private var coordinatorQuote: some View {", to: "ClampedText(text: request.why")
+        XCTAssertTrue(quote.contains("StartSectionHead(title: StartProject.coordinator)\n        VStack("),
+                      "the head first, then the quote box")
         XCTAssertTrue(start.contains("let items = StartProject.comesToYou(automatic: draft.automatic, line: draft.line,"),
                       "what still comes to the owner is listed under the switch, off the same draft")
         XCTAssertTrue(start.contains("private var opensCoordinator: Bool { draft.automatic && !hasCoordinator }"),
@@ -326,6 +343,19 @@ final class StartProjectWiringTests: XCTestCase {
             XCTAssertTrue(try source(path).contains(".task { await store.loadStartCard() }\n        .startReviewSheetSizing()"),
                           "\(path): the project page's start sheets too")
         }
+        // One header (section 6): on a desktop sheet the card's header holds the Close (Esc closes
+        // it) and hides the window toolbar; the project page's sheets keep their own bar only
+        // until the card is drawn, so a drawn card has no second Close.
+        let card = try section(try source(Self.cardPath), from: "struct StartProjectCard: View",
+                               to: "private struct CriteriaChangeCardView: View")
+        XCTAssertTrue(card.contains(".toolbar(inReview ? .hidden : .automatic, for: .windowToolbar)"))
+        XCTAssertTrue(card.contains(".keyboardShortcut(.cancelAction)"))
+        let owner = try section(try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift"),
+                                from: "struct OwnerStartProjectSheet: View {", to: "private var cardDrawn: Bool {")
+        XCTAssertTrue(owner.contains(".toolbar { if !cardDrawn { ApprovalReviewCloseButton { dismiss() } } }"))
+        let requested = try section(try source("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionProjectPage.swift"),
+                                    from: "private struct RequestedStartProjectSheet: View {", to: "private var shownRow:")
+        XCTAssertTrue(requested.contains(".toolbar { if shownRow == nil { ApprovalReviewCloseButton { dismiss() } } }"))
     }
 
     /// The settings line is one view, drawn on the receipt of a start and on the Project started

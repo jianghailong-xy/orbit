@@ -1484,18 +1484,32 @@ private struct RequestedStartProjectSheet: View {
                 .environment(\.dismissApprovalReview, { dismiss() })
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
-                #endif
                 .toolbar { ApprovalReviewCloseButton { dismiss() } }
+                #else
+                // A desktop sheet's one header holds the Close once the card is drawn (Esc closes
+                // it), so the sheet's own bar is only for the wait before (section 6, One header).
+                .toolbar { if shownRow == nil { ApprovalReviewCloseButton { dismiss() } } }
+                #endif
         }
         .task { await store.loadStartCard() }
         .startReviewSheetSizing()
     }
 
+    /// The request the card is drawn for — the one standing now, or the one it was first drawn for —
+    /// once the document and the seal are read; nil while the card is not on screen.
+    private var shownRow: ProjectOpenItemRow? {
+        guard store.document != nil, store.confirmation != nil else { return nil }
+        let live = store.document.flatMap { StartProject.live(openItems: store.openItems, started: $0.started) }
+        guard let row = live ?? held, row.startRequest != nil else { return nil }
+        return row
+    }
+
+    // No Chat about this: the coordinator's conversation, where a reply could be sent, is not under
+    // this sheet (docs/design/start-card-system.md, section 6: asked, opened outside the conversation).
     @ViewBuilder
     private var card: some View {
-        let live = store.document.flatMap { StartProject.live(openItems: store.openItems, started: $0.started) }
-        if let document = store.document, let confirmation = store.confirmation,
-           let row = live ?? held, let request = row.startRequest {
+        if let row = shownRow, let document = store.document, let confirmation = store.confirmation,
+           let request = row.startRequest {
             let draft = edited ?? StartSettingsDraft(request.settings)
             StartProjectCard(
                 projectID: document.id,
