@@ -3712,7 +3712,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // image each apiserver process pins, NULL for a process from an earlier release. Only `apiserver_process` is
       // touched; no trigger, function, preserved relation or DONE fence changes. 1860, 1890 and 1990 were taken
       // on other branches when it was written.
-      '2050_apiserver_process_runner_image'],
+      '2050_apiserver_process_runner_image',
+      // 2083 widens `project_coordinator_wake_event_chk` by `PROJECT_MERGED_INTO_UPSTREAM` and changes nothing else: no
+      // row is written, and no `task`, `session`, ledger table or preserved trigger/function is named, so it is not
+      // another writer of the DONE fence.
+      '2083_project_merged_into_upstream_wake'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -168,6 +168,8 @@ export function coordinatorDeliveryCardOf(
       return named('TASK_RUN_STOPPED', detail.title);
     case 'CRITERION_UNLANDED':
       return counting('CRITERION_UNLANDED', counted(detail.taskCount));
+    case 'PROJECT_MERGED_INTO_UPSTREAM':
+      return counting('MERGED_INTO_MAIN', counted(detail.taskCount));
     case 'PROJECT_ACCEPTANCE_LANDED': {
       const reading = acceptanceLandedReadingOf(content);
       return counting(
