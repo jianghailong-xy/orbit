@@ -516,7 +516,7 @@ EXECUTABLE 判据）——随维护会话在 P11（2026-10-19）删除：维护�
      - owner 消息和 steer；
      - AskUserQuestion 的问答、带理由的 DENIED、ExitPlanMode；
      - 已结算任务的 agent 评论（尾部）；
-     - `tool_call.is_error` 按（工具, 归一化首行）聚成的簇，只保留跨 3 个会话以上的；
+     - `run_event` 里 `tool_result` 的 `isError` 按（工具, 归一化首行）聚成的簇，只保留跨 3 个会话以上的；
      - blocker 的 resolutionNote、merge receipt 的 sha；
      - 污染标记。
      - 原料有 FineWeb 类批量项目时，只收聚合统计。
