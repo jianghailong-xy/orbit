@@ -26,6 +26,7 @@ import (
 //	T16_LAB_CHECKOUT the checkout to seed it with
 //	T16_LAB_ORBIT    the orbit binary of this checkout, which the jobs run as `orbit sandbox exec`
 //	T16_LAB_TEST     the command to run in the sandbox once it is seeded
+//	T16_LAB_TEST_MINUTES  optional: how long that command may run (default 40), for a suite slower under gVisor
 //
 // The job service, its socket, the seed and the jobs are the runner's own code; only the session around them is not.
 func TestSandboxLab(t *testing.T) {
@@ -127,6 +128,10 @@ func TestSandboxLab(t *testing.T) {
 	// The seeded /work: the checkout's branch and HEAD, its uncommitted changes, untracked files and deletions, and
 	// the probe the kit left untracked in the checkout (T16_LAB_PROBE, "<path>=<content>"), read back.
 	want := strings.TrimSpace(sandboxLabGit(t, checkout, "rev-parse", "--abbrev-ref", "HEAD"))
+	if want == "HEAD" {
+		// A detached checkout is seeded on a branch of its own (buildSandboxSeed), as /work needs one.
+		want = "orbit-seed"
+	}
 	wantStatus := sandboxLabSorted(sandboxLabGit(t, checkout, "status", "--porcelain", "--untracked-files=all"))
 	probePath, probeContent, _ := strings.Cut(os.Getenv("T16_LAB_PROBE"), "=")
 	st, out := wait(run(`printf 'pwd=%s\n' "$PWD"; printf 'branch=%s\n' "$(git rev-parse --abbrev-ref HEAD)"; git log -1 --format='commit: %s'; echo '--- status'; git status --porcelain --untracked-files=all | sort; echo '--- probe'; cat -- '`+probePath+`'`), 5*time.Minute)
@@ -144,7 +149,13 @@ func TestSandboxLab(t *testing.T) {
 	}
 
 	// §7.3: the test command, run in the seeded /work.
-	st, out = wait(run(testCommand), 40*time.Minute)
+	minutes := 40
+	if v := strings.TrimSpace(os.Getenv("T16_LAB_TEST_MINUTES")); v != "" {
+		if _, err := fmt.Sscan(v, &minutes); err != nil || minutes < 1 {
+			t.Fatalf("T16_LAB_TEST_MINUTES %q is not a whole number of minutes", v)
+		}
+	}
+	st, out = wait(run(testCommand), time.Duration(minutes)*time.Minute)
 	t.Logf("job %s (%s, exit %s), %q:\n%s", st.JobID, st.Status, sandboxLabExit(st), testCommand, out)
 	if st.ExitCode == nil || *st.ExitCode != 0 {
 		t.Errorf("the test command failed in the sandbox")

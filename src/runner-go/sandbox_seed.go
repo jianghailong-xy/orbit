@@ -41,8 +41,6 @@ const (
 	sandboxSeedStaging = "/var/tmp/orbit-seed"
 	// sandboxSeedWatchLimit is how long it reads: past every deadline a state before SEEDING has (§6).
 	sandboxSeedWatchLimit = 2 * time.Hour
-	// sandboxSeedProgressEvery is how often a seed moving bytes says so: well inside SEEDING's 120 s stall allowance.
-	sandboxSeedProgressEvery = 10 * time.Second
 	// sandboxSeedPlace is the script that puts the bundle in /work: the clone of the bundle's branch, the deletions,
 	// and the staging directory removed. A non-empty /work is not overwritten.
 	sandboxSeedPlace = `set -e
@@ -59,6 +57,10 @@ rm -rf "$s"`
 // sandboxSeedPollEvery is how often the runner reads a sandbox it is to seed until its supervisor takes commands. A
 // variable for the tests.
 var sandboxSeedPollEvery = 5 * time.Second
+
+// sandboxSeedProgressEvery is how often a seed that is moving bytes, or cloning them into /work, says so: well inside
+// SEEDING's 120 s stall allowance. A variable for the tests.
+var sandboxSeedProgressEvery = 10 * time.Second
 
 // sandboxSeedPreRunning are the states a sandbox passes before SEEDING: the watch waits through them.
 var sandboxSeedPreRunning = map[string]bool{"RESOLVING": true, "PROVISIONING": true, "UNPACKING": true, "STARTING": true}
@@ -194,7 +196,9 @@ func (sd *sandboxSeeder) seed(ctx context.Context) string {
 	if err := streamIntoSandbox(ctx, c, sandboxSeedStaging, sd.counting(material.writeStaging)); err != nil {
 		return "copying the checkout's bundle in: " + err.Error()
 	}
-	code := runSandboxExec(c, sandboxExecOptions{id: sd.id, argv: []string{"sh", "-c", sandboxSeedPlace}})
+	code := sd.whileWorking(func() int {
+		return runSandboxExec(c, sandboxExecOptions{id: sd.id, argv: []string{"sh", "-c", sandboxSeedPlace}})
+	})
 	if code != 0 {
 		return fmt.Sprintf("cloning the bundle into /work exited %d: %s", code, lastLine(stderr.String()))
 	}
@@ -217,6 +221,33 @@ func (sd *sandboxSeeder) counting(write func(io.Writer) error) func(io.Writer) e
 			return w.Write(p)
 		}))
 	}
+}
+
+// whileWorking runs a step of the seed that moves no byte over this connection, the clone of the bundle into /work,
+// and tells the server every sandboxSeedProgressEvery that the seed is still at work. A large checkout's clone takes
+// minutes under gVisor (2.5 GB took 124 s on .3, T18), which SEEDING's 120 s stall allowance would otherwise end as a
+// stalled seed; a clone that never ends is still bounded by SEEDING's 3600 s cap.
+func (sd *sandboxSeeder) whileWorking(step func() int) int {
+	done := make(chan struct{})
+	var ticking sync.WaitGroup
+	ticking.Add(1)
+	go func() {
+		defer ticking.Done()
+		ticks := time.NewTicker(sandboxSeedProgressEvery)
+		defer ticks.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticks.C:
+				sd.progress()
+			}
+		}
+	}()
+	code := step()
+	close(done)
+	ticking.Wait()
+	return code
 }
 
 // progress tells the server a byte of the seed moved, which starts SEEDING's stall allowance again.

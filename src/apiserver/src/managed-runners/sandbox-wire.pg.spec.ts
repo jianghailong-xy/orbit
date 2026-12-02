@@ -31,7 +31,10 @@ const RUN = randomUUID().slice(0, 8);
 const BUILD = path.resolve(__dirname, '..');
 const FIXTURE = path.resolve(BUILD, '../../web/src/test/sandboxPayloads.json');
 
-/** Replaces the sandbox runtime a server builds: the real lifecycle, a Kubernetes client that answers nothing, no worker. */
+/**
+ * Replaces the sandbox runtime a server builds: the real lifecycle, a Kubernetes client that answers nothing, no worker,
+ * no readiness and no sweep. It is the switch on (`enabled`), whatever the server's environment says.
+ */
 const PRELOAD = String.raw`'use strict';
 const Module = require('module');
 const load = Module._load;

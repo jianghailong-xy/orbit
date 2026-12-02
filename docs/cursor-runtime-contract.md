@@ -1640,7 +1640,7 @@ P5c（2026-10-17，经 Orbit 的 runner，16 次 prompt）又做完第 7 条和�
     Keychain 默认存储不稳定行为的触发条件仍未定位，但结论不变（任何路径显式设 `AGENT_CLI_CREDENTIAL_STORE`，§18.4）。Linux arm64、其他发行版。
     **macOS runner 已支持**（2026-10-25，§18.9）：darwin/arm64 固定版本、Default 以外的账号、按 macOS 布局读写登录、所有 CLI 进程显式设凭据存储，
     用假 CLI 和平台替身验证。还没在 Mac 上用真 CLI 跑过的：runner 自己的安装（下载、解包、quarantine）、两个账号的登录和并发会话——
-    由 `TestCursorRealAccounts`（§18.9）在 orbit-macos 上做，所有者登录两个账号，协调会话另开任务。Intel Mac（darwin/amd64）没测过，照旧报 `CURSOR_PLATFORM_UNSUPPORTED`。
+    由 `TestCursorRealAccounts`（§18.9）在 orbit-macos 上做，所有者登录两个账号，协调会话另开任务。Intel Mac（darwin/amd64）后来已准入，见下文 Intel Mac 一项。
 
 P0c 跑过的命令（固定版本，P0c 账本）：
 
@@ -1847,7 +1847,8 @@ P0b（无需凭据，8/8）与 P0b 跟进（有效 key，12/12 场景通过）�
 
 - **固定版本**（`cursor_install.go` 的 `cursorArtifacts`）：darwin/arm64 用 `https://downloads.cursor.com/lab/2026.10.14-941492e/darwin/arm64/agent-cli-package.tar.gz`，
   178,006,204 字节，SHA-256 `c6d9e2ea…cc77`（P0b 的 `install-and-version`；2026-10-25 在 HPC 重新下载核对，大小和哈希一致）。
-  Intel Mac（darwin/amd64）和 Linux arm64 没测过，照旧报 `CURSOR_PLATFORM_UNSUPPORTED`，不声明 `provider:cursor`。
+  Linux arm64 没测过，照旧报 `CURSOR_PLATFORM_UNSUPPORTED`，不声明 `provider:cursor`。
+  Intel Mac（darwin/amd64）于 2026-12-02 准入：固定同一版本的 `darwin/x64` 包（sha256 `10fbd5d2…f723`，185427841 字节，与 darwin/arm64 包同源，后者仍与固定值一致）。在 GitHub Actions 的 `macos-15-intel` 真机（macOS 15.7 x86_64，非 Rosetta）上实测：包与固定值一致，自带 node 和 rg 为 x86_64，`--version` 为 2026.10.14-941492e，未登录时 ACP `initialize` 正常应答；runner 的 Cursor 与 dsh 单元测试全部通过。需要 API key 的真 CLI 测试没有在 Intel Mac 上跑。
   用例 `TestCursorPinnedBuildPerPlatform`、`TestCursorMacRunnerDeclaresCursor`。
 - **解包**（`unpackCursorTarball`，与 Linux 同一段）：2026-10-25 列出官方 darwin tarball，`dist-package/` 下 452 个普通文件、125 个目录，没有链接和其他类型，
   权限只有 0644、0755，runner 原样接受。P0b 的 `install-and-version` 数的是 P0 自己解包出来的目录，记的是 450 个文件；差的两个没有追查。

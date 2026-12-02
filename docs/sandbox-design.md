@@ -590,7 +590,8 @@ from their own terminal (S17) runs for no session.
 **As built (T16).** `src/runner-go/background_job.go`, `background_gate.go` and `apiserver common/permission-rules.ts`:
 - **The argv.** The job's process is `orbit sandbox exec <id> -- sh -c <script> orbit-bg-run <command>`. The script
   makes and enters `/work`, then runs `bash -lc "$1"`, or `sh -c "$1"` without bash. The command is one argv word, so
-  no shell on the runner reads it. `cwd` and `env` are refused with `sandbox`.
+  no shell on the runner reads it. The login shell puts the image's PATH back in front of the one its profile sets,
+  because Debian's `/etc/profile` resets PATH and hid `go` in golang images (found by T18 on the Mac). `cwd` and `env` are refused with `sandbox`.
 - **The card.** Its input is `{command, cwd: "/work", kind, runsOn: "sandbox <id>", sandbox}`.
 - **Rules.**
   - An "always allow" on such a card is stored as a `SandboxBash` rule (`npm test:*`). Only a sandbox job's card is
