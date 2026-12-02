@@ -102,7 +102,7 @@ jobs:
         id: check
         continue-on-error: true
         env:
-          PAGES: ${{ inputs.pages }}
+          PAGES: ${{ inputs.pages || 'drive,drive-storage,drive-trash' }}
           SHOTS: ${{ github.workspace }}/parity/shots
           REPORT: ${{ github.workspace }}/parity/report
         run: |
