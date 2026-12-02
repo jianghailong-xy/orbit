@@ -305,12 +305,18 @@ attachments have no quota line; the quota bounds PVCs instead.
 - **`sandboxBlockedCidrs`** (owner, 09:34Z): three IPv4 `/32`s, beyond the private and reserved ranges the design
   already refuses. This repository is public, so the owner decided (09:36Z) to keep the addresses out of it: they are
   in the comment of 2026-12-01 on Orbit task "T2 Collect the operator and owner inputs for .3", and T19 writes them
-  into the profile. One of them is `.3`'s own public egress address; if it changes, the list must follow. Whether the
-  Ceph host has a public address of its own was not checked.
+  into the profile. One of them is `.3`'s own public egress address; if it changes, the list must follow.
+  T19 (2026-12-02) checked every cluster host for a public address of its own and added a **fourth** `/32`, kept
+  out of the repository the same way: 10.66.0.4, the apiserver's host, which also runs a Ceph monitor, has one. The
+  Ceph OSD host (10.66.0.2 / 192.168.1.12) has none: it leaves through the same address as `.3`. The registry host
+  10.66.0.1's public address was already one of the three.
 - **`sandboxProbeTargets`** (owner, 09:34Z; each measured open from `.3`): `192.168.1.11:6443`,
   `192.168.1.11:10250`, `10.66.0.3:6443`, `10.66.0.3:10250`, `192.168.1.12:3300`, `192.168.1.12:6789`,
   `10.66.0.1:5000`, `10.43.0.1:443`. Ceph is probed at `192.168.1.12`: `10.66.0.2:3300` and `:6789`, which the design
-  names, are refused from `.3` even unconfined, so they would prove nothing.
+  once named, are refused from `.3` even unconfined, so they would prove nothing.
+  T19 added the Ceph daemons that appeared since, each measured open from `.3` unconfined on 2026-12-02: the monitor
+  on `.3` itself (`192.168.1.11:3300`, `:6789`), the monitor on 10.66.0.4 (`10.66.0.4:3300`, `:6789`) and an OSD on
+  `192.168.1.12:6800`.
 - **`sandboxResolvers`** (owner, 09:25Z): `1.1.1.1`, `8.8.8.8`. Both answered from `.3`.
 
 ### Kubelet image GC (owner, 09:34Z)
