@@ -58,7 +58,7 @@ The document inside the review always has these zones in this order (top to bott
 | Zone | Name | Content |
 | --- | --- | --- |
 | A | Header | Project name; who asked and when: `startAskedLine(ago)` (`START_COORDINATOR_ASKED` + age). |
-| B | Decision | The coordinator's own words (quote, with `More`); `startDoneWhenHead(N)` (every criterion is listed, each clamped to 2 lines; the `Read all N in full` link appears only while a clamp hides text, so a folded list never invites signing unread); `How it runs` (the settings, section 5). |
+| B | Decision | A section head `COORDINATOR` (like the other zone heads, on every client) above the coordinator's own words (quote box, with `More`); `startDoneWhenHead(N)` (every criterion is listed, each clamped to 2 lines; the `Read all N in full` link appears only while a clamp hides text, so a folded list never invites signing unread); `How it runs` (the settings, section 5). |
 | C | Plan | `Plan · N tasks`, the graph or the list (section 4), and `View tasks ›`. |
 
 The **footer is pinned** to the bottom of the surface and never scrolls with the content. It holds, top to bottom: the stale reason (only when stale), the buttons, and one note line `Starts <first tasks> now · confirms these N criteria · seal <id>`.
@@ -89,7 +89,7 @@ One rule decides how zone C draws. The inputs are: does the client have drawable
 
 1. **Fits → fitted whole.** If the whole graph can be drawn at a scale of `>= 0.7` of the plan area width (that is, the scale needed to fit the widest level into the area is at least 0.7), draw the whole graph, as tall as it needs to be, no scrolling inside the plan. The scale is `min(1, fit scale)`: never above natural size (web `planStripHeight` uses `Math.min(1, …)`, the graph `maxZoom` is 1). A `⤢` control opens the full-screen graph.
 2. **Wide and not fitting → pannable graph.** In the wide layout the graph is drawn in the left column at scale `0.75`, panned and zoomable, opened at its **frontier** (the ready tasks) near the top, filling the column's height. It carries the chip `N tasks · N ready to run · zoom out for the whole plan`, the `⤢` control, and zoom controls `+`, `−`, fit.
-3. **One column and not fitting → fixed-height preview.** In compact and regular layouts the graph is drawn as a preview of fixed height **260** (px, pt, dp), opened at its frontier, not pannable inside (it scrolls with the page, so an in-canvas drag would fight the sheet's scroll). It shows `Tap to open the whole graph ⤢` at the bottom, and a press anywhere on it opens the full-screen graph.
+3. **One column and not fitting → fixed-height preview.** In compact and regular layouts the graph is drawn as a preview of fixed height **260** (px, pt, dp), opened at its frontier, not pannable inside (it scrolls with the page, so an in-canvas drag would fight the sheet's scroll). It shows `Open the whole graph ⤢` at the bottom, and a press anywhere on it opens the full-screen graph. These are the same words on every client, for touch and for pointer alike.
 4. **No drawable graph → level list.** Only when the client cannot draw the graph: no graph data (an older server), a folded or truncated read of the plan, or the graph code failed to load. The list shows `startPlanHead(N, levels)`, every level (`1  T1 · T6  2 in parallel`, or `2  T2  <title>`, illustrative), then `START_VIEW_TASKS` and `START_TASK_GRAPH ⤢`.
 
 The list is never chosen because the graph is big or the screen is small; only because there is no graph to draw. Every graph variant ends with `View tasks ›`.
@@ -103,12 +103,17 @@ The list is never chosen because the graph is big or the screen is small; only b
 - **A request with no line** (no project line is attached) draws one row only: `Lands on the project's branch when a task commits`. There is no line picker. This is ruling D1 of [`docs/mocks/landing-measured`](../mocks/landing-measured/board.html).
 - **`Delivery` only appears on a MAIN line** (tasks go straight into main).
 
+- **`Automatic` sentence.** Every client draws the line `Automatic is on by default. The rest is the coordinator's suggestion. You can change any of these later on the project page.` under the settings rows, where the web draws it today.
+- **`Main branch`** opens its editor in place at the row, in each platform's native form: a web menu, an iOS or macOS picker or menu, an Android dropdown. An in-row picker and a menu both meet the rule.
+- **`Merge check` editor** holds the command and `Times out after … seconds` on every client. A client without the timeout field has a regression.
+
 Rows, in order, for a request with a project line: `Automatic` (switch) with `Comes to you`; `Tasks land on` (`A project branch ›`); `Main branch` (`main ›`); `Landing check` (`Uses merge check ›`); `Merge check` (`None ›`, or `Set ⌄` when open, with a command editor and its hint); `At most` (`3 tasks at a time ›`).
 
 This restores the one-row-per-setting change that was earlier withdrawn; the owner decided on 2026-12-01 to do it now.
 
 ## 6. The action rule and the states
 
+- **One header.** Every entry point's review on every client has a single header: the title, the `FROM ORBIT` badge and Close. There is no second window or navigation title and no extra close bar.
 - **Buttons** are `Chat about this` (secondary, left) and `Start the project` (primary, rightmost). The order is the same at every width; it never flips.
 - On a **phone** (compact layout) the two buttons sit side by side and are **equal width**. On wider surfaces they are right-aligned at natural width and the primary carries the key hint `⏎`.
 - **Enter / Return starts the project only while the review is open** (and Start is enabled). It does nothing from the conversation preview or elsewhere.
@@ -119,6 +124,7 @@ This restores the one-row-per-setting change that was earlier withdrawn; the own
 | --- | --- | --- | --- | --- |
 | Coordinator asked | yes | enabled | `startAskedLine(ago)` | coordinator quote shown |
 | Owner's own `Start…` | no | enabled | `startNobodyAskedLine(hasCoordinator)` | no quote |
+| Asked, opened outside the conversation (project panel, the project's sessions page: no composer) | no (only where it can be sent into the coordinator's conversation) | enabled | `startAskedLine(ago)` | footer shows only `Start the project`; coordinator quote shown |
 | Stale | yes | disabled | as the state it was drawn in | `START_REQUEST_GONE` above the footer |
 
 ## 7. Shared numbers

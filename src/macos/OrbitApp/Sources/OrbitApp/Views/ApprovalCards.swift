@@ -4317,7 +4317,7 @@ struct StartProjectCard: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(StartProject.tapToOpenGraph)
+                .accessibilityLabel(StartProject.openWholeGraph)
             case .list:
                 if let levels = plan.levels {
                     ForEach(Array(levels.enumerated()), id: \.offset) { at, level in
@@ -4397,9 +4397,9 @@ struct StartProjectCard: View {
             .padding(8)
     }
 
-    /// The preview's foot: the graph fades out under `Tap to open the whole graph ⤢`.
+    /// The preview's foot: the graph fades out under `Open the whole graph ⤢`.
     private var tapToOpen: some View {
-        Text(StartProject.tapToOpenGraph)
+        Text(StartProject.openWholeGraph)
         .font(.orbitSubtext.weight(.semibold))
         .foregroundStyle(Color.accentColor)
         .frame(maxWidth: .infinity)

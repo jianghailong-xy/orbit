@@ -1161,7 +1161,7 @@ object StartProjectCopy {
     /** Under the review's title, as web's dialog and the iOS sheet carry it. */
     const val fromOrbit = ProjectDone.provenanceBadge
     /** At the foot of the one-column plan preview: a press anywhere on it opens the whole graph (web `START_OPEN_WHOLE_GRAPH`). */
-    const val openWholeGraph = "Tap to open the whole graph ⤢"
+    const val openWholeGraph = "Open the whole graph ⤢"
     /** The pannable graph's chip ends with this, after the graph's own tally. */
     const val zoomOutForWholePlan = "zoom out for the whole plan"
     /** The control that opens the full-screen graph, and what it says to a screen reader. */

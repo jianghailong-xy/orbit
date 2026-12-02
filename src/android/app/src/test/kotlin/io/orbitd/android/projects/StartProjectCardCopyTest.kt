@@ -49,7 +49,7 @@ class StartProjectCardCopyTest {
             "automaticByDefault" to StartProjectCopy.automaticByDefault, "coordinatorSuggestedOff" to StartProjectCopy.coordinatorSuggestedOff,
             "restSuggested" to StartProjectCopy.restSuggested, "changeLater" to StartProjectCopy.changeLater,
             // The review's words (docs/design/start-card-system.md): the badge and the preview's foot under the iOS sheet's names.
-            "provenance" to StartProjectCopy.fromOrbit, "tapToOpenGraph" to StartProjectCopy.openWholeGraph,
+            "provenance" to StartProjectCopy.fromOrbit, "openWholeGraph" to StartProjectCopy.openWholeGraph,
             "zoomOutForWholePlan" to StartProjectCopy.zoomOutForWholePlan, "openGraph" to StartProjectCopy.openGraph,
             "openGraphLabel" to StartProjectCopy.openGraphLabel, "enterHint" to StartProjectCopy.enterHint,
         ).forEach { (name, value) -> assertDeclares(start, name, value) }

@@ -200,7 +200,7 @@ class StartReviewDeviceTest {
             capture("05-phone-setting-open")
             review(big, bigReads)
             scrollTo("start:item-1-plan-preview")
-            expect("Tap to open the whole graph ⤢")
+            expect("Open the whole graph ⤢")
             capture("04-phone-plan-21-preview")
             click("start:item-1-plan-preview")
             assertTrue(exists("project-graph-fullscreen"))

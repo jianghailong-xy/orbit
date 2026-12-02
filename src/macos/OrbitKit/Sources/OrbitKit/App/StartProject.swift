@@ -357,7 +357,7 @@ public enum StartProject {
     public static let taskGraph = "Task graph"
     // The review's words (docs/design/start-card-system.md, sections 4 and 6), declared here with
     // Android's `StartProjectCopy`, whose parity test holds every one of its words to this file. Its
-    // badge and the plan preview's foot are `provenance` and `tapToOpenGraph` below.
+    // badge and the plan preview's foot are `provenance` and `openWholeGraph` below.
     /// The pannable graph's chip ends with this, after the graph's own tally.
     public static let zoomOutForWholePlan = "zoom out for the whole plan"
     /// The control that opens the full-screen graph, and what it says to a screen reader.
@@ -396,7 +396,7 @@ public enum StartProject {
     public static let provenance = "FROM ORBIT"
     /// Along the foot of the one-column preview of a plan too big to draw whole, which is one press
     /// (web's `START_OPEN_WHOLE_GRAPH`).
-    public static let tapToOpenGraph = "Tap to open the whole graph ⤢"
+    public static let openWholeGraph = "Open the whole graph ⤢"
 
     /// The preview's one line under its heading: "Orbit Cloud sandboxes v1 · 10 criteria · 21 tasks".
     public static func previewSummary(_ title: String, criteria: Int, tasks: Int) -> String {
