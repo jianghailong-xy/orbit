@@ -377,7 +377,7 @@ export function derivePermissionSemantics(
         note:
           `${refused} This model has no Auto, so the session runs as Default instead: you are asked ` +
           'before an action nobody pre-approved.',
-        shortNote: 'unavailable on a root runner, runs as Default',
+        shortNote: 'unavailable on a root runner',
       };
     }
     return {
@@ -386,7 +386,7 @@ export function derivePermissionSemantics(
       approvalSupport,
       honored: false,
       note: `${refused} The session runs as Auto instead, which runs without stopping for a person.`,
-      shortNote: 'unavailable on a root runner, runs as Auto',
+      shortNote: 'unavailable on a root runner',
     };
   }
 
