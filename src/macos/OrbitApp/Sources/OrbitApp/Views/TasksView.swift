@@ -1628,7 +1628,8 @@ private struct TaskDetailContent: View {
             .help("Close")
         }
         .frame(minHeight: 32)
-        .padding(.top, 12)
+        // The panel reaches the window's top (MacPagePanel.taskSplit), so the card's own gap comes first.
+        .padding(.top, OrbitTokens.Space.panelGap + 12)
         .padding(.leading, 20)
         .padding(.trailing, 12)
         .padding(.bottom, 2)
@@ -2272,9 +2273,10 @@ private struct TaskDetailContent: View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 FlowLayout(spacing: 6) {
-                    // The web capitalises the value at rest ("Sign-in on build-linux").
-                    ForEach(envelopePairs(task).map { ($0.0, $0.1.prefix(1).uppercased() + $0.1.dropFirst()) },
-                            id: \.0) { pair in
+                    // The web capitalises the provider at rest ("Sign-in on build-linux"); a name stays as it is.
+                    ForEach(envelopePairs(task).map {
+                        ($0.0, $0.0 == TaskDetailCopy.providerLabel ? $0.1.prefix(1).uppercased() + $0.1.dropFirst() : $0.1)
+                    }, id: \.0) { pair in
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             Text(pair.0).fontWeight(.medium).foregroundStyle(OrbitTokens.Palette.text3)
                             Text(pair.1).foregroundStyle(OrbitTokens.Palette.text1)

@@ -33,14 +33,19 @@ struct MacTasksTable<Banners: View>: View {
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
             banners
                 .padding(.horizontal, 20)
-            if batches {
-                MacBatchesTable(tasks: tasks)
-                    .padding(.horizontal, OrbitTokens.Space.pageSide)
-            } else {
-                columnHead
-                    .padding(.horizontal, OrbitTokens.Space.pageSide)
-                rows
+            // The table keeps its columns and is cut at the list's right edge beside an open task, as the web's is;
+            // its width no longer widens the header above it past the list.
+            Group {
+                if batches {
+                    MacBatchesTable(tasks: tasks)
+                        .padding(.horizontal, OrbitTokens.Space.pageSide)
+                } else {
+                    columnHead
+                        .padding(.horizontal, OrbitTokens.Space.pageSide)
+                    rows
+                }
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: tasks.queryKey) { _, _ in picked.removeAll() }

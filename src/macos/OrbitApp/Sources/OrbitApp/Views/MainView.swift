@@ -879,6 +879,9 @@ struct MacPagePanel: View {
                 .layoutPriority(1)
                 .clipShape(Self.bottomCorners)
                 .background { panelCard }
+                // Up to the card's top, as its card is, not under the title bar's band: the web's top bar (⋮ ✕)
+                // is the panel's first row.
+                .ignoresSafeArea(.container, edges: .top)
         }
         .padding(.trailing, OrbitTokens.Space.panelGap)
         .padding(.bottom, OrbitTokens.Space.panelGap)
