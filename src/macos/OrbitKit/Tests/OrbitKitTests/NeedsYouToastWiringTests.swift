@@ -53,7 +53,12 @@ final class NeedsYouToastWiringTests: XCTestCase {
         XCTAssertTrue(model.contains("private(set) var needsYouSessions: [Session] = [] { didSet { noticeNewlyWaiting() } }"))
         let notice = try slice(model, from: "private func noticeNewlyWaiting() {", to: "\n    }\n")
         XCTAssertTrue(notice.contains("guard let seen = needsYouSeen else { return }"), "the first look only takes stock")
-        XCTAssertTrue(notice.contains("NeedsYouLogic.newlyWaiting(needsYouSessions, seen: seen, excluding: focusedConsoleSessionID)"))
+        XCTAssertTrue(notice.contains("NeedsYouLogic.newlyWaiting(needsYouSessions, seen: seen, excluding: focusedConsoleSessionID,"))
+        // Once per conversation, across launches (the owner, 2026-12-03): what is noticed is kept on
+        // the device and never noticed again.
+        XCTAssertTrue(notice.contains("announced: Set(needsYouAnnounced))"))
+        XCTAssertTrue(notice.contains("UserDefaults.standard.set(needsYouAnnounced, forKey: Self.needsYouAnnouncedKey)"))
+        XCTAssertTrue(model.contains("UserDefaults.standard.stringArray(forKey: AppModel.needsYouAnnouncedKey) ?? []"))
         // A conversation's notice goes when it stops waiting; a terminal's is the other look's to
         // clear (`noticeNewlyWaitingTerminals`, in `TerminalsTests`).
         XCTAssertTrue(notice.contains("needsYouToasts.removeAll { $0.terminal == nil && !keys.contains($0.id) }"))

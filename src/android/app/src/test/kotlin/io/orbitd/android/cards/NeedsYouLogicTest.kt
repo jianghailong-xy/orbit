@@ -77,6 +77,34 @@ class NeedsYouLogicTest {
         assertTrue("the conversation on screen has its own card", NeedsYouLogic.newlyWaiting(listOf(a, b), seen, "b").isEmpty())
     }
 
+    /** A conversation is announced the first time it waits and never again (the owner, 2026-12-03; OrbitKit's twin): its next
+     * approval is a new wait but not news, another conversation still is, and what was announced is kept across launches. */
+    @Test fun aConversationIsAnnouncedOnlyTheFirstTime() {
+        val first = session("m", 1, lastTurnAt = "2026-12-03T02:40:00Z")
+        val next = session("m", 1, lastTurnAt = "2026-12-03T02:41:00Z")
+        val other = session("o", 1, lastTurnAt = "2026-12-03T02:41:00Z")
+        val seen = setOf(NeedsYouLogic.waitKey(first))
+        assertEquals(listOf("m"), NeedsYouLogic.newlyWaiting(listOf(next), seen).map { it.target.text("id") })
+        assertEquals("an announced conversation is not noticed again", listOf("o"),
+            NeedsYouLogic.newlyWaiting(listOf(next, other), seen, announced = setOf("m")).map { it.target.text("id") })
+
+        var saved = emptyList<String>()
+        val notices = NeedsYouNotices { saved = it }
+        notices.look(emptyList(), null)
+        notices.look(listOf(first), null)
+        assertEquals(listOf("m"), notices.toasts.map { it.target.text("id") })
+        assertEquals("kept for the next launch", listOf("m"), saved)
+        notices.dismiss(notices.toasts.single().id)
+        notices.look(emptyList(), null)
+        notices.look(listOf(next), null)
+        assertTrue("its next approval says nothing", notices.toasts.isEmpty())
+
+        val relaunched = NeedsYouNotices(saved)
+        relaunched.look(emptyList(), null)
+        relaunched.look(listOf(session("m", 1, lastTurnAt = "2026-12-03T03:00:00Z")), null)
+        assertTrue("nor after a relaunch", relaunched.toasts.isEmpty())
+    }
+
     /** An owner request stops no turn: the turns after it are the same wait, and the notice says the row's words (OrbitKit's
      * twin). */
     @Test fun anOwnerRequestIsNoticedOnceWhateverTurnsFollow() {

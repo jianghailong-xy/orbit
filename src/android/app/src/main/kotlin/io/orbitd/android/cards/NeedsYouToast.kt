@@ -1,5 +1,6 @@
 package io.orbitd.android.cards
 
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
@@ -68,7 +69,13 @@ import kotlin.math.roundToInt
  * A terminal asking to be approved is noticed the same way (the owner, 2026-11-16, in place of the bar's line of board
  * waiting-on-you-removal 02 ③): once per request id, never again for that id, and gone when the request is answered or expires.
  */
-internal class NeedsYouNotices {
+internal class NeedsYouNotices(
+    /** The conversations already announced, oldest first (the owner, 2026-12-03): each is noticed once, ever, on this device. */
+    announced: List<String> = emptyList(),
+    /** Keeps [announced] across launches. */
+    private val saveAnnounced: (List<String>) -> Unit = {},
+) {
+    private var announced = announced
     val toasts = mutableStateListOf<NeedsYouToast>()
     /** How many started waiting beyond the [NeedsYouLogic.toastLimit] shown: "and N more". */
     var more by mutableIntStateOf(0)
@@ -84,8 +91,13 @@ internal class NeedsYouNotices {
         val keys = waiting.map(NeedsYouLogic::waitKey).toSet()
         val before = seen
         seen = keys
-        if (before != null) NeedsYouLogic.newlyWaiting(waiting, before, focused).forEach { notice ->
+        val fresh = if (before != null) NeedsYouLogic.newlyWaiting(waiting, before, focused, announced.toSet()) else emptyList()
+        fresh.forEach { notice ->
             if (toasts.size < NeedsYouLogic.toastLimit) toasts += notice else more++
+        }
+        if (fresh.isNotEmpty()) {
+            announced = (announced + fresh.mapNotNull { it.target.text("id") }).takeLast(NeedsYouLogic.announcedLimit)
+            saveAnnounced(announced)
         }
         toasts.removeAll { it.terminalRequest == null && it.id !in keys }
         if (toasts.isEmpty()) more = 0
@@ -123,7 +135,12 @@ internal class NeedsYouNotices {
  */
 @Composable
 internal fun NeedsYouToasts(app: OrbitApplication, handle: SessionHandle, open: (OrbitRoute) -> Unit) {
-    val notices = remember(handle) { NeedsYouNotices() }
+    val notices = remember(handle) {
+        val preferences = app.getSharedPreferences(NeedsYouLogic.announcedPreferences, Context.MODE_PRIVATE)
+        NeedsYouNotices(preferences.getString(NeedsYouLogic.announcedKey, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()) {
+            preferences.edit().putString(NeedsYouLogic.announcedKey, it.joinToString("\n")).apply()
+        }
+    }
     val requests = remember(handle) { OwnerRequestStore.of(app.session, handle, app.processScope) }
     val look by remember(app, handle) {
         app.realtime.state.map { live ->
