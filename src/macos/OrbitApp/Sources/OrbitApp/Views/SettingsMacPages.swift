@@ -114,8 +114,11 @@ struct SettingsMacRow<Control: View>: View {
                     line
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text2)
+                        // The web's 20 pt line (12.5 px at 1.6) is the 15 pt line plus 2.5 pt above and below it, on
+                        // every line of a wrapped description.
                         .lineSpacing(webLineHeights ? 5 : 0)
-                        .frame(maxWidth: 600, minHeight: webLineHeights ? 20 : nil, alignment: .leading)
+                        .padding(.vertical, webLineHeights ? 2.5 : 0)
+                        .frame(maxWidth: 600, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1146,14 +1149,18 @@ struct SettingsMacWorkspacePage: View {
 
     var body: some View {
         if let agents = model.agents, let workspace = agents.agent(workspaceID) {
-            ScrollViewReader { proxy in
-                page(workspace, agents)
-                    // A drawer's row that is out of view comes to the middle of the page behind it; one the reader
-                    // can see (as when they pressed its Edit) stays where it is, as on the web.
-                    .onChange(of: model.workspaceDrawer) { _, drawer in
-                        guard let drawer, drawer.workspaceID == workspace.id, !rowsInView.contains(drawer) else { return }
-                        proxy.scrollTo(drawer, anchor: .center)
-                    }
+            GeometryReader { geometry in
+                ScrollViewReader { proxy in
+                    page(workspace, agents)
+                        // A drawer's row that is out of view comes to the middle of the window, as on the web (the
+                        // page scrolls under the 31 pt title-bar band, so the middle of the scroll view is that far
+                        // below the window's); one the reader can see (as when they pressed its Edit) stays where
+                        // it is.
+                        .onChange(of: model.workspaceDrawer) { _, drawer in
+                            guard let drawer, drawer.workspaceID == workspace.id, !rowsInView.contains(drawer) else { return }
+                            proxy.scrollTo(drawer, anchor: UnitPoint(x: 0.5, y: 0.5 - 31 / (2 * max(geometry.size.height, 1))))
+                        }
+                }
             }
             .onAppear { seed(workspace) }
             .onChange(of: workspaceID) { _, _ in seed(workspace) }
