@@ -166,6 +166,16 @@ export const RUNNER_REFRESH_MODEL_LISTS = 'Refresh Model Lists';
 export const RUNNER_ENGINES_FOOTER =
   'Orbit keeps these CLIs updated every 30 min. Sign-ins live on this machine — a session spends ' +
   'that subscription, nothing to paste.';
+/** The foot of a machine's Engines card (EngineKeysFooter, docs/mocks/engine-api-key board 10): with no
+ *  key on the account, the other way to run the engines above. */
+export const ENGINE_KEYS_OR = 'Or';
+export const ENGINE_KEYS_LEAD = 'Run any engine above on an API key';
+export const ENGINE_KEYS_REST =
+  'instead of a sign-in: keys are on your account, work on every machine, and are billed per token.';
+export const ENGINE_KEYS_CONNECT = 'Connect a provider';
+/** With keys on the account: how many, whose, and which engines installed here they run. */
+export const ENGINE_KEYS_TAG = 'Keys';
+export const ENGINE_KEYS_MANAGE = 'Manage';
 /** A hosted runner's: its CLIs are fixed in Orbit's image, which moves with each Orbit release, not every 30 min. */
 export const RUNNER_ENGINES_MANAGED_FOOTER =
   'Orbit updates these CLIs with each Orbit release. Sign-ins live on this runner — a session spends ' +

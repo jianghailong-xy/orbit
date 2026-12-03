@@ -20580,6 +20580,35 @@ button.chat-jump-start:hover {
 .re-row + .re-row {
   border-top: 1px solid var(--border-subtle);
 }
+/* The card's foot (EngineKeysFooter): API keys as the other way to run every engine above. Not a
+   row — no tile, no columns — so it never reads as one more engine beside DeepSeek Harness. */
+.re-keys-foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.re-keys-tag {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.re-keys-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+}
+.re-keys-text b {
+  font-weight: 600;
+  color: var(--text-1);
+}
 /* The row a "Not signed in" link came here for. Tinted for as long as the URL names it, the way a
    linked-to line stays lit — so the answer to "which one?" survives a scroll or a second look. */
 .re-row.focused {
