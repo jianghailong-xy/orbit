@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -17,6 +18,7 @@ import {
   managedRunnerNotEligibleReason,
   type ManagedRunnerEligibility,
 } from './managed-runner-eligibility';
+import { SANDBOX_EXEC_RELEASE } from './sandbox-exec-protocol';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
 /**
@@ -31,18 +33,26 @@ import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
  *   - create and wake are refused in Plan and Don't Ask, from the stricter of `permissionMode` and
  *     `actualPermissionMode` of the named session, whichever way the call arrived (tool, CLI or a direct call). Best
  *     effort by design: a call that drops the header is the owner's path (S17);
- *   - create, wake and extend ask the managed runners' eligibility rule (S18), disabled accounts excluded.
+ *   - create, wake and extend ask the managed runners' eligibility rule (S18), disabled accounts excluded;
+ *   - a create says what the sandbox is for, in `purpose` (§5): one without it, or with a blank one, is refused 400
+ *     SANDBOX_PURPOSE_REQUIRED, and one over 200 characters 400 SANDBOX_PURPOSE_TOO_LONG.
  */
 
 export const SANDBOX_REFUSED_IN_MODE = 'SANDBOX_REFUSED_IN_MODE';
 export const SANDBOX_SESSION_REFUSED = 'SANDBOX_SESSION_REFUSED';
 export { SANDBOX_NOT_RUNNING, SANDBOX_TTL_OVER_MAX } from './sandbox-lifecycle';
 export const SANDBOXES_UNAVAILABLE = 'SANDBOXES_UNAVAILABLE';
+export const SANDBOX_PURPOSE_REQUIRED = 'SANDBOX_PURPOSE_REQUIRED';
+export const SANDBOX_PURPOSE_TOO_LONG = 'SANDBOX_PURPOSE_TOO_LONG';
+/** The longest purpose a sandbox keeps, in characters (`managed_sandbox.purpose`, migration 2160). */
+export const SANDBOX_PURPOSE_MAX = 200;
 
 /** The modes a session cannot make or wake a sandbox in: what runs in one is not reviewable there (S4). */
 const REFUSED_MODES: readonly string[] = [PermissionMode.PLAN, PermissionMode.DONT_ASK];
 
 export class SandboxCreateDto {
+  /** What the sandbox is for, in one short sentence. Required: optional here so that create refuses its absence in its own words. */
+  @IsOptional() @IsString() purpose?: string | null;
   @IsOptional() @IsString() @MaxLength(512) image?: string;
   /** Cores, fractions allowed: 0.5 is 500 millicores. */
   @IsOptional() @IsNumber() @Min(0.001) @Max(1000) cpu?: number;
@@ -75,6 +85,8 @@ export interface SandboxCaller {
 export interface SandboxView {
   id: string;
   state: ManagedSandbox['state'];
+  /** What it is for, as its creator said; null on one made before create asked (migration 2160). */
+  purpose: string | null;
   imageRef: string;
   imageDigest: string | null;
   cpuMillis: number;
@@ -96,6 +108,7 @@ export function sandboxView(row: ManagedSandbox): SandboxView {
   return {
     id: row.id,
     state: row.state,
+    purpose: row.purpose,
     imageRef: row.imageRef,
     imageDigest: row.imageDigest,
     cpuMillis: row.cpu,
@@ -112,6 +125,31 @@ export function sandboxView(row: ManagedSandbox): SandboxView {
     seedFailure: row.seedFailure,
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+/**
+ * A create's purpose as it is kept: one line, trimmed. Refused when there is none, with what to write. A call from a
+ * runner that sends no `purpose` at all is from a release whose sandbox_create has no such input, so that refusal also
+ * names the release that has it, as every refusal of an old runner does (§12.13).
+ */
+function checkedPurpose(given: string | null | undefined, fromRunner: boolean): string {
+  const purpose = (given ?? '').replace(/\s+/g, ' ').trim();
+  if (!purpose) {
+    throw new BadRequestException({
+      code: SANDBOX_PURPOSE_REQUIRED,
+      message: 'Say what this sandbox is for in `purpose`, in one short sentence, for example "Run the apiserver pg specs for the canary fix".'
+        + (fromRunner && (given === undefined || given === null)
+          ? ` A runner whose sandbox_create takes no purpose is too old: update this runner to ${SANDBOX_EXEC_RELEASE} to create sandboxes.`
+          : ''),
+    });
+  }
+  if (purpose.length > SANDBOX_PURPOSE_MAX) {
+    throw new BadRequestException({
+      code: SANDBOX_PURPOSE_TOO_LONG,
+      message: `A sandbox's purpose is one short sentence of at most ${SANDBOX_PURPOSE_MAX} characters; this one has ${purpose.length}.`,
+    });
+  }
+  return purpose;
 }
 
 const toMillis = (cores: number | undefined) => (cores === undefined ? undefined : Math.round(cores * 1000));
@@ -193,8 +231,10 @@ export class SandboxControl {
     const session = await this.callingSession(caller);
     this.refuseInMode(session, 'create');
     await this.refuseIneligible(caller.accountId);
+    const purpose = checkedPurpose(dto.purpose, caller.runnerId !== null);
     const row = await lifecycle.create({
       accountId: caller.accountId,
+      purpose,
       createdBySessionId: session?.id ?? null,
       runsForSessionId: session?.id ?? null,
       createdByRunnerId: caller.runnerId,

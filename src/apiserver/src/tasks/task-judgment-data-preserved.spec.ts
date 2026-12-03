@@ -3768,7 +3768,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2153 adds statement triggers on schedule_change_request that call 0511's `open_list_bump_owner`, so the Open
       // list's version moves when a schedule card is raised or pressed; they write `open_list_epoch` alone. No preserved
       // rows, preserved triggers or DONE fence change.
-      '2153_open_list_schedule_cards'],
+      '2153_open_list_schedule_cards',
+      // 2160 adds the nullable managed_sandbox.purpose (VARCHAR(200)): what a sandbox is for, as its creator said. The
+      // sandbox table only: no row is rewritten, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2160_managed_sandbox_purpose'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

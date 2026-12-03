@@ -5410,11 +5410,13 @@ export type SandboxStopReason =
  * (apiserver managed-runners/sandbox-control.ts `SandboxView`, ids public). `diskUsedBytes` is a decimal string
  * (a BigInt on the server) and null until the supervisor has measured the disk; `runsForSessionId` is null for a
  * sandbox the owner made or woke from their own terminal (S17); `stopsAt` is set while it runs, `purgeAt` once it
- * has stopped.
+ * has stopped. `purpose` is what its creator said it is for, in one short sentence (at most 200 characters): null on a
+ * sandbox made before create asked for one, and absent from an apiserver that predates it.
  */
 export interface SandboxView {
   id: string;
   state: SandboxState;
+  purpose?: string | null;
   imageRef: string;
   imageDigest: string | null;
   cpuMillis: number;
