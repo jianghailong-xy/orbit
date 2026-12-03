@@ -1288,13 +1288,13 @@ struct SettingsMacWorkspacePage: View {
         }
     }
 
-    /// The web's `TextSetting`: a 300pt framed field, written on Return.
+    /// The web's `TextSetting`: a 300pt framed field (32 pt, or 30 in the monospaced 12.5 px), written on Return.
     private func field(_ prompt: String, text: Binding<String>, mono: Bool = false) -> some View {
         TextField(prompt, text: text)
             .textFieldStyle(.plain)
             .font(mono ? .orbitInlineCode : .orbitListTitle)
             .padding(.horizontal, 11)
-            .frame(width: 300, height: 30)
+            .frame(width: 300, height: mono ? 30 : 32)
             .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
                 .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
