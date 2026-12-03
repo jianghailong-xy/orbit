@@ -617,8 +617,76 @@
   </div>
 </section>
 
+<!-- ============ 10 · footer, not a row: owner 12-03, tell it apart from Harness ============ -->
+<style>
+  .f-foot { border-top: 1px solid #e4e6eb; background: #f7f8fa; border-radius: 0 0 12px 12px; padding: 12px 16px; display: flex; align-items: center; gap: 14px; }
+  .f-or { flex: none; font: 600 11px/1 Inter, sans-serif; color: #8b919c; letter-spacing: .06em; text-transform: uppercase; }
+  .f-txt { flex: 1; min-width: 0; font-size: 13px; color: #4b5260; line-height: 1.5; }
+  .f-txt b { color: #1f2329; font-weight: 600; }
+  .f-mini .w-row { grid-template-columns: 200px 96px 1fr 150px; padding: 11px 16px; }
+  .f-cmp td:first-child { width: 70px; white-space: nowrap; }
+</style>
+<section class="b-part" id="part-10">
+  <h2><span class="b-tag new">建议 · 取代 ⑨</span>⑩ 和 DeepSeek Harness 分开：卡片的「页脚」，不是一行引擎</h2>
+  <p class="b-lede">店主 12-03：要和 Harness 引擎区分开。⑨ 的问题：「API keys」那行有方块图标、名字、副标题，紧挨着同样写着 "Uses API keys / + Add key" 的 DeepSeek Harness——看起来像第七个引擎。改成卡片底部的一条页脚：不进引擎行的四列，不用方块图标，前面一个 OR，读出来是「上面这些引擎，也可以用 key 跑」。</p>
+  <div class="b-cols">
+    <div class="w-sec f-mini" id="f10">
+      <div class="w-head"><h4>Engines</h4><span>Subscriptions signed in here are spent only by sessions on this machine.</span></div>
+      <div class="w-card">
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#d97757">✳</div><div><div class="w-name">Claude Code</div><div class="w-meta">2.1.334</div></div></div>
+          <div><span class="w-badge ok">Available</span></div>
+          <div class="w-q"><div class="t"><span>Weekly · all models</span><span>85%</span></div><div class="bar"><i style="width:85%"></i></div></div>
+          <div class="w-act"><span class="w-btn bord">+ Add account</span></div>
+        </div>
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#24272e">◎</div><div><div class="w-name">Codex</div><div class="w-meta">0.173.0</div></div></div>
+          <div><span class="w-badge out">Signed out</span></div>
+          <div class="w-none">Sign in to see quota</div>
+          <div class="w-act"><span class="w-btn pri">Sign in</span></div>
+        </div>
+        <div class="w-row" id="f10-dsh">
+          <div class="w-id"><div class="w-tile" style="background:#4d6bfe">🐋</div><div><div class="w-name">DeepSeek Harness</div><div class="w-meta">0.2.0-rc.2</div></div></div>
+          <div><span class="w-badge gray">Uses API keys</span></div>
+          <div class="w-none">—</div>
+          <div class="w-act"><span class="w-btn link">+ Add key</span></div>
+          <div class="w-hint" id="f10-dsh-hint">Runs only on a DeepSeek key — it has no sign-in of its own.</div>
+        </div>
+        <div class="f-foot" id="f10-foot">
+          <span class="f-or" id="f10-or">Or</span>
+          <span class="f-txt" id="f10-txt"><b>Run any engine above on an API key</b> instead of a sign-in: keys are on your account, work on every machine, and are billed per token.</span>
+          <span class="w-btn bord" id="f10-btn">Connect a provider</span>
+        </div>
+      </div>
+
+      <p class="b-cap" style="margin-top:22px">账号里已经有 key 时，页脚：</p>
+      <div class="w-card">
+        <div class="f-foot" style="border-top:0;border-radius:12px" id="f10-has">
+          <span class="f-or">Keys</span>
+          <span class="f-txt"><b>2 API keys</b> (Anthropic, DeepSeek) also run Claude Code, DeepSeek Harness and OpenCode here.</span>
+          <span class="w-btn bord" style="color:#374151">Manage</span>
+        </div>
+      </div>
+    </div>
+    <div class="b-notes">
+      <ol>
+        <li><span class="b-num">1</span><span><b>Harness 行说清它为什么「Uses API keys」</b>：补一句灰字 "Runs only on a DeepSeek key — it has no sign-in of its own." 它的 + Add key 仍只开 DeepSeek 的表单。它是一个引擎，key 是它唯一的凭据。</span></li>
+        <li><span class="b-num">2</span><span><b>页脚不走引擎行的骨架</b>：一条整宽分隔线、浅灰底、贴着卡片底边；没有方块图标、名字/版本号、状态列。前面一个小号大写灰字 <b>OR</b>，句子写「<b>any engine above</b>」——读成上面所有行的另一种走法，不是新的一项，也不是 Harness 专属。</span></li>
+        <li><span class="b-num">3</span><span><b>按钮</b>仍是 "Connect a provider"（描边），去 <code>/settings/providers/new</code>。</span></li>
+        <li><span class="b-num">4</span><span><b>有 key：</b>OR 换成 KEYS，说几把、哪几家、在这台能跑哪些引擎，按钮换 "Manage"。</span></li>
+      </ol>
+      <table class="b-t f-cmp" style="margin-top:6px">
+        <tr><th></th><th>DeepSeek Harness 行</th><th>API keys 页脚</th></tr>
+        <tr><td>是什么</td><td>一个引擎（这台装着的 CLI）</td><td>一种凭据，所有引擎都能用</td></tr>
+        <tr><td>长相</td><td>方块图标 · 名字 · 版本 · 状态 · 按钮</td><td>OR · 一句话 · 按钮，整宽</td></tr>
+        <tr><td>按钮去哪</td><td>DeepSeek 的 key 表单</td><td>全部厂商（Connect a provider）</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
 <script>
-const MARKS = { 'part-2': ['a-head','a-codex-hint','a-menu','a-ag-hint','a-oc-hint'], 'part-3': ['f-back','f-small','after-toast','after-keys'], 'part-5': ['g5-hint','g5-dsh','g5-head','g5-fix','g5-grid'], 'part-6': ['g6-head','g6-list','g6-gap','g6-fold'], 'part-8': ['n8-text','n8-link','n8-foot2'], 'part-9': ['k9-id','k9-text','k9-btn','k9-has'] };
+const MARKS = { 'part-2': ['a-head','a-codex-hint','a-menu','a-ag-hint','a-oc-hint'], 'part-3': ['f-back','f-small','after-toast','after-keys'], 'part-5': ['g5-hint','g5-dsh','g5-head','g5-fix','g5-grid'], 'part-6': ['g6-head','g6-list','g6-gap','g6-fold'], 'part-8': ['n8-text','n8-link','n8-foot2'], 'part-9': ['k9-id','k9-text','k9-btn','k9-has'], 'part-10': ['f10-dsh-hint','f10-txt','f10-btn','f10-has'] };
 window.drawMarks = () => {
   for (const [part, ids] of Object.entries(MARKS)) {
     const host = document.getElementById(part); host.style.position = 'relative';
