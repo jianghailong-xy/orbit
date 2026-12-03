@@ -1979,6 +1979,13 @@ Switching them on takes work on the cluster that Orbit does not do for you:
 agent gets a sandbox, and how to turn them off. Turning them off stops every running sandbox and keeps the stopped
 ones' volumes until their 30-day purge.
 
+Once they are on, each account also has a switch of its own, which only its owner turns: **Settings → Sandboxes**, on
+by default. Off, that account's running sandboxes stop (their volumes kept the same 30 days) and its agents cannot
+create or wake one until the owner turns it on again. The page also lists every sandbox the account has had, each
+with its history, and the account's usage in **core-hours** (CPU cores requested × hours running) per calendar month.
+Nothing in `.env` sets any of this; [the runbook](sandbox-operations.md#an-accounts-own-switch-and-its-usage) says how
+an operator reads it.
+
 ### What an upgrade does
 
 An upgrade (the `/upgrade` skill's script, or the steps under [Upgrading](#upgrading)) never writes `.env`, so

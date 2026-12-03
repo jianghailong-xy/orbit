@@ -138,6 +138,46 @@ After switching on, and after any change to the node, the policy or the profile:
 
 The cluster objects can stay in place while sandboxes are off; nothing in them runs.
 
+## An account's own switch, and its usage
+
+`ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED` is the deployment's switch and the operator's. Each account also has its own,
+which only its owner turns: **Settings → Sandboxes** on the web, on unless the owner turned it off
+([design §3](sandbox-design.md#3-the-switch)). Nothing in `.env` or the profile sets it, and the operator does not
+need to.
+
+- **Turned off by an owner:** that account's running sandboxes stop with the stop reason `TURNED_OFF_IN_SETTINGS`,
+  their volumes kept on the usual 30-day clock, and its creates and wakes are refused `403 SANDBOXES_TURNED_OFF`
+  until the owner turns it on. Other accounts are not affected. In the apiserver's log a stop the sweep made reads as
+  every sweep stop does; one the owner's own write made is not logged unless it failed.
+- **A report of "my agent cannot create a sandbox":** read the refusal's code first. `SANDBOXES_TURNED_OFF` is the
+  account's own switch, and the owner turns it on in Settings. A 404 ("This Orbit server has no sandboxes") is the
+  deployment's switch. `SANDBOX_RUNTIME_MISSING`, `SANDBOX_STORAGE_MISSING` and `SANDBOX_NETWORK_UNPROVEN` are the
+  readiness checks above. `SANDBOX_NO_CAPACITY` is the namespace's ResourceQuota.
+- **Which accounts have it off:**
+
+  ```sql
+  SELECT id, email FROM "user" WHERE preferences->>'sandboxesEnabled' = 'false';
+  ```
+
+**Usage.** The same page shows the account its **core-hours**: CPU cores requested × hours running, per sandbox and
+per calendar month (UTC). It is summed from `managed_sandbox_run` (one row per run: the millicores asked for, when it
+started running, when its stop was recorded), not sampled, so it survives an apiserver restart; a run with no end is
+still going and counts up to now. It is a usage figure for the owner, not a bill, and it is what was asked for, not
+what the Pod consumed. The whole deployment's figure for a month, should the operator want it:
+
+```sql
+SELECT s.account_id,
+       round(sum(r.cpu * extract(epoch FROM (least(coalesce(r.ended_at, now()), '2027-01-01') - greatest(r.started_at, '2026-12-01')))) / 3600000.0, 3) AS core_hours
+  FROM managed_sandbox_run r JOIN managed_sandbox s ON s.id = r.sandbox_id
+ WHERE r.started_at < '2027-01-01' AND coalesce(r.ended_at, now()) > '2026-12-01'
+ GROUP BY s.account_id ORDER BY core_hours DESC;
+```
+
+`managed_sandbox_event` holds each sandbox's history (created, each stop with its reason, each wake, a failure, its
+delete), which the page shows per sandbox and which is the place to read why a sandbox stopped more than once. Both
+tables came with migration 2190. A sandbox made before it has only what its row still said: its creation, its last
+stop, and its last run. A run started by the previous apiserver while 2190 was being deployed is not metered.
+
 ## Not verified here
 
 What `.3` proved, and how, is in T19's evidence report on Orbit task "T19 Roll sandboxes out on .3".

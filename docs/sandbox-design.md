@@ -131,7 +131,20 @@ tar-out|df`, which asks PID 1 over a unix socket to act. So:
 layer. So the image is copied onto the sandbox's PVC once, and every run mounts the PVC and chroots into it. A stop
 deletes the Pod; the PVC, and with it every file the agent installed or wrote anywhere, stays.
 
+## Owner decisions (2026-12-03): Settings → Sandboxes
+
+S1–S18 stand. The owner added three things an account's owner has in Settings, on the web:
+
+| # | What | Decision |
+| --- | --- | --- |
+| S19 | The account's own switch | **Settings → Sandboxes** has a switch, **on by default**. Turning it off stops every running sandbox of the account (stop reason `TURNED_OFF_IN_SETTINGS`, storage kept the usual 30 days) and refuses creates and wakes until it is on again. Turning it on wakes nothing. It is the account's, and separate from the deployment's switch (§3). |
+| S20 | Every sandbox, with its history | The page lists **every sandbox the account has had**, a purged one included: purpose, image (short), state, the session it runs for (by title), disk, and its **history**: created, each stop with its reason, each wake, and its delete with the date. Stop and Delete are on each row as in the session panel. |
+| S21 | Usage | **Core-hours**: CPU cores requested × hours running, per sandbox and per calendar month, with the account's total for the month. Metered from recorded run intervals, not by sampling; a run still going counts up to now. |
+
 ## 3. The switch
+
+Two switches decide whether an account's sessions get a sandbox. The deployment's is the operator's; the account's is
+its owner's. Both must be on.
 
 | Variable | Read as | Effect |
 | --- | --- | --- |
@@ -153,6 +166,28 @@ deletes the Pod; the PVC, and with it every file the agent installed or wrote an
 
   While any check fails, `sandbox_create` and `sandbox_wake` are refused with `SANDBOX_RUNTIME_MISSING`,
   `SANDBOX_STORAGE_MISSING` or `SANDBOX_NETWORK_UNPROVEN`. The switch itself is unchanged.
+
+**The account's switch (S19).** Each account has its own, in Settings → Sandboxes (§9): the preference
+`sandboxesEnabled`, **on unless it is `false`**, so an account that never wrote it has sandboxes. It is read and
+written as every account setting is: the owner's `PATCH /users/me/preferences`, `settings_get`, and a
+`settings_propose` card the owner saves.
+
+- **Off stops what runs.** When the write commits, every sandbox of the account that is running or on its way to
+  running is stopped with the reason `TURNED_OFF_IN_SETTINGS`. A running one keeps its whole volume and gets the
+  usual purge date, 30 days on (§6); one that had not run yet ends `FAILED` with nothing kept, as after any stop that
+  early. A sandbox stopped earlier keeps its own reason and date. Other accounts are untouched.
+- **While it is off, a create and a wake are refused** `403 SANDBOXES_TURNED_OFF`, at the runner's door (the tools,
+  `orbit sandbox`, `bg_run {sandbox}`) and at the owner's, before anything is written. The refusal says, in English,
+  that sandboxes are turned off for the account in Settings and that only its owner turns them on, and carries the
+  Settings row (`orbit-settings:sandboxesEnabled`). Listing, stopping and deleting still work. The switch is read
+  inside the account's admission lock (§5), so a create racing the turn-off is either refused or stopped.
+- **On allows them again and wakes nothing.** Every sandbox stays as it was until a session or the owner wakes it.
+- **The sweep is the backstop** (§6): each minute it stops any sandbox still running under an account whose switch is
+  off, so a stop the write could not make (an apiserver that went away in between) is made within a minute.
+- **Agent reach.** The key is tier 3 of the settings table (`settingsTiers.ts`): a session may propose turning it
+  **off**, which the owner confirms on a card, and may never turn it **on** (`403 SETTING_OWNER_ONLY`).
+- **It is not the deployment's switch.** With `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED` off there are no sandboxes for
+  anyone, Settings has no Sandboxes page, and the account's preference is kept as it is.
 
 ## 4. The sandbox
 
@@ -450,7 +485,8 @@ from their own terminal (S17) runs for no session.
 | Its TTL runs out: `ttlMinutes`, default 120, counted from this run's start; `sandbox_extend` adds time up to 8 h per run | `TTL` |
 | Idle for 15 minutes (S12) | `IDLE` |
 | The account is disabled | `ACCOUNT_DISABLED` |
-| The switch is turned off | `SWITCHED_OFF` |
+| The deployment's switch is turned off (§3) | `SWITCHED_OFF` |
+| The account's owner turns sandboxes off in Settings (§3, S19) | `TURNED_OFF_IN_SETTINGS` |
 | Its Pod is gone or failed under it (a node restart among the causes) | `LOST` |
 
 | Purged when | Purge reason |
@@ -486,6 +522,7 @@ from their own terminal (S17) runs for no session.
   deployment label on PVCs and Pods):
   - it writes the row before it makes the PVC or a Pod;
   - it enforces deadlines, idle, TTL and purge, and stops everything when the switch is off;
+  - it stops every running sandbox of an account whose own switch is off (`TURNED_OFF_IN_SETTINGS`, §3);
   - it marks `LOST` a running row whose Pod is gone;
   - **Pods no row knows** are deleted after a 10-minute grace;
   - **PVCs no row knows are never deleted by the sweep.** After a database restore, or with a second deployment on
@@ -512,6 +549,9 @@ from their own terminal (S17) runs for no session.
 - **The session a call names.** A call that names a session must name a live session of the account that is assigned
   to the calling runner; otherwise it is refused. A call that names none is the owner's own terminal (S17).
 - **Gate:** `sandbox_create` and `sandbox_wake` are refused in Plan and Don't Ask, with what to do instead.
+- **The account's switch (§3, S19):** while the owner has sandboxes off, `sandbox_create` and `sandbox_wake` answer the
+  server's refusal as the tool's error: the code `SANDBOXES_TURNED_OFF`, its sentence, and the Settings row
+  (`orbit-settings:sandboxesEnabled`). The guide's sandbox topic says only the owner turns them on, and not to retry.
   - The **apiserver** checks it from the named session's modes, taking the stricter of `permissionMode` and
     `actualPermissionMode`, so `orbit sandbox create` and a direct call meet the same rule as the tool.
   - **This check is best-effort.** A process can drop the session header and arrive on the owner's path (S17), as it
@@ -716,10 +756,31 @@ secret.
   line under it starts at the disk.
 
   Purged sandboxes stay in the history of the sessions they ran for, with their reasons.
-- **v1:** web, the row with Stop and Delete (S11).
+- **Settings → Sandboxes** (S19–S21, web; `/settings/sandboxes`, a page only where the deployment has sandboxes:
+  `GET /users/me` answers `sandboxesAvailable`). Three parts:
+  - **The switch** (§3), with the line a setting changed from a conversation gets. Turning it off asks first and
+    names how many running sandboxes will stop; turning it on saves at once.
+  - **Usage**, in **core-hours**: the CPU cores a sandbox asked for, times the hours it ran. One row per calendar
+    month (UTC), the current month first and always there, then each earlier month with any usage; each shows the
+    account's total and, under it, each sandbox's share. `GET /sandboxes/usage`.
+    - It is **metered from recorded runs, not sampled**: a run is recorded when the sandbox becomes `RUNNING` (or
+      `SEEDING`), with the cores of that run, and ended when its stop is recorded (or it is deleted while running).
+      A stop and a wake are two runs; the time stopped counts for nothing; a wake at another size counts at that size.
+    - A run still going counts up to the moment of the read. A run across a month's end is split there.
+    - The figure is what was asked for, not what was used, and is a usage figure, not a bill.
+  - **All sandboxes**: every sandbox the account has had on this deployment, newest first, a purged one included
+    (`GET /sandboxes/account`). Each row has its purpose, its image in the short form, its state (a stopped one with
+    its reason, a deleted one with the date and reason its storage went), the session it runs for, linked by its
+    title, its disk, its core-hours, **Stop** (running) and **Delete** (while it is kept) as in the session panel,
+    and **History**: created (and by which session), each stop with its reason, each wake (and for which session), a
+    failure in the words recorded, and its delete (`GET /sandboxes/:id/history`, oldest first).
+  - Another account's sandbox is `404 sandbox not found` on the history route, as on every sandbox route; the list
+    and the usage read only the caller's own.
+- **v1:** web, the row with Stop and Delete (S11), and Settings → Sandboxes (S19–S21).
 - **v1.1:**
   - **Open terminal** (the exec WebSocket with xterm.js) on web;
-  - the row, Stop and Delete on iOS, Android and macOS;
+  - the row, Stop and Delete on iOS, Android and macOS, and Settings → Sandboxes there (until then a settings card
+    that proposes the switch names it "Sandboxes" on those clients, with no page to open);
   - an administrator's list per account with Stop and Delete, and the sweep's unknown PVCs (§6).
 - All copy is English (CLAUDE.md §5).
 
@@ -748,8 +809,33 @@ secret.
 - `state` (`RUNNING`, `EXITED`, `KILLED`, `KILLED_UNATTACHED`, `LOST`);
 - `attachedCount`, `heartbeatAt`, `exitCode`, `startedAt`, `endedAt`.
 
+`ManagedSandboxEvent` (migration 2190), a sandbox's history, append-only:
+- `id`, `sandboxId`, `at`;
+- `kind`: `CREATED`, `STOPPED`, `WOKEN`, `FAILED`, `PURGED`;
+- `stopReason?` (a `STOPPED` line), `purgeReason?` (a `PURGED` line), `detail?` (a `FAILED` line: the failure's words);
+- `sessionId?`: the session that created or woke it, null for the owner's own terminal (S17) and set null when that
+  session is deleted.
+
+`ManagedSandboxRun` (migration 2190), one run, which core-hours are summed from:
+- `id`, `sandboxId`, `cpu` (the millicores this run asked for);
+- `startedAt` (it became `RUNNING` or `SEEDING`), `endedAt?` (its stop was recorded, or it was deleted while running;
+  null while it runs).
+
+Both are written in the transaction that moves the sandbox's row, under the account's lock, so a line or a run is
+never recorded for a change that rolled back. Both go with their sandbox (`ON DELETE CASCADE`).
+
+- **The row's own `stopReason` and `stoppedAt` are only the last stop**; the history is the event table.
+- **Sandboxes made before 2190** get, once, what their columns still say: their creation, their last stop, a failure,
+  their purge, and their last run (none for one that was `WAKING`, whose last run's end the wake had cleared). Earlier
+  stops, wakes and runs of such a sandbox were never recorded and are not made up.
+- **A run started by an apiserver from before 2190** while the new one is being deployed has no run row, so it is not
+  metered; the next run of that sandbox is.
+
+The account's switch is no column: it is the preference `sandboxesEnabled` in `User.preferences` (§3).
+
 The per-account caps are enforced under a transaction advisory lock on the account (§5). PostgreSQL has no count
-constraint. Purged rows are kept 30 days, then deleted.
+constraint. A purged sandbox's row is kept, with its history and its runs: Settings → Sandboxes lists it and its
+core-hours stay in the month they were used in. No sweep deletes it.
 
 ## 11. Security
 
