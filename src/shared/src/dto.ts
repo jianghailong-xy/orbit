@@ -3670,7 +3670,8 @@ export interface ModelTierTableRow {
   evidenceSince: string | null;
   /** The open tier trial, if any. */
   trial: { tier: SubagentSize; startedAt: string } | null;
-  /** Per tier of the row, what the daily job last found; null until its first evaluation. */
+  /** Per tier of the row, what the daily job last found; null until its first evaluation. While a trial is open, the
+   *  entry at the tier being tried, which the row does not hold, counts the trial's runs. */
   standing: Partial<Record<SubagentSize, ModelTierCellStanding>> | null;
 }
 
@@ -3691,6 +3692,10 @@ export interface ModelTierCellStanding {
   effectiveSamples: number;
   /** Runs that have started and have no outcome yet. */
   open: number;
+  /** The other models' first runs at the tier, as they were, that the cell was compared with; absent without a bar. */
+  bar?: { passes: number; samples: number };
+  /** The cell headed its tier's queue for 14 days and got no run while cells behind it did (§6.8). */
+  unreached?: boolean;
 }
 
 /** What a history entry records: the daily job's decisions, and a person's undo, lock, unlock and put back. */
@@ -3711,7 +3716,7 @@ export interface ModelTierEvent {
   /** The row's tiers on each side of it. */
   tiersBefore: Partial<Record<SubagentSize, string>>;
   tiersAfter: Partial<Record<SubagentSize, string>>;
-  /** The numbers it rests on; null when it has none. */
+  /** The numbers it rests on (ModelTierEventEvidence); null when it has none. */
   evidence: Record<string, unknown> | null;
   /** Null: the daily job. */
   actorId: string | null;
@@ -3720,6 +3725,51 @@ export interface ModelTierEvent {
   undoneAt: string | null;
   undoneById: string | null;
   createdAt: string;
+}
+
+/** One side of a comparison as a decision weighed it (docs/model-tier-adaptive-design.md §4). */
+export interface ModelTierEvidenceArm {
+  rate: number;
+  /** The effective size. */
+  size: number;
+  passWeight: number;
+  weight: number;
+}
+
+/**
+ * The numbers a history entry rests on (§7.2): counts only, never a task or an owner. Each field is optional, since
+ * each kind of entry has its own, and a reader shows what is there.
+ */
+export interface ModelTierEventEvidence {
+  /** First runs counted and passed, as they were: the row's and the bar's. */
+  rowRuns?: number;
+  rowPasses?: number;
+  barRuns?: number;
+  barPasses?: number;
+  /** The same two sides as the rules read them. */
+  row?: ModelTierEvidenceArm;
+  bar?: ModelTierEvidenceArm;
+  /** Row minus bar and its bounds, as fractions, at the one-sided `level`, against `margin`. */
+  difference?: number;
+  lower?: number;
+  upper?: number;
+  level?: number;
+  margin?: number;
+  /** The days the samples come from, and whether older ones weighed less. */
+  window?: { from: string; to: string; decayed: boolean };
+  /** How many owners' tasks are counted. */
+  owners?: number;
+  /** Strata as the evidence module names them (`evidence/hint`). */
+  strataUsed?: string[];
+  strataLeftOut?: string[];
+  split?: Array<{ provider: string; engine: string; model: string; runs: number; passes: number }>;
+  ruleVersion?: number;
+  /** SKIPPED_ENGINES_DISAGREE: the row's results by engine. */
+  engines?: Array<{ engine: string; runs: number; passes: number }>;
+  /** SHOWN_WORSE: the row's higher tiers, with too few runs of their own, where it ranks last too (§6.10). */
+  presumedTiers?: SubagentSize[];
+  /** A person's action that ended an open tier trial. */
+  endedTrial?: { tier: SubagentSize; startedAt: string };
 }
 
 /** The adaptive tiers' switches and what the daily job last counted (docs/model-tier-adaptive-design.md §7.1). */
@@ -3736,6 +3786,8 @@ export interface ModelTierAdaptiveState {
   ruleVersion: number | null;
   /** Each tier's eligible first runs a day, as last counted; null until the first evaluation. */
   eligibleFirstRuns: Partial<Record<SubagentSize, number>> | null;
+  /** A tier is explored from this many eligible first runs a day. */
+  exploredFromRunsADay: number;
 }
 
 /** PATCH /admin/model-tiers/adaptive: the switches to set; one left out stays as it is. */

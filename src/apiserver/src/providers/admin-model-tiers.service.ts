@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { modelRuleKey } from '../runner-api/model-identity';
 import { offeredCatalogues } from '../runner-api/subagent-route';
 import { EFFORT_ORDER, matchCatalogue } from '../tasks/model-routing';
+import { EXPLORED_FROM_RUNS_A_DAY } from '../tasks/model-tier-evidence';
 import { MODEL_TIER_SIZES, modelTierTableOf, tierMapOf, type ModelTierDb, type ModelTierRow } from '../tasks/model-tier-table';
 import type { AddModelTierDto, CreateModelTierDto, UpdateModelTierAdaptiveDto, UpdateModelTierDto } from './dto';
 
@@ -405,6 +406,7 @@ function wireAdaptive(row: StoredAdaptiveState | null): ModelTierAdaptiveState {
     lastEvaluatedAt: row?.lastEvaluatedAt?.toISOString() ?? null,
     ruleVersion: row?.ruleVersion ?? null,
     eligibleFirstRuns: counted ? runs : null,
+    exploredFromRunsADay: EXPLORED_FROM_RUNS_A_DAY,
   };
 }
 
