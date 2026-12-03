@@ -172,6 +172,8 @@ struct ScheduleRowModel: Identifiable {
     let paused: Bool
     /// The schedule this row opens, for the Mac's selected row; nil for a draft.
     var scheduleID: String? = nil
+    /// The run a run's (or a missed streak's) row stands for: the Mac tints that row when it was clicked.
+    var runID: String? = nil
     /// A condition's row: the newest reading and its age, where a timed row shows its time (board ④ ②).
     var reading: ConditionDisplay.RowReading? = nil
     /// What the row stands for: its swipes and long-press menu act on it.
@@ -196,9 +198,9 @@ enum ScheduleTimelineRows {
                     title: s.title,
                     line: ScheduleDisplay.missedText(missedRuns, timezone: scheduled.timezone),
                     repeats: false, time: scheduleClock(at), draft: false, paused: wide,
-                    scheduleID: wide ? nil : s.id,
+                    scheduleID: wide ? nil : s.id, runID: first.id,
                     kind: .run(s, first),
-                    open: { Self.select(s.id, scheduled) })
+                    open: { Self.select(s.id, scheduled, run: first.id) })
             }
             switch item {
             case .task(let t):
@@ -257,9 +259,9 @@ enum ScheduleTimelineRows {
                     line: line,
                     repeats: underWay && ScheduleDisplay.ruleRepeats(s.rule), time: scheduleClock(run.plannedAt),
                     // A past run is drawn faint, as the web's `is-past` row.
-                    draft: false, paused: wide && !underWay, scheduleID: wide ? nil : s.id,
+                    draft: false, paused: wide && !underWay, scheduleID: wide ? nil : s.id, runID: run.id,
                     kind: .run(s, run),
-                    open: { Self.select(s.id, scheduled) })
+                    open: { Self.select(s.id, scheduled, run: run.id) })
             case .schedule(let s, let at):
                 let inPaused = group.key == .paused
                 // A failing schedule is tagged on its own row on the day of its next run (owner 2026-11-19), with
@@ -308,10 +310,11 @@ enum ScheduleTimelineRows {
     }
 
     @MainActor
-    private static func select(_ id: String, _ scheduled: ScheduledModel) {
+    private static func select(_ id: String, _ scheduled: ScheduledModel, run: String? = nil) {
         scheduled.draftPanel = nil
         scheduled.changeDraft = nil
         scheduled.inspectedID = id
+        scheduled.inspectedRunID = run
     }
 
     /// When a schedule was paused: its newest revision that paused it.
