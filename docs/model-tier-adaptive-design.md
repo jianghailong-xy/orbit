@@ -1084,7 +1084,10 @@ put back, history and the switches.
 The owner's own Model tiers view (in Settings, on the web, macOS, iOS and Android) already says where each tier comes
 from. A tier that performance set is marked there too, as the ruling of 2026-11-19 asks ("M · learned from 12
 runs"). The wire shape gains an optional field beside `source` instead of a new `source` value, so a client released
-before the change keeps decoding the list.
+before the change keeps decoding the list. The field is `learned` on each model of `GET /providers/subagent-tiers`:
+`[{tier, removed?, runs}]`, the tiers performance added to the model as it is listed there, or, when it added none, the
+ones it removed (`removed: true`), with `runs` the change's `rowRuns`. It is absent on a model performance did not
+move and on a tier the owner set.
 
 ### 7.7 Audit
 

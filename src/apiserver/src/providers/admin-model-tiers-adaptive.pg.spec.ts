@@ -34,7 +34,7 @@ import { TransientDbConflictFilter } from '../common/transient-db-conflict.filte
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
-import { planSubagentRoute } from '../runner-api/subagent-route';
+import { planSubagentRoute, subagentTierView } from '../runner-api/subagent-route';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { AdminModelTiersController } from './admin-model-tiers.controller';
 import { AdminModelTiersService } from './admin-model-tiers.service';
@@ -578,6 +578,23 @@ test('admins undo, lock, unlock and put back rows, read their history and set th
     const before = await stored(keyed);
     assert.equal((await act(keyed, 'undo')).status, 409);
     assert.deepEqual(await stored(keyed), before);
+  });
+
+  await t.test('the owner\'s Model tiers view marks a tier performance set, from the changes still standing', async () => {
+    const learned = async () => {
+      await listed();
+      const { providers } = await subagentTierView(prisma as never, admin.id);
+      const model = providers.find((provider) => provider.slug === 'house-key')!.models[0];
+      return [model.levels, model.learned ?? null];
+    };
+    // The earlier subtests left marks: start from a row a person set, which the key's list stands at the top of.
+    await sql.query(`UPDATE model_tier SET tiers = '{"S": "low"}', base_tiers = NULL, adjustment_event_id = NULL WHERE id = $1`, [keyed]);
+    await sql.query(`DELETE FROM model_tier_event WHERE row_id = $1`, [keyed]);
+    assert.deepEqual(await learned(), [['S'], null]);
+    await jobWrites(keyed, 'PROMOTE', 'M', { S: 'low', M: 'medium' }, { rowRuns: 32, rowPasses: 27 });
+    assert.deepEqual(await learned(), [['S', 'M'], [{ tier: 'M', runs: 32 }]]);
+    assert.equal((await act(keyed, 'undo')).status, 200);
+    assert.deepEqual(await learned(), [['S'], null]);
   });
 
   await t.test('a row\'s history outlives the row', async () => {
