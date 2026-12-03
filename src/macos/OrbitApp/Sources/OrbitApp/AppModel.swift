@@ -2522,6 +2522,16 @@ final class AppModel {
         #endif
     }
 
+    #if os(macOS)
+    /// A Settings page asked for from elsewhere (Drive's storage pill); `MainView` turns its Settings to it and clears it.
+    var settingsPageAsked: SettingsMacPage?
+
+    func openSettings(page: SettingsMacPage) {
+        settingsPageAsked = page
+        selectedSection = .settings
+    }
+    #endif
+
     func openProviders() {
         #if os(iOS)
         nav.openSettings(at: .providers)

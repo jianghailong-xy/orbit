@@ -150,6 +150,7 @@ final class DriveModel {
             guard id == folderID else { return }
             listing = read
             if read.folder.parentId == nil { rootID = read.folder.id }
+            for entry in [read.folder] + read.entries { known[entry.id] = entry }
             loadError = nil
             selection = selection.filter { sel in read.entries.contains { $0.id == sel } }
             learnSessions(read.entries.map(\.lastWriter))
@@ -531,6 +532,7 @@ final class DriveModel {
     func folders(in parent: String?) async -> (folder: DriveEntry, children: [DriveEntry])? {
         guard let read = try? await api.driveFolder(parent) else { return nil }
         if read.folder.parentId == nil { rootID = read.folder.id }
+        for entry in [read.folder] + read.entries where entry.isFolder { known[entry.id] = entry }
         return (read.folder, DriveLogic.sorted(read.entries.filter(\.isFolder)))
     }
 
@@ -855,8 +857,11 @@ final class DriveModel {
         publishSyncs()
     }
 
-    /// The toolbar's ring and popover have something to show.
-    var trayShown: Bool { !uploads.isEmpty || !syncs.isEmpty }
+    /// The toolbar's ring and popover have something to show: an upload not yet in, or a sync running or with
+    /// failures not yet handled. A finished sync no longer keeps it up (docs/mocks/drive-mac-android-files-native ④).
+    var trayShown: Bool {
+        uploads.contains { $0.state != .done } || syncs.contains { $0.running || $0.needsHandling }
+    }
 
     private func uploadsMoved() {
         uploads = queue.items
