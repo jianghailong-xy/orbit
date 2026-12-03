@@ -297,6 +297,13 @@ export type ModelRoutingOutcome =
  */
 export type ModelRoutingNotCounted = 'usage-limit' | 'capacity' | 'account' | 'transport' | 'admission';
 
+/** The arm a run of the draw is recorded in (task_route_decision.trial_arm). */
+export type ModelRoutingTrialArm = 'trial' | 'control' | 'explore';
+
+/** Where a routed run's tier came from (docs/model-tier-adaptive-design.md §6.6): the task's suggestion, the
+ *  structural rule, the Optimize For minimum, or an earlier run's failure. */
+export type ModelRoutingTierSource = 'hint' | 'rule' | 'default' | 'escalate';
+
 export interface ModelRoutingRun {
   ordinal: number;
   status: string;
@@ -309,6 +316,10 @@ export interface ModelRoutingRun {
   /** The tier the run ran at: its pick's own tier row, which is not `level` when nothing in the asked tier could run.
    *  Null or absent for a run recorded before decisions kept it, and for an untiered pick: `level` counts then. */
   ranLevel?: ModelRoutingLevel | null;
+  /** How the draw recorded the run (docs/model-tier-adaptive-design.md §6.6, §6.12), and the model tier table row it
+   *  tried or explored. Absent for a run no draw recorded. */
+  trialArm?: ModelRoutingTrialArm;
+  trialRowId?: string;
   model?: string | null;
   effort?: string | null;
   runtime?: string;
@@ -411,6 +422,8 @@ export interface ModelRoutingDecision extends ModelRoutingSelection {
   /** The tier of the pick's own row, which is not `level` when nothing in the asked tier could run: what the next
    *  run is escalated from when this one fails. Null for an untiered pick; absent when nothing was routed. */
   pickLevel?: ModelRoutingLevel | null;
+  /** Where `level` came from, recorded in the decision's features; absent when no tier was routed. */
+  tierSource?: ModelRoutingTierSource;
 }
 
 /**
@@ -469,16 +482,18 @@ export function startingTier(
   modelHint: ModelRoutingLevel | null | undefined,
   features: ModelRoutingFeatures | undefined,
   mode: ModelRoutingOptimizeFor,
-): { level: ModelRoutingLevel | null; reasons: string[] } {
+): { level: ModelRoutingLevel | null; source: Exclude<ModelRoutingTierSource, 'escalate'> | null; reasons: string[] } {
   const rule = modelHint ? null : inferRuleTier(features);
   let level = modelHint ?? rule?.level ?? null;
+  let source: Exclude<ModelRoutingTierSource, 'escalate'> | null = modelHint ? 'hint' : rule?.level ? 'rule' : null;
   const reasons: string[] = rule?.level ? [...rule.reasons] : [];
   const floor = mode === 'balance' ? 'M' : mode === 'intelligence' ? 'L' : null;
   if (!modelHint && floor && (!level || MODEL_ROUTING_LEVELS.indexOf(level) < MODEL_ROUTING_LEVELS.indexOf(floor))) {
     level = floor;
+    source = 'default';
     reasons.push(`[default] Tier ${floor}: ${mode === 'balance' ? 'Balance' : 'Intelligence'} minimum for a task without a suggestion`);
   }
-  return { level, reasons };
+  return { level, source, reasons };
 }
 
 /** No I/O or writes to the task: every decision depends only on these value snapshots. */
@@ -524,6 +539,7 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
   const mode = input.optimizeFor ?? 'cost';
   const starting = startingTier(task.modelHint, input.features, mode);
   let { level } = starting;
+  let tierSource: ModelRoutingTierSource | null = starting.source;
   const { reasons } = starting;
   const lastLevel = last ? priorLevel(last, runtime, input.pool?.modelTiers ?? []) : null;
   // How the last run ended is its outcome (task-route-decision.ts readRunHistory reads it off the release, design
@@ -533,6 +549,7 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
   if (last && lastLevel && failure) {
     const next = Math.min(MODEL_ROUTING_LEVELS.indexOf(lastLevel) + 1, 3);
     level = MODEL_ROUTING_LEVELS[Math.max(next, level ? MODEL_ROUTING_LEVELS.indexOf(level) : 0)];
+    tierSource = 'escalate';
     // A run that could not start in the tier it asked is counted at the tier it ran at, and the line says both.
     const ran = last.ranLevel && last.level && last.ranLevel !== last.level
       ? `asked ${last.level}, ran at ${last.ranLevel}${last.model ? ` on ${last.model}` : ''}`
@@ -596,7 +613,7 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     const relaxed = held && input.relaxBlockedPins && (task.provider || task.engine)
       ? relaxedPin(input, input.pool, level, mode, own, credential, held, [...reasons, ...lines])
       : null;
-    if (relaxed) return relaxed;
+    if (relaxed) return { ...relaxed, ...(tierSource ? { tierSource } : {}) };
     if (held) return { ...unchanged([...reasons, ...lines, held.reason]), hold: held };
     // Nor a model more than one tier below the asked one (§3.6): the task waits for one in reach.
     const waits = tierHold(input, input.pool, route, level, own, credential);
@@ -626,6 +643,7 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     model: pick.model,
     effort: pick.effort,
     pickLevel: pick.level ?? null,
+    ...(tierSource ? { tierSource } : {}),
     reasons,
     ...(pick.trial ? { trial: { subject: pick.trial.subject, scopeModel: '', provider: pick.provider } } : {}),
   };

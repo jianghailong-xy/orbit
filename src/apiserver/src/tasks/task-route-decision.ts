@@ -54,6 +54,7 @@ import {
   type ModelRoutingInput,
   type ModelRoutingLevel,
   type ModelRoutingRun,
+  type ModelRoutingTrialArm,
   type RoutingHealthEntry,
 } from './model-routing';
 import type { TaskRunRoute } from './task-run-receipt';
@@ -402,6 +403,17 @@ async function routeEngines(
   return { verifiedRunEngine: task.verifiesTaskId ? await lastRunEngine(reads, task.verifiesTaskId) : null };
 }
 
+/** The arm and row a decision's draw recorded, as the history and the run summaries carry them: neither key for a run
+ *  no draw recorded. */
+function drawOf(row: { trialArm: string | null; trialRowId: string | null }): {
+  trialArm?: ModelRoutingTrialArm; trialRowId?: string;
+} {
+  return {
+    ...(row.trialArm ? { trialArm: row.trialArm as ModelRoutingTrialArm } : {}),
+    ...(row.trialRowId ? { trialRowId: row.trialRowId } : {}),
+  };
+}
+
 /**
  * The task's work runs as the router reads them (§3.3): newest first, numbered in the order they
  * were started ("run 1" is the first), each with the tier its own Route Decision named — a shadow
@@ -430,7 +442,7 @@ export async function readRunHistory(
   if (runs.length === 0) return [];
   const decisions = await prisma.taskRouteDecision.findMany({
     where: { ownerId, taskId, sessionId: { in: runs.map((run) => run.id) } },
-    select: { sessionId: true, level: true, pickLevel: true },
+    select: { sessionId: true, level: true, pickLevel: true, trialArm: true, trialRowId: true },
   });
   const failedVerdicts = await prisma.task.findMany({
     where: { ownerId, verifiesTaskId: taskId, verdict: TaskVerdict.FAIL },
@@ -443,6 +455,7 @@ export async function readRunHistory(
   const levels = new Map(decisions.map((row) => [row.sessionId, row.level]));
   // The tier each ran at (the pick's own row); null on a decision recorded before the column, and for an untiered pick.
   const ranLevels = new Map(decisions.map((row) => [row.sessionId, row.pickLevel]));
+  const draws = new Map(decisions.map((row) => [row.sessionId, drawOf(row)]));
   return runs.map((run, index): ModelRoutingRun => {
     // The run failed: released by a failure (common/session-release.ts).
     const failed = releaseWasFailure(run);
@@ -457,6 +470,7 @@ export async function readRunHistory(
       ...(failed && run.accountHealthEffect === 'TRIAL' ? { trialOf: run.provider } : {}),
       level: MODEL_ROUTING_LEVELS.find((level) => level === levels.get(run.id)) ?? null,
       ranLevel: MODEL_ROUTING_LEVELS.find((level) => level === ranLevels.get(run.id)) ?? null,
+      ...draws.get(run.id),
       model: run.model,
       effort: run.effort,
       runtime: engines.get(run.id) ?? undefined,
@@ -620,6 +634,8 @@ export async function planTaskRunRoute(
     // No ids: earlier runs are named by ordinal, as the clients name them.
     features: {
       modelHint,
+      // Where the tier came from (docs/model-tier-adaptive-design.md §6.6): absent when no tier was routed.
+      ...(decision.tierSource ? { tierSource: decision.tierSource } : {}),
       ...structuralFeatures,
       optimizeFor,
       priorRuns: history.length,
@@ -731,6 +747,10 @@ export interface TaskRouteSummary {
   relaxedRun: string | null;
   policyVersion: number;
   decidedAt: Date;
+  /** The draw's arm and the model tier table row it tried or explored (docs/model-tier-adaptive-design.md §6.6,
+   *  §6.12); absent for a run no draw recorded. */
+  trialArm?: ModelRoutingTrialArm;
+  trialRowId?: string;
 }
 
 /**
@@ -762,6 +782,8 @@ export async function readTaskRouteSummaries(
       reasons: true,
       policyVersion: true,
       createdAt: true,
+      trialArm: true,
+      trialRowId: true,
     },
   });
   return new Map(rows.map((row) => [row.sessionId!, {
@@ -775,6 +797,7 @@ export async function readTaskRouteSummaries(
     relaxedRun: relaxedRunSentence(row.reasons),
     policyVersion: row.policyVersion,
     decidedAt: row.createdAt,
+    ...drawOf(row),
   }]));
 }
 
