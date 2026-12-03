@@ -3773,14 +3773,17 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // read it and its insert guard, in 2 s lock tries for runner's foreign-key triggers. No task, preserved relation,
       // ledger table or DONE fence is named; 0194's outcome_append_only_guard stays for the tables that still fire it.
       '2167_drop_executable_runtime_heartbeat',
-      // 2180 adds the nullable managed_sandbox.purpose (VARCHAR(200)): what a sandbox is for, as its creator said. The
+      // 2181 updates model_tier's seeded DeepSeek row: its name, ids and rule keys become DeepSeek V4.1 Flash's. Only
+      // that row of model_tier is written; no task, preserved relation, ledger table, trigger or DONE fence is named.
+      '2181_model_tier_deepseek_v41_flash',
+      // 2182 adds the nullable managed_sandbox.purpose (VARCHAR(200)): what a sandbox is for, as its creator said. The
       // sandbox table only: no row is rewritten, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2180_managed_sandbox_purpose',
-      // 2190 adds the stop reason TURNED_OFF_IN_SETTINGS and two new tables of a sandbox's own, managed_sandbox_event
+      '2182_managed_sandbox_purpose',
+      // 2192 adds the stop reason TURNED_OFF_IN_SETTINGS and two new tables of a sandbox's own, managed_sandbox_event
       // (its history) and managed_sandbox_run (its run intervals), each filled once from managed_sandbox. Their foreign
       // keys name managed_sandbox and session only (ON DELETE CASCADE and SET NULL); no session row is written, and no
       // task, preserved relation, trigger, function or DONE fence is named.
-      '2190_managed_sandbox_history_usage'],
+      '2192_managed_sandbox_history_usage'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -181,7 +181,7 @@ describe('engineChoices: the engines a new session can pick', () => {
     const engines = engineChoices(sources({ configured: [deepseek] }), [{ engine: 'claude', provider: 'deepseek' }]);
     expect(engineOf(engines, CLAUDE)?.provider?.modelLabel).toBe('DeepSeek V4 Pro');
     expect(engineOf(engines, CODEX)?.provider?.modelLabel).toBe('GPT-5.6 Sol');
-    expect(engineOf(engines, OPENCODE)?.provider?.modelLabel).toBe('Managed by OpenCode');
+    expect(engineOf(engines, OPENCODE)?.provider?.modelLabel).toBe('DeepSeek V4.1 Flash');
   });
 });
 
@@ -683,8 +683,8 @@ describe('currentProviderChoice: a session’s provider its engine’s menu does
 });
 
 describe('defaultModelLabel', () => {
-  it('says who picks when the engine manages the model itself', () => {
-    expect(defaultModelLabel(OPENCODE, 'opencode', catalog, [])).toBe('Managed by OpenCode');
+  it('names the model OpenCode runs, and says who picks where the engine manages the model itself', () => {
+    expect(defaultModelLabel(OPENCODE, 'opencode', catalog, [])).toBe('DeepSeek V4.1 Flash');
     expect(defaultModelLabel(DSH, 'deepseek', catalog, [deepseek])).toBe('Managed by the provider');
   });
 

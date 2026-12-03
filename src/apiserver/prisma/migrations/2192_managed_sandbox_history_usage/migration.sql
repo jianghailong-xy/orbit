@@ -1,4 +1,4 @@
--- 2190 — the account's sandbox switch, each sandbox's history, and core-hours (docs/sandbox-design.md §3, §6, §9, §10;
+-- 2192 — the account's sandbox switch, each sandbox's history, and core-hours (docs/sandbox-design.md §3, §6, §9, §10;
 -- the owner's decisions of 2026-12-03).
 --
 --   * `managed_sandbox_stop_reason` gains TURNED_OFF_IN_SETTINGS: the account's owner turned sandboxes off in Settings
@@ -14,8 +14,8 @@
 -- are. Sandboxes made before this migration get what their columns still say: their creation, their last stop, a
 -- failure, their purge, and their last run (none for one that is WAKING, whose last run's end the wake cleared).
 --
--- Every statement can run twice. No existing column or constraint is altered. 2190: the next free ten above main's
--- 2167 and the project line's 2180 when written.
+-- Every statement can run twice. No existing column or constraint is altered. Written as 2190 and renumbered to
+-- 2192 as main reached 2191; the project line's purpose migration is 2182.
 
 -- AlterEnum
 ALTER TYPE "managed_sandbox_stop_reason" ADD VALUE IF NOT EXISTS 'TURNED_OFF_IN_SETTINGS';

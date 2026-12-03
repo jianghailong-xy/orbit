@@ -115,9 +115,9 @@ describe('Settings → Providers → Model routing', () => {
       '▸|Kimi K3|Kimi Code|S · M|No runs yet|Subscription|M|10|100%',
       '▸|kimi-k3.1-pro|Kimi (Moonshot)|L|No runs yet|$10.00|No runs|0|—',
       'Called by name|The SubAgent named its model, so no tier was picked.',
-      '▸|DeepSeek Flash|DeepSeek|Not set|No runs yet|$0.42|Named|171|94%',
+      '▸|DeepSeek V4.1 Flash|DeepSeek|Not set|No runs yet|$0.42|Named|171|94%',
       'Not routed',
-      '▸|DeepSeek Flash|DeepSeek|Not set|No runs yet|$0.42|Not routed|395|89%',
+      '▸|DeepSeek V4.1 Flash|DeepSeek|Not set|No runs yet|$0.42|Not routed|395|89%',
       '▸ No tier, no runs · 1 model',
     ]);
     expect(html.match(/model-routing-no-open/g)).toHaveLength(11);

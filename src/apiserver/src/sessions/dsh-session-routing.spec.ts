@@ -19,7 +19,7 @@ const providerRow = (slug: string, runtime = 'claude', presetSlug = 'deepseek') 
   slug, runtime, ownerId, enabled: true, label: slug,
   baseUrl: 'https://api.deepseek.com/anthropic',
   apiKeyEnc: encryptSecret('legacy-deepseek-key'),
-  models: [{ value: 'deepseek-flash', label: 'DeepSeek Flash' }],
+  models: [{ value: 'deepseek-flash', label: 'DeepSeek V4.1 Flash' }],
   defaultModel: 'deepseek-flash', presetSlug, followsPreset: true,
 });
 type ProviderRow = ReturnType<typeof providerRow>;

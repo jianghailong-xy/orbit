@@ -518,9 +518,9 @@ test('an id matches a row by modelRuleKey: vendor prefix, Cursor variant, Harnes
   const k3 = (id: string) => [[id, 'low', 'S'], [id, 'high', 'M'], [id, 'high', 'L'], [id, 'max', 'XL']];
   assert.deepEqual(rows(cursor, { cursor: [{ value: 'kimi-k3', label: 'Kimi K3', reasoningLevels: levels }] }), k3('kimi-k3'));
   assert.deepEqual(rows(opencode, { opencode: [{ value: 'kimi-code/k3', label: 'Kimi K3', reasoningLevels: levels }] }), k3('kimi-code/k3'));
-  // DeepSeek Harness's token is its model: DeepSeek Flash, S low and M medium, nothing above.
+  // DeepSeek Harness's token is its model: DeepSeek V4.1 Flash, S low and M medium, nothing above.
   const token = '["deepseek-official","deepseek-flash"]';
-  const flash = rows(dsh, { dsh: [{ value: token, label: 'DeepSeek Flash', reasoningLevels: levels }] });
+  const flash = rows(dsh, { dsh: [{ value: token, label: 'DeepSeek V4.1 Flash', reasoningLevels: levels }] });
   assert.deepEqual(flash.slice(0, 2), [[token, 'low', 'S'], [token, 'medium', 'M']]);
   assert.deepEqual(flash.slice(2).map((r) => r[2]), ['M', 'M'], 'no row serves L or XL: the nearest tier below');
   // A Cursor variant, upper case and a dotted version are Claude Opus 5.5.
@@ -708,7 +708,10 @@ test('modelTierRowOf: a key model takes the lowest tier of its row of the table;
   assert.equal(tier('claude-fable-5-2'), 'L');
   assert.equal(tier('gemini-pro-orchestrator-neon'), 'L');
   assert.equal(tier('deepseek-flash'), 'S');
-  assert.equal(modelTierRowOf('["deepseek-official","deepseek-flash"]', STARTING_MODEL_TIERS)?.name, 'DeepSeek Flash');
+  assert.equal(modelTierRowOf('["deepseek-official","deepseek-flash"]', STARTING_MODEL_TIERS)?.name, 'DeepSeek V4.1 Flash');
+  for (const id of ['deepseek-v41-flash-1017', 'opencode/deepseek-v4.1-flash-free']) {
+    assert.equal(modelTierRowOf(id, STARTING_MODEL_TIERS)?.name, 'DeepSeek V4.1 Flash', id);
+  }
   assert.equal(modelTierRowOf('claude-opus-5-5[context=1m]', STARTING_MODEL_TIERS)?.name, 'Claude Opus 5.5');
   assert.equal(tier('grok-4.7'), 'S');
   assert.equal(tier('gpt-5.6-sol'), 'S');

@@ -21,11 +21,13 @@ import {
   PublicLinkResolverCtx,
   type PublicLinkResolver,
   StreamingDraftsCtx,
+  TaskActivityCtx,
   Transcript,
 } from '../components/Transcript';
 import { Image } from '../components/ui/Image';
 import { Tooltip } from '../components/ui/Tooltip';
 import { ALLOWED_IMAGE_TYPES, type ComposerImage, useComposerImages } from '../components/WorkspaceView';
+import { transcriptTaskActivity } from '../lib/backgroundShells';
 import { memoizeEventFull } from '../lib/eventFull';
 import { meQuery } from '../lib/queries';
 import { newRunRequestToken } from '../lib/runRequestToken';
@@ -196,6 +198,10 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
     ];
   }, [older, data, newer, myName, sent]);
   const head = now ?? data;
+  // A background Agent's call answers at its launch: whether it still runs is read off the transcript, as the
+  // owner's page reads it.
+  const sessionLive = !!head && isSessionLive(head);
+  const taskActivity = useMemo(() => transcriptTaskActivity(events, sessionLive), [events, sessionLive]);
 
   useEffect(() => {
     if (data) afterRef.current = Math.max(afterRef.current, data.events.at(-1)?.seq ?? 0);
@@ -650,7 +656,9 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
             <AttachmentResolverContext.Provider value={resolveAttachment}>
               <EventFullCtx.Provider value={fetchFull}>
                 <StreamingDraftsCtx.Provider value={drafts}>
-                  <Transcript events={events} streamingAfterSeq={draftsAfter} />
+                  <TaskActivityCtx.Provider value={taskActivity}>
+                    <Transcript events={events} streamingAfterSeq={draftsAfter} />
+                  </TaskActivityCtx.Provider>
                 </StreamingDraftsCtx.Provider>
               </EventFullCtx.Provider>
             </AttachmentResolverContext.Provider>

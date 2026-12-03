@@ -2869,7 +2869,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount',
     shape: 'TX_RETRIED',
-    locks: 'pg_advisory_xact_lock(4002020, hash of the account id) — the per-account sandbox serializer, a key rather than a row, which nothing else takes — then whatever its closure writes: managed_sandbox rows of that account (a create\'s INSERT, whose foreign keys take the user, session and runner rows FOR KEY SHARE; a wake\'s, a lifecycle state change\'s and a release\'s UPDATE by id), then, when a stop or a delete ends them, that sandbox\'s running managed_sandbox_exec rows, then that sandbox\'s history line (an INSERT into managed_sandbox_event, whose foreign keys take the sandbox and session rows FOR KEY SHARE) and its run (an INSERT into managed_sandbox_run when it starts running, an UPDATE of its open run by sandbox id when it stops; migration 2190). Always account, sandbox row, command rows, history and run rows. No pool row: the sandboxes\' totals are the namespace\'s ResourceQuota, never a row of Orbit\'s (migration 2111).',
+    locks: 'pg_advisory_xact_lock(4002020, hash of the account id) — the per-account sandbox serializer, a key rather than a row, which nothing else takes — then whatever its closure writes: managed_sandbox rows of that account (a create\'s INSERT, whose foreign keys take the user, session and runner rows FOR KEY SHARE; a wake\'s, a lifecycle state change\'s and a release\'s UPDATE by id), then, when a stop or a delete ends them, that sandbox\'s running managed_sandbox_exec rows, then that sandbox\'s history line (an INSERT into managed_sandbox_event, whose foreign keys take the sandbox and session rows FOR KEY SHARE) and its run (an INSERT into managed_sandbox_run when it starts running, an UPDATE of its open run by sandbox id when it stops; migration 2192). Always account, sandbox row, command rows, history and run rows. No pool row: the sandboxes\' totals are the namespace\'s ResourceQuota, never a row of Orbit\'s (migration 2111).',
     identity: 'The account and the closure its caller passes: createSandbox, wakeSandbox, and the manager\'s state changes with the releases. A create\'s row is written once by the attempt that commits; a wake and a release match only a row still in the state and holding the share they read.',
     isolation: '',
     attempts: 4,
@@ -3845,7 +3845,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // commands still recorded as running end in the same unit, by one UPDATE of that sandbox's managed_sandbox_exec rows.
   { at: 'managed-runners/sandbox-lifecycle.ts#move', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
   { at: 'managed-runners/sandbox-lifecycle.ts#endExecs', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
-  // A sandbox's history and runs (docs/sandbox-design.md §9, §10, migration 2190): one INSERT of a history line, one
+  // A sandbox's history and runs (docs/sandbox-design.md §9, §10, migration 2192): one INSERT of a history line, one
   // INSERT of a run, or one UPDATE closing the sandbox's open run, each only inside the account's unit and after the
   // change of the sandbox row it records, so a line or a run is never written for a change that rolled back.
   { at: 'managed-runners/sandbox-history.ts#recordSandboxEvent', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
