@@ -22,26 +22,28 @@ recreated (`docker compose up -d apiserver`; on a two-stage deployment, on its t
 
 Each of these must hold on every node that may run a sandbox. None is written by the install or by an upgrade.
 
-1. **gVisor.** `runsc` and `containerd-shim-runsc-v1` in the node's path, gVisor's `gvisor-bin/` sidecars beside them
-   (all from one release tarball; `.3` runs `release-20261123.2`), and a `runsc` runtime in k3s's containerd template
-   (`/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl`) pointing at `/etc/containerd/runsc.toml`. The
-   template for containerd 2.x, after gVisor's containerd instructions:
+1. **gVisor.** `runsc` and `containerd-shim-runsc-v1` in the node's path (`.3`: `/usr/local/bin`), gVisor's
+   `gvisor-bin/` sidecars beside them (all from one release tarball; `.3` runs `release-20261123.2`), and a `runsc`
+   runtime in k3s's containerd template (`/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl`). `.3`'s
+   template, read on 2026-12-03; if a template exists already, add the two tables to it:
 
    ```toml
    {{ template "base" . }}
 
    [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc]
      runtime_type = "io.containerd.runsc.v1"
-
    [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc.options]
      TypeUrl = "io.containerd.runsc.v1.options"
      ConfigPath = "/etc/containerd/runsc.toml"
    ```
 
-   `runsc.toml` holds runsc's flags under a `[runsc_config]` table; with the table empty, runsc takes its defaults.
-   **These two files are not copied from `.3`**, whose install is recorded in the T1 spike's report on Orbit, so treat
-   them as a starting point: the checks below and the canary are what prove the install. If a template exists already,
-   add the two tables to it. Restart k3s (read step 2 first).
+   and `/etc/containerd/runsc.toml`, which sets no flag, so runsc takes its defaults (the systrap platform):
+
+   ```toml
+   [runsc_config]
+   ```
+
+   Restart k3s (read step 2 first).
    Check: `runsc --version`, and `grep -n runsc /var/lib/rancher/k3s/agent/etc/containerd/config.toml`.
 2. **The network policy controller.** k3s runs kube-router's unless `--disable-network-policy` is set.
    Check: `iptables-save | grep -c '^:KUBE-NWPLCY'` prints a number above zero.
@@ -213,7 +215,7 @@ An account that has ever had a sandbox cannot at present be deleted or purged
 
 ## Not verified here
 
-The containerd template and `runsc.toml` of step 1 under [Before switching on](#before-switching-on), and the effect of
-a full quota on the canary, were written from gVisor's instructions and from the code, not tried.
+The gVisor install of step 1 under [Before switching on](#before-switching-on) was not repeated from these words: the
+files are `.3`'s as read. The effect of a full quota on the canary is read from the code, not tried.
 
 What `.3` proved, and how, is in T19's evidence report on Orbit task "T19 Roll sandboxes out on .3".

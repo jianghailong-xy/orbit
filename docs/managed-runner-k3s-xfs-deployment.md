@@ -405,6 +405,19 @@ of them sampled were not in the registry (404), so GC could remove old rollback 
   - A Cloud session ran the apiserver's sandbox pg specs in a sandbox of 8 GiB, peaking under 3.3 GiB, and its
     runner was held awake only while the sandbox ran.
 
+### Read back (2026-12-03, read-only, with the owner's approval)
+
+On `.3`, against this section:
+- gVisor `release-20261123.2`; `runsc` and the shim in `/usr/local/bin` with `gvisor-bin/` beside them; the k3s
+  containerd template and `/etc/containerd/runsc.toml` as the [runbook](sandbox-operations.md#before-switching-on)
+  gives them. k3s v1.37.2+k3s1; node `workstation`, pinned; network policy not disabled, four `KUBE-NWPLCY` chains.
+- ResourceQuota `sandbox-budget`: every total as listed above.
+- NetworkPolicy `sandbox-egress`: no ingress, one egress rule, 19 `except` entries, four of them the public `/32`s.
+- RuntimeClass `gvisor`, StorageClass `sandbox-data-xfs`, the manager's Role and RoleBinding, and both sandbox
+  webhooks (`failurePolicy: Fail`, at `orbitd.io`, no `caBundle`).
+- Kubelet image GC 85/80, minimum age 2m, hard eviction below 5% free. 62 GiB of memory, 36 GiB available with one
+  8 GiB sandbox running.
+
 ## Incident 2026-12-02: a k3s restart under a new host name
 
 At 09:38Z .3's host name was changed from `workstation` to `gateway`, because it clashed with the Ceph host's when
