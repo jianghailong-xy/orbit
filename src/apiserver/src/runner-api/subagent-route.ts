@@ -28,6 +28,7 @@ import { followsRuntimeCatalog, withPreset } from '../providers/preset-overlay';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import {
   benchedReason,
+  shownWorse,
   keyListTiers,
   lowestTier,
   MODEL_ROUTING_LEVELS,
@@ -90,7 +91,7 @@ interface KeyModelRow extends SubagentModelRow {
  *  matchCatalogue: its own, or the one it inherits as a later version), and its price. One row, except where
  *  performance has moved the model's row (keyListTiers, docs/model-tier-adaptive-design.md §7.3): a learned change
  *  outranks the preset's tier and the row's lowest, never the owner's own. A model whose row is benched says so on its
- *  rows, unless the owner tiered it. */
+ *  rows, and a tier at which its cell is shown worse on that row, unless the owner tiered it. */
 function keyModelRow(
   model: ProviderPresetModel,
   shipped: readonly ProviderPresetModel[],
@@ -105,18 +106,22 @@ function keyModelRow(
   const ownerSet = !preset?.tier && owner !== null;
   const levels = listed && !ownerSet ? keyListTiers(listed, match.row) : [listed];
   const benched = ownerSet ? null : benchedReason(match.row);
-  return levels.map((level) => ({
-    model: model.value,
-    effort: null,
-    level,
-    outputPricePerMTok: model.outputPricePerMTok ?? preset?.outputPricePerMTok ?? null,
-    // The model tier table's tier reads as the catalogue's, and stays the owner's to change.
-    source: preset?.tier || tabled ? 'catalogue' : owner ? 'owner' : null,
-    // The catalogue's word stands; a model it does not tier is the owner's to tier (docs/subagent-design.md §7).
-    editable: !preset?.tier,
-    ...(tabled && match.inheritedFrom ? { inheritedFrom: match.inheritedFrom } : {}),
-    ...(benched ? { benched } : {}),
-  }));
+  return levels.map((level) => {
+    const worse = ownerSet || !level ? null : shownWorse(match.row, level);
+    return {
+      model: model.value,
+      effort: null,
+      level,
+      outputPricePerMTok: model.outputPricePerMTok ?? preset?.outputPricePerMTok ?? null,
+      // The model tier table's tier reads as the catalogue's, and stays the owner's to change.
+      source: preset?.tier || tabled ? 'catalogue' : owner ? 'owner' : null,
+      // The catalogue's word stands; a model it does not tier is the owner's to tier (docs/subagent-design.md §7).
+      editable: !preset?.tier,
+      ...(tabled && match.inheritedFrom ? { inheritedFrom: match.inheritedFrom } : {}),
+      ...(benched ? { benched } : {}),
+      ...(worse ? { worse } : {}),
+    };
+  });
 }
 
 /** A key's own list as tier rows (keyModelRow), in its order, except that a model that inherits a row's tier is
