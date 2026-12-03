@@ -1,7 +1,9 @@
-import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, type ManagedSandbox } from '@prisma/client';
+import { PERSONAL_SETTINGS, settingLink } from '@orbit/shared';
 
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
+import { recordSandboxEvent } from './sandbox-history';
 import { sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_SIZE_CEILINGS, SANDBOX_SIZE_DEFAULTS, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
 
 /**
@@ -23,6 +25,11 @@ import { sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_
  *
  * Every create, wake, stop and delete of one account runs in `inSandboxAccount`, which takes a transaction advisory
  * lock on the account first. That order (account, then the sandbox row) is the only one.
+ *
+ * The account's own switch (Settings → Sandboxes, the preference `sandboxesEnabled`; §3) is read here too, inside
+ * that lock: while it is off a create and a wake are refused 403 SANDBOXES_TURNED_OFF and nothing is written. Turning
+ * it off lists what to stop under the same lock (sandbox-control.ts), so a create either committed before that list
+ * was read, and is stopped, or reads the switch after it was written, and is refused.
  */
 
 /** At most this many sandboxes of one account hold compute at once. */
@@ -44,6 +51,26 @@ export const SANDBOX_SIZE_OVER_CEILING = 'SANDBOX_SIZE_OVER_CEILING';
 /** The namespace's ResourceQuota refused a sandbox's Pod or volume (sandbox-lifecycle.ts). */
 export const SANDBOX_NO_CAPACITY = 'SANDBOX_NO_CAPACITY';
 export const SANDBOX_NOT_WAKEABLE = 'SANDBOX_NOT_WAKEABLE';
+/** A create or a wake while the account's owner has sandboxes turned off in Settings (§3). */
+export const SANDBOXES_TURNED_OFF = 'SANDBOXES_TURNED_OFF';
+
+/** The account's own switch: on unless its owner turned it off (`sandboxesEnabled: false`), as the other switches read. */
+export function accountSandboxesEnabled(account: { preferences: unknown } | null): boolean {
+  const prefs = (account?.preferences ?? {}) as { sandboxesEnabled?: unknown };
+  return prefs.sandboxesEnabled !== false;
+}
+
+/** Refuses a create or a wake while the account's switch is off, with the Settings row its owner turns it on at. */
+async function refuseWhileTurnedOff(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
+  const account = await tx.user.findUnique({ where: { id: accountId }, select: { preferences: true } });
+  if (accountSandboxesEnabled(account)) return;
+  const row = PERSONAL_SETTINGS.sandboxesEnabled;
+  throw new ForbiddenException({
+    code: SANDBOXES_TURNED_OFF,
+    message: `Sandboxes are turned off for this account in Settings (${row.title}). No sandbox is created or woken until the account's owner turns them on there; an agent cannot turn them on.`,
+    settings: [{ key: 'sandboxesEnabled', title: row.title, path: row.path, link: settingLink('sandboxesEnabled') }],
+  });
+}
 
 /** One sandbox a cap refusal lists. */
 export interface ListedSandbox {
@@ -131,7 +158,10 @@ export type NewSandbox = Pick<
   Prisma.ManagedSandboxUncheckedCreateInput,
   | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'purpose' | 'imageRef' | 'pvcName'
   | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
-> & Partial<SandboxSize>;
+> & Partial<SandboxSize> & {
+  /** When its history says it was created: the lifecycle's clock. Absent, the row's own `createdAt`. */
+  at?: Date;
+};
 
 /**
  * Admit a new sandbox: refuse one over a ceiling, a third running or a sixth kept; otherwise write its row,
@@ -143,13 +173,14 @@ export async function createSandbox(
   input: NewSandbox,
   sizes: SandboxSizes = sandboxSizes(undefined),
 ): Promise<ManagedSandbox> {
-  const { cpuMillis, memoryMiB, diskGiB, ...row } = input;
+  const { cpuMillis, memoryMiB, diskGiB, at, ...row } = input;
   const size: SandboxSize = {
     cpuMillis: cpuMillis ?? sizes.defaults.cpuMillis,
     memoryMiB: memoryMiB ?? sizes.defaults.memoryMiB,
     diskGiB: diskGiB ?? sizes.defaults.diskGiB,
   };
   return inSandboxAccount(prisma, row.accountId, async (tx) => {
+    await refuseWhileTurnedOff(tx, row.accountId);
     checkCeilings(size, sizes.ceilings);
     await refuseAtRunningCap(tx, row.accountId);
     // One that failed before it first ran is never kept (§6), even while its volume is still being deleted.
@@ -164,9 +195,11 @@ export async function createSandbox(
       );
     }
     const compute = computeOfSize(size, sizes.ephemeralMiB);
-    return tx.managedSandbox.create({
+    const created = await tx.managedSandbox.create({
       data: { ...row, cpu: size.cpuMillis, memoryMiB: size.memoryMiB, diskGiB: size.diskGiB, ...compute, reservedDiskGiB: size.diskGiB },
     });
+    await recordSandboxEvent(tx, { sandboxId: created.id, kind: 'CREATED', at: at ?? created.createdAt, sessionId: created.createdBySessionId });
+    return created;
   });
 }
 
@@ -181,6 +214,8 @@ export interface SandboxWake {
   memoryMiB?: number;
   /** The new run's TTL (§6); absent: the column's default. */
   ttlMinutes?: number;
+  /** When the wake is asked for, as its line of history says it; absent: now. */
+  at?: Date;
 }
 
 /**
@@ -197,6 +232,7 @@ export async function wakeSandbox(
   return inSandboxAccount(prisma, wake.accountId, async (tx) => {
     const found = await tx.managedSandbox.findFirst({ where: { id: wake.sandboxId, accountId: wake.accountId } });
     if (!found) throw new NotFoundException('sandbox not found');
+    await refuseWhileTurnedOff(tx, wake.accountId);
     if (found.state === 'PURGED' && found.purgedAt) {
       refuse(SANDBOX_NOT_WAKEABLE, `This sandbox was deleted on ${found.purgedAt.toISOString().slice(0, 10)}.`, { state: found.state });
     }
@@ -206,6 +242,7 @@ export async function wakeSandbox(
     checkCeilings(size, sizes.ceilings);
     await refuseAtRunningCap(tx, wake.accountId);
     const compute = computeOfSize(size, sizes.ephemeralMiB);
+    await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'WOKEN', at: wake.at ?? new Date(), sessionId: wake.runsForSessionId });
     return tx.managedSandbox.update({
       where: { id: found.id },
       data: {

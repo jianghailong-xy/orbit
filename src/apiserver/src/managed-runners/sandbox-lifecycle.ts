@@ -28,6 +28,7 @@ import {
   sandboxRunPodName,
   sandboxUnpackPodName,
 } from './managed-sandbox-pods';
+import { closeSandboxRun, openSandboxRun, recordSandboxEvent } from './sandbox-history';
 import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
 import {
   parseImageReference,
@@ -77,7 +78,10 @@ import type { SandboxRefusal } from './sandbox-readiness';
  *     never called inside a transaction (managed-sandbox-capacity.ts), so a row still holding its disk in PURGED, or
  *     FAILED before it ran, is one whose volume the next step deletes;
  *   - every write is a compare-and-set on the state it was read in, under the account's lock, so two apiservers, or a
- *     step and a stop, never both move a sandbox; every Kubernetes step is idempotent and is simply taken again.
+ *     step and a stop, never both move a sandbox; every Kubernetes step is idempotent and is simply taken again;
+ *   - a create, each stop, each wake, a failure and a purge write a line of the sandbox's history, and a run is opened
+ *     when it is RUNNING or SEEDING and ended when its stop is recorded, in the transaction that moves it
+ *     (sandbox-history.ts): the history and the core-hours are of what was committed.
  *
  * The manager never reads the volume (§4.2): what it knows of the image comes from the registry and is on the row.
  */
@@ -242,6 +246,7 @@ export class SandboxLifecycle {
       cpuMillis: request.cpuMillis,
       memoryMiB: request.memoryMiB,
       diskGiB: request.diskGiB,
+      at: this.now(),
     }, sandboxSizes(this.sandbox));
     this.onChange(row.id);
     return row;
@@ -258,6 +263,7 @@ export class SandboxLifecycle {
       cpuMillis: request.cpuMillis,
       memoryMiB: request.memoryMiB,
       ttlMinutes: checkedTtl(request.ttlMinutes),
+      at: this.now(),
     }, sandboxSizes(this.sandbox));
     this.onChange(row.id);
     return row;
@@ -273,7 +279,7 @@ export class SandboxLifecycle {
       const found = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
       if (!found) throw new NotFoundException('sandbox not found');
       if (WITH_RUN_POD.includes(found.state)) {
-        await this.move(tx, found, { state: 'STOPPING', stopReason: reason, stateDeadlineAt: deadlineOf(this.deadlines, 'STOPPING', now) });
+        await this.stopIn(tx, found, reason, now);
       } else if (BEFORE_RUN.includes(found.state)) {
         await this.failIn(tx, found, `${found.state}: stopped (${reason}) before it first ran.`, now);
       }
@@ -587,13 +593,19 @@ export class SandboxLifecycle {
     }
     const now = this.now();
     const seeding = row.state === 'STARTING' && row.seedRequested;
-    const moved = await this.transition(row, {
-      state: seeding ? 'SEEDING' : 'RUNNING',
-      hasRun: true,
-      runStartedAt: now,
-      stopsAt: new Date(now.getTime() + row.ttlMinutes * 60_000),
-      stateDeadlineAt: seeding ? deadlineOf(this.deadlines, 'SEEDING', now) : null,
+    const moved = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
+      const started = await this.move(tx, row, {
+        state: seeding ? 'SEEDING' : 'RUNNING',
+        hasRun: true,
+        runStartedAt: now,
+        stopsAt: new Date(now.getTime() + row.ttlMinutes * 60_000),
+        stateDeadlineAt: seeding ? deadlineOf(this.deadlines, 'SEEDING', now) : null,
+      });
+      // The run its core-hours are metered from, at the size this run asked for.
+      if (started) await openSandboxRun(tx, row.id, row.cpu, now);
+      return started;
     });
+    if (moved) this.waiting.delete(row.id);
     if (moved && !seeding) await this.tell(row.id, 'RUNNING');
     return seeding;
   }
@@ -606,7 +618,9 @@ export class SandboxLifecycle {
     // T1b: at its memory limit the cgroup's OOM kill takes gVisor's sentry, and every process with it; the volume is
     // intact. The kubelet says so as the container's OOMKilled termination, and nothing else is taken for it.
     const reason: ManagedSandboxStopReason = pod && oomKilled(pod) ? 'OUT_OF_MEMORY' : 'LOST';
-    const moved = await this.transition(row, { state: 'STOPPING', stopReason: reason, stateDeadlineAt: deadlineOf(this.deadlines, 'STOPPING', this.now()) });
+    const now = this.now();
+    const moved = await inSandboxAccount(this.prisma, row.accountId, (tx) => this.stopIn(tx, row, reason, now));
+    if (moved) this.waiting.delete(row.id);
     if (moved) this.log.warn(`sandbox ${row.id} stopped, ${reason}: its run Pod is ${pod ? describePod(pod) : 'gone'}`);
     if (moved && reason === 'OUT_OF_MEMORY') await this.tell(row.id, 'OUT_OF_MEMORY');
     return true;
@@ -678,9 +692,11 @@ export class SandboxLifecycle {
         stateDeadlineAt: null,
         ...(running && found.hasRun ? { stopReason: stopReasonOfPurge(reason), stoppedAt: now } : {}),
       });
+      if (moved) await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'PURGED', purgeReason: reason, at: now });
       if (moved && running) {
         await releaseSandboxCompute(tx, found.id);
         await this.endExecs(tx, found.id, 'KILLED', now);
+        await closeSandboxRun(tx, found.id, now);
       }
       return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
     });
@@ -714,8 +730,22 @@ export class SandboxLifecycle {
       stateDeadlineAt: null,
       ...(row.hasRun ? { stoppedAt: now, purgeAt: new Date(now.getTime() + SANDBOX_KEEP_DAYS * DAY_MS) } : {}),
     });
-    if (moved) await releaseSandboxCompute(tx, row.id);
-    return moved;
+    if (!moved) return false;
+    await releaseSandboxCompute(tx, row.id);
+    await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'FAILED', detail: failure.slice(0, 4000), at: now });
+    return true;
+  }
+
+  /**
+   * A stop is recorded, in the account's transaction: STOPPING for `reason`, its line of history written, and its run,
+   * if it had started one, ended here: core-hours count a run up to the moment its stop is recorded.
+   */
+  private async stopIn(tx: Prisma.TransactionClient, row: Pick<ManagedSandbox, 'id' | 'state'>, reason: ManagedSandboxStopReason, now: Date): Promise<boolean> {
+    const moved = await this.move(tx, row, { state: 'STOPPING', stopReason: reason, stateDeadlineAt: deadlineOf(this.deadlines, 'STOPPING', now) });
+    if (!moved) return false;
+    await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'STOPPED', stopReason: reason, at: now });
+    await closeSandboxRun(tx, row.id, now);
+    return true;
   }
 
   /**
@@ -741,8 +771,10 @@ export class SandboxLifecycle {
         podName: null,
         stateDeadlineAt: null,
       });
-      if (moved) await releaseSandboxCompute(tx, row.id);
-      return moved;
+      if (!moved) return false;
+      await releaseSandboxCompute(tx, row.id);
+      await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'STOPPED', stopReason: 'NO_CAPACITY', at: now });
+      return true;
     });
     if (!stopped) return;
     this.waiting.delete(row.id);

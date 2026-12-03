@@ -22,7 +22,18 @@ import { PublicIdPipe } from '../common/public-id';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { CurrentRunner } from '../runner-api/current-runner.decorator';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
-import { SandboxControl, SandboxCreateDto, SandboxExtendDto, SandboxSeedEndDto, SandboxWakeDto, type SandboxCaller, type SandboxView } from './sandbox-control';
+import {
+  SandboxControl,
+  SandboxCreateDto,
+  SandboxExtendDto,
+  SandboxSeedEndDto,
+  SandboxWakeDto,
+  type AccountSandboxView,
+  type SandboxCaller,
+  type SandboxEventView,
+  type SandboxView,
+} from './sandbox-control';
+import type { SandboxUsage } from './sandbox-usage';
 
 /**
  * Answers 404 while sandboxes are off or unavailable in this process (docs/sandbox-design.md §3), as for a path the
@@ -129,6 +140,12 @@ export class RunnerSandboxController {
  * The same routes at the owner's web login (JwtAuthGuard): the owner's own hand, so no session is named and none is
  * read. A personal access token is refused (RUNNER_CONTROL, as for every runner write) and a terminal credential 403s
  * (terminal-refused-routes.ts); another account's sandbox is 404.
+ *
+ * Settings → Sandboxes reads three more (docs/sandbox-design.md §9):
+ *
+ *   GET /sandboxes/account       every sandbox the account has had, a deleted one included, with its session's title
+ *   GET /sandboxes/usage         the account's core-hours per month and per sandbox
+ *   GET /sandboxes/:id/history   one sandbox's history, oldest first
  */
 @UseGuards(SandboxesAvailableGuard, JwtAuthGuard)
 @PatForbidden('RUNNER_CONTROL')
@@ -150,6 +167,21 @@ export class OwnerSandboxController {
   @Get()
   list(@CurrentUser() user: AuthUser, @Query('runsForSessionId', PublicIdPipe) runsForSessionId?: string): Promise<SandboxView[]> {
     return this.control.list(this.caller(user), runsForSessionId);
+  }
+
+  @Get('account')
+  accountList(@CurrentUser() user: AuthUser): Promise<AccountSandboxView[]> {
+    return this.control.accountList(this.caller(user));
+  }
+
+  @Get('usage')
+  usage(@CurrentUser() user: AuthUser): Promise<SandboxUsage> {
+    return this.control.usage(this.caller(user));
+  }
+
+  @Get(':id/history')
+  history(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<SandboxEventView[]> {
+    return this.control.history(this.caller(user), id);
   }
 
   @Post(':id/wake')
