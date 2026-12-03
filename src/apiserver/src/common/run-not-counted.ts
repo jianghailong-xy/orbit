@@ -1,6 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { MODEL_AT_CAPACITY_ERROR_MARKER, parseRunFailureKind, RunFailureKind, USAGE_LIMIT_ERROR_MARKERS } from '@orbit/shared';
 import type { ModelRoutingNotCounted } from '../tasks/model-routing';
+import { failureKindIsSql } from './run-failure-kind-filter';
+import { releaseWasFailureSql } from './session-release';
 
 /**
  * Whether a failed run is held against its task (docs/routing-account-health-design.md §7.4): one definition, read by
@@ -47,6 +49,9 @@ const KIND_NOT_COUNTED: Partial<Record<RunFailureKind, ModelRoutingNotCounted>> 
 /** The kinds runNotCounted exempts outright. */
 export const NOT_COUNTED_KINDS = Object.keys(KIND_NOT_COUNTED) as RunFailureKind[];
 
+/** Of those, the two a run with no kind is read for through the legacy markers of its error (failureKindIsSql). */
+const MARKED_KINDS = [RunFailureKind.USAGE_LIMIT, RunFailureKind.CAPACITY] as const;
+
 // The legacy markers failureKindIs (run-failure-kind-filter.ts) reads: plain lowercase substrings, for SQL too.
 const LEGACY_USAGE: readonly string[] = USAGE_LIMIT_ERROR_MARKERS;
 const LEGACY_CAPACITY: readonly string[] = [MODEL_AT_CAPACITY_ERROR_MARKER];
@@ -69,4 +74,16 @@ export function countedFilter(): Prisma.SessionWhereInput {
       },
     ],
   };
+}
+
+/**
+ * Raw SQL over the session row aliased `alias` (a constant, never input): the run failed and runNotCounted names the
+ * failure, so it is neither a run of its task nor a failure of its model. For the readers that count first runs in
+ * SQL: the Model tiers view's first pass and the adaptive tiers' evidence (docs/model-tier-adaptive-design.md §3.1).
+ * It reads a kind as countedFilter does, and is never NULL, so a NOT of it keeps exactly the counted runs.
+ */
+export function notCountedSql(alias: string): Prisma.Sql {
+  const s = Prisma.raw(alias);
+  const unmarked = NOT_COUNTED_KINDS.filter((kind) => !(MARKED_KINDS as readonly RunFailureKind[]).includes(kind));
+  return Prisma.sql`(${releaseWasFailureSql(alias)} AND (${failureKindIsSql(alias, MARKED_KINDS)} OR (${s}.failure_kind IS NOT NULL AND ${s}.failure_kind IN (${Prisma.join(unmarked)})) OR ${s}.account_health_effect IS NOT NULL))`;
 }

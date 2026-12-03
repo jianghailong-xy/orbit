@@ -27,6 +27,8 @@ import { isPoolCandidate } from '../providers/pool-admission';
 import { followsRuntimeCatalog, withPreset } from '../providers/preset-overlay';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import {
+  benchedReason,
+  keyListTiers,
   lowestTier,
   MODEL_ROUTING_LEVELS,
   matchCatalogue,
@@ -83,30 +85,38 @@ interface KeyModelRow extends SubagentModelRow {
   editable: boolean;
 }
 
-/** One model of a key's own list as a tier row: the tier its preset ships for it, else the one the owner set
+/** One model of a key's own list as its tier rows: the tier its preset ships for it, else the one the owner set
  *  (model_provider.model_tiers), else the lowest tier of the model tier table row it takes (`match`,
- *  matchCatalogue: its own, or the one it inherits as a later version), and its price. */
+ *  matchCatalogue: its own, or the one it inherits as a later version), and its price. One row, except where
+ *  performance has moved the model's row (keyListTiers, docs/model-tier-adaptive-design.md §7.3): a learned change
+ *  outranks the preset's tier and the row's lowest, never the owner's own. A model whose row is benched says so on its
+ *  rows, unless the owner tiered it. */
 function keyModelRow(
   model: ProviderPresetModel,
   shipped: readonly ProviderPresetModel[],
   ownerTiers: unknown,
   match: CatalogueMatch,
-): KeyModelRow {
+): KeyModelRow[] {
   const preset = shipped.find((entry) => entry.value === model.value);
   const set = ownerTiers && typeof ownerTiers === 'object' ? (ownerTiers as Record<string, unknown>)[model.value] : undefined;
   const owner = MODEL_TIERS.find((tier) => tier === set) ?? null;
   const tabled = preset?.tier || owner ? null : lowestTier(match.row);
-  return {
+  const listed = preset?.tier ?? owner ?? tabled;
+  const ownerSet = !preset?.tier && owner !== null;
+  const levels = listed && !ownerSet ? keyListTiers(listed, match.row) : [listed];
+  const benched = ownerSet ? null : benchedReason(match.row);
+  return levels.map((level) => ({
     model: model.value,
     effort: null,
-    level: preset?.tier ?? owner ?? tabled,
+    level,
     outputPricePerMTok: model.outputPricePerMTok ?? preset?.outputPricePerMTok ?? null,
     // The model tier table's tier reads as the catalogue's, and stays the owner's to change.
     source: preset?.tier || tabled ? 'catalogue' : owner ? 'owner' : null,
     // The catalogue's word stands; a model it does not tier is the owner's to tier (docs/subagent-design.md §7).
     editable: !preset?.tier,
     ...(tabled && match.inheritedFrom ? { inheritedFrom: match.inheritedFrom } : {}),
-  };
+    ...(benched ? { benched } : {}),
+  }));
 }
 
 /** A key's own list as tier rows (keyModelRow), in its order, except that a model that inherits a row's tier is
@@ -118,14 +128,15 @@ export function keyModelRows(
   table: readonly ModelTierRow[],
 ): KeyModelRow[] {
   const matches = matchCatalogue(models.map((model) => model.value), table);
-  const entries = models.map((model, i) => ({ match: matches[i], row: keyModelRow(model, shipped, ownerTiers, matches[i]) }));
-  const ordered = entries.filter((entry) => !entry.row.inheritedFrom);
+  const entries = models.map((model, i) => ({ match: matches[i], rows: keyModelRow(model, shipped, ownerTiers, matches[i]) }));
+  const inherits = (entry: (typeof entries)[number]) => Boolean(entry.rows[0].inheritedFrom);
+  const ordered = entries.filter((entry) => !inherits(entry));
   entries.forEach((heir, i) => {
-    if (!heir.row.inheritedFrom) return;
+    if (!inherits(heir)) return;
     const before = ordered.findIndex((entry) => entry.match.row === heir.match.row && !entry.match.inheritedFrom);
     ordered.splice(before < 0 ? i : before, 0, heir);
   });
-  return ordered.map((entry) => entry.row);
+  return ordered.flatMap((entry) => entry.rows);
 }
 
 const MODEL_TIERS = ['S', 'M', 'L', 'XL'] as const;
