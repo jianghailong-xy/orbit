@@ -1591,14 +1591,18 @@ private struct DriveStorageColumn: View {
                     if let quota = DriveLogic.driveQuota(usage) {
                         card { DriveQuotaBlock(quota: quota).padding(12) }
                     }
-                } else if model.storageError == nil {
+                } else if model.usageError != nil {
+                    card { readFailed }
+                } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                 }
                 if let storage = model.storage {
                     card {
-                        row(DriveLogic.everythingElse, detail: DriveLogic.everythingElseDetail(model.usage),
-                            value: model.usage.map { DriveLogic.storageSize($0.otherBytes) } ?? "")
-                        Divider()
+                        if model.usage != nil || model.usageError == nil {
+                            row(DriveLogic.everythingElse, detail: DriveLogic.everythingElseDetail(model.usage),
+                                value: model.usage.map { DriveLogic.storageSize($0.otherBytes) } ?? "")
+                            Divider()
+                        }
                         row("Stored files", detail: nil, value: DriveLogic.storedValue(storage))
                     }
                 } else if let error = model.storageError {
@@ -1609,7 +1613,16 @@ private struct DriveStorageColumn: View {
         }
         .navigationTitle(DriveLogic.storage)
         .task { await model.loadStorage() }
+        .task(id: model.usage?.stale) { await model.refreshStaleUsage() }
         .accessibilityIdentifier("drive-storage")
+    }
+
+    private var readFailed: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            DriveStorageReadFailed()
+            Button(DriveLogic.retry) { Task { await model.loadStorage() } }
+        }
+        .padding(12)
     }
 
     private func total(_ usage: DriveUsage) -> some View {
@@ -1620,6 +1633,14 @@ private struct DriveStorageColumn: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(DriveLogic.storageSize(usage.totalBytes)).font(.orbitFigure)
                     Text("in this account").font(.orbitLabel).foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    // Redrawn by the minute: a figure turns 10 minutes old while the page is open.
+                    TimelineView(.everyMinute) { _ in
+                        if let note = DriveLogic.storageFreshness(usage, now: Date(), refreshFailed: model.usageError != nil) {
+                            DriveStorageFreshness(note: note, updating: usage.stale == true)
+                        }
+                    }
+                    .fixedSize()
                 }
                 GeometryReader { proxy in
                     HStack(spacing: 0) {

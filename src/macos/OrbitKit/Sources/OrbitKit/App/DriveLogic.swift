@@ -458,6 +458,24 @@ public enum DriveLogic {
          "Other \(storageSize(usage.otherBytes))"]
     }
 
+    /// When the Drive's figures cannot be read and there are none to keep showing.
+    public static let storageReadFailed = "Couldn't read storage"
+    public static let retry = "Retry"
+
+    /// What is said beside the total (docs/mocks/drive-usage-states): "Updating…" while the figure is `stale`,
+    /// "as of 14:02" (with the day when it is not today) once it is over 10 minutes old, or when a refresh failed and
+    /// it is being kept; both on one line; nil otherwise.
+    public static func storageFreshness(_ usage: DriveUsage, now: Date, refreshFailed: Bool = false,
+                                        calendar: Calendar = .current) -> String? {
+        var parts: [String] = []
+        if let asOf = usage.asOf, refreshFailed || now.timeIntervalSince(asOf) > 10 * 60 {
+            let format = calendar.isDate(asOf, inSameDayAs: now) ? "HH:mm" : "MMM d, HH:mm"
+            parts.append("as of \(formatter(format, calendar).string(from: asOf))")
+        }
+        if usage.stale == true { parts.append("Updating…") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     /// What the drive's store says when it is nearly full, or nil.
     public static func storeWarning(_ usage: DriveUsage) -> String? {
         guard usage.nearQuota == true, let used = usage.storeUsedBytes, let quota = usage.storeQuotaBytes, quota > 0 else {
