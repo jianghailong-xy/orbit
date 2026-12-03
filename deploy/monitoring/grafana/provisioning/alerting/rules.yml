@@ -246,6 +246,144 @@ groups:
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.1]}}]}
+  # Capacity (docs/self-hosting.md, "Monitoring"). Every apiserver reads these gauges from the same rows, so each rule
+  # takes their max. A deployment without the limit (managed runners off, no store quota) has no series for its rule,
+  # which is no data and never alerts.
+  - orgId: 1
+    name: orbit-runner-pool-80
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-runner-pool-80
+        title: 'Managed runner pool over 80%'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The managed runner pool is over 80% reserved: {{ .Labels.resource }}'
+          description: 'More than 80% of a managed runner pool resource has been reserved for 15 minutes; storage is the runners'' data volumes against the usable pool less its headroom. Past 100% new runners wait for room. Raise the budget in the managed runner profile, or free runners.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (resource) (orbit_managed_runner_pool_fullest_ratio)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.8]}}]}
+  - orgId: 1
+    name: orbit-runner-pool-95
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-runner-pool-95
+        title: 'Managed runner pool over 95%'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The managed runner pool is almost full: {{ .Labels.resource }}'
+          description: 'More than 95% of a managed runner pool resource has been reserved for 15 minutes. The next accounts'' runners will wait for room.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (resource) (orbit_managed_runner_pool_fullest_ratio)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.95]}}]}
+  - orgId: 1
+    name: orbit-drive-store-80
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-drive-store-80
+        title: 'Files and Drive store over 80%'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The files and Drive store is over 80% of its quota'
+          description: 'The S3 store that keeps files and Drive has held more than 80% of ORBIT_DRIVE_STORE_QUOTA_BYTES for 15 minutes. Add capacity and raise the quota, or free space.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max(orbit_drive_store_used_bytes) / max(orbit_drive_store_quota_bytes)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.8]}}]}
+  - orgId: 1
+    name: orbit-drive-store-95
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-drive-store-95
+        title: 'Files and Drive store over 95%'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The files and Drive store is almost full'
+          description: 'The S3 store that keeps files and Drive has held more than 95% of ORBIT_DRIVE_STORE_QUOTA_BYTES for 15 minutes.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max(orbit_drive_store_used_bytes) / max(orbit_drive_store_quota_bytes)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.95]}}]}
+  - orgId: 1
+    name: orbit-drive-accounts-full
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-drive-accounts-full
+        title: 'Drive accounts at their quota'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A Drive account is at its quota'
+          description: 'At least one account''s Drive has been at or over its quota for 15 minutes, so its writes are refused. Admin → Users shows each account''s usage; raise its quota or ask its owner to empty Trash.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max(orbit_drive_accounts_at_quota{percent="100"})', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
   # Ceph (docs/self-hosting.md, "Ceph"). The manager can answer too slowly to be scraped just when the cluster is busy, and
   # a rule with no data goes back to Normal and restarts its wait: so each reads the last value of the past 5 minutes. An
   # endpoint that stays away is orbit-ceph-target-down's.
