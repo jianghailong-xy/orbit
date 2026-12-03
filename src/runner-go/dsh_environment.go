@@ -466,7 +466,7 @@ func dshAgentOverlayPatch(home string, agent DshAgentOverlay) ([]byte, error) {
 			return err
 		}
 		rows = append(rows, map[string]interface{}{"insert": []interface{}{map[string]interface{}{
-			"id": id, "name": (&url.URL{Scheme: "file", Path: entry}).String(), "config": config,
+			"id": id, "name": dshFileURL(entry), "config": config,
 		}}})
 		return nil
 	}
