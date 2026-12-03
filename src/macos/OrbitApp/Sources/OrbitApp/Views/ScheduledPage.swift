@@ -1082,6 +1082,10 @@ extension ScheduleDetailPanel {
                                                      failureReason: run.failureReason, reasonText: run.reasonText,
                                                      notified: facts.notified))
                             .font(.orbitLabel).foregroundStyle(.secondary).lineLimit(2)
+                        if let refused = ConditionDisplay.refusedText(run) {
+                            Text(refused).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(3)
+                                .accessibilityIdentifier("schedule-history-refused")
+                        }
                     }
                     Spacer(minLength: 6)
                     if let tag = view.tag { chip(tag.text, tone: tag.tone) }

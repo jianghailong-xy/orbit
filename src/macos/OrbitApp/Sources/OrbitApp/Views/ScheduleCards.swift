@@ -132,6 +132,15 @@ struct ScheduleCreateCardView: View {
                                 Text(lines.detail).foregroundStyle(.secondary)
                                 if let awake = lines.awake { Text(awake).foregroundStyle(.secondary) }
                                 ConditionCommandBox(command: lines.command)
+                                if let diagnostics = lines.diagnostics, !diagnostics.commands.isEmpty {
+                                    // §7: the commands its runs may run with nobody asked, approved by the same press.
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(diagnostics.label).foregroundStyle(.secondary)
+                                        ForEach(diagnostics.commands, id: \.self) { ConditionCommandBox(command: $0) }
+                                    }
+                                    .accessibilityElement(children: .contain)
+                                    .accessibilityIdentifier("schedule-create-when-diagnostics")
+                                }
                             }
                         }
                         .accessibilityElement(children: .contain)
@@ -187,7 +196,11 @@ struct ScheduleCreateCardView: View {
     /// A WHEN rule's When lines: the server's, else worked out from the rule.
     private var conditionLines: ScheduleWhenLines? {
         guard let when = card.when, let condition = when.rule.condition else { return nil }
-        return when.condition ?? ConditionDisplay.whenLines(condition, runner: nil)
+        if let lines = when.condition { return lines }
+        if case .when(_, _, _, let diagnosticCommands) = when.rule {
+            return ConditionDisplay.whenLines(condition, runner: nil, diagnosticCommands: diagnosticCommands)
+        }
+        return ConditionDisplay.whenLines(condition, runner: nil)
     }
 
     private func press(_ allow: Bool) {
@@ -230,6 +243,12 @@ struct ScheduleEnvelopeCardView: View {
                                 ScheduleFactRow(label: SC.EnvelopeCard.now) { ConditionCommandBox(command: now.text) }
                             }
                             ScheduleFactRow(label: SC.EnvelopeCard.asked) { ConditionCommandBox(command: text.asked.text) }
+                        } else if card.envelope?.widens.contains("DIAGNOSTIC_COMMANDS") == true {
+                            // New diagnostic commands: each side lists its commands verbatim, one box a line.
+                            if let now = text.now {
+                                ScheduleFactRow(label: SC.EnvelopeCard.now) { diagnosticCommandBoxes(now.text) }
+                            }
+                            ScheduleFactRow(label: SC.EnvelopeCard.asked) { diagnosticCommandBoxes(text.asked.text) }
                         } else {
                             if let now = text.now {
                                 ScheduleFactRow(label: SC.EnvelopeCard.now) { Text(now.text) }
@@ -252,6 +271,17 @@ struct ScheduleEnvelopeCardView: View {
             .modifier(ScheduleCardBox(warn: true))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("schedule-envelope-card")
+        }
+    }
+
+    /// A side of the diagnostic-commands card: each command verbatim in its own box ("; " is how the side joins them).
+    private func diagnosticCommandBoxes(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if text == ScheduleConditionCopy.diagnosticsNone {
+                Text(text)
+            } else {
+                ForEach(text.components(separatedBy: "; "), id: \.self) { ConditionCommandBox(command: $0) }
+            }
         }
     }
 
@@ -359,6 +389,12 @@ struct ScheduleRunStripView: View {
                 }
                 .font(.orbitSubtext)
                 .foregroundStyle(.secondary)
+            }
+            if let refused = ConditionDisplay.refusedText(run) {
+                // §7: what the run asked to run that its door refused, with no card.
+                Text(refused).font(.orbitSubtext).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("schedule-run-refused")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

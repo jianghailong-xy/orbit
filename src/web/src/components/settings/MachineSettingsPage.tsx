@@ -28,6 +28,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, cleanUpWorkspaceRepo } from '../../api';
 import { encodeId, routeId } from '../../lib/idCodec';
 import { machineDraftPath, machineName } from '../../lib/machineSetup';
+import { formatResetTime } from '../../lib/providerPools';
 import { managedRowOf, useManagedRunner, useWakeForSignIn } from '../../lib/managedRunner';
 import { RunnerBrowserSection } from './RunnerBrowserSection';
 import { ManagedRunnerNotice } from '../ManagedRunnerNotice';
@@ -186,16 +187,6 @@ const fmtDate = (d?: string | null): string => {
     ...(at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
   });
 };
-
-/** When a quota window resets, in the reader's own zone — the item carries it raw for this. */
-const fmtReset = (iso: string): string =>
-  new Date(iso).toLocaleString([], {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
 
 /** Each Needs Attention card's mark, by what it is about. */
 const ATTENTION_ICON: Record<AttentionKind, ReactNode> = {
@@ -670,7 +661,7 @@ export function MachineSettingsPage() {
   // A quota card says when the window resets first, in the reader's own time zone.
   const attentionDetail = (item: AttentionItem): string => {
     const resetsAt = item.params.resetsAt;
-    return typeof resetsAt === 'string' ? `${attentionQuotaResets(fmtReset(resetsAt))} ${item.detail}` : item.detail;
+    return typeof resetsAt === 'string' ? `${attentionQuotaResets(formatResetTime(resetsAt))} ${item.detail}` : item.detail;
   };
 
   // The old page's Actions, and the escape hatches that sat in Engines' and About's heads (board-3 ①②):

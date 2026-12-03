@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 42 |
 | `user` | 606 |
-| `admin` | 32 |
-| `runner` | 269 |
+| `admin` | 37 |
+| `runner` | 271 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **953** |
+| **Total** | **960** |
 
 ## Public routes
 
@@ -767,6 +767,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/admin/integrations/github` | — | `GithubAdminController.settings` |
 | `PUT` | `/api/admin/integrations/github` | body `UpdateGithubAppDto` | `GithubAdminController.update` |
 | `POST` | `/api/admin/managed-runners/:id/volume-switch` | body `ManagedRunnerVolumeSwitchDto`; path `id` | `ManagedRunnerAdminController.switchVolume` |
+| `GET` | `/api/admin/model-tiers` | — | `AdminModelTiersController.list` |
+| `POST` | `/api/admin/model-tiers` | body `CreateModelTierDto` | `AdminModelTiersController.create` |
+| `DELETE` | `/api/admin/model-tiers/:id` | path `id` | `AdminModelTiersController.remove` |
+| `PATCH` | `/api/admin/model-tiers/:id` | body `UpdateModelTierDto`; path `id` | `AdminModelTiersController.update` |
+| `PUT` | `/api/admin/model-tiers/order` | body `OrderModelTiersDto` | `AdminModelTiersController.order` |
 | `GET` | `/api/admin/providers` | — | `AdminProvidersController.list` |
 | `POST` | `/api/admin/providers` | body `CreateModelProviderDto` | `AdminProvidersController.create` |
 | `DELETE` | `/api/admin/providers/:id` | path `id` | `AdminProvidersController.remove` |
@@ -869,6 +874,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/main-checkout/:id/result` | body `Object`; path `id` | `RunnerApiController.mainCheckoutResult` |
 | `POST` | `/api/runner/main-checkout/:id/snapshot` | body `Object`; path `id` | `RunnerApiController.mainCheckoutSnapshot` |
 | `GET` | `/api/runner/me` | — | `RunnerApiController.me` |
+| `GET` | `/api/runner/model-tiers` | — | `RunnerModelTiersController.list` |
+| `POST` | `/api/runner/model-tiers` | body `AddModelTierDto` | `RunnerModelTiersController.add` |
 | `POST` | `/api/runner/notify` | body `NotifyDto` | `RunnerNotifyController.notify` |
 | `POST` | `/api/runner/owner-requests` | body `FileOwnerRequestDto` | `RunnerOwnerRequestsController.file` |
 | `GET` | `/api/runner/owner-requests/:id` | path `id` | `RunnerOwnerRequestsController.get` |

@@ -13,6 +13,7 @@ import { api } from '../api';
 export const freeModelTrialQuery = (runnerId: string, workspaceId: string | null | undefined) =>
   queryOptions({
     queryKey: ['free-model-trial', runnerId, workspaceId ?? null] as const,
+    meta: { entities: ['provider', 'workspace'] },
     queryFn: () => {
       const qs = new URLSearchParams({ runnerId });
       if (workspaceId) qs.set('workspaceId', workspaceId);

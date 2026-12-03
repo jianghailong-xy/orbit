@@ -533,9 +533,9 @@ test('the region check holds Anthropic-bound Claude sessions, refuses them at cr
       data: {
         modelCatalog: {
           claude: [{ value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', priority: 0, permissionModes: ['default', 'auto'] }],
-          codex: [{ value: 'gpt-5.5-codex', label: 'GPT-5.5 Codex', priority: 0, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] }],
+          codex: [{ value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', priority: 0, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] }],
         },
-        runtimeDefaultModels: { claude: 'claude-sonnet-5-5', codex: 'gpt-5.5-codex' },
+        runtimeDefaultModels: { claude: 'claude-sonnet-5-5', codex: 'gpt-5.6-sol' },
         engines: [{ engine: 'claude', installed: true, auth: 'yes' }, { engine: 'codex', installed: true, auth: 'yes' }] as unknown as Prisma.InputJsonValue,
       },
     });
@@ -565,9 +565,9 @@ test('the region check holds Anthropic-bound Claude sessions, refuses them at cr
     const blocked = await route();
     assert.equal(blocked?.engine, AgentProvider.CODEX, JSON.stringify(blocked?.reasons));
     assert.equal(blocked?.provider, AgentProvider.CODEX);
-    assert.equal(blocked?.model, 'gpt-5.5-codex');
+    assert.equal(blocked?.model, 'gpt-5.6-sol');
     assert.equal(blocked?.effort, 'medium');
-    assert.ok(blocked?.reasons.some((r) => r.startsWith('Picked gpt-5.5-codex · medium on codex (Cost)')), JSON.stringify(blocked?.reasons));
+    assert.ok(blocked?.reasons.some((r) => r.startsWith('Picked gpt-5.6-sol · medium on codex (Cost)')), JSON.stringify(blocked?.reasons));
     assert.equal(await claudeRefusal(), 'claude can’t use Anthropic on the parent\'s runner');
   });
 });

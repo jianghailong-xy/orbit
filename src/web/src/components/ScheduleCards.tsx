@@ -22,6 +22,7 @@ import {
   scheduleRunNotStartedStripText,
   scheduleRunStatusKind,
   scheduleRunStripText,
+  scheduleRefusedText,
   scheduleRunsInText,
   scheduleStartedOnText,
   type ScheduleCard,
@@ -153,6 +154,12 @@ function WhenConditionText({ lines, condition }: { lines: ScheduleWhenLines; con
       {lines.repeat ? <div className="sched-card-sub" data-when-repeat="">{lines.repeat}</div> : null}
       {lines.awake ? <div className="sched-card-sub" data-when-awake="">{lines.awake}</div> : null}
       <code className="sched-command" data-when-command="">{lines.command}</code>
+      {lines.diagnostics && lines.diagnostics.commands.length > 0 ? (
+        <div className="sched-card-sub" data-when-diagnostics="">
+          {lines.diagnostics.label}
+          {lines.diagnostics.commands.map((c) => <code key={c} className="sched-command" data-when-diagnostic="">{c}</code>)}
+        </div>
+      ) : null}
     </>
   );
 }
@@ -252,7 +259,10 @@ export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard 
   const detail = useQuery({ ...scheduleDetailQuery(card.scheduleId ?? ''), enabled: Boolean(card.scheduleId) });
   const schedule = detail.data?.schedule;
   const widens = card.envelope.widens;
-  const now = card.envelope.now ? envelopeOf(card.envelope.now) : null;
+  // Now's approved diagnostic commands are the schedule's own envelope's: the card's lines carry no commands.
+  const now = card.envelope.now
+    ? { ...envelopeOf(card.envelope.now), diagnosticCommands: schedule?.envelope.diagnosticCommands ?? [] }
+    : null;
   const asked = envelopeOf(card.envelope.asked);
   const names: Record<string, string> = {};
   for (const lines of [card.envelope.now, card.envelope.asked]) {
@@ -424,6 +434,7 @@ function ScheduleRunFiringStrip({ of }: { of: ScheduleRunOfSession }): JSX.Eleme
   const id = rule?.conditionId ?? of.schedule.condition?.id ?? '';
   const condition = useQuery({ ...conditionQuery(id), enabled: Boolean(id) }).data;
   const firing = firingOfRun(condition, of.run.id);
+  const refused = scheduleRefusedText(of.run);
   return (
     <div className="sched-strip is-condition" data-schedule-strip="condition">
       <GaugeIcon />
@@ -438,6 +449,7 @@ function ScheduleRunFiringStrip({ of }: { of: ScheduleRunOfSession }): JSX.Eleme
           timezone: viewerTimezone(),
         })}
       </span>
+      {refused ? <span className="sched-card-sub" data-run-refused="">{refused}</span> : null}
     </div>
   );
 }

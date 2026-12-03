@@ -833,6 +833,8 @@ let agentToolsGuideJSON = #"""
       "id": "providers",
       "label": "Providers",
       "tools": [
+        "model_tier_add",
+        "model_tier_list",
         "provider_create",
         "provider_delete",
         "provider_list",

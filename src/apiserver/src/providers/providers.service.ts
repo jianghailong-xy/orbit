@@ -758,7 +758,7 @@ export class ProvidersService {
   /**
    * Set or clear (null) the owner's SubAgent tier for one model of a built-in engine's catalogue
    * (docs/subagent-design.md §4.2, §7): `UserPreferences.builtinModelTiers[engine][model]`, which overrides the
-   * built-in tier table and the family tiers for that model on that engine. A tier is set only for a model one
+   * model tier table for that model on that engine. A tier is set only for a model one
    * of the owner's runners reports for that engine; a clear is always taken.
    */
   async setBuiltinModelTier(ownerId: string, engine: string, model: string, tier: 'S' | 'M' | 'L' | 'XL' | null) {

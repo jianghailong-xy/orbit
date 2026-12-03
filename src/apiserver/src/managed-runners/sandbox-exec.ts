@@ -580,6 +580,9 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       relay.end('server', 'the apiserver is stopping', 1012, 'The apiserver is stopping: reattach');
       writes.push(...relay.writes);
     }
+    // Nothing held, nothing to wait for: with the switch off this still runs on every shutdown, and a
+    // timer started here is a timer the managed-runner tripwire reads as the feature being on.
+    if (writes.length === 0) return Promise.resolve();
     const all = Promise.allSettled(writes).then(() => undefined);
     return Promise.race([all, new Promise<void>((resolve) => setTimeout(resolve, DRAIN_WRITES_MS).unref())]);
   }

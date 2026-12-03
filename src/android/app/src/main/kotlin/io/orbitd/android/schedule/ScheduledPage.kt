@@ -683,6 +683,10 @@ private fun HistorySection(store: ScheduledStore, s: ScheduleView, detail: Sched
                             Text(whenText + if (late) "${SC.separator}${SC.Inspector.late}" else "", style = MaterialTheme.typography.bodyMedium)
                             Text(ScheduleDisplay.runLine(run.state, run.summary, run.failureReason, run.reasonText, facts.notified),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                            ConditionDisplay.refusedText(run)?.let {
+                                Text(it, Modifier.testTag("schedule-history-refused"), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+                            }
                         }
                         view.tag?.let { Chip(it.text, it.tone) }
                         if (run.sessionId != null) Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp),

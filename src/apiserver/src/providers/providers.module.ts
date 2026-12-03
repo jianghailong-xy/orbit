@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { AccountHealthController } from './account-health.controller';
 import { AccountHealthService } from './account-health.service';
+import { AdminModelTiersController } from './admin-model-tiers.controller';
+import { AdminModelTiersService } from './admin-model-tiers.service';
 import { AdminProvidersController } from './admin-providers.controller';
 import { AnthropicGatewayController } from './anthropic-gateway.controller';
 import { AnthropicGatewayService } from './anthropic-gateway.service';
@@ -28,12 +30,13 @@ import { SharedPoolsService } from './shared-pools.service';
 
 @Module({
   controllers: [
-    ProvidersController, AccountHealthController, AdminProvidersController, SharedPoolsController, PoolGatewayController, AnthropicGatewayController,
+    ProvidersController, AccountHealthController, AdminProvidersController, AdminModelTiersController, SharedPoolsController, PoolGatewayController, AnthropicGatewayController,
   ],
   // AdminRoleGuard depends only on the global PrismaService, so provide it here too (it is
   // not exported from UsersModule) for the admin controller's @UseGuards.
   providers: [
     ProvidersService,
+    AdminModelTiersService,
     ModelCatalogService,
     ProviderPlanUsageService,
     // The DeepSeek account balance of a DeepSeek key, read with the stored key and cached per key.
@@ -66,6 +69,6 @@ import { SharedPoolsService } from './shared-pools.service';
   // quota. Exported rather than re-provided there: a second provider entry would be a second
   // instance — for the quota, a second cache that starts cold — which is how the auto-run sweep
   // once ran twice.
-  exports: [ProvidersService, ProviderPlanUsageService, AccountHealthService],
+  exports: [ProvidersService, ProviderPlanUsageService, AccountHealthService, AdminModelTiersService],
 })
 export class ProvidersModule {}
