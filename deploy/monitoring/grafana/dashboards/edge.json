@@ -1,7 +1,7 @@
 {
   "uid": "orbit-edge",
   "title": "Edge",
-  "description": "The web gateway (nginx), the runner link's NATS and the database proxy (HAProxy). The NATS panels are empty without the runner link, the proxy's without deploy/db-proxy.yml.",
+  "description": "The web gateway (nginx), the runner link's NATS, the database proxy (HAProxy) and the image registry. The NATS panels are empty without the runner link, the proxy's without deploy/db-proxy.yml, the registry's without a registry target.",
   "tags": [
     "orbit"
   ],
@@ -781,6 +781,466 @@
         "w": 8,
         "x": 16,
         "y": 20
+      }
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "Registry",
+      "collapsed": false,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      },
+      "panels": []
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "Registry up",
+      "description": "Whether Prometheus could read the image registry's metrics on the last scrape.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "min(up{job=\"registry\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 29
+      }
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Registry requests per second",
+      "description": "Requests the image registry answered, over 5 minutes, the /v2/ check left out.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum(rate(registry_http_requests_total{job=\"registry\",handler!=\"base\"}[5m]))",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 29
+      }
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Registry storage used",
+      "description": "The share of the registry's volume claim, orbit-registry/registry-data, in use.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max(1 - last_over_time(kubelet_volume_stats_available_bytes{namespace=\"orbit-registry\",persistentvolumeclaim=\"registry-data\"}[3m]) / last_over_time(kubelet_volume_stats_capacity_bytes{namespace=\"orbit-registry\",persistentvolumeclaim=\"registry-data\"}[3m]))",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.85
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 29
+      }
+    },
+    {
+      "id": 18,
+      "type": "stat",
+      "title": "Registry storage free",
+      "description": "Bytes left on the registry's volume claim.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max(last_over_time(kubelet_volume_stats_available_bytes{namespace=\"orbit-registry\",persistentvolumeclaim=\"registry-data\"}[3m]))",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 29
+      }
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Registry requests by method and status",
+      "description": "Requests per second by method and status code, the /v2/ check left out.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (method, code) (rate(registry_http_requests_total{job=\"registry\",handler!=\"base\"}[5m]))",
+          "legendFormat": "{{method}} {{code}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 33
+      }
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Registry latency",
+      "description": "The time to answer, by method, the /v2/ check left out. An upload's time includes receiving the blob.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le, method) (rate(registry_http_request_duration_seconds_bucket{job=\"registry\",handler!=\"base\"}[5m])))",
+          "legendFormat": "p50 {{method}}",
+          "refId": "A",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, method) (rate(registry_http_request_duration_seconds_bucket{job=\"registry\",handler!=\"base\"}[5m])))",
+          "legendFormat": "p95 {{method}}",
+          "refId": "B",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 33
+      }
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Registry storage",
+      "description": "Used and free bytes on the registry's volume claim, as the kubelet reports them.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max(last_over_time(kubelet_volume_stats_used_bytes{namespace=\"orbit-registry\",persistentvolumeclaim=\"registry-data\"}[3m]))",
+          "legendFormat": "used",
+          "refId": "A",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max(last_over_time(kubelet_volume_stats_available_bytes{namespace=\"orbit-registry\",persistentvolumeclaim=\"registry-data\"}[3m]))",
+          "legendFormat": "free",
+          "refId": "B",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 41
+      }
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Registry pushes and pulls",
+      "description": "Manifests written (pushes) and read (pulls) successfully in the 5 minutes before each point. One image of several platforms counts a manifest for each, and a client that already has an image reads none.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum(increase(registry_http_requests_total{job=\"registry\",handler=\"manifest\",method=\"put\",code=~\"2..\"}[5m]))",
+          "legendFormat": "pushed manifests",
+          "refId": "A",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum(increase(registry_http_requests_total{job=\"registry\",handler=\"manifest\",method=\"get\",code=~\"2..\"}[5m]))",
+          "legendFormat": "pulled manifests",
+          "refId": "B",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 41
       }
     }
   ]
