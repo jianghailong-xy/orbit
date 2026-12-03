@@ -268,15 +268,15 @@
     },
     {
       "page": "following-active",
-      "text": "“+N more” names the rest of the targets in the Watching row; the web’s also opens the card’s details in place. The Mac’s Details opens the watch’s own page instead of unfolding the card.",
+      "text": "“+N more” names the rest of the targets in the Watching row; the web’s also opens the card’s details in place. The Mac’s Details opens the watch’s own page instead of unfolding the card. Now both unfold the card in place under its footer, with the web’s sections (Targets with “now” and “changed”, each trigger with its snapshot, Deliveries, the id line) and its “Hide details” (page following-more; following-deliveries-open and following-withdrawn press Details).",
       "by": "Following cards 3589zuCV",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 358Gy5Qk)"
     },
     {
       "page": "following-history",
-      "text": "Not compared by any shot: a watch that resumes a session (the web links the session’s name in Then; the Mac prints it), and a delivery that is retrying, was withdrawn or was not delivered (the Mac says the web’s words; no seeded watch has one).",
+      "text": "Not compared by any shot: a watch that resumes a session (the web links the session’s name in Then; the Mac prints it), and a delivery that is retrying, was withdrawn or was not delivered (the Mac says the web’s words; no seeded watch has one). Now pages following-resume, following-deliveries, following-deliveries-open and following-withdrawn shoot them, and the Mac links the resumed session’s name, read from its own row (a session moved to Completed is named too).",
       "by": "Following cards 3589zuCV",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 358Gy5Qk)"
     },
     {
       "page": "settings",
@@ -370,7 +370,7 @@
     },
     {
       "page": "all",
-      "text": "Not shot: dark mode on any page; the iPhone (its own check task 354BJRET).",
+      "text": "Not shot: dark mode on any page but Following’s three tabs (following-active-dark, following-attention-dark, following-history-dark, task 358Gy5Qk); the iPhone (its own check task 354BJRET).",
       "by": "all tasks"
     },
     {
