@@ -8,7 +8,6 @@ import {
   diskLine,
   imageLine,
   orderSandboxes,
-  runsForLine,
   stateLine,
   timeLine,
 } from '../lib/sandboxRows';
@@ -16,36 +15,29 @@ import { useToast } from '../lib/toast';
 import { Popconfirm } from './ui/Popconfirm';
 import { useNow } from './WatchParts';
 
-const QUERY_KEY = ['sandboxes'] as const;
+const QUERY_KEY = 'sandboxes';
 const SETTLED = new Set(['STOPPED', 'FAILED', 'PURGED']);
 
 /**
- * The Sandboxes row of the session panel (docs/sandbox-design.md §9, S11): one row per sandbox of the account,
- * running first, then stopped. Each says its image and digest, its disk used of its size, its state, the session
- * it runs for (or "you") and the time left or the purge date, with Stop on a running one and Delete on any, which
- * asks first and names what is deleted. Drawn in the Background processes tray's shell (`.bg-tray`) and rows
- * (`.bg-shell`). Hidden while the account has none and while the server has sandboxes off (the route is a 404).
+ * The Sandboxes row of the session panel (docs/sandbox-design.md §9, S11): one row per sandbox that runs for the
+ * open session, running first, then stopped. Each says its image and digest, its disk used of its size, its state
+ * and the time left or the purge date, with Stop on a running one and Delete on any, which asks first and names what
+ * is deleted. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`). Hidden while the
+ * session has none and while the server has sandboxes off (the route is a 404).
  */
-export function SessionSandboxesStrip({
-  sessionId,
-  sessionTitleOf,
-}: {
-  /** The open session, so a sandbox running for it reads "this session". */
-  sessionId: string | null;
-  sessionTitleOf: (sessionId: string) => string | null;
-}) {
+export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
   const toast = useToast();
   const client = useQueryClient();
   const now = useNow(30_000);
   const query = useQuery({
-    queryKey: QUERY_KEY,
-    queryFn: listSandboxes,
+    queryKey: [QUERY_KEY, sessionId],
+    queryFn: () => listSandboxes(sessionId),
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
     // A stop or a wake takes seconds: read again soon while any sandbox is between states.
     refetchInterval: (q) => (q.state.data?.some((row) => row.state !== 'RUNNING' && !SETTLED.has(row.state)) ? 3_000 : 30_000),
   });
-  const refresh = () => client.invalidateQueries({ queryKey: QUERY_KEY });
+  const refresh = () => client.invalidateQueries({ queryKey: [QUERY_KEY] });
   const stop = useMutation({
     mutationFn: (id: string) => stopSandbox(id),
     onSuccess: refresh,
@@ -56,7 +48,8 @@ export function SessionSandboxesStrip({
     onSuccess: refresh,
     onError: (error: Error) => toast.error(error.message),
   });
-  const rows = orderSandboxes((query.data ?? []).filter((row) => row.state !== 'PURGED'));
+  // The server narrows the list to this session; an apiserver from before that parameter answers the whole account's.
+  const rows = orderSandboxes((query.data ?? []).filter((row) => row.runsForSessionId === sessionId && row.state !== 'PURGED'));
   if (rows.length === 0) return null;
   const running = rows.filter((row) => row.state === 'RUNNING').length;
   const summary = running > 0 ? `${running} running` : 'none running';
@@ -89,7 +82,6 @@ export function SessionSandboxesStrip({
               key={row.id}
               row={row}
               now={now}
-              runsFor={runsForLine(row, sessionTitleOf, sessionId)}
               onStop={() => stop.mutateAsync(row.id)}
               onDelete={() => remove.mutateAsync(row.id)}
             />
@@ -103,13 +95,11 @@ export function SessionSandboxesStrip({
 function SandboxRow({
   row,
   now,
-  runsFor,
   onStop,
   onDelete,
 }: {
   row: SandboxView;
   now: number;
-  runsFor: string;
   onStop: () => Promise<unknown>;
   onDelete: () => Promise<unknown>;
 }) {
@@ -152,7 +142,7 @@ function SandboxRow({
         />
       </div>
       <div className="bg-shell-sub sandbox-facts">
-        {[diskLine(row), `runs for ${runsFor}`, time].filter(Boolean).join(' · ')}
+        {[diskLine(row), time].filter(Boolean).join(' · ')}
       </div>
     </div>
   );

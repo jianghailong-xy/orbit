@@ -517,8 +517,9 @@ export const getBackgroundJobTail = (id: string, jobId: string): Promise<Backgro
 export const stopBackgroundJob = (id: string, jobId: string): Promise<BackgroundJobStopResponse> =>
   api<BackgroundJobStopResponse>(`/sessions/${id}/background/jobs/${encodeURIComponent(jobId)}/stop`, { method: 'POST' });
 
-/** The account's sandboxes, running and stopped (docs/sandbox-design.md §9): 404 while sandboxes are off. */
-export const listSandboxes = (): Promise<SandboxView[]> => api<SandboxView[]>('/sandboxes');
+/** The sandboxes that run for a session, running and stopped (docs/sandbox-design.md §9): 404 while sandboxes are off. */
+export const listSandboxes = (sessionId: string): Promise<SandboxView[]> =>
+  api<SandboxView[]>(`/sandboxes?runsForSessionId=${encodeURIComponent(sessionId)}`);
 
 /** Stops a running sandbox: its storage is kept and it can be woken (§6). */
 export const stopSandbox = (id: string): Promise<SandboxView> =>
