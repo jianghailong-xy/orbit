@@ -3583,8 +3583,9 @@ export interface ModelSubagentQuality {
 
 /**
  * Tasks whose first run was on this model in the last MODEL_QUALITY_WINDOW_DAYS days and that are done, and how
- * many of them passed first time: one run, never failed, sent back or failed by a verifier. A run that failed on a
- * usage limit or a model at capacity is not counted at all. The rate is null below MODEL_QUALITY_MIN_TASKS.
+ * many of them passed first time: one run, never failed, sent back or failed by a verifier. A run that failed for a
+ * reason outside the model (a usage limit, a model at capacity, the account, the connection) is not counted at all.
+ * The rate is null below MODEL_QUALITY_MIN_TASKS.
  */
 export interface ModelTaskQuality {
   firstPassRate: number | null;
@@ -3651,6 +3652,149 @@ export interface ModelTierTableRow {
   addedById: string | null;
   sourceUrl: string | null;
   updatedAt: string;
+  /** The lock: the daily job neither tries nor moves this row (docs/model-tier-adaptive-design.md §7.4). */
+  autoLocked: boolean;
+  /** The event that locked it; null when it is not locked. */
+  lock: ModelTierEvent | null;
+  /** The tiers a person last set, while an automatic change is in effect; null when none is. */
+  baseTiers: Partial<Record<SubagentSize, string>> | null;
+  /** `performance` while an automatic change is in effect: `adjustment` is that change. */
+  adjustedBy: 'performance' | null;
+  /** The newest applied change that has not been undone; null when there is none. */
+  adjustment: ModelTierEvent | null;
+  /** Whether Undo reverses `adjustment` now: the row's tiers are still the ones that change left. */
+  canUndo: boolean;
+  /** Since when the row is benched (routing gives it no run; it can still be chosen by name); null when it is not. */
+  benchedAt: string | null;
+  /** Only first runs after this count for the row; null when all in the window do. */
+  evidenceSince: string | null;
+  /** The open tier trial, if any. */
+  trial: { tier: SubagentSize; startedAt: string } | null;
+  /** Per tier of the row, what the daily job last found; null until its first evaluation. While a trial is open, the
+   *  entry at the tier being tried, which the row does not hold, counts the trial's runs. */
+  standing: Partial<Record<SubagentSize, ModelTierCellStanding>> | null;
+}
+
+/** What the daily job last found of one tier of a row (docs/model-tier-adaptive-design.md §6.7, §7.2). */
+export interface ModelTierCellStanding {
+  /** Fewer own-tier first runs than the minimum (`below`), in its tier's share (`share`), or shown worse than the
+   *  other models of the tier (`worse`). */
+  state: 'below' | 'share' | 'worse';
+  /** Since when it is in that state. */
+  since: string;
+  /** Its place in its tier's exploration queue, 1 first; null when it is not in it. */
+  queue: number | null;
+  /** First runs that passed and first runs counted, as they were. */
+  passes: number;
+  samples: number;
+  /** The same two weighted by age: what the rules read. */
+  effectivePasses: number;
+  effectiveSamples: number;
+  /** Runs that have started and have no outcome yet. */
+  open: number;
+  /** The other models' first runs at the tier, as they were, that the cell was compared with; absent without a bar. */
+  bar?: { passes: number; samples: number };
+  /** The cell headed its tier's queue for 14 days and got no run while cells behind it did (§6.8). */
+  unreached?: boolean;
+}
+
+/** What a history entry records: the daily job's decisions, and a person's undo, lock, unlock and put back. */
+export type ModelTierEventKind =
+  | 'PROMOTE' | 'DEMOTE' | 'BENCH' | 'TRIAL_OPENED' | 'TRIAL_FAILED' | 'TRIAL_NOT_PROVEN' | 'SKIPPED_ENGINES_DISAGREE'
+  | 'SHOWN_WORSE' | 'UNDO' | 'LOCK' | 'UNLOCK' | 'PUT_BACK';
+
+/** One entry of a row's history (`model_tier_event`, docs/model-tier-adaptive-design.md §7.2). */
+export interface ModelTierEvent {
+  id: string;
+  /** The row it is about, which it may outlive. */
+  tierRowId: string;
+  /** The row's name when the entry was written. */
+  rowName: string;
+  kind: ModelTierEventKind;
+  /** The tier added, removed, tried or shown worse; null for a lock or an unlock. */
+  tier: SubagentSize | null;
+  /** The row's tiers on each side of it. */
+  tiersBefore: Partial<Record<SubagentSize, string>>;
+  tiersAfter: Partial<Record<SubagentSize, string>>;
+  /** The numbers it rests on (ModelTierEventEvidence); null when it has none. */
+  evidence: Record<string, unknown> | null;
+  /** Null: the daily job. */
+  actorId: string | null;
+  /** The admin's name; null for the job, and for an account that no longer exists. */
+  actorName: string | null;
+  undoneAt: string | null;
+  undoneById: string | null;
+  createdAt: string;
+}
+
+/** One side of a comparison as a decision weighed it (docs/model-tier-adaptive-design.md §4). */
+export interface ModelTierEvidenceArm {
+  rate: number;
+  /** The effective size. */
+  size: number;
+  passWeight: number;
+  weight: number;
+}
+
+/**
+ * The numbers a history entry rests on (§7.2): counts only, never a task or an owner. Each field is optional, since
+ * each kind of entry has its own, and a reader shows what is there.
+ */
+export interface ModelTierEventEvidence {
+  /** First runs counted and passed, as they were: the row's and the bar's. */
+  rowRuns?: number;
+  rowPasses?: number;
+  barRuns?: number;
+  barPasses?: number;
+  /** The same two sides as the rules read them. */
+  row?: ModelTierEvidenceArm;
+  bar?: ModelTierEvidenceArm;
+  /** Row minus bar and its bounds, as fractions, at the one-sided `level`, against `margin`. */
+  difference?: number;
+  lower?: number;
+  upper?: number;
+  level?: number;
+  margin?: number;
+  /** The days the samples come from, and whether older ones weighed less. */
+  window?: { from: string; to: string; decayed: boolean };
+  /** How many owners' tasks are counted. */
+  owners?: number;
+  /** Strata as the evidence module names them (`evidence/hint`). */
+  strataUsed?: string[];
+  strataLeftOut?: string[];
+  split?: Array<{ provider: string; engine: string; model: string; runs: number; passes: number }>;
+  ruleVersion?: number;
+  /** SKIPPED_ENGINES_DISAGREE: the row's results by engine. */
+  engines?: Array<{ engine: string; runs: number; passes: number }>;
+  /** SHOWN_WORSE: the row's higher tiers, with too few runs of their own, where it ranks last too (§6.10). */
+  presumedTiers?: SubagentSize[];
+  /** A person's action that ended an open tier trial. */
+  endedTrial?: { tier: SubagentSize; startedAt: string };
+}
+
+/** The adaptive tiers' switches and what the daily job last counted (docs/model-tier-adaptive-design.md §7.1). */
+export interface ModelTierAdaptiveState {
+  /** Adaptive tiers, the main switch. Off: nothing is judged or drawn, and routing uses the table as it stands. */
+  enabled: boolean;
+  /** Tier trials: off stops that draw and nothing else. */
+  tierTrials: boolean;
+  /** Own-tier exploration: off stops that draw and nothing else. */
+  exploration: boolean;
+  /** When the daily job last evaluated; null when it never has. */
+  lastEvaluatedAt: string | null;
+  /** The version of the rules that evaluation ran under. */
+  ruleVersion: number | null;
+  /** Each tier's eligible first runs a day, as last counted; null until the first evaluation. */
+  eligibleFirstRuns: Partial<Record<SubagentSize, number>> | null;
+  /** A tier is explored from this many eligible first runs a day. */
+  exploredFromRunsADay: number;
+}
+
+/** PATCH /admin/model-tiers/adaptive: the switches to set; one left out stays as it is. */
+export interface ModelTierAdaptiveUpdate {
+  enabled?: boolean;
+  tierTrials?: boolean;
+  exploration?: boolean;
 }
 
 /** One model id offered now, and the row of the table routing gives it. */
@@ -3667,6 +3811,7 @@ export interface ModelTierOffered {
 export interface ModelTiersResponse {
   rows: ModelTierTableRow[];
   onServer: ModelTierOffered[];
+  adaptive: ModelTierAdaptiveState;
 }
 
 /** POST /admin/model-tiers; PATCH /admin/model-tiers/:id takes any of its fields. */

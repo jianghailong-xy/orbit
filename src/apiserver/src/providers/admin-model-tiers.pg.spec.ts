@@ -206,6 +206,9 @@ test('admins list, add, edit, delete and reorder the model tier table; others ar
       ['PATCH', `/${first}`, { name: 'Theirs' }],
       ['DELETE', `/${first}`],
       ['PUT', '/order', { ids: every }],
+      ['GET', `/${first}/history`],
+      ['POST', `/${first}/undo`], ['POST', `/${first}/lock`], ['POST', `/${first}/unlock`], ['POST', `/${first}/put-back`],
+      ['PATCH', '/adaptive', { enabled: false }],
     ];
     for (const [method, path, body] of doors) {
       const byMember = await call(memberLogin, method, path, body);

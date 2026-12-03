@@ -40,7 +40,7 @@ import { IMAGE_HEADER_BYTES, imageSizeOf, type ImageSize } from './image-size';
 import { S3FileStore } from './s3-file-store';
 import { parseTestReport, type TestReportSummary, type TEST_REPORT_UPLOAD } from './test-report';
 import { attachmentDisposition, inlineType } from './user-file-response';
-import { otherSql } from '../drive/drive-usage-sql';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 
 /** A FilesConfig to use instead of the environment's; nothing provides one but a spec. */
 export const FILES_CONFIG = Symbol('FILES_CONFIG');
@@ -109,9 +109,9 @@ export interface DriveUsage {
   nearQuota?: boolean;
   /** The account's Drive quota, which `driveBytes` counts against; absent when it has none (`DriveQuotaService`). */
   quotaBytes?: number;
-  /** When `driveBytes` and `trashBytes` were computed (ISO 8601): they are the account's stored figure (drive_usage). */
+  /** When `driveBytes`, `trashBytes` and `otherBytes` were computed (ISO 8601): they are the account's stored figure (drive_usage). */
   asOf?: string;
-  /** A change to the Drive may not be counted in them yet; the next round of the worker counts it. */
+  /** A change to the Drive or to an attachment may not be counted in them yet; the next round of the worker counts it. */
   stale?: boolean;
 }
 
@@ -405,7 +405,8 @@ export class FilesService implements OnApplicationBootstrap {
 
   /**
    * A new attachment row for an upload the route has accepted: the bytes kept, then the row naming them. Attachments are
-   * never limited by a quota (the account's quota is its Drive's, drive/drive-quota.service.ts).
+   * never limited by a quota (the account's quota is its Drive's, drive/drive-quota.service.ts). The account's stored
+   * usage is flagged once the row is there (drive/drive-usage-sql.ts).
    */
   async createAttachment(
     upload: FileUpload,
@@ -422,7 +423,7 @@ export class FilesService implements OnApplicationBootstrap {
   ): Promise<{ id: string }> {
     const sha256 = await this.store(upload);
     const createdAt = new Date();
-    return this.prisma.attachment.create({
+    const row = await this.prisma.attachment.create({
       data: {
         ownerId: scope.ownerId,
         sessionId: scope.sessionId ?? null,
@@ -440,6 +441,8 @@ export class FilesService implements OnApplicationBootstrap {
       },
       select: { id: true },
     });
+    await flagDriveUsage(this.prisma, [scope.ownerId]);
+    return row;
   }
 
   /**
@@ -595,12 +598,14 @@ export class FilesService implements OnApplicationBootstrap {
    */
   async referenceOf(row: { id: string; sha256: string | null }): Promise<string> {
     if (row.sha256) return row.sha256;
-    const legacy = await this.prisma.attachment.findUnique({ where: { id: row.id }, select: { data: true, sha256: true } });
+    const legacy = await this.prisma.attachment.findUnique({ where: { id: row.id }, select: { data: true, sha256: true, ownerId: true } });
     if (!legacy) throw new NotFoundException('attachment not found');
     if (legacy.sha256) return legacy.sha256;
     // attachment_bytes_present: a row that names no bytes in the store has them in `data`.
     const sha256 = await this.storeBytes(legacy.data as Uint8Array);
     await this.prisma.attachment.updateMany({ where: { id: row.id, sha256: null }, data: { sha256 } });
+    // Named, the row counts once with every other row of the same bytes, and not at all when the Drive holds them.
+    await flagDriveUsage(this.prisma, [legacy.ownerId]);
     return sha256;
   }
 
@@ -838,6 +843,8 @@ export class FilesService implements OnApplicationBootstrap {
       },
       loggedRetry(this.logger, 'files.setPinned'),
     );
+    // A pin lifts a tombstone, and the file counts again.
+    if (pinned) await flagDriveUsage(this.prisma, [ownerId]);
     return fileView(await this.prisma.attachment.findUniqueOrThrow({ where: { id }, select: FILE_VIEW_SELECT }));
   }
 
@@ -875,22 +882,15 @@ export class FilesService implements OnApplicationBootstrap {
    * What the account keeps in all (§2.5): the drive's share, the rest, and their sum, each content once. A content the
    * drive names (a chunk of a version, current or in Trash, or of a write not committed yet) is the drive's even when an
    * attachment holds the same bytes, so it is never counted twice. `driveBytes` is what the account's Drive quota counts
-   * (drive/drive-quota.service.ts). The drive's share is `stored`, the account's stored figure with when it was computed
-   * (drive/drive-usage.service.ts); the rest is counted now.
+   * (drive/drive-quota.service.ts). Both shares are `stored`, the account's stored figure with when it was computed
+   * (drive/drive-usage.service.ts): nothing of the account is counted here.
    */
-  async driveUsage(ownerId: string, stored: Pick<DriveUsage, 'driveBytes' | 'trashBytes' | 'asOf' | 'stale'>): Promise<DriveUsage> {
-    const otherBytes = await this.otherBytes(ownerId);
-    const usage = { totalBytes: stored.driveBytes + otherBytes, ...stored, otherBytes };
+  async driveUsage(stored: Pick<DriveUsage, 'driveBytes' | 'trashBytes' | 'otherBytes' | 'asOf' | 'stale'>): Promise<DriveUsage> {
+    const usage = { totalBytes: stored.driveBytes + stored.otherBytes, ...stored };
     const { storeQuotaBytes } = this.config;
     if (storeQuotaBytes === undefined) return usage;
     const storeUsedBytes = await this.s3StoreUsedBytes();
     return { ...usage, storeUsedBytes, storeQuotaBytes, nearQuota: storeUsedBytes >= storeQuotaBytes - Math.floor(storeQuotaBytes / 5) };
-  }
-
-  /** What the account's attachments keep that its Drive does not already count, each content once. Counted on every read. */
-  async otherBytes(ownerId: string): Promise<number> {
-    const [row] = await this.prisma.$queryRaw<Array<{ bytes: bigint }>>(otherSql(ownerId));
-    return Number(row.bytes);
   }
 
   /** Count the bytes Orbit still keeps in S3. Refresh on request and share the read across concurrent callers. */
@@ -1139,6 +1139,7 @@ export class FilesService implements OnApplicationBootstrap {
       },
       loggedRetry(this.logger, 'files.deleteEverywhere'),
     );
+    await flagDriveUsage(this.prisma, [ownerId]);
     return true;
   }
 
@@ -1222,6 +1223,7 @@ export class FilesService implements OnApplicationBootstrap {
       },
       loggedRetry(this.logger, 'files.createBundle'),
     );
+    await flagDriveUsage(this.prisma, [ownerId]);
     return fileView(await this.prisma.attachment.findUniqueOrThrow({ where: { id }, select: FILE_VIEW_SELECT }));
   }
 }

@@ -440,6 +440,23 @@ describe('the inspector (board 1/2 ②)', () => {
     expect(localStorage.getItem('orbit.scheduleInspectorWidth')).toBe('740');
   });
 
+  it('in a wide window widens up to 1400 px, past the old 900', async () => {
+    await openCodex();
+    const page = document.querySelector<HTMLElement>('.sched-page')!;
+    const handle = document.querySelector<HTMLElement>('[data-schedule-resizer]')!;
+    vi.spyOn(inspector(), 'getBoundingClientRect').mockReturnValue({ width: 400 } as DOMRect);
+    vi.spyOn(handle.previousElementSibling!, 'getBoundingClientRect').mockReturnValue({ width: 2000 } as DOMRect);
+    const mouse = (type: string, clientX: number) =>
+      act(() => { (type === 'mousedown' ? handle : document).dispatchEvent(new MouseEvent(type, { bubbles: true, clientX })); });
+    mouse('mousedown', 2400);
+    mouse('mousemove', 1400);
+    expect(page.style.getPropertyValue('--sched-inspector-width')).toBe('1400px');
+    mouse('mousemove', 0);
+    expect(page.style.getPropertyValue('--sched-inspector-width')).toBe('1400px');
+    mouse('mouseup', 0);
+    expect(localStorage.getItem('orbit.scheduleInspectorWidth')).toBe('1400');
+  });
+
   it('has Run now, Pause, Change… and ⋯', async () => {
     await openCodex();
     expect([...block('doors').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Run now', 'Pause', 'Change…', '⋯']);

@@ -36,7 +36,8 @@ import { evidence, paramsOf, TENANT_ISOLATION_BG_JOB_ID, type Tenant, type Tenan
  * write of any request's; `runner_mass_disconnect` (migration 0450), which the reaper writes on its own timer when
  * a fifth of the runners it hears lose contact at once, also naming no account; and `drive_usage` (migration 2110),
  * which DriveUsageWorker settles on its own 15 s timer whatever is being asked, which a request flags only after it
- * wrote a Drive row of the same account, a write the trap notes on that table, and where a read of an account's usage
+ * wrote a Drive row or an attachment row of the same account (or deleted a session, turn or task its attachments go
+ * with), a write the trap notes on that table, and where a read of an account's usage
  * stores the figure it had to compute, in the row its key names (DriveUsageStore): a count of that account's own rows.
  */
 export const WRITE_TRAP = `

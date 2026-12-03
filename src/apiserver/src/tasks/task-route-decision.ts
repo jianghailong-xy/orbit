@@ -109,6 +109,11 @@ export function taskRouteReads(prisma: PrismaService, ownerId: string, now: Date
       () => routeEngine(prisma, ownerId, provider, providerBuiltin),
     ),
     deepSeekKey: () => once('deepseek-key', () => defaultDeepSeekKey(prisma, ownerId)),
+    /** The server's Adaptive tiers switch (docs/model-tier-adaptive-design.md §7.1): on until its row says otherwise. */
+    adaptive: () => once('adaptive', async () => (await prisma.modelTierAdaptiveState.findUnique({
+      where: { id: 1 },
+      select: { enabled: true },
+    }))?.enabled !== false),
     /** The owner's live account health by subject key (docs/routing-account-health-design.md §7.1): one batched read. */
     health: () => once('health', () => routingHealthIndex(prisma, ownerId, now)),
   };
@@ -574,6 +579,7 @@ export async function planTaskRunRoute(
   const optimizeFor = optimizeForOf(await reads.owner());
   const input: ModelRoutingInput = {
     optimizeFor,
+    adaptive: await reads.adaptive(),
     relaxBlockedPins: relaxBlockedPinsOf(await reads.owner()),
     features: structuralFeatures,
     task: {

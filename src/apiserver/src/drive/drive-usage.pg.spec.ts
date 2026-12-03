@@ -14,7 +14,7 @@
  *       a staging chunk holds is the drive's;
  *   (7) DriveQuotaService.usageByOwner, for one account and for all, counts what driveUsage counts.
  *
- * The drive's share is the account's stored figure (drive_usage), so each case runs one pass() of the worker before it
+ * Both shares are the account's stored figure (drive_usage), so each case runs one pass() of the worker before it
  * reads: what Files → Storage shows once every write is counted.
  *
  * Not destructive: every row belongs to users this run creates.
@@ -63,7 +63,7 @@ test('Documents drive: usage — total = drive + other storage, each content onc
   /** What GET /drive/usage answers of the account once the worker has counted every write: one pass(), then the read. */
   const usageOf = async (who: string) => {
     await worker.pass();
-    const { totalBytes, driveBytes, trashBytes, otherBytes, stale } = await files.driveUsage(who, await store.stored(who));
+    const { totalBytes, driveBytes, trashBytes, otherBytes, stale } = await files.driveUsage(await store.stored(who));
     assert.equal(stale, false, 'every write is counted');
     return { totalBytes, driveBytes, trashBytes, otherBytes };
   };

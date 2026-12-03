@@ -3794,7 +3794,17 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // validated) and a partial index that holds for no existing row, in 2 s lock tries. Catalog changes on a table
       // this file does not preserve: no row is written, and no task, preserved relation, ledger table, trigger,
       // function or DONE fence is named.
-      '2196_task_route_decision_trial_arm'],
+      '2196_task_route_decision_trial_arm',
+      // 2197 adds drive_usage.other_bytes (BIGINT NOT NULL DEFAULT 0), inserts a flagged drive_usage row for every
+      // account with an unexpired attachment and none yet, and writes every drive_usage row: flagged, with the
+      // attachments' share computed from attachment and the two Drive chunk tables, which it only reads. Only
+      // drive_usage is written; no `task`, `session`, ledger table or preserved trigger/function is named.
+      '2197_drive_usage_other_bytes',
+      // 2198 adds eight columns to model_tier (the adaptive tiers' adjustment state: one constant-default boolean, the
+      // rest nullable) with three CHECKs, and creates model_tier_event and the one-row model_tier_adaptive_state, which
+      // it seeds. Only model_tier's catalog and the two new tables are written; no task, preserved relation, ledger
+      // table, trigger, function or DONE fence is named.
+      '2198_model_tier_adjustment_state'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
