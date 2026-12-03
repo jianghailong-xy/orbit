@@ -9,14 +9,15 @@
 // here those three reach the container instead.
 //
 // A pruned tag goes whole: its index, its platform manifests and its attestation manifests, and after the collection its
-// layers. What a kept manifest lists stays, whichever tag is pruned over it: a platform manifest two releases share, and one
-// production pulled by digest. Every kept tag still resolves down to its last layer. A dry run lists the same manifests and
-// deletes none. A Docker manifest list goes whole as well: asked without its media type the registry answers for its
-// linux/amd64 manifest, and deleting that one left the tag naming a list with a hole in it.
+// layers. What a kept tag lists stays, whichever tag is pruned over it: a platform manifest two releases share. A tag stays
+// whole when production pulled it, or pulled one platform's manifest of it by digest. Every kept tag still resolves down to
+// its last layer. A dry run lists the same manifests and deletes none. A Docker manifest list goes whole as well: asked
+// without its media type the registry answers for its linux/amd64 manifest, and deleting that one left the tag naming a list
+// with a hole in it.
 //
 // A sweep (SWEEP=1) deletes what no tag ever reaches again: an index pushed over, and the manifests under an index an older
-// prune deleted alone. It passes over a manifest younger than an hour, which may be a push in flight, and does nothing while
-// an upload is.
+// prune deleted alone. It passes over a manifest younger than an hour, which may be a push in flight, over one production
+// pulled by digest in the last 7 days, and does nothing while an upload is in flight.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -179,18 +180,19 @@ test('a pruned release goes whole, and what a kept one or production\'s pulls re
   mkdirSync(path.join(data, 'orbit-prune'));
   writeFileSync(path.join(data, 'orbit-prune/prod-pulls'), `${Math.floor(Date.now() / 1000)} app r0\n${Math.floor(Date.now() / 1000)} app ${pulled}\n`);
 
-  // What goes: the three tags neither rule keeps, with everything under them that nothing kept lists.
+  // What goes: the two tags neither rule keeps, with everything under them that no kept tag lists. r3 is not among the
+  // three newest and production never asked for it by name: the platform manifest it pulled keeps the whole tag.
   const digestOf = async (tag) => (await manifest('app', tag)).digest;
   const expected = [];
-  for (const tag of ['r1', 'r2', 'r3']) {
+  for (const tag of ['r1', 'r2']) {
     expected.push(`app@${await digestOf(tag)} (${tag})`);
     for (const child of await under(tag)) {
-      if (child.digest !== shared.digest && child.digest !== pulled) expected.push(`app@${child.digest} (under ${tag})`);
+      if (child.digest !== shared.digest) expected.push(`app@${child.digest} (under ${tag})`);
     }
   }
   expected.sort();
-  assert.equal(expected.length, 3 + 4 + 3 + 3);
-  const kept = [...new Set([...(await Promise.all(['r0', 'r4', 'r5', 'r6'].map((tag) => resolved('app', tag)))).flat(), pulled])].sort();
+  assert.equal(expected.length, 5 + 4);
+  const kept = [...new Set((await Promise.all(['r0', 'r3', 'r4', 'r5', 'r6'].map((tag) => resolved('app', tag)))).flat())].sort();
   const before = revisions('app');
   assert.equal(before.length, kept.length + expected.length, 'every manifest is either kept or due');
   const goingLayer = (await manifest('app', (await under('r1'))[0].digest)).body.layers[0].digest;
@@ -205,13 +207,12 @@ test('a pruned release goes whole, and what a kept one or production\'s pulls re
   // The run deletes exactly those, collects and restarts.
   const log = prune();
   assert.deepEqual(named(log, 'deleted'), expected);
-  assert.match(log, /GC start \(deleted 13 manifests\)/);
+  assert.match(log, /GC start \(deleted 9 manifests\)/);
   assert.match(log, /GC done, registry restarted/);
   assert.deepEqual(revisions('app'), kept, 'the repository links what is kept and nothing else');
-  for (const tag of ['r1', 'r2', 'r3']) assert.equal(await manifest('app', tag), null, `${tag} is gone`);
-  // Every kept tag still resolves, each platform's config and layers with it; so does what production pulled by digest.
-  for (const tag of ['r0', 'r4', 'r5', 'r6']) await resolved('app', tag);
-  await resolved('app', pulled);
+  for (const tag of ['r1', 'r2']) assert.equal(await manifest('app', tag), null, `${tag} is gone`);
+  // Every kept tag still resolves, each platform's config and layers with it.
+  for (const tag of ['r0', 'r3', 'r4', 'r5', 'r6']) await resolved('app', tag);
   // The collection freed a pruned release's layer.
   assert.equal((await ask(`app/blobs/${goingLayer}`, { method: 'HEAD' })).status, 404);
 
@@ -263,6 +264,12 @@ test('a sweep deletes what no kept manifest reaches, once it is old enough and n
   assert.deepEqual(revisions('swept'), everything);
 
   aged('swept');
+  // Production pulled the index that was pushed over, by digest: it stays, and so does everything under it.
+  const record = path.join(data, 'orbit-prune/prod-pulls');
+  const recorded = readFileSync(record, 'utf8');
+  writeFileSync(record, `${recorded}${Math.floor(Date.now() / 1000)} swept ${over[0]}\n`);
+  assert.deepEqual(named(prune({ SWEEP: '1', DRY_RUN: '1' }), 'DRY: would delete'), orphans.map((digest) => `swept@${digest} (untagged)`).sort());
+  writeFileSync(record, recorded);
   // With an upload in flight a sweep does nothing at all.
   const upload = path.join(data, 'docker/registry/v2/repositories/swept/_uploads/0b2e3f6e-test');
   mkdirSync(upload, { recursive: true });

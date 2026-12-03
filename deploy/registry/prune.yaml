@@ -2,7 +2,8 @@
 # 10.66.0.1 and keeps its policy (owner decision 2026-11-19):
 #
 #   - keep the 3 newest tags of every repository, by push time (the tag directory's mtime);
-#   - keep every tag, and every tag of a digest, that production (10.66.0.4) pulled in the last 7 days;
+#   - keep every tag that production (10.66.0.4) pulled in the last 7 days, and every tag with a manifest it pulled by
+#     digest, the tag's index or a platform's under it;
 #   - delete the rest by digest through the registry's API, then garbage-collect (never with -m: it deletes buildx
 #     OCI index child manifests) and restart the registry, whose in-memory blob cache still holds what was deleted;
 #   - collect nothing while an upload is in flight, and neither collect nor restart when nothing was deleted.
@@ -13,8 +14,9 @@
 # left 35 GB of a 46 GB registry held by manifests no tag reached. So after a tag's index is deleted, every manifest
 # under it is deleted by digest too, unless a kept manifest lists it: one that a kept tag names, or one that
 # production pulled in the last 7 days, or anything under either. Two releases built from the same cache can share a
-# platform manifest, and the kept one keeps it. A repository whose kept manifests cannot all be read is left alone
-# for that run: what is unknown is never taken for unreferenced.
+# platform manifest, and the kept one keeps it. A tag stays whole for as long as the pull record holds any manifest of
+# it, so no run deletes an index and has to leave a platform manifest behind. A repository with a tag that cannot be
+# read is left alone for that run: what is unknown is never taken for unreferenced.
 #
 # SWEEP=1 deletes, besides, every manifest of a repository that nothing kept reaches, whichever tag it once belonged
 # to: the clean-up of what the runs before this rule left behind, and of a tag pushed again over an older image. It
@@ -206,70 +208,74 @@ data:
         continue
       fi
 
-      protected=""
-      for ref in $(awk -v r="$repo" '$2 == r {print $3}' "$RECORD" | sort -u); do
-        case "$ref" in
-          sha256:*) for t in $all; do
-                      [ "$(digest_of "$repo" "$t")" = "$ref" ] && protected="$protected $t"
-                    done ;;
-          *) protected="$protected $ref" ;;
-        esac
-      done
+      # What production pulled from this repository in the last 7 days, tags and digests.
+      pulled=" $(awk -v r="$repo" '$2 == r {print $3}' "$RECORD" | sort -u | tr '\n' ' ')"
 
-      # What stays: the manifest of every kept tag, every digest production pulled, and all that is under them. A
-      # kept tag that cannot be read leaves the repository alone: one of its manifests may be under a tag that goes.
-      kept_digests=""
+      # Every tag with the manifests under it, its own first, read once. A tag stays when it is among the newest,
+      # when production pulled it, or when production pulled a manifest of it: its index, or a platform's. A tag that
+      # cannot be read leaves the repository alone: one of its manifests may be under a tag that goes.
+      unset under_of
+      declare -A under_of
+      stay=""
       unread=""
-      for t in $kept $protected; do
+      for t in $all; do
         d=$(digest_of "$repo" "$t")
-        if [ -n "$d" ]; then
-          kept_digests="$kept_digests $d"
-        elif [ -d "$tagsdir/$t" ]; then
+        if [ -z "$d" ] || ! under_of[$t]=$(closure_of "$repo" "$d"); then
           unread="$unread $t"
+          continue
         fi
+        case " $(echo $kept) $pulled" in *" $t "*) stay="$stay $t"; continue ;; esac
+        for m in ${under_of[$t]}; do
+          case "$pulled" in *" $m "*) stay="$stay $t"; break ;; esac
+        done
       done
       if [ -n "$unread" ]; then
         log "could not read$unread of $repo; skip it"
         continue
       fi
-      # A digest production pulled is kept even when no tag names it.
-      kept_digests="$kept_digests $(awk -v r="$repo" '$2 == r && $3 ~ /^sha256:/ {print $3}' "$RECORD" | sort -u | tr '\n' ' ')"
-      if ! keep=$(closure_of "$repo" $kept_digests); then
-        log "could not read what $repo keeps; skip it"
-        continue
-      fi
-      keep=$(echo $keep)
+
+      # What stays: every manifest of a tag that stays, and every digest production pulled that the repository still
+      # links, with what is under it, whether or not a tag names it.
+      keep=""
+      for t in $stay; do
+        keep="$keep $(echo ${under_of[$t]})"
+      done
+      for m in $pulled; do
+        case "$m" in sha256:*) ;; *) continue ;; esac
+        case "$keep " in *" $m "*) continue ;; esac
+        [ -f "$BASE/$repo/_manifests/revisions/sha256/${m#sha256:}/link" ] || continue
+        if ! more=$(closure_of "$repo" "$m"); then
+          log "could not read what $repo keeps; skip it"
+          continue 2
+        fi
+        keep="$keep $(echo $more)"
+      done
 
       gone=""
       sweep=$SWEEP
       for t in $all; do
-        case " $kept $protected " in *" $t "*) continue ;; esac
-        d=$(digest_of "$repo" "$t")
-        [ -z "$d" ] || case " $keep " in *" $d "*) continue ;; esac
-        # Read what is under the index while the registry still has it.
-        if [ -z "$d" ] || ! under=$(closure_of "$repo" "$d"); then
-          log "could not read $repo/$t; skip it"
+        case " $stay " in *" $t "*) continue ;; esac
+        under=(${under_of[$t]})
+        # A tag of a kept manifest stays with it.
+        case "$keep " in *" ${under[0]} "*) continue ;; esac
+        if ! delete_manifest "$repo" "${under[0]}" "$t"; then
           sweep=0
           continue
         fi
-        if ! delete_manifest "$repo" "$d" "$t"; then
-          sweep=0
-          continue
-        fi
-        for m in $under; do
-          case " $keep " in *" $m "*) continue ;; esac
+        for m in "${under[@]:1}"; do
+          case "$keep " in *" $m "*) continue ;; esac
           delete_manifest "$repo" "$m" "under $t"
         done
       done
 
-      # The sweep: every manifest the repository links that nothing kept reaches. A tag that stayed without being
-      # kept, because it could not be read or deleted, leaves the repository unswept.
+      # The sweep: every manifest the repository links that nothing kept reaches. A tag that could not be deleted
+      # leaves the repository unswept: its manifests are not among the kept, and it still names them.
       [ "$sweep" = 1 ] || continue
       for link in "$BASE/$repo"/_manifests/revisions/sha256/*/link; do
         [ -f "$link" ] || continue
         m=${link%/link}
         m="sha256:${m##*/}"
-        case " $keep " in *" $m "*) continue ;; esac
+        case "$keep " in *" $m "*) continue ;; esac
         if [ $((now - $(stat -c %Y "$link"))) -lt "$SWEEP_MIN_AGE" ]; then
           log "$repo@$m is under an hour old, it may be a push in flight; left"
           continue
