@@ -5,6 +5,7 @@ import {
   Controller,
   Delete,
   Get,
+  Inject,
   NotFoundException,
   Optional,
   Param,
@@ -24,6 +25,8 @@ import { PatService } from '../auth/pat.service';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { DriveQuotaService } from '../drive/drive-quota.service';
 import { WELCOME } from '../email/email-outbox';
+import { deleteAccountSandboxRows, purgeAccountSandboxes } from '../managed-runners/sandbox-account-deletion';
+import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminRoleGuard } from './admin-role.guard';
 import { CreateUserDto, ImpersonateDto, SetDisabledDto, SetDriveQuotaDto, UpdateRoleDto } from './dto';
@@ -41,6 +44,9 @@ export const USER_DRIVE_QUOTA_ACTIVITY = 'user.drive_quota';
  * administrator administers nothing.
  */
 const ENABLED_ADMINS = { role: 'ADMIN', disabledAt: null } satisfies Prisma.UserWhereInput;
+
+/** Owned runners, workspaces, sessions and tasks hold foreign keys the delete does not cascade: said, not a 500. */
+const stillOwns = () => new ConflictException('user still owns runners, workspaces, or tasks — remove those first');
 
 /**
  * When an account last used Orbit, and through what: the latest of its apps' requests — `client_version`,
@@ -76,6 +82,8 @@ export class AdminController {
     @Optional() private readonly impersonation?: Impersonation,
     // DriveModule provides it. A test harness without it lists no Drive quota or usage.
     @Optional() private readonly driveQuota?: DriveQuotaService,
+    // ManagedRunnerModule provides it, null where this server has no sandbox runtime.
+    @Optional() @Inject(SANDBOX_RUNTIME) private readonly sandboxes?: SandboxRuntime | null,
   ) {}
 
   /**
@@ -161,6 +169,11 @@ export class AdminController {
     });
   }
 
+  /**
+   * Delete an account that owns nothing but what goes with it. Its Orbit Cloud sandboxes are deleted first, their Pods
+   * and volumes with them (docs/sandbox-design.md §6, ACCOUNT_DELETED), and only once the delete is known not to be
+   * refused for anything else; 409 ACCOUNT_SANDBOXES_LEFT while one of them cannot be.
+   */
   @Delete('users/:id')
   async deleteUser(@CurrentUser() me: AuthUser, @Param('id', PublicIdPipe) id: string) {
     if (id === me.userId) throw new BadRequestException('you cannot delete your own account');
@@ -170,14 +183,37 @@ export class AdminController {
       const admins = await this.prisma.user.count({ where: ENABLED_ADMINS });
       if (admins <= 1) throw new BadRequestException('cannot delete the last admin');
     }
+    if ((await this.prisma.managedSandbox.count({ where: { accountId: id } })) > 0) {
+      if (!(await this.deletableWithoutSandboxes(id))) throw stillOwns();
+      await purgeAccountSandboxes(this.prisma, this.sandboxes, id);
+    }
     try {
-      await this.prisma.user.delete({ where: { id } });
+      await this.prisma.$transaction(async (tx) => {
+        await deleteAccountSandboxRows(tx, id);
+        await tx.user.delete({ where: { id } });
+      });
     } catch {
-      // Owned runners/workspaces/sessions/tasks hold FK references; Prisma throws rather
-      // than cascade-delete. Surface a clear reason instead of a 500.
-      throw new ConflictException('user still owns runners, workspaces, or tasks — remove those first');
+      throw stillOwns();
     }
     return { id, deleted: true };
+  }
+
+  /**
+   * Whether the account could be deleted once its sandbox rows were gone: asked by doing both and rolling back, so a
+   * delete that is going to be refused costs the account no sandbox.
+   */
+  private async deletableWithoutSandboxes(id: string): Promise<boolean> {
+    const rollBack = new Error('rolled back');
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.managedSandbox.deleteMany({ where: { accountId: id } });
+        await tx.user.delete({ where: { id } });
+        throw rollBack;
+      });
+    } catch (error) {
+      return error === rollBack;
+    }
+    return false;
   }
 
   /**
