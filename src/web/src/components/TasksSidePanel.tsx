@@ -2,6 +2,7 @@ import {
   BgColorsOutlined,
   CaretDownOutlined,
   CheckOutlined,
+  ClockCircleOutlined,
   CloudOutlined,
   DeleteOutlined,
   DesktopOutlined,
@@ -65,6 +66,7 @@ import type {
 import { SCHEDULE_COPY } from '@orbit/shared';
 import { api, clearToken, logoutSession } from '../api';
 import { DISK_LOW_TITLE } from '../lib/runnerSlots';
+import { waitingMarkHint } from '../lib/queuedCapacity';
 import { unregisterWebPushOnSignOut } from '../lib/webPush';
 import { WebPushOffer } from './WebPushOffer';
 import { useDriveEnabled } from '../lib/driveSwitch';
@@ -793,6 +795,12 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   );
   // Workspaces with a session Keep Free holds for low disk: the folder's amber badge (board
   // docs/mocks/workspace-disk-low-mark, B). Absent from a server before the field, so no badge there.
+  // How many of each workspace's sessions a full runner holds: the folder's grey clock while nothing there runs
+  // (board docs/mocks/queue-on-folder-and-workspace). Absent from a server before the field, so no clock there.
+  const workspaceCapacityHeld = useMemo(
+    () => new Map((sessionCounts.data ?? []).map((c) => [c.workspaceId, c.capacityHeld ?? 0])),
+    [sessionCounts.data],
+  );
   const workspaceDiskHeld = useMemo(
     () => new Set((sessionCounts.data ?? []).filter((c) => (c.diskHeld ?? 0) > 0).map((c) => c.workspaceId)),
     [sessionCounts.data],
@@ -1116,6 +1124,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                         }
                         running={(workspaceRunning.get(a.id) ?? 0) > 0}
                         diskHeld={workspaceDiskHeld.has(a.id)}
+                        waiting={workspaceCapacityHeld.get(a.id) ?? 0}
                         needsYou={workspaceNeedsYou.get(a.id) ?? 0}
                         shortcutLabel={workspaceShortcutLabel(dragPreviewIds?.indexOf(a.id) ?? index)}
                         onOpen={openWorkspace}
@@ -1693,6 +1702,7 @@ export function WorkspaceRow({
   managed = null,
   running,
   diskHeld = false,
+  waiting = 0,
   needsYou,
   shortcutLabel,
   onOpen,
@@ -1710,6 +1720,8 @@ export function WorkspaceRow({
   running: boolean;
   /** Keep Free holds one of its sessions for low disk: the folder's amber badge. */
   diskHeld?: boolean;
+  /** How many of its sessions a full runner holds: the folder's grey clock while nothing runs there. */
+  waiting?: number;
   needsYou: number;
   shortcutLabel?: string | null;
   onOpen: (a: Workspace) => void;
@@ -1761,6 +1773,10 @@ export function WorkspaceRow({
   // offline or resting runner's own mark still wins (board docs/mocks/workspace-disk-low-mark, B).
   const showDiskBadge = diskHeld && !offline && !managedRest(managed);
   const showRunningDot = running && !offline && !showDiskBadge;
+  // Last in line (board docs/mocks/queue-on-folder-and-workspace): sessions waiting for a free slot with nothing here
+  // running. Any other mark says more, and a running workspace is not stuck.
+  const showWaiting = waiting > 0 && !running && !offline && !showDiskBadge && !managedRest(managed);
+  const waitingTitle = waitingMarkHint(waiting, runnerLabel);
   return (
     <div
       className={`tp-item ${active ? 'active' : ''}${menuOpen ? ' menu-open' : ''}`}
@@ -1786,6 +1802,13 @@ export function WorkspaceRow({
               className="tp-workspace-icon-offline"
               aria-hidden="true"
             />
+          </Tooltip>
+        )}
+        {showWaiting && (
+          <Tooltip content={waitingTitle} delay={TEXT_TOOLTIP_DELAY_MS}>
+            <span className="tp-workspace-icon-waiting" role="img" aria-label={waitingTitle}>
+              <ClockCircleOutlined aria-hidden="true" />
+            </span>
           </Tooltip>
         )}
         {showRunningDot && (

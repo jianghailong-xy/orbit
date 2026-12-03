@@ -36,7 +36,9 @@ final class ScheduledModel {
     /// All workspaces, or one.
     var workspaceFilter: String?
     /// The schedule whose detail panel is up.
-    var inspectedID: String?
+    var inspectedID: String? { didSet { inspectedRunID = nil } }
+    /// The past run whose row was clicked to open that panel: the Mac tints its row, not the schedule's.
+    var inspectedRunID: String?
     /// The schedule whose title the Mac's detail panel is editing in place (Rename…, §8.4).
     var renamingID: String?
     /// The draft panel: the sentence typed and the session it opened.
