@@ -276,7 +276,7 @@ diagnose") and 2026-11-19 (built here, on `WHEN` schedules only; exact commands,
   `scheduleRunPermissionMode` gives it `default`, at every level and whatever mode was asked for, on each path that
   sets the engine's mode: the claim, the resume or retry of the same run, a config change, and the spawn of a
   SubAgent on this runner or another (`claimPermissionMode`, which records the substitution with the reason
-  `CONDITION_RUN`, migration 2199). In Default the hook gives no verdict, a command Claude Code does not judge
+  `CONDITION_RUN`, migration 2203). In Default the hook gives no verdict, a command Claude Code does not judge
   read-only asks, and the door answers at once, so nothing waits on a person. A model with no Auto started in Default
   already. The timed, catch-up and run-now runs of the same schedule, and task runs, keep Auto.
 - **Nothing else on Claude Code lets a command past the door.** The claim of such a run, and of its SubAgents,

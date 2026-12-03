@@ -1001,6 +1001,29 @@ button.toast--pill:focus-visible {
   background: var(--brand-tint);
   box-shadow: 0 0 0 1px var(--brand-tint);
 }
+/* Sessions here wait for a free slot on a full runner, nothing running (board queue-on-folder-and-workspace):
+   a grey clock in the corner the running dot uses, quieter than the disk badge because nothing is asked of you. */
+.tp-workspace-icon-waiting,
+.session-folder-waiting {
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  z-index: 1;
+  display: inline-flex;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--bg-raised);
+  color: var(--text-3);
+  font-size: 10px;
+}
+.tp-item.active .tp-workspace-icon-waiting {
+  background: var(--brand-tint);
+  box-shadow: 0 0 0 1px var(--brand-tint);
+}
+.session-folder-waiting {
+  background: var(--row-bg);
+  box-shadow: 0 0 0 1px var(--row-bg);
+}
 .tp-rail-disk {
   position: absolute;
   right: 2px;
@@ -3261,6 +3284,26 @@ button.toast--pill:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* `2 waiting` beside the list's title: grey, since a full runner asks nothing of you; it opens the slot count. */
+.session-waiting-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.session-waiting-chip:hover {
+  color: var(--text-1);
 }
 .session-new {
   display: flex;
@@ -6739,6 +6782,9 @@ button.toast--pill:focus-visible {
 .session-preview.tone-warning {
   color: var(--warning-solid);
 }
+.session-preview.tone-failed {
+  color: var(--error);
+}
 .session-preview.tone-paused {
   color: var(--text-3);
 }
@@ -8801,8 +8847,8 @@ button.toast--pill:focus-visible {
 .orbit-menu.composer-model-menu {
   min-width: max(200px, var(--orbit-menu-anchor-width, var(--anchor-width)));
 }
-/* An OpenCode free model in a model picker (ModelOptionName): its name and Free tag, and under them
-   what happens to what is sent to it. */
+/* An OpenCode free model in a model picker (ModelOptionName): its name, the Recommended tag on the trial's default,
+   and under them what happens to what is sent to it, in amber when it may keep or train on code. */
 .model-option-free {
   display: flex;
   flex-direction: column;
@@ -8812,17 +8858,18 @@ button.toast--pill:focus-visible {
 .model-option-free-name {
   white-space: normal;
 }
-.model-free-tag {
+.model-recommended-tag {
   display: inline-block;
   margin-left: 8px;
-  padding: 0 6px;
+  padding: 0 7px;
   vertical-align: 1px;
   white-space: nowrap;
-  border: 1px solid var(--border);
+  border: 1px solid var(--success-border);
   border-radius: 999px;
-  color: var(--text-2);
+  background: var(--success-bg);
+  color: var(--success);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 16px;
 }
 .model-free-policy {
@@ -8830,6 +8877,49 @@ button.toast--pill:focus-visible {
   font-size: 12px;
   font-weight: 400;
   line-height: 16px;
+}
+.model-free-policy.is-unsafe {
+  color: var(--warning);
+}
+/* The headings over OpenCode's model groups: Your models, Keeps nothing (a green check), and May keep or train on
+   your code (amber). */
+.model-group-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.model-group-label.is-unsafe {
+  color: var(--warning);
+}
+.model-group-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0;
+  background: var(--success-solid);
+}
+.model-group-label.is-unsafe .model-group-icon {
+  background: var(--warning-solid);
+}
+.model-connect-link {
+  color: var(--brand);
+  font-size: 13px;
+}
+.composer-engine-title-note {
+  margin-left: 8px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 400;
 }
 /* The rows that open a level down — Provider, Effort and Speed here, Filter by Tag in the session list's
    scope menu — as the replaced submenu titles drew them (the account menu's Appearance row has the same
@@ -9136,45 +9226,60 @@ button.toast--pill:focus-visible {
 .cu-pop.cu-pop-reset {
   width: min(320px, calc(100vw - 48px));
 }
-/* A card per account can be taller than the room above the composer: the body scrolls under the title.
-   The side padding, taken back by the margin, keeps focus rings inside the scroll box. */
-.cu-pop.cu-pop-accounts {
-  max-height: calc(var(--available-height, 80vh) - 64px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  width: min(328px, calc(100vw - 40px));
-  margin: 0 -4px;
-  padding: 0 4px 4px;
-}
-/* Scrolling, not squeezing: a flex column would otherwise shrink its parts to fit. */
-.cu-pop.cu-pop-accounts > * {
-  flex-shrink: 0;
-}
-/* Another account's reset: ruled off, its name and one line of its usage over the same card. */
-.cu-other {
-  padding-top: 14px;
+/* The runner's other accounts, a line each under the windows (docs/mocks/plan-usage-accounts): the
+   name gives way with an ellipsis, then the reading; the Switch never does. */
+.cu-accts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
 }
-.cu-other .cu-account {
-  padding-bottom: 10px;
-  border-bottom: 0;
-}
-.cu-other-usage {
-  margin-top: 4px;
+.cu-accts > .cu-label {
+  margin-bottom: 4px;
   font-size: 12px;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
 }
-.cu-other-usage b {
+.cu-acct {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+.cu-acct-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--text-1);
+}
+.cu-acct-use {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+.cu-acct-use b {
   font-weight: 600;
   color: var(--text-1);
 }
-.cu-other-usage b.spent {
+.cu-acct-use b.spent {
   color: var(--error-solid);
 }
-.cu-other .cu-rc {
-  padding-top: 0;
-  border-top: 0;
+.cu-acct > .orbit-button,
+.cu-acct-busy {
+  flex: none;
+}
+.cu-acct-busy {
+  font-size: 12px;
+  color: var(--brand);
 }
 /* Focus lands on the popover body when a press opens it; the controls inside carry the rings. */
 .cu-pop:focus {
@@ -9276,35 +9381,34 @@ button.composer-usage:focus-visible {
 /* Codex earned reset credit, under the usage windows (docs/codex-rate-limit-reset-contract.md). The
    status line is a live region that stays mounted while empty, so it spaces itself only when it
    has something to say. */
-.cu-rc {
-  padding-top: 14px;
-  border-top: 1px solid var(--border-subtle);
-}
 .cu-rc > * + * {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .cu-rc > .cu-rc-live:empty {
   margin-top: 0;
 }
 .cu-rc-card {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px 14px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
   border-radius: 8px;
   background: var(--brand-tint);
 }
 .cu-rc-icon {
   flex: none;
-  margin-top: 2px;
-  font-size: 22px;
+  font-size: 16px;
   color: var(--brand);
 }
 .cu-rc-body {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
+}
+.cu-rc-card > .orbit-button {
+  flex: none;
 }
 .cu-rc-title {
   font-size: 13px;
@@ -9312,16 +9416,17 @@ button.composer-usage:focus-visible {
   color: var(--brand);
 }
 .cu-rc-count {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-1);
 }
+/* A partial list or a stale read says so in full: the line wraps rather than cut its warning off. */
 .cu-rc-meta {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-3);
 }
-.cu-rc-meta.cu-rc-stale {
+.cu-rc-meta .cu-rc-stale {
   color: var(--warning);
 }
 .cu-rc-live:focus {
@@ -9647,6 +9752,66 @@ button.chat-jump-start:hover {
 }
 .chat-older-split .decision-strip-caret {
   margin-left: 0;
+}
+/* Something waits on the reader: the capsule takes the amber of the list row's "Needs you" mark, leads with
+   that mark, and ends in a solid "Go to card" button, so it no longer reads like the grey navigation pill
+   (owner 2026-12-03, docs/mocks/needs-you-capsule-stronger). Still one capsule, no flashing. */
+.chat-older-pill.chat-older-split:has(.decision-strip-needs) {
+  border-color: var(--warning-border);
+  background: linear-gradient(var(--warning-bg), var(--warning-bg)), var(--bg-raised);
+  box-shadow: 0 3px 12px rgba(194, 113, 12, 0.22);
+}
+.chat-older-split .decision-strip-line:has(.decision-strip-needs) {
+  gap: 8px;
+  padding: 3px 4px 3px 12px;
+}
+.chat-older-split .decision-strip-line:has(.decision-strip-needs):hover {
+  background: var(--warning-border);
+}
+.chat-older-split .decision-strip-line:has(.decision-strip-needs) .decision-strip-quiet {
+  color: var(--text-2);
+}
+.decision-strip-needs {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warning);
+  font-weight: 600;
+}
+.decision-strip-pos {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:root[data-theme='dark'] .decision-strip-pos {
+  background: rgba(255, 255, 255, 0.08);
+}
+.decision-strip-go {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: var(--warning-solid);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chat-older-split .decision-strip-go .decision-strip-caret {
+  color: inherit;
+  font-weight: 600;
+}
+.chat-older-split:has(.decision-strip-needs) > button.chat-older-start {
+  border-left-color: var(--warning-border);
+  color: var(--warning);
 }
 .chat-older-split .decision-strip-unread {
   display: block;
@@ -11227,20 +11392,10 @@ button.chat-jump-start:hover {
 .decision-strip-line:hover {
   background: var(--bg-hover);
 }
-/* The one mark of attention the collapsed line carries, and only when something is being asked of
-   the reader. */
-.decision-strip-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent, #3b82f6);
-}
 .decision-strip-count {
   font-variant-numeric: tabular-nums;
 }
-.decision-strip-quiet,
-.decision-strip-sep {
+.decision-strip-quiet {
   flex: none;
   white-space: nowrap;
   color: var(--text-3);
@@ -20428,6 +20583,35 @@ button.chat-jump-start:hover {
 .re-row + .re-row {
   border-top: 1px solid var(--border-subtle);
 }
+/* The card's foot (EngineKeysFooter): API keys as the other way to run every engine above. Not a
+   row — no tile, no columns — so it never reads as one more engine beside DeepSeek Harness. */
+.re-keys-foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.re-keys-tag {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.re-keys-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+}
+.re-keys-text b {
+  font-weight: 600;
+  color: var(--text-1);
+}
 /* The row a "Not signed in" link came here for. Tinted for as long as the URL names it, the way a
    linked-to line stays lit — so the answer to "which one?" survives a scroll or a second look. */
 .re-row.focused {
@@ -22812,7 +22996,9 @@ button.chat-jump-start:hover {
   color: var(--text-1);
   font-weight: 600;
 }
+/* The engine is what the row picks, so its name keeps its width; a long model beside it truncates instead. */
 .np-row-name {
+  flex-shrink: 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -22838,6 +23024,9 @@ button.chat-jump-start:hover {
   font-weight: 400;
   color: var(--text-4);
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .np-sep {
   height: 1px;
@@ -31753,9 +31942,17 @@ button.agent-progress-agent:hover {
 .model-tiers-set.model-tiers-unset {
   color: var(--warning);
 }
-.model-tiers-older,
-.model-tiers-set.model-tiers-older {
-  color: var(--text-3);
+.model-tiers-inherited,
+.model-tiers-set.model-tiers-inherited {
+  color: var(--warning);
+}
+/* A tier performance set, on a line of its own under the tier. */
+.model-tiers-learned {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--link);
+  white-space: nowrap;
 }
 .model-tiers-yours {
   margin-left: 8px;
@@ -33489,12 +33686,20 @@ td > .routing-report-tier + .model-routing-flag {
 .drive-act-ask span { color: var(--text-1); }
 
 /* The Sandboxes row (SessionSandboxesStrip.tsx) is drawn in the Background processes tray's shell and rows; the
-   image keeps its tail ellipsis, the state sits beside the actions, the facts line under it is the row's grey. */
+   headline (the purpose, a sentence and so in the text face; or the image, on a row with none) keeps its tail
+   ellipsis, the state sits beside the actions, the facts line under it is the row's grey, with the image in the
+   code face. */
 .sandbox-row .sandbox-image {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.sandbox-row .sandbox-purpose {
+  font-family: inherit;
+}
+.sandbox-row .sandbox-facts .sandbox-image {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .sandbox-row .sandbox-state {
   flex: none;
@@ -33503,4 +33708,11 @@ td > .routing-report-tier + .model-routing-flag {
 }
 .sandbox-row .sandbox-facts {
   padding-left: 10px;
+}
+
+/* The model chip where nothing can run here (board free-model-trial/04 ②): dashed, and it opens Connect a model. */
+.composer-model-chip.is-no-model {
+  border: 1.5px dashed var(--border-strong, var(--border));
+  background: transparent;
+  color: var(--text-2);
 }

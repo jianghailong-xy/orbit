@@ -106,6 +106,17 @@ struct CompactShell: View {
                     // the window's leading edge — see `NavBarLeadingMargin` for why it is missing.
                     // Only while the drawer is open: at the origin the bar already has it.
                     .background { if drawerOpen { NavBarLeadingMargin() } }
+                    // No scroll indicators on the content while it is pushed off the leading edge.
+                    // Pushed right, the card runs `x` past the window's trailing edge, and UIKit
+                    // counts that overhang as trailing safe area, so a list that lays out while the
+                    // drawer is open puts its indicator `x` points in from its own trailing edge. A
+                    // list does not lay out again just because the card slid back, so that indicator
+                    // stayed put after the drawer closed, a third of the way across the page (the
+                    // reporter's iPhone, at about 110pt of 440). With indicators hidden while the
+                    // card is off the edge, none is drawn there; the next scroll after the drawer
+                    // closes places one from the list's current insets. Lists that hide their own
+                    // indicators keep them hidden: the innermost `.scrollIndicators` wins.
+                    .scrollIndicators(x > 0 ? .hidden : .automatic)
                     .overlay {
                         if x > 0 {
                             Color.clear

@@ -691,6 +691,12 @@ Every node that runs managed runners needs it. On k3s:
    the node is briefly unmanaged and no runner Pod can be created. Before the restart, check that no runner is running a turn: read each runner Pod's log (`kubectl logs
    --since=20m`), and list the processes in its container cgroup from the host. An idle runner has only `tini`,
    `orbit-container run`, `orbit run` and its memory reserve, `orbit orbit-headroom`.
+   Check too that k3s comes back under the same node name. Unless its configuration sets `node-name`, k3s takes the
+   host name, and a host renamed since k3s last started registers as a second node. That node's kubelet stops every
+   container of the first, runners included, and their next Pods land on the new node. On .3 this cost every runner
+   20 minutes and a fence ([the deployment record](managed-runner-k3s-xfs-deployment.md#incident-2026-12-02-a-k3s-restart-under-a-new-host-name)).
+   `hostname` must equal the node's name in `kubectl get nodes`, or `node-name` must be set in
+   `/etc/rancher/k3s/config.yaml` or `config.yaml.d/`. .3 sets it in `config.yaml.d/90-node-name.yaml`.
 4. Verify. `kubectl get --raw /api/v1/nodes/<node>/proxy/configz` must show `"singleProcessOOMKill": true`, and the
    file must be in the kubelet's drop-in directory: k3s v1.37.2 copies a `config=` kubelet-arg file to
    `/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-cli-config.conf` and still passes only `--config-dir`, so the
@@ -879,7 +885,8 @@ Nothing here changes what runs; the new namespace holds nothing a runner uses un
    after the namespace, as production's is (`/etc/rancher/k3s/orbit-managed/`, drop-in `90-orbit-admission.yaml`; the
    lab's is `/etc/rancher/k3s/orbit-admission/` and needs nothing): move it out of `/etc/rancher/k3s/$OLD/`. `cp -a /etc/rancher/k3s/$OLD /etc/rancher/k3s/$NEW`, replace `/etc/rancher/k3s/$OLD/` with
    `/etc/rancher/k3s/$NEW/` in `config.yaml.d/90-orbit-admission.yaml` and in `$NEW/admission-configuration.json`, then
-   `systemctl restart k3s`. Pods keep running across the restart; the API answers again within a minute. Check that the
+   `systemctl restart k3s` (first check the node name, as in [step 3 of the kubelet change](#out-of-memory-kills-one-process-the-kubelets-singleprocessoomkill)).
+   Pods keep running across the restart; the API answers again within a minute. Check that the
    guard still answers: the dry run of [step 4 of the deployment](#deploy-a-test-environment) (an unowned
    `mr-data-<uuid>` claim) is refused in `$OLD`. Remove `/etc/rancher/k3s/$OLD` in step 8.
 

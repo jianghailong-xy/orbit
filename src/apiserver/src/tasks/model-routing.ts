@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import {
   AgentProvider,
   ENGINE_CLI_NAMES,
   PermissionMode,
+  antigravityBaseModel,
   autoAvailable,
   credentialIsAnthropicBound,
   runnerCatalogRow,
@@ -12,95 +14,31 @@ import {
   type RunnerModelInfo,
   type RuntimeDefaultModels,
 } from '@orbit/shared';
+import { modelRuleKey } from '../runner-api/model-identity';
+import {
+  CELL_MIN_SAMPLES,
+  EXPLORATION_RUNS_PER_CELL_PER_DAY,
+  EXPLORATION_SHARE,
+  TRIAL_MAX_SAMPLES,
+  TRIAL_RUNS_PER_ROW_PER_DAY,
+  acceptanceKind,
+} from './model-tier-evidence';
+import type { ModelTierCellStanding, ModelTierRow } from './model-tier-table';
 
 /** Version 3: account health removes, ranks and holds (docs/routing-account-health-design.md §7). Version 4: a pin
- *  on an account health set aside holds with the pin named, or is relaxed when the owner allows it (§7.5). */
-export const MODEL_ROUTING_POLICY_VERSION = 4;
+ *  on an account health set aside holds with the pin named, or is relaxed when the owner allows it (§7.5). Version 5:
+ *  a failed run is escalated from the tier it ran at, and a run goes at most one tier below the one asked, else the
+ *  task waits (docs/model-routing-design.md §3.3, §3.6). Version 6: within a tier a task run ranks a cell shown worse
+ *  after the others, and an escalated run does not go back to the row that just failed (docs/model-tier-adaptive-design.md
+ *  §6.4, §6.10). Version 7: one eligible first run in five at an explored tier goes to that tier's exploration queue,
+ *  ahead of the Agent's own engine (§6.2, §6.8, §6.9). Version 8: one eligible first run in ten at a tier a row is
+ *  being tried at runs on that row, one tier below, at the effort the promotion would write, and the runs no draw can
+ *  take are its control arm (§6.1 to §6.6). */
+export const MODEL_ROUTING_POLICY_VERSION = 8;
 export const MODEL_ROUTING_LEVELS = ['S', 'M', 'L', 'XL'] as const;
 export type ModelRoutingLevel = (typeof MODEL_ROUTING_LEVELS)[number];
 
-export const DEFAULT_MODEL_TIER_TABLE = {
-  claude: {
-    S: { prefix: 'claude-sonnet-', effort: 'low' },
-    M: { prefix: 'claude-sonnet-', effort: 'medium' },
-    L: { prefix: 'claude-opus-', effort: 'high' },
-    XL: { prefix: 'claude-opus-', effort: 'max' },
-  },
-  codex: {
-    S: { effort: 'low' },
-    M: { effort: 'medium' },
-    L: { effort: 'high' },
-    XL: { effort: 'xhigh' },
-  },
-  // SubAgent routing only (MODEL_ROUTING_ENGINES does not list it). Each tier takes the first of its models
-  // the runner reports: catalogues differ by account and site, and K3 is on every one reported so far.
-  // Efforts are Kimi's own thinking levels (low, high, max).
-  kimi: {
-    S: { models: ['kimi-code/k3'], effort: 'low' },
-    M: { models: ['kimi-code/k3'], effort: 'high' },
-    L: { models: ['kimi-code/k3.1-pro', 'kimi-code/k3'], effort: 'high' },
-    XL: { models: ['kimi-code/k3.1-pro', 'kimi-code/k3'], effort: 'max' },
-  },
-} as const;
-
-/**
- * Tiers by model family, for every catalogue the table above does not describe (Cursor, Antigravity, and any
- * engine after them) and for a key's model that neither its preset nor the owner tiers. A family, not a model
- * list, so a release the catalogue adds later (`claude-opus-5-6`, `gemini-4-xenon`) is tiered with no edit
- * here: each tier takes the family's newest model the catalogue reports (familyNewest). In order of preference
- * within a tier. The efforts are what each tier asks for; a model runs at the highest of its own reported levels
- * at or below it (clampEffort), at its own default when it reports none.
- */
-export const MODEL_FAMILY_TIERS: ReadonlyArray<{
-  family: string;
-  match: RegExp;
-  tiers: Partial<Record<ModelRoutingLevel, string>>;
-  /** The rule stands in only while the catalogue lists no model matching this. */
-  unless?: RegExp;
-}> = [
-  { family: 'Claude Sonnet', match: /^claude-sonnet-\d/, tiers: { S: 'low', M: 'medium' } },
-  { family: 'Claude Opus', match: /^claude-opus-\d/, tiers: { L: 'high', XL: 'max' } },
-  { family: 'Gemini Flash', match: /^gemini-\d[\d.]*-flash$/, tiers: { S: 'low', M: 'medium' } },
-  { family: 'Gemini', match: /^gemini-\d[\d.]*-(?!flash$)[a-z]+$/, tiers: { L: 'high', XL: 'max' } },
-  { family: 'Composer', match: /^composer-\d/, tiers: { S: 'low' } },
-  // Claude Haiku and Kimi go last so they never displace a Claude or Gemini pick in the same tier.
-  { family: 'Claude Haiku', match: /^claude-haiku-\d/, tiers: { S: 'low' } },
-  // Kimi as Cursor lists it, mirroring the Kimi Code table: K3 at S/M, K3.1 Pro at L/XL, K3 standing in for it.
-  { family: 'Kimi K3', match: /^kimi-k3(?!\.)/, tiers: { S: 'low', M: 'high' } },
-  { family: 'Kimi K3.1 Pro', match: /^kimi-k3\.\d+-pro/, tiers: { L: 'high', XL: 'max' } },
-  { family: 'Kimi K3 (no Pro listed)', match: /^kimi-k3(?!\.)/, tiers: { L: 'high', XL: 'max' }, unless: /^kimi-k3\.\d+-pro/ },
-  // Measured 2026-11-21 against the tier anchors (task 351AxJztYRw7WA2Ik86DK, owner-approved). Pinned to the
-  // measured ids where a wider pattern would let the newest-member rule pick an unmeasured model.
-  // Fable passed everything, at ~1.8x Opus's cost: L/XL, after Opus.
-  { family: 'Claude Fable', match: /^claude-fable-\d/, tiers: { L: 'high', XL: 'max' } },
-  // Passed everything on Antigravity, slower than Neon and one run stalled: L/XL, after Gemini.
-  { family: 'Gemini Pro Orchestrator', match: /^gemini-pro-orchestrator-neon$/, tiers: { L: 'high', XL: 'max' } },
-  { family: 'DeepSeek Flash', match: /^deepseek-flash$/, tiers: { S: 'low', M: 'medium' } },
-  // S and M only measured: its L/XL runs died on Cursor transport errors.
-  { family: 'Grok', match: /^grok-\d[\d.]*$/, tiers: { S: 'low', M: 'medium' } },
-  // Pass S/M/L, miss the XL task (Sol 1/2, Terra 0/2, Luna 0/2); in that order of preference.
-  { family: 'GPT Sol', match: /^gpt-5\.6-sol$/, tiers: { S: 'low', M: 'medium' } },
-  { family: 'GPT Terra', match: /^gpt-5\.6-terra$/, tiers: { S: 'low', M: 'medium' } },
-  { family: 'GPT Luna', match: /^gpt-5\.6-luna$/, tiers: { S: 'low', M: 'medium' } },
-  // gpt-oss-120b failed every S task: no entry, so it stays untiered.
-];
-
-const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-
-/** The version numbers in a model id, for ordering a family newest first: `claude-opus-5-5` is [5, 5]. */
-function versionOf(model: string): number[] {
-  return (model.match(/\d+/g) ?? []).map(Number);
-}
-
-function newerFirst(a: string, b: string): number {
-  const x = versionOf(a);
-  const y = versionOf(b);
-  for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
-    if (x[i] === undefined || y[i] === undefined) return x[i] === undefined ? 1 : -1;
-    if (x[i] !== y[i]) return y[i] - x[i];
-  }
-  return 0;
-}
+export const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 /** The highest of a model's own levels at or below `wanted`, else its lowest; null when it reports none. */
 function clampEffort(wanted: string, levels: readonly string[] | undefined): string | null {
@@ -111,32 +49,188 @@ function clampEffort(wanted: string, levels: readonly string[] | undefined): str
   return [...ranked].reverse().find((level) => rank(level) <= rank(wanted)) ?? ranked[0];
 }
 
-/** A catalogue's tier rows by family: each family's newest model at each of its tiers, then every other model
- *  untiered (reachable by name). Ties in version go by catalogue order. */
-function familyTierRows(catalog: readonly RunnerModelInfo[]): SubagentModelRow[] {
+/** The row of the model tier table an id is (docs/model-tier-table-design.md §3): the one whose rule keys hold the id's
+ *  (modelRuleKey: vendor prefix, Cursor variant, Harness token, case and `5.5`/`5-5` ignored). An Antigravity id
+ *  drops its level suffix first (`claude-opus-5-5-high`), which only the engine tells apart from a name's own
+ *  ending. Null when no row is it. */
+export function modelTierRowOf(model: string, table: readonly ModelTierRow[], engine?: string | null): ModelTierRow | null {
+  const key = tierKey(model, engine);
+  return table.find((row) => row.ruleKeys.includes(key)) ?? null;
+}
+
+/** The key a catalogue id is matched to the table by. */
+function tierKey(model: string, engine?: string | null): string {
+  return modelRuleKey(engine === AgentProvider.ANTIGRAVITY ? antigravityBaseModel(model) : model);
+}
+
+/** The lowest tier a row of the table serves; null for none. */
+export function lowestTier(row: ModelTierRow | null): ModelRoutingLevel | null {
+  return row ? MODEL_ROUTING_LEVELS.find((level) => row.tiers[level]) ?? null : null;
+}
+
+/** The highest tier a tier → effort map serves; null for none. */
+function highestTier(tiers: ModelTierRow['tiers']): ModelRoutingLevel | null {
+  return [...MODEL_ROUTING_LEVELS].reverse().find((level) => tiers[level]) ?? null;
+}
+
+/**
+ * The tiers a key's own model list gives a model whose row performance has moved
+ * (docs/model-tier-adaptive-design.md §7.3). `listed` is the one tier the list gives it otherwise (its preset's, else
+ * the row's lowest) and `base` the top of the tiers a person last set (`baseTiers`). Where the model stands at `base`
+ * and the row was promoted above it, it serves every tier from there up to the row's top: that list took part in the
+ * trial. Where it stands above the row's new top, it moves down to that top. Otherwise, and for a row no automatic
+ * change is in effect on, `listed` alone, as before. Never asked for a tier the owner set by hand, which is not moved.
+ */
+export function keyListTiers(listed: ModelRoutingLevel, row: ModelTierRow | null): ModelRoutingLevel[] {
+  const top = row?.baseTiers ? highestTier(row.tiers) : null;
+  const base = row?.baseTiers ? highestTier(row.baseTiers) : null;
+  if (!top || !base) return [listed];
+  const at = (level: ModelRoutingLevel) => MODEL_ROUTING_LEVELS.indexOf(level);
+  if (at(top) > at(base) && listed === base) return MODEL_ROUTING_LEVELS.slice(at(listed), at(top) + 1);
+  if (at(top) < at(listed)) return [top];
+  return [listed];
+}
+
+/**
+ * Why routing removes every candidate a benched row would give (docs/model-tier-adaptive-design.md §4.6), with the
+ * first runs the daily job last counted at the row's lowest tier when it left them; null for a row that is not benched.
+ * A benched model can still be chosen by name.
+ */
+export function benchedReason(row: ModelTierRow | null): string | null {
+  if (!row?.benchedAt) return null;
+  const tier = lowestTier(row);
+  const cell = tier ? row.standing?.[tier] : undefined;
+  const counts = cell && cell.samples > 0 ? ` (${cell.passes} of ${cell.samples} first runs passed)` : '';
+  return `Benched: below the other ${tier ? `tier ${tier} ` : ''}models${counts}`;
+}
+
+/** Own-tier first runs (an effective size) a tier needs before the presumption from a lower tier ends: the demotion
+ *  test's minimum (docs/model-tier-adaptive-design.md §4.3). */
+const OWN_RECORD_SAMPLES = 15;
+
+/** Why a candidate ranks after the others of its fit for a task run (docs/model-tier-adaptive-design.md §6.10): the
+ *  row, the tier at which the daily job showed it worse, and the first runs counted there. */
+export interface ShownWorse {
+  name: string;
+  tier: ModelRoutingLevel;
+  passes: number;
+  samples: number;
+}
+
+/**
+ * Whether a row's cell at `level` is shown worse: by its own standing there, else presumed from the nearest lower tier
+ * the row holds that is, until the row has OWN_RECORD_SAMPLES first runs of its own at `level`. The presumption is
+ * about order only. Null for a tier the row does not hold, and for a locked row, whose cells the job no longer writes.
+ */
+export function shownWorse(row: ModelTierRow | null, level: ModelRoutingLevel): ShownWorse | null {
+  if (!row?.standing || row.autoLocked || !row.tiers[level]) return null;
+  const own = row.standing[level];
+  const tier = own?.state === 'worse' ? level
+    : (own?.effectiveSamples ?? 0) >= OWN_RECORD_SAMPLES ? undefined
+      : MODEL_ROUTING_LEVELS.slice(0, MODEL_ROUTING_LEVELS.indexOf(level)).reverse()
+        .find((lower) => row.tiers[lower] && row.standing![lower]?.state === 'worse');
+  if (!tier) return null;
+  const { passes, samples } = row.standing[tier]!;
+  return { name: row.name, tier, passes, samples };
+}
+
+/** The reason line that names a row ranked last at `level` (§6.10). */
+function shownWorseLine(worse: ShownWorse, level: ModelRoutingLevel): string {
+  const counts = worse.samples > 0 ? ` (${worse.passes} of ${worse.samples} first runs passed)` : '';
+  const presumed = worse.tier === level ? ''
+    : `, so it ranks last at tier ${level} too until it has ${OWN_RECORD_SAMPLES} first runs there`;
+  return `${worse.name} is below the other tier ${worse.tier} models${counts}${presumed}`;
+}
+
+/** A rule key split at its version, the first run of digits joined by `-`: `gpt-6-2-sol` is `gpt-{v}-sol` at [6, 2].
+ *  Null for a key with no digits. */
+function versionSplit(key: string): { template: string; version: number[] } | null {
+  const run = /\d+(?:-\d+)*/.exec(key);
+  if (!run) return null;
+  return {
+    template: `${key.slice(0, run.index)}{v}${key.slice(run.index + run[0].length)}`,
+    version: run[0].split('-').map(Number),
+  };
+}
+
+/** Positive when version `a` is higher than `b`; a part one of them lacks is 0. */
+function compareVersions(a: readonly number[], b: readonly number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const order = (a[i] ?? 0) - (b[i] ?? 0);
+    if (order) return order;
+  }
+  return 0;
+}
+
+/** What the model tier table says of one model of a catalogue. */
+export interface CatalogueMatch {
+  /** The row whose tiers the model takes: its own, else the one it inherits. Null: untiered. */
+  row: ModelTierRow | null;
+  /** The name of `row` when the model inherits it as a later version: its tiers are unmeasured for this model. */
+  inheritedFrom: string | null;
+}
+
+/** A catalogue matched to the model tier table (docs/model-tier-table-design.md §3), aligned with `models`: each
+ *  takes its own row (modelTierRowOf), else inherits one as a later version. A model's predecessor is the row with
+ *  the same template (versionSplit) at the highest version below the model's, and of the models of one predecessor
+ *  only the highest version in this catalogue inherits it (every spelling of it). */
+export function matchCatalogue(models: readonly string[], table: readonly ModelTierRow[], engine?: string | null): CatalogueMatch[] {
+  const versions = table.flatMap((row) => row.ruleKeys.flatMap((key) => {
+    const split = versionSplit(key);
+    return split ? [{ row, ...split }] : [];
+  }));
+  const newest = new Map<ModelTierRow, number[]>();
+  const matched = models.map((model) => {
+    const own = modelTierRowOf(model, table, engine);
+    const split = own ? null : versionSplit(tierKey(model, engine));
+    if (!split) return { own, heir: null };
+    const [predecessor] = versions
+      .filter((entry) => entry.template === split.template && compareVersions(entry.version, split.version) < 0)
+      .sort((a, b) => compareVersions(b.version, a.version));
+    if (!predecessor) return { own, heir: null };
+    const held = newest.get(predecessor.row);
+    if (!held || compareVersions(split.version, held) > 0) newest.set(predecessor.row, split.version);
+    return { own, heir: { row: predecessor.row, version: split.version } };
+  });
+  return matched.map(({ own, heir }) => {
+    if (own || !heir || compareVersions(heir.version, newest.get(heir.row)!) < 0) return { row: own, inheritedFrom: null };
+    return { row: heir.row, inheritedFrom: heir.row.name };
+  });
+}
+
+/** A catalogue's tier rows by the model tier table: at each tier, the rows that serve it in the table's position
+ *  order, each with the first model of the catalogue that inherits it and then the first it matches (matchCatalogue),
+ *  at the row's effort for that tier, clamped to the model's own levels; then every other model untiered (reachable
+ *  by name). Claude Code's catalogue reports no levels, so a model of it that lists none takes the row's effort as
+ *  written. A benched row's rows say so (`benched`): the router removes them. A cell shown worse says so (`worse`):
+ *  a task run ranks it last. */
+function modelTierRows(engine: string, catalog: readonly RunnerModelInfo[], table: readonly ModelTierRow[]): SubagentModelRow[] {
+  const ordered = [...table].sort((a, b) => a.position - b.position);
+  const matches = matchCatalogue(catalog.map((model) => model.value), ordered, engine);
   const rows: SubagentModelRow[] = [];
   const tiered = new Set<string>();
   for (const level of MODEL_ROUTING_LEVELS) {
-    for (const { match, tiers, unless } of MODEL_FAMILY_TIERS) {
-      const wanted = tiers[level];
+    for (const entry of ordered) {
+      const wanted = entry.tiers[level];
       if (!wanted) continue;
-      if (unless && catalog.some((row) => unless.test(row.value))) continue;
-      const newest = catalog.filter((row) => match.test(row.value)).sort((a, b) => newerFirst(a.value, b.value))[0];
-      if (!newest) continue;
-      rows.push({ model: newest.value, effort: clampEffort(wanted, newest.reasoningLevels), level });
-      tiered.add(newest.value);
+      const benched = benchedReason(entry);
+      // The later version first: it is placed just before its predecessor (design §7, A2).
+      const worse = shownWorse(entry, level);
+      for (const inheritedFrom of [entry.name, null]) {
+        const model = catalog[matches.findIndex((match) => match.row === entry && match.inheritedFrom === inheritedFrom)];
+        if (!model) continue;
+        const unlisted = engine === AgentProvider.CLAUDE && !model.reasoningLevels?.length;
+        rows.push({
+          model: model.value, effort: unlisted ? wanted : clampEffort(wanted, model.reasoningLevels), level,
+          ...(inheritedFrom ? { inheritedFrom } : {}),
+          ...(benched ? { benched } : {}),
+          ...(worse ? { worse } : {}),
+        });
+        tiered.add(model.value);
+      }
     }
   }
   return [...rows, ...catalog.filter((row) => !tiered.has(row.value)).map((row) => ({ model: row.value, effort: null, level: null }))];
-}
-
-/** The newest model of `model`'s family in a catalogue (the one familyTierRows tiers), or null for a model of no
- *  family. It is `model` itself when nothing newer is reported. */
-export function familyNewest(model: string, catalog: readonly RunnerModelInfo[]): string | null {
-  const rule = MODEL_FAMILY_TIERS.find(({ match }) => match.test(model));
-  if (!rule) return null;
-  const newest = catalog.filter((row) => rule.match.test(row.value)).sort((a, b) => newerFirst(a.value, b.value))[0];
-  return newest?.value ?? null;
 }
 
 /** The effort each tier asks of a model the owner tiers: clamped to the model's own levels (clampEffort). */
@@ -146,8 +240,8 @@ const OWNER_TIER_EFFORT: Record<ModelRoutingLevel, string> = { S: 'low', M: 'med
  *  (`UserPreferences.builtinModelTiers`, docs/subagent-design.md §7). */
 export type BuiltinModelTiers = Readonly<Record<string, Readonly<Record<string, ModelRoutingLevel>>>>;
 
-/** An engine's catalogue rows with the owner's tiers applied: each model the owner tiers leaves the built-in
- *  table's and its family's rows and takes one row at the owner's tier, the tier's effort clamped to its levels.
+/** An engine's catalogue rows with the owner's tiers applied: each model the owner tiers leaves the model tier
+ *  table's rows and takes one row at the owner's tier, the tier's effort clamped to its levels.
  *  A tier for a model the catalogue does not report adds nothing. Untiered rows stay last. */
 function withOwnerTiers(
   rows: SubagentModelRow[],
@@ -164,13 +258,7 @@ function withOwnerTiers(
   return [...kept.filter((row) => row.level), ...own, ...kept.filter((row) => !row.level)];
 }
 
-/** The lowest tier a model's family takes, for a key's model with one tier and no effort; null for no family. */
-export function familyTier(model: string): ModelRoutingLevel | null {
-  const rule = MODEL_FAMILY_TIERS.find(({ match }) => match.test(model));
-  return rule ? MODEL_ROUTING_LEVELS.find((level) => rule.tiers[level]) ?? null : null;
-}
-
-/** The built-in engines with a tier table: the only ones a run can be routed onto from another (§4.3, §6). */
+/** The engines a workspace's routing choice may name: the ones a run can be routed onto from another (§4.3, §6). */
 export const MODEL_ROUTING_ENGINES: readonly string[] = [AgentProvider.CLAUDE, AgentProvider.CODEX];
 
 /** At or above this share of a window used, an engine is not picked for a fresh run (§6). */
@@ -278,6 +366,8 @@ export interface ModelRoutingEngineState {
   nearLimit?: boolean;
   /** That account's Opus weekly window, in percent; null when none is live. At ENGINE_QUOTA_LIMIT Opus is not routed onto. */
   opusUtilization?: number | null;
+  /** That account's Fable weekly limit, in percent; null when none is live. At ENGINE_QUOTA_LIMIT Fable is not routed onto. */
+  fableUtilization?: number | null;
   /** What account health says of that account (docs/routing-account-health-design.md §7.1); absent: healthy. */
   health?: readonly RoutingHealthEntry[];
 }
@@ -300,6 +390,13 @@ export type ModelRoutingOutcome =
  */
 export type ModelRoutingNotCounted = 'usage-limit' | 'capacity' | 'account' | 'transport' | 'admission';
 
+/** The arm a run of the draw is recorded in (task_route_decision.trial_arm). */
+export type ModelRoutingTrialArm = 'trial' | 'control' | 'explore';
+
+/** Where a routed run's tier came from (docs/model-tier-adaptive-design.md §6.6): the task's suggestion, the
+ *  structural rule, the Optimize For minimum, or an earlier run's failure. */
+export type ModelRoutingTierSource = 'hint' | 'rule' | 'default' | 'escalate';
+
 export interface ModelRoutingRun {
   ordinal: number;
   status: string;
@@ -309,6 +406,13 @@ export interface ModelRoutingRun {
   trialOf?: string | null;
   /** The prior decision's tier, including a shadow decision; null falls back to the actual model. */
   level?: ModelRoutingLevel | null;
+  /** The tier the run ran at: its pick's own tier row, which is not `level` when nothing in the asked tier could run.
+   *  Null or absent for a run recorded before decisions kept it, and for an untiered pick: `level` counts then. */
+  ranLevel?: ModelRoutingLevel | null;
+  /** How the draw recorded the run (docs/model-tier-adaptive-design.md §6.6, §6.12), and the model tier table row it
+   *  tried or explored. Absent for a run no draw recorded. */
+  trialArm?: ModelRoutingTrialArm;
+  trialRowId?: string;
   model?: string | null;
   effort?: string | null;
   runtime?: string;
@@ -391,9 +495,26 @@ export interface ModelRoutingInput {
   /** What the SubAgent router reads for the Agent's runner (runner-api/subagent-route.ts subagentRouteInput): the
    *  pool a tiered run is picked from. Absent: nothing was read, and the run keeps the agent's model. */
   pool?: SubagentRoutingInput | null;
+  /** The server's Adaptive tiers switch (docs/model-tier-adaptive-design.md §7.1). Off: no standing is read and an
+   *  escalated run may go back to the row that failed. Absent: on. */
+  adaptive?: boolean;
   /** The owner's UserPreferences.relaxBlockedPins (docs/routing-account-health-design.md §7.5): a pin on an account
    *  health set aside may run elsewhere. Off (absent): the task holds with the pin named. */
   relaxBlockedPins?: boolean;
+  /** What the draw reads beside the pool (docs/model-tier-adaptive-design.md §6.2, §6.8). Only a dispatch passes it:
+   *  absent, no run is drawn. */
+  draw?: {
+    /** The task's id, which seeds the draw. */
+    taskId: string;
+    /** The server's Own-tier exploration switch (§7.1). */
+    exploration: boolean;
+    /** The exploration runs each cell has started in the last 24 hours, by exploreCellKey: every owner's, and the
+     *  picks this batch has already made. */
+    exploreRuns: ReadonlyMap<string, number>;
+    /** The tier trial runs of each row on trial, by row id: every owner's, and the picks this batch has already
+     *  made. Absent: the server's Tier trials switch is off, and no run is tried or counted as control. */
+    trialRuns?: ReadonlyMap<string, TierTrialRuns>;
+  };
 }
 
 export interface ModelRoutingDecision extends ModelRoutingSelection {
@@ -408,15 +529,32 @@ export interface ModelRoutingDecision extends ModelRoutingSelection {
   trial?: { subject: string; scopeModel: string; provider: string };
   /** A pin was relaxed off an account health set aside (§7.5): the run goes where it says, tier or not. */
   relaxed?: true;
+  /** The tier of the pick's own row, which is not `level` when nothing in the asked tier could run: what the next
+   *  run is escalated from when this one fails. Null for an untiered pick; absent when nothing was routed. */
+  pickLevel?: ModelRoutingLevel | null;
+  /** The run is an own-tier exploration run (docs/model-tier-adaptive-design.md §6.12): the row explored, the part of
+   *  its tier's queue that gave the run, and the draw's value. */
+  explore?: { rowId: string; part: 'below' | 'share'; draw: number };
+  /** The run belongs to a tier trial episode (§6.6): the row tried, whether this run tries it or is its control, and
+   *  the draw's value. */
+  tierTrial?: { rowId: string; arm: 'trial' | 'control'; draw: number };
 }
 
-/** Why a task waits for an account (§7.5): each account that could have run it, and when the first is tried again. */
+/**
+ * Why a task waits instead of starting a run. ACCOUNT_NEEDS_ACTION (docs/routing-account-health-design.md §7.5): each
+ * account that could have run it, and when the first is tried again. MODEL_TIER_UNAVAILABLE
+ * (docs/model-routing-design.md §3.6): nothing in the asked tier, above it, untiered or one tier below can run, and a
+ * run is not started further down.
+ */
 export interface ModelRoutingHold {
-  kind: 'ACCOUNT_NEEDS_ACTION';
-  /** One sentence: "Waiting for an account: …. Next try at …", or the pin named. */
+  kind: 'ACCOUNT_NEEDS_ACTION' | 'MODEL_TIER_UNAVAILABLE';
+  /** One sentence: "Waiting for an account: …. Next try at …", the pin named, or "Waiting for a model in tier …". */
   reason: string;
-  /** The earliest end among them (ISO): the hold lifts then, and the held task takes the trial. */
-  until: string;
+  /** The earliest end among `accounts` (ISO): the hold lifts then, and the held task takes the trial. Null for a tier
+   *  hold no account's health end is known for: every dispatch routes the task again, so it starts at the first one
+   *  that finds a model in reach. */
+  until: string | null;
+  /** The accounts health set aside, each with its line and its end; empty when none was. */
   accounts: Array<{ provider: string; engine: string | null; line: string; until: string }>;
   /** A pinned task held with relaxation off: the setting that would let it run elsewhere (§7.5), as a link. */
   setting?: string;
@@ -429,17 +567,57 @@ const FAILURE_WORDING = {
   SENT_BACK: 'was sent back by the owner',
 } as const;
 
-export function priorLevel(run: ModelRoutingRun, runtime: string): ModelRoutingLevel | null {
+/** The tier a run counts as for escalation: the one it ran at (its pick's own tier row), else the one its decision
+ *  asked, else the lowest tier of its model's row of the model tier table (`table`), else, on Codex, the tier its
+ *  effort stands for in that table (effortLevel). */
+export function priorLevel(run: ModelRoutingRun, runtime: string, table: readonly ModelTierRow[]): ModelRoutingLevel | null {
+  if (run.ranLevel) return run.ranLevel;
   if (run.level) return run.level;
-  const model = run.model ?? '';
-  if (model === 'opus' || model.startsWith('claude-opus-')) return 'L';
-  if (model === 'sonnet' || model.startsWith('claude-sonnet-')) return 'M';
-  if ((run.runtime ?? runtime) === AgentProvider.CODEX) {
-    return MODEL_ROUTING_LEVELS.find((level) =>
-      DEFAULT_MODEL_TIER_TABLE.codex[level].effort === run.effort,
-    ) ?? null;
+  const ran = run.runtime ?? runtime;
+  const tier = run.model ? lowestTier(modelTierRowOf(run.model, table, ran)) : null;
+  if (tier) return tier;
+  return ran === AgentProvider.CODEX ? effortLevel(run.effort, table) : null;
+}
+
+/** The tier an effort stands for: the first whose rows all ask at least that much (with the starting rows low is S,
+ *  medium M, high L, xhigh XL). Null for no effort, one nobody ranks, or one above every tier's. */
+function effortLevel(effort: string | null | undefined, table: readonly ModelTierRow[]): ModelRoutingLevel | null {
+  const ran = EFFORT_ORDER.indexOf(effort ?? '');
+  if (ran < 0) return null;
+  return MODEL_ROUTING_LEVELS.find((level) => {
+    const asked = table.map((row) => EFFORT_ORDER.indexOf(row.tiers[level] ?? '')).filter((rank) => rank >= 0);
+    return asked.length > 0 && Math.min(...asked) >= ran;
+  }) ?? null;
+}
+
+/** The tier a run asks for before any earlier run raises it: the task's suggestion, else the rule's, and for a task
+ *  with no suggestion at least the Optimize For minimum. */
+export function startingTier(
+  modelHint: ModelRoutingLevel | null | undefined,
+  features: ModelRoutingFeatures | undefined,
+  mode: ModelRoutingOptimizeFor,
+): { level: ModelRoutingLevel | null; source: Exclude<ModelRoutingTierSource, 'escalate'> | null; reasons: string[] } {
+  const rule = modelHint ? null : inferRuleTier(features);
+  let level = modelHint ?? rule?.level ?? null;
+  let source: Exclude<ModelRoutingTierSource, 'escalate'> | null = modelHint ? 'hint' : rule?.level ? 'rule' : null;
+  const reasons: string[] = rule?.level ? [...rule.reasons] : [];
+  const floor = mode === 'balance' ? 'M' : mode === 'intelligence' ? 'L' : null;
+  if (!modelHint && floor && (!level || MODEL_ROUTING_LEVELS.indexOf(level) < MODEL_ROUTING_LEVELS.indexOf(floor))) {
+    level = floor;
+    source = 'default';
+    reasons.push(`[default] Tier ${floor}: ${mode === 'balance' ? 'Balance' : 'Intelligence'} minimum for a task without a suggestion`);
   }
-  return null;
+  return { level, source, reasons };
+}
+
+/** Where the tier `routeTaskRun` decided for `input` came from, read off the same values: `escalate` after a counted run
+ *  that failed, else what the starting tier came from. Null when `level`, the decision's, is none. */
+export function routedTierSource(input: ModelRoutingInput, level: ModelRoutingLevel | null): ModelRoutingTierSource | null {
+  if (!level) return null;
+  const last = input.history.find((run) => !run.notCounted);
+  if (last?.outcome && last.outcome !== 'OK'
+    && priorLevel(last, input.environment.runtime, input.pool?.modelTiers ?? [])) return 'escalate';
+  return startingTier(input.task.modelHint, input.features, input.optimizeFor ?? 'cost').source;
 }
 
 /** No I/O or writes to the task: every decision depends only on these value snapshots. */
@@ -482,28 +660,35 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     }
     skipped.push(notCountedLine(run));
   }
-  const rule = task.modelHint ? null : inferRuleTier(input.features);
-  let level = task.modelHint ?? rule?.level ?? null;
-  const reasons: string[] = rule?.level ? [...rule.reasons] : [];
   const mode = input.optimizeFor ?? 'cost';
-  const floor = mode === 'balance' ? 'M' : mode === 'intelligence' ? 'L' : null;
-  if (!task.modelHint && floor && (!level || MODEL_ROUTING_LEVELS.indexOf(level) < MODEL_ROUTING_LEVELS.indexOf(floor))) {
-    level = floor;
-    reasons.push(`[default] Tier ${floor}: ${mode === 'balance' ? 'Balance' : 'Intelligence'} minimum for a task without a suggestion`);
-  }
-  const lastLevel = last ? priorLevel(last, runtime) : null;
+  const starting = startingTier(task.modelHint, input.features, mode);
+  let { level } = starting;
+  const { reasons } = starting;
+  const lastLevel = last ? priorLevel(last, runtime, input.pool?.modelTiers ?? []) : null;
   // How the last run ended is its outcome (task-route-decision.ts readRunHistory reads it off the release, design
   // §12.3), never its terminal status word: an end that was asked for and not honoured left the status FAILED and
   // reads OK there (W7, removal step R4).
   const failure = last?.outcome && last.outcome !== 'OK' ? last.outcome : null;
+  /** The run this one is escalated after, whose row it stays off (docs/model-tier-adaptive-design.md §6.4). */
+  let justFailed: ModelRoutingRun | undefined;
   if (last && lastLevel && failure) {
     const next = Math.min(MODEL_ROUTING_LEVELS.indexOf(lastLevel) + 1, 3);
     level = MODEL_ROUTING_LEVELS[Math.max(next, level ? MODEL_ROUTING_LEVELS.indexOf(level) : 0)];
+    // A run that could not start in the tier it asked is counted at the tier it ran at, and the line says both. An
+    // exploration run and a tier trial are named as such (docs/model-tier-adaptive-design.md §6.6, §6.12).
+    const drawnRow = last.trialArm === 'explore' || last.trialArm === 'trial'
+      ? input.pool?.modelTiers.find((row) => row.id === last.trialRowId)?.name ?? last.model
+      : null;
+    const ran = drawnRow && last.trialArm === 'explore' ? `tier ${lastLevel}, own-tier exploration of ${drawnRow}`
+      : drawnRow ? `a tier trial of ${drawnRow} at ${last.level}, which ran at ${lastLevel}`
+      : last.ranLevel && last.level && last.ranLevel !== last.level
+        ? `asked ${last.level}, ran at ${last.ranLevel}${last.model ? ` on ${last.model}` : ''}`
+        : lastLevel;
     reasons.push(
       `[escalate] Tier ${level} — ${level === lastLevel ? 'already the highest tier after' : 'raised after'} ` +
-      `run ${last.ordinal} (${lastLevel}) ${FAILURE_WORDING[failure]}`,
+      `run ${last.ordinal} (${ran}) ${FAILURE_WORDING[failure]}`,
     );
-    if (!last.level) {
+    if (!last.level && !last.ranLevel) {
       const label = runnerCatalogRow(last.runtime ?? runtime, last.model ?? '', environment.modelCatalog)?.label
         ?? last.model ?? runtime;
       reasons.push(
@@ -514,11 +699,14 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     if (task.modelHint && MODEL_ROUTING_LEVELS.indexOf(task.modelHint) > next) {
       reasons.push(`[coordinator] Coordinator suggested tier ${task.modelHint}${task.modelHintReason ? `: ${task.modelHintReason}` : ''}`);
     }
+    if (input.adaptive !== false) justFailed = last;
   } else if (task.modelHint) {
     reasons.push(`[coordinator] Tier ${level}: suggested by the coordinator${task.modelHintReason ? ` — ${task.modelHintReason}` : ''}`);
   } else if (!level) {
     reasons.push("[not-routed] No suggestion — keeps the agent's model, as today");
   }
+  // Where the lines about the failed run end: the re-run rule's own line goes there.
+  const escalationEnd = reasons.length;
   reasons.push(...skipped);
   if (!level) {
     reasons.push(`Engine ${own}: ${task.engine || task.provider ? 'pinned on the task' : "this agent's own engine"}`);
@@ -535,10 +723,13 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
   const pool = taskRunPool(input, input.pool, level, mode);
   const route = routeSubagent(pool);
   const candidates = fallbackOrder(route);
-  const runnable = candidates.filter((c) => autoEligible(c, environment));
-  if (runnable.length < candidates.length || pool.modelCatalog !== input.pool.modelCatalog) {
+  const eligible = candidates.filter((c) => autoEligible(c, environment));
+  if (eligible.length < candidates.length || pool.modelCatalog !== input.pool.modelCatalog) {
     reasons.push('Models without Auto permission support were excluded');
   }
+  const elsewhere = offFailedRow(input, justFailed, eligible);
+  const { runnable } = elsewhere;
+  if (elsewhere.line) reasons.splice(escalationEnd, 0, elsewhere.line);
   const verified = input.engines?.verifiedRunEngine ?? null;
   const fresh = verified ? runnable.find((c) => c.engine !== verified) : undefined;
   // The Agent's own engine and credential keep the run while they can take it at this tier (owner, 2026-11-20): the
@@ -547,19 +738,36 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
   // the run goes to a healthy account when there is one.
   const ownMatch = runnable.find((c) => c.engine === own && c.provider === credential && c.level === level);
   const ownPick = ownMatch?.suspect && runnable.some((c) => !c.suspect) ? undefined : ownMatch;
-  const pick = fresh ?? ownPick ?? runnable[0];
+  const normal = fresh ?? ownPick ?? runnable[0];
+  // A drawn run goes to the row tried or to its cell ahead of the Agent's own engine, and no other run does
+  // (docs/model-tier-adaptive-design.md §6.9). A verification is never drawn, so `fresh` and `drawn` never meet.
+  // The two draws are two bands of one number, so a run is never both.
+  const trial = normal ? trialRun(input, pool, level, own, credential, runnable, normal) : null;
+  const tried = trial?.arm === 'trial' ? trial : null;
+  const explore = normal ? exploreRun(input, pool, level, own, credential, runnable, normal) : null;
+  const drawn = tried ?? explore;
+  const pick = drawn?.candidate ?? normal;
   // The router's own words, less what only a SubAgent says: the caller that set the tier, and its refusal.
+  const [ranked] = candidates;
+  // The router's line on why its own first candidate is outside the tier is not said of a run that goes elsewhere
+  // because that candidate is the row set aside.
+  const stale = ranked && elsewhere.line && !runnable.includes(ranked) && pick?.level !== ranked.level
+    ? subagentFitLine(level, { level: ranked.level ?? null, model: ranked.model, provider: ranked.provider, engine: ranked.engine })
+    : null;
   const lines = route.reasons.filter((r) =>
-    !r.startsWith(`Tier ${level}, set by the caller`) && !r.startsWith('No provider can run a SubAgent'));
+    !r.startsWith(`Tier ${level}, set by the caller`) && !r.startsWith('No provider can run a SubAgent') && r !== stale);
   if (!pick) {
     // No longer the Agent's own model when its account cannot run (§7.5, G7): the task waits for the first that can.
     // A pin on what health set aside is relaxed, one step at a time, when the owner allows it (§7.5).
     const held = healthHold(input, route, own, credential);
     const relaxed = held && input.relaxBlockedPins && (task.provider || task.engine)
-      ? relaxedPin(input, input.pool, level, mode, own, credential, held, [...reasons, ...lines])
+      ? relaxedPin(input, input.pool, level, mode, own, credential, held, [...reasons, ...lines], justFailed)
       : null;
     if (relaxed) return relaxed;
     if (held) return { ...unchanged([...reasons, ...lines, held.reason]), hold: held };
+    // Nor a model more than one tier below the asked one (§3.6): the task waits for one in reach.
+    const waits = tierHold(input, input.pool, route, level, own, credential);
+    if (waits) return { ...unchanged([...reasons, ...lines, waits.reason]), hold: waits };
     return unchanged([...reasons, ...lines, "No provider can run it at this tier — keeps the agent's model"]);
   }
   if (!fresh && ownPick && pick === ownPick) {
@@ -570,13 +778,27 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
       ? `Engine ${pick.engine}: the task it verifies last ran on ${verified}`
       : `Engine ${pick.engine}: no other engine it may use is available; the task it verifies last ran on ${verified}`);
   }
-  if (pick !== candidates[0]) {
+  const runsOn = `Runs on ${pick.model}${pick.effort ? ` · ${pick.effort}` : ''} on ${pick.provider}`;
+  if (drawn) {
+    reasons.push(tried ? trialLine(tried, level) : exploreLine(explore!, level));
+    reasons.push(...lines.filter((r) => !r.startsWith('Picked ')));
+    // On a metered key the line says why; an exploration run also, that its cell is still owed runs.
+    const short = explore ? `, and it is short of its ${CELL_MIN_SAMPLES} first runs at tier ${level}` : '';
+    reasons.push(drawn.metered
+      ? `${runsOn}, a metered key: no subscription on this runner offers it${short}`
+      : `${runsOn}${pick.note ? `, ${pick.note}` : ''}`);
+  } else if (pick !== candidates[0]) {
     // The router's "Picked …" names the candidate it ranked first, not this one.
     reasons.push(...lines.filter((r) => !r.startsWith('Picked ')));
-    reasons.push(`Runs on ${pick.model}${pick.effort ? ` · ${pick.effort}` : ''} on ${pick.provider}${pick.note ? `, ${pick.note}` : ''}`);
+    reasons.push(`${runsOn}${pick.note ? `, ${pick.note}` : ''}`);
   } else {
     reasons.push(...lines);
   }
+  // The candidates this pick was chosen among: what a cell shown worse would have been ahead of it in. A drawn pick
+  // was chosen by its queue, not among them.
+  const among = (c: SubagentFallback) => (fresh ? c.engine !== verified
+    : pick === ownPick ? c.engine === own && c.provider === credential && c.level === level : true);
+  if (!drawn) reasons.push(...passedOverLines(input, pool, route, level, pick, justFailed, among));
   return {
     policyVersion: MODEL_ROUTING_POLICY_VERSION,
     level,
@@ -584,9 +806,335 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     provider: pick.provider,
     model: pick.model,
     effort: pick.effort,
+    pickLevel: pick.level ?? null,
     reasons,
     ...(pick.trial ? { trial: { subject: pick.trial.subject, scopeModel: '', provider: pick.provider } } : {}),
+    ...(explore ? { explore: { rowId: explore.row.id, part: explore.part, draw: explore.draw } } : {}),
+    ...(trial ? { tierTrial: { rowId: trial.row.id, arm: trial.arm, draw: trial.draw } } : {}),
   };
+}
+
+// ───────────── The draw, tier trials and own-tier exploration (docs/model-tier-adaptive-design.md §6) ─────────────
+
+/** The draw's seed (§6.2): its version changes when a band does. */
+const TIER_DRAW_SEED = 'tier-draw-v1:';
+/** A tier trial's share of the eligible first runs at a tier (§6.5): the draw's first band. */
+export const TIER_TRIAL_SHARE = 0.10;
+/** Where exploration's band ends: EXPLORATION_SHARE after the trial's, as the decimal the design writes (0.30). */
+const EXPLORATION_BAND_END = Math.round((TIER_TRIAL_SHARE + EXPLORATION_SHARE) * 1e6) / 1e6;
+
+/** One task's draw (§6.2): the first four bytes of sha256(seed + task id) as an unsigned integer, over 2³². The same
+ *  task gets the same number however often it is dispatched, and anyone can recompute it from the decision record. */
+export function tierDraw(taskId: string): number {
+  return createHash('sha256').update(`${TIER_DRAW_SEED}${taskId}`).digest().readUInt32BE(0) / 2 ** 32;
+}
+
+/** The band a draw falls in: a tier trial below TIER_TRIAL_SHARE, an exploration run in the EXPLORATION_SHARE after
+ *  it, the normal pick from there on. A band whose condition does not hold gives the run to the normal pick, never to
+ *  the other band. */
+export function drawBand(u: number): 'trial' | 'explore' | 'normal' {
+  if (u < TIER_TRIAL_SHARE) return 'trial';
+  return u < EXPLORATION_BAND_END ? 'explore' : 'normal';
+}
+
+/** A cell, a row at one tier, as the daily cap counts its exploration runs (§6.8). */
+export function exploreCellKey(rowId: string, level: ModelRoutingLevel): string {
+  return `${rowId}:${level}`;
+}
+
+/** A row's tier trial runs, as the caps of §6.5 count them. */
+export interface TierTrialRuns {
+  /** Started in the last 24 hours. */
+  day: number;
+  /** Started since its open episode began. */
+  episode: number;
+}
+
+/**
+ * The effort a promotion would write for `row` at `tier`, the tier above its top (§4.6): what an owner's tier asks for
+ * at that size, never lower than the row's effort at its current top. A tier trial runs at exactly this, so a
+ * promotion creates the configuration that was tested. Clamped per model at routing, as every effort is.
+ */
+export function promotionEffort(row: ModelTierRow, tier: ModelRoutingLevel): string {
+  const asked = OWNER_TIER_EFFORT[tier];
+  const top = highestTier(row.tiers);
+  const held = top ? row.tiers[top]! : asked;
+  return EFFORT_ORDER.indexOf(held) > EFFORT_ORDER.indexOf(asked) ? held : asked;
+}
+
+/**
+ * The run's u when it is eligible for a draw (§6.1 tests 1 to 5, §6.8), else null: the task is accepted by a command or
+ * by evidence judgment, is no verification and no foreman work, has no counted run behind it, and its normal pick is in
+ * the asked tier (a named model never comes here). Nothing is drawn with Adaptive tiers off.
+ */
+function eligibleDraw(input: ModelRoutingInput, level: ModelRoutingLevel, normal: SubagentFallback): number | null {
+  const { draw, features, history } = input;
+  if (!draw || input.adaptive === false) return null;
+  const accepted = acceptanceKind(features?.completionCriterion ?? '', features?.hasAcceptanceCommand === true);
+  if (accepted !== 'command' && accepted !== 'evidence') return null;
+  if (features?.verifiesTask || features?.isForeman) return null;
+  if (history.some((run) => !run.notCounted)) return null;
+  if (normal.level !== level) return null;
+  return tierDraw(draw.taskId);
+}
+
+/** A run of a tier trial episode: the row tried, and for a trial run the candidate that takes it. */
+type TrialRun = { row: ModelTierRow; draw: number } & (
+  | { arm: 'control' }
+  | { arm: 'trial'; candidate: SubagentFallback; metered: boolean; ordinal: number }
+);
+
+/**
+ * What a tier trial episode makes of this task run (§6.1 to §6.5): null when the run is in neither arm.
+ *
+ * A row is being tried at the asked tier when the daily job opened its episode there, the row is neither locked nor
+ * benched, its top tier is the one below, and its episode has not had its TRIAL_MAX_SAMPLES trial runs. The run is of
+ * the eligible population when it passes tests 1 to 5 (eligibleDraw) and a candidate of that row, one tier below, can
+ * take it (accountOf); the normal pick being that row's own is not, since it would be compared with itself. Of that
+ * population, a run in the trial's band tries the row, unless the row has had TRIAL_RUNS_PER_ROW_PER_DAY trial runs in
+ * the last 24 hours: then it runs on the normal pick and belongs to neither arm. So does a run in exploration's band.
+ * The rest, which no draw can take, are the control arm.
+ */
+function trialRun(
+  input: ModelRoutingInput,
+  pool: SubagentRoutingInput,
+  level: ModelRoutingLevel,
+  own: string,
+  credential: string,
+  runnable: readonly SubagentFallback[],
+  normal: SubagentFallback,
+): TrialRun | null {
+  const trialRuns = input.draw?.trialRuns;
+  const below = MODEL_ROUTING_LEVELS[levelIndex(level) - 1];
+  if (!trialRuns || !below) return null;
+  const u = eligibleDraw(input, level, normal);
+  if (u === null) return null;
+  // One row per tier at a time (§6.3): the job opens one episode; were there two, the table's order decides.
+  const row = [...pool.modelTiers]
+    .sort((a, b) => a.position - b.position)
+    .find((r) => r.trial?.tier === level && !r.autoLocked && !r.benchedAt && highestTier(r.tiers) === below);
+  if (!row || modelTierRowOf(normal.model, pool.modelTiers, normal.engine) === row) return null;
+  const runs = trialRuns.get(row.id) ?? { day: 0, episode: 0 };
+  if (runs.episode >= TRIAL_MAX_SAMPLES) return null;
+  const found = accountOf(pool, below, own, credential, runnable, row);
+  if (!found) return null;
+  const band = drawBand(u);
+  if (band === 'normal') return { arm: 'control', row, draw: u };
+  if (band === 'explore' || runs.day >= TRIAL_RUNS_PER_ROW_PER_DAY) return null;
+  const candidate = { ...found.candidate, effort: trialEffort(pool, found.candidate, row, level) };
+  return { arm: 'trial', row, draw: u, candidate, metered: found.metered, ordinal: runs.episode + 1 };
+}
+
+/** The effort a trial candidate runs at (§4.6, §7.3): on an engine's catalogue the promotion's, clamped to the model's
+ *  levels as modelTierRows clamps; on a key's own list the candidate's, since a promotion there serves the tier above
+ *  at the very same configuration. */
+function trialEffort(
+  pool: SubagentRoutingInput,
+  candidate: SubagentFallback,
+  row: ModelTierRow,
+  level: ModelRoutingLevel,
+): string | null {
+  const spec = pool.providers.find((p) => p.slug === candidate.provider)?.engines.find((e) => e.engine === candidate.engine);
+  if (!spec || spec.models) return candidate.effort;
+  const levels = pool.modelCatalog?.[candidate.engine as AgentProvider]?.find((m) => m.value === candidate.model)?.reasoningLevels;
+  const wanted = promotionEffort(row, level);
+  return candidate.engine === AgentProvider.CLAUDE && !levels?.length ? wanted : clampEffort(wanted, levels);
+}
+
+/**
+ * The reason line of a tier trial run (§6.6): which row takes the task, which run of its episode this is, and what a
+ * failure costs.
+ */
+function trialLine(run: Extract<TrialRun, { arm: 'trial' }>, level: ModelRoutingLevel): string {
+  return `[trial] Tier trial: ${run.row.name}, a tier ${highestTier(run.row.tiers)} model, takes this tier ${level} task ` +
+    `(1 eligible task in ${Math.round(1 / TIER_TRIAL_SHARE)}; run ${run.ordinal} of at most ${TRIAL_MAX_SAMPLES}). ` +
+    `If it fails, the task runs again at tier ${level}.`;
+}
+
+/** An exploration run: the candidate that takes it, and the cell it is for. */
+interface ExploreRun {
+  candidate: SubagentFallback;
+  row: ModelTierRow;
+  cell: ModelTierCellStanding;
+  part: 'below' | 'share';
+  /** The candidate spends a metered key: no subscription in the pool offers the row at the tier. */
+  metered: boolean;
+  /** A cell ahead of it in the queue did not take the run. */
+  passedOver: boolean;
+  draw: number;
+}
+
+/** The part of its tier's queue a cell stands in: as the job wrote it, else by its state, where a cell below the
+ *  minimum whose open runs cover it waits with the share (§6.8). */
+function queuePart(cell: ModelTierCellStanding): 'below' | 'share' {
+  return cell.part ?? (cell.state === 'below' && cell.effectiveSamples + cell.open < CELL_MIN_SAMPLES ? 'below' : 'share');
+}
+
+/**
+ * The exploration run this task run is, if it is one (§6.8): for an eligible first run whose draw fell in
+ * exploration's band, the first cell of the asked tier's queue that can take it. Null for every other run, which
+ * takes `normal`, the pick it would have had.
+ *
+ * Eligible: eligibleDraw (§6.1 tests 1 to 5), and the task has had no exploration run before (§6.8). A tier is
+ * explored when the job wrote a queue for it. A cell can take the run when its row is not the normal pick's, a
+ * candidate of it can run (exploreCandidate), and it has had fewer than
+ * EXPLORATION_RUNS_PER_CELL_PER_DAY exploration runs in the last 24 hours.
+ */
+function exploreRun(
+  input: ModelRoutingInput,
+  pool: SubagentRoutingInput,
+  level: ModelRoutingLevel,
+  own: string,
+  credential: string,
+  runnable: readonly SubagentFallback[],
+  normal: SubagentFallback,
+): ExploreRun | null {
+  const { draw, history } = input;
+  if (!draw?.exploration || history.some((run) => run.trialArm === 'explore')) return null;
+  const u = eligibleDraw(input, level, normal);
+  if (u === null || drawBand(u) !== 'explore') return null;
+  const table = pool.modelTiers;
+  const normalRow = modelTierRowOf(normal.model, table, normal.engine);
+  // Cells shown worse are not in the queue, nor are the cells of locked and benched rows.
+  const queue = table
+    .flatMap((row) => {
+      const cell = row.standing?.[level];
+      return cell && cell.queue !== null && cell.state !== 'worse' && row.tiers[level] && !row.autoLocked && !row.benchedAt
+        ? [{ row, cell, part: queuePart(cell) }]
+        : [];
+    })
+    .sort((a, b) => a.cell.queue! - b.cell.queue! || a.row.position - b.row.position);
+  let passedOver = false;
+  for (const { row, cell, part } of queue) {
+    const found = row !== normalRow && (draw.exploreRuns.get(exploreCellKey(row.id, level)) ?? 0) < EXPLORATION_RUNS_PER_CELL_PER_DAY
+      ? exploreCandidate(pool, level, own, credential, runnable, row, part)
+      : null;
+    if (found) return { ...found, row, cell, part, passedOver, draw: u };
+    // The cell keeps its place: the run goes to the next one.
+    passedOver = true;
+  }
+  return null;
+}
+
+/**
+ * The candidate of `row` an exploration run at `level` goes to (§6.9), or null when the cell cannot take one: the
+ * account rule of accountOf at exactly that tier, where a row only metered keys offer is explored only while its cell
+ * is below the minimum, and never on an account near its limit (one at the limit is not in the pool).
+ */
+function exploreCandidate(
+  pool: SubagentRoutingInput,
+  level: ModelRoutingLevel,
+  own: string,
+  credential: string,
+  runnable: readonly SubagentFallback[],
+  row: ModelTierRow,
+  part: 'below' | 'share',
+): { candidate: SubagentFallback; metered: boolean } | null {
+  return accountOf(pool, level, own, credential, runnable, row, { keys: part === 'below', room: true });
+}
+
+/**
+ * The account a drawn run of `row` goes to (§6.3, §6.9), among the row's candidates at exactly `tier` in the run's
+ * pool, or null when none can take it. Where a subscription offers the row, no key is considered; `keys` false refuses
+ * a key even where only keys offer it. The account has to have a clean record: not suspect, not due its own trial;
+ * `room` also passes over one near its limit. Among those, the Agent's own engine and credential first, else the
+ * router's order.
+ */
+function accountOf(
+  pool: SubagentRoutingInput,
+  tier: ModelRoutingLevel,
+  own: string,
+  credential: string,
+  runnable: readonly SubagentFallback[],
+  row: ModelTierRow,
+  { keys = true, room = false }: { keys?: boolean; room?: boolean } = {},
+): { candidate: SubagentFallback; metered: boolean } | null {
+  const offers = runnable.flatMap((candidate) => {
+    const provider = pool.providers.find((p) => p.slug === candidate.provider);
+    return provider && candidate.level === tier && modelTierRowOf(candidate.model, pool.modelTiers, candidate.engine) === row
+      ? [{ candidate, provider }]
+      : [];
+  });
+  const subscriptions = offers.filter((offer) => offer.provider.billing === 'subscription');
+  const allowed = subscriptions.length > 0 ? subscriptions : keys ? offers : [];
+  const usable = allowed.filter(({ candidate, provider }) => {
+    const verdict = engineVerdict(pool, provider, candidate.engine);
+    return !candidate.suspect && !candidate.trial && !('reason' in verdict) && !(room && verdict.nearLimit);
+  });
+  const found = usable.find(({ candidate }) => candidate.engine === own && candidate.provider === credential) ?? usable[0];
+  return found ? { candidate: found.candidate, metered: found.provider.billing === 'key' } : null;
+}
+
+/** The reason line of an exploration run (§6.12): which cell takes the task and why, and what a failure costs. */
+function exploreLine(run: ExploreRun, level: ModelRoutingLevel): string {
+  const { row, cell } = run;
+  const counted = Math.floor(cell.effectiveSamples + 1e-9);
+  const share = `1 eligible task in ${Math.round(1 / EXPLORATION_SHARE)}`;
+  const fails = level === 'XL'
+    ? 'If it fails, the task runs again at tier XL, as after any failed run.'
+    : 'If it fails, the task is raised a tier, as after any failed run.';
+  if (run.part === 'below') {
+    // Old first runs weigh less: a cell can hold 20 of them and still be owed runs.
+    const has = counted < CELL_MIN_SAMPLES
+      ? `with ${counted} of the ${CELL_MIN_SAMPLES} first runs it needs at tier ${level}`
+      : `whose first runs at tier ${level} have aged below the ${CELL_MIN_SAMPLES} it needs`;
+    return `[explore] Own-tier exploration: ${row.name}, a tier ${level} model ${has}, takes this task (${share}). ${fails}`;
+  }
+  const fewest = run.passedOver ? 'has the fewest first runs of the models that can take this task' : 'has the fewest first runs there';
+  // A cell below the minimum that its open runs cover waits with the share: it has no record to hold yet.
+  const holds = cell.state === 'share'
+    ? `${row.name} holds its own at tier ${level} (${cell.passes} of ${cell.samples} first runs passed)`
+    : `${row.name} has ${counted} first runs at tier ${level} and ${cell.open} more still open`;
+  return `[explore] Own-tier share: ${holds} and ${fewest}; it takes this task (${share}). ${fails}`;
+}
+
+/**
+ * The re-run rule (docs/model-tier-adaptive-design.md §6.4): a run escalated after `failed` does not go to the row
+ * whose run that was, while any other candidate in reach can run. A model no row holds is kept off by its own id. The
+ * line, when anything was set aside.
+ */
+function offFailedRow(
+  input: ModelRoutingInput,
+  failed: ModelRoutingRun | undefined,
+  candidates: SubagentFallback[],
+): { runnable: SubagentFallback[]; line?: string } {
+  if (!failed?.model) return { runnable: candidates };
+  const table = input.pool?.modelTiers ?? [];
+  const ran = failed.runtime ?? input.environment.runtime;
+  const row = modelTierRowOf(failed.model, table, ran);
+  const key = tierKey(failed.model, ran);
+  const others = candidates.filter((c) => (row
+    ? modelTierRowOf(c.model, table, c.engine) !== row
+    : tierKey(c.model, c.engine) !== key));
+  if (others.length === 0 || others.length === candidates.length) return { runnable: candidates };
+  const name = row?.name ?? runnerCatalogRow(ran, failed.model, input.environment.modelCatalog)?.label ?? failed.model;
+  return { runnable: others, line: `Not ${name} again: run ${failed.ordinal} failed on it` };
+}
+
+/**
+ * The rows that rank last for being shown worse and would otherwise have come before `pick` among the candidates it
+ * was chosen from (docs/model-tier-adaptive-design.md §6.10): one line each, said beside why the pick came first.
+ */
+function passedOverLines(
+  input: ModelRoutingInput,
+  pool: SubagentRoutingInput,
+  route: SubagentRoutingDecision,
+  level: ModelRoutingLevel,
+  pick: SubagentFallback,
+  failed: ModelRoutingRun | undefined,
+  among: (c: SubagentFallback) => boolean,
+): string[] {
+  if (!route.shownWorse?.length) return [];
+  const same = (a: SubagentFallback) => (b: SubagentFallback) =>
+    a.provider === b.provider && a.engine === b.engine && a.model === b.model && a.level === b.level;
+  const unread = fallbackOrder(routeSubagent({ ...pool, readStanding: false }))
+    .filter((c) => autoEligible(c, input.environment));
+  const order = offFailedRow(input, failed, unread).runnable;
+  const lines = order.slice(0, Math.max(order.findIndex(same(pick)), 0)).filter(among).flatMap((c) => {
+    const found = route.shownWorse!.find(same(c));
+    return found ? [shownWorseLine(found.worse, level)] : [];
+  });
+  return [...new Set(lines)];
 }
 
 /** The line a run skipped for escalation leaves (§7.4). */
@@ -694,6 +1242,67 @@ function holdOf(input: ModelRoutingInput, removed: readonly SubagentRemovedCandi
   return { kind: 'ACCOUNT_NEEDS_ACTION', reason, until: first.until, accounts, ...setting };
 }
 
+/** The tiers a run asked at `level` may start in when nothing above it can: the asked one and the one below it. */
+function tiersInReach(level: ModelRoutingLevel): string {
+  const below = MODEL_ROUTING_LEVELS[levelIndex(level) - 1];
+  return below ? `tier ${level} or ${below}` : `tier ${level}`;
+}
+
+/**
+ * The Agent's own model as a run that keeps it would start it, the baseline's or else the runner's default for the
+ * engine, and the highest tier its rows reach on the run's own provider × engine. Null when no model is known or it
+ * has no tier there: nothing says how far down it is.
+ */
+function ownModelTier(
+  input: ModelRoutingInput,
+  pool: SubagentRoutingInput,
+  own: string,
+  credential: string,
+): { model: string; level: ModelRoutingLevel } | null {
+  const model = input.baseline.model ?? input.environment.runtimeDefaultModels?.[own as AgentProvider] ?? null;
+  const spec = pool.providers.find((p) => p.slug === credential)?.engines.find((e) => e.engine === own);
+  if (!model || !spec) return null;
+  const levels = subagentEngineRows(spec, pool).flatMap((row) => (row.model === model && row.level ? [row.level] : []));
+  if (levels.length === 0) return null;
+  return { model, level: levels.reduce((a, b) => (levelIndex(b) > levelIndex(a) ? b : a)) };
+}
+
+/**
+ * The hold of the one-tier floor (docs/model-routing-design.md §3.6) when nothing in the pool can run: a run is not
+ * started more than one tier below the tier it asked. That is a candidate the router removed for being that far down
+ * (`below`), or the Agent's own model, which a run with no candidate would otherwise keep. Null when neither is: the
+ * run keeps the Agent's model, as it did.
+ *
+ * Its end is the earliest end among the accounts health set aside, when any was: one of them may bring a model in
+ * reach back. With none there is no end to name, since a quota's or a pause's removal carries no time, and none is
+ * needed: an automatic start that stands down is released, so every later dispatch routes the task again and starts it
+ * as soon as a model in reach can run. No account is listed: the task waits for a tier, not for one account.
+ */
+function tierHold(
+  input: ModelRoutingInput,
+  pool: SubagentRoutingInput,
+  route: SubagentRoutingDecision,
+  level: ModelRoutingLevel,
+  own: string,
+  credential: string,
+): ModelRoutingHold | null {
+  const nearest = nearestBelow(route.candidates);
+  const kept = nearest ? null : ownModelTier(input, pool, own, credential);
+  const keptBelow = kept && levelIndex(kept.level) < levelIndex(level) - 1 ? kept : null;
+  if (!nearest && !keptBelow) return null;
+  const what = nearest
+    ? `the nearest that can run now is tier ${nearest.below} (${nearest.model} on ${nearest.provider}), more than one tier below`
+    : `no provider can run it now, and this agent's own model ${keptBelow!.model} is tier ${keptBelow!.level}, more than one tier below`;
+  const ends = route.candidates.flatMap((c) => (c.health ? [c.health.until] : []));
+  const until = ends.length > 0 ? Math.min(...ends) : null;
+  return {
+    kind: 'MODEL_TIER_UNAVAILABLE',
+    reason: `Waiting for a model in ${tiersInReach(level)}: ${what}.${until === null ? '' : ` Next try at ${minuteOf(until)}.`}`,
+    until: until === null ? null : new Date(until).toISOString(),
+    accounts: [],
+  };
+}
+
 /**
  * §7.5 with the switch on, for a provider or engine pin whose account health set aside: the pool is widened one step
  * at a time and the first step with a runnable candidate wins. Step 1 keeps the engine and drops the provider (only
@@ -710,6 +1319,7 @@ function relaxedPin(
   credential: string,
   held: ModelRoutingHold,
   reasons: readonly string[],
+  failed: ModelRoutingRun | undefined,
 ): ModelRoutingDecision | null {
   const line = firstHeld(held).line;
   const engine = input.task.engine ?? own;
@@ -726,8 +1336,10 @@ function relaxedPin(
   });
   for (const step of steps) {
     const widened = { ...input, task: { ...input.task, provider: null, engine: step.engine } };
-    const route = routeSubagent(taskRunPool(widened, pool, level, mode));
-    const pick = fallbackOrder(route).find((c) => autoEligible(c, input.environment));
+    const stepPool = taskRunPool(widened, pool, level, mode);
+    const route = routeSubagent(stepPool);
+    const elsewhere = offFailedRow(input, failed, fallbackOrder(route).filter((c) => autoEligible(c, input.environment)));
+    const [pick] = elsewhere.runnable;
     if (!pick) continue;
     return {
       policyVersion: MODEL_ROUTING_POLICY_VERSION,
@@ -736,8 +1348,14 @@ function relaxedPin(
       provider: pick.provider,
       model: pick.model,
       effort: pick.effort,
+      pickLevel: pick.level ?? null,
       relaxed: true,
-      reasons: [...reasons, step.why(pick)],
+      reasons: [
+        ...reasons,
+        ...(elsewhere.line ? [elsewhere.line] : []),
+        step.why(pick),
+        ...passedOverLines(input, stepPool, route, level, pick, failed, () => true),
+      ],
       ...(pick.trial ? { trial: { subject: pick.trial.subject, scopeModel: '', provider: pick.provider } } : {}),
     };
   }
@@ -784,7 +1402,7 @@ function samePinnedModel(
 
 /** The SubAgent router's input for one task run at `level`: the owner's providers as read for the Agent's runner,
  *  less what the task's engine or provider pin rules out, and in Auto mode less the runner's Claude models that
- *  cannot use Auto, so a tier's family is picked among the ones that can. */
+ *  cannot use Auto, so a tier's model is picked among the ones that can. */
 function taskRunPool(
   input: ModelRoutingInput,
   pool: SubagentRoutingInput,
@@ -817,6 +1435,7 @@ function taskRunPool(
     // two steps would change which model a task run gets whenever the Agent's own engine cannot take it, and that
     // change was not asked for (owner, 2026-11-22).
     rankTogether: true,
+    readStanding: input.adaptive !== false,
     runnerLabel: "this agent's runner",
   };
 }
@@ -843,7 +1462,7 @@ function autoEligible(c: SubagentFallback, environment: ModelRoutingInput['envir
 // ─────────────────────────── SubAgent routing (docs/subagent-design.md §4.1, §4.2) ───────────────────────────
 
 /** What a recorded SubAgent decision was made under: bump when a rule below changes what it picks. */
-export const SUBAGENT_ROUTING_POLICY_VERSION = 'p8-account-health-1';
+export const SUBAGENT_ROUTING_POLICY_VERSION = 'p9-one-tier-below-1';
 
 /** Which row of §4.1 set the tier — or, for the first two, the model; `not-routed`: smart model selection is off. */
 export type SubagentTierSource =
@@ -858,15 +1477,23 @@ export interface SubagentModelRow {
   /** USD per million output tokens, for a metered key; null when nobody knows it. */
   outputPricePerMTok?: number | null;
   /** On a provider's own model space: where the row's tier came from, the owner or the catalogue (a preset's tier or
-   *  the model's family). Step 1 of the two-step order prefers the owner's tier (§4.2). */
+   *  the model tier table's row). Step 1 of the two-step order prefers the owner's tier (§4.2). */
   source?: 'catalogue' | 'owner' | null;
+  /** The model tier table row this model takes its tier from as a later version (matchCatalogue), by name: the
+   *  tier is unmeasured for this model. Absent on every other row. */
+  inheritedFrom?: string;
+  /** The model tier table row this model takes its tier from is benched (benchedReason): the router removes the row
+   *  with this reason, and the model is reachable by name only. Absent on every other row. */
+  benched?: string;
+  /** Its cell is shown worse (shownWorse): a task run ranks it after the others of its fit. */
+  worse?: ShownWorse;
 }
 
 /** One engine a provider runs on, as the parent's runner sees it. */
 export interface SubagentProviderEngine {
   engine: string;
   /** The rows of a model space of the provider's own. Absent: the engine's runner-reported catalogue,
-   *  which the built-in tier table (DEFAULT_MODEL_TIER_TABLE) or the family tiers (MODEL_FAMILY_TIERS) describe. */
+   *  which the model tier table describes. */
   models?: readonly SubagentModelRow[];
   /** For a key on that catalogue: USD per million output tokens by model id (models.dev). */
   prices?: Readonly<Record<string, number>>;
@@ -891,6 +1518,8 @@ export interface SubagentPoolMember {
   nearLimit?: boolean;
   /** Its Opus weekly window, in percent; null when none is live. */
   opusUtilization?: number | null;
+  /** Its Fable weekly limit, in percent; null when none is live. */
+  fableUtilization?: number | null;
   /** What account health says of it (docs/routing-account-health-design.md §7.1); absent: healthy. */
   health?: readonly RoutingHealthEntry[];
 }
@@ -910,7 +1539,7 @@ export interface SubagentProvider {
   account?: {
     quota?: ModelRoutingEngineState['quota']; paused?: boolean; refused?: boolean; unreadable?: boolean;
     expiresAt?: number | null; expiryWindowMins?: number | null; nearLimit?: boolean; opusUtilization?: number | null;
-    health?: readonly RoutingHealthEntry[];
+    fableUtilization?: number | null; health?: readonly RoutingHealthEntry[];
   } | null;
   /** An account pool: a subscription on its members' own credentials, whose headroom is its best member's. */
   pool?: { members: readonly SubagentPoolMember[] };
@@ -939,6 +1568,9 @@ export interface SubagentRoutingInput {
   engines: Readonly<Record<string, SubagentEngineReport>> | null;
   modelCatalog?: RunnerModelCatalog | null;
   runtimeDefaultModels?: RuntimeDefaultModels | null;
+  /** The model tier table (`model_tier`, model-tier-table.ts), as read for this route: what tiers every engine's
+   *  catalogue (modelTierRows). */
+  modelTiers: readonly ModelTierRow[];
   /** The runner `engines` reports on, as the reasons name it; `the parent's runner` when absent. A remote SubAgent
    *  is routed on its target workspace's runner (§10.3). */
   runnerLabel?: string;
@@ -947,7 +1579,7 @@ export interface SubagentRoutingInput {
    *  all — never the parent's model. Absent: the first provider in the owner's order that lists it, else the parent's. */
   strictNamedModel?: boolean;
   /** The owner's tiers for built-in engines' catalogue models (`UserPreferences.builtinModelTiers`): each overrides
-   *  the built-in table and the family tiers for that model on that engine. Absent: none set. */
+   *  the model tier table for that model on that engine. Absent: none set. */
   builtinModelTiers?: BuiltinModelTiers;
   /** The account's smart model selection switch (common/model-routing-switch.ts). False: no tier is routed —
    *  a named model is still used, anything else runs on the parent's. Absent: on. */
@@ -957,6 +1589,9 @@ export interface SubagentRoutingInput {
   /** Rank every candidate together, by quota, in every mode: the order before the two steps (policy p6), which a
    *  task run keeps (routeTaskRun, §4.2). Absent: Intelligence and Balance choose the model, then the account. */
   rankTogether?: boolean;
+  /** A task run's: ranked together, a cell shown worse comes after the others of its fit
+   *  (docs/model-tier-adaptive-design.md §6.10). Absent: no standing is read, as for every SubAgent. */
+  readStanding?: boolean;
 }
 
 /** A candidate taken out of the pool, and why. Null model: the whole provider or engine went. */
@@ -968,6 +1603,9 @@ export interface SubagentRemovedCandidate {
   reason: string;
   /** Account health removed it (§7.1): the entry, so a hold can name it and say when it is tried again. */
   health?: RoutingHealthEntry;
+  /** Removed only for being more than one tier below the asked tier (§4.2): its own tier, which a refusal or a hold
+   *  names as the nearest that can run. */
+  below?: ModelRoutingLevel;
 }
 
 export interface SubagentRoutingDecision {
@@ -997,6 +1635,8 @@ export interface SubagentRoutingDecision {
   trial?: RoutingHealthEntry;
   /** The pick's account failed its last run at no cost: every other candidate was suspect too (§7.2). */
   suspect?: boolean;
+  /** With `readStanding`: the candidates of the pool ranked as shown worse. */
+  shownWorse?: Array<SubagentFallback & { worse: ShownWorse }>;
 }
 
 /** One candidate a SubAgent may move to after a usage-limit or capacity failure (§4.3). */
@@ -1019,13 +1659,11 @@ const levelIndex = (level: ModelRoutingLevel): number => MODEL_ROUTING_LEVELS.in
 const OPTIMIZE_LABEL = { cost: 'Cost', balance: 'Balance', intelligence: 'Intelligence' } as const;
 
 /**
- * The built-in tier table's rows for an engine's runner-reported catalogue: Claude's families at the
- * table's efforts, the family's first model by catalogue priority (as routeTaskRun picks it), and Codex's
- * runner default at each effort, and Kimi's first reported model of each tier. Every other engine's
- * catalogue is tiered by family (MODEL_FAMILY_TIERS); a model of no family has no tier. On every engine a model
- * the owner tiers (builtinModelTiers) takes the owner's tier instead (withOwnerTiers).
+ * The tier rows for an engine's runner-reported catalogue: every engine's is tiered by the model tier table
+ * (modelTierRows), and a model that neither matches a row nor inherits one (matchCatalogue) has no tier. On every
+ * engine a model the owner tiers (builtinModelTiers) takes the owner's tier instead (withOwnerTiers).
  */
-type SubagentCatalogInput = Pick<SubagentRoutingInput, 'modelCatalog' | 'runtimeDefaultModels' | 'builtinModelTiers'>;
+export type SubagentCatalogInput = Pick<SubagentRoutingInput, 'modelCatalog' | 'builtinModelTiers' | 'modelTiers'>;
 
 function builtinTierRows(
   engine: string,
@@ -1037,41 +1675,12 @@ function builtinTierRows(
 
 function builtinRows(engine: string, input: SubagentCatalogInput): SubagentModelRow[] {
   const catalog = input.modelCatalog?.[engine as AgentProvider] ?? [];
-  return withOwnerTiers(tableRows(engine, input, catalog), catalog, input.builtinModelTiers?.[engine]);
-}
-
-function tableRows(engine: string, input: SubagentCatalogInput, catalog: readonly RunnerModelInfo[]): SubagentModelRow[] {
-  if (engine === AgentProvider.CLAUDE) {
-    const family = (prefix: string) => catalog
-      .filter((row) => row.value.startsWith(prefix))
-      .reduce<RunnerModelInfo | undefined>((best, row) =>
-        !best || (row.priority ?? Infinity) < (best.priority ?? Infinity) ? row : best, undefined);
-    return MODEL_ROUTING_LEVELS.flatMap((level) => {
-      const tier = DEFAULT_MODEL_TIER_TABLE.claude[level];
-      const model = family(tier.prefix);
-      return model ? [{ model: model.value, effort: tier.effort, level }] : [];
-    });
-  }
-  if (engine === AgentProvider.CODEX) {
-    const named = input.runtimeDefaultModels?.codex;
-    const model = catalog.find((row) => row.value === named) ?? catalog[0];
-    return model
-      ? MODEL_ROUTING_LEVELS.map((level) => ({ model: model.value, effort: DEFAULT_MODEL_TIER_TABLE.codex[level].effort, level }))
-      : [];
-  }
-  if (engine === AgentProvider.KIMI) {
-    return MODEL_ROUTING_LEVELS.flatMap((level) => {
-      const tier = DEFAULT_MODEL_TIER_TABLE.kimi[level];
-      const model = tier.models.find((value) => catalog.some((row) => row.value === value));
-      return model ? [{ model, effort: tier.effort, level }] : [];
-    });
-  }
-  return familyTierRows(catalog);
+  return withOwnerTiers(modelTierRows(engine, catalog, input.modelTiers), catalog, input.builtinModelTiers?.[engine]);
 }
 
 /**
  * The tier rows routeSubagent reads for one engine of a provider: the provider's own model space, else the
- * engine's runner-reported catalogue through the built-in tier table. What the Providers page's Tier column
+ * engine's runner-reported catalogue through the model tier table. What the Providers page's Tier column
  * shows (GET /providers/subagent-tiers), so it cannot say a model is routed when the router would skip it.
  */
 export function subagentEngineRows(engine: SubagentProviderEngine, input: SubagentCatalogInput): SubagentModelRow[] {
@@ -1085,8 +1694,8 @@ interface SubagentCandidate extends SubagentModelRow {
   engineIndex: number;
   /** Its row's place in the engine's tier rows: the table's own order within a tier. */
   rowIndex: number;
-  /** Where its tier came from, for step 1 (§4.2): the owner's tier, a rule (a family, measured or not, or a preset's
-   *  catalogue), or an engine's built-in table. */
+  /** Where its tier came from, for step 1 (§4.2): the owner's tier, or a rule (a row of the model tier table, measured
+   *  or not, or a preset's catalogue). */
   origin: SubagentTierOrigin;
   /** The highest tier any row of this model reaches on this provider and engine; the asked tier for an untiered one. */
   ceiling: ModelRoutingLevel;
@@ -1110,17 +1719,14 @@ interface SubagentCandidate extends SubagentModelRow {
   trial: RoutingHealthEntry | null;
 }
 
-/** The order the fits are tried in, best first. */
+/** The order the fits are tried in, best first. A lower tier is one tier below, never further (SUBAGENT_BELOW_REASON). */
 const SUBAGENT_FITS = ['exact', 'higher', 'untiered', 'lower'] as const;
 type SubagentFit = (typeof SUBAGENT_FITS)[number];
 
-/** Where a model's tier came from, most preferred first (owner, 2026-11-22): the owner's own tier, a family rule
- *  (measured or not) or a preset's catalogue, an engine's built-in table. */
-const SUBAGENT_TIER_ORIGINS = ['owner', 'rule', 'table'] as const;
+/** Where a model's tier came from, most preferred first (owner, 2026-11-22): the owner's own tier, then a row of the
+ *  model tier table (measured or not) or a preset's catalogue. */
+const SUBAGENT_TIER_ORIGINS = ['owner', 'rule'] as const;
 type SubagentTierOrigin = (typeof SUBAGENT_TIER_ORIGINS)[number];
-
-/** The engines whose catalogue the built-in table tiers (DEFAULT_MODEL_TIER_TABLE); every other one's is tiered by family. */
-const TABLE_ENGINES: readonly string[] = [AgentProvider.CLAUDE, AgentProvider.CODEX, AgentProvider.KIMI];
 
 /**
  * How soon a weekly or monthly quota's reset has to be for Balance to call what is left of it about to go to waste
@@ -1153,18 +1759,22 @@ function expiryOrder(a: SubagentCandidate, b: SubagentCandidate): number {
 const fitOrder = (a: SubagentCandidate, b: SubagentCandidate): number =>
   SUBAGENT_FITS.indexOf(a.fit) - SUBAGENT_FITS.indexOf(b.fit) || a.distance - b.distance;
 
+const belowPeers = (c: SubagentCandidate): number => (c.worse ? 1 : 0);
+
 /**
  * The accounts that can run one model, best first (step 2 of §4.2), and Cost's whole order within a fit: every usable
  * subscription before any metered key (owner, 2026-11-19: free quota is spent before money); among subscriptions those
  * whose quota was read, then the quota that goes to waste first, then the most left; among keys the cheapest; then the
- * owner's provider order.
+ * owner's provider order. With `standing`, one whose cell is shown worse comes after those that are not, behind
+ * health and the money rule and ahead of everything else (docs/model-tier-adaptive-design.md §6.10).
  */
-function compareAccounts(a: SubagentCandidate, b: SubagentCandidate): number {
+function compareAccounts(a: SubagentCandidate, b: SubagentCandidate, standing = false): number {
   const subscription = (c: SubagentCandidate) => (c.provider.billing === 'subscription' ? 0 : 1);
   const unknown = (c: SubagentCandidate) => (c.quotaUnknown ? 1 : 0);
   // Healthy before suspect, for subscriptions and keys alike (§7.2): headroom never outranks a failure just seen.
   const order = Number(a.suspect) - Number(b.suspect)
     || subscription(a) - subscription(b)
+    || (standing ? belowPeers(a) - belowPeers(b) : 0)
     || (subscription(a) === 0
       ? unknown(a) - unknown(b) || expiryOrder(a, b) || headroom(b) - headroom(a)
       : marginalPrice(a) - marginalPrice(b));
@@ -1175,14 +1785,15 @@ function compareAccounts(a: SubagentCandidate, b: SubagentCandidate): number {
 /**
  * Every candidate ranked together within its fit (the order before the two steps): Cost's order in every mode but
  * Intelligence, which ranks the model whose tier reaches highest first, then by quota and price. What Cost routes by,
- * and what a task run keeps in every mode (rankTogether).
+ * and what a task run keeps in every mode (rankTogether). With `standing`, which a task run reads, a cell shown worse
+ * ranks after the others of its fit: behind health and, outside Intelligence, behind the money rule.
  */
-function compareTogether(mode: ModelRoutingOptimizeFor, a: SubagentCandidate, b: SubagentCandidate): number {
+function compareTogether(mode: ModelRoutingOptimizeFor, a: SubagentCandidate, b: SubagentCandidate, standing = false): number {
   const fit = fitOrder(a, b);
   if (fit) return fit;
-  if (mode !== 'intelligence') return compareAccounts(a, b);
+  if (mode !== 'intelligence') return compareAccounts(a, b, standing);
   const unknown = (c: SubagentCandidate) => (c.quotaUnknown ? 1 : 0);
-  const order = Number(a.suspect) - Number(b.suspect) || levelIndex(b.ceiling) - levelIndex(a.ceiling) || unknown(a) - unknown(b) || expiryOrder(a, b)
+  const order = Number(a.suspect) - Number(b.suspect) || (standing ? belowPeers(a) - belowPeers(b) : 0) || levelIndex(b.ceiling) - levelIndex(a.ceiling) || unknown(a) - unknown(b) || expiryOrder(a, b)
     || marginalPrice(a) - marginalPrice(b);
   return (Number.isNaN(order) ? 0 : order) || a.providerIndex - b.providerIndex || a.engineIndex - b.engineIndex;
 }
@@ -1374,6 +1985,30 @@ export function subagentFitLine(
   return null;
 }
 
+/** Why a row more than one tier below the asked tier is not a candidate (§4.2, owner 2026-12-03). */
+export const SUBAGENT_BELOW_REASON = 'More than one tier below the asked tier';
+
+/** Of the candidates removed for being too far below the asked tier, the one in the highest tier. */
+function nearestBelow<T extends { below?: ModelRoutingLevel }>(candidates: readonly T[]): T | null {
+  return candidates.reduce<T | null>(
+    (best, c) => (c.below && (!best || levelIndex(c.below) > levelIndex(best.below!)) ? c : best), null);
+}
+
+/**
+ * What a refusal says when the only models that can run are more than one tier below the asked tier: the tier asked
+ * and the nearest tier that can run. Null when no candidate was removed for that.
+ */
+export function subagentBelowLine(
+  asked: ModelRoutingLevel,
+  candidates: ReadonlyArray<{ below?: ModelRoutingLevel }>,
+): string | null {
+  const nearest = nearestBelow(candidates);
+  return nearest
+    ? `Nothing in tier ${asked} or above, no untiered model and nothing one tier below can run: ` +
+      `the nearest tier that can is ${nearest.below}, more than one tier below ${asked}`
+    : null;
+}
+
 /**
  * The account an account pool would run on: of the members that can run — not refused, not paused, under
  * ENGINE_QUOTA_LIMIT — the one with the most quota left, else one whose quota was not read. Otherwise why the
@@ -1418,7 +2053,7 @@ function providerRefusal(input: SubagentRoutingInput, provider: SubagentProvider
  */
 type EngineVerdict = { reason: string; health?: RoutingHealthEntry } | {
   quota: ModelRoutingEngineState['quota']; quotaUnknown: boolean; expiresAt: number | null; expiryWindowMins: number | null;
-  nearLimit: boolean; opusUtilization: number | null; poolMember?: string;
+  nearLimit: boolean; opusUtilization: number | null; fableUtilization: number | null; poolMember?: string;
   /** What account health leaves of the account (§7.1, §7.2). */
   suspect: boolean; trial: RoutingHealthEntry | null; modelHealth: Map<string, RoutingHealthEntry>;
 };
@@ -1442,7 +2077,8 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
       quota: best.member.quota, quotaUnknown: best.member.unreadable === true,
       expiresAt: best.member.expiresAt ?? null, expiryWindowMins: best.member.expiryWindowMins ?? null,
       nearLimit: best.member.nearLimit === true,
-      opusUtilization: best.member.opusUtilization ?? null, poolMember: best.member.label,
+      opusUtilization: best.member.opusUtilization ?? null, fableUtilization: best.member.fableUtilization ?? null,
+      poolMember: best.member.label,
       ...healthStanding(best.member.health),
     };
   }
@@ -1467,11 +2103,15 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
       expiresAt: provider.account?.expiresAt ?? null, expiryWindowMins: provider.account?.expiryWindowMins ?? null,
       nearLimit: provider.account?.nearLimit === true,
       opusUtilization: provider.account?.opusUtilization ?? null,
+      fableUtilization: provider.account?.fableUtilization ?? null,
       ...standing,
     };
   }
   if (healthOut) return healthOut;
-  return { quota, quotaUnknown: false, expiresAt: null, expiryWindowMins: null, nearLimit: false, opusUtilization: null, ...standing };
+  return {
+    quota, quotaUnknown: false, expiresAt: null, expiryWindowMins: null, nearLimit: false, opusUtilization: null,
+    fableUtilization: null, ...standing,
+  };
 }
 
 /**
@@ -1660,11 +2300,13 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
     }
   }
 
-  // The pool (§4.2): every provider × engine that can run, each removal with its reason. Every tier joins; the
-  // asked one comes first, then the tiers above it, then each untiered engine's default model, then the tiers below.
+  // The pool (§4.2): every provider × engine that can run, each removal with its reason. The asked tier comes first,
+  // then the tiers above it, then each untiered engine's default model, then the tier one below; a row further down
+  // is removed.
   const removed: SubagentRemovedCandidate[] = [];
   const drop = (provider: string, engine: string | null, model: string | null, effort: string | null, reason: string,
-    health?: RoutingHealthEntry) => removed.push({ provider, engine, model, effort, reason, ...(health ? { health } : {}) });
+    health?: RoutingHealthEntry, below?: ModelRoutingLevel) =>
+    removed.push({ provider, engine, model, effort, reason, ...(health ? { health } : {}), ...(below ? { below } : {}) });
   const pool: SubagentCandidate[] = [];
   input.providers.forEach((provider, providerIndex) => {
     const slug = provider.slug;
@@ -1674,17 +2316,27 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       const { engine } = spec;
       const verdict = engineVerdict(input, provider, engine);
       if ('reason' in verdict) return drop(slug, engine, null, null, verdict.reason, verdict.health);
-      const { quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, opusUtilization, poolMember, suspect, trial, modelHealth } = verdict;
+      const {
+        quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, opusUtilization, fableUtilization, poolMember, suspect,
+        trial, modelHealth,
+      } = verdict;
       // Opus has a weekly window of its own on a Claude account: at the limit, Opus is not run there; Sonnet still is.
       const opusOut = (row: SubagentModelRow) => engine === AgentProvider.CLAUDE && row.model.startsWith('claude-opus-')
         && opusUtilization !== null && opusUtilization >= ENGINE_QUOTA_LIMIT;
       const opusReason = `Opus's weekly quota is at ${opusUtilization}% on this account`;
-      const rows = subagentEngineRows(spec, input);
-      // Where a row's tier came from (step 1, §4.2): the owner's, a rule's or a preset's, or the engine's table.
+      // Fable's weekly limit the same way: at the limit Fable is not run there, and Opus takes its tier.
+      const fableOut = (row: SubagentModelRow) => engine === AgentProvider.CLAUDE && row.model.startsWith('claude-fable-')
+        && fableUtilization !== null && fableUtilization >= ENGINE_QUOTA_LIMIT;
+      const fableReason = `Fable's weekly quota is at ${fableUtilization}% on this account`;
+      // A benched row gives no candidate (docs/model-tier-adaptive-design.md §4.6). Its rows go first, so that the
+      // model does not come back as the untiered default of an engine it was the only tiered model of.
+      const every = subagentEngineRows(spec, input);
+      for (const row of every) if (row.benched) drop(slug, engine, row.model, row.effort, row.benched);
+      const rows = every.filter((row) => !row.benched);
+      // Where a row's tier came from (step 1, §4.2): the owner's, or a rule's or a preset's.
       const origin = (row: SubagentModelRow): SubagentTierOrigin => {
         if (spec.models) return row.source === 'owner' ? 'owner' : 'rule';
-        if (row.level && input.builtinModelTiers?.[engine]?.[row.model] === row.level) return 'owner';
-        return TABLE_ENGINES.includes(engine) ? 'table' : 'rule';
+        return row.level && input.builtinModelTiers?.[engine]?.[row.model] === row.level ? 'owner' : 'rule';
       };
       const join = (row: SubagentModelRow, ceiling: ModelRoutingLevel, fit: SubagentFit, distance: number) => pool.push({
         ...row, provider, providerIndex, engine, engineIndex, rowIndex: Math.max(rows.indexOf(row), 0), origin: origin(row),
@@ -1692,14 +2344,18 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
         suspect, trial,
       });
       // A model's own health entry removes that model's rows only, as the Opus window does; the rest of the account
-      // stays (§7.1). On an engine whose tiers are one model at several efforts, that is every tier of the account.
+      // stays (§7.1). For a model whose row serves several tiers, that is each of them.
       const modelOut = (row: SubagentModelRow) => modelHealth.get(row.model);
       if (!rows.some((row) => row.level)) {
         // No tiers at all: its default model runs, untiered; the rest of what it lists is reachable by name.
         // A list of the provider's own is its model space, even empty; only an engine on its catalogue reads the runner's.
-        const listed = rows.length > 0 || spec.models ? rows : (input.modelCatalog?.[engine as AgentProvider] ?? [])
+        const listed = every.length > 0 || spec.models ? rows : (input.modelCatalog?.[engine as AgentProvider] ?? [])
           .map((row) => ({ model: row.value, effort: null, level: null, outputPricePerMTok: spec.prices?.[row.value] ?? null }));
-        if (listed.length === 0) return drop(slug, engine, null, null, `No models listed for ${engine}`);
+        if (listed.length === 0) {
+          // Nothing listed at all; when every listed model is benched, each has its own line already.
+          if (every.length === 0) drop(slug, engine, null, null, `No models listed for ${engine}`);
+          return;
+        }
         // The runner's default for the engine, else the provider's own, each only if it is listed; else the first listed.
         const listedAs = (model: string | null | undefined) => (model ? listed.find((row) => row.model === model) : undefined);
         const chosen = listedAs(input.runtimeDefaultModels?.[engine as AgentProvider]) ?? listedAs(spec.defaultModel) ?? listed[0];
@@ -1720,8 +2376,19 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
           drop(slug, engine, row.model, row.effort, 'The model has no tier');
           continue;
         }
+        const away = levelIndex(row.level) - levelIndex(level);
+        if (away < -1) {
+          // Its tier is recorded when nothing else rules the row out: the nearest tier that can run.
+          const runs = !opusOut(row) && !fableOut(row) && !modelOut(row);
+          drop(slug, engine, row.model, row.effort, SUBAGENT_BELOW_REASON, undefined, runs ? row.level : undefined);
+          continue;
+        }
         if (opusOut(row)) {
           drop(slug, engine, row.model, row.effort, opusReason);
+          continue;
+        }
+        if (fableOut(row)) {
+          drop(slug, engine, row.model, row.effort, fableReason);
           continue;
         }
         const out = modelOut(row);
@@ -1729,7 +2396,6 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
           drop(slug, engine, row.model, row.effort, healthLine(out, engine), out);
           continue;
         }
-        const away = levelIndex(row.level) - levelIndex(level);
         join(row, ceilings.get(row.model)!, away === 0 ? 'exact' : away > 0 ? 'higher' : 'lower', Math.abs(away));
       }
     });
@@ -1737,14 +2403,15 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
 
   const decision = { ...base, level, tierSource, tierNote, candidates: removed };
   if (pool.length === 0) {
+    const below = subagentBelowLine(level, removed);
     return { ...decision, engine: null, provider: null, model: null, effort: null,
-      reasons: [...reasons, 'No provider can run a SubAgent: the SubAgent is refused with NO_SUBAGENT_PROVIDER'] };
+      reasons: [...reasons, ...(below ? [below] : []), 'No provider can run a SubAgent: the SubAgent is refused with NO_SUBAGENT_PROVIDER'] };
   }
   // Cost, and a task run in every mode, rank every candidate together; Intelligence and Balance choose the model, then
   // the account (§4.2, owner 2026-11-22).
   const together = mode === 'cost' || input.rankTogether === true;
   const twoStep = together ? null : modelFirstOrder(mode as 'balance' | 'intelligence', pool, input.now);
-  const [best, ...rest] = twoStep ? twoStep.ordered : [...pool].sort((a, b) => compareTogether(mode, a, b));
+  const [best, ...rest] = twoStep ? twoStep.ordered : [...pool].sort((a, b) => compareTogether(mode, a, b, input.readStanding));
   const away = subagentFitLine(level, { level: best.level, model: best.model, provider: best.provider.slug, engine: best.engine });
   if (away) reasons.push(away);
   reasons.push(twoStep ? modelFirstLine(mode, twoStep.models, twoStep.reason) : pickLine(mode, best));
@@ -1764,9 +2431,13 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
     engine: c.engine, provider: c.provider.slug, model: c.model, effort: c.effort, note: candidateNote(c), level: c.level,
     ...(c.trial ? { trial: c.trial } : {}), ...(c.suspect ? { suspect: true } : {}),
   }));
+  const shownWorse = input.readStanding ? pool.flatMap((c) => (c.worse
+    ? [{ engine: c.engine, provider: c.provider.slug, model: c.model, effort: c.effort, level: c.level, worse: c.worse }]
+    : [])) : [];
   return {
     ...decision, engine: best.engine, provider: best.provider.slug, model: best.model, effort: best.effort,
     note: candidateNote(best), pickLevel: best.level, reasons, fallbacks,
+    ...(shownWorse.length ? { shownWorse } : {}),
     ...(best.trial ? { trial: best.trial } : {}), ...(best.suspect ? { suspect: true } : {}),
   };
 }

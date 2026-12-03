@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -96,7 +97,7 @@ func TestSandboxToolsCallTheRoutes(t *testing.T) {
 		path   string
 		body   string
 	}{
-		{"sandbox_create", map[string]interface{}{"memoryGiB": 8, "seed": "checkout"}, "POST", "/api/runner/sandboxes", `{"memoryGiB":8,"seed":"checkout"}`},
+		{"sandbox_create", map[string]interface{}{"purpose": "Run the pg specs", "memoryGiB": 8, "seed": "checkout"}, "POST", "/api/runner/sandboxes", `{"memoryGiB":8,"purpose":"Run the pg specs","seed":"checkout"}`},
 		{"sandbox_wake", map[string]interface{}{"id": "sb1", "memoryGiB": 8, "ttlMinutes": 60}, "POST", "/api/runner/sandboxes/sb1/wake", `{"memoryGiB":8,"ttlMinutes":60}`},
 		{"sandbox_list", map[string]interface{}{}, "GET", "/api/runner/sandboxes", ""},
 		{"sandbox_extend", map[string]interface{}{"id": "sb1", "minutes": 30}, "POST", "/api/runner/sandboxes/sb1/extend", `{"minutes":30}`},
@@ -134,8 +135,50 @@ func TestSandboxCreateOnAServerWithoutSandboxes(t *testing.T) {
 	defer srv.Close()
 	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "s", sandboxOn: true}
 	for _, name := range []string{"sandbox_create", "sandbox_list"} {
-		if text := sandboxResultText(s.callTool(name, map[string]interface{}{})); !strings.Contains(text, "This Orbit server has no sandboxes.") {
+		if text := sandboxResultText(s.callTool(name, map[string]interface{}{"purpose": "Run the pg specs"})); !strings.Contains(text, "This Orbit server has no sandboxes.") {
 			t.Errorf("%s: %q", name, text)
+		}
+	}
+}
+
+// The account's owner turned sandboxes off in Settings (docs/sandbox-design.md §3): the server refuses a create and a
+// wake 403 SANDBOXES_TURNED_OFF, and the tool says the code, the server's sentence and the Settings row, not a status.
+func TestSandboxCreateAndWakeSayTheAccountTurnedSandboxesOff(t *testing.T) {
+	const refusal = `{"code":"SANDBOXES_TURNED_OFF","message":"Sandboxes are turned off for this account in Settings (Sandboxes). No sandbox is created or woken until the account's owner turns them on there; an agent cannot turn them on.","settings":[{"key":"sandboxesEnabled","title":"Sandboxes","path":"/settings/sandboxes","link":"orbit-settings:sandboxesEnabled"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(refusal))
+	}))
+	defer srv.Close()
+	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true}
+	for name, args := range map[string]map[string]interface{}{
+		"sandbox_create": {"purpose": "Run the pg specs"},
+		"sandbox_wake":   {"id": "sb1"},
+	} {
+		result := s.callTool(name, args)
+		text := sandboxResultText(result)
+		if result["isError"] != true {
+			t.Errorf("%s: a refusal is an error: %s", name, text)
+		}
+		for _, part := range []string{
+			name + " failed:",
+			"  refused: SANDBOXES_TURNED_OFF\n",
+			"  what:    Sandboxes are turned off for this account in Settings (Sandboxes). No sandbox is created or woken until the account's owner turns them on there; an agent cannot turn them on.\n",
+			"orbit-settings:sandboxesEnabled",
+		} {
+			if !strings.Contains(text, part) {
+				t.Errorf("%s does not say %q: %s", name, part, text)
+			}
+		}
+		if strings.Contains(text, "has no sandboxes") {
+			t.Errorf("%s reads the account's switch as the server's: %s", name, text)
+		}
+	}
+	rules := strings.Join(guideTopicByID("sandbox").Rules, "\n")
+	for _, part := range []string{"SANDBOXES_TURNED_OFF", "TURNED_OFF_IN_SETTINGS", "orbit-settings:sandboxesEnabled", "do not retry"} {
+		if !strings.Contains(rules, part) {
+			t.Errorf("the sandbox topic does not say %q", part)
 		}
 	}
 }
@@ -173,9 +216,10 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 
 // §7.4's line reaches a session served the sandbox tools, and no other.
 func TestSandboxInstructionLineIsForSessionsServedTheTools(t *testing.T) {
-	with := SessionShape{Role: roleTopLevel, Tools: map[string]bool{"sandbox_create": true}, CLI: "/usr/bin/orbit"}
-	without := SessionShape{Role: roleTopLevel, Tools: map[string]bool{"task_create": true}, CLI: "/usr/bin/orbit"}
-	nilTools := SessionShape{Role: roleTopLevel, CLI: "/usr/bin/orbit"}
+	cli := filepath.Join(t.TempDir(), "orbit") // absolute on Windows too, which the instructions require
+	with := SessionShape{Role: roleTopLevel, Tools: map[string]bool{"sandbox_create": true}, CLI: cli}
+	without := SessionShape{Role: roleTopLevel, Tools: map[string]bool{"task_create": true}, CLI: cli}
+	nilTools := SessionShape{Role: roleTopLevel, CLI: cli}
 	for _, profile := range engineProfiles {
 		if got := compose(with, profile); !strings.Contains(got.System, sandboxInstructionLine) {
 			t.Errorf("%s: a session with the tools is not told the line", profile.Engine)
@@ -185,5 +229,131 @@ func TestSandboxInstructionLineIsForSessionsServedTheTools(t *testing.T) {
 				t.Errorf("%s: a session %s is told the line", profile.Engine, name)
 			}
 		}
+	}
+}
+
+// sandbox_create's schema asks for a purpose and says what to write: one short sentence, with the example, that the
+// owner sees as the sandbox's title. sandbox_list's rows carry it.
+func TestSandboxCreateSchemaRequiresAPurpose(t *testing.T) {
+	tools := map[string]map[string]interface{}{}
+	for _, tool := range toolDescriptors(true, true) {
+		if name := tool["name"].(string); sandboxToolNames[name] {
+			tools[name] = tool
+		}
+	}
+	create := tools["sandbox_create"]
+	input := create["inputSchema"].(map[string]interface{})
+	required, _ := input["required"].([]string)
+	if len(required) != 1 || required[0] != "purpose" {
+		t.Errorf("sandbox_create requires %v, want purpose alone", input["required"])
+	}
+	purpose, _ := input["properties"].(map[string]interface{})["purpose"].(map[string]interface{})
+	if purpose["type"] != "string" || purpose["maxLength"] != 200 {
+		t.Errorf("purpose is %+v, want a string of at most 200 characters", purpose)
+	}
+	example := `"Run the apiserver pg specs for the canary fix"`
+	for where, text := range map[string]string{"the tool": create["description"].(string), "the input": asString(purpose["description"])} {
+		for _, part := range []string{"one short sentence", "what you will do in the sandbox", example, "title"} {
+			if !strings.Contains(text, part) {
+				t.Errorf("%s's description does not say %q: %s", where, part, text)
+			}
+		}
+	}
+	// No other sandbox tool takes one: a wake keeps the purpose the sandbox was created with.
+	for _, name := range sandboxToolList[1:] {
+		if _, has := tools[name]["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})["purpose"]; has {
+			t.Errorf("%s takes a purpose", name)
+		}
+	}
+	// What the tools answer names it: the receipt, and each row of the list.
+	receipt := create["outputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
+	rows := tools["sandbox_list"]["outputSchema"].(map[string]interface{})["properties"].(map[string]interface{})["sandboxes"].(map[string]interface{})["items"].(map[string]interface{})["properties"].(map[string]interface{})
+	for where, props := range map[string]map[string]interface{}{"sandbox_create's receipt": receipt, "sandbox_list's rows": rows} {
+		if _, has := props["purpose"]; !has {
+			t.Errorf("%s has no purpose", where)
+		}
+	}
+	if text := tools["sandbox_list"]["description"].(string); !strings.Contains(text, "its purpose") {
+		t.Errorf("sandbox_list does not say it shows the purpose: %s", text)
+	}
+	topic := guideTopicByID("sandbox")
+	for _, step := range topic.Steps {
+		if step.Op == "sandbox_create" && !strings.Contains(step.Why, "purpose is required") {
+			t.Errorf("the guide's sandbox_create step does not ask for a purpose: %s", step.Why)
+		}
+	}
+}
+
+// A sandbox_create with no purpose, or a blank one, is refused by the tool in English before anything is sent; one
+// over 200 characters too. A given purpose goes to the route on one line, trimmed.
+func TestSandboxCreateToolRefusesWithoutAPurpose(t *testing.T) {
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(raw))
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"id":"sb1","state":"RESOLVING","purpose":"Run the pg specs for the canary fix"}`))
+	}))
+	defer srv.Close()
+	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true}
+	want := `sandbox_create needs purpose: say what you will do in the sandbox, in one short sentence, for example "Run the apiserver pg specs for the canary fix"`
+	for name, args := range map[string]map[string]interface{}{
+		"none":         {"memoryGiB": 8},
+		"empty":        {"purpose": ""},
+		"blank":        {"purpose": " \t\n "},
+		"not a string": {"purpose": 42},
+		"null":         {"purpose": nil},
+	} {
+		result := s.callTool("sandbox_create", args)
+		if result["isError"] != true || sandboxResultText(result) != want {
+			t.Errorf("%s: %#v", name, result)
+		}
+	}
+	long := s.callTool("sandbox_create", map[string]interface{}{"purpose": strings.Repeat("x", 201)})
+	if text := sandboxResultText(long); long["isError"] != true || text != "sandbox_create's purpose is one short sentence of at most 200 characters; this one has 201" {
+		t.Errorf("201 characters: %#v", long)
+	}
+	if len(bodies) != 0 {
+		t.Fatalf("a refused create reached the server: %v", bodies)
+	}
+	result := s.callTool("sandbox_create", map[string]interface{}{"purpose": "  Run the pg specs\n for the canary fix ", "memoryGiB": 8})
+	if result["isError"] == true {
+		t.Fatalf("with a purpose: %s", sandboxResultText(result))
+	}
+	if len(bodies) != 1 || strings.TrimSpace(bodies[0]) != `{"memoryGiB":8,"purpose":"Run the pg specs for the canary fix"}` {
+		t.Errorf("sent %v", bodies)
+	}
+	if !strings.Contains(sandboxResultText(result), `"purpose": "Run the pg specs for the canary fix"`) {
+		t.Errorf("the receipt does not show the purpose: %s", sandboxResultText(result))
+	}
+	// 200 characters, counted as characters and not bytes, is allowed.
+	if result := s.callTool("sandbox_create", map[string]interface{}{"purpose": strings.Repeat("é", 200)}); result["isError"] == true {
+		t.Errorf("200 characters: %s", sandboxResultText(result))
+	}
+}
+
+// sandbox_list shows each sandbox's purpose as the server answers it, null for one made before create asked.
+func TestSandboxListShowsThePurpose(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`[{"id":"sb1","state":"RUNNING","purpose":"Run the pg specs for the canary fix"},{"id":"sb0","state":"STOPPED","purpose":null}]`))
+	}))
+	defer srv.Close()
+	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true}
+	result := s.callTool("sandbox_list", map[string]interface{}{})
+	var data struct {
+		Sandboxes []struct {
+			ID      string  `json:"id"`
+			Purpose *string `json:"purpose"`
+		} `json:"sandboxes"`
+	}
+	raw, _ := json.Marshal(result["structuredContent"])
+	if err := json.Unmarshal(raw, &data); err != nil || len(data.Sandboxes) != 2 {
+		t.Fatalf("sandbox_list structured content: %s", raw)
+	}
+	if data.Sandboxes[0].Purpose == nil || *data.Sandboxes[0].Purpose != "Run the pg specs for the canary fix" || data.Sandboxes[1].Purpose != nil {
+		t.Errorf("purposes: %s", raw)
+	}
+	if text := sandboxResultText(result); !strings.Contains(text, `"purpose": "Run the pg specs for the canary fix"`) {
+		t.Errorf("the text an agent reads has no purpose: %s", text)
 	}
 }

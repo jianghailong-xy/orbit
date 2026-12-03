@@ -258,6 +258,8 @@ var catalogCLIExemptions = map[string]string{
 	"schedule_delete":                 "controls a schedule as the calling session: a terminal outside one is refused by the server",
 	"schedule_run_report":             "reports the scheduled run the calling session serves: a terminal is no such session",
 	"condition_get":                   "a condition's reads are served to sessions, like a scheduled task's; the person reads it in the app",
+	"model_tier_list":                 "reads the table as the calling session, for the daily new-model schedule; a person reads it in Admin → Model tiers",
+	"model_tier_add":                  "adds a row as the calling session, for the daily new-model schedule; a person adds one in Admin → Model tiers",
 	"open_item_resolve":               "closes an item as the project's coordinator session: a terminal outside one is refused by the server",
 	"open_item_hand_over":             "hands an item to the account owner as the project's coordinator session: a terminal outside one is refused by the server",
 	"project_ruling_record":           "records as the project's coordinator session, from one of its turns: a terminal outside one is refused by the server",
@@ -301,6 +303,8 @@ var catalogMCPOnlyMutations = map[string]bool{
 	"schedule_delete":                 true,
 	"schedule_run_report":             true,
 	"condition_get":                   false,
+	"model_tier_list":                 false,
+	"model_tier_add":                  true,
 	"session_turns":                   false,
 }
 
@@ -2866,7 +2870,7 @@ func buildOperationCatalog() []*operation {
 			"inputSchema": obj(map[string]interface{}{
 				"delaySeconds": map[string]interface{}{
 					"type": "number",
-					"description": "Once: seconds from now to wake up, clamped to [60, 3600]; required unless stop or recurring is true. " +
+					"description": "Once: seconds from now to wake up, clamped to [60, 86400]; required unless stop or recurring is true. " +
 						"On a loop: when the first tick is due, clamped to [60, 86400]; everySeconds when omitted.",
 				},
 				"reason": map[string]interface{}{
@@ -2900,6 +2904,8 @@ func buildOperationCatalog() []*operation {
 	add(gateAlways, scheduleToolDescriptors(obj)...)
 	// Conditions (condition_tools.go): read back; created only on a task or a schedule.
 	add(gateAlways, conditionToolDescriptor(obj))
+	// The daily new-model schedule's read of the model tier table and its one write (model_tier_tools.go).
+	add(gateAlways, modelTierToolDescriptors(obj)...)
 	{
 		sessionIDProp := map[string]interface{}{"type": "string", "description": "Target session id."}
 		sessionStatus := map[string]interface{}{"type": "string", "enum": []string{"PENDING", "RUNNING", "AWAITING_INPUT", "SUCCEEDED", "FAILED", "CANCELLED", "INTERRUPTED"}}
@@ -5374,6 +5380,15 @@ var catalogMetadata = map[string]operationMeta{
 	},
 
 	// ── agents, runners, providers ──
+	"model_tier_list": {
+		Object: objectProvider,
+		Intent: "Check which models have or inherit a model tier row (admin owners only).",
+	},
+	"model_tier_add": {
+		Object:          objectProvider,
+		Intent:          "Add a newly released model to the server's model tier table (admin owners only).",
+		SuccessEvidence: "The added row: its id, position, addedBy schedule and sourceUrl.",
+	},
 	"agent_list": {
 		Object: objectAgent,
 		Intent: "See the agents work can run under.",
@@ -5651,8 +5666,8 @@ var catalogMetadata = map[string]operationMeta{
 	"sandbox_create": {
 		Object:          objectSandbox,
 		Intent:          "Create an Orbit Cloud sandbox to run a check that needs root, another OS or a service such as Postgres.",
-		SuccessEvidence: "A receipt with the sandbox's id and state RESOLVING; the session is woken when it is RUNNING or FAILED.",
-		Returns:         "The sandbox (JSON): id, state, stopsAt, purgeAt, failure, seedFailure.",
+		SuccessEvidence: "A receipt with the sandbox's id, its purpose and state RESOLVING; the session is woken when it is RUNNING or FAILED.",
+		Returns:         "The sandbox (JSON): id, purpose, state, stopsAt, purgeAt, failure, seedFailure.",
 	},
 	"sandbox_wake": {
 		Object:          objectSandbox,
@@ -5663,8 +5678,8 @@ var catalogMetadata = map[string]operationMeta{
 	"sandbox_list": {
 		Object:          objectSandbox,
 		Intent:          "List the account's sandboxes, running and stopped.",
-		SuccessEvidence: "Each sandbox with its state, disk used, purge date and the session it runs for.",
-		Returns:         "The sandboxes (JSON): sandboxes[] of id, state, stopsAt, purgeAt, failure, seedFailure.",
+		SuccessEvidence: "Each sandbox with its purpose, state, disk used, purge date and the session it runs for.",
+		Returns:         "The sandboxes (JSON): sandboxes[] of id, purpose, state, stopsAt, purgeAt, failure, seedFailure.",
 	},
 	"sandbox_extend": {
 		Object:          objectSandbox,

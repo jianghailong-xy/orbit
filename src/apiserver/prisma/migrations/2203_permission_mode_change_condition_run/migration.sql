@@ -1,4 +1,4 @@
--- 2199 — a claim, a config change or a SubAgent's spawn that hands a condition run Default says so.
+-- 2203 — a claim, a config change or a SubAgent's spawn that hands a condition run Default says so.
 --
 -- A run its schedule's condition started is claimed in Default on Claude Code, whatever its level and whatever mode
 -- was asked for, so that its commands reach the approval door (docs/condition-triggers-design.md §7, owner

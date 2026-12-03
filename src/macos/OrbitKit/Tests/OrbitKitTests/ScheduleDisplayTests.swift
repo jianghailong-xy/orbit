@@ -170,16 +170,35 @@ final class ScheduleDisplayTests: XCTestCase {
         XCTAssertEqual(ScheduleDisplay.timeline(schedules: [s], now: Self.now, timezone: Self.tz).map(\.title), ["Today"])
     }
 
-    func testPastRunsOnlyWithShowPastRunsAndOnlyToday() {
+    func testTodaysEndedRunsAlwaysShowAndOnlyToday() {
         let s = schedule(title: "Codex stable check", nextDueAt: sh("2025-11-15T09:00"))
         let runs = [run(s, "CHANGED", sh("2025-11-14T10:00")), run(s, "NO_CHANGE", sh("2025-11-13T10:00"))]
-        XCTAssertEqual(ScheduleDisplay.timeline(schedules: [s], runs: runs, now: Self.now, timezone: Self.tz).map(\.title),
-                       ["Tomorrow"])
-        let shown = ScheduleDisplay.timeline(schedules: [s], runs: runs, showPastRuns: true, now: Self.now,
-                                             timezone: Self.tz)
+        let shown = ScheduleDisplay.timeline(schedules: [s], runs: runs, now: Self.now, timezone: Self.tz)
         XCTAssertEqual(names(shown), ["Today|Fri, Nov 14|Codex stable check", "Tomorrow|Sat, Nov 15|Codex stable check"])
         guard case .run(_, let r, _) = shown[0].items[0] else { return XCTFail("a run") }
         XCTAssertEqual(r.state, "CHANGED")
+    }
+
+    /// The shared "shows one run per schedule" cases (schedule.spec.ts).
+    func testOneRunPerScheduleItsMostRecentAndNoSkippedOrCancelledOne() {
+        let s = schedule(title: "Ceph guard")
+        func shown(_ rs: [ScheduleRunView]) -> [String] {
+            ScheduleDisplay.timeline(schedules: [s], runs: rs, now: Self.now, timezone: Self.tz).flatMap(\.items).compactMap {
+                if case .run(_, let r, _) = $0 { return r.state }
+                return nil
+            }
+        }
+        XCTAssertEqual(shown([run(s, "NO_CHANGE", sh("2025-11-14T08:00")), run(s, "RUNNING", sh("2025-11-14T10:00")),
+                              run(s, "SKIPPED", sh("2025-11-14T10:05")), run(s, "SKIPPED", sh("2025-11-14T10:06")),
+                              run(s, "QUEUED", sh("2025-11-14T10:07"))]), ["RUNNING"])
+        XCTAssertEqual(shown([run(s, "SKIPPED", sh("2025-11-14T10:05")), run(s, "QUEUED", sh("2025-11-14T10:07"))]), ["QUEUED"])
+        XCTAssertEqual(shown([run(s, "FAILED", sh("2025-11-14T08:00")), run(s, "CHANGED", sh("2025-11-14T09:00")),
+                              run(s, "SKIPPED", sh("2025-11-14T10:00")), run(s, "CANCELLED", sh("2025-11-14T11:00"))]),
+                       ["CHANGED"])
+        XCTAssertEqual(shown([run(s, "SKIPPED", sh("2025-11-14T10:00"))]), [])
+        XCTAssertEqual(shown([run(s, "MISSED", sh("2025-11-14T07:00")), run(s, "NO_CHANGE", sh("2025-11-14T08:00")),
+                              run(s, "MISSED", sh("2025-11-14T09:00")), run(s, "MISSED", sh("2025-11-14T10:00"))]),
+                       ["MISSED", "MISSED"])
     }
 
     func testADraftOnTheDayOfItsFirstRun() {
@@ -191,13 +210,42 @@ final class ScheduleDisplayTests: XCTestCase {
                        ["Monday|Nov 17|Weekday issue summary,Weekly cost report"])
     }
 
+    /// The shared `scheduleLastRunLine` cases (schedule.spec.ts), word for word.
+    func testAScheduleRowsLastRun() {
+        let s = schedule()
+        func line(_ r: ScheduleRunView?, phone: Bool = false) -> ScheduleDisplay.LastRunLine? {
+            let row = ScheduleView(id: s.id, title: s.title, rule: s.rule, timezone: Self.tz, workspaceId: "w1", lastRun: r)
+            return ScheduleDisplay.lastRunLine(row, now: Self.now, timezone: Self.tz, phone: phone)
+        }
+        func ran(_ state: String, _ at: String, summary: String? = nil, failureReason: String? = nil) -> ScheduleRunView {
+            ScheduleRunView(id: "r-\(at)", scheduleId: s.id, plannedAt: sh(at), state: state, summary: summary,
+                            failureReason: failureReason)
+        }
+        XCTAssertNil(line(nil))
+        XCTAssertNil(line(ran("NO_CHANGE", "2025-11-14T02:00")), "planned today: Today lists it (D6)")
+        XCTAssertEqual(line(ran("NO_CHANGE", "2025-11-13T09:00", summary: "All 6 runners on image 2026.12.01")),
+                       .init(tone: .new, when: "Last run yesterday 09:00", state: "Passed",
+                             detail: "All 6 runners on image 2026.12.01"))
+        XCTAssertEqual(line(ran("CHANGED", "2025-11-10T10:00", summary: "Bumped to 2.1.310"))?.text,
+                       "Last run Monday 10:00 · Changed · Bumped to 2.1.310")
+        let failed = line(ran("FAILED", "2025-11-13T02:00", summary: "The releases page returned 503.",
+                              failureReason: "REPORTED_FAILED"))
+        XCTAssertEqual(failed?.tone, .fail)
+        XCTAssertEqual(failed?.detail, "Reported a failure: The releases page returned 503")
+        XCTAssertEqual(line(ran("MISSED", "2025-11-01T06:00", failureReason: "RUNNER_UNAVAILABLE"))?.text,
+                       "Last run Nov 1 06:00 · Missed · Found no runner online")
+        XCTAssertEqual(line(ran("SKIPPED", "2025-11-13T09:00"))?.tone, .mute)
+        XCTAssertNil(line(ran("SKIPPED", "2025-11-13T09:00"))?.detail)
+        XCTAssertEqual(line(ran("NO_CHANGE", "2025-11-13T09:00"), phone: true)?.text, "Yesterday 09:00 · Passed")
+    }
+
     // MARK: circles
 
     func testEveryRunStateHasACircle() {
         let expected: [String: (ScheduleDisplay.Circle, ScheduleDisplay.Mark?, String?)] = [
             "QUEUED": (.open, .clock, nil), "RUNNING": (.running, nil, nil),
-            "AWAITING_APPROVAL": (.held, .alert, "Waiting for you"), "NO_CHANGE": (.done, .check, "No change"),
-            "CHANGED": (.done, .check, "Known"), "FAILED": (.failed, .alert, "Failed"),
+            "AWAITING_APPROVAL": (.held, .alert, "Waiting for you"), "NO_CHANGE": (.new, .check, "Passed"),
+            "CHANGED": (.new, .check, "Known"), "FAILED": (.failed, .alert, "Failed"),
             "SKIPPED": (.muted, .check, "Skipped"), "MISSED": (.muted, .check, "Missed"),
             "HELD": (.held, .alert, "Held"), "CANCELLED": (.muted, .check, "Cancelled"),
         ]
@@ -407,7 +455,7 @@ final class ScheduleDisplayTests: XCTestCase {
         XCTAssertEqual(ScheduleDisplay.runOfText(plannedAt: sh("2025-11-13T10:00"), timezone: Self.tz), "run of Nov 13")
         XCTAssertEqual(ScheduleDisplay.reportedText(state: "CHANGED", key: "codex@0.49.0", notified: true),
                        "Reported: Changed · codex@0.49.0 · you were notified")
-        XCTAssertEqual(ScheduleDisplay.reportedText(state: "NO_CHANGE", key: nil), "Reported: No change")
+        XCTAssertEqual(ScheduleDisplay.reportedText(state: "NO_CHANGE", key: nil), "Reported: Passed")
     }
 
     func testDeleteTitle() {

@@ -33,12 +33,12 @@ final class ScheduledModel {
     /// The list answered 404: a server before scheduled tasks. The drawer row stays away.
     private(set) var unsupported = false
 
-    /// The ⋯ menu's Show past runs.
-    var showPastRuns = false
     /// All workspaces, or one.
     var workspaceFilter: String?
     /// The schedule whose detail panel is up.
-    var inspectedID: String?
+    var inspectedID: String? { didSet { inspectedRunID = nil } }
+    /// The past run whose row was clicked to open that panel: the Mac tints its row, not the schedule's.
+    var inspectedRunID: String?
     /// The schedule whose title the Mac's detail panel is editing in place (Rename…, §8.4).
     var renamingID: String?
     /// The draft panel: the sentence typed and the session it opened.
@@ -103,7 +103,7 @@ final class ScheduledModel {
     }
 
     /// The runs the timeline places: the list's, or else each schedule's last run and the recent runs its detail read
-    /// brought (Show past runs lists today's). A row reads them too, to keep a Failed tag off while a run is under way.
+    /// brought (Today lists the ended ones planned today). A row reads them too, to keep a Failed tag off while a run is under way.
     var timelineRuns: [ScheduleRunView] {
         let shown = shownSchedules
         let ids = Set(shown.map(\.id))
@@ -123,7 +123,7 @@ final class ScheduledModel {
         let runs = timelineRuns
         let drafts = workspaceFilter == nil ? self.drafts : self.drafts.filter { $0.runsIn?.workspaceId == workspaceFilter }
         return ScheduleDisplay.timeline(schedules: shown, runs: runs, drafts: drafts, waitingTasks: shownWaitingTasks,
-                                        showPastRuns: showPastRuns, now: now, timezone: timezone)
+                                        now: now, timezone: timezone)
     }
 
     func schedule(_ id: String) -> ScheduleView? {

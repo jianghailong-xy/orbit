@@ -138,6 +138,20 @@ func codexAutoApproval(request codexApprovalRequest, params map[string]interface
 		codexAutoCommandNeedsApproval(command, autoContext.tempRoots) {
 		return false, false
 	}
+	// A command in a Windows shell is also read the way that shell reads it (codex_auto_powershell.go), its git paths
+	// included: there a backslash separates a path, where the POSIX reading above takes it for an escape and reads
+	// `git -C C:\other commit` as a directory inside the workspace.
+	if codexAutoWindowsCommandNeedsApproval(command) {
+		return false, false
+	}
+	if kind, body, _ := codexWindowsShellCommand(command); kind != windowsShellNone || codexCommandInPowerShellHere(command) {
+		if kind == windowsShellNone {
+			body = command
+		}
+		if codexAutoCommandTargetsOutsideRoots(strings.ReplaceAll(body, `\`, `\\`), cwd, autoContext.workspaceRoots) {
+			return false, false
+		}
+	}
 	return true, true
 }
 

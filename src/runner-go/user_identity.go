@@ -137,7 +137,8 @@ func saveUserLogin(login userLogin) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	// On Windows a scanner can still hold the file just written, which refuses the rename for a moment.
+	return retryWhileFileBusy(func() error { return os.Rename(tmp.Name(), path) })
 }
 
 // removeUserLogin deletes the saved login; there being none is not an error.

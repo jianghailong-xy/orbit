@@ -23,7 +23,10 @@ import type {
   WorkflowRunView,
 } from '@orbit/shared';
 import type {
+  AccountSandboxView,
   BackgroundJobStopResponse,
+  SandboxEventView,
+  SandboxUsageView,
   SandboxView,
   BackgroundJobTailResponse,
   BgShell,
@@ -517,8 +520,9 @@ export const getBackgroundJobTail = (id: string, jobId: string): Promise<Backgro
 export const stopBackgroundJob = (id: string, jobId: string): Promise<BackgroundJobStopResponse> =>
   api<BackgroundJobStopResponse>(`/sessions/${id}/background/jobs/${encodeURIComponent(jobId)}/stop`, { method: 'POST' });
 
-/** The account's sandboxes, running and stopped (docs/sandbox-design.md §9): 404 while sandboxes are off. */
-export const listSandboxes = (): Promise<SandboxView[]> => api<SandboxView[]>('/sandboxes');
+/** The sandboxes that run for a session, running and stopped (docs/sandbox-design.md §9): 404 while sandboxes are off. */
+export const listSandboxes = (sessionId: string): Promise<SandboxView[]> =>
+  api<SandboxView[]>(`/sandboxes?runsForSessionId=${encodeURIComponent(sessionId)}`);
 
 /** Stops a running sandbox: its storage is kept and it can be woken (§6). */
 export const stopSandbox = (id: string): Promise<SandboxView> =>
@@ -527,6 +531,16 @@ export const stopSandbox = (id: string): Promise<SandboxView> =>
 /** Deletes a sandbox and its storage at once (§6). */
 export const deleteSandbox = (id: string): Promise<SandboxView> =>
   api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+/** Every sandbox the account has had, newest first, a deleted one included (Settings → Sandboxes, §9). */
+export const listAccountSandboxes = (): Promise<AccountSandboxView[]> => api<AccountSandboxView[]>('/sandboxes/account');
+
+/** One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (§9). */
+export const sandboxHistory = (id: string): Promise<SandboxEventView[]> =>
+  api<SandboxEventView[]>(`/sandboxes/${encodeURIComponent(id)}/history`);
+
+/** The account's core-hours, per calendar month and per sandbox (§9). */
+export const sandboxUsage = (): Promise<SandboxUsageView> => api<SandboxUsageView>('/sandboxes/usage');
 
 /** The session's SubAgent runs, oldest first: what each `delegate` block shows beside its call. */
 export const getSessionSubagents = (id: string): Promise<SubagentRunView[]> =>
@@ -1843,12 +1857,14 @@ export type SharedRoot =
   | { kind: 'DRIVE_FILE'; include: ShareInclude; sharedAt: string; root: SharedDriveFile };
 
 /** A Drive file a link shares, pinned to the version shared: its bytes are at `sharedDriveFileUrl`.
- *  `preview` says the browser can show it as it is (a PDF or a picture). */
+ *  `preview` says the browser can show it as it is (a PDF or a picture); `video`, that it is a video the page plays.
+ *  A server from before videos played leaves `video` out. */
 export interface SharedDriveFile {
   name: string;
   sizeBytes: number;
   mimeType: string;
   preview: boolean;
+  video?: boolean;
 }
 
 /** Where a file link's bytes are served (with `Range`), no login needed. */

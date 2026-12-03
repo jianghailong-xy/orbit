@@ -446,6 +446,29 @@ describe('project entries in the session list', { timeout: 60_000 }, () => {
     expect(projectRow().querySelector('.session-project-progress-bar')).toBeNull();
   });
 
+  // The tasks the coordinator started outside its project, and its waiting on a watch, sit on the project's title
+  // line as on a session row (owner 2026-12-03, docs/mocks/project-row-created-tasks, option A).
+  it('draws the coordinator\'s eye and created-tasks ring on the project row, and nothing when it has neither', async () => {
+    rows = rows.map((s) => s.id === COORDINATOR.id ? {
+      ...s, phase: 'RUNNING', released: false, waitingOn: 'WAKE',
+      createdTasksActive: { running: 2, queued: 0, done: 0, failed: 0, total: 2 },
+    } : s);
+    await mount();
+    const title = projectRow().querySelector('.session-title-row')!;
+    const ring = title.querySelector('[data-icon="CREATED_TASKS"]');
+    expect(ring?.textContent).toBe('0/2');
+    expect(ring?.getAttribute('aria-label')).toBe('0 of 2 tasks done · 2 running');
+    expect(title.querySelector('[data-icon="WILL_RESUME"]')).not.toBeNull();
+    // Both before the time, where a session row draws them.
+    expect(title.lastElementChild?.classList.contains('session-time')).toBe(true);
+  });
+
+  it('draws no ring on a project row whose coordinator started nothing outside the project', async () => {
+    await mount();
+    expect(projectRow().querySelector('[data-icon="CREATED_TASKS"]')).toBeNull();
+    expect(projectRow().querySelector('[data-icon="WILL_RESUME"]')).toBeNull();
+  });
+
   it('opens the coordinator with the project sessions column when the project entry is clicked', async () => {
     await mount();
     await click(projectRow(), 'the project entry');
@@ -589,6 +612,38 @@ describe('project entry status and second line', { timeout: 60_000 }, () => {
     await mount();
     expect(preview()?.textContent).toBe('Resolving a merge conflict · 18m');
     expect(preview()?.classList.contains('tone-running')).toBe(true);
+  });
+
+  it('marks a coordinator that is down, retrying, or ended and paused, and no healthy one', async () => {
+    const released = { phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', endReason: null, retryAt: null };
+    const icons = () => [...projectRow().querySelectorAll('.session-title-row .session-row-icon')];
+    const cases = [
+      { coordinator: released, text: 'Coordinator failed', tone: 'tone-failed', icon: 'FAILED', label: 'Failed' },
+      { coordinator: { ...released, retryAt: '2026-10-04T09:30:00Z' }, text: 'Coordinator retrying', tone: null, icon: 'RETRYING', label: 'Retrying' },
+      { coordinator: { ...released, lastTurnOutcome: 'SUCCEEDED', endReason: 'completed' }, text: 'Coordinator ended', tone: 'tone-warning', icon: null, label: null,
+        pause: { startedAt: '2026-10-01T09:00:00Z', pausedAt: '2026-10-04T08:00:00Z', pausedReason: 'COORDINATOR_ENDED' } },
+    ];
+    for (const each of cases) {
+      rows = [LOOSE, { ...COORDINATOR, ...each.coordinator }, TASK];
+      projects = [project(each.pause)];
+      await mount();
+      expect(preview()?.textContent).toBe(each.text);
+      expect(preview()?.className).toBe(each.tone ? `session-preview ${each.tone}` : 'session-preview');
+      expect(preview()?.querySelector('.session-project-pause-glyph') !== null).toBe(each.pause !== undefined);
+      expect(icons().map((icon) => [icon.getAttribute('data-icon'), icon.getAttribute('aria-label')]))
+        .toEqual(each.icon ? [[each.icon, each.label]] : []);
+      // Before the time, as on an ordinary session row.
+      if (each.icon) expect(icons()[0].nextElementSibling?.className).toBe('session-time');
+      await act(async () => root!.unmount());
+      root = null;
+      client!.clear();
+      container!.remove();
+    }
+    rows = [LOOSE, COORDINATOR, TASK];
+    projects = [project()];
+    await mount();
+    expect(icons()).toEqual([]);
+    expect(preview()?.textContent).not.toContain('Coordinator');
   });
 
   it('uses the coordinator’s ordinary running line and the session’s blue spinner', async () => {

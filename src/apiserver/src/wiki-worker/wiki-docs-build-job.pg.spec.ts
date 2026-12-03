@@ -333,8 +333,9 @@ function readOne(tree: Tree, item: { path: string; maxChars?: number }): Record<
  * The space's runner: claims what its heartbeat would be handed and answers each operation from the tree — a
  * snapshot as the index of its paths and sizes (or skipped, when the space holds that commit), a read as the text.
  * While `hold.reads` is set, a read it claimed is not answered — a runner whose fetch hangs — until the hold is lifted.
+ * A read `hold.moved` names is failed folder_moved, as a runner fails one at a folder tree it is no longer at.
  */
-function playRunner(h: Harness, runnerId: string, tree: () => Tree, hold: { reads: boolean } = { reads: false }): { ops: Array<{ kind: string; input: Record<string, unknown> }>; stop: () => Promise<void> } {
+function playRunner(h: Harness, runnerId: string, tree: () => Tree, hold: { reads: boolean; moved?: (sha: string) => boolean } = { reads: false }): { ops: Array<{ kind: string; input: Record<string, unknown> }>; stop: () => Promise<void> } {
   const ops = new WikiRepoOps(h.prisma as unknown as PrismaService);
   const seen: Array<{ kind: string; input: Record<string, unknown> }> = [];
   const held: WikiRepoOpClaim[] = [];
@@ -346,6 +347,13 @@ function playRunner(h: Harness, runnerId: string, tree: () => Tree, hold: { read
       for (const op of [...held.splice(0), ...claimed]) {
         if (op.kind === 'read' && hold.reads) {
           held.push(op);
+          continue;
+        }
+        if (op.kind === 'read' && hold.moved?.(String(op.input.sha))) {
+          await ops.applyWikiRepoOpResult({
+            id: op.id, runnerId,
+            body: { claimGeneration: op.claimGeneration, leaseOwner: op.leaseOwner, state: 'failed', reason: 'folder_moved', error: 'the folder changed since its snapshot' },
+          });
           continue;
         }
         const at = tree();
@@ -712,6 +720,34 @@ test('the confirmation makes a docs_build job and no task; the worker builds eve
 });
 
 // ── references a draft was stored with, not found ──────────────────────────────────────────────────
+
+test('a folder that moved under the build: no read is asked again at the tree it left, and the next attempt builds at a new snapshot', { skip, timeout: 180_000 }, async () => {
+  const h = await boot();
+  await modelUp(h);
+  const s = await scene(h, 'folder moved');
+  const v1 = await draft(h, s, planFor(s));
+  await confirm(h, s, v1);
+  const [first] = await builds(h, s.spaceId);
+  const OLD = createHash('sha1').update(`old-${randomUUID()}`).digest('hex');
+  const NEW = createHash('sha1').update(`new-${randomUUID()}`).digest('hex');
+  let at = OLD;
+  const runner = playRunner(h, s.runner.id, () => tree(at), {
+    reads: false,
+    moved: (sha) => {
+      if (sha !== OLD) return false;
+      at = NEW;
+      return true;
+    },
+  });
+  const ended = await runToEnd(h, worker(h), first.job_id!);
+  assert.equal(ended.state, 'succeeded', JSON.stringify(ended));
+  assert.equal((ended.report as Record<string, unknown>).repoSha, NEW, 'built at the new snapshot');
+  const attempts = (await h.sql.query<{ attempts: number }>('SELECT "attempts" FROM "wiki_job" WHERE "id" = $1', [first.job_id])).rows[0].attempts;
+  assert.equal(attempts, 1, 'one attempt went back to the queue: the one at the tree the folder left');
+  const atOld = runner.ops.filter((op) => op.kind === 'read' && op.input.sha === OLD)
+    .flatMap((op) => (op.input.items as Array<{ path: string }>).map((item) => item.path));
+  assert.equal(new Set(atOld).size, atOld.length, `a file was asked for again at the tree the folder left: ${atOld.join(', ')}`);
+});
 
 test('a draft stored with what the repository does not have is confirmed and built: the build goes on without it, and says which', { skip, timeout: 180_000 }, async () => {
   const h = await boot();

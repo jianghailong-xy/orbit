@@ -25,7 +25,6 @@ public enum ScheduleCopy {
     public enum Page {
         public static let title = "Scheduled"
         public static let allWorkspaces = "All workspaces"
-        public static let showPastRuns = "Show past runs"
     }
     public static let groups: [String: String] = [
         "TODAY": "Today",
@@ -68,6 +67,8 @@ public enum ScheduleCopy {
         public static let tomorrow = "Tomorrow"
         public static let todayLower = "today"
         public static let tomorrowLower = "tomorrow"
+        public static let yesterday = "Yesterday"
+        public static let yesterdayLower = "yesterday"
         public static let at = "{day} {time}"
     }
     public enum Rules {
@@ -133,6 +134,8 @@ public enum ScheduleCopy {
         public static let notNotified = "not notified"
         public static let runningShort = "running {minutes} min"
         public static let draftShort = "draft"
+        /// A schedule row's last-run line (`ScheduleDisplay.lastRunLine`).
+        public static let lastRun = "Last run {when}"
     }
     public enum Tags {
         public static let failedInARow = "Failed {count} in a row"
@@ -145,7 +148,7 @@ public enum ScheduleCopy {
         "QUEUED": "Queued",
         "RUNNING": "Running",
         "AWAITING_APPROVAL": "Waiting for you",
-        "NO_CHANGE": "No change",
+        "NO_CHANGE": "Passed",
         "CHANGED": "Changed",
         "FAILED": "Failed",
         "SKIPPED": "Skipped",
@@ -221,6 +224,33 @@ public enum ScheduleCopy {
         public static let session = "session"
         public static let late = "late"
         public static let draftMeta = "Draft · set up by the agent in {workspace} from what you typed"
+        public static let openRun = "Open run ›"
+    }
+    public enum RunPane {
+        public static let schedule = "Schedule ›"
+        public static let openSession = "Open ↗"
+        public static let took = "ran {minutes} min"
+        public static let placeholder = "Ask about this run…"
+        public static let sessionGone = "This run’s session was deleted."
+        public static let ended = "This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page."
+    }
+    public enum NotStarted {
+        public static let state = "Not started"
+        public static let waiting = "Waiting"
+        public static let next = "Not started · next run {when}, in {left}"
+        public static let noNext = "Not started · no next run"
+        public static let waitingFor = "Not started · waiting for {condition}"
+        public static let paused = "Paused · no run until you resume it"
+        public static let held = "Held · {clause}"
+        public static let skipped = "{state} {when}"
+        public static let notes = "Notes"
+        public static let last = "Last"
+        public static let reading = "now {value}"
+        public static let checked = "checked {age}"
+        public static let leftMinutes = "{minutes} min"
+        public static let leftHours = "{hours} h {minutes} min"
+        public static let leftWholeHours = "{hours} h"
+        public static let leftDays = "{days} days"
     }
     public enum Actions {
         public static let runNow = "Run now"
@@ -395,7 +425,6 @@ public enum ScheduleCopy {
         "nav.scheduled": ScheduleCopy.Nav.scheduled,
         "page.title": ScheduleCopy.Page.title,
         "page.allWorkspaces": ScheduleCopy.Page.allWorkspaces,
-        "page.showPastRuns": ScheduleCopy.Page.showPastRuns,
         "groups.TODAY": ScheduleCopy.groups["TODAY"]!,
         "groups.TOMORROW": ScheduleCopy.groups["TOMORROW"]!,
         "groups.LATER": ScheduleCopy.groups["LATER"]!,
@@ -439,6 +468,8 @@ public enum ScheduleCopy {
         "dates.tomorrow": ScheduleCopy.Dates.tomorrow,
         "dates.todayLower": ScheduleCopy.Dates.todayLower,
         "dates.tomorrowLower": ScheduleCopy.Dates.tomorrowLower,
+        "dates.yesterday": ScheduleCopy.Dates.yesterday,
+        "dates.yesterdayLower": ScheduleCopy.Dates.yesterdayLower,
         "dates.at": ScheduleCopy.Dates.at,
         "rules.short.daily": ScheduleCopy.Rules.shortDaily,
         "rules.short.weekday": ScheduleCopy.Rules.shortWeekday,
@@ -481,6 +512,7 @@ public enum ScheduleCopy {
         "row.notNotified": ScheduleCopy.Row.notNotified,
         "row.runningShort": ScheduleCopy.Row.runningShort,
         "row.draftShort": ScheduleCopy.Row.draftShort,
+        "row.lastRun": ScheduleCopy.Row.lastRun,
         "tags.failedInARow": ScheduleCopy.Tags.failedInARow,
         "tags.held": ScheduleCopy.Tags.held,
         "tags.failed": ScheduleCopy.Tags.failed,
@@ -557,6 +589,29 @@ public enum ScheduleCopy {
         "inspector.session": ScheduleCopy.Inspector.session,
         "inspector.late": ScheduleCopy.Inspector.late,
         "inspector.draftMeta": ScheduleCopy.Inspector.draftMeta,
+        "inspector.openRun": ScheduleCopy.Inspector.openRun,
+        "runPane.schedule": ScheduleCopy.RunPane.schedule,
+        "runPane.openSession": ScheduleCopy.RunPane.openSession,
+        "runPane.took": ScheduleCopy.RunPane.took,
+        "runPane.placeholder": ScheduleCopy.RunPane.placeholder,
+        "runPane.sessionGone": ScheduleCopy.RunPane.sessionGone,
+        "runPane.ended": ScheduleCopy.RunPane.ended,
+        "notStarted.state": ScheduleCopy.NotStarted.state,
+        "notStarted.waiting": ScheduleCopy.NotStarted.waiting,
+        "notStarted.next": ScheduleCopy.NotStarted.next,
+        "notStarted.noNext": ScheduleCopy.NotStarted.noNext,
+        "notStarted.waitingFor": ScheduleCopy.NotStarted.waitingFor,
+        "notStarted.paused": ScheduleCopy.NotStarted.paused,
+        "notStarted.held": ScheduleCopy.NotStarted.held,
+        "notStarted.skipped": ScheduleCopy.NotStarted.skipped,
+        "notStarted.notes": ScheduleCopy.NotStarted.notes,
+        "notStarted.last": ScheduleCopy.NotStarted.last,
+        "notStarted.reading": ScheduleCopy.NotStarted.reading,
+        "notStarted.checked": ScheduleCopy.NotStarted.checked,
+        "notStarted.left.minutes": ScheduleCopy.NotStarted.leftMinutes,
+        "notStarted.left.hours": ScheduleCopy.NotStarted.leftHours,
+        "notStarted.left.wholeHours": ScheduleCopy.NotStarted.leftWholeHours,
+        "notStarted.left.days": ScheduleCopy.NotStarted.leftDays,
         "actions.runNow": ScheduleCopy.Actions.runNow,
         "actions.pause": ScheduleCopy.Actions.pause,
         "actions.resume": ScheduleCopy.Actions.resume,

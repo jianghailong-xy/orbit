@@ -154,8 +154,14 @@ span.files-title-parent {
 .files-tree-row.active .files-folder-icon {
   color: inherit;
 }
-.files-tree-row.drop-over {
+.files-tree-row.drop-over,
+.files-row.drop-over {
   outline: 1.5px dashed var(--brand);
+}
+/* A row being dragged stays in place, dimmed, while its compact card follows the pointer (as a session's does). */
+.files-tree-row.dragging,
+.files-row.dragging {
+  opacity: 0.5;
 }
 .files-picker-row.disabled {
   color: var(--text-4);

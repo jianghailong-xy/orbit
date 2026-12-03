@@ -19,7 +19,6 @@ object ScheduleCopy {
     object Page {
         const val title = "Scheduled"
         const val allWorkspaces = "All workspaces"
-        const val showPastRuns = "Show past runs"
     }
     val groups: Map<String, String> = mapOf(
         "TODAY" to "Today",
@@ -62,6 +61,8 @@ object ScheduleCopy {
         const val tomorrow = "Tomorrow"
         const val todayLower = "today"
         const val tomorrowLower = "tomorrow"
+        const val yesterday = "Yesterday"
+        const val yesterdayLower = "yesterday"
         const val at = "{day} {time}"
     }
     object Rules {
@@ -98,6 +99,8 @@ object ScheduleCopy {
         const val notNotified = "not notified"
         const val runningShort = "running {minutes} min"
         const val draftShort = "draft"
+        /** A schedule row's last-run line ([ScheduleDisplay.lastRunLine]). */
+        const val lastRun = "Last run {when}"
     }
     object Tags {
         const val failedInARow = "Failed {count} in a row"
@@ -110,7 +113,7 @@ object ScheduleCopy {
         "QUEUED" to "Queued",
         "RUNNING" to "Running",
         "AWAITING_APPROVAL" to "Waiting for you",
-        "NO_CHANGE" to "No change",
+        "NO_CHANGE" to "Passed",
         "CHANGED" to "Changed",
         "FAILED" to "Failed",
         "SKIPPED" to "Skipped",
@@ -186,6 +189,33 @@ object ScheduleCopy {
         const val session = "session"
         const val late = "late"
         const val draftMeta = "Draft · set up by the agent in {workspace} from what you typed"
+        const val openRun = "Open run ›"
+    }
+    object RunPane {
+        const val schedule = "Schedule ›"
+        const val openSession = "Open ↗"
+        const val took = "ran {minutes} min"
+        const val placeholder = "Ask about this run…"
+        const val sessionGone = "This run’s session was deleted."
+        const val ended = "This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page."
+    }
+    object NotStarted {
+        const val state = "Not started"
+        const val waiting = "Waiting"
+        const val next = "Not started · next run {when}, in {left}"
+        const val noNext = "Not started · no next run"
+        const val waitingFor = "Not started · waiting for {condition}"
+        const val paused = "Paused · no run until you resume it"
+        const val held = "Held · {clause}"
+        const val skipped = "{state} {when}"
+        const val notes = "Notes"
+        const val last = "Last"
+        const val reading = "now {value}"
+        const val checked = "checked {age}"
+        const val leftMinutes = "{minutes} min"
+        const val leftHours = "{hours} h {minutes} min"
+        const val leftWholeHours = "{hours} h"
+        const val leftDays = "{days} days"
     }
     object Actions {
         const val runNow = "Run now"
@@ -388,7 +418,6 @@ object ScheduleCopy {
         "nav.scheduled" to Nav.scheduled,
         "page.title" to Page.title,
         "page.allWorkspaces" to Page.allWorkspaces,
-        "page.showPastRuns" to Page.showPastRuns,
         "groups.TODAY" to groups.getValue("TODAY"),
         "groups.TOMORROW" to groups.getValue("TOMORROW"),
         "groups.LATER" to groups.getValue("LATER"),
@@ -432,6 +461,8 @@ object ScheduleCopy {
         "dates.tomorrow" to Dates.tomorrow,
         "dates.todayLower" to Dates.todayLower,
         "dates.tomorrowLower" to Dates.tomorrowLower,
+        "dates.yesterday" to Dates.yesterday,
+        "dates.yesterdayLower" to Dates.yesterdayLower,
         "dates.at" to Dates.at,
         "rules.short.daily" to Rules.shortDaily,
         "rules.short.weekday" to Rules.shortWeekday,
@@ -466,6 +497,7 @@ object ScheduleCopy {
         "row.notNotified" to Row.notNotified,
         "row.runningShort" to Row.runningShort,
         "row.draftShort" to Row.draftShort,
+        "row.lastRun" to Row.lastRun,
         "tags.failedInARow" to Tags.failedInARow,
         "tags.held" to Tags.held,
         "tags.failed" to Tags.failed,
@@ -547,6 +579,29 @@ object ScheduleCopy {
         "inspector.session" to Inspector.session,
         "inspector.late" to Inspector.late,
         "inspector.draftMeta" to Inspector.draftMeta,
+        "inspector.openRun" to Inspector.openRun,
+        "runPane.schedule" to RunPane.schedule,
+        "runPane.openSession" to RunPane.openSession,
+        "runPane.took" to RunPane.took,
+        "runPane.placeholder" to RunPane.placeholder,
+        "runPane.sessionGone" to RunPane.sessionGone,
+        "runPane.ended" to RunPane.ended,
+        "notStarted.state" to NotStarted.state,
+        "notStarted.waiting" to NotStarted.waiting,
+        "notStarted.next" to NotStarted.next,
+        "notStarted.noNext" to NotStarted.noNext,
+        "notStarted.waitingFor" to NotStarted.waitingFor,
+        "notStarted.paused" to NotStarted.paused,
+        "notStarted.held" to NotStarted.held,
+        "notStarted.skipped" to NotStarted.skipped,
+        "notStarted.notes" to NotStarted.notes,
+        "notStarted.last" to NotStarted.last,
+        "notStarted.reading" to NotStarted.reading,
+        "notStarted.checked" to NotStarted.checked,
+        "notStarted.left.minutes" to NotStarted.leftMinutes,
+        "notStarted.left.hours" to NotStarted.leftHours,
+        "notStarted.left.wholeHours" to NotStarted.leftWholeHours,
+        "notStarted.left.days" to NotStarted.leftDays,
         "actions.runNow" to Actions.runNow,
         "actions.pause" to Actions.pause,
         "actions.resume" to Actions.resume,

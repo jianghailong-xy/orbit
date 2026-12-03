@@ -88,7 +88,10 @@ function claudeCheckOnly(level: AccessLevel | null | undefined, provider: string
  *     schedule the run serves and to its envelope (§8.3), and read the condition a WHEN rule's run was started by
  *     (`condition_get`, docs/condition-triggers-design.md §8);
  *   * `notify`, a line in front of the owner;
- *   * reads: tasks, sessions (their turns included), projects, the wiki and Documents;
+ *   * `model_tier_add`, the one write that is not the run's own: the daily new-model check edits no code, and what it
+ *     finds is a row (docs/model-tier-table-design.md §7.1). The server refuses it for an owner who is not an admin;
+ *   * reads: tasks, sessions (their turns included), projects, the wiki, Documents and the model tier table
+ *     (`model_tier_list`, admin owners only);
  *   * the guide, which reads the operation catalogue and asks the server nothing.
  *
  * Absent on purpose: `bg_run` (a shell outside Claude's check), `session_merge`, `task_start`, `task_update`,
@@ -103,6 +106,8 @@ export const CHECK_ONLY_CLAUDE_ALLOWED_TOOLS: readonly string[] = [
   'mcp__orbit__schedule_update',
   'mcp__orbit__schedule_end',
   'mcp__orbit__notify',
+  'mcp__orbit__model_tier_list',
+  'mcp__orbit__model_tier_add',
   'mcp__orbit__task_get',
   'mcp__orbit__task_list',
   'mcp__orbit__session_get',

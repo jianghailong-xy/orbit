@@ -282,7 +282,7 @@ export const PERMISSION_MODE_CORRECTION_FAILED_EVENT_SUBTYPE = 'permission_mode_
  *  - ROOT_RUNNER: Bypass on a runner that runs as root, where Claude Code exits before it says anything; Auto instead;
  *  - SCHEDULED_RUN: a scheduled run on Claude Code, which runs in Auto whatever its level;
  *  - CONDITION_RUN: a run its schedule's condition started, on Claude Code, which runs in Default whatever its level
- *    and whatever mode was asked for (migration 2199, docs/condition-triggers-design.md §7).
+ *    and whatever mode was asked for (migration 2203, docs/condition-triggers-design.md §7).
  */
 export const CLAIM_PERMISSION_MODE_SUBSTITUTION_REASONS = ['ROOT_RUNNER', 'SCHEDULED_RUN', 'CONDITION_RUN'] as const;
 export type ClaimPermissionModeSubstitutionReason = (typeof CLAIM_PERMISSION_MODE_SUBSTITUTION_REASONS)[number];
@@ -2917,6 +2917,10 @@ export interface RunnerEngineUpdate {
    *  pass for being busy, or exits 0 while writing to a copy nothing execs. */
   behindSince?: string;
   message?: string;
+  /** The last update left this engine unable to start, and the runner could not reinstall it or put
+   *  the previous version back (src/runner-go/engine_repair.go). Every session on it fails until it
+   *  is reinstalled; the runner stops sending it once the engine starts again. */
+  broken?: boolean;
 }
 
 /**
@@ -3180,8 +3184,11 @@ export interface SubagentDecision {
   model: string | null;
   effort: string | null;
   reasons: string[];
-  /** Candidates that were dropped, each with why. A null model: the whole provider or engine went. */
-  candidates: Array<{ provider: string; engine: string | null; model: string | null; effort: string | null; reason: string }>;
+  /** Candidates that were dropped, each with why. A null model: the whole provider or engine went. `below`: its own
+   *  tier, on one dropped only for being more than one tier below the asked tier (§4.2). */
+  candidates: Array<{
+    provider: string; engine: string | null; model: string | null; effort: string | null; reason: string; below?: SubagentSize;
+  }>;
   policyVersion: string;
   /** The rest of the tier's pool after the pick, ranked: where a run whose account hit its limit moves next
    *  (§4.3). Absent on older rows; empty when the model was named rather than routed. */
@@ -3527,15 +3534,20 @@ export interface ProviderModelTier {
   model: string;
   /** The tiers this model fills, lowest first, at whatever effort each takes. Empty: ranked after tiered models. */
   levels: SubagentSize[];
-  /** `catalogue`: the preset, the built-in tier table or the model's family. `owner`: set on this page. Null: nobody has. */
+  /** `catalogue`: the preset or the model tier table. `owner`: set on this page. Null: nobody has. */
   source: 'catalogue' | 'owner' | null;
   /** The owner may set or clear it: a model of a key's own list that the catalogue gives no tier
    *  (PATCH /providers/mine/:providerId/model-tier), or any model of a built-in engine's catalogue
    *  (PATCH /providers/builtin/:slug/model-tier, which overrides the catalogue's tier). */
   editable: boolean;
-  /** Set on a built-in engine's untiered model whose family's newest model, this one, is tiered on that engine:
-   *  routing deliberately uses the newest, so the client reads "Older · uses <model>", not "Not set". Display only. */
-  supersededBy?: string;
+  /** The model tier table row whose tiers this model takes as a later version (matchCatalogue), by name: its tiers
+   *  are unmeasured, so the client reads "<tiers> · Inherits <row> · Unmeasured". Absent on every other model, and on
+   *  one the owner tiers. Display only. */
+  inheritedFrom?: string;
+  /** What performance did to this model's tiers (docs/model-tier-adaptive-design.md §7.6): the tiers it added, or,
+   *  when it added none, the ones it took away; lowest first. Absent when performance changed nothing here, on a tier
+   *  the owner set, and from an older server. Display only. */
+  learned?: ProviderModelTierLearned[];
   /** USD per million output tokens, when known (models.dev); null for a subscription or an unpriced key. */
   outputPricePerMTok: number | null;
   /** How well this model completed work, for display only: routing never reads it (docs/subagent-design.md §7.1).
@@ -3544,6 +3556,15 @@ export interface ProviderModelTier {
   /** Which model this is on any provider or engine (apiserver model-identity.ts): rows with one `key` are one
    *  model, `name` its vendor name (null when none is known). Display only. */
   identity?: { key: string; name: string | null };
+}
+
+/** One tier of a model that performance set, which the owner's view marks: "L · learned from 32 runs". */
+export interface ProviderModelTierLearned {
+  tier: SubagentSize;
+  /** The model no longer serves it: "XL removed · learned from 16 runs". Absent on a tier it now serves. */
+  removed?: boolean;
+  /** The first runs the change rests on. */
+  runs: number;
 }
 
 /** How far back the Model tiers quality reads, in days. */
@@ -3581,8 +3602,9 @@ export interface ModelSubagentQuality {
 
 /**
  * Tasks whose first run was on this model in the last MODEL_QUALITY_WINDOW_DAYS days and that are done, and how
- * many of them passed first time: one run, never failed, sent back or failed by a verifier. A run that failed on a
- * usage limit or a model at capacity is not counted at all. The rate is null below MODEL_QUALITY_MIN_TASKS.
+ * many of them passed first time: one run, never failed, sent back or failed by a verifier. A run that failed for a
+ * reason outside the model (a usage limit, a model at capacity, the account, the connection) is not counted at all.
+ * The rate is null below MODEL_QUALITY_MIN_TASKS.
  */
 export interface ModelTaskQuality {
   firstPassRate: number | null;
@@ -3630,6 +3652,201 @@ export interface ProviderTierRow {
 
 export interface SubagentTiersResponse {
   providers: ProviderTierRow[];
+}
+
+/** One row of the server's model tier table, as `/admin/model-tiers` answers it
+ *  (docs/model-tier-table-design.md §7.1). */
+export interface ModelTierTableRow {
+  id: string;
+  /** The table's one order: within a size the lower position is chosen first. */
+  position: number;
+  name: string;
+  /** The model's spellings as written. */
+  ids: string[];
+  /** Size → effort, for the sizes the model serves. */
+  tiers: Partial<Record<SubagentSize, string>>;
+  /** The day (`YYYY-MM-DD`) it was measured against the size benchmarks; null when it never was. */
+  measuredOn: string | null;
+  addedBy: 'initial' | 'admin' | 'schedule';
+  addedById: string | null;
+  sourceUrl: string | null;
+  updatedAt: string;
+  /** The lock: the daily job neither tries nor moves this row (docs/model-tier-adaptive-design.md §7.4). */
+  autoLocked: boolean;
+  /** The event that locked it; null when it is not locked. */
+  lock: ModelTierEvent | null;
+  /** The tiers a person last set, while an automatic change is in effect; null when none is. */
+  baseTiers: Partial<Record<SubagentSize, string>> | null;
+  /** `performance` while an automatic change is in effect: `adjustment` is that change. */
+  adjustedBy: 'performance' | null;
+  /** The newest applied change that has not been undone; null when there is none. */
+  adjustment: ModelTierEvent | null;
+  /** Whether Undo reverses `adjustment` now: the row's tiers are still the ones that change left. */
+  canUndo: boolean;
+  /** Since when the row is benched (routing gives it no run; it can still be chosen by name); null when it is not. */
+  benchedAt: string | null;
+  /** Only first runs after this count for the row; null when all in the window do. */
+  evidenceSince: string | null;
+  /** The open tier trial, if any. */
+  trial: { tier: SubagentSize; startedAt: string } | null;
+  /** Per tier of the row, what the daily job last found; null until its first evaluation. While a trial is open, the
+   *  entry at the tier being tried, which the row does not hold, counts the trial's runs. */
+  standing: Partial<Record<SubagentSize, ModelTierCellStanding>> | null;
+}
+
+/** What the daily job last found of one tier of a row (docs/model-tier-adaptive-design.md §6.7, §7.2). */
+export interface ModelTierCellStanding {
+  /** Fewer own-tier first runs than the minimum (`below`), in its tier's share (`share`), or shown worse than the
+   *  other models of the tier (`worse`). */
+  state: 'below' | 'share' | 'worse';
+  /** Since when it is in that state. */
+  since: string;
+  /** Its place in its tier's exploration queue, 1 first; null when it is not in it. */
+  queue: number | null;
+  /** The part of the queue it stands in, counted with its open runs: owed runs (`below`), or keeping a share (§6.8).
+   *  Absent on a cell with no place. */
+  part?: 'below' | 'share';
+  /** First runs that passed and first runs counted, as they were. */
+  passes: number;
+  samples: number;
+  /** The same two weighted by age: what the rules read. */
+  effectivePasses: number;
+  effectiveSamples: number;
+  /** Runs that have started and have no outcome yet. */
+  open: number;
+  /** The other models' first runs at the tier, as they were, that the cell was compared with; absent without a bar. */
+  bar?: { passes: number; samples: number };
+  /** The cell headed its tier's queue for 14 days and got no run while cells behind it did (§6.8). */
+  unreached?: boolean;
+}
+
+/** What a history entry records: the daily job's decisions, and a person's undo, lock, unlock and put back. */
+export type ModelTierEventKind =
+  | 'PROMOTE' | 'DEMOTE' | 'BENCH' | 'TRIAL_OPENED' | 'TRIAL_FAILED' | 'TRIAL_NOT_PROVEN' | 'SKIPPED_ENGINES_DISAGREE'
+  | 'SHOWN_WORSE' | 'UNDO' | 'LOCK' | 'UNLOCK' | 'PUT_BACK';
+
+/** One entry of a row's history (`model_tier_event`, docs/model-tier-adaptive-design.md §7.2). */
+export interface ModelTierEvent {
+  id: string;
+  /** The row it is about, which it may outlive. */
+  tierRowId: string;
+  /** The row's name when the entry was written. */
+  rowName: string;
+  kind: ModelTierEventKind;
+  /** The tier added, removed, tried or shown worse; null for a lock or an unlock. */
+  tier: SubagentSize | null;
+  /** The row's tiers on each side of it. */
+  tiersBefore: Partial<Record<SubagentSize, string>>;
+  tiersAfter: Partial<Record<SubagentSize, string>>;
+  /** The numbers it rests on (ModelTierEventEvidence); null when it has none. */
+  evidence: Record<string, unknown> | null;
+  /** Null: the daily job. */
+  actorId: string | null;
+  /** The admin's name; null for the job, and for an account that no longer exists. */
+  actorName: string | null;
+  undoneAt: string | null;
+  undoneById: string | null;
+  createdAt: string;
+}
+
+/** One side of a comparison as a decision weighed it (docs/model-tier-adaptive-design.md §4). */
+export interface ModelTierEvidenceArm {
+  rate: number;
+  /** The effective size. */
+  size: number;
+  passWeight: number;
+  weight: number;
+}
+
+/**
+ * The numbers a history entry rests on (§7.2): counts only, never a task or an owner. Each field is optional, since
+ * each kind of entry has its own, and a reader shows what is there.
+ */
+export interface ModelTierEventEvidence {
+  /** First runs counted and passed, as they were: the row's and the bar's. */
+  rowRuns?: number;
+  rowPasses?: number;
+  barRuns?: number;
+  barPasses?: number;
+  /** The same two sides as the rules read them. */
+  row?: ModelTierEvidenceArm;
+  bar?: ModelTierEvidenceArm;
+  /** Row minus bar and its bounds, as fractions, at the one-sided `level`, against `margin`. */
+  difference?: number;
+  lower?: number;
+  upper?: number;
+  level?: number;
+  margin?: number;
+  /** The days the samples come from, and whether older ones weighed less. */
+  window?: { from: string; to: string; decayed: boolean };
+  /** How many owners' tasks are counted. */
+  owners?: number;
+  /** Strata as the evidence module names them (`evidence/hint`). */
+  strataUsed?: string[];
+  strataLeftOut?: string[];
+  split?: Array<{ provider: string; engine: string; model: string; runs: number; passes: number }>;
+  ruleVersion?: number;
+  /** SKIPPED_ENGINES_DISAGREE: the row's results by engine. */
+  engines?: Array<{ engine: string; runs: number; passes: number }>;
+  /** SHOWN_WORSE: the row's higher tiers, with too few runs of their own, where it ranks last too (§6.10). */
+  presumedTiers?: SubagentSize[];
+  /** A person's action that ended an open tier trial. */
+  endedTrial?: { tier: SubagentSize; startedAt: string };
+}
+
+/** The adaptive tiers' switches and what the daily job last counted (docs/model-tier-adaptive-design.md §7.1). */
+export interface ModelTierAdaptiveState {
+  /** Adaptive tiers, the main switch. Off: nothing is judged or drawn, and routing uses the table as it stands. */
+  enabled: boolean;
+  /** Tier trials: off stops that draw and nothing else. */
+  tierTrials: boolean;
+  /** Own-tier exploration: off stops that draw and nothing else. */
+  exploration: boolean;
+  /** When the daily job last evaluated; null when it never has. */
+  lastEvaluatedAt: string | null;
+  /** The version of the rules that evaluation ran under. */
+  ruleVersion: number | null;
+  /** Each tier's eligible first runs a day, as last counted; null until the first evaluation. */
+  eligibleFirstRuns: Partial<Record<SubagentSize, number>> | null;
+  /** A tier is explored from this many eligible first runs a day. */
+  exploredFromRunsADay: number;
+}
+
+/** PATCH /admin/model-tiers/adaptive: the switches to set; one left out stays as it is. */
+export interface ModelTierAdaptiveUpdate {
+  enabled?: boolean;
+  tierTrials?: boolean;
+  exploration?: boolean;
+}
+
+/** One model id offered now, and the row of the table routing gives it. */
+export interface ModelTierOffered {
+  model: string;
+  offeredBy: Array<{ slug: string; label: string }>;
+  /** Null: no row, so no tier. */
+  row: { id: string; name: string } | null;
+  /** The id is not the row's own: a newer version that inherits it. */
+  inherited: boolean;
+}
+
+/** GET /admin/model-tiers. */
+export interface ModelTiersResponse {
+  rows: ModelTierTableRow[];
+  onServer: ModelTierOffered[];
+  adaptive: ModelTierAdaptiveState;
+}
+
+/** POST /admin/model-tiers; PATCH /admin/model-tiers/:id takes any of its fields. */
+export interface ModelTierWrite {
+  name: string;
+  ids: string[];
+  tiers: Partial<Record<SubagentSize, string>>;
+  measuredOn?: string | null;
+}
+
+/** PUT /admin/model-tiers/order: every row's id, in the new order. */
+export interface ModelTierOrder {
+  ids: string[];
 }
 
 /** PATCH /providers/mine/:id/model-tier, or PATCH /providers/builtin/:engine/model-tier: set or clear (null) the
@@ -5360,18 +5577,28 @@ export type SandboxStopReason =
   | 'AGENT' | 'OWNER' | 'ADMIN' | 'SESSION_ENDED' | 'TTL' | 'IDLE' | 'ACCOUNT_DISABLED' | 'SWITCHED_OFF' | 'LOST'
   | 'OUT_OF_MEMORY' | 'NETWORK_UNCONFINED'
   /** A wake the cluster had no room for (SANDBOX_NO_CAPACITY): stopped again, its storage kept. */
-  | 'NO_CAPACITY';
+  | 'NO_CAPACITY'
+  /** The account's owner turned sandboxes off in Settings (the preference `sandboxesEnabled`). */
+  | 'TURNED_OFF_IN_SETTINGS';
+
+/** Why a sandbox's storage was deleted (§6). */
+export type SandboxPurgeReason =
+  | 'EXPIRED' | 'AGENT' | 'OWNER' | 'ACCOUNT_DELETED'
+  /** A create at the account's limit of kept sandboxes made room: this was its oldest stopped one (§5). */
+  | 'RECYCLED';
 
 /**
  * One sandbox of the account as `GET /sandboxes` (the owner's door) and `GET /runner/sandboxes` answer it
  * (apiserver managed-runners/sandbox-control.ts `SandboxView`, ids public). `diskUsedBytes` is a decimal string
  * (a BigInt on the server) and null until the supervisor has measured the disk; `runsForSessionId` is null for a
  * sandbox the owner made or woke from their own terminal (S17); `stopsAt` is set while it runs, `purgeAt` once it
- * has stopped.
+ * has stopped. `purpose` is what its creator said it is for, in one short sentence (at most 200 characters): null on a
+ * sandbox made before create asked for one, and absent from an apiserver that predates it.
  */
 export interface SandboxView {
   id: string;
   state: SandboxState;
+  purpose?: string | null;
   imageRef: string;
   imageDigest: string | null;
   cpuMillis: number;
@@ -5387,6 +5614,54 @@ export interface SandboxView {
   failure: string | null;
   seedFailure: string | null;
   createdAt: string;
+}
+
+/**
+ * One sandbox of the account as Settings → Sandboxes lists it (`GET /sandboxes/account`, docs/sandbox-design.md §9):
+ * every sandbox the account has had, a deleted one included, with the title of the session it runs for (null when it
+ * runs for none, or that session is gone) and, once its storage is deleted, when and why.
+ */
+export interface AccountSandboxView extends SandboxView {
+  runsForSessionTitle: string | null;
+  purgeReason: SandboxPurgeReason | null;
+  purgedAt: string | null;
+}
+
+/** What a line of a sandbox's history says happened (§9). */
+export type SandboxEventKind = 'CREATED' | 'STOPPED' | 'WOKEN' | 'FAILED' | 'PURGED';
+
+/**
+ * One line of a sandbox's history (`GET /sandboxes/:id/history`, oldest first): it was created, stopped (`stopReason`),
+ * woken, failed (`detail`, the failure's words) or had its storage deleted (`purgeReason`). `sessionId` is the session
+ * that created or woke it, null for the owner's own terminal; `sessionTitle` is null when there is none or it is gone.
+ */
+export interface SandboxEventView {
+  id: string;
+  kind: SandboxEventKind;
+  at: string;
+  stopReason: SandboxStopReason | null;
+  purgeReason: SandboxPurgeReason | null;
+  sessionId: string | null;
+  sessionTitle: string | null;
+  detail: string | null;
+}
+
+/** One sandbox's core-hours in a month, or over all its runs. */
+export interface SandboxCoreHours {
+  sandboxId: string;
+  coreHours: number;
+}
+
+/**
+ * The account's sandbox usage (`GET /sandboxes/usage`, §9): core-hours are CPU cores requested × hours running,
+ * summed from each run's recorded interval, a run still going counted up to `asOf`. `months` are calendar months in
+ * UTC (`YYYY-MM`), the current one first and always present, then each earlier month with any usage; each has the
+ * account's total and each sandbox's share. `sandboxes` is each sandbox's total over all its runs.
+ */
+export interface SandboxUsageView {
+  asOf: string;
+  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[] }>;
+  sandboxes: SandboxCoreHours[];
 }
 
 /**

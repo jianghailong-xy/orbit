@@ -18,7 +18,9 @@
  *       generation's credential revokes the older one;
  *   (5) a mount's deletes 2 s apart or less are one Trash group, a later one another;
  *   (6) the door answers at /runner/drive and at its /runner/documents alias, which runners and mount daemons already
- *       deployed call: one class mounted under both, a file written through either read back through the other.
+ *       deployed call: one class mounted under both, a file written through either read back through the other;
+ *   (7) with a Drive quota, the usage the mount's df shows carries the quota and what it counts from the account's
+ *       stored figure (drive_usage), while its `driveBytes` stays the live files' sizes.
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
@@ -475,5 +477,21 @@ test('Documents drive: the runner drive door — drive tools by path, no Trash o
       const reply = await documents(aliceRunner.token, method, route, {});
       assert.equal(reply.status, 404, `${method} /runner/documents${route}: ${reply.text}`);
     }
+  });
+
+  await t.test('(7) with a quota, quotaUsedBytes is the stored figure and driveBytes is still live', async () => {
+    const carol = await account('drive-carol');
+    const carolRunner = await runnerOf(carol, 'carol-laptop');
+    await db.user.update({ where: { id: carol }, data: { driveQuotaBytes: 1_000_000n } });
+    const kept = Buffer.from(`carol's ${RUN} file`);
+    ok((await put(carolRunner.token, '/kept.txt', kept)).reply, 'carol writes');
+    ok((await put(carolRunner.token, '/kept.txt', Buffer.from(`carol's ${RUN} second version`))).reply, 'and overwrites');
+    const live = await db.driveEntry.aggregate({ where: { ownerId: carol, kind: 'FILE', trashedAt: null }, _sum: { sizeBytes: true } });
+
+    // A figure no computation would answer, stored as current: the server's worker leaves a row that is not due alone.
+    await db.$executeRaw`UPDATE drive_usage SET drive_bytes = 123456, stale = false, computed_at = now() WHERE owner_id = ${carol}::uuid`;
+    assert.deepEqual(ok(await as(carolRunner.token, 'GET', '/usage'), 'carol\'s usage').json, {
+      driveBytes: Number(live._sum.sizeBytes), quotaBytes: 1_000_000, quotaUsedBytes: 123456,
+    });
   });
 });

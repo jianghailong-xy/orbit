@@ -114,36 +114,44 @@ Optimize For 只在第 5 条（没人给档位）时抬档：Balance 至少 M，
 
 只有「跑不起来」才去掉。**凡是在 Orbit 注册了的都参与路由，只是先后不同**（owner，2026-11-19）：
 
-- **所有档位都进池**，不只是要的那一档。没有档位的不再去掉：一个 Provider × 引擎**一个档位都没有**时（目录里没有一个已知
-  家族模型、owner 也没标档位的内置引擎，例如只报 `grok-4.7` 之类的 Cursor；没标档位的自定义 endpoint），它的**默认模型**以「无档位」进池——runner 报的该引擎默认模型，
+- **所有档位都进池**，不只是要的那一档。没有档位的不再去掉：一个 Provider × 引擎**一个档位都没有**时（目录里没有一个
+  模型在模型档位表里有档位、owner 也没标档位的内置引擎；没标档位的自定义 endpoint），它的**默认模型**以「无档位」进池——runner 报的该引擎默认模型，
   否则 Provider 自己的默认模型，否则列表第一个；列表里其余的模型记为去掉（`The model has no tier; <provider> runs <model>`），
   点名照样能用。已有档位的 Provider 里个别没档位的模型仍记为去掉。
 - **额度读不到**的订阅（runner 没报这个账号、或报了但没有窗口）不去掉，也不当作 100% 余量：排在额度已知的之后。
 
-**档位表**从「每个引擎一张」扩成「每个模型一行」：`(provider, model, effort) → 档位`。preset 的模型由目录提供档位和价格
-（价格取自 models.dev，preset 列表本来就从那里刷新，`providerPresets.ts`）；Claude / Codex 内置登录沿用今天
-`DEFAULT_MODEL_TIER_TABLE` 的映射，Kimi 内置登录也在这张表里（S/M 用 K3，L/XL 用 K3.1 Pro，没有就 K3；只给 SubAgent 用）。
-其余内置引擎（Cursor、Antigravity、OpenCode、DSH）的目录按**模型家族**定档（`MODEL_FAMILY_TIERS`：Claude Sonnet S/M、
-Claude Opus L/XL、Gemini Flash S/M、Gemini L/XL、Composer S、Claude Haiku S、Kimi K3 S/M、Kimi K3.1 Pro L/XL（无 K3.1 Pro 时 K3 顶替 L/XL；`kimi-k2.*` 不定档）），每档取该家族版本最新的模型，effort 夹到模型自己报的等级
-（`clampEffort`）；不属于任何已知家族的模型（Cursor 的 `grok-4.7`、`kimi-k2.*`，Antigravity 的 `gpt-oss-120b` 等）没有档位。
+**档位表**是「每个模型一行」：`(provider, model, effort) → 档位`。档位来自 **Admin → Model tiers**（表 `model_tier`，
+`model-tier-table-design.md`）：每行写明一个模型的各种 id 写法、它在哪些档、每档用什么 effort，行的顺序就是同一档里的优先顺序。
+所有引擎的目录（内置登录和只有引擎目录的 key）都按这张表定档：id 命中一行，或作为后继版本沿用上一版那一行（标「未测评」，
+同设计 §3），effort 夹到模型自己报的等级（`clampEffort`）；都不是的模型没有档位。自带模型空间的 Provider 逐个模型定档：
+preset 自带的档位（价格取自 models.dev，preset 列表本来就从那里刷新，`providerPresets.ts`），否则 owner 在 key 上定的，
+否则取表里那一行的最低档。
 
 **owner 给内置引擎的模型定档**（owner，2026-11-20：表总会漏，漏了应该点一下就能补，而不是等发版）：任何内置引擎目录里的
 任何模型，owner 都可以在 Providers 页的 Tier 列设一个档位或清除，存在账号偏好 `builtinModelTiers`（引擎 → 模型 → 档位），
 只经 `PATCH /providers/builtin/:engine/model-tier` 写（`tier: null` 清除）。设了档位的模型在该引擎上**只**占 owner 定的那一档，
-取代内置表和家族给它的档位；effort 是该档要的（S low、M medium、L high、XL max）夹到模型报的等级。清除后回到内置表 / 家族的档位，
+取代模型档位表给它的档位；effort 是该档要的（S low、M medium、L high、XL max）夹到模型报的等级。清除后回到模型档位表的档位，
 没有就回到无档位。只对 runner 报了的模型生效；用同一引擎目录的 key（例如 Claude Code 上的 Anthropic key）也读这份档位。
-owner 什么都没设时 Claude / Codex / Kimi 的行与以前逐字节相同；任务 run 的路由（`routeTaskRun`）不读它。
+任务 run 的路由（`routeTaskRun`）经同一份路由输入，也读这份档位。
 
-**先按贴合度**：要的那一档 → 更高的档（近的先）→ 无档位的默认模型 → 更低的档（近的先）。选中的不在要的档时，理由里写明
+**先按贴合度**：要的那一档 → 更高的档（近的先）→ 无档位的默认模型 → **低一档**。选中的不在要的档时，理由里写明
 （`Nothing in tier M can run: …`）。贴合度在每种模式下都是最外层的键。
+
+**最多降一档**（owner，2026-12-03，策略版本 `p9-one-tier-below-1`）：以前"更低的档"不限距离，L 或 XL 的调用可能跑在
+只有 S 的模型上。现在比要的档低两档及以上的行不进候选，记为去掉，原因 `More than one tier below the asked tier`
+（没有别的原因去掉它时，`candidates[].below` 记它自己的档）。它们也不在 `fallbacks` 里，所以额度 / 容量失败后也不会换过去。
+要的档、更高的档、无档位、低一档都没有能跑的：调用被拒 `NO_SUBAGENT_PROVIDER`，写明要的档和最近能跑的档
+（`Nothing in tier L or above, no untiered model and nothing one tier below can run: the nearest tier that can is S, more than one tier below L`），
+不会在低两档的模型上跑。无档位的默认模型位置不变。点名的模型（调用或定义文件里写的）不路由，不受这条限制。
+任务 run 借用同一个路由器，够不着时不是拒绝而是等（`docs/model-routing-design.md` §3.6）。
 
 **同一贴合度内分两步：先选模型，再选账号**（owner，2026-11-22，策略版本 `p7-model-then-account-1`）。之前所有
 「凭据 × 引擎 × 模型」一起按额度排，结果是哪个账号的额度先过期就由它决定模型（S 档跑成了 Kimi K3 69 次、Sonnet 9 次），
 同一个模型在两个凭据上也被拆成两行报告。现在：
 
 1. **选模型**：同一贴合度里按模型 id 合并（`gpt-6.2-sol` 在 Codex 内置登录和 Codex Pool 上是同一个模型），按模型偏好排：
-   owner 在 Providers 页排的顺序（取这个模型最靠前的那个 Provider × 引擎）→ 档位来源（owner 自己定的档 > 规则：模型家族、实测、
-   preset 目录 > 引擎内置表）→ 表里同一档内原有的顺序。质量分（任务 351Ah51IZjAikVJUEduNc）以后会进这一步，现在路由不读它。
+   owner 在 Providers 页排的顺序（取这个模型最靠前的那个 Provider × 引擎）→ 档位来源（owner 自己定的档 > 模型档位表的行或
+   preset 目录）→ 表里同一档内原有的顺序。质量分（任务 351Ah51IZjAikVJUEduNc）以后会进这一步，现在路由不读它。
    Intelligence 在这之前先按「档位上限高的模型先」（例如 L 档里 Opus 先于只到 L 的模型）。
 2. **选账号**：能跑这个模型的所有凭据（引擎自己的登录、号池、key）里，订阅先于计费 key；订阅里额度已知的先，再**先过期的先**，
    再余量多的先；key 里便宜的先；最后按 owner 的顺序。
@@ -186,7 +194,9 @@ account codex-pool: its quota resets first, a subscription pool whose account �
 那个目标现在起不来就拒绝（`SUBAGENT_RESUME_CANNOT_START`），不换到别处；runner 把 `resumeOf` 带上，服务端据此识别本机续跑。
 
 **Opus 的周窗口**：Claude 账号的 Opus 周额度 ≥ 90% 时，该账号上的 Opus 行去掉（`Opus's weekly quota is at …`），Sonnet 照常；
-模型家族的窗口不算进账号的「快用完」和过期时刻。runner 自己的登录报「未登录」只去掉那个登录，订阅 token 的 key 用自己的 token，不受影响。
+Fable 的周额度（用量接口 `limits[]` 里 `weekly_scoped`、显示名 `Fable` 的那一项）≥ 90% 时同样去掉该账号上的 Fable 行
+（`Fable's weekly quota is at …`），L/XL 由 Opus 接上（2026-12-02）；
+Opus、Fable 各自的周窗口不算进账号的「快用完」和过期时刻。runner 自己的登录报「未登录」只去掉那个登录，订阅 token 的 key 用自己的 token，不受影响。
 
 ### 4.3 失败
 
@@ -211,6 +221,7 @@ account codex-pool: its quota resets first, a subscription pool whose account �
   Why 里计入被去掉的数目。
 - **活本身失败**：不升档、不重跑，交回父 Agent，结果里写明。父 Agent 决定加档再派，还是自己做。
 - 池子是空的：`delegate` 立刻返回错误 `NO_SUBAGENT_PROVIDER`，并列出每个 Provider 被去掉的原因；不会退回父会话的模型。
+  只剩比要的档低两档及以上的模型时也是这样（§4.2「最多降一档」），消息里先写要的档和最近能跑的档，再列原因。
 
 ## 5. 执行
 
@@ -337,7 +348,7 @@ account codex-pool: its quota resets first, a subscription pool whose account �
 - **Agent 设置 → SubAgents**：开关、Providers（默认全部，点进去屏蔽）、
   Running at once。
 - **Providers 页**：每个模型多一列 Tier；preset 的档位和价格跟目录走，自定义 endpoint 显示 `Not set`，点开可以标。
-  内置引擎（Claude Code、Codex、Cursor、Antigravity……）列出 runner 目录里的**每个**模型：内置表或家族给了档位的显示该档位，
+  内置引擎（Claude Code、Codex、Cursor、Antigravity……）列出 runner 目录里的**每个**模型：模型档位表给了档位的显示该档位，
   其余显示 `Not set`；每一行都可以点开设档位（覆盖目录的档位）或清除（`builtinModelTiers`，§4.2）。
 - **报告**：沿用 model routing 报告页，加一个 SubAgents 视图：按档位、模型统计次数、成功率、花费、额度换候选次数、
   没给 `size` 的比例。
@@ -468,9 +479,22 @@ P1 不路由，所以可以先把最难的部分（同 cwd 子进程、事件内
     写明每个提供者被去掉的原因，并列出这个 workspace 能跑的模型（按 Provider 和引擎）。**不会换成别的模型。**
   - **没点名**：先看目标 workspace 自己的默认引擎在目标 runner 上能不能用（同样过 §4.2 的 1–4 条，登录看
     `engines[].auth` 和 `engineState` 的 `signedOut`，含 `loginExpiresAt`）。能用就照旧跑默认引擎和模型
-    （`tierSource: not-routed`，`policyVersion: subagent-remote-v2`）；不能用就按 `routeSubagent` 在目标 runner 的报告上选，
+    （`tierSource: not-routed`，`policyVersion: subagent-remote-v3`）；不能用就按 `routeSubagent` 在目标 runner 的报告上选，
     跳过的默认引擎和原因写进 `reasons`（`Skipped <workspace>'s default <provider>: <reason>`）和 `candidates`。
     一个能用的都没有，回 `NO_SUBAGENT_PROVIDER`，列出每个 Provider 的原因；不会退回父会话的模型。
+  - **默认是 API key 时，订阅优先**（owner 决策 2026-12-03：「先订阅，再 API key」，点名 workspace 时也一样）：
+    默认 Provider 按量计费（`provider.billing !== 'subscription'`，和 `compareAccounts` 用的是同一个判断：自己配的 key、
+    OpenCode 自带配置、DeepSeek Harness 的默认 key）且能用时，不直接跑它，先按 `routeSubagent` 在目标 runner 上路由
+    （调用给的 `size` 这时生效），从路由排好的候选里按顺序取**订阅**的那些（`subscriptionCandidates`），第一个能起的就用，
+    `reasons` 第二条记 `<workspace>'s default <provider> is an API key: routed, subscriptions first`，其余和路由的决策一样。
+    - 没有订阅能跑（没登录、额度到 `ENGINE_QUOTA_LIMIT`、暂停、被屏蔽，或者是还不能跑远程 SubAgent 的账号池）：
+      **照旧跑默认的 key**，不拒绝；`reasons` 多一条
+      `<workspace>'s default <provider> is an API key, and no subscription on <workspace>'s runner can run this SubAgent`，
+      `candidates` 记每个订阅没用上的原因。这时不会改用路由排出的别的 key：默认 key 是在这个 workspace 上开会话的人选的。
+    - 上一次开跑失败的订阅账号（`suspect`）不算：路由自己也把健康的 key 排在它前面（`docs/routing-account-health-design.md` §7.2）。
+    - 关了 Route by tier（`modelRouting: false`）就不路由，默认 key 照旧跑。
+    - **不变**：默认本来就是订阅的 workspace 照旧跑默认；点名模型（含续跑时服务端补上的上一次模型）照旧按点名跑，
+      点的是 key 上的模型就在 key 上跑。
   - 定义文件里的 `model` 在父会话那台机器上读，跨 workspace 时不参与选择。
   - 领取（claim）按开跑时记下的候选建 `exec`；记的是默认引擎的，按默认引擎重建。
   - 目标 runner 上的跑没有 §4.3 的换候选回路：开跑前已经跳过没登录的引擎，跑起来再撞上登录失败或额度，失败交回父 Agent。

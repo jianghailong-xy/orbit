@@ -1,0 +1,153 @@
+# GitLab CE (Omnibus, one Pod) on the k3s node 10.66.0.3, its data on a Ceph RBD volume.
+#
+# The web UI is public at https://git.orbitd.io through a Cloudflare Tunnel (cloudflared.yaml); nothing on the node
+# opens for it. The node's NodePorts listen on 10.66.0.3 only (k3s kube-proxy-arg nodeport-addresses=10.66.0.3/32), so
+# git over SSH, ssh://git@10.66.0.3:30022/<group>/<project>.git, and plain HTTP on 30080 are reached over WireGuard
+# only. No CI runner is deployed.
+#
+#   kubectl apply -f deploy/gitlab/gitlab.yaml
+#
+# The first boot runs reconfigure and the database migrations, several minutes; the startup probe allows 15.
+# The root password is generated on that boot and kept on the volume for 24 hours; read it from the file, sign in
+# as root and change it:
+#
+#   kubectl -n orbit-gitlab exec deploy/gitlab -- grep '^Password:' /etc/gitlab/initial_root_password
+#
+# The volume's PersistentVolume is set to Retain once bound (the ceph-rbd class deletes), so deleting the claim
+# cannot delete the repositories:
+#
+#   kubectl patch pv "$(kubectl -n orbit-gitlab get pvc gitlab-data -o jsonpath='{.spec.volumeName}')" \
+#     -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+#
+# /etc/gitlab on the volume holds gitlab-secrets.json, which encrypts tokens and CI variables in the database: a
+# restore needs it as well as a gitlab-backup archive.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: orbit-gitlab
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gitlab-data
+  namespace: orbit-gitlab
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ceph-rbd
+  resources:
+    requests:
+      storage: 100Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gitlab
+  namespace: orbit-gitlab
+spec:
+  replicas: 1
+  # One ReadWriteOnce volume: the old Pod lets go of it before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gitlab
+  template:
+    metadata:
+      labels:
+        app: gitlab
+    spec:
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: gitlab
+          image: docker.io/gitlab/gitlab-ce@sha256:926ff73d53698c1e3724e65a8be5cc980bd18104f87db6d8d461c6f7a84d7bba # 19.6.2-ce.0
+          env:
+            # Served as https://git.orbitd.io through the Cloudflare Tunnel (cloudflared.yaml): TLS ends at Cloudflare,
+            # nginx listens on plain 80 in the Pod and trusts the Pod network (cloudflared) for the client's address.
+            # SSH clone URLs point at the WireGuard NodePort. The health endpoints admit the Pod network, where the
+            # kubelet's probes come from.
+            - name: GITLAB_OMNIBUS_CONFIG
+              value: |
+                external_url 'https://git.orbitd.io'
+                letsencrypt['enable'] = false
+                nginx['listen_port'] = 80
+                nginx['listen_https'] = false
+                nginx['proxy_set_headers'] = { 'X-Forwarded-Proto' => 'https', 'X-Forwarded-Ssl' => 'on' }
+                nginx['real_ip_trusted_addresses'] = ['10.42.0.0/16']
+                nginx['real_ip_header'] = 'X-Forwarded-For'
+                nginx['real_ip_recursive'] = 'on'
+                gitlab_rails['trusted_proxies'] = ['10.42.0.0/16']
+                gitlab_rails['gitlab_ssh_host'] = '10.66.0.3'
+                gitlab_rails['gitlab_shell_ssh_port'] = 30022
+                gitlab_rails['monitoring_whitelist'] = ['127.0.0.0/8', '10.42.0.0/16']
+                prometheus_monitoring['enable'] = false
+                puma['worker_processes'] = 2
+                sidekiq['concurrency'] = 10
+          ports:
+            - name: http
+              containerPort: 80
+            - name: ssh
+              containerPort: 22
+          volumeMounts:
+            - name: data
+              mountPath: /etc/gitlab
+              subPath: config
+            - name: data
+              mountPath: /var/opt/gitlab
+              subPath: data
+            - name: data
+              mountPath: /var/log/gitlab
+              subPath: logs
+            - name: shm
+              mountPath: /dev/shm
+          startupProbe:
+            httpGet:
+              path: /-/liveness
+              port: 80
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /-/readiness
+              port: 80
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /-/liveness
+              port: 80
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 1000m
+              memory: 4Gi
+            limits:
+              memory: 8Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: gitlab-data
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gitlab
+  namespace: orbit-gitlab
+spec:
+  type: NodePort
+  selector:
+    app: gitlab
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      nodePort: 30080
+    - name: ssh
+      port: 22
+      targetPort: 22
+      nodePort: 30022

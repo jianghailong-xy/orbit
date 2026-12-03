@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -126,8 +127,11 @@ internal fun DriveRow(
     overline: String? = null,
     /** What a Drive chat did to it, after the name on a light green row until it is opened (board drive-chat 02 frame 9). */
     mark: DriveMark? = null,
+    /** A folder under a row being dragged: its outline says the drop lands here. */
+    dropTarget: Boolean = false,
 ) {
     Row(modifier.fillMaxWidth().heightIn(min = DriveMetrics.rowMin)
+        .then(if (dropTarget) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier)
         .then(if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
             else if (mark != null) Modifier.background(markedRowColor()) else Modifier)
         .then(if (onClick != null || onLongClick != null) Modifier.combinedClickable(onClick = { onClick?.invoke() }, onLongClick = onLongClick) else Modifier)

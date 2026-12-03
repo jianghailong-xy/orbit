@@ -52,7 +52,7 @@ describe('the strip is handed the exception cards the owner presses', () => {
     expect(SOURCE).toContain('isOwnerExceptionCard(row)');
     expect(SOURCE).toContain('needsYou={ownerExceptionRows.map(');
     // Measured where the sticky bar is measured, off the handle every exception card carries.
-    expect(SOURCE).toContain("querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card')");
+    expect(SOURCE).toContain("querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card, .sched-card[id]')");
   });
 });
 

@@ -71,6 +71,8 @@ final class DriveModel {
     /// Which group each paused-link file went in (it may be deep in a deleted folder).
     private(set) var trashGroupOf: [String: String] = [:]
     private(set) var usage: DriveUsage?
+    /// Why the last read of `usage` failed; the figures read before it stay.
+    private(set) var usageError: String?
     private(set) var storage: StorageUsage?
     private(set) var storageError: String?
 
@@ -325,7 +327,8 @@ final class DriveModel {
     func loadPreview(_ entry: DriveEntry) async {
         let kind = DriveLogic.preview(name: entry.name, size: entry.sizeBytes)
         let key = previewKey(entry)
-        guard kind != .none, previews[key] == nil || previews[key] == .failed else { return }
+        // A video is never read here: its player streams it from a play URL (board drive-video-player 02).
+        guard kind != .none, kind != .video, previews[key] == nil || previews[key] == .failed else { return }
         previews[key] = .loading
         do {
             let data = try await api.driveContent(entry.id, maxBytes: DriveLogic.previewBytes(kind, size: entry.sizeBytes))
@@ -476,6 +479,31 @@ final class DriveModel {
         await move(entries: ids.compactMap { id in rows.first { $0.id == id } }, to: folder)
     }
 
+    /// Move rows whose entries may not be in this page's listing (a folder dragged from the tree) into a
+    /// folder the tree names: `folderID` nil is the root. Only rows this page knows are checked for already
+    /// being here; the server leaves a move to the same folder alone, so an unknown row is sent as it is.
+    func move(_ ids: [String], into folderID: String?, folderName: String) async {
+        guard let target = folderID ?? rootID else { return }
+        var moved = 0
+        for id in ids where id != target {
+            let entry = rows.first { $0.id == id }
+            if let entry, !DriveLogic.canMove(entry, into: target, ancestorsOfTarget: []) { continue }
+            do {
+                _ = try await api.driveMove(id, to: target)
+                moved += 1
+            } catch {
+                failed("Couldn't move \(entry?.name ?? "that item")", error)
+            }
+        }
+        if moved > 0 {
+            let name = ids.compactMap { id in rows.first { $0.id == id }?.name }.first
+            toast(moved == 1 && name != nil ? DriveLogic.moved(name!, to: folderName)
+                                             : "Moved \(DriveLogic.items(moved)) to \(folderName)", nil)
+        }
+        changes += 1
+        await reload()
+    }
+
     /// Move these entries into a folder (nil: the root) — the phone's pages hold their own rows.
     func move(entries: [DriveEntry], to folder: DriveEntry?) async {
         guard let target = folder?.id ?? rootID else { return }
@@ -532,6 +560,12 @@ final class DriveModel {
                 await self.refreshAfterWrite()
             }
         })
+    }
+
+    /// A video's play URL, which AVPlayer streams in ranges and a player app opens as it is; nil when the server
+    /// would not give one.
+    func playURL(_ entry: DriveEntry) async -> URL? {
+        try? await api.drivePlayURL(entry.id)
     }
 
     /// Download a file (or one version) into the Downloads folder and show it in Finder. The server mints a link that
@@ -700,12 +734,31 @@ final class DriveModel {
     // MARK: Storage
 
     func loadStorage() async {
-        usage = try? await api.driveUsage()
+        await loadUsage()
         do {
             storage = try await api.storageUsage()
             storageError = nil
         } catch {
             storageError = APIClient.failureReason(error)
+        }
+    }
+
+    private func loadUsage() async {
+        do {
+            usage = try await api.driveUsage()
+            usageError = nil
+        } catch {
+            // A page that closed mid-read has not failed to read.
+            if !Task.isCancelled { usageError = APIClient.failureReason(error) }
+        }
+    }
+
+    /// While the server is still recomputing the figure, read it again every 15 s, for as long as the caller's task
+    /// (the open Storage page) lives.
+    func refreshStaleUsage() async {
+        while usage?.stale == true {
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            await loadUsage()
         }
     }
 

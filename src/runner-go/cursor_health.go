@@ -104,7 +104,7 @@ func cursorModels(ctx context.Context, exe, credential string) (string, error) {
 	defer os.RemoveAll(root)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, "models")
+	cmd := engineCommandContext(ctx, exe, "models")
 	cmd.Dir = root
 	cmd.Env = append(cursorProbeEnv(root), credential)
 	configureEngineCommandTree(cmd)

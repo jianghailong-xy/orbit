@@ -71,10 +71,11 @@ import { seedToolCalls } from '../test-support/tool-call-events';
  * between 09-14 and 09-29, although deciding evidence is COORDINATOR_BOUNDED. Now a project whose
  * coordinator switch is on has the revision queued on its standing conversation to DECIDE, and the
  * owner's read and the "Needs you" count leave the revision out while the coordinator holds it:
- * delivered, the project still Automatic, the conversation not ended, and less than the project's
- * `exceptionEscalationSeconds` since the delivery. Since 2026-10-09 a conversation that is only
- * paused — its run FAILED and nobody ended it, or it is parked on a retry — is not ended: it holds
- * what it was handed with no clock running, and a revision it could not be handed waits for it
+ * delivered, the project still Automatic and the conversation not ended — with no deadline since
+ * 2026-12-03 (docs/evidence-undecided-to-coordinator-design.md §3 D2; until then the hold ran out
+ * the project's `exceptionEscalationSeconds` after the delivery was taken up). Since 2026-10-09 a
+ * conversation that is only paused — its run FAILED and nobody ended it, or it is parked on a
+ * retry — is not ended: it holds what it was handed, and a revision it could not be handed waits for it
  * (`evidence-waits-for-coordinator.pg.spec.ts` follows that through to the delivery when it is back).
  *
  * WHAT EACH CASE HOLDS
@@ -82,9 +83,10 @@ import { seedToolCalls } from '../test-support/tool-call-events';
  *    (1) Automatic, a live coordinator: one queued turn, the wake DELIVERED under the revision's
  *        own key, a message asking for a decision rather than a relay — and neither the owner's
  *        read nor either count holds the revision. A replayed submission says nothing twice.
- *    (2) The escalation clock: the owner is asked from `exceptionEscalationSeconds` after the
- *        delivery and not a second earlier — by a later read, with the setting lowered, and through
- *        the production reads once the delivery is that old.
+ *    (2) No clock ends the hold: a live coordinator that took the delivery up keeps it at
+ *        `exceptionEscalationSeconds` after that and long past it — by a later read, with the
+ *        setting lowered, and through the production reads once the delivery is that old — and the
+ *        same reads ask the owner the moment the project is no longer Automatic.
  *    (3) Not Automatic: recorded as before, nobody told, the owner asked — and the same fixture,
  *        switched on, delivers the next revision.
  *    (4) The switch is the producer's own authorizer too: a claim made after it went off is refused
@@ -582,7 +584,7 @@ test('(1) an Automatic project hands the revision to its coordinator to decide, 
     }
   });
 
-test('(2) once exceptionEscalationSeconds have passed since pickup, the owner is asked',
+test('(2) exceptionEscalationSeconds after pickup, and long after, the coordinator still holds it and the owner is not asked',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -599,34 +601,35 @@ test('(2) once exceptionEscalationSeconds have passed since pickup, the owner is
       });
       const deliveredAt = takenAt.getTime();
 
-      // By the read's own clock: held until the second before the escalation, asked from it on.
+      // By the read's own clock: held the second before the window the hold ran out on until
+      // 2026-12-03, at it, and a hundred windows on.
       const window = ESCALATION_SECONDS * 1_000;
-      const justBefore = new Date(deliveredAt + window - 1_000);
-      const due = new Date(deliveredAt + window);
-      assert.deepEqual(await ownerAsked(stack, w, justBefore), []);
-      assert.equal(await ownerCount(stack, w, justBefore), 0);
-      assert.deepEqual(await ownerAsked(stack, w, due), [w.taskId],
-        'the escalation passed and the owner is still not asked');
-      assert.equal(await ownerCount(stack, w, due), 1, 'the count did not follow the read');
+      for (const readAt of [deliveredAt + window - 1_000, deliveredAt + window, deliveredAt + 100 * window]) {
+        assert.deepEqual(await ownerAsked(stack, w, new Date(readAt)), [],
+          'the hold ran out by a timer and the owner is asked');
+        assert.equal(await ownerCount(stack, w, new Date(readAt)), 0, 'the count did not follow the read');
+      }
 
-      // The clock is the project's setting as it stands: lowered, the same delivery is due sooner.
+      // The project's setting as it stands is no deadline either: lowered, the delivery is still held.
       await setProject(stack, w, { exceptionEscalationSeconds: 300 });
-      assert.deepEqual(await ownerAsked(stack, w, new Date(deliveredAt + 299_000)), []);
-      assert.deepEqual(await ownerAsked(stack, w, new Date(deliveredAt + 300_000)), [w.taskId]);
-      assert.equal(await ownerCount(stack, w, new Date(deliveredAt + 300_000)), 1);
+      assert.deepEqual(await ownerAsked(stack, w, new Date(deliveredAt + 300_000)), []);
+      assert.equal(await ownerCount(stack, w, new Date(deliveredAt + 300_000)), 0);
 
-      // And through the two production reads, which read at "now": until the delivery is old
-      // enough the owner is not asked, and once it is — the turn aged by the same 300 seconds the
-      // clock would take — the card's read lists it and the badge lights.
-      assert.deepEqual(await cardNow(stack, w), []);
-      assert.equal(await badge(stack, w), badgeBefore);
+      // And through the two production reads, which read at "now": with the turn aged past the 300
+      // seconds, the card's read still leaves it out and the badge stays dark.
       await stack.db.$executeRaw`
         UPDATE "conversation_turn"
            SET "delivered_at" = now() - make_interval(secs => 301)
          WHERE "session_id" = ${w.coordinatorSessionId}::uuid
            AND "client_turn_id" = ${coordinatorDeliveryTurnId(row!.idempotencyKey)}`;
-      assert.deepEqual(await cardNow(stack, w), [w.taskId],
-        'the delivery is past its escalation and the owner is still not asked');
+      assert.deepEqual(await cardNow(stack, w), [], 'the delivery is past the window and the owner is asked');
+      assert.equal(await badge(stack, w), badgeBefore, 'the badge lit for a revision the coordinator holds');
+
+      // The same reads do ask the owner once nobody holds it: the project is no longer Automatic.
+      await setProject(stack, w, { coordinatorEnabled: false });
+      assert.deepEqual(await ownerAsked(stack, w, new Date(deliveredAt + 300_000)), [w.taskId]);
+      assert.equal(await ownerCount(stack, w, new Date(deliveredAt + 300_000)), 1);
+      assert.deepEqual(await cardNow(stack, w), [w.taskId]);
       assert.equal(await badge(stack, w), badgeBefore + 1, 'the badge did not light with the card');
     } finally {
       await stack.db.$disconnect();

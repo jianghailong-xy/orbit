@@ -414,6 +414,8 @@ test('create-card-and-views', { skip }, async () => {
     repeat: null,
     // A self-managed runner: the condition keeps nothing awake (managed-runner-condition.pg.spec.ts has the cloud line).
     awake: null,
+    // No diagnostic commands were allowed with this rule.
+    diagnostics: null,
   });
   assert.equal(card.when?.text, 'Raw used above 90% for 10 min');
   assert.equal(card.costs?.text, 'Up to 3 runs a week', 'Costs still counts runs a week');

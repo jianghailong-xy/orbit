@@ -4,8 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { type INestApplication, Logger } from '@nestjs/common';
 
 import { holdIdleConnections } from '../common/idle-connections';
-import { PrismaService } from '../prisma/prisma.service';
-import { renderMetrics } from './metrics.controller';
+import { MetricsController } from './metrics.controller';
 
 /**
  * The listener Prometheus scrapes (docs/self-hosting.md, "Monitoring"): the body of `GET /api/metrics`, without its
@@ -81,9 +80,11 @@ export async function listenForMetricsScrapes(
     return null;
   }
   const host = settings.host?.trim() || METRICS_INTERNAL_DEFAULT_HOST;
-  const prisma = app.get(PrismaService, { strict: false });
+  // The route's own controller renders the body, called directly: it holds the database and the capacity limits this
+  // deployment has, and no request reaches the app's router.
+  const metrics = app.get(MetricsController, { strict: false });
   // Idle connections are held longer than Prometheus, which scrapes every 15 s, leaves one idle (common/idle-connections.ts).
-  const server = holdIdleConnections(createServer(metricsScrapeListener(() => renderMetrics(prisma), log)));
+  const server = holdIdleConnections(createServer(metricsScrapeListener(() => metrics.read(), log)));
   try {
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);

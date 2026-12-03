@@ -215,9 +215,11 @@ test('(q) no compose service, no resident process, and the human step is gone fr
   // prometheus-data, pg-monitor-secret, grafana-data, loki-data and alloy-data, are the monitoring profile the account
   // owner decided on 2026-11-20 (project 350mFkGGRDovIfipePH2O), not this removal; test/compose-topology.test.mjs (t)
   // pins them.
+  // nginx-exporter and nats-exporter joined that profile on 2026-12-03 (task 3585Hs0wx8DObsWS9K0lg), pinned there too.
   assert.deepEqual(services, [
     'postgres', 'pgbackup', 'apiserver', 'wiki-worker', 'web', 'gateway', 'docker-channel', 'managed-runner-firewall',
-    'link-gateway', 'nats', 'prometheus', 'node-exporter', 'pg-monitor-role', 'postgres-exporter', 'grafana',
+    'link-gateway', 'nats', 'prometheus', 'node-exporter', 'nginx-exporter', 'nats-exporter',
+    'pg-monitor-role', 'postgres-exporter', 'grafana',
     'loki', 'alloy', 'pg-socket', 'prometheus-data', 'pg-monitor-secret', 'grafana-data', 'loki-data', 'alloy-data',
   ], 'the removal must not have added a service');
 

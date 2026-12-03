@@ -273,6 +273,7 @@ import { forkRefusalBody } from '../tasks/task-fork';
 import { isCodelessTaskRun } from './codeless-checkout';
 import { readWikiChatContext, sameWikiChatContext, wikiContextOutsideChat } from '../wiki/wiki-chat-context';
 import { driveContextOutsideChat, readDriveChatContext, sameDriveChatContext } from '../drive/drive-chat-context';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { chatFiledItsOpening } from './chat-opening';
 import { branchName } from '../projects/project-criterion-landing';
 import { settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
@@ -4367,6 +4368,8 @@ export class SessionsService {
    * `diskHeld` is the queued sessions Keep Free holds (queuedReason `disk_below_floor`, the list's own CASE): the
    * row's amber folder badge, while low disk costs a session its start (board docs/mocks/workspace-disk-low-mark, B).
    * A held session is also in `active`, as every queued one is.
+   * `capacityHeld` is the queued sessions a full runner holds (queuedReason `runner_at_capacity`, the same CASE): the
+   * row's waiting clock, shown while nothing in the workspace runs (board docs/mocks/queue-on-folder-and-workspace).
    * Sessions with no workspace belong to no row and are skipped.
    */
   async workspaceSessionCounts(ownerId: string) {
@@ -4382,7 +4385,7 @@ export class SessionsService {
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
-    const [active, tallies, diskHeld] = await Promise.all([
+    const [active, tallies, diskHeld, capacityHeld] = await Promise.all([
       this.prisma.session.groupBy({
         by: ['workspaceId'],
         where: { ...open, ...turnStateFilter(['QUEUED', 'IN_FLIGHT']) },
@@ -4390,15 +4393,16 @@ export class SessionsService {
       }),
       this.sessionTallies(ownerId, open),
       this.diskHeldWorkspaces(open),
+      this.capacityHeldSessions(open),
     ]);
     const counts = new Map<
       string,
-      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number; diskHeld: number }
+      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number; diskHeld: number; capacityHeld: number }
     >();
     const row = (workspaceId: string) => {
       const existing = counts.get(workspaceId);
       if (existing) return existing;
-      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0 };
+      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0, capacityHeld: 0 };
       counts.set(workspaceId, fresh);
       return fresh;
     };
@@ -4412,7 +4416,28 @@ export class SessionsService {
       else row(session.workspaceId).jobs += 1;
     }
     for (const { workspaceId } of diskHeld) row(workspaceId).diskHeld += 1;
+    for (const { workspaceId } of capacityHeld) row(workspaceId).capacityHeld += 1;
     return [...counts.values()];
+  }
+
+  /**
+   * One row per session `open` selects that a full runner holds, with its workspace: the queued ones whose reason, by
+   * the list's own CASE (queuedReasonSql), is runner_at_capacity. A run or batch limit is the project's to show, not
+   * the machine's, so those are left out. Queued sessions are a handful, so this stays a lookup.
+   */
+  private async capacityHeldSessions(open: Prisma.SessionWhereInput): Promise<Array<{ id: string; workspaceId: string }>> {
+    const candidates = await this.prisma.session.findMany({
+      where: { ...open, ...turnStateFilter(['QUEUED']), cancelRequestedAt: null },
+      select: { id: true },
+    });
+    if (candidates.length === 0) return [];
+    const ids = candidates.map((c) => c.id);
+    return this.prisma.$queryRaw<Array<{ id: string; workspaceId: string }>>(Prisma.sql`
+      SELECT s.id::text AS id, s.workspace_id::text AS "workspaceId"
+        FROM "session" s
+        LEFT JOIN runner r ON r.id = s.assigned_runner_id
+       WHERE s.id = ANY(${ids}::uuid[])
+         AND ${queuedReasonSql()} = 'runner_at_capacity'`);
   }
 
   /**
@@ -5314,7 +5339,7 @@ export class SessionsService {
       : Prisma.empty;
     // Each project's coordinator as `projectPlacement` finds it: in either lifecycle, never in Trash, and
     // only while its own membership still names this project (one that coordinates another first is that one's).
-    const tallies = () => this.sessionTallies(ownerId, {
+    const tallyScope: Prisma.SessionWhereInput = {
       ownerId,
       workspaceId: opts.workspaceId,
       deletedAt: null,
@@ -5323,16 +5348,31 @@ export class SessionsService {
         : { NOT: { completedAt: null, archivedAt: null } }),
       sessionKind: SESSION_KIND_CONVERSATION,
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] },
-    });
+    };
+    // A folder's waiting clock reads the sessions a full runner holds, by the rule the sidebar's row does.
+    const tallies = async () => {
+      const [counted, capacityHeld] = await Promise.all([
+        this.sessionTallies(ownerId, tallyScope),
+        this.capacityHeldSessions(tallyScope),
+      ]);
+      return { ...counted, capacityHeld };
+    };
+    // The coordinator is read by its id inside a LATERAL, with OFFSET 0 so it stays one probe per project: as a
+    // plain LEFT JOIN … ON with the membership in the condition, the planner hashed every session of the owner
+    // and computed each one's membership (production, 2026-12-03: 180 ms a list, against 3 ms).
     const [found, tallied] = await Promise.all([
       projectIds.length === 0 ? [] : this.prisma.$queryRaw<Array<{ projectId: string } & Partial<ListingCoordinator>>>(Prisma.sql`
         SELECT p.id AS "projectId", c.id, c.workspace_id AS "workspaceId", c.folder_id AS "folderId",
                c.pinned_at AS "pinnedAt", c.created_at AS "createdAt"
           FROM project p
-          LEFT JOIN session c
-            ON c.id = p.coordinator_session_id
-           AND c.deleted_at IS NULL AND c.kind = 'CONVERSATION' AND c.help_ask IS NULL ${confined}
-           AND (${sessionProjectMembershipSql('c')} ->> 'projectId')::uuid = p.id
+          LEFT JOIN LATERAL (
+            SELECT c.id, c.workspace_id, c.folder_id, c.pinned_at, c.created_at
+              FROM session c
+             WHERE c.id = p.coordinator_session_id
+               AND c.deleted_at IS NULL AND c.kind = 'CONVERSATION' AND c.help_ask IS NULL ${confined}
+               AND (${sessionProjectMembershipSql('c')} ->> 'projectId')::uuid = p.id
+            OFFSET 0
+          ) c ON true
          WHERE p.owner_id = ${ownerId}::uuid AND p.id = ANY(${projectIds}::uuid[])`),
       // A project entry reads them too: whether a member it holds runs, or has a job moving.
       (!opts.after && !opts.folderId && folders.length > 0) || projectIds.length > 0 ? tallies() : null,
@@ -5358,6 +5398,7 @@ export class SessionsService {
         // Every session with a background job in flight, quiet or not: a quiet job still executes (common/session-working.ts),
         // and its row spins on `phase` RUNNING. Leaving the quiet ones out lit nothing on a folder while its row spun.
         jobs: new Set(activity.jobs.map((session) => session.id)),
+        capacityHeld: new Set(activity.capacityHeld.map((session) => session.id)),
         tasks: withTasks ?? undefined,
       },
     });
@@ -7552,6 +7593,7 @@ export class SessionsService {
           await this.prisma.attachment.deleteMany({
             where: { id: attachment.id, turnId: turn.id, ownerId, sessionId: id },
           });
+          await flagDriveUsage(this.prisma, [ownerId]);
           if (!uploaded) throw new NotFoundException('File is no longer available.');
           return {
             data: uploaded.data, mimeType: uploaded.mimeType,
@@ -7767,6 +7809,7 @@ export class SessionsService {
         sha256,
       },
     });
+    await flagDriveUsage(this.prisma, [session.ownerId]);
   }
 
   /**
@@ -8916,6 +8959,8 @@ export class SessionsService {
       // is shorter than a legitimate contender can hold it, so make the deadline explicit.
       transaction: { maxWait: 10_000, timeout: 30_000 },
     }));
+    // A file sent again is a new row (assertLinkableAttachments): the account's stored usage may not count it yet.
+    if (dto.attachmentIds?.length) await flagDriveUsage(this.prisma, [ownerId]);
     if (queued.wakeQueue) this.queue.notifySessionQueued(turnRunnerId);
     if (queued.wakeInbox) this.realtime.notifyInbox(id);
     // A held message starts being translated now that the turn exists for everyone to see.
@@ -9514,6 +9559,8 @@ export class SessionsService {
         idled: idleAfterStop,
       };
     }, loggedRetry(this.logger, 'sessions.interrupt'));
+    // As createTurn: a file sent again with the follow-up is a new row.
+    if (dto?.attachmentIds?.length) await flagDriveUsage(this.prisma, [ownerId]);
     // The inbox is woken unconditionally: the interrupt turn is what it is waiting for, and
     // it is deliverable the moment this commits, whatever the follow-up's status implies.
     if (queued.wakeQueue) this.queue.notifySessionQueued(interruptRunnerId);
@@ -12739,6 +12786,8 @@ export class SessionsService {
     // Either way this delivery's receipt is that one, and none of the post-commit work below
     // belongs to it: nothing on THIS row was revived.
     if ('routed' in revived) return revived.routed;
+    // As createTurn: a file sent again is a new row.
+    if (dto.attachmentIds?.length) await flagDriveUsage(this.prisma, [ownerId]);
     // Un-filing is a list-membership change with no STATUS event of its own — mirror restore()
     // and signal the control plane, so every other client moves the row out of Completed and
     // into Open without polling.
@@ -14573,6 +14622,8 @@ export class SessionsService {
       // wide, TOASTed rows in the two largest tables. It took 1.2s idle and 7–36s on a loaded
       // production database (2026-11-20), so Prisma's 5s default expired it into a 500 every time.
     }, loggedRetry(this.logger, 'sessions.purge', { transaction: { timeout: 60_000, maxWait: 10_000 } }));
+    // The session's files went with it (`Attachment.session`, ON DELETE CASCADE).
+    await flagDriveUsage(this.prisma, [ownerId]);
     this.realtime.publishViewerRevoked({ sessionId: id });
     return { ok: true };
   }

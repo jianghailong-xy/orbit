@@ -322,6 +322,8 @@ public extension Session {
             merged.queuedLimit = queuedLimit
             merged.queuedHeldByJobs = queuedHeldByJobs
             merged.queuedRunnerUpdate = queuedRunnerUpdate
+            merged.runNowAvailable = runNowAvailable
+            merged.runNowRefusal = runNowRefusal
         }
         // The list row's, kept while its turn runs and dropped once it ends.
         if merged.effectiveRunState == .running { merged.runningOverLimit = runningOverLimit }

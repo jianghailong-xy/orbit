@@ -355,6 +355,13 @@ final class AppModel {
     /// next look takes them as they stand — at launch, and on coming back to the foreground: what was
     /// already waiting then is the lists' to show, not news.
     private var needsYouSeen: Set<String>?
+    /// The conversations already announced, by id, oldest first (iOS): each is noticed the first
+    /// time it waits on the reader and never again (the owner, 2026-12-03), across launches. Kept to
+    /// the last `needsYouAnnouncedLimit`.
+    private var needsYouAnnounced: [String] =
+        UserDefaults.standard.stringArray(forKey: AppModel.needsYouAnnouncedKey) ?? []
+    static let needsYouAnnouncedKey = "orbit.needsYouAnnounced"
+    static let needsYouAnnouncedLimit = 500
     /// The terminal requests already announced, by id (iOS): one toast per request, and the first
     /// look after launch or a return to the foreground only takes stock. Nil until that look.
     private var terminalsSeen: Set<String>?
@@ -2818,8 +2825,15 @@ final class AppModel {
         let keys = Set(needsYouSessions.map(NeedsYouLogic.waitKey))
         defer { needsYouSeen = keys }
         guard let seen = needsYouSeen else { return }
-        for notice in NeedsYouLogic.newlyWaiting(needsYouSessions, seen: seen, excluding: focusedConsoleSessionID) {
+        let fresh = NeedsYouLogic.newlyWaiting(needsYouSessions, seen: seen, excluding: focusedConsoleSessionID,
+                                               announced: Set(needsYouAnnounced))
+        for notice in fresh {
             showNeedsYouToast(notice)
+        }
+        if !fresh.isEmpty {
+            needsYouAnnounced = Array((needsYouAnnounced + fresh.compactMap(\.target?.id))
+                .suffix(Self.needsYouAnnouncedLimit))
+            UserDefaults.standard.set(needsYouAnnounced, forKey: Self.needsYouAnnouncedKey)
         }
         // A notice whose conversation stopped waiting has nothing left to say. A terminal's is the
         // other look's (`noticeNewlyWaitingTerminals`).
@@ -3086,6 +3100,22 @@ final class AppModel {
             failure = ComposerLogic.serverMessage(body) ?? QueuedDiskLow.startAnywayFailed
         } catch {
             failure = QueuedDiskLow.startAnywayFailed
+        }
+        await reloadSessionLists()
+        return failure
+    }
+
+    /// Run now (docs/mocks/queued-run-now): start the turn a full runner, run or batch holds, over the
+    /// limit. Nil when it started, else the server's reason, for the alert.
+    func runNow(_ id: String) async -> String? {
+        guard let api else { return "Not signed in." }
+        var failure: String?
+        do {
+            try await api.runNow(id)
+        } catch APIError.http(_, let body) {
+            failure = ComposerLogic.serverMessage(body) ?? QueuedCapacity.RUN_NOW_FAILED
+        } catch {
+            failure = QueuedCapacity.RUN_NOW_FAILED
         }
         await reloadSessionLists()
         return failure

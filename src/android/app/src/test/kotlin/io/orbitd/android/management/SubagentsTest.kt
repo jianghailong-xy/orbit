@@ -107,15 +107,13 @@ internal object SubagentFixtures {
         {"tier":"S","provider":"gone","providerLabel":"Old key","model":"old-model","modelLabel":"old-model","runs":1,"workflowCalls":0,"ended":1,"done":1,"costUsd":0.01,"movedOn":0,"noSize":0}],
       "workflows":[]}"""
 
-    /** Cursor's catalogue with older family members: they read "Older · uses <newest>" after the tiered rows, before Not set. */
-    val OLDER = """{"providers":[
-        {"slug":"cursor","label":"Cursor","kind":"builtin","providerId":null,"billing":"subscription",
-          "models":[{"model":"claude-opus-5-5","levels":["L","XL"],"source":"catalogue","editable":true,"outputPricePerMTok":null},
-            {"model":"gemini-4-neon","levels":["L","XL"],"source":"catalogue","editable":true,"outputPricePerMTok":null},
-            {"model":"claude-opus-5","levels":[],"source":null,"editable":true,"outputPricePerMTok":null,"supersededBy":"claude-opus-5-5"},
-            {"model":"claude-opus-4-8","levels":[],"source":null,"editable":true,"outputPricePerMTok":null,"supersededBy":"claude-opus-5-5"},
-            {"model":"gemini-4-argon","levels":[],"source":null,"editable":true,"outputPricePerMTok":null,"supersededBy":"gemini-4-neon"},
-            {"model":"grok-4.7","levels":[],"source":null,"editable":true,"outputPricePerMTok":null}]}]}"""
+    /** Codex's catalogue with a later version that inherits its row's tiers: "S · M · Inherits GPT-5.6 Sol · Unmeasured", tiered
+     *  like the row's own model; an untiered model stays Not set. */
+    val INHERITED = """{"providers":[
+        {"slug":"codex","label":"Codex","kind":"builtin","providerId":null,"billing":"subscription",
+          "models":[{"model":"gpt-6.2-sol","levels":["S","M"],"source":"catalogue","editable":true,"outputPricePerMTok":null,"inheritedFrom":"GPT-5.6 Sol"},
+            {"model":"gpt-5.6-sol","levels":["S","M"],"source":"catalogue","editable":true,"outputPricePerMTok":null},
+            {"model":"gpt-6.1-sol","levels":[],"source":null,"editable":true,"outputPricePerMTok":null}]}]}"""
 }
 
 /** The SubAgents settings and the models' tiers on Model routing (docs/subagent-design.md §7): what is read, what is drawn, and what
@@ -175,15 +173,27 @@ class SubagentsTest {
         assertEquals(emptyList<String>(), Subagents.blocked(Json.parseToJsonElement("""{"preferences":{"theme":"system"}}""")))
     }
 
+    @Test fun aRowDecodesWithAndWithoutInheritedFrom() {
+        val (heir, own, untiered) = Subagents.decode(Json.parseToJsonElement(SubagentFixtures.INHERITED)).single().models
+        assertEquals("GPT-5.6 Sol", heir.inheritedFrom)
+        assertEquals("S · M · Inherits GPT-5.6 Sol · Unmeasured", Subagents.modelTierText(heir))
+        // A row without the field (every other model, and every row of an older server) decodes with none.
+        assertNull(own.inheritedFrom)
+        assertEquals("S · M", Subagents.modelTierText(own))
+        assertEquals("Not set", Subagents.modelTierText(untiered))
+    }
+
     @Test fun tierPriceAndAllowedText() {
         assertEquals("Not set", Subagents.tierText(emptyList()))
         assertEquals("S–XL by effort", Subagents.tierText(listOf("S", "M", "L", "XL")))
         assertEquals("L · XL", Subagents.tierText(listOf("L", "XL")))
         assertEquals("M", Subagents.tierText(listOf("M")))
-        val older = SubagentTierModel("claude-opus-5", emptyList(), null, true, null, "claude-opus-5-5")
-        assertEquals("Older · uses claude-opus-5-5", Subagents.modelTierText(older))
-        assertEquals("M", Subagents.modelTierText(older.copy(levels = listOf("M"))))
-        assertEquals("Not set", Subagents.modelTierText(older.copy(supersededBy = null)))
+        val heir = SubagentTierModel("gpt-6.2-sol", listOf("S", "M"), "catalogue", true, null, "GPT-5.6 Sol")
+        assertEquals("S · M · Inherits GPT-5.6 Sol · Unmeasured", Subagents.modelTierText(heir))
+        assertEquals("S–XL by effort · Inherits GPT-5.6 Sol · Unmeasured", Subagents.modelTierText(heir.copy(levels = Subagents.LEVELS)))
+        // A model tiered on its own, and one with no tier, read as before; nothing reads "Older" any more.
+        assertEquals("S · M", Subagents.modelTierText(heir.copy(inheritedFrom = null)))
+        assertEquals("Not set", Subagents.modelTierText(heir.copy(levels = emptyList(), inheritedFrom = null)))
         val model = SubagentTierModel("m", emptyList(), null, false, null)
         assertEquals("$0.60", Subagents.priceText(model.copy(outputPricePerMTok = 0.6), "key"))
         assertEquals("$15.00", Subagents.priceText(model.copy(outputPricePerMTok = 15.0), "subscription"))
@@ -318,6 +328,22 @@ class SubagentsTest {
         compose.waitUntil(60_000) { fixture.calls.count { it == "GET providers/subagent-tiers" } > reads }
         assertEquals(buildJsonObject { put("model", "qwen-coder"); put("tier", "L") },
             written("PATCH providers/mine/${ManagementFixture.KEY_OPENAI}/model-tier").single())
+    }
+
+    /** A tier performance set is marked under the model's tier (docs/model-tier-adaptive-design.md §7.6). */
+    @Test fun aTierPerformanceSetIsMarkedAndAnOlderPayloadCarriesNone() {
+        // The field is optional: an older server sends none.
+        assertTrue(Subagents.decode(Json.parseToJsonElement(SubagentFixtures.TIERS)).flatMap { it.models }.all { it.learned.isEmpty() })
+        val marked = SubagentFixtures.TIERS.replace(""""model":"deepseek-chat",""",
+            """"model":"deepseek-chat","learned":[{"tier":"M","runs":32},{"tier":"L","removed":true,"runs":16},{"tier":"XL","removed":true,"runs":1}],""")
+        val deepseek = Subagents.decode(Json.parseToJsonElement(marked)).first { it.slug == "deepseek" }.models.single()
+        val texts = listOf("M · learned from 32 runs", "L removed · learned from 16 runs", "XL removed · learned from 1 run")
+        assertEquals(texts, Subagents.learnedTexts(deepseek))
+        fixture.subagentTiers = marked
+        routing(api(), unfold = true)
+        await("qwen-coder")
+        texts.forEach { assertEquals(it, 1, compose.onAllNodesWithText(it, useUnmergedTree = true).fetchSemanticsNodes().size) }
+        assertEquals(1, compose.onAllNodesWithText("learned from 32", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     /** The Quality lines (docs/subagent-design.md §7.1, board docs/mocks/model-quality/01-board.png, owner's A1·B1·C1). */

@@ -220,12 +220,12 @@ final class ProviderPoolsTests: XCTestCase {
                           member(2, .spent, resetsAt: "2026-09-25T10:30:00.000Z")],
                          resetsAt: "2026-09-25T10:30:00.000Z")
         XCTAssertNil(ProviderPools.unavailableReason(spent))
-        XCTAssertEqual(ProviderPools.spentNote(spent, now: now, timeZone: utc), "All spent · resets 10:30")
+        XCTAssertEqual(ProviderPools.spentNote(spent, now: now, timeZone: utc), "All spent · resets 10:30 AM")
     }
 
     func testAResetMoreThanADayOutNamesItsDay() {
         let weekly = pool([member(1, .spent)], resetsAt: "2026-09-28T14:05:00.000Z")
-        XCTAssertEqual(ProviderPools.spentNote(weekly, now: now, timeZone: utc), "All spent · resets Mon 14:05")
+        XCTAssertEqual(ProviderPools.spentNote(weekly, now: now, timeZone: utc), "All spent · resets Mon, Sep 28 at 2:05 PM")
     }
 
     func testAFullySpentPoolWithNoResetSaysOnlyThatItIsSpent() {
@@ -236,7 +236,7 @@ final class ProviderPoolsTests: XCTestCase {
     /// a spent one there is no account for the next session, and the pool is spent, not idle.
     func testAPoolWhoseOtherAccountItNoLongerAdmitsIsStillSpent() {
         let spent = pool([member(1, .noQuota), member(2, .spent)], resetsAt: "2026-09-25T10:30:00.000Z")
-        XCTAssertEqual(ProviderPools.spentNote(spent, now: now, timeZone: utc), "All spent · resets 10:30")
+        XCTAssertEqual(ProviderPools.spentNote(spent, now: now, timeZone: utc), "All spent · resets 10:30 AM")
     }
 
     func testAPoolWithAnAccountForTheNextSessionSaysNothingOfBeingSpent() {
@@ -250,11 +250,11 @@ final class ProviderPoolsTests: XCTestCase {
         XCTAssertNil(ProviderPools.spentNote(stuck, now: now))
     }
 
-    func testAResetTimeIsHoursAndMinutesTodayAndGetsItsDayOnAnyOtherDay() {
-        XCTAssertEqual(ProviderPools.formatResetTime("2026-09-25T10:30:00.000Z", now: now, timeZone: utc), "10:30")
+    func testAResetTimeIsItsClockTodayAndGetsItsDateOnAnyOtherDay() {
+        XCTAssertEqual(ProviderPools.formatResetTime("2026-09-25T10:30:00.000Z", now: now, timeZone: utc), "10:30 AM")
         // Tomorrow morning is under a day out: its bare time would read as this morning's, already past.
-        XCTAssertEqual(ProviderPools.formatResetTime("2026-09-26T08:59:00Z", now: now, timeZone: utc), "Sat 08:59")
-        XCTAssertEqual(ProviderPools.formatResetTime("2026-09-26T09:00:00.000Z", now: now, timeZone: utc), "Sat 09:00")
+        XCTAssertEqual(ProviderPools.formatResetTime("2026-09-26T08:59:00Z", now: now, timeZone: utc), "Sat, Sep 26 at 8:59 AM")
+        XCTAssertEqual(ProviderPools.formatResetTime("2026-09-26T09:00:00.000Z", now: now, timeZone: utc), "Sat, Sep 26 at 9:00 AM")
         XCTAssertNil(ProviderPools.formatResetTime("soon", now: now, timeZone: utc))
     }
 
@@ -266,7 +266,7 @@ final class ProviderPoolsTests: XCTestCase {
         XCTAssertEqual(status(member(1, .running)), PoolStatus(label: "Running now", tone: .brand))
         XCTAssertEqual(status(member(2, .available)), PoolStatus(label: "Available", tone: .success))
         XCTAssertEqual(status(member(3, .spent, resetsAt: "2026-09-25T10:30:00.000Z")),
-                       PoolStatus(label: "Spent · resets 10:30", tone: .warning))
+                       PoolStatus(label: "Spent · resets 10:30 AM", tone: .warning))
         XCTAssertEqual(status(member(4, .spent)), PoolStatus(label: "Spent", tone: .warning))
         XCTAssertEqual(status(member(5, .refused)), PoolStatus(label: "Unavailable · key refused", tone: .danger))
         // A quota the endpoint would not report is not a refused key — other words, other colour — and
@@ -333,7 +333,7 @@ final class ProviderPoolsTests: XCTestCase {
         XCTAssertEqual(ProviderPools.memberQuota(spent).map { [$0.label, "\($0.percent)"] }, ["5h limit", "100"])
         let out = pool([spent], resetsAt: "2026-09-25T11:00:00.000Z")
         XCTAssertNil(ProviderPools.headGauge(out))
-        XCTAssertEqual(ProviderPools.headline(out, now: now, timeZone: utc), "All spent · resets 11:00")
+        XCTAssertEqual(ProviderPools.headline(out, now: now, timeZone: utc), "All spent · resets 11:00 AM")
     }
 
     /// An account that reports no quota has no gauge, and the head says as much beside its name.
@@ -350,7 +350,7 @@ final class ProviderPoolsTests: XCTestCase {
         XCTAssertEqual(ProviderPools.headline(three, now: now, timeZone: utc), "Next: Home")
         let spent = pool([member(1, .spent)], resetsAt: "2026-09-25T10:30:00.000Z")
         XCTAssertEqual(ProviderPools.availability(spent), "0 of 1 account available")
-        XCTAssertEqual(ProviderPools.headline(spent, now: now, timeZone: utc), "All spent · resets 10:30")
+        XCTAssertEqual(ProviderPools.headline(spent, now: now, timeZone: utc), "All spent · resets 10:30 AM")
         XCTAssertEqual(ProviderPools.headline(pool([member(1, .refused)], unavailable: "No account can run"), now: now),
                        "No account can run")
         XCTAssertEqual(ProviderPools.headline(pool([]), now: now), "No account can run")

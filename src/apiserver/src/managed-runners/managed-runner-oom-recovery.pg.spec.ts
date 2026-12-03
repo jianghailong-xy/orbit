@@ -49,8 +49,11 @@ test('managed runner OOM recovery', { skip: !URL }, async (t) => {
         { issue: async () => 'oom-recovery-test-token' } as never,
         { expand: async (_ownerId: string, content?: string) => content } as never,
       );
+      // By position, as this spec has always passed them: the managed gate is parameter 19 and the
+      // runtime the heartbeat clamps with parameter 36 (RunnerApiController's constructor; the sandbox
+      // gate at 37 is the last). The heartbeat reads no ceiling without the runtime, and answers 8.
       controllerArgs[19] = { enabled: true, problem: null };
-      controllerArgs[controllerArgs.length - 1] = w.runtime;
+      controllerArgs[36] = w.runtime;
       const api = new RunnerApiController(...controllerArgs);
       const workspace = await db.workspace.create({
         data: { ownerId, runnerId, targetRunnerId: runnerId, name: 'OOM test', workDir: '/home/orbit/work' },

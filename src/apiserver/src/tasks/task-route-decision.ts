@@ -47,13 +47,17 @@ import { readExecutableAcceptanceOutcome } from './executable-acceptance-round';
 import {
   MODEL_ROUTING_LEVELS,
   baselineHealth,
+  exploreCellKey,
   priorLevel,
+  routedTierSource,
   routeTaskRun,
+  type TierTrialRuns,
   type ModelRoutingEngineState,
   type ModelRoutingHold,
   type ModelRoutingInput,
   type ModelRoutingLevel,
   type ModelRoutingRun,
+  type ModelRoutingTrialArm,
   type RoutingHealthEntry,
 } from './model-routing';
 import type { TaskRunRoute } from './task-run-receipt';
@@ -107,6 +111,54 @@ export function taskRouteReads(prisma: PrismaService, ownerId: string, now: Date
       () => routeEngine(prisma, ownerId, provider, providerBuiltin),
     ),
     deepSeekKey: () => once('deepseek-key', () => defaultDeepSeekKey(prisma, ownerId)),
+    /** The server's Adaptive tiers switch and, under it, its Tier trials and Own-tier exploration switches
+     *  (docs/model-tier-adaptive-design.md §7.1): each on until the row says otherwise. */
+    adaptive: () => once('adaptive', async () => {
+      const state = await prisma.modelTierAdaptiveState.findUnique({
+        where: { id: 1 }, select: { enabled: true, tierTrials: true, exploration: true },
+      });
+      const enabled = state?.enabled !== false;
+      return { enabled, tierTrials: enabled && state?.tierTrials !== false, exploration: enabled && state?.exploration !== false };
+    }),
+    /**
+     * The caps' counts of one row on trial (§6.5): its trial runs of the last 24 hours, and of its open episode (at
+     * the tier tried, since it began). Every owner's runs count, because the caps are the row's. Read, not locked:
+     * two dispatches at the same instant can pass a cap by one.
+     */
+    trialRuns: (rowId: string, tier: ModelRoutingLevel, startedAt: Date) => once(
+      `trial-runs:${rowId}:${tier}:${startedAt.getTime()}`,
+      async () => {
+        const where = { trialArm: 'trial', trialRowId: rowId };
+        const day = await prisma.taskRouteDecision.count({
+          where: { ...where, createdAt: { gt: new Date(now.getTime() - 24 * 3_600_000) } },
+        });
+        const episode = await prisma.taskRouteDecision.count({
+          where: { ...where, level: tier, createdAt: { gte: startedAt } },
+        });
+        return { day, episode };
+      },
+    ),
+    /** The trial runs this set of reads has given out since those counts, task → row: a batch counts its own. */
+    trialPicks: () => once('trial-picks', async () => new Map<string, string>()),
+    /**
+     * The daily cap's count (§6.8, §6.11): the exploration runs each cell has started in the last 24 hours, by
+     * exploreCellKey, and the picks this set of reads has made since, by task, so a batch counts its own. Every
+     * owner's runs count, because the cap is the cell's. Read, not locked: two dispatches at the same instant can
+     * pass it by one.
+     */
+    exploreRuns: () => once('explore-runs', async () => {
+      const rows = await prisma.taskRouteDecision.groupBy({
+        by: ['trialRowId', 'level'],
+        where: { trialArm: 'explore', trialRowId: { not: null }, createdAt: { gt: new Date(now.getTime() - 24 * 3_600_000) } },
+        _count: { _all: true },
+      });
+      const recorded = new Map<string, number>();
+      for (const row of rows) {
+        const level = MODEL_ROUTING_LEVELS.find((entry) => entry === row.level);
+        if (row.trialRowId && level) recorded.set(exploreCellKey(row.trialRowId, level), row._count._all);
+      }
+      return { recorded, picked: new Map<string, string>() };
+    }),
     /** The owner's live account health by subject key (docs/routing-account-health-design.md §7.1): one batched read. */
     health: () => once('health', () => routingHealthIndex(prisma, ownerId, now)),
   };
@@ -273,18 +325,26 @@ function windowName(window: PlanUsageWindow | undefined, slot: string): string {
 export function quotaTiming(
   snapshot: PlanUsageSnapshot | null | undefined,
   now: Date,
-): { expiresAt: number | null; expiryWindowMins: number | null; nearLimit: boolean; opusUtilization: number | null } {
-  // A model family's own window (Opus or Sonnet weekly) caps that family, not the account: it moves the family's
-  // rows (opusUtilization), never the account's place.
+): {
+  expiresAt: number | null; expiryWindowMins: number | null; nearLimit: boolean;
+  opusUtilization: number | null; fableUtilization: number | null;
+} {
+  // A model family's own window (Opus or Sonnet weekly, Fable's weekly limit) caps that family, not the account: it
+  // moves the family's rows (opusUtilization, fableUtilization), never the account's place.
+  // modelLimits is display-only for the account's place too: it never fed quotaExpiry or quotaNearLimit.
   const account = snapshot ? { ...snapshot, sevenDayOpus: undefined, sevenDaySonnet: undefined } : snapshot;
   const { at, mins } = quotaExpiry(account, now);
   const opus = snapshot?.sevenDayOpus;
   const live = opus && !(Date.parse(opus.resetsAt ?? '') <= now.getTime());
+  // The endpoint names Fable's limit by display name only (`scope.model.id` is null): "Fable".
+  const fable = snapshot?.modelLimits?.find((limit) => /^fable\b/i.test(limit.model.trim()));
+  const fableLive = fable && !(Date.parse(fable.resetsAt ?? '') <= now.getTime());
   return {
     expiresAt: Number.isFinite(at) ? at : null,
     expiryWindowMins: Number.isFinite(at) ? mins : null,
     nearLimit: quotaNearLimit(account, now),
     opusUtilization: live ? opus.utilization : null,
+    fableUtilization: fableLive ? fable.utilization : null,
   };
 }
 
@@ -394,17 +454,28 @@ async function routeEngines(
   return { verifiedRunEngine: task.verifiesTaskId ? await lastRunEngine(reads, task.verifiesTaskId) : null };
 }
 
+/** The arm and row a decision's draw recorded, as the history and the run summaries carry them: neither key for a run
+ *  no draw recorded. */
+function drawOf(row: { trialArm: string | null; trialRowId: string | null }): {
+  trialArm?: ModelRoutingTrialArm; trialRowId?: string;
+} {
+  return {
+    ...(row.trialArm ? { trialArm: row.trialArm as ModelRoutingTrialArm } : {}),
+    ...(row.trialRowId ? { trialRowId: row.trialRowId } : {}),
+  };
+}
+
 /**
  * The task's work runs as the router reads them (§3.3): newest first, numbered in the order they
  * were started ("run 1" is the first), each with the tier its own Route Decision named — a shadow
- * one included — and how it ended.
+ * one included — the tier its pick ran at, and how it ended.
  *
  * A verifier's FAIL and the owner's SEND_BACK come after the run they judge, so each belongs to the
  * newest run started before it: the reading the routing report counts failures by (§10.1), so the
  * run routing escalated after is the run the report counts as failed. A verifier keeps only the
  * verdict it holds now, dated by its row's last write.
  */
-async function readRunHistory(
+export async function readRunHistory(
   prisma: PrismaService,
   ownerId: string,
   taskId: string,
@@ -422,7 +493,7 @@ async function readRunHistory(
   if (runs.length === 0) return [];
   const decisions = await prisma.taskRouteDecision.findMany({
     where: { ownerId, taskId, sessionId: { in: runs.map((run) => run.id) } },
-    select: { sessionId: true, level: true },
+    select: { sessionId: true, level: true, pickLevel: true, trialArm: true, trialRowId: true },
   });
   const failedVerdicts = await prisma.task.findMany({
     where: { ownerId, verifiesTaskId: taskId, verdict: TaskVerdict.FAIL },
@@ -433,6 +504,9 @@ async function readRunHistory(
     select: { decidedAt: true },
   });
   const levels = new Map(decisions.map((row) => [row.sessionId, row.level]));
+  // The tier each ran at (the pick's own row); null on a decision recorded before the column, and for an untiered pick.
+  const ranLevels = new Map(decisions.map((row) => [row.sessionId, row.pickLevel]));
+  const draws = new Map(decisions.map((row) => [row.sessionId, drawOf(row)]));
   return runs.map((run, index): ModelRoutingRun => {
     // The run failed: released by a failure (common/session-release.ts).
     const failed = releaseWasFailure(run);
@@ -446,6 +520,8 @@ async function readRunHistory(
       ...(failed && runNotCounted(run) ? { notCounted: runNotCounted(run) } : {}),
       ...(failed && run.accountHealthEffect === 'TRIAL' ? { trialOf: run.provider } : {}),
       level: MODEL_ROUTING_LEVELS.find((level) => level === levels.get(run.id)) ?? null,
+      ranLevel: MODEL_ROUTING_LEVELS.find((level) => level === ranLevels.get(run.id)) ?? null,
+      ...draws.get(run.id),
       model: run.model,
       effort: run.effort,
       runtime: engines.get(run.id) ?? undefined,
@@ -546,8 +622,26 @@ export async function planTaskRunRoute(
   };
   // The account's, for every Agent (owner, 2026-11-19).
   const optimizeFor = optimizeForOf(await reads.owner());
-  const decision = routeTaskRun({
+  const adaptive = await reads.adaptive();
+  // The cap's count as this run finds it: what is recorded, and what the other tasks of this batch were just given.
+  const explored = adaptive.exploration ? await reads.exploreRuns() : null;
+  const exploreRuns = new Map(explored?.recorded);
+  for (const [taskId, cell] of explored?.picked ?? []) {
+    if (taskId !== task.id) exploreRuns.set(cell, (exploreRuns.get(cell) ?? 0) + 1);
+  }
+  // The same for each row on trial, against both of its caps.
+  const tried = adaptive.tierTrials ? await reads.trialPicks() : null;
+  const trialRuns = tried ? new Map<string, TierTrialRuns>() : undefined;
+  for (const row of trialRuns ? pool.modelTiers : []) {
+    if (!row.trial) continue;
+    const recorded = await reads.trialRuns(row.id, row.trial.tier, row.trial.startedAt);
+    const batch = [...tried!].filter(([taskId, rowId]) => taskId !== task.id && rowId === row.id).length;
+    trialRuns!.set(row.id, { day: recorded.day + batch, episode: recorded.episode + batch });
+  }
+  const input: ModelRoutingInput = {
     optimizeFor,
+    adaptive: adaptive.enabled,
+    draw: { taskId: task.id, exploration: adaptive.exploration, exploreRuns, ...(trialRuns ? { trialRuns } : {}) },
     relaxBlockedPins: relaxBlockedPinsOf(await reads.owner()),
     features: structuralFeatures,
     task: {
@@ -569,12 +663,19 @@ export async function planTaskRunRoute(
     },
     engines,
     pool,
-  });
+  };
+  const decision = routeTaskRun(input);
+  // Routed again in the same batch (a lost trial claim, a re-plan), a task counts once, as what it was given last.
+  if (decision.explore && decision.level) explored?.picked.set(task.id, exploreCellKey(decision.explore.rowId, decision.level));
+  else explored?.picked.delete(task.id);
+  if (decision.tierTrial?.arm === 'trial') tried?.set(task.id, decision.tierTrial.rowId);
+  else tried?.delete(task.id);
+  const tierSource = routedTierSource(input, decision.level);
   // The run the router compared against: the newest one that is counted (§7.4).
   const skipped = history.findIndex((run) => !run.notCounted);
   const last = skipped < 0 ? undefined : history[skipped];
   const passedOver = skipped < 0 ? history : history.slice(0, skipped);
-  const lastLevel = last ? priorLevel(last, env.runtime) : null;
+  const lastLevel = last ? priorLevel(last, env.runtime, pool.modelTiers) : null;
   const escalatedFrom = decision.level && lastLevel && last?.outcome !== 'OK'
     && MODEL_ROUTING_LEVELS.indexOf(decision.level) > MODEL_ROUTING_LEVELS.indexOf(lastLevel)
     ? lastLevel
@@ -590,6 +691,11 @@ export async function planTaskRunRoute(
     provider: decision.provider,
     model: decision.model,
     effort: decision.effort,
+    pickLevel: decision.pickLevel ?? null,
+    // The arm and row of a draw (docs/model-tier-adaptive-design.md §6.6, §6.12): a tier trial run or its control, or
+    // an exploration run. Every other run records none.
+    ...(decision.explore ? { trialArm: 'explore' as const, trialRowId: decision.explore.rowId } : {}),
+    ...(decision.tierTrial ? { trialArm: decision.tierTrial.arm, trialRowId: decision.tierTrial.rowId } : {}),
     baseline: {
       engine: env.engine,
       engineSource: env.engineSource,
@@ -608,6 +714,14 @@ export async function planTaskRunRoute(
     // No ids: earlier runs are named by ordinal, as the clients name them.
     features: {
       modelHint,
+      // Where the tier came from (docs/model-tier-adaptive-design.md §6.6): absent when no tier was routed.
+      ...(tierSource ? { tierSource } : {}),
+      // The tier tried, the arm and the draw's value (§6.6): no id.
+      ...(decision.tierTrial
+        ? { tierTrial: { tier: decision.level, arm: decision.tierTrial.arm, draw: decision.tierTrial.draw } }
+        : {}),
+      // The tier explored, the draw's value and the part of the queue that gave the run (§6.12): no id.
+      ...(decision.explore ? { tierExplore: { tier: decision.level, draw: decision.explore.draw, part: decision.explore.part } } : {}),
       ...structuralFeatures,
       optimizeFor,
       priorRuns: history.length,
@@ -617,6 +731,7 @@ export async function planTaskRunRoute(
       capacityFailuresSkipped: passedOver.filter((run) => run.notCounted === 'capacity').length,
       // The rest of what §7.4 does not count: an account's refusal, a lost connection, a failure at admission.
       accountFailuresSkipped: passedOver.filter((run) => run.notCounted === 'account' || run.notCounted === 'admission').length,
+      // `level` is the tier the run counts as (priorLevel): the one it ran at, when its decision recorded one.
       lastRun: last
         ? { ordinal: last.ordinal, level: lastLevel, model: last.model ?? null, outcome: last.outcome }
         : null,
@@ -690,6 +805,11 @@ export async function recordTaskRouteDecision(
       applied: route.applied,
       policyVersion: route.policyVersion,
       level: route.level,
+      // The tier the run runs at (§3.3); a plan frozen before routes carried it records none.
+      pickLevel: route.pickLevel ?? null,
+      // How the draw recorded the run and the row it tried or explored (§6.6, §6.12); NULL on every other run.
+      trialArm: route.trialArm ?? null,
+      trialRowId: route.trialRowId ?? null,
       // The credential the run spends — an engine's own sign-in is named by the engine (§4.4).
       provider: route.provider ?? route.engine ?? '',
       model: route.model,
@@ -716,6 +836,14 @@ export interface TaskRouteSummary {
   relaxedRun: string | null;
   policyVersion: number;
   decidedAt: Date;
+  /** The draw's arm and the model tier table row it tried or explored (docs/model-tier-adaptive-design.md §6.6,
+   *  §6.12); absent for a run no draw recorded. */
+  trialArm?: ModelRoutingTrialArm;
+  trialRowId?: string;
+  /** A tier trial run (§6.6), for a client to mark: the model that ran and the tier tried. Not set on a control run. */
+  tierTrial?: { model: string; tier: ModelRoutingLevel };
+  /** An own-tier exploration run (§6.12), for a client to mark: the model that ran and the tier explored. */
+  tierExplore?: { model: string; tier: ModelRoutingLevel };
 }
 
 /**
@@ -747,6 +875,8 @@ export async function readTaskRouteSummaries(
       reasons: true,
       policyVersion: true,
       createdAt: true,
+      trialArm: true,
+      trialRowId: true,
     },
   });
   return new Map(rows.map((row) => [row.sessionId!, {
@@ -760,6 +890,13 @@ export async function readTaskRouteSummaries(
     relaxedRun: relaxedRunSentence(row.reasons),
     policyVersion: row.policyVersion,
     decidedAt: row.createdAt,
+    ...drawOf(row),
+    ...(row.trialArm === 'trial' && row.model && row.level
+      ? { tierTrial: { model: row.model, tier: row.level as ModelRoutingLevel } }
+      : {}),
+    ...(row.trialArm === 'explore' && row.model && row.level
+      ? { tierExplore: { model: row.model, tier: row.level as ModelRoutingLevel } }
+      : {}),
   }]));
 }
 

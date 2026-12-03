@@ -305,13 +305,19 @@ async function menu(name: string, item: string): Promise<void> {
   await click(found!);
 }
 
-/** Drag a row (with whatever is picked with it) onto a folder in the tree, as the browser would. */
-async function dragRows(source: string, target: string): Promise<void> {
+const treeRow = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>('.files-tree-row')]
+    .find((r) => r.querySelector('.files-tree-name')?.textContent === name)!;
+
+/** A browser's data transfer for a Drive-row drag: what onDragStart writes, and what the drop reads. */
+function dragTransfer() {
   let payload = '';
+  const setDragImage = vi.fn();
   const dataTransfer = {
     types: [DRIVE_ROWS_DRAG_TYPE],
     setData: (_type: string, value: string) => { payload = value; },
     getData: () => payload,
+    setDragImage,
     effectAllowed: '',
     dropEffect: '',
   };
@@ -322,13 +328,25 @@ async function dragRows(source: string, target: string): Promise<void> {
       element.dispatchEvent(event);
     });
   };
-  await fire(row(source), 'dragstart');
-  const folder = [...document.querySelectorAll<HTMLElement>('.files-tree-row')]
-    .find((r) => r.querySelector('.files-tree-name')?.textContent === target)!;
-  await fire(folder, 'dragover');
-  expect(folder.className).toContain('drop-over');
-  await fire(folder, 'drop');
+  return { dataTransfer, setDragImage, fire };
 }
+
+async function dragStart(source: Element) {
+  const transfer = dragTransfer();
+  await transfer.fire(source, 'dragstart');
+  return transfer;
+}
+
+/** Drag a row (with whatever is picked with it) onto a folder, as the browser would. */
+async function drag(source: Element, target: Element) {
+  const transfer = await dragStart(source);
+  await transfer.fire(target, 'dragover');
+  expect(target.className).toContain('drop-over');
+  await transfer.fire(target, 'drop');
+  return transfer;
+}
+
+const dragRows = (source: string, target: string) => drag(row(source), treeRow(target));
 
 async function pick(input: HTMLInputElement, files: File[]): Promise<void> {
   await act(async () => {
@@ -881,7 +899,8 @@ describe('rename and move', () => {
         row(name).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
       });
     }
-    await dragRows('migration-notes.md', 'Datasets');
+    const transfer = await dragRows('migration-notes.md', 'Datasets');
+    expect(transfer.setDragImage.mock.calls[0]![0].textContent).toBe('2 items');
     await until(() =>
       expect(calls.filter((c) => c.method === 'PATCH')).toEqual([
         { method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' } },
@@ -889,6 +908,62 @@ describe('rename and move', () => {
       ]),
     );
     await until(() => expect(document.body.textContent).toContain('Moved 2 items to Datasets'));
+  });
+
+  it('drags a folder from the tree into another folder', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(treeRow('screens')).toBeTruthy());
+    expect(treeRow('screens').getAttribute('draggable')).toBe('true');
+    await drag(treeRow('screens'), treeRow('Datasets'));
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/f-screens', body: { parentId: 'f-data' },
+      }),
+    );
+    expect(entries.find((e) => e.id === 'f-screens')!.parentId).toBe('f-data');
+  });
+
+  it('drags a folder from the list onto a folder in the tree', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('screens')).toBeTruthy());
+    await drag(row('screens'), treeRow('Datasets'));
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/f-screens', body: { parentId: 'f-data' },
+      }),
+    );
+  });
+
+  it('drags a tree folder the open folder does not list into another folder', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(treeRow('Datasets')).toBeTruthy());
+    // Datasets is a folder of the root, not of the open folder, so only the tree knows it.
+    await drag(treeRow('Datasets'), treeRow('screens'));
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/f-data', body: { parentId: 'f-screens' },
+      }),
+    );
+  });
+
+  it('drops a row onto a folder row in the list', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    await drag(row('migration-notes.md'), row('screens'));
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-screens' },
+      }),
+    );
+  });
+
+  it('shows a compact drag card and dims the row in place, as a session does', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    const transfer = await dragStart(row('migration-notes.md'));
+    expect(transfer.setDragImage).toHaveBeenCalledTimes(1);
+    expect(transfer.setDragImage.mock.calls[0]![0].textContent).toBe('migration-notes.md');
+    await until(() => expect(row('migration-notes.md').className).toContain('dragging'));
   });
 });
 

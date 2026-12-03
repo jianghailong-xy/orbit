@@ -25,7 +25,8 @@ jobs:
   javascript:
     name: JavaScript
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 26-30 min on main by 2026-12-02, and cut off at 30 twice (run 46968579018 in test:upgrade-two-stage).
+    timeout-minutes: 45
     steps:
       # Two removal censuses (evidence-judgment-removal, session-current-work-startup-removal)
       # measure `git show --numstat` over the commit that carries their migration. A shallow
@@ -100,6 +101,10 @@ jobs:
       # paths, in seconds; it fails, rather than skips, where rsync is not installed.
       - name: Test what the backup sidecar does to its off-host target
         run: npm run test:pg-backup-offhost
+      # The registry's hourly prune deletes manifests on the path every deploy and rollback pulls from. A real registry
+      # and buildx pushes, in under a minute; it fails, rather than skips, without Docker.
+      - name: Test what the registry's prune deletes and keeps
+        run: npm run test:registry-prune
       - name: Test macOS runner signing
         run: npm run test:macos-runner-signing
 

@@ -32,6 +32,7 @@ import { senderClientColumns, senderClientOfRequest } from '../sessions/turn-sen
 import { changedByOf, mergePreferences, recordDefaultPermissionModeChange, withChangedBy, type SettingChangedBy } from './preferences-merge';
 import { translationAvailable, translationUnavailableUntil } from '../sessions/translation';
 import { promptOptimizerAvailable } from '../sessions/prompt-optimizer';
+import { SandboxControl } from '../managed-runners/sandbox-control';
 
 /** What every answer about one's own account reads: the account, when its photo was set, and how
  *  it signs in. */
@@ -80,6 +81,9 @@ export class UsersController {
     // Optional only so the specs' harnesses that mount this controller for other routes need not provide it;
     // UsersModule always does.
     @Optional() private readonly closure?: AccountClosure,
+    // The account's sandbox switch acts here: turning it off stops what runs (docs/sandbox-design.md §3). Optional
+    // for the same harnesses; the global ManagedRunnerModule provides it.
+    @Optional() private readonly sandboxes?: SandboxControl,
   ) {}
 
   @UseGuards(JwtAuthGuard)
@@ -104,7 +108,8 @@ export class UsersController {
     const titles = new Map(sessions.map((session) => [session.id, session.title]));
     const changedBy: Record<string, SettingChangedBy & { sessionTitle: string | null }> = {};
     for (const [key, mark] of Object.entries(marks)) changedBy[key] = { ...mark, sessionTitle: titles.get(mark.sessionId) ?? null };
-    return { ...asMe(account), changedBy };
+    // Whether this server has sandboxes at all: Settings › Sandboxes is a page only where it does.
+    return { ...asMe(account), sandboxesAvailable: this.sandboxes?.available === true, changedBy };
   }
 
   /**
@@ -218,6 +223,8 @@ export class UsersController {
       await recordDefaultPermissionModeChange(tx, user.userId, current, preferences, sender);
       return updated;
     }, loggedRetry(this.logger, 'users.updatePreferences'));
+    // Committed off: every sandbox of the account that runs stops now, its storage kept.
+    if (dto.sandboxesEnabled === false) await this.sandboxes?.accountTurnedOff(user.userId);
     return this.answer(account);
   }
 }

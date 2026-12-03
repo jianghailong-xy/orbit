@@ -13,6 +13,7 @@ import { AttachmentsService } from '../attachments/attachments.service';
 import type { FileUpload } from '../files/file-upload-storage';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { isReleased } from '../common/session-release';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { enqueueSessionInvite, SESSION_INVITE } from '../email/email-outbox';
 import type { OpenedFile } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -287,6 +288,11 @@ export class SessionGuestsService {
       return take.length;
     }, loggedRetry(this.logger, 'sessionGuests.endInvitation'));
     if (withdrawn === null) return false;
+    if (withdrawn > 0) {
+      // The withdrawn messages' images went with them (`Attachment.turn`, ON DELETE CASCADE): rows of the owner's.
+      const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { ownerId: true } });
+      if (session) await flagDriveUsage(this.prisma, [session.ownerId]);
+    }
     this.realtime?.publishViewerRevoked({ sessionId, guestId });
     if (withdrawn > 0) this.sessions.announceQueuedTurnsChanged(sessionId);
     return true;

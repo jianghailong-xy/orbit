@@ -51,9 +51,9 @@ const basename = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 const fileCount = (n: number): string => `${n} ${n === 1 ? 'file' : 'files'} left uncommitted`;
 
 /** The row's end: ✓ alone for DONE; the mark and a word chip for every other end. */
-export function SubagentEndStatus({ run }: { run: SubagentEndedRun }) {
-  const tone = toneOf(run.status);
-  const word = run.status.toLowerCase();
+export function SubagentEndStatus({ status }: { status: SubagentEndedRun['status'] }) {
+  const tone = toneOf(status);
+  const word = status.toLowerCase();
   if (tone === 'ok') return <CheckCircleFilled className="chat-tool-status ok" aria-label="done" />;
   return (
     <>

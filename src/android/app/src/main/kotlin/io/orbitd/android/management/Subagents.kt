@@ -22,11 +22,18 @@ import kotlinx.serialization.json.*
 import java.util.Locale
 
 /** One model of GET providers/subagent-tiers (shared ProviderModelTier). `identity` says which model it is on any provider or
- *  engine (null from an older server); its `quality` is pooled over every row of that identity. */
+ *  engine (null from an older server); its `quality` is pooled over every row of that identity. `inheritedFrom` names the model
+ *  tier table row a later version takes its tiers from (null on every other model, and from an older server). `learned` is what
+ *  performance did to its tiers (empty on every other model, and from an older server). */
 internal data class SubagentTierModel(val model: String, val levels: List<String>, val source: String?, val editable: Boolean,
-                                      val outputPricePerMTok: Double?, val supersededBy: String? = null,
+                                      val outputPricePerMTok: Double?, val inheritedFrom: String? = null,
                                       val quality: SubagentQuality = SubagentQuality.NONE,
-                                      val identity: SubagentModelIdentity? = null)
+                                      val identity: SubagentModelIdentity? = null,
+                                      val learned: List<SubagentLearnedTier> = emptyList())
+
+/** One tier of a model that performance set (shared ProviderModelTierLearned, docs/model-tier-adaptive-design.md §7.6): added to the
+ *  model, or `removed` from it, on the strength of `runs` first runs. */
+internal data class SubagentLearnedTier(val tier: String, val removed: Boolean, val runs: Int)
 
 /** Which model a row is (shared ProviderModelTier.identity): `key` names the model, `name` is its vendor name when known. */
 internal data class SubagentModelIdentity(val key: String, val name: String?)
@@ -118,9 +125,13 @@ internal object Subagents {
         SubagentProvider(slug, row.str("label") ?: slug, row.str("kind").orEmpty(), row.str("providerId"), row.str("billing").orEmpty(),
             row.list("models").mapNotNull { model ->
                 val name = model.str("model")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                SubagentTierModel(name, model.strings("levels"), model.str("source"), model.bool("editable") == true, model.dbl("outputPricePerMTok"), model.str("supersededBy"),
+                SubagentTierModel(name, model.strings("levels"), model.str("source"), model.bool("editable") == true, model.dbl("outputPricePerMTok"), model.str("inheritedFrom"),
                     SubagentQuality.of(model.obj("quality")),
-                    model.obj("identity")?.let { identity -> identity.str("key")?.let { SubagentModelIdentity(it, identity.str("name")) } })
+                    model.obj("identity")?.let { identity -> identity.str("key")?.let { SubagentModelIdentity(it, identity.str("name")) } },
+                    model.list("learned").mapNotNull { mark ->
+                        val tier = mark.str("tier") ?: return@mapNotNull null
+                        mark.int("runs")?.let { SubagentLearnedTier(tier, mark.bool("removed") == true, it) }
+                    })
             })
     }
 
@@ -133,12 +144,13 @@ internal object Subagents {
         else -> levels.joinToString(" · ")
     }
 
-    /** A model's Tier cell: [tierText], but an older family member reads "Older · uses <newest>" in place of Not set. */
+    /** A model's Tier cell: [tierText], and for a later version that inherits its row's tiers "<tiers> · Inherits <row> · Unmeasured"
+     *  (docs/model-tier-table-design.md §6). */
     fun modelTierText(model: SubagentTierModel) =
-        if (model.levels.isEmpty() && model.supersededBy != null) "Older · uses ${model.supersededBy}" else tierText(model.levels)
+        if (inherits(model)) "${tierText(model.levels)} · Inherits ${model.inheritedFrom} · Unmeasured" else tierText(model.levels)
 
-    /** Whether the Tier cell reads Older (muted, not a warning). */
-    fun isOlder(model: SubagentTierModel) = model.levels.isEmpty() && model.supersededBy != null
+    /** Whether the model takes its tiers from a model tier table row as a later version: its Tier cell reads as a warning. */
+    fun inherits(model: SubagentTierModel) = model.levels.isNotEmpty() && model.inheritedFrom != null
 
     /** Where a model's tier is written: a built-in engine's catalogue, or a key of the owner's own; null when it is not the owner's to set. */
     fun tierPath(provider: SubagentProvider, model: SubagentTierModel): String? = when {
@@ -153,6 +165,12 @@ internal object Subagents {
 
     /** Whether the Tier cell carries the Yours tag: a tier the owner set. */
     fun showsYours(model: SubagentTierModel) = model.source == "owner"
+
+    /** The mark of a tier performance set (board model-tier-adaptive part 6): "L · learned from 32 runs", or
+     *  "XL removed · learned from 16 runs". */
+    fun learnedTexts(model: SubagentTierModel) = model.learned.map {
+        "${it.tier}${if (it.removed) " removed" else ""} · learned from ${it.runs} run${if (it.runs == 1) "" else "s"}"
+    }
 
     /** A model's Quality cell: "4.2 · 18 rated of 40" and "82% first pass · 34 tasks", each "Not enough …" below its minimum, and
      *  "Rated by Opus 5.5 (18)" for the SubAgents line where there is an average. */
@@ -338,11 +356,11 @@ internal fun SubagentProvidersDialog(providers: List<SubagentProvider>, blocked:
 internal fun TierCell(provider: SubagentProvider, model: SubagentTierModel, style: androidx.compose.ui.text.TextStyle,
                      set: (String, String?) -> Unit) {
     val text = Subagents.modelTierText(model)
-    val color = if (Subagents.isOlder(model)) Ink.muted else if (model.levels.isEmpty()) Ink.amber else MaterialTheme.colorScheme.onSurface
+    val color = if (Subagents.inherits(model) || model.levels.isEmpty()) Ink.amber else MaterialTheme.colorScheme.onSurface
     val path = Subagents.tierPath(provider, model)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        // "Older · uses <model>" is longer than the Tier column: it wraps there, every other value stays on one line.
-        val lines = if (Subagents.isOlder(model)) 3 else 1
+        // "<tiers> · Inherits <row> · Unmeasured" is longer than the Tier column: it wraps there, every other value stays on one line.
+        val lines = if (Subagents.inherits(model)) 3 else 1
         if (path == null) Text(text, style = style, color = color, maxLines = lines)
         else {
             var open by remember { mutableStateOf(false) }

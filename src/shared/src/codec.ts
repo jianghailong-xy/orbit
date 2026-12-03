@@ -65,6 +65,15 @@ export function toUuid(idOrPublicId: string): string {
  *  and every foreign key to one. Accepted in either spelling on the way in (`PublicIdPipe` /
  *  `IsPublicId`); to be rendered base62 on the way out. */
 export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
+  // `task_route_decision.trial_row_id` (2196): the model tier table row a tier trial or an exploration run tried
+  // (docs/model-tier-adaptive-design.md §6.6). An address of that row, never a fence.
+  'trialRowId',
+  // `model_tier.adjustment_event_id`, `model_tier_event.row_id` (`tierRowId`) and `undone_by_id` (2198): the newest
+  // applied change of a model tier table row, the row a history entry is about, and the administrator who undid it
+  // (docs/model-tier-adaptive-design.md §7.2). Addresses, never fences.
+  'adjustmentEventId',
+  'tierRowId',
+  'undoneById',
   // `account_health.last_session_id`, `account_health.trial_session_id` (1494): the session whose failure last wrote an
   // account's health, and the one run testing it now (docs/routing-account-health-design.md §6.2). Addresses the
   // owner surface links to, never fences.
@@ -526,6 +535,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // switched the runner dispatch pause (`dispatch_pause`, migration 0442) or the runner link's cut-over
   // switch (`runner_link_switch`, migration 0446): a user, named the way `createdById` names one.
   'updatedById',
+  // Who added a model tier row (`model_tier`, migration 2143): the administrator, or the daily new-model schedule.
+  'addedById',
   // The signed-in user a Google LINK flow would link to (`oauth_login_flow`, migration 0391).
   'linkUserId',
   'actorId',

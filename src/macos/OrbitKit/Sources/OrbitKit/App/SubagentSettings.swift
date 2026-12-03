@@ -16,31 +16,36 @@ public struct ProviderModelTier: Codable, Equatable, Sendable, Identifiable {
     public let editable: Bool
     /// USD per million output tokens, when known.
     public let outputPricePerMTok: Double?
-    /// Set on a built-in engine's older family model: the newest model of its family, which routing uses instead.
-    public let supersededBy: String?
+    /// The model tier table row whose tiers this model takes as a later version, by name: its tiers are unmeasured.
+    /// Absent on every other model, and on an older server.
+    public let inheritedFrom: String?
     /// How well this model completed work, for display only (docs/subagent-design.md §7.1). Absent on an older
     /// server: read as no runs. Pooled over every row of the same `identity`, on any provider or engine.
     public let quality: ModelQuality
     /// Which model this is on any provider or engine: rows with one key are one model. Absent on an older server.
     public let identity: ModelIdentity?
+    /// What performance did to this model's tiers: the tiers it added, or, when it added none, the ones it took away.
+    /// Empty on every other model, and from an older server. Display only.
+    public let learned: [LearnedTier]
 
     public var id: String { model }
 
     public init(model: String, levels: [String], source: String? = nil, editable: Bool = false,
-                outputPricePerMTok: Double? = nil, supersededBy: String? = nil, quality: ModelQuality = .none,
-                identity: ModelIdentity? = nil) {
+                outputPricePerMTok: Double? = nil, inheritedFrom: String? = nil, quality: ModelQuality = .none,
+                identity: ModelIdentity? = nil, learned: [LearnedTier] = []) {
         self.model = model
         self.levels = levels
         self.source = source
         self.editable = editable
         self.outputPricePerMTok = outputPricePerMTok
-        self.supersededBy = supersededBy
+        self.inheritedFrom = inheritedFrom
         self.quality = quality
         self.identity = identity
+        self.learned = learned
     }
 
     private enum CodingKeys: String, CodingKey {
-        case model, levels, source, editable, outputPricePerMTok, supersededBy, quality, identity
+        case model, levels, source, editable, outputPricePerMTok, inheritedFrom, quality, identity, learned
     }
 
     public init(from decoder: Decoder) throws {
@@ -50,9 +55,26 @@ public struct ProviderModelTier: Codable, Equatable, Sendable, Identifiable {
         source = try c.decodeIfPresent(String.self, forKey: .source)
         editable = try c.decodeIfPresent(Bool.self, forKey: .editable) ?? false
         outputPricePerMTok = try c.decodeIfPresent(Double.self, forKey: .outputPricePerMTok)
-        supersededBy = try c.decodeIfPresent(String.self, forKey: .supersededBy)
+        inheritedFrom = try c.decodeIfPresent(String.self, forKey: .inheritedFrom)
         quality = (try? c.decodeIfPresent(ModelQuality.self, forKey: .quality)) ?? .none
         identity = try? c.decodeIfPresent(ModelIdentity.self, forKey: .identity)
+        // A mark this build cannot read costs the mark, never the list.
+        learned = ((try? c.decodeIfPresent([LearnedTier].self, forKey: .learned)) ?? nil) ?? []
+    }
+}
+
+/// One tier of a model that performance set (shared ProviderModelTierLearned, docs/model-tier-adaptive-design.md §7.6):
+/// added to the model, or `removed` from it, on the strength of `runs` first runs.
+public struct LearnedTier: Codable, Equatable, Sendable {
+    public let tier: String
+    /// Absent on a tier the model now serves.
+    public let removed: Bool?
+    public let runs: Int
+
+    public init(tier: String, removed: Bool? = nil, runs: Int) {
+        self.tier = tier
+        self.removed = removed
+        self.runs = runs
     }
 }
 
@@ -317,17 +339,19 @@ public enum SubagentSettings {
         return levels.joined(separator: " · ")
     }
 
-    /// A model's Tier cell: `tierText`, but an older family member reads "Older · uses <newest>" in place of Not set.
+    /// A model's Tier cell: `tierText`, and for a later version that inherits its row's tiers
+    /// "<tiers> · Inherits <row> · Unmeasured" (docs/model-tier-table-design.md §6).
     public static func modelTierText(_ model: ProviderModelTier) -> String {
-        if model.levels.isEmpty, let newest = model.supersededBy { return "Older · uses \(newest)" }
-        return tierText(model.levels)
+        let text = tierText(model.levels)
+        if tierIsInherited(model), let row = model.inheritedFrom { return "\(text) · Inherits \(row) · Unmeasured" }
+        return text
     }
 
     /// Whether the Tier cell warns: a model with no tier ranks after every tiered one.
     public static func tierIsUnset(_ levels: [String]) -> Bool { levels.isEmpty }
 
-    /// Whether the Tier cell reads Older (grey, not a warning): no tier of its own, a newer family member routed instead.
-    public static func tierIsOlder(_ model: ProviderModelTier) -> Bool { model.levels.isEmpty && model.supersededBy != nil }
+    /// Whether the Tier cell reads Inherits (a warning): tiers taken from a model tier table row, unmeasured for this model.
+    public static func tierIsInherited(_ model: ProviderModelTier) -> Bool { !model.levels.isEmpty && model.inheritedFrom != nil }
 
     /// A model's Price / M out cell.
     public static func priceText(_ model: ProviderModelTier, billing: String) -> String {
@@ -351,6 +375,14 @@ public enum SubagentSettings {
 
     /// Whether the Tier cell carries the Yours tag: a tier the owner set.
     public static func showsYours(_ model: ProviderModelTier) -> Bool { model.source == "owner" }
+
+    /// The mark of each tier performance set on a model (web learnedTexts): "L · learned from 32 runs", or
+    /// "XL removed · learned from 16 runs".
+    public static func learnedTexts(_ model: ProviderModelTier) -> [String] {
+        model.learned.map { mark in
+            "\(mark.tier)\(mark.removed == true ? " removed" : "") · learned from \(mark.runs) run\(mark.runs == 1 ? "" : "s")"
+        }
+    }
 
     /// A model's Quality cell, as web's qualityLines reads it: "4.2 · 18 rated of 40" and "82% first pass · 34 tasks",
     /// each "Not enough …" below its minimum, and "Rated by Opus 5.5 (18)" for the tooltip where there is an average.

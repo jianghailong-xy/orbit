@@ -723,12 +723,13 @@ for (const state of ['FAILED', 'retryAt', 'PENDING', 'RUNNING'] as const) {
             where: { sessionId: w.coordinatorSessionId, clientTurnId: key },
             data: { status: 'IN_FLIGHT', deliveredAt: later },
           });
-          const due = new Date(later.getTime() + ESCALATION_SECONDS * 1_000);
-          assert.deepEqual(await ownerAsked(stack, w, new Date(due.getTime() - 1)), []);
-          assert.equal(await ownerCount(stack, w, new Date(due.getTime() - 1)), 0);
-          assert.deepEqual(await ownerAsked(stack, w, due), [w.taskId]);
-          assert.equal(await ownerCount(stack, w, due), 1);
-          assert.deepEqual((await readFor(stack, w, w.coordinatorSessionId, due)).waitingOnCoordinator, []);
+          // Taken up, it is held with no deadline: a window on, and ten, the owner is still not asked.
+          for (const windows of [1, 10]) {
+            const due = new Date(later.getTime() + windows * ESCALATION_SECONDS * 1_000);
+            assert.deepEqual(await ownerAsked(stack, w, due), []);
+            assert.equal(await ownerCount(stack, w, due), 0);
+            assert.deepEqual((await readFor(stack, w, w.coordinatorSessionId, due)).waitingOnCoordinator, []);
+          }
         }
       } finally {
         await stack.db.$disconnect();
@@ -736,7 +737,7 @@ for (const state of ['FAILED', 'retryAt', 'PENDING', 'RUNNING'] as const) {
     });
 }
 
-test('once the coordinator is back, waiting evidence is delivered and held until a full window after pickup',
+test('once the coordinator is back, waiting evidence is delivered and held with no deadline after pickup',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -801,11 +802,20 @@ test('once the coordinator is back, waiting evidence is delivered and held until
       assert.deepEqual((await readFor(stack, w, w.readerSessionId)).sentToCoordinator, [],
         'sent is told to the conversation it was sent to, and nobody else');
 
-      // And once the window has run out the owner is asked, as for any delivery.
-      const due = new Date(deliveredAt + ESCALATION_SECONDS * 1_000);
-      assert.deepEqual(await ownerAsked(stack, w, due), [w.taskId]);
-      assert.equal(await ownerCount(stack, w, due), 1);
-      assert.deepEqual((await readFor(stack, w, w.coordinatorSessionId, due)).sentToCoordinator, []);
+      // And once the window has run out it is still the coordinator's, as any delivery it has read is:
+      // no timer asks the owner (2026-12-03), a window after pickup or ten.
+      for (const windows of [1, 10]) {
+        const due = new Date(deliveredAt + windows * ESCALATION_SECONDS * 1_000);
+        assert.deepEqual(await ownerAsked(stack, w, due), []);
+        assert.equal(await ownerCount(stack, w, due), 0);
+        assert.deepEqual(
+          (await readFor(stack, w, w.coordinatorSessionId, due)).sentToCoordinator.map((sent) => sent.taskId),
+          [w.taskId],
+        );
+      }
+      // The same read asks the owner once the project is no longer Automatic.
+      await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
+      assert.deepEqual(await ownerAsked(stack, w, new Date(deliveredAt + ESCALATION_SECONDS * 1_000)), [w.taskId]);
     } finally {
       await stack.db.$disconnect();
     }

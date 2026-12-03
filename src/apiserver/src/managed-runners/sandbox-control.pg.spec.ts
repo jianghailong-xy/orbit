@@ -34,6 +34,12 @@
  *  11. The seed's routes (T16): only the session the sandbox runs for reports its seed, through its runner; progress
  *      moves SEEDING's stall deadline, the end goes RUNNING with the failure, if any, in seed_failure; the owner's
  *      door has no seed route.
+ *  12. The purpose (§5): a create with no `purpose`, a blank one or one that is not a string is refused 400
+ *      SANDBOX_PURPOSE_REQUIRED at both doors, in English, and writes nothing; the runner's door, for a call that
+ *      sends none at all (a runner from before the field), also names the release to update to (§12.13). One over 200
+ *      characters is 400 SANDBOX_PURPOSE_TOO_LONG. A given purpose is stored trimmed, on one line, and comes back in
+ *      the create receipt, in both doors' lists and in the stop and delete receipts; a row from before the column
+ *      lists with `purpose: null`.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -56,6 +62,7 @@ import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-te
 import { generateToken, hashPassword, sha256 } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { SANDBOX_EXEC_RELEASE } from './sandbox-exec-protocol';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -200,8 +207,10 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
   /** A sandbox row as the worker would leave it, in `state`, made through the route first. */
   /** Takes a row out of the account's caps (2 running, 5 kept), as if it had ended: the caps are the lifecycle's to test. */
   const park = (id: string) => sql.query(`UPDATE managed_sandbox SET reserved_pods = 0, reserved_disk_gib = 0 WHERE id = $1`, [id]);
+  /** What every create of this spec says it is for, unless the purpose is what it tests (12). */
+  const PURPOSE = 'Check the sandbox control routes';
   const made = async (r: { token: string }, session: string | undefined, body: object = {}) => {
-    const reply = await rcall(on, r, 'POST', '', session, body);
+    const reply = await rcall(on, r, 'POST', '', session, { purpose: PURPOSE, ...body });
     assert.equal(reply.status, 202, reply.text);
     const id = toUuid(reply.json.id as string);
     await park(id);
@@ -236,7 +245,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     const bare = await rcall(on, m, 'POST', '', sOnManaged, {});
     assert.equal(bare.status, 403, `a managed runner without its instance headers: ${bare.text}`);
     assert.equal(await count(), before, 'nothing was written');
-    const admitted = await rcall(on, m, 'POST', '', sOnManaged, {}, instance);
+    const admitted = await rcall(on, m, 'POST', '', sOnManaged, { purpose: PURPOSE }, instance);
     assert.equal(admitted.status, 202, admitted.text);
     await sql.query(`DELETE FROM managed_sandbox WHERE id = $1`, [toUuid(admitted.json.id)]);
   });
@@ -299,7 +308,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
   });
 
   await t.test('5. no header is the owner\'s path (S17): the sandbox runs for no session; with one, for that session', async () => {
-    const none = await rcall(on, r1, 'POST', '', undefined, {});
+    const none = await rcall(on, r1, 'POST', '', undefined, { purpose: PURPOSE });
     assert.equal(none.status, 202, none.text);
     assert.equal(none.json.state, 'RESOLVING');
     await park(toUuid(none.json.id));
@@ -309,7 +318,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     assert.equal(row.account_id, a.id);
     assert.equal(row.created_by_runner_id, r1.id);
     assert.equal(row.seed_requested, false);
-    const mine = await rcall(on, r1, 'POST', '', spelled(sAuto), { seed: 'checkout', ttlMinutes: 60 });
+    const mine = await rcall(on, r1, 'POST', '', spelled(sAuto), { purpose: PURPOSE, seed: 'checkout', ttlMinutes: 60 });
     assert.equal(mine.status, 202, mine.text);
     await park(toUuid(mine.json.id));
     const mineRow = (await rows('id = $4', [toUuid(mine.json.id)]))[0];
@@ -317,16 +326,16 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     assert.equal(mineRow.created_by_session_id, sAuto);
     assert.equal(mineRow.seed_requested, true);
     assert.equal(mineRow.ttl_minutes, 60);
-    const web = await ocall(on, ownerA, 'POST', '', { cpu: 0.5, memoryGiB: 2, diskGiB: 5 });
+    const web = await ocall(on, ownerA, 'POST', '', { purpose: PURPOSE, cpu: 0.5, memoryGiB: 2, diskGiB: 5 });
     assert.equal(web.status, 202, web.text);
     await park(toUuid(web.json.id));
     const webRow = (await rows('id = $4', [toUuid(web.json.id)]))[0];
     assert.equal(webRow.runs_for_session_id, null);
     assert.equal(webRow.created_by_runner_id, null);
     assert.equal([webRow.cpu, webRow.memory_mib, webRow.disk_gib].join(','), '500,2048,5');
-    const bad = await rcall(on, r1, 'POST', '', undefined, { seed: 'everything' });
+    const bad = await rcall(on, r1, 'POST', '', undefined, { purpose: PURPOSE, seed: 'everything' });
     assert.equal(bad.status, 400, bad.text);
-    const bigger = await rcall(on, r1, 'POST', '', undefined, { memoryGiB: 64 });
+    const bigger = await rcall(on, r1, 'POST', '', undefined, { purpose: PURPOSE, memoryGiB: 64 });
     assert.equal(bigger.status, 409, bigger.text);
     assert.equal(code(bigger), 'SANDBOX_SIZE_OVER_CEILING');
   });
@@ -336,10 +345,14 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     await running(target);
     const snapshot = JSON.stringify(await rows('id = $4', [target]));
     const lists = [await rcall(on, rb, 'GET', '', sB), await ocall(on, ownerB, 'GET', '')];
+    // Narrowing by A's session is no way in: B's answer is the one for an id that names nothing.
+    lists.push(await ocall(on, ownerB, 'GET', `?runsForSessionId=${spelled(sAuto2)}`), await ocall(on, ownerB, 'GET', `?runsForSessionId=${spelled(randomUUID())}`));
     for (const list of lists) {
       assert.equal(list.status, 200, list.text);
       assert.deepEqual(list.json, [], 'B lists none of A\'s sandboxes');
     }
+    const narrowed = await ocall(on, ownerA, 'GET', `?runsForSessionId=${spelled(sAuto2)}`);
+    assert.equal(narrowed.json.some((s: { id: string }) => toUuid(s.id) === target), true, 'A narrows to its session\'s own');
     const asked = [
       await rcall(on, rb, 'POST', `/${spelled(target)}/wake`, undefined, {}),
       await rcall(on, rb, 'POST', `/${spelled(target)}/extend`, sB, { minutes: 5 }),
@@ -488,5 +501,76 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     assert.equal((await rcall(on, r1, 'POST', `/${spelled(fine)}/seed/end`, spelled(sAuto), { failure: 42 })).status, 400, 'a failure is a string');
     await park(failing);
     await park(fine);
+  });
+
+  await t.test('12. a create without a purpose is refused at both doors; a given one is stored trimmed and comes back in every answer', async () => {
+    const before = await count();
+    const message = (reply: Reply) => String(reply.json?.message ?? '');
+    const english = /^Say what this sandbox is for in `purpose`, in one short sentence, for example "Run the apiserver pg specs for the canary fix"\./;
+    const release = new RegExp(` A runner whose sandbox_create takes no purpose is too old: update this runner to ${SANDBOX_EXEC_RELEASE.replace(/\./g, '\\.')} to create sandboxes\\.$`);
+    // No purpose, a blank one and one of only white space: refused the same way through a session's call (the tool and
+    // the CLI), a call naming no session (the owner's shell) and the owner's web login.
+    for (const [name, body] of [['none', {}], ['empty', { purpose: '' }], ['blank', { purpose: ' \t\n ' }], ['null', { purpose: null }]] as const) {
+      for (const [door, reply] of [
+        ['a session through its runner', await rcall(on, r1, 'POST', '', spelled(sAuto), body)],
+        ['the owner\'s shell through a runner', await rcall(on, r1, 'POST', '', undefined, body)],
+        ['the owner\'s web login', await ocall(on, ownerA, 'POST', '', body)],
+      ] as const) {
+        assert.equal(reply.status, 400, `${name} at ${door}: ${reply.text}`);
+        assert.equal(code(reply), 'SANDBOX_PURPOSE_REQUIRED', `${name} at ${door}`);
+        assert.match(message(reply), english, `${name} at ${door}`);
+        assert.doesNotMatch(message(reply), /[^\x20-\x7e]/, 'the refusal is plain English');
+        // Only a runner that sent no purpose at all is told to update: a blank one came from a release that has the field.
+        const old = door !== 'the owner\'s web login' && (name === 'none' || name === 'null');
+        assert.equal(release.test(message(reply)), old, `${name} at ${door}: ${message(reply)}`);
+      }
+    }
+    // The older runner's own body (its tool's and its CLI's: no purpose, any of the other inputs) gets the refusal, not a 500.
+    const older = await rcall(on, r1, 'POST', '', spelled(sAuto), { image: 'postgres:17', cpu: 1, memoryGiB: 4, diskGiB: 10, ttlMinutes: 60, seed: 'none' });
+    assert.deepEqual([older.status, code(older), release.test(message(older))], [400, 'SANDBOX_PURPOSE_REQUIRED', true], older.text);
+    const number = await rcall(on, r1, 'POST', '', spelled(sAuto), { purpose: 42 });
+    assert.equal(number.status, 400, number.text);
+    assert.match(JSON.stringify(number.json), /purpose must be a string/);
+    const long = await rcall(on, r1, 'POST', '', spelled(sAuto), { purpose: 'x'.repeat(201) });
+    assert.deepEqual([long.status, code(long)], [400, 'SANDBOX_PURPOSE_TOO_LONG'], long.text);
+    assert.equal(message(long), 'A sandbox\'s purpose is one short sentence of at most 200 characters; this one has 201.');
+    assert.equal(await count(), before, 'a refused create writes no sandbox');
+
+    // Given: kept trimmed and on one line, and answered by the create receipt.
+    const said = 'Run the apiserver pg specs for the canary fix';
+    const created = await rcall(on, r1, 'POST', '', spelled(sAuto), { purpose: `  Run the apiserver pg specs\n for the canary fix \t`, diskGiB: 10 });
+    assert.equal(created.status, 202, created.text);
+    assert.equal(created.json.purpose, said);
+    const id = toUuid(created.json.id as string);
+    await park(id);
+    assert.equal((await rows('id = $4', [id]))[0].purpose, said);
+    const longest = await ocall(on, ownerA, 'POST', '', { purpose: 'y'.repeat(200) });
+    assert.equal(longest.status, 202, longest.text);
+    assert.equal(longest.json.purpose, 'y'.repeat(200));
+    await park(toUuid(longest.json.id as string));
+    // A sandbox from before the column: its row has no purpose.
+    const legacy = await made(r1, sAuto);
+    await setState(legacy, 'purpose = NULL');
+
+    // Create → list, at both doors.
+    type Listed = { id: string; purpose: string | null };
+    for (const list of [await rcall(on, r1, 'GET', '', spelled(sAuto)), await ocall(on, ownerA, 'GET', ''), await ocall(on, ownerA, 'GET', `?runsForSessionId=${spelled(sAuto)}`)]) {
+      assert.equal(list.status, 200, list.text);
+      const listed = (wanted: string) => (list.json as Listed[]).find((row) => toUuid(row.id) === wanted);
+      assert.equal(listed(id)?.purpose, said);
+      assert.deepEqual([Object.hasOwn(listed(legacy)!, 'purpose'), listed(legacy)!.purpose], [true, null]);
+    }
+    // The other receipts name it too.
+    await running(id);
+    const extended = await rcall(on, r1, 'POST', `/${spelled(id)}/extend`, spelled(sAuto), { minutes: 5 });
+    assert.deepEqual([extended.status, extended.json.purpose], [200, said], extended.text);
+    const stop = await ocall(on, ownerA, 'POST', `/${spelled(id)}/stop`);
+    assert.deepEqual([stop.status, stop.json.purpose], [202, said], stop.text);
+    await stopped(id);
+    const woken = await rcall(on, r1, 'POST', `/${spelled(id)}/wake`, spelled(sAuto2), {});
+    assert.deepEqual([woken.status, woken.json.purpose], [202, said], 'a wake keeps the purpose it was created with');
+    await park(id);
+    const removed = await rcall(on, r1, 'DELETE', `/${spelled(id)}`, spelled(sAuto));
+    assert.deepEqual([removed.status, removed.json.purpose], [202, said], removed.text);
   });
 });

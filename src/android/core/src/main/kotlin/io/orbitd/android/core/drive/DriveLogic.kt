@@ -1,5 +1,6 @@
 package io.orbitd.android.core.drive
 
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -195,7 +196,7 @@ object DriveLogic {
 
     // ---- previews
 
-    enum class Preview { PICTURE, MARKDOWN, TEXT, PDF, NONE }
+    enum class Preview { PICTURE, VIDEO, MARKDOWN, TEXT, PDF, NONE }
 
     /** A Markdown, text or code preview reads at most this much of the file. */
     const val TEXT_PREVIEW_BYTES = 1024 * 1024
@@ -208,6 +209,8 @@ object DriveLogic {
     }
 
     private val pictures = setOf("png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "ico")
+    /** The videos the page plays, streamed from a play link (board drive-video-player 02, Q2 A); one the phone can't decode says so. */
+    private val videos = setOf("mp4", "m4v", "mov", "webm", "mkv")
     private val texts = ("txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh ps1 " +
         "py rb go rs ts tsx js jsx mjs cjs css scss less swift kt kts java c h cc cpp hpp cs php lua r pl " +
         "diff patch gitignore dockerfile makefile graphql proto tex rst srt vtt html htm").split(" ").toSet()
@@ -217,6 +220,7 @@ object DriveLogic {
         val e = ext(name)
         return when {
             e in pictures -> if (size <= PICTURE_PREVIEW_BYTES) Preview.PICTURE else Preview.NONE
+            e in videos -> Preview.VIDEO
             e == "pdf" -> Preview.PDF
             e == "md" || e == "markdown" -> Preview.MARKDOWN
             e in texts || name.lowercase() in texts -> Preview.TEXT
@@ -269,6 +273,10 @@ object DriveLogic {
     const val RESTORED_AS_CURRENT = "Restored as the current version"
     const val RESTORED_AS_COPY = "Restored as a copy"
     const val NO_PREVIEW = "No preview for this kind of file."
+    const val VIDEO_UNPLAYABLE = "This phone can't play this video"
+    const val VIDEO_UNPLAYABLE_NOTE = "Open it in a player app such as VLC, or download it."
+    const val VIDEO_FAILED = "Couldn't load the video"
+    const val VIDEO_FAILED_NOTE = "Try again, or open it in a player app such as VLC."
     const val PREVIEW_FAILED = "Couldn't read this file."
     const val OPEN_WITH = "Open with…"
     const val DOWNLOAD = "Download"
@@ -435,6 +443,24 @@ object DriveLogic {
         "Files ${storageSize(maxOf(0L, usage.driveBytes - usage.trashBytes))}",
         "Trash ${storageSize(usage.trashBytes)}",
         "Other ${storageSize(usage.otherBytes)}")
+
+    const val UPDATING = "Updating…"
+    const val STORAGE_UNREADABLE = "Couldn't read storage"
+    const val RETRY = "Retry"
+    private val STORAGE_FRESH_FOR: Duration = Duration.ofMinutes(10)
+
+    /**
+     * What Storage says under the total (docs/mocks/drive-usage-states): "Updating…" while the server recomputes; "as of 14:02"
+     * (the reader's time, with the day when it is not today) once the figure is over 10 minutes old, or when reading it again
+     * failed and it stays on screen; both on one line; null when there is nothing to say.
+     */
+    fun storageFreshness(usage: DriveUsage, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(),
+                         refreshFailed: Boolean = false): String? {
+        val asOf = instant(usage.asOf)
+            ?.takeIf { refreshFailed || Duration.between(it, now) > STORAGE_FRESH_FOR }
+            ?.let { "as of " + fmt(if (day(it, now, zone) == Day.TODAY) "HH:mm" else "MMM d, HH:mm", it, zone) }
+        return listOfNotNull(asOf, UPDATING.takeIf { usage.stale == true }).joinToString(" · ").ifEmpty { null }
+    }
 
     /** What the drive's store says when it is nearly full, or null. */
     fun storeWarning(usage: DriveUsage): String? {

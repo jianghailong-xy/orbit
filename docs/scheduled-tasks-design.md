@@ -911,7 +911,14 @@ As decided in revision 3, modelled on Reminders' *Scheduled* list:
   There is no group of errors (owner 2026-11-19, replacing revision 3's **Needs you**): the page lists the schedules,
   and a failing one is tagged on its own row, on the day of its next run. While a run of it is under way (Run now,
   or its next slot) the tag is off: a failure puts it back, a run that did not fail clears it. A held schedule has no
-  next run and is listed under **Paused**, before the paused ones, with its Held tag. **Show past runs** puts earlier runs back, ticked off. A workspace filter sits in the header.
+  next run and is listed under **Paused**, before the paused ones, with its Held tag. A workspace filter sits in the header.
+- **Today's ended runs and the last-run line** (owner 2026-12-03, board `docs/mocks/schedule-last-run`, replacing the
+  *Show past runs* switch): runs that ended today are always listed under **Today**, ticked off. A run that passed (no
+  change) reads **Passed** with a green tick. Every schedule's row carries a line for its last ended run: "Last run
+  yesterday 10:00 · Changed · Bumped claude-code to 2.1.310", the dot and the result in the run's tone (green passed or
+  changed, red failed, amber missed or held). The line is left off when the schedule never ran, or when its last run is
+  already listed under Today. A run under way keeps its own row. On a phone the line drops "Last run": "Yesterday
+  10:00 · Passed · …". Shared function `scheduleLastRunLine`.
 - **Rule sentence** for `EVERY` (the server's `ruleText`, and `scheduleRuleText` on clients): "Every 30 min,
   09:00–18:00, Mon–Fri"; "Every hour"; "Every 2 hours from 08:00, weekends"; seven weekdays are left unsaid. The
   timeline lists a sub-daily schedule once per day, at its next slot that day, not once per slot.

@@ -366,6 +366,11 @@ network.
 | `8443/tcp` | `link-gateway` | The host, bound by `RUNNER_LINK_BIND`, published as `RUNNER_LINK_PORT` | The link gateway's own WebSocket listener on a link with a host name of its own. A same-origin link sets `RUNNER_LINK_PORT=0` and binds loopback, so nothing useful is published. |
 | `9464/tcp` | `link-gateway` | Host loopback only | `/metrics`. Keep it closed to the internet. |
 | `9090/tcp` | `prometheus` | The Compose project network, under the `monitoring` profile | Prometheus's API and UI. Not published to the host. |
+| `8081/tcp` | `gateway` (nginx) | The Compose project network | nginx's `stub_status` alone, for the `monitoring` profile's nginx-exporter. Not published to the host ([Monitoring](self-hosting.md#the-edge)). |
+| `8222/tcp` | `nats` | The Compose project network, under the `runner-link` profile | NATS's monitoring endpoint, read by its health check and by nats-exporter. Not published to the host. |
+| `8404/tcp` | `db-proxy` | The Compose project network, with `deploy/db-proxy.yml` | HAProxy's Prometheus exporter, `/metrics` alone. Not published to the host. |
+| `9113/tcp` | `nginx-exporter` | The Compose project network, under the `monitoring` profile | The web gateway's counters, for Prometheus. |
+| `7777/tcp` | `nats-exporter` | The Compose project network, under the `monitoring` profile | NATS's statistics, for Prometheus. |
 | `9100/tcp` | `node-exporter` | The Compose project network, under the `monitoring` profile | The host's metrics, for Prometheus. |
 | `9187/tcp` | `postgres-exporter` | The Compose project network, under the `monitoring` profile | PostgreSQL's statistics, for Prometheus. |
 | `7300/tcp` | `docker-channel` on a channel host | Only the private addresses named by `--allow-peer` | The remote channel host's control API, over a private link. |
@@ -384,6 +389,8 @@ two secrets (`JWT_SECRET`, `PROVIDER_SECRET_KEY`) in the same protected backup.
 | `./data/pg-archive` | `base/` base backups and `wal/` archived WAL segments. | Mirrored to `ORBIT_BACKUP_S3_TARGET`, or else to `ORBIT_BACKUP_SYNC_TARGET`, when set. |
 | `./data/files` | Attachment bytes of the local store, and `tmp/` for uploads in flight. Mounted at `/var/lib/orbit/files`. | Copied to `<target>-files` beside the off-host mirror; with `ORBIT_DRIVE_BACKEND=s3`, the bucket holds them instead. |
 | `./data/files/tmp` | Upload staging. Each apiserver start removes files there untouched for a day. | No. |
+| `./data/monitoring/targets` | Your own Prometheus scrape targets, `ceph/*.yml`, `node/*.yml`, `postgres-standby/*.yml`, `kube-state-metrics/*.yml` and `kubelet/*.yml`, mounted read-only into `prometheus` ([Extra targets](self-hosting.md#extra-targets)). No upgrade or release writes the files. | No built-in backup. |
+| `./data/monitoring/targets` | Your own Prometheus scrape targets, `ceph/*.yml`, `node/*.yml`, `postgres-standby/*.yml`, `kube-state-metrics/*.yml` and `kubelet/*.yml`, mounted read-only into `prometheus` ([Extra targets](self-hosting.md#extra-targets)). No upgrade or release writes the files. | No built-in backup. |
 | `./data/managed-runners` | `profile.json`, `channel.json`, the channel's token and socket, and runner state. | No built-in backup; losing the token re-issues it, and losing the profile loses the runner limits. |
 | `RUNNER_LINK_GATEWAY_DIR` | `tls/` certificates and `acme/` state for the link gateway. | The certificates are renewable; keep them if they come from files. |
 | `ORBIT_BACKUP_SSH_DIR` | The mirror's `id_rsa` and `known_hosts`, mounted read-only at `/ssh`. | Keep with the deployment's secrets. |
@@ -415,7 +422,10 @@ events or transcripts.
 ## Monitoring
 
 The `monitoring` profile's settings ([Monitoring](self-hosting.md#monitoring)). With the profile off, only the
-apiserver's metrics listener runs, and it is reached by nothing.
+apiserver's metrics listener, the web gateway's `stub_status` port, NATS's monitoring port and `db-proxy`'s exporter
+are served, all inside the project network and read by nothing. The gateway, NATS and database proxy metrics
+([the edge](self-hosting.md#the-edge)) take no setting of their own: their ports are fixed in `gateway/nginx.conf`,
+`src/link-gateway/nats.conf` and `deploy/db-proxy/haproxy.cfg`. Each exporter has a 64 MB memory limit.
 
 | Variable | Type | Required / default | Purpose | Secret? | Apply change |
 | --- | --- | --- | --- | --- | --- |
@@ -463,7 +473,7 @@ deploy stage refuses a target that does not list the file.
 
 ```dotenv
 COMPOSE_FILE=docker-compose.yml:deploy/postgres-pinned.yml:deploy/db-proxy.yml
-ORBIT_REGISTRY=10.66.0.1:5000
+ORBIT_REGISTRY=10.66.0.3:30500
 ```
 
 ## Images and the two-stage release
@@ -478,7 +488,7 @@ which pins both from `ORBIT_REGISTRY`.
 
 | Variable | Type | Required / default | Purpose | Secret? | Apply change |
 | --- | --- | --- | --- | --- | --- |
-| `ORBIT_REGISTRY` | `string` (`host:port`) | Optional; unset (`docker.io` for `deploy/postgres-pinned.yml` and `deploy/db-proxy.yml`) | The registry every image is pulled from, placed in front of each reference, and the one the two files above pull their digests from. On the build host, set in the environment of the upgrade script, it turns the upgrade into a two-stage release. Production's is the WireGuard-only `10.66.0.1:5000`. | No | Written by the deploy stage; 10.66.0.4's own lines name the same one |
+| `ORBIT_REGISTRY` | `string` (`host:port`) | Optional; unset (`docker.io` for `deploy/postgres-pinned.yml` and `deploy/db-proxy.yml`) | The registry every image is pulled from, placed in front of each reference, and the one the two files above pull their digests from. On the build host, set in the environment of the upgrade script, it turns the upgrade into a two-stage release. Production's is the WireGuard-only `10.66.0.3:30500`. | No | Written by the deploy stage; 10.66.0.4's own lines name the same one |
 | `ORBIT_IMAGE_TAG` | `string` (40-character commit) | Optional; `local` for the apiserver, and web keeps the name Compose gives it | The commit the apiserver and web images were built from, which is their tag. A rollback deploys an earlier one. | No | Written by the deploy stage |
 | `ORBIT_LINK_GATEWAY_TAG` | `string` (40-character commit) | Optional; `local` | The link gateway image's tag: the last commit under `src/link-gateway`, its whole build context, so a release that does not change it recreates nothing. | No | Written by the deploy stage |
 | `ORBIT_NGINX_IMAGE` | `string` (image reference) | Optional; `nginx:alpine` | The web gateway's image, by digest, as [deploy/two-stage/base-images.env](../deploy/two-stage/base-images.env) pins it: `library/nginx@sha256:<digest>`. | No | Written by the deploy stage |
@@ -489,6 +499,8 @@ which pins both from `ORBIT_REGISTRY`.
 | `ORBIT_GRAFANA_IMAGE` | `string` (image reference) | Optional; `grafana/grafana:12.2.0@sha256:<digest>` | The `monitoring` profile's Grafana image. | No | Written by the deploy stage |
 | `ORBIT_LOKI_IMAGE` | `string` (image reference) | Optional; `grafana/loki:3.7.10@sha256:<digest>` | The `monitoring` profile's Loki image. | No | Written by the deploy stage |
 | `ORBIT_ALLOY_IMAGE` | `string` (image reference) | Optional; `grafana/alloy:v1.22.0@sha256:<digest>` | The `monitoring` profile's Grafana Alloy image. | No | Written by the deploy stage |
+| `ORBIT_NGINX_EXPORTER_IMAGE` | `string` (image reference) | Optional; `nginx/nginx-prometheus-exporter:1.5.3@sha256:<digest>` | The `monitoring` profile's nginx-exporter image, which reads the web gateway's `stub_status`. | No | Written by the deploy stage |
+| `ORBIT_NATS_EXPORTER_IMAGE` | `string` (image reference) | Optional; `natsio/prometheus-nats-exporter:0.20.3@sha256:<digest>` | The `monitoring` profile's nats-exporter image, which reads the runner link's NATS. | No | Written by the deploy stage |
 | `GRAFANA_ADMIN_PASSWORD` | `string` (secret) | Required by the `grafana` service; generated by a fresh install and the upgrade script | Grafana's `admin` password. Grafana refuses to start without it. Applied the first time Grafana starts; see [Grafana](self-hosting.md#grafana). | Yes | Recreate `grafana` |
 | `GRAFANA_PORT` | `integer` | Optional; `3030` | The port Grafana is published on, on `127.0.0.1` only. | No | Recreate `grafana` |
 | `GRAFANA_ROOT_URL` | `string` (URL) | Optional; `http://localhost:<GRAFANA_PORT>/` | The address Grafana builds its links from, for a hostname of its own. | No | Recreate `grafana` |

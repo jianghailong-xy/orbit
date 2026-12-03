@@ -17,6 +17,7 @@ package main
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -40,12 +41,15 @@ const dshNodeVersion = "v26.10.0"
 // name, which is also the one directory it holds everything under, and its size and SHA-256. The digests
 // are SHASUMS256.txt's, whose signature by a Node.js release key listed in nodejs/node's README
 // (5BE8A3F6C8A5C01D106C0AD820B1A390B168D356) was verified when each was pinned. The platforms here are
-// the ones DeepSeek Harness is admitted on (dshPlatformAdmission).
+// the ones DeepSeek Harness is admitted on (dshPlatformAdmission). On Windows the build is a zip (pinned
+// 2026-12-02 from the same signed SHASUMS256.txt), which holds node.exe and npm at its top rather than under bin/.
 var dshNodeBuilds = map[string]dshNodeTarball{
 	"linux/amd64":  {name: "node-v26.10.0-linux-x64", sha256: "cb5c9ce9c80d7b8821e3a258543c71b939138cf17c74d5cc44bbe85d6dbc5ad8", size: 62659089},
 	"linux/arm64":  {name: "node-v26.10.0-linux-arm64", sha256: "423a41bff8e2a2fa15e702fefe2919ef95823b2378744daccb8439302534b44f", size: 62423797},
 	"darwin/arm64": {name: "node-v26.10.0-darwin-arm64", sha256: "751fdf7439f115d87ee2a8f3f18c065b6151852068e3e666ac60ac2996f75ac9", size: 58175384},
 	"darwin/amd64": {name: "node-v26.10.0-darwin-x64", sha256: "ebbe9ab9b58ad6bb54390d6e2c862c1afa7d4475fb7e8ae8146acde211bf70df", size: 59578150},
+	"windows/amd64": {name: "node-v26.10.0-win-x64", sha256: "9fef7eca6743a6b910989cd8e78712376b394fcb9b6e1e9c44a0799a287f90c5", size: 41688989},
+	"windows/arm64": {name: "node-v26.10.0-win-arm64", sha256: "b778640d7271566bcaa9679912cdf0684c13e824c114e41a8b696fb14af7a7aa", size: 37149989},
 }
 
 type dshNodeTarball struct {
@@ -62,7 +66,23 @@ var dshNodeDownloadBase = "https://nodejs.org/dist"
 func dshNodeDir() string { return filepath.Join(machineHome(), "engines", "node", dshNodeVersion) }
 
 func dshNodeTarballURL() string {
-	return dshNodeDownloadBase + "/" + dshNodeVersion + "/" + dshNodeBuild.name + ".tar.gz"
+	return dshNodeDownloadBase + "/" + dshNodeVersion + "/" + dshNodeBuild.name + dshNodeArchiveExt()
+}
+
+// dshNodeArchiveExt is the build's archive: a zip on Windows, a gzipped tarball elsewhere.
+func dshNodeArchiveExt() string {
+	if runtime.GOOS == "windows" {
+		return ".zip"
+	}
+	return ".tar.gz"
+}
+
+// dshNodeIn is the node of a build unpacked into dir: node.exe at the top on Windows, bin/node elsewhere.
+func dshNodeIn(dir string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(dir, "node.exe")
+	}
+	return filepath.Join(dir, "bin", "node")
 }
 
 // errDshNodeMissing is a runner with no Node 26 dsh can run on yet, which is the install's to fix.
@@ -70,14 +90,18 @@ var errDshNodeMissing = errors.New("DSH_NOT_INSTALLED: DeepSeek Harness runs on 
 	"and Orbit has not installed its own copy here yet; install DeepSeek Harness from Orbit, which fetches it, or run `orbit doctor` on this runner")
 
 // dshNode is the Node dsh runs on here: "" for the service PATH's own node when it is Node 26, which
-// the entry point's `#!/usr/bin/env node` finds by itself, else the node of Orbit's copy.
+// the entry point's `#!/usr/bin/env node` finds by itself, else the node of Orbit's copy. Windows reads no #!
+// line, so there the service PATH's node is named too.
 func dshNode() (string, error) {
 	if path, ok := lookPathIn("node", dshServicePath()); ok {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, path, "--version")
-		cmd.Env = []string{"PATH=" + dshServicePath(), "HOME=" + userHome()}
+		cmd.Env = append(windowsProcessEnv(), "PATH="+dshServicePath(), "HOME="+userHome())
 		if out, err := cmd.Output(); err == nil && dshPlatformAdmission(runtime.GOOS, runtime.GOARCH, string(out)) == nil {
+			if runtime.GOOS == "windows" {
+				return path, nil
+			}
 			return "", nil
 		}
 	}
@@ -99,9 +123,9 @@ func dshManagedNode() (string, error) {
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return "", fmt.Errorf("DSH_INSTALL_FAILED: Orbit's Node directory %s is not a directory Orbit published", dir)
 	}
-	node := filepath.Join(dir, "bin", "node")
-	if stat, err := os.Lstat(node); err != nil || !stat.Mode().IsRegular() || stat.Mode()&0o111 == 0 {
-		return "", fmt.Errorf("DSH_INSTALL_FAILED: Orbit's Node directory %s has no executable bin/node", dir)
+	node := dshNodeIn(dir)
+	if stat, err := os.Lstat(node); err != nil || !stat.Mode().IsRegular() || stat.Mode()&0o111 == 0 && runtime.GOOS != "windows" {
+		return "", fmt.Errorf("DSH_INSTALL_FAILED: Orbit's Node directory %s has no executable %s", dir, filepath.Base(node))
 	}
 	return node, nil
 }
@@ -126,19 +150,23 @@ func installDshNode(ctx context.Context, proxyVars []envVar) error {
 		return err
 	}
 	defer os.RemoveAll(stage)
-	tarball := filepath.Join(stage, dshNodeBuild.name+".tar.gz")
+	tarball := filepath.Join(stage, dshNodeBuild.name+dshNodeArchiveExt())
 	if err := downloadDshNode(ctx, tarball, proxyVars); err != nil {
 		return err
 	}
 	unpacked := filepath.Join(stage, "node")
-	if err := unpackDshNode(tarball, unpacked); err != nil {
+	unpack := unpackDshNode
+	if runtime.GOOS == "windows" {
+		unpack = unpackDshNodeZip
+	}
+	if err := unpack(tarball, unpacked); err != nil {
 		return err
 	}
 	// The checked bytes can still need a glibc, a library or a macOS release this machine does not have.
 	probeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(probeCtx, filepath.Join(unpacked, "bin", "node"), "--version")
-	cmd.Env = []string{"PATH=" + dshServicePath(), "HOME=" + userHome()}
+	cmd := exec.CommandContext(probeCtx, dshNodeIn(unpacked), "--version")
+	cmd.Env = append(windowsProcessEnv(), "PATH="+dshServicePath(), "HOME="+userHome())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		reason := firstLine(strings.TrimSpace(string(out)))
 		if reason == "" {
@@ -256,4 +284,44 @@ func unpackDshNode(tarball, dir string) error {
 			return fmt.Errorf("DSH_INSTALL_FAILED: the Node tarball holds %q, which is not a file, a directory or a link", header.Name)
 		}
 	}
+}
+
+// unpackDshNodeZip is unpackDshNode for the Windows build, a zip with the same one top directory: files and
+// directories only, each inside it.
+func unpackDshNodeZip(archive, dir string) error {
+	zr, err := zip.OpenReader(archive)
+	if err != nil {
+		return fmt.Errorf("DSH_INSTALL_FAILED: the Node zip cannot be read: %w", err)
+	}
+	defer zr.Close()
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		return err
+	}
+	for _, entry := range zr.File {
+		name := path.Clean(strings.ReplaceAll(entry.Name, `\`, "/"))
+		if name == dshNodeBuild.name {
+			continue
+		}
+		rel, ok := strings.CutPrefix(name, dshNodeBuild.name+"/")
+		if !ok || rel == "" || rel == ".." || strings.HasPrefix(rel, "../") || strings.Contains(rel, ":") {
+			return fmt.Errorf("DSH_INSTALL_FAILED: the Node zip holds %q outside %s/", entry.Name, dshNodeBuild.name)
+		}
+		target := filepath.Join(dir, filepath.FromSlash(rel))
+		switch mode := entry.Mode(); {
+		case mode.IsDir():
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+		case mode.IsRegular():
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			if err := writeCursorZipEntry(entry, target); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("DSH_INSTALL_FAILED: the Node zip holds %q, which is not a file or a directory", entry.Name)
+		}
+	}
+	return nil
 }
