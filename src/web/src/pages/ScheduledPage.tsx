@@ -665,7 +665,7 @@ export function ScheduledPage(): JSX.Element {
 
 // The inspector's width is dragged by its left edge and kept in this browser; null until the first drag (CSS default).
 const INSPECTOR_WIDTH_KEY = 'orbit.scheduleInspectorWidth';
-const INSPECTOR_WIDTH = { min: 320, max: 900, listMin: 360 } as const;
+const INSPECTOR_WIDTH = { min: 320, max: 1400, listMin: 360 } as const;
 
 function useInspectorWidth(): [number | null, (event: ReactMouseEvent<HTMLElement>) => void, boolean] {
   const [width, setWidth] = useState<number | null>(() => {
