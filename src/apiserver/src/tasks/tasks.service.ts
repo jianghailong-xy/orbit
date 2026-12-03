@@ -60,7 +60,7 @@ import {
 } from '../common/transaction-retry';
 import { codedRefusal } from '../common/refusal-recovery';
 import { SingleFlight } from '../common/single-flight';
-import { modelRoutingEnabledSql } from '../common/model-routing-switch';
+import { modelRoutingEnabled, modelRoutingEnabledSql, optimizeForOf } from '../common/model-routing-switch';
 import type { AuthCredential } from '../common/current-user.decorator';
 import {
   DEFAULT_AGENT_PROVIDER,
@@ -158,6 +158,7 @@ import {
   readSessionBackgroundFields,
   readTaskWorkCarriers,
   sessionCarriesTaskSql,
+  taskCarriedSql,
   taskRunOverlay,
   type TaskRunOverlay,
 } from '../sessions/task-work-carrier';
@@ -339,7 +340,7 @@ import {
   type TaskRouteSubject,
 } from './task-route-decision';
 import { claimTrialByKey } from '../providers/account-health.service';
-import type { ModelRoutingHold } from './model-routing';
+import { MODEL_ROUTING_LEVELS, startingTier, type ModelRoutingHold } from './model-routing';
 import {
   TASK_MODEL_HAS_NO_AUTO,
   autoModelForUnpinnedRun,
@@ -983,13 +984,18 @@ export type TaskRunAnswer =
         | 'model-has-no-auto'
         /**
          * Nothing can run it now: every account that could has been set aside by account health
-         * (docs/routing-account-health-design.md §7.5), or the only models that can run are more than one
-         * tier below the tier it asks (docs/model-routing-design.md §3.6). Automatic callers only; a
-         * person's start is refused with the hold's kind, ACCOUNT_NEEDS_ACTION or MODEL_TIER_UNAVAILABLE.
-         * Released, not frozen: the hold lifts when the first of those accounts' trials is due or a model
-         * in reach can run, and the same moment then starts the task.
+         * (docs/routing-account-health-design.md §7.5). Automatic callers only; a person's start is refused
+         * ACCOUNT_NEEDS_ACTION. Released, not frozen: the hold lifts when the first of those accounts' trials
+         * is due, and the same moment then starts the task.
          */
         | 'account-needs-action'
+        /**
+         * The only models that can run are more than one tier below the tier it asks
+         * (docs/model-routing-design.md §3.6). Automatic callers only; a person's start is refused
+         * MODEL_TIER_UNAVAILABLE. Released, not frozen: the same moment starts the task once a model in reach
+         * can run.
+         */
+        | 'model-tier-unavailable'
         /**
          * The moment this request names has passed: `task_dispatch_epoch` has moved since the scan
          * that produced this delivery. Terminal, and the one automatic stand-down that is — the
@@ -12585,6 +12591,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     let projectFull = 0;
     let overtaken = 0;
     let noAuto = 0;
+    let tierHeld = 0;
     let resumesAt: Date | undefined;
     // Per list as well as in total. The aggregate below answers "is the fleet moving"; a list's
     // own console needs "is MY campaign moving", and one spent provider quota holds back every
@@ -12671,7 +12678,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         else if (res.skipped === 'model-has-no-auto') {
           noAuto += 1;
           returnBudget(budget, projectRoom, { runnerId: t.assignee.runnerId!, listId: t.listId, projectId: t.projectId });
-        } else overtaken += 1;
+        } else if (res.skipped === 'model-tier-unavailable') tierHeld += 1;
+        else overtaken += 1;
       } catch (e) {
         this.logger.warn(
           `reconcile auto-run of task ${t.id} failed: ${e instanceof Error ? e.message : e}`,
@@ -12721,6 +12729,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         `auto-run: ${overtaken} ready task(s) were overtaken mid-sweep — the moment they were ` +
           'selected under has passed',
       );
+    }
+    if (tierHeld > 0) {
+      this.logger.log(`auto-run: ${tierHeld} ready task(s) held — no model in their tier or one below can run`);
     }
     if (noAuto > 0) {
       this.logger.log(
@@ -12813,6 +12824,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     let atCapacity = 0;
     let overtaken = 0;
     let noAuto = 0;
+    let tierHeld = 0;
     // Longest-overdue first across lists, as ordered above; within a list, the one it raised
     // (orderWithinLists — the same dealing the ready sweep does, and the identity while nothing is).
     for (const t of orderWithinLists(due)) {
@@ -12845,7 +12857,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         else if (res.skipped === 'model-has-no-auto') {
           noAuto += 1;
           returnBudget(budget, projectRoom, t);
-        } else overtaken += 1;
+        } else if (res.skipped === 'model-tier-unavailable') tierHeld += 1;
+        else overtaken += 1;
       } catch (e) {
         // The schedule is untouched on this path (execute consumes it only after a run is away),
         // so the next sweep tries again. Warn rather than error: a task whose runner went offline
@@ -12863,6 +12876,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         `scheduled: ${overtaken} due task(s) were overtaken mid-sweep — the appointment they were ` +
           'selected under has been replaced',
       );
+    }
+    if (tierHeld > 0) {
+      this.logger.log(`scheduled: ${tierHeld} due task(s) held — no model in their tier or one below can run`);
     }
     if (noAuto > 0) {
       this.logger.log(
@@ -16813,7 +16829,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (plannedRoute?.hold) {
       const hold = plannedRoute.hold;
       if (auto) {
-        return this.standDownReleasing(lease, { ok: false as const, skipped: 'account-needs-action' as const });
+        return this.standDownReleasing(lease, {
+          ok: false as const,
+          skipped: hold.kind === 'MODEL_TIER_UNAVAILABLE' ? 'model-tier-unavailable' as const : 'account-needs-action' as const,
+        });
       }
       throw new ConflictException({
         statusCode: 409,
@@ -16999,15 +17018,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * The hold a dispatch of this task would meet now, routed as the dispatch routes it but claiming nothing: for an
    * account health set aside (§7.5), or for a model tier out of reach (docs/model-routing-design.md §3.6), which no
    * account's health says anything about, so the route is planned whatever health holds. One task's read pays that
-   * plan; a list asks only while an account is blocked (accountHoldsFor). A decoration: a failure reads as no hold,
-   * logged.
+   * plan; a list plans only the tasks that could be held (accountHoldsFor), sharing `reads` between them. A
+   * decoration: a failure reads as no hold, logged.
    */
   private async accountHold(
     ownerId: string,
     task: TaskRouteSubject & { title: string; description?: string | null; assigneeId?: string | null },
+    reads: TaskRouteReads = taskRouteReads(this.prisma, ownerId, this.now()),
   ): Promise<ModelRoutingHold | null> {
     try {
-      const reads = taskRouteReads(this.prisma, ownerId, this.now());
       const health = await reads.health();
       // The task's own run is an account's trial now: it is not waiting, it is taking the trial (§7.5).
       const [ownTrial] = await this.prisma.$queryRaw<Array<{ one: number }>>`
@@ -17015,11 +17034,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
          WHERE h."owner_id" = ${ownerId}::uuid AND h."cleared_at" IS NULL AND s."task_id" = ${task.id}::uuid
          LIMIT 1`;
       if (ownTrial) return null;
-      const workspace = task.assigneeId
-        ? await this.prisma.workspace.findFirst({ where: { id: task.assigneeId, ownerId }, select: { id: true, runnerId: true } })
-        : null;
+      const workspace = task.assigneeId ? await reads.workspace(task.assigneeId) : null;
       if (!workspace?.runnerId) return null;
-      const route = await planTaskRunRoute(reads, task, { id: workspace.id, runnerId: workspace.runnerId },
+      const route = await planTaskRunRoute(reads, task, { id: task.assigneeId!, runnerId: workspace.runnerId },
         `${task.title}\n\n${task.description ?? ''}`, health);
       return route?.hold ?? null;
     } catch (e) {
@@ -17029,7 +17046,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * The account holds among a project's open auto-run tasks (§8 item 3), for the project's Needs you row.
+   * The holds among a project's open auto-run tasks (§8 item 3), for the project's Needs you row.
    */
   async accountHolds(ownerId: string, projectId: string): Promise<Map<string, ModelRoutingHold>> {
     const tasks = await this.prisma.task.findMany({
@@ -17042,26 +17059,65 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * What `accountHold` says of each of these tasks (§7.5), for a list page or a project's tasks: the row's own account
-   * hold, by the same read as the task view. Nothing at all while the owner has no blocked account, which is one
-   * indexed read; at most 50 tasks are asked.
+   * What `accountHold` says of each of these tasks, for a list page or a project's tasks; at most 50 are asked.
+   *
+   * What it costs. Planning a route is a dozen or so reads, so a row is planned only when it could be held. While the
+   * owner has a blocked account, every row could (§7.5). Otherwise only a tier wait can stand
+   * (docs/model-routing-design.md §3.6), which takes smart model selection on, no model pin, no run carrying the task,
+   * and a tier of L or higher: asked now, or reachable because an earlier run can raise it. Finding those rows is four
+   * reads whatever the page holds (the blocked-account probe, the owner, the tasks, their runs), and a page with none
+   * of them pays nothing more. Among the planned rows, those that have never run and ask the same tier of the same
+   * workspace, project and pins share one plan, since nothing else about them changes whether a hold stands.
    */
   async accountHoldsFor(ownerId: string, taskIds: readonly string[]): Promise<Map<string, ModelRoutingHold>> {
     const held = new Map<string, ModelRoutingHold>();
     if (taskIds.length === 0) return held;
+    const reads = taskRouteReads(this.prisma, ownerId, this.now());
     const [blocked] = await this.prisma.$queryRaw<Array<{ one: number }>>`
       SELECT 1 AS "one" FROM "account_health" WHERE "owner_id" = ${ownerId}::uuid AND "cleared_at" IS NULL AND "state" = 'BLOCKED' LIMIT 1`;
-    if (!blocked) return held;
+    const owner = await reads.owner();
+    const routing = modelRoutingEnabled(owner);
+    if (!blocked && !routing) return held;
+    const ids = [...taskIds].slice(0, 50);
     const tasks = await this.prisma.task.findMany({
-      where: { ownerId, id: { in: [...taskIds].slice(0, 50) }, status: TaskStatus.OPEN, autoRunWhenReady: true, assigneeId: { not: null } },
+      where: {
+        ownerId, id: { in: ids }, status: TaskStatus.OPEN, autoRunWhenReady: true, assigneeId: { not: null },
+        ...(blocked ? {} : { model: null }),
+      },
       select: {
-        id: true, title: true, description: true, assigneeId: true, engine: true, provider: true, model: true, modelHint: true,
-        modelHintReason: true, completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true, isForeman: true,
+        id: true, title: true, description: true, assigneeId: true, projectId: true, engine: true, provider: true, model: true,
+        modelHint: true, modelHintReason: true, completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true,
+        isForeman: true, _count: { select: { dependedOnBy: true } },
       },
     });
+    if (tasks.length === 0) return held;
+    const runs = await this.prisma.$queryRaw<Array<{ id: string; carried: boolean }>>(Prisma.sql`
+      SELECT t."id", ${Prisma.raw(taskCarriedSql('t'))} AS "carried"
+        FROM "task" t
+       WHERE t."owner_id" = ${ownerId}::uuid AND t."id" = ANY(${tasks.map((t) => t.id)}::uuid[])
+         AND EXISTS (SELECT 1 FROM "session" s WHERE s."task_id" = t."id" AND s."starts_task_work" = true)`);
+    const ran = new Map(runs.map((run) => [run.id, run.carried]));
+    const plans = new Map<string, Promise<ModelRoutingHold | null>>();
     for (const task of tasks) {
-      const hold = await this.accountHold(ownerId, task);
-      if (hold) held.set(task.id, hold);
+      const asked = startingTier(MODEL_ROUTING_LEVELS.find((level) => level === task.modelHint), {
+        completionCriterion: task.completionCriterion,
+        hasAcceptanceCommand: task.acceptanceCommand != null,
+        verifiesTask: task.verifiesTaskId != null,
+        isForeman: task.isForeman,
+        dependents: task._count.dependedOnBy,
+        promptChars: `${task.title}\n\n${task.description ?? ''}`.length,
+      }, optimizeForOf(owner)).level;
+      const hasRun = ran.has(task.id);
+      // A run carrying the task is not waiting for a tier.
+      const carried = ran.get(task.id) === true;
+      if (!blocked && (carried || (!hasRun && asked !== 'L' && asked !== 'XL'))) continue;
+      const key = hasRun
+        ? task.id
+        : JSON.stringify([task.assigneeId, task.projectId, task.engine, task.provider, task.model, routing ? asked : null]);
+      let plan = plans.get(key);
+      if (!plan) plans.set(key, (plan = this.accountHold(ownerId, task, reads)));
+      const hold = await plan;
+      if (hold && !(carried && hold.kind === 'MODEL_TIER_UNAVAILABLE')) held.set(task.id, hold);
     }
     return held;
   }
