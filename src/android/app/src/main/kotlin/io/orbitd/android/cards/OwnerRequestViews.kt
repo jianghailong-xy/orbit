@@ -513,7 +513,21 @@ fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner
             failure?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(OwnerRequests.byLine(request, now), Modifier.testTag("$tag:by"), style = MaterialTheme.typography.labelSmall, color = secondary)
+            // With the turn's progress under it, the device leaves the line (web: into the tip), so the column stays two lines.
+            val progress = LocalResolutionTurns.current[key(request.id)]
+            Text(if (progress == null) OwnerRequests.byLine(request, now) else OwnerRequests.byLine(request.copy(resolvedClient = null), now),
+                Modifier.testTag("$tag:by"), style = MaterialTheme.typography.labelSmall, color = secondary)
+            progress?.let { shown ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(shown.line { OwnerReview.receiptTime(it, now) }, Modifier.testTag("$tag:progress"),
+                        style = MaterialTheme.typography.labelSmall, color = secondary)
+                    (shown as? ResolutionProgress.Queued)?.sendNow?.let { send ->
+                        Text(" · ", style = MaterialTheme.typography.labelSmall, color = secondary)
+                        Text(OwnerRequests.progressSendNow, Modifier.testTag("$tag:send-now").clickable(role = Role.Button, onClick = send),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
             if (grant?.state == "ACTIVE") TextButton(onClick = {
                 busy = true; failure = null
                 scope.launch { failure = store.act { revokeSecret(request.id) }; busy = false }

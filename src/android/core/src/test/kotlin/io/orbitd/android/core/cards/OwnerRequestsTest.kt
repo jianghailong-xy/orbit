@@ -174,5 +174,9 @@ class OwnerRequestsTest {
             OwnerRequests.resolutionTurnLabel(turn("Orbit owner request 34uabc (WIKI_CREATE) ended DONE. The owner created the wiki w.")))
         assertNull(OwnerRequests.resolutionTurnLabel("Orbit owner request 34uabc (SECRET) ended DONE: looks wrong to me"))
         assertNull(OwnerRequests.resolutionTurnLabel(null))
+        // And which request it tells the session about, as the server wrote it.
+        assertEquals("34uabc", OwnerRequests.resolutionTurnRequestId(turn("Orbit owner request 34uabc (MANUAL_STEP) ended DONE: the owner did what was asked.")))
+        assertNull(OwnerRequests.resolutionTurnRequestId("Orbit owner request 34uabc (SECRET) ended DONE: looks wrong to me"))
+        assertNull(OwnerRequests.resolutionTurnRequestId(null))
     }
 }
