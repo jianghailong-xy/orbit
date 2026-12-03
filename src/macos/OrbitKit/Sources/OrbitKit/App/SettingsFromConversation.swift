@@ -114,6 +114,8 @@ public enum SettingsFromConversation {
         "defaultEffort": "Default effort",
         "subagentBlockedProviders": "SubAgent providers",
         "relaxBlockedPins": "Run pinned tasks elsewhere when their account can't run",
+        // Settings › Sandboxes is a page of the web's; here the card names the switch and no place.
+        "sandboxesEnabled": "Sandboxes",
     ]
 
     /// The row an `orbit-settings:` link or a key names, in either spelling the web takes (`agentLanguage` is the
