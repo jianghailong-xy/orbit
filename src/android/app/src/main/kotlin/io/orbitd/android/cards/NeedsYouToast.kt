@@ -167,12 +167,7 @@ internal fun NeedsYouToasts(app: OrbitApplication, handle: SessionHandle, open: 
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val haptics = LocalHapticFeedback.current
-    var felt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(notices.toasts.size) {
-        if (notices.toasts.size > felt) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        felt = notices.toasts.size
-    }
+    // Seen, not felt: no buzz as one arrives (the owner, 2026-12-03, docs/mocks/needs-you-capsule/14-softer, B).
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         notices.toasts.forEach { notice ->
             key(notice.id) {
@@ -216,7 +211,8 @@ private fun openNeedsYou(target: JsonObject, item: OwnerItem?, requests: OwnerRe
 }
 
 /** One notice (iOS `NeedsYouToastCard`): the amber circle with the mark of what waits, the conversation, then what it waits on and
- * its workspace. The whole card is the press; flicked up it goes. The toast host's surface, ringed amber. */
+ * its workspace. The whole card is the press; flicked up it goes. The toast host's surface with no ring, so it weighs what an
+ * ordinary toast weighs (the owner, 2026-12-03, docs/mocks/needs-you-capsule/14-softer, B). */
 @Composable
 internal fun NeedsYouToastCard(notice: NeedsYouToast, dismiss: () -> Unit, press: () -> Unit) {
     val haptics = LocalHapticFeedback.current
@@ -232,7 +228,6 @@ internal fun NeedsYouToastCard(notice: NeedsYouToast, dismiss: () -> Unit, press
             }
         }
         .surface(CardShape, colors.surface, colors.onSurface)
-        .border(1.5.dp, amber.copy(alpha = 0.7f), CardShape)
         .clickable(onClickLabel = when {
             notice.terminalRequest != null -> TerminalNeedsYou.hint
             notice.ownerItem == null -> NeedsYouLogic.sessionHint

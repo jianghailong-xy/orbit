@@ -71,16 +71,18 @@ final class NeedsYouToastWiringTests: XCTestCase {
     }
 
     /// Drawn by the toast host, first in its column, in the commit toast's glass; a press opens the
-    /// conversation at its card; felt once as it comes.
+    /// conversation at its card; neither ringed nor felt, so it weighs what "Committed" weighs (the
+    /// owner, 2026-12-03, docs/mocks/needs-you-capsule/14-softer, B).
     func testTheToastHostDrawsTheNotices() throws {
         let host = code(try source("Views/ToastHost.swift"))
         let column = try slice(host, from: "VStack(alignment: wide ? .trailing : .center, spacing: 8) {", to: "pinned\n")
         XCTAssertTrue(column.contains("ForEach(model.needsYouToasts) { notice in"), "first in the column")
         XCTAssertTrue(column.contains("NeedsYouToastMore(count: model.needsYouToastsMore)"))
-        XCTAssertTrue(host.contains(".sensoryFeedback(.warning, trigger: model.needsYouToasts.count) { old, new in new > old }"))
+        XCTAssertFalse(host.contains("trigger: model.needsYouToasts.count"), "not felt as it comes")
         let card = code(try source("Views/NeedsYouToast.swift"))
         XCTAssertTrue(card.contains("model.openNeedsYouToast(notice, projectInColumn: projectInColumn)"))
         XCTAssertTrue(card.contains("glassEffect(.regular, in: shape)"), "the toast's glass, nothing laid around it")
+        XCTAssertFalse(card.contains("strokeBorder(Color.orange"), "no amber ring")
         XCTAssertTrue(card.contains("model.dismissNeedsYouToast(notice.id)"), "a flick up sends it away")
     }
 
