@@ -1,0 +1,260 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>合入卡放进对话，去掉 Details</title>
+<style>
+:root{--blue:#3B6CF6;--or:#F0913A;--or-ink:#D9731C;--peach:#FCF5EE;--peach-b:#F6D9BC;--green:#34A853;--green-ink:#3E9B4F;
+  --l1:#111;--l2:#6E6E73;--l3:#A1A1A6;--sep:#E5E5EA;--fill:#F2F2F4;--red:#D93B30;--amber-bg:#FFF6E0;--amber-ink:#A36A00}
+*{box-sizing:border-box}
+body{margin:0;background:#ECEDEF;font:15px/1.6 Inter,"Noto Sans SC",sans-serif;color:var(--l1)}
+.b-part{padding:36px 40px 44px;background:#ECEDEF}
+.b-part h1{font-size:30px;margin:0 0 6px}
+.b-part h2{font-size:24px;margin:0 0 6px}
+.b-lede{max-width:1500px;color:#333;margin:0 0 22px}
+.b-row{display:flex;gap:36px;align-items:flex-start}
+.b-fig{width:470px;flex:none}
+.b-fig .b-cap{font-weight:700;font-size:17px;margin:0 0 10px}
+.b-fig .b-cap .b-tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;margin-right:6px;vertical-align:2px}
+.b-tag.today{background:#E3E3E8;color:#555}.b-tag.after{background:#DCE7FF;color:#2350C8}
+.b-notes{margin-top:14px;font-size:14.5px;color:#222}
+.b-notes ol{padding-left:0;list-style:none;margin:6px 0}
+.b-notes li{margin:0 0 8px;padding-left:30px;position:relative}
+.b-n{position:absolute;left:0;top:1px;width:22px;height:22px;border-radius:11px;background:#E8412F;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.b-n.inl{position:static;display:inline-flex;vertical-align:1px;margin-right:4px}
+/* phone */
+.ph{width:440px;background:#fff;border-radius:44px;border:10px solid #1C1C1E;overflow:hidden;position:relative;font-family:Inter,"Noto Sans SC",sans-serif}
+.ph .scr{padding:0 0 20px;min-height:700px;position:relative}
+.st{display:flex;justify-content:space-between;padding:16px 34px 4px;font-weight:600;font-size:16px}
+.sheet-top{height:8px}
+.grab{width:40px;height:5px;border-radius:3px;background:#C7C7CC;margin:8px auto 6px}
+.nav{display:flex;align-items:center;justify-content:space-between;padding:6px 18px 10px}
+.circ{width:48px;height:48px;border-radius:24px;border:1px solid #E2E2E6;display:flex;align-items:center;justify-content:center;font-size:22px;color:#111;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.circ.blue{background:var(--blue);color:#fff;border-color:var(--blue)}
+.nav .tt{text-align:center}.nav .tt b{font-size:19px;display:block}.nav .tt span{font-size:13.5px;color:var(--l2)}
+.pad{padding:0 20px}
+.prog{background:var(--fill);border-radius:14px;padding:13px 16px;display:flex;align-items:center;gap:12px;font-size:14px;color:var(--l2);margin:6px 0 18px}
+.prog .bar{width:80px;height:5px;border-radius:3px;background:#D5D5DA;position:relative}.prog .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--green)}
+.card{background:var(--peach);border:1.5px solid var(--peach-b);border-radius:18px;padding:14px 15px 12px;position:relative}
+.ch{display:flex;align-items:center;gap:10px}
+.ch .ico{width:30px;height:30px;border-radius:8px;background:#FBE3CB;display:flex;align-items:center;justify-content:center;color:var(--or-ink);font-weight:700}
+.ch b{font-size:19px;flex:1}
+.badge{background:var(--or);color:#fff;border-radius:12px;padding:1px 10px;font-size:12.5px;font-weight:600}
+.sub{font-size:12.5px;color:var(--l2);margin:6px 0 8px;padding-bottom:8px;border-bottom:1px solid #EBDCCD}
+.c-b{font-weight:700;font-size:15px;margin:2px 0 4px}
+.tl{font-size:14px;margin:0;padding-left:14px}.tl li{margin:1px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.more{font-size:12.5px;color:var(--l2);margin:2px 0 6px}
+.ok{color:var(--green-ink);font-weight:600;font-size:13.5px}
+.warn{color:var(--amber-ink);font-weight:600;font-size:13.5px}
+.bad{color:var(--red);font-weight:600;font-size:13.5px}
+.fine{font-size:12.5px;color:var(--l2)}
+.why{background:#fff;border-radius:12px;padding:9px 11px;margin:8px 0 8px;font-size:13.5px;line-height:1.45;border:1px solid #F0E2D3}
+.why .who{font-size:11.5px;color:var(--l2);font-weight:600;letter-spacing:.02em;display:block;margin-bottom:2px}
+.btns{display:flex;gap:10px;margin:10px 0 6px}
+.btn{border-radius:22px;height:44px;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:500}
+.btn.p{background:var(--blue);color:#fff;flex:1.6}.btn.s{background:#ECE8E3;color:var(--blue);flex:1}
+.btn.g{background:#ECE8E3;color:var(--blue);flex:1.2}
+.foot{display:flex;justify-content:space-between;font-size:13px;color:var(--l2)}.foot a{color:var(--blue);font-weight:600}
+.sh{font-size:19px;font-weight:600;color:#8A8A8E;margin:26px 0 8px}
+.srow{padding:4px 0 12px;border-bottom:1px solid var(--sep)}
+.srow .a{display:flex;justify-content:space-between;align-items:center}.srow .a b{font-size:18px;font-weight:500}
+.srow .m{font-size:13px;color:var(--l2)}.srow .m .n{color:var(--blue);font-weight:600}
+.srow .c{display:flex;justify-content:space-between;align-items:center;margin-top:3px}
+.chip{background:#EFEFF1;border-radius:9px;padding:1px 8px;font-size:12.5px;font-weight:600;margin-right:8px}
+.or{color:var(--or-ink);font-size:15.5px}
+.ny{white-space:nowrap;border:1px solid var(--peach-b);background:#FFF4EA;color:var(--or-ink);border-radius:11px;padding:0 8px;font-size:12.5px}
+/* sheet */
+.sht{padding:0 22px}
+.sht .hd{display:flex;align-items:center;justify-content:center;position:relative;padding:8px 0 16px}
+.sht .hd b{font-size:19px}.sht .hd .circ{position:absolute;right:-4px;top:-4px}
+.prov{font-size:12.5px;color:var(--l2);letter-spacing:.04em;margin:4px 0 10px}
+.kv{margin:0 0 12px}.kv .k{font-size:13px;color:var(--l2)}.kv .v{font-size:15.5px;line-height:1.4}
+.kv .v ul{margin:4px 0 0;padding-left:16px;font-size:13.5px}
+code.big{font:14.5px/1.45 "JetBrains Mono",monospace;word-break:break-all}
+.fold{display:flex;justify-content:space-between;align-items:center;background:var(--fill);border-radius:10px;padding:7px 11px;font-size:13.5px;color:var(--l2);margin-top:6px}
+.ar{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:14px;margin-top:4px}
+.ar .x{color:var(--l2);font-size:13px}
+.bar2{position:absolute;left:0;right:0;bottom:0;background:#F7F7F8;padding:12px 18px 22px;border-top:1px solid var(--sep)}
+.bar2 .btn{margin:6px 0;height:46px}.bar2 .btn.w{background:#fff;color:var(--blue)}
+.fade{position:absolute;left:0;right:0;height:60px;background:linear-gradient(transparent,#fff)}
+/* menu */
+.menu{position:absolute;overflow:visible!important;background:rgba(250,250,252,.97);border-radius:18px;box-shadow:0 10px 40px rgba(0,0,0,.22);width:300px;overflow:hidden;font-size:15.5px}
+.menu .it:first-child{border-radius:18px 18px 0 0}.menu .it:last-child{border-radius:0 0 18px 18px}.menu .it{padding:11px 16px;border-bottom:1px solid var(--sep)}.menu .it:last-child{border:0}
+.menu .it small{display:block;color:var(--l2);font-size:12.5px;line-height:1.35}
+.menu .it.on{background:#EEF3FF}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.18)}
+/* marks */
+.mk{position:relative;outline:2.5px dashed #E8412F;outline-offset:3px;border-radius:6px}
+.mk>.b-n{left:auto;right:-14px;top:-13px;z-index:3}
+.k2{font-size:12px;color:var(--l2);font-weight:600;letter-spacing:.02em;margin-bottom:2px}
+.mini{width:420px;background:#fff;border-radius:16px;padding:14px}
+.mini .card{margin:0}
+.ab{display:grid;grid-template-columns:1fr 1fr;gap:22px;max-width:1500px}
+.ab .o{background:#fff;border-radius:14px;padding:16px 18px;border:2px solid transparent}
+.ab .o.rec{border-color:#3B6CF6}
+.ab .o h3{margin:0 0 6px;font-size:17px}
+.ab .o .r{display:inline-block;background:#3B6CF6;color:#fff;font-size:12px;border-radius:8px;padding:0 7px;margin-left:6px;vertical-align:2px}
+.q{background:#fff;border-radius:14px;padding:16px 20px;max-width:1500px;margin-bottom:22px}
+.q>h3{margin:0 0 10px;font-size:18px}
+table.cost{border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;max-width:1500px;width:100%}
+table.cost td,table.cost th{padding:9px 14px;border-bottom:1px solid #eee;text-align:left;font-size:14.5px;vertical-align:top}
+table.cost th{background:#F5F5F7;font-size:13px;color:#555}
+code{font:13px "JetBrains Mono",monospace;background:#F1F1F3;border-radius:4px;padding:0 4px}
+</style>
+<style>
+.conv{padding:0 20px;font-size:15px;line-height:1.5;color:#222}
+.conv .zh{margin:0 0 2px}
+.conv .en{color:var(--l2);font-size:13.5px;margin:0 0 10px}
+.conv ol{padding-left:20px;margin:0 0 12px}
+.strip{background:#FDEEDF;color:var(--or-ink);border-radius:20px;padding:8px 14px;text-align:center;font-size:15px}
+.strip a{color:var(--blue);font-weight:600}
+.taskbar{margin-top:14px;border:1px solid var(--sep);border-radius:16px;padding:10px 14px;font-size:14px;color:var(--l2)}
+.composer{margin-top:10px;border:1px solid var(--sep);border-radius:22px;padding:14px 16px 46px;color:var(--l3)}
+.cnav{display:flex;justify-content:space-between;align-items:center;padding:6px 18px 10px}
+.more a,.more b{color:var(--blue);font-weight:600}
+.mini .k2,.k2{font-size:12px;color:var(--l2);font-weight:600;letter-spacing:.02em;margin-bottom:2px}
+.card.blue{background:#EEF3FF;border-color:#C9D8FF}
+.card.amber{background:#FFF6E0;border-color:#F2D9A0}
+.rcpt{color:var(--l2);background:#F0F0F2;border-radius:20px;padding:7px 14px;text-align:center;font-size:14.5px}
+.gone{text-decoration:line-through;color:#B0B0B5}
+</style>
+<body>
+
+<script>
+const N = (n) => `<span class="b-n">${n}</span>`;
+const mk = (html, n, st = '') => `<div class="mk" style="${st}">${html}${N(n)}</div>`;
+const M = (on, html, n, st) => on ? mk(html, n, st) : html;
+const status = `<div class="st"><span>8:56</span><span>▂▄▆█ 5G ▭</span></div>`;
+const projNav = `<div class="grab"></div><div class="nav"><div class="circ">✕</div><div class="tt"><b>Remote runner support</b><span>Project · 27 sessions</span></div><div class="circ">⊞</div></div>`;
+const convNav = `<div class="cnav"><div class="circ">‹</div><div class="circ" style="width:auto;padding:0 14px;border-radius:24px">⊞ 27 &nbsp;⋯</div></div>`;
+const prog = `<div class="prog"><span class="bar"><i style="width:69%"></i></span>18/26 done · 0 running</div>`;
+const TASKS = ['Runner reconnects after a network drop', 'Background jobs survive a runner restart', 'Engine install on the remote host',
+  'CI red again: 9 tests on the project tip', 'Remove a committed 40 MB binary', 'CI job green on the project branch tip'];
+const list = (n) => `<ul class="tl">${TASKS.slice(0, n).map((t) => `<li>${t}</li>`).join('')}</ul>`;
+const CMD = `cd src/runner-go &amp;&amp; go vet . || exit 1; L=$(mktemp); go test -timeout 60m ./... &gt;"$L" 2&gt;&amp;1; rc=$?; [ $rc -eq 0 ] &amp;&amp; { tail -5 "$L"; exit 0; }; grep -E '^(--- FAIL|FAIL|panic:|ok )' "$L" | tail -60; if grep -qE '^panic:|\\[build failed\\]' "$L"; then …; fi; F=$(grep -E '^--- FAIL: ' "$L" | awk '{print $3}' | sort -u | paste -sd'|' -); …; go test -count=1 -timeout 30m -run "^($F)\\$" ./... · 22m 20s`;
+const coordRow = (sub) => `<div class="sh">Coordinator</div><div class="srow" style="border:0"><div class="a"><b>Remote runner support</b><span class="m"><span class="n">◔ 18/26</span> · 1h ago</span></div>
+<div class="c"><span><span class="chip">Coordinator</span><span class="or">${sub}</span></span><span class="ny">✋ Needs you</span></div></div>`;
+
+// The card exactly as today, with switches for what changes.
+// o.details: draw "Details ›"; o.expanded: all six tasks; o.moreTap: "+3 more" pressable; o.marks: {more, foot}
+const card = (o = {}) => `<div class="card">
+<div class="ch"><span class="ico">⅄</span><b>Merge into main?</b><span class="badge">Needs you</span></div>
+<div class="sub">project/remote-runner-support-3Xk9a · 65 commits ahead of main</div>
+<div class="c-b">6 tasks · 98 files</div>
+${o.expanded ? list(6) + M(o.marks?.more, `<div class="more"><b>Show less</b></div>`, o.marks?.more) : list(3) + M(o.marks?.more, `<div class="more">${o.moreTap ? '<b>+3 more ›</b>' : '+3 more'}</div>`, o.marks?.more)}
+<div class="ok">✓ Checks passed · no conflicts</div>
+<div class="fine" style="margin-top:6px">3 of 8 met on this branch — merging does not close the project</div>
+<div class="btns"><div class="btn p">Merge to main</div><div class="btn s">Not now</div></div>
+${M(o.marks?.foot, `<div class="foot"><span>asked 38s ago</span>${o.details ? '<a>Details ›</a>' : ''}</div>`, o.marks?.foot)}</div>`;
+
+const convo = (middle) => `<div class="ph"><div class="scr" style="min-height:956px">${status}${convNav}<div class="conv">
+<p class="zh"><b>Still open for you:</b></p>
+<ol><li><b>Cursor sign-in:</b> request 3xx…, which holds up the remaining engine walks.</li>
+<li><b>Workspace card:</b> confirm it if it’s still waiting.</li>
+<li><b>Signing vendor:</b> answer request 3xx… and tell me here.</li></ol>
+${middle}
+<div class="taskbar">☑ <b style="color:#111">Tasks</b> Engine sessions end to end on…</div>
+<div class="composer">Message…</div></div></div></div>`;
+
+const sheet = (mark) => `<div class="ph"><div class="scr" style="min-height:956px">${status}<div class="grab"></div><div class="sht">
+<div class="hd"><b>Merge to main</b><div class="circ blue">✕</div></div>
+${M(mark, `<div><div class="prov">FROM ORBIT</div>
+<div class="kv"><div class="k">Branch</div><div class="v">project/remote-runner-support-3Xk9a · 65 commits ahead of main</div></div>
+<div class="kv"><div class="k">Tasks</div><div class="v">6 landed on the branch<ul>${TASKS.map((t) => `<li>${t}</li>`).join('')}</ul></div></div>
+<div class="kv"><div class="k">Checks</div><div class="v"><code class="big" style="font-size:12.5px">✓ Passed on the combined tree · ${CMD}</code></div></div>
+<div class="kv"><div class="k">main</div><div class="v">no conflicts</div></div>
+<div class="kv"><div class="k">Criteria</div><div class="v">3 of 8 met on this branch</div></div>
+<div class="kv"><div class="k">Lands</div><div class="v">exactly the tested tree 58f3a47 · as a merge commit</div></div></div>`, mark)}
+</div><div class="bar2"><div class="btn p">Merge to main</div><div class="btn w">Not now</div></div></div></div>`;
+
+// ① today
+const t1 = convo(mk(`<div class="strip">⅄ Merge into main is waiting for you · <a>Review ›</a></div>`, 1, 'border-radius:20px'));
+const t2 = `<div class="ph"><div class="scr">${status}${projNav}<div class="pad">${prog}${card({ details: true, marks: { foot: 2 } })}${coordRow('Approve merge to main')}</div></div></div>`;
+const t3 = sheet(3);
+
+// ② proposal
+const p1 = convo(mk(card({ moreTap: true, marks: { more: 2 } }), 1, 'border-radius:18px'));
+const p2 = convo(card({ expanded: true, marks: { more: 3 } }));
+const p3 = `<div class="ph"><div class="scr">${status}${projNav}<div class="pad">${prog}${card({ moreTap: true, marks: { foot: 4 } })}${coordRow('Approve merge to main')}</div></div></div>`;
+
+// ③ other states, in the conversation
+const mini = (title, html) => `<div class="mini"><div style="font-weight:700;margin-bottom:6px">${title}</div>${html}</div>`;
+const merging = `<div class="card blue"><div class="ch"><span class="ico" style="background:#DCE7FF;color:var(--blue)">⟳</span><b>Merging into main…</b></div>
+<div class="fine" style="margin:6px 0">Nothing to do — it lands on its own if the re-check passes, and comes back here if it doesn’t.</div>
+<div class="btns" style="justify-content:space-between;align-items:center"><span class="fine">Landing session ›</span><div class="btn s" style="flex:none;padding:0 22px">Cancel</div></div></div>`;
+const blocked = `<div class="card amber"><div class="ch"><span class="ico" style="background:#FCE7B8;color:var(--amber-ink)">⚠</span><b>remote-runner-support can’t merge into main yet</b></div>
+<div style="font-size:14px;margin:6px 0">2 files conflict with main</div>
+<div style="background:#ECE8E3;border-radius:16px;text-align:center;padding:6px;font-size:13px;font-weight:600;color:var(--l2)">Coordinator is resolving it · 4m</div>
+<div class="foot" style="margin-top:8px"><span class="gone">Details ›</span><span class="gone">Open coordinator ›</span></div></div>`;
+const receipt = `<div class="rcpt">✓ Merged into main · 8d5a868 · 6 tasks</div>`;
+</script>
+<script>
+const parts = [];
+parts.push(`<section class="b-part" id="part-1"><h1>① 今天：对话里只有一行，卡片和详情各在一处</h1>
+<p class="b-lede">同一次合入，今天要分三处看：协调会话里是一行提示，项目页上是一张卡，两边都通向同一个详情 sheet。Mac 没有项目的 sessions 页，在 Mac 上只能从这一行进 sheet 再按 Merge。示例数据，版式照你的 iPhone 截图画。</p>
+<div class="b-row">
+<div class="b-fig"><p class="b-cap"><span class="b-tag today">今天</span>协调会话</p>${t1}
+<div class="b-notes"><ol><li>${N(1)}对话里只有一行 “Merge into main is waiting for you · Review ›”。看不到合什么，也不能直接按，要先点进 ③ 的 sheet。</li></ol></div></div>
+<div class="b-fig"><p class="b-cap"><span class="b-tag today">今天</span>项目页 · 合入卡</p>${t2}
+<div class="b-notes"><ol><li>${N(2)}卡片右下角的 <b>Details ›</b> 也打开 ③ 的 sheet。</li></ol></div></div>
+<div class="b-fig"><p class="b-cap"><span class="b-tag today">今天</span>详情 sheet</p>${t3}
+<div class="b-notes"><ol><li>${N(3)}sheet 把卡上的内容再列一遍，另外多了：全部任务、检查命令原文和用时、Lands 行（“exactly the tested tree … as a merge commit”）。底部又是一组 Merge / Not now。</li></ol></div></div>
+</div></section>`);
+
+parts.push(`<section class="b-part" id="part-2"><h1>② 建议：对话里直接放这张卡，去掉 Details sheet</h1>
+<p class="b-lede">卡片还是今天项目页上那张，不改样子。对话里那一行换成这张卡，放在原来那一行的位置（问你的那一刻，和其他要你确认的卡一样排在对话里）。Details › 和 sheet 去掉，iPhone、Mac 都一样。</p>
+<div class="b-row">
+<div class="b-fig"><p class="b-cap"><span class="b-tag after">建议</span>协调会话 · 卡片代替那一行</p>${p1}
+<div class="b-notes"><ol>
+<li>${N(1)}对话里画的就是项目页那张卡：标题、分支、任务、检查、验收那一行、Merge to main / Not now。在对话里直接按，不用再点进 sheet。</li>
+<li>${N(2)}没有 Details › 了。sheet 里多出来的东西只有「全部任务」还需要看到，所以 “+3 more” 改成可以点。</li>
+</ol></div></div>
+<div class="b-fig"><p class="b-cap"><span class="b-tag after">建议</span>点 +3 more</p>${p2}
+<div class="b-notes"><ol>
+<li>${N(3)}任务在卡片里原地展开，全部列出；点 <b>Show less</b> 收起。不打开新的界面。</li>
+</ol></div></div>
+<div class="b-fig"><p class="b-cap"><span class="b-tag after">建议</span>项目页 · 同一张卡</p>${p3}
+<div class="b-notes"><ol>
+<li>${N(4)}项目页上的卡只少了 Details ›，其他不变。两处是同一张卡、同一个状态：在一处按了 Merge，另一处也跟着变成「合入中」。</li>
+</ol></div></div>
+</div></section>`);
+
+parts.push(`<section class="b-part" id="part-3"><h1>③ 对话里的其他状态 · sheet 里的内容去哪了</h1>
+<p class="b-lede">今天那一行会随状态变文字；换成卡片后，对话里画的是项目页上同一状态的卡。合入完成后仍然收成一行回执，和今天一样。</p>
+<div class="b-row">
+<div class="b-fig" style="width:440px"><p class="b-cap"><span class="b-tag after">建议</span>对话里，按状态</p>
+<div style="display:flex;flex-direction:column;gap:16px">
+${mini('合入中 · 蓝', merging)}
+${mini('暂时合不了 · 琥珀（Details › 去掉；在协调会话自己的对话里，Open coordinator › 也不画）', blocked)}
+${mini('已合入 · 一行回执（不变）', receipt)}
+</div></div>
+<div class="b-fig" style="width:640px"><p class="b-cap">sheet 里才有的内容，去掉 sheet 之后</p>
+<table class="cost"><tr><th>sheet 里的内容</th><th>之后</th></tr>
+<tr><td>全部任务</td><td>卡片上 “+3 more” 点开，在卡片里展开</td></tr>
+<tr><td>检查命令原文、用时</td><td>去掉。卡上保留 “✓ Checks passed · no conflicts”</td></tr>
+<tr><td>Lands（合入用的树、合并方式）</td><td>去掉</td></tr>
+<tr><td>Blockers（这次合入带上的任务里，还有挡着别人的）</td><td>见待定 2</td></tr>
+<tr><td>暂时合不了时的冲突文件、失败的检查</td><td>卡上已经有一行原因（“2 files conflict with main”），文件列表去掉；协调会话在处理</td></tr>
+</table>
+<div class="b-notes"><ol>
+<li>Mac 没有项目的 sessions 页。今天 Mac 上要按 Merge 只能走「这一行 → sheet」，以后就在对话里的这张卡上按。</li>
+<li>项目的 Landings 窗口里，合入那一行今天也会打开这个 sheet；去掉之后点那一行打开协调会话，定位到这张卡。</li>
+</ol></div></div>
+</div></section>`);
+
+parts.push(`<section class="b-part" id="part-4"><h1>待定 · 要你拍板</h1>
+<div class="q"><h3>1 · 对话往下走、卡片滚出屏幕之后</h3><div class="ab">
+<div class="o rec"><h3>方案 A · 不加东西<span class="r">推荐</span></h3>卡片和其他要你确认的卡一样留在对话里它出现的位置。还在等你的话，会话列表上的 Needs you 和项目页上的卡都还在。</div>
+<div class="o"><h3>方案 B · 输入框上方加一条提示</h3>卡片滚出屏幕时，输入框上方出现一条 “Merge into main is waiting · ↑”，点一下滚回卡片。多一个常驻元素，跟今天那一行很像。</div>
+</div></div>
+<div class="q"><h3>2 · sheet 里的 Blockers 行（很少出现）</h3><div class="ab">
+<div class="o rec"><h3>方案 A · 有的时候在卡上加一行灰字<span class="r">推荐</span></h3>只在这次合入带上的任务里还有挡着别人的事时出现，例如 “2 blockers — merging decides them too”。合入会顺带了结这些事，按之前应该看到。平时这一行不出现，卡片和今天一样。</div>
+<div class="o"><h3>方案 B · 一起去掉</h3>卡片完全保持今天的样子。代价是按 Merge 时不知道会顺带了结这些事。</div>
+</div></div>
+<h2 style="margin-top:6px">落地（三端一起）</h2>
+<table class="cost"><tr><th>#</th><th>改什么</th><th>在哪</th></tr>
+<tr><td>1</td><td>对话里的合入那一行换成卡片（问你、合入中、暂时合不了）；已合入的回执不变</td><td>iOS/macOS <code>ApprovalCards.swift</code>（PromotionEventLine）、Android <code>PromotionViews.kt</code>、web <code>WorkspaceView</code>（asLine）</td></tr>
+<tr><td>2</td><td>去掉 Details › 和详情 sheet；Landings 窗口的合入行改为打开协调会话里的卡</td><td>iOS/macOS <code>PromotionReviewSheet</code>、Android、web <code>ReviewCard</code> 的弹层</td></tr>
+<tr><td>3</td><td>“+3 more” 改成可以点开，在卡片里展开</td><td>三端</td></tr>
+<tr><td>4</td><td>（待定 2·A）有 Blockers 时卡上加一行</td><td>三端</td></tr>
+<tr><td>5</td><td>改测试：三端文案对齐测试、卡片测试、Android 真机测试</td><td>三端</td></tr>
+</table></section>`);
+document.body.innerHTML = parts.join('');
+</script>
+</body></html>
