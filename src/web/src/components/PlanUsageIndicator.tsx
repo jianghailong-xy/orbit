@@ -1,7 +1,6 @@
 import { useCallback, useRef, useState, type KeyboardEvent } from 'react';
 import { CODEX_DEFAULT_ACCOUNT_SLOT, type PlanUsageSnapshot } from '@orbit/shared';
-import { codexResetAccountSlots } from '../lib/codexResetCredit';
-import { accountNameOf, accountPlanUsage } from '../lib/engineAccounts';
+import { accountNameOf } from '../lib/engineAccounts';
 import { formatResetTime } from '../lib/providerPools';
 import {
   bindingPlanUsageRow,
@@ -16,10 +15,11 @@ import {
 import {
   CodexResetAccount,
   CodexResetCreditCard,
-  codexResetCardShown,
   type CodexResetContext,
   type CodexResetCreditState,
 } from './CodexResetCredit';
+import { compactWindowLabel } from '../lib/sessionProviderChoices';
+import { Button } from './ui/Button';
 import { Popover } from './ui/Popover';
 
 /** What Tab moves between inside the popover. */
@@ -32,20 +32,43 @@ export interface PlanUsageAccount {
   note?: string;
 }
 
+/** The runner's other accounts of the session's engine, one line each under the windows
+ *  (docs/mocks/plan-usage-accounts): its tightest window and when that resets, and a Switch that moves
+ *  the session there, as picking it under Model → Provider does. No `onSwitch` where the runner
+ *  can't carry the conversation across: the rows stay, to read. */
+export interface PlanUsageOtherAccounts {
+  accounts: { id: string; label: string; usage: PlanUsageSnapshot | null; signedOut?: boolean }[];
+  onSwitch?: (id: string, signedOut: boolean) => void;
+  /** The account a switch is on its way to. */
+  switching?: string;
+}
+
+/** When a window resets, short enough for an account's line: the time today, the day otherwise. */
+function resetsShort(iso: string, now: number = Date.now()): string {
+  const at = new Date(iso);
+  const today = new Date(now);
+  if (at.toDateString() === today.toDateString()) {
+    return `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')} ${at.getHours() < 12 ? 'AM' : 'PM'}`;
+  }
+  return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
 // Compact plan-usage indicator for the composer footer (right of the effort pill).
 // The pill shows the binding/primary window of what `model` spends; hover or press reveals every
-// reported window, the account they belong to and, for a session on the runner's own Codex sign-in,
-// the earned reset credits of each of the runner's Codex accounts, the session's first.
+// reported window, the account they belong to, for a session on the runner's own Codex sign-in that
+// account's earned reset credits, and the runner's other accounts a line each.
 export function PlanUsageIndicator({
   usage,
   model,
   reset,
   account,
+  others,
 }: {
   usage: PlanUsageSnapshot;
   model?: string;
   reset?: CodexResetContext;
   account?: PlanUsageAccount;
+  others?: PlanUsageOtherAccounts;
 }) {
   const rows = [...currentPlanUsageRows(usage), ...claudeModelLimitRows(usage)];
   const extraUsage = claudeExtraUsageLabel(usage);
@@ -54,42 +77,24 @@ export function PlanUsageIndicator({
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const focusPanel = useCallback(() => panel.current, []);
-  // Each account's reset, as its CodexResetAccount below last reported it.
-  const [credits, setCredits] = useState<ReadonlyMap<string, CodexResetCreditState>>(new Map());
-  const onCredit = useCallback((slot: string, state: CodexResetCreditState | null) => {
-    setCredits((before) => {
-      const next = new Map(before);
-      if (state) next.set(slot, state);
-      else next.delete(slot);
-      return next;
-    });
-  }, []);
+  // The session account's reset, as its CodexResetAccount below last reported it.
+  const [ownCredit, setOwnCredit] = useState<CodexResetCreditState | null>(null);
+  const onCredit = useCallback((_slot: string, state: CodexResetCreditState | null) => setOwnCredit(state), []);
   // The pill's one number is the window that stops this login (bindingPlanUsageRow), not the first —
   // of the windows the model spends: an Antigravity Gemini Flash run is not stopped by Argon's bucket.
   const primary = bindingPlanUsageRow(currentPlanUsageRows(modelPlanUsage(usage, model)));
   if (!primary) return null;
 
+  // Only the session's own account offers its reset: another's is used once the session is on it.
   const sessionSlot = reset?.accountSlot ?? CODEX_DEFAULT_ACCOUNT_SLOT;
   const codexAccounts = reset?.runner.engines?.find((entry) => entry.engine === 'codex')?.accounts ?? [];
-  const accounts = (reset ? codexResetAccountSlots(reset.runner, sessionSlot) : []).map((slot) => {
-    const own = slot === sessionSlot;
-    const row = codexAccounts.find((each) => each.id === slot) ?? { id: slot };
-    const snapshot = own ? null : accountPlanUsage(reset?.runner.planUsage, 'codex', slot);
-    const windows = snapshot ? currentPlanUsageRows(snapshot) : [];
-    return {
-      slot,
-      own,
-      label: accountNameOf(row),
-      windows,
-      percent: own ? primary.percent : bindingPlanUsageRow(windows)?.percent,
-      credit: credits.get(slot),
-    };
-  });
-  const ownCredit = accounts.find((each) => each.own)?.credit;
-  const others = accounts.filter((each) => !each.own && each.credit && codexResetCardShown(each.credit));
-  const busy = accounts.some((each) => each.credit?.busy);
-  // The confirmation open over the popover, whichever account's it is.
-  const confirming = accounts.some((each) => each.credit?.confirmOpen);
+  // The confirmation names the account where the runner has more than one to tell apart.
+  const sessionLabel =
+    codexAccounts.length > 1 ? accountNameOf(codexAccounts.find((each) => each.id === sessionSlot) ?? { id: sessionSlot }) : undefined;
+  const busy = !!ownCredit?.busy;
+  // The confirmation open over the popover.
+  const confirming = !!ownCredit?.confirmOpen;
+  const otherRows = others?.accounts ?? [];
 
   const close = () => {
     setOpen(false);
@@ -117,7 +122,7 @@ export function PlanUsageIndicator({
   const pop = (
     <div
       ref={panel}
-      className={`cu-pop${reset ? ' cu-pop-reset' : ''}${others.length > 0 ? ' cu-pop-accounts' : ''}`}
+      className={`cu-pop${reset || otherRows.length > 0 ? ' cu-pop-reset' : ''}`}
       tabIndex={-1}
       onKeyDown={onPanelKeyDown}
     >
@@ -170,29 +175,50 @@ export function PlanUsageIndicator({
         </div>
       )}
       {ownCredit && <CodexResetCreditCard state={ownCredit} />}
-      {others.map(({ slot, label, windows, credit }) => (
-        <div className="cu-other" key={slot} role="group" aria-label={label}>
-          <div className="cu-account">
-            <div className="cu-head">
-              <span className="cu-label">Account</span>
-              <span className="cu-account-name">{label}</span>
-            </div>
-            {windows.length > 0 && (
-              <div className="cu-other-usage">
-                {windows.map((row, index) => (
-                  <span key={row.key}>
-                    {index > 0 && ' · '}
-                    {row.groupLabel ? `${row.groupLabel} ` : ''}
-                    {row.label.replace(/ limit$/, '')}{' '}
-                    <b className={planUsageRowSpent(row) ? 'spent' : undefined}>{row.headline ?? `${row.percent}%`}</b>
+      {otherRows.length > 0 && (
+        <div className="cu-accts" role="group" aria-label="Other accounts">
+          <div className="cu-label">Other accounts</div>
+          {otherRows.map(({ id, label, usage: theirs, signedOut = false }) => {
+            const row = theirs ? bindingPlanUsageRow(currentPlanUsageRows(theirs)) : undefined;
+            const spent = !!row && planUsageRowSpent(row);
+            return (
+              <div className="cu-acct" key={id}>
+                <span className="cu-acct-name" title={label}>
+                  {label}
+                </span>
+                <span className="cu-acct-use">
+                  {signedOut ? (
+                    'Signed out'
+                  ) : row ? (
+                    <>
+                      {compactWindowLabel(row.label)}{' '}
+                      <b className={spent ? 'spent' : undefined}>{row.headline ?? `${row.percent}%${row.remaining ? ' left' : ''}`}</b>
+                      {row.window.resetsAt && ` · resets ${resetsShort(row.window.resetsAt)}`}
+                    </>
+                  ) : null}
+                </span>
+                {others?.switching === id ? (
+                  <span className="cu-acct-busy" role="status">
+                    Switching…
                   </span>
-                ))}
+                ) : (
+                  others?.onSwitch && (
+                    <Button
+                      size="small"
+                      // A spent account would stop the session at once; one switch at a time.
+                      disabled={(spent && !signedOut) || !!others.switching}
+                      aria-label={`${signedOut ? 'Sign in to' : 'Switch to'} ${label}`}
+                      onClick={() => others.onSwitch?.(id, signedOut)}
+                    >
+                      {signedOut ? 'Sign in' : 'Switch'}
+                    </Button>
+                  )
+                )}
               </div>
-            )}
-          </div>
-          <CodexResetCreditCard state={credit!} />
+            );
+          })}
         </div>
-      ))}
+      )}
     </div>
   );
   return (
@@ -236,20 +262,19 @@ export function PlanUsageIndicator({
       >
         {pop}
       </Popover>
-      {reset &&
-        accounts.map((each) => (
-          <CodexResetAccount
-            key={`${reset.runner.id}:${each.slot}`}
-            runner={reset.runner}
-            workspaceId={reset.workspaceId}
-            accountSlot={each.slot}
-            accountLabel={accounts.length > 1 ? each.label : undefined}
-            usagePercent={each.percent}
-            visible={open}
-            fallbackFocus={focusPanel}
-            onState={onCredit}
-          />
-        ))}
+      {reset && (
+        <CodexResetAccount
+          key={`${reset.runner.id}:${sessionSlot}`}
+          runner={reset.runner}
+          workspaceId={reset.workspaceId}
+          accountSlot={sessionSlot}
+          accountLabel={sessionLabel}
+          usagePercent={primary.percent}
+          visible={open}
+          fallbackFocus={focusPanel}
+          onState={onCredit}
+        />
+      )}
     </>
   );
 }

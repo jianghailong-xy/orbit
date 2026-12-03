@@ -189,6 +189,15 @@ object ScheduleCopy {
         const val session = "session"
         const val late = "late"
         const val draftMeta = "Draft · set up by the agent in {workspace} from what you typed"
+        const val openRun = "Open run ›"
+    }
+    object RunPane {
+        const val schedule = "Schedule ›"
+        const val openSession = "Open ↗"
+        const val took = "ran {minutes} min"
+        const val placeholder = "Ask about this run…"
+        const val sessionGone = "This run’s session was deleted."
+        const val ended = "This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page."
     }
     object Actions {
         const val runNow = "Run now"
@@ -552,6 +561,13 @@ object ScheduleCopy {
         "inspector.session" to Inspector.session,
         "inspector.late" to Inspector.late,
         "inspector.draftMeta" to Inspector.draftMeta,
+        "inspector.openRun" to Inspector.openRun,
+        "runPane.schedule" to RunPane.schedule,
+        "runPane.openSession" to RunPane.openSession,
+        "runPane.took" to RunPane.took,
+        "runPane.placeholder" to RunPane.placeholder,
+        "runPane.sessionGone" to RunPane.sessionGone,
+        "runPane.ended" to RunPane.ended,
         "actions.runNow" to Actions.runNow,
         "actions.pause" to Actions.pause,
         "actions.resume" to Actions.resume,
