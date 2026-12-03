@@ -3784,8 +3784,11 @@ export interface ModelTierEventEvidence {
   engines?: Array<{ engine: string; runs: number; passes: number }>;
   /** SHOWN_WORSE: the row's higher tiers, with too few runs of their own, where it ranks last too (§6.10). */
   presumedTiers?: SubagentSize[];
-  /** A person's action that ended an open tier trial. */
+  /** A person's action, a demotion or a bench that ended an open tier trial. */
   endedTrial?: { tier: SubagentSize; startedAt: string };
+  /** TRIAL_NOT_PROVEN: what ended the trial: its 50 trial runs, its 60 days, or fewer than 5 trial runs in its first
+   *  14 days (`unreached`). */
+  endedBy?: 'runs' | 'days' | 'unreached';
 }
 
 /** The adaptive tiers' switches and what the daily job last counted (docs/model-tier-adaptive-design.md §7.1). */

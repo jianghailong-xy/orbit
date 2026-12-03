@@ -168,6 +168,12 @@ function build(): void {
       }),
       event({ kind: 'TRIAL_FAILED', tierRowId: 'carbon', tier: 'M', createdAt: at('2027-03-08'), evidence: counts(9, 20, 96, 120) }),
       event({ kind: 'TRIAL_NOT_PROVEN', tierRowId: 'carbon', tier: 'L', createdAt: at('2027-02-19'), evidence: counts(33, 44, 96, 120) }),
+      event({ kind: 'TRIAL_NOT_PROVEN', tierRowId: 'carbon', tier: 'L', createdAt: at('2026-12-19'), evidence: { ...counts(38, 46, 96, 120), endedBy: 'runs' } }),
+      event({ kind: 'TRIAL_NOT_PROVEN', tierRowId: 'carbon', tier: 'L', createdAt: at('2026-10-19'), evidence: { ...counts(2, 2, 10, 12), endedBy: 'unreached' } }),
+      event({
+        kind: 'DEMOTE', tierRowId: 'carbon', tier: 'M', createdAt: at('2026-08-19'), tiersBefore: { M: 'medium', L: 'high', XL: 'max' },
+        tiersAfter: { L: 'high', XL: 'max' }, evidence: { ...counts(7, 16, 250, 300), endedTrial: { tier: 'XL', startedAt: at('2026-08-10') } },
+      }),
     ],
     haiku: [
       bench,
@@ -589,6 +595,9 @@ describe('Admin → Model tiers, adaptive tiers', { timeout: 60_000 }, () => {
         ['Shown worse', 'Below the other tier L models: 7 of 16 first runs passed (44 %), against 83 % (400 of 480). It keeps L and XL, ranks last at both and gets no more exploration runs at L.'],
         ['Trial failed', 'Trial at tier M ended: 9 of 20 passed, against 96 of 120 in the control arm. Nothing changed. Not tried at M again before May 7.'],
         ['Trial not proven', 'Trial at tier L ended after 60 days: 33 of 44 passed, neither shown no worse nor worse. Nothing changed. Not tried at L again before Apr 20.'],
+        ['Trial not proven', 'Trial at tier L ended after 50 runs: 38 of 46 passed, neither shown no worse nor worse. Nothing changed. Not tried at L again before Feb 17.'],
+        ['Trial not proven', 'Trial at tier L ended: fewer than 5 trial runs started in its first 14 days. Nothing changed. Not tried at L again before Dec 18.'],
+        ['Demoted', 'Stopped serving tier M. 7 of 16 first runs at tier M passed (44 %), against 83 % for the other tier M models (250 of 300). The open trial at tier XL ended.'],
       ]);
       await click(drawer()!.querySelector('button[aria-label="Close"]'), 'Close');
       await openHistory('haiku', 'Claude Haiku 5.5');

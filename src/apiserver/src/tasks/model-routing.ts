@@ -234,7 +234,7 @@ function modelTierRows(engine: string, catalog: readonly RunnerModelInfo[], tabl
 }
 
 /** The effort each tier asks of a model the owner tiers: clamped to the model's own levels (clampEffort). */
-const OWNER_TIER_EFFORT: Record<ModelRoutingLevel, string> = { S: 'low', M: 'medium', L: 'high', XL: 'max' };
+export const OWNER_TIER_EFFORT: Record<ModelRoutingLevel, string> = { S: 'low', M: 'medium', L: 'high', XL: 'max' };
 
 /** The owner's tiers for the models of a built-in engine's catalogue, engine → model → tier
  *  (`UserPreferences.builtinModelTiers`, docs/subagent-design.md §7). */
