@@ -216,8 +216,20 @@
     },
     {
       "page": "following",
-      "text": "Not compared by any shot: the Needs attention and Triggered history cards (the web’s Result row and problem banner), a watch over more than three targets (the web folds them into “+N more”), and a condition newer than OrbitKit’s grammar, which the Mac calls “a condition this version of Orbit can’t show” (reading it needs an OrbitKit decoding change the iPhone shares).",
+      "text": "No shot compared the Needs attention and Triggered history cards, a watch over more than three targets, or a condition newer than OrbitKit’s grammar (the Mac called it “a condition this version of Orbit can’t show”). Now three pages shoot them (following-active, following-attention, following-history), the Mac draws the web’s problem banner and frame, Result row, delivery words and “+N more”, and OrbitKit reads the conditions of grammars 2 to 4 (the iPhone too).",
       "by": "Following six 35827u7v",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zuCV)"
+    },
+    {
+      "page": "following-active",
+      "text": "“+N more” names the rest of the targets in the Watching row; the web’s also opens the card’s details in place. The Mac’s Details opens the watch’s own page instead of unfolding the card.",
+      "by": "Following cards 3589zuCV",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "following-history",
+      "text": "Not compared by any shot: a watch that resumes a session (the web links the session’s name in Then; the Mac prints it), and a delivery that is retrying, was withdrawn or was not delivered (the Mac says the web’s words; no seeded watch has one).",
+      "by": "Following cards 3589zuCV",
       "status": "open: awaiting the owner’s ruling"
     },
     {
