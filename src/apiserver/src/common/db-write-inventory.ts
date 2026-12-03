@@ -4913,8 +4913,6 @@ export const TRIGGER_WRITE_SOURCES: readonly TriggerWriteSource[] = [
   {"table":"executable_runtime_expectation","trigger":"executable_runtime_expectation_insert_guard","event":"BEFORE INSERT","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":[]},
   {"table":"executable_runtime_expectation_event","trigger":"executable_runtime_expectation_event_append_only","event":"BEFORE UPDATE OR DELETE","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":[]},
   {"table":"executable_runtime_expectation_event","trigger":"executable_runtime_expectation_event_insert_guard","event":"BEFORE INSERT","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":["executable_runtime_expectation LOCK"]},
-  {"table":"executable_runtime_heartbeat","trigger":"executable_runtime_heartbeat_append_only","event":"BEFORE UPDATE OR DELETE","kind":"ROW/STATEMENT","since":"0200_executable_acceptance_runtime_contract","takes":[]},
-  {"table":"executable_runtime_heartbeat","trigger":"executable_runtime_heartbeat_expectation_guard","event":"BEFORE INSERT","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_antigravity_guard_delete","event":"BEFORE DELETE","kind":"ROW/STATEMENT","since":"0367_antigravity_runtime","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_antigravity_guard_rename","event":"BEFORE UPDATE","kind":"ROW/STATEMENT","since":"0367_antigravity_runtime","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_cursor_guard_delete","event":"BEFORE DELETE","kind":"ROW/STATEMENT","since":"0426_cursor_engine","takes":[]},
