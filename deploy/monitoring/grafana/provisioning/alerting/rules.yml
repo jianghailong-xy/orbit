@@ -125,13 +125,13 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: 'A filesystem is over 85% full'
-          description: 'A filesystem this host mounts has been more than 85% full for 5 minutes. A full disk stops PostgreSQL and the WAL archive.'
+          summary: 'A filesystem is over 85% full with less than 50 GiB free ({{ $labels.mountpoint }} on {{ $labels.instance }})'
+          description: 'A filesystem on a monitored machine has been more than 85% full, with less than 50 GiB left, for 5 minutes. A large disk with more room than that does not alert. A full disk stops PostgreSQL and the WAL archive.'
         data:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (mountpoint) (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|vfat|squashfs|ramfs|iso9660"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|vfat|squashfs|ramfs|iso9660"})', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (instance, mountpoint) ((1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|vfat|squashfs|ramfs|iso9660"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|vfat|squashfs|ramfs|iso9660"}) and node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|vfat|squashfs|ramfs|iso9660"} < 50 * 1024 * 1024 * 1024)', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}

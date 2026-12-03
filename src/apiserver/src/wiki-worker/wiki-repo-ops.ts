@@ -1268,10 +1268,9 @@ export async function readWikiRepoFiles(
       signal: request.signal,
     });
     if (settled.state !== 'succeeded') {
-      throw new WikiRepoReadFailed(
-        wikiRepoFailureReason(settled.result?.reason, settled.error),
-        `a read of ${one.length === 1 ? one[0] : `${one.length} files`} ${settled.state}: ${settled.error ?? 'no reason given'}`,
-      );
+      const reason = wikiRepoFailureReason(settled.result?.reason, settled.error);
+      const what = `a read of ${one.length === 1 ? one[0] : `${one.length} files`} ${settled.state}: ${settled.error ?? 'no reason given'}`;
+      throw reason === 'folder_moved' ? new WikiRepoFolderMoved(request.sha, what) : new WikiRepoReadFailed(reason, what);
     }
   }
 
@@ -1294,6 +1293,18 @@ export class WikiRepoReadFailed extends WikiRepoOpRefused {
   constructor(readonly reason: WikiRepoTierReason, message: string) {
     super('INVALID_RESULT', message);
     this.name = 'WikiRepoReadFailed';
+  }
+}
+
+/**
+ * A read at a folder's tree hash the folder is no longer at, which the runner's store does not hold either: that tree
+ * cannot be read again, by this run or any later one, so the read is never asked again at that sha. What a caller does
+ * instead is take a new snapshot and read there — or say it could not.
+ */
+export class WikiRepoFolderMoved extends WikiRepoReadFailed {
+  constructor(readonly sha: string, message: string) {
+    super('folder_moved', message);
+    this.name = 'WikiRepoFolderMoved';
   }
 }
 
