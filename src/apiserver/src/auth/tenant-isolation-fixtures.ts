@@ -22,6 +22,7 @@ import { CRITERIA_WEAKENING_EFFECT_CLASS } from '../projects/criteria-weakening-
 import { DONE_REQUEST_DEDUPE_KEY, DONE_REQUEST_KIND, DONE_REQUEST_TITLE } from '../projects/project-done-request';
 import { handoffCrossingKey } from '../projects/project-handoff';
 import { SessionAttemptService } from '../projects/session-attempt.service';
+import { SchedulesService } from '../schedules/schedules.service';
 import { DriveChunksService } from '../drive/drive-chunks.service';
 import { DriveService, OWNER_WRITER } from '../drive/drive.service';
 import { encryptSecret } from '../providers/provider-crypto';
@@ -487,6 +488,21 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     );
     // Not due again until it expires: the evaluator's own clock writes nothing while the census runs.
     await sql.query(`UPDATE "watch" SET "next_evaluate_at" = "expires_at" WHERE "id" = $1`, [watchId]);
+    const schedules = new SchedulesService(db as unknown as PrismaService);
+    const owner = { kind: 'OWNER', ownerId } as const;
+    const scheduled = await schedules.create(owner, {
+      workspaceId,
+      intent: 'run the census every day',
+      title: `${name} schedule`,
+      prompt: 'Run the census.',
+      rule: { kind: 'DAILY', time: '10:00' },
+      timezone: 'UTC',
+      accessLevel: 'CHECK_ONLY',
+    });
+    assert.ok(scheduled.outcome === 'CREATED', 'a schedule');
+    const scheduleId = scheduled.schedule.id;
+    // Paused, so that it never comes due: the schedule runner writes nothing while the census runs.
+    await schedules.pause(owner, scheduleId);
     const watchDeliveryId = randomUUID();
     await sql.query(
       `INSERT INTO "watch_delivery"("id","kind","watch_id","action","expiry_snapshot","state","attempts","last_error","dead_lettered_at")
@@ -833,6 +849,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       sharedPoolPersonId: person.userId,
       watchId,
       watchDeliveryId,
+      scheduleId,
       wikiSpaceId,
       wikiEntryId,
       wikiChangesetId,
