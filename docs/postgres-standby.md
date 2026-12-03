@@ -252,8 +252,8 @@ ssh root@10.66.0.4 docker exec orbit-prometheus wget -qO- http://10.66.0.3:30187
 ```
 
 Until 2026-12-04 the standby ran on wikova (10.66.0.1): Compose project `orbit-pg-standby` with its exporter unit
-`orbit-pg-standby-exporter`, slot `standby_10_66_0_1`. Both are stopped and disabled there, the slot is dropped, and
-`/root/orbit-pg-standby/data` is kept until the owner decides to delete it; `pg_hba.conf` still rejects 10.66.0.1.
+`orbit-pg-standby-exporter`, slot `standby_10_66_0_1`. Both were retired on 2026-12-04: the slot is dropped, and the
+container and its data were deleted; `pg_hba.conf` still rejects 10.66.0.1.
 
 The dashboard and alerts are described in [self-hosting](self-hosting.md#a-standby).
 
