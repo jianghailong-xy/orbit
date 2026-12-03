@@ -616,7 +616,8 @@ The pool is widened one step at a time, and the first step with a runnable candi
 What is kept in every step:
 
 - **The tier.** It is the task's size, not part of the pin. The ordinary fit order applies inside the widened pool
-  (the tier itself, then a higher one, an untiered default, a lower one).
+  (the tier itself, then a higher one, an untiered default, then the tier one below; nothing further down, see
+  `docs/model-routing-design.md` §3.6).
 - **A model pin, exactly.** A task that names a model runs that same model id on another provider × engine that lists
   it and passes the §4.2 filters, in the owner's provider order. If none lists it, the task waits; a named model is
   never swapped for a different one.
@@ -641,6 +642,13 @@ is signed out (`TaskSignInHold`, `src/shared/src/project-progress.ts:1376`). The
 earliest `blocked_until` among them. The hold lifts by itself at that moment: the held task then takes the trial. So
 a held task waits at most one block, never indefinitely. The line: `Waiting for an account: <health line>. Next try
 at 21:19.`
+
+**A second hold on the same path (2026-12-03, policy 5).** A task whose only runnable models are more than one tier
+below the tier it asks is held the same way, with `kind: MODEL_TIER_UNAVAILABLE` and the line `Waiting for a model in
+tier L or M: …` (`docs/model-routing-design.md` §3.6). It lists no account, and its `until` is the earliest health end
+among the removed candidates, or null when none is known: an automatic start that stands down is released, so every
+dispatch routes the task again. When the Agent's own account is the one health set aside, the account hold above is
+the one the task gets.
 
 ### 7.6 What the owner chose by hand
 

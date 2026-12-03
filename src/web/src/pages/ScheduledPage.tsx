@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CONDITION_KEEPS_AWAKE_LINE,
+  ENGINE_CLI_NAMES,
   SCHEDULE_COPY,
   scheduleAllowedText,
   scheduleCircle,
@@ -37,6 +38,7 @@ import {
   type ScheduleTimelineGroup,
   type ScheduleTimelineItem,
   type ScheduleView,
+  type AgentProvider,
 } from '@orbit/shared';
 import { api } from '../api';
 import {
@@ -82,6 +84,8 @@ import { useConfirm } from '../components/ui/ConfirmDialog';
 import { RenameField } from '../components/RenameField';
 import { Menu } from '../components/ui/Menu';
 import { Tooltip } from '../components/ui/Tooltip';
+import { SessionChat } from '../components/WikiChatPanel';
+import { sessionQuery } from '../lib/queries';
 import '../components/Scheduled.css';
 
 const C = SCHEDULE_COPY;
@@ -102,8 +106,11 @@ interface PendingDraft {
 }
 
 type Selection =
-  /** `run`: a past run row was clicked; it shows as selected, and the inspector is its schedule's. */
-  | { kind: 'schedule'; id: string; run?: string }
+  /**
+   * `run`: a run's row was clicked; it shows as selected, and the column beside the list is that run's session
+   * (docs/mocks/schedule-run-session ①), or the schedule's inspector once `schedule` is set by its Schedule ›.
+   */
+  | { kind: 'schedule'; id: string; run?: string; schedule?: boolean }
   | { kind: 'draft'; id: string }
   | { kind: 'pending'; sessionId: string }
   | null;
@@ -113,7 +120,7 @@ type RowAsk = { id: string; action: 'run' | 'pause' | 'resume' | 'rename' | 'del
 
 function selectionOf(params: URLSearchParams): Selection {
   const id = params.get('id');
-  if (id) return { kind: 'schedule', id, run: params.get('run') ?? undefined };
+  if (id) return { kind: 'schedule', id, run: params.get('run') ?? undefined, schedule: params.get('view') === 'schedule' };
   const draft = params.get('draft');
   if (draft) return { kind: 'draft', id: draft };
   const pending = params.get('pending');
@@ -282,8 +289,10 @@ export function ScheduledPage(): JSX.Element {
     p.delete('draft');
     p.delete('pending');
     p.delete('run');
+    p.delete('view');
     if (next?.kind === 'schedule') p.set('id', next.id);
     if (next?.kind === 'schedule' && next.run) p.set('run', next.run);
+    if (next?.kind === 'schedule' && next.run && next.schedule) p.set('view', 'schedule');
     if (next?.kind === 'draft') p.set('draft', next.id);
     if (next?.kind === 'pending') p.set('pending', next.sessionId);
     setParams(p, { replace: true });
@@ -351,7 +360,12 @@ export function ScheduledPage(): JSX.Element {
         time: scheduleClock(run.plannedAt, timezone),
         cls: underWay ? '' : ' is-past',
         selected: selection?.kind === 'schedule' && selection.run === run.id,
-        onSelect: () => select({ kind: 'schedule', id: schedule.id, run: run.id }),
+        onSelect: () => {
+          // Where the inspector stacks under the list, a transcript there doesn't read: the session opens as its page.
+          const path = scheduleRunSessionPath(run);
+          if (path && window.matchMedia?.(NARROW).matches) navigate(path);
+          else select({ kind: 'schedule', id: schedule.id, run: run.id });
+        },
       };
     }
     const inPaused = group.key === 'PAUSED';
@@ -481,6 +495,12 @@ export function ScheduledPage(): JSX.Element {
   const selectedSchedule = selection?.kind === 'schedule'
     ? schedules.find((s) => sameResourceId(s.id, selection.id)) ?? null
     : null;
+  // The run whose session the column shows: one of the timeline's, or a schedule's last run opened from its inspector.
+  // A run that never had a session (slots missed with no try) opens its schedule, whose history says what happened.
+  const pickedRun = selection?.kind === 'schedule' && selection.run && !selection.schedule && selectedSchedule
+    ? runs.find((r) => r.id === selection.run) ?? (selectedSchedule.lastRun?.id === selection.run ? selectedSchedule.lastRun : null)
+    : null;
+  const selectedRun = pickedRun?.sessionId ? pickedRun : null;
   const selectedDraft = selection?.kind === 'draft'
     ? (drafts.data?.drafts ?? []).find((card) => card.id === selection.id) ?? null
     : null;
@@ -587,12 +607,20 @@ export function ScheduledPage(): JSX.Element {
       {selectedSchedule || selectedDraft || selectedPending ? (
         <div className="sched-resizer" data-schedule-resizer="" onMouseDown={startInspectorResize} />
       ) : null}
-      {selectedSchedule ? (
+      {selectedSchedule && selectedRun ? (
+        <RunPane
+          key={selectedRun.id}
+          schedule={selectedSchedule}
+          run={selectedRun}
+          onSchedule={() => select({ kind: 'schedule', id: selectedSchedule.id, run: selectedRun.id, schedule: true })}
+        />
+      ) : selectedSchedule ? (
         <ScheduleInspector
           key={selectedSchedule.id}
           schedule={selectedSchedule}
           ask={ask && sameResourceId(ask.id, selectedSchedule.id) ? ask : null}
           onAsked={() => setAsk(null)}
+          onOpenRun={(runId) => select({ kind: 'schedule', id: selectedSchedule.id, run: runId })}
         />
       ) : selectedDraft ? (
         <DraftInspector
@@ -841,11 +869,74 @@ function capitalFirst(text: string): string {
 
 const LATE_MS = 15 * 60_000;
 
+/** Scheduled.css's width under which the inspector stacks under the list. */
+const NARROW = '(max-width: 900px)';
+
+/**
+ * A run's session in the inspector's column (docs/mocks/schedule-run-session ①–④, owner 2026-12-03): a title bar with
+ * the run's facts, Schedule › back to the schedule's inspector and Open ↗ to the session page, then the session as the
+ * session page draws it, composer and all. The column's width is the inspector's, dragged and kept as one.
+ */
+function RunPane({ schedule, run, onSchedule }: {
+  schedule: ScheduleListRow;
+  run: ScheduleRunView;
+  onSchedule: () => void;
+}): JSX.Element {
+  const navigate = useNavigate();
+  const timezone = viewerTimezone();
+  const now = new Date();
+  const detail = useQuery(scheduleDetailQuery(schedule.id)).data;
+  const sessionId = run.sessionId ?? null;
+  const session = useQuery({ ...sessionQuery(sessionId), enabled: Boolean(sessionId) });
+  const path = scheduleRunSessionPath(run);
+  const underWay = run.state === 'QUEUED' || run.state === 'RUNNING' || run.state === 'AWAITING_APPROVAL';
+  const view = scheduleRunCircle(run, { newFinding: runFindingFacts(detail, run).newFinding });
+  const minutes = (from: string, to: number) => Math.max(0, Math.round((to - Date.parse(from)) / 60_000));
+  const state = run.state === 'RUNNING' && run.startedAt
+    ? capitalFirst(scheduleFill(C.row.runningFor, { minutes: minutes(run.startedAt, now.getTime()) }))
+    : view.tag?.text ?? C.runStates[run.state];
+  const took = !underWay && run.startedAt && run.endedAt
+    ? scheduleFill(C.runPane.took, { minutes: minutes(run.startedAt, Date.parse(run.endedAt)) })
+    : null;
+  const engineId = ((session.data as { engine?: string | null } | undefined)?.engine ?? schedule.engine) as AgentProvider;
+  const engine = ENGINE_CLI_NAMES[engineId] ?? engineId;
+  const gone = Boolean(sessionId) && (session.isError || Boolean((session.data as { deletedAt?: string | null } | undefined)?.deletedAt));
+  return (
+    <aside className="sched-inspector sched-run-pane" data-schedule-inspector="run">
+      <div className="sched-run-pane-head">
+        <div className="sched-run-pane-top">
+          <h2 className="sched-inspector-title">{schedule.title}</h2>
+          <button type="button" className="sched-link" onClick={onSchedule}>{C.runPane.schedule}</button>
+          {path && !gone ? (
+            <button type="button" className="sched-link" onClick={() => navigate(path)}>{C.runPane.openSession}</button>
+          ) : null}
+        </div>
+        <div className="sched-inspector-meta" data-run-meta="">
+          {scheduleWhenText(new Date(run.startedAt ?? run.plannedAt), now, timezone)}
+          {C.separator}
+          <b data-tone={underWay ? 'run' : view.tag?.tone}>{state}</b>
+          {[took, schedule.workspaceName, engine].filter(Boolean).map((part) => `${C.separator}${part}`).join('')}
+        </div>
+      </div>
+      {!gone ? (
+        <SessionChat sessionId={sessionId!} placeholder={C.runPane.placeholder} scheduleRun endedText={C.runPane.ended} />
+      ) : (
+        <div className="sched-run-pane-empty" data-run-pane-empty="">
+          <div className="sched-label">{C.runPane.sessionGone}</div>
+          <div>{scheduleRunLine(run)}</div>
+        </div>
+      )}
+    </aside>
+  );
+}
+
 /** A schedule's inspector (board 1/2 ②): read-back, next and last run, its doors, and what it has done. */
-function ScheduleInspector({ schedule, ask, onAsked }: {
+function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
   schedule: ScheduleListRow;
   ask: RowAsk | null;
   onAsked: () => void;
+  /** The Last line's Open run ›: that run's session in this column (docs/mocks/schedule-run-session ⑤). */
+  onOpenRun: (runId: string) => void;
 }): JSX.Element {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -1007,6 +1098,12 @@ function ScheduleInspector({ schedule, ask, onAsked }: {
             {scheduleWhenText(new Date(lastRun.startedAt ?? lastRun.plannedAt), now, timezone)}
             {C.separator}
             {scheduleRunLine(lastRun, { notified: lastFacts.notified })}
+            {lastRun.sessionId ? (
+              <>
+                {' '}
+                <button type="button" className="sched-link" onClick={() => onOpenRun(lastRun.id)}>{C.inspector.openRun}</button>
+              </>
+            ) : null}
           </div>
         ) : null}
       </div>

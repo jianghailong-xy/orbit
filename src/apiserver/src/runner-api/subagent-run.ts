@@ -32,7 +32,7 @@ import {
 } from 'class-validator';
 import { IsPublicId } from '../common/public-id';
 import { type AccountHealthSubject, subjectKey } from '../providers/account-health';
-import { subagentFitLine, type SubagentRoutingDecision } from '../tasks/model-routing';
+import { subagentBelowLine, subagentFitLine, type SubagentRoutingDecision } from '../tasks/model-routing';
 import { stripNul } from './strip-nul';
 
 /**
@@ -324,7 +324,8 @@ export function fallbackCandidates(
 /**
  * NO_SUBAGENT_PROVIDER's message: no candidate left to move to, with each provider's reason — the ones an attempt
  * failed on and moved off (a limit, capacity, a failed login, an account that needed action or denied the use, a
- * refusal before it started), the ones the router removed, and the ones that could not be started.
+ * refusal before it started), the ones the router removed, and the ones that could not be started. When the only
+ * models that can run are more than one tier below the asked tier, it names the nearest tier that can (§4.2).
  */
 export function noProviderMessage(
   decision: Pick<SubagentDecision, 'level' | 'candidates'>,
@@ -340,7 +341,9 @@ export function noProviderMessage(
       `${c.provider}${c.engine ? ` (${c.engine})` : ''}${c.model ? `, ${c.model}${c.effort ? ` · ${c.effort}` : ''}` : ''}: ${c.reason}`),
     ...skipped,
   ];
-  return `No provider is left to run this SubAgent${tier}.` + (lines.length ? ` Each provider's reason:\n- ${lines.join('\n- ')}` : '');
+  const below = decision.level ? subagentBelowLine(decision.level, decision.candidates ?? []) : null;
+  return `No provider is left to run this SubAgent${tier}.` + (below ? ` ${below}.` : '')
+    + (lines.length ? ` Each provider's reason:\n- ${lines.join('\n- ')}` : '');
 }
 
 /** How much of a SubAgent's result `subagent_run.result_summary` keeps. */
