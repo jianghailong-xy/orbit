@@ -5,7 +5,7 @@
 #
 # Alerts with an `address` label are about a target that does not answer (rules.yml). Both contact points group them by
 # that address instead of by alert name, so a machine that dies sends one notification listing everything it took with
-# it. The first one waits 3m30s: the machine rules wait 3 minutes and the ceph, standby and Kubernetes target rules 5,
+# it. The first one waits 3m30s: the machine rules wait 3 minutes and the ceph, standby, Kubernetes and registry target rules 5,
 # and those have to arrive before it leaves.
 apiVersion: 1
 policies:

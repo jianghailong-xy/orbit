@@ -7,6 +7,14 @@
 #
 #   kubectl apply -f deploy/registry/registry.yaml
 #
+# Metrics: registry:2's debug server, with Prometheus on, listens on port 5001 and is published as NodePort 30501, so
+# on 10.66.0.3 alone, as the registry is. A deployment's Prometheus reads it as the job `registry`, from
+# data/monitoring/targets/registry/*.yml (docs/self-hosting.md, "The image registry"). The debug server has no password
+# and serves more than /metrics: /debug/health, /debug/vars and Go's /debug/pprof, which names the process's command
+# line and can make it spend CPU. So the port is for a private network only. The settings are environment variables, so
+# applying a change to them replaces the Pod: do it when nothing builds or deploys, and just after the hourly prune has
+# run (prune.yaml reads production's pulls from the Pod's log, which goes with the Pod).
+#
 # The volume's PersistentVolume is set to Retain once bound (the ceph-rbd class deletes), so deleting the claim
 # cannot delete the images:
 #
@@ -79,8 +87,16 @@ spec:
       containers:
         - name: registry
           image: docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 # 2.8.3
+          env:
+            - name: REGISTRY_HTTP_DEBUG_ADDR
+              value: ":5001"
+            - name: REGISTRY_HTTP_DEBUG_PROMETHEUS_ENABLED
+              value: "true"
+            - name: REGISTRY_HTTP_DEBUG_PROMETHEUS_PATH
+              value: /metrics
           ports:
             - containerPort: 5000
+            - containerPort: 5001
           volumeMounts:
             - name: data
               mountPath: /var/lib/registry
@@ -122,6 +138,11 @@ spec:
   selector:
     app: registry
   ports:
-    - port: 5000
+    - name: registry
+      port: 5000
       targetPort: 5000
       nodePort: 30500
+    - name: metrics
+      port: 5001
+      targetPort: 5001
+      nodePort: 30501
