@@ -754,9 +754,10 @@ test('the revision reads as waiting for the coordinator before the sweep has pas
       }
       assert.equal(await badge(stack, after), badgeBefore, 'Needs you counted a revision that waits for the coordinator');
 
-      // While the pause stands.
+      // While the pause stands: one pass of the sweep pauses both projects.
+      const reports = await stack.sweep.sweep();
       for (const w of [after, before]) {
-        assert.equal((await pass(stack, w)).length, 1);
+        assert.deepEqual(reports.filter((report) => report.projectId === w.projectId).map((report) => report.taskIds), [[w.taskId]]);
         await assertPausedOnce(stack, w);
         await notTheOwners(w, 'while the project was paused');
         // Nothing is written to a conversation that is over, and a turn end hands it nothing.
