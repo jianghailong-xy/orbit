@@ -90,6 +90,7 @@ final class QueuedCapacityTests: XCTestCase {
             QueuedCapacity.messageText(try row("runner_at_capacity", active: nil, limit: nil, held: nil), machine: "HPC"),
             QueuedCapacity.messageText(try row("tree_at_capacity", active: 13, limit: 13, held: nil), machine: "HPC"),
             QueuedCapacity.messageText(try row("batch_at_capacity", active: 4, limit: 4, held: nil), machine: nil),
+            QueuedCapacity.messageText(try row("runner_at_capacity", active: 18), machine: "HPC"),
         ]
     }
 
@@ -102,6 +103,7 @@ final class QueuedCapacityTests: XCTestCase {
             QueuedCapacity.pop(try row("runner_at_capacity", active: 17, limit: 16, held: 0), machine: "HPC"),
             QueuedCapacity.pop(try row("runner_at_capacity", active: nil, limit: nil, held: nil), machine: "HPC"),
             QueuedCapacity.pop(try row("tree_at_capacity", active: 3, limit: 3, held: 2), machine: "HPC"),
+            QueuedCapacity.pop(try row("runner_at_capacity", active: 18), machine: "HPC"),
         ]
     }
 
@@ -121,6 +123,13 @@ final class QueuedCapacityTests: XCTestCase {
         XCTAssertEqual(p[5], QueuedCapacity.Pop(headline: "This run is already using all its slots (3/3)",
                                                 meter: .init(turns: 3, jobs: 0, limit: 3), legend: [],
                                                 when: "Sent as soon as one of its sessions finishes."))
+        // Over the limit after a Run now (docs/mocks/queued-run-now ③): the count leads, the legend still splits.
+        XCTAssertEqual(p[6], QueuedCapacity.Pop(headline: "HPC is running 18 of 16 sessions",
+                                                meter: .init(turns: 12, jobs: 6, limit: 16),
+                                                legend: ["12 running a turn", "6 background jobs"],
+                                                when: "Sent as soon as one frees up."))
+        XCTAssertEqual(QueuedCapacity.messageText(try Self.row("runner_at_capacity", active: 18), machine: "HPC"),
+                       "HPC is running 18 of 16 sessions: 12 sessions are running a turn and 6 hold a slot with a background job. This message is sent as soon as one frees up.")
     }
 
     func testThePopoverCountsTurnsAndSlotsHeldByJobsApart() throws {
@@ -132,6 +141,7 @@ final class QueuedCapacityTests: XCTestCase {
             "HPC is using all its slots. This message is sent as soon as one frees up.",
             "This run is already using all its slots (13/13). This message is sent as soon as one of its sessions finishes.",
             "This batch is running its maximum (4/4). This message is sent as soon as one of its sessions finishes.",
+            "HPC is running 18 of 16 sessions: 12 sessions are running a turn and 6 hold a slot with a background job. This message is sent as soon as one frees up.",
         ])
     }
 

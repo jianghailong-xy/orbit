@@ -34,7 +34,7 @@ import { TransientDbConflictFilter } from '../common/transient-db-conflict.filte
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
-import { planSubagentRoute } from '../runner-api/subagent-route';
+import { planSubagentRoute, subagentTierView } from '../runner-api/subagent-route';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { AdminModelTiersController } from './admin-model-tiers.controller';
 import { AdminModelTiersService } from './admin-model-tiers.service';
@@ -328,7 +328,7 @@ test('admins undo, lock, unlock and put back rows, read their history and set th
         [false, null, null, null, null, false, null, null, null, null], row.name);
     }
     assert.deepEqual(adaptive, {
-      enabled: true, tierTrials: true, exploration: true, lastEvaluatedAt: null, ruleVersion: null, eligibleFirstRuns: null,
+      enabled: true, tierTrials: true, exploration: true, lastEvaluatedAt: null, ruleVersion: null, eligibleFirstRuns: null, exploredFromRunsADay: 2,
     } satisfies ModelTierAdaptiveState);
   });
 
@@ -580,6 +580,23 @@ test('admins undo, lock, unlock and put back rows, read their history and set th
     assert.deepEqual(await stored(keyed), before);
   });
 
+  await t.test('the owner\'s Model tiers view marks a tier performance set, from the changes still standing', async () => {
+    const learned = async () => {
+      await listed();
+      const { providers } = await subagentTierView(prisma as never, admin.id);
+      const model = providers.find((provider) => provider.slug === 'house-key')!.models[0];
+      return [model.levels, model.learned ?? null];
+    };
+    // The earlier subtests left marks: start from a row a person set, which the key's list stands at the top of.
+    await sql.query(`UPDATE model_tier SET tiers = '{"S": "low"}', base_tiers = NULL, adjustment_event_id = NULL WHERE id = $1`, [keyed]);
+    await sql.query(`DELETE FROM model_tier_event WHERE row_id = $1`, [keyed]);
+    assert.deepEqual(await learned(), [['S'], null]);
+    await jobWrites(keyed, 'PROMOTE', 'M', { S: 'low', M: 'medium' }, { rowRuns: 32, rowPasses: 27 });
+    assert.deepEqual(await learned(), [['S', 'M'], [{ tier: 'M', runs: 32 }]]);
+    assert.equal((await act(keyed, 'undo')).status, 200);
+    assert.deepEqual(await learned(), [['S'], null]);
+  });
+
   await t.test('a row\'s history outlives the row', async () => {
     const before = await history(small);
     assert.ok(before.length >= 6);
@@ -591,7 +608,7 @@ test('admins undo, lock, unlock and put back rows, read their history and set th
   await t.test('PATCH adaptive sets the switches named and leaves the others; GET answers them', async () => {
     const off = await asAdmin('PATCH', '/adaptive', { tierTrials: false });
     assert.equal(off.status, 200, off.text);
-    assert.deepEqual(off.json, { enabled: true, tierTrials: false, exploration: true, lastEvaluatedAt: null, ruleVersion: null, eligibleFirstRuns: null });
+    assert.deepEqual(off.json, { enabled: true, tierTrials: false, exploration: true, lastEvaluatedAt: null, ruleVersion: null, eligibleFirstRuns: null, exploredFromRunsADay: 2 });
     const main = await asAdmin('PATCH', '/adaptive', { enabled: false, exploration: false });
     assert.deepEqual([main.json.enabled, main.json.tierTrials, main.json.exploration], [false, false, false]);
     const state = (await sql.query('SELECT * FROM model_tier_adaptive_state')).rows;
@@ -605,7 +622,7 @@ test('admins undo, lock, unlock and put back rows, read their history and set th
     const on = await asAdmin('PATCH', '/adaptive', { enabled: true });
     assert.deepEqual(on.json, {
       enabled: true, tierTrials: false, exploration: false, lastEvaluatedAt: at.toISOString(), ruleVersion: 1,
-      eligibleFirstRuns: { S: 8.3, M: 30.8, L: 26.9, XL: 1.2 },
+      eligibleFirstRuns: { S: 8.3, M: 30.8, L: 26.9, XL: 1.2 }, exploredFromRunsADay: 2,
     });
     assert.deepEqual((await listed()).adaptive, on.json);
 
@@ -619,7 +636,7 @@ test('admins undo, lock, unlock and put back rows, read their history and set th
     // Without its row (a database the migration's seed was removed from) every switch reads on, and a save writes it.
     await sql.query('DELETE FROM model_tier_adaptive_state');
     assert.deepEqual((await listed()).adaptive, {
-      enabled: true, tierTrials: true, exploration: true, lastEvaluatedAt: null, ruleVersion: null, eligibleFirstRuns: null,
+      enabled: true, tierTrials: true, exploration: true, lastEvaluatedAt: null, ruleVersion: null, eligibleFirstRuns: null, exploredFromRunsADay: 2,
     });
     assert.equal((await asAdmin('PATCH', '/adaptive', { exploration: false })).json.exploration, false);
     assert.equal((await sql.query('SELECT count(*)::int AS n FROM model_tier_adaptive_state')).rows[0].n, 1);

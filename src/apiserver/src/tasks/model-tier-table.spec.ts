@@ -179,14 +179,15 @@ test('a row carries its adjustment state: the lock, the base tiers, the bench, t
       trialTier: 'XL',
       trialStartedAt: startedAt,
       standing: {
-        M: { state: 'share', since: '2026-12-02T00:00:00.000Z', queue: 4, passes: 19, samples: 21, effectivePasses: 18.2, effectiveSamples: 20.1, open: 1 },
+        M: { state: 'share', since: '2026-12-02T00:00:00.000Z', queue: 4, part: 'below', passes: 19, samples: 21, effectivePasses: 18.2, effectiveSamples: 20.1, open: 1, bar: { passes: 250, samples: 300 } },
         // Not one of the three states, and not a size: both are dropped.
         L: { state: 'unknown', passes: 3, samples: 4 },
         XXL: { state: 'worse' },
       },
     }),
     row(3, 'Benched', { S: 'low' }, null, {
-      benchedAt, standing: { S: { state: 'worse', since: '2026-12-03T04:00:00.000Z', passes: 6, samples: 21 } },
+      // A part that is neither of the two is dropped.
+      benchedAt, standing: { S: { state: 'worse', since: '2026-12-03T04:00:00.000Z', part: 'head', passes: 6, samples: 21, unreached: true, bar: { passes: 3 } } },
       // A tier that is not a size opens no trial.
       trialTier: 'XXL', trialStartedAt: startedAt,
     }),
@@ -198,11 +199,12 @@ test('a row carries its adjustment state: the lock, the base tiers, the bench, t
   assert.deepEqual(
     [adjusted.autoLocked, adjusted.baseTiers, adjusted.adjustmentEventId, adjusted.evidenceSince, adjusted.trial],
     [true, { S: 'low', M: 'medium' }, '00000000-0000-7000-8000-0000000000e1', startedAt, { tier: 'XL', startedAt }]);
+  // The part of the queue the job counted the cell into is kept beside its place.
   assert.deepEqual(adjusted.standing, {
-    M: { state: 'share', since: '2026-12-02T00:00:00.000Z', queue: 4, passes: 19, samples: 21, effectivePasses: 18.2, effectiveSamples: 20.1, open: 1 },
+    M: { state: 'share', since: '2026-12-02T00:00:00.000Z', queue: 4, part: 'below', passes: 19, samples: 21, effectivePasses: 18.2, effectiveSamples: 20.1, open: 1, bar: { passes: 250, samples: 300 } },
   });
   assert.deepEqual([benched.benchedAt, benched.trial], [benchedAt, null]);
   assert.deepEqual(benched.standing, {
-    S: { state: 'worse', since: '2026-12-03T04:00:00.000Z', queue: null, passes: 6, samples: 21, effectivePasses: 0, effectiveSamples: 0, open: 0 },
+    S: { state: 'worse', since: '2026-12-03T04:00:00.000Z', queue: null, passes: 6, samples: 21, effectivePasses: 0, effectiveSamples: 0, open: 0, unreached: true },
   });
 });

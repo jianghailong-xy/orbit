@@ -214,54 +214,46 @@ mirroring into it while it runs, so stop `orbit-pgbackup` on wikova at the cutov
 
 ## Monitoring the standby
 
-Since the cutover the primary is 10.66.0.4's `orbit-postgres` and the hot standby is on wikova: the container
-`orbit-pg-standby`, Compose project `orbit-pg-standby` in `/root/orbit-pg-standby`, data in
-`/root/orbit-pg-standby/data`, streaming through the slot `standby_10_66_0_1`. Production's own `postgres-exporter`
-reads the primary alone, so wikova runs a second one for the standby:
+Since the cutover the primary is 10.66.0.4's `orbit-postgres`. Its hot standby runs on the k3s node 10.66.0.3, with
+its data on Ceph RBD, streaming through the slot `standby_10_66_0_3` (`deploy/pg-standby/standby.yaml`, which also
+says how to build it, and `basebackup.yaml`). The forward on 10.66.0.4 and `pg_hba.conf` admit 10.66.0.3 alone, for
+replication as `replicator`.
 
-| What | Where, on wikova |
-| --- | --- |
-| The unit, `orbit-pg-standby-exporter.service` | `/etc/systemd/system`; the same file is in `deploy/pg-standby-exporter/` |
-| The container, `orbit-pg-standby-exporter` | postgres-exporter by the digest `deploy/two-stage/base-images.env` pins, from the registry |
-| Its listener | `10.66.0.1:9187`, the WireGuard address alone |
-| The password of `orbit_monitor` | `/etc/orbit-pg-standby-exporter/password`, mode 0600, root's |
-
-It joins the standby's Compose network and reaches it as `pg-standby:5432`. The standby's `pg_hba.conf` rejects
-ordinary connections from 10.66.0.4 and 10.66.0.1, but takes a password from that network. The standby is neither
-restarted nor reconfigured. The container runs as user 0 with every capability dropped and a read-only root, so that
-the password file can stay root's alone. systemd starts it after Docker and `wg-quick@wg1` and restarts it whenever it
-exits; publishing on 10.66.0.1 fails while `wg1` has no address, and the next try succeeds once it has. While the
-exporter runs, `docker compose down` in `/root/orbit-pg-standby` cannot remove the network: stop the unit first.
-
-To install it, copy the password from production without printing it, then the unit:
+Production's own `postgres-exporter` reads the primary alone, so a second one reads the standby: Deployment
+`pg-standby-exporter` in namespace `orbit-pg-standby`, by the digest `deploy/two-stage/base-images.env` pins, reached
+at `10.66.0.3:30187` (the node's NodePorts listen on its WireGuard address only). The password of `orbit_monitor` is
+the Secret `pg-standby-monitor`. After the password is replaced on production
+([postgres-exporter's role](self-hosting.md#monitoring)), replace the Secret from production's file without printing
+it, then `kubectl -n orbit-pg-standby rollout restart deploy/pg-standby-exporter`:
 
 ```sh
-install -d -m 700 /etc/orbit-pg-standby-exporter
-(umask 077; ssh root@10.66.0.4 'cat "$(docker volume inspect -f "{{.Mountpoint}}" orbit_pg-monitor-secret)/password"' \
-  > /etc/orbit-pg-standby-exporter/password)
-install -m 644 deploy/pg-standby-exporter/orbit-pg-standby-exporter.service /etc/systemd/system/
-systemctl daemon-reload && systemctl enable --now orbit-pg-standby-exporter.service
+ssh root@10.66.0.4 'cat "$(docker volume inspect -f "{{.Mountpoint}}" orbit_pg-monitor-secret)/password"' \
+  | kubectl -n orbit-pg-standby create secret generic pg-standby-monitor --from-file=password=/dev/stdin \
+      --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-After the password is replaced on production ([postgres-exporter's role](self-hosting.md#monitoring)), copy it again and
-`systemctl restart orbit-pg-standby-exporter`. When `base-images.env` moves to a new digest, update the unit too.
+An exporter Pod that started before the standby was up can keep timing out; a rollout restart clears it.
 
-Production's Prometheus finds it through `/root/orbit/data/monitoring/targets/postgres-standby/wikova.yml` on
+Production's Prometheus finds it through `/root/orbit/data/monitoring/targets/postgres-standby/k3s.yml` on
 10.66.0.4 (mode 0644; [Extra targets](self-hosting.md#extra-targets)):
 
 ```yaml
 - targets:
-    - 10.66.0.1:9187
+    - 10.66.0.3:30187
   labels:
-    host: wikova
+    host: k3s
 ```
 
 Check it:
 
 ```sh
-systemctl status orbit-pg-standby-exporter                                            # on wikova
-ssh root@10.66.0.4 docker exec orbit-prometheus wget -qO- http://10.66.0.1:9187/metrics | grep '^pg_replication'
+kubectl -n orbit-pg-standby get pods                                                  # on 10.66.0.3
+ssh root@10.66.0.4 docker exec orbit-prometheus wget -qO- http://10.66.0.3:30187/metrics | grep '^pg_replication'
 ```
+
+Until 2026-12-04 the standby ran on wikova (10.66.0.1): Compose project `orbit-pg-standby` with its exporter unit
+`orbit-pg-standby-exporter`, slot `standby_10_66_0_1`. Both were retired on 2026-12-04: the slot is dropped, and the
+container and its data were deleted; `pg_hba.conf` still rejects 10.66.0.1.
 
 The dashboard and alerts are described in [self-hosting](self-hosting.md#a-standby).
 

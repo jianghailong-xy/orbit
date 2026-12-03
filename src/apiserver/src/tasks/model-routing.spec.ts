@@ -89,7 +89,7 @@ function assertDecision(
   // The pick's own tier is checked by the cases that are about it.
   const { reasons, engine, pickLevel: _pickLevel, ...selection } = actual;
   const { engine: expectedEngine, ...rest } = expected;
-  assert.deepEqual(selection, { policyVersion: 5, ...rest });
+  assert.deepEqual(selection, { policyVersion: 7, ...rest });
   if (expectedEngine !== undefined) assert.equal(engine, expectedEngine);
   assert.ok(reasons.some((reason) => /^\[(coordinator|rule|escalate|not-routed)\]/.test(reason)));
   assert.ok(reasons.every((reason) => typeof reason === 'string' && reason.length > 0));
@@ -108,8 +108,8 @@ for (const [level, model, effort] of claudeTiers) {
   });
 }
 
-test('policy version is five: escalation from the tier a run ran at, and at most one tier below the asked one', () => {
-  assert.equal(MODEL_ROUTING_POLICY_VERSION, 5);
+test('policy version is seven: one eligible first run in five at an explored tier goes to its exploration queue', () => {
+  assert.equal(MODEL_ROUTING_POLICY_VERSION, 7);
 });
 
 test('no suggestion preserves the full baseline for new and nonfailed runs', () => {
@@ -704,15 +704,20 @@ test('a run recorded without the tier it ran at escalates as before: from the ti
     value.task = { modelHint: 'M' };
     value.history = [failedRun({ level: 'M', ...(ranLevel === null ? { ranLevel } : {}), model: OPUS, effort: 'high' })];
     const result = route(value);
-    assertDecision(result, { level: 'L', provider: 'claude', model: OPUS, effort: 'high' });
+    // Opus is the only model in tier L and just failed: the other candidate in reach is Sonnet, a tier down
+    // (docs/model-tier-adaptive-design.md §6.4).
+    assertDecision(result, { level: 'L', provider: 'claude', model: SONNET, effort: 'medium' });
     assert.ok(result.reasons.includes('[escalate] Tier L — raised after run 2 (M) failed'), result.reasons.join(' | '));
+    assert.ok(result.reasons.includes('Not Claude Opus 5.5 again: run 2 failed on it'), result.reasons.join(' | '));
   }
   // No decision at all: the model's row of the table, with the line that says so.
   const bare = input();
   bare.history = [failedRun({ model: SONNET })];
   const result = route(bare);
-  assertDecision(result, { level: 'M', provider: 'claude', model: SONNET, effort: 'medium' });
+  // Sonnet, the only model in tier M, is the one that failed: Opus, the tier above, runs it.
+  assertDecision(result, { level: 'M', provider: 'claude', model: OPUS, effort: 'high' });
   assert.ok(result.reasons.includes('[escalate] Run 2 used Sonnet 5.5, which counts as tier S'), result.reasons.join(' | '));
+  assert.ok(result.reasons.includes('Not Claude Sonnet 5.5 again: run 2 failed on it'), result.reasons.join(' | '));
   assert.equal(priorLevel(failedRun({ level: 'M', ranLevel: 'L' }), 'claude', STARTING_MODEL_TIERS), 'L');
   assert.equal(priorLevel(failedRun({ level: 'M', ranLevel: null }), 'claude', STARTING_MODEL_TIERS), 'M');
 });

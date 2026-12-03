@@ -1,5 +1,5 @@
 [Unit]
-Description=Forward 10.66.0.1:5432 on wg1, for 10.66.0.4 only, to orbit-postgres (PG16 streaming standby)
+Description=Forward 10.66.0.4:5432 on wg1, for the standby on 10.66.0.3 only, to orbit-postgres (PG16 streaming standby)
 After=docker.service wg-quick@wg1.service
 Wants=docker.service
 

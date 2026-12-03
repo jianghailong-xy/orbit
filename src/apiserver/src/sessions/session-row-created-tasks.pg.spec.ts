@@ -203,6 +203,44 @@ test('with nothing running, a row keeps its ring while a task is open, and loses
   assert.deepEqual([...counts], []);
 });
 
+test("a coordinator's row leaves out the tasks of the project it coordinates, and counts those of any other", { skip }, async (t) => {
+  const f = await fixture(t);
+  // The creator coordinates a project: its tasks there, one running and one open, are the project's own progress, not
+  // the row's (docs/mocks/project-row-created-tasks, A; the coordinator's own row too, Q2).
+  const own = await f.db.project.create({
+    data: { ownerId: f.ownerId, title: 'srct coordinated', coordinatorSessionId: f.creator, coordinatorWorkspaceId: f.b },
+  });
+  const other = await f.db.project.create({ data: { ownerId: f.ownerId, title: 'srct elsewhere' } });
+  const filed = async (title: string, projectId: string) => (await f.db.task.create({
+    data: {
+      ownerId: f.ownerId, title, creatorType: 'USER', creatorId: f.ownerId, creatorSessionId: f.creator,
+      completionCriterion: 'OWNER_CONFIRMED', projectId,
+    },
+  })).id;
+  const inProject = await filed('srct in project, running', own.id);
+  await filed('srct in project, open', own.id);
+  const runP = (await f.db.session.create({
+    data: {
+      ownerId: f.ownerId, creatorId: f.ownerId, workspaceId: f.a, title: 'run of project task', prompt: 'srct',
+      provider: 'claude', providerBuiltin: true, turnState: turnStateOfWord(RunStatus.RUNNING), startedAt: new Date(),
+      taskId: inProject, dispatchOrigin: SessionDispatchOrigin.USER,
+    },
+  })).id;
+  // A task it filed under a project it does not coordinate still counts.
+  const elsewhere = await filed('srct elsewhere', other.id);
+  let counts = await readCreatedTasksActive(f.db as never, f.ownerId, [f.creator]);
+  assert.deepEqual(counts.get(f.creator), { running: 1, queued: 1, done: 0, failed: 0, total: 4 });
+  // The account-wide read counts the same way.
+  assert.deepEqual([...(await readCreatedTasksActive(f.db as never, f.ownerId, null))].map(([id, c]) => [id, c.running, c.queued]),
+    [[f.creator, 1, 1]]);
+  // Everything outside the project finishes: with only the project's tasks running and open, the row has no badge.
+  await f.db.session.updateMany({ where: { id: { in: [f.runA, f.runQ] } }, data: { turnState: null, finishedAt: new Date() } });
+  await f.db.task.updateMany({ where: { id: { in: [f.running, f.queued, f.idle, elsewhere] } }, data: { status: 'FAILED' } });
+  counts = await readCreatedTasksActive(f.db as never, f.ownerId, [f.creator]);
+  assert.deepEqual([...counts], []);
+  assert.ok(await f.db.session.findUnique({ where: { id: runP } }), 'the project task is still being run');
+});
+
 test('a session whose tasks are all done or cancelled has no badge', { skip }, async (t) => {
   const f = await fixture(t);
   // The plain session files two tasks that are already settled.

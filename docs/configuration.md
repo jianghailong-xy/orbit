@@ -473,7 +473,7 @@ deploy stage refuses a target that does not list the file.
 
 ```dotenv
 COMPOSE_FILE=docker-compose.yml:deploy/postgres-pinned.yml:deploy/db-proxy.yml
-ORBIT_REGISTRY=10.66.0.1:5000
+ORBIT_REGISTRY=10.66.0.3:30500
 ```
 
 ## Images and the two-stage release
@@ -488,7 +488,7 @@ which pins both from `ORBIT_REGISTRY`.
 
 | Variable | Type | Required / default | Purpose | Secret? | Apply change |
 | --- | --- | --- | --- | --- | --- |
-| `ORBIT_REGISTRY` | `string` (`host:port`) | Optional; unset (`docker.io` for `deploy/postgres-pinned.yml` and `deploy/db-proxy.yml`) | The registry every image is pulled from, placed in front of each reference, and the one the two files above pull their digests from. On the build host, set in the environment of the upgrade script, it turns the upgrade into a two-stage release. Production's is the WireGuard-only `10.66.0.1:5000`. | No | Written by the deploy stage; 10.66.0.4's own lines name the same one |
+| `ORBIT_REGISTRY` | `string` (`host:port`) | Optional; unset (`docker.io` for `deploy/postgres-pinned.yml` and `deploy/db-proxy.yml`) | The registry every image is pulled from, placed in front of each reference, and the one the two files above pull their digests from. On the build host, set in the environment of the upgrade script, it turns the upgrade into a two-stage release. Production's is the WireGuard-only `10.66.0.3:30500`. | No | Written by the deploy stage; 10.66.0.4's own lines name the same one |
 | `ORBIT_IMAGE_TAG` | `string` (40-character commit) | Optional; `local` for the apiserver, and web keeps the name Compose gives it | The commit the apiserver and web images were built from, which is their tag. A rollback deploys an earlier one. | No | Written by the deploy stage |
 | `ORBIT_LINK_GATEWAY_TAG` | `string` (40-character commit) | Optional; `local` | The link gateway image's tag: the last commit under `src/link-gateway`, its whole build context, so a release that does not change it recreates nothing. | No | Written by the deploy stage |
 | `ORBIT_NGINX_IMAGE` | `string` (image reference) | Optional; `nginx:alpine` | The web gateway's image, by digest, as [deploy/two-stage/base-images.env](../deploy/two-stage/base-images.env) pins it: `library/nginx@sha256:<digest>`. | No | Written by the deploy stage |

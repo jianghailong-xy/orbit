@@ -55,12 +55,12 @@ from `main` between releases without publishing new runner code under the last r
 
 ### Orbit Cloud runner image comes from the release tag
 
-The Orbit Cloud (managed) runners run `10.66.0.1:5000/orbit-cloud-runner:<version>`, published when the tag is
+The Orbit Cloud (managed) runners run `10.66.0.3:30500/orbit-cloud-runner:<version>`, published when the tag is
 created, not by a deploy. Right after /release pushes `vX.Y.Z[-beta.N]`, it publishes the image on the build host
 (workspace orbit-ws04, the only host that reaches the registry, over WireGuard; GitHub Actions cannot):
 
 ```bash
-ORBIT_REGISTRY=10.66.0.1:5000 deploy/two-stage/publish-managed-runner.sh vX.Y.Z-beta.N
+ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh vX.Y.Z-beta.N
 ```
 
 - The image is built from the tag's commit (`deploy/managed-runner/image/Dockerfile`, with `ORBIT_SOURCE_SHA` the
@@ -69,7 +69,7 @@ ORBIT_REGISTRY=10.66.0.1:5000 deploy/two-stage/publish-managed-runner.sh vX.Y.Z-
   `org.opencontainers.image.version` (the version), which the script checks, with the version the runner reports,
   before it pushes.
 - The sandboxes' two images are published the same way, right after it:
-  `ORBIT_REGISTRY=10.66.0.1:5000 deploy/two-stage/publish-sandbox-images.sh vX.Y.Z-beta.N` builds `orbit-sandbox`
+  `ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-sandbox-images.sh vX.Y.Z-beta.N` builds `orbit-sandbox`
   (`deploy/managed-runner/sandbox-image`: toolchains, PostgreSQL and Redis) and `orbit-sandbox-base`
   (`deploy/managed-runner/sandbox-base`: only `/.orbit/init`), checks what each holds, pushes both as
   `<registry>/<name>:<version>` and prints each by digest. The manager profile names them by those digests.

@@ -71,6 +71,20 @@ const picked = (level: 'S' | 'M' | 'L' | 'XL', model: string, effort: string) =>
 const AT = {
   S: picked('S', SONNET, 'low'), M: picked('M', SONNET, 'medium'), L: picked('L', OPUS, 'high'), XL: picked('XL', OPUS, 'max'),
 };
+/** The re-run rule's line (docs/model-tier-adaptive-design.md §6.4): the model that failed is set aside. */
+const notAgain = (name: 'Sonnet' | 'Opus', run: number) => `Not Claude ${name} 5.5 again: run ${run} failed on it`;
+/** A run asked at M after Sonnet, the only model of tier M, failed: Opus takes it a tier up, so it is not the
+ *  router's first candidate and the Agent's own engine has nothing else at M. */
+const OPUS_FOR_M = [
+  "1 candidate in tier M, 3 more in other tiers or untiered; ties go by the owner's provider order",
+  'Runs on claude-opus-5-5 · high on claude, subscription, quota unknown',
+];
+/** A run asked at L after Opus, the only model of tier L, failed: Sonnet, a tier down and still in reach, takes it. */
+const SONNET_FOR_L = [
+  "1 candidate in tier L, 2 more in other tiers or untiered; ties go by the owner's provider order",
+  '1 candidate removed, each with its reason',
+  'Runs on claude-sonnet-5-5 · medium on claude, subscription, quota unknown',
+];
 /** An ordinary failure: the engine died, nothing about a quota. */
 const CRASH = 'the engine exited 1';
 /** Claude Code's refusals once a window is spent: two of the usage-limit markers. */
@@ -266,7 +280,7 @@ test('a run that failed its acceptance command is followed by a fresh run one ti
         lastRun: { ordinal: 1, level: 'M', model: SONNET, outcome: 'ACCEPTANCE_FAILED' },
         escalatedFrom: 'M',
       });
-      assert.deepEqual(row.reasons, ['[escalate] Tier L — raised after run 1 (M) failed its acceptance command', ...AT.L]);
+      assert.deepEqual(row.reasons, ['[escalate] Tier L — raised after run 1 (M) failed its acceptance command', notAgain('Sonnet', 1), ...AT.L]);
       assert.deepEqual(await sessionOf(services.db, run2), { provider: 'claude', model: OPUS, effort: 'high' });
       assert.equal(await escalatedMark(services, target, taskId, run2), true);
       assert.deepEqual(
@@ -302,11 +316,12 @@ test('a verifier\'s FAIL and the owner\'s SEND_BACK each count against the run t
 
       let row = await decisionOf(db, run2);
       assert.deepEqual(routed(row), {
-        level: 'M', applied: true, model: SONNET, effort: 'medium',
+        level: 'M', applied: true, model: OPUS, effort: 'high',
         lastRun: { ordinal: 1, level: 'S', model: SONNET, outcome: 'VERIFICATION_FAILED' },
         escalatedFrom: 'S',
       });
-      assert.deepEqual(row.reasons, ['[escalate] Tier M — raised after run 1 (S) was failed by its verifier', ...AT.M]);
+      assert.deepEqual(row.reasons,
+        ['[escalate] Tier M — raised after run 1 (S) was failed by its verifier', notAgain('Sonnet', 1), ...OPUS_FOR_M]);
 
       // Run 2 finishes and submits its work; the owner sends it back.
       await end(db, run2, RunStatus.SUCCEEDED);
@@ -320,14 +335,17 @@ test('a verifier\'s FAIL and the owner\'s SEND_BACK each count against the run t
       row = await decisionOf(db, run3);
       assert.equal(row.requestToken, TASK_RUN_TRIGGER.batch(press, taskId));
       assert.deepEqual(routed(row), {
-        level: 'L', applied: true, model: OPUS, effort: 'high',
-        lastRun: { ordinal: 2, level: 'M', model: SONNET, outcome: 'SENT_BACK' },
-        escalatedFrom: 'M',
+        level: 'XL', applied: true, model: OPUS, effort: 'max',
+        lastRun: { ordinal: 2, level: 'L', model: OPUS, outcome: 'SENT_BACK' },
+        escalatedFrom: 'L',
       });
-      assert.deepEqual(row.reasons, ['[escalate] Tier L — raised after run 2 (M) was sent back by the owner', ...AT.L]);
+      // Opus is the only model of tier XL, and its L row the only other thing in reach: it runs again, and no line says
+      // otherwise.
+      assert.deepEqual(row.reasons,
+        ['[escalate] Tier XL — raised after run 2 (asked M, ran at L on claude-opus-5-5) was sent back by the owner', ...AT.XL]);
       assert.equal((row.features as Record<string, unknown>).priorFailures, 2,
         'run 1 failed by its verifier and run 2 sent back, each once');
-      assert.deepEqual(await sessionOf(db, run3), { provider: 'claude', model: OPUS, effort: 'high' });
+      assert.deepEqual(await sessionOf(db, run3), { provider: 'claude', model: OPUS, effort: 'max' });
 
       // Run 3 ends with nothing said against it. The FAIL and the SEND_BACK are still on record, and
       // neither is about run 3: the next run is the suggestion again.
@@ -337,7 +355,7 @@ test('a verifier\'s FAIL and the owner\'s SEND_BACK each count against the run t
       row = await decisionOf(db, run4);
       assert.deepEqual(routed(row), {
         level: 'S', applied: true, model: SONNET, effort: 'low',
-        lastRun: { ordinal: 3, level: 'L', model: OPUS, outcome: 'OK' },
+        lastRun: { ordinal: 3, level: 'XL', model: OPUS, outcome: 'OK' },
         escalatedFrom: null,
       });
       assert.deepEqual(row.reasons, [`[coordinator] Tier S: suggested by the coordinator — ${HINT_REASON}`, ...AT.S]);
@@ -386,7 +404,7 @@ test('a usage-limit failure is not counted: it neither raises the tier nor break
         escalatedFrom: 'M',
       });
       assert.deepEqual(row.reasons, [
-        '[escalate] Tier L — raised after run 2 (M) failed', 'Run 3 hit a usage limit — not counted', ...AT.L,
+        '[escalate] Tier L — raised after run 2 (M) failed', notAgain('Sonnet', 2), 'Run 3 hit a usage limit — not counted', ...AT.L,
       ]);
       const features = row.features as Record<string, unknown>;
       assert.deepEqual(
@@ -436,7 +454,8 @@ test('a model-at-capacity failure is not counted: it neither raises the tier nor
         escalatedFrom: 'M',
       });
       assert.deepEqual(row.reasons, [
-        '[escalate] Tier L — raised after run 2 (M) failed', 'Run 3 found the model at capacity — not counted', ...AT.L,
+        '[escalate] Tier L — raised after run 2 (M) failed', notAgain('Sonnet', 2), 'Run 3 found the model at capacity — not counted',
+        ...AT.L,
       ]);
       const features = row.features as Record<string, unknown>;
       assert.deepEqual(
@@ -472,12 +491,12 @@ test('the tier is one above the last run\'s or the suggestion, whichever is high
       let row = await decisionOf(db, run3);
       assert.deepEqual(routed(row), {
         level: 'XL', applied: true, model: OPUS, effort: 'max',
-        lastRun: { ordinal: 2, level: 'M', model: SONNET, outcome: 'FAILED' },
-        escalatedFrom: 'M',
+        lastRun: { ordinal: 2, level: 'L', model: OPUS, outcome: 'FAILED' },
+        escalatedFrom: 'L',
       });
-      assert.deepEqual(row.reasons, [
-        '[escalate] Tier XL — raised after run 2 (M) failed', '[coordinator] Coordinator suggested tier XL: a redesign, not a fix', ...AT.XL,
-      ]);
+      // Run 2 was asked at M and ran on Opus at L, Sonnet having failed run 1. The suggestion is no higher than one up
+      // from L, so the line that repeats it is not needed.
+      assert.deepEqual(row.reasons, ['[escalate] Tier XL — raised after run 2 (asked M, ran at L on claude-opus-5-5) failed', ...AT.XL]);
 
       // XL fails too: XL is as high as it goes, so the next run stays there, without the ↑.
       await end(db, run3, RunStatus.FAILED, { error: CRASH });
@@ -538,14 +557,15 @@ test('a task with no suggestion still escalates; with no tier on record, the mod
       // Sonnet 5.5's row of the model tier table serves S and M: a run with no tier counts at its lowest, S.
       row = await decisionOf(db, afterPin);
       assert.deepEqual(routed(row), {
-        level: 'M', applied: true, model: SONNET, effort: 'medium',
+        level: 'M', applied: true, model: OPUS, effort: 'high',
         lastRun: { ordinal: 1, level: 'S', model: SONNET, outcome: 'FAILED' },
         escalatedFrom: 'S',
       });
       assert.deepEqual(row.reasons, [
-        '[escalate] Tier M — raised after run 1 (S) failed', `[escalate] Run 1 used Sonnet 5.5 · ${AGENT_EFFORT}, which counts as tier S`, ...AT.M,
+        '[escalate] Tier M — raised after run 1 (S) failed', `[escalate] Run 1 used Sonnet 5.5 · ${AGENT_EFFORT}, which counts as tier S`,
+        notAgain('Sonnet', 1), ...OPUS_FOR_M,
       ]);
-      assert.deepEqual(await sessionOf(db, afterPin), { provider: 'claude', model: SONNET, effort: 'medium' });
+      assert.deepEqual(await sessionOf(db, afterPin), { provider: 'claude', model: OPUS, effort: 'high' });
     } finally {
       await services.db.$disconnect();
     }
@@ -569,12 +589,14 @@ test('the last tier is the one its decision named, not the model the run happene
 
       const row = await decisionOf(db, run2);
       assert.deepEqual(routed(row), {
-        level: 'L', applied: true, model: OPUS, effort: 'high',
+        level: 'L', applied: true, model: SONNET, effort: 'medium',
         lastRun: { ordinal: 1, level: 'M', model: OPUS, outcome: 'FAILED' },
         escalatedFrom: 'M',
       });
-      assert.deepEqual(row.reasons, ['[escalate] Tier L — raised after run 1 (M) failed', ...AT.L], 'one above M, not above Opus\'s L');
-      assert.deepEqual(await sessionOf(db, run2), { provider: 'claude', model: OPUS, effort: 'high' });
+      // The model the run used is the one set aside, whatever its decision named.
+      assert.deepEqual(row.reasons, ['[escalate] Tier L — raised after run 1 (M) failed', notAgain('Opus', 1), ...SONNET_FOR_L],
+        'one above M, not above Opus\'s L');
+      assert.deepEqual(await sessionOf(db, run2), { provider: 'claude', model: SONNET, effort: 'medium' });
     } finally {
       await services.db.$disconnect();
     }
@@ -630,7 +652,7 @@ test('an automatic re-run is a fresh run too: the sweep starts it one tier up',
         lastRun: { ordinal: 1, level: 'M', model: SONNET, outcome: 'FAILED' },
         escalatedFrom: 'M',
       });
-      assert.deepEqual(row.reasons, ['[escalate] Tier L — raised after run 1 (M) failed', ...AT.L]);
+      assert.deepEqual(row.reasons, ['[escalate] Tier L — raised after run 1 (M) failed', notAgain('Sonnet', 1), ...AT.L]);
       assert.deepEqual(await sessionOf(db, run2), { provider: 'claude', model: OPUS, effort: 'high' });
     } finally {
       await services.db.$disconnect();
