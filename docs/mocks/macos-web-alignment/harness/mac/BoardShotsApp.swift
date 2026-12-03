@@ -155,9 +155,85 @@ enum Board {
             }
         }
         if arg("-board.keys") != "off" { await keyWalk(model, out: out) }
+        if arg("-board.keys") != "off" { await pressProbe(model, seed, out: out) }
         log("done")
         exit(0)
     }
+
+    /// Probe only (task 358Op81Y, not on the branch): each first-row control of Projects, Drive, the Wiki and the
+    /// project page, at 1100x720. For each: the view a press lands on at the strip's last row (y 37.5) and at the
+    /// control's top row (y 38.25), then a real press at y 38.25 and what it did (a shot after it, and the model).
+    @MainActor
+    static func pressProbe(_ model: AppModel, _ seed: Seed, out: String) async {
+        resize(1100, 720)
+        try? await Task.sleep(for: .seconds(2))
+        guard let window = mainWindow, let frame = window.contentView?.superview else { log("press: no window"); return }
+        var lines: [String] = []
+        func chain(_ x: CGFloat, _ y: CGFloat) -> String {
+            var view = frame.hitTest(NSPoint(x: x, y: window.frame.height - y))
+            var names: [String] = []
+            while let v = view, names.count < 4 { names.append(NSStringFromClass(type(of: v))); view = v.superview }
+            return names.isEmpty ? "nil" : names.joined(separator: " < ")
+        }
+        func lands(_ name: String, _ x: CGFloat) {
+            lines.append("\(name) x \(x): y 37.5 -> \(chain(x, 37.5)) | y 38.25 -> \(chain(x, 38.25))")
+        }
+        func pressed(_ name: String, _ x: CGFloat, shot: String, wait: Double = 2, after: () -> String) async {
+            trackedClick(window, x: x, yFromTop: 38.25)
+            try? await Task.sleep(for: .seconds(wait))
+            shoot(to: "\(out)/press-\(shot).png")
+            lines.append("PRESS \(name) at (\(x), 38.25): \(after())  [press-\(shot).png]")
+        }
+        // Projects: History, then back to the open projects.
+        model.selectedSection = .projects
+        model.selectedProjectID = nil
+        try? await Task.sleep(for: .seconds(3))
+        shoot(to: "\(out)/press-projects-0.png")
+        lands("Projects History", 888); lands("Projects New project", 995)
+        await pressed("History", 888, shot: "projects-1-history") { "the head now reads Open projects (see the shot)" }
+        await pressed("Open projects", 900, shot: "projects-2-open") { "the head reads History again (see the shot)" }
+        // Drive: the search field, then Agents, then the gear (which leaves for Settings).
+        model.selectedSection = .drive
+        try? await Task.sleep(for: .seconds(3))
+        shoot(to: "\(out)/press-drive-0.png")
+        for (n, x) in [("search", 550.0), ("New folder", 764.0), ("Upload", 878.0), ("gear", 949.0), ("Agents", 1020.0)] { lands("Drive \(n)", x) }
+        await pressed("Drive search", 550, shot: "drive-1-search") {
+            "first responder \(window.firstResponder.map { NSStringFromClass(type(of: $0)) } ?? "nil")"
+        }
+        await pressed("Drive Agents", 1020, shot: "drive-2-agents") { "see the shot: the chat column" }
+        await pressed("Drive gear", 949, shot: "drive-3-gear") { "section \(model.selectedSection)" }
+        // Wiki: the space switcher opens its menu; it is shot while open, then closed.
+        model.selectedSection = .wiki
+        try? await Task.sleep(for: .seconds(3))
+        shoot(to: "\(out)/press-wiki-0.png")
+        lands("Wiki switcher", 400)
+        var menuItems = "no menu opened"
+        let token = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+            guard let menu = note.object as? NSMenu else { return }
+            menuItems = "menu opened: " + menu.items.map { $0.isSeparatorItem ? "—" : $0.title }.joined(separator: ", ")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                MainActor.assumeIsolated { shoot(to: "\(out)/press-wiki-1-menu-open.png") }
+                menu.cancelTracking()
+            }
+        }
+        await pressed("Wiki switcher", 400, shot: "wiki-2-after", wait: 3) { menuItems }
+        NotificationCenter.default.removeObserver(token)
+        // The project page: ← Back.
+        if let id = seed.id("project") { model.openProject(id) }
+        try? await Task.sleep(for: .seconds(3))
+        shoot(to: "\(out)/press-project-0.png")
+        lands("Project Back", 325)
+        await pressed("Back", 325, shot: "project-1-back") { "selectedProjectID \(model.selectedProjectID ?? "nil")" }
+        // Projects again: New project (it leaves for a new session).
+        model.selectedSection = .projects
+        model.selectedProjectID = nil
+        try? await Task.sleep(for: .seconds(3))
+        await pressed("New project", 995, shot: "projects-3-new") { "section \(model.selectedSection), projectDraftIntent \(model.projectDraftIntent)" }
+        let text = lines.joined(separator: "\n") + "\n"
+        try? text.write(toFile: "\(out)/press.txt", atomically: true, encoding: .utf8)
+        log("press:\n" + text)
+    }
+
 
     /// The sidebar's keyboard, as a person uses it: a click on the Projects row gives the rail the keyboard, then
     /// ↓ six times and ↑ twice, each press opening the row it lands on. What each step opened goes to keys.txt, and
