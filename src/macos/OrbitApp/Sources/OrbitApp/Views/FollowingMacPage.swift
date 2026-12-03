@@ -2,11 +2,12 @@
 import SwiftUI
 import OrbitKit
 
-/// The Mac's Following page as the web draws it (`FollowingPage.tsx`, board row "Following"): an
-/// explanatory line, Active / Needs attention / Triggered history tabs with counts, then a card per
-/// watch — what it waits for, the target as a link, progress, updated, then, expires — with Pause,
-/// Stop and Details. Details opens the watch's record in the detail column. The page's title is the
-/// panel header's (`MacPageHeader`). iPhone keeps `FollowingListView`'s rows.
+/// The Mac's Following page as the web draws it (`FollowingPage.tsx`, board row "Following"): the
+/// title and an explanatory line, Active / Needs attention / Triggered history tabs with counts, then
+/// a card per watch — what it waits for, the target as a link, progress, updated, then, expires —
+/// with Pause, Stop and Details. Details opens the watch's record in the detail column. The page
+/// heads itself at the web's 32pt side padding, as Projects and Tasks do. iPhone keeps
+/// `FollowingListView`'s rows.
 struct FollowingMacPage: View {
     @Environment(AppModel.self) private var model
     let store: WatchesModel
@@ -47,17 +48,17 @@ struct FollowingMacPage: View {
             let watches = store.watches
             let grouped = Dictionary(grouping: watches) { WatchProjection.group(of: $0, now: context.date) }
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("What you and your sessions are waiting on. A watch waits on the server, so nothing stays running in the background.")
-                        .font(.orbitListSubtitle)
-                        .foregroundStyle(OrbitTokens.Palette.text2)
+                VStack(alignment: .leading, spacing: 14) {
+                    head
                     tabs(grouped)
                     let shown = watches.filter { tab.holds(WatchProjection.group(of: $0, now: context.date)) }
                     if shown.isEmpty {
                         Text(tab.empty)
-                            .font(.orbitListSubtitle)
-                            .foregroundStyle(OrbitTokens.Palette.text2)
-                            .padding(.vertical, 24)
+                            .font(.orbitListTitle)
+                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16).padding(.vertical, 32)
+                            .frame(maxWidth: .infinity)
                     } else {
                         VStack(spacing: 10) {
                             ForEach(shown) { watch in
@@ -67,37 +68,135 @@ struct FollowingMacPage: View {
                     }
                 }
                 .frame(maxWidth: 920, alignment: .leading)
-                .padding(.horizontal, OrbitTokens.Space.paneGutter)
+                .padding(.horizontal, OrbitTokens.Space.pageSide)
+                // The window's toolbar band already holds the web's 24pt above the page.
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
 
+    /// `.following-head`: the title, then the line under it at the page's 14pt on a 22pt line, so it
+    /// wraps where the web's does.
+    private var head: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(AppSection.following.title)
+                .font(.orbitPageTitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .frame(height: 31)
+                .accessibilityAddTraits(.isHeader)
+            Text("What you and your sessions are waiting on. A watch waits on the server, so nothing stays running in the background.")
+                .font(.orbitListTitle)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .lineSpacing(5)
+                .padding(.vertical, 2.5)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// `.following-tabs`: a muted track on 12pt corners; the picked tab is a raised white one, semibold.
     private func tabs(_ grouped: [WatchGroup: [Watch]]) -> some View {
         HStack(spacing: 2) {
             ForEach(Tab.allCases, id: \.self) { item in
                 let count = WatchGroup.allCases.filter { item.holds($0) }.map { grouped[$0]?.count ?? 0 }.reduce(0, +)
+                let alert = item == .attention && count > 0
                 Button { tab = item } label: {
                     HStack(spacing: 6) {
                         Text(item.label).font(.orbitListTitle)
                         Text("\(count)")
-                            .font(.orbitMeta)
-                            .foregroundStyle(item == .attention && count > 0 ? Color.orange : OrbitTokens.Palette.text3)
+                            .font(.orbitDiffLine)
+                            .foregroundStyle(alert ? Color.white : OrbitTokens.Palette.text3)
+                            .padding(.horizontal, alert ? 6 : 0)
+                            .background(alert ? WatchCardInk.error : Color.clear, in: Capsule())
                     }
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(tab == item ? OrbitTokens.Palette.bgBase : Color.clear,
-                                in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row))
-                    .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row)
-                        .stroke(tab == item ? OrbitTokens.Palette.border : Color.clear))
+                    .fontWeight(tab == item ? .semibold : .regular)
+                    .foregroundStyle(tab == item ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background {
+                        if tab == item {
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(OrbitTokens.Palette.bgBase)
+                                .shadow(color: .black.opacity(0.1), radius: 1.5, y: 1)
+                        }
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 10))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(3)
-        .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 3))
+        .padding(2)
+        .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: 12))
         .fixedSize()
+    }
+}
+
+/// The watch card's colours that the shared palette has no token for: index.css `--success*`, `--error*`,
+/// `--warning`, `--bg-subtle`, and the danger button's `--orbit-control-error` (ui/foundation.css).
+private enum WatchCardInk {
+    static let success = ink(0x1A7F37, 0x4AC26B)
+    static let successBg = Color(light: rgb(0xE8F6EC), dark: rgb(0x2EA121).opacity(0.18))
+    static let successBorder = Color(light: rgb(0xB6E7C4), dark: rgb(0x2EA121).opacity(0.35))
+    static let error = ink(0xCF3B35, 0xF0837B)
+    static let errorBg = Color(light: rgb(0xFDECEB), dark: rgb(0xF54A45).opacity(0.16))
+    static let errorBorder = Color(light: rgb(0xFFCCC7), dark: rgb(0xF54A45).opacity(0.38))
+    static let warning = ink(0xC2710C, 0xE0A23B)
+    static let bgSubtle = ink(0xFAFBFC, 0x252528)
+    static let controlError = ink(0xF54A45, 0xCF726C)
+
+    private static func ink(_ light: UInt32, _ dark: UInt32) -> Color { Color(light: rgb(light), dark: rgb(dark)) }
+
+    private static func rgb(_ value: UInt32) -> Color {
+        Color(red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255,
+              blue: Double(value & 0xFF) / 255)
+    }
+}
+
+/// `.orbit-button` at the card's small size: 24 high on 6pt corners, the page's 14pt. Pause is the framed
+/// default, Resume the brand's filled one, Stop the danger one: red words in a red frame.
+private struct WatchCardButtonStyle: ButtonStyle {
+    enum Kind { case bordered, primary, danger }
+    let kind: Kind
+
+    func makeBody(configuration: Configuration) -> some View {
+        WatchCardButtonBody(configuration: configuration, kind: kind)
+    }
+}
+
+private struct WatchCardButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let kind: WatchCardButtonStyle.Kind
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: OrbitTokens.Radius.row)
+        configuration.label
+            .font(.orbitListTitle)
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(ink)
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .background(kind == .primary ? OrbitTokens.Palette.brand : OrbitTokens.Palette.bgBase, in: shape)
+            .overlay(shape.strokeBorder(edge))
+            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+            .contentShape(shape)
+    }
+
+    private var ink: Color {
+        switch kind {
+        case .bordered: return OrbitTokens.Palette.text1
+        case .primary: return .white
+        case .danger: return WatchCardInk.controlError
+        }
+    }
+
+    private var edge: Color {
+        switch kind {
+        case .bordered: return OrbitTokens.Palette.border
+        case .primary: return OrbitTokens.Palette.brand
+        case .danger: return WatchCardInk.controlError
+        }
     }
 }
 
@@ -114,32 +213,37 @@ private struct WatchCardMac: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                header
+            header
+            VStack(alignment: .leading, spacing: 5) {
                 ForEach(watch.targets.indices, id: \.self) { index in
                     row("Watching") { target(watch.targets[index]) }
                 }
                 row("Progress") {
-                    let progress = WatchProgress(watch.targets)
-                    HStack(spacing: 10) {
-                        Capsule().fill(OrbitTokens.Palette.fillMuted)
-                            .frame(width: 90, height: 4)
+                    HStack(spacing: 8) {
+                        RoundedRectangle(cornerRadius: 3).fill(OrbitTokens.Palette.fillMuted)
+                            .frame(width: 90, height: 6)
                             .overlay(alignment: .leading) {
-                                Capsule().fill(OrbitTokens.Palette.brand)
-                                    .frame(width: 90 * (progress.live == 0 ? 0 : CGFloat(progress.met) / CGFloat(progress.live)),
-                                           height: 4)
+                                RoundedRectangle(cornerRadius: 3).fill(OrbitTokens.Palette.successSolid)
+                                    .frame(width: 90 * WatchProjection.cardProgressFraction(for: watch), height: 6)
                             }
-                        Text(WatchProjection.progress(for: watch)).font(.orbitListTitle)
+                        Text(WatchProjection.cardProgress(for: watch))
                     }
                 }
                 row("Updated") {
-                    Text(updated).font(.orbitListTitle)
+                    Text(WatchProjection.cardLastChange(for: watch, now: now))
+                        + Text(" · \(WatchProjection.cardChecked(for: watch, now: now))")
+                            .foregroundStyle(OrbitTokens.Palette.text3)
                 }
                 row("Then") {
-                    Text(WatchProjection.action(for: watch, observerTitle: observerTitle)).font(.orbitListTitle)
+                    Text(WatchProjection.action(for: watch, observerTitle: observerTitle))
                 }
-                if let expires = WatchProjection.expiresIn(for: watch, now: now) {
-                    row("Expires") { Text(expires).font(.orbitListTitle) }
+                if let expiry = WatchProjection.cardExpiry(for: watch, now: now) {
+                    row(expiry.label) {
+                        Text(expiry.text)
+                            .foregroundStyle(expiry.soon ? WatchCardInk.warning : OrbitTokens.Palette.text1)
+                            .fontWeight(expiry.soon ? .semibold : .regular)
+                            + Text(" · \(expiry.date)").foregroundStyle(OrbitTokens.Palette.text3)
+                    }
                 }
                 ForEach(WatchProjection.attention(for: watch, now: now).indices, id: \.self) { index in
                     Text(WatchProjection.attention(for: watch, now: now)[index].text)
@@ -147,13 +251,16 @@ private struct WatchCardMac: View {
                 }
                 if let errorText { Text(errorText).font(.orbitMeta).foregroundStyle(.red) }
             }
-            .padding(14)
+            .font(.orbitListSubtitle)
+            .foregroundStyle(OrbitTokens.Palette.text1)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 10)
             Divider().overlay(OrbitTokens.Palette.borderSubtle)
             footer
         }
-        .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel))
-        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel).stroke(OrbitTokens.Palette.border))
-        .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel))
+        .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card).strokeBorder(OrbitTokens.Palette.border))
+        .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card))
         .orbitConfirmation("Stop watching?", isPresented: $confirmingStop) {
             Button("Stop", role: .destructive) { run(.stop) }
             Button("Keep watching", role: .cancel) {}
@@ -162,71 +269,89 @@ private struct WatchCardMac: View {
         }
     }
 
+    /// `.watch-card-head`: the state pill, what the watch waits for, and how old it is.
     private var header: some View {
-        HStack(spacing: 8) {
-            Text(stateBadge)
-                .font(.orbitMeta.weight(.medium))
-                .foregroundStyle(WatchStateMachine.isLive(watch.state) ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
-                .padding(.horizontal, 8).padding(.vertical, 2)
-                .background(WatchStateMachine.isLive(watch.state) ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.fillMuted,
-                            in: Capsule())
-            Text(title).font(.orbitListTitle.weight(.semibold)).lineLimit(1)
-            Spacer(minLength: 8)
-            if let created = RelativeTime.format(watch.createdAt, now: now) {
-                Text("created \(created)").font(.orbitMeta).foregroundStyle(OrbitTokens.Palette.text3)
-            }
+        HStack(alignment: .top, spacing: 10) {
+            statePill.padding(.top, 1)
+            Text(WatchProjection.cardCondition(for: watch))
+                .font(.orbitListTitle.weight(.semibold))
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(WatchProjection.cardAge(for: watch, now: now))
+                .font(.orbitLabel)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .fixedSize()
         }
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
+    /// `.watch-state`: a dot and the state's word in the tone's colour, in a framed capsule.
+    private var statePill: some View {
+        let tone = stateTone
+        return HStack(spacing: 5) {
+            Circle().fill(tone.ink).frame(width: 6, height: 6)
+            Text(stateBadge).font(.orbitCaps).foregroundStyle(tone.ink)
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 20)
+        .background(tone.fill, in: Capsule())
+        .overlay(Capsule().strokeBorder(tone.edge))
+        .fixedSize()
     }
 
     private var footer: some View {
         HStack(spacing: 6) {
             ForEach(WatchStateMachine.controls(for: watch.state).filter { $0 != .view && $0 != .edit }, id: \.self) { control in
                 Button(control.title) { control == .stop ? (confirmingStop = true) : run(control) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .tint(control == .stop ? .red : nil)
+                    .buttonStyle(WatchCardButtonStyle(kind: control == .stop ? .danger : control == .resume ? .primary : .bordered))
                     .disabled(busy)
             }
             Spacer()
             Button("Details") { model.selectedWatchID = watch.id }
                 .buttonStyle(.plain)
-                .font(.orbitMeta)
+                .font(.orbitLabel)
                 .foregroundStyle(OrbitTokens.Palette.text2)
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(OrbitTokens.Palette.bgHover.opacity(0.6))
+        .background(WatchCardInk.bgSubtle)
     }
 
+    /// One `.watch-facts` row: a 92pt caps label, then the fact, on the card's 19pt line.
     private func row<Content: View>(_ label: String, @ViewBuilder _ content: () -> Content) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(label.uppercased())
                 .font(.orbitCaps)
+                .tracking(0.44)
                 .foregroundStyle(OrbitTokens.Palette.text3)
-                .frame(width: 104, alignment: .leading)
+                .frame(width: 92, alignment: .leading)
             content()
             Spacer(minLength: 0)
         }
+        .frame(minHeight: 19)
     }
 
     private func target(_ target: WatchTarget) -> some View {
         let name = WatchProjection.targetTitle(kind: target.targetKind, id: target.targetResourceId,
                                                name: target.targetTitle ?? fallbackName(target))
-        return HStack(spacing: 6) {
+        return HStack(spacing: 5) {
             Text(target.targetKind == .session ? "Session" : "Task")
                 .font(.orbitTargetKind)
-                .foregroundStyle(OrbitTokens.Palette.text2)
-                .padding(.horizontal, 5).padding(.vertical, 1)
-                .overlay(RoundedRectangle(cornerRadius: 3).stroke(OrbitTokens.Palette.border))
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .padding(.horizontal, 5)
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
             if let route = route(target) {
                 Button { model.route(to: route) } label: {
-                    Text(name).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.brand).lineLimit(1)
+                    Text(name).foregroundStyle(OrbitTokens.Palette.brand).lineLimit(1)
                 }
                 .buttonStyle(.plain)
             } else {
-                Text(name).font(.orbitListTitle).lineLimit(1)
+                Text(name).lineLimit(1)
             }
             Text(WatchProjection.targetStateWord(target.state).lowercased())
-                .font(.orbitMeta).foregroundStyle(OrbitTokens.Palette.text3)
+                .font(.orbitBadge).foregroundStyle(OrbitTokens.Palette.text3)
         }
     }
 
@@ -247,28 +372,33 @@ private struct WatchCardMac: View {
         }
     }
 
-    /// "When the task finishes": the condition's sentence, led by "When".
-    private var title: String {
-        let condition = WatchProjection.condition(watch.predicate, targetCount: WatchProgress(watch.targets).live)
-        guard let first = condition.first else { return WatchProjection.headline(for: watch) }
-        return "When " + first.lowercased() + condition.dropFirst()
-    }
-
+    /// The web's `STATE_COPY` labels.
     private var stateBadge: String {
         switch watch.state {
         case .active, .unknown: return "Watching"
         case .paused: return "Paused"
-        case .matched: return "Matched"
+        case .matched: return "Triggered"
         case .expired: return "Expired"
         case .cancelled: return "Stopped"
-        case .revoked: return "Revoked"
+        case .revoked: return "Access lost"
         case .unresolvable: return "Unresolvable"
         }
     }
 
-    private var updated: String {
-        let changed = RelativeTime.format(watch.updatedAt, now: now).map { "Last change \($0)" } ?? "No change yet"
-        return "\(changed) · \(WatchProjection.checked(for: watch, now: now))"
+    /// The web's `.watch-state.tone-*`: live, paused, met, ended, failed.
+    private var stateTone: (ink: Color, fill: Color, edge: Color) {
+        switch watch.state {
+        case .active, .unknown:
+            return (OrbitTokens.Palette.brand, OrbitTokens.Palette.brandTint, OrbitTokens.Palette.brandBorder)
+        case .paused:
+            return (OrbitTokens.Palette.text2, OrbitTokens.Palette.bgSunken, OrbitTokens.Palette.border)
+        case .matched:
+            return (WatchCardInk.success, WatchCardInk.successBg, WatchCardInk.successBorder)
+        case .expired, .cancelled:
+            return (OrbitTokens.Palette.text3, OrbitTokens.Palette.bgSunken, OrbitTokens.Palette.borderSubtle)
+        case .revoked, .unresolvable:
+            return (WatchCardInk.error, WatchCardInk.errorBg, WatchCardInk.errorBorder)
+        }
     }
 
     private var observerTitle: String? {

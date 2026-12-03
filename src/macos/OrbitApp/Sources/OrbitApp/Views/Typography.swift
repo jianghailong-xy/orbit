@@ -117,8 +117,8 @@ extension Font {
     static let orbitMachineName: Font = .system(size: 24, weight: .semibold)
     /// A card's small caps label (Following's WATCHING, PROGRESS): 11 semibold.
     static let orbitCaps: Font = .system(size: 11, weight: .semibold)
-    /// A watch card's target kind tag: 10 medium.
-    static let orbitTargetKind: Font = .system(size: 10, weight: .medium)
+    /// A watch card's target kind tag (`.watch-target-kind`): 10 semibold.
+    static let orbitTargetKind: Font = .system(size: 10, weight: .semibold)
     static let orbitLabel: Font = .system(size: 12)
     /// A card's title on a page body (the wiki home's category card): 15 semibold. The tree's fine chevron and a row's
     /// trailing chevron.
