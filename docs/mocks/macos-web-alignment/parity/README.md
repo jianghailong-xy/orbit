@@ -92,7 +92,8 @@ the verdict for each page and size says which client moved:
 
 - `baseline.json` → `accepted`: the signed-off board's 51 remaining differences (`../final.html`), less the 10 the
   second alignment pass (task 357cgCLF) fixed and plus the 9 it left; the third pass (task 357xOBtu) fixed four of
-  those and added the Drive head's gear, so 47, listed in the report under their page. A row the owner rejects gets
+  those and added the Drive head's gear, so 47; the Following alignment task (357y9fs9) found six older Following
+  differences, so 53, listed in the report under their page. A row the owner rejects gets
   `"status": "rejected by the owner"`. It is then reported as a known difference still to fix. A row the owner
   accepted for now carries its ruling (`"accepted by the owner 2026-12-02, needs OrbitKit"`), and a row still waiting
   for one says so (`"open: awaiting the owner’s ruling"`).

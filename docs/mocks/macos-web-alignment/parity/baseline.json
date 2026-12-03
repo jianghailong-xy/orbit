@@ -167,6 +167,42 @@
       "by": "scheduled/settings/machines 354BJRCc"
     },
     {
+      "page": "following",
+      "text": "Progress reads “0 met”; the web names what the condition counts (finished, done, completed or trashed). From OrbitKit: WatchProjection.progress/metWord.",
+      "by": "Following alignment 357y9fs9",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "following",
+      "text": "A session watch’s title differs from the web’s. From OrbitKit: WatchProjection.condition’s sentence; the Mac view only puts “When” before it.",
+      "by": "Following alignment 357y9fs9",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "following",
+      "text": "Expires says only how long is left; the web adds the date after it. From OrbitKit: WatchProjection.expiresIn gives only the span.",
+      "by": "Following alignment 357y9fs9",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "following",
+      "text": "The Watching badge has no dot before its word, as the web’s has. Mac view (FollowingMacPage’s header).",
+      "by": "Following alignment 357y9fs9",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "following",
+      "text": "Stop is a plain bordered button, not the web’s red one. Mac view (FollowingMacPage’s footer).",
+      "by": "Following alignment 357y9fs9",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "following",
+      "text": "At 1100 the card head wraps differently from the web’s. Mac view (FollowingMacPage’s header).",
+      "by": "Following alignment 357y9fs9",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
       "page": "settings",
       "text": "The Mac caps the content column at 860 pt; the web’s is wider at 1600.",
       "by": "Settings pages 357IEEfG"
