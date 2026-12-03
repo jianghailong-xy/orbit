@@ -2148,6 +2148,10 @@ while the firewall does not report them in force, so a runner never starts unpro
 check the rules, let runners reach an internal model endpoint, turn the firewall off and remove its rules:
 [the managed runners' firewall](managed-runner-docker-operations.md#the-managed-runners-firewall).
 
+That firewall is the Docker backend's. Managed runners on Kubernetes get the same limit from a NetworkPolicy the
+cluster operator applies to the runner namespace:
+[deploy/managed-runner/network](../deploy/managed-runner/network/README.md).
+
 The firewall needs Docker's iptables (or iptables with firewalld) firewall backend, nft or legacy iptables underneath,
 and Docker run as root. With rootless Docker, Docker's nftables backend, or `"iptables": false`, the install stops
 before it writes anything. A cloud provider's firewall or security groups are neither changed nor needed. The firewall
