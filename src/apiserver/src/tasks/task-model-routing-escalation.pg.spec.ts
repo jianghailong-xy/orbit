@@ -13,9 +13,10 @@ import {
 import { RunStatus } from '@orbit/shared';
 
 import { PrismaService } from '../prisma/prisma.service';
-import { prismaClientFor } from '../prisma/prisma-client';
+import { pgAdapterFor, prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated } from '../projects/coordinator-pg-test-safety';
 import { establishProjectContractForPgTest } from '../projects/project-contract-test-helper';
+import { projectAccountWait } from '../projects/project-open-item.service';
 import { QueueService } from '../queue/queue.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
@@ -733,7 +734,7 @@ test('an L task with only a tier S model usable is held with its reason; with a 
         SELECT COALESCE((SELECT epoch FROM task_dispatch_epoch WHERE task_id = ${taskId}::uuid), 0)::bigint AS epoch`;
       const token = TASK_RUN_TRIGGER.dependency(taskId, epoch);
       assert.deepEqual(await services.tasks.execute(target.ownerId, taskId, { observedEpoch: epoch }, token),
-        { ok: false, skipped: 'account-needs-action' });
+        { ok: false, skipped: 'model-tier-unavailable' }, 'a tier wait has its own skip word, not an account hold\'s');
       assert.equal(await db.session.count({ where: { taskId } }), 0, 'no run was started two tiers down');
       assert.equal(await db.taskRouteDecision.count({ where: { taskId } }), 0);
       // The task read says why it waits, with no account's health involved.
@@ -760,6 +761,77 @@ test('an L task with only a tier S model usable is held with its reason; with a 
       const pin = await decisionOf(db, pinnedRun);
       assert.deepEqual({ level: pin.level, pickLevel: pin.pickLevel, applied: pin.applied }, { level: null, pickLevel: null, applied: false });
     } finally {
+      await services.db.$disconnect();
+    }
+  });
+
+test('list and project rows show a tier wait with no account blocked, planning only the rows that could wait',
+  { skip, timeout: 120_000 }, async () => {
+    assertCoordinatorPgUrlIsIsolated(URL!);
+    const services = connect();
+    const queries: string[] = [];
+    const counted = new PrismaClient({ adapter: pgAdapterFor(URL!), log: [{ emit: 'event', level: 'query' }] });
+    counted.$on('query', (event) => queries.push(event.query));
+    try {
+      const { db } = services;
+      const target = await fixture(services, 'rows', { started: true });
+      const auto = (seed: Partial<Prisma.TaskUncheckedCreateInput>) =>
+        taskIn(db, target, { autoRunWhenReady: true, provider: null, ...seed });
+      // Ran at M on Sonnet and failed: its next run asks L.
+      const escalates = await auto({ modelHint: 'M' });
+      const failed = await runNow(services, target, escalates);
+      await end(db, failed, RunStatus.FAILED, { error: CRASH });
+      // Asks L and is running: it is not waiting.
+      const running = await auto({ modelHint: 'L' });
+      await runNow(services, target, running);
+      await reportOnly(db, target, [HAIKU]);
+      const asksL = await auto({ modelHint: 'L' });
+      const asksLToo = await auto({ modelHint: 'L' });
+      // No suggestion, but a verification-class criterion: the rule asks L.
+      const ruledL = await auto({ modelHint: null, completionCriterion: 'VERIFICATION' });
+      const asksM = await auto({ modelHint: 'M' });
+      const pinned = await auto({ modelHint: 'L', model: HAIKU });
+      const manual = await auto({ modelHint: 'L', autoRunWhenReady: false });
+      const all = [escalates, running, asksL, asksLToo, ruledL, asksM, pinned, manual];
+      const waits = [escalates, asksL, asksLToo, ruledL].sort();
+      assert.equal(await db.accountHealth.count({ where: { ownerId: target.ownerId } }), 0, 'no account is blocked');
+
+      const planned: string[] = [];
+      const read = services.tasks as unknown as { accountHold: (...args: unknown[]) => Promise<unknown> };
+      const plan = read.accountHold.bind(services.tasks);
+      read.accountHold = (...args) => { planned.push((args[1] as { id: string }).id); return plan(...args); };
+
+      const page = await services.tasks.listPage(target.ownerId, { projectId: target.projectId, limit: '50' }) as unknown as
+        { items: Array<{ id: string; accountHold: { kind: string; reason: string } | null }> };
+      const rows = page.items.filter((item) => item.accountHold);
+      assert.deepEqual(rows.map((item) => item.id).sort(), waits);
+      for (const item of rows) {
+        assert.equal(item.accountHold!.kind, 'MODEL_TIER_UNAVAILABLE');
+        assert.match(item.accountHold!.reason, /^Waiting for a model in tier L or M: /);
+      }
+      // The escalated task has a history of its own; the three fresh tasks asking L of one Agent share one plan.
+      assert.equal(planned.length, 2, 'one plan for the fresh L rows, one for the row with a run');
+      assert.ok(planned.includes(escalates));
+
+      // The project's rows read the same holds, and its Needs you row names a model tier.
+      assert.deepEqual([...(await services.tasks.accountHoldsFor(target.ownerId, all)).keys()].sort(), waits);
+      const row = projectAccountWait(await services.tasks.accountHolds(target.ownerId, target.projectId));
+      assert.deepEqual([row?.kind, row?.title], ['MODEL_TIER_UNAVAILABLE', '4 tasks wait for a model tier']);
+
+      // The cost where nothing could wait: four reads, whatever the page holds, and no route planned.
+      const quiet = new TasksService(counted as unknown as PrismaService, {} as unknown as SessionsService,
+        {} as unknown as RealtimeService);
+      const more = await Promise.all(Array.from({ length: 20 }, () => auto({ modelHint: 'M' })));
+      queries.length = 0;
+      assert.equal((await quiet.accountHoldsFor(target.ownerId, [asksM, pinned, ...more])).size, 0);
+      assert.equal(queries.length, 4, queries.join('\n'));
+      // Smart model selection off: nothing is routed, so no tier waits, for two reads.
+      await db.user.update({ where: { id: target.ownerId }, data: { preferences: { modelRouting: false } } });
+      queries.length = 0;
+      assert.equal((await quiet.accountHoldsFor(target.ownerId, all)).size, 0);
+      assert.equal(queries.length, 2, queries.join('\n'));
+    } finally {
+      await counted.$disconnect();
       await services.db.$disconnect();
     }
   });

@@ -44,6 +44,43 @@ final class QueuedCapacityTests: XCTestCase {
         XCTAssertNil(try Self.row("runner_at_capacity", held: nil).queuedHeldByJobs)
     }
 
+    /// docs/mocks/queued-run-now ①, case for case with Android's `QueuedCapacityTest`.
+    func testRunNowSaysWhatPressingDoes() throws {
+        func offered(_ reason: String = "runner_at_capacity", active: Int? = 16, limit: Int? = 16) throws -> Session {
+            var s = try Self.row(reason, active: active, limit: limit)
+            s.runNowAvailable = true
+            return s
+        }
+        var fields: [String: Any] = ["id": "S1", "status": "PENDING", "runState": "QUEUED",
+                                     "queuedReason": "runner_at_capacity", "queuedActive": 16, "queuedLimit": 16,
+                                     "runNowAvailable": true, "runNowRefusal": NSNull()]
+        let decoded = try JSONDecoder().decode(Session.self, from: JSONSerialization.data(withJSONObject: fields))
+        XCTAssertEqual(decoded.runNowAvailable, true)
+        XCTAssertNil(decoded.runNowRefusal)
+        XCTAssertEqual(QueuedCapacity.runNowNote(decoded, machine: "HPC"),
+                       "Starts it as the 17th session on HPC. This turn only; the limit stays 16.")
+        let ordinals = try [20, 21, 22, 10, 11, 12, 110].map { active -> String in
+            let note = try XCTUnwrap(QueuedCapacity.runNowNote(try offered(active: active), machine: "HPC"))
+            return String(note.components(separatedBy: "as the ")[1].split(separator: " ")[0])
+        }
+        XCTAssertEqual(ordinals, ["21st", "22nd", "23rd", "11th", "12th", "13th", "111th"])
+        // A full run or batch counts from the runner's own slots, not the gate's.
+        let tree = try offered("tree_at_capacity", active: 13, limit: 13)
+        XCTAssertEqual(QueuedCapacity.runNowNote(tree, machine: " ", runnerActive: 5, runnerLimit: 16),
+                       "Starts it as the 6th session on this runner. This turn only; the limit stays 16.")
+        XCTAssertEqual(QueuedCapacity.runNowNote(tree, machine: "HPC"), "Starts this turn now. The limit stays the same.")
+
+        // A refusal is the server's sentence; an older server, or a gate no slot holds, draws nothing.
+        let atCap = "HPC is already running 18 of 16 sessions, its most with extra sessions."
+        fields["runNowAvailable"] = false
+        fields["runNowRefusal"] = atCap
+        let refused = try JSONDecoder().decode(Session.self, from: JSONSerialization.data(withJSONObject: fields))
+        XCTAssertEqual(QueuedCapacity.runNowNote(refused, machine: "HPC"), atCap)
+        XCTAssertNil(QueuedCapacity.runNowNote(try Self.row("runner_at_capacity"), machine: "HPC"))
+        XCTAssertNil(QueuedCapacity.runNowNote(try offered("runner_updating"), machine: "HPC"))
+        XCTAssertNil(QueuedCapacity.runNowNote(try offered("runner_offline"), machine: "HPC"))
+    }
+
     static func sentences() throws -> [String] {
         [
             QueuedCapacity.messageText(try row("runner_at_capacity"), machine: "HPC"),

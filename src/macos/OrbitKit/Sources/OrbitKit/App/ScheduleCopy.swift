@@ -224,6 +224,15 @@ public enum ScheduleCopy {
         public static let session = "session"
         public static let late = "late"
         public static let draftMeta = "Draft · set up by the agent in {workspace} from what you typed"
+        public static let openRun = "Open run ›"
+    }
+    public enum RunPane {
+        public static let schedule = "Schedule ›"
+        public static let openSession = "Open ↗"
+        public static let took = "ran {minutes} min"
+        public static let placeholder = "Ask about this run…"
+        public static let sessionGone = "This run’s session was deleted."
+        public static let ended = "This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page."
     }
     public enum Actions {
         public static let runNow = "Run now"
@@ -562,6 +571,13 @@ public enum ScheduleCopy {
         "inspector.session": ScheduleCopy.Inspector.session,
         "inspector.late": ScheduleCopy.Inspector.late,
         "inspector.draftMeta": ScheduleCopy.Inspector.draftMeta,
+        "inspector.openRun": ScheduleCopy.Inspector.openRun,
+        "runPane.schedule": ScheduleCopy.RunPane.schedule,
+        "runPane.openSession": ScheduleCopy.RunPane.openSession,
+        "runPane.took": ScheduleCopy.RunPane.took,
+        "runPane.placeholder": ScheduleCopy.RunPane.placeholder,
+        "runPane.sessionGone": ScheduleCopy.RunPane.sessionGone,
+        "runPane.ended": ScheduleCopy.RunPane.ended,
         "actions.runNow": ScheduleCopy.Actions.runNow,
         "actions.pause": ScheduleCopy.Actions.pause,
         "actions.resume": ScheduleCopy.Actions.resume,

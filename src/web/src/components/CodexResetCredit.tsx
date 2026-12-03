@@ -448,6 +448,10 @@ const fmtDay = (iso: string): string => {
 
 const fmtFull = (iso: string): string => new Date(iso).toLocaleString();
 
+/** The row's count: "2 reset credits", or that Codex did not say how many. */
+const codexResetRowLabel = (count: number | null): string =>
+  count === null ? 'Reset credits · count unavailable' : `${count} reset credit${count === 1 ? '' : 's'}`;
+
 /** The one status line the card carries, most immediate first: the create on the wire, then the
  *  operation it became, then why a create was refused. */
 export function codexResetStatusOf(state: CodexResetCreditState): CodexResetStatusCopy | null {
@@ -517,33 +521,49 @@ export function CodexResetCreditCard({ state }: { state: CodexResetCreditState }
   const blocked = card?.availability.kind === 'blocked' ? card.availability : null;
   const offerUse = !!card && !operation && !notice && create.phase === 'idle' && card.availability.kind !== 'in-flight';
 
+  const useButton = offerUse && !hiddenBy && (
+    <Button
+      ref={state.useButtonRef}
+      variant="primary"
+      size="small"
+      disabled={!!blocked}
+      aria-label="Use reset credit"
+      aria-haspopup="dialog"
+      aria-describedby={blocked ? reasonId : undefined}
+      onClick={state.openConfirm}
+    >
+      Use
+    </Button>
+  );
+
+  // One row (docs/mocks/plan-usage-accounts): the count, what expires and how fresh on a line under it,
+  // and Use beside them. The status, a reason and the follow-up buttons come under the row.
   return (
     <section className="cu-rc" aria-labelledby={headingId}>
       {card ? (
         <div className="cu-rc-card">
           <SafetyCertificateOutlined className="cu-rc-icon" aria-hidden="true" />
           <div className="cu-rc-body">
-            <div className="cu-rc-title" id={headingId}>
-              Reset credit
+            <div className="cu-rc-count" id={headingId}>
+              {codexResetRowLabel(card.details.availableCount)}
             </div>
-            <div className="cu-rc-count">{codexResetCountLabel(card.details)}</div>
-            {expiry && (
-              <Tooltip content={expiry.at ? fmtFull(expiry.at) : undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
-                <div className="cu-rc-meta">
-                  {expiry.label}
-                </div>
-              </Tooltip>
-            )}
-            {freshness && (
-              <Tooltip content={fmtFull(card.block.fetchedAt)} delay={TEXT_TOOLTIP_DELAY_MS}>
-                <div
-                  className={`cu-rc-meta${freshness.stale ? ' cu-rc-stale' : ''}`}
-                >
-                  {freshness.label}
-                </div>
-              </Tooltip>
+            {(expiry || freshness) && (
+              <div className="cu-rc-meta">
+                {expiry && (
+                  <Tooltip content={expiry.at ? fmtFull(expiry.at) : undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
+                    <span>{expiry.label}</span>
+                  </Tooltip>
+                )}
+                {expiry && freshness && ' · '}
+                {freshness && (
+                  <Tooltip content={fmtFull(card.block.fetchedAt)} delay={TEXT_TOOLTIP_DELAY_MS}>
+                    <span className={freshness.stale ? 'cu-rc-stale' : undefined}>{freshness.label}</span>
+                  </Tooltip>
+                )}
+              </div>
             )}
           </div>
+          {useButton}
         </div>
       ) : (
         <div className="cu-rc-title" id={headingId}>
@@ -567,25 +587,10 @@ export function CodexResetCreditCard({ state }: { state: CodexResetCreditState }
       {card?.availability.kind === 'in-flight' && !operation && create.phase === 'idle' && (
         <div className="cu-rc-reason">{CODEX_RESET_REFUSAL_REASON.OPERATION_IN_FLIGHT}</div>
       )}
-      {offerUse && !hiddenBy && (
-        <>
-          <Button
-            ref={state.useButtonRef}
-            variant="primary"
-            style={{ width: '100%' }}
-            disabled={!!blocked}
-            aria-haspopup="dialog"
-            aria-describedby={blocked ? reasonId : undefined}
-            onClick={state.openConfirm}
-          >
-            Use reset credit
-          </Button>
-          {blocked && (
-            <div id={reasonId} className="cu-rc-reason">
-              {blocked.reason}
-            </div>
-          )}
-        </>
+      {useButton && blocked && (
+        <div id={reasonId} className="cu-rc-reason">
+          {blocked.reason}
+        </div>
       )}
       {(settled || notice || create.phase === 'unanswered') && (
         <div className="cu-rc-actions">

@@ -3,7 +3,7 @@ import OrbitKit
 
 /// A held task on a list or project row (contract §3; web `TaskAccountHoldLine`): ONE quiet line under the
 /// title, never a chip that takes the title's room. `Held · <provider's words> · Next try <time>` truncates;
-/// Open account stays pressable at its end, and the whole sentence is the line's accessible name.
+/// an account hold's Open account stays pressable at its end, and the whole sentence is the line's accessible name.
 struct TaskAccountHoldLine: View {
     @Environment(AppModel.self) private var app
     let hold: TaskAccountHold
@@ -14,10 +14,12 @@ struct TaskAccountHoldLine: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .foregroundStyle(.secondary)
-            Button(TaskAccountHoldCopy.openAccount) { app.openAccounts() }
-                .buttonStyle(.borderless)
-                .foregroundStyle(Color.accentColor)
-                .fixedSize()
+            if hold.offersAccount {
+                Button(TaskAccountHoldCopy.openAccount) { app.openAccounts() }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(Color.accentColor)
+                    .fixedSize()
+            }
         }
         .font(.orbitRowNote)
         .accessibilityElement(children: .combine)
@@ -27,8 +29,8 @@ struct TaskAccountHoldLine: View {
     }
 }
 
-/// The fuller hold on the task view (web `TaskAccountHoldNote`): Held, the server's sentence, Open account,
-/// and for a pinned task held with relaxation off, Run elsewhere (Model routing on the web).
+/// The fuller hold on the task view (web `TaskAccountHoldNote`): Held, the server's sentence, for an account
+/// hold Open account, and for a pinned task held with relaxation off, Run elsewhere (Model routing on the web).
 struct TaskAccountHoldNote: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
@@ -48,14 +50,16 @@ struct TaskAccountHoldNote: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 14) {
-                Button(TaskAccountHoldCopy.openAccount) { app.openAccounts() }
-                if hold.setting != nil, let base = app.baseURL {
-                    Button(TaskAccountHoldCopy.runElsewhere) { openURL(TaskAccountHoldCopy.relaxPinsURL(base: base)) }
+            if hold.offersAccount {
+                HStack(spacing: 14) {
+                    Button(TaskAccountHoldCopy.openAccount) { app.openAccounts() }
+                    if hold.setting != nil, let base = app.baseURL {
+                        Button(TaskAccountHoldCopy.runElsewhere) { openURL(TaskAccountHoldCopy.relaxPinsURL(base: base)) }
+                    }
                 }
+                .buttonStyle(.borderless)
+                .font(.orbitLabel)
             }
-            .buttonStyle(.borderless)
-            .font(.orbitLabel)
         }
         .accessibilityIdentifier("task-account-hold")
     }
