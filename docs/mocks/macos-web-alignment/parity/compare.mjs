@@ -15,7 +15,7 @@
 // went: on the web every element with its own text or a control (tag, text, box, colours, type; web-shots.mjs
 // writes them), on the Mac every line of text Vision reads on the picture (ocr.swift; check.sh runs it on this
 // run's and the accepted pictures). Masked: the baseline's masks (baseline.json) and every box whose words are a
-// clock time or a relative time ("2m ago"), which change from run to run.
+// clock time or a relative time ("2m ago"), or a watch's id line, which change from run to run.
 //
 // A page whose web changed while its Mac did not is the drift this exists for: the Mac has to follow. A Mac that
 // changed alone has moved away from the accepted state. Both changed: someone has to look and accept the new shots.
@@ -53,6 +53,9 @@ const macBoxesFile = (page, size) => `${page}-${size}-mac.boxes.json`;
 // "sent 13m agol", "sent oos aco"), so those readings of "ago" count, and so does any short word after a number of
 // s, m, h or d.
 const TIME = /\bago\b|\ba(?:go|do|oo|ao|ac|ad|gd|ga|d0|qo|co)l?\b|\b\d+\s?[smhd] a\w\w\b|\bjust now\b|\b\d{1,2}:\d{2}\b|\bin \d+\s?[a-z]+\b/i;
+// A Following card's id line ("watch 357bo… · one-shot · generation 1", task 358Gy5Qk): each run's seed makes new
+// watches, so their ids differ every run. Loose, since OCR may run "watch" into the id on a 1x Mac picture.
+const RUN_ID = /^\s*watch\s*[0-9A-Za-z]{16,}/i;
 const inPoints = (b, scale) => ({ ...b, x: Math.round(b.x / scale), y: Math.round(b.y / scale), w: Math.round(b.w / scale), h: Math.round(b.h / scale) });
 
 if (flag('--accept')) {
@@ -406,7 +409,7 @@ for (const p of pages) {
         ? [readJson(join(ACCEPTED_DIR, boxesFile(p.key, s.key))), readJson(join(SHOTS, boxesFile(p.key, s.key)))]
         : [readJson(join(ACCEPTED_OCR, macBoxesFile(p.key, s.key))), readJson(join(SHOTS, macBoxesFile(p.key, s.key)))].map((list) => list?.map((b) => inPoints(b, scale)) ?? null);
       for (const b of [...(beforeBoxes ?? []), ...(afterBoxes ?? [])]) {
-        if (b.volatile || TIME.test(b.text)) { b.volatile = true; masks.push([b.x * scale - 2, b.y * scale - 2, b.w * scale + 4, b.h * scale + 4]); }
+        if (b.volatile || TIME.test(b.text) || RUN_ID.test(b.text)) { b.volatile = true; masks.push([b.x * scale - 2, b.y * scale - 2, b.w * scale + 4, b.h * scale + 4]); }
       }
       if (beforeBoxes && afterBoxes) { changes = boxChanges(beforeBoxes, afterBoxes); out.boxes = true; }
       else out.findings.push(`${SIDE_NAME[side]} ${s.key}: no layout boxes to compare (${beforeBoxes ? 'this run wrote none' : 'the baseline has none'}); pixels only.`);
