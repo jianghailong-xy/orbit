@@ -538,8 +538,87 @@
   </div>
 </section>
 
+<!-- ============ 9 · one row of the card, owner 12-03: the line is too small ============ -->
+<style>
+  .k-row { background: #fafbfc; border-radius: 0 0 12px 12px; }
+  .k-tile { background: #eef3ff; color: #2563eb; font-size: 15px; }
+  .k-text { grid-column: 2 / 4; font-size: 13px; color: #4b5260; line-height: 1.5; }
+  .k-text b { color: #1f2329; font-weight: 600; }
+  .k-ban { display: flex; gap: 12px; align-items: center; background: #f2f6ff; border: 1px solid #dbe5fb; border-radius: 10px; padding: 11px 14px; margin: 0 0 12px; font-size: 13px; color: #374151; }
+  .k-ban .t { flex: 1; }
+  .k-mini .w-row { grid-template-columns: 200px 96px 1fr 150px; padding: 11px 16px; }
+</style>
+<section class="b-part" id="part-9">
+  <h2><span class="b-tag new">建议 · 取代 ⑧</span>⑨ 中间档：Engines 卡片里多一行「API keys」</h2>
+  <p class="b-lede">店主 12-03：⑧「太小了，基本看不见」。⑤ 太大、⑧ 太小，取中间：不另起卡片，在 Engines 卡片<b>最后加一行</b>，长得和引擎行一样重——图标、名字、一句说明、一个正经按钮。它读起来就是「除了逐台登录，还有这一种跑法」。</p>
+  <div class="b-cols">
+    <div class="w-sec k-mini" id="k9">
+      <div class="w-head"><h4>Engines</h4><span>Subscriptions signed in here are spent only by sessions on this machine.</span></div>
+      <div class="w-card">
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#d97757">✳</div><div><div class="w-name">Claude Code</div><div class="w-meta">2.1.334</div></div></div>
+          <div><span class="w-badge ok">Available</span></div>
+          <div class="w-q"><div class="t"><span>Weekly · all models</span><span>85%</span></div><div class="bar"><i style="width:85%"></i></div></div>
+          <div class="w-act"><span class="w-btn bord">+ Add account</span></div>
+        </div>
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#24272e">◎</div><div><div class="w-name">Codex</div><div class="w-meta">0.173.0</div></div></div>
+          <div><span class="w-badge out">Signed out</span></div>
+          <div class="w-none">Sign in to see quota</div>
+          <div class="w-act"><span class="w-btn pri">Sign in</span></div>
+          <div class="w-hint">Sessions on this runner can’t use Codex until you sign in again.</div>
+        </div>
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#4d6bfe">🐋</div><div><div class="w-name">DeepSeek Harness</div><div class="w-meta">0.2.0-rc.2</div></div></div>
+          <div><span class="w-badge gray">Uses API keys</span></div>
+          <div class="w-none">—</div>
+          <div class="w-act"><span class="w-btn link">+ Add key</span></div>
+        </div>
+        <div class="w-row k-row" id="k9-row">
+          <div class="w-id" id="k9-id"><div class="w-tile k-tile">🔑</div><div><div class="w-name">API keys</div><div class="w-meta">Every machine</div></div></div>
+          <div class="k-text" id="k9-text"><b>Run engines without signing in.</b> A provider’s API key is on your account, so every machine can use it — billed per token by the provider.</div>
+          <div class="w-act" id="k9-btn"><span class="w-btn bord">Connect a provider</span></div>
+        </div>
+      </div>
+
+      <p class="b-cap" style="margin-top:22px">账号里已经有 key 时，同一行：</p>
+      <div class="w-card">
+        <div class="w-row k-row" style="border-radius:12px" id="k9-has">
+          <div class="w-id"><div class="w-tile k-tile">🔑</div><div><div class="w-name">API keys</div><div class="w-meta">Every machine</div></div></div>
+          <div class="k-text"><b>2 keys</b> · Anthropic, DeepSeek — run Claude Code, DeepSeek Harness and OpenCode here too.</div>
+          <div class="w-act"><span class="w-btn bord" style="color:#374151">Manage</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="b-notes">
+      <ol>
+        <li><span class="b-num">1</span><span><b>和引擎行同一个骨架：</b>左边 28px 图标 + 名字 + 灰色小字（"Every machine"，对上其他行的版本号位置）。浅灰底色只是把它和引擎行分开一点，不用蓝、不用框。</span></li>
+        <li><span class="b-num">2</span><span><b>一句加粗 + 一句解释</b>，占状态列和额度列：先说能干什么（不用登录也能跑），再说为什么（在账号上、每台都能用、按 token 计费）。</span></li>
+        <li><span class="b-num">3</span><span><b>按钮和 "+ Add account" 同款</b>（白底蓝字描边），文字沿用 "Connect a provider"，去 <code>/settings/providers/new</code>。比⑧的链接看得见，又不抢 Sign in 的蓝色实心。</span></li>
+        <li><span class="b-num">4</span><span><b>已有 key：</b>说几把、哪几家、在这台能跑哪些引擎；按钮换成 "Manage"，去 Settings › API keys。</span></li>
+      </ol>
+      <div class="b-box" style="margin-top:6px">
+        <h3>对照：⑧ → ⑨ 多了什么</h3>
+        一个图标、一个名字、一颗按钮，高度约 56px（一行引擎行）。没有厂商列表、没有缺口计算，各引擎行照旧。
+      </div>
+    </div>
+  </div>
+
+  <div class="b-cols" style="margin-top:26px">
+    <div class="w-sec" style="width:760px">
+      <p class="b-cap" style="margin:0 0 8px"><span class="b-tag alt">另一种</span>卡片上方一条浅蓝提示条（更显眼，但每次进来都先看到它，在 Engines 表头之前）</p>
+      <div class="w-head"><h4>Engines</h4><span>Subscriptions signed in here are spent only by sessions on this machine.</span></div>
+      <div class="k-ban"><span style="font-size:16px">🔑</span><span class="t"><b>Run engines without signing in.</b> A provider’s API key works on every machine, billed per token.</span><span class="w-btn bord">Connect a provider</span></div>
+      <div class="w-card" style="height:46px;border-bottom-left-radius:0;border-bottom-right-radius:0;border-bottom:0;opacity:.5"></div>
+    </div>
+    <div class="b-notes">
+      <p style="margin:0"><b>待定 · 要你拍板：</b>放卡片<b>最后一行</b>（建议：和引擎是一类东西，读完各行自然看到）还是卡片<b>上方提示条</b>（最先看到，但像广告，已经有 key 的人也天天看到）。</p>
+    </div>
+  </div>
+</section>
+
 <script>
-const MARKS = { 'part-2': ['a-head','a-codex-hint','a-menu','a-ag-hint','a-oc-hint'], 'part-3': ['f-back','f-small','after-toast','after-keys'], 'part-5': ['g5-hint','g5-dsh','g5-head','g5-fix','g5-grid'], 'part-6': ['g6-head','g6-list','g6-gap','g6-fold'], 'part-8': ['n8-text','n8-link','n8-foot2'] };
+const MARKS = { 'part-2': ['a-head','a-codex-hint','a-menu','a-ag-hint','a-oc-hint'], 'part-3': ['f-back','f-small','after-toast','after-keys'], 'part-5': ['g5-hint','g5-dsh','g5-head','g5-fix','g5-grid'], 'part-6': ['g6-head','g6-list','g6-gap','g6-fold'], 'part-8': ['n8-text','n8-link','n8-foot2'], 'part-9': ['k9-id','k9-text','k9-btn','k9-has'] };
 window.drawMarks = () => {
   for (const [part, ids] of Object.entries(MARKS)) {
     const host = document.getElementById(part); host.style.position = 'relative';
