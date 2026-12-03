@@ -18,6 +18,12 @@
  *    closes it RESOLVED / RETIRED by the PLATFORM and recounts that owner's badge, once;
  *  - THE EDGES STILL END ONE. Until the backstop reaches an OPEN row, a CONFIRM or a SEND_BACK ends it
  *    DECIDED and a newer revision REVISED, and the backstop leaves those endings alone.
+ *  - THE COORDINATOR KEEPS WHAT IT READ, AND IS REMINDED (§3 D2, §4 item 4). A revision a live
+ *    coordinator took up is never the owner's by a timer, and the orphan sweep
+ *    (`ProjectOrphanSweepService.sweepProject`) writes that conversation one plain-text turn at the
+ *    project's window after the pickup, at twice it and at four times it, each once; none while the
+ *    turn is unread, none to a paused conversation, the same turn again after a sweep cut off before
+ *    its ledger row, and none once the revision is decided or a newer one replaced it.
  *
  * Destructive: it truncates. COORDINATOR_PG_URL must name the disposable guarded database with
  * current migrations applied (`scripts/run-pg-spec.sh` provides one).
@@ -50,6 +56,9 @@ import { ProjectOpenItemService } from './project-open-item.service';
 import { completionEvidenceWakeKey } from './completion-input';
 import { evidenceUndecidedDedupeKey, evidenceUndecidedDetailLine } from './evidence-undecided';
 import { readOwnerDecisionSignals } from './owner-decision-signal';
+import { derivedUuid } from './project-dispatch-identity';
+import { ProjectOrphanSweepService, evidenceReminderKey } from './project-orphan-sweep.service';
+import { readPendingEvidenceJudgments } from '../tasks/pending-evidence-judgments';
 import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -171,6 +180,7 @@ suite('the owner is no longer handed undecided evidence, and an open item about 
     },
   }) as unknown as PushService;
   const clock = new ProjectOpenItemEscalationService(prisma, push);
+  const sweep = new ProjectOrphanSweepService(prisma, sessions, push);
   // The tick never rejects: a write that failed is one error line. Read here, so that a tick that
   // opened nothing because it threw is not taken for one that had nothing to open.
   const log = { warned: [] as string[], errors: [] as string[] };
@@ -218,8 +228,9 @@ suite('the owner is no longer handed undecided evidence, and an open item about 
        * The producer's delivery of a revision to the coordinator, as its ledger leaves it: a DELIVERED
        * wake under the revision's own key, naming the turn it wrote, and that turn — taken up `takenAgo`
        * ms ago, or still queued when null.
+       * Returns when the turn was taken up.
        */
-      deliver: async (revision: string, takenAgo: number | null) => {
+      deliver: async (revision: string, takenAgo: number | null): Promise<Date | null> => {
         const row = await db.taskCompletionEvidence.findFirstOrThrow({
           where: { taskId: f.taskId, revision: BigInt(revision) },
         });
@@ -251,7 +262,35 @@ suite('the owner is no longer handed undecided evidence, and an open item about 
             delivery: { clientTurnId },
           },
         });
+        return (await db.conversationTurn.findFirstOrThrow({
+          where: { sessionId: f.coordinatorSessionId, clientTurnId },
+        })).deliveredAt;
       },
+      evidenceId: async (revision: string) => (await db.taskCompletionEvidence.findFirstOrThrow({
+        where: { taskId: f.taskId, revision: BigInt(revision) },
+      })).id,
+      /** One pass of the orphan sweep over the project at `readAt`: the reminder keys it wrote. */
+      remind: async (readAt: Date, sweeper: ProjectOrphanSweepService = sweep) => (
+        await sweeper.sweepProject(f.ownerId, f.projectId, readAt)
+      ).map((report) => report.orphanKey).filter((key) => key.startsWith('EVIDENCE_REMIND:')),
+      /** The reminder turns on the coordinator's conversation, oldest first. */
+      reminders: () => db.conversationTurn.findMany({
+        where: { sessionId: f.coordinatorSessionId, content: { startsWith: '[Reminder ' } },
+        select: { clientTurnId: true, content: true, kind: true },
+        orderBy: { seq: 'asc' },
+      }),
+      /** The sweep's ledger rows about reminders, oldest first. */
+      ledger: async () => (await db.projectOrphanNotice.findMany({
+        where: { projectId: f.projectId, orphanKey: { startsWith: 'EVIDENCE_REMIND:' } },
+        orderBy: { createdAt: 'asc' },
+      })).map((row) => ({
+        orphanKey: row.orphanKey, kind: row.kind, recipient: row.recipient,
+        taskId: row.taskId, sessionId: row.sessionId, clientTurnId: row.clientTurnId,
+      })),
+      /** The tasks the owner's evidence card is drawn for at `readAt`, in the coordinator's conversation. */
+      ownerAsked: async (readAt: Date) => (await readPendingEvidenceJudgments(
+        prisma, f.ownerId, { id: f.coordinatorSessionId, taskId: null }, readAt,
+      )).pending.map((row) => row.taskId),
       items: () => db.projectOpenItem.findMany({
         where: { projectId: f.projectId, kind: KIND },
         orderBy: { createdAt: 'asc' },
@@ -482,5 +521,178 @@ suite('the owner is no longer handed undecided evidence, and an open item about 
     assert.deepEqual(asked.filter((call) => call.method === 'notifyOwnerItem'), []);
     const all = await h.items();
     assert.deepEqual(all.map((item) => [item.id, item.state, item.resolution]), [[itemId, 'SUPERSEDED', 'REVISED']]);
+  });
+
+  // D2. A live coordinator that read the delivery keeps it, and the sweep reminds it.
+  const WINDOW = WINDOW_SECONDS * 1_000;
+  const after = (takenAt: Date, windows: number, ms = 0) => new Date(takenAt.getTime() + windows * WINDOW + ms);
+  /** A revision 1 the live coordinator took up just now. */
+  const taken = async () => {
+    const f = await fixture(db, { coordinator: 'live' });
+    const h = harness(f);
+    await h.submit();
+    const takenAt = await h.deliver('1', 0);
+    assert.ok(takenAt, 'the delivery was not taken up');
+    return { f, h, takenAt, key: async (n: number) => evidenceReminderKey(await h.evidenceId('1'), n) };
+  };
+  const ledgerRow = (f: Fixture, orphanKey: string) => ({
+    orphanKey,
+    kind: 'EVIDENCE',
+    recipient: 'COORDINATOR',
+    taskId: f.taskId,
+    sessionId: f.coordinatorSessionId,
+    clientTurnId: derivedUuid(`project-orphan:v1:${f.projectId}:${orphanKey}`),
+  });
+
+  await t.test('read by a live coordinator: never the owner\'s by a timer, and reminded at 1×, 2× and 4× the window, each once', async () => {
+    const { f, h, takenAt, key } = await taken();
+    told.length = 0;
+
+    // Inside the first window: held, and nothing is said.
+    assert.deepEqual(await h.remind(after(takenAt, 1, -1_000)), []);
+    assert.deepEqual(await h.reminders(), []);
+
+    const steps: Array<{ windows: number; n: number }> = [{ windows: 1, n: 0 }, { windows: 2, n: 1 }, { windows: 4, n: 2 }];
+    for (const [index, step] of steps.entries()) {
+      const orphanKey = await key(step.n);
+      assert.deepEqual(await h.remind(after(takenAt, step.windows, -1_000)), [], `reminder ${step.n + 1} came early`);
+      assert.deepEqual(await h.remind(after(takenAt, step.windows)), [orphanKey], `no reminder at ${step.windows}× the window`);
+      // Until the wait doubles, later passes and another replica write nothing more.
+      assert.deepEqual(await h.remind(after(takenAt, step.windows, MINUTE)), []);
+      assert.deepEqual(
+        await h.remind(after(takenAt, step.windows * 2, -1_000), new ProjectOrphanSweepService(prisma, sessions, push)), [],
+      );
+      const turns = await h.reminders();
+      assert.equal(turns.length, index + 1);
+      const turn = turns[index]!;
+      assert.deepEqual((await h.ledger())[index], ledgerRow(f, orphanKey));
+      assert.equal(turn.clientTurnId, ledgerRow(f, orphanKey).clientTurnId, 'the turn is not keyed from the ledger key');
+      assert.equal(turn.kind, 'message', 'a reminder is a plain text turn');
+      const content = turn.content ?? '';
+      assert.ok(content.startsWith(`[Reminder ${step.n + 1}: completion evidence you hold has no decision yet]`), content);
+      assert.ok(content.includes('Revision 1 of the completion evidence of task “Ship the queue drain”'), content);
+      assert.ok(content.includes(`you took it up at ${takenAt.toISOString()}`), content);
+      assert.ok(content.includes('evidenceRevision: "1"'), content);
+      assert.ok(content.includes('no timer hands it to the account owner'), content);
+    }
+    assert.equal((await h.ledger()).length, 3);
+
+    // The hold has no deadline: the owner's card is never drawn for it, and the owner is pushed nothing.
+    for (const windows of [1, 2, 4, 100]) {
+      assert.deepEqual(await h.ownerAsked(after(takenAt, windows)), [], `the owner is asked ${windows} windows after the pickup`);
+    }
+    assert.deepEqual(told, [], 'the sweep pushed the owner');
+    assert.deepEqual(await h.items(), []);
+
+    // The same read asks the owner once nobody holds it (the project is no longer Automatic), and
+    // the sweep then has nobody to remind.
+    await db.project.update({ where: { id: f.projectId }, data: { coordinatorEnabled: false } });
+    assert.deepEqual(await h.ownerAsked(after(takenAt, 4)), [f.taskId]);
+    assert.deepEqual(await h.remind(after(takenAt, 8)), []);
+    assert.equal((await h.reminders()).length, 3);
+  });
+
+  await t.test('a delivery still unread on the queue: no reminder however long it sits there', async () => {
+    const f = await fixture(db, { coordinator: 'live' });
+    const h = harness(f);
+    await h.submit();
+    assert.equal(await h.deliver('1', null), null);
+    assert.deepEqual(await h.remind(new Date(Date.now() + 100 * WINDOW)), []);
+    assert.deepEqual(await h.reminders(), []);
+    assert.deepEqual(await h.ledger(), []);
+    assert.deepEqual(await h.ownerAsked(new Date(Date.now() + 100 * WINDOW)), []);
+  });
+
+  for (const state of ['down', 'retry'] as const) {
+    await t.test(`a paused conversation (${state === 'down' ? 'its run failed' : 'parked on a retry'}) is not written to; back, it gets the one latest reminder`, async () => {
+      const { f, h, takenAt, key } = await taken();
+      await h.coordinator(state);
+      for (const windows of [1, 2, 5]) {
+        assert.deepEqual(await h.remind(after(takenAt, windows)), [], `reminded while paused, ${windows} windows on`);
+      }
+      assert.deepEqual(await h.reminders(), []);
+      assert.deepEqual(await h.ledger(), [], 'a reminder that was not written is on the ledger');
+      assert.equal(
+        await db.conversationTurn.count({ where: { sessionId: f.coordinatorSessionId } }), 1,
+        'something was written to the paused conversation',
+      );
+      assert.deepEqual(await h.ownerAsked(after(takenAt, 5)), [], 'a paused coordinator lost what it holds');
+
+      // Back five windows after the pickup: the 4× reminder, and not the two it slept through.
+      await h.coordinator('live');
+      assert.deepEqual(await h.remind(after(takenAt, 5)), [await key(2)]);
+      assert.deepEqual(await h.ledger(), [ledgerRow(f, await key(2))]);
+      assert.equal((await h.reminders()).length, 1);
+    });
+  }
+
+  await t.test('a sweep cut off between the turn and its ledger row: the next pass replays that turn, and writes the row', async () => {
+    const { f, h, takenAt, key } = await taken();
+    // A replica whose ledger insert never lands: the turn is written, then the pass dies.
+    const cutOff = new Proxy(db, {
+      get: (target, property) => (property !== 'projectOrphanNotice'
+        ? Reflect.get(target, property)
+        : new Proxy(target.projectOrphanNotice, {
+          get: (model, method) => (method === 'createMany'
+            ? () => Promise.reject(new Error('the replica died here'))
+            : Reflect.get(model, method)),
+        })),
+    }) as unknown as PrismaService;
+    await assert.rejects(
+      h.remind(after(takenAt, 1), new ProjectOrphanSweepService(cutOff, sessions, push)),
+      /the replica died here/,
+    );
+    const [written, ...more] = await h.reminders();
+    assert.deepEqual(more, []);
+    assert.equal(written.clientTurnId, ledgerRow(f, await key(0)).clientTurnId);
+    assert.deepEqual(await h.ledger(), [], 'the cut-off pass wrote its ledger row after all');
+
+    // The next pass finds no row, so it writes again under the same key: one turn, as before, and the row.
+    assert.deepEqual(await h.remind(after(takenAt, 1, MINUTE)), [await key(0)]);
+    assert.deepEqual(await h.reminders(), [written], 'the replay wrote a second message, or changed the first');
+    assert.deepEqual(await h.ledger(), [ledgerRow(f, await key(0))]);
+    assert.deepEqual(await h.remind(after(takenAt, 1, 2 * MINUTE)), []);
+    assert.equal((await h.reminders()).length, 1);
+  });
+
+  for (const decision of ['CONFIRM', 'SEND_BACK'] as const) {
+    await t.test(`after a ${decision}: no reminder, neither the first nor the next`, async () => {
+      // Decided inside the first window: nothing is ever said.
+      const early = await taken();
+      await early.h.decide('1', decision);
+      for (const windows of [1, 2, 4]) assert.deepEqual(await early.h.remind(after(early.takenAt, windows)), []);
+      assert.deepEqual(await early.h.reminders(), []);
+      assert.deepEqual(await early.h.ledger(), []);
+
+      // Decided after the first reminder: that one stays the only one.
+      const late = await taken();
+      assert.deepEqual(await late.h.remind(after(late.takenAt, 1)), [await late.key(0)]);
+      await late.h.decide('1', decision);
+      for (const windows of [2, 4, 8]) assert.deepEqual(await late.h.remind(after(late.takenAt, windows)), []);
+      assert.equal((await late.h.reminders()).length, 1);
+      assert.deepEqual(await late.h.ledger(), [ledgerRow(late.f, await late.key(0))]);
+    });
+  }
+
+  await t.test('after a newer revision: no reminder about the one it replaced; the new one is reminded from its own pickup', async () => {
+    const { f, h, takenAt, key } = await taken();
+    assert.deepEqual(await h.remind(after(takenAt, 1)), [await key(0)]);
+    assert.equal((await h.submit('second try')).revision, '2');
+
+    // Revision 1 is history: its wait doubling again says nothing.
+    for (const windows of [2, 4]) assert.deepEqual(await h.remind(after(takenAt, windows)), []);
+    assert.deepEqual(await h.ledger(), [ledgerRow(f, await key(0))]);
+    assert.equal((await h.reminders()).length, 1);
+
+    // Revision 2, once the coordinator has taken it up, starts its own count.
+    const takenAgain = await h.deliver('2', 0);
+    assert.ok(takenAgain);
+    const second = evidenceReminderKey(await h.evidenceId('2'), 0);
+    assert.deepEqual(await h.remind(after(takenAgain, 1, -1_000)), []);
+    assert.deepEqual(await h.remind(after(takenAgain, 1)), [second]);
+    assert.deepEqual(await h.ledger(), [ledgerRow(f, await key(0)), ledgerRow(f, second)]);
+    const turns = await h.reminders();
+    assert.equal(turns.length, 2);
+    assert.ok((turns[1]!.content ?? '').includes('evidenceRevision: "2"'), turns[1]!.content ?? '');
   });
 });

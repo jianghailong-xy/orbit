@@ -46,8 +46,8 @@ export const COMPLETION_EVIDENCE_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABL
  * slow and died with its turn — and from 09-14 to 09-29 the owner pressed 96 of the 100 evidence
  * cards in Automatic projects. Relaying is still not what this does: the coordinator is told to
  * DECIDE (`task_evidence_decide`), and the owner's card, drawn from `readPendingEvidenceJudgments`,
- * is held back only while the delivered revision is the coordinator's to decide
- * (`exceptionEscalationSeconds` from the delivery, the clock the project's exception items use).
+ * is held back only while the delivered revision is the coordinator's to decide (`coordinatorHolds`:
+ * with no deadline since 2026-12-03; the project's `exceptionEscalationSeconds` paces reminders to it).
  * The owner may decide at any time regardless; the decision door does not ask who was told.
  *
  * WHICH REVISIONS
