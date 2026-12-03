@@ -1,0 +1,132 @@
+package io.orbitd.android.drive
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import io.orbitd.android.core.drive.DriveEntry
+import io.orbitd.android.core.drive.DriveLogic
+
+/** What the player says when it can't: the phone can't decode the file, or the bytes did not come. */
+private enum class VideoFailure { UNPLAYABLE, FAILED }
+
+/**
+ * A video on black, in Media3's player (board drive-video-player 02, Q2 A): streamed from a play link in ranges, so nothing is
+ * read whole and a seek fetches from where it lands. It reads .mkv itself. One the phone can't decode says so, with Open with…
+ * (a player app streams it from the same link) and Download. Leaving the page stops it.
+ */
+@Composable
+internal fun DriveVideo(store: DriveStore, entry: DriveEntry, download: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var url by remember(entry.id, entry.currentVersionId) { mutableStateOf<String?>(null) }
+    var failure by remember(entry.id, entry.currentVersionId) { mutableStateOf<VideoFailure?>(null) }
+    var attempt by remember(entry.id) { mutableIntStateOf(0) }
+    LaunchedEffect(entry.id, entry.currentVersionId, attempt) {
+        failure = null
+        runCatching { store.api.playLink(entry.id) }
+            .onSuccess { link -> url = store.handle.account.server.trimEnd('/') + (if (link.path.startsWith("/")) link.path else "/${link.path}") }
+            .onFailure { failure = VideoFailure.FAILED }
+    }
+    Box(modifier.background(Color.Black).testTag("drive-video"), contentAlignment = Alignment.Center) {
+        val shown = url
+        when {
+            failure != null -> VideoCard(
+                failure!!, entry,
+                openWith = { shown?.let { openVideoWith(context, it, entry.name) } },
+                download = download,
+                retry = { attempt++ },
+            )
+            shown == null -> CircularProgressIndicator(color = Color.White)
+            else -> VideoPlayer(shown, attempt) { failure = it }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun VideoPlayer(url: String, attempt: Int, failed: (VideoFailure) -> Unit) {
+    val context = LocalContext.current
+    val player = remember(url, attempt) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(url))
+            prepare()
+        }
+    }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                failed(if (cannotDecode(error.errorCode)) VideoFailure.UNPLAYABLE else VideoFailure.FAILED)
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    AndroidView(
+        factory = { PlayerView(it).apply { this.player = player; setShowNextButton(false); setShowPreviousButton(false) } },
+        update = { it.player = player },
+        modifier = Modifier.fillMaxSize().testTag("drive-video-player"),
+    )
+}
+
+/** The errors that mean this phone can't play the file, as against a network or server failure. */
+internal fun cannotDecode(code: Int): Boolean = code in setOf(
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+    PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+    PlaybackException.ERROR_CODE_DECODING_FAILED,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+)
+
+@Composable
+private fun VideoCard(failure: VideoFailure, entry: DriveEntry, openWith: () -> Unit, download: () -> Unit, retry: () -> Unit) {
+    Column(
+        Modifier.padding(24.dp).fillMaxWidth().background(Color(0xFF2B2930), RoundedCornerShape(24.dp)).padding(20.dp)
+            .testTag("drive-video-card"),
+    ) {
+        val unplayable = failure == VideoFailure.UNPLAYABLE
+        Text(if (unplayable) DriveLogic.VIDEO_UNPLAYABLE else DriveLogic.VIDEO_FAILED, color = Color.White, fontSize = 17.sp)
+        Text(if (unplayable) DriveLogic.VIDEO_UNPLAYABLE_NOTE else DriveLogic.VIDEO_FAILED_NOTE, Modifier.padding(top = 6.dp, bottom = 16.dp),
+            color = Color(0xFFCAC4D0), fontSize = 14.sp)
+        if (!unplayable) {
+            Button(onClick = retry, Modifier.fillMaxWidth()) { Text(DriveLogic.TRY_AGAIN) }
+        }
+        Button(onClick = openWith, Modifier.fillMaxWidth().testTag("drive-video-open-with")) { Text(DriveLogic.OPEN_WITH) }
+        OutlinedButton(onClick = download, Modifier.fillMaxWidth().testTag("drive-video-download")) {
+            Text("${DriveLogic.DOWNLOAD} (${DriveLogic.formatSize(entry.sizeBytes)})", color = Color.White)
+        }
+    }
+}
+
+/** Open with…: a player app (VLC, the gallery) streams the video from the play link, so nothing is copied first. */
+private fun openVideoWith(context: Context, url: String, name: String) {
+    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), DriveActions.mime(name)).putExtra(Intent.EXTRA_TITLE, name)
+    try {
+        context.startActivity(Intent.createChooser(intent, DriveLogic.OPEN_WITH))
+    } catch (_: ActivityNotFoundException) {
+    }
+}

@@ -49,7 +49,8 @@ private sealed interface Loaded {
 }
 
 /**
- * A file (board frame 8; iPhone frame 5 for Markdown): a picture with pinch to zoom and a swipe to the folder's next picture; Markdown
+ * A file (board frame 8; iPhone frame 5 for Markdown): a picture with pinch to zoom and a swipe to the folder's next picture; a video
+ * playing on black, its details behind ⓘ (board drive-video-player 02); Markdown
  * rendered as the Wiki renders it, read-only; text as it is; any other file its icon with Download and Open with…. Under it the
  * file's kind and size, who last wrote it (the writer opens its session), its earlier versions, and Download and Share link….
  */
@@ -78,6 +79,9 @@ internal fun DriveFilePage(store: DriveStore, route: OrbitRoute, open: (OrbitRou
     var renaming by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    // A video's details, behind ⓘ (board drive-video-player 02): the player has the whole page.
+    var details by remember { mutableStateOf(false) }
+    val video = shown != null && DriveLogic.preview(shown.name, shown.sizeBytes) == DriveLogic.Preview.VIDEO
     // The chat's scope line: the file's folder and the file (board ① note: a file's page adds it).
     LaunchedEffect(shown?.id, shown?.path) {
         shown?.let { file ->
@@ -86,6 +90,7 @@ internal fun DriveFilePage(store: DriveStore, route: OrbitRoute, open: (OrbitRou
         }
     }
     PageBar.Bind(route, name, folds = store.chat.shown && store.chat.expanded, actions = {
+        if (video) IconButton(onClick = { details = true }, Modifier.testTag("drive-video-details")) { Icon(painterResource(R.drawable.ic_info), DriveLogic.DETAILS) }
         IconButton(onClick = { shown?.let { actions.handOff(it, ShareSend) } }, enabled = shown != null) { Icon(painterResource(R.drawable.ic_share), DriveLogic.SEND_A_COPY) }
         Box {
             IconButton(onClick = { menu = true }, Modifier.testTag("drive-file-more")) { Icon(painterResource(R.drawable.ic_more), "More") }
@@ -101,6 +106,16 @@ internal fun DriveFilePage(store: DriveStore, route: OrbitRoute, open: (OrbitRou
     Box(Modifier.fillMaxSize().testTag("drive-file")) {
         if (shown == null) {
             error?.let { ErrorBlock(it) { error = null; store.changed() } } ?: LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp))
+        } else if (video) {
+            // 80 under the player, so the chat's round button never covers its controls.
+            Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = 80.dp)) {
+                DriveVideo(store, shown, download = { actions.download(shown) }, modifier = Modifier.fillMaxSize())
+            }
+            if (details) VideoDetails(store, shown, earlier, openSession, { open(OrbitRoute(Destination.DRIVE_TRASH)) }, actions,
+                share = { details = false; sharing = true }) { details = false }
+            if (renaming) NameDialog(DriveLogic.RENAME, shown.name, DriveLogic.RENAME, { renaming = false }) { actions.rename(shown, it) { e -> entry = e }; renaming = false }
+            if (moving) MoveDialog(store, shown, actions) { moving = false }
+            if (sharing) ShareDialog(store, shown) { sharing = false }
         } else {
             val kind = DriveLogic.preview(shown.name, shown.sizeBytes)
             val folder = shown.path?.substringBeforeLast('/')?.let(DriveLogic::folderLabel)
@@ -148,6 +163,28 @@ internal fun DriveFilePage(store: DriveStore, route: OrbitRoute, open: (OrbitRou
         }
         // Over the chat's round button in the corner.
         DriveSnackbar(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 84.dp))
+    }
+}
+
+/** A video's details in a sheet over the player: its name and kind, who last wrote it, and Download and Share link…. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VideoDetails(
+    store: DriveStore, entry: DriveEntry, earlier: Int?, openSession: (String) -> Unit, openTrash: () -> Unit, actions: DriveActions,
+    share: () -> Unit, close: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = sheetColor(),
+        modifier = Modifier.testTag("drive-video-sheet")) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = DriveMetrics.side, vertical = 4.dp)) {
+            Text(entry.name, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(DriveLogic.infoLine(entry, entry.path?.substringBeforeLast('/')?.let(DriveLogic::folderLabel)), fontSize = DriveMetrics.line,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        WriterCard(store, entry, earlier, openSession, openTrash)
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = { actions.download(entry) }, Modifier.weight(1f)) { Text(DriveLogic.DOWNLOAD) }
+            Button(onClick = share, Modifier.weight(1f)) { Text(DriveLogic.SHARE_LINK) }
+        }
     }
 }
 
