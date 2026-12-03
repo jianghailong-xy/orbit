@@ -17,7 +17,6 @@
 # the cluster, so its own reads never enter the record.
 #
 #   kubectl apply -f deploy/registry/prune.yaml
-#   kubectl -n orbit-registry patch cronjob registry-prune -p '{"spec":{"suspend":false}}'   # start the hourly runs
 #
 # One run that deletes nothing, for a look at what it would do:
 #
@@ -192,8 +191,8 @@ metadata:
   namespace: orbit-registry
 spec:
   schedule: "7 * * * *"
-  # Created suspended; unsuspended when the registry took over from 10.66.0.1 (see the header).
-  suspend: true
+  # Running since the registry took over from 10.66.0.1 (2026-12-03); it was created suspended until then.
+  suspend: false
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
