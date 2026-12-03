@@ -506,8 +506,17 @@ interface PlayedRunner {
   stop: () => Promise<void>;
 }
 
-/** The space's runner, as its heartbeat would be: it claims what is queued for it and answers from the fixture. */
-function playRunner(h: Harness, o: Owner, over: { sha?: string; index?: string } = {}): PlayedRunner {
+/**
+ * The space's runner, as its heartbeat would be: it claims what is queued for it and answers from the fixture. `moved`
+ * names the reads it fails folder_moved, as a runner does for a folder no longer at the tree a read is asked at; `next`
+ * is each snapshot's tree hash, when the folder moves from one snapshot to the next.
+ */
+function playRunner(h: Harness, o: Owner, over: {
+  sha?: string;
+  index?: string;
+  next?: () => string;
+  moved?: (input: { sha: string; items: Array<{ path: string }> }) => boolean;
+} = {}): PlayedRunner {
   const ops = new WikiRepoOps(h.prisma as unknown as PrismaService);
   const seen: PlayedRunner['ops'] = [];
   let stopped = false;
@@ -516,9 +525,21 @@ function playRunner(h: Harness, o: Owner, over: { sha?: string; index?: string }
       const claimed = await ops.dispatch({ runnerId: o.runnerId, leaseOwner: randomUUID(), draining: false, capabilities: [WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY] });
       for (const op of claimed) {
         seen.push({ kind: op.kind, input: op.input });
+        const read = op.input as { sha: string; items: Array<{ path: string; maxChars?: number }> };
+        if (op.kind === 'read' && over.moved?.(read)) {
+          await ops.applyWikiRepoOpResult({
+            id: op.id, runnerId: o.runnerId,
+            body: {
+              claimGeneration: op.claimGeneration, leaseOwner: op.leaseOwner, state: 'failed', reason: 'folder_moved',
+              error: `the folder /work/app is at tree ${'f'.repeat(12)} now, not ${read.sha.slice(0, 12)} the read was asked at: it changed since its snapshot`,
+            },
+          });
+          continue;
+        }
+        const sha = op.kind === 'snapshot' && over.next ? over.next() : over.sha ?? SHA;
         const result = op.kind === 'snapshot'
-          ? { sha: over.sha ?? SHA, index: over.index ?? JSON.stringify(FIXTURE.index) }
-          : readAnswer(op.input as { sha: string; items: Array<{ path: string; maxChars?: number }> });
+          ? { sha, index: over.index ?? JSON.stringify({ ...FIXTURE.index, sha }) }
+          : readAnswer(read);
         await ops.applyWikiRepoOpResult({
           id: op.id, runnerId: o.runnerId,
           body: { claimGeneration: op.claimGeneration, leaseOwner: op.leaseOwner, state: 'succeeded', result },
@@ -805,6 +826,64 @@ test('a job with no draft to show has failed, and says why in a sentence: nothin
   const job = await wikiJobOf(h, planJobId);
   assert.equal(job.state, 'failed');
   assert.equal(job.failure_kind, 'content');
+});
+
+// A folder that moved under the draft (2026-12-02: a plan draft ended after 10 attempts, every one a read at the same
+// tree hash the folder had left): a read the runner fails folder_moved is never asked again at that tree. The draft
+// starts over once at a new snapshot; a folder that moves under it again ends it, saying why.
+const SYMBOL_FILES = ['src/app/store.go', 'src/web/client.ts'];
+const readsSymbols = (input: { items: Array<{ path: string }> }): boolean => input.items.some((item) => SYMBOL_FILES.includes(item.path));
+
+test('a folder that moved under the draft starts it over once, at a new snapshot, and nothing is read again at the old tree', { skip, timeout: 150_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const o = await owner(h);
+  await clearJobs(h, o.spaceId);
+  await baseVersion(h, o, { min: 3, max: 3 });
+  h.model.script.outline = (title) => (title === 'Storage' ? OUTLINE_STORAGE_WRONG : undefined);
+  h.model.script.redo = () => `Title: Storage\n${OUTLINE_STORAGE}`;
+  const planJobId = await redraft(h, o);
+  const moved = 'b'.repeat(40);
+  let snapshots = 0;
+  const runner = playRunner(h, o, {
+    next: () => (snapshots++ === 0 ? SHA : moved),
+    moved: (input) => input.sha === SHA && readsSymbols(input),
+  });
+  const end = await drive(h, worker(h), planJobId, 90);
+  assert.equal(end.outcome, 'succeeded', end.error);
+  assert.equal(end.materials.sha, moved, 'the draft was made at the new snapshot');
+  assert.equal(end.materials.restarts, 1);
+  assert.equal(end.materials.moved, undefined);
+  const job = await wikiJobOf(h, planJobId);
+  assert.equal(job.attempts, 1, 'one attempt went back to the queue: the one at the tree the folder left');
+  const atOld = runner.ops.filter((op) => op.kind === 'read' && op.input.sha === SHA && readsSymbols(op.input as { items: Array<{ path: string }> }));
+  assert.equal(atOld.length, 1, 'the read the folder moved under was asked once');
+  assert.equal(runner.ops.filter((op) => op.kind === 'snapshot').length, 2);
+});
+
+test('a folder that moves under the draft again ends it, saying so, rather than being tried again', { skip, timeout: 150_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const o = await owner(h);
+  await clearJobs(h, o.spaceId);
+  await baseVersion(h, o, { min: 3, max: 3 });
+  h.model.script.outline = (title) => (title === 'Storage' ? OUTLINE_STORAGE_WRONG : undefined);
+  h.model.script.redo = () => `Title: Storage\n${OUTLINE_STORAGE}`;
+  const planJobId = await redraft(h, o);
+  let snapshots = 0;
+  const runner = playRunner(h, o, {
+    next: () => `${snapshots++}`.padStart(40, 'c'),
+    moved: (input) => readsSymbols(input),
+  });
+  const end = await drive(h, worker(h), planJobId, 90);
+  assert.equal(end.outcome, 'failed');
+  assert.equal(end.error, WIKI_PLAN_NO_DRAFT.folderMoved);
+  const job = await wikiJobOf(h, planJobId);
+  assert.equal(job.state, 'failed');
+  assert.equal(job.failure_kind, 'content', 'not tried again');
+  assert.equal(job.attempts, 1, 'only the first move sent it back to the queue');
+  assert.equal(runner.ops.filter((op) => op.kind === 'read' && readsSymbols(op.input as { items: Array<{ path: string }> })).length, 2,
+    'one read the folder moved under at each snapshot');
 });
 
 // ── 4. references, and a round with the gate's errors ────────────────────────────────────────────────

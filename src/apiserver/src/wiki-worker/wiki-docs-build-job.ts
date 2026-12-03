@@ -31,6 +31,7 @@ import {
   readWikiRepoSnapshot,
   waitForWikiRepoOp,
   wikiRepoStepsCanRun,
+  WikiRepoFolderMoved,
   WikiRepoOpRefused,
   WikiRepoOpWaitCancelled,
   WikiRepoOpWaitTimedOut,
@@ -523,6 +524,10 @@ export async function readFiles(
     } catch (error) {
       // Not asked again and not reworded: the executor hands the job back, nothing counted (design §5.4).
       if (isWikiJobCancellation(error, context.signal)) throw error;
+      if (error instanceof WikiRepoFolderMoved) {
+        // Asking again at this sha answers the same: the job's next attempt starts from a new snapshot (snapshotRepo).
+        throw new WikiJobInfraError(`REPO_OP_FAILED: reading ${what} found the folder changed since its snapshot, so the build starts again at a new one: ${error.message}`);
+      }
       last = (error as Error)?.message ?? String(error);
     }
   }
