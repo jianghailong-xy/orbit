@@ -86,7 +86,9 @@ final class RunnerUpdateLaterTests: XCTestCase {
         XCTAssertEqual(updating.components(separatedBy: "RunnerUpdateLaterControl(runnerID:").count - 1, 2,
                        "the queued page and the popover each draw Later")
         let console = try read("Console/ConsoleView.swift")
-        XCTAssertTrue(console.contains("runnerID: console.runnerID)"))
+        XCTAssertTrue(console.contains(
+            "RunnerUpdatingFoot(bubbleID: id, session: session, machine: console.runnerName, runnerID: console.runnerID,"),
+            "the queued message's foot carries the runner it postpones")
         XCTAssertTrue(console.contains("RunnerUpdatingQueuedView(session: session, machine: console.runnerName, runnerID: console.runnerID,"))
 
         let page = try read("SkillsRunnersView.swift")

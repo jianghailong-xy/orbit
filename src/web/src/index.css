@@ -6782,6 +6782,9 @@ button.toast--pill:focus-visible {
 .session-preview.tone-warning {
   color: var(--warning-solid);
 }
+.session-preview.tone-failed {
+  color: var(--error);
+}
 .session-preview.tone-paused {
   color: var(--text-3);
 }

@@ -591,6 +591,38 @@ describe('project entry status and second line', { timeout: 60_000 }, () => {
     expect(preview()?.classList.contains('tone-running')).toBe(true);
   });
 
+  it('marks a coordinator that is down, retrying, or ended and paused, and no healthy one', async () => {
+    const released = { phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', endReason: null, retryAt: null };
+    const icons = () => [...projectRow().querySelectorAll('.session-title-row .session-row-icon')];
+    const cases = [
+      { coordinator: released, text: 'Coordinator failed', tone: 'tone-failed', icon: 'FAILED', label: 'Failed' },
+      { coordinator: { ...released, retryAt: '2026-10-04T09:30:00Z' }, text: 'Coordinator retrying', tone: null, icon: 'RETRYING', label: 'Retrying' },
+      { coordinator: { ...released, lastTurnOutcome: 'SUCCEEDED', endReason: 'completed' }, text: 'Coordinator ended', tone: 'tone-warning', icon: null, label: null,
+        pause: { startedAt: '2026-10-01T09:00:00Z', pausedAt: '2026-10-04T08:00:00Z', pausedReason: 'COORDINATOR_ENDED' } },
+    ];
+    for (const each of cases) {
+      rows = [LOOSE, { ...COORDINATOR, ...each.coordinator }, TASK];
+      projects = [project(each.pause)];
+      await mount();
+      expect(preview()?.textContent).toBe(each.text);
+      expect(preview()?.className).toBe(each.tone ? `session-preview ${each.tone}` : 'session-preview');
+      expect(preview()?.querySelector('.session-project-pause-glyph') !== null).toBe(each.pause !== undefined);
+      expect(icons().map((icon) => [icon.getAttribute('data-icon'), icon.getAttribute('aria-label')]))
+        .toEqual(each.icon ? [[each.icon, each.label]] : []);
+      // Before the time, as on an ordinary session row.
+      if (each.icon) expect(icons()[0].nextElementSibling?.className).toBe('session-time');
+      await act(async () => root!.unmount());
+      root = null;
+      client!.clear();
+      container!.remove();
+    }
+    rows = [LOOSE, COORDINATOR, TASK];
+    projects = [project()];
+    await mount();
+    expect(icons()).toEqual([]);
+    expect(preview()?.textContent).not.toContain('Coordinator');
+  });
+
   it('uses the coordinator’s ordinary running line and the session’s blue spinner', async () => {
     rows = [LOOSE, { ...COORDINATOR, status: 'RUNNING', runState: 'RUNNING', lastToolUse: 'Bash' }, TASK];
     await mount();
