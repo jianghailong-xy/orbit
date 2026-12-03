@@ -54,10 +54,11 @@ Docker, run another OS, or be one the owner does not want an agent to install th
   Nothing in that profile changes; this design adds Pods beside it.
 - **Production, on .3** ([deployment record](managed-runner-k3s-xfs-deployment.md)):
   - single-node k3s v1.37;
-  - Ceph Tentacle with one monitor, one manager and two HDD OSDs, pool `kubernetes` at size 2 / min_size 1. They run
-    on **10.66.0.2** (LAN 192.168.1.12), not on .3: a probe on 2026-12-01 found no Ceph port open on .3, although the
-    deployment record says Ceph shares the runner node;
-  - no NetworkPolicy in any namespace, although kube-router's policy chains are loaded. From a runner Pod the probe
+  - Ceph Tentacle with two HDD OSDs, pool `kubernetes` at size 2. The OSDs run on **10.66.0.2** (LAN 192.168.1.12),
+    not on .3. Since 2026-12-02 there are three monitors: on 192.168.1.12, on .3 itself (192.168.1.11:3300 and :6789)
+    and on 10.66.0.4, the apiserver's host. .3's Pods reach the first over the LAN and the last over WireGuard;
+  - no NetworkPolicy for the runners, although kube-router's policy chains are loaded (the sandboxes' own,
+    `sandbox-egress`, is the only one). From a runner Pod the probe
     reached the Ceph monitor, the Kubernetes API, the kubelet, the registry at 10.66.0.1:5000, SSH on other hosts and
     the LAN router. Runner egress is outside this design (Q9), but it is why §4.4 must hold from a sandbox's first
     second;
@@ -205,7 +206,7 @@ deletes the Pod; the PVC, and with it every file the agent installed or wrote an
 - **The manager reads nothing from the PVC.** What it needs from the image (environment, working directory) comes from
   the registry and is kept on the row (§4.5). A sandbox can rewrite anything on its own volume, and no decision
   outside the sandbox ever depends on it.
-- **Durability is the runners' durability.** Ceph keeps two copies on two disks of one host (10.66.0.2). A disk can
+- **Durability is the runners' durability.** Ceph keeps two copies on two disks of one host (192.168.1.12). A disk can
   fail without loss; that host cannot. A sandbox's storage is no safer than a runner's, and nothing backs it up.
 - **On a stop,** the Pod is deleted and the PVC kept. Before a wake creates the next Pod, the manager waits until the
   volume's previous VolumeAttachment is gone, as it does for a runner's volume.
@@ -260,8 +261,9 @@ with `IMAGE_TOO_LARGE`.
    `tmpfs` on `/run`; and the container's `/etc/resolv.conf` and `/etc/hosts`, bound over the image's.
 2. **It proves its egress before it accepts any command.** A connection to every target in `sandboxProbeTargets`
    must be refused. These are `host:port` pairs known to listen, such as the kubelet (10250) and the Kubernetes API
-   (6443) on the node's private and public addresses, the Ceph monitor (10.66.0.2:3300 and :6789) and the registry
-   (10.66.0.1:5000). A refusal at an address where nothing listens would prove
+   (6443) on the node's private and public addresses, the Ceph monitors (on .3, 192.168.1.11:3300 and :6789,
+   and on 192.168.1.12; their WireGuard address 10.66.0.2 is refused even unconfined, so it proves nothing) and the
+   registry (10.66.0.1:5000). A refusal at an address where nothing listens would prove
    nothing, since an unconfined Pod fails there too. Until they are, `ctl run` answers "the
    sandbox's network is not yet confined". If they are not refused within 60 s, the supervisor exits, and the sandbox
    fails with `NETWORK_UNCONFINED`. This closes the seconds before the policy controller programs a new Pod's rules. The spike measured that window: a
@@ -731,10 +733,10 @@ constraint. Purged rows are kept 30 days, then deleted.
     mount inside the sandbox and drops it from every command it runs. It is still more power next to a gVisor flaw
     than a container without it, which is the cost S16 accepted for keeping the whole filesystem.
   - **The chroot** is a convenience, not a boundary (§4.3).
-- **Ceph is one network hop away.** The Ceph daemons that hold every account's data run on 10.66.0.2, which .3's Pods
-  reach over the private network today (§1). A sandbox shares .3's kernel with the runners, through gVisor. That makes
+- **Ceph is one network hop away, or none.** The OSDs that hold every account's data run on 192.168.1.12, and a
+  monitor runs on .3 itself; .3's Pods reach both over the private network (§1). A sandbox shares .3's kernel with the runners, through gVisor. That makes
   gVisor and the NetworkPolicy (§4.4) the two locks between a hostile image and that data. The NetworkPolicy refuses
-  every private address, so 10.66.0.2 and 192.168.1.12 among them, and the node by every address. It is proven by the
+  every private address, so 192.168.1.11, 192.168.1.12 and 10.66.0.4 among them, and the node by every address. It is proven by the
   canary and by each Pod's own probe before a command runs. Neither lock may be turned off for a sandbox.
 - **Who may use sandboxes (S18).** Every enabled account, open sign-up included, on any machine it registers (S15).
   The per-account caps and the namespace's ResourceQuota (§5) bound what one account can take.
@@ -758,8 +760,9 @@ constraint. Purged rows are kept 30 days, then deleted.
 ## 12. Phases and acceptance
 
 **Spike, in the k3s lab with Ceph-CSI, before v1 is built.**
-- Install `runsc` and its containerd shim under k3s, with a `gvisor` RuntimeClass. T19 installs gVisor on .3 from the
-  release tarball, including its `gvisor-bin/` sidecars, with the k3s containerd template the spike's report gives.
+- Install `runsc` and its containerd shim under k3s, with a `gvisor` RuntimeClass. On .3, T1b installed gVisor
+  (release-20261123.2) from the release tarball, including its `gvisor-bin/` sidecars, with the k3s containerd
+  template the spike's report gives; T19 adopted it as it was.
 - **Network.** Prove §4.4's policy is enforced under k3s's kube-router for a gVisor Pod. These must be refused: the
   node by its private and its public address, a Ceph monitor's address, the Kubernetes API, the kubelet, a runner Pod,
   a private address, and the cluster DNS service. DNS through the public resolvers and a public address must work.
@@ -834,28 +837,28 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
 
 ## 13. Open questions
 
-- **Q2.** Whether .3 can run the gVisor containerd shim under its k3s (T19 installs it from the release tarball with
-  its `gvisor-bin/` sidecars and the spike's containerd template), and whether k3s's network policy controller is
-  on there. These are for the operator to settle before v1 goes to .3.
 - **Q3.** Whether the operator wants a narrower egress allowance for sandboxes (for example, package mirrors only).
   S6 says all public addresses until asked otherwise.
-- **Q5.** Whether production's public path (which registered machines use) has a CDN or proxy that limits
-  WebSocket upgrades, duration or idle time.
-- **Q8.** The sandboxes' totals on .3, which the operator sets in the namespace's ResourceQuota `sandbox-budget` and
-  Orbit neither copies nor reads (§5): how much of the 10 TiB usable goes to sandboxes, and the CPU, memory, Pods and
-  PVCs all sandboxes may hold. The node has 8 CPU and 62 GiB and runs up to 32 runners. Memory is 24 GiB (owner,
-  2026-12-02). A starting point for the rest, for the owner and operator to correct: 1 TiB of Ceph, 4 CPU of
-  requests, 8 Pods and 8 PVCs. The canary (§3) counts in the quota.
-- **Q10.** Whether the default per-sandbox memory (4 GiB) fits the repo's suites, given that gVisor charges file
-  cache to the Pod. T1b answers it.
 - **Q9.** Runner Pods on .3 have no NetworkPolicy in this repository (§1). That is outside this design. If the spike
   finds that their egress is not limited some other way, it is reported as its own task.
 
 Closed questions:
 - Q1, Q4 and Q6 of earlier drafts were closed by S14: storage is the PVC, Kubernetes is the backend, and the Docker
   channel topology no longer applies.
-- Q7 was answered by the spike: a WebSocket `pods/exec` needs both get and create on `pods/exec` (k3s v1.36.5; T19
-  rechecks on v1.37). §4.1's Role lists both.
+- Q7 was answered by the spike: a WebSocket `pods/exec` needs both get and create on `pods/exec` (k3s v1.36.5). T19
+  found the same on .3's v1.37.2: 403 with `get` alone, 403 with `create` alone, 101 with both. §4.1's Role lists
+  both.
+- Q2: .3 runs gVisor's shim under its k3s (installed by T1b, adopted by T19), and k3s's network policy controller is
+  on there ([deployment record](managed-runner-k3s-xfs-deployment.md#sandboxes)).
+- Q5: production's public path is Cloudflare's proxy on a non-Enterprise plan, with no WebSocket limit of its own; an
+  idle connection is closed after a while, so the exec relay pings (deployment record, Q5).
+- Q8: on .3 the ResourceQuota `sandbox-budget` holds 4 CPU of requests, 24 GiB of memory, 8 GiB of ephemeral
+  storage, 1 TiB of volumes, 8 Pods and 100 PVCs, and the runners' budget shrank by the same share (deployment
+  record, Q8). The canary (§3) counts in the quota.
+- Q10: on .3 (T19), a default 4 GiB sandbox ran `npm ci` at about 3.1 GiB, and web vitest and runner-go's
+  `go test ./...` to their ends at the 4 GiB limit, where the kernel reclaims gVisor's file-backed memory: no OOM
+  kill. The default holds, and 8 GiB gives those suites room. The apiserver pg specs need 8 GiB and the specs-only
+  compile (the `sandbox_create` guidance).
 - The `subPath` questions of the Kubernetes draft were closed by S16.
 
 ## 14. Build plan (v1)
