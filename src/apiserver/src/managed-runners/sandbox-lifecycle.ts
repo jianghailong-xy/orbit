@@ -326,6 +326,24 @@ export class SandboxLifecycle {
   }
 
   /**
+   * The account is being deleted (§6): every sandbox of this deployment it has is deleted, ACCOUNT_DELETED, and one
+   * already purged keeps its reason; whatever Pod or volume any of them still names goes. A step is taken after each
+   * delete, which clears the name of a Pod that has gone. What is still there is the caller's to see
+   * (sandbox-account-deletion.ts).
+   */
+  async deleteAccount(accountId: string): Promise<void> {
+    const rows = await this.prisma.managedSandbox.findMany({
+      where: { accountId, deploymentId: this.deploymentId, OR: [{ state: { not: 'PURGED' } }, { reservedDiskGiB: { gt: 0 } }, { podName: { not: null } }] },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    for (const { id } of rows) {
+      await this.delete(accountId, id, 'ACCOUNT_DELETED');
+      await this.advance(id);
+    }
+  }
+
+  /**
    * Every kept sandbox of this deployment 30 days after its last stop (S13): its volume deleted as it lies, with no
    * Pod started. `now` is the clock the purge dates are read against. The ids purged.
    */
