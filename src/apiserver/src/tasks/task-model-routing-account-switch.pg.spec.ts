@@ -58,7 +58,7 @@ const skip = !URL;
 const RUN = randomUUID().slice(0, 8);
 const OPUS = 'claude-opus-5-5';
 const SONNET = 'claude-sonnet-5-5';
-const CODEX = 'gpt-5.5-codex';
+const CODEX = 'gpt-5.6-sol';
 /** The Agent's own effort, which no tier below XL picks: what a run that is not routed gets. */
 const AGENT_EFFORT = 'max';
 const HINT_REASON = 'one service plus its spec';
@@ -73,7 +73,7 @@ const WEEK_MINS = 7 * 24 * 60;
  */
 const MOVED_OFF_SPENT_CLAUDE = [
   `Picked ${CODEX} · medium on codex (Cost): a subscription with 90% of its quota left until ${RESETS.slice(0, 16)}Z, used before any metered key`,
-  "1 candidate in tier M, 3 more in other tiers or untiered; ties go by the owner's provider order",
+  "1 candidate in tier M, 1 more in other tiers or untiered; ties go by the owner's provider order",
   '6 candidates removed, each with its reason',
 ];
 /** What each tier routes a claude run to (the router's tier table on this runner's catalogue). */
@@ -188,7 +188,7 @@ async function fixture(
           { value: SONNET, label: 'Sonnet 5.5', priority: 2, permissionModes: ['default', 'auto'] },
         ],
         codex: [
-          { value: CODEX, label: 'GPT-5.5 Codex', priority: 0, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
+          { value: CODEX, label: 'GPT-5.6 Sol', priority: 0, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
         ],
       },
       runtimeDefaultModels: { claude: OPUS, codex: CODEX },

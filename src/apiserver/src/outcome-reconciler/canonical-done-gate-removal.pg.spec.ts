@@ -351,14 +351,13 @@ suite('(o)-(r) the machinery beside this removal is intact and still writable', 
       JOIN pg_proc p ON p.oid = t.tgfoid
      WHERE NOT t.tgisinternal AND p.proname = 'outcome_append_only_guard'
      ORDER BY 1`);
-  // Four after 0226 took the failure family's six and 0227 took the two on `task_executable_*`:
-  // what is left is the `executable_runtime_*` / dead-man liveness wall. The point of the
+  // Three after 0226 took the failure family's six, 0227 took the two on `task_executable_*` and
+  // 2167 took executable_runtime_heartbeat's with its table: what is left is the `executable_runtime_*` / dead-man liveness wall. The point of the
   // assertion is unchanged — 0222 kept 0194's shared guard because subsystems it may not touch
   // fire it — so it is named exactly rather than counted loosely.
   assert.deepEqual(guarded.rows.map((row) => row.name), [
     'executable_dead_man_event.executable_dead_man_event_append_only',
     'executable_runtime_expectation.executable_runtime_expectation_append_only',
     'executable_runtime_expectation_event.executable_runtime_expectation_event_append_only',
-    'executable_runtime_heartbeat.executable_runtime_heartbeat_append_only',
   ], 'the shared append-only guard is what executable_runtime_* relies on');
 });

@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+
+import { RunStatus } from '@orbit/shared';
+import { RunnerStatus, type ManagedSandbox, type ManagedSandboxState, type PrismaClient } from '@prisma/client';
+
+import type { Pod, SandboxKubeClient } from '../managed-runners/kube-client';
+import type { ManagedRunnerProfile } from '../managed-runners/managed-runner-profile';
+import type { PodAdmissionRequest } from '../managed-runners/managed-runner-admission';
+import { reviewSandboxPodAdmission } from '../managed-runners/managed-runner-admission.controller';
+import { sandboxPodOfName, sandboxRunPodName, sandboxUnpackPodName } from '../managed-runners/managed-sandbox-pods';
+import { SandboxLifecycle } from '../managed-runners/sandbox-lifecycle';
+import { SandboxReadiness } from '../managed-runners/sandbox-readiness';
+import type { ResolvedSandboxImage, SandboxImageResolver } from '../managed-runners/sandbox-registry';
+import { SandboxSweep, type SandboxNotifier } from '../managed-runners/sandbox-sweep';
+import type { PrismaService } from '../prisma/prisma.service';
+import { decideSessionSource } from '../projects/session-source';
+import { turnStateOfWord } from '../sessions/session-turn-state';
+import { FakeKubeCluster } from './fake-kube-client';
+import { testManagedRunnerProfile } from './managed-runner-profile.fixture';
+
+/**
+ * One deployment's sandboxes for a pg spec: its profile and namespace (a fake API server sending every Pod through
+ * the real sandbox admission, rows read from the spec's database), its lifecycle, readiness and sweep, a clock the
+ * spec moves, the supervisor's `ctl status` per run Pod, the canary's outcome, and what the sweep logged and told.
+ */
+
+export const POSTGRES: ResolvedSandboxImage = {
+  digest: `sha256:${'d'.repeat(64)}`,
+  env: ['PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'],
+  workingDir: null,
+  sizeBytes: 158_000_000,
+};
+
+/** What k3s v1.36.5 writes into a Pod before admission sees it (managed-sandbox-admission.fixture.json, DEFAULTED_SPEC). */
+export function asTheApiServerSendsIt(request: PodAdmissionRequest): PodAdmissionRequest {
+  const pod = structuredClone(request.object) as Pod & { spec: Record<string, unknown> };
+  const defaults: Record<string, unknown> = {
+    schedulerName: 'default-scheduler',
+    securityContext: {},
+    serviceAccountName: 'default',
+    serviceAccount: 'default',
+    priority: 0,
+    preemptionPolicy: 'PreemptLowerPriority',
+    terminationGracePeriodSeconds: 30,
+    tolerations: [
+      { key: 'node.kubernetes.io/not-ready', operator: 'Exists', effect: 'NoExecute', tolerationSeconds: 300 },
+      { key: 'node.kubernetes.io/unreachable', operator: 'Exists', effect: 'NoExecute', tolerationSeconds: 300 },
+    ],
+  };
+  for (const [key, value] of Object.entries(defaults)) if (!(key in pod.spec)) pod.spec[key] = value;
+  for (const list of ['initContainers', 'containers']) {
+    for (const c of (pod.spec[list] as Array<Record<string, unknown>> | undefined) ?? []) {
+      c.terminationMessagePath ??= '/dev/termination-log';
+      c.terminationMessagePolicy ??= 'File';
+    }
+  }
+  return { ...request, object: pod };
+}
+
+/** The supervisor's `ctl status` (T4, T5), as a run Pod's would answer. */
+export interface FakeSupervisorStatus {
+  state: string;
+  breaches: Array<{ target: string; at: string }>;
+  commandsRunning: number;
+  commands: Array<{ id: string; state: string; attached: number }>;
+  /** The volume's used and total bytes, as `ctl status` reports them. */
+  disk?: { usedBytes: number; totalBytes: number };
+  /** Set: `ctl status` exits with it and says nothing, as a supervisor that cannot answer. */
+  exitCode?: number;
+}
+
+export interface SandboxWorldOptions {
+  /** The switch. Default on. */
+  enabled?: boolean;
+  /** Another apiserver of an existing world's deployment: same profile, cluster and clock. */
+  sameDeploymentAs?: SharedDeployment;
+}
+
+/** What two apiservers of one deployment share in a spec: the profile, the cluster, the clock, the Pods' answers. */
+export interface SharedDeployment {
+  profile: ManagedRunnerProfile;
+  cluster: FakeKubeCluster;
+  clock: { now: Date };
+  supervisors: Map<string, Partial<FakeSupervisorStatus>>;
+  /** How the next canary Pod ends: Succeeded ('pass'), or Failed with that termination message; every canary Pod made. */
+  canary: { outcome: string; pods: string[] };
+}
+
+export type SandboxWorld = Awaited<ReturnType<typeof sandboxWorld>>;
+
+/**
+ * A session of the account, parked (no turn, no job), on `runnerId`, or on a runner of its own made for it (a
+ * registered machine's).
+ */
+export async function parkedSandboxSession(db: PrismaClient, ownerId: string, runnerId?: string): Promise<string> {
+  const onRunner = runnerId ?? randomUUID();
+  if (!runnerId) {
+    await db.runner.create({
+      data: { id: onRunner, name: 'sandbox test machine', ownerId, tokenHash: createHash('sha256').update(`r-${onRunner}`).digest('hex'), status: RunnerStatus.ONLINE, maxConcurrent: 4 },
+    });
+  }
+  const workspaceId = randomUUID();
+  await db.workspace.create({ data: { id: workspaceId, ownerId, runnerId: onRunner, name: `ws-${workspaceId.slice(0, 8)}`, enabled: true, workDir: '/tmp/sandbox-test' } });
+  const decision = await decideSessionSource(db as unknown as PrismaService, null);
+  return (await db.session.create({
+    data: {
+      title: 'a session', prompt: 'test in a sandbox', turnState: turnStateOfWord(RunStatus.AWAITING_INPUT), ownerId, creatorId: ownerId, workspaceId,
+      assignedRunnerId: onRunner, provider: 'claude', providerBuiltin: true, ...decision.columns,
+    },
+    select: { id: true },
+  })).id;
+}
+
+export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOptions = {}) {
+  const shared: SharedDeployment | undefined = options.sameDeploymentAs;
+  const profile: ManagedRunnerProfile = shared?.profile ?? testManagedRunnerProfile({ clusterKey: `sandbox-sweep-${randomUUID()}`, sandbox: true });
+  if (!shared) profile.environmentId = `sbx-${randomUUID().slice(0, 8)}`;
+  const sandbox = profile.sandbox!;
+  const enabled = options.enabled ?? true;
+  const cluster = shared?.cluster ?? new FakeKubeCluster(sandbox.context.namespace);
+  if (!shared) {
+    cluster.admission = async (request) => {
+      const decision = await reviewSandboxPodAdmission(db as unknown as PrismaService, profile, { enabled: true }, asTheApiServerSendsIt(request));
+      return decision.allowed ? { allowed: true } : { allowed: false, message: `${decision.code}: ${decision.message}` };
+    };
+  }
+  const clock = shared?.clock ?? { now: new Date('2026-12-02T10:00:00.000Z') };
+  const supervisors: Map<string, Partial<FakeSupervisorStatus>> = shared?.supervisors ?? new Map();
+  if (!shared) {
+    cluster.onExec = (exec) => {
+      assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'status'], "the manager runs only the supervisor's status");
+      const { exitCode, ...status }: FakeSupervisorStatus = { state: 'confined', breaches: [], commandsRunning: 0, commands: [], ...supervisors.get(exec.pod) };
+      if (exitCode !== undefined) return exec.exit(exitCode);
+      exec.stdout(JSON.stringify({ ...status, probeTargets: sandbox.sandboxProbeTargets }));
+      exec.exit(0);
+    };
+  }
+  /** How the next canary Pod ends: Succeeded, or Failed with this termination message. */
+  const canary: SharedDeployment['canary'] = shared?.canary ?? { outcome: 'pass', pods: [] };
+  const base = cluster.sandboxClient({ username: sandbox.context.username });
+  const kube: SandboxKubeClient = {
+    ...base,
+    pods: {
+      ...base.pods,
+      create: async (pod, createOptions) => {
+        const made = await base.pods.create(pod, createOptions);
+        if (sandboxPodOfName(pod.metadata.name)?.kind === 'canary') {
+          canary.pods.push(pod.metadata.name);
+          const failed = canary.outcome !== 'pass';
+          cluster.mutate<Pod>('pods', pod.metadata.name, (p) => {
+            p.status = {
+              phase: failed ? 'Failed' : 'Succeeded',
+              containerStatuses: [{ name: 'canary', state: { terminated: { exitCode: failed ? 3 : 0, reason: failed ? 'Error' : 'Completed', ...(failed ? { message: canary.outcome } : {}) } } }],
+            } as Pod['status'];
+          });
+        }
+        return made;
+      },
+    },
+  };
+  const logs: Array<{ level: 'log' | 'warn' | 'error'; message: string }> = [];
+  const log = {
+    log: (message: string) => void logs.push({ level: 'log', message }),
+    warn: (message: string) => void logs.push({ level: 'warn', message }),
+    error: (message: string) => void logs.push({ level: 'error', message }),
+  };
+  const told: Array<{ accountId: string; sessionId: string; key: string; text: string }> = [];
+  const notifier: SandboxNotifier = { tell: async (accountId, sessionId, key, text) => void told.push({ accountId, sessionId, key, text }) };
+  const now = () => clock.now;
+  const readiness = enabled ? new SandboxReadiness(db, kube, sandbox, profile.environmentId, { now, log, sleep: async () => undefined }) : null;
+  const images: SandboxImageResolver = { resolve: async () => POSTGRES };
+  const lifecycle = new SandboxLifecycle(db, kube, profile, images, { now, log, enabled, ...(readiness ? { readiness } : {}) });
+  const sweep = new SandboxSweep(db, kube, lifecycle, readiness, { now, log, notifier });
+
+  const account = async () => (await db.user.create({ data: { email: `sandbox-sweep-${randomUUID()}@example.invalid`, name: 'sandbox-sweep' } })).id;
+  const session = (ownerId: string, runnerId?: string) => parkedSandboxSession(db, ownerId, runnerId);
+  const row = (id: string) => db.managedSandbox.findUniqueOrThrow({ where: { id } });
+  const drive = async (id: string, state: ManagedSandboxState, steps = 10): Promise<ManagedSandbox> => {
+    for (let i = 0; i < steps; i += 1) {
+      const now = await row(id);
+      if (now.state === state) return now;
+      await lifecycle.advance(id);
+    }
+    const last = await row(id);
+    assert.equal(last.state, state, `sandbox ${id} did not reach ${state}: ${last.state} ${last.failure ?? ''}`);
+    return last;
+  };
+  /** A sandbox made and RUNNING, for `sessionId` (null: the owner's own, S17). */
+  const running = async (accountId: string, sessionId: string | null, over: Partial<Parameters<SandboxLifecycle['create']>[0]> = {}): Promise<ManagedSandbox> => {
+    const made = await lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1, ...over });
+    await drive(made.id, 'UNPACKING');
+    await lifecycle.advance(made.id);
+    cluster.stopPod(sandboxUnpackPodName(made.id), 0);
+    return drive(made.id, 'RUNNING');
+  };
+  const later = (ms: number) => {
+    clock.now = new Date(clock.now.getTime() + ms);
+  };
+  const runPodOf = (id: string) => cluster.object<Pod>('pods', sandboxRunPodName(id));
+  /** Run the sweep and wait for a canary it started. */
+  const sweepNow = async () => {
+    const report = await sweep.sweep();
+    await readiness?.canaryRun();
+    return report;
+  };
+  return {
+    db, profile, sandbox, cluster, kube, clock, supervisors, canary, logs, told, readiness, lifecycle, sweep,
+    account, session, row, drive, running, later, runPodOf, sweepNow,
+  };
+}

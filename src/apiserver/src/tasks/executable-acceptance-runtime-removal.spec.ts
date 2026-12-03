@@ -201,6 +201,16 @@ const KEPT_0200_OBJECTS = [
   'executable_runtime_overlay_read_surface',
 ];
 
+/**
+ * Kept objects a later, separate removal dropped, and the one migration allowed to. 2167 took the heartbeat ledger and
+ * what read it once nothing had written a heartbeat for three months.
+ */
+const LATER_REMOVALS: Readonly<Record<string, string>> = {
+  executable_runtime_heartbeat: '2167_drop_executable_runtime_heartbeat',
+  executable_runtime_liveness: '2167_drop_executable_runtime_heartbeat',
+  executable_runtime_overlay_read_surface: '2167_drop_executable_runtime_heartbeat',
+};
+
 function migrations(): Array<{ dir: string; sql: string }> {
   return readdirSync(MIGRATIONS)
     .filter((dir) => /^\d{4}_/.test(dir))
@@ -686,7 +696,7 @@ test('the removal states, in its own text, what it keeps of 0200 and why', () =>
       `${kept} is kept silently — the removal must name it and say who owns it`);
     // Read from the removal forward: a migration that re-creates an object it dropped in the same
     // file (0200 does exactly that with the dispatch trigger) is not evidence of anything here.
-    const later = migrations().filter(({ dir }) => dir >= REMOVAL_DIR);
+    const later = migrations().filter(({ dir }) => dir >= REMOVAL_DIR && dir !== LATER_REMOVALS[kept]);
     for (const { dir, sql } of later) {
       assert.equal(
         new RegExp(`DROP\\s+(?:FUNCTION|VIEW|TABLE|TRIGGER)\\s+(?:IF\\s+EXISTS\\s+)?"?${kept}"?`, 'i')

@@ -459,6 +459,7 @@ import {
   withSessionReplies,
   withTaskStart,
 } from './control-plane-note';
+import { markFreeModelFailures } from './free-model-unavailable';
 import {
   accountPoolRuntime,
   adminOnlyProviderRefusal,
@@ -629,6 +630,7 @@ import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/
 import { clampManagedConcurrency, managedConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
+import { MANAGED_RUNNER_SANDBOX_GATE, sandboxClaimFields, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
 import {
   managedRunnerHeartbeat,
   sanitizeManagedWorkload,
@@ -652,6 +654,8 @@ import {
   CHECK_ONLY_REFUSED_MESSAGE,
   checkOnlyRefusesApproval,
   scheduleRunDeniesApproval,
+  conditionRunApproval,
+  conditionRunDiagnosticCommands,
   checkOnlyRuleCoversApproval,
   runAccessLevel,
   scheduleRunAgentFields,
@@ -783,6 +787,10 @@ const INGEST_SESSION_SELECT = {
   // The line an account-pool member switch owes the transcript, taken by the first
   // engine start a batch carries (QueueService.resolvePoolMember writes it).
   poolSwitchNotice: true,
+  // What a turn's error event is read against when its runner sent no code (markFreeModelFailures).
+  engine: true,
+  provider: true,
+  model: true,
 } satisfies Prisma.SessionSelect;
 type IngestSessionRow = Prisma.SessionGetPayload<{ select: typeof INGEST_SESSION_SELECT }>;
 /** What one batch's ingest committed, and what is announced of it after the commit (announceIngest). */
@@ -1831,6 +1839,8 @@ export class RunnerApiController {
      * (managed-runners/managed-runner-concurrency.ts). `@Optional()` like the rest: without it no ceiling is applied.
      */
     @Optional() @Inject(MANAGED_RUNNER_RUNTIME) private readonly managedRuntime?: ManagedRunnerRuntime | null,
+    /** The sandbox switch, said on every reclaim as on a claim (sandboxClaimFields); absent in hand-built specs: off. */
+    @Optional() @Inject(MANAGED_RUNNER_SANDBOX_GATE) private readonly sandboxGate?: ManagedRunnerSandboxGate,
   ) {
     this.files = files ?? new FilesService(prisma);
   }
@@ -5096,6 +5106,8 @@ export class RunnerApiController {
         ...documentsClaimFields(),
         // And the browser switch (managed-runner-browser-gate.ts), read as the claim path reads it.
         ...browserClaimFields(this.browserGate),
+        // And the sandbox switch, on the same rule (managed-runner-sandbox-gate.ts).
+        ...sandboxClaimFields(this.sandboxGate),
         // cf. the claim path: the Agent's Workflows switch, which may have moved since the session was first claimed.
         ...workflowClaimFields(workspace),
         // cf. the claim path: a scheduled run's session lists schedule_run_report.
@@ -6053,7 +6065,7 @@ export class RunnerApiController {
   @Post('sessions/:id/attachments')
   @UseInterceptors(
     FileUploadCleanupInterceptor,
-    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES } }),
+    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES }, defParamCharset: 'utf8' }),
   )
   async uploadAttachment(
     @CurrentRunner() runner: { id: string },
@@ -6078,7 +6090,7 @@ export class RunnerApiController {
   @KeepsPublicIdTwin()
   @UseInterceptors(
     FileUploadCleanupInterceptor,
-    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES } }),
+    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES }, defParamCharset: 'utf8' }),
   )
   async uploadFile(
     @CurrentRunner() runner: { id: string },
@@ -7107,22 +7119,31 @@ export class RunnerApiController {
     if (existing) return { id: existing.id, status: existing.status as ApprovalStatus };
     // A scheduled CHECK_ONLY run on Claude Code may ask only about a shell command (schedule-access.ts): anything
     // else it asks about is answered DENY here and never becomes a card, a Waiting on you item or a push.
-    const accessLevel = await this.scheduledRunLevel(session);
+    const { accessLevel, conditionRun } = await this.scheduledRunFacts(session);
     const checkOnly = accessLevel === 'CHECK_ONLY';
     const deniedByLevel = !!accessLevel && scheduleRunDeniesApproval(
       accessLevel, await sessionEngine(this.prisma, session), stripNul(dto.toolName), dto.input,
     );
-    const refused = deniedByLevel || checkOnly && checkOnlyRefusesApproval('CHECK_ONLY', await sessionEngine(this.prisma, session), stripNul(dto.toolName), stripNul(dto.backgroundJobId ?? ''));
+    const levelRefused = deniedByLevel || checkOnly && checkOnlyRefusesApproval('CHECK_ONLY', await sessionEngine(this.prisma, session), stripNul(dto.toolName), stripNul(dto.backgroundJobId ?? ''));
+    // A run its schedule's condition started raises no card at all (docs/condition-triggers-design.md §7): after the
+    // level's denials, which no list names back in, one of the owner's diagnostic commands is allowed and anything
+    // else refused at once. The workspace's Always-allow rules are not read for it, so they never widen such a run.
+    const conditionAnswer = conditionRun && !levelRefused
+      ? conditionRunApproval(conditionRun.commands, stripNul(dto.toolName), dto.input, stripNul(dto.backgroundJobId ?? ''))
+      : null;
+    const refused = levelRefused || conditionAnswer?.status === 'DENIED';
     // A call this workspace has permanently allowed is answered here instead of waking a human
     // to re-answer a settled question. Recorded as a decided approval with no decider, which is
     // what makes an automatic allow tellable from a human one afterwards.
-    const autoAllowed = existing || refused ? false : await this.standingGrantCovers(session, dto, checkOnly);
+    const autoAllowed = existing || refused || conditionRun ? false : await this.standingGrantCovers(session, dto, checkOnly);
     // The same shape for a coordinator's task creates in its own project when nobody has started it
     // (the start card reviews them) or its Automatic is on (the coordinator decides them): none of
     // them is a question on its own (`unstarted-project-create.ts`).
-    const allowedMessage = autoAllowed
+    const allowedMessage = conditionAnswer?.status === 'ALLOWED'
+      ? conditionAnswer.message
+      : autoAllowed
       ? AUTO_ALLOWED_MESSAGE
-      : existing || refused
+      : existing || refused || conditionRun
         ? null
         : (await coordinatorCreateAllowedBy(this.prisma, session, dto.toolName, dto.input)) ??
           // And any session's first few creates (`session-create-allowance.ts`).
@@ -7170,7 +7191,9 @@ export class RunnerApiController {
       ...(allowedMessage
         ? { status: 'ALLOWED', decidedAt: new Date(), message: allowedMessage }
         : {}),
-      ...(refused ? { status: 'DENIED', decidedAt: new Date(), message: deniedByLevel && !checkOnly
+      ...(refused ? { status: 'DENIED', decidedAt: new Date(), message: conditionAnswer?.status === 'DENIED'
+        ? conditionAnswer.message
+        : deniedByLevel && !checkOnly
         ? 'Not run: this tool or command is denied by the scheduled run’s access level.'
         : CHECK_ONLY_REFUSED_MESSAGE } : {}),
     };
@@ -7216,6 +7239,18 @@ export class RunnerApiController {
     const approval = existing ?? routed ?? await this.prisma.approval.create({
       data: { ...approvalData, coordinatorFallback: fallback },
     });
+    // The run record says what a condition run was refused (§7): the command, or the tool's name. Once per approval,
+    // since a retry of the same toolUseId returned above with the row this call created.
+    if (!existing && refused && conditionRun) {
+      const card = dto.input as { command?: unknown } | null;
+      const what = stripNul(dto.toolName) === 'Bash' && typeof card?.command === 'string'
+        ? stripNul(card.command).trim()
+        : stripNul(dto.toolName);
+      await this.prisma.scheduleRun.updateMany({
+        where: { id: conditionRun.runId },
+        data: { refusedCommands: { push: what.slice(0, 2000) } },
+      });
+    }
 
     if (held) this.realtime.publishSessionUpdated(sessionId);
     // An already-answered approval raises no card and buzzes no phone: not interrupting is the
@@ -7315,18 +7350,31 @@ export class RunnerApiController {
     }
   }
 
-  /** The level this session's scheduled run started with, even if its schedule has since changed. */
-  private async scheduledRunLevel(
+  /**
+   * The level this session's scheduled run started with, even if its schedule has since changed; and, for a run its
+   * schedule's condition started, the diagnostic commands it may run with no card (conditionRunDiagnosticCommands).
+   */
+  private async scheduledRunFacts(
     session: SessionEngineFacts & { scheduleRunId: string | null },
-  ): Promise<ReturnType<typeof runAccessLevel>> {
-    if (!session.scheduleRunId) return null;
+  ): Promise<{ accessLevel: ReturnType<typeof runAccessLevel>; conditionRun: { runId: string; commands: string[] } | null }> {
+    if (!session.scheduleRunId) return { accessLevel: null, conditionRun: null };
     // The level the run started with, not the schedule's now: moving the schedule to OPEN_PR, or deleting it, mid-run
     // does not open this check to cards for other tools (runAccessLevel).
     const run = await this.prisma.scheduleRun.findUnique({
       where: { id: session.scheduleRunId },
-      select: { accessLevel: true, schedule: { select: { accessLevel: true } } },
+      select: {
+        id: true,
+        trigger: true,
+        accessLevel: true,
+        schedule: { select: { accessLevel: true, rule: true, envelopeDiagnosticCommands: true } },
+      },
     });
-    return runAccessLevel(run);
+    return {
+      accessLevel: runAccessLevel(run),
+      conditionRun: run?.trigger === 'CONDITION'
+        ? { runId: run.id, commands: conditionRunDiagnosticCommands(run.schedule) }
+        : null,
+    };
   }
 
   /** The MCP tool name a single create asks under — the card this controller enriches with a preview. */
@@ -10053,6 +10101,8 @@ export class RunnerApiController {
           sentTurn ? sentFromOf(sentTurn, cards?.sessionMessage, cards?.externalSender) : null,
         );
       }
+      // A free model's failure from a runner too old to say so (free-model-unavailable.ts).
+      markFreeModelFailures(durable, session);
       // A move between account-pool members is said on the first engine start after it — the first
       // event from a process holding the new member's key. It rides on the runner's own event
       // because the runner numbers this session's events: a row written here would take the seq its

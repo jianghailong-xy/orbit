@@ -85,6 +85,12 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // `owner_request_secret.saved_secret_id` (1400): the saved secret "Use saved" made a grant from, the id the owner's
   // card already sends in a submit body. An address, not a fence.
   'savedSecretId',
+  // Orbit Cloud sandboxes (2020): the sandbox a command row belongs to, the session that made a sandbox and the one it
+  // runs for, and the runner whose call made it. Addresses a caller follows and hands back, none a fence.
+  'sandboxId',
+  'createdBySessionId',
+  'runsForSessionId',
+  'createdByRunnerId',
   'id',
   'ownerId',
   'userId',
@@ -520,6 +526,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // switched the runner dispatch pause (`dispatch_pause`, migration 0442) or the runner link's cut-over
   // switch (`runner_link_switch`, migration 0446): a user, named the way `createdById` names one.
   'updatedById',
+  // Who added a model tier row (`model_tier`, migration 2143): the administrator, or the daily new-model schedule.
+  'addedById',
   // The signed-in user a Google LINK flow would link to (`oauth_login_flow`, migration 0391).
   'linkUserId',
   'actorId',
@@ -784,6 +792,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
  *  server interpolates them into raw SQL as `::uuid`. Translating one breaks the fence silently,
  *  so neither direction may touch them — they are not addresses, they are equality tokens. */
 export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
+  // `managed_sandbox.account_id` (2020): the account a sandbox belongs to, always the caller's own and never named by
+  // a request. Elsewhere `accountId` carries the provider pools' account ids, which payloads send as they are, so the
+  // name is never translated, as it was not before.
+  'accountId',
   // An open-item handover records the coordinator session that made the decision.  It is
   // provenance for the audit trail, not a caller-addressable session reference.
   'handedOverBySessionId',

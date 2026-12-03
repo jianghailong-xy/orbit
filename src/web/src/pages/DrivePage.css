@@ -154,8 +154,14 @@ span.files-title-parent {
 .files-tree-row.active .files-folder-icon {
   color: inherit;
 }
-.files-tree-row.drop-over {
+.files-tree-row.drop-over,
+.files-row.drop-over {
   outline: 1.5px dashed var(--brand);
+}
+/* A row being dragged stays in place, dimmed, while its compact card follows the pointer (as a session's does). */
+.files-tree-row.dragging,
+.files-row.dragging {
+  opacity: 0.5;
 }
 .files-picker-row.disabled {
   color: var(--text-4);
@@ -761,59 +767,245 @@ span.files-title-parent {
   gap: 6px;
 }
 
-/* Trash (frame 6). */
-.files-trash .files-trash-groups {
-  overflow: auto;
-  padding: 12px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
+/* Trash (docs/mocks/trash-redesign 01): the Drive's list, under day headings, with the details pane beside it. */
 .files-trash-count {
+  margin-left: 6px;
   color: var(--text-3);
   font-size: 13px;
   font-weight: 400;
 }
-.files-trash-group {
-  border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+.files-trash-lede {
+  margin: 0 0 8px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+.files-trash .files-trash-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.files-trash-list col.files-trash-where {
+  width: 18%;
+}
+/* Name keeps the room: the writer column is narrower here than in the Drive list. */
+.files-trash-list col.files-col-writer {
+  width: clamp(140px, calc(100cqw - 680px), 240px);
+}
+.files-trash-list .files-name-cell {
+  min-width: 0;
+}
+.files-trash-list .files-name {
+  flex: 0 1 auto;
+  min-width: 72px;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
-.files-trash-group-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  background: var(--bg-subtle);
-  font-size: 12px;
+.files-trash-list col.files-trash-last {
+  width: 168px;
+}
+.files-list td.files-trash-where {
   color: var(--text-2);
+  font-size: 13.5px;
+  /* A long path loses its start, not the folder it ends in. */
+  direction: rtl;
+  text-align: left;
 }
-.files-trash-group-actions {
-  display: flex;
-  gap: 6px;
-  align-items: center;
+.files-trash-list .files-trash-last {
+  text-align: right;
 }
-.files-trash-item {
-  display: flex;
+.files-list td.files-trash-last {
+  overflow: visible;
+  color: var(--text-3);
+  font-size: 13.5px;
+}
+.files-trash-day th {
+  height: 34px;
+  padding: 0 10px;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.files-trash-chevron {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: 10px;
+  cursor: pointer;
+  flex: none;
+}
+/* A tag gives way before the name does. */
+.files-trash-tag {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.files-list .files-trash-child td {
+  height: 40px;
+}
+.files-trash-child td.files-col-name {
+  padding-left: 46px;
+}
+.files-trash-more td {
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+/* Restore and ⋯ take the time's place on hover, when picked, or while one has focus or its menu is open. */
+.files-trash-acts {
+  display: none;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+}
+.files-trash-row:hover .files-trash-acts,
+.files-trash-row.selected .files-trash-acts,
+.files-trash-row:focus-within .files-trash-acts {
+  display: inline-flex;
+}
+.files-trash-row:hover .files-trash-when,
+.files-trash-row.selected .files-trash-when,
+.files-trash-row:focus-within .files-trash-when {
+  display: none;
+}
+.files-trash-row .files-row-more {
+  opacity: 1;
+}
+.files-trash-restore {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.files-trash-restore:hover {
+  background: var(--bg-hover);
+}
+.files-trash-sub {
+  display: none;
+}
+.files-trash-pane {
+  position: relative;
+}
+.files-trash-pane .files-pane-name {
+  padding-right: 28px;
+}
+.files-trash-pane-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+}
+.files-trash-pane-close:hover {
+  background: var(--bg-hover);
+}
+.files-trash-pane-actions {
+  margin-bottom: 16px;
+}
+.files-trash-pane-delete {
+  margin-top: 4px;
+  padding: 14px 0 0;
+  width: 100%;
+  text-align: left;
+  border: 0;
   border-top: 1px solid var(--border-subtle);
+  background: none;
+  color: var(--error);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.files-trash-empty {
+  padding: 72px 20px;
+  text-align: center;
+  color: var(--text-2);
   font-size: 13px;
 }
-.files-trash-detail {
-  color: var(--text-3);
-  font-size: 12px;
-}
-.files-trash-size {
-  margin-left: auto;
+.files-trash-empty-icon {
+  font-size: 32px;
   color: var(--text-3);
 }
-.files-trash-foot {
-  padding: 0 20px 20px;
-  color: var(--text-3);
-  font-size: 12px;
+.files-trash-empty-title {
+  margin: 12px 0 4px;
+  color: var(--text-1);
+  font-size: 15px;
+  font-weight: 600;
+}
+/* No hover on touch: ⋯ stays, and holds Restore. */
+@media (hover: none) {
+  .files-trash-acts {
+    display: inline-flex;
+  }
+  .files-trash-acts .files-trash-restore,
+  .files-trash-when {
+    display: none;
+  }
+}
+/* A narrow window: two-line rows, the name over where it was and its size, and ⋯ (which holds Restore) on every row. */
+@media (max-width: 600px) {
+  .files-trash .files-head {
+    flex-wrap: wrap;
+  }
+  .files-trash-list {
+    table-layout: auto;
+  }
+  .files-trash-list col,
+  .files-trash-list thead,
+  .files-trash-list .files-trash-where,
+  .files-trash-list .files-col-writer,
+  .files-trash-list .files-col-size,
+  .files-trash-when,
+  .files-trash-tag.is-version,
+  .files-trash-acts .files-trash-restore {
+    display: none;
+  }
+  .files-trash-list td.files-col-name {
+    width: 100%;
+    max-width: 0;
+    height: 56px;
+  }
+  .files-trash-acts {
+    display: inline-flex;
+  }
+  .files-trash-sub {
+    display: block;
+    color: var(--text-3);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+/* Where the Drive's own pane drops under the list (≤ 960px), so does this one. */
+@media (max-width: 960px) {
+  .files-trash .files-trash-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .files-ends-link {
   margin-top: 6px;

@@ -146,6 +146,9 @@ The included gateway serves HTTP. Before exposing Orbit beyond a trusted local h
   }
   ```
 
+- with sandboxes on (docs/sandbox-design.md), also pass WebSocket upgrades on to `/api/sandboxes/<id>/exec`, with no
+  buffering and an idle timeout over a minute: Orbit pings each exec every 30 s, and a copy streams up to 2 GiB. A
+  proxy that logs request lines should drop this path's query, which carries the command line;
 - pass on the `Content-Security-Policy` headers of Orbit's pages (`src/web/nginx.conf`), and add no script to the
   pages: the browser refuses any script but Orbit's own files, so a CDN feature that writes one in (on Cloudflare:
   Rocket Loader, Zaraz, automatic Web Analytics, JavaScript Detections) reports an error in the console, and can stop
@@ -347,10 +350,12 @@ recorded. A two-stage release (`ORBIT_REGISTRY`) leaves `.env` alone, as it does
 The upgrade also warns when the disk is over 90% full, since Loki refuses every write past that, and Alloy reads each
 container's log file from its start the first time it runs, dropping lines older than an hour.
 
-To turn it on by hand, add `monitoring` to `COMPOSE_PROFILES` in `.env`, then start it:
+To turn it on by hand, add `monitoring` to `COMPOSE_PROFILES` in `.env`, then make the directories of
+[your own targets](#extra-targets) and start it:
 
 ```bash
 COMPOSE_PROFILES=runner-link,monitoring      # keep the profiles the line already names
+(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node)
 docker compose up -d --wait prometheus node-exporter postgres-exporter grafana loki alloy
 ```
 
@@ -399,6 +404,8 @@ write-ahead log before compaction, so it is an upper bound on the daily growth.
 | `node` | `node-exporter:9100` | Its name |
 | `postgres` | `postgres-exporter:9187` | Its name |
 | `prometheus` | Prometheus itself | `localhost:9090` |
+| `ceph` | A [Ceph cluster](#ceph) of yours | Files in `./data/monitoring/targets/ceph/` ([Extra targets](#extra-targets)) |
+| `node-extra` | node-exporters on other machines | Files in `./data/monitoring/targets/node/` |
 
 The names are looked up every 15 seconds, so an apiserver that starts or stops is scraped, or dropped, within that.
 A target that stops before the next lookup can be scraped as down once in between, and its series go stale a minute or
@@ -434,6 +441,66 @@ Cursor key check. They are counted under their own routes, so they move only tho
 The runner, session and task gauges are read from the database at most once every 30 seconds by each apiserver, and
 scrapes in between are answered from that read. Every apiserver reads the same rows, so combine them across
 apiservers with `max`, never `sum`; the histogram is each apiserver's own requests, so `sum` it.
+
+#### Extra targets
+
+Besides the stack's own targets, Prometheus scrapes whatever you list in files under `./data/monitoring/targets/` of the
+deployment's directory, mounted read-only into the `prometheus` service. They are yours: no upgrade or release writes or
+overwrites them (`./data` is never shipped, and `deploy/monitoring/`, which is, holds no targets). The install and the
+upgrade scripts make the two directories; if you start the profile by hand, make them first, or Prometheus logs that it
+cannot watch them:
+
+```bash
+(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node)
+```
+
+| Job | Files | For |
+| --- | --- | --- |
+| `ceph` | `data/monitoring/targets/ceph/*.yml` | Ceph's manager metrics ([below](#ceph)) |
+| `node-extra` | `data/monitoring/targets/node/*.yml` | node-exporter on other machines |
+
+Each file is a Prometheus [file service discovery](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#file_sd_config)
+list: groups of `targets` (`host:port`), each with optional `labels`. For a Ceph cluster, `data/monitoring/targets/ceph/cluster.yml`:
+
+```yaml
+# Every manager of the cluster: the standby ones answer with no series, so whichever is active is scraped.
+- targets:
+    - 10.66.0.2:9283
+    - 10.66.0.3:9283
+```
+
+For node-exporter on another machine, `data/monitoring/targets/node/hosts.yml`:
+
+```yaml
+- targets:
+    - 10.66.0.7:9100
+  labels:
+    host: build-server
+```
+
+Both jobs are scraped every 15 seconds over plain HTTP, at `/metrics`. Prometheus watches the files and applies a change
+by itself, with no restart; a job with no file has no target, and nothing alerts. The files must be readable by any user
+(`chmod 644`), because Prometheus runs as `nobody`.
+
+**Keep the path private.** These endpoints have no password and no TLS, and node-exporter and Ceph's metrics describe the
+machine in detail. Reach them over a private network, such as a [WireGuard](https://www.wireguard.com/) tunnel between
+this host and the others, and never publish ports 9283 or 9100 on the internet. The `prometheus` container reaches
+whatever this host can route to. node-exporter on the other machine should listen on its private address
+(`--web.listen-address=10.66.0.7:9100`).
+
+##### Ceph
+
+Ceph's manager serves the metrics once its module is on, on port 9283 of the active manager:
+
+```bash
+ceph mgr module enable prometheus
+```
+
+With a target listed, the `Ceph` [dashboard](#grafana) shows the cluster and these [alerts](#alerts) watch it. Without one,
+all of them have no data, which is treated as OK, so a deployment without Ceph never alerts. A busy cluster's manager can
+miss a scrape, so the rules about the cluster read its last value of the past 5 minutes: a single miss does not restart
+their wait, and an endpoint that stays away raises "Ceph metrics unreachable". Both are written for one
+cluster: with several, the dashboard and the rules combine them.
 
 #### The backup metrics
 
@@ -503,7 +570,7 @@ runs as `nobody`, with every capability dropped, and the socket belongs to root 
 
 #### Grafana
 
-Grafana shows what Prometheus collects, in four dashboards that ship in the repository
+Grafana shows what Prometheus collects, in five dashboards that ship in the repository
 (`deploy/monitoring/grafana/dashboards/`) and load by themselves. Prometheus and [Loki](#logs) are its data sources,
 provisioned (`deploy/monitoring/grafana/provisioning/`); none of these can be changed or deleted from Grafana's UI. To change a dashboard,
 edit its file: Grafana picks the change up within a minute.
@@ -542,6 +609,7 @@ docker compose exec grafana grafana cli admin reset-admin-password "$GRAFANA_ADM
 | Orbit runners & sessions | Runners by state and the oldest heartbeat; sessions and tasks, queued and running; whether the gauges could be read. |
 | Orbit database | PostgreSQL's connections, transactions, rows, cache hit ratio and size; the apiservers' transaction counters and p95 time; base backup age and WAL-archive failures. |
 | Orbit host | CPU, memory, load, disk space and throughput of the host, and the exporter container's network. |
+| Ceph | Health and the active health checks; OSDs up and in; raw and per-pool usage and what each pool can still take; client throughput and operations; OSD apply and commit latency. Empty without a [ceph target](#ceph). |
 
 The runner, session and task gauges are read from the database by every apiserver, so their panels combine them with
 `max`; counters and histograms that each apiserver keeps for its own requests are combined with `sum`. Query the
@@ -566,12 +634,20 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | High HTTP 5xx rate | More than 5% of the answers of the last 5 minutes were 5xx. | 5 min |
 | High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes and provider key checks, which can hold for minutes on request, are left out. | 10 min |
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
-| Disk over 85% | Any filesystem the host mounts (tmpfs, overlay and the like left out) is over 85% full. | 5 min |
+| Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
 | Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
 | WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
 | Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |
 | Postgres conflict spike | Conflict 503s plus PostgreSQL deadlocks exceed 0.1 per second. | 5 min |
+| Ceph health ERR | The cluster reports `HEALTH_ERR`. | 5 min |
+| Ceph health WARN | The cluster reports `HEALTH_WARN`. One alert for each active health check, named in its summary. | 15 min |
+| Ceph OSD down or out | An OSD is down or out. | 5 min |
+| Ceph pool over 80% | A pool is over 80% used. | 15 min |
+| Ceph raw use over 80% | More than 80% of the cluster's raw capacity is used. | 15 min |
+| Ceph metrics unreachable | A configured [ceph target](#ceph) does not answer. | 5 min |
 | Watchdog | Always. See [the Watchdog](#the-watchdog). | |
+
+The Ceph rules treat no data as OK, so on a deployment with no ceph target none of them fires.
 
 A rule that cannot read Prometheus raises a "DatasourceError" alert of its own, so a broken Prometheus is not silent.
 

@@ -173,6 +173,17 @@
 // right after the managed runners' switch (Orbit task 3507XXbnib94qfwmCPaOA, filed by that project's coordinator).
 // No service, mount or port is added; the managed runners' block below pins the line.
 //
+// On 2026-12-02 the Orbit Cloud sandboxes' switch (project 3571fkZ2Ez9VJmCpr94rP, docs/sandbox-design.md §3) gained its
+// apiserver environment line, ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED, off unless the host's .env says true, right after the
+// browser's (Orbit task 3571oISkxP13kIEyWLgwk, T19: the gate read it, and no Compose file passed it to the apiserver).
+// No service, mount or port is added; the managed runners' block below pins the line.
+//
+// On 2026-12-02 the OpenCode free-model trial's Cloud switch (project 357kd689yOprR7VGEPNiP, docs/configuration.md)
+// gained its apiserver environment line, ORBIT_OPENCODE_FREE_TRIAL_CLOUD, off unless the host's .env says true, right
+// after the sandboxes'. It stays off until OpenCode approves Cloud use in writing. No service, mount or port is added;
+// the managed runners' block below pins the line. The project's coordinator approved this pin on 2026-12-02 (Orbit task
+// 357qfMEHgcEJflO5SE36f).
+//
 // ce80000db8 then added one apiserver environment line, ORBIT_RUN_STOPPED_WAKE (on unless the host's .env sets
 // ORBIT_RUN_STOPPED_WAKE_MODE to off), and the three comment lines that explain it; the account owner approved it as a
 // deployment setting on 2026-11-20. No service, mount or port is added; the block below pins the line.
@@ -204,6 +215,10 @@
 // Ceph S3 was available: the bucket and prefix the archive's off-host copy goes to instead of ORBIT_BACKUP_SYNC_TARGET, and
 // that bucket's endpoint, region and key pair, each empty unless the host's .env sets it (docs/postgres-backup-restore.md).
 // No service, mount or port is added, and a deployment whose .env sets none of them mirrors over rsync as before.
+//
+// On 2026-12-03 the owner asked to monitor Ceph and, next, other machines (task 3580Q6mVuh2uUpupiaH3r): the prometheus
+// service gains one read-only mount, ./data/monitoring/targets, the operator's own file_sd target files, which no
+// release writes. No service, port or volume is added; (t) pins the mount.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -643,6 +658,8 @@ const APPROVED_APISERVER_BLOCKS = [
     // and this is the Drive form: ORBIT_DRIVE_ENABLED, falling back to ORBIT_DOCUMENTS_ENABLED and then ORBIT_FILES_ENABLED.
     '      ORBIT_DRIVE_ENABLED: "${ORBIT_DRIVE_ENABLED:-${ORBIT_DOCUMENTS_ENABLED:-${ORBIT_FILES_ENABLED:-false}}}"',
     '      ORBIT_MANAGED_RUNNER_BROWSER_ENABLED: "${ORBIT_MANAGED_RUNNER_BROWSER_ENABLED:-false}"',
+    '      ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED: "${ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED:-false}"',
+    '      ORBIT_OPENCODE_FREE_TRIAL_CLOUD: "${ORBIT_OPENCODE_FREE_TRIAL_CLOUD:-false}"',
     '      ORBIT_MANAGED_RUNNERS_PROFILE: /var/lib/orbit-cloud-runners/profile.json',
     '    volumes:',
     '      - "${ORBIT_MANAGED_RUNNERS_DIR:-/dev/null}:/var/lib/orbit-cloud-runners:ro"',
@@ -1263,6 +1280,7 @@ test('(t) the monitoring services are exactly the ones the monitoring project ad
     '      - --storage.tsdb.retention.size=${ORBIT_PROMETHEUS_RETENTION_SIZE:-4GB}',
     '    volumes:',
     '      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro',
+    '      - ./data/monitoring/targets:/etc/prometheus/targets:ro',
     '      - prometheus-data:/prometheus',
     '    expose:',
     '      - \"9090\"',
@@ -1446,7 +1464,12 @@ test('(t) Loki keeps the logs with a bounded retention, and Alloy reads them wit
 test('(t) Prometheus scrapes the apiservers by their shared name on the internal listener, and the link gateway by its own name', () => {
   const config = readFileSync(path.join(repo, 'deploy/monitoring/prometheus.yml'), 'utf8');
   const jobs = [...config.matchAll(/^ {2}- job_name: ([a-z-]+)$/gm)].map((m) => m[1]);
-  assert.deepEqual(jobs, ['apiserver', 'link-gateway', 'node', 'postgres', 'prometheus']);
+  assert.deepEqual(jobs, ['apiserver', 'link-gateway', 'node', 'postgres', 'prometheus', 'ceph', 'node-extra']);
+  // The operator's two jobs read the files under the read-only mount alone, at the global scrape interval.
+  for (const [job, sub] of [['ceph', 'ceph'], ['node-extra', 'node']]) {
+    assert.ok(config.includes(`  - job_name: ${job}\n    file_sd_configs:\n      - files: [/etc/prometheus/targets/${sub}/*.yml]\n`), job);
+  }
+  assert.doesNotMatch(config.slice(config.indexOf('scrape_configs:')), /scrape_interval/);
   assert.match(config, /job_name: apiserver\n {4}dns_sd_configs:\n {6}- names: \[orbit-apiservers\]\n {8}type: A\n {8}port: 9091\n/);
   assert.match(config, /job_name: link-gateway\n {4}dns_sd_configs:\n {6}- names: \[link-gateway\]\n {8}type: A\n {8}port: 9464\n/);
   // The apiserver's listener opens on the port Prometheus scrapes.

@@ -285,6 +285,10 @@ model User {
   // When a `notify` naming no session last rang this account's devices (0451, PushService.notifyAgentMessage): the
   // once-a-minute limit those calls share, held whichever apiserver took the call.
   agentNotifiedAt       DateTime? @map("agent_notified_at")
+  // When the account accepted the OpenCode free-model trial (migration 2144, docs/opencode-free-model-trial-plan.md):
+  // set once, by the trial session create that carried `freeTrialConsent`, and never cleared. A later trial session of
+  // this owner starts without asking again. A column, not a preferences key: settings writes merge preferences.
+  freeModelTrialConsentedAt DateTime? @map("free_model_trial_consented_at")
   // Access role. MEMBER (default) for everyone; ADMIN unlocks the user-management area.
   role                  String    @default("MEMBER")
   // When an administrator disabled the account; null while it is enabled (docs/google-sign-in-design.md
@@ -393,6 +397,8 @@ model User {
 
   /// The account's one managed runner mapping, when it has one (migration 0399).
   managedRunner    ManagedRunner?
+  /// Its Orbit Cloud sandboxes, kept and purged (migration 2020; docs/sandbox-design.md §10).
+  managedSandboxes ManagedSandbox[]
 
   /// The cell serving this account's runners, once one asked for a link token (migration 0443).
   tenantCell       TenantCell?
@@ -1130,7 +1136,6 @@ model Runner {
   /// check at or after it reaches the route, which clears it. NULL: nobody asked.
   regionCheckRequestedAt DateTime? @map("region_check_requested_at")
 
-  executableRuntimeHeartbeats     ExecutableRuntimeHeartbeat[]
   // Terminal sign-ins on this machine, and the TERMINAL credentials bound to it (0660): they go with it.
   terminalLogins         TerminalLogin[]
   terminalCredentials    TerminalCredential[]
@@ -1297,6 +1302,8 @@ model Runner {
   /// codebase authority above: deleting the row would cascade to its workspaces and lose the
   /// mapping's storage record, so compute removal never deletes it.
   managedRunner ManagedRunner?
+  /// The sandboxes this runner's calls created, for attribution only (migration 2020).
+  createdManagedSandboxes ManagedSandbox[]
   /// When it was last heard from, upserted by every heartbeat (migration 0444). Read it only
   /// through runners/runner-presence.ts.
   presence      RunnerPresence?
@@ -2338,6 +2345,9 @@ model Session {
   // sender's and the platform's own messages leave it alone. Null when the owner never has. The share sheet
   // orders a workspace's sessions by it.
   ownerLastSentAt      DateTime? @map("owner_last_sent_at")
+  // A free-model trial session (migration 2144, POST /sessions `freeTrial`): OpenCode's built-in provider on a pinned
+  // free model (OPENCODE_FREE_MODELS), opened by an owner with no real model. Clients label it "<model> · Free trial".
+  freeTrial            Boolean   @default(false) @map("free_trial")
   cancelRequestedAt    DateTime? @map("cancel_requested_at")
   startedAt            DateTime? @map("started_at")
   finishedAt           DateTime? @map("finished_at")
@@ -2866,6 +2876,10 @@ model Session {
   notifyTurnFinished   String?   @map("notify_turn_finished")
   notifyNeedsYou       String?   @map("notify_needs_you")
   notificationsMuted   Boolean   @default(false) @map("notifications_muted")
+  /// The sandboxes this session created, and the ones that run for it (migration 2020).
+  createdManagedSandboxes  ManagedSandbox[]     @relation("ManagedSandboxCreatedBy")
+  runningManagedSandboxes  ManagedSandbox[]     @relation("ManagedSandboxRunsFor")
+  managedSandboxExecs      ManagedSandboxExec[]
   // The auto-retry sweeper's only query: armed retries that have come due.
   @@index([retryAt])
   // What a folder delete's ON DELETE SET NULL looks its sessions up by.
@@ -7680,32 +7694,6 @@ model TaskLegacyEvidenceImport {
   @@map("task_legacy_evidence_import")
 }
 
-/// Append-only liveness pulse. The digest chains previousDigest + sourceSha + deadline + payload,
-/// so a heartbeat cannot be copied to another build or observation window without detection.
-model ExecutableRuntimeHeartbeat {
-  id          String @id @default(uuid(7)) @db.Uuid
-  component   String
-  instanceId  String @map("instance_id")
-  runnerId    String? @map("runner_id") @db.Uuid
-  runner      Runner? @relation(fields: [runnerId], references: [id], onDelete: SetNull)
-  sequence    BigInt
-  sourceSha   String @map("source_sha")
-  moduleGraphDigest String @map("module_graph_digest") @db.Char(64)
-  observedAt  DateTime @map("observed_at")
-  deadlineAt  DateTime @map("deadline_at")
-  payload     Json
-  payloadDigest String @map("payload_digest") @db.Char(64)
-  previousDigest String? @map("previous_digest") @db.Char(64)
-  heartbeatDigest String @unique @map("heartbeat_digest") @db.Char(64)
-  expectationGeneration String? @map("expectation_generation") @db.Uuid
-  ingestedAt DateTime @default(now()) @map("ingested_at") @db.Timestamptz(6)
-  createdAt DateTime @default(now()) @map("created_at")
-
-  @@unique([component, instanceId, sequence], map: "executable_runtime_heartbeat_sequence_key")
-  @@index([component, instanceId, observedAt(sort: Desc)], map: "executable_runtime_heartbeat_latest_idx")
-  @@map("executable_runtime_heartbeat")
-}
-
 /// Written by the external dead-man, not by the worker it monitors or any projection reducer.
 /// Latest event per component/instance is the current operational state.
 model ExecutableDeadManEvent {
@@ -11101,6 +11089,10 @@ model Schedule {
   envelopeRunsPerWeek      Int                 @map("envelope_runs_per_week")
   /// A WHEN rule's approved probe command, as its sha256 (migration 1040); NULL for a timed schedule.
   envelopeCommandHash      String?             @map("envelope_command_hash")
+  /// A WHEN rule's approved diagnostic commands (migration 2137, docs/condition-triggers-design.md §7): the exact
+  /// read-only commands a run its condition started may run with no card. Written only by the owner's press, like the
+  /// rest of the envelope; empty for a timed schedule and a WHEN rule with none.
+  envelopeDiagnosticCommands String[]          @default([]) @map("envelope_diagnostic_commands")
   state                    ScheduleState       @default(ACTIVE)
   heldReason               String?             @map("held_reason")
   endedReason              ScheduleEndedReason? @map("ended_reason")
@@ -11185,6 +11177,9 @@ model ScheduleRun {
   /// When the watch pass first found the delivered run's session idle with nothing to wake it (§7.1, migration 1643):
   /// the run is failed NO_REPORT once it has read so for SCHEDULE_IDLE_SETTLE_MS; any other reading clears it.
   idleSeenAt       DateTime?          @map("idle_seen_at") @db.Timestamptz(3)
+  /// The commands a CONDITION run asked to run that were not among its schedule's diagnostic commands, refused at the
+  /// approval door with no card (migration 2137, docs/condition-triggers-design.md §7), in the order asked.
+  refusedCommands  String[]           @default([]) @map("refused_commands")
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   sessions         Session[]
 
@@ -11462,6 +11457,30 @@ model ModelIdentity {
   @@map("model_identity")
 }
 
+/// The server-wide model tier table (migration 2143, docs/model-tier-table-design.md §7.1): one row per model, the
+/// sizes it serves and the effort each asks for. `position` is the one order of the table; within a size the lower
+/// position is chosen first. `ids` are the model's spellings as written and `ruleKeys` the modelRuleKey of each, in
+/// the same order; the server keeps a rule key to one row. Read through src/tasks/model-tier-table.ts.
+model ModelTier {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  position   Int       @unique
+  name       String
+  ids        String[]
+  ruleKeys   String[]  @map("rule_keys")
+  /// Size (`S`, `M`, `L`, `XL`) → effort: `{"S": "low", "M": "medium"}`.
+  tiers      Json
+  /// The day it was tested against the size benchmarks; null when it never was.
+  measuredOn DateTime? @map("measured_on") @db.Date
+  /// `initial` (migration 2143), `admin` or `schedule` (the daily new-model schedule); a CHECK holds it to these.
+  addedBy    String    @map("added_by")
+  /// The admin or the schedule that added it; null for `initial`.
+  addedById  String?   @map("added_by_id") @db.Uuid
+  sourceUrl  String?   @map("source_url")
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("model_tier")
+}
+
 /// Account health (migration 1494, docs/routing-account-health-design.md §6): what Orbit has learned about an
 /// account from the runs it sent there, beside quota (what the provider reports) and the owner's pause. One live
 /// row (clearedAt null) per owner, subjectKey and scopeModel — held by the partial unique index
@@ -11566,4 +11585,170 @@ model DriveSync {
   @@index([ownerId, startedAt(sort: Desc)], map: "drive_sync_owner_started_idx")
   @@index([runnerId], map: "drive_sync_runner_id_idx")
   @@map("drive_sync")
+}
+
+/// Where an Orbit Cloud sandbox is (docs/sandbox-design.md §6). The manager alone moves it.
+enum ManagedSandboxState {
+  RESOLVING
+  PROVISIONING
+  UNPACKING
+  STARTING
+  SEEDING
+  RUNNING
+  STOPPING
+  STOPPED
+  WAKING
+  FAILED
+  PURGED
+
+  @@map("managed_sandbox_state")
+}
+
+/// Why a sandbox stopped (§6). The stop always keeps the storage.
+enum ManagedSandboxStopReason {
+  AGENT
+  OWNER
+  ADMIN
+  SESSION_ENDED
+  TTL
+  IDLE
+  ACCOUNT_DISABLED
+  SWITCHED_OFF
+  LOST
+  /// Its Pod was OOMKilled at its memory limit: gVisor's sentry is killed whole, so every process and service ended
+  /// with it; the volume is intact (T1b, measured on .3). Read from the Pod's termination, never guessed.
+  OUT_OF_MEMORY
+  /// A re-probe of its supervisor found a blocked probe target reachable (T4): stopped by the sweep, its volume kept,
+  /// and creates and wakes refused until the readiness canary passes again (migration 2071).
+  NETWORK_UNCONFINED
+  /// A wake the namespace's ResourceQuota refused (403, "exceeded quota"): no room on the cluster right now, nothing
+  /// stopped to make some. It is STOPPED again with its volume kept, and can be woken later (migration 2111).
+  NO_CAPACITY
+
+  @@map("managed_sandbox_stop_reason")
+}
+
+/// Why a sandbox's storage was deleted (§6).
+enum ManagedSandboxPurgeReason {
+  EXPIRED
+  AGENT
+  OWNER
+  ACCOUNT_DELETED
+
+  @@map("managed_sandbox_purge_reason")
+}
+
+/// How one command of a sandbox ended, or that it has not (§8, §10).
+enum ManagedSandboxExecState {
+  RUNNING
+  EXITED
+  KILLED
+  KILLED_UNATTACHED
+  LOST
+  /// Ended with its sandbox, which ran out of memory (ManagedSandboxStopReason.OUT_OF_MEMORY).
+  OUT_OF_MEMORY
+
+  @@map("managed_sandbox_exec_state")
+}
+
+/// One Orbit Cloud sandbox: a Ceph-backed filesystem and the Pod that runs on it (docs/sandbox-design.md §10).
+/// The account owns it (S9); the session columns record who made it and who it runs for, and are SET NULL when a
+/// session is deleted, because ending a session never deletes storage. Purged rows are kept 30 days, then deleted.
+/// CPU is in millicores. The reservation columns are the pool's, released when the row stops, fails or is purged (§5).
+model ManagedSandbox {
+  id                    String                     @id @default(uuid(7)) @db.Uuid
+  accountId             String                     @map("account_id") @db.Uuid
+  account               User                       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  createdBySessionId    String?                    @map("created_by_session_id") @db.Uuid
+  createdBySession      Session?                   @relation("ManagedSandboxCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
+  /// Null: it runs for the owner's own terminal (S17).
+  runsForSessionId      String?                    @map("runs_for_session_id") @db.Uuid
+  runsForSession        Session?                   @relation("ManagedSandboxRunsFor", fields: [runsForSessionId], references: [id], onDelete: SetNull)
+  /// Attribution only.
+  createdByRunnerId     String?                    @map("created_by_runner_id") @db.Uuid
+  createdByRunner       Runner?                    @relation(fields: [createdByRunnerId], references: [id], onDelete: SetNull)
+  /// The deployment whose sweep owns this row's objects (matched by label on PVCs and Pods).
+  deploymentId          String                     @map("deployment_id")
+  imageRef              String                     @map("image_ref")
+  imageDigest           String?                    @map("image_digest")
+  imageEnv              Json?                      @map("image_env")
+  imageWorkingDir       String?                    @map("image_working_dir")
+  /// The image's compressed layers in bytes, from its registry manifest (§4.5): the 4 GiB ceiling, and what the
+  /// UNPACKING deadline scales with (migration 2063).
+  imageSizeBytes        BigInt?                    @map("image_size_bytes")
+  pvcName               String                     @map("pvc_name")
+  podName               String?                    @map("pod_name")
+  cpu                   Int
+  memoryMiB             Int                        @map("memory_mib")
+  diskGiB               Int                        @map("disk_gib")
+  reservedCpu           Int                        @default(0) @map("reserved_cpu")
+  reservedMemoryMiB     Int                        @default(0) @map("reserved_memory_mib")
+  reservedEphemeralMiB  Int                        @default(0) @map("reserved_ephemeral_mib")
+  reservedPods          Int                        @default(0) @map("reserved_pods")
+  reservedAttachments   Int                        @default(0) @map("reserved_attachments")
+  reservedDiskGiB       Int                        @default(0) @map("reserved_disk_gib")
+  state                 ManagedSandboxState        @default(RESOLVING)
+  stateDeadlineAt       DateTime?                  @map("state_deadline_at") @db.Timestamptz(3)
+  stopReason            ManagedSandboxStopReason?  @map("stop_reason")
+  purgeReason           ManagedSandboxPurgeReason? @map("purge_reason")
+  /// In English, as Kubernetes or the supervisor reported it.
+  failure               String?
+  /// Set when its supervisor first accepts a command, at the end of STARTING; §6's failure rule reads it.
+  hasRun                Boolean                    @default(false) @map("has_run")
+  seedFailure           String?                    @map("seed_failure")
+  /// sandbox_create asked for `seed: checkout`: STARTING ends in SEEDING rather than RUNNING (§6, §7.1; migration 2063).
+  seedRequested         Boolean                    @default(false) @map("seed_requested")
+  /// The TTL the current run asked for (sandbox_create's or sandbox_wake's `ttlMinutes`), counted from the run's start
+  /// into `stopsAt` (§6; migration 2063).
+  ttlMinutes            Int                        @default(120) @map("ttl_minutes")
+  diskUsedBytes         BigInt?                    @map("disk_used_bytes")
+  diskMeasuredAt        DateTime?                  @map("disk_measured_at") @db.Timestamptz(3)
+  createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  runStartedAt          DateTime?                  @map("run_started_at") @db.Timestamptz(3)
+  stopsAt               DateTime?                  @map("stops_at") @db.Timestamptz(3)
+  /// When the sweep last found it active: a command running, a client attached, or the session it runs for with a turn
+  /// or a job (S12). Idle is counted from it, or from `runStartedAt` (migration 2071).
+  lastActiveAt          DateTime?                  @map("last_active_at") @db.Timestamptz(3)
+  /// When the sweep found a probe target reachable from it (NETWORK_UNCONFINED): creates and wakes are refused while
+  /// this is later than the readiness canary's last pass (migration 2071).
+  networkBreachAt       DateTime?                  @map("network_breach_at") @db.Timestamptz(3)
+  stoppedAt             DateTime?                  @map("stopped_at") @db.Timestamptz(3)
+  purgeAt               DateTime?                  @map("purge_at") @db.Timestamptz(3)
+  purgedAt              DateTime?                  @map("purged_at") @db.Timestamptz(3)
+  /// When a command last started, a client last attached or left, or an attached relay last beat, on any apiserver
+  /// (§8; migration 2074).
+  lastExecAt            DateTime?                  @map("last_exec_at") @db.Timestamptz(3)
+  execs                 ManagedSandboxExec[]
+
+  @@unique([deploymentId, pvcName], map: "managed_sandbox_pvc_key")
+  /// The per-account caps and the lists a tool reads.
+  @@index([accountId, state])
+  /// The sweep's deadline, TTL and purge scans.
+  @@index([state, stateDeadlineAt])
+  @@index([runsForSessionId])
+  @@map("managed_sandbox")
+}
+
+/// One command run in a sandbox by its supervisor (docs/sandbox-design.md §8, §10).
+model ManagedSandboxExec {
+  id            String                  @id @default(uuid(7)) @db.Uuid
+  sandboxId     String                  @map("sandbox_id") @db.Uuid
+  sandbox       ManagedSandbox          @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+  sessionId     String?                 @map("session_id") @db.Uuid
+  session       Session?                @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  /// The supervisor's id of the command (`ctl run`'s `started`), by which a client reattaches and bg_kill kills.
+  /// Null for a copy (`ctl tar-in`/`tar-out`) and for a run not yet started (migration 2074).
+  commandId     String?                 @map("command_id")
+  tty           Boolean                 @default(false)
+  state         ManagedSandboxExecState @default(RUNNING)
+  attachedCount Int                     @default(0) @map("attached_count")
+  heartbeatAt   DateTime?               @map("heartbeat_at") @db.Timestamptz(3)
+  exitCode      Int?                    @map("exit_code")
+  startedAt     DateTime                @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt       DateTime?               @map("ended_at") @db.Timestamptz(3)
+
+  @@unique([sandboxId, commandId], map: "managed_sandbox_exec_command_key")
+  @@index([sandboxId, state])
+  @@index([sessionId])
+  @@map("managed_sandbox_exec")
 }

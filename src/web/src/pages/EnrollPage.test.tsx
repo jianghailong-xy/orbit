@@ -285,8 +285,18 @@ describe('/enroll', { timeout: 30_000 }, () => {
     const said = (element: Element | null | undefined) => element?.textContent?.replace(/\s+/g, ' ').trim();
     vi.mocked(getDeviceEnrollment).mockResolvedValue(enrollment());
     const pending = await open(`?code=${CODE}`);
+    expect(said(pending.querySelector('h1'))).toBe(runnerCopy.RUNNER_ENROLL_TITLE);
+    expect(said(pending.querySelector('.login-subtitle'))).toBe(runnerCopy.RUNNER_ENROLL_LEAD);
+    expect(said(pending.querySelector('.enroll-code-hint'))).toBe(runnerCopy.RUNNER_ENROLL_CODE_HINT);
+    expect(said(pending.querySelector('.enroll-note'))).toBe(runnerCopy.RUNNER_ENROLL_NOTE);
     expect(button(pending, runnerCopy.RUNNER_APPROVE)).toBeTruthy();
     expect(button(pending, runnerCopy.RUNNER_DENY)).toBeTruthy();
+    await close();
+
+    vi.mocked(getDeviceEnrollment).mockRejectedValue(new ApiError('enrollment request not found or expired', 404));
+    const expired = await open(`?code=${CODE}`);
+    expect(said(expired.querySelector('h1'))).toBe(runnerCopy.RUNNER_ENROLL_EXPIRED);
+    expect(said(expired.querySelector('.login-subtitle'))).toBe(runnerCopy.RUNNER_ENROLL_EXPIRED_DETAIL);
     await close();
 
     for (const [status, title, detail] of [
@@ -309,6 +319,7 @@ describe('/enroll', { timeout: 30_000 }, () => {
           ? `${runnerCopy.runnerDeviceLastOnline('3d ago')} ${runnerCopy.RUNNER_DEVICE_NAME_TAKEN_DETAIL}`
           : runnerCopy.RUNNER_DEVICE_NAME_TAKEN_DETAIL,
       );
+      expect(said(page.querySelector('h1'))).toBe(runnerCopy.RUNNER_ENROLL_REREGISTER_TITLE);
       expect(button(page, runnerCopy.RUNNER_REREGISTER)).toBeTruthy();
       expect(button(page, runnerCopy.RUNNER_DENY)).toBeTruthy();
       await close();

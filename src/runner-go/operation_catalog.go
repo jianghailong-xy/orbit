@@ -62,6 +62,7 @@ const (
 	objectMergeReceipt  operationObject = "merge_receipt"
 	objectSchedule      operationObject = "schedule"
 	objectBrowser       operationObject = "browser"
+	objectSandbox       operationObject = "sandbox"
 	// The catalogue itself: what the guide reads to say which operation answers a request.
 	objectCatalog operationObject = "catalog"
 )
@@ -257,6 +258,8 @@ var catalogCLIExemptions = map[string]string{
 	"schedule_delete":                 "controls a schedule as the calling session: a terminal outside one is refused by the server",
 	"schedule_run_report":             "reports the scheduled run the calling session serves: a terminal is no such session",
 	"condition_get":                   "a condition's reads are served to sessions, like a scheduled task's; the person reads it in the app",
+	"model_tier_list":                 "reads the table as the calling session, for the daily new-model schedule; a person reads it in Admin → Model tiers",
+	"model_tier_add":                  "adds a row as the calling session, for the daily new-model schedule; a person adds one in Admin → Model tiers",
 	"open_item_resolve":               "closes an item as the project's coordinator session: a terminal outside one is refused by the server",
 	"open_item_hand_over":             "hands an item to the account owner as the project's coordinator session: a terminal outside one is refused by the server",
 	"project_ruling_record":           "records as the project's coordinator session, from one of its turns: a terminal outside one is refused by the server",
@@ -300,6 +303,8 @@ var catalogMCPOnlyMutations = map[string]bool{
 	"schedule_delete":                 true,
 	"schedule_run_report":             true,
 	"condition_get":                   false,
+	"model_tier_list":                 false,
+	"model_tier_add":                  true,
 	"session_turns":                   false,
 }
 
@@ -2899,6 +2904,8 @@ func buildOperationCatalog() []*operation {
 	add(gateAlways, scheduleToolDescriptors(obj)...)
 	// Conditions (condition_tools.go): read back; created only on a task or a schedule.
 	add(gateAlways, conditionToolDescriptor(obj))
+	// The daily new-model schedule's read of the model tier table and its one write (model_tier_tools.go).
+	add(gateAlways, modelTierToolDescriptors(obj)...)
 	{
 		sessionIDProp := map[string]interface{}{"type": "string", "description": "Target session id."}
 		sessionStatus := map[string]interface{}{"type": "string", "enum": []string{"PENDING", "RUNNING", "AWAITING_INPUT", "SUCCEEDED", "FAILED", "CANCELLED", "INTERRUPTED"}}
@@ -3246,6 +3253,8 @@ func buildOperationCatalog() []*operation {
 	// The Orbit Cloud browser (browser_tools.go): any session of the account may read it, and the tools are left out
 	// entirely while the server's browser switch is off.
 	add(gateAlways, browserToolDescriptors(obj)...)
+	// The Orbit Cloud sandboxes (sandbox_tools.go): left out of the tool list while the server's switch is off.
+	add(gateAlways, sandboxToolDescriptors(obj)...)
 	// Always advertised: an agent that cannot see the tool falls back to
 	// Bash(run_in_background), and a session without the runner socket gets a
 	// refusal that says why rather than a silently engine-owned process.
@@ -3983,7 +3992,15 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 				},
 				"env": map[string]interface{}{
 					"type":        "object",
-					"description": "Extra environment variables, layered over the agent's own.",
+					"description": "Extra environment variables, layered over the agent's own. Not taken with sandbox.",
+				},
+				"sandbox": map[string]interface{}{
+					"type": "string",
+					"description": "Run the command in this Orbit Cloud sandbox (its id, from sandbox_create or sandbox_list) instead of" +
+						" on this machine: under bash -lc there (sh -c in an image without bash), in /work, with none of this" +
+						" machine's environment, so cwd and env are not taken with it. The output, exit code, bg_output, wakes and" +
+						" the job id you cite are as for any job, and bg_kill kills the command in the sandbox too. The owner's" +
+						" card, when this session's mode asks, shows this command and the sandbox.",
 				},
 			}, "command", "kind"),
 		},
@@ -4690,6 +4707,7 @@ func finishOperationCatalog(ops []*operation) []*operation {
 		{"subagent", subagentCLICapabilities},
 		{"settings", settingsCLICapabilities},
 		{"browser", browserCLICapabilities},
+		{"sandbox", sandboxCLICapabilities},
 		{"account", userCLICapabilities},
 		{"guide", guideCLICapabilities},
 	}
@@ -5362,6 +5380,15 @@ var catalogMetadata = map[string]operationMeta{
 	},
 
 	// ── agents, runners, providers ──
+	"model_tier_list": {
+		Object: objectProvider,
+		Intent: "Check which models have or inherit a model tier row (admin owners only).",
+	},
+	"model_tier_add": {
+		Object:          objectProvider,
+		Intent:          "Add a newly released model to the server's model tier table (admin owners only).",
+		SuccessEvidence: "The added row: its id, position, addedBy schedule and sourceUrl.",
+	},
 	"agent_list": {
 		Object: objectAgent,
 		Intent: "See the agents work can run under.",
@@ -5633,6 +5660,45 @@ var catalogMetadata = map[string]operationMeta{
 		Intent:          "Ask the account owner to sign in to a site in the Orbit Cloud runner's browser, and wait for their answer.",
 		SuccessEvidence: "A Waiting-on-you card the owner answered: signed in, or not now.",
 		Returns:         "The answer (JSON): requestId, site, answer (SIGNED_IN, NOT_NOW, EXPIRED or WITHDRAWN), leaseReleased, leaseRetaken, message.",
+	},
+
+	// ── Orbit Cloud sandboxes ──
+	"sandbox_create": {
+		Object:          objectSandbox,
+		Intent:          "Create an Orbit Cloud sandbox to run a check that needs root, another OS or a service such as Postgres.",
+		SuccessEvidence: "A receipt with the sandbox's id and state RESOLVING; the session is woken when it is RUNNING or FAILED.",
+		Returns:         "The sandbox (JSON): id, state, stopsAt, purgeAt, failure, seedFailure.",
+	},
+	"sandbox_wake": {
+		Object:          objectSandbox,
+		Intent:          "Wake a stopped sandbox as it was; its checkout is not reseeded and its services are not running.",
+		SuccessEvidence: "A receipt with state WAKING; the session is woken when it is RUNNING.",
+		Returns:         "The sandbox (JSON): id, state, stopsAt, purgeAt, failure, seedFailure.",
+	},
+	"sandbox_list": {
+		Object:          objectSandbox,
+		Intent:          "List the account's sandboxes, running and stopped.",
+		SuccessEvidence: "Each sandbox with its state, disk used, purge date and the session it runs for.",
+		Returns:         "The sandboxes (JSON): sandboxes[] of id, state, stopsAt, purgeAt, failure, seedFailure.",
+	},
+	"sandbox_extend": {
+		Object:          objectSandbox,
+		Intent:          "Add minutes to a running sandbox's time to live, up to 8 hours per run.",
+		SuccessEvidence: "The new stop time (stopsAt).",
+		Returns:         "The sandbox (JSON): id, state, stopsAt.",
+	},
+	"sandbox_stop": {
+		Object:          objectSandbox,
+		Intent:          "Stop a sandbox, keeping its storage until the purge date.",
+		SuccessEvidence: "A receipt naming the purge date (purgeAt).",
+		Returns:         "The sandbox (JSON): id, state, purgeAt.",
+	},
+	"sandbox_delete": {
+		Object:          objectSandbox,
+		Intent:          "Delete a sandbox and its storage, stopping it first if it runs.",
+		Destructive:     true,
+		SuccessEvidence: "A receipt with state DELETING.",
+		Returns:         "The sandbox (JSON): id, state.",
 	},
 
 	// ── the guide ──

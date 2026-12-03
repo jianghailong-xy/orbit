@@ -246,7 +246,7 @@ describe('the line', () => {
     const one = folded(queue({ pending: [row({ taskId: 'task-only' })] }));
     expect(one).toContain(`aria-label="${needsDecisionCount(1)}: the derived pending queue"`);
     expect(one).not.toContain(wayPosition(1, 1));
-    expect(one).not.toContain('decision-strip-sep');
+    expect(one).not.toContain('decision-strip-pos');
   });
 
   it('is a way to the cards rather than a fold, and says where the first press goes', () => {
@@ -261,7 +261,7 @@ describe('the line', () => {
   });
 
   it('carries the mark of attention only when something is being asked of the reader', () => {
-    expect(folded(queue())).toContain('decision-strip-dot');
+    expect(folded(queue())).toContain('decision-strip-needs');
 
     const onlyWaiting = folded(queue({
       count: 0,
@@ -271,7 +271,7 @@ describe('the line', () => {
     }));
     expect(onlyWaiting).toContain(waitingOnYouCount(1));
     expect(onlyWaiting).not.toContain('needs your decision');
-    expect(onlyWaiting).not.toContain('decision-strip-dot');
+    expect(onlyWaiting).not.toContain('decision-strip-needs');
   });
 
   it('renders nothing at all when nothing is waiting', () => {

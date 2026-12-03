@@ -34,6 +34,7 @@ import type { ApprovalTranslation } from './translation';
 import type { ManagedRunnerSleepRequest, ManagedRunnerWorkload } from './managedRunner';
 import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
+import type { OpenCodeFreeModel } from './openCodeFreeModels';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
 export type SessionResumeBlockedReason =
@@ -3520,15 +3521,16 @@ export interface ProviderModelTier {
   model: string;
   /** The tiers this model fills, lowest first, at whatever effort each takes. Empty: ranked after tiered models. */
   levels: SubagentSize[];
-  /** `catalogue`: the preset, the built-in tier table or the model's family. `owner`: set on this page. Null: nobody has. */
+  /** `catalogue`: the preset or the model tier table. `owner`: set on this page. Null: nobody has. */
   source: 'catalogue' | 'owner' | null;
   /** The owner may set or clear it: a model of a key's own list that the catalogue gives no tier
    *  (PATCH /providers/mine/:providerId/model-tier), or any model of a built-in engine's catalogue
    *  (PATCH /providers/builtin/:slug/model-tier, which overrides the catalogue's tier). */
   editable: boolean;
-  /** Set on a built-in engine's untiered model whose family's newest model, this one, is tiered on that engine:
-   *  routing deliberately uses the newest, so the client reads "Older · uses <model>", not "Not set". Display only. */
-  supersededBy?: string;
+  /** The model tier table row whose tiers this model takes as a later version (matchCatalogue), by name: its tiers
+   *  are unmeasured, so the client reads "<tiers> · Inherits <row> · Unmeasured". Absent on every other model, and on
+   *  one the owner tiers. Display only. */
+  inheritedFrom?: string;
   /** USD per million output tokens, when known (models.dev); null for a subscription or an unpriced key. */
   outputPricePerMTok: number | null;
   /** How well this model completed work, for display only: routing never reads it (docs/subagent-design.md §7.1).
@@ -3623,6 +3625,54 @@ export interface ProviderTierRow {
 
 export interface SubagentTiersResponse {
   providers: ProviderTierRow[];
+}
+
+/** One row of the server's model tier table, as `/admin/model-tiers` answers it
+ *  (docs/model-tier-table-design.md §7.1). */
+export interface ModelTierTableRow {
+  id: string;
+  /** The table's one order: within a size the lower position is chosen first. */
+  position: number;
+  name: string;
+  /** The model's spellings as written. */
+  ids: string[];
+  /** Size → effort, for the sizes the model serves. */
+  tiers: Partial<Record<SubagentSize, string>>;
+  /** The day (`YYYY-MM-DD`) it was measured against the size benchmarks; null when it never was. */
+  measuredOn: string | null;
+  addedBy: 'initial' | 'admin' | 'schedule';
+  addedById: string | null;
+  sourceUrl: string | null;
+  updatedAt: string;
+}
+
+/** One model id offered now, and the row of the table routing gives it. */
+export interface ModelTierOffered {
+  model: string;
+  offeredBy: Array<{ slug: string; label: string }>;
+  /** Null: no row, so no tier. */
+  row: { id: string; name: string } | null;
+  /** The id is not the row's own: a newer version that inherits it. */
+  inherited: boolean;
+}
+
+/** GET /admin/model-tiers. */
+export interface ModelTiersResponse {
+  rows: ModelTierTableRow[];
+  onServer: ModelTierOffered[];
+}
+
+/** POST /admin/model-tiers; PATCH /admin/model-tiers/:id takes any of its fields. */
+export interface ModelTierWrite {
+  name: string;
+  ids: string[];
+  tiers: Partial<Record<SubagentSize, string>>;
+  measuredOn?: string | null;
+}
+
+/** PUT /admin/model-tiers/order: every row's id, in the new order. */
+export interface ModelTierOrder {
+  ids: string[];
 }
 
 /** PATCH /providers/mine/:id/model-tier, or PATCH /providers/builtin/:engine/model-tier: set or clear (null) the
@@ -3761,6 +3811,11 @@ export interface ClaimedSession {
    *  (ORBIT_MANAGED_RUNNER_BROWSER_ENABLED with managed runners on, managed-runner-browser-gate.ts). Injected as
    *  ORBIT_BROWSER=on so `orbit mcp` and the CLI offer the browser tools; absent, they are not there at all. */
   browserEnabled?: boolean;
+  /** Present, and true, only while Orbit Cloud sandboxes are switched on on this server
+   *  (ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED, with managed runners on and the Kubernetes backend,
+   *  managed-runner-sandbox-gate.ts). Injected as ORBIT_SANDBOX=on so `orbit mcp` and the CLI offer the sandbox tools;
+   *  absent, they are not there at all. */
+  sandboxEnabled?: boolean;
   /** Present, and true, only when this session's Agent may not start a workflow: its Workflows switch is off, or its
    *  SubAgents are (docs/subagent-workflow-design.md §9 D2). Injected as ORBIT_WORKFLOWS=off so `orbit mcp` leaves out
    *  the `workflow` tool; `delegate` is not affected. Absent means on. */
@@ -4284,6 +4339,8 @@ export interface ReclaimSession {
   wikiDisabled?: boolean;
   /** The Orbit Cloud browser switched on, cf. ClaimedSession.browserEnabled. */
   browserEnabled?: boolean;
+  /** The Orbit Cloud sandboxes switched on, cf. ClaimedSession.sandboxEnabled. */
+  sandboxEnabled?: boolean;
   /** Workflows not on for the session's Agent, cf. ClaimedSession.workflowsDisabled. */
   workflowsDisabled?: boolean;
   /** A scheduled task's run, cf. ClaimedSession.scheduleRun. */
@@ -5334,4 +5391,106 @@ export interface IntegrationJobResultResponse {
   receiptIds: string[];
   /** The exception item a failure opened, when it opened one. */
   openItemId: string | null;
+}
+
+/** A sandbox's state (docs/sandbox-design.md §6), as `GET /sandboxes` answers it. */
+export type SandboxState =
+  | 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'RUNNING'
+  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED';
+
+/** Why a sandbox stopped (§6); the stop always keeps the storage. */
+export type SandboxStopReason =
+  | 'AGENT' | 'OWNER' | 'ADMIN' | 'SESSION_ENDED' | 'TTL' | 'IDLE' | 'ACCOUNT_DISABLED' | 'SWITCHED_OFF' | 'LOST'
+  | 'OUT_OF_MEMORY' | 'NETWORK_UNCONFINED'
+  /** A wake the cluster had no room for (SANDBOX_NO_CAPACITY): stopped again, its storage kept. */
+  | 'NO_CAPACITY';
+
+/**
+ * One sandbox of the account as `GET /sandboxes` (the owner's door) and `GET /runner/sandboxes` answer it
+ * (apiserver managed-runners/sandbox-control.ts `SandboxView`, ids public). `diskUsedBytes` is a decimal string
+ * (a BigInt on the server) and null until the supervisor has measured the disk; `runsForSessionId` is null for a
+ * sandbox the owner made or woke from their own terminal (S17); `stopsAt` is set while it runs, `purgeAt` once it
+ * has stopped.
+ */
+export interface SandboxView {
+  id: string;
+  state: SandboxState;
+  imageRef: string;
+  imageDigest: string | null;
+  cpuMillis: number;
+  memoryMiB: number;
+  diskGiB: number;
+  runsForSessionId: string | null;
+  createdBySessionId: string | null;
+  ttlMinutes: number;
+  stopsAt: string | null;
+  stopReason: SandboxStopReason | null;
+  purgeAt: string | null;
+  diskUsedBytes: string | null;
+  failure: string | null;
+  seedFailure: string | null;
+  createdAt: string;
+}
+
+/**
+ * Why an owner is not offered the OpenCode free-model trial on a runner (GET /api/free-model-trial). The
+ * first three say they have a real model, so they keep today's behaviour:
+ *   - ENGINE_SIGNED_IN: a login engine (Claude Code, Codex, Kimi Code, Antigravity, Cursor CLI) is signed in on
+ *     one of their runners, any one, by its last heartbeat;
+ *   - MODEL_KEY: they have an enabled model key they can run;
+ *   - ACCOUNT_POOL: they own an account pool or are a person in a shared one.
+ * WORKSPACE_CREDENTIAL is about the workspace asked about (GET /api/free-model-trial `workspaceId`, or the one a trial
+ * session would be created in): its environment carries an engine credential (ANTHROPIC_API_KEY, OPENAI_API_KEY,
+ * KIMI_MODEL_NAME with KIMI_MODEL_API_KEY, GEMINI_API_KEY, CURSOR_API_KEY and the rest the sign-in preflight reads), so
+ * a session there runs on a real model.
+ * The rest are about the runner the session would run on:
+ *   - MANAGED_RUNNER: it is an Orbit Cloud runner, where the trial is off until OpenCode approves it in writing;
+ *   - OPENCODE_NOT_INSTALLED: its last heartbeat does not report OpenCode installed;
+ *   - OPENCODE_INSTALLATION_ERROR: it reports OpenCode with an installation error.
+ */
+export const FREE_MODEL_TRIAL_REASONS = [
+  'ENGINE_SIGNED_IN',
+  'MODEL_KEY',
+  'ACCOUNT_POOL',
+  'WORKSPACE_CREDENTIAL',
+  'MANAGED_RUNNER',
+  'OPENCODE_NOT_INSTALLED',
+  'OPENCODE_INSTALLATION_ERROR',
+] as const;
+export type FreeModelTrialReason = (typeof FREE_MODEL_TRIAL_REASONS)[number];
+
+/**
+ * GET /api/free-model-trial?runnerId=…[&workspaceId=…]: whether a first message there may be offered the free-model
+ * card. With a workspace, the runner may be left out (the workspace's own is read), and the answer is about that
+ * workspace too (WORKSPACE_CREDENTIAL).
+ */
+export interface FreeModelTrialEligibility {
+  eligible: boolean;
+  /** Null exactly when eligible. */
+  reason: FreeModelTrialReason | null;
+  /** The owner has accepted the trial once already, so a new session starts on it without the card. */
+  consented: boolean;
+  /** Every free model on offer, in failover order (OPENCODE_FREE_MODELS). */
+  models: OpenCodeFreeModel[];
+  /** The id a trial session starts on (OPENCODE_FREE_DEFAULT_MODEL). */
+  defaultModel: string;
+}
+
+/**
+ * Why POST /sessions with `freeTrial: true` made nothing (409, or 400 for the model), with nothing written:
+ *   - FREE_TRIAL_NOT_ELIGIBLE: the owner, the workspace or the runner is not offered the trial; `reason` says which
+ *     (FreeModelTrialReason), as the eligibility read would;
+ *   - FREE_MODEL_NOT_OFFERED: `model` names no model in OPENCODE_FREE_MODELS;
+ *   - FREE_TRIAL_CONSENT_REQUIRED: the account has not accepted the trial yet and the request did not carry
+ *     `freeTrialConsent: true`, which the card's press sends.
+ */
+export const FREE_TRIAL_CREATE_REFUSALS = ['FREE_TRIAL_NOT_ELIGIBLE', 'FREE_MODEL_NOT_OFFERED', 'FREE_TRIAL_CONSENT_REQUIRED'] as const;
+export type FreeTrialCreateRefusalCode = (typeof FREE_TRIAL_CREATE_REFUSALS)[number];
+
+/** The body of a refused free-trial create. */
+export interface FreeTrialCreateRefusal {
+  code: FreeTrialCreateRefusalCode;
+  message: string;
+  /** FREE_TRIAL_NOT_ELIGIBLE only. */
+  reason?: FreeModelTrialReason;
 }
