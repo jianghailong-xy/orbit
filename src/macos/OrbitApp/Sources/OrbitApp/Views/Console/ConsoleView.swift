@@ -1328,7 +1328,8 @@ struct TranscriptView: View {
     private var runnerUpdatingFoot: RunnerUpdatingFoot? {
         guard let session = runnerUpdatingSession, !runnerUpdatingTailHeld,
               let id = RunnerUpdating.footBubbleID(console.state.items, accepted: console.state.accepted) else { return nil }
-        return RunnerUpdatingFoot(bubbleID: id, session: session, machine: console.runnerName, runnerID: console.runnerID)
+        return RunnerUpdatingFoot(bubbleID: id, session: session, machine: console.runnerName, runnerID: console.runnerID,
+                                  runnerActive: console.runnerActiveSessions, runnerLimit: console.runnerMaxConcurrent)
     }
 
     /// The message whose turn runs over its runner's limit (web `overflowSeq`), while the session runs.
@@ -1342,7 +1343,8 @@ struct TranscriptView: View {
     /// The tag a queued-tail turn the update holds reads in place of `Queued`.
     private func runnerUpdatingQueued(_ bubble: UserBubble) -> RunnerUpdatingFoot? {
         guard let session = runnerUpdatingSession, RunnerUpdating.holdsQueued(bubble) else { return nil }
-        return RunnerUpdatingFoot(bubbleID: bubble.id, session: session, machine: console.runnerName, runnerID: console.runnerID)
+        return RunnerUpdatingFoot(bubbleID: bubble.id, session: session, machine: console.runnerName, runnerID: console.runnerID,
+                                  runnerActive: console.runnerActiveSessions, runnerLimit: console.runnerMaxConcurrent)
     }
 
     @ViewBuilder private var runnerUpdatingPage: some View {
