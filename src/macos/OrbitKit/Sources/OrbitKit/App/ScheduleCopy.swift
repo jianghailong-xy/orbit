@@ -234,6 +234,24 @@ public enum ScheduleCopy {
         public static let sessionGone = "This run’s session was deleted."
         public static let ended = "This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page."
     }
+    public enum NotStarted {
+        public static let state = "Not started"
+        public static let waiting = "Waiting"
+        public static let next = "Not started · next run {when}, in {left}"
+        public static let noNext = "Not started · no next run"
+        public static let waitingFor = "Not started · waiting for {condition}"
+        public static let paused = "Paused · no run until you resume it"
+        public static let held = "Held · {clause}"
+        public static let skipped = "{state} {when}"
+        public static let notes = "Notes"
+        public static let last = "Last"
+        public static let reading = "now {value}"
+        public static let checked = "checked {age}"
+        public static let leftMinutes = "{minutes} min"
+        public static let leftHours = "{hours} h {minutes} min"
+        public static let leftWholeHours = "{hours} h"
+        public static let leftDays = "{days} days"
+    }
     public enum Actions {
         public static let runNow = "Run now"
         public static let pause = "Pause"
@@ -578,6 +596,22 @@ public enum ScheduleCopy {
         "runPane.placeholder": ScheduleCopy.RunPane.placeholder,
         "runPane.sessionGone": ScheduleCopy.RunPane.sessionGone,
         "runPane.ended": ScheduleCopy.RunPane.ended,
+        "notStarted.state": ScheduleCopy.NotStarted.state,
+        "notStarted.waiting": ScheduleCopy.NotStarted.waiting,
+        "notStarted.next": ScheduleCopy.NotStarted.next,
+        "notStarted.noNext": ScheduleCopy.NotStarted.noNext,
+        "notStarted.waitingFor": ScheduleCopy.NotStarted.waitingFor,
+        "notStarted.paused": ScheduleCopy.NotStarted.paused,
+        "notStarted.held": ScheduleCopy.NotStarted.held,
+        "notStarted.skipped": ScheduleCopy.NotStarted.skipped,
+        "notStarted.notes": ScheduleCopy.NotStarted.notes,
+        "notStarted.last": ScheduleCopy.NotStarted.last,
+        "notStarted.reading": ScheduleCopy.NotStarted.reading,
+        "notStarted.checked": ScheduleCopy.NotStarted.checked,
+        "notStarted.left.minutes": ScheduleCopy.NotStarted.leftMinutes,
+        "notStarted.left.hours": ScheduleCopy.NotStarted.leftHours,
+        "notStarted.left.wholeHours": ScheduleCopy.NotStarted.leftWholeHours,
+        "notStarted.left.days": ScheduleCopy.NotStarted.leftDays,
         "actions.runNow": ScheduleCopy.Actions.runNow,
         "actions.pause": ScheduleCopy.Actions.pause,
         "actions.resume": ScheduleCopy.Actions.resume,
