@@ -10,6 +10,7 @@ import {
 import { CONDITION_COPY } from './conditions';
 import { useEffect, useSyncExternalStore } from 'react';
 import { formatSpan, sameResourceId } from './watches';
+import { routeId } from './idCodec';
 
 /**
  * Owner requests: what a session has asked the account owner to do (apiserver `owner-requests`).
@@ -298,7 +299,9 @@ export function resolutionTurnLabel(text: string): string | null {
  */
 export function resolutionTurnRequestId(text: string): string | null {
   if (!text.includes(RESOLUTION_MARK)) return null;
-  return RESOLUTION_HEAD.exec(text)?.[1] ?? null;
+  const id = RESOLUTION_HEAD.exec(text)?.[1];
+  // The server writes the row's UUID into the turn; every id the web holds is the public one.
+  return id ? routeId(id) : null;
 }
 
 /** Where the turn telling the agent a request ended stands, as the request's card says it. */

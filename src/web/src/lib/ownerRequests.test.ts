@@ -9,6 +9,7 @@ import {
   snoozeChoices,
   type OwnerRequest,
 } from './ownerRequests';
+import { encodeId } from './idCodec';
 
 const NOW = Date.parse('2026-11-09T12:00:00.000Z');
 const HOUR = 3_600_000;
@@ -45,6 +46,11 @@ describe('resolutionTurnRequestId', () => {
   it('names the request the turn tells its session about', () => {
     expect(resolutionTurnRequestId(turn('DONE'))).toBe('34uabc');
     expect(resolutionTurnRequestId(turn('WITHDRAWN'))).toBe('34uabc');
+  });
+
+  it('names it by the public id the web holds, though the server writes its UUID', () => {
+    const uuid = '01a23c05-4fde-748c-b0bd-17daf864eccb';
+    expect(resolutionTurnRequestId(turn('DONE').replace('34uabc', uuid))).toBe(encodeId(uuid));
   });
 
   it('names none for what a person typed', () => {
