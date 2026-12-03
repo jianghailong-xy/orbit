@@ -670,7 +670,13 @@ describe('a runner’s page, laid out as web.png', () => {
     expect($$('.rd-attention-card')[1].hasAttribute('data-help-error')).toBe(false);
     // Nothing on it can be updated, re-read or signed in from here while it is away, and the page
     // says why.
-    expect($$('.machine-section-engines button').filter((b) => !(b as HTMLButtonElement).disabled).map(text)).toEqual([]);
+    // The keys footer's Connect a provider is the account's, not the machine's, and stays.
+    expect(
+      $$('.machine-section-engines button')
+        .filter((b) => !(b as HTMLButtonElement).disabled && !b.closest('.re-keys-foot'))
+        .map(text),
+    ).toEqual([]);
+    expect(text($('.machine-section-engines .re-keys-foot button'))).toBe('Connect a provider');
     expect(text($('.machine-section-engines .rd-hint'))).toBe('Signing in and updating need the runner online.');
     expect(about()[2]).toEqual(['Version', '0.1.155', 'Can’t update itself']);
   });
