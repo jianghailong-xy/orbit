@@ -480,7 +480,12 @@ Orbit's production spans two workspaces, each with its own git checkout of this 
 - **orbit-ws04** is wikova, the build host. Other sessions share its `/root/orbit`, so a release is never built there
   and nothing is checked out or merged in it. Each release is built and driven from a fresh detached worktree of it,
   `/dev/shm/wkdir-release-main-<first 9 characters of the commit>`. That worktree gets the small build-only `.env`
-  (`PUBLIC_ORIGIN`, `JWT_SECRET`, `PROVIDER_SECRET_KEY`, `RUNNER_LINK_SIGNING_KEY`), copied from the newest earlier one.
+  (`PUBLIC_ORIGIN`, `JWT_SECRET`, `PROVIDER_SECRET_KEY`, `RUNNER_LINK_SIGNING_KEY`), copied from
+  `/root/.config/orbit/release-build.env`. It is kept there, not in a release worktree, because each release removes
+  its worktree when it ends, `.env` and all, and `/dev/shm` empties on a reboot. Only `PUBLIC_ORIGIN` reaches an image
+  (`src/web/Dockerfile`), and it must be production's. The three secrets only have to be set for
+  `docker-compose.yml` to render (`${…:?}`), and `scripts/image-boot-check.sh` boots with secrets of its own. So
+  the file holds placeholders for them, and the brief makes it again when it is missing.
 - **orbit-prod** is `10.66.0.4`, where the release runs. Its `/root/orbit` is the deploy directory. It is also a git
   checkout, detached at the commit production runs, so that a SubAgent can run there. The deploy stage does not read
   it as a checkout: it ships the release's files from orbit-ws04, and nothing is built on `10.66.0.4`. Its
@@ -548,9 +553,17 @@ never on wikova. Never edit 10.66.0.4's .env. Never print a value from any .env.
    back, so stop. Run `git -C /root/orbit diff --stat R <commit> -- src/apiserver/prisma/migrations/`. If it lists a
    migration that drops or renames a table or column, adds a NOT NULL column without a default, or adds a constraint
    or trigger, stop and report it: this deploy hands over without a gap only for additive migrations.
-3. W=/dev/shm/wkdir-release-main-<c9>. `git -C /root/orbit worktree add --detach "$W" <commit>`. Copy the build-only
-   .env from the newest other /dev/shm/wkdir-release-*/.env (141 bytes, names PUBLIC_ORIGIN, JWT_SECRET,
-   PROVIDER_SECRET_KEY, RUNNER_LINK_SIGNING_KEY): `install -m 600 <that file> "$W/.env"`. If there is none, stop.
+3. The build-only .env is E=/root/.config/orbit/release-build.env. Its secrets are placeholders on purpose: the build
+   bakes only PUBLIC_ORIGIN into an image, and the boot check uses secrets of its own. If E is missing, make it,
+   printing no value:
+     install -d -m 700 /root/.config/orbit && umask 077 && {
+       ssh root@10.66.0.4 "grep -m1 '^PUBLIC_ORIGIN=' /root/orbit/.env"
+       for k in JWT_SECRET PROVIDER_SECRET_KEY RUNNER_LINK_SIGNING_KEY; do echo "$k=$(openssl rand -base64 32)"; done
+     } > "$E.tmp" && mv "$E.tmp" "$E"
+   Then check E: it has exactly these four keys, each with a non-empty value, and its PUBLIC_ORIGIN equals
+   production's (compare `grep -m1 '^PUBLIC_ORIGIN=' <file> | sha256sum` here and on 10.66.0.4). If not, stop.
+   W=/dev/shm/wkdir-release-main-<c9>. `git -C /root/orbit worktree add --detach "$W" <commit>` and
+   `install -m 600 "$E" "$W/.env"`.
 4. Run the same script with `phase <commit> build`. Build and push, as a transient unit so that neither a command timeout nor your own end cuts it short:
    systemd-run --unit orbit-build-<c9> -p WorkingDirectory="$W" env ORBIT_REGISTRY=10.66.0.1:5000 \
      ORBIT_DEPLOY_HOST=root@10.66.0.4 "$W/.claude/skills/upgrade/upgrade.sh" --no-pull --build-only
