@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TaskAccountHold } from '../lib/accountHealth';
+import { AccountWaitRowView } from './ProjectProgressStatus';
 import { accountHoldLineText, RelaxedRunNote, TaskAccountHoldLine, TaskAccountHoldNote } from './TaskAccountHold';
 import { hoverTooltip } from '../test/tooltipHover';
 
@@ -51,7 +52,24 @@ describe('a task held for an account', () => {
     };
     expect(accountHoldLineText(tier)).toBe(`Held · ${tier.reason}`);
     act(() => root.render(<MemoryRouter><TaskAccountHoldNote hold={tier} /></MemoryRouter>));
-    expect(host.querySelector('[data-testid="task-account-hold"]')!.textContent).toContain(tier.reason);
+    const note = host.querySelector('[data-testid="task-account-hold"]')!;
+    expect(note.textContent).toBe(`Held ${tier.reason}`);
+    expect(note.querySelectorAll('a')).toHaveLength(0);
+    act(() => root.render(<MemoryRouter><TaskAccountHoldLine hold={tier} /></MemoryRouter>));
+    const line = host.querySelector('[data-testid="task-account-hold-line"]')!;
+    expect(line.textContent).toBe(`Held · ${tier.reason}`);
+    expect(line.querySelector('.task-hold-line-text')!.getAttribute('aria-label')).toBe(`Held · ${tier.reason}`);
+    expect(line.querySelectorAll('a')).toHaveLength(0);
+  });
+
+  it('the project row of tasks that all wait for a model tier says so and offers no account page', () => {
+    const wait = { taskIds: ['t1'], title: '1 task waits for a model tier', detailLine: 'Waiting for a model in tier L or M: …', until: null };
+    act(() => root.render(<MemoryRouter><AccountWaitRowView wait={{ ...wait, kind: 'MODEL_TIER_UNAVAILABLE' }} /></MemoryRouter>));
+    expect(host.textContent).toContain(wait.title);
+    expect(host.textContent).toContain(wait.detailLine);
+    expect(host.querySelectorAll('a')).toHaveLength(0);
+    act(() => root.render(<MemoryRouter><AccountWaitRowView wait={{ ...wait, kind: 'ACCOUNT_NEEDS_ACTION', title: '1 task waits for an account' }} /></MemoryRouter>));
+    expect(host.querySelector('a')!.textContent).toBe('Open accounts');
   });
 
   it('a relaxed run reads as the server\'s sentence', () => {
