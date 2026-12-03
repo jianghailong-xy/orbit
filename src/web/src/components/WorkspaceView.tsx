@@ -1954,6 +1954,10 @@ export function SessionProjectRowContent({ project }: { project: SessionProjectR
       <div className="session-main">
         <div className="session-title-row">
           <div className="session-title">{project.title}</div>
+          {/* The coordinator's title-line icons and the tasks it started outside the project, where a session row
+              draws them; the project's own tasks are its bar (docs/mocks/project-row-created-tasks, option A). */}
+          {project.coordinator && <SessionRowIcons icons={sessionRowIcons(project.coordinator)} />}
+          <SessionCreatedTasksIcon active={project.coordinator?.createdTasksActive} />
           <span className="session-time">{fmtTime(sessionListedAt(project) ?? undefined)}</span>
         </div>
         <div className="session-sub">
