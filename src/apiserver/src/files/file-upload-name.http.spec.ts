@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 
 import { Controller, Module, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -17,6 +18,12 @@ import { removeTempFile } from './file-store';
  * otherwise, and the name was kept as mojibake ("å®å¾½.docx"). Over real HTTP, through the
  * same multer options every upload door declares.
  */
+
+// The upload is written under the files directory first: a directory of this run's, since the default
+// (/var/lib/orbit/files) is one CI's runner user cannot create, and the upload answers 500 there.
+const filesDir = mkdtempSync(path.join(tmpdir(), 'orbit-upload-name-'));
+process.env.ORBIT_DRIVE_DIR = filesDir;
+after(() => rmSync(filesDir, { recursive: true, force: true }));
 
 const UPLOAD_OPTIONS = "FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES }, defParamCharset: 'utf8' })";
 
