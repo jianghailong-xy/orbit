@@ -4,10 +4,11 @@ import OrbitKit
 
 /// The Mac's Following page as the web draws it (`FollowingPage.tsx`, board row "Following"): the
 /// title and an explanatory line, Active / Needs attention / Triggered history tabs with counts, then
-/// a card per watch — what it waits for, the target as a link, progress, updated, then, expires —
-/// with Pause, Stop and Details. Details opens the watch's record in the detail column. The page
-/// heads itself at the web's 32pt side padding, as Projects and Tasks do. iPhone keeps
-/// `FollowingListView`'s rows.
+/// a card per watch — what it waits for, anything that went wrong, the targets as links, progress or
+/// the result, updated, then, expires — with Pause, Stop and Details. Details opens the watch's record
+/// in the detail column. A card is filed under the tab the web files it under
+/// (`WatchProjection.cardGroups`). The page heads itself at the web's 32pt side padding, as Projects
+/// and Tasks do. iPhone keeps `FollowingListView`'s rows.
 struct FollowingMacPage: View {
     @Environment(AppModel.self) private var model
     let store: WatchesModel
@@ -35,23 +36,23 @@ struct FollowingMacPage: View {
             }
         }
 
-        func holds(_ group: WatchGroup) -> Bool {
-            switch (self, group) {
-            case (.active, .active), (.attention, .needsAttention), (.history, .history): return true
-            default: return false
+        var group: WatchGroup {
+            switch self {
+            case .active: return .active
+            case .attention: return .needsAttention
+            case .history: return .history
             }
         }
     }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            let watches = store.watches
-            let grouped = Dictionary(grouping: watches) { WatchProjection.group(of: $0, now: context.date) }
+            let grouped = WatchProjection.cardGroups(store.watches)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     head
                     tabs(grouped)
-                    let shown = watches.filter { tab.holds(WatchProjection.group(of: $0, now: context.date)) }
+                    let shown = grouped[tab.group] ?? []
                     if shown.isEmpty {
                         Text(tab.empty)
                             .font(.orbitListTitle)
@@ -98,7 +99,7 @@ struct FollowingMacPage: View {
     private func tabs(_ grouped: [WatchGroup: [Watch]]) -> some View {
         HStack(spacing: 2) {
             ForEach(Tab.allCases, id: \.self) { item in
-                let count = WatchGroup.allCases.filter { item.holds($0) }.map { grouped[$0]?.count ?? 0 }.reduce(0, +)
+                let count = grouped[item.group]?.count ?? 0
                 let alert = item == .attention && count > 0
                 Button { tab = item } label: {
                     HStack(spacing: 6) {
@@ -141,6 +142,8 @@ private enum WatchCardInk {
     static let errorBg = Color(light: rgb(0xFDECEB), dark: rgb(0xF54A45).opacity(0.16))
     static let errorBorder = Color(light: rgb(0xFFCCC7), dark: rgb(0xF54A45).opacity(0.38))
     static let warning = ink(0xC2710C, 0xE0A23B)
+    static let warningBg = Color(light: rgb(0xFFF4E6), dark: rgb(0xFA8C16).opacity(0.15))
+    static let warningBorder = Color(light: rgb(0xFFD591), dark: rgb(0xFA8C16).opacity(0.38))
     static let bgSubtle = ink(0xFAFBFC, 0x252528)
     static let controlError = ink(0xF54A45, 0xCF726C)
 
@@ -200,8 +203,53 @@ private struct WatchCardButtonBody: View {
     }
 }
 
-/// One watch as the web's `WatchCard`: a header (state badge, what it waits for, created), a table of
-/// labelled rows, and a footer with the controls.
+/// `.watch-targets`: the targets side by side, 10pt apart, wrapping onto further lines 2pt apart. A
+/// name wider than the row is cut to it.
+private struct WatchTargetsFlow: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(subviews, width: proposal.width ?? .infinity)
+        return CGSize(width: rows.map(\.width).max() ?? 0,
+                      height: rows.map(\.height).reduce(0, +) + 2 * CGFloat(max(0, rows.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(subviews, width: bounds.width) {
+            var x = bounds.minX
+            for item in row.items {
+                subviews[item.index].place(at: CGPoint(x: x, y: y + (row.height - item.size.height) / 2),
+                                           anchor: .topLeading, proposal: ProposedViewSize(item.size))
+                x += item.size.width + 10
+            }
+            y += row.height + 2
+        }
+    }
+
+    private struct Row {
+        var items: [(index: Int, size: CGSize)] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> [Row] {
+        var rows = [Row()]
+        for index in subviews.indices {
+            var size = subviews[index].sizeThatFits(.unspecified)
+            if size.width > width { size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+            if !rows[rows.count - 1].items.isEmpty, rows[rows.count - 1].width + 10 + size.width > width {
+                rows.append(Row())
+            }
+            let last = rows.count - 1
+            rows[last].width += (rows[last].items.isEmpty ? 0 : 10) + size.width
+            rows[last].height = max(rows[last].height, size.height)
+            rows[last].items.append((index: index, size: size))
+        }
+        return rows
+    }
+}
+
+/// One watch as the web's `WatchCard`: a header (state badge, what it waits for, created), what went
+/// wrong when something did, a table of labelled rows, and a footer with the controls.
 private struct WatchCardMac: View {
     @Environment(AppModel.self) private var model
     let store: WatchesModel
@@ -210,23 +258,40 @@ private struct WatchCardMac: View {
     @State private var busy = false
     @State private var errorText: String?
     @State private var confirmingStop = false
+    /// "+N more" was pressed: the Watching row names every target.
+    @State private var showsEveryTarget = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let problem = WatchProjection.cardProblem(for: watch)
+        let shown = showsEveryTarget ? watch.targets.count : min(watch.targets.count, WatchProjection.shownTargets)
+        return VStack(alignment: .leading, spacing: 0) {
             header
+            if let problem { banner(problem) }
             VStack(alignment: .leading, spacing: 5) {
-                ForEach(watch.targets.indices, id: \.self) { index in
-                    row("Watching") { target(watch.targets[index]) }
+                row("Watching") {
+                    WatchTargetsFlow {
+                        ForEach(0..<shown, id: \.self) { index in target(watch.targets[index]) }
+                        if shown < watch.targets.count {
+                            Button(WatchProjection.moreTargets(watch.targets.count - shown)) { showsEveryTarget = true }
+                                .buttonStyle(.plain)
+                                .font(.orbitLabel)
+                                .foregroundStyle(OrbitTokens.Palette.text2)
+                        }
+                    }
                 }
-                row("Progress") {
-                    HStack(spacing: 8) {
-                        RoundedRectangle(cornerRadius: 3).fill(OrbitTokens.Palette.fillMuted)
-                            .frame(width: 90, height: 6)
-                            .overlay(alignment: .leading) {
-                                RoundedRectangle(cornerRadius: 3).fill(OrbitTokens.Palette.successSolid)
-                                    .frame(width: 90 * WatchProjection.cardProgressFraction(for: watch), height: 6)
-                            }
-                        Text(WatchProjection.cardProgress(for: watch))
+                row(WatchProjection.cardProgressLabel(for: watch)) {
+                    if let result = WatchProjection.cardResult(for: watch) {
+                        Text(result)
+                    } else {
+                        HStack(spacing: 8) {
+                            RoundedRectangle(cornerRadius: 3).fill(OrbitTokens.Palette.fillMuted)
+                                .frame(width: 90, height: 6)
+                                .overlay(alignment: .leading) {
+                                    RoundedRectangle(cornerRadius: 3).fill(OrbitTokens.Palette.successSolid)
+                                        .frame(width: 90 * WatchProjection.cardProgressFraction(for: watch), height: 6)
+                                }
+                            Text(WatchProjection.cardProgress(for: watch))
+                        }
                     }
                 }
                 row("Updated") {
@@ -235,7 +300,7 @@ private struct WatchCardMac: View {
                             .foregroundStyle(OrbitTokens.Palette.text3)
                 }
                 row("Then") {
-                    Text(WatchProjection.action(for: watch, observerTitle: observerTitle))
+                    Text(WatchProjection.action(for: watch, observerTitle: observerTitle)) + delivery
                 }
                 if let expiry = WatchProjection.cardExpiry(for: watch, now: now) {
                     row(expiry.label) {
@@ -244,10 +309,6 @@ private struct WatchCardMac: View {
                             .fontWeight(expiry.soon ? .semibold : .regular)
                             + Text(" · \(expiry.date)").foregroundStyle(OrbitTokens.Palette.text3)
                     }
-                }
-                ForEach(WatchProjection.attention(for: watch, now: now).indices, id: \.self) { index in
-                    Text(WatchProjection.attention(for: watch, now: now)[index].text)
-                        .font(.orbitMeta).foregroundStyle(Color.orange)
                 }
                 if let errorText { Text(errorText).font(.orbitMeta).foregroundStyle(.red) }
             }
@@ -259,7 +320,8 @@ private struct WatchCardMac: View {
             footer
         }
         .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card).strokeBorder(OrbitTokens.Palette.border))
+        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card)
+            .strokeBorder(problem.map { problemTone($0).edge } ?? OrbitTokens.Palette.border))
         .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card))
         .orbitConfirmation("Stop watching?", isPresented: $confirmingStop) {
             Button("Stop", role: .destructive) { run(.stop) }
@@ -286,6 +348,54 @@ private struct WatchCardMac: View {
         .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 8)
+    }
+
+    /// `.watch-problem`: what went wrong, in the tone's colours on the web's 19pt and 17.5pt lines,
+    /// under the heading. The card's frame takes the tone's edge too.
+    private func banner(_ problem: WatchProjection.CardProblem) -> some View {
+        let tone = problemTone(problem)
+        let shape = RoundedRectangle(cornerRadius: 8)
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(problem.title)
+                .font(.orbitListSubtitle.weight(.semibold))
+                .foregroundStyle(tone.ink)
+                .frame(minHeight: 19)
+            if let detail = problem.detail {
+                Text(detail)
+                    .font(.orbitLabel)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .frame(minHeight: 17.5)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .background(tone.fill, in: shape)
+        .overlay(shape.strokeBorder(tone.edge))
+        .padding(.horizontal, 14)
+        .padding(.bottom, 10)
+    }
+
+    /// The web's `.tone-error` and `.tone-warning`.
+    private func problemTone(_ problem: WatchProjection.CardProblem) -> (ink: Color, fill: Color, edge: Color) {
+        switch problem.tone {
+        case .error: return (WatchCardInk.error, WatchCardInk.errorBg, WatchCardInk.errorBorder)
+        case .warning: return (WatchCardInk.warning, WatchCardInk.warningBg, WatchCardInk.warningBorder)
+        }
+    }
+
+    /// The Then row's second half, `.watch-delivery-state`: how the latest delivery went, green once it
+    /// was delivered and red when it was not.
+    private var delivery: Text {
+        guard let latest = WatchProjection.cardDelivery(for: watch, now: now) else { return Text("") }
+        let ink: Color
+        switch latest.tone {
+        case .delivered: ink = WatchCardInk.success
+        case .failed: ink = WatchCardInk.error
+        case .plain: ink = OrbitTokens.Palette.text1
+        }
+        return Text(" · \(latest.text)").foregroundStyle(ink)
     }
 
     /// `.watch-state`: a dot and the state's word in the tone's colour, in a framed capsule.
@@ -328,14 +438,16 @@ private struct WatchCardMac: View {
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .frame(width: 92, alignment: .leading)
             content()
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(minHeight: 19)
     }
 
+    /// `.watch-target`: the kind, the name as a link, and the watch's word for it: green once it met
+    /// the condition. A deleted target is named as deleted, struck through.
     private func target(_ target: WatchTarget) -> some View {
-        let name = WatchProjection.targetTitle(kind: target.targetKind, id: target.targetResourceId,
-                                               name: target.targetTitle ?? fallbackName(target))
+        let name = WatchProjection.cardTargetName(target, name: target.targetTitle ?? fallbackName(target))
+        let gone = target.state == .gone
         return HStack(spacing: 5) {
             Text(target.targetKind == .session ? "Session" : "Task")
                 .font(.orbitTargetKind)
@@ -348,10 +460,14 @@ private struct WatchCardMac: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                Text(name).lineLimit(1)
+                Text(name)
+                    .strikethrough(gone)
+                    .foregroundStyle(gone ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+                    .lineLimit(1)
             }
             Text(WatchProjection.targetStateWord(target.state).lowercased())
-                .font(.orbitBadge).foregroundStyle(OrbitTokens.Palette.text3)
+                .font(.orbitBadge)
+                .foregroundStyle(target.state == .satisfied ? WatchCardInk.success : OrbitTokens.Palette.text3)
         }
     }
 
