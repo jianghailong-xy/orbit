@@ -181,6 +181,22 @@ describe('Cursor CLI on a machine’s Settings page and its vendor’s', () => {
     expect(text(card?.querySelector('.pc-sub'))).toBe('Already signed in on HPC');
   });
 
+  it('marks Google Gemini signed in on a machine only for a Google sign-in on its Antigravity CLI', async () => {
+    keys = [];
+    const gemini = () => document.body.querySelector<HTMLAnchorElement>('a[href="/settings/providers/new/gemini"]');
+    runners = [hpc({ engine: 'antigravity', installed: true, auth: 'yes', authSource: 'google' })];
+    await mount('/settings/providers/new');
+    expect(text(gemini()?.querySelector('.pc-sub'))).toBe('Already signed in on HPC');
+  });
+
+  it('leaves Google Gemini unmarked where agy runs on the machine’s own GEMINI_API_KEY', async () => {
+    keys = [];
+    runners = [hpc({ engine: 'antigravity', installed: true, auth: 'yes', authSource: 'env_key' })];
+    await mount('/settings/providers/new');
+    const card = document.body.querySelector<HTMLAnchorElement>('a[href="/settings/providers/new/gemini"]');
+    expect(text(card?.querySelector('.pc-sub'))).toBe('Antigravity CLI · OpenCode');
+  });
+
   it('says on a key Cursor refused that it was refused, and where a new one is pasted', async () => {
     keys = [cursorKey({ keyCheckState: 'INVALID', keyCheckedAt: new Date(Date.now() - 4 * 60_000).toISOString() })];
     await mount('/settings/providers/cursor-api');

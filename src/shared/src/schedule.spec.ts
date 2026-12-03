@@ -9,6 +9,7 @@ import {
   scheduleCircle,
   scheduleCreateWhen,
   scheduleFailedWaiting,
+  scheduleLastRunLine,
   scheduleHeldWaiting,
   scheduleNeedsCount,
   scheduleNeedsYou,
@@ -187,15 +188,13 @@ describe('scheduleTimeline', () => {
     expect(scheduleTimeline({ schedules: [s], now: NOW, timezone: TZ }).map((g) => g.title)).toEqual(['Today']);
   });
 
-  it('shows ended runs only with Show past runs, and only today\'s', () => {
+  it('always shows today\'s ended runs, and only today\'s', () => {
     const s = schedule({ title: 'Codex stable check', nextDueAt: sh('2025-11-15T09:00') });
     const runs = [
       run(s, 'CHANGED', sh('2025-11-14T10:00')),
       run(s, 'NO_CHANGE', sh('2025-11-13T10:00')),
     ];
-    const hidden = scheduleTimeline({ schedules: [s], runs, now: NOW, timezone: TZ });
-    expect(hidden.map((g) => g.title)).toEqual(['Tomorrow']);
-    const shown = scheduleTimeline({ schedules: [s], runs, showPastRuns: true, now: NOW, timezone: TZ });
+    const shown = scheduleTimeline({ schedules: [s], runs, now: NOW, timezone: TZ });
     expect(names(shown)).toEqual([
       ['Today', 'Fri, Nov 14', ['Codex stable check']],
       ['Tomorrow', 'Sat, Nov 15', ['Codex stable check']],
@@ -220,8 +219,8 @@ describe('circles', () => {
     QUEUED: ['open', 'clock', null],
     RUNNING: ['running', null, null],
     AWAITING_APPROVAL: ['held', 'alert', 'Waiting for you'],
-    NO_CHANGE: ['done', 'check', 'No change'],
-    CHANGED: ['done', 'check', 'Known'],
+    NO_CHANGE: ['new', 'check', 'Passed'],
+    CHANGED: ['new', 'check', 'Known'],
     FAILED: ['failed', 'alert', 'Failed'],
     SKIPPED: ['muted', 'check', 'Skipped'],
     MISSED: ['muted', 'check', 'Missed'],
@@ -312,6 +311,28 @@ describe('row lines', () => {
     })).toBe('Every day at 08:00 · web · paused Nov 7');
     expect(scheduleRowLine(schedule({ rule: { kind: 'WEEKLY', time: '09:00', weekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI'] } }), { draft: true }))
       .toBe('Weekdays at 09:00 · apiserver · Check only · draft, waiting for you');
+  });
+
+  it('a schedule\'s last run (docs/mocks/schedule-last-run ②④)', () => {
+    const line = (lastRun: ScheduleRunView | null, phone = false) =>
+      scheduleLastRunLine({ lastRun }, { now: NOW, timezone: TZ, phone });
+    const s = schedule();
+    expect(line(null)).toBeNull();
+    // Planned today: Today lists the run itself, so the row says nothing (D6).
+    expect(line(run(s, 'NO_CHANGE', sh('2025-11-14T02:00')))).toBeNull();
+    expect(line(run(s, 'NO_CHANGE', sh('2025-11-13T09:00'), { summary: 'All 6 runners on image 2026.12.01' }))).toEqual({
+      tone: 'new', when: 'Last run yesterday 09:00', state: 'Passed', detail: 'All 6 runners on image 2026.12.01',
+      text: 'Last run yesterday 09:00 · Passed · All 6 runners on image 2026.12.01',
+    });
+    expect(line(run(s, 'CHANGED', sh('2025-11-10T10:00'), { summary: 'Bumped to 2.1.310' }))?.text)
+      .toBe('Last run Monday 10:00 · Changed · Bumped to 2.1.310');
+    expect(line(run(s, 'FAILED', sh('2025-11-13T02:00'), { failureReason: 'REPORTED_FAILED', summary: 'The releases page returned 503.' }))).toMatchObject({
+      tone: 'fail', state: 'Failed', detail: 'Reported a failure: The releases page returned 503',
+    });
+    expect(line(run(s, 'MISSED', sh('2025-11-01T06:00'), { failureReason: 'RUNNER_UNAVAILABLE' }))?.text)
+      .toBe('Last run Nov 1 06:00 · Missed · Found no runner online');
+    expect(line(run(s, 'SKIPPED', sh('2025-11-13T09:00')))).toMatchObject({ tone: 'mute', detail: null });
+    expect(line(run(s, 'NO_CHANGE', sh('2025-11-13T09:00')), true)?.text).toBe('Yesterday 09:00 · Passed');
   });
 
   it('past runs', () => {
@@ -413,7 +434,7 @@ describe('the run\'s session (board 2/2 ⑥)', () => {
     );
     expect(scheduleRunOfText(r, TZ)).toBe('run of Nov 13');
     expect(scheduleReportedText(r, { notified: true })).toBe('Reported: Changed · codex@0.49.0 · you were notified');
-    expect(scheduleReportedText({ state: 'NO_CHANGE', key: null })).toBe('Reported: No change');
+    expect(scheduleReportedText({ state: 'NO_CHANGE', key: null })).toBe('Reported: Passed');
   });
 
 });

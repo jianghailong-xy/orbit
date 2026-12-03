@@ -208,10 +208,10 @@ private struct DriveChatSheetHost: ViewModifier {
             let shown: Bool = {
                 switch app.nav.path.last {
                 case .driveTrash?, .driveStorage?: return false
-                // A picture opens full screen (05-ios-picture-viewer): nothing floats over it.
+                // A picture or a video opens full screen (05-ios-picture-viewer; owner 12-03 for a video): nothing floats over it.
                 case .driveFile(let id)?:
                     guard let entry = app.drive?.known[id] else { return true }
-                    return DriveLogic.preview(name: entry.name, size: entry.sizeBytes) != .picture
+                    return ![DriveLogic.Preview.picture, .video].contains(DriveLogic.preview(name: entry.name, size: entry.sizeBytes))
                 default: return true
                 }
             }()

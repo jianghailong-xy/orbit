@@ -243,7 +243,7 @@ describe('board phrases', () => {
   it('the board copy the capture scripts show is in SCHEDULE_COPY', () => {
     const all = new Set(strings(SCHEDULE_COPY));
     for (const s of [
-      'Scheduled', 'All workspaces', 'Show past runs', 'Today', 'Tomorrow', 'Monday', 'Paused',
+      'Scheduled', 'All workspaces', 'Today', 'Tomorrow', 'Monday', 'Paused',
       'Failed 3 in a row'.replace('3', '{count}'), 'Held', 'Failed', 'Known', 'New', 'Next run', 'Last', 'Run now',
       'Pause', 'Change…', 'What it does', 'What was asked', 'Notes for the next run', 'This month', 'History',
       'Create scheduled task?', 'When', 'Runs in', 'May', 'Costs', 'Not now', 'Create', 'Open conversation', 'Allow',
@@ -256,7 +256,7 @@ describe('board phrases', () => {
       'At 18:00 today, check that the deploy is healthy and tell me',
       'Waiting for you to confirm', 'Waiting for you to allow', 'You', 'Session', 'Run', 'You allowed',
       'ended without a report', 'running for {minutes} min', 'draft, waiting for you', 'you were notified',
-      'not notified', 'Left by the run of {date}', 'Your words in {session}, {date}',
+      'not notified', 'Last run {when}', 'Passed', 'Left by the run of {date}', 'Your words in {session}, {date}',
     ]) {
       expect(all.has(s), s).toBe(true);
     }

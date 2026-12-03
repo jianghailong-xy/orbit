@@ -35,7 +35,6 @@ import { Segmented } from '../components/ui/Segmented';
 import { Select } from '../components/ui/Select';
 import { Spinner } from '../components/ui/Spinner';
 import { Switch } from '../components/ui/Switch';
-import { runtimeSummary } from '../lib/sessionProviderChoices';
 import { useToast } from '../lib/toast';
 
 // A model row while it's being edited in the form. contextWindow is a free number field (null when
@@ -349,6 +348,11 @@ function ProviderForm({
   // The vendor's other platform, when the key this one refused works there: offered as the fix.
   const [probeRegion, setProbeRegion] = useState<{ id: string; label: string; baseUrl: string } | null>(null);
   const [probing, setProbing] = useState(false);
+  // The probe passed the key but its model could not answer (a busy Gemini model): `probeError` then holds
+  // the server's note, shown as "Key accepted" with Save key in place of Connect, and nothing is saved until
+  // the owner says so. Any edit that clears `probeError` clears this with it.
+  const [probeAccepted, setProbeAccepted] = useState(false);
+  const keyAccepted = probeAccepted && probeError !== null;
   // Why the server refused the save — a key in use on an engine its new endpoint can't serve among the
   // reasons (PROVIDER_DIALECT_IN_USE) — shown above the buttons, as the server worded it.
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -482,6 +486,7 @@ function ProviderForm({
    * probe with, so it saves directly.
    */
   const connect = async () => {
+    setProbeAccepted(false);
     setProbeError(null);
     setProbeRefused(false);
     setProbeRegion(null);
@@ -512,13 +517,18 @@ function ProviderForm({
     if (newKey && probeModel) {
       setProbing(true);
       try {
-        const r = await api<{ ok: boolean; message: string; region?: { id: string; label: string; baseUrl: string } }>(
+        const r = await api<{ ok: boolean; message: string; note?: string; region?: { id: string; label: string; baseUrl: string } }>(
           '/providers/test',
           { method: 'POST', body: { baseUrl: baseUrl.trim(), apiKey: newKey, model: probeModel, runtime } },
         );
         if (!r.ok) {
           setProbeError(r.message);
           setProbeRegion(r.region ?? null);
+          return;
+        }
+        if (r.note) {
+          setProbeError(r.note);
+          setProbeAccepted(true);
           return;
         }
       } catch (e) {
@@ -583,11 +593,9 @@ function ProviderForm({
         // The logo follows the vendor, not the row's identifier — a second Anthropic key sits on
         // "anthropic-2" and is still Anthropic.
         slug: editing.presetSlug ?? editing.slug,
-        count: editing.models?.length ?? 0,
-        counted: 'configured',
       }
     : preset
-      ? { ...preset, label: vendor!, runtime: preset.runtime ?? 'claude', count: presetModels.length, counted: 'included' }
+      ? { ...preset, label: vendor! }
       : null;
 
   return (
@@ -604,16 +612,13 @@ function ProviderForm({
           <ProviderTile slug={identity.slug} label={identity.label} />
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 600 }}>{identity.label}</div>
-            <div style={{ color: 'var(--text-3)', fontSize: 12 }}>
-              {runtimeSummary(identity.runtime)} ·{' '}
-              {/* Counting a shipped list would misstate what this offers — the runner's CLI
-                  decides, and that list changes without us. */}
-              {identity.runtime === 'cursor'
-                ? 'models from Cursor CLI on each machine'
-                : preset?.modelsFromRuntime
-                  ? 'models from the runtime CLI'
-                  : `${identity.count} model${identity.count === 1 ? '' : 's'} ${identity.counted}`}
-            </div>
+            {/* Every engine the key runs on, as its row under API keys says it: never one of them alone
+                (the owner's choice, docs/mocks/gemini-antigravity board 2, 2026-12-03). */}
+            {engines.length > 0 && (
+              <div style={{ color: 'var(--text-3)', fontSize: 12 }}>
+                Runs on {engines.map((engine) => ENGINE_CLI_NAMES[engine]).join(' · ')}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1062,7 +1067,16 @@ function ProviderForm({
             </Button>
           )}
           <span style={{ color: 'var(--error)', fontSize: 12, lineHeight: 1.4 }}>
-            {probing ? <span style={{ color: 'var(--text-3)' }}>Testing the connection…</span> : probeError}
+            {probing ? (
+              <span style={{ color: 'var(--text-3)' }}>Testing the connection…</span>
+            ) : keyAccepted ? (
+              <>
+                <b style={{ color: 'var(--success)' }}>✓ Key accepted.</b>{' '}
+                <span style={{ color: 'var(--text-3)' }}>{probeError}</span>
+              </>
+            ) : (
+              probeError
+            )}
             {/* A plan's key is refused on the pay-as-you-go endpoint with the same 401 as a wrong one. */}
             {!probing && probeError && !probeRegion && plan && !onPlan && (
               <span style={{ color: 'var(--text-3)' }}> · A {plan.label} key needs Key type: {plan.label}.</span>
@@ -1082,7 +1096,8 @@ function ProviderForm({
             </Button>
           ) : (
             probeError &&
-            !probeRefused && (
+            !probeRefused &&
+            !keyAccepted && (
               <Button loading={saveMut.isPending} onClick={() => saveMut.mutate()}>
                 Save anyway
               </Button>
@@ -1094,9 +1109,10 @@ function ProviderForm({
               variant="primary"
               disabled={!canSave}
               loading={probing || saveMut.isPending}
-              onClick={() => canSave && void save()}
+              // The key has been checked already: saving it needs no second probe.
+              onClick={() => canSave && (keyAccepted ? saveMut.mutate() : void save())}
             >
-              {editing ? 'Save' : 'Connect'}
+              {keyAccepted ? 'Save key' : editing ? 'Save' : 'Connect'}
             </Button>
           )}
         </span>

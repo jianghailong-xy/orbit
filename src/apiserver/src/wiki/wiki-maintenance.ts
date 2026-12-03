@@ -266,15 +266,19 @@ export function factsSql(scope: SpaceScope, from: FactPosition | null): Prisma.S
     UNION ALL
     SELECT 'task_terminal'::text, t."id"::text, l."id"::text, t."updated_at"
       FROM "task" t
-      -- The task's newest session in the space's workspaces, if it has one: one join over those
-      -- sessions, since the session table has no index of its own on the task a session runs.
-      LEFT JOIN (
-        SELECT DISTINCT ON (s2."task_id") s2."task_id", s2."id"
+      -- The task's newest session in the space's workspaces, if it has one: probed per task through
+      -- project_event_session_task_provider_idx (task_id). As one DISTINCT ON over all those sessions,
+      -- joined by task, the planner re-read the whole list for every task (production, 2026-12-03:
+      -- 1,052 tasks x 3,534 sessions, 1.1 s of a 1.2 s count, against 71 ms).
+      LEFT JOIN LATERAL (
+        SELECT s2."task_id", s2."id"
           FROM "session" s2
-         WHERE s2."owner_id" = ${owner}::uuid AND s2."workspace_id" = ANY(${scope.workspaceIds}::uuid[])
-           AND s2."deleted_at" IS NULL AND s2."task_id" IS NOT NULL
-         ORDER BY s2."task_id", s2."created_at" DESC, s2."id" DESC
-      ) l ON l."task_id" = t."id"
+         WHERE s2."task_id" = t."id"
+           AND s2."owner_id" = ${owner}::uuid AND s2."workspace_id" = ANY(${scope.workspaceIds}::uuid[])
+           AND s2."deleted_at" IS NULL
+         ORDER BY s2."created_at" DESC, s2."id" DESC
+         LIMIT 1
+      ) l ON true
      WHERE t."owner_id" = ${owner}::uuid AND t."status"::text IN ('DONE', 'CANCELLED', 'FAILED')
        AND (t."assignee_id" = ANY(${scope.workspaceIds}::uuid[]) OR l."task_id" IS NOT NULL)
        AND ${notMaintenance(Prisma.sql`t."list_id"`)} ${onOrAfter(Prisma.sql`t."updated_at"`)}
@@ -388,13 +392,15 @@ export async function countBacklog(reader: DossierReader, scope: SpaceScope, fro
   if (scope.workspaceIds.length === 0 && scope.projectIds.length === 0) {
     return { backlog: 0, byKind, pendingSessions: 0, oldestPendingAt: null };
   }
-  const rows = await reader.$queryRaw<Array<{ kind: WikiCursorFactKind; facts: number; sessions: number; oldest: Date | null }>>`
+  // One pass over the facts: the empty grouping set adds a row with kind NULL (no fact's kind is NULL) whose
+  // `sessions` is the distinct sessions across every kind, which the per-kind rows cannot be summed into.
+  const grouped = await reader.$queryRaw<Array<{ kind: WikiCursorFactKind | null; facts: number; sessions: number; oldest: Date | null }>>`
     SELECT f."kind", count(*)::int AS "facts", count(DISTINCT f."sessionId")::int AS "sessions", min(f."at") AS "oldest"
       FROM (${factsSql(scope, from)}) f
      WHERE ${afterSql(from)}
-     GROUP BY f."kind"`;
-  const [distinct] = await reader.$queryRaw<Array<{ sessions: number }>>`
-    SELECT count(DISTINCT f."sessionId")::int AS "sessions" FROM (${factsSql(scope, from)}) f WHERE ${afterSql(from)}`;
+     GROUP BY GROUPING SETS ((f."kind"), ())`;
+  const distinct = grouped.find((row) => row.kind === null);
+  const rows = grouped.filter((row): row is typeof row & { kind: WikiCursorFactKind } => row.kind !== null);
   let backlog = 0;
   let oldest: Date | null = null;
   for (const row of rows) {

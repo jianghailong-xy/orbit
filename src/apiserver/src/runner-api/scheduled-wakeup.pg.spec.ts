@@ -296,10 +296,10 @@ test('a scheduled wakeup is held by the control plane and delivered as a turn wh
     assert.ok(Math.abs(ahead - 60) < 2, `the wakeup is due ${ahead}s after it was asked for, not 60s`);
     assert.equal((await turnsOf(on.due)).length, 0, 'a wakeup was delivered before it was due');
 
-    // Clamped to ScheduleWakeup's own bounds, and said so: this one stays far off while the file runs.
-    const far = await schedule(on.notYetDue, { delaySeconds: 86_400, reason: 'not due while this file runs' });
+    // Clamped to a day, and said so: this one stays far off while the file runs.
+    const far = await schedule(on.notYetDue, { delaySeconds: 200_000, reason: 'not due while this file runs' });
     assert.equal(far.status, 200, far.text);
-    assert.deepEqual([far.json.delaySeconds, far.json.clamped], [3_600, true], far.text);
+    assert.deepEqual([far.json.delaySeconds, far.json.clamped], [86_400, true], far.text);
 
     // A wakeup needs its delay and its reason.
     for (const incomplete of [{ reason: 'no delay' }, { delaySeconds: 60 }]) {

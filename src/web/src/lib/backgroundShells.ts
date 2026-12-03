@@ -6,7 +6,9 @@
 export type { BgShell, BgShellStatus, BgShellCtx } from '@orbit/shared';
 export { deriveBackgroundShells, classifyShellStatus } from '@orbit/shared';
 
-import type { BgShell } from '@orbit/shared';
+import { deriveBackgroundShells, type BgShell } from '@orbit/shared';
+import type { RunEvent, TaskActivity } from '../components/Transcript';
+import { EMPTY_LIVE_TASK_PROGRESS } from './liveTaskProgress';
 
 /**
  * Fold the server's authoritative list (`server` — every shell the session ever launched, with
@@ -64,4 +66,17 @@ function keepNewerOutput(live: BgShell, server: BgShell): BgShell {
     latestOutputSeq: server.latestOutputSeq,
     latestOutputTs: server.latestOutputTs,
   };
+}
+
+/**
+ * Which background Agent/Workflow calls are still at work, read off the transcript alone, for a page that has no
+ * session stream (a share link, a guest's page): the owner's own live overlay (useSessionStream), without the server
+ * list. A call's result is only its launch receipt, so without this its card is checked off the moment it starts.
+ */
+export function transcriptTaskActivity(events: readonly RunEvent[], sessionLive: boolean): TaskActivity {
+  const running = new Set<string>();
+  for (const s of deriveBackgroundShells(events as RunEvent[], { sessionLive })) {
+    if ((s.kind === 'agent' || s.kind === 'workflow') && s.status === 'running') running.add(s.toolUseId);
+  }
+  return { live: EMPTY_LIVE_TASK_PROGRESS, running };
 }

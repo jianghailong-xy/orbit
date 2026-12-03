@@ -1840,7 +1840,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		var note strings.Builder
 		fmt.Fprintf(&note, "Wakeup scheduled for %s (in %ds)", receipt.DueAt, receipt.DelaySeconds)
 		if receipt.Clamped {
-			note.WriteString(", clamped to [60, 3600]")
+			note.WriteString(", clamped to [60, 86400]")
 		}
 		if receipt.Replaced {
 			note.WriteString(", replacing the one that was pending")

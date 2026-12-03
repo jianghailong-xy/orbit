@@ -6,6 +6,7 @@ import type { ScheduleCard, SessionScheduleCardsResponse } from '@orbit/shared';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   DecisionStrip,
+  GO_TO_CARD,
   type OwnerRequestCardPointer,
   type PendingDecisionQueue,
   type QuestionCardPointer,
@@ -61,6 +62,20 @@ describe('a schedule card on the pinned line', () => {
     expect(html).toContain('<span class="decision-strip-quiet">5m</span>');
     expect(html).toContain('<span class="decision-strip-caret" aria-hidden="true">↑</span>');
     expect(html).toContain(`aria-label="1 waiting: ${CREATE.label}"`);
+  });
+
+  it('leads with the list row’s amber "Needs you" and ends in a "Go to card" button; a phone keeps only the arrow', () => {
+    const wide = renderToStaticMarkup(
+      <DecisionStrip queue={queue()} open={false} onToggle={() => {}} scheduleCards={[CREATE]} ownerRequests={[REQUEST]} />,
+    );
+    expect(wide).toMatch(/<span class="decision-strip-needs"><svg[^]*?<\/svg>Needs you<\/span>/u);
+    expect(wide).toContain(`<span class="decision-strip-pos">1 of 2</span>`);
+    expect(wide).toContain(`<span class="decision-strip-go" aria-hidden="true">${GO_TO_CARD}<span class="decision-strip-caret" aria-hidden="true">`);
+    const phone = renderToStaticMarkup(
+      <DecisionStrip queue={queue()} open={false} onToggle={() => {}} scheduleCards={[CREATE]} phone />,
+    );
+    expect(phone).toContain('<span class="decision-strip-go" aria-hidden="true"><span class="decision-strip-caret" aria-hidden="true">↑</span></span>');
+    expect(phone).not.toContain(GO_TO_CARD);
   });
 
   it('goes to the card, after the owner requests and ahead of the questions', () => {

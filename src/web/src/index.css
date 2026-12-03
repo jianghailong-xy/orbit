@@ -1001,6 +1001,29 @@ button.toast--pill:focus-visible {
   background: var(--brand-tint);
   box-shadow: 0 0 0 1px var(--brand-tint);
 }
+/* Sessions here wait for a free slot on a full runner, nothing running (board queue-on-folder-and-workspace):
+   a grey clock in the corner the running dot uses, quieter than the disk badge because nothing is asked of you. */
+.tp-workspace-icon-waiting,
+.session-folder-waiting {
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  z-index: 1;
+  display: inline-flex;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--bg-raised);
+  color: var(--text-3);
+  font-size: 10px;
+}
+.tp-item.active .tp-workspace-icon-waiting {
+  background: var(--brand-tint);
+  box-shadow: 0 0 0 1px var(--brand-tint);
+}
+.session-folder-waiting {
+  background: var(--row-bg);
+  box-shadow: 0 0 0 1px var(--row-bg);
+}
 .tp-rail-disk {
   position: absolute;
   right: 2px;
@@ -3261,6 +3284,26 @@ button.toast--pill:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* `2 waiting` beside the list's title: grey, since a full runner asks nothing of you; it opens the slot count. */
+.session-waiting-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.session-waiting-chip:hover {
+  color: var(--text-1);
 }
 .session-new {
   display: flex;
@@ -8801,8 +8844,8 @@ button.toast--pill:focus-visible {
 .orbit-menu.composer-model-menu {
   min-width: max(200px, var(--orbit-menu-anchor-width, var(--anchor-width)));
 }
-/* An OpenCode free model in a model picker (ModelOptionName): its name and Free tag, and under them
-   what happens to what is sent to it. */
+/* An OpenCode free model in a model picker (ModelOptionName): its name, the Recommended tag on the trial's default,
+   and under them what happens to what is sent to it, in amber when it may keep or train on code. */
 .model-option-free {
   display: flex;
   flex-direction: column;
@@ -8812,17 +8855,18 @@ button.toast--pill:focus-visible {
 .model-option-free-name {
   white-space: normal;
 }
-.model-free-tag {
+.model-recommended-tag {
   display: inline-block;
   margin-left: 8px;
-  padding: 0 6px;
+  padding: 0 7px;
   vertical-align: 1px;
   white-space: nowrap;
-  border: 1px solid var(--border);
+  border: 1px solid var(--success-border);
   border-radius: 999px;
-  color: var(--text-2);
+  background: var(--success-bg);
+  color: var(--success);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 16px;
 }
 .model-free-policy {
@@ -8830,6 +8874,49 @@ button.toast--pill:focus-visible {
   font-size: 12px;
   font-weight: 400;
   line-height: 16px;
+}
+.model-free-policy.is-unsafe {
+  color: var(--warning);
+}
+/* The headings over OpenCode's model groups: Your models, Keeps nothing (a green check), and May keep or train on
+   your code (amber). */
+.model-group-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.model-group-label.is-unsafe {
+  color: var(--warning);
+}
+.model-group-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0;
+  background: var(--success-solid);
+}
+.model-group-label.is-unsafe .model-group-icon {
+  background: var(--warning-solid);
+}
+.model-connect-link {
+  color: var(--brand);
+  font-size: 13px;
+}
+.composer-engine-title-note {
+  margin-left: 8px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 400;
 }
 /* The rows that open a level down — Provider, Effort and Speed here, Filter by Tag in the session list's
    scope menu — as the replaced submenu titles drew them (the account menu's Appearance row has the same
@@ -9647,6 +9734,66 @@ button.chat-jump-start:hover {
 }
 .chat-older-split .decision-strip-caret {
   margin-left: 0;
+}
+/* Something waits on the reader: the capsule takes the amber of the list row's "Needs you" mark, leads with
+   that mark, and ends in a solid "Go to card" button, so it no longer reads like the grey navigation pill
+   (owner 2026-12-03, docs/mocks/needs-you-capsule-stronger). Still one capsule, no flashing. */
+.chat-older-pill.chat-older-split:has(.decision-strip-needs) {
+  border-color: var(--warning-border);
+  background: linear-gradient(var(--warning-bg), var(--warning-bg)), var(--bg-raised);
+  box-shadow: 0 3px 12px rgba(194, 113, 12, 0.22);
+}
+.chat-older-split .decision-strip-line:has(.decision-strip-needs) {
+  gap: 8px;
+  padding: 3px 4px 3px 12px;
+}
+.chat-older-split .decision-strip-line:has(.decision-strip-needs):hover {
+  background: var(--warning-border);
+}
+.chat-older-split .decision-strip-line:has(.decision-strip-needs) .decision-strip-quiet {
+  color: var(--text-2);
+}
+.decision-strip-needs {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warning);
+  font-weight: 600;
+}
+.decision-strip-pos {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:root[data-theme='dark'] .decision-strip-pos {
+  background: rgba(255, 255, 255, 0.08);
+}
+.decision-strip-go {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: var(--warning-solid);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chat-older-split .decision-strip-go .decision-strip-caret {
+  color: inherit;
+  font-weight: 600;
+}
+.chat-older-split:has(.decision-strip-needs) > button.chat-older-start {
+  border-left-color: var(--warning-border);
+  color: var(--warning);
 }
 .chat-older-split .decision-strip-unread {
   display: block;
@@ -11227,20 +11374,10 @@ button.chat-jump-start:hover {
 .decision-strip-line:hover {
   background: var(--bg-hover);
 }
-/* The one mark of attention the collapsed line carries, and only when something is being asked of
-   the reader. */
-.decision-strip-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent, #3b82f6);
-}
 .decision-strip-count {
   font-variant-numeric: tabular-nums;
 }
-.decision-strip-quiet,
-.decision-strip-sep {
+.decision-strip-quiet {
   flex: none;
   white-space: nowrap;
   color: var(--text-3);
@@ -22812,7 +22949,9 @@ button.chat-jump-start:hover {
   color: var(--text-1);
   font-weight: 600;
 }
+/* The engine is what the row picks, so its name keeps its width; a long model beside it truncates instead. */
 .np-row-name {
+  flex-shrink: 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -22838,6 +22977,9 @@ button.chat-jump-start:hover {
   font-weight: 400;
   color: var(--text-4);
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .np-sep {
   height: 1px;
@@ -33503,4 +33645,11 @@ td > .routing-report-tier + .model-routing-flag {
 }
 .sandbox-row .sandbox-facts {
   padding-left: 10px;
+}
+
+/* The model chip where nothing can run here (board free-model-trial/04 ②): dashed, and it opens Connect a model. */
+.composer-model-chip.is-no-model {
+  border: 1.5px dashed var(--border-strong, var(--border));
+  background: transparent;
+  color: var(--text-2);
 }

@@ -151,6 +151,12 @@ class DriveApi(private val api: OrbitApi, private val handle: SessionHandle) : D
         decode(send(listOf("drive", "entries", fileId, "download-link"), HttpMethod.POST,
             buildJsonObject { versionId?.let { put("versionId", it) } }), DriveDownloadLink.serializer())
 
+    /** A video's play link (`/api/drive/dl/…`): six hours, sent with the video's own type and answered in ranges, so a player
+     * streams it with no login header and seeks without reading it whole (board drive-video-player 02). */
+    suspend fun playLink(fileId: String): DriveDownloadLink =
+        decode(send(listOf("drive", "entries", fileId, "download-link"), HttpMethod.POST,
+            buildJsonObject { put("play", true) }), DriveDownloadLink.serializer())
+
     // Resumable uploads: open, send chunks of at most `chunkSize`, complete.
 
     override suspend fun openUpload(parentId: String?, name: String, size: Long, relativePath: String?, dropRootId: String?): DriveUploadOpened =

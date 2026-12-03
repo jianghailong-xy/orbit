@@ -19,6 +19,7 @@ import './ui/Typography.css';
 import { streamPoll } from '../lib/listBudget';
 import type { CrossingPointer } from './CrossingDecisionCard';
 import { EvidenceRestartAction, RESTART_TASK_OWNER_ACTION } from './EvidenceRestartAction';
+import { NeedsYouWord } from './SessionStateDisplay';
 import { Tooltip } from './ui/Tooltip';
 
 /**
@@ -528,6 +529,8 @@ export type StripPart = 'line' | 'fold';
 
 export const GO_TO_CARD_HINT = 'Go to its card';
 export const GO_TO_NEXT_CARD_HINT = 'Go to the next card';
+/** The capsule's press, in words, so it says where it goes (owner 2026-12-03, needs-you-capsule-stronger board). */
+export const GO_TO_CARD = 'Go to card';
 
 /**
  * How a row here and a card over there name the same thing.
@@ -1021,20 +1024,24 @@ export function DecisionStrip({
             aria-label={`${ownerExceptions.length + ownerRequests.length + scheduleCards.length + questions.length > 0 ? `${ownerExceptions.length + ownerRequests.length + scheduleCards.length + questions.length} waiting` : needsDecisionCount(ways.length)}: ${shown.label}`}
             onClick={step}
           >
-            <span className="decision-strip-dot" aria-hidden="true" />
+            {/* The list row's own amber "Needs you", so the capsule and the row say the same fact in the same
+                colour: amber is the person's to act on (sessionDisplay.ts). */}
+            <NeedsYouWord className="decision-strip-needs" />
             <span className="decision-strip-title">{shown.label}</span>
             {shown.ageSeconds === null ? null : (
               <span className="decision-strip-quiet">{formatAge(shown.ageSeconds)}</span>
             )}
             {ways.length < 2 ? null : (
-              <>
-                <span className="decision-strip-sep" aria-hidden="true">·</span>
-                <span className="decision-strip-quiet">
-                  {wayPosition(Math.max(here, 0) + 1, ways.length)}
-                </span>
-              </>
+              <span className="decision-strip-pos">{wayPosition(Math.max(here, 0) + 1, ways.length)}</span>
             )}
-            {caret === null ? null : <span className="decision-strip-caret" aria-hidden="true">{caret}</span>}
+            {/* Where the press goes, as a button inside the capsule: in words where there is room, the arrow
+                alone on a phone, and the words alone once the card is on screen. */}
+            {phone && caret === null ? null : (
+              <span className="decision-strip-go" aria-hidden="true">
+                {phone ? null : GO_TO_CARD}
+                {caret === null ? null : <span className="decision-strip-caret" aria-hidden="true">{caret}</span>}
+              </span>
+            )}
           </button>
         </Tooltip>
       )}
