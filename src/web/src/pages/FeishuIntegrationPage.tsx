@@ -66,6 +66,11 @@ export const FEISHU_SCOPE_PURPOSES: Readonly<Record<(typeof FEISHU_APP_SCOPES)[n
   'application:application:self_manage': "Check that a person is in the app's availability before the bot answers them",
 };
 
+/** What the alerts switch says. Off by default. */
+export const ALERTS_IN_FEISHU_HINT =
+  'Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you as cards in Feishu. '
+  + 'Off, Orbit sends no alert cards there; you can still chat with the bot.';
+
 /** §6.4: what the detail switch says, off (the default) and on. Feishu keeps whatever a card carries. */
 export const MESSAGE_DETAIL_HINT =
   "On by default: alerts carry tool inputs, recaps, failure reasons, the agent's messages and questions, and owner item text, "
@@ -122,6 +127,7 @@ function AppSummary({
   const qc = useQueryClient();
   const message = useToast();
   const switchId = useId();
+  const alertsId = useId();
   const detailId = useId();
   const approvalsId = useId();
   const showOrbitId = useId();
@@ -192,6 +198,20 @@ function AppSummary({
             checked={app.enabled}
             loading={change.isPending && change.variables?.enabled !== undefined}
             onCheckedChange={(enabled) => change.mutate({ enabled })}
+          />
+        </div>
+        <div className="admin-signin-row">
+          <div>
+            <div className="admin-signin-label" id={alertsId}>
+              Send alerts to Feishu
+            </div>
+            <div className="admin-signin-hint">{ALERTS_IN_FEISHU_HINT}</div>
+          </div>
+          <Switch
+            aria-labelledby={alertsId}
+            checked={app.alertsInFeishu}
+            loading={change.isPending && change.variables?.alertsInFeishu !== undefined}
+            onCheckedChange={(alertsInFeishu) => change.mutate({ alertsInFeishu })}
           />
         </div>
         <div className="admin-signin-row">

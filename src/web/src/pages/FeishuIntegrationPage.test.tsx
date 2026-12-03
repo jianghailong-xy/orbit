@@ -74,6 +74,8 @@ let chatRequests: Array<{ method: string; path: string; body?: unknown }>;
 let refuseTest: ApiError | null;
 /** The app's Show Orbit in Feishu (§15.2), as the stand-in keeps it; on unless a test switches it. */
 let showOrbit = true;
+/** The app's Send alerts to Feishu, as the stand-in keeps it; off unless a test switches it. */
+let alertsInFeishu = false;
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
@@ -87,6 +89,7 @@ const app = (): FeishuAppSettings | null =>
     messageDetail: stored.messageDetail ?? 'FULL',
     approvalsInFeishu: stored.approvalsInFeishu ?? true,
     showOrbit,
+    alertsInFeishu,
     defaultWorkspaceId: stored.defaultWorkspaceId ?? null,
     ownerOpenId: owner?.openId ?? null,
     ownerName: owner?.name ?? null,
@@ -246,12 +249,13 @@ beforeEach(() => {
       if (!stored) throw new ApiError('No Feishu app is connected to this account.', 404);
       const change = options.body as {
         enabled?: boolean; messageDetail?: FeishuMessageDetail; defaultWorkspaceId?: string | null; approvalsInFeishu?: boolean;
-        showOrbit?: boolean;
+        showOrbit?: boolean; alertsInFeishu?: boolean;
       };
       if (change.enabled !== undefined) stored.enabled = change.enabled;
       if (change.defaultWorkspaceId !== undefined) stored.defaultWorkspaceId = change.defaultWorkspaceId;
       if (change.approvalsInFeishu !== undefined) stored.approvalsInFeishu = change.approvalsInFeishu;
       if (change.showOrbit !== undefined) showOrbit = change.showOrbit;
+      if (change.alertsInFeishu !== undefined) alertsInFeishu = change.alertsInFeishu;
       if (change.messageDetail !== undefined) stored.messageDetail = change.messageDetail;
     } else if (method === 'DELETE') {
       stored = null;
@@ -403,6 +407,25 @@ describe('the app connected', () => {
 
   beforeEach(() => {
     showOrbit = true;
+    alertsInFeishu = false;
+  });
+
+  it('sends no alerts to Feishu by default, right under Use this app, says what on means, and switches it with PATCH', async () => {
+    const { ALERTS_IN_FEISHU_HINT } = await import('./FeishuIntegrationPage');
+    await open();
+    const rows = [...card('Your app')!.querySelectorAll<HTMLElement>('.admin-signin-row')];
+    const labels = rows.map((r) => r.querySelector('.admin-signin-label')?.textContent?.trim());
+    expect(labels.indexOf('Send alerts to Feishu')).toBe(labels.indexOf('Use this app') + 1);
+    const row = rows.find((r) => r.querySelector('.admin-signin-label')?.textContent?.trim() === 'Send alerts to Feishu');
+    expect(row?.textContent).toContain(ALERTS_IN_FEISHU_HINT);
+    const control = () => row!.querySelector<HTMLElement>('[role="switch"]');
+    expect(control()?.getAttribute('aria-checked')).toBe('false');
+    await click(control(), 'Send alerts to Feishu');
+    expect(requests.at(-1)).toEqual({ method: 'PATCH', body: { alertsInFeishu: true } });
+    expect(control()?.getAttribute('aria-checked')).toBe('true');
+    await click(control(), 'Send alerts to Feishu');
+    expect(requests.at(-1)).toEqual({ method: 'PATCH', body: { alertsInFeishu: false } });
+    expect(control()?.getAttribute('aria-checked')).toBe('false');
   });
 
   it('shows Orbit in Feishu by default, right under the approvals switch, says what off means, and switches it with PATCH', async () => {
