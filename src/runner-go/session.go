@@ -2383,7 +2383,7 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 	defer rt.close()
 	cmd, stdout, stderr := proc.cmd, proc.stdout, proc.stderr
 	// The shell calls the CLI has open, for a stop to end the commands it cuts (claude_turn_commands.go).
-	shellCalls := &claudeShellCalls{}
+	shellCalls := &openShellCalls{tools: claudeShellTools}
 
 	var stderrWg sync.WaitGroup
 	stderrWg.Add(1)
@@ -2942,7 +2942,7 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				stopBackgroundWorkForTurn(bg, resp)
 				// Listed before the CLI is asked: its answer closes the calls the stop cuts, and on
 				// Windows it ends the process the rest of a command's tree is found by.
-				cut := listClaudeTurnCommands(cmd, shellCalls.openSince())
+				cut := listTurnCommands(cmd, shellCalls.openSince())
 				w, err := rt.requestControl(ctrlInterrupt)
 				if err != nil {
 					logln("interrupting", rt.String(), "failed for", job.SessionID+":", err)

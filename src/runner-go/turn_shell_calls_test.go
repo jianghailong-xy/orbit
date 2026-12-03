@@ -7,8 +7,8 @@ import (
 
 // A stop reads since when the shell calls it cuts have been open: from the earliest Bash or PowerShell call
 // with no result yet. A call already answered, and a call of another tool, do not count.
-func TestClaudeShellCallsOpenSince(t *testing.T) {
-	calls := &claudeShellCalls{}
+func TestOpenShellCallsOpenSince(t *testing.T) {
+	calls := &openShellCalls{tools: claudeShellTools}
 	if since := calls.openSince(); !since.IsZero() {
 		t.Fatalf("no call open, since = %v", since)
 	}
