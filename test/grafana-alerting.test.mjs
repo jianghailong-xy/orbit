@@ -335,6 +335,11 @@ test('the gateway, NATS and database proxy rules wait as long as they say, and s
 
 // The image registry, scraped as job registry. A deployment with no such target has no data for these rules, which must
 // never alert; the volume rule reads the claim deploy/registry/registry.yaml makes.
+// How much a registry counter grew over a window. increase() would miss what a series already holds when it first
+// appears, which after a restart is a whole push; a series with nothing to subtract, or reset below it, counts in full.
+// Only once the target is a window old, so that a Prometheus new to it does not count the registry's whole past.
+const grew = (series, window) => `sum((${series} - ${series} offset ${window} >= 0 or ${series} * 1) and on (instance) up{job="registry"} offset ${window})`;
+
 test('the registry rules wait as long as they say, and stay quiet on a deployment without a registry', () => {
   const rules = read(`${dir}/rules.yml`);
   const block = (uid) => {
@@ -348,7 +353,7 @@ test('the registry rules wait as long as they say, and stay quiet on a deploymen
     ['orbit-registry-target-down', '5m', 'critical', addressed('up{job="registry"}'), 'lt', '1'],
     ['orbit-registry-5xx', '10m', 'critical', `(sum(rate(registry_http_requests_total{${served},code=~"5.."}[5m])) or vector(0)) / sum(rate(registry_http_requests_total{${served}}[5m]))`, 'gt', '0.05'],
     // A 404 on a read is how a client asks whether an image exists, so only 5xx counts against a pull.
-    ['orbit-registry-failures', '5m', 'warning', 'label_replace(sum(increase(registry_http_requests_total{job="registry",handler=~"blob_upload|blob_upload_chunk|manifest",method=~"post|patch|put",code=~"[45].."}[15m])), "operation", "push", "", "") or label_replace(sum(increase(registry_http_requests_total{job="registry",handler=~"blob|manifest",method=~"get|head",code=~"5.."}[15m])), "operation", "pull", "", "")', 'gt', '5'],
+    ['orbit-registry-failures', '5m', 'warning', `label_replace(${grew('registry_http_requests_total{job="registry",handler=~"blob_upload|blob_upload_chunk|manifest",method=~"post|patch|put",code=~"[45].."}', '15m')}, "operation", "push", "", "") or label_replace(${grew('registry_http_requests_total{job="registry",handler=~"blob|manifest",method=~"get|head",code=~"5.."}', '15m')}, "operation", "pull", "", "")`, 'gt', '5'],
     ['orbit-registry-volume-85', '5m', 'warning', `max by (namespace, persistentvolumeclaim) ((1 - ${available} / last_over_time(kubelet_volume_stats_capacity_bytes${claim}[3m])) and ${available} < 20 * 1024 * 1024 * 1024)`, 'gt', '0.85'],
   ]) {
     const rule = block(uid);
@@ -373,8 +378,10 @@ test('Prometheus reads the registry from a targets directory that install and up
   for (const family of ['registry_http_request_duration_seconds_bucket', 'kubelet_volume_stats_used_bytes', 'kubelet_volume_stats_available_bytes']) {
     assert.match(queries, new RegExp(`\\b${family}\\b`), `no panel reads ${family}`);
   }
-  assert.match(queries, /handler="manifest",method="put"/);
-  assert.match(queries, /handler="manifest",method="get"/);
+  for (const method of ['put', 'get']) {
+    const manifests = `registry_http_requests_total{job="registry",handler="manifest",method="${method}",code=~"2.."}`;
+    assert.ok(queries.includes(grew(manifests, '5m')), `no panel counts manifests by ${method}`);
+  }
 });
 
 // deploy/registry/registry.yaml: the debug server with Prometheus on, on a NodePort of its own beside the registry's.

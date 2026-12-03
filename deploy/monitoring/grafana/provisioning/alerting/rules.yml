@@ -1122,12 +1122,12 @@ groups:
           severity: warning
         annotations:
           summary: 'Image registry {{ .Labels.operation }} requests keep failing'
-          description: 'More than 5 failed requests in the last 15 minutes, still so after 5. A push counts every 4xx or 5xx answer to an upload (POST, PATCH or PUT of a blob upload, PUT of a manifest); a pull counts the 5xx answers to reading a blob or a manifest, since a 404 there is how a client asks whether an image exists. Read the registry''s log.'
+          description: 'More than 5 failed requests in the last 15 minutes, still so after 5. A push counts every 4xx or 5xx answer to an upload (POST, PATCH or PUT of a blob upload, PUT of a manifest); a pull counts the 5xx answers to reading a blob or a manifest, since a 404 there is how a client asks whether an image exists. Counted from the counters'' growth over the window, a series that first appeared in it from zero, since a restarted registry has no series until the first such request. Read the registry''s log.'
         data:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(sum(increase(registry_http_requests_total{job="registry",handler=~"blob_upload|blob_upload_chunk|manifest",method=~"post|patch|put",code=~"[45].."}[15m])), "operation", "push", "", "") or label_replace(sum(increase(registry_http_requests_total{job="registry",handler=~"blob|manifest",method=~"get|head",code=~"5.."}[15m])), "operation", "pull", "", "")', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(sum((registry_http_requests_total{job="registry",handler=~"blob_upload|blob_upload_chunk|manifest",method=~"post|patch|put",code=~"[45].."} - registry_http_requests_total{job="registry",handler=~"blob_upload|blob_upload_chunk|manifest",method=~"post|patch|put",code=~"[45].."} offset 15m >= 0 or registry_http_requests_total{job="registry",handler=~"blob_upload|blob_upload_chunk|manifest",method=~"post|patch|put",code=~"[45].."} * 1) and on (instance) up{job="registry"} offset 15m), "operation", "push", "", "") or label_replace(sum((registry_http_requests_total{job="registry",handler=~"blob|manifest",method=~"get|head",code=~"5.."} - registry_http_requests_total{job="registry",handler=~"blob|manifest",method=~"get|head",code=~"5.."} offset 15m >= 0 or registry_http_requests_total{job="registry",handler=~"blob|manifest",method=~"get|head",code=~"5.."} * 1) and on (instance) up{job="registry"} offset 15m), "operation", "pull", "", "")', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}

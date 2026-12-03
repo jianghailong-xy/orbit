@@ -1200,7 +1200,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(increase(registry_http_requests_total{job=\"registry\",handler=\"manifest\",method=\"put\",code=~\"2..\"}[5m]))",
+          "expr": "sum((registry_http_requests_total{job=\"registry\",handler=\"manifest\",method=\"put\",code=~\"2..\"} - registry_http_requests_total{job=\"registry\",handler=\"manifest\",method=\"put\",code=~\"2..\"} offset 5m >= 0 or registry_http_requests_total{job=\"registry\",handler=\"manifest\",method=\"put\",code=~\"2..\"} * 1) and on (instance) up{job=\"registry\"} offset 5m)",
           "legendFormat": "pushed manifests",
           "refId": "A",
           "range": true
@@ -1210,7 +1210,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(increase(registry_http_requests_total{job=\"registry\",handler=\"manifest\",method=\"get\",code=~\"2..\"}[5m]))",
+          "expr": "sum((registry_http_requests_total{job=\"registry\",handler=\"manifest\",method=\"get\",code=~\"2..\"} - registry_http_requests_total{job=\"registry\",handler=\"manifest\",method=\"get\",code=~\"2..\"} offset 5m >= 0 or registry_http_requests_total{job=\"registry\",handler=\"manifest\",method=\"get\",code=~\"2..\"} * 1) and on (instance) up{job=\"registry\"} offset 5m)",
           "legendFormat": "pulled manifests",
           "refId": "B",
           "range": true
