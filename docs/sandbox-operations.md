@@ -22,9 +22,28 @@ recreated (`docker compose up -d apiserver`; on a two-stage deployment, on its t
 
 Each of these must hold on every node that may run a sandbox. None is written by the install or by an upgrade.
 
-1. **gVisor.** `runsc` and `containerd-shim-runsc-v1` in the node's path, gVisor's `gvisor-bin/` sidecars beside them,
-   and a `runsc` runtime in k3s's containerd template (`/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl`)
-   pointing at `/etc/containerd/runsc.toml`. The T1 spike's report gives the install.
+1. **gVisor.** `runsc` and `containerd-shim-runsc-v1` in the node's path (`.3`: `/usr/local/bin`), gVisor's
+   `gvisor-bin/` sidecars beside them (all from one release tarball; `.3` runs `release-20261123.2`), and a `runsc`
+   runtime in k3s's containerd template (`/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl`). `.3`'s
+   template, read on 2026-12-03; if a template exists already, add the two tables to it:
+
+   ```toml
+   {{ template "base" . }}
+
+   [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc]
+     runtime_type = "io.containerd.runsc.v1"
+   [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc.options]
+     TypeUrl = "io.containerd.runsc.v1.options"
+     ConfigPath = "/etc/containerd/runsc.toml"
+   ```
+
+   and `/etc/containerd/runsc.toml`, which sets no flag, so runsc takes its defaults (the systrap platform):
+
+   ```toml
+   [runsc_config]
+   ```
+
+   Restart k3s (read step 2 first).
    Check: `runsc --version`, and `grep -n runsc /var/lib/rancher/k3s/agent/etc/containerd/config.toml`.
 2. **The network policy controller.** k3s runs kube-router's unless `--disable-network-policy` is set.
    Check: `iptables-save | grep -c '^:KUBE-NWPLCY'` prints a number above zero.
@@ -49,8 +68,11 @@ Each of these must hold on every node that may run a sandbox. None is written by
    `orbit-cloud-sandboxes`, the manager's username), `runtimeClass` `gvisor`, `storageClass` `sandbox-data-xfs`,
    `baseImage`, `defaultImage`, `sandboxBlockedCidrs`, `sandboxProbeTargets`, `sandboxResolvers`, and
    `clusterDns` only where the cluster DNS service is not `10.43.0.10:53`
-   (`$K -n kube-system get svc kube-dns -o jsonpath='{.spec.clusterIP}'`). The section has **no budget**: the
-   totals are the ResourceQuota's, and a profile with `sandbox.budget` is refused.
+   (`$K -n kube-system get svc kube-dns -o jsonpath='{.spec.clusterIP}'`). `sizes` and `deadlines` are optional, and
+   `.3` names neither: a sandbox then gets 4 GiB of memory (at most 8), 1 core (at most 2) and 10 GiB of disk (at most
+   20), with the deadlines of [the design §6](sandbox-design.md). The section has **no budget**: the totals are the
+   ResourceQuota's, and a profile with `sandbox.budget` is refused. `manager-profile-sandbox.example.json` in
+   `deploy/managed-runner` shows the section's shape.
    - `sandboxBlockedCidrs` are the public addresses the policy must refuse beyond the private ranges it always
      refuses: every node's public egress address, the public address of every other host of the cluster and of
      Ceph, and the deployment's own when it shares a host. The same list is in the NetworkPolicy's `except`.
@@ -68,6 +90,20 @@ docker exec -i orbit-apiserver node -e '
   console.log(r.ok ? "ok" : r.problems);' < data/managed-runners/profile.json
 ```
 
+## Choosing the memory total
+
+A sandbox holds its whole memory as a request, running or idle, so the quota's memory is what all running sandboxes,
+of every account, may hold at once. `.3`'s is **24 GiB** (owner, 2026-12-02; the runners keep 16 GiB). The default
+sandbox is 4 GiB and the ceiling 8 GiB. A full TypeScript build of this repository needs 8 GiB; at the earlier 16 GiB
+two such sandboxes filled the pool. `.3` has 62 GiB, with 37–46 GiB free beside its runners when this was chosen, and
+24 GiB fits three 8 GiB sandboxes. Before raising it, count the node's free memory, and the 45–75 MiB per running
+sandbox that its `rbd-nbd` and shim take outside the request.
+
+The readiness canary counts in the same quota (0.1 CPU, 128 MiB, 64 MiB ephemeral, one Pod). Where sandboxes can fill a
+total exactly, as three of 8 GiB fill 24 GiB, the next canary is refused: creates and wakes then answer
+`SANDBOX_NETWORK_UNPROVEN` rather than `SANDBOX_NO_CAPACITY`, until a canary passes after room appears. Running
+sandboxes are not affected. (Read from the code; not observed on `.3`.)
+
 ## Enable
 
 1. Add `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true` to `.env` (managed runners must be on too, with the Kubernetes
@@ -80,37 +116,72 @@ docker exec -i orbit-apiserver node -e '
    docker logs --since 10m orbit-apiserver 2>&1 | grep 'sandbox readiness'
    ```
 
-   It prints `sandbox readiness: … is ready` for the runtime, the storage and the network, in some order. Until the
-   network is ready, `sandbox_create` and `sandbox_wake` are refused with `SANDBOX_NETWORK_UNPROVEN`.
+   It prints `sandbox readiness: … is ready` for the runtime, the storage and the network, in some order. Until all
+   three are, `sandbox_create` and `sandbox_wake` are refused with the first failing one's code (the table under
+   [Check](#check)).
 
    The sandbox worker starts once the apiserver listens, so on a deployment with a single apiserver the first
    canary's webhook call, which the cluster sends back to that same apiserver, finds it answering. A build from
-   before that fix (commit `fix(sandboxes): start the sandbox worker once the server listens`) started the canary a
-   moment earlier, and its first canary after a restart could fail with `SANDBOX_NETWORK_UNPROVEN: the canary Pod
+   before that fix (commit `fix(sandboxes): start the sandbox worker once the server listens`) starts the canary a
+   moment earlier, and its first canary after a restart can fail with `SANDBOX_NETWORK_UNPROVEN: the canary Pod
    could not be run (HTTP 500) … failed calling webhook "pods.sandboxes.orbit.dev" … context deadline exceeded`.
-   The next sweep's canary then passed about a minute later, and creates were refused until it did. `.3` ran such a
-   build when sandboxes were switched on (2026-12-02: the first canary failed at 23:16:34Z, the second passed at
-   23:17:36Z), and keeps doing so until its next deploy. A canary that still fails after the apiserver is up is a
-   real failure: read its reason.
+   The next sweep's canary then passes about a minute later, and creates are refused until it does. This happened on
+   `.3` when sandboxes were switched on (2026-12-02: the first canary failed at 23:16:34Z, the second passed at
+   23:17:36Z). On 2026-12-03 the fix was not yet on main, from which `.3` deploys; a restart during a two-stage
+   handover that day passed its first canary. A canary that still fails after the apiserver is up is a real failure:
+   read its reason.
 
 ## Check
 
 After switching on, and after any change to the node, the policy or the profile:
 
-- **Readiness.** The `sandbox readiness` lines above; a `warn` line names the failing check and why. The canary runs
-  every 10 minutes and at each apiserver start; its Pods are `sandbox-canary-<uuid>` and are deleted after each run.
+- **Readiness.** The `sandbox readiness` lines above; a `warn` line names the failing check and why. A line is written
+  only when a check changes, so read the log from the apiserver's start
+  (`docker logs orbit-apiserver 2>&1 | grep 'sandbox readiness'`): the last line about each check is its state. The
+  classes are read every minute. The canary runs at each apiserver start and every 10 minutes, and again at the next
+  sweep (within a minute) after a failure or a breach; its Pods are `sandbox-canary-<uuid>` and are deleted after each
+  run.
+- **What a refusal means.**
+
+  | Code | Meaning | What to do |
+  | --- | --- | --- |
+  | `SANDBOX_RUNTIME_MISSING` | The profile's RuntimeClass is not in the cluster, or could not be read | Apply `runtimeclass.json`; check the manager's kubeconfig |
+  | `SANDBOX_STORAGE_MISSING` | The same for the StorageClass | Apply `storageclass.json` |
+  | `SANDBOX_NETWORK_UNPROVEN` | No canary has passed since this apiserver started, the last one failed, or a running sandbox reached a probe target since the last pass | Read the reason in the refusal or the log. Check the NetworkPolicy, the policy controller, the webhook and the quota's room |
+  | `SANDBOX_NO_CAPACITY` | The ResourceQuota has no room (the refusal names no figure) | `$S describe resourcequota sandbox-budget`; stop or delete a sandbox, or raise the total |
+  | `SANDBOXES_UNAVAILABLE` or `SANDBOXES_OFF`: "This Orbit server has no sandboxes." (404) | The switch is off, or there is no usable `sandbox` section | [Enable](#enable); the apiserver's log names a profile problem |
+
+- **A breach** logs an `error` line starting `NETWORK_UNCONFINED`, with the sandbox and the addresses it reached. The
+  sandbox is stopped, its volume kept, and nothing is created or woken until the canary passes again. Treat it as a
+  fault of the NetworkPolicy or the policy controller, and find it before waking that sandbox.
+- **One sandbox end to end**, from a shell on one of your runners, outside any session (the call is then yours):
+
+  ```bash
+  orbit sandbox create --purpose "Check the sandbox network"   # prints the id; RUNNING shows in `orbit sandbox list`
+  orbit sandbox exec <id> -- bash -c "timeout 5 bash -c '</dev/tcp/10.43.0.1/443' && echo OPEN || echo refused"
+  orbit sandbox exec <id> -- bash -c "timeout 10 bash -c '</dev/tcp/one.one.one.one/443' && echo reached || echo FAILED"
+  orbit sandbox delete <id>
+  ```
+
+  `--purpose` is required: it came with a release whose apiserver refuses a create without it, so update the runner
+  too, since an older one has no such flag ([design §5](sandbox-design.md)).
+
+  The first address must be `refused` (use your cluster's API service) and the second `reached`. Try each public
+  address of `sandboxBlockedCidrs` the same way, on a port that listens: the canary's targets need not include them.
 - **Objects.** `$S get networkpolicy,resourcequota,role,rolebinding,sa` and
   `$K get runtimeclass gvisor; $K get storageclass sandbox-data-xfs; $K get validatingwebhookconfiguration`
   (`orbit-cloud-runner-pods`, `orbit-cloud-sandbox-pods`, `orbit-cloud-sandbox-exec`).
-- **Usage against the totals.** `$S describe resourcequota sandbox-budget`. Change a total with
-  `$S edit resourcequota sandbox-budget`; it applies to the next Pod or volume, with no apiserver restart.
+- **Usage against the totals.** `$S describe resourcequota sandbox-budget`. The totals exist only there: Orbit holds
+  and shows none. Change one with `$S edit resourcequota sandbox-budget` (memory is both `requests.memory` and
+  `limits.memory`); it applies to the next Pod or volume, with no apiserver restart.
 - **Sandboxes.** `$S get pods,pvc -o wide`: a running sandbox is `sandbox-<id>-run` and its volume
   `sandbox-<id>`; a sandbox being created has `sandbox-<id>-unpack` first. Pods there that are neither a sandbox's nor a canary are refused by the webhook; finding one
   means the webhook is not in force.
 - **An operator's exec** (`$S exec -it sandbox-<id>-run -- sh`) is never sent to Orbit, so it works while the
   apiserver is down. The manager's own exec goes through the webhook, which lets it into sandbox run Pods only.
-- **The node's public egress address.** `sandboxBlockedCidrs` and the NetworkPolicy hold each node's public egress
-  address. An ISP can change it. From each node:
+- **The public egress addresses.** `sandboxBlockedCidrs` and the NetworkPolicy hold the public address of each node,
+  and of every other host of the cluster, of Ceph and of the deployment that has one. An ISP can change any of them.
+  From each such host:
 
   ```bash
   curl -4 -s https://api.ipify.org; echo
@@ -119,25 +190,36 @@ After switching on, and after any change to the node, the policy or the profile:
 
   If the address printed first is not among the `/32`s, it has changed. Add the new `/32` (and remove the old one)
   in both places, the NetworkPolicy first:
-  1. edit `network-policy.json`'s `except` and `$S apply -f network-policy.json`. It applies at once;
+  1. edit `network-policy.json`'s `except` and `$S apply -f network-policy.json` (or, without that file,
+     `$S edit networkpolicy sandbox-egress`). It applies to running sandboxes too;
   2. edit the profile's `sandbox.sandboxBlockedCidrs` the same way, check it with the parser, and recreate the
      apiserver.
 
-  Until step 1, a sandbox can reach a service the node exposes on its new public address.
+  Until step 1, a sandbox can reach a service the host exposes on its new public address.
 
 ## Turn off
 
 1. Set `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=false` in `.env` (or delete the line), and `docker compose up -d
    apiserver`. From then on no session is offered the sandbox tools and every sandbox route answers 404.
-2. The sweep, which runs while managed runners are on, stops every running sandbox (stop reason `SWITCHED_OFF`)
-   within a sweep, refuses wakes, and goes on purging stopped sandboxes on their 30-day clock. Their volumes are kept
-   until then; switching on again lets their accounts wake them.
+2. The sweep, which runs while managed runners are on, stops every sandbox that is running or on its way (stop reason
+   `SWITCHED_OFF`) within a sweep, refuses wakes, and goes on purging stopped sandboxes on their 30-day clock. Their
+   volumes are kept until then; switching on again lets their accounts wake them. A session already running keeps its
+   tool list, and its sandbox calls answer "This Orbit server has no sandboxes."
+   **Keep the profile's `sandbox` section, the manager's kubeconfig and the cluster objects while any sandbox is
+   kept:** without them nothing is stopped or purged.
+   Check: `$S get pods` shows none, and the apiserver's start log says `sandboxes are off`.
 3. To stop sandboxes at once, without the apiserver, delete their run Pods: `$S delete pod -l orbit.dev/sandbox-pod=run`.
    The volumes stay. Never delete the NetworkPolicy or the RuntimeClass while any sandbox Pod exists: they are the
    two locks between a sandbox and the cluster's data.
 
 The cluster objects can stay in place while sandboxes are off; nothing in them runs.
 
+An account that has ever had a sandbox cannot at present be deleted or purged
+([design §15](sandbox-design.md#15-where-v1-differs-from-this-design)); disable it instead.
+
 ## Not verified here
+
+The gVisor install of step 1 under [Before switching on](#before-switching-on) was not repeated from these words: the
+files are `.3`'s as read. The effect of a full quota on the canary is read from the code, not tried.
 
 What `.3` proved, and how, is in T19's evidence report on Orbit task "T19 Roll sandboxes out on .3".
