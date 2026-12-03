@@ -886,6 +886,33 @@ test('a folder that moves under the draft again ends it, saying so, rather than 
     'one read the folder moved under at each snapshot');
 });
 
+test('a draft that drafts from the frame it kept still asks the whole-file runner for whole files', { skip, timeout: 150_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const o = await owner(h);
+  await clearJobs(h, o.spaceId);
+  await baseVersion(h, o, { min: 3, max: 3 });
+  const runner = playRunner(h, o);
+  const w = worker(h);
+  const first = await drive(h, w, await redraft(h, o), 60);
+  assert.equal(first.outcome, 'succeeded', first.error);
+  // The next job finds a frame at the space's snapshot, as a replay does: it takes no fresh snapshot.
+  h.model.script.outline = (title) => (title === 'Storage' ? OUTLINE_STORAGE_WRONG : undefined);
+  h.model.script.redo = () => `Title: Storage\n${OUTLINE_STORAGE}`;
+  const next = await redraft(h, o);
+  await h.sql.query('UPDATE "wiki_plan_job" SET "materials" = $2 WHERE "id" = $1', [next, JSON.stringify(first.materials)]);
+  const before = runner.ops.length;
+  const end = await drive(h, w, next, 90);
+  assert.equal(end.outcome, 'succeeded', end.error);
+  const ops = runner.ops.slice(before);
+  const reads = ops.filter((op) => op.kind === 'read');
+  assert.equal(ops.filter((op) => op.kind === 'snapshot').length, 0, 'the kept frame was drafted from');
+  assert.ok(reads.some((op) => readsSymbols(op.input as { items: Array<{ path: string }> })), 'a symbol\'s file was read');
+  for (const op of reads) {
+    for (const item of op.input.items as Array<{ path: string; maxChars?: number }>) assert.equal(item.maxChars, undefined, `${item.path} was read in a window`);
+  }
+});
+
 // ── 4. references, and a round with the gate's errors ────────────────────────────────────────────────
 
 test('every reference is checked on the snapshot — a symbol the index lacks by a read of its file — and only the document with errors is written again', { skip, timeout: 120_000 }, async () => {
