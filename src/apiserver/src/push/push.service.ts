@@ -19,7 +19,7 @@ import { Prisma, type DeviceToken } from '@prisma/client';
 import { accountSubjectNames } from '../providers/account-health-subject';
 import { accountNeedsActionBody } from '../providers/account-health-copy';
 import type { AccountNeedsAction } from '../providers/account-health.service';
-import { AgentProvider, ENGINE_CLI_NAMES, RUN_NOTICE_MESSAGE_MAX, TRANSLATION_TIMEOUT_MS, uuidToBase62, type LoginEngine } from '@orbit/shared';
+import { AgentProvider, ENGINE_CLI_NAMES, RUN_NOTICE_MESSAGE_MAX, SCHEDULE_COPY, TRANSLATION_TIMEOUT_MS, uuidToBase62, type LoginEngine } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { returnedToolCalls, toolCallKey } from '../common/run-event-tool-calls';
@@ -1503,6 +1503,42 @@ export class PushService {
       await this.deliver(tokens, body, 'alert', '10', collapseId);
     } catch (err) {
       this.log.warn(`decision card notify failed: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * A schedule card a conversation just raised (`schedule_create`, or a `schedule_update` outside the envelope): it
+   * writes nothing until the owner presses Create or Allow, so the owner is told at once, as for an asked question.
+   * Sent once, after the commit (`SchedulesService`), as a decision card (`cardKind` SCHEDULE_CARD) whose tap opens the
+   * conversation that draws it; the session's own notification switches decide it as they decide any card's. A
+   * scheduled run's own request is not pushed here: its SCHEDULE_WIDEN item already was (`notifySchedule`).
+   */
+  async notifyScheduleCard(requestId: string): Promise<void> {
+    if (!this.enabled) return;
+    try {
+      const request = await this.prisma.scheduleChangeRequest.findUnique({
+        where: { id: requestId },
+        select: {
+          ownerId: true, kind: true, state: true, askedBy: true, askedBySessionId: true, proposed: true,
+          schedule: { select: { title: true } },
+        },
+      });
+      if (!request || request.state !== 'PENDING' || request.askedBy === 'RUN' || !request.askedBySessionId) return;
+      const proposedTitle = (request.proposed as { title?: unknown } | null)?.title;
+      const title = request.schedule?.title ?? (typeof proposedTitle === 'string' ? proposedTitle : 'Scheduled task');
+      await this.sendDecisionCard(request.ownerId, {
+        key: `schedule-card:${requestId}`,
+        kind: 'SCHEDULE_CARD',
+        sessionId: request.askedBySessionId,
+        projectId: null,
+        taskId: null,
+        subjectId: requestId,
+        title,
+        body: request.kind === 'CREATE' ? SCHEDULE_COPY.createCard.title : 'A change to this scheduled task is waiting for you',
+        open: true,
+      });
+    } catch (err) {
+      this.log.warn(`schedule card notify failed: ${(err as Error).message}`);
     }
   }
 

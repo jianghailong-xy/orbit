@@ -398,7 +398,7 @@ final class TaskDetailCopyParityTests: XCTestCase {
                    in: Self.workspace)
         assertSays(web, "<span className=\"composer-route-open\">\(TaskDetailCopy.openTask)</span>", in: Self.workspace)
         // The chip's name aloud, and what it ends on while it carries the ✦.
-        assertSays(web, "aria-label={`Model ${shownModelLabel}, effort ${shownEffortLabel}${ smartRoute ? '"
+        assertSays(web, "aria-label={freeTrialLabel ? `Model ${freeTrialLabel}` : `Model ${shownModelLabel}, effort ${shownEffortLabel}${ smartRoute ? '"
                     + TaskDetailCopy.chipPickedBySmartSelection + "' : '' }`}", in: Self.workspace)
         // Only while the chip still shows the pick (`ComposerLogic.smartRoute`).
         assertSays(web, "selected?.taskId && route?.applied && route.level && route.model === shownModel ? route : null",

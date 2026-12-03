@@ -1136,7 +1136,6 @@ model Runner {
   /// check at or after it reaches the route, which clears it. NULL: nobody asked.
   regionCheckRequestedAt DateTime? @map("region_check_requested_at")
 
-  executableRuntimeHeartbeats     ExecutableRuntimeHeartbeat[]
   // Terminal sign-ins on this machine, and the TERMINAL credentials bound to it (0660): they go with it.
   terminalLogins         TerminalLogin[]
   terminalCredentials    TerminalCredential[]
@@ -7695,32 +7694,6 @@ model TaskLegacyEvidenceImport {
   @@map("task_legacy_evidence_import")
 }
 
-/// Append-only liveness pulse. The digest chains previousDigest + sourceSha + deadline + payload,
-/// so a heartbeat cannot be copied to another build or observation window without detection.
-model ExecutableRuntimeHeartbeat {
-  id          String @id @default(uuid(7)) @db.Uuid
-  component   String
-  instanceId  String @map("instance_id")
-  runnerId    String? @map("runner_id") @db.Uuid
-  runner      Runner? @relation(fields: [runnerId], references: [id], onDelete: SetNull)
-  sequence    BigInt
-  sourceSha   String @map("source_sha")
-  moduleGraphDigest String @map("module_graph_digest") @db.Char(64)
-  observedAt  DateTime @map("observed_at")
-  deadlineAt  DateTime @map("deadline_at")
-  payload     Json
-  payloadDigest String @map("payload_digest") @db.Char(64)
-  previousDigest String? @map("previous_digest") @db.Char(64)
-  heartbeatDigest String @unique @map("heartbeat_digest") @db.Char(64)
-  expectationGeneration String? @map("expectation_generation") @db.Uuid
-  ingestedAt DateTime @default(now()) @map("ingested_at") @db.Timestamptz(6)
-  createdAt DateTime @default(now()) @map("created_at")
-
-  @@unique([component, instanceId, sequence], map: "executable_runtime_heartbeat_sequence_key")
-  @@index([component, instanceId, observedAt(sort: Desc)], map: "executable_runtime_heartbeat_latest_idx")
-  @@map("executable_runtime_heartbeat")
-}
-
 /// Written by the external dead-man, not by the worker it monitors or any projection reducer.
 /// Latest event per component/instance is the current operational state.
 model ExecutableDeadManEvent {
@@ -11116,6 +11089,10 @@ model Schedule {
   envelopeRunsPerWeek      Int                 @map("envelope_runs_per_week")
   /// A WHEN rule's approved probe command, as its sha256 (migration 1040); NULL for a timed schedule.
   envelopeCommandHash      String?             @map("envelope_command_hash")
+  /// A WHEN rule's approved diagnostic commands (migration 2137, docs/condition-triggers-design.md §7): the exact
+  /// read-only commands a run its condition started may run with no card. Written only by the owner's press, like the
+  /// rest of the envelope; empty for a timed schedule and a WHEN rule with none.
+  envelopeDiagnosticCommands String[]          @default([]) @map("envelope_diagnostic_commands")
   state                    ScheduleState       @default(ACTIVE)
   heldReason               String?             @map("held_reason")
   endedReason              ScheduleEndedReason? @map("ended_reason")
@@ -11200,6 +11177,9 @@ model ScheduleRun {
   /// When the watch pass first found the delivered run's session idle with nothing to wake it (§7.1, migration 1643):
   /// the run is failed NO_REPORT once it has read so for SCHEDULE_IDLE_SETTLE_MS; any other reading clears it.
   idleSeenAt       DateTime?          @map("idle_seen_at") @db.Timestamptz(3)
+  /// The commands a CONDITION run asked to run that were not among its schedule's diagnostic commands, refused at the
+  /// approval door with no card (migration 2137, docs/condition-triggers-design.md §7), in the order asked.
+  refusedCommands  String[]           @default([]) @map("refused_commands")
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   sessions         Session[]
 
@@ -11475,6 +11455,30 @@ model ModelIdentity {
   decidedAt    DateTime @default(now()) @map("decided_at") @db.Timestamptz(3)
 
   @@map("model_identity")
+}
+
+/// The server-wide model tier table (migration 2143, docs/model-tier-table-design.md §7.1): one row per model, the
+/// sizes it serves and the effort each asks for. `position` is the one order of the table; within a size the lower
+/// position is chosen first. `ids` are the model's spellings as written and `ruleKeys` the modelRuleKey of each, in
+/// the same order; the server keeps a rule key to one row. Read through src/tasks/model-tier-table.ts.
+model ModelTier {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  position   Int       @unique
+  name       String
+  ids        String[]
+  ruleKeys   String[]  @map("rule_keys")
+  /// Size (`S`, `M`, `L`, `XL`) → effort: `{"S": "low", "M": "medium"}`.
+  tiers      Json
+  /// The day it was tested against the size benchmarks; null when it never was.
+  measuredOn DateTime? @map("measured_on") @db.Date
+  /// `initial` (migration 2143), `admin` or `schedule` (the daily new-model schedule); a CHECK holds it to these.
+  addedBy    String    @map("added_by")
+  /// The admin or the schedule that added it; null for `initial`.
+  addedById  String?   @map("added_by_id") @db.Uuid
+  sourceUrl  String?   @map("source_url")
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("model_tier")
 }
 
 /// Account health (migration 1494, docs/routing-account-health-design.md §6): what Orbit has learned about an

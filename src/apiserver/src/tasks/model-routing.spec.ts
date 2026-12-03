@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   ENGINE_QUOTA_LIMIT,
   MODEL_ROUTING_POLICY_VERSION,
+  priorLevel,
   routeTaskRun,
   type ModelRoutingDecision,
   type ModelRoutingEngineState,
@@ -13,6 +14,7 @@ import {
   type SubagentProvider,
   type SubagentRoutingInput,
 } from './model-routing';
+import { STARTING_MODEL_TIERS, startingTiersAndEverySize } from '../test-support/starting-model-tiers';
 
 const SONNET = 'claude-sonnet-5-5';
 const OPUS = 'claude-opus-5-5';
@@ -34,16 +36,15 @@ function input(): ModelRoutingInput {
   };
 }
 
+/** A runner whose Codex catalogue lists a GPT the table has no row for (its default) beside two it does. */
 function codexInput(provider = 'codex'): ModelRoutingInput {
   const value = input();
   value.baseline.provider = provider;
   value.environment = {
     runtime: 'codex',
     modelCatalog: {
-      codex: [
-        { value: 'gpt-first', label: 'First model', priority: 5, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
-        { value: 'gpt-default', label: 'Default model', priority: 0, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
-      ],
+      codex: ['gpt-default', 'gpt-5.6-terra', 'gpt-5.6-sol']
+        .map((model) => ({ value: model, label: model, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] })),
     },
     runtimeDefaultModels: { codex: 'gpt-default' },
   };
@@ -69,6 +70,7 @@ function poolOf(value: ModelRoutingInput): SubagentRoutingInput {
     parent: { engine: own, provider: value.baseline.provider, model: '', effort: null },
     providers, blockedProviders: [], engines: null,
     modelCatalog: catalog, runtimeDefaultModels: value.environment.runtimeDefaultModels ?? null,
+    modelTiers: STARTING_MODEL_TIERS,
   };
 }
 
@@ -95,7 +97,7 @@ const claudeTiers: Array<[ModelRoutingLevel, string, string]> = [
   ['S', SONNET, 'low'], ['M', SONNET, 'medium'], ['L', OPUS, 'high'], ['XL', OPUS, 'max'],
 ];
 for (const [level, model, effort] of claudeTiers) {
-  test(`Claude suggestion ${level} selects its model family and effort`, () => {
+  test(`Claude suggestion ${level} selects its model and effort`, () => {
     const value = input();
     value.task = { modelHint: level, modelHintReason: 'one service plus its spec' };
     const result = route(value);
@@ -151,35 +153,33 @@ test('a provider pin fixes the engine and still routes model and effort', () => 
   assert.equal(result.engine, 'claude');
 });
 
-test('family matching uses value prefixes and minimum priority, returning exact ids', () => {
+test('Claude is routed by the table: an id with a row, whatever its prefix or priority, else untiered', () => {
   const value = input();
   value.environment.modelCatalog = { claude: [
-    { value: 'claude-opus-5', label: 'Opus 5', priority: 8 },
-    { value: 'sonnet', label: 'Sonnet alias', priority: -10 },
-    { value: 'claude-sonnet-5', label: 'Sonnet 5', priority: 9 },
-    { value: 'claude-sonnet-6', label: 'Sonnet 6', priority: 1 },
-    { value: 'claude-opus-6', label: 'Opus 6', priority: 2 },
-    { value: 'claude-sonnet-7', label: 'Sonnet 7' },
-    { value: 'claude-fable-6', label: 'Opus label is not a model family', priority: -20 },
+    { value: 'claude-opus-6', label: 'Opus 6', priority: 0 },
+    { value: OPUS, label: 'Opus 5.5', priority: 5 },
+    { value: 'claude-fable-5-2', label: 'Fable 5.2', priority: 9 },
+    { value: SONNET, label: 'Sonnet 5.5', priority: 9 },
   ] };
-  value.task.modelHint = 'M';
-  assert.equal(route(value).model, 'claude-sonnet-6');
-  value.task.modelHint = 'XL';
-  assert.equal(route(value).model, 'claude-opus-6');
+  // Table order: Fable (row 2) before Opus (row 3). The catalogue reports no levels, so the row's effort stands.
+  for (const [level, model, effort] of [['S', SONNET, 'low'], ['L', 'claude-fable-5-2', 'high'], ['XL', 'claude-fable-5-2', 'max']] as const) {
+    value.task.modelHint = level;
+    assertDecision(route(value), { level, provider: 'claude', model, effort });
+  }
 });
 
-test('Auto excludes an authoritative non-Auto row, then selects the eligible family priority', () => {
+test('Auto excludes an authoritative non-Auto row, then takes the next row of the tier', () => {
   const value = input();
-  value.task.modelHint = 'M';
+  value.task.modelHint = 'L';
   value.environment.defaultPermissionMode = 'auto';
   value.environment.modelCatalog!.claude!.push(
-    { value: 'claude-sonnet-6', label: 'Sonnet 6', priority: 0, permissionModes: ['default'] },
+    { value: 'claude-fable-5-2', label: 'Fable 5.2', priority: 1, permissionModes: ['default'] },
   );
   const result = route(value);
-  assert.equal(result.model, SONNET);
+  assert.equal(result.model, OPUS);
   assert.ok(result.reasons.some((reason) => /Auto permission support/.test(reason)));
   value.environment.defaultPermissionMode = 'default';
-  assert.equal(route(value).model, 'claude-sonnet-6');
+  assert.equal(route(value).model, 'claude-fable-5-2');
 });
 
 test('Auto follows autoAvailable static fallback only when permissionModes is absent', () => {
@@ -195,24 +195,41 @@ test('Auto follows autoAvailable static fallback only when permissionModes is ab
 });
 
 for (const provider of ['codex', 'codex-pool']) {
-  for (const [level, effort] of [['S', 'low'], ['M', 'medium'], ['L', 'high'], ['XL', 'xhigh']] as const) {
-    test(`${provider} uses runtime codex at ${level} with the reported default`, () => {
+  for (const [level, effort] of [['S', 'low'], ['M', 'medium']] as const) {
+    test(`${provider} routes ${level} to the table's first GPT row, not the runner's default`, () => {
       const value = codexInput(provider);
       value.task = { provider, modelHint: level };
       value.environment.defaultPermissionMode = 'auto';
-      const result = route(value);
-      assertDecision(result, { level, provider, model: 'gpt-default', effort });
+      assertDecision(route(value), { level, provider, model: 'gpt-5.6-sol', effort });
     });
   }
 }
 
-test('Codex falls back to the catalog first row, including when the default is absent from it', () => {
-  for (const defaultModel of [undefined, 'not-in-catalog']) {
+for (const [level, effort] of [['L', 'high'], ['XL', 'max']] as const) {
+  test(`no GPT row serves ${level}: Codex is not picked while another engine serves it`, () => {
+    // The agent's own engine is Codex, and still the run moves.
     const value = codexInput();
-    value.task.modelHint = 'M';
-    value.environment.runtimeDefaultModels = { codex: defaultModel };
+    value.environment.modelCatalog = { ...value.environment.modelCatalog, claude: input().environment.modelCatalog!.claude };
+    value.task = { modelHint: level };
+    assertDecision(route(value), { level, engine: 'claude', provider: 'claude', model: OPUS, effort });
+  });
+
+  test(`no GPT row serves ${level}: with Codex alone the run takes the tier below, and says so`, () => {
+    const value = codexInput();
+    value.task = { modelHint: level };
     const result = route(value);
-    assertDecision(result, { level: 'M', provider: 'codex', model: 'gpt-first', effort: 'medium' });
+    assertDecision(result, { level, provider: 'codex', model: 'gpt-5.6-sol', effort: 'medium' });
+    assert.ok(result.reasons.some((reason) => reason.endsWith('the nearest tier below is M')), result.reasons.join(' | '));
+  });
+}
+
+test('a Codex catalogue no row matches runs the default model, else the first listed, untiered', () => {
+  for (const [defaultModel, expected] of [['gpt-new', 'gpt-new'], [undefined, 'gpt-newer'], ['not-in-catalog', 'gpt-newer']] as const) {
+    const value = codexInput();
+    value.task.modelHint = 'L';
+    value.environment.modelCatalog = { codex: [{ value: 'gpt-newer', label: 'Newer' }, { value: 'gpt-new', label: 'New' }] };
+    value.environment.runtimeDefaultModels = { codex: defaultModel };
+    assertDecision(route(value), { level: 'L', provider: 'codex', model: expected, effort: null });
   }
   const value = codexInput();
   value.task.modelHint = 'M';
@@ -258,8 +275,10 @@ test('prior decision tier takes precedence over the actual model, including shad
   assert.equal(route(value).level, 'M');
 });
 
-for (const [model, expected] of [[SONNET, 'L'], [OPUS, 'XL'], ['sonnet', 'L'], ['opus', 'XL']] as const) {
-  test(`without a decision tier the actual ${model} family determines escalation`, () => {
+// The lowest tier of the model's row of the table (docs/model-tier-table-design.md §5): Sonnet 5.5 serves S and M, so
+// its run counts as S; a Cursor variant is its model's row.
+for (const [model, expected] of [[SONNET, 'M'], [OPUS, 'XL'], ['claude-opus-5-5[context=1m]', 'XL'], ['kimi-code/k3', 'M']] as const) {
+  test(`without a decision tier the table row of ${model} determines escalation`, () => {
     const value = input();
     value.history = [{ ordinal: 1, status: 'FAILED', outcome: 'FAILED', level: null, model }];
     const result = route(value);
@@ -268,6 +287,35 @@ for (const [model, expected] of [[SONNET, 'L'], [OPUS, 'XL'], ['sonnet', 'L'], [
     assert.ok(result.reasons.some((reason) => reason.startsWith(`[escalate] Run 1 used ${label}, which counts as tier`)));
   });
 }
+
+test('priorLevel reads the table: a row\'s lowest tier, an Antigravity level dropped, no row no tier', () => {
+  const run = (model: string, runtime?: string): ModelRoutingRun => ({ ordinal: 1, status: 'FAILED', level: null, model, runtime });
+  assert.equal(priorLevel(run(SONNET), 'claude', STARTING_MODEL_TIERS), 'S');
+  assert.equal(priorLevel(run('claude-fable-5-2'), 'claude', STARTING_MODEL_TIERS), 'L');
+  assert.equal(priorLevel(run('kimi-k3.1-pro'), 'cursor', STARTING_MODEL_TIERS), 'L');
+  assert.equal(priorLevel(run('gemini-4-neon-high', 'antigravity'), 'claude', STARTING_MODEL_TIERS), 'L');
+  // A retired alias and a version the table has no row for are no tier, whatever their name starts with.
+  assert.equal(priorLevel(run('opus'), 'claude', STARTING_MODEL_TIERS), null);
+  assert.equal(priorLevel(run('claude-opus-5-6'), 'claude', STARTING_MODEL_TIERS), null);
+  // The table is what decides: with no row, the same Sonnet run has no tier.
+  assert.equal(priorLevel(run(SONNET), 'claude', []), null);
+});
+
+test('a Codex run of no row counts as the first tier whose table rows all ask at least its effort', () => {
+  const run = (effort?: string): ModelRoutingRun =>
+    ({ ordinal: 1, status: 'FAILED', level: null, model: 'gpt-default', effort, runtime: 'codex' });
+  const prior = (effort?: string, table = STARTING_MODEL_TIERS) => priorLevel(run(effort), 'codex', table);
+  assert.deepEqual(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((effort) => prior(effort)),
+    ['S', 'S', 'M', 'L', 'XL', 'XL']);
+  assert.equal(prior(undefined), null);
+  assert.equal(prior('ultra'), null);
+  assert.equal(prior('high', []), null);
+  // The table is what it reads: where every XL row asks only high, xhigh is above them all.
+  const capped = STARTING_MODEL_TIERS.map((row) => (row.tiers.XL ? { ...row, tiers: { ...row.tiers, XL: 'high' } } : row));
+  assert.equal(prior('xhigh', capped), null);
+  // Another engine's run of no row counts as no tier.
+  assert.equal(priorLevel({ ...run('high'), runtime: 'claude' }, 'claude', STARTING_MODEL_TIERS), null);
+});
 
 for (const [effort, expected] of [['low', 'M'], ['medium', 'L'], ['high', 'XL'], ['xhigh', 'XL']] as const) {
   test(`Codex actual effort ${effort} determines its prior tier`, () => {
@@ -464,7 +512,7 @@ test('Optimize For floors only missing hints, with the same escalation and pin p
 function crossInput(): ModelRoutingInput {
   const value = input();
   value.task = { modelHint: 'M' };
-  value.environment.modelCatalog!.codex = codexInput().environment.modelCatalog!.codex;
+  value.environment.modelCatalog!.codex = codexInput().environment.modelCatalog!.codex!.filter((row) => row.value === 'gpt-default');
   value.environment.runtimeDefaultModels = { codex: 'gpt-default' };
   return value;
 }
@@ -478,6 +526,8 @@ function crossPool(
   const pool = poolOf(value);
   return {
     ...pool,
+    // The cases below move runs onto Codex at every tier: its default has a row at every size here.
+    modelTiers: startingTiersAndEverySize('gpt-default'),
     engines,
     providers: pool.providers.map((p) => (quota[p.slug] === undefined ? p
       : { ...p, account: { quota: { utilization: quota[p.slug], window: 'weekly' } } })),

@@ -3754,10 +3754,28 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // managed_sandbox_stop_reason with NO_CAPACITY: the sandboxes' totals are the namespace's ResourceQuota alone.
       // Only those two sandbox objects: no task, session, preserved relation, trigger, function or DONE fence is named.
       '2111_sandbox_capacity_is_the_quota',
+      // 2137 adds schedule.envelope_diagnostic_commands and schedule_run.refused_commands (TEXT[] NOT NULL DEFAULT
+      // '{}'); no row is rewritten, and no preserved relation, trigger, function or DONE fence changes.
+      '2137_schedule_diagnostic_commands',
+      // 2143 creates model_tier (the server-wide model tier table, docs/model-tier-table-design.md §7.1) and inserts its
+      // 14 starting rows. Only the new table is written; no `task`, `session`, ledger table or preserved
+      // trigger/function is named.
+      '2143_model_tier',
       // 2144 adds the nullable user.free_model_trial_consented_at and session.free_trial (BOOLEAN NOT NULL DEFAULT
       // false), each ALTER in 2 s lock tries with a COMMIT between them. Catalog changes only: no row is written, and no
       // task, preserved relation, trigger, function or DONE fence is named.
-      '2144_free_model_trial'],
+      '2144_free_model_trial',
+      // 2153 adds statement triggers on schedule_change_request that call 0511's `open_list_bump_owner`, so the Open
+      // list's version moves when a schedule card is raised or pressed; they write `open_list_epoch` alone. No preserved
+      // rows, preserved triggers or DONE fence change.
+      '2153_open_list_schedule_cards',
+      // 2167 drops executable_runtime_heartbeat (unwritten since 2026-09-03), its two views, the overlay function that
+      // read it and its insert guard, in 2 s lock tries for runner's foreign-key triggers. No task, preserved relation,
+      // ledger table or DONE fence is named; 0194's outcome_append_only_guard stays for the tables that still fire it.
+      '2167_drop_executable_runtime_heartbeat',
+      // 2181 updates model_tier's seeded DeepSeek row: its name, ids and rule keys become DeepSeek V4.1 Flash's. Only
+      // that row of model_tier is written; no task, preserved relation, ledger table, trigger or DONE fence is named.
+      '2181_model_tier_deepseek_v41_flash'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

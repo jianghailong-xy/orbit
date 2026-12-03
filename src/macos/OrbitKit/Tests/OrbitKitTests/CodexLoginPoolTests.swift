@@ -219,9 +219,9 @@ final class CodexLoginPoolTests: XCTestCase {
         XCTAssertTrue(ProviderPools.headline(spent).hasPrefix("All spent · resets "))
 
         let row = try XCTUnwrap(CodexLoginPool.windows(login(usage: windows(23, 41))).first)
-        XCTAssertEqual(CodexLoginPool.resets(row, now: now, timeZone: utc), "resets 15:00")
+        XCTAssertEqual(CodexLoginPool.resets(row, now: now, timeZone: utc), "resets 3:00 PM")
         let week = try XCTUnwrap(CodexLoginPool.windows(login(usage: windows(23, 41))).last)
-        XCTAssertEqual(CodexLoginPool.resets(week, now: now, timeZone: utc), "resets Sat 09:00")
+        XCTAssertEqual(CodexLoginPool.resets(week, now: now, timeZone: utc), "resets Sat, Oct 3 at 9:00 AM")
         XCTAssertEqual(CodexLoginPool.line(login(plan: nil)), "ChatGPT · …7QX4")
         XCTAssertEqual(CodexLoginPool.name(login(email: nil)), "ChatGPT account")
     }
@@ -328,7 +328,7 @@ final class CodexLoginPoolTests: XCTestCase {
         XCTAssertFalse(CodexSignIn.addsAnother(out, again: held), "an account going back in is not one more")
         XCTAssertEqual(CodexSignIn.againLeadPrefix(held) + out.label + CodexSignIn.againLeadSuffix,
                        "OpenAI signed wikova@orbitd.io out. Sign in with it again to put it back in My Codex.")
-        XCTAssertEqual(CodexSignIn.expiry("2026-09-28T12:15:00.000Z", now: now, timeZone: utc), "The code works until 12:15.")
+        XCTAssertEqual(CodexSignIn.expiry("2026-09-28T12:15:00.000Z", now: now, timeZone: utc), "The code works until 12:15 PM.")
         XCTAssertEqual(CodexSignIn.doneTitle(held, pool: out), "wikova@orbitd.io is in My Codex")
         XCTAssertEqual(CodexSignIn.doneTitle(nil, pool: out), "Your ChatGPT account is in My Codex")
         XCTAssertEqual(CodexSignIn.doneRow(held), "ChatGPT Pro · …7QX4 · its sign-in stays on the Orbit server")

@@ -174,6 +174,7 @@ const CLASS: Record<string, 'scope' | 'peers' | 'account'> = {
   session_tag: 'account',
   owner_request: 'account',
   handoff_approval: 'account',
+  schedule_change_request: 'account',
 };
 
 test('1. every source in the trigger catalogue is classed, and its bump function keys it as its class says', { skip }, async (t) => {

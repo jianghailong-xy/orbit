@@ -100,6 +100,7 @@ function serviceWith(fixture: Fixture = {}) {
     // The open owner requests and waiting task moves the same row counts (none here).
     ownerRequest: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
+    scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: {
       findMany: async () => {
         queries.push('projectOpenItem.findMany');

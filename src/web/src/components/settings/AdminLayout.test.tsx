@@ -10,10 +10,12 @@ import { resetSettingsReturn } from '../../lib/settingsReturn';
 
 /**
  * Admin drawn as Settings is (owner's choice A, docs/mocks/admin-settings-style): it takes over the window, no
- * app sidebar, a nav of its pages in three groups — Accounts (Users with its count, Sign-in), Server (Email, Help feedback),
+ * app sidebar, a nav of its pages in three groups — Accounts (Users with its count, Sign-in), Server (Email, Model tiers
+ * with its row count, Help feedback),
  * Integrations (Feishu bots, GitHub App) — each setting's On / Off as a dot, and Back to Orbit and Esc return to the page Admin
  * was opened from, across pages inside it. The addresses stay /admin, /admin/sign-in, /admin/email and
- * /admin/integrations, with the GitHub App at /admin/integrations/github; Help feedback is /admin/help-feedback.
+ * /admin/integrations, with the GitHub App at /admin/integrations/github; Help feedback is /admin/help-feedback and
+ * Model tiers /admin/model-tiers.
  *
  * Mounted through the real App routes under the real BrowserRouter; the pages are reduced to a line saying which
  * one answered.
@@ -47,6 +49,10 @@ vi.mock('../../pages/AdminEmailPage', async (original) => ({
   AdminEmailPage: () => <p data-page="email">email</p>,
 }));
 vi.mock('../../pages/AdminHelpFeedbackPage', () => ({ AdminHelpFeedbackPage: () => <p data-page="help-feedback">help feedback</p> }));
+vi.mock('../../pages/AdminModelTiersPage', async (original) => ({
+  ...(await original<typeof import('../../pages/AdminModelTiersPage')>()),
+  AdminModelTiersPage: () => <p data-page="model-tiers">model tiers</p>,
+}));
 vi.mock('../../pages/AdminIntegrationsPage', async (original) => ({
   ...(await original<typeof import('../../pages/AdminIntegrationsPage')>()),
   AdminIntegrationsPage: () => <p data-page="integrations">integrations</p>,
@@ -71,6 +77,7 @@ beforeEach(() => {
       return { enabled: true, clientId: 'abc', hasSecret: false, secretUnreadable: false, signupPolicy: 'EXISTING_ACCOUNTS', redirectUri: 'x' };
     }
     if (path === '/admin/email') return { on: true };
+    if (path === '/admin/model-tiers') return { rows: [{ id: 'r1' }, { id: 'r2' }], onServer: [] };
     if (path === '/admin/integrations/feishu') return { allowed: true, connectedApps: 0, enabledApps: 0 };
     // GitHub: saved, but switched off: Off.
     if (path === '/admin/integrations/github') {
@@ -180,6 +187,7 @@ describe('the Admin window', () => {
         title: 'Server',
         rows: [
           { label: 'Email', href: '/admin/email', meta: null, dot: 'On' },
+          { label: 'Model tiers', href: '/admin/model-tiers', meta: '2', dot: null },
           { label: 'Help feedback', href: '/admin/help-feedback', meta: null, dot: null },
         ],
       },
@@ -200,6 +208,7 @@ describe('the Admin window', () => {
     for (const [label, address, answered] of [
       ['Sign-in', '/admin/sign-in', 'sign-in'],
       ['Email', '/admin/email', 'email'],
+      ['Model tiers', '/admin/model-tiers', 'model-tiers'],
       ['Feishu bots', '/admin/integrations', 'integrations'],
       ['Help feedback', '/admin/help-feedback', 'help-feedback'],
       ['GitHub App', '/admin/integrations/github', 'github'],

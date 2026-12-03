@@ -20,4 +20,8 @@ export class PushScheduleNotifier implements ScheduleNotifier {
     if (alert.ownerRequestId && 'sessionId' in alert.opens) this.realtime.publishSessionUpdated(alert.opens.sessionId);
     await this.push.notifySchedule(alert);
   }
+
+  async scheduleCardRaised(requestId: string): Promise<void> {
+    await this.push.notifyScheduleCard(requestId);
+  }
 }
