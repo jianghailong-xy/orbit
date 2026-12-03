@@ -514,6 +514,53 @@ test('SubAgent runs: the row, the cost roll-up, the refusals and runningSubagent
     assert.ok(refusal!.message!.includes("- codex (codex): codex is not installed on the parent's runner"), 'and every other provider');
     assert.equal(await prisma.subagentRun.count({ where: { sessionId } }), 0, 'no run was opened on the parent\'s model');
   });
+  await t.test('asked at L with only a tier S model usable: refused NO_SUBAGENT_PROVIDER naming the nearest tier, and no run opens', async () => {
+    // An account of its own on a machine whose Claude reports Haiku alone: tier S, two tiers below L.
+    const smallId = randomUUID();
+    await prisma.user.create({
+      data: { id: smallId, email: `subagent-small-${smallId}@runner-door.invalid`, name: 'An account with a small model', passwordHash: 'x',
+        preferences: { optimizeFor: 'cost' } },
+    });
+    const haikuId = randomUUID();
+    const haikuOnly = (await prisma.runner.create({
+      data: {
+        id: haikuId, name: 'a machine with Haiku alone', ownerId: smallId, tokenHash: sha256(`subagent-haiku-${haikuId}`),
+        engines: [{ engine: 'claude', installed: true, auth: 'yes' }],
+        modelCatalog: { claude: [{ value: 'claude-haiku-5-5', label: 'Haiku 5.5', priority: 0 }] },
+      },
+    })) as Runner;
+    const workspaceId = randomUUID();
+    await prisma.workspace.create({ data: { id: workspaceId, ownerId: smallId, runnerId: haikuId, name: `orbit-worker-${workspaceId.slice(-8)}`, enabled: true } });
+    const sessionId = randomUUID();
+    await prisma.session.create({
+      data: {
+        id: sessionId, ownerId: smallId, creatorId: smallId, workspaceId, assignedRunnerId: haikuId,
+        title: 'split the parser work', prompt: 'split the parser work', provider: 'claude', engine: 'claude',
+        model: 'claude-haiku-5-5', effort: 'low', turnState: null, numTurns: 1,
+        dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: false,
+      },
+    });
+    let refusal: { code?: string; message?: string } | null = null;
+    try {
+      await subagents.createSubagentRun(haikuOnly, sessionId, create({ toolUseId: 'toolu_01TooFarBelow', size: 'L' }));
+    } catch (error) {
+      assert.ok(error instanceof ConflictException, `refused 409, got ${String(error)}`);
+      refusal = error.getResponse() as { code?: string; message?: string };
+    }
+    t.diagnostic(`too far below: ${JSON.stringify(refusal)}`);
+    assert.equal(refusal?.code, 'NO_SUBAGENT_PROVIDER');
+    assert.ok(refusal!.message!.startsWith('No provider is left to run this SubAgent in tier L. Nothing in tier L or above, no untiered model '
+      + "and nothing one tier below can run: the nearest tier that can is S, more than one tier below L. Each provider's reason:"),
+    refusal!.message);
+    assert.ok(refusal!.message!.includes('- claude (claude), claude-haiku-5-5 · low: More than one tier below the asked tier'), refusal!.message);
+    assert.equal(await prisma.subagentRun.count({ where: { sessionId } }), 0, 'no run was opened two tiers down');
+    // One tier below the asked tier still runs: at M the same machine opens the run on Haiku.
+    const near = await subagents.createSubagentRun(haikuOnly, sessionId, create({ toolUseId: 'toolu_01OneBelow', size: 'M' }));
+    const { decision } = near;
+    assert.deepEqual([decision.level, decision.model], ['M', 'claude-haiku-5-5']);
+    assert.ok(decision.reasons.includes('Nothing in tier M or above, and no untiered model, can run: the nearest tier below is S'), decision.reasons.join(' | '));
+  });
+
   await t.test("a Codex pool is the pick: the child runs on its account's token, recorded on the run; another account's pool never", async () => {
     // A machine with Claude signed in at 70% used, and codex installed but signed out: a Codex pool runs through the
     // pool gateway on its own accounts, not the runner's sign-in.
