@@ -222,7 +222,7 @@ test('a fresh run records one decision, frozen in a v3 target, and runs on it',
       assert.deepEqual(
         { applied: row.applied, policyVersion: row.policyVersion, level: row.level,
           provider: row.provider, model: row.model, effort: row.effort },
-        { applied: true, policyVersion: 7, level: 'M', provider: 'claude', model: SONNET, effort: 'medium' },
+        { applied: true, policyVersion: 8, level: 'M', provider: 'claude', model: SONNET, effort: 'medium' },
       );
       assert.equal(row.reasons[0], `[coordinator] Tier M: suggested by the coordinator — ${HINT_REASON}`);
       assert.deepEqual(row.baseline, {
@@ -525,7 +525,7 @@ test('earlier work runs feed the decision; task and session details carry each r
 
       const summary = {
         level: 'L', provider: 'claude', model: OPUS, effort: 'high', applied: true, escalated: true,
-        reasons: row.reasons, relaxedRun: null, policyVersion: 7, decidedAt: row.createdAt,
+        reasons: row.reasons, relaxedRun: null, policyVersion: 8, decidedAt: row.createdAt,
       };
       const detail = await services.tasks.get(target.ownerId, taskId) as unknown as {
         sessions: Array<{ id: string; route: Record<string, unknown> | null }>;
@@ -563,7 +563,7 @@ test('missing hint infers a tier from current features while hint and pin keep p
         const index = target.taskIds.indexOf(taskId);
         assert.equal(row.level, index === 0 ? 'L' : index === 1 ? 'S' : null);
         assert.equal(row.applied, index !== 2, 'a decided tier is applied; the pin decides none');
-        assert.equal(row.policyVersion, 7);
+        assert.equal(row.policyVersion, 8);
         if (index === 0) {
           assert.match(row.reasons[0], /\[rule\] Rule inference/);
           assert.equal((row.features as Record<string, unknown>).isForeman, true);
@@ -685,7 +685,7 @@ test('a dispatch reads a cell\'s standing and the Adaptive tiers switch, and an 
 
       const first = await runNow(services, target, read, randomUUID());
       const ranked = await decisionOf(read, first);
-      assert.deepEqual([ranked.level, ranked.model, ranked.policyVersion], ['L', OPUS, 7]);
+      assert.deepEqual([ranked.level, ranked.model, ranked.policyVersion], ['L', OPUS, 8]);
       assert.ok(ranked.reasons.includes('Claude Fable 5.2 is below the other tier L models (7 of 16 first runs passed)'),
         ranked.reasons.join(' | '));
       await assertSessionIsRoute(services.db, first, ranked, ranked.baseline);
@@ -777,7 +777,7 @@ test('a drawn first run goes to its tier\'s exploration queue: the cap holds wit
       for (const row of exploredRuns) {
         // Opus on the Agent's own account, at exactly the asked tier, in place of the own-engine pick (Fable).
         assert.deepEqual([row.level, row.pickLevel, row.provider, row.model, row.effort, row.trialRowId, row.policyVersion],
-          ['L', 'L', 'claude', OPUS, 'high', opusRowId, 7]);
+          ['L', 'L', 'claude', OPUS, 'high', opusRowId, 8]);
         assert.deepEqual((row.features as Record<string, unknown>).tierExplore, { tier: 'L', draw: tierDraw(row.taskId), part: 'below' });
         assert.ok(row.reasons.includes(EXPLORE_LINE), row.reasons.join(' | '));
         assert.equal(row.reasons.some((r) => r.startsWith('Engine claude:')), false, row.reasons.join(' | '));
@@ -811,6 +811,154 @@ test('a drawn first run goes to its tier\'s exploration queue: the cap holds wit
     } finally {
       await exploration(true);
       await services.db.modelTier.updateMany({ where: opus, data: { standing: Prisma.DbNull } });
+      await services.db.$disconnect();
+    }
+  });
+
+test('a tier trial on the same draw: both arms recorded, the caps read at dispatch, and a failed trial re-run at the asked tier',
+  { skip, timeout: 180_000 }, async () => {
+    assertCoordinatorPgUrlIsIsolated(URL!);
+    const services = connect();
+    const FABLE = 'claude-fable-5-2';
+    const sonnet = { name: 'Claude Sonnet 5.5' };
+    const switches = (tierTrials: boolean) => services.db.modelTierAdaptiveState.update({ where: { id: 1 }, data: { tierTrials } });
+    const idIn = (band: ReturnType<typeof drawBand>) => {
+      for (;;) {
+        const id = randomUUID();
+        if (drawBand(tierDraw(id)) === band) return id;
+      }
+    };
+    const trialLine = (n: number) => '[trial] Tier trial: Claude Sonnet 5.5, a tier M model, takes this tier L task '
+      + `(1 eligible task in 10; run ${n} of at most 50). If it fails, the task runs again at tier L.`;
+    try {
+      // The table as the daily job would leave it when it opens an episode: Sonnet, a tier M row, being tried at L.
+      const startedAt = new Date(Date.now() - 60_000);
+      await services.db.modelTier.updateMany({ where: sonnet, data: { trialTier: 'L', trialStartedAt: startedAt } });
+      const { id: rowId } = await services.db.modelTier.findFirstOrThrow({ where: sonnet, select: { id: true } });
+      const drawn = [1, 2, 3, 4, 5].map(() => idIn('trial'));
+      const controls = [idIn('normal'), idIn('normal')];
+      const explored = idIn('explore');
+      const [later, again, full, last, off] = [idIn('trial'), idIn('trial'), idIn('trial'), idIn('trial'), idIn('trial')];
+      const target = await fixture(services.db, 'trial',
+        [...drawn, ...controls, explored, later, again, full, last, off].map((id) => ({ id, modelHint: 'L' })));
+      // The Agent's own Claude holds Fable at L, which keeps every run that is not drawn; Sonnet stands one below.
+      await services.db.runner.update({
+        where: { id: target.runnerId },
+        data: {
+          modelCatalog: {
+            claude: [FABLE, OPUS, SONNET].map((value) => ({ value, label: value, permissionModes: ['default', 'auto'] })),
+          },
+        },
+      });
+      const decisionOf = async (taskId: string) => {
+        const rows = await decisionsOf(services.db, taskId);
+        assert.equal(rows.length, 1, `one decision for ${taskId}`);
+        return rows[0];
+      };
+      const assertNeither = (row: Awaited<ReturnType<typeof decisionOf>>, why: string) => {
+        assert.deepEqual([row.level, row.pickLevel, row.model, row.trialArm, row.trialRowId], ['L', 'L', FABLE, null, null], why);
+        assert.equal('tierTrial' in (row.features as object), false, why);
+        assert.equal(row.reasons.some((r) => r.startsWith('[trial]')), false, why);
+      };
+
+      // One press of eight first runs: five in the trial band, two no draw can take, one in exploration's band.
+      const press = randomUUID();
+      const answer = await services.tasks.batchExecute(target.ownerId, [...drawn, ...controls, explored], undefined, press);
+      assert.equal(answer.dispatched, 8, JSON.stringify(answer));
+      const bound = await receipt(services.db, target.ownerId, TASK_RUN_ACTION.batchExecute, press);
+      const rows = await Promise.all(drawn.map(decisionOf));
+      const tried = rows.filter((row) => row.trialArm === 'trial');
+      assert.equal(tried.length, 3, 'the press counts its own picks: three trial runs of the row, and no more');
+      for (const row of tried) {
+        // Sonnet on the Agent's own account, recorded one tier below the asked one, at the effort L would be written at.
+        assert.deepEqual([row.level, row.pickLevel, row.provider, row.model, row.effort, row.trialRowId, row.policyVersion],
+          ['L', 'M', 'claude', SONNET, 'high', rowId, 8]);
+        assert.deepEqual((row.features as Record<string, unknown>).tierTrial, { tier: 'L', arm: 'trial', draw: tierDraw(row.taskId) });
+        assert.equal((row.features as Record<string, unknown>).tierSource, 'hint');
+        await assertSessionIsRoute(services.db, row.sessionId!, row, row.baseline);
+        // The frozen plan carries the arm and the row, so a takeover records the same decision.
+        const item = bound.target.items.find((i: { taskId: string }) => i.taskId === row.taskId);
+        assert.deepEqual([item.route.trialArm, item.route.trialRowId, item.route.pickLevel], ['trial', rowId, 'M']);
+        const session = await services.sessions.get(target.ownerId, row.sessionId!) as unknown as {
+          route: { trialArm?: string; tierTrial?: { model: string; tier: string } };
+        };
+        assert.deepEqual([session.route.trialArm, session.route.tierTrial], ['trial', { model: SONNET, tier: 'L' }]);
+      }
+      assert.deepEqual(tried.flatMap((row) => row.reasons.filter((r) => r.startsWith('[trial]'))).sort(), [1, 2, 3].map(trialLine));
+      for (const row of rows.filter((entry) => entry.trialArm !== 'trial')) assertNeither(row, 'drawn, and the row had its three runs');
+      for (const taskId of controls) {
+        const row = await decisionOf(taskId);
+        assert.deepEqual([row.level, row.pickLevel, row.model, row.trialArm, row.trialRowId], ['L', 'L', FABLE, 'control', rowId]);
+        assert.deepEqual((row.features as Record<string, unknown>).tierTrial, { tier: 'L', arm: 'control', draw: tierDraw(taskId) });
+        assert.equal(row.reasons.some((r) => r.startsWith('[trial]')), false, row.reasons.join(' | '));
+        const session = await services.sessions.get(target.ownerId, row.sessionId!) as unknown as { route: object };
+        assert.equal('tierTrial' in session.route, false, 'a control run is not marked');
+      }
+      assertNeither(await decisionOf(explored), 'exploration\'s band, which no cell took');
+
+      // The daily cap, read from the recorded decisions; once those runs are a day old the next drawn run is tried.
+      await runNow(services, target, later, randomUUID());
+      assertNeither(await decisionOf(later), 'three trial runs in the last 24 hours');
+      const age = () => services.db.$executeRaw`
+        UPDATE "task_route_decision" SET "created_at" = "created_at" - interval '25 hours'
+         WHERE "trial_row_id" = ${rowId}::uuid AND "trial_arm" = 'trial' AND "created_at" > now() - interval '24 hours'`;
+      await age();
+      // The episode began before them.
+      await services.db.modelTier.updateMany({ where: sonnet, data: { trialStartedAt: new Date(Date.now() - 30 * 86_400_000) } });
+      const reread = connect();
+      try {
+        await runNow(reread, target, again, randomUUID());
+        const fourth = await decisionOf(again);
+        assert.deepEqual([fourth.model, fourth.trialArm], [SONNET, 'trial']);
+        assert.ok(fourth.reasons.includes(trialLine(4)), fourth.reasons.join(' | '));
+
+        // It fails: the next run is at the asked tier, not above it, on another row.
+        await reread.db.session.update({
+          where: { id: fourth.sessionId! },
+          data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date(), model: SONNET, error: 'the engine exited 1' },
+        });
+        const second = await runNow(reread, target, again, randomUUID());
+        const rerun = (await decisionsOf(reread.db, again)).find((row) => row.sessionId === second)!;
+        assert.deepEqual([rerun.level, rerun.pickLevel, rerun.model, rerun.trialArm], ['L', 'L', FABLE, null]);
+        assert.deepEqual(rerun.reasons.slice(0, 2), [
+          '[escalate] Tier L — raised after run 1 (a tier trial of Claude Sonnet 5.5 at L, which ran at M) failed',
+          'Not Claude Sonnet 5.5 again: run 1 failed on it',
+        ]);
+
+        // The episode's cap: with 49 trial runs since it began, the next is the 50th and the last.
+        await age();
+        const earlier = Array.from({ length: 45 }, () => ({
+          ownerId: target.ownerId, taskId: full, requestToken: randomUUID(), sessionId: randomUUID(), applied: true,
+          policyVersion: 8, level: 'L', pickLevel: 'M', trialArm: 'trial', trialRowId: rowId, provider: 'claude', model: SONNET,
+          effort: 'high', baseline: {}, features: {}, reasons: [], createdAt: new Date(Date.now() - 26 * 3_600_000),
+        }));
+        await reread.db.taskRouteDecision.createMany({ data: earlier });
+        // Four recorded above and 45 here are 49; `full` has its own decisions now, so it is not the one routed.
+        await runNow(reread, target, last, randomUUID());
+        const fiftieth = await decisionOf(last);
+        assert.ok(fiftieth.reasons.includes(trialLine(50)), fiftieth.reasons.join(' | '));
+        await age();
+        await runNow(reread, target, off, randomUUID());
+        assertNeither(await decisionOf(off), 'the episode has had its 50 trial runs');
+
+        // Tier trials off: a run that would be tried is not, with the counts gone too.
+        await reread.db.taskRouteDecision.deleteMany({ where: { trialRowId: rowId } });
+        await switches(false);
+        const spare = await fixture(reread.db, 'trial-off', [{ id: idIn('trial'), modelHint: 'L' }, { id: idIn('normal'), modelHint: 'L' }]);
+        await reread.db.runner.update({
+          where: { id: spare.runnerId },
+          data: { modelCatalog: { claude: [FABLE, OPUS, SONNET].map((value) => ({ value, label: value, permissionModes: ['default', 'auto'] })) } },
+        });
+        for (const taskId of spare.taskIds) {
+          await runNow(reread, spare, taskId, randomUUID());
+          assertNeither(await decisionOf(taskId), 'the switch is off: no draw and no control');
+        }
+      } finally {
+        await reread.db.$disconnect();
+      }
+    } finally {
+      await switches(true);
+      await services.db.modelTier.updateMany({ where: sonnet, data: { trialTier: null, trialStartedAt: null } });
       await services.db.$disconnect();
     }
   });

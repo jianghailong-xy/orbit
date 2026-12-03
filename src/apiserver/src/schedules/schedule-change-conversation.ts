@@ -170,7 +170,7 @@ export async function appendScheduleChangeNote(
     `What was asked when it was created: ${schedule.intent}`,
     // The rest of the card the person sees above this conversation (docs/mocks/schedule-run-session/02-not-started).
     nextRunLine(schedule),
-    ...(schedule.note ? [`Notes for the next run: ${schedule.note}`] : []),
+    ...(schedule.note ? [`${SCHEDULE_COPY.inspector.notesForNextRun}: ${schedule.note}`] : []),
     ...(last ? [lastRunLine(last, schedule.timezone)] : []),
     `Change it with mcp__orbit__schedule_update (scheduleId "${id}"), or pause, resume or end it with the schedule tools. `
       + 'A change inside what the person allowed applies at once and can be undone; one that needs more runs, '

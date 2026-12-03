@@ -75,7 +75,7 @@ export class ScheduleChangeDto {
   @IsOptional() @IsString() @MaxLength(50) permissionMode?: string;
   @IsOptional() @IsString() @MaxLength(50) effort?: string;
   @IsOptional() @IsBoolean() fastMode?: boolean;
-  @IsOptional() @IsArray() @IsString({ each: true }) attachmentIds?: string[];
+  @IsOptional() @IsArray() @IsPublicId({ each: true }) attachmentIds?: string[];
 }
 
 export class ScheduleDraftDto {

@@ -107,6 +107,8 @@ export interface Tenant {
   sharedPoolPersonId: string;
   watchId: string;
   watchDeliveryId: string;
+  /** A scheduled task of the account's, paused so that it never comes due while the census runs. */
+  scheduleId: string;
   wikiSpaceId: string;
   wikiEntryId: string;
   wikiChangesetId: string;
@@ -1446,6 +1448,12 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
       }),
     },
   }),
+
+  // A schedule's change conversation opened with another account's upload: no such file for this one, as for a new
+  // session, and no conversation is opened.
+  'POST /schedules/:id/change body attachmentIds[]': {
+    request: (of, mine) => ({ params: { id: mine.scheduleId }, body: { text: 'from the census', attachmentIds: [of.attachmentId] } }),
+  },
 
   // ── providers, phones, runners ───────────────────────────────────────────────────────────────
   'POST /providers/pools body providerIds[]': { request: (of) => ({ params: {}, body: { label: 'census pool', providerIds: [of.providerId] } }) },

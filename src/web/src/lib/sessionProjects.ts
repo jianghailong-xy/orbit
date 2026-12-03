@@ -33,7 +33,7 @@ export interface SessionProjectLine {
   text: string;
   /** `warning` is a fact the row states in amber without asking anything: a landing the server
    *  judged timed out. It is deliberately not `approval`, which lights the row's needs-you dot. */
-  tone: 'preview' | 'running' | 'approval' | 'queued' | 'background' | 'watching' | 'review' | 'warning' | 'paused';
+  tone: 'failed' | 'preview' | 'running' | 'approval' | 'queued' | 'background' | 'watching' | 'review' | 'warning' | 'paused';
   /** A pause glyph leads the line (§4.2 2a/2b). */
   glyph?: 'pause';
 }
@@ -49,6 +49,8 @@ export interface SessionProjectRow<T> extends GroupableSession {
   needsYou: boolean;
   running: boolean;
   indicator: 'needs-you' | 'running' | null;
+  /** The coordinator was released by a failure: `retrying` with a retry armed, `failed` with none. */
+  coordinatorDown: 'failed' | 'retrying' | null;
   line: SessionProjectLine;
   target: { kind: 'session' | 'project'; id: string };
   taskCounts?: ProjectSidebarTaskCounts;
@@ -137,6 +139,11 @@ export const SESSION_PROJECT_COPY = {
   markProgressHint: (title: string, done: number, total: number) => `${title} · ${done}/${total} done · open its sessions`,
   waitingSession: (text: string, title: string) => `${text} · ${title}`,
   noCoordinator: 'No coordinator',
+  /** A coordinator that is down, and a project paused because its coordinator ended
+   *  (docs/mocks/coordinator-down-project-row). */
+  coordinatorFailed: 'Coordinator failed',
+  coordinatorRetrying: 'Coordinator retrying',
+  pausedCoordinatorEnded: 'Coordinator ended',
   /** A project row whose title nothing the list read names: a project with no coordinator, no sidebar row and
    *  no member the list holds (a list read a page at a time). */
   untitled: 'Project',
@@ -874,8 +881,16 @@ export function sessionProjectRow<T extends SessionProjectSession>(
   const pause: ProjectRowPause | null = fuse?.paused && fuse.episodeId ? { kind: 'fuse', episodeId: fuse.episodeId }
     : summary?.pausedAt ? { kind: 'owner' } : null;
   const runningNow = summary?.buckets.running ?? 0;
+  const coordinatorEnded = !!summary?.pausedAt && summary.pausedReason === 'COORDINATOR_ENDED';
+  // Read off `retryAt`, never `waitingOn`: a failed coordinator with only a scheduled wake-up is failed. A
+  // server that sends no session facts marks nothing.
+  const coordinatorDown = !coordinatorEnded && coordinator?.released === true && !coordinator.endReason
+    && coordinator.lastTurnOutcome === 'FAILED'
+    ? (coordinator.retryAt ? 'retrying' as const : 'failed' as const) : null;
   const pausedLine: SessionProjectLine | null = fuse?.paused
     ? { text: SESSION_PROJECT_COPY.pausedAtLimit(fuse.observed, fuse.limit), tone: 'warning', glyph: 'pause' }
+    : coordinatorEnded
+      ? { text: SESSION_PROJECT_COPY.pausedCoordinatorEnded, tone: 'warning', glyph: 'pause' }
     : summary?.pausedAt
       ? { text: runningNow > 0 ? SESSION_PROJECT_COPY.pausedRuns(runningNow) : SESSION_PROJECT_COPY.pausedAgo(elapsedLabel(summary.pausedAt, now)), tone: 'paused', glyph: 'pause' }
       : null;
@@ -893,6 +908,11 @@ export function sessionProjectRow<T extends SessionProjectSession>(
   } else if (pausedLine) {
     line = pausedLine;
     target = coordinator ? { kind: 'session', id: coordinator.id } : { kind: 'project', id: projectId };
+  } else if (coordinatorDown) {
+    line = coordinatorDown === 'failed'
+      ? { text: SESSION_PROJECT_COPY.coordinatorFailed, tone: 'failed' }
+      : { text: SESSION_PROJECT_COPY.coordinatorRetrying, tone: 'preview' };
+    target = { kind: 'session', id: coordinator!.id };
   } else if (coordinator && summary?.attention?.coordinatorItems) {
     const held = summary.attention.coordinatorItems;
     const copy = SESSION_PROJECT_COORDINATOR_COPY[held.leadKind];
@@ -944,6 +964,7 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     needsYou,
     running,
     indicator: needsYou ? 'needs-you' : running ? 'running' : null,
+    coordinatorDown,
     line,
     target,
     taskCounts: summary?.taskCounts,

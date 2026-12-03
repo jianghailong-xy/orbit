@@ -1549,6 +1549,8 @@ export class PushService {
    * fails is not tried again: the item stays on `GET /projects/:id/pending-addressees`.
    * It names the task the item is about and, for a quiet run, that run's session, so a tap opens what the
    * alert is about (the session, else the task) rather than a project page that does not show it.
+   * The sweep's other push to the owner goes out here too: the project it paused over an ended
+   * coordinator, naming that conversation, where writing to it is what brings the coordinator back.
    */
   async notifyProjectOrphan(input: {
     ownerId: string; projectId: string; noticeId: string; title: string; body: string;

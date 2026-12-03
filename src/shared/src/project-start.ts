@@ -227,10 +227,16 @@ export interface ProjectStartNotReadyBody {
  *   (`PATCH /projects/:id {coordinatorEnabled: false}`). On those clients the switch was the
  *   project's on switch, so its off still means "stop"; switching it back on lifts this pause, and
  *   never an `OWNER` one.
+ * - `COORDINATOR_ENDED` — an Automatic project's coordinator conversation is over while evidence
+ *   waits for it (migration 2195). The platform writes it, tells the owner once per coordinator
+ *   conversation, and lifts it by itself when the project's coordinator is no longer over; Resume
+ *   project lifts it too, and the evidence is then the owner's to decide.
  */
-export type ProjectPauseReason = 'OWNER' | 'LEGACY_AUTOMATIC_OFF';
+export type ProjectPauseReason = 'OWNER' | 'LEGACY_AUTOMATIC_OFF' | 'COORDINATOR_ENDED';
 
-export const PROJECT_PAUSE_REASONS: readonly ProjectPauseReason[] = ['OWNER', 'LEGACY_AUTOMATIC_OFF'];
+export const PROJECT_PAUSE_REASONS: readonly ProjectPauseReason[] = [
+  'OWNER', 'LEGACY_AUTOMATIC_OFF', 'COORDINATOR_ENDED',
+];
 
 /**
  * Whether a project moves by itself, as `POST /projects/:id/pause` and `/resume` answer it.

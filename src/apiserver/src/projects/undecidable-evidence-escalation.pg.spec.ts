@@ -23,15 +23,16 @@ import { SessionsService } from '../sessions/sessions.service';
 import { TaskCompletionEvidenceService } from '../tasks/task-completion-evidence.service';
 import { TasksService } from '../tasks/tasks.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from './coordinator-pg-test-safety';
-import { EVIDENCE_UNDECIDED_KIND, evidenceUndecidedDedupeKey, evidenceUndecidedDetailLine } from './evidence-undecided';
+import { EVIDENCE_UNDECIDED_KIND } from './evidence-undecided';
 import { ORPHAN_SETTLE_MS, readPendingAddressees } from './pending-addressees';
 import { openItemTurnId } from './project-open-item';
 import { ProjectOrphanSweepService } from './project-orphan-sweep.service';
 import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
- * EVIDENCE NOBODY CAN DECIDE IS REPORTED, THEN ESCALATED
- * (project 34xLkkpjrrFbUzGhsgy7f, criterion 34qvp8SfHnGfeJ34xvuOWw).
+ * EVIDENCE NOBODY CAN DECIDE IS REPORTED ONCE, AND NEVER ESCALATED TO THE OWNER
+ * (project 34xLkkpjrrFbUzGhsgy7f, criterion 34qvp8SfHnGfeJ34xvuOWw, for the report;
+ * docs/evidence-undecided-to-coordinator-design.md §4 item 2 for the escalation that is gone).
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/undecidable-evidence-escalation.pg.spec.ts
  *
@@ -41,8 +42,10 @@ import { seedToolCalls } from '../test-support/tool-call-events';
  * live and idle; its Automatic coordinator live; and an open MAIN_SYNC conflict item about the task
  * that the coordinator had been handed. That item was the task's one pending item, so the revision
  * never read as an orphan and nobody was told for 33 hours. The spec asserts the sweep's notice to the
- * coordinator, then nothing for the owner before the project's `exceptionEscalationSeconds`, then the
- * owner's one EVIDENCE_UNDECIDED item and its push after it.
+ * coordinator, and then that nothing more follows it: until 2026-12-03 the sweep opened the owner's
+ * one EVIDENCE_UNDECIDED item, with its push, once the revision had stayed unanswered the project's
+ * `exceptionEscalationSeconds` after that notice (W2). Now no pass, before the window or however long
+ * after it, opens an owner item, pushes the owner or tells anybody a second time.
  *
  * The server now binds the standard at submission and a later task (T1) may refuse a wrong quote at
  * the door, so the wrong-key revision is made the way the old server stored M2's: a submission
@@ -55,7 +58,7 @@ import { seedToolCalls } from '../test-support/tool-call-events';
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
 
-/** The project default the owner agreed to on 2026-11-14 (`exceptionEscalationSeconds`). */
+/** The project's default `exceptionEscalationSeconds`: the window the removed escalation ran on. */
 const DEFAULT_WINDOW_SECONDS = 7_200;
 const STANDARD = 'The iOS Settings › Sessions page draws Translation before Session orchestration.';
 
@@ -266,42 +269,33 @@ const ownerItems = (db: PrismaClient, w: World) => db.projectOpenItem.findMany({
 });
 
 /**
- * The sweep after the notice and around the window: nothing just before it, one owner item and one
- * push just after it, and nothing more on the next pass.
+ * The sweep after the notice, around the window the removed escalation ran on and long after it: no
+ * owner item, no push to the owner, and nobody told a second time.
  */
-async function assertEscalatesAfterWindow(stack: Stack, w: World, taskId: string, evidenceId: string, noticeAt: Date, route: string) {
+async function assertNeverEscalates(stack: Stack, w: World, noticeAt: Date) {
   const window = (await stack.db.project.findUniqueOrThrow({ where: { id: w.project }, select: { exceptionEscalationSeconds: true } }))
     .exceptionEscalationSeconds;
   assert.equal(window, DEFAULT_WINDOW_SECONDS, 'the project is not at the default window');
   const at = (offsetMs: number) => new Date(noticeAt.getTime() + window * 1_000 + offsetMs);
+  const toldBefore = (await messagesOn(stack.db, w.coord)).length;
+  const noticesBefore = await stack.db.projectOrphanNotice.count({ where: { projectId: w.project } });
 
-  await stack.sweep.sweepProject(w.ownerId, w.project, at(-60_000));
-  assert.deepEqual(await ownerItems(stack.db, w), [], 'the owner was asked before the window ran out');
-  assert.deepEqual(stack.ownerItemPushes, []);
-
-  await stack.sweep.sweepProject(w.ownerId, w.project, at(60_000));
-  const [item, ...more] = await ownerItems(stack.db, w);
-  assert.ok(item, 'no owner item once the window ran out');
-  assert.deepEqual(more, []);
-  assert.equal(item.state, 'OPEN');
-  assert.equal(item.assignee, 'OWNER');
-  assert.equal(item.assigneeReason, 'ESCALATED');
-  assert.equal(item.taskId, taskId);
-  assert.equal(item.dedupeKey, evidenceUndecidedDedupeKey(evidenceId));
-  const payload = item.payload as Record<string, unknown>;
-  assert.equal(payload.evidenceId, evidenceId);
-  assert.equal(payload.route, route);
-  assert.equal(payload.windowSeconds, DEFAULT_WINDOW_SECONDS);
-  assert.deepEqual(stack.ownerItemPushes, [item.id], 'the owner was not pushed the item once');
-  const line = evidenceUndecidedDetailLine(item.payload, at(60_000));
-  assert.ok(line.startsWith('Revision 1 was submitted'), line);
-
-  await stack.sweep.sweepProject(w.ownerId, w.project, at(10 * 60_000));
-  assert.equal((await ownerItems(stack.db, w)).length, 1, 'a second owner item');
-  assert.equal(stack.ownerItemPushes.length, 1, 'a second push');
+  for (const [when, readAt] of [
+    ['a minute before the window ran out', at(-60_000)],
+    ['a minute after the window ran out', at(60_000)],
+    ['ten minutes after it', at(10 * 60_000)],
+    ['ten windows after it', at(10 * window * 1_000)],
+  ] as const) {
+    assert.deepEqual(await stack.sweep.sweepProject(w.ownerId, w.project, readAt), [], `reported again ${when}`);
+    assert.deepEqual(await ownerItems(stack.db, w), [], `an owner item was opened ${when}`);
+    assert.deepEqual(stack.ownerItemPushes, [], `the owner was pushed an item ${when}`);
+    assert.deepEqual(stack.orphanPushes, [], `the owner was pushed ${when}`);
+  }
+  assert.equal((await messagesOn(stack.db, w.coord)).length, toldBefore, 'the coordinator was told again');
+  assert.equal(await stack.db.projectOrphanNotice.count({ where: { projectId: w.project } }), noticesBefore);
 }
 
-test('M2: a revision quoting the task id on a task with criterionKey, hidden behind its MAIN_SYNC item — the coordinator is told within minutes, the owner after exceptionEscalationSeconds', { skip }, async () => {
+test('M2: a revision quoting the task id on a task with criterionKey, hidden behind its MAIN_SYNC item — the coordinator is told within minutes, and the owner is handed no item after exceptionEscalationSeconds', { skip }, async () => {
   const stack = await connect();
   try {
     const w = await world(stack.db, 'm2');
@@ -341,31 +335,13 @@ test('M2: a revision quoting the task id on a task with criterionKey, hidden beh
     assert.deepEqual(await stack.sweep.sweepProject(w.ownerId, w.project, new Date(settled.getTime() + 60_000)), []);
 
     const notice = await stack.db.projectOrphanNotice.findFirstOrThrow({ where: { projectId: w.project } });
-    await assertEscalatesAfterWindow(stack, w, task, evidenceId, notice.createdAt, 'UNDECIDABLE');
-    const [item] = await ownerItems(stack.db, w);
-    const line = evidenceUndecidedDetailLine(item!.payload);
-    assert.ok(line.includes('cannot be decided'), line);
-
-    // A new revision ends it: the submission door's edge.
-    const next = await stack.evidence.submit(
-      w.ownerId,
-      task,
-      { type: CreatorType.AGENT, id: w.workspaceId },
-      {
-        sourceSessionId: run,
-        idempotencyKey: `${task}-rev-2`,
-        evidence: { claim: 'Revision 2, against the declared criterion.', checks: [{ kind: 'TOOL_CALL', ref: ((await stack.db.runEvent.findFirstOrThrow({ where: { sessionId: run, type: 'tool_use' } })).payload as { id: string }).id }], gaps: [] },
-      } as never,
-    );
-    assert.notEqual(next.id, evidenceId);
-    const [ended] = await ownerItems(stack.db, w);
-    assert.equal(ended!.state, 'SUPERSEDED');
+    await assertNeverEscalates(stack, w, notice.createdAt);
   } finally {
     await stack.db.$disconnect();
   }
 });
 
-test('the criterion text moves after submission, through no door that tells anyone: the same notice, then the owner after the window', { skip }, async () => {
+test('the criterion text moves after submission, through no door that tells anyone: the same notice, and no owner item after the window', { skip }, async () => {
   const stack = await connect();
   try {
     const w = await world(stack.db, 'reworded');
@@ -385,13 +361,13 @@ test('the criterion text moves after submission, through no door that tells anyo
     assert.ok((told?.content ?? '').includes('cannot be decided'));
 
     const notice = await stack.db.projectOrphanNotice.findFirstOrThrow({ where: { projectId: w.project } });
-    await assertEscalatesAfterWindow(stack, w, task, evidenceId, notice.createdAt, 'UNDECIDABLE');
+    await assertNeverEscalates(stack, w, notice.createdAt);
   } finally {
     await stack.db.$disconnect();
   }
 });
 
-test('a decidable revision submitted and handed to nobody: the coordinator is told, then the owner after the window', { skip }, async () => {
+test('a decidable revision submitted and handed to nobody: the coordinator is told, and no owner item after the window', { skip }, async () => {
   const stack = await connect();
   try {
     const w = await world(stack.db, 'undelivered');
@@ -407,7 +383,7 @@ test('a decidable revision submitted and handed to nobody: the coordinator is to
     assert.ok((told?.content ?? '').includes('never handed to the coordinator'), told?.content ?? '');
 
     const notice = await stack.db.projectOrphanNotice.findFirstOrThrow({ where: { projectId: w.project } });
-    await assertEscalatesAfterWindow(stack, w, task, evidenceId, notice.createdAt, 'UNDELIVERED');
+    await assertNeverEscalates(stack, w, notice.createdAt);
   } finally {
     await stack.db.$disconnect();
   }
