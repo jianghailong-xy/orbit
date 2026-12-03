@@ -391,7 +391,7 @@ Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Ch
 | Step | MCP | CLI | Approval | Why |
 | --- | --- | --- | --- | --- |
 | 1? | `sandbox_list` | `orbit sandbox list` | none | A sandbox you already made may be running, or stopped and wakeable: read before creating another. |
-| 2 | `sandbox_create` | `orbit sandbox create` | none | A new sandbox. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work. |
+| 2 | `sandbox_create` | `orbit sandbox create` | none | A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work. |
 | 3? | `sandbox_wake` | `orbit sandbox wake` | none | Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services. |
 | 4 | `bg_run` | — | none | Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL. |
 | 5? | `sandbox_extend` | `orbit sandbox extend` | none | A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run. |
