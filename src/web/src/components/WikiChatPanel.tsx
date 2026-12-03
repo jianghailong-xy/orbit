@@ -414,11 +414,15 @@ const SESSION_ORIGIN: ChatOrigin = {
  * own (a scheduled run on the Scheduled page, docs/mocks/schedule-run-session ①): no history, no chips, no New chat,
  * and an ended session that can be resumed takes a message as the session page's does.
  */
-export function SessionChat({ sessionId, placeholder, scheduleRun = false, endedText = null }: {
+export function SessionChat({ sessionId, placeholder, scheduleRun = false, endedText = null, headCard = null, opening = null }: {
   sessionId: string;
   placeholder: string;
+  /** The first message, drawn at once while the server's copy is on its way (SessionChatNew's onCreated). */
+  opening?: ChatOpening | null;
   scheduleRun?: boolean;
   endedText?: string | null;
+  /** Drawn first, in place of a change conversation's opening (docs/mocks/schedule-run-session/02-not-started). */
+  headCard?: ReactNode;
 }) {
   const session = useQuery(sessionQuery(sessionId));
   const origin = useMemo(() => ({ ...SESSION_ORIGIN, copy: { ...SESSION_ORIGIN.copy, placeholder } }), [placeholder]);
@@ -434,11 +438,48 @@ export function SessionChat({ sessionId, placeholder, scheduleRun = false, ended
         focus={null}
         attachments={WIKI_CHAT_NO_ATTACHMENTS}
         dispatch={() => {}}
-        opening={null}
+        opening={opening}
         onNewChat={null}
         scheduleRun={scheduleRun}
         resumes
         endedText={endedText}
+        headCard={headCard}
+      />
+    </div>
+  );
+}
+
+/**
+ * A conversation not opened yet, in a column of its own (a schedule's change conversation, docs/mocks/schedule-run-session/
+ * 02-not-started ①): `lead` over the session page's whole composer, the model, the mode and the files with it, on the
+ * workspace the conversation will run in. Its first message opens the conversation through `create`.
+ */
+export function SessionChatNew({ workspace, placeholder, lead, create, onCreated }: {
+  workspace: WikiChatWorkspace;
+  placeholder: string;
+  lead: ReactNode;
+  create: (body: Omit<WikiChatCreate, 'wikiContext' | 'workspaceId'>) => Promise<{ sessionId: string }>;
+  onCreated: (sessionId: string, message: ChatOpening) => void;
+}) {
+  const origin = useMemo<ChatOrigin>(() => ({
+    ...SESSION_ORIGIN,
+    copy: { ...SESSION_ORIGIN.copy, placeholder },
+    listKey: ['session-chat-new'],
+    create: ({ workspaceId: _workspaceId, ...body }) => create(body),
+  }), [placeholder, create]);
+  const list = useMemo<ChatHostList>(
+    () => ({ workspace: { ...workspace, eligible: true }, choices: [workspace], fab: {} as ChatHostList['fab'], chats: [] }),
+    [workspace],
+  );
+  return (
+    <div className="wk-chat-main">
+      <WikiChatNew
+        origin={origin}
+        list={list}
+        attachments={WIKI_CHAT_NO_ATTACHMENTS}
+        dispatch={() => {}}
+        onCreated={onCreated}
+        lead={lead}
       />
     </div>
   );
@@ -694,7 +735,7 @@ function WikiChatHistory({
 // ── The composer: the session page's own (board 43) ───────────────────────────────────────────
 
 /** What a chat's first message showed when it went, painted at once as the session page paints a new session's. */
-interface ChatOpening {
+export interface ChatOpening {
   text: string;
   attachments: Array<{ id: string; mime: string; name?: string }>;
 }
@@ -1036,12 +1077,15 @@ function WikiChatNew({
   attachments,
   dispatch,
   onCreated,
+  lead = null,
 }: {
   origin: ChatOrigin;
   list: ChatHostList | null | undefined;
   attachments: WikiChatAttachments;
   dispatch: Dispatch<WikiChatAttachAction>;
   onCreated: (sessionId: string, message: ChatOpening) => void;
+  /** Drawn in place of the empty state, with no Runs in line: the column's head already names where it runs. */
+  lead?: ReactNode;
 }) {
   const qc = useQueryClient();
   const message = useToast();
@@ -1181,7 +1225,7 @@ function WikiChatNew({
 
   return (
     <>
-      {runsIn?.kind === 'chosen' && (
+      {runsIn?.kind === 'chosen' && !lead && (
         <div className="wk-chat-run">
           <span className="k">{WIKI_CHAT_RUNS_IN}</span>
           <WikiChatPick
@@ -1206,7 +1250,9 @@ function WikiChatNew({
         </div>
       )}
       <div className="wk-chat-body">
-        {frame?.kind === 'message' ? (
+        {lead ? (
+          lead
+        ) : frame?.kind === 'message' ? (
           <DriveChatCloudMessage frame={frame} />
         ) : runsIn?.kind === 'none' || list === null ? (
           <div className="wk-chat-empty">{origin.copy.noWorkspace}</div>
@@ -1436,6 +1482,7 @@ export function WikiChatSession({
   scheduleRun = false,
   resumes = false,
   endedText = null,
+  headCard = null,
 }: {
   sessionId: string;
   session: (ChatSession & Parameters<typeof isSessionLive>[0]) | null;
@@ -1454,6 +1501,8 @@ export function WikiChatSession({
   resumes?: boolean;
   /** The ended bar's words in place of the chat's. */
   endedText?: string | null;
+  /** Drawn first, in place of a change conversation's opening, which is a snapshot of the schedule (02-not-started ③). */
+  headCard?: ReactNode;
 }) {
   const machineNameOf = useMachineName();
   const navigate = useNavigate();
@@ -1806,7 +1855,12 @@ export function WikiChatSession({
   });
   const transcriptInserts = useMemo(
     () => [
-      ...scheduleInserts,
+      ...(headCard
+        ? [
+            { anchor: 'head' as const, moment: '', key: 'schedule-head-card', element: headCard },
+            ...scheduleInserts.filter((insert) => insert.key !== 'schedule-change-opening'),
+          ]
+        : scheduleInserts),
       ...driveCards.inserts,
       ...(modeChanges
         ? modeChangeInserts(
@@ -1816,7 +1870,7 @@ export function WikiChatSession({
           )
         : []),
     ],
-    [scheduleInserts, driveCards.inserts, modeChanges, intent, recordedMode, engine, modelHasAuto, modelLabel, runsAsRoot, modeRefusals, stream.transcriptEvents],
+    [headCard, scheduleInserts, driveCards.inserts, modeChanges, intent, recordedMode, engine, modelHasAuto, modelLabel, runsAsRoot, modeRefusals, stream.transcriptEvents],
   );
 
   // The card the chat was opened at: one named, or the first that needs the owner (design §3).

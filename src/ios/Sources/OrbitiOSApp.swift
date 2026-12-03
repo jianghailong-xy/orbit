@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import OrbitKit
 
 /// The iOS app shell. It mirrors the macOS `OrbitApp` entry's lifecycle — bootstrap the model,
@@ -110,9 +111,9 @@ struct OrbitiOSApp: App {
 }
 
 /// Sign-in gate. Defined here (not shared) because the macOS `RootView` lives in the excluded
-/// `OrbitApp.swift`. Once signed in, the shell adapts to width: iPhone (compact) gets a left-drawer
-/// shell (`CompactShell`), iPad (regular) keeps `MainView`'s three-column split, whose first column
-/// is that same drawer.
+/// `OrbitApp.swift`. Once signed in, an iPhone gets a left-drawer shell (`CompactShell`) in either
+/// orientation; an iPad adapts to width, compact taking that shell and regular keeping `MainView`'s
+/// three-column split, whose first column is that same drawer.
 private struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var hSize
@@ -123,7 +124,12 @@ private struct RootView: View {
                 // Either shell drives the same navigation state: one section's `NavigationStack`
                 // bound to its stack here, or a three-column split whose column selection is a
                 // projection of that same stack. Neither has to tell the model which one it is.
-                if hSize == .compact { CompactShell() } else { MainView() }
+                // An iPhone always keeps the phone shell: a Plus or Pro Max turned to landscape reports a regular
+                // width, and swapping to the split there seated an open page (a video, a picture) in its narrow
+                // middle column. Its pages read the width as compact too, as a smaller iPhone's do in landscape.
+                if UIDevice.current.userInterfaceIdiom == .phone {
+                    CompactShell().environment(\.horizontalSizeClass, .compact)
+                } else if hSize == .compact { CompactShell() } else { MainView() }
             }
             // Register for "needs your reply" pushes once signed in (idempotent).
             .task { model.enablePush() }

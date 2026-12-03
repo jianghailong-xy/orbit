@@ -185,6 +185,15 @@ export class UpdateModelTierDto {
   @IsOptional() @IsString() measuredOn?: string | null;
 }
 
+/** PATCH /admin/model-tiers/adaptive (docs/model-tier-adaptive-design.md §7.1): the switches to set, at least one. */
+export class UpdateModelTierAdaptiveDto {
+  /** Adaptive tiers, the main switch. */
+  @IsOptional() @IsBoolean() enabled?: boolean;
+  @IsOptional() @IsBoolean() tierTrials?: boolean;
+  /** Own-tier exploration. */
+  @IsOptional() @IsBoolean() exploration?: boolean;
+}
+
 export class OrderModelTiersDto {
   /** Every row's id, in the new order. */
   @IsArray() @IsPublicId({ each: true }) ids!: string[];

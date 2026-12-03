@@ -5,7 +5,7 @@ import { RunFailureKind, USAGE_LIMIT_ERROR_MARKERS } from '@orbit/shared';
 import { failureKindIs, failureKindIsNot, failureKindIsSql } from '../common/run-failure-kind-filter';
 import { CLEARED_RUN_FAILURE, runFailureColumns } from './run-failure-columns';
 import { movableFailure } from './subagent-run';
-import { runNotCounted } from '../common/run-not-counted';
+import { NOT_COUNTED_KINDS, notCountedSql, runNotCounted } from '../common/run-not-counted';
 
 /**
  * The server's readers of a failure's kind (docs/routing-account-health-design.md §5.4): the columns a run's end
@@ -104,4 +104,18 @@ test('route history: a usage-limit marker past character 40 still marks the run 
   // An ordinary failure counts, unless account health acted on it.
   assert.equal(run(null, 'Error: something broke'), null);
   assert.equal(run(null, 'Error: something broke', 'BLOCKED'), 'admission');
+});
+
+test('notCountedSql is runNotCounted for a failed run: every exempt kind, the legacy markers, and what health acted on', () => {
+  const sql = notCountedSql('s');
+  // Only a failed run is asked, as readRunHistory asks; then the two kinds with legacy markers, the other exempt
+  // kinds by the column alone, and account health's own mark. No part is NULL for a run with no kind.
+  assert.match(sql.sql, /^\(\(s\."finished_at" IS NOT NULL AND s\."end_reason" IS NULL AND s\."last_turn_outcome" IS NOT DISTINCT FROM 'FAILED'\) AND \(/);
+  assert.match(sql.sql, / OR \(s\.failure_kind IS NOT NULL AND s\.failure_kind IN \(\?,\?,\?,\?\)\) OR s\.account_health_effect IS NOT NULL\)\)$/);
+  const kinds = sql.values.filter((value) => (NOT_COUNTED_KINDS as string[]).includes(value as string));
+  assert.deepEqual([...kinds].sort(), [...NOT_COUNTED_KINDS].sort(), 'each kind runNotCounted exempts, once');
+  assert.deepEqual(sql.values.filter((value) => String(value).startsWith('%')), [
+    ...USAGE_LIMIT_ERROR_MARKERS.map((marker) => `%${marker}%`), '%at capacity%',
+  ]);
+  for (const kind of NOT_COUNTED_KINDS) assert.notEqual(runNotCounted({ failureKind: kind, error: null, accountHealthEffect: null }), null);
 });

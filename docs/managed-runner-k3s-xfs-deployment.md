@@ -97,7 +97,7 @@ archive at `/root/orbit-cloud-runner-main-dcb75cb6e.tar.gz` on the node.
 ### From the registry, with each release
 
 From then on the image comes with the release tag (docs/release-process.md, "Orbit Cloud runner image"). When /release
-creates a tag, the build host builds `10.66.0.1:5000/orbit-cloud-runner:<version>` from the tag's commit and pushes it
+creates a tag, the build host builds `10.66.0.3:30500/orbit-cloud-runner:<version>` from the tag's commit and pushes it
 (`deploy/two-stage/publish-managed-runner.sh`); its runner reports that version. A two-stage deploy builds no runner
 image: it takes the one of the newest release tag at or behind the commit it deploys, and stops before changing anything
 when that image is not in the registry. The deploy on `10.66.0.4` sets the profile's `runner.image` to it by digest,
@@ -115,9 +115,14 @@ starts, from `/etc/rancher/k3s/registries.yaml`:
 
 ```yaml
 mirrors:
+  "10.66.0.3:30500":
+    endpoint:
+      - "http://10.66.0.3:30500"
+  # The registry's address before it moved to k3s (deploy/registry, 2026-12-03): references that still name it
+  # (a hosted runners' image written into the profile before the move) are pulled from the new one.
   "10.66.0.1:5000":
     endpoint:
-      - "http://10.66.0.1:5000"
+      - "http://10.66.0.3:30500"
 ```
 
 then `systemctl restart k3s`. Without it, a runner woken on a release's image ends in `ImagePullBackOff`, and its
@@ -309,7 +314,8 @@ attachments have no quota line; the quota bounds PVCs instead.
   Ceph host has a public address of its own was not checked.
 - **`sandboxProbeTargets`** (owner, 09:34Z; each measured open from `.3`): `192.168.1.11:6443`,
   `192.168.1.11:10250`, `10.66.0.3:6443`, `10.66.0.3:10250`, `192.168.1.12:3300`, `192.168.1.12:6789`,
-  `10.66.0.1:5000`, `10.43.0.1:443`. Ceph is probed at `192.168.1.12`: `10.66.0.2:3300` and `:6789`, which the design
+  `10.66.0.1:5000` (the registry until 2026-12-04, when it moved to k3s and `10.66.0.3:30500` replaced it, refused from
+  a gVisor Pod under a copy of `sandbox-egress`), `10.43.0.1:443`. Ceph is probed at `192.168.1.12`: `10.66.0.2:3300` and `:6789`, which the design
   names, are refused from `.3` even unconfined, so they would prove nothing.
 - **`sandboxResolvers`** (owner, 09:25Z): `1.1.1.1`, `8.8.8.8`. Both answered from `.3`.
 
@@ -365,9 +371,8 @@ standby and `orbit-monitoring` itself. The others watch the whole cluster, qBitt
 sleeping runner's volume is not mounted, so the kubelet has no figure for it and "Volume claim over 85%" cannot see
 it until the runner wakes. A sandbox volume is 10 GiB, always under the 10 GiB floor, so it alerts at 85% full.
 
-The node's `registries.yaml` names `10.66.0.1:5000` only. To have the node pull these two images from a WireGuard
-registry instead of upstream, use that address in the manifests' `image:` lines; `10.66.0.3:30500` would need an entry
-there and a k3s restart first.
+To have the node pull these two images from the WireGuard registry instead of upstream, use `10.66.0.3:30500` in the
+manifests' `image:` lines: the node's `registries.yaml` lists it.
 
 To remove it: `kubectl delete -f deploy/monitoring/k8s/`, and delete the two targets files on `10.66.0.4`.
 
