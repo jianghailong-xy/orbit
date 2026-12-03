@@ -129,6 +129,15 @@ export interface CreateSessionDto {
    *  beside the owner-language text Use put in the box. Under Settings › Translation the message is held as usual
    *  and released with this text, with no translator call. Ignored when the owner's Translation is off. */
   optimizedTranslation?: string;
+  /** `true` opens a free-model trial session (docs/opencode-free-model-trial-plan.md): OpenCode's built-in provider on
+   *  `model`, which has to be one of OPENCODE_FREE_MODELS (omitted: OPENCODE_FREE_DEFAULT_MODEL), stored with
+   *  `freeTrial` on the session. Refused with nothing written (FreeTrialCreateRefusal) when the owner, the workspace or
+   *  the runner is not offered the trial (freeModelTrialEligibility), for a model not on the list, and while the account
+   *  has not accepted the trial and `freeTrialConsent` is not `true`. `engine` and `provider`, when named, are `opencode`. */
+  freeTrial?: boolean;
+  /** With `freeTrial`: the owner accepts the trial now (the card's press). Recorded on the account in the transaction
+   *  that creates the session, once: a later trial session needs no consent in its request. */
+  freeTrialConsent?: boolean;
 }
 
 export interface SessionTurnDto {

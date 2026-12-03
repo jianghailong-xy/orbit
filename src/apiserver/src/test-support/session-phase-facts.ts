@@ -64,5 +64,6 @@ export function noAnswersOwed() {
     projectOpenItem: { findMany: async () => [] },
     ownerRequest: { findMany: async () => [], groupBy: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
+    scheduleChangeRequest: { findMany: async () => [] },
   };
 }

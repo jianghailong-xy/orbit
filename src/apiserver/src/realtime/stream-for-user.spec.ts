@@ -131,6 +131,7 @@ function fakePrisma(
     ownerRequest: { findMany: async () => [], groupBy: async () => [] },
     // A move out of a project waiting on the owner (57a2943fa4's crossing signal): none here.
     projectHandoffApproval: { findMany: async () => [] },
+    scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
   } as unknown as PrismaService;
 }

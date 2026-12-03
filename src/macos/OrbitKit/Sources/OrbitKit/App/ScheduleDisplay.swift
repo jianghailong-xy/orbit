@@ -157,7 +157,7 @@ public enum ScheduleDisplay {
         let short = form == .short
         let daily = short ? C.Rules.shortDaily : C.Rules.longDaily
         switch rule {
-        case .when(_, _, let condition):
+        case .when(_, _, let condition, _):
             // "Raw used above 90%" (short), "When raw used above 90%" (long): shared SCHEDULE_CONDITION_COPY.rules.
             return short
                 ? fill(ScheduleConditionCopy.rulesShort, ["condition": condition.text])
@@ -719,6 +719,8 @@ public enum ScheduleDisplay {
         if (accessOrder[after.accessLevel] ?? 0) > (accessOrder[before.accessLevel] ?? 0) { parts.append("ACCESS_LEVEL") }
         if after.runsPerWeek > before.runsPerWeek { parts.append("RUNS_PER_WEEK") }
         if let hash = after.commandHash, hash != before.commandHash { parts.append("PROBE_COMMAND") }
+        let approved = before.diagnosticCommands ?? []
+        if (after.diagnosticCommands ?? []).contains(where: { !approved.contains($0) }) { parts.append("DIAGNOSTIC_COMMANDS") }
         return parts
     }
 
@@ -731,7 +733,7 @@ public enum ScheduleDisplay {
 
     /// The part a card is about: access first, then where it runs, how often.
     static func headPart(_ widens: [String]) -> String? {
-        ["ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "RUNS_PER_WEEK"].first(where: widens.contains)
+        ["ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "DIAGNOSTIC_COMMANDS", "RUNS_PER_WEEK"].first(where: widens.contains)
     }
 
     /// An envelope card's Now and Asked lines (board 2/2 ② ③).
@@ -750,6 +752,14 @@ public enum ScheduleDisplay {
                 let command = rule?.condition?.command ?? ""
                 return EnvelopeSide(lead: command, detail: "", text: command)
             }
+            if part == "DIAGNOSTIC_COMMANDS" {
+                // The commands verbatim on both sides: what was approved, and what Allow would approve.
+                // Now reads the schedule's own rule (its list is the approved one), Asked the proposed rule.
+                var commands = e.diagnosticCommands ?? []
+                if case .when(_, _, _, let ruled)? = rule { commands = ruled }
+                let text = commands.isEmpty ? ScheduleConditionCopy.diagnosticsNone : commands.joined(separator: "; ")
+                return EnvelopeSide(lead: text, detail: "", text: text)
+            }
             let costs = fill(C.Costs.runsOnly, ["runs": runsPerWeekText(e.runsPerWeek)])
             let lead = part == "WORKSPACE"
                 ? (workspaceNames[e.workspaceId] ?? e.workspaceId)
@@ -763,6 +773,7 @@ public enum ScheduleDisplay {
     /// "Let Codex stable check open PRs?"
     public static func envelopeTitle(_ title: String, widens: [String], workspaceName: String? = nil, accessLevel: String? = nil) -> String {
         let part = headPart(widens) ?? "RUNS_PER_WEEK"
+        if part == "DIAGNOSTIC_COMMANDS" { return fill(ScheduleConditionCopy.diagnosticsTitle, ["title": title]) }
         var values = ["title": title]
         if let workspaceName { values["workspace"] = workspaceName }
         return fill(part == "ACCESS_LEVEL" && accessLevel == "LAND" ? C.EnvelopeCard.landTitle : C.EnvelopeCard.titles[part] ?? "", values)
@@ -775,12 +786,14 @@ public enum ScheduleDisplay {
         if part == "RUNS_PER_WEEK", now?.runsPerWeek == 1 { return C.keep["RUNS_PER_WEEK"]! }
         if part == "WORKSPACE", let workspaceName { return fill(C.keep["WORKSPACE"]!, ["workspace": workspaceName]) }
         if part == "PROBE_COMMAND" { return ScheduleConditionCopy.keep }
+        if part == "DIAGNOSTIC_COMMANDS" { return ScheduleConditionCopy.diagnosticsKeep }
         return C.keep["other"]!
     }
 
     /// The note under an envelope card.
     public static func envelopeNote(widens: [String]) -> String {
         if widens.contains("PROBE_COMMAND") { return ScheduleConditionCopy.commandNote }
+        if widens.contains("DIAGNOSTIC_COMMANDS") { return ScheduleConditionCopy.diagnosticsNote }
         return widens.contains("ACCESS_LEVEL")
             ? "\(C.EnvelopeCard.appliesFromNextRun) \(C.EnvelopeCard.checkedEachRun)"
             : C.EnvelopeCard.appliesFromNextRun

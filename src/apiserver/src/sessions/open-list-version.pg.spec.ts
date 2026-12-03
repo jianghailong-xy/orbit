@@ -433,6 +433,7 @@ test('every counter source has its table triggers', { skip }, async (t) => {
     'project_ratified_action_intent:ratified_intent',
     'project_standard_set_confirmation:standard_set_confirmation',
     'project_task_status_count:task_status_count',
+    'schedule_change_request:schedule_change_request',
     'session:session',
     'session_merge_receipt:merge_receipt',
     'session_scheduled_wakeup:scheduled_wakeup',

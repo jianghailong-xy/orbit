@@ -177,6 +177,16 @@ One transaction: write the `FIRED` event, set the state, and start the work.
 - **Schedule:** insert a run (`trigger: CONDITION`). From there everything is the schedule's own: overlap,
   the weekly budget, start checks, the report, findings, who hears. A crossing over budget is a run recorded
   MISSED (`OVER_BUDGET`), and the condition still waits for `rearm` before it can fire again.
+- **A firing always tells the owner, once** (owner, 2026-11-18). For a timed schedule the news is the finding, so a
+  CHANGED report under a known key is rightly silent. For a `WHEN` schedule the news is the crossing: the server
+  already recorded it (the `FIRED` event), and the run only describes it, so the key the run chooses cannot silence
+  it. When a `CONDITION` run reports, the owner gets one push whatever the key: CHANGED says what it found, even under
+  a known key or the create's baseline; NO_CHANGE says the condition fired and the run found nothing to report. The
+  finding is still written or refreshed under its key as for any run, so the history and the run block's "Already
+  reported" list stay right, and a new key is not a second banner. A `LAND` run is told when its landing settles.
+  Exactly one push per firing: a firing whose run is MISSED (`OVER_BUDGET`), FAILED (its report, its landing, its
+  limit) or ends on `APPROVAL_TIMEOUT` is told by that outcome's own notice and nothing else. A repeat (§5.1) is its
+  own firing, with its own run and its own push. Runs of time (`SCHEDULED`, `CATCH_UP`, `MANUAL`) notify as before.
 - **Task:** make the task due, as an arrived `runAt` does. `SCHEDULED_DUE_SQL` in `tasks.service.ts` gains the
   disjunct "its condition is FIRED"; the retained-not-consumed rule holds, so an unassigned or held task stays
   due and starts when it can. The start clears the condition (ENDED), as a start clears `runAt`. `task_start`
@@ -210,7 +220,12 @@ while it waits." (§4.2). The condition's read says so as `keepsWorkspaceAwake`.
 
 A run started by a condition gets the firing in its run block: the reading, since when, and the recent samples. A
 repeat's block also says that it is a repeat, when the condition first fired, and how many runs it has started since.
-The run's report key is its own choice, as today (`above-90@2026-11-21`).
+The run's report key is its own choice, as today (`above-90@2026-11-21`), but it decides only the finding row, never
+whether the owner hears: a firing is told once when its run reports (§5.2). The push is the board's frame 5: its title
+names the schedule, the condition's words and the firing reading ("Ceph capacity guard: raw used above 90%, read
+90.4%"), its body the run's summary, or "The condition fired and the run found nothing to report." for NO_CHANGE. It
+opens the run's session, rings as the schedule's `FINDING` kind (no new push kind), and collapses per run, so a
+repeat's banner does not replace the crossing's.
 
 ### 6.2 A task's startWhen (P3: A)
 
@@ -225,23 +240,44 @@ no longer holds, the run says so and ends, and the owner decides whether to wait
 A condition that has not fired for 30 days asks the owner once ("Still waiting for a third OSD. Keep waiting?"):
 **Keep waiting** asks again in 30 days, **Stop** ends the condition and leaves the task OPEN.
 
-## 7. Acting: propose first
+## 7. Acting: a guard's diagnostic commands
 
-Nothing new is built for this, by decision.
+Found by the production proof (task C7, 2026-11-17): a guard's run is unattended, and on Claude Code every shell
+command its engine does not judge read-only raised an approval card; the proof's run waited about 40 minutes for the
+owner to approve `ceph df`, `ceph osd df` and `ceph -s`, and unattended it would have ended after 2 hours having looked
+at nothing. Owner rulings 2026-11-18 ("approving a guard should also approve the read-only commands it will use to
+diagnose") and 2026-11-19 (built here, on `WHEN` schedules only; exact commands, no prefixes or wildcards, as ruled
+2026-11-16 for `CHECK_ONLY`). Project criterion 11 calls the list "the grant"; the product says "diagnostic commands".
 
-- A `WHEN` schedule is `CHECK_ONLY`, `OPEN_PR` or `LAND`, as a timed schedule is; `LAND` lands code on main and acts on
-  no outside system. A run that wants to change the outside system runs the command,
-  and that command is an approval card: the run is AWAITING_APPROVAL and the card is in **Waiting on you**
-  (schedule design §6.4). Unanswered for 2 hours, the run ends and nothing was done. "Always allow" on such a card
-  is how an owner later lets a guard act by itself, one command pattern at a time.
+- **Proposed with the guard.** `schedule_create`'s `WHEN` rule carries `diagnosticCommands`: at most 10 exact shell
+  commands, each one line, which the agent ran once itself, as it ran the probe for the baseline. A command ending in
+  `:*` or ` *` is refused (no prefix is taken), and so is the probe command itself.
+- **Shown beside the probe, approved by the same press.** The create card's When block carries the probe's lines and
+  command, then its own line: "Its runs may run" and the commands verbatim (`ScheduleWhenLines.diagnostics`). One
+  Create approves both. In the model they stay apart: the envelope keeps the probe as its hash (`PROBE_COMMAND`) and
+  the list as the commands (`schedule.envelope_diagnostic_commands`, migration 2137, part `DIAGNOSTIC_COMMANDS`), so
+  the probe is never a diagnostic command nor the reverse. Only the owner's press writes the list: a session's
+  change that names a command the envelope does not have waits for Allow ("Let {title} run new diagnostic
+  commands?"); dropping one applies at once, like any narrowing.
+- **The approval door answers a condition run itself, and never with a card.** For a run whose trigger is
+  `CONDITION`, whatever its level: the level's own denials (`scheduleRunDeniesApproval`, `checkOnlyRefusesApproval`)
+  come first and no list names a denied command back in; then a shell command that is, whole and as written, one of
+  the schedule's diagnostic commands (the rule's, as far as the envelope approved them) is ALLOWED, and every other
+  request (another command, the probe command, a command with its own environment, one a runner-hosted job asks
+  about, any other tool) is DENIED at once. The workspace's Always-allow rules are not read for it, so they never
+  widen a condition run. The run is told the list in its run block, goes on without what was refused, and reports;
+  the run record keeps what was refused (`schedule_run.refused_commands`, `refusedCommands` on the run's view).
+- **Changing the outside system is the owner's.** A guard whose run wants to act names the step in its report; the
+  owner acts, or widens the schedule. Timed schedules and task runs are unchanged: their commands ask as before.
 - A `startWhen` task runs in its workspace's permission mode like any task. The agent files it so that the changing
   step waits for the owner: `OWNER_CONFIRMED` with reason `IRREVERSIBLE` or `DEPLOY` when the step is one.
 
 ## 8. Agents
 
-- `schedule_create`: `rule: { kind: "WHEN", condition }`; `task_create`: `startWhen: condition`. The condition is
-  `{ text, command, compare, holdSeconds?, rearm?, intervalSeconds?, unit?, repeatSeconds? }`, and `baseline` is
-  required: the agent ran the command and passes what it read. `repeatSeconds` is accepted on a `WHEN` rule only.
+- `schedule_create`: `rule: { kind: "WHEN", condition, diagnosticCommands? }`; `task_create`: `startWhen: condition`.
+  The condition is `{ text, command, compare, holdSeconds?, rearm?, intervalSeconds?, unit?, repeatSeconds? }`, and
+  `baseline` is required: the agent ran the command and passes what it read. `repeatSeconds` and `diagnosticCommands`
+  (§7) are accepted on a `WHEN` rule only.
 - Tool descriptions gain the fifth row of the schedule design's "which timer" table: "when something outside Orbit
   becomes true" is a condition, not a `bg_run` poll and not a daily check.
 - When a person answers a question with "wait until X", the agent proposes the card instead of writing a note.
@@ -264,7 +300,8 @@ Board: `docs/mocks/condition-triggers/01-board.png`, iOS as the reference.
 
 ## 10. Out of scope for v1
 
-- Acting unattended inside a pre-approved envelope (decision 2). The path to it is §7's "Always allow".
+- Acting unattended inside a pre-approved envelope (decision 2). A guard's run may look further with its diagnostic
+  commands (§7), which are read-only; acting on the outside system stays the owner's.
 - An inbound event door (Alertmanager, Ceph health, a webhook). It would feed the same `Condition` as another
   source of samples.
 - Conditions over more than one probe, and probes on a runner other than the workspace's.

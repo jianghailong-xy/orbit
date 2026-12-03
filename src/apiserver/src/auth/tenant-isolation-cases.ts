@@ -323,6 +323,9 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'GET /admin/wiki/users/:id/spaces': { request: (of) => ({ params: { id: of.adminSubjectId } }) },
   'POST /admin/wiki/spaces/:id/plan/build': { request: (of) => ({ params: { id: of.wikiSpaceId }, body: { reason: 'the census' } }) },
   'DELETE /admin/providers/:id': { request: (of) => ({ params: { id: of.spare.adminProviderId } }) },
+  // The model tier table is the server's, not an account's: a member is refused. Rows 1 and 14 of migration 2143.
+  'PATCH /admin/model-tiers/:id': { request: () => ({ params: { id: '01a23745-0580-7c93-83fb-d44fd054d13f' }, body: { name: 'renamed by the census' } }) },
+  'DELETE /admin/model-tiers/:id': { request: () => ({ params: { id: '01a23745-058d-7b38-8ba2-ed7b3d7c1f86' } }) },
 
   // ── workspaces, under both of their names ────────────────────────────────────────────────────
   ...workspaceRoutes('agents', (t) => t.agentRuleId, (t) => t.spare.agentId),
@@ -1486,6 +1489,11 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     request: (of, mine) => ({ params: {}, query: { workspaceId: mine.workspaceId, folderId: of.folderId } }),
   },
   'GET /sessions query runnerId': { request: (of) => ({ params: {}, query: { runnerId: of.runnerId } }) },
+  // The free-model trial's eligibility read: the runner is looked up among the caller's own, so A's answers 404 as one
+  // that names nothing does (free-model-trial/free-model-trial.ts).
+  'GET /free-model-trial query runnerId': { request: (of) => ({ params: {}, query: { runnerId: of.runnerId } }) },
+  // The workspace it may be asked about is looked up among the caller's own the same way.
+  'GET /free-model-trial query workspaceId': { request: (of) => ({ params: {}, query: { workspaceId: of.workspaceId } }) },
   // The attempt a landing page names: B reads its own landing with A's job in the query, and is
   // answered as if it named nothing — the job is resolved within that landing and nowhere else.
   'GET /sessions/:id/landing/log query jobId': {
@@ -1723,6 +1731,8 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
 
 /** Ids a request carries that name nothing of an account's to reach, each with why and where that is so. */
 export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'PUT /admin/model-tiers/order body ids[]':
+    "rows of the server's one model tier table, which no account owns: admins only (AdminRoleGuard), and the list must name each row exactly once (providers/admin-model-tiers.service.ts:74); admin-model-tiers.pg.spec.ts sends it as a member and as a token",
   'GET /schedules query workspaceId':
     "a filter on the caller's own schedules (ownerId, then workspaceId), so another account's workspace id answers the empty list an id that names nothing does (schedules/schedule-reads.service.ts:71)",
   'POST /schedules/drafts body workspaceId':

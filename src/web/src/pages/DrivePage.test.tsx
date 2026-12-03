@@ -21,7 +21,7 @@ vi.mock('../api', async (importOriginal) => ({
   getSession: vi.fn(),
 }));
 const { api, authedFetch, getSession } = await import('../api');
-const { DrivePage } = await import('./DrivePage');
+const { DrivePage, DRIVE_ROWS_DRAG_TYPE } = await import('./DrivePage');
 const { resetDriveUploadsForTest } = await import('../lib/driveUploads');
 
 // ── the drive in memory ────────────────────────────────────────────────────────────────────────
@@ -304,6 +304,49 @@ async function menu(name: string, item: string): Promise<void> {
   });
   await click(found!);
 }
+
+const treeRow = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>('.files-tree-row')]
+    .find((r) => r.querySelector('.files-tree-name')?.textContent === name)!;
+
+/** A browser's data transfer for a Drive-row drag: what onDragStart writes, and what the drop reads. */
+function dragTransfer() {
+  let payload = '';
+  const setDragImage = vi.fn();
+  const dataTransfer = {
+    types: [DRIVE_ROWS_DRAG_TYPE],
+    setData: (_type: string, value: string) => { payload = value; },
+    getData: () => payload,
+    setDragImage,
+    effectAllowed: '',
+    dropEffect: '',
+  };
+  const fire = async (element: Element, type: string) => {
+    await act(async () => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+      element.dispatchEvent(event);
+    });
+  };
+  return { dataTransfer, setDragImage, fire };
+}
+
+async function dragStart(source: Element) {
+  const transfer = dragTransfer();
+  await transfer.fire(source, 'dragstart');
+  return transfer;
+}
+
+/** Drag a row (with whatever is picked with it) onto a folder, as the browser would. */
+async function drag(source: Element, target: Element) {
+  const transfer = await dragStart(source);
+  await transfer.fire(target, 'dragover');
+  expect(target.className).toContain('drop-over');
+  await transfer.fire(target, 'drop');
+  return transfer;
+}
+
+const dragRows = (source: string, target: string) => drag(row(source), treeRow(target));
 
 async function pick(input: HTMLInputElement, files: File[]): Promise<void> {
   await act(async () => {
@@ -832,6 +875,83 @@ describe('rename and move', () => {
     await click(pickerRow('Datasets'));
     await click(button('Move to Datasets'));
     expect(calls.find((c) => c.method === 'PATCH')).toEqual({ method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' } });
+  });
+
+  it('drags a row onto a folder in the tree to move it', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    expect(row('migration-notes.md').getAttribute('draggable')).toBe('true');
+    await dragRows('migration-notes.md', 'Datasets');
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' },
+      }),
+    );
+    expect(entries.find((e) => e.id === 'notes')!.parentId).toBe('f-data');
+    await until(() => expect(document.body.textContent).toContain('Moved to Datasets'));
+  });
+
+  it('drags the picked rows together: one drop moves all of them', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    for (const name of ['migration-notes.md', 'deploy-checklist.docx']) {
+      await act(async () => {
+        row(name).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      });
+    }
+    const transfer = await dragRows('migration-notes.md', 'Datasets');
+    expect(transfer.setDragImage.mock.calls[0]![0].textContent).toBe('2 items');
+    await until(() =>
+      expect(calls.filter((c) => c.method === 'PATCH')).toEqual([
+        { method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' } },
+        { method: 'PATCH', path: '/drive/entries/deploy', body: { parentId: 'f-data' } },
+      ]),
+    );
+    await until(() => expect(document.body.textContent).toContain('Moved 2 items to Datasets'));
+  });
+
+  it('drags a folder from the tree into another folder', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(treeRow('screens')).toBeTruthy());
+    expect(treeRow('screens').getAttribute('draggable')).toBe('true');
+    await drag(treeRow('screens'), treeRow('Datasets'));
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/f-screens', body: { parentId: 'f-data' },
+      }),
+    );
+    expect(entries.find((e) => e.id === 'f-screens')!.parentId).toBe('f-data');
+  });
+
+  it('drags a folder from the list onto a folder in the tree', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('screens')).toBeTruthy());
+    await drag(row('screens'), treeRow('Datasets'));
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/f-screens', body: { parentId: 'f-data' },
+      }),
+    );
+  });
+
+  it('drops a row onto a folder row in the list', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    await drag(row('migration-notes.md'), row('screens'));
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-screens' },
+      }),
+    );
+  });
+
+  it('shows a compact drag card and dims the row in place, as a session does', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    const transfer = await dragStart(row('migration-notes.md'));
+    expect(transfer.setDragImage).toHaveBeenCalledTimes(1);
+    expect(transfer.setDragImage.mock.calls[0]![0].textContent).toBe('migration-notes.md');
+    await until(() => expect(row('migration-notes.md').className).toContain('dragging'));
   });
 });
 

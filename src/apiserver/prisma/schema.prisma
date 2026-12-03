@@ -285,6 +285,10 @@ model User {
   // When a `notify` naming no session last rang this account's devices (0451, PushService.notifyAgentMessage): the
   // once-a-minute limit those calls share, held whichever apiserver took the call.
   agentNotifiedAt       DateTime? @map("agent_notified_at")
+  // When the account accepted the OpenCode free-model trial (migration 2144, docs/opencode-free-model-trial-plan.md):
+  // set once, by the trial session create that carried `freeTrialConsent`, and never cleared. A later trial session of
+  // this owner starts without asking again. A column, not a preferences key: settings writes merge preferences.
+  freeModelTrialConsentedAt DateTime? @map("free_model_trial_consented_at")
   // Access role. MEMBER (default) for everyone; ADMIN unlocks the user-management area.
   role                  String    @default("MEMBER")
   // When an administrator disabled the account; null while it is enabled (docs/google-sign-in-design.md
@@ -2342,6 +2346,9 @@ model Session {
   // sender's and the platform's own messages leave it alone. Null when the owner never has. The share sheet
   // orders a workspace's sessions by it.
   ownerLastSentAt      DateTime? @map("owner_last_sent_at")
+  // A free-model trial session (migration 2144, POST /sessions `freeTrial`): OpenCode's built-in provider on a pinned
+  // free model (OPENCODE_FREE_MODELS), opened by an owner with no real model. Clients label it "<model> · Free trial".
+  freeTrial            Boolean   @default(false) @map("free_trial")
   cancelRequestedAt    DateTime? @map("cancel_requested_at")
   startedAt            DateTime? @map("started_at")
   finishedAt           DateTime? @map("finished_at")
@@ -11109,6 +11116,10 @@ model Schedule {
   envelopeRunsPerWeek      Int                 @map("envelope_runs_per_week")
   /// A WHEN rule's approved probe command, as its sha256 (migration 1040); NULL for a timed schedule.
   envelopeCommandHash      String?             @map("envelope_command_hash")
+  /// A WHEN rule's approved diagnostic commands (migration 2137, docs/condition-triggers-design.md §7): the exact
+  /// read-only commands a run its condition started may run with no card. Written only by the owner's press, like the
+  /// rest of the envelope; empty for a timed schedule and a WHEN rule with none.
+  envelopeDiagnosticCommands String[]          @default([]) @map("envelope_diagnostic_commands")
   state                    ScheduleState       @default(ACTIVE)
   heldReason               String?             @map("held_reason")
   endedReason              ScheduleEndedReason? @map("ended_reason")
@@ -11193,6 +11204,9 @@ model ScheduleRun {
   /// When the watch pass first found the delivered run's session idle with nothing to wake it (§7.1, migration 1643):
   /// the run is failed NO_REPORT once it has read so for SCHEDULE_IDLE_SETTLE_MS; any other reading clears it.
   idleSeenAt       DateTime?          @map("idle_seen_at") @db.Timestamptz(3)
+  /// The commands a CONDITION run asked to run that were not among its schedule's diagnostic commands, refused at the
+  /// approval door with no card (migration 2137, docs/condition-triggers-design.md §7), in the order asked.
+  refusedCommands  String[]           @default([]) @map("refused_commands")
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   sessions         Session[]
 
@@ -11468,6 +11482,30 @@ model ModelIdentity {
   decidedAt    DateTime @default(now()) @map("decided_at") @db.Timestamptz(3)
 
   @@map("model_identity")
+}
+
+/// The server-wide model tier table (migration 2143, docs/model-tier-table-design.md §7.1): one row per model, the
+/// sizes it serves and the effort each asks for. `position` is the one order of the table; within a size the lower
+/// position is chosen first. `ids` are the model's spellings as written and `ruleKeys` the modelRuleKey of each, in
+/// the same order; the server keeps a rule key to one row. Read through src/tasks/model-tier-table.ts.
+model ModelTier {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  position   Int       @unique
+  name       String
+  ids        String[]
+  ruleKeys   String[]  @map("rule_keys")
+  /// Size (`S`, `M`, `L`, `XL`) → effort: `{"S": "low", "M": "medium"}`.
+  tiers      Json
+  /// The day it was tested against the size benchmarks; null when it never was.
+  measuredOn DateTime? @map("measured_on") @db.Date
+  /// `initial` (migration 2143), `admin` or `schedule` (the daily new-model schedule); a CHECK holds it to these.
+  addedBy    String    @map("added_by")
+  /// The admin or the schedule that added it; null for `initial`.
+  addedById  String?   @map("added_by_id") @db.Uuid
+  sourceUrl  String?   @map("source_url")
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("model_tier")
 }
 
 /// Account health (migration 1494, docs/routing-account-health-design.md §6): what Orbit has learned about an

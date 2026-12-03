@@ -8801,6 +8801,36 @@ button.toast--pill:focus-visible {
 .orbit-menu.composer-model-menu {
   min-width: max(200px, var(--orbit-menu-anchor-width, var(--anchor-width)));
 }
+/* An OpenCode free model in a model picker (ModelOptionName): its name and Free tag, and under them
+   what happens to what is sent to it. */
+.model-option-free {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* Wraps where the menu is as wide as a phone allows, so the tag is never cut off. */
+.model-option-free-name {
+  white-space: normal;
+}
+.model-free-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  vertical-align: 1px;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.model-free-policy {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
 /* The rows that open a level down — Provider, Effort and Speed here, Filter by Tag in the session list's
    scope menu — as the replaced submenu titles drew them (the account menu's Appearance row has the same
    rule): the row ends 24px in, and its arrow — 12px, in the icon colour — sits 8px from the row's end,
@@ -8862,6 +8892,16 @@ button.toast--pill:focus-visible {
 }
 .composer-model-chip.is-smart .composer-model-name {
   color: var(--brand-strong);
+}
+/* A free-model trial session (board free-model-trial/01 ③): "<label> · Free trial" on a green ground, for the
+   whole session, so weaker results are understood. */
+.composer-model-chip.is-free-trial {
+  border: 1px solid var(--success-border);
+  background: var(--success-bg);
+}
+.composer-model-chip.is-free-trial .composer-model-name {
+  color: var(--success);
+  font-weight: 600;
 }
 .composer-model-spark {
   align-self: center;
@@ -31713,9 +31753,9 @@ button.agent-progress-agent:hover {
 .model-tiers-set.model-tiers-unset {
   color: var(--warning);
 }
-.model-tiers-older,
-.model-tiers-set.model-tiers-older {
-  color: var(--text-3);
+.model-tiers-inherited,
+.model-tiers-set.model-tiers-inherited {
+  color: var(--warning);
 }
 .model-tiers-yours {
   margin-left: 8px;
