@@ -11,7 +11,9 @@ const { PAGES, SETTINGS_PAGES, SIZES } = await import(pathToFileURL(join(HERE, '
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // [page key, difference, task that listed it, the owner's ruling when one was given after sign-off]
-const T = { found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9' };
+const T = { found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9', fol6: 'Following six 35827u7v' };
+// The owner's ruling of 2026-12-03 on the six Following rows: fix them. Task 35827u7v did.
+const FOLLOWING_FIXED = 'fixed 2026-12-03 after the owner’s ruling (task 35827u7v)';
 // The owner's ruling of 2026-12-02 on the second pass's leftovers: items 1–4 fixed by the third pass, items 5–8 accepted.
 const NEEDS_ORBITKIT = 'accepted by the owner 2026-12-02, needs OrbitKit';
 const AWAITING = 'open: awaiting the owner’s ruling';
@@ -46,12 +48,14 @@ const DIFFS = [
   ['drive', 'The Drive head has a gear that opens Settings › Storage; the web’s Drive head has none (the web moved Storage under Settings, web 403012acf8).', T.tp, AWAITING],
   ['scheduled', 'No difference left was listed for Scheduled (row time is now 14 pt).', T.sfm],
   ['following', 'No difference left was listed for Following (progress bar fixed).', T.sfm],
-  ['following', 'Progress reads “0 met”; the web names what the condition counts (finished, done, completed or trashed). From OrbitKit: WatchProjection.progress/metWord.', T.fol, AWAITING],
-  ['following', 'A session watch’s title differs from the web’s. From OrbitKit: WatchProjection.condition’s sentence; the Mac view only puts “When” before it.', T.fol, AWAITING],
-  ['following', 'Expires says only how long is left; the web adds the date after it. From OrbitKit: WatchProjection.expiresIn gives only the span.', T.fol, AWAITING],
-  ['following', 'The Watching badge has no dot before its word, as the web’s has. Mac view (FollowingMacPage’s header).', T.fol, AWAITING],
-  ['following', 'Stop is a plain bordered button, not the web’s red one. Mac view (FollowingMacPage’s footer).', T.fol, AWAITING],
-  ['following', 'At 1100 the card head wraps differently from the web’s. Mac view (FollowingMacPage’s header).', T.fol, AWAITING],
+  ['following', 'Progress read “0 finished”, “0 done” or “0 completed or trashed”; the web reads “0 met”. Now the web’s words (a new OrbitKit reading, WatchProjection.cardProgress).', T.fol, FOLLOWING_FIXED],
+  ['following', 'A session watch’s title read “When the session is completed or trashed”; the web says “is moved to Completed or Trash”. Now the web’s sentence (a new OrbitKit reading, WatchProjection.cardCondition).', T.fol, FOLLOWING_FIXED],
+  ['following', 'Expires said only how long is left; the web adds the date after it. Now “in 6d · Dec 9, 08:19 AM” (a new OrbitKit reading, WatchProjection.cardExpiry).', T.fol, FOLLOWING_FIXED],
+  ['following', 'The Watching badge had no dot before its word, as the web’s has. Now the web’s pill: dot, frame and tone.', T.fol, FOLLOWING_FIXED],
+  ['following', 'Stop was a plain bordered button, not the web’s red one. Now red words in a red frame, at the web’s size.', T.fol, FOLLOWING_FIXED],
+  ['following', 'At 1100 the header sentence stayed on one line where the web’s wraps to two. Now the page heads itself at the web’s 32 pt side padding and 14 pt type, and the sentence wraps where the web’s does.', T.fol, FOLLOWING_FIXED],
+  ['following', 'Title and cards sit about 5 pt low: the Mac’s title bar band is 5 pt taller than the web’s page padding (the shell’s, as on Projects and Tasks).', T.fol6, AWAITING],
+  ['following', 'Not compared by any shot: the Needs attention and Triggered history cards (the web’s Result row and problem banner), a watch over more than three targets (the web folds them into “+N more”), and a condition newer than OrbitKit’s grammar, which the Mac calls “a condition this version of Orbit can’t show” (reading it needs an OrbitKit decoding change the iPhone shares).', T.fol6, AWAITING],
   ['settings', 'General: section titles and card grouping differ (“New sessions” and “Translation” cards vs one “Preferences” list).', T.sfm],
   ['settings', 'The Mac caps the content column at 860 pt; the web’s is wider at 1600.', T.set],
   ['settings', 'The ⌘, window keeps one column.', T.sfm],
