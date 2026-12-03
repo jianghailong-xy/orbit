@@ -462,7 +462,7 @@ import {
 } from './CriteriaDecisionCard';
 import { AnsweredQuestionCard, CoordinatorQuestions, closedQuestionRows, coordinatorQuestions } from './CoordinatorQuestionCard';
 import { useSessionOwnerRequestInserts, useSessionOwnerRequestPointers } from './OwnerRequestCard';
-import { useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleInserts } from './ScheduleCards';
+import { scheduleCardPointers, useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleInserts } from './ScheduleCards';
 import {
   OWNER_REQUEST_CHAT_PLACEHOLDER,
   OWNER_REQUEST_CHAT_PREFIX,
@@ -3772,8 +3772,8 @@ export function WorkspaceView({
     swipeRef.current = null;
     setSwipeDrag(null);
   };
-  // The exception cards scrolled wholly above the viewport, by item id, and the owner request cards,
-  // by their element id (`owner-request-<id>`), space-joined so an unchanged answer is no re-render:
+  // The exception cards scrolled wholly above the viewport, by item id, and the owner request and schedule
+  // cards, by their element id (`owner-request-<id>`, `schedule-card-<id>`), space-joined so an unchanged answer is no re-render:
   // which way the pinned line's press goes to reach one.
   const [openItemsAbove, setOpenItemsAbove] = useState('');
   // Smart auto-scroll: only keep pinned to the bottom when the user is already there, so
@@ -6172,7 +6172,7 @@ export function WorkspaceView({
     if (top < LOAD_OLDER_AT) loadOlder();
     const topY = el.getBoundingClientRect().top;
     setOpenItemsAbove(
-      Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card'))
+      Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card, .sched-card[id]'))
         .filter((card) => card.getBoundingClientRect().bottom <= topY + 1)
         .map((card) => card.getAttribute('data-open-item') ?? card.id)
         .join(' '),
@@ -12436,6 +12436,11 @@ export function WorkspaceView({
       ownerRequests={ownerRequestPointers.map((request) => ({
         ...request,
         above: openItemsAbove.split(' ').includes(`owner-request-${request.id}`),
+      }))}
+      // The schedule cards this conversation put up and nobody has pressed: what puts its row in Needs you.
+      scheduleCards={scheduleCardPointers(scheduleCards).map((card) => ({
+        ...card,
+        above: openItemsAbove.split(' ').includes(`schedule-card-${card.id}`),
       }))}
     />
   ) : null;
