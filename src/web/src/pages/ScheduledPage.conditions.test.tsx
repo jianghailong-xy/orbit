@@ -153,7 +153,7 @@ describe('the Scheduled page: a group of its own for conditions (board ④)', ()
 
 describe("the inspector's Condition and How it checks blocks, and the history (board ⑥)", () => {
   it('shows the reading, its age, the firing and re-arm lines, then the interval, runner, command and approval', async () => {
-    await mount(<ScheduledPage />, `/scheduled?id=${IDS.ceph}`);
+    await mount(<ScheduledPage />, `/scheduled?id=${IDS.ceph}&view=schedule`);
     const condition = block('condition');
     expect(text(condition.querySelector('.cond-reading'))).toBe('6.9%checked 1 min ago');
     expect(text(condition.querySelector('[data-condition-firing]'))).toBe('Fires above 90% for 10 min. Ready again below 85%.');
@@ -169,7 +169,7 @@ describe("the inspector's Condition and How it checks blocks, and the history (b
   });
 
   it('draws Fired with the run it started and Ready again, and the run only once', async () => {
-    await mount(<ScheduledPage />, `/scheduled?id=${IDS.ceph}`);
+    await mount(<ScheduledPage />, `/scheduled?id=${IDS.ceph}&view=schedule`);
     const lines = [...block('history').querySelectorAll<HTMLElement>('.sched-history-row')].map((r) => ({
       kind: r.dataset.history,
       what: text(r.querySelector('.sched-history-what')),
@@ -184,7 +184,7 @@ describe("the inspector's Condition and How it checks blocks, and the history (b
   });
 
   it('says a repeat in words, Fired again in the history, and keeps a cloud workspace awake', async () => {
-    await mount(<ScheduledPage />, `/scheduled?id=${IDS.gateway}`);
+    await mount(<ScheduledPage />, `/scheduled?id=${IDS.gateway}&view=schedule`);
     expect(text(block('condition').querySelector('[data-condition-repeat]'))).toBe('And again every 2 hours while it stays that way.');
     expect(text(block('checks').querySelector('[data-condition-awake]'))).toBe(CONDITION_KEEPS_AWAKE_LINE);
     const whats = [...block('history').querySelectorAll('.sched-history-what')].map(text);
@@ -192,7 +192,7 @@ describe("the inspector's Condition and How it checks blocks, and the history (b
   });
 
   it('keeps the timed inspector as it was for a timed schedule', async () => {
-    await mount(<ScheduledPage />, `/scheduled?id=${IDS.notes}`);
+    await mount(<ScheduledPage />, `/scheduled?id=${IDS.notes}&view=schedule`);
     expect(block('next').hidden).toBe(false);
     expect(host.querySelector('[data-inspector-block="condition"]')).toBeNull();
   });

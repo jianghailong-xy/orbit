@@ -1,5 +1,6 @@
 # Loads every dashboard in deploy/monitoring/grafana/dashboards, mounted read-only at /var/lib/grafana/dashboards. A
-# change to a file shows up within a minute; a dashboard cannot be deleted from the UI.
+# change to a file shows up within a minute; a dashboard cannot be deleted from the UI. They go in the Orbit folder,
+# beside the alert rules, which provisioning/alerting files there too, so that folder is not left empty.
 apiVersion: 1
 providers:
   - name: orbit
@@ -7,5 +8,6 @@ providers:
     allowUiUpdates: false
     disableDeletion: true
     updateIntervalSeconds: 60
+    folder: Orbit
     options:
       path: /var/lib/grafana/dashboards

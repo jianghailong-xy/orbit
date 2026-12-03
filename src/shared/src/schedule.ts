@@ -296,6 +296,25 @@ export const SCHEDULE_COPY = {
     sessionGone: 'This run’s session was deleted.',
     ended: 'This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page.',
   },
+  /**
+   * A schedule's column before a run (docs/mocks/schedule-run-session/02-not-started): its change conversation, led by a
+   * card of the schedule as it is now.
+   */
+  notStarted: {
+    state: 'Not started',
+    waiting: 'Waiting',
+    next: 'Not started · next run {when}, in {left}',
+    noNext: 'Not started · no next run',
+    waitingFor: 'Not started · waiting for {condition}',
+    paused: 'Paused · no run until you resume it',
+    held: 'Held · {clause}',
+    skipped: '{state} {when}',
+    notes: 'Notes',
+    last: 'Last',
+    reading: 'now {value}',
+    checked: 'checked {age}',
+    left: { minutes: '{minutes} min', hours: '{hours} h {minutes} min', wholeHours: '{hours} h', days: '{days} days' },
+  },
   actions: {
     runNow: 'Run now',
     pause: 'Pause',
@@ -1131,6 +1150,17 @@ export function scheduleDayText(at: Date, now: Date, timezone: string): string {
 /** "Today 02:00", "Tomorrow 09:00", "Monday 09:00", "Nov 24 09:00": the inspector's next run. */
 export function scheduleWhenText(at: Date, now: Date, timezone: string): string {
   return scheduleFill(C.dates.at, { day: scheduleDayText(at, now, timezone), time: localParts(at, timezone).time });
+}
+
+/** How long until a run, for the not-started card: "35 min", "20 h 40 min", "3 days". */
+export function scheduleLeftText(ms: number): string {
+  const L = C.notStarted.left;
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  if (minutes < 60) return scheduleFill(L.minutes, { minutes });
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 48) return scheduleFill(L.days, { days: Math.round(hours / 24) });
+  const rest = minutes % 60;
+  return rest ? scheduleFill(L.hours, { hours, minutes: rest }) : scheduleFill(L.wholeHours, { hours });
 }
 
 /** A slot that has passed, inside a sentence: "Monday 09:00" within the last week, else "Nov 10, 09:00". */

@@ -33,6 +33,13 @@ export function modelTierText(model: ProviderModelTier): string {
   return inheritsTiers(model) ? `${text} · Inherits ${model.inheritedFrom} · Unmeasured` : text;
 }
 
+/** The mark of a tier performance set (docs/model-tier-adaptive-design.md §7.6, board model-tier-adaptive part 6):
+ *  "L · learned from 32 runs", or "XL removed · learned from 16 runs". None for a model without `learned`. */
+export function learnedTexts(model: ProviderModelTier): string[] {
+  return (model.learned ?? []).map(({ tier, removed, runs }) =>
+    `${tier}${removed ? ' removed' : ''} · learned from ${runs} run${runs === 1 ? '' : 's'}`);
+}
+
 /** A model's Price / M out cell. */
 export function priceText(model: ProviderModelTier, billing: ProviderTierRow['billing']): string {
   if (model.outputPricePerMTok != null) return `$${model.outputPricePerMTok.toFixed(2)}`;

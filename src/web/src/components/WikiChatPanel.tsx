@@ -414,11 +414,13 @@ const SESSION_ORIGIN: ChatOrigin = {
  * own (a scheduled run on the Scheduled page, docs/mocks/schedule-run-session ①): no history, no chips, no New chat,
  * and an ended session that can be resumed takes a message as the session page's does.
  */
-export function SessionChat({ sessionId, placeholder, scheduleRun = false, endedText = null }: {
+export function SessionChat({ sessionId, placeholder, scheduleRun = false, endedText = null, headCard = null }: {
   sessionId: string;
   placeholder: string;
   scheduleRun?: boolean;
   endedText?: string | null;
+  /** Drawn first, in place of a change conversation's opening (docs/mocks/schedule-run-session/02-not-started). */
+  headCard?: ReactNode;
 }) {
   const session = useQuery(sessionQuery(sessionId));
   const origin = useMemo(() => ({ ...SESSION_ORIGIN, copy: { ...SESSION_ORIGIN.copy, placeholder } }), [placeholder]);
@@ -439,6 +441,7 @@ export function SessionChat({ sessionId, placeholder, scheduleRun = false, ended
         scheduleRun={scheduleRun}
         resumes
         endedText={endedText}
+        headCard={headCard}
       />
     </div>
   );
@@ -1436,6 +1439,7 @@ export function WikiChatSession({
   scheduleRun = false,
   resumes = false,
   endedText = null,
+  headCard = null,
 }: {
   sessionId: string;
   session: (ChatSession & Parameters<typeof isSessionLive>[0]) | null;
@@ -1454,6 +1458,8 @@ export function WikiChatSession({
   resumes?: boolean;
   /** The ended bar's words in place of the chat's. */
   endedText?: string | null;
+  /** Drawn first, in place of a change conversation's opening, which is a snapshot of the schedule (02-not-started ③). */
+  headCard?: ReactNode;
 }) {
   const machineNameOf = useMachineName();
   const navigate = useNavigate();
@@ -1806,7 +1812,12 @@ export function WikiChatSession({
   });
   const transcriptInserts = useMemo(
     () => [
-      ...scheduleInserts,
+      ...(headCard
+        ? [
+            { anchor: 'head' as const, moment: '', key: 'schedule-head-card', element: headCard },
+            ...scheduleInserts.filter((insert) => insert.key !== 'schedule-change-opening'),
+          ]
+        : scheduleInserts),
       ...driveCards.inserts,
       ...(modeChanges
         ? modeChangeInserts(
@@ -1816,7 +1827,7 @@ export function WikiChatSession({
           )
         : []),
     ],
-    [scheduleInserts, driveCards.inserts, modeChanges, intent, recordedMode, engine, modelHasAuto, modelLabel, runsAsRoot, modeRefusals, stream.transcriptEvents],
+    [headCard, scheduleInserts, driveCards.inserts, modeChanges, intent, recordedMode, engine, modelHasAuto, modelLabel, runsAsRoot, modeRefusals, stream.transcriptEvents],
   );
 
   // The card the chat was opened at: one named, or the first that needs the owner (design §3).
