@@ -602,7 +602,8 @@ export interface ProjectOpenItems {
 import type { ModelRoutingHold } from '../tasks/model-routing';
 export interface AccountHoldRead {
   reason: string;
-  until: string;
+  /** Null: a hold with no end known (a tier hold, model-routing.ts tierHold). */
+  until: string | null;
 }
 
 /**
@@ -611,13 +612,14 @@ export interface AccountHoldRead {
  */
 export function projectAccountWait(holds: ReadonlyMap<string, AccountHoldRead>): ProjectAccountWait<Date> | null {
   if (holds.size === 0) return null;
-  const first = [...holds.values()].sort((a, b) => a.until.localeCompare(b.until))[0];
+  // A hold with no end known sorts last: the row quotes the one that lifts first.
+  const first = [...holds.values()].sort((a, b) => (a.until ?? '9').localeCompare(b.until ?? '9'))[0];
   const n = holds.size;
   return {
     taskIds: [...holds.keys()],
     title: n === 1 ? '1 task waits for an account' : `${n} tasks wait for an account`,
     detailLine: first.reason,
-    until: new Date(first.until),
+    until: first.until ? new Date(first.until) : null,
   };
 }
 
