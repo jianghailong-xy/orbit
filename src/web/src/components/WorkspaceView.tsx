@@ -6351,9 +6351,10 @@ export function WorkspaceView({
     />
   ) : null;
   // The reader's own waiting messages sit in the tray, which carries the tag itself; only where nothing
-  // anywhere is waiting does it fall back to the last message they sent.
+  // anywhere is waiting does it fall back to the last message they sent. The message whose turn the hold
+  // keeps from starting (no turn_end after it) keeps the tag — and its Run now — whatever waits behind it.
   const tailHeld = !!queuedHeldTag && visibleQueuedTurns.some((turn) => queuedTurnWaitsItsTurn(turn));
-  const footSeq = queuedHeldTag && !tailHeld ? lastUserEventSeq(transcriptEvents) : null;
+  const footSeq = queuedHeldTag ? lastUserEventSeq(transcriptEvents, tailHeld) : null;
   // That message, while no runner has taken it yet, can still be taken back: Cancel beside the tag,
   // as a queued row has, and its words return to the composer.
   const heldTurn = footSeq !== null ? cancellableHeldTurn(transcriptEvents, footSeq, acceptedUserTurns) : null;
