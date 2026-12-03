@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 42 |
-| `user` | 606 |
+| `user` | 609 |
 | `admin` | 37 |
 | `runner` | 271 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **960** |
+| **Total** | **963** |
 
 ## Public routes
 
@@ -489,8 +489,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sandboxes` | body `SandboxCreateDto` | `OwnerSandboxController.create` |
 | `DELETE` | `/api/sandboxes/:id` | path `id` | `OwnerSandboxController.delete` |
 | `POST` | `/api/sandboxes/:id/extend` | body `SandboxExtendDto`; path `id` | `OwnerSandboxController.extend` |
+| `GET` | `/api/sandboxes/:id/history` | path `id` | `OwnerSandboxController.history` |
 | `POST` | `/api/sandboxes/:id/stop` | path `id` | `OwnerSandboxController.stop` |
 | `POST` | `/api/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `OwnerSandboxController.wake` |
+| `GET` | `/api/sandboxes/account` | — | `OwnerSandboxController.accountList` |
+| `GET` | `/api/sandboxes/usage` | — | `OwnerSandboxController.usage` |
 | `GET` | `/api/schedule-requests` | query `kind`, `state` | `SchedulesController.requests` |
 | `GET` | `/api/schedule-requests/:id` | path `id` | `SchedulesController.request` |
 | `POST` | `/api/schedule-requests/:id/allow` | body `ScheduleDecisionDto`; path `id` | `SchedulesController.allow` |

@@ -1,5 +1,5 @@
 /**
- * The sandbox tables (migrations 2020, 2063, 2071 and 2074; docs/sandbox-design.md §10), over a real PostgreSQL that
+ * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2180 and 2190; docs/sandbox-design.md §10), over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, so that every migration, this one included, has applied on a fresh
  * database before the first case runs:
  *
@@ -9,7 +9,9 @@
  *   (2) a sandbox and its command are written and read back through the generated client, with the §10 defaults;
  *   (3) a deployment's PVC name is held to one row, and a command goes with its sandbox;
  *   (4) an account with sandboxes cannot be deleted under them (RESTRICT);
- *   (5) the migrations' SQL can run a second time and changes nothing.
+ *   (5) the migrations' SQL can run a second time and changes nothing;
+ *   (6) a sandbox's history lines and runs go with it, and 2190 gives a sandbox made before it the history and the
+ *       last run its columns still say, once.
  *
  * Not destructive: every row belongs to a user this run creates.
  */
@@ -26,7 +28,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2180_managed_sandbox_purpose']
+const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2180_managed_sandbox_purpose', '2190_managed_sandbox_history_usage']
   .map((name) => path.resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'));
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
@@ -48,7 +50,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
 
   await t.test('(1) the tables, columns and enums are there', async () => {
     const columns = (await sql.query<{ table_name: string; column_name: string }>(
-      `SELECT table_name, column_name FROM information_schema.columns WHERE table_name IN ('managed_sandbox', 'managed_sandbox_exec')`)).rows;
+      `SELECT table_name, column_name FROM information_schema.columns WHERE table_name IN ('managed_sandbox', 'managed_sandbox_exec', 'managed_sandbox_event', 'managed_sandbox_run')`)).rows;
     const of = (table: string) => columns.filter((c) => c.table_name === table).map((c) => c.column_name).sort();
     assert.deepEqual(of('managed_sandbox'), [
       'account_id', 'cpu', 'created_at', 'created_by_runner_id', 'created_by_session_id', 'deployment_id', 'disk_gib', 'disk_measured_at',
@@ -61,6 +63,8 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     assert.deepEqual(of('managed_sandbox_exec'), [
       'attached_count', 'command_id', 'ended_at', 'exit_code', 'heartbeat_at', 'id', 'sandbox_id', 'session_id', 'started_at', 'state', 'tty',
     ].sort());
+    assert.deepEqual(of('managed_sandbox_event'), ['at', 'detail', 'id', 'kind', 'purge_reason', 'sandbox_id', 'session_id', 'stop_reason']);
+    assert.deepEqual(of('managed_sandbox_run'), ['cpu', 'ended_at', 'id', 'sandbox_id', 'started_at']);
     const enums = (await sql.query<{ typname: string; labels: string[] }>(
       `SELECT t.typname, array_agg(e.enumlabel::text ORDER BY e.enumsortorder) AS labels FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid
         WHERE t.typname LIKE 'managed_sandbox%' GROUP BY t.typname`)).rows;
@@ -68,7 +72,9 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     assert.deepEqual(labels('managed_sandbox_exec_state'), ['RUNNING', 'EXITED', 'KILLED', 'KILLED_UNATTACHED', 'LOST', 'OUT_OF_MEMORY']);
     assert.deepEqual(labels('managed_sandbox_stop_reason'), [
       'AGENT', 'OWNER', 'ADMIN', 'SESSION_ENDED', 'TTL', 'IDLE', 'ACCOUNT_DISABLED', 'SWITCHED_OFF', 'LOST', 'OUT_OF_MEMORY', 'NETWORK_UNCONFINED', 'NO_CAPACITY',
+      'TURNED_OFF_IN_SETTINGS',
     ]);
+    assert.deepEqual(labels('managed_sandbox_event_kind'), ['CREATED', 'STOPPED', 'WOKEN', 'FAILED', 'PURGED']);
     assert.deepEqual(labels('managed_sandbox_purge_reason'), ['EXPIRED', 'AGENT', 'OWNER', 'ACCOUNT_DELETED']);
     assert.deepEqual(labels('managed_sandbox_state'), [
       'RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'STOPPING', 'STOPPED', 'WAKING', 'FAILED', 'PURGED',
@@ -121,5 +127,46 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     const before = await shape();
     for (const migration of MIGRATIONS) await sql.query(readFileSync(migration, 'utf8'));
     assert.deepEqual(await shape(), before);
+  });
+
+  await t.test('(6) history and runs go with their sandbox, and 2190 fills in a sandbox made before it, once', async () => {
+    const accountId = await makeUser('history');
+    const at = (iso: string) => new Date(iso);
+    // As rows written before 2190 are: no history line, no run.
+    const running = await db.managedSandbox.create({ data: sandboxData(accountId, { state: 'RUNNING', hasRun: true, createdAt: at('2026-11-01T08:00:00Z'), runStartedAt: at('2026-11-01T08:05:00Z') }) });
+    const stopped = await db.managedSandbox.create({
+      data: sandboxData(accountId, { state: 'STOPPED', hasRun: true, cpu: 500, createdAt: at('2026-11-02T08:00:00Z'), runStartedAt: at('2026-11-02T09:00:00Z'), stopReason: 'IDLE', stoppedAt: at('2026-11-02T09:30:00Z') }),
+    });
+    const failed = await db.managedSandbox.create({ data: sandboxData(accountId, { state: 'FAILED', createdAt: at('2026-11-03T08:00:00Z'), failure: 'the image could not be pulled' }) });
+    const purged = await db.managedSandbox.create({
+      data: sandboxData(accountId, {
+        state: 'PURGED', hasRun: true, createdAt: at('2026-10-01T08:00:00Z'), runStartedAt: at('2026-10-01T08:10:00Z'), stopReason: 'TTL', stoppedAt: at('2026-10-01T10:10:00Z'),
+        purgeReason: 'EXPIRED', purgedAt: at('2026-10-31T10:10:00Z'),
+      }),
+    });
+    const waking = await db.managedSandbox.create({ data: sandboxData(accountId, { state: 'WAKING', hasRun: true, createdAt: at('2026-11-04T08:00:00Z'), runStartedAt: at('2026-11-04T08:10:00Z') }) });
+    const backfill = readFileSync(MIGRATIONS[MIGRATIONS.length - 1], 'utf8');
+    const lines = async (id: string) =>
+      (await db.managedSandboxEvent.findMany({ where: { sandboxId: id }, orderBy: [{ at: 'asc' }, { kind: 'asc' }] }))
+        .map((e) => [e.kind, e.at.toISOString(), e.stopReason ?? e.purgeReason ?? e.detail]);
+    const runs = async (id: string) =>
+      (await db.managedSandboxRun.findMany({ where: { sandboxId: id } })).map((r) => [r.cpu, r.startedAt.toISOString(), r.endedAt?.toISOString() ?? null]);
+    for (const pass of ['once', 'twice']) {
+      await sql.query(backfill);
+      assert.deepEqual(await lines(running.id), [['CREATED', '2026-11-01T08:00:00.000Z', null]], pass);
+      assert.deepEqual(await runs(running.id), [[2000, '2026-11-01T08:05:00.000Z', null]], `${pass}: still running, so its run is open`);
+      assert.deepEqual(await lines(stopped.id), [['CREATED', '2026-11-02T08:00:00.000Z', null], ['STOPPED', '2026-11-02T09:30:00.000Z', 'IDLE']], pass);
+      assert.deepEqual(await runs(stopped.id), [[500, '2026-11-02T09:00:00.000Z', '2026-11-02T09:30:00.000Z']], pass);
+      assert.deepEqual(await lines(failed.id), [['CREATED', '2026-11-03T08:00:00.000Z', null], ['FAILED', '2026-11-03T08:00:00.000Z', 'the image could not be pulled']], pass);
+      assert.deepEqual(await runs(failed.id), [], pass);
+      assert.deepEqual(await lines(purged.id), [
+        ['CREATED', '2026-10-01T08:00:00.000Z', null], ['STOPPED', '2026-10-01T10:10:00.000Z', 'TTL'], ['PURGED', '2026-10-31T10:10:00.000Z', 'EXPIRED'],
+      ], pass);
+      assert.deepEqual(await runs(purged.id), [[2000, '2026-10-01T08:10:00.000Z', '2026-10-01T10:10:00.000Z']], pass);
+      assert.deepEqual(await runs(waking.id), [], `${pass}: a wake cleared its last run's end, so none is made up`);
+    }
+    // A purged sandbox's row stays, and its history with it; both go only with the row itself.
+    await db.managedSandbox.delete({ where: { id: purged.id } });
+    assert.deepEqual([await db.managedSandboxEvent.count({ where: { sandboxId: purged.id } }), await db.managedSandboxRun.count({ where: { sandboxId: purged.id } })], [0, 0]);
   });
 });

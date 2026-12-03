@@ -159,7 +159,7 @@ export type NewSandbox = Pick<
   | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'purpose' | 'imageRef' | 'pvcName'
   | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
 > & Partial<SandboxSize> & {
-  /** When its history says it was created: the lifecycle's clock. Absent, the row's own `createdAt`. */
+  /** When it was created, on the lifecycle's clock: the row's `createdAt` and its history's first line. Absent, now. */
   at?: Date;
 };
 
@@ -196,7 +196,7 @@ export async function createSandbox(
     }
     const compute = computeOfSize(size, sizes.ephemeralMiB);
     const created = await tx.managedSandbox.create({
-      data: { ...row, cpu: size.cpuMillis, memoryMiB: size.memoryMiB, diskGiB: size.diskGiB, ...compute, reservedDiskGiB: size.diskGiB },
+      data: { ...row, ...(at ? { createdAt: at } : {}), cpu: size.cpuMillis, memoryMiB: size.memoryMiB, diskGiB: size.diskGiB, ...compute, reservedDiskGiB: size.diskGiB },
     });
     await recordSandboxEvent(tx, { sandboxId: created.id, kind: 'CREATED', at: at ?? created.createdAt, sessionId: created.createdBySessionId });
     return created;
