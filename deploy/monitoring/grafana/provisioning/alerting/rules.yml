@@ -247,6 +247,168 @@ groups:
             datasourceUid: __expr__
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.1]}}]}
   - orgId: 1
+    name: orbit-ceph-health-err
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-ceph-health-err
+        title: 'Ceph health ERR'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Ceph is in HEALTH_ERR'
+          description: 'The cluster has reported HEALTH_ERR for 5 minutes. Run ceph health detail on a Ceph node.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max(ceph_health_status) == bool 2', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-ceph-health-warn
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-ceph-health-warn
+        title: 'Ceph health WARN'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Ceph is in HEALTH_WARN{{ if .Labels.name }}: {{ .Labels.name }}{{ end }}'
+          description: 'The cluster has reported HEALTH_WARN for 15 minutes. One alert for each active health check, named by the check. Run ceph health detail on a Ceph node.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: '(max by (name) (ceph_health_detail == 1) and on() (max(ceph_health_status) == 1)) or on() (max(ceph_health_status) == 1)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-ceph-osd-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-ceph-osd-down
+        title: 'Ceph OSD down or out'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'A Ceph OSD is down or out: {{ .Labels.ceph_daemon }}'
+          description: 'An OSD has been down or out of the cluster for 5 minutes. Run ceph osd tree on a Ceph node.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: '(min by (ceph_daemon) (ceph_osd_up) == bool 0) + (min by (ceph_daemon) (ceph_osd_in) == bool 0)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-ceph-pool-80
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-ceph-pool-80
+        title: 'Ceph pool over 80%'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A Ceph pool is over 80% used: {{ .Labels.name }}'
+          description: 'A pool has been more than 80% used for 15 minutes. Free space or add capacity before it fills and stops taking writes.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (pool_id) (ceph_pool_percent_used) * on (pool_id) group_left (name) max by (pool_id, name) (ceph_pool_metadata)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.8]}}]}
+  - orgId: 1
+    name: orbit-ceph-raw-80
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-ceph-raw-80
+        title: 'Ceph raw use over 80%'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The Ceph cluster is over 80% full'
+          description: 'More than 80% of the raw capacity has been used for 15 minutes. Add OSDs or free space.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max(ceph_cluster_total_used_bytes) / max(ceph_cluster_total_bytes)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.8]}}]}
+  - orgId: 1
+    name: orbit-ceph-target-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-ceph-target-down
+        title: 'Ceph metrics unreachable'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Prometheus cannot scrape Ceph: {{ .Labels.instance }}'
+          description: 'A ceph target has not answered for 5 minutes, so the other Ceph alerts are blind. Check the network path and ceph mgr module enable prometheus. With no ceph target configured this rule has no data and stays quiet.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'up{job="ceph"}', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
     name: orbit-watchdog
     folder: Orbit
     interval: 1m

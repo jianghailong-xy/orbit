@@ -24,6 +24,7 @@ const MONITORING = [
   'deploy/monitoring/alloy/config.alloy',
   'deploy/monitoring/alloy/log-targets.sh',
   'deploy/monitoring/alloy/run.sh',
+  'deploy/monitoring/grafana/dashboards/ceph.json',
   'deploy/monitoring/grafana/dashboards/database.json',
   'deploy/monitoring/grafana/dashboards/host.json',
   'deploy/monitoring/grafana/dashboards/overview.json',
