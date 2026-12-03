@@ -497,7 +497,9 @@ ceph mgr module enable prometheus
 ```
 
 With a target listed, the `Ceph` [dashboard](#grafana) shows the cluster and these [alerts](#alerts) watch it. Without one,
-all of them have no data, which is treated as OK, so a deployment without Ceph never alerts. Both are written for one
+all of them have no data, which is treated as OK, so a deployment without Ceph never alerts. A busy cluster's manager can
+miss a scrape, so the rules about the cluster read its last value of the past 5 minutes: a single miss does not restart
+their wait, and an endpoint that stays away raises "Ceph metrics unreachable". Both are written for one
 cluster: with several, the dashboard and the rules combine them.
 
 #### The backup metrics

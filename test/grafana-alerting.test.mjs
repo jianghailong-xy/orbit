@@ -22,6 +22,7 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
 
 // Each Ceph rule by its uid: how long it waits, what it queries and the threshold. A deployment with no ceph target has no
 // data for any of them, which must never alert; the target rule reads up{job="ceph"}, which exists only for a configured one.
+// The others read the last value of 5 minutes, so one missed scrape does not send a rule back to Normal mid-wait.
 test('the Ceph rules wait as long as they say, and stay quiet on a deployment without Ceph', () => {
   const rules = read(`${dir}/rules.yml`);
   const block = (uid) => {
@@ -30,11 +31,11 @@ test('the Ceph rules wait as long as they say, and stay quiet on a deployment wi
     return rules.slice(start, end);
   };
   for (const [uid, wait, expr, op, value] of [
-    ['orbit-ceph-health-err', '5m', 'max(ceph_health_status) == bool 2', 'gt', '0'],
-    ['orbit-ceph-health-warn', '15m', '(max by (name) (ceph_health_detail == 1) and on() (max(ceph_health_status) == 1)) or on() (max(ceph_health_status) == 1)', 'gt', '0'],
-    ['orbit-ceph-osd-down', '5m', '(min by (ceph_daemon) (ceph_osd_up) == bool 0) + (min by (ceph_daemon) (ceph_osd_in) == bool 0)', 'gt', '0'],
-    ['orbit-ceph-pool-80', '15m', 'max by (pool_id) (ceph_pool_percent_used) * on (pool_id) group_left (name) max by (pool_id, name) (ceph_pool_metadata)', 'gt', '0.8'],
-    ['orbit-ceph-raw-80', '15m', 'max(ceph_cluster_total_used_bytes) / max(ceph_cluster_total_bytes)', 'gt', '0.8'],
+    ['orbit-ceph-health-err', '5m', 'max(last_over_time(ceph_health_status[5m])) == bool 2', 'gt', '0'],
+    ['orbit-ceph-health-warn', '15m', '(max by (name) (last_over_time(ceph_health_detail[5m]) == 1) and on() (max(last_over_time(ceph_health_status[5m])) == 1)) or on() (max(last_over_time(ceph_health_status[5m])) == 1)', 'gt', '0'],
+    ['orbit-ceph-osd-down', '5m', '(min by (ceph_daemon) (last_over_time(ceph_osd_up[5m])) == bool 0) + (min by (ceph_daemon) (last_over_time(ceph_osd_in[5m])) == bool 0)', 'gt', '0'],
+    ['orbit-ceph-pool-80', '15m', 'max by (pool_id) (last_over_time(ceph_pool_percent_used[5m])) * on (pool_id) group_left (name) max by (pool_id, name) (last_over_time(ceph_pool_metadata[5m]))', 'gt', '0.8'],
+    ['orbit-ceph-raw-80', '15m', 'max(last_over_time(ceph_cluster_total_used_bytes[5m])) / max(last_over_time(ceph_cluster_total_bytes[5m]))', 'gt', '0.8'],
     ['orbit-ceph-target-down', '5m', 'up{job="ceph"}', 'lt', '1'],
   ]) {
     const rule = block(uid);
