@@ -49,7 +49,13 @@ func dshMockLaunchSpec(t *testing.T, mode string) (DshLaunchSpec, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cwd, home := t.TempDir(), t.TempDir()
+	// The launch's cwd is the canonical one, as the preparer writes it: a temp directory can be named through a
+	// link (macOS) or an 8.3 short name (Windows CI's RUNNER~1).
+	cwd, err := dshCanonicalDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
 	record := filepath.Join(t.TempDir(), "requests.ndjson")
 	return DshLaunchSpec{
 		Executable: exe,
