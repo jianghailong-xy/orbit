@@ -1,6 +1,6 @@
 # Undecided evidence stays the coordinator's: retiring the owner's `EVIDENCE_UNDECIDED` card
 
-Status: decided, revision 3, 2026-12-03. D1 and D2 answered by the owner (§3). Owner's ask: remove the "Escalated to you · Now yours — the coordinator
+Status: decided, revision 4, 2026-12-03. D1, D2 and D3 answered by the owner (§3). Owner's ask: remove the "Escalated to you · Now yours — the coordinator
 didn't get to it · Evidence waiting for a decision" card. In an Automatic project, an evidence
 exception is the coordinator's to handle, not the owner's.
 
@@ -74,7 +74,12 @@ so they repeat with a doubling gap (window, 2× window, 4× window, …), and no
 conversation (a turn written there disarms its retry, `coordinator-evidence-queue.ts` header).
 Alternative (b): keep today's hold expiry to the owner's evidence card.
 
-**C3 (no decision needed unless the owner disagrees):** no platform wake for a coordinator that is
+**D3. A coordinator that stays down (C3). Owner's answer (2026-12-03): it must be visible in the
+session list.** No platform wake (below), but the project's coordinator conversation, down with no
+retry pending, is marked as such in the session list on every client, so the owner sees it without
+opening the project.
+
+**C3, wake (no decision needed unless the owner disagrees):** no platform wake for a coordinator that is
 down with no retry. Waking it would break G6 and the auto-retry opt-out; the owner already has the
 failure push.
 
