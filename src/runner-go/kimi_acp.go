@@ -1769,6 +1769,12 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 	gauge := &kimiUsageGauge{}
 	var expectedSessionID atomic.Value
 	expectedSessionID.Store("")
+	// The shell calls Kimi has open: what a stop cuts (listTurnCommands).
+	shellCalls := &openShellCalls{tools: kimiShellTools}
+	observed := func(eventType string, payload map[string]interface{}) {
+		shellCalls.observe(eventType, payload)
+		emit(eventType, payload)
+	}
 	// Consume from process start, including initialize/session-new. Responses
 	// carry FIFO barriers, so this single consumer is the ordering authority for
 	// every notification that precedes them on Kimi's stdout.
@@ -1784,7 +1790,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 				return
 			}
 			if item.message != nil {
-				handleKimiNotification(expectedSessionID.Load().(string), *item.message, emit, &activeMu, &active, gauge, bg)
+				handleKimiNotification(expectedSessionID.Load().(string), *item.message, observed, &activeMu, &active, gauge, bg)
 				activeMu.Lock()
 				inTurn := active != nil
 				activeMu.Unlock()
@@ -1880,6 +1886,8 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 	var drainTimer <-chan time.Time
 	shutdownDone := shutdownCtx.Done()
 	interruptRequested := false
+	// The commands a stop cut, listed when it was asked for and ended once Kimi has answered it.
+	var cut turnCommands
 
 	finishTurn := func(done kimiPromptResult) {
 		activeMu.Lock()
@@ -2022,6 +2030,11 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 			if interruptRequested {
 				done.err = nil
 				done.result = map[string]interface{}{"stopReason": "cancelled"}
+				// Kimi ends a stopped command itself, except where Windows refuses it the means:
+				// there the runner ends the commands this stop cut.
+				if n := cut.end(); n > 0 {
+					logln("kimi:", job.SessionID, "— ended", n, "process tree(s) the stopped turn left running")
+				}
 			}
 			finishTurn(done)
 			interruptRequested = false
@@ -2205,6 +2218,10 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 				// session's background work with the turn; see bgTailer.stopBackgroundWork.
 				stopBackgroundWorkForTurn(bg, resp)
 				emit(evInterrupt, map[string]interface{}{})
+				// Listed before Kimi is asked, and once a turn: its answer closes the calls the stop cuts.
+				if !interruptRequested {
+					cut = listTurnCommands(app.cmd, shellCalls.openSince())
+				}
 				interruptRequested = true
 				activeMu.Lock()
 				if active != nil && !active.unsentClosed {

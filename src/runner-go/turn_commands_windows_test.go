@@ -49,14 +49,14 @@ func TestClaudeStoppedTurnEndsItsCommandsOnWindows(t *testing.T) {
 	self, _ := os.FindProcess(os.Getpid())
 	cli := &exec.Cmd{Process: self}
 	// No shell call open when the stop comes, or no CLI: nothing is the stop's to end.
-	if cut := listClaudeTurnCommands(cli, time.Time{}); len(cut) != 0 || cut.end() != 0 {
+	if cut := listTurnCommands(cli, time.Time{}); len(cut) != 0 || cut.end() != 0 {
 		t.Fatalf("a stop that cut no shell call listed %d process(es)", len(cut))
 	}
-	if cut := listClaudeTurnCommands(nil, since); len(cut) != 0 {
+	if cut := listTurnCommands(nil, since); len(cut) != 0 {
 		t.Fatalf("no CLI listed %d process(es)", len(cut))
 	}
 
-	cut := listClaudeTurnCommands(cli, since)
+	cut := listTurnCommands(cli, since)
 	listed := map[uint32]bool{}
 	for _, ref := range cut {
 		listed[ref.pid] = true
@@ -105,5 +105,45 @@ func TestClaudeStoppedTurnEndsItsCommandsOnWindows(t *testing.T) {
 	// Ended once: a second pass, or one after the CLI ended them itself, finds nothing.
 	if n := cut.end(); n != 0 {
 		t.Fatalf("a second pass ended %d more", n)
+	}
+}
+
+// A stopped Kimi Code turn's commands end with it on Windows too, where the CLI ends none of them: it
+// answers the stop with the command's shell, and everything under it, still running. The runner ends the
+// whole tree it listed before the stop. This test process stands in for the CLI.
+func TestKimiStoppedTurnEndsItsCommandsOnWindows(t *testing.T) {
+	since := time.Now()
+	turn := exec.Command("cmd.exe", "/d", "/c", "powershell.exe -NoProfile -NonInteractive -Command ping -n 120 127.0.0.1")
+	if err := turn.Start(); err != nil {
+		t.Skipf("cmd.exe cannot start here: %v", err)
+	}
+	t.Cleanup(func() { _ = turn.Process.Kill(); _ = turn.Wait() })
+	var below []uint32
+	for deadline := time.Now().Add(20 * time.Second); len(below) < 2 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		below = windowsDescendants(uint32(turn.Process.Pid), nil)
+	}
+	if len(below) < 2 {
+		t.Fatalf("the command started %d process(es) under its shell, want two", len(below))
+	}
+	self, _ := os.FindProcess(os.Getpid())
+	cut := listTurnCommands(&exec.Cmd{Process: self}, since)
+	// The stop is answered and nothing was ended: the whole tree is the runner's to end.
+	if n := cut.end(); n == 0 {
+		t.Fatal("nothing was ended")
+	}
+	tree := append([]uint32{uint32(turn.Process.Pid)}, below...)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		left := 0
+		for _, pid := range tree {
+			if !windowsProcessExited(pid) {
+				left++
+			}
+		}
+		if left == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of the turn's processes still run", left)
+		}
 	}
 }

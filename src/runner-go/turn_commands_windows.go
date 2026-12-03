@@ -50,6 +50,30 @@ func commandShellsSince(cli uint32, since int64, shells map[string]bool) []uint3
 	return out
 }
 
+// turnCommandShells are the programs Claude Code and Kimi Code start for an agent's command on Windows,
+// each a child of the CLI itself: Git Bash (Kimi Code 2.8.1, and Claude Code's Bash tool), and cmd.exe, which
+// Claude Code 2.1.335 runs its PowerShell tool's shell under, with those shells themselves.
+var turnCommandShells = map[string]bool{"cmd.exe": true, "pwsh.exe": true, "powershell.exe": true, "bash.exe": true}
+
+// turnCommands are the processes of the commands a stop is about to cut, listed before the CLI is asked to
+// stop. Both CLIs end a stopped command's tree with `taskkill /T /F`, which Windows refuses ("Access
+// denied") to a user signed in over SSH. Claude Code then ends only the cmd.exe it started, and the shell
+// and the command under it run on to their end with no parent to find them by; Kimi Code ends nothing, and
+// answers the stop with the whole tree still running (measured on the Windows test runner, 2026-12-03:
+// `ping -n 180` and `ping -n 400` ran on after the stop). So the tree is read while it still hangs together.
+type turnCommands []windowsProcessRef
+
+// listTurnCommands lists the commands the CLI started at or after since, when the earliest shell call still
+// open was made (openShellCalls). The CLI itself, `orbit mcp` and what started before since are not among
+// them; a zero since, no shell call open, lists nothing.
+func listTurnCommands(cli *exec.Cmd, since time.Time) turnCommands {
+	return commandTreesSince(cli, since, turnCommandShells)
+}
+
+// end ends what is left of the commands once the CLI has answered the stop, and returns how many processes
+// it ended: none where the CLI could end them itself.
+func (c turnCommands) end() int { return endWindowsProcesses(c) }
+
 // windowsProcessRef names one process for longer than its id does: Windows hands the id of a process that
 // has ended to the next one it starts, and that one started later.
 type windowsProcessRef struct {
