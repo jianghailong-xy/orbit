@@ -1985,10 +1985,16 @@ export interface DriveUsage {
   nearQuota?: boolean;
   /** The account's Drive quota, which `driveBytes` counts against; absent when it has none. */
   quotaBytes?: number;
+  /** When the server computed the stored figures; absent from a server that computes them as it is asked. */
+  asOf?: string;
+  /** A change may not be counted yet: the server is recomputing the figures. */
+  stale?: boolean;
 }
 
 export const driveUsageQuery = () =>
   queryOptions({
     queryKey: ['drive', 'usage'] as const,
     queryFn: () => api<DriveUsage>('/drive/usage'),
+    // Read again while the server says the figure is behind, until it says otherwise.
+    refetchInterval: (query) => (query.state.data?.stale ? 15_000 : false),
   });
