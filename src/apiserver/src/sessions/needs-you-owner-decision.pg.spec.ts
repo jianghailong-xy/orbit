@@ -44,8 +44,8 @@
  *       because `task.changed` refreshes no session row.
  *
  *       In a project whose coordinator switch is OFF, which is where every revision is the owner's
- *       card at once. In an Automatic one a revision handed to its coordinator is not counted until
- *       the project's `exceptionEscalationSeconds` have passed — the same reads, witnessed by
+ *       card at once. In an Automatic one a revision handed to its coordinator is not counted while
+ *       that coordinator holds it, with no deadline — the same reads, witnessed by
  *       `projects/automatic-evidence-to-coordinator.pg.spec.ts`.
  *
  *       That re-draw is the one signal the evidence service addresses to a session, and its census
