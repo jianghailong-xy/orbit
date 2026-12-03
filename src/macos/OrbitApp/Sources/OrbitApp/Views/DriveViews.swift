@@ -1623,6 +1623,7 @@ private struct DriveStorageColumn: View {
             Button(DriveLogic.retry) { Task { await model.loadStorage() } }
         }
         .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func total(_ usage: DriveUsage) -> some View {

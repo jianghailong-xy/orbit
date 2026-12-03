@@ -53,12 +53,14 @@ struct DriveStorageFreshness: View {
     let updating: Bool
 
     var body: some View {
-        HStack(spacing: 5) {
-            if updating { ProgressView().controlSize(.mini) }
-            Text(note).font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("drive-usage-freshness")
+        // The spinner is an overlay: a ProgressView has no text baseline, and beside the text it would pull the note
+        // below the figure's.
+        Text(note).font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
+            .padding(.leading, updating ? 20 : 0)
+            .overlay(alignment: .leading) {
+                if updating { ProgressView().controlSize(.mini) }
+            }
+            .accessibilityIdentifier("drive-usage-freshness")
     }
 }
 
