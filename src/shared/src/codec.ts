@@ -65,6 +65,9 @@ export function toUuid(idOrPublicId: string): string {
  *  and every foreign key to one. Accepted in either spelling on the way in (`PublicIdPipe` /
  *  `IsPublicId`); to be rendered base62 on the way out. */
 export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
+  // `task_route_decision.trial_row_id` (2196): the model tier table row a tier trial or an exploration run tried
+  // (docs/model-tier-adaptive-design.md §6.6). An address of that row, never a fence.
+  'trialRowId',
   // `account_health.last_session_id`, `account_health.trial_session_id` (1494): the session whose failure last wrote an
   // account's health, and the one run testing it now (docs/routing-account-health-design.md §6.2). Addresses the
   // owner surface links to, never fences.
