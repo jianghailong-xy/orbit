@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin · Model tiers · adaptive tiers</title>
+<link rel="stylesheet" href="../../../src/web/src/components/ui/root.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/Overlay.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/reset.css">
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/foundation.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/Button.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/ChoiceControls.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/Floating.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/Table.css">
+<link rel="stylesheet" href="../../../src/web/src/components/settings/Settings.css">
+<link rel="stylesheet" href="../../../src/web/src/pages/AdminModelTiersPage.css">
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<div class="b-board orbit-app">
+  <h1 class="b-title">Admin → Model tiers with adaptive tiers</h1>
+  <p class="b-sub">Design board for <span class="b-code">docs/model-tier-adaptive-design.md</span> §7.6 (task 9 of §14), 2026-12-03. Drawn with the console’s own stylesheets and class names; the additions carry the <span class="b-code">mt-</span> prefix in <span class="b-code">board.css</span>. Every count, date and name of a person is sample data.</p>
+
+  <section class="b-part" id="part-1">
+    <h2 class="b-h2"><span class="b-num">1</span>The page: switches, tier lines and every row state</h2>
+    <p class="b-lead">The table keeps its columns. A row that has something to say gets a line under it; each tier it holds shows the counts behind its standing.</p>
+    <div class="b-grid">
+      <div class="b-win" data-marks="1:sw-0:140:-18,2:mk-tiers:-18,3:mk-fold:150,4:mk-added:-26,5:mk-undo:76,6:mk-removed:-26,7:mk-trial:-26,8:mk-locked:-26,9:mk-benched:-26,10:mk-worse:-26,11:mk-lock:-6:-24">
+        <div id="admin"></div>
+      </div>
+      <ol class="b-notes">
+        <li><span class="b-mk">1</span><span><b>Three switches</b>: Adaptive tiers, Tier trials, Own-tier exploration. All on when deployed (part 5).</span></li>
+        <li><span class="b-mk">2</span><span><b>Per tier, whether it is explored</b>, and which model is being tried there.</span></li>
+        <li><span class="b-mk">3</span><span>The arrow opens a row’s <b>cell standings</b> in words, with the counts behind them (part 2). Closed, each tier cell shows the short form.</span></li>
+        <li><span class="b-mk">4</span><span>A tier <b>the job added</b>: ringed cell and “L · by performance, 27 of 32”.</span></li>
+        <li><span class="b-mk">5</span><span><b>Undo</b>, one click, beside the change it reverses.</span></li>
+        <li><span class="b-mk">6</span><span>A tier <b>the job removed</b>: struck in its cell and in its mark.</span></li>
+        <li><span class="b-mk">7</span><span>A row <b>being tried</b>: “Tried at tier L: 12 runs, 30 to 50 needed”.</span></li>
+        <li><span class="b-mk">8</span><span>A <b>locked</b> row, with Unlock.</span></li>
+        <li><span class="b-mk">9</span><span>A <b>benched</b> row: “Not routed: below the other tier S models”, with <b>Put back</b>.</span></li>
+        <li><span class="b-mk">10</span><span>A row below its peers at a tier that is not its top: flagged, tiers left alone.</span></li>
+        <li><span class="b-mk">11</span><span>Every row: <b>Lock / Unlock</b> and <b>History</b> beside ⋯.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="b-part" id="part-2">
+    <h2 class="b-h2"><span class="b-num">2</span>Cell standings</h2>
+    <p class="b-lead">Left of each card: the cell as the table draws it. Right: its line in the opened row (also the cell’s tooltip). Counts are raw passes over the window; the minimum of 20 is an effective size.</p>
+    <div class="b-cols" id="standings"></div>
+  </section>
+
+  <section class="b-part" id="part-3">
+    <h2 class="b-h2"><span class="b-num">3</span>Row states, marks and actions</h2>
+    <p class="b-lead">Undo, Lock, Unlock and Put back take one click and answer with a toast. None asks to confirm: each can be reversed from the same row.</p>
+    <div id="actions"></div>
+  </section>
+
+  <section class="b-part" id="part-4">
+    <h2 class="b-h2"><span class="b-num">4</span>History</h2>
+    <p class="b-lead">A drawer per model, newest first: what happened, who did it (Orbit or an admin), the sentence with raw counts, the tiers before and after. “Numbers” opens the weighted figures the decision used. The right-hand drawer collects the remaining kinds from several models.</p>
+    <div class="b-cols" id="history" style="gap:28px;background:var(--bg-base);padding:20px;border-radius:10px;justify-content:center"></div>
+  </section>
+
+  <section class="b-part" id="part-5">
+    <h2 class="b-h2"><span class="b-num">5</span>The three switches</h2>
+    <p class="b-lead">Each switch stops one thing; none rewrites the table.</p>
+    <div class="b-cols" id="switches"></div>
+  </section>
+
+  <section class="b-part" id="part-6">
+    <h2 class="b-h2"><span class="b-num">6</span>The mark in the owner’s own view (Settings → Providers → Model routing, where Model tiers now lives)</h2>
+    <p class="b-lead">A tier performance set says so: “M · learned from 16 runs”. A tier added beside others names itself: “L · learned from 32 runs”. A tier the owner set keeps “Yours” and is never moved, so it has no mark. The number is the runs the change rests on.</p>
+    <div class="b-win b-owner" id="owner-web"></div>
+    <p class="b-lead" style="margin-top:18px">iPhone, Android and Mac: the same words on a line of their own under the tier (the Mac has room beside its pop-up button). These three are drawings, not device captures.</p>
+    <div class="b-cols" id="owner-native" style="gap:28px"></div>
+  </section>
+
+  <section class="b-part" id="part-7">
+    <h2 class="b-h2"><span class="b-num">7</span>Choices this board makes that §7.6 leaves open</h2>
+    <ul class="b-list">
+      <li><b>No new column.</b> Row states and marks go on a line under the row; standings go under each tier’s effort, in short, and in full when the row is opened.</li>
+      <li><b>Lock and History are buttons on every row</b> (and repeated in ⋯). Undo and Put back appear only where they apply.</li>
+      <li><b>“Added by”</b> reads “Daily check” to give the tier cells room; its date and source link stay on a second line as today.</li>
+      <li><b>With Adaptive tiers off</b> the counts, tier lines and trial are hidden, not shown stale; Undo and Put back still work.</li>
+      <li><b>A locked row keeps its marks and its Undo.</b> Lock only stops the job.</li>
+      <li><b>With Tier trials off</b> the tier lines say so; §7.1 stops the draw and does not say what happens to a trial already open, which task 11 has to settle.</li>
+      <li><b>A removed tier in the owner’s view</b> reads “XL removed · learned from 16 runs”.</li>
+    </ul>
+  </section>
+</div>
+<script src="icons.js"></script>
+<script src="board.js"></script>
+</body>
+</html>
