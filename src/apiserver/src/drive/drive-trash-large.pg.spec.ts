@@ -46,6 +46,7 @@ import { DriveChunksService } from './drive-chunks.service';
 import { DriveContentService } from './drive-content.service';
 import { DriveDownloadLinks } from './drive-download-links';
 import { DriveUploadsService } from './drive-uploads.service';
+import { DriveUsageStore } from './drive-usage.service';
 import { DriveController, DriveDownloadController } from './drive.controller';
 import { DriveService } from './drive.service';
 import { DriveSyncsService } from './drive-syncs.service';
@@ -125,7 +126,7 @@ test('Documents drive: bounded Trash operations on folders of 100,000 entries', 
       { provide: PrismaService, useValue: db },
       { provide: FilesService, useValue: files },
       DriveService, DriveChunksService, DriveUploadsService, DriveContentService, DriveDownloadLinks, DriveSyncsService,
-      DriveActivity,
+      DriveActivity, DriveUsageStore,
     ],
   })
   class DriveHarness {}
