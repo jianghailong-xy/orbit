@@ -27,6 +27,7 @@ import {
   CloudOutlined,
   CodeOutlined,
   DatabaseOutlined,
+  CloudServerOutlined,
   FolderOutlined,
   HolderOutlined,
   KeyOutlined,
@@ -50,7 +51,7 @@ import { MANAGED_UPDATE_ROW_LABEL, MANAGED_UPDATE_ROW_TITLE } from '../../lib/ru
 import { managedRowOf, useManagedRunner, useManagedRunnerId } from '../../lib/managedRunner';
 import { Spinner } from '../ui/Spinner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
-import { publishedRunnerVersionQuery, runnersQuery, workspacesQuery } from '../../lib/queries';
+import { meQuery, publishedRunnerVersionQuery, runnersQuery, workspacesQuery } from '../../lib/queries';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../../lib/providerAdmin';
 import { providerPoolsQuery } from '../../lib/providerPools';
 import {
@@ -81,6 +82,7 @@ const PERSONAL_ICONS: Record<(typeof PERSONAL_PAGES)[number]['path'], ReactNode>
   '/settings/notifications': <BellOutlined />,
   '/settings/appearance': <SunOutlined />,
   '/settings/storage': <PieChartOutlined />,
+  '/settings/sandboxes': <CloudServerOutlined />,
   '/settings/profile': <UserOutlined />,
   '/settings/shared-links': <LinkOutlined />,
   '/settings/access-tokens': <KeyOutlined />,
@@ -242,6 +244,8 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   const managedRunnerId = useManagedRunnerId();
   const nowMs = Date.now();
   const drive = useDriveEnabled().enabled;
+  // Sandboxes is a page only where the server has them (GET /users/me `sandboxesAvailable`).
+  const sandboxes = useQuery(meQuery()).data?.sandboxesAvailable === true;
   // The keys page is every key, or one vendor's (/settings/providers/:vendor); not a key's own pages.
   const { pathname } = useLocation();
   const keysPage = /^\/settings\/providers(\/(?!(new|keys|pools|routing)(\/|$))[^/]+)?\/?$/.test(pathname);
@@ -297,12 +301,13 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           workspaces: workspaces.map((workspace) => ({ ...workspace, machine: machineOf(workspace) })),
           webPush: Boolean(webPush.data),
           drive,
+          sandboxes,
         })}
       />
       {/* While there is a query its results are the nav; the groups stay mounted, as they were left. */}
       <div className="settings-nav-groups" hidden={query.trim() !== ''}>
         <NavGroup title="Personal">
-          {PERSONAL_PAGES.filter((page) => drive || page.path !== '/settings/storage').map((page) => (
+          {PERSONAL_PAGES.filter((page) => (drive || page.path !== '/settings/storage') && (sandboxes || page.path !== '/settings/sandboxes')).map((page) => (
             <NavRow key={page.path} to={page.path} icon={PERSONAL_ICONS[page.path]} label={page.label} />
           ))}
         </NavGroup>

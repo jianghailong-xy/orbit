@@ -123,6 +123,14 @@ export const PERSONAL_SETTINGS = {
   photo: setting('photo', '/settings/profile', 'Photo'),
   name: setting('name', '/settings/profile', 'Name'),
   email: setting('email', '/settings/profile', 'Email'),
+  // Settings › Sandboxes (docs/sandbox-design.md §3, §9): the account's own switch. A page of Settings only where the
+  // server has sandboxes.
+  sandboxesEnabled: setting(
+    'sandboxesEnabled',
+    '/settings/sandboxes',
+    'Sandboxes',
+    'Agents can create and wake Orbit Cloud sandboxes for this account. Turning this off stops every running sandbox; each keeps its disk for 30 days.',
+  ),
   storedFiles: setting(
     'storedFiles',
     '/settings/storage',

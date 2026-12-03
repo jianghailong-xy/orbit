@@ -13932,13 +13932,8 @@ export function WorkspaceView({
         {/* Every Agent this session started, beside the branch below as iOS draws it: one line that opens
             their list. Hidden until it has started one. */}
         {selectedId && !selectedTrashed && <SessionAgentsStrip key={selectedId} runs={subagentRuns} parent={{ engine: selectedEngine, model: selected?.model ?? null }} />}
-        {/* The account's sandboxes with Stop and Delete (docs/sandbox-design.md §9). Hidden while it has none. */}
-        {selectedId && !selectedTrashed && (
-          <SessionSandboxesStrip
-            sessionId={selectedId}
-            sessionTitleOf={(id) => (sessionsQ.data ?? []).find((row: any) => row.id === id)?.title ?? null}
-          />
-        )}
+        {/* The open session's sandboxes with Stop and Delete (docs/sandbox-design.md §9). Hidden while it has none. */}
+        {selectedId && !selectedTrashed && <SessionSandboxesStrip sessionId={selectedId} />}
         {mainCheckout.drawer}
         <MainCheckoutCtx.Provider value={mainCheckout.host}>
         <SessionOutputs

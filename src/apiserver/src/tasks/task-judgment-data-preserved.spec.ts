@@ -3804,7 +3804,19 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // rest nullable) with three CHECKs, and creates model_tier_event and the one-row model_tier_adaptive_state, which
       // it seeds. Only model_tier's catalog and the two new tables are written; no task, preserved relation, ledger
       // table, trigger, function or DONE fence is named.
-      '2198_model_tier_adjustment_state'],
+      '2198_model_tier_adjustment_state',
+      // 2199 adds the nullable managed_sandbox.purpose (VARCHAR(200)): what a sandbox is for, as its creator said. The
+      // sandbox table only: no row is rewritten, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2199_managed_sandbox_purpose',
+      // 2200 adds the stop reason TURNED_OFF_IN_SETTINGS and two new tables of a sandbox's own, managed_sandbox_event
+      // (its history) and managed_sandbox_run (its run intervals), each filled once from managed_sandbox. Their foreign
+      // keys name managed_sandbox and session only (ON DELETE CASCADE and SET NULL); no session row is written, and no
+      // task, preserved relation, trigger, function or DONE fence is named.
+      '2200_managed_sandbox_history_usage',
+      // 2201 adds the value RECYCLED to the enum managed_sandbox_purge_reason: why a create at the kept limit purged
+      // the account's oldest stopped sandbox. One ALTER TYPE: no row is rewritten, and no task, preserved relation,
+      // trigger, function or DONE fence is named.
+      '2201_managed_sandbox_recycled'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

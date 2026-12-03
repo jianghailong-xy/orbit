@@ -226,6 +226,16 @@ export class UpdatePreferencesDto {
   @Min(0)
   @Max(MAX_CARD_FREE_TASK_CREATES)
   cardFreeTaskCreates?: number | null;
+
+  /**
+   * Whether this account's sessions, and its owner's own terminal, may create and wake Orbit Cloud sandboxes
+   * (Settings › Sandboxes, docs/sandbox-design.md §3). Default on (absent = on), read where a create or a wake is
+   * admitted (managed-runners/managed-sandbox-capacity.ts). Turning it off stops every sandbox of the account that
+   * runs, its storage kept (managed-runners/sandbox-control.ts `accountTurnedOff`).
+   */
+  @IsOptional()
+  @IsBoolean()
+  sandboxesEnabled?: boolean;
 }
 
 /** Set a user's access role (admin area). */

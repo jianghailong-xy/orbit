@@ -351,6 +351,41 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertEqual(DriveLogic.storedValue(stored), "2 GiB · 1,204 files")
     }
 
+    /// docs/mocks/drive-usage-states: the same cases as the web's and Android's.
+    func testStorageFreshnessSaysUpdatingAndAsOf() {
+        func note(minutesOld: Double?, stale: Bool?, refreshFailed: Bool = false) -> String? {
+            let usage = DriveUsage(totalBytes: 1, driveBytes: 1, trashBytes: 0, otherBytes: 0,
+                                   asOf: minutesOld.map { now.addingTimeInterval(-$0 * 60) }, stale: stale)
+            return DriveLogic.storageFreshness(usage, now: now, refreshFailed: refreshFailed, calendar: utc)
+        }
+        XCTAssertEqual(note(minutesOld: 1, stale: true), "Updating…")
+        XCTAssertEqual(note(minutesOld: nil, stale: true), "Updating…")
+        XCTAssertEqual(note(minutesOld: 11, stale: false), "as of 14:49")
+        XCTAssertNil(note(minutesOld: 9, stale: false))
+        XCTAssertNil(note(minutesOld: nil, stale: nil))
+        XCTAssertNil(note(minutesOld: 10, stale: false))
+        XCTAssertEqual(note(minutesOld: 11, stale: true), "as of 14:49 · Updating…")
+        XCTAssertEqual(note(minutesOld: 24 * 60 + 58, stale: false), "as of Nov 23, 14:02")
+        // A refresh that failed keeps the figure and says when it is from, however new it is.
+        XCTAssertEqual(note(minutesOld: 1, stale: false, refreshFailed: true), "as of 14:59")
+        XCTAssertNil(note(minutesOld: nil, stale: nil, refreshFailed: true))
+    }
+
+    func testDriveUsageReadsAsOfAndStaleAndDoesWithoutThem() throws {
+        let figures = #""totalBytes":2,"driveBytes":1,"trashBytes":0,"otherBytes":1"#
+        let stored = try decode(DriveUsage.self, #"{\#(figures),"asOf":"2026-11-24T14:02:00.000Z","stale":true}"#)
+        XCTAssertEqual(stored.asOf, DriveLogic.date("2026-11-24T14:02:00Z"))
+        XCTAssertEqual(stored.stale, true)
+        let older = try decode(DriveUsage.self, "{\(figures)}")
+        XCTAssertNil(older.asOf)
+        XCTAssertNil(older.stale)
+    }
+
+    func testStorageSaysTheFailedReadInOneSentence() {
+        XCTAssertEqual(DriveLogic.storageReadFailed, "Couldn't read storage")
+        XCTAssertEqual(DriveLogic.retry, "Retry")
+    }
+
     /// Sizes in binary units, as the web's Storage page writes them (docs/mocks/drive-account-quota/02-storage, D1 A).
     func testStorageSizesAreBinaryUnits() {
         let gib = 1024 * 1024 * 1024

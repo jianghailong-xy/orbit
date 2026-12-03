@@ -2880,6 +2880,7 @@ model Session {
   createdManagedSandboxes  ManagedSandbox[]     @relation("ManagedSandboxCreatedBy")
   runningManagedSandboxes  ManagedSandbox[]     @relation("ManagedSandboxRunsFor")
   managedSandboxExecs      ManagedSandboxExec[]
+  managedSandboxEvents     ManagedSandboxEvent[]
   // The auto-retry sweeper's only query: armed retries that have come due.
   @@index([retryAt])
   // What a folder delete's ON DELETE SET NULL looks its sessions up by.
@@ -11701,6 +11702,10 @@ enum ManagedSandboxStopReason {
   /// A wake the namespace's ResourceQuota refused (403, "exceeded quota"): no room on the cluster right now, nothing
   /// stopped to make some. It is STOPPED again with its volume kept, and can be woken later (migration 2111).
   NO_CAPACITY
+  /// The account's owner turned sandboxes off in Settings (the preference `sandboxesEnabled`, docs/sandbox-design.md
+  /// §3): every sandbox of the account still running or on its way stops, its volume kept for the usual 30 days
+  /// (migration 2200).
+  TURNED_OFF_IN_SETTINGS
 
   @@map("managed_sandbox_stop_reason")
 }
@@ -11711,8 +11716,22 @@ enum ManagedSandboxPurgeReason {
   AGENT
   OWNER
   ACCOUNT_DELETED
+  /// A create found its account at the limit of kept sandboxes and made room: this one was the account's oldest
+  /// stopped sandbox, purged in the create's transaction (docs/sandbox-design.md §5; migration 2201).
+  RECYCLED
 
   @@map("managed_sandbox_purge_reason")
+}
+
+/// What happened to a sandbox, as its history says it (§9, §10; migration 2200).
+enum ManagedSandboxEventKind {
+  CREATED
+  STOPPED
+  WOKEN
+  FAILED
+  PURGED
+
+  @@map("managed_sandbox_event_kind")
 }
 
 /// How one command of a sandbox ended, or that it has not (§8, §10).
@@ -11746,6 +11765,9 @@ model ManagedSandbox {
   createdByRunner       Runner?                    @relation(fields: [createdByRunnerId], references: [id], onDelete: SetNull)
   /// The deployment whose sweep owns this row's objects (matched by label on PVCs and Pods).
   deploymentId          String                     @map("deployment_id")
+  /// What it is for, in one short sentence from whoever created it (§5): trimmed, never blank. Null on a sandbox made
+  /// before the create route asked for one (migration 2199).
+  purpose               String?                    @db.VarChar(200)
   imageRef              String                     @map("image_ref")
   imageDigest           String?                    @map("image_digest")
   imageEnv              Json?                      @map("image_env")
@@ -11796,6 +11818,8 @@ model ManagedSandbox {
   /// (§8; migration 2074).
   lastExecAt            DateTime?                  @map("last_exec_at") @db.Timestamptz(3)
   execs                 ManagedSandboxExec[]
+  events                ManagedSandboxEvent[]
+  runs                  ManagedSandboxRun[]
 
   @@unique([deploymentId, pvcName], map: "managed_sandbox_pvc_key")
   /// The per-account caps and the lists a tool reads.
@@ -11828,4 +11852,41 @@ model ManagedSandboxExec {
   @@index([sandboxId, state])
   @@index([sessionId])
   @@map("managed_sandbox_exec")
+}
+
+/// One line of a sandbox's history (docs/sandbox-design.md §9, §10): it was created, stopped (with the reason), woken,
+/// failed (with the failure), or had its storage deleted (with the purge reason). Append-only: written in the
+/// transaction that changes the sandbox, never updated. `sessionId` is the session that created or woke it, null for
+/// the owner's own terminal (S17) and for every other kind (migration 2200).
+model ManagedSandboxEvent {
+  id          String                     @id @default(uuid(7)) @db.Uuid
+  sandboxId   String                     @map("sandbox_id") @db.Uuid
+  sandbox     ManagedSandbox             @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+  kind        ManagedSandboxEventKind
+  stopReason  ManagedSandboxStopReason?  @map("stop_reason")
+  purgeReason ManagedSandboxPurgeReason? @map("purge_reason")
+  sessionId   String?                    @map("session_id") @db.Uuid
+  session     Session?                   @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  /// A failure's words, in English, as the sandbox's `failure` has them.
+  detail      String?
+  at          DateTime                   @default(now()) @db.Timestamptz(3)
+
+  @@index([sandboxId, at])
+  @@index([sessionId])
+  @@map("managed_sandbox_event")
+}
+
+/// One run of a sandbox, from the moment it is RUNNING (or SEEDING) to the moment its stop is recorded: what its
+/// core-hours are metered from (docs/sandbox-design.md §9, §10). `cpu` is the millicores the run asked for, which a
+/// wake may change. `endedAt` is null while it runs, and such a run counts up to now (migration 2200).
+model ManagedSandboxRun {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  sandboxId String         @map("sandbox_id") @db.Uuid
+  sandbox   ManagedSandbox @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+  cpu       Int
+  startedAt DateTime       @map("started_at") @db.Timestamptz(3)
+  endedAt   DateTime?      @map("ended_at") @db.Timestamptz(3)
+
+  @@index([sandboxId, startedAt])
+  @@map("managed_sandbox_run")
 }

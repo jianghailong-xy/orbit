@@ -357,7 +357,7 @@ To turn it on by hand, add `monitoring` to `COMPOSE_PROFILES` in `.env`, then ma
 ```bash
 COMPOSE_PROFILES=runner-link,monitoring      # keep the profiles the line already names
 (umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby \
-  data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet)
+  data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet data/monitoring/targets/registry)
 docker compose up -d --wait prometheus node-exporter postgres-exporter nginx-exporter nats-exporter grafana loki alloy
 ```
 
@@ -420,6 +420,7 @@ write-ahead log before compaction, so it is an upper bound on the daily growth.
 | `postgres-standby` | postgres-exporter beside a [hot standby](#a-standby) of this database | Files in `./data/monitoring/targets/postgres-standby/` |
 | `kube-state-metrics` | kube-state-metrics in a [Kubernetes cluster](#kubernetes) of yours | Files in `./data/monitoring/targets/kube-state-metrics/` |
 | `kubelet`, `kubelet-resource` | That cluster's kubelet, behind its metrics proxy: `/metrics` and `/metrics/resource` of the same target | Files in `./data/monitoring/targets/kubelet/` |
+| `registry` | The [image registry](#the-image-registry) your releases go through | Files in `./data/monitoring/targets/registry/` |
 
 The names are looked up every 15 seconds, so an apiserver that starts or stops is scraped, or dropped, within that.
 A target that stops before the next lookup can be scraped as down once in between, and its series go stale a minute or
@@ -471,7 +472,7 @@ and the store ones `ORBIT_DRIVE_STORE_QUOTA_BYTES`. No label names an account, a
 | `orbit_managed_runner_storage_volumes` | Managed runner data volumes holding a share of the storage pool, whether their runner is awake or asleep. |
 | `orbit_sandboxes{state}` | Orbit Cloud sandboxes by state (`resolving` to `purged`; `other` is a state this version does not know). |
 | `orbit_sandbox_reserved{resource}` | What all sandboxes hold together: `cpu` (cores), `memory`, `ephemeral_storage` and `disk` (bytes), `pods` and `attachments`. Orbit keeps no total for them: that is the sandbox namespace's ResourceQuota, which Orbit does not read, so compare this with the quota you set. |
-| `orbit_sandbox_account_limit{kind}`, `orbit_sandbox_accounts_at_limit{kind}` | The limits Orbit does know: the most sandboxes one account may have `running` at once and `kept` (running and stopped together), and how many accounts are at each. |
+| `orbit_sandbox_account_limit{kind}`, `orbit_sandbox_accounts_at_limit{kind}` | The limits Orbit does know: the most sandboxes one account may have `running` at once (2) and `kept` (1000, running and stopped together), and how many accounts are at each. An account at the running limit is refused a third; one at the kept limit is not refused, and each create recycles its oldest stopped sandbox. |
 | `orbit_drive_store_quota_bytes`, `orbit_drive_store_used_bytes` | The S3 store's configured capacity (`ORBIT_DRIVE_STORE_QUOTA_BYTES`, or its older `ORBIT_DOCUMENTS_` and `ORBIT_FILES_` names) and the bytes Orbit keeps in it: the two figures Drive → Storage warns on at 80%. |
 | `orbit_drive_accounts_at_quota{percent}` | How many accounts' Drives are at or above `80` and `100` percent of the quota that applies to them: their own, or `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES`. The 80 count includes the 100 one. Accounts with no limit, and closed accounts, are not counted. Read from the Drive usage Orbit stores for each account, which follows a write within seconds. |
 | `orbit_drive_account_max_usage_ratio` | The highest Drive usage over quota of any account, 0 when no account is under a quota. |
@@ -507,12 +508,12 @@ publishes:
 Besides the stack's own targets, Prometheus scrapes whatever you list in files under `./data/monitoring/targets/` of the
 deployment's directory, mounted read-only into the `prometheus` service. They are yours: no upgrade or release writes or
 overwrites them (`./data` is never shipped, and `deploy/monitoring/`, which is, holds no targets). The install and the
-upgrade scripts make the five directories; if you start the profile by hand, make them first, or Prometheus logs that it
+upgrade scripts make the six directories; if you start the profile by hand, make them first, or Prometheus logs that it
 cannot watch them:
 
 ```bash
 (umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby \
-  data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet)
+  data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet data/monitoring/targets/registry)
 ```
 
 | Job | Files | For |
@@ -522,6 +523,7 @@ cannot watch them:
 | `postgres-standby` | `data/monitoring/targets/postgres-standby/*.yml` | postgres-exporter beside a [standby](#a-standby) |
 | `kube-state-metrics` | `data/monitoring/targets/kube-state-metrics/*.yml` | kube-state-metrics in a [Kubernetes cluster](#kubernetes) |
 | `kubelet`, `kubelet-resource` | `data/monitoring/targets/kubelet/*.yml` | The kubelet metrics proxy of that cluster, read by both jobs |
+| `registry` | `data/monitoring/targets/registry/*.yml` | An [image registry](#the-image-registry) of your own |
 
 Each file is a Prometheus [file service discovery](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#file_sd_config)
 list: groups of `targets` (`host:port`), each with optional `labels`. For a Ceph cluster, `data/monitoring/targets/ceph/cluster.yml`:
@@ -648,6 +650,43 @@ repeatedly" looks only at namespaces whose name starts with `orbit-`, which Orbi
 the whole cluster. The kubelet reports a volume only while a Pod mounts it, so the volume of a sleeping runner has no
 figure and cannot alert.
 
+##### The image registry
+
+A deployment that [releases through a registry](configuration.md#images-and-the-two-stage-release) pushes to it and
+pulls from it at every deploy. [registry:2](https://distribution.github.io/distribution/) serves Prometheus metrics
+from its debug server, which is off until three environment variables turn it on:
+
+```bash
+REGISTRY_HTTP_DEBUG_ADDR=:5001
+REGISTRY_HTTP_DEBUG_PROMETHEUS_ENABLED=true
+REGISTRY_HTTP_DEBUG_PROMETHEUS_PATH=/metrics
+```
+
+[`deploy/registry/registry.yaml`](../deploy/registry/registry.yaml), which runs one on Kubernetes, sets them and
+publishes the port as NodePort 30501. For a registry run with `docker run`, add the three with `-e` and publish the port
+on a private address alone, such as `-p 10.66.0.7:5001:5001`. Either way the registry restarts to take them, so do it
+while nothing builds or deploys. Then list the port in `data/monitoring/targets/registry/registry.yml`:
+
+```yaml
+- targets:
+    - 10.66.0.3:30501
+```
+
+**Keep the port private.** The debug server has no password and serves more than `/metrics`: `/debug/health`,
+`/debug/vars` and Go's profiler under `/debug/pprof/`. [Extra targets](#extra-targets) says how a NodePort is kept to
+one address.
+
+With a target listed, the Registry row of the `Edge` [dashboard](#grafana) shows requests by method and status, latency,
+pushed and pulled manifests and the volume's space, and these [alerts](#alerts) watch it. Without one they have no data,
+which is treated as OK. The space panels and the volume alert read the claim `orbit-registry/registry-data` of that
+manifest from the [Kubernetes](#kubernetes) `kubelet` job, so they need that target too, and stay empty for a registry
+that keeps its images elsewhere: there, "Disk over 85%" watches its disk once node-exporter on that machine is a
+`node-extra` target.
+
+A running Prometheus and Grafana keep the scrape jobs and alert rules they started with: after the first upgrade or
+release with this job, run `docker compose up -d --wait --no-deps --force-recreate prometheus grafana` where
+`monitoring` is on.
+
 #### The backup metrics
 
 `pgbackup` writes `./data/pg-archive/metrics/pgbackup.prom` on every poll, which is at least every 15 minutes, and
@@ -755,7 +794,7 @@ docker compose exec grafana grafana cli admin reset-admin-password "$GRAFANA_ADM
 | Orbit runners & sessions | Runners by state and the oldest heartbeat; sessions and tasks, queued and running; whether the gauges could be read. |
 | Orbit database | PostgreSQL's connections, transactions, rows, cache hit ratio and size; the apiservers' transaction counters and p95 time; base backup age and WAL-archive failures; with a [standby](#a-standby) target, whether it is up, in recovery and streaming, the age of its last replayed transaction and the WAL it has not received. |
 | Orbit host | CPU, memory, load, disk space and throughput of the host, and the exporter container's network; in its Machines row, whether each node-exporter target ([extra](#extra-targets) ones included) is up and when it was last scraped. |
-| Edge | The web gateway: whether it is read, requests per second, answers by status class and the 5xx ratio, and its connections; NATS: connections, messages, slow consumers and memory; the database proxy: healthy servers, sessions, traffic and failures. The NATS and proxy panels are empty without the [runner link](#runner-link) or the [database proxy](postgres-standby.md#database-proxy). |
+| Edge | The web gateway: whether it is read, requests per second, answers by status class and the 5xx ratio, and its connections; NATS: connections, messages, slow consumers and memory; the database proxy: healthy servers, sessions, traffic and failures; the [image registry](#the-image-registry): whether it is read, requests by method and status, latency, space used and free, and pushed and pulled manifests. The NATS and proxy panels are empty without the [runner link](#runner-link) or the [database proxy](postgres-standby.md#database-proxy), the registry's without a registry target. |
 | Ceph | Health and the active health checks; OSDs up and in; raw and per-pool usage and what each pool can still take; client throughput and operations; OSD apply and commit latency. Empty without a [ceph target](#ceph). |
 | Kubernetes | Are the cluster's metrics targets up and its nodes Ready; Pods by phase and namespace; container restarts; how full each mounted volume claim is; each ResourceQuota against its limit; node conditions; CPU and memory by namespace. Empty without [Kubernetes targets](#kubernetes). |
 | Orbit capacity | How full each limit is ([the capacity gauges](#capacity-metrics)): the managed runner pool by resource, the runners' storage pool and volumes, sandboxes by state and what they hold, the files and Drive store against its quota, and the Drive accounts near or at their quota. A panel is empty where the deployment has no such limit. |
@@ -817,6 +856,10 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. | 15 min |
 | Kubernetes node not ready or under pressure | A node is not `Ready`, or reports `MemoryPressure` or `DiskPressure`. | 5 min |
 | Kubernetes metrics unreachable | A configured kube-state-metrics or kubelet target does not answer. | 5 min |
+| Image registry metrics unreachable | A configured [registry target](#the-image-registry) does not answer. | 5 min |
+| High image registry 5xx rate | More than 5% of the registry's answers of the last 5 minutes were 5xx, its `/v2/` check not counted. | 10 min |
+| Image pushes or pulls failing | More than 5 failed requests in the last 15 minutes: for pushes any 4xx or 5xx answer to an upload, for pulls a 5xx answer to reading a blob or a manifest. One alert for each of the two. | 5 min |
+| Image registry volume over 85% | The claim `orbit-registry/registry-data` is over 85% full and has less than 20 GiB free. | 5 min |
 | Watchdog | Always. See [the Watchdog](#the-watchdog). | |
 
 The NATS, database proxy and gateway rules treat no data as OK too, so a deployment without the runner link or
@@ -824,8 +867,8 @@ The NATS, database proxy and gateway rules treat no data as OK too, so a deploym
 target, since its name no longer resolves: `docker compose ps` shows it, and a stopped `db-proxy` also fails the
 apiserver's own checks.
 
-The standby, Ceph and capacity rules treat no data as OK, so a deployment with no such target never raises them: with no
-standby or ceph target, managed runners off, or no store quota set, their gauges are not served and the rule stays quiet. No
+The standby, Ceph, registry and capacity rules treat no data as OK, so a deployment with no such target never raises them: with no
+standby, ceph or registry target, managed runners off, or no store quota set, their gauges are not served and the rule stays quiet. No
 rule watches the sandboxes' total, because Orbit does not know it: watch `orbit_sandbox_reserved` against your
 ResourceQuota on the Orbit capacity dashboard.
 
@@ -841,8 +884,8 @@ target file, either its IP or one name, or the two count as two machines. With n
 of the stack's has a name to itself, so the second rule has nothing to combine, and both treat no data as OK. The
 machine Orbit runs on cannot report its own death: that is what the [Watchdog](#the-watchdog) is for.
 
-Alerts about a target that does not answer (these two, "Ceph metrics unreachable", "Postgres standby down" and
-"Kubernetes metrics unreachable") carry an `address` label, and `policies.yml` groups them by it rather than by alert
+Alerts about a target that does not answer (these two, "Ceph metrics unreachable", "Postgres standby down",
+"Kubernetes metrics unreachable" and "Image registry metrics unreachable") carry an `address` label, and `policies.yml` groups them by it rather than by alert
 name, for the Orbit app and for `ORBIT_ALERT_CONTACT` alike. So a machine that dies sends one notification, titled
 `[FIRING:n] Machine <address>`, with a line for each alert. The price is time: the first notification of a group waits
 3 min 30 s after its first alert, for the 5-minute rules to join it, so a dead machine reaches your phone about 7 to 8
@@ -2156,6 +2199,52 @@ Managed runners are switched in `.env`, and only there. An upgrade never writes 
   existed, or with `--no-managed-runner-firewall`. Upgrade it first, then run
   `scripts/install-server.sh --enable-managed-runner-firewall`. Turning the firewall off and removing its rules are in
   [the runbook](managed-runner-docker-operations.md#turn-it-off).
+
+### Sandboxes
+
+With managed runners on Kubernetes, a deployment can also offer agents **Orbit Cloud sandboxes**: a disposable
+machine from any public container image, run under gVisor in its own namespace, with its own volume and no route to
+the cluster's private network ([design](sandbox-design.md)). They are off unless `.env` says
+`ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true`, and neither the install nor an upgrade writes that line. Under the Docker
+backend they stay off, with one warning in the apiserver's log.
+
+Switching them on takes work on the cluster that Orbit does not do for you:
+
+- gVisor and its containerd shim on every node, and k3s's network policy controller left on;
+- the objects in [deploy/managed-runner/sandbox](../deploy/managed-runner/sandbox/README.md): the namespace, the
+  `gvisor` RuntimeClass, the StorageClass, the egress NetworkPolicy, the ResourceQuota that holds the sandboxes'
+  totals, the manager's own ServiceAccount and Role, and two admission webhook configurations;
+- the release's sandbox images in your registry (`deploy/two-stage/publish-sandbox-images.sh`), and a `sandbox`
+  section in the managed-runner profile naming them, the manager's kubeconfig, your hosts' public addresses to refuse,
+  and the addresses a sandbox's network check must find refused.
+
+In short, once the cluster is prepared:
+
+- **Enable:** set `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true` in `.env`, then `docker compose up -d apiserver`.
+- **Check:** within about a minute, `docker logs orbit-apiserver 2>&1 | grep 'sandbox readiness'` shows the runtime,
+  the storage and the network ready (a line is written only when one changes). The network is proven by a canary Pod,
+  and nothing starts until it has passed.
+  `kubectl -n orbit-cloud-sandboxes describe resourcequota sandbox-budget` shows what the sandboxes hold of their
+  totals; `kubectl edit` changes them.
+- **Turn off:** set the switch to `false` and `docker compose up -d apiserver`. Every running sandbox is stopped and
+  the stopped ones' volumes are kept until their 30-day purge. Keep the profile's `sandbox` section and the cluster
+  objects until none is kept.
+
+[The sandbox runbook](sandbox-operations.md) gives each step, the refusal codes, a check from inside a sandbox, and
+what to do when a public address of yours changes.
+
+Once they are on, each account also has a switch of its own, which only its owner turns: **Settings → Sandboxes**, on
+by default. Off, that account's running sandboxes stop (their volumes kept the same 30 days) and its agents cannot
+create or wake one until the owner turns it on again. The page also lists every sandbox the account has had, each
+with its history, and the account's usage in **core-hours** (CPU cores requested × hours running) per calendar month.
+Nothing in `.env` sets any of this; [the runbook](sandbox-operations.md#an-accounts-own-switch-and-its-usage) says how
+an operator reads it.
+
+An account runs at most 2 sandboxes at once and keeps at most 1000, running and stopped together. A third running
+one is refused. A create at 1000 kept is not: it deletes the account's oldest stopped sandbox to make room (recycling),
+and never a running one. Neither limit is a setting. All accounts together are bounded by the ResourceQuota you set,
+which is usually reached first; [the runbook](sandbox-operations.md#an-accounts-limits-and-recycling) says what each
+looks like.
 
 ### What an upgrade does
 

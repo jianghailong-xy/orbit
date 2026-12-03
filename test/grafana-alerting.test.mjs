@@ -23,8 +23,8 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
     'orbit-edge-target-down', 'orbit-gateway-5xx', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed',
     'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting', 'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-machine-down',
     'orbit-machine-unreachable', 'orbit-mirror-failing',
-    'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-runner-pool-80',
-    'orbit-runner-pool-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
+    'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-registry-5xx', 'orbit-registry-failures',
+    'orbit-registry-target-down', 'orbit-registry-volume-85', 'orbit-runner-pool-80', 'orbit-runner-pool-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
     'orbit-standby-wal-receiver', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
   ]);
 });
@@ -244,7 +244,7 @@ test('Prometheus reads a Kubernetes cluster from targets directories that instal
     assert.ok(config.includes(`  - job_name: ${job}\n    file_sd_configs:\n      - files: [/etc/prometheus/targets/${sub}/*.yml]\n`), job);
   }
   for (const script of ['scripts/install-server.sh', '.claude/skills/upgrade/upgrade.sh', '.agents/skills/upgrade/scripts/upgrade.sh', 'deploy/two-stage/deploy-stage.sh']) {
-    assert.match(read(script), /mkdir -p [^\n)]*data\/monitoring\/targets\/kube-state-metrics data\/monitoring\/targets\/kubelet \)/, script);
+    assert.match(read(script), /mkdir -p [^\n)]*data\/monitoring\/targets\/kube-state-metrics data\/monitoring\/targets\/kubelet data\/monitoring\/targets\/registry \)/, script);
   }
 });
 
@@ -333,6 +333,68 @@ test('the gateway, NATS and database proxy rules wait as long as they say, and s
   }
 });
 
+// The image registry, scraped as job registry. A deployment with no such target has no data for these rules, which must
+// never alert; the volume rule reads the claim deploy/registry/registry.yaml makes.
+// How much a registry counter grew over a window. increase() would miss what a series already holds when it first
+// appears, which after a restart is a whole push; a series with nothing to subtract, or reset below it, counts in full.
+// Only once the target is a window old, so that a Prometheus new to it does not count the registry's whole past.
+const grew = (series, window) => `sum((${series} - ${series} offset ${window} >= 0 or ${series} * 1) and on (instance) up{job="registry"} offset ${window})`;
+
+test('the registry rules wait as long as they say, and stay quiet on a deployment without a registry', () => {
+  const rules = read(`${dir}/rules.yml`);
+  const block = (uid) => {
+    const start = rules.indexOf(`- uid: ${uid}\n`);
+    return rules.slice(start, rules.indexOf('\n  - orgId:', start));
+  };
+  const served = 'job="registry",handler!="base"';
+  const claim = '{namespace="orbit-registry",persistentvolumeclaim="registry-data"}';
+  const available = `last_over_time(kubelet_volume_stats_available_bytes${claim}[3m])`;
+  for (const [uid, wait, severity, expr, op, value] of [
+    ['orbit-registry-target-down', '5m', 'critical', addressed('up{job="registry"}'), 'lt', '1'],
+    ['orbit-registry-5xx', '10m', 'critical', `(sum(rate(registry_http_requests_total{${served},code=~"5.."}[5m])) or vector(0)) / sum(rate(registry_http_requests_total{${served}}[5m]))`, 'gt', '0.05'],
+    // A 404 on a read is how a client asks whether an image exists, so only 5xx counts against a pull.
+    ['orbit-registry-failures', '5m', 'warning', `label_replace(${grew('registry_http_requests_total{job="registry",handler=~"blob_upload|blob_upload_chunk|manifest",method=~"post|patch|put",code=~"[45].."}', '15m')}, "operation", "push", "", "") or label_replace(${grew('registry_http_requests_total{job="registry",handler=~"blob|manifest",method=~"get|head",code=~"5.."}', '15m')}, "operation", "pull", "", "")`, 'gt', '5'],
+    ['orbit-registry-volume-85', '5m', 'warning', `max by (namespace, persistentvolumeclaim) ((1 - ${available} / last_over_time(kubelet_volume_stats_capacity_bytes${claim}[3m])) and ${available} < 20 * 1024 * 1024 * 1024)`, 'gt', '0.85'],
+  ]) {
+    const rule = block(uid);
+    assert.match(rule, new RegExp(`^ {8}for: ${wait}\n {8}noDataState: OK$`, 'm'), uid);
+    assert.match(rule, new RegExp(`^ {10}severity: ${severity}$`, 'm'), uid);
+    assert.ok(rule.includes(`expr: '${expr}', instant: true`), `${uid} does not query ${expr}`);
+    assert.ok(rule.includes(`evaluator: {type: ${op}, params: [${value}]}`), `${uid} does not compare ${op} ${value}`);
+    assert.doesNotMatch(rule, /watchdog/, uid);
+  }
+});
+
+test('Prometheus reads the registry from a targets directory that install and upgrade make, and the Edge dashboard shows it', () => {
+  assert.match(read('deploy/monitoring/prometheus.yml'), /- job_name: registry\n\s+file_sd_configs:\n\s+- files: \[\/etc\/prometheus\/targets\/registry\/\*\.yml\]/);
+  for (const script of ['scripts/install-server.sh', '.claude/skills/upgrade/upgrade.sh', '.agents/skills/upgrade/scripts/upgrade.sh', 'deploy/two-stage/deploy-stage.sh']) {
+    assert.match(read(script), /mkdir -p [^\n)]*data\/monitoring\/targets\/registry/, script);
+  }
+  const edge = JSON.parse(read('deploy/monitoring/grafana/dashboards/edge.json'));
+  const from = edge.panels.findIndex((panel) => panel.type === 'row' && panel.title === 'Registry');
+  assert.ok(from >= 0, 'no Registry row');
+  const queries = edge.panels.slice(from + 1).flatMap((panel) => panel.targets.map((target) => target.expr)).join('\n');
+  assert.match(queries, /sum by \(method, code\) \(rate\(registry_http_requests_total/);
+  for (const family of ['registry_http_request_duration_seconds_bucket', 'kubelet_volume_stats_used_bytes', 'kubelet_volume_stats_available_bytes']) {
+    assert.match(queries, new RegExp(`\\b${family}\\b`), `no panel reads ${family}`);
+  }
+  for (const method of ['put', 'get']) {
+    const manifests = `registry_http_requests_total{job="registry",handler="manifest",method="${method}",code=~"2.."}`;
+    assert.ok(queries.includes(grew(manifests, '5m')), `no panel counts manifests by ${method}`);
+  }
+});
+
+// deploy/registry/registry.yaml: the debug server with Prometheus on, on a NodePort of its own beside the registry's.
+test("the registry's manifest serves its metrics on a NodePort of its own and leaves the address deploys use", () => {
+  const manifest = read('deploy/registry/registry.yaml');
+  for (const [name, value] of [['ADDR', '":5001"'], ['PROMETHEUS_ENABLED', '"true"'], ['PROMETHEUS_PATH', '/metrics']]) {
+    assert.ok(manifest.includes(`- name: REGISTRY_HTTP_DEBUG_${name}\n              value: ${value}\n`), name);
+  }
+  assert.match(manifest, /- name: registry\n\s+port: 5000\n\s+targetPort: 5000\n\s+nodePort: 30500\n/);
+  assert.match(manifest, /- name: metrics\n\s+port: 5001\n\s+targetPort: 5001\n\s+nodePort: 30501/);
+  assert.doesNotMatch(manifest, /hostNetwork|hostPort/);
+});
+
 test('apiserver down is judged across every target, so a two-stage handover does not fire it', () => {
   const rules = read(`${dir}/rules.yml`);
   assert.match(rules, /expr: 'sum\(up\{job="apiserver"\}\) or vector\(0\)'/);
@@ -409,8 +471,8 @@ test('a machine that stops answering alerts after 3 minutes, one alert per insta
 test('alerts about targets that do not answer are grouped by address for both contact points', () => {
   const rules = read(`${dir}/rules.yml`);
   // Every rule that reads up of a job whose targets are machines carries the address.
-  const addressedRules = rules.split('\n  - orgId:').filter((group) => group.includes('label_replace(')).map((group) => group.match(/- uid: (\S+)/)[1]);
-  assert.deepEqual(addressedRules.sort(), ['orbit-ceph-target-down', 'orbit-k8s-target-down', 'orbit-machine-down', 'orbit-machine-unreachable', 'orbit-standby-down']);
+  const addressedRules = rules.split('\n  - orgId:').filter((group) => /label_replace\(.*"address"/.test(group)).map((group) => group.match(/- uid: (\S+)/)[1]);
+  assert.deepEqual(addressedRules.sort(), ['orbit-ceph-target-down', 'orbit-k8s-target-down', 'orbit-machine-down', 'orbit-machine-unreachable', 'orbit-registry-target-down', 'orbit-standby-down']);
   const policies = read(`${dir}/policies.yml`);
   for (const receiver of ['orbit-app', '$ORBIT_ALERT_CONTACT']) {
     assert.ok(policies.includes(`        routes:

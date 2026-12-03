@@ -326,7 +326,10 @@ export class FilesService implements OnApplicationBootstrap {
   private readonly s3: S3FileStore | null;
   /** When each store last made `open` say so, and how many reads it has made it answer from `data` since. */
   private readonly storeFallbacks = new Map<string, { warnedAt: number; readsSince: number }>();
-  private storeUsageCache?: { bytes: Promise<number>; expiresAt: number };
+  /** The bytes last read as kept in S3, and when that figure expires. */
+  private storeUsage?: { bytes: number; expiresAt: number };
+  /** The read of them now running, which every caller meanwhile shares. */
+  private storeUsageRead?: Promise<number>;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -339,10 +342,13 @@ export class FilesService implements OnApplicationBootstrap {
 
   /**
    * A start removes what a killed process left in the temporary directory, whichever store is in use, since every upload
-   * is written there first. The start does not wait for it: a disk that hangs holds up nothing else.
+   * is written there first. The start does not wait for it: a disk that hangs holds up nothing else. Nor for the first
+   * read of the S3 store's bytes, which a deployment with a store quota makes here so that no request has to.
    */
   onApplicationBootstrap(): void {
     void removeStaleTempFiles(uploadTempDir(this.config.dir), this.logger);
+    // A failure is logged by the read itself.
+    if (this.config.storeQuotaBytes !== undefined) void this.readS3StoreUsedBytes().catch(() => {});
   }
 
   /** The store new bytes go to. */
@@ -893,21 +899,34 @@ export class FilesService implements OnApplicationBootstrap {
     return { ...usage, storeUsedBytes, storeQuotaBytes, nearQuota: storeUsedBytes >= storeQuotaBytes - Math.floor(storeQuotaBytes / 5) };
   }
 
-  /** Count the bytes Orbit still keeps in S3. Refresh on request and share the read across concurrent callers. */
-  private s3StoreUsedBytes(): Promise<number> {
-    if (this.storeUsageCache && Date.now() < this.storeUsageCache.expiresAt) return this.storeUsageCache.bytes;
-    const bytes = this.prisma.fileBlob.aggregate({
+  /**
+   * The bytes Orbit still keeps in S3. A figure once read is answered at once, and an expired one is read again behind
+   * that answer; only with no figure yet does the caller wait for the read.
+   */
+  private async s3StoreUsedBytes(): Promise<number> {
+    const kept = this.storeUsage;
+    if (!kept) return this.readS3StoreUsedBytes();
+    // A failure is logged by the read itself, and the kept figure stays.
+    if (Date.now() >= kept.expiresAt) void this.readS3StoreUsedBytes().catch(() => {});
+    return kept.bytes;
+  }
+
+  /** Count them, once for all who ask while the count runs. */
+  private readS3StoreUsedBytes(): Promise<number> {
+    this.storeUsageRead ??= this.prisma.fileBlob.aggregate({
       where: { storage: 's3', bytesDeletedAt: null },
       _sum: { sizeBytes: true },
     }).then(({ _sum }) => {
-      this.storeUsageCache = { bytes, expiresAt: Date.now() + STORE_USAGE_CACHE_MS };
-      return _sum.sizeBytes ?? 0;
+      const bytes = _sum.sizeBytes ?? 0;
+      this.storeUsage = { bytes, expiresAt: Date.now() + STORE_USAGE_CACHE_MS };
+      return bytes;
     }).catch((error: unknown) => {
-      this.storeUsageCache = undefined;
+      this.logger.warn(`could not read how many bytes the S3 store keeps: ${error instanceof Error ? error.message : String(error)}`);
       throw error;
+    }).finally(() => {
+      this.storeUsageRead = undefined;
     });
-    this.storeUsageCache = { bytes, expiresAt: Infinity };
-    return bytes;
+    return this.storeUsageRead;
   }
 
   /** What Settings shows of an account's files (§2.10): what it keeps, where most of that is, and how fast it grows. */
