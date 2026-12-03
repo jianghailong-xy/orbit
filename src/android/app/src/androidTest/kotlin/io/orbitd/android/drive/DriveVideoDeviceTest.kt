@@ -71,7 +71,9 @@ class DriveVideoDeviceTest {
             compose.onNodeWithTag("drive-entry:Episode 01.mkv").performClick()
             opened()
             // The player gives up on the .mkv's bytes a few seconds after it starts reading them; wait for its card to photograph.
+            // The card is composed when the test clock next runs, and releasing the player holds the main thread for a moment before it is drawn.
             runCatching { await { exists("drive-video-card") } }
+            compose.waitForIdle(); SystemClock.sleep(1500)
             capture("v-unplayable")
             await { exists("drive-video-card") }
             compose.onNodeWithText("This phone can't play this video").assertExists()
