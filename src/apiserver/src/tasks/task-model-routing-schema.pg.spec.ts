@@ -68,6 +68,7 @@ test('model-routing schema against PostgreSQL', { skip: !PG_URL, concurrency: 1,
         ['policy_version', 'int4', 'NO'], ['level', 'text', 'YES'], ['pick_level', 'text', 'YES'], ['provider', 'text', 'NO'],
         ['model', 'text', 'YES'], ['effort', 'text', 'YES'], ['baseline', 'jsonb', 'NO'],
         ['features', 'jsonb', 'NO'], ['reasons', '_text', 'NO'], ['created_at', 'timestamptz', 'NO'],
+        ['trial_arm', 'text', 'YES'], ['trial_row_id', 'uuid', 'YES'],
       ].map((r) => ['task_route_decision', ...r]),
     ].sort());
     const defaults = Object.fromEntries(columns.rows.map((r) => [`${r.table_name}.${r.column_name}`, r.column_default]));
@@ -87,6 +88,14 @@ test('model-routing schema against PostgreSQL', { skip: !PG_URL, concurrency: 1,
     const definitions = Object.fromEntries(indexes.rows.map((r) => [r.indexname, r.indexdef]));
     assert.match(definitions.task_route_decision_owner_id_created_at_idx, /\(owner_id, created_at\)$/);
     assert.match(definitions.task_route_decision_session_id_idx, /\(session_id\)$/);
+    // 2196's index holds only the decisions that name a model tier table row, which no foreign key ties to it.
+    assert.match(definitions.task_route_decision_trial_row_id_created_at_idx,
+      /\(trial_row_id, created_at\) WHERE \(trial_row_id IS NOT NULL\)$/);
+    const rowKeys = await sql.query(
+      `SELECT conname FROM pg_constraint WHERE conrelid = 'task_route_decision'::regclass
+        AND contype = 'f' AND pg_get_constraintdef(oid) LIKE '%trial_row_id%'`,
+    );
+    assert.equal(rowKeys.rowCount, 0);
     const sessionKeys = await sql.query(
       `SELECT conname FROM pg_constraint WHERE conrelid = 'task_route_decision'::regclass
         AND contype = 'f' AND pg_get_constraintdef(oid) LIKE '%session_id%'`,
@@ -143,11 +152,21 @@ test('model-routing schema against PostgreSQL', { skip: !PG_URL, concurrency: 1,
       await assert.rejects(sql.query('UPDATE task_route_decision SET pick_level = $2 WHERE id = $1', [decisionId!, level]),
         pgError('23514', 'task_route_decision_pick_level_check'));
     }
-    // 2194 adds its CHECK NOT VALID and validates it in the same file: none is left unvalidated.
+    // 2194 and 2196 add their CHECKs NOT VALID and validate them in the same file: none is left unvalidated.
     const pending = await sql.query(
       `SELECT conname FROM pg_constraint WHERE conrelid = 'task_route_decision'::regclass AND contype = 'c' AND NOT convalidated`,
     );
     assert.deepEqual(pending.rows, []);
+  });
+
+  await t.test('the arm CHECK accepts trial, control, explore and NULL and rejects any other word', async () => {
+    for (const arm of ['trial', 'control', 'explore', null]) {
+      await sql.query('UPDATE task_route_decision SET trial_arm = $2 WHERE id = $1', [decisionId!, arm]);
+    }
+    for (const arm of ['Trial', 'drawn', '', 'explore ']) {
+      await assert.rejects(sql.query('UPDATE task_route_decision SET trial_arm = $2 WHERE id = $1', [decisionId!, arm]),
+        pgError('23514', 'task_route_decision_trial_arm_check'));
+    }
   });
 
   await t.test('a run request is unique within its task; deleting that task cascades only its decisions', async () => {
