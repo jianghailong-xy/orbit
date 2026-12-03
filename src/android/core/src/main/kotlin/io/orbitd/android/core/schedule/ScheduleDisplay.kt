@@ -548,6 +548,7 @@ object ScheduleDisplay {
         if ((accessOrder[after.accessLevel] ?: 0) > (accessOrder[before.accessLevel] ?: 0)) add("ACCESS_LEVEL")
         if (after.runsPerWeek > before.runsPerWeek) add("RUNS_PER_WEEK")
         if (after.commandHash != null && after.commandHash != before.commandHash) add("PROBE_COMMAND")
+        if (after.diagnosticCommands.any { it !in before.diagnosticCommands }) add("DIAGNOSTIC_COMMANDS")
     }
 
     /** One side of an envelope card. [lead] is the part set in bold on Asked ("Daily 10:00", "Open a PR"). */
@@ -555,7 +556,7 @@ object ScheduleDisplay {
     data class EnvelopeSides(val now: EnvelopeSide?, val asked: EnvelopeSide)
 
     /** The part a card is about: access first, then where it runs, how often. */
-    internal fun headPart(widens: List<String>): String? = listOf("ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "RUNS_PER_WEEK").firstOrNull { it in widens }
+    internal fun headPart(widens: List<String>): String? = listOf("ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "DIAGNOSTIC_COMMANDS", "RUNS_PER_WEEK").firstOrNull { it in widens }
 
     /** An envelope card's Now and Asked lines (board 2/2 ② ③). */
     fun envelopeSides(widens: List<String>, now: ScheduleEnvelope?, asked: ScheduleEnvelope, ruleNow: ScheduleRule? = null,
@@ -572,6 +573,12 @@ object ScheduleDisplay {
                 val command = rule?.condition?.command ?: ""
                 return EnvelopeSide(command, "", command)
             }
+            if (part == "DIAGNOSTIC_COMMANDS") {
+                // Now reads the schedule's own rule (its list is the approved one), Asked the proposed rule.
+                val commands = (rule as? ScheduleRule.When)?.diagnosticCommands ?: e.diagnosticCommands
+                val text = if (commands.isEmpty()) ScheduleConditionCopy.diagnosticsNone else commands.joinToString("; ")
+                return EnvelopeSide(text, "", text)
+            }
             val costs = fill(C.Costs.runsOnly, mapOf("runs" to runsPerWeekText(e.runsPerWeek)))
             val lead = if (part == "WORKSPACE") workspaceNames[e.workspaceId] ?: e.workspaceId
                 else rule?.let { ruleText(it, RuleForm.short) } ?: ""
@@ -583,6 +590,7 @@ object ScheduleDisplay {
     /** "Let Codex stable check open PRs?" */
     fun envelopeTitle(title: String, widens: List<String>, workspaceName: String? = null, accessLevel: String? = null): String {
         val part = headPart(widens) ?: "RUNS_PER_WEEK"
+        if (part == "DIAGNOSTIC_COMMANDS") return fill(ScheduleConditionCopy.diagnosticsTitle, mapOf("title" to title))
         val values = buildMap { put("title", title); workspaceName?.let { put("workspace", it) } }
         return fill(if (part == "ACCESS_LEVEL" && accessLevel == "LAND") C.EnvelopeCard.landTitle else C.EnvelopeCard.titles[part] ?: "", values)
     }
@@ -594,12 +602,14 @@ object ScheduleDisplay {
         if (part == "RUNS_PER_WEEK" && now?.runsPerWeek == 1) return C.keep.getValue("RUNS_PER_WEEK")
         if (part == "WORKSPACE" && workspaceName != null) return fill(C.keep.getValue("WORKSPACE"), mapOf("workspace" to workspaceName))
         if (part == "PROBE_COMMAND") return ScheduleConditionCopy.keep
+        if (part == "DIAGNOSTIC_COMMANDS") return ScheduleConditionCopy.diagnosticsKeep
         return C.keep.getValue("other")
     }
 
     /** The note under an envelope card. */
     fun envelopeNote(widens: List<String>): String =
         if ("PROBE_COMMAND" in widens) ScheduleConditionCopy.commandNote
+        else if ("DIAGNOSTIC_COMMANDS" in widens) ScheduleConditionCopy.diagnosticsNote
         else if ("ACCESS_LEVEL" in widens) "${C.EnvelopeCard.appliesFromNextRun} ${C.EnvelopeCard.checkedEachRun}" else C.EnvelopeCard.appliesFromNextRun
 
     /** A widen card in Waiting on you: "<reason> Now: Check only. Asked: Open a PR · edits in its own worktree…". */

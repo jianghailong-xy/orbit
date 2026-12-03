@@ -2,6 +2,7 @@ import { useCallback, useRef, useState, type KeyboardEvent } from 'react';
 import { CODEX_DEFAULT_ACCOUNT_SLOT, type PlanUsageSnapshot } from '@orbit/shared';
 import { codexResetAccountSlots } from '../lib/codexResetCredit';
 import { accountNameOf, accountPlanUsage } from '../lib/engineAccounts';
+import { formatResetTime } from '../lib/providerPools';
 import {
   bindingPlanUsageRow,
   CLAUDE_USAGE_PAGE,
@@ -20,9 +21,6 @@ import {
   type CodexResetCreditState,
 } from './CodexResetCredit';
 import { Popover } from './ui/Popover';
-
-const fmtReset = (d?: string): string =>
-  d ? new Date(d).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 
 /** What Tab moves between inside the popover. */
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -148,8 +146,9 @@ export function PlanUsageIndicator({
             <div className={`runner-util ${spent ? 'spent' : nearLimit ? 'full' : ''}`}>
               <span className="runner-util-fill" style={{ width: `${spent ? 100 : percent}%` }} />
             </div>
+            {/* The Engines page's clock (formatResetTime), so one reset reads alike in both. */}
             {window.resetsAt && (
-              <div className="cu-reset">Resets {fmtReset(window.resetsAt)}</div>
+              <div className="cu-reset">Resets {formatResetTime(window.resetsAt)}</div>
             )}
           </div>
         );

@@ -37,6 +37,7 @@ import { AdminEmailPage } from './pages/AdminEmailPage';
 import { AdminGithubPage } from './pages/AdminGithubPage';
 import { AdminIntegrationsPage } from './pages/AdminIntegrationsPage';
 import { AdminHelpFeedbackPage } from './pages/AdminHelpFeedbackPage';
+import { AdminModelTiersPage } from './pages/AdminModelTiersPage';
 import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPage';
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
 import { CliLoginPage } from './pages/CliLoginPage';
@@ -337,6 +338,7 @@ export function App() {
             <Route index element={<AdminUsersPage />} />
             <Route path="sign-in" element={<AdminSignInPage />} />
             <Route path="email" element={<AdminEmailPage />} />
+            <Route path="model-tiers" element={<AdminModelTiersPage />} />
             <Route path="integrations" element={<AdminIntegrationsPage />} />
             <Route path="help-feedback" element={<AdminHelpFeedbackPage />} />
             <Route path="integrations/github" element={<AdminGithubPage />} />

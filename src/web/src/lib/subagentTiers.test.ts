@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { modelTierText, priceText, providersCountText, qualityLines, tierText } from './subagentTiers';
+import type { SubagentSize } from '@orbit/shared';
+import { modelTierText, priceText, providersCountText, qualityLines, tierText, type ProviderModelTier } from './subagentTiers';
 
 const model = (outputPricePerMTok: number | null) => ({
   model: 'm', levels: [], source: null, editable: false, outputPricePerMTok,
@@ -17,11 +18,22 @@ describe('the Tier column and the SubAgents Providers button (docs/subagent-desi
     expect(tierText(['M'])).toBe('M');
   });
 
-  it('reads an older family member as Older · uses the newest, until the owner tiers it', () => {
-    const older = { ...model(null), supersededBy: 'claude-opus-5-5' };
-    expect(modelTierText(older)).toBe('Older · uses claude-opus-5-5');
-    expect(modelTierText({ ...older, levels: ['M'] })).toBe('M');
+  it('reads a later version as its row\'s tiers, the row it inherits them from and Unmeasured', () => {
+    const heir = { ...model(null), levels: ['S', 'M'] as SubagentSize[], inheritedFrom: 'GPT-5.6 Sol' };
+    expect(modelTierText(heir)).toBe('S · M · Inherits GPT-5.6 Sol · Unmeasured');
+    expect(modelTierText({ ...heir, levels: ['S', 'M', 'L', 'XL'] })).toBe('S–XL by effort · Inherits GPT-5.6 Sol · Unmeasured');
+    // A tiered model of its own, and one with no tier, read as before; nothing says "Older" any more.
+    expect(modelTierText({ ...model(null), levels: ['S', 'M'] })).toBe('S · M');
     expect(modelTierText(model(null))).toBe('Not set');
+  });
+
+  it('decodes a row with and without inheritedFrom', () => {
+    const [heir, own] = (JSON.parse(`[
+      {"model":"gpt-6.2-sol","levels":["S","M"],"source":"catalogue","editable":true,"outputPricePerMTok":null,"inheritedFrom":"GPT-5.6 Sol"},
+      {"model":"gpt-5.6-sol","levels":["S","M"],"source":"catalogue","editable":true,"outputPricePerMTok":null}
+    ]`) as ProviderModelTier[]).map((row) => ({ ...row, quality: model(null).quality }));
+    expect(modelTierText(heir)).toBe('S · M · Inherits GPT-5.6 Sol · Unmeasured');
+    expect(modelTierText(own)).toBe('S · M');
   });
 
   it('prices a key per million output tokens, a subscription as such, and an unknown as a dash', () => {

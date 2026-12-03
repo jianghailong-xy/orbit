@@ -145,7 +145,8 @@ deletes the Pod; the PVC, and with it every file the agent installed or wrote an
   running sandbox (`SWITCHED_OFF`), refuses wakes, and keeps purging stopped ones on their 30-day clock.
 - **Runtime readiness** is a live fact, and what it checks is behaviour, not only the objects being there.
   - Every minute, the manager checks that the profile's `RuntimeClass` and the sandbox StorageClass exist.
-  - Every 10 minutes, and after every apiserver start, it runs a **canary Pod** in the sandbox namespace, under the
+  - Every 10 minutes, and after every apiserver start once its HTTP server listens (the cluster asks that server's
+    admission webhook about the Pod, §4.3), it runs a **canary Pod** in the sandbox namespace, under the
     same runtime class and NetworkPolicy. The canary must be refused at every target in the profile's
     `sandboxProbeTargets` (§4.4) and at the cluster's DNS service, and must reach a public address and the profile's
     resolvers.
@@ -681,8 +682,10 @@ secret.
 
 ## 9. Owner surfaces
 
-- **The session panel** has a **Sandboxes** row per sandbox of the account (running first, then stopped). Each shows:
-  - its image and digest, its disk used of its size, its state, and the session it runs for, or "you";
+- **The session panel** has a **Sandboxes** row per sandbox that runs for the open session (running first, then
+  stopped), and no Sandboxes section when it has none. The owner decided this on 2026-12-03; until then the panel
+  listed every sandbox of the account. Each row shows:
+  - its image and digest, its disk used of its size, and its state;
   - the time left (running) or the purge date (stopped);
   - **Stop** (running);
   - **Delete**, with a confirmation that names what is deleted.

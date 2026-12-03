@@ -11,6 +11,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import type { Runner } from '@prisma/client';
@@ -145,9 +146,10 @@ export class OwnerSandboxController {
     return this.control.create(this.caller(user), dto);
   }
 
+  /** `?runsForSessionId=` narrows to the sandboxes that run for that session: the web session panel's read (§9). */
   @Get()
-  list(@CurrentUser() user: AuthUser): Promise<SandboxView[]> {
-    return this.control.list(this.caller(user));
+  list(@CurrentUser() user: AuthUser, @Query('runsForSessionId', PublicIdPipe) runsForSessionId?: string): Promise<SandboxView[]> {
+    return this.control.list(this.caller(user), runsForSessionId);
   }
 
   @Post(':id/wake')

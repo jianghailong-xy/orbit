@@ -25,6 +25,7 @@ import {
 } from '@ant-design/icons';
 import Markdown from '../components/Markdown';
 import { DriveChatHost, type DriveAgents } from '../components/drive/DriveChatHost';
+import { setTitleDragImage } from '../components/SessionListRow';
 import { DriveWriterName } from '../components/drive/DriveWriterName';
 import { DriveMoveDialog } from '../components/drive/DriveMoveDialog';
 import { DriveShareDialog } from '../components/drive/DriveShareDialog';
@@ -58,6 +59,7 @@ import {
   isText,
   isVideo,
   messageOf,
+  moveDriveEntry,
   PDF_PREVIEW_BYTES,
   PICTURE_PREVIEW_BYTES,
   pictureType,
@@ -79,6 +81,9 @@ import { useColumnWidth } from '../lib/wikiDirectoryWidth';
 import './DrivePage.css';
 
 // ── drag and drop ──────────────────────────────────────────────────────────────────────────────
+
+/** What a Drive row carries when dragged: the ids of the rows it moves (the picked ones when it is one of them). */
+export const DRIVE_ROWS_DRAG_TYPE = 'application/x-orbit-drive-rows';
 
 interface DroppedFile {
   file: File;
@@ -148,6 +153,7 @@ function TreeFolder({
   toggle,
   onOpen,
   onDropFiles,
+  onDropRows,
   markOf,
 }: {
   folder: { id: string; name: string; root?: boolean };
@@ -157,6 +163,8 @@ function TreeFolder({
   toggle: (id: string) => void;
   onOpen: (id: string | null) => void;
   onDropFiles: (event: DragEvent, folder: { id: string; name: string }) => void;
+  /** A row dragged onto this folder: put it here. */
+  onDropRows: (event: DragEvent, folder: { id: string; name: string }) => void;
   /** The mark a Drive chat left on a folder, until it is opened. */
   markOf: (entryId: string) => DriveMark | null;
 }) {
@@ -164,6 +172,7 @@ function TreeFolder({
   const isOpen = open.has(folder.id);
   const listing = useQuery({ ...driveFolderQuery(folder.root ? null : folder.id), enabled: isOpen });
   const [over, setOver] = useState(false);
+  const [dragging, setDragging] = useState(false);
   return (
     <>
       <div
@@ -171,23 +180,35 @@ function TreeFolder({
         aria-selected={current === folder.id}
         aria-expanded={isOpen}
         tabIndex={0}
-        className={`files-tree-row${current === folder.id ? ' active' : ''}${over ? ' drop-over' : ''}${mark ? ' marked' : ''}`}
+        className={`files-tree-row${current === folder.id ? ' active' : ''}${over ? ' drop-over' : ''}${mark ? ' marked' : ''}${dragging ? ' dragging' : ''}`}
         data-row-focus=""
         style={{ paddingLeft: 6 + depth * 14 }}
+        // The root is the drive itself and never moves; every other folder can be dragged onto another.
+        draggable={!folder.root || undefined}
+        onDragStart={folder.root ? undefined : (event) => {
+          event.dataTransfer.setData(DRIVE_ROWS_DRAG_TYPE, JSON.stringify({ ids: [folder.id] }));
+          event.dataTransfer.effectAllowed = 'move';
+          setTitleDragImage(event.dataTransfer, folder.name);
+          setDragging(true);
+        }}
+        onDragEnd={folder.root ? undefined : () => setDragging(false)}
         onClick={() => onOpen(folder.root ? null : folder.id)}
         onKeyDown={(event) => {
           if (event.key === 'Enter') onOpen(folder.root ? null : folder.id);
         }}
         onDragOver={(event) => {
-          if (!event.dataTransfer.types.includes('Files')) return;
+          const rows = event.dataTransfer.types.includes(DRIVE_ROWS_DRAG_TYPE);
+          if (!rows && !event.dataTransfer.types.includes('Files')) return;
           event.preventDefault();
           event.stopPropagation();
+          if (rows) event.dataTransfer.dropEffect = 'move';
           setOver(true);
         }}
         onDragLeave={() => setOver(false)}
         onDrop={(event) => {
           setOver(false);
-          onDropFiles(event, folder);
+          if (event.dataTransfer.types.includes(DRIVE_ROWS_DRAG_TYPE)) onDropRows(event, folder);
+          else onDropFiles(event, folder);
         }}
       >
         <button
@@ -218,6 +239,7 @@ function TreeFolder({
               toggle={toggle}
               onOpen={onOpen}
               onDropFiles={onDropFiles}
+              onDropRows={onDropRows}
               markOf={markOf}
             />
           ))}
@@ -817,6 +839,9 @@ function DriveBrowser() {
   const [viewing, setViewing] = useState<{ id: string; origin: ViewerOrigin } | null>(null);
   const [search, setSearch] = useState('');
   const [dropOver, setDropOver] = useState(false);
+  // The rows a drag carries (they dim in place), and the folder row under the pointer that would take the drop.
+  const [draggingIds, setDraggingIds] = useState<readonly string[]>([]);
+  const [rowTarget, setRowTarget] = useState<string | null>(null);
   // The rows picked with ⌘/Ctrl and Shift (board drive-chat 01 ③), and where a Shift range starts.
   const [picked, setPicked] = useState<readonly string[]>([]);
   const anchor = useRef<string | null>(null);
@@ -983,6 +1008,73 @@ function DriveBrowser() {
     const into = target ?? (folder ? { id: folder.id, name: folderName } : null);
     if (!into) return;
     void droppedFiles(event.dataTransfer).then((files) => files.length > 0 && upload(files, into));
+  };
+
+  // A row picked up: its drag image is the compact title card a session's is, and the rows it carries dim in place.
+  const startRowDrag = (event: DragEvent, entry: DriveEntry) => {
+    // Dragging one of the picked rows takes the whole pick; any other row goes alone.
+    const ids = pickedIds.includes(entry.id) ? pickedIds : [entry.id];
+    event.dataTransfer.setData(DRIVE_ROWS_DRAG_TYPE, JSON.stringify({ ids }));
+    event.dataTransfer.effectAllowed = 'move';
+    setTitleDragImage(event.dataTransfer, ids.length === 1 ? entry.name : `${ids.length} items`);
+    setDraggingIds(ids);
+  };
+  const endRowDrag = () => {
+    setDraggingIds([]);
+    setRowTarget(null);
+  };
+  // A row (or the picked rows) dragged onto a folder in the tree moves there; rows already there are left alone.
+  const dropRows = (event: DragEvent, into: { id: string; name: string }) => {
+    event.preventDefault();
+    event.stopPropagation();
+    let ids: string[] = [];
+    try {
+      ids = (JSON.parse(event.dataTransfer.getData(DRIVE_ROWS_DRAG_TYPE)) as { ids?: string[] }).ids ?? [];
+    } catch {
+      return;
+    }
+    const moving = ids
+      .map((id) => entries.find((entry) => entry.id === id))
+      .filter((entry): entry is DriveEntry => entry != null && entry.id !== into.id && entry.parentId !== into.id);
+    if (moving.length === 0) return;
+    setPicked([]);
+    void (async () => {
+      const moved: string[] = [];
+      for (const entry of moving) {
+        try {
+          await moveDriveEntry(entry.id, into.id);
+          moved.push(entry.name);
+        } catch (error) {
+          toast.error(`Couldn't move ${entry.name}`, messageOf(error));
+        }
+      }
+      if (moved.length === 0) return;
+      await client.invalidateQueries({ queryKey: ['drive'] });
+      if (moved.length === 1) toast.success(`Moved to ${into.name}`, moved[0]);
+      else toast.success(`Moved ${moved.length} items to ${into.name}`, moved.join(', '));
+    })();
+  };
+
+  // A folder row in the list takes a dragged row too, as a folder in the tree does.
+  const folderTargetProps = (entry: DriveEntry) => {
+    if (entry.kind !== 'FOLDER') return {};
+    return {
+      onDragOver: (event: DragEvent) => {
+        if (!event.dataTransfer.types.includes(DRIVE_ROWS_DRAG_TYPE)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = 'move';
+        if (rowTarget !== entry.id) setRowTarget(entry.id);
+      },
+      onDragLeave: (event: DragEvent) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        setRowTarget((target) => (target === entry.id ? null : target));
+      },
+      onDrop: (event: DragEvent) => {
+        endRowDrag();
+        dropRows(event, entry);
+      },
+    };
   };
 
   const newFolder = async (parentId: string | null) => {
@@ -1152,6 +1244,7 @@ function DriveBrowser() {
                   toggle={toggle}
                   onOpen={openFolder}
                   onDropFiles={(event, target) => dropInto(event, target)}
+                  onDropRows={(event, target) => dropRows(event, target)}
                   markOf={changes.markOf}
                 />
               )}
@@ -1251,8 +1344,12 @@ function DriveBrowser() {
                     <tr
                       key={entry.id}
                       data-entry={entry.name}
-                      className={`files-row${entry.id === selectedId || pickedIds.includes(entry.id) ? ' selected' : ''}${changes.markOf(entry.id) ? ' marked' : ''}`}
+                      className={`files-row${entry.id === selectedId || pickedIds.includes(entry.id) ? ' selected' : ''}${changes.markOf(entry.id) ? ' marked' : ''}${draggingIds.includes(entry.id) ? ' dragging' : ''}${rowTarget === entry.id ? ' drop-over' : ''}`}
                       aria-selected={entry.id === selectedId || pickedIds.includes(entry.id)}
+                      {...folderTargetProps(entry)}
+                      draggable
+                      onDragStart={(event) => startRowDrag(event, entry)}
+                      onDragEnd={endRowDrag}
                       onClick={(event) => pressRow(event, entry)}
                     >
                       <td className="files-col-name">

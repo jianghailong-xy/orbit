@@ -104,6 +104,7 @@ import { SessionMarkChips } from './SessionStateDisplay';
 import { refreshTaskScheduleViews, scheduledStart } from '../lib/taskSchedule';
 import { MD } from './Transcript';
 import { LandingLink } from './LandingLink';
+import { ModelOptionName } from './ModelOptionName';
 import { TaskAttributionNotice } from './TaskAttributionCard';
 import { TaskDependencyList } from './TaskDependencyList';
 import { TaskScheduleEditor, type WriteToast } from './TaskScheduleEditor';
@@ -2275,6 +2276,9 @@ export function TaskDetailPanel({
                         ? [...modelOptions, { value: q.data.model, label: q.data.model }]
                         : modelOptions
                     }
+                    renderOption={(picked) => (
+                      <ModelOptionName option={modelOptions.find((o) => o.value === picked.value) ?? picked} />
+                    )}
                     onValueChange={(val) => updateRunTarget.mutate({ model: val })}
                   />
                 </div>

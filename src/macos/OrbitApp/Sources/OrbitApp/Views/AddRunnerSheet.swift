@@ -39,6 +39,8 @@ struct AddRunnerSheet: View {
     @State private var deciding = false
     @State private var approved = false
     @State private var denied = false
+    /// The link's request no longer exists: past its ten minutes, used, or decided by another account.
+    @State private var gone = false
     /// Why the last lookup, approval or denial didn't go through (`APIClient.failureReason`).
     @State private var message: String?
 
@@ -53,17 +55,22 @@ struct AddRunnerSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                if enrollCode == nil {
-                    agentSection
-                    commandSection
-                    waitSection
+            Group {
+                if enrollCode != nil {
+                    linkPage
+                } else {
+                    Form {
+                        agentSection
+                        commandSection
+                        waitSection
+                        deviceSection
+                    }
+                    .formStyle(.grouped)
+                    .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface` behind the grouped form
                 }
-                deviceSection
             }
-            .formStyle(.grouped)
-            .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface` behind the grouped form
-            .navigationTitle(enrollCode == nil ? RunnerPageCopy.RUNNER_ADD : "Approve this machine")
+            // A link's page carries its own title, large, under the mark (the web /enroll page).
+            .navigationTitle(enrollCode == nil ? RunnerPageCopy.RUNNER_ADD : "")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -211,11 +218,9 @@ struct AddRunnerSheet: View {
                     .foregroundStyle(RunnerInk.red)
             }
         } header: {
-            if enrollCode == nil { RunnerSectionHeader(RunnerPageCopy.RUNNER_NO_BROWSER) }
+            RunnerSectionHeader(RunnerPageCopy.RUNNER_NO_BROWSER)
         } footer: {
-            if enrollCode == nil {
-                Text(runnerStyledText(RunnerPageCopy.RUNNER_DEVICE_CODE_FOOTER, code: ["orbit register"]))
-            }
+            Text(runnerStyledText(RunnerPageCopy.RUNNER_DEVICE_CODE_FOOTER, code: ["orbit register"]))
         }
     }
 
@@ -304,6 +309,7 @@ struct AddRunnerSheet: View {
         device = nil
         approved = false
         denied = false
+        gone = false
         message = nil
         looking = true
         Task {
@@ -316,7 +322,7 @@ struct AddRunnerSheet: View {
                 approved = info.status == "APPROVED"
                 denied = info.status == "DENIED"
             case .failure(let failure):
-                message = failure.reason
+                if failure.gone, enrollCode != nil { gone = true } else { message = failure.reason }
             }
         }
     }
@@ -328,7 +334,7 @@ struct AddRunnerSheet: View {
         deciding = true
         message = nil
         Task {
-            let failure: String?
+            let failure: RunnerPressFailure?
             if approve {
                 failure = await runners.approveDevice(userCode)
             } else {
@@ -337,7 +343,8 @@ struct AddRunnerSheet: View {
             deciding = false
             guard lookedUp == userCode else { return }
             if let failure {
-                message = failure
+                // Gone while the sheet sat open: the link's page says so in place of the request.
+                if failure.gone, enrollCode != nil { gone = true } else { message = failure.reason }
             } else if approve {
                 approved = true
             } else {
@@ -351,6 +358,305 @@ struct AddRunnerSheet: View {
         dismiss()
         model.settingsPresented = false
         model.startSession(onMachine: runner.id)
+    }
+
+    // MARK: the page a link opens
+
+    /// The request an `/enroll?code=…` link carried, drawn as the web /enroll page draws it
+    /// (EnrollPage.tsx): the machine and the account it joins with a line between them that says how
+    /// it went, a title, the lines under it, and what to press — centred, not in form rows.
+    private var linkPage: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                EnrollMark(state: linkMark)
+                    .padding(.top, 72)
+                    .padding(.bottom, 40)
+                linkContent
+            }
+            .frame(maxWidth: 440)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
+        }
+        .background(alignment: .top) {
+            // The login's faint wash of blue, from the top (the web page's background).
+            LinearGradient(colors: [Color.accentColor.opacity(0.07), Color.accentColor.opacity(0)],
+                           startPoint: .top, endPoint: .center)
+                .ignoresSafeArea()
+        }
+    }
+
+    private var linkMark: EnrollMark.Mark {
+        if gone { return .expired }
+        if approved { return .approved }
+        if denied { return .denied }
+        return .pending
+    }
+
+    @ViewBuilder private var linkContent: some View {
+        if gone {
+            linkTitle(RunnerPageCopy.RUNNER_ENROLL_EXPIRED)
+            linkLead(runnerStyledText(RunnerPageCopy.RUNNER_ENROLL_EXPIRED_DETAIL, code: ["orbit register"]))
+            RegisterCommandButton()
+                .padding(.top, 28)
+        } else if let device {
+            let name = device.name ?? ""
+            if approved {
+                linkTitle(RunnerPageCopy.RUNNER_DEVICE_APPROVED)
+                linkLead(runnerStyledText(RunnerPageCopy.runnerDeviceApprovedDetail(name: name), strong: [name]))
+                Text(MachineSetupCopy.REGISTER_NEXT)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.top, 24)
+                // The runner the approval minted, once the list the press reloaded has it.
+                if let runner = model.runners?.runners.first(where: { $0.id == device.runnerId || $0.name == name }) {
+                    Button { start(runner) } label: {
+                        Text(MachineSetupCopy.START_A_SESSION).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .padding(.top, 20)
+                }
+            } else if denied {
+                linkTitle(RunnerPageCopy.RUNNER_DEVICE_DENIED)
+                linkLead(runnerStyledText(RunnerPageCopy.RUNNER_DEVICE_DENIED_DETAIL, code: ["orbit register"]))
+            } else {
+                pendingRequest(device, name: name)
+            }
+        } else if looking {
+            ProgressView()
+        } else if let message {
+            Text(message)
+                .font(.orbitLabel)
+                .foregroundStyle(RunnerInk.red)
+                .multilineTextAlignment(.center)
+            if let lookedUp {
+                Button("Try again") { lookUp(lookedUp) }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .padding(.top, 16)
+            }
+        }
+    }
+
+    /// A request still to decide: the code to compare with the terminal's, the machine it names, a
+    /// runner already of that name, and Approve (or Re-register) over Deny.
+    @ViewBuilder private func pendingRequest(_ device: DeviceInfo, name: String) -> some View {
+        let conflict = device.nameConflict == true
+        linkTitle(conflict ? RunnerPageCopy.RUNNER_ENROLL_REREGISTER_TITLE : RunnerPageCopy.RUNNER_ENROLL_TITLE)
+        linkLead(runnerStyledText(RunnerPageCopy.RUNNER_ENROLL_LEAD, code: ["orbit register"]))
+        Text(device.userCode ?? lookedUp ?? "")
+            .font(.orbitCode)
+            .tracking(2)
+            .textSelection(.enabled)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
+            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.top, 24)
+            .accessibilityLabel("Verification code \(device.userCode ?? lookedUp ?? "")")
+        Text(RunnerPageCopy.RUNNER_ENROLL_CODE_HINT)
+            .font(.orbitLabel)
+            .foregroundStyle(.secondary)
+            .padding(.top, 8)
+        VStack(spacing: 0) {
+            linkFact("Machine", name, strong: true)
+            if let host = device.hostname, !host.isEmpty, host != name {
+                Divider()
+                linkFact(RunnerPageCopy.RUNNER_ABOUT_HOSTNAME, host)
+            }
+            if let labels = device.labels, !labels.isEmpty {
+                Divider()
+                linkFact("Labels", labels.joined(separator: ", "))
+            }
+        }
+        .padding(.horizontal, 14)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.top, 24)
+        if conflict {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(RunnerPageCopy.runnerDeviceNameTaken(name: name))
+                    .font(.orbitListSubtitle.weight(.semibold))
+                Text(runnerStyledText(RunnerPageFormat.deviceNameTakenDetail(device, now: Date()),
+                                      code: ["orbit register --name <new-name>"]))
+                    .font(.orbitLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(RunnerInk.amber)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(RunnerInk.amber.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.top, 16)
+        }
+        if let message {
+            Text(message)
+                .font(.orbitLabel)
+                .foregroundStyle(RunnerInk.red)
+                .multilineTextAlignment(.center)
+                .padding(.top, 16)
+        }
+        VStack(spacing: 10) {
+            Button(role: conflict ? .destructive : nil) { decide(approve: true) } label: {
+                Text(conflict ? RunnerPageCopy.RUNNER_REREGISTER : RunnerPageCopy.RUNNER_APPROVE)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            Button { decide(approve: false) } label: {
+                Text(RunnerPageCopy.RUNNER_DENY).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .disabled(deciding)
+        .padding(.top, 24)
+        Text(RunnerPageCopy.RUNNER_ENROLL_NOTE)
+            .font(.orbitLabel)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 20)
+    }
+
+    private func linkTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.title2.weight(.bold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func linkLead(_ text: AttributedString) -> some View {
+        Text(text)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 10)
+    }
+
+    private func linkFact(_ label: String, _ value: String, strong: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(label)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text(value)
+                .fontWeight(strong ? .semibold : .regular)
+                .multilineTextAlignment(.trailing)
+                .textSelection(.enabled)
+        }
+        .font(.orbitListSubtitle)
+        .padding(.vertical, 11)
+    }
+}
+
+/// The machine and the account it joins, and a dashed line between them whose badge says how it went:
+/// none while it waits, a check once approved, a cross once denied, a clock once the link is gone
+/// (the web /enroll page's `EnrollMark`, with the login's rings behind it).
+private struct EnrollMark: View {
+    enum Mark { case pending, approved, denied, expired }
+    let state: Mark
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Image(systemName: "desktopcomputer")
+                .font(.orbitTileGlyph)
+                .foregroundStyle(.secondary)
+                .frame(width: 60, height: 60)
+                .background(Color.machineTile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color.secondary.opacity(0.22)))
+                .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
+            link
+            OrbitAppIcon(size: 60)
+                .shadow(color: Color(red: 0.20, green: 0.44, blue: 1).opacity(0.3), radius: 10, y: 4)
+        }
+        .background {
+            ZStack {
+                ForEach([310.0, 236.0], id: \.self) { diameter in
+                    Circle()
+                        .strokeBorder(Color.accentColor.opacity(0.13), lineWidth: 1)
+                        .frame(width: diameter, height: diameter)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var link: some View {
+        ZStack {
+            Path { line in
+                line.move(to: CGPoint(x: 4, y: 14))
+                line.addLine(to: CGPoint(x: 60, y: 14))
+            }
+            .stroke(Color.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [5, 6]))
+            if let badge {
+                Image(systemName: badge.symbol)
+                    .font(.orbitBarGlyph.bold())
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(badge.colour, in: Circle())
+                    .padding(3)
+                    .background(Color.machineTile, in: Circle())
+            }
+        }
+        .frame(width: 64, height: 28)
+    }
+
+    private var badge: (symbol: String, colour: Color)? {
+        switch state {
+        case .pending: return nil
+        case .approved: return ("checkmark", RunnerInk.green)
+        case .denied: return ("xmark", RunnerInk.red)
+        case .expired: return ("clock", Color.orange)
+        }
+    }
+}
+
+/// `$ orbit register` on a faint chip, copied on a press: what a link past its ten minutes asks for.
+private struct RegisterCommandButton: View {
+    @State private var copied = false
+
+    var body: some View {
+        Button(action: copy) {
+            HStack(spacing: 12) {
+                Text("$").foregroundStyle(.secondary)
+                Text("orbit register")
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.system(.body, design: .monospaced))
+            .padding(.horizontal, 22)
+            .padding(.vertical, 14)
+            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(copied ? "Copied" : "Copy orbit register")
+    }
+
+    private func copy() {
+        PlatformPasteboard.copyString("orbit register")
+        PlatformHaptics.success()
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            copied = false
+        }
+    }
+}
+
+private extension Color {
+    /// The machine's tile and the badge's ring: white on light, a raised grey on dark.
+    static var machineTile: Color {
+        #if os(iOS)
+        Color(uiColor: .secondarySystemGroupedBackground)
+        #else
+        Color(nsColor: .controlBackgroundColor)
+        #endif
     }
 }
 

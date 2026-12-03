@@ -8,14 +8,19 @@ import {
   isEngine,
   isRetiredModel,
   keyDialect,
+  openCodeFreeModel,
   openCodeKeyOf,
+  openCodeManagedModel,
   runnerCatalogRow,
+  type OpenCodeFreeModelDataPolicy,
   type PlanUsageSnapshot,
   type RunnerModelCatalog,
   type RuntimeDefaultModels,
 } from '@orbit/shared';
 
-type ModelOption = { value: string; label: string };
+/** One row of a model picker. `freePolicy` is there only on an OpenCode free model Orbit offers: what
+ *  happens to what is sent to it, in words, which the picker says beside a Free tag. */
+export type ModelOption = { value: string; label: string; freePolicy?: string };
 
 /**
  * A control-plane–configured provider (from GET /api/providers): a key — its own slug/label and
@@ -190,6 +195,40 @@ export const KIMI_MODEL_OPTIONS = [
 // explicit empty option ahead of that catalog rather than guessing or borrowing Claude defaults.
 export const OPENCODE_MODEL_OPTIONS = [{ value: '', label: 'Managed by OpenCode' }];
 
+export const FREE_MODEL_POLICY_LABEL: Record<OpenCodeFreeModelDataPolicy, string> = {
+  NONE: 'Keeps nothing',
+  MAY_TRAIN: 'May train on your code',
+  RETAINED_TRAINING: 'Kept and used for training',
+  TRIAL_LOGGED: 'Trial terms, logged',
+  UNSTATED: 'Policy not stated',
+};
+
+/** `opencode models` lists OpenCode's own free models with the dead ones still among them, and the
+ *  runner reports its list as is. A free one — `opencode/…-free`, or big-pickle — that the shared list
+ *  (openCodeFreeModels.ts) does not hold is one no picker offers. */
+const unofferedFreeModel = (model: string): boolean =>
+  model.startsWith('opencode/') && (model.endsWith('-free') || model === 'opencode/big-pickle') && !openCodeFreeModel(model);
+
+const openCodeCatalogOptions = (modelCatalog?: RunnerModelCatalog | null): ModelOption[] =>
+  (catalogOptions(AgentProvider.OPENCODE, modelCatalog) ?? [])
+    .filter((option) => !unofferedFreeModel(option.value))
+    .map((option) => {
+      const free = openCodeFreeModel(option.value);
+      return free ? { ...option, freePolicy: FREE_MODEL_POLICY_LABEL[free.dataPolicy] } : option;
+    });
+
+/** "Managed by OpenCode", naming the model a session that names none runs: what dispatch resolves it to from the
+ *  same catalogue (openCodeManagedModel) — a free one with its Free tag and policy. Unnamed with no catalogue, or
+ *  when OpenCode picks for itself. */
+const openCodeManagedOption = (modelCatalog: RunnerModelCatalog | null | undefined, offered: ModelOption[]): ModelOption => {
+  const [managed] = OPENCODE_MODEL_OPTIONS;
+  const model = openCodeManagedModel(modelCatalog?.[AgentProvider.OPENCODE]?.map((row) => row.value.trim()));
+  const free = openCodeFreeModel(model);
+  if (free) return { ...managed, label: `${managed.label} · ${free.label}`, freePolicy: FREE_MODEL_POLICY_LABEL[free.dataPolicy] };
+  const own = offered.find((option) => option.value === model);
+  return own ? { ...managed, label: `${managed.label} · ${own.label}` } : managed;
+};
+
 // Antigravity's models ship inside the agy binary and come from the runner (`agy models`, one row
 // per model with its thinking levels). Until a runner reports them, the one choice that is true on
 // every agy is passing no `--model` and letting agy pick its own. Only a fallback, unlike OpenCode's
@@ -318,7 +357,8 @@ export const modelOptionsFor = (
   const row = configuredRow(provider, configured);
   if (row) return rowModelOptions(row, modelCatalog);
   if (engine === AgentProvider.OPENCODE) {
-    return [...OPENCODE_MODEL_OPTIONS, ...(catalogOptions(AgentProvider.OPENCODE, modelCatalog) ?? [])];
+    const offered = openCodeCatalogOptions(modelCatalog);
+    return [openCodeManagedOption(modelCatalog, offered), ...offered];
   }
   // The engine's own sign-in — and a provider since removed, whose own table went with it.
   return (
@@ -433,7 +473,8 @@ export const livePinnedModel = (
  * The model a new session drafted on `engine` and `provider` starts with: the workspace's `lastModel` —
  * the model of the session a person last opened there (apiserver workspaces/workspace-provider.ts) —
  * when the draft runs on that same engine and provider, else the runner's or the key's default. A
- * retired `lastModel` drops out to the default, as a retired pin does at dispatch. The account-wide
+ * retired `lastModel` drops out to the default, as a retired pin does at dispatch, and so does an
+ * OpenCode free model that is no longer offered. The account-wide
  * `preferences.defaultModels` memory is retired: nothing reads or writes it
  * (docs/workspace-default-model-design.md).
  */
@@ -444,15 +485,15 @@ export const newSessionModelFor = (
   modelCatalog?: RunnerModelCatalog | null,
   configured?: ConfiguredProvider[] | null,
   runtimeDefaultModels?: RuntimeDefaultModels,
-): string =>
-  livePinnedModel(
-    last && last.engine === engine && last.provider === provider ? (last.model ?? undefined) : undefined,
-    engine,
-    provider,
-    modelCatalog,
-    configured,
-    runtimeDefaultModels,
-  ) ?? defaultModelFor(engine, provider, modelCatalog, configured, runtimeDefaultModels);
+): string => {
+  const remembered = last && last.engine === engine && last.provider === provider ? (last.model ?? undefined) : undefined;
+  // A free model no picker offers is not one a new session starts on either.
+  const offered = engine === AgentProvider.OPENCODE && remembered && unofferedFreeModel(remembered) ? undefined : remembered;
+  return (
+    livePinnedModel(offered, engine, provider, modelCatalog, configured, runtimeDefaultModels) ??
+    defaultModelFor(engine, provider, modelCatalog, configured, runtimeDefaultModels)
+  );
+};
 
 /** Match the server's session dispatch precedence without treating OpenCode's empty sentinel as
  * missing: a session override wins, then its owning workspace, then the pair's default. A retired

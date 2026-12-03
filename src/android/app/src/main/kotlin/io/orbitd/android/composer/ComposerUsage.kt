@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import io.orbitd.android.management.CursorCopy
 import io.orbitd.android.management.Ink
 import io.orbitd.android.management.ManagementApi
+import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.UsageRow
 import io.orbitd.android.management.usageRows
 import kotlinx.serialization.json.*
@@ -115,7 +116,7 @@ internal fun ComposerUsage(model: ComposerModel, state: ComposerState, detail: J
                     // A spent window's bar is full and red: at 0% remaining it would otherwise be an empty track.
                     LinearProgressIndicator(progress = { row.gaugeFraction }, Modifier.testTag("composer-usage-bar-${row.key}"),
                         color = if (row.spent) Ink.red else ProgressIndicatorDefaults.linearColor)
-                    row.window.text("resetsAt")?.let { Text("Resets $it", style = MaterialTheme.typography.bodySmall) }
+                    row.window.text("resetsAt")?.let { RunnerPage.resetsWhen(it, System.currentTimeMillis()) }?.let { Text("Resets $it", style = MaterialTheme.typography.bodySmall) }
                 }
                 if (provider == ProviderEngines.CURSOR && usageRows(snapshot).isEmpty())
                     Text(CursorCopy.USAGE_UNAVAILABLE + " — " + CursorCopy.usageUnavailable(snapshot.text("planName")), style = MaterialTheme.typography.bodySmall)
@@ -130,7 +131,7 @@ internal fun ComposerUsage(model: ComposerModel, state: ComposerState, detail: J
                                 Text("${row.text("label") ?: label}: ${percent.toInt()}%")
                                 LinearProgressIndicator(progress = { (percent.toFloat() / 100).coerceIn(0f, 1f) },
                                     color = if (percent >= 100) Ink.red else ProgressIndicatorDefaults.linearColor)
-                                row.text("resetsAt")?.let { Text("Resets $it", style = MaterialTheme.typography.bodySmall) }
+                                row.text("resetsAt")?.let { RunnerPage.resetsWhen(it, System.currentTimeMillis()) }?.let { Text("Resets $it", style = MaterialTheme.typography.bodySmall) }
                             }
                         }
                     }
