@@ -66,8 +66,8 @@ export function ProviderTile({
         height: size,
         borderRadius: radius,
         background: `linear-gradient(135deg, ${brand.from}, ${brand.to})`,
-        // A near-black tile keeps an edge against a dark page (Antigravity's, and Cursor's cube).
-        border: glyphKey === 'antigravity' || glyphKey === 'cursor-api' ? '1px solid rgba(255,255,255,0.16)' : undefined,
+        // A near-black tile keeps an edge against a dark page (Cursor's cube).
+        border: glyphKey === 'cursor-api' ? '1px solid rgba(255,255,255,0.16)' : undefined,
       }}
     >
       {glyph ? (
@@ -86,7 +86,7 @@ export function ProviderTile({
   );
 }
 
-/** An engine's mark, as its row on a machine card draws it: its vendor's, Antigravity's own, OpenCode's
+/** An engine's mark, as its row on a machine card draws it: its vendor's (Google Gemini's for Antigravity), OpenCode's
  *  monogram — and DeepSeek's for DeepSeek Harness, DeepSeek's own agent. */
 export function EngineTile({ engine, size }: { engine: AgentProvider; size: number }) {
   const slug = engine === AgentProvider.DSH ? 'deepseek' : (ENGINE_PRESET[engine] ?? engine);
@@ -178,12 +178,10 @@ export function ProviderGallery() {
   const signedInOn = new Map<string, string>();
   for (const runner of (runners.data ?? []) as SignedInRunner[]) {
     for (const engine of runner.engines ?? []) {
-      // A Google sign-in on the Antigravity CLI spends the same Gemini quota a Gemini key buys; a runner
-      // running agy on its own GEMINI_API_KEY answers signed in too, but that is no sign-in.
-      const preset =
-        ENGINE_PRESET[engine.engine] ??
-        (engine.engine === AgentProvider.ANTIGRAVITY && engine.authSource === 'google' ? 'gemini' : undefined);
+      const preset = ENGINE_PRESET[engine.engine];
       if (!preset || signedInOn.has(preset)) continue;
+      // A runner running agy on its own GEMINI_API_KEY answers signed in too, but that is no sign-in.
+      if (engine.engine === AgentProvider.ANTIGRAVITY && engine.authSource !== 'google') continue;
       if (engine.installed && engine.auth === 'yes') {
         signedInOn.set(preset, machineNameOf(runner));
       }

@@ -38,7 +38,6 @@ import { Segmented } from '../components/ui/Segmented';
 import { Select } from '../components/ui/Select';
 import { Spinner } from '../components/ui/Spinner';
 import { Switch } from '../components/ui/Switch';
-import { runtimeSummary } from '../lib/sessionProviderChoices';
 import { useToast } from '../lib/toast';
 
 // A model row while it's being edited in the form. contextWindow is a free number field (null when
@@ -596,11 +595,9 @@ function ProviderForm({
         // The logo follows the vendor, not the row's identifier — a second Anthropic key sits on
         // "anthropic-2" and is still Anthropic.
         slug: editing.presetSlug ?? editing.slug,
-        count: editing.models?.length ?? 0,
-        counted: 'configured',
       }
     : preset
-      ? { ...preset, label: vendor!, runtime: preset.runtime ?? 'claude', count: presetModels.length, counted: 'included' }
+      ? { ...preset, label: vendor! }
       : null;
 
   return (
@@ -617,16 +614,13 @@ function ProviderForm({
           <ProviderTile slug={identity.slug} label={identity.label} />
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 600 }}>{identity.label}</div>
-            <div style={{ color: 'var(--text-3)', fontSize: 12 }}>
-              {runtimeSummary(identity.runtime)} ·{' '}
-              {/* Counting a shipped list would misstate what this offers — the runner's CLI
-                  decides, and that list changes without us. */}
-              {identity.runtime === 'cursor'
-                ? 'models from Cursor CLI on each machine'
-                : preset?.modelsFromRuntime
-                  ? 'models from the runtime CLI'
-                  : `${identity.count} model${identity.count === 1 ? '' : 's'} ${identity.counted}`}
-            </div>
+            {/* Every engine the key runs on, as its row under API keys says it: never one of them alone
+                (the owner's choice, docs/mocks/gemini-antigravity board 2, 2026-12-03). */}
+            {engines.length > 0 && (
+              <div style={{ color: 'var(--text-3)', fontSize: 12 }}>
+                Runs on {engines.map((engine) => ENGINE_CLI_NAMES[engine]).join(' · ')}
+              </div>
+            )}
           </div>
         </div>
       )}

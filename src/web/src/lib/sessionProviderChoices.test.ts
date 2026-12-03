@@ -13,7 +13,6 @@ import {
   engineVia,
   keyName,
   providerNameOn,
-  runtimeSummary,
   type ChoiceSources,
   type EngineChoice,
   type ProviderChoice,
@@ -327,7 +326,7 @@ describe('Antigravity’s sign-in and Gemini keys', () => {
       ],
     } as never;
     const row = loginOf(engineProviders(ANTIGRAVITY, sources({ modelCatalog: withAgy, antigravityKeyAvailable: true })));
-    expect(row).toMatchObject({ kind: 'login', labelDetail: 'env key', glyphKey: 'antigravity', modelLabel: 'Gemini 3.8 Flash' });
+    expect(row).toMatchObject({ kind: 'login', labelDetail: 'env key', glyphKey: 'gemini', modelLabel: 'Gemini 3.8 Flash' });
     expect(defaultModelLabel(ANTIGRAVITY, 'antigravity', catalog)).toBe('Gemini 3.8 Flash');
   });
 
@@ -618,12 +617,11 @@ describe('brandForProvider', () => {
     expect(brandForProvider('kimi', 'Kimi').glyphKey).toBe('moonshot');
   });
 
-  it('gives the Antigravity engine its own mark, and a Gemini key Google Gemini’s', () => {
-    const { brand, glyphKey } = brandForProvider('antigravity', 'Antigravity');
-    expect(glyphKey).toBe('antigravity');
-    expect(brand).toEqual({ mono: 'A', from: '#3186ff', to: '#00b95c' });
-    expect(PROVIDER_GLYPHS.antigravity).toBeTruthy();
+  it('gives the Antigravity engine Google Gemini’s mark, the same as a Gemini key’s', () => {
     const gemini = { brand: { mono: 'G', from: '#4285f4', to: '#9b72cb' }, glyphKey: 'gemini' };
+    expect(brandForProvider('antigravity', 'Antigravity')).toEqual(gemini);
+    // A tile drawn for the engine's own slug, as a machine's sign-in row draws it.
+    expect(brandForProvider('antigravity', 'Antigravity', 'antigravity')).toEqual(gemini);
     expect(PROVIDER_GLYPHS.gemini).toBeTruthy();
     expect(brandForProvider('gemini', 'Gemini', 'gemini')).toEqual(gemini);
     expect(brandForProvider('gemini-2', 'Work Gemini', 'gemini')).toEqual(gemini);
@@ -981,23 +979,13 @@ describe('a Codex pool somebody was added to, in their picker', () => {
   });
 });
 
-describe('runtimeSummary', () => {
-  it('names the protocol a key’s endpoint speaks, never an engine — a key runs on several', () => {
-    expect(runtimeSummary('antigravity')).toBe('Gemini API');
-    expect(runtimeSummary('kimi')).toBe('Moonshot API');
-    expect(runtimeSummary('codex')).toBe('OpenAI-compatible');
-    expect(runtimeSummary('claude')).toBe('Anthropic-compatible');
-    expect(runtimeSummary('dsh')).toBe('Anthropic-compatible');
-  });
-});
-
 describe('engineTitleFor', () => {
   it('names the CLI that executes — the session’s own engine — not the vendor whose models it writes', () => {
     expect(engineTitleFor(CLAUDE)).toMatchObject({ slug: 'claude', name: 'Claude Code', glyphKey: 'anthropic' });
     expect(engineTitleFor(CODEX)).toMatchObject({ name: 'Codex', glyphKey: 'openai' });
     expect(engineTitleFor(KIMI)).toMatchObject({ name: 'Kimi Code', glyphKey: 'moonshot' });
     expect(engineTitleFor(OPENCODE).name).toBe('OpenCode');
-    expect(engineTitleFor(ANTIGRAVITY)).toMatchObject({ name: 'Antigravity CLI', glyphKey: 'antigravity' });
+    expect(engineTitleFor(ANTIGRAVITY)).toMatchObject({ name: 'Antigravity CLI', glyphKey: 'gemini' });
     // DeepSeek Harness is DeepSeek's own agent, and wears DeepSeek's mark.
     expect(engineTitleFor(DSH)).toMatchObject({ name: 'DeepSeek Harness', glyphKey: 'deepseek-harness' });
   });
