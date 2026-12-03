@@ -659,6 +659,200 @@ groups:
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  # A Kubernetes cluster (docs/self-hosting.md, "Kubernetes"), scraped as jobs kube-state-metrics, kubelet and
+  # kubelet-resource. With no such target every one of these has no data, which is OK. Those about state read the last
+  # value of a few minutes, so one missed scrape does not send a rule back to Normal mid-wait: 5 minutes for a node or
+  # a quota, and less than the rule's own wait for a Pod or a mounted volume, which go away and would otherwise keep
+  # their last value long enough to fire after they are gone.
+  - orgId: 1
+    name: orbit-k8s-pod-restarting
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-pod-restarting
+        title: 'Pod restarting repeatedly'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A Pod keeps restarting: {{ .Labels.namespace }}/{{ .Labels.pod }}'
+          description: 'A container of a Pod in an orbit- namespace restarted more than 3 times in 15 minutes, or has been crash-looping for 5 minutes: waiting in CrashLoopBackOff, or ended in error after a restart and not running again. Read kubectl describe pod and kubectl logs --previous for it.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, pod) (((kube_pod_container_status_restarts_total{namespace=~"orbit-.*"} - kube_pod_container_status_restarts_total{namespace=~"orbit-.*"} offset 15m) > bool 3) or max_over_time(kube_pod_container_status_waiting_reason{namespace=~"orbit-.*", reason="CrashLoopBackOff"}[2m]) or (max_over_time(kube_pod_container_status_terminated_reason{namespace=~"orbit-.*", reason!="Completed"}[2m]) and on (namespace, pod, container) kube_pod_container_status_restarts_total{namespace=~"orbit-.*"} > 0))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-k8s-pod-pending
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-pod-pending
+        title: 'Pod stuck Pending'
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A Pod has been Pending for 10 minutes: {{ .Labels.namespace }}/{{ .Labels.pod }}'
+          description: 'A Pod has not started for 10 minutes: it cannot be scheduled, its image cannot be pulled or its volume cannot be attached. kubectl describe pod names which.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Pending"}[2m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-k8s-pod-failed
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-pod-failed
+        title: 'Pod failed'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A Pod is Failed: {{ .Labels.namespace }}/{{ .Labels.pod }}'
+          description: 'A Pod has been in the Failed phase for 5 minutes: its containers ended and at least one of them in error, or the node evicted it. It stays, and this stays firing, until the Pod is deleted.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Failed"}[2m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-k8s-pvc-85
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-pvc-85
+        title: 'Volume claim over 85%'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A volume is over 85% full with less than 10 GiB free: {{ .Labels.namespace }}/{{ .Labels.persistentvolumeclaim }}'
+          description: 'A mounted PersistentVolumeClaim has been more than 85% full, with less than 10 GiB left, for 5 minutes. The kubelet reports a volume only while a Pod mounts it, so a sleeping runner has no data here.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, persistentvolumeclaim) ((1 - last_over_time(kubelet_volume_stats_available_bytes[3m]) / last_over_time(kubelet_volume_stats_capacity_bytes[3m])) and last_over_time(kubelet_volume_stats_available_bytes[3m]) < 10 * 1024 * 1024 * 1024)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.85]}}]}
+  - orgId: 1
+    name: orbit-k8s-quota-90
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-quota-90
+        title: 'ResourceQuota over 90%'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A ResourceQuota is over 90% used: {{ .Labels.resource }} of {{ .Labels.namespace }}/{{ .Labels.resourcequota }}'
+          description: 'More than 90% of one resource of a ResourceQuota has been used for 15 minutes. What would pass it is refused.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{type="used"}[5m]) / ignoring (type) (last_over_time(kube_resourcequota{type="hard"}[5m]) > 0))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.9]}}]}
+  - orgId: 1
+    name: orbit-k8s-node-condition
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-node-condition
+        title: 'Kubernetes node not ready or under pressure'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Node {{ .Labels.node }}: {{ if eq .Labels.condition "Ready" }}not Ready{{ else }}{{ .Labels.condition }}{{ end }}'
+          description: 'A node has not been Ready, or has reported MemoryPressure or DiskPressure, for 5 minutes. Under pressure the kubelet evicts Pods; a node that is not Ready runs nothing new.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (node, condition) ((last_over_time(kube_node_status_condition{condition="Ready", status="true"}[5m]) == bool 0) or last_over_time(kube_node_status_condition{condition=~"MemoryPressure|DiskPressure", status="true"}[5m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-k8s-target-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-target-down
+        title: 'Kubernetes metrics unreachable'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Prometheus cannot scrape {{ .Labels.job }}: {{ .Labels.instance }}'
+          description: 'kube-state-metrics or the kubelet metrics proxy has not answered for 5 minutes, so the other Kubernetes alerts are blind. Check the network path and kubectl -n orbit-monitoring get pods. With no such target configured this rule has no data and stays quiet.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'up{job=~"kube-state-metrics|kubelet|kubelet-resource"}', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
   - orgId: 1
     name: orbit-watchdog
     folder: Orbit

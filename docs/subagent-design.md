@@ -470,9 +470,22 @@ P1 不路由，所以可以先把最难的部分（同 cwd 子进程、事件内
     写明每个提供者被去掉的原因，并列出这个 workspace 能跑的模型（按 Provider 和引擎）。**不会换成别的模型。**
   - **没点名**：先看目标 workspace 自己的默认引擎在目标 runner 上能不能用（同样过 §4.2 的 1–4 条，登录看
     `engines[].auth` 和 `engineState` 的 `signedOut`，含 `loginExpiresAt`）。能用就照旧跑默认引擎和模型
-    （`tierSource: not-routed`，`policyVersion: subagent-remote-v2`）；不能用就按 `routeSubagent` 在目标 runner 的报告上选，
+    （`tierSource: not-routed`，`policyVersion: subagent-remote-v3`）；不能用就按 `routeSubagent` 在目标 runner 的报告上选，
     跳过的默认引擎和原因写进 `reasons`（`Skipped <workspace>'s default <provider>: <reason>`）和 `candidates`。
     一个能用的都没有，回 `NO_SUBAGENT_PROVIDER`，列出每个 Provider 的原因；不会退回父会话的模型。
+  - **默认是 API key 时，订阅优先**（owner 决策 2026-12-03：「先订阅，再 API key」，点名 workspace 时也一样）：
+    默认 Provider 按量计费（`provider.billing !== 'subscription'`，和 `compareAccounts` 用的是同一个判断：自己配的 key、
+    OpenCode 自带配置、DeepSeek Harness 的默认 key）且能用时，不直接跑它，先按 `routeSubagent` 在目标 runner 上路由
+    （调用给的 `size` 这时生效），从路由排好的候选里按顺序取**订阅**的那些（`subscriptionCandidates`），第一个能起的就用，
+    `reasons` 第二条记 `<workspace>'s default <provider> is an API key: routed, subscriptions first`，其余和路由的决策一样。
+    - 没有订阅能跑（没登录、额度到 `ENGINE_QUOTA_LIMIT`、暂停、被屏蔽，或者是还不能跑远程 SubAgent 的账号池）：
+      **照旧跑默认的 key**，不拒绝；`reasons` 多一条
+      `<workspace>'s default <provider> is an API key, and no subscription on <workspace>'s runner can run this SubAgent`，
+      `candidates` 记每个订阅没用上的原因。这时不会改用路由排出的别的 key：默认 key 是在这个 workspace 上开会话的人选的。
+    - 上一次开跑失败的订阅账号（`suspect`）不算：路由自己也把健康的 key 排在它前面（`docs/routing-account-health-design.md` §7.2）。
+    - 关了 Route by tier（`modelRouting: false`）就不路由，默认 key 照旧跑。
+    - **不变**：默认本来就是订阅的 workspace 照旧跑默认；点名模型（含续跑时服务端补上的上一次模型）照旧按点名跑，
+      点的是 key 上的模型就在 key 上跑。
   - 定义文件里的 `model` 在父会话那台机器上读，跨 workspace 时不参与选择。
   - 领取（claim）按开跑时记下的候选建 `exec`；记的是默认引擎的，按默认引擎重建。
   - 目标 runner 上的跑没有 §4.3 的换候选回路：开跑前已经跳过没登录的引擎，跑起来再撞上登录失败或额度，失败交回父 Agent。

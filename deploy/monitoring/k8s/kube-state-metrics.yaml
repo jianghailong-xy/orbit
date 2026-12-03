@@ -1,0 +1,117 @@
+# kube-state-metrics for the Kubernetes cluster a deployment runs its managed runners and sandboxes on
+# (docs/self-hosting.md, "Kubernetes"): what the API server knows about Pods, nodes, volume claims and quotas, as
+# metrics. It has a namespace of its own, which kubelet-metrics.yaml shares.
+#
+#   kubectl apply -f deploy/monitoring/k8s/
+#
+# It reads four kinds of object and can change nothing: its ClusterRole is list and watch on those four. Secrets and
+# ConfigMaps, which kube-state-metrics lists by default, are not among them, so --resources and the role go together.
+#
+# Prometheus reaches it on NodePort 30808, in plain HTTP with no password: the node has to answer that port on a
+# private address only. On 10.66.0.3 k3s runs kube-proxy with nodeport-addresses=10.66.0.3/32, the node's WireGuard
+# address (deploy/registry/registry.yaml).
+#
+# The image is upstream's v2.20.0 index by digest. To pull it from a registry of your own instead, copy it there with
+# the same digest, the way deploy/two-stage/base-images.env copies the Compose images, and put the registry's address in
+# place of registry.k8s.io:
+#   skopeo copy --all --preserve-digests docker://registry.k8s.io/kube-state-metrics/kube-state-metrics@<digest> \
+#     docker://<registry>/kube-state-metrics/kube-state-metrics:v2.20.0
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: orbit-monitoring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kube-state-metrics
+  namespace: orbit-monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: orbit-kube-state-metrics
+rules:
+  - apiGroups: [""]
+    resources: [nodes, persistentvolumeclaims, pods, resourcequotas]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: orbit-kube-state-metrics
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: orbit-kube-state-metrics
+subjects:
+  - kind: ServiceAccount
+    name: kube-state-metrics
+    namespace: orbit-monitoring
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kube-state-metrics
+  namespace: orbit-monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kube-state-metrics
+  template:
+    metadata:
+      labels:
+        app: kube-state-metrics
+    spec:
+      serviceAccountName: kube-state-metrics
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kube-state-metrics
+          image: registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b # v2.20.0
+          args:
+            - --port=8080
+            - --telemetry-port=8081
+            - --resources=nodes,persistentvolumeclaims,pods,resourcequotas
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8081
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kube-state-metrics
+  namespace: orbit-monitoring
+spec:
+  type: NodePort
+  selector:
+    app: kube-state-metrics
+  ports:
+    - port: 8080
+      targetPort: 8080
+      nodePort: 30808
