@@ -2,6 +2,11 @@
 # everything else goes to the contact point ORBIT_ALERT_CONTACT names (orbit-ntfy unless .env says otherwise) and, once
 # ORBIT_NOTIFY_TOKEN is set, to the Orbit app as well. ntfy keeps every alert either way: apiserver down above all,
 # which the Orbit app cannot carry, because the apiserver is what sends its push.
+#
+# Alerts with an `address` label are about a target that does not answer (rules.yml). Both contact points group them by
+# that address instead of by alert name, so a machine that dies sends one notification listing everything it took with
+# it. The first one waits 3m30s: the machine rules wait 3 minutes and the ceph, standby and Kubernetes target rules 5,
+# and those have to arrive before it leaves.
 apiVersion: 1
 policies:
   - orgId: 1
@@ -28,4 +33,16 @@ policies:
         object_matchers:
           - [alertname, "=~", "$ORBIT_APP_ALERTS"]
         continue: true
+        routes:
+          - receiver: orbit-app
+            object_matchers:
+              - [address, "=~", ".+"]
+            group_by: [address]
+            group_wait: 3m30s
       - receiver: $ORBIT_ALERT_CONTACT
+        routes:
+          - receiver: $ORBIT_ALERT_CONTACT
+            object_matchers:
+              - [address, "=~", ".+"]
+            group_by: [address]
+            group_wait: 3m30s
