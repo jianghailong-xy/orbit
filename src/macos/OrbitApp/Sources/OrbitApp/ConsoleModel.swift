@@ -703,6 +703,10 @@ final class ConsoleModel {
     /// credentials expired). Loaded with the footer context.
     private(set) var runnerID: String?
     private(set) var runnerName: String?
+    /// The runner's sessions at work and its limit: what Run now's line counts beside a full run or
+    /// batch (`QueuedCapacity.runNowNote`).
+    private(set) var runnerActiveSessions: Int?
+    private(set) var runnerMaxConcurrent: Int?
     /// Where that machine's Claude connection last came out (`Runner.region`, with the effective
     /// verdict): the place the region card names, and what gates Anthropic credentials in the Provider
     /// menu. Nil for a runner that does not check, which is never gated.
@@ -2613,6 +2617,8 @@ final class ConsoleModel {
 
     private func adoptRunnerSnapshot(_ runner: Runner) {
         runnerName = RunnerPageFormat.displayName(runner)
+        runnerActiveSessions = runner.activeSessions
+        runnerMaxConcurrent = runner.maxConcurrent
         runnerRegion = runner.region
         runnerOnline = runner.online
         runnerHeartbeatLeaseOwner = runner.heartbeatLeaseOwner
@@ -2630,6 +2636,8 @@ final class ConsoleModel {
     }
 
     private func clearRunnerSnapshot() {
+        runnerActiveSessions = nil
+        runnerMaxConcurrent = nil
         runnerRegion = nil
         runnerOnline = nil
         runnerHeartbeatLeaseOwner = nil

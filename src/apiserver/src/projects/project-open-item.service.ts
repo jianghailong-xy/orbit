@@ -601,23 +601,27 @@ export interface ProjectOpenItems {
 /** The hold of one task, as the project row needs it (TasksService.accountHolds). */
 import type { ModelRoutingHold } from '../tasks/model-routing';
 export interface AccountHoldRead {
+  kind: ModelRoutingHold['kind'];
   reason: string;
   /** Null: a hold with no end known (a tier hold, model-routing.ts tierHold). */
   until: string | null;
 }
 
 /**
- * The project's account holds as its one Needs you row: "N tasks wait for an account" over the sentence of the hold that
- * lifts first. Null when no task is held.
+ * The project's holds as its one Needs you row, over the sentence of the hold that lifts first: "N tasks wait for an
+ * account", "N tasks wait for a model tier" when every one is a tier wait, or both named. Null when no task is held.
  */
 export function projectAccountWait(holds: ReadonlyMap<string, AccountHoldRead>): ProjectAccountWait<Date> | null {
   if (holds.size === 0) return null;
   // A hold with no end known sorts last: the row quotes the one that lifts first.
   const first = [...holds.values()].sort((a, b) => (a.until ?? '9').localeCompare(b.until ?? '9'))[0];
   const n = holds.size;
+  const tiers = [...holds.values()].filter((hold) => hold.kind === 'MODEL_TIER_UNAVAILABLE').length;
+  const what = tiers === n ? 'a model tier' : tiers === 0 ? 'an account' : 'an account or a model tier';
   return {
+    kind: tiers === n ? 'MODEL_TIER_UNAVAILABLE' : 'ACCOUNT_NEEDS_ACTION',
     taskIds: [...holds.keys()],
-    title: n === 1 ? '1 task waits for an account' : `${n} tasks wait for an account`,
+    title: n === 1 ? `1 task waits for ${what}` : `${n} tasks wait for ${what}`,
     detailLine: first.reason,
     until: first.until ? new Date(first.until) : null,
   };
