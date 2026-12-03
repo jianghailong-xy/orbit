@@ -68,7 +68,9 @@ the runner manager's.
   room for this sandbox right now; nothing was stopped to make room", with no figure. A create ends `FAILED` with no
   volume left; a wake leaves the sandbox `STOPPED` (stop reason `NO_CAPACITY`) with its volume kept. Neither is a
   stall or `LOST`. What Orbit still holds itself is per account and per sandbox, which one namespace's quota cannot
-  say: 2 running and 5 kept per account, and each sandbox's size defaults and ceilings (the profile's `sandbox.sizes`).
+  say: 2 running and 1000 kept per account, and each sandbox's size defaults and ceilings (the profile's
+  `sandbox.sizes`). A create at 1000 kept is not refused: it recycles the account's oldest stopped sandbox. The quota's
+  `requests.storage` and `persistentvolumeclaims` are therefore what bounds the stopped sandboxes of all accounts.
 - **StorageClass.** The `${…}` tokens are the runner class's (`deploy/managed-runner/storage`): same Ceph-CSI build,
   pool, secrets, XFS, `rbd-nbd` and mount options. It has no `reflink` parameter (the patched Ceph-CSI then keeps
   upstream's `reflink=0`), and `reclaimPolicy: Delete`, so a purge that deletes the claim deletes the RBD image.

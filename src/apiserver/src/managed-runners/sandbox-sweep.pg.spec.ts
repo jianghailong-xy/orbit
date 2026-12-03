@@ -12,7 +12,7 @@
  *       the canary fails, with the canary's own words; accepted once it passes; the canary runs again 10 minutes on;
  *   (2) every stop reason of §6, each recorded on its row with the volume kept (PVC bound, Ceph bytes held, purge date
  *       30 days on), and a stopped sandbox woken again: AGENT, OWNER, ADMIN, SESSION_ENDED, TTL, IDLE,
- *       ACCOUNT_DISABLED, SWITCHED_OFF, LOST, OUT_OF_MEMORY and NETWORK_UNCONFINED;
+ *       ACCOUNT_DISABLED, TURNED_OFF_IN_SETTINGS, SWITCHED_OFF, LOST, OUT_OF_MEMORY and NETWORK_UNCONFINED;
  *   (3) a re-probe breach: the sandbox stops NETWORK_UNCONFINED with its volume kept, the operator's log says so,
  *       and creates and wakes are refused SANDBOX_NETWORK_UNPROVEN, on this apiserver and on another of the same
  *       deployment whose canary passed before, until each one's canary passes again;
@@ -218,6 +218,13 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.deepEqual((await w.sweepNow()).stopped, [{ id: s.id, reason: 'ACCOUNT_DISABLED' }]);
     await check('ACCOUNT_DISABLED');
 
+    // The account's own switch off (§3, S19): the sweep stops what the owner's write did not
+    // (sandbox-account-switch.pg.spec.ts has the write itself).
+    s = await fresh('TURNED_OFF_IN_SETTINGS');
+    await db.user.update({ where: { id: s.accountId }, data: { preferences: { sandboxesEnabled: false } } });
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: s.id, reason: 'TURNED_OFF_IN_SETTINGS' }]);
+    await check('TURNED_OFF_IN_SETTINGS');
+
     // The switch turned off: another apiserver of the deployment, built with it off, sweeps.
     s = await fresh('SWITCHED_OFF');
     assert.deepEqual((await off.sweepNow()).stopped, [{ id: s.id, reason: 'SWITCHED_OFF' }]);
@@ -242,6 +249,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
 
     assert.deepEqual([...reasons].sort(), [
       'ACCOUNT_DISABLED', 'ADMIN', 'AGENT', 'IDLE', 'LOST', 'NETWORK_UNCONFINED', 'OUT_OF_MEMORY', 'OWNER', 'SESSION_ENDED', 'SWITCHED_OFF', 'TTL',
+      'TURNED_OFF_IN_SETTINGS',
     ], "every stop reason of §6's table");
     const stopReasons = (await sql.query<{ r: string }>(`SELECT unnest(enum_range(NULL::managed_sandbox_stop_reason))::text AS r`)).rows.map((r) => r.r).sort();
     // NO_CAPACITY is not a sweep's stop: the namespace's quota refusing a wake leaves the sandbox STOPPED with it

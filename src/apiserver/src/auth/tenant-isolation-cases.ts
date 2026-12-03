@@ -1041,9 +1041,11 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /sandboxes/:id/wake':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/managed-sandbox-capacity.ts:282 (wakeSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
   'POST /sandboxes/:id/extend':
-    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:244 (extend)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:284 (extend)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
   'POST /sandboxes/:id/stop':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:226 (stop)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+  'GET /sandboxes/:id/history':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' and no line of its history (managed-runners/sandbox-control.ts:342 (history)); sandbox-usage.pg.spec.ts reads another account's sandbox both ways round, and sandbox-settings-wire.pg.spec.ts sends another account's sandbox at a web login over HTTP",
   'DELETE /sandboxes/:id':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:579 (purge)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
   // ── Drive's /documents alias, where its case spends a spare (DRIVE_SPARE_SPENDING_ALIASES) ─────────────────────
@@ -1750,6 +1752,8 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "rows of the server's one model tier table, which no account owns: admins only (AdminRoleGuard), and the list must name each row exactly once (providers/admin-model-tiers.service.ts:74); admin-model-tiers.pg.spec.ts sends it as a member and as a token",
   'GET /schedules query workspaceId':
     "a filter on the caller's own schedules (ownerId, then workspaceId), so another account's workspace id answers the empty list an id that names nothing does (schedules/schedule-reads.service.ts:71)",
+  'GET /sandboxes query runsForSessionId':
+    "a filter on the caller's own sandboxes (accountId, then runsForSessionId), so another account's session id answers the empty list an id that names nothing does (managed-runners/sandbox-control.ts:275 (list)); sandbox-control.pg.spec.ts sends another account's session at the owner's web login",
   'POST /schedules/drafts body workspaceId':
     "handed to SessionsService.create, which reads the workspace by (id, the caller) and refuses one that is not the caller's before anything is written (sessions/sessions.service.ts:1244), as POST /sessions body workspaceId",
   'POST /workspaces/:id/main-checkout/actions body targetSessionId':

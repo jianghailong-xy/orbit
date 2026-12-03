@@ -5571,18 +5571,28 @@ export type SandboxStopReason =
   | 'AGENT' | 'OWNER' | 'ADMIN' | 'SESSION_ENDED' | 'TTL' | 'IDLE' | 'ACCOUNT_DISABLED' | 'SWITCHED_OFF' | 'LOST'
   | 'OUT_OF_MEMORY' | 'NETWORK_UNCONFINED'
   /** A wake the cluster had no room for (SANDBOX_NO_CAPACITY): stopped again, its storage kept. */
-  | 'NO_CAPACITY';
+  | 'NO_CAPACITY'
+  /** The account's owner turned sandboxes off in Settings (the preference `sandboxesEnabled`). */
+  | 'TURNED_OFF_IN_SETTINGS';
+
+/** Why a sandbox's storage was deleted (§6). */
+export type SandboxPurgeReason =
+  | 'EXPIRED' | 'AGENT' | 'OWNER' | 'ACCOUNT_DELETED'
+  /** A create at the account's limit of kept sandboxes made room: this was its oldest stopped one (§5). */
+  | 'RECYCLED';
 
 /**
  * One sandbox of the account as `GET /sandboxes` (the owner's door) and `GET /runner/sandboxes` answer it
  * (apiserver managed-runners/sandbox-control.ts `SandboxView`, ids public). `diskUsedBytes` is a decimal string
  * (a BigInt on the server) and null until the supervisor has measured the disk; `runsForSessionId` is null for a
  * sandbox the owner made or woke from their own terminal (S17); `stopsAt` is set while it runs, `purgeAt` once it
- * has stopped.
+ * has stopped. `purpose` is what its creator said it is for, in one short sentence (at most 200 characters): null on a
+ * sandbox made before create asked for one, and absent from an apiserver that predates it.
  */
 export interface SandboxView {
   id: string;
   state: SandboxState;
+  purpose?: string | null;
   imageRef: string;
   imageDigest: string | null;
   cpuMillis: number;
@@ -5598,6 +5608,54 @@ export interface SandboxView {
   failure: string | null;
   seedFailure: string | null;
   createdAt: string;
+}
+
+/**
+ * One sandbox of the account as Settings → Sandboxes lists it (`GET /sandboxes/account`, docs/sandbox-design.md §9):
+ * every sandbox the account has had, a deleted one included, with the title of the session it runs for (null when it
+ * runs for none, or that session is gone) and, once its storage is deleted, when and why.
+ */
+export interface AccountSandboxView extends SandboxView {
+  runsForSessionTitle: string | null;
+  purgeReason: SandboxPurgeReason | null;
+  purgedAt: string | null;
+}
+
+/** What a line of a sandbox's history says happened (§9). */
+export type SandboxEventKind = 'CREATED' | 'STOPPED' | 'WOKEN' | 'FAILED' | 'PURGED';
+
+/**
+ * One line of a sandbox's history (`GET /sandboxes/:id/history`, oldest first): it was created, stopped (`stopReason`),
+ * woken, failed (`detail`, the failure's words) or had its storage deleted (`purgeReason`). `sessionId` is the session
+ * that created or woke it, null for the owner's own terminal; `sessionTitle` is null when there is none or it is gone.
+ */
+export interface SandboxEventView {
+  id: string;
+  kind: SandboxEventKind;
+  at: string;
+  stopReason: SandboxStopReason | null;
+  purgeReason: SandboxPurgeReason | null;
+  sessionId: string | null;
+  sessionTitle: string | null;
+  detail: string | null;
+}
+
+/** One sandbox's core-hours in a month, or over all its runs. */
+export interface SandboxCoreHours {
+  sandboxId: string;
+  coreHours: number;
+}
+
+/**
+ * The account's sandbox usage (`GET /sandboxes/usage`, §9): core-hours are CPU cores requested × hours running,
+ * summed from each run's recorded interval, a run still going counted up to `asOf`. `months` are calendar months in
+ * UTC (`YYYY-MM`), the current one first and always present, then each earlier month with any usage; each has the
+ * account's total and each sandbox's share. `sandboxes` is each sandbox's total over all its runs.
+ */
+export interface SandboxUsageView {
+  asOf: string;
+  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[] }>;
+  sandboxes: SandboxCoreHours[];
 }
 
 /**

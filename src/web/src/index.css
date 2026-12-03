@@ -33686,12 +33686,20 @@ td > .routing-report-tier + .model-routing-flag {
 .drive-act-ask span { color: var(--text-1); }
 
 /* The Sandboxes row (SessionSandboxesStrip.tsx) is drawn in the Background processes tray's shell and rows; the
-   image keeps its tail ellipsis, the state sits beside the actions, the facts line under it is the row's grey. */
+   headline (the purpose, a sentence and so in the text face; or the image, on a row with none) keeps its tail
+   ellipsis, the state sits beside the actions, the facts line under it is the row's grey, with the image in the
+   code face. */
 .sandbox-row .sandbox-image {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.sandbox-row .sandbox-purpose {
+  font-family: inherit;
+}
+.sandbox-row .sandbox-facts .sandbox-image {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .sandbox-row .sandbox-state {
   flex: none;

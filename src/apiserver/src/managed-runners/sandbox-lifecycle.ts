@@ -14,7 +14,7 @@ import type {
 import { KubeApiError, sandboxPodState, type KubeExec, type KubeObjectMeta, type PersistentVolumeClaim, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { sandboxSizes } from './sandbox-sizes';
-import { createSandbox, inSandboxAccount, releaseSandboxCompute, releaseSandboxDisk, SANDBOX_NO_CAPACITY, wakeSandbox } from './managed-sandbox-capacity';
+import { createSandbox, inSandboxAccount, releaseSandboxCompute, releaseSandboxDisk, SANDBOX_KEPT_CAP, SANDBOX_NO_CAPACITY, wakeSandbox } from './managed-sandbox-capacity';
 import {
   buildSandboxRunPod,
   buildSandboxUnpackPod,
@@ -28,6 +28,7 @@ import {
   sandboxRunPodName,
   sandboxUnpackPodName,
 } from './managed-sandbox-pods';
+import { closeSandboxRun, openSandboxRun, recordSandboxEvent } from './sandbox-history';
 import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
 import {
   parseImageReference,
@@ -44,7 +45,8 @@ import type { SandboxRefusal } from './sandbox-readiness';
  *
  *   create: RESOLVING → PROVISIONING → UNPACKING → STARTING → SEEDING? → RUNNING ⇄ STOPPING → STOPPED
  *   wake:                                                 STOPPED → WAKING → RUNNING
- *   STOPPED ─(30 days, or delete)─▶ PURGED;  any state before RUNNING may go to FAILED
+ *   STOPPED ─(30 days, a delete, or recycled by a create at the kept limit)─▶ PURGED;  any state before RUNNING may
+ *   go to FAILED
  *
  *   RESOLVING     the image resolved to a digest; its Env, WorkingDir and compressed size read from the registry, the
  *                 4 GiB ceiling enforced (sandbox-registry.ts); the default image is read from the profile instead,
@@ -77,7 +79,10 @@ import type { SandboxRefusal } from './sandbox-readiness';
  *     never called inside a transaction (managed-sandbox-capacity.ts), so a row still holding its disk in PURGED, or
  *     FAILED before it ran, is one whose volume the next step deletes;
  *   - every write is a compare-and-set on the state it was read in, under the account's lock, so two apiservers, or a
- *     step and a stop, never both move a sandbox; every Kubernetes step is idempotent and is simply taken again.
+ *     step and a stop, never both move a sandbox; every Kubernetes step is idempotent and is simply taken again;
+ *   - a create, each stop, each wake, a failure and a purge write a line of the sandbox's history, and a run is opened
+ *     when it is RUNNING or SEEDING and ended when its stop is recorded, in the transaction that moves it
+ *     (sandbox-history.ts): the history and the core-hours are of what was committed.
  *
  * The manager never reads the volume (§4.2): what it knows of the image comes from the registry and is on the row.
  */
@@ -117,6 +122,8 @@ export interface SandboxCreateRequest {
   /** Null: the owner's own terminal (S17). */
   runsForSessionId: string | null;
   createdByRunnerId: string | null;
+  /** What it is for, checked by the route (sandbox-control.ts): one trimmed line of at most 200 characters. */
+  purpose?: string;
   /** Absent: the profile's default image, `orbit-sandbox` (§4.5, §7.1). */
   imageRef?: string;
   cpuMillis?: number;
@@ -181,6 +188,8 @@ export class SandboxLifecycle {
   /** Off: the switch is off (§3), and no create or wake is accepted; stops and purges go on. */
   readonly enabled: boolean;
   private readonly readiness?: { refusal(): Promise<SandboxRefusal | null> };
+  /** The most sandboxes one account keeps (§5); a create at it recycles the oldest stopped one. */
+  private readonly keptLimit: number;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -195,6 +204,8 @@ export class SandboxLifecycle {
       enabled?: boolean;
       /** Runtime readiness (sandbox-readiness.ts): a create or a wake is refused while it gives a refusal. */
       readiness?: { refusal(): Promise<SandboxRefusal | null> };
+      /** The kept limit, for a spec that reaches it with a few sandboxes. Default 1000 (SANDBOX_KEPT_CAP). */
+      keptLimit?: number;
     } = {},
   ) {
     if (!profile.sandbox) throw new Error('the managed runner profile has no sandbox section');
@@ -205,13 +216,15 @@ export class SandboxLifecycle {
     this.log = options.log ?? new Logger('Sandboxes');
     this.enabled = options.enabled ?? true;
     this.readiness = options.readiness;
+    this.keptLimit = options.keptLimit ?? SANDBOX_KEPT_CAP;
   }
 
   // ---- the calls -------------------------------------------------------------------------------------------------
 
   /**
    * sandbox_create: the row, RESOLVING and holding its reservation, before anything else exists (§5, §6). Returns at
-   * once; the worker takes it from there.
+   * once; the worker takes it from there. At the kept limit the account's oldest stopped sandbox was recycled in the
+   * same transaction (§5), and its volume is deleted here, as a delete's is.
    */
   async create(request: SandboxCreateRequest): Promise<ManagedSandbox> {
     await this.mayStart();
@@ -224,13 +237,14 @@ export class SandboxLifecycle {
     }
     const ttlMinutes = checkedTtl(request.ttlMinutes);
     const id = randomUUID();
-    const row = await createSandbox(this.prisma, {
+    const { created: row, recycled } = await createSandbox(this.prisma, {
       id,
       accountId: request.accountId,
       createdBySessionId: request.createdBySessionId,
       runsForSessionId: request.runsForSessionId,
       createdByRunnerId: request.createdByRunnerId,
       deploymentId: this.deploymentId,
+      purpose: request.purpose,
       imageRef,
       pvcName: sandboxPvcName(id),
       stateDeadlineAt: deadlineOf(this.deadlines, 'RESOLVING', this.now()),
@@ -239,7 +253,9 @@ export class SandboxLifecycle {
       cpuMillis: request.cpuMillis,
       memoryMiB: request.memoryMiB,
       diskGiB: request.diskGiB,
-    }, sandboxSizes(this.sandbox));
+      at: this.now(),
+    }, sandboxSizes(this.sandbox), this.keptLimit);
+    if (recycled) await this.dropRecycled(recycled);
     this.onChange(row.id);
     return row;
   }
@@ -255,6 +271,7 @@ export class SandboxLifecycle {
       cpuMillis: request.cpuMillis,
       memoryMiB: request.memoryMiB,
       ttlMinutes: checkedTtl(request.ttlMinutes),
+      at: this.now(),
     }, sandboxSizes(this.sandbox));
     this.onChange(row.id);
     return row;
@@ -270,7 +287,7 @@ export class SandboxLifecycle {
       const found = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
       if (!found) throw new NotFoundException('sandbox not found');
       if (WITH_RUN_POD.includes(found.state)) {
-        await this.move(tx, found, { state: 'STOPPING', stopReason: reason, stateDeadlineAt: deadlineOf(this.deadlines, 'STOPPING', now) });
+        await this.stopIn(tx, found, reason, now);
       } else if (BEFORE_RUN.includes(found.state)) {
         await this.failIn(tx, found, `${found.state}: stopped (${reason}) before it first ran.`, now);
       }
@@ -320,6 +337,24 @@ export class SandboxLifecycle {
   /** sandbox_delete (§7.1): stops it if it runs, and deletes its storage at once. No Pod is started to do it. */
   async delete(accountId: string, sandboxId: string, reason: 'AGENT' | 'OWNER' | 'ACCOUNT_DELETED'): Promise<ManagedSandbox> {
     return this.purge(accountId, sandboxId, reason, this.now());
+  }
+
+  /**
+   * The account is being deleted (§6): every sandbox of this deployment it has is deleted, ACCOUNT_DELETED, and one
+   * already purged keeps its reason; whatever Pod or volume any of them still names goes. A step is taken after each
+   * delete, which clears the name of a Pod that has gone. What is still there is the caller's to see
+   * (sandbox-account-deletion.ts).
+   */
+  async deleteAccount(accountId: string): Promise<void> {
+    const rows = await this.prisma.managedSandbox.findMany({
+      where: { accountId, deploymentId: this.deploymentId, OR: [{ state: { not: 'PURGED' } }, { reservedDiskGiB: { gt: 0 } }, { podName: { not: null } }] },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    for (const { id } of rows) {
+      await this.delete(accountId, id, 'ACCOUNT_DELETED');
+      await this.advance(id);
+    }
   }
 
   /**
@@ -584,13 +619,19 @@ export class SandboxLifecycle {
     }
     const now = this.now();
     const seeding = row.state === 'STARTING' && row.seedRequested;
-    const moved = await this.transition(row, {
-      state: seeding ? 'SEEDING' : 'RUNNING',
-      hasRun: true,
-      runStartedAt: now,
-      stopsAt: new Date(now.getTime() + row.ttlMinutes * 60_000),
-      stateDeadlineAt: seeding ? deadlineOf(this.deadlines, 'SEEDING', now) : null,
+    const moved = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
+      const started = await this.move(tx, row, {
+        state: seeding ? 'SEEDING' : 'RUNNING',
+        hasRun: true,
+        runStartedAt: now,
+        stopsAt: new Date(now.getTime() + row.ttlMinutes * 60_000),
+        stateDeadlineAt: seeding ? deadlineOf(this.deadlines, 'SEEDING', now) : null,
+      });
+      // The run its core-hours are metered from, at the size this run asked for.
+      if (started) await openSandboxRun(tx, row.id, row.cpu, now);
+      return started;
     });
+    if (moved) this.waiting.delete(row.id);
     if (moved && !seeding) await this.tell(row.id, 'RUNNING');
     return seeding;
   }
@@ -603,7 +644,9 @@ export class SandboxLifecycle {
     // T1b: at its memory limit the cgroup's OOM kill takes gVisor's sentry, and every process with it; the volume is
     // intact. The kubelet says so as the container's OOMKilled termination, and nothing else is taken for it.
     const reason: ManagedSandboxStopReason = pod && oomKilled(pod) ? 'OUT_OF_MEMORY' : 'LOST';
-    const moved = await this.transition(row, { state: 'STOPPING', stopReason: reason, stateDeadlineAt: deadlineOf(this.deadlines, 'STOPPING', this.now()) });
+    const now = this.now();
+    const moved = await inSandboxAccount(this.prisma, row.accountId, (tx) => this.stopIn(tx, row, reason, now));
+    if (moved) this.waiting.delete(row.id);
     if (moved) this.log.warn(`sandbox ${row.id} stopped, ${reason}: its run Pod is ${pod ? describePod(pod) : 'gone'}`);
     if (moved && reason === 'OUT_OF_MEMORY') await this.tell(row.id, 'OUT_OF_MEMORY');
     return true;
@@ -675,9 +718,11 @@ export class SandboxLifecycle {
         stateDeadlineAt: null,
         ...(running && found.hasRun ? { stopReason: stopReasonOfPurge(reason), stoppedAt: now } : {}),
       });
+      if (moved) await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'PURGED', purgeReason: reason, at: now });
       if (moved && running) {
         await releaseSandboxCompute(tx, found.id);
         await this.endExecs(tx, found.id, 'KILLED', now);
+        await closeSandboxRun(tx, found.id, now);
       }
       return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
     });
@@ -688,6 +733,22 @@ export class SandboxLifecycle {
       this.onChange(row.id);
     }
     return row;
+  }
+
+  /**
+   * The sandbox a create recycled is PURGED already (managed-sandbox-capacity.ts): its volume goes now, with no Pod
+   * started, as after a delete. The create it made room for is committed, so a volume Kubernetes will not delete now
+   * does not fail it: the row still holds its disk, and the worker's next pass deletes it (`due`).
+   */
+  private async dropRecycled(row: ManagedSandbox): Promise<void> {
+    this.waiting.delete(row.id);
+    this.log.log(`sandbox ${row.id} was recycled: its account was at the limit of ${this.keptLimit} kept sandboxes, and it was the oldest stopped one`);
+    try {
+      await this.settle(row);
+    } catch (error) {
+      this.log.error(`sandbox ${row.id}: its volume was not deleted after it was recycled and is tried again: ${(error as Error).message}`);
+    }
+    this.onChange(row.id);
   }
 
   /** FAILED, with `failure`, outside any transaction of the caller's; `settle` then takes what the failure leaves. */
@@ -711,8 +772,22 @@ export class SandboxLifecycle {
       stateDeadlineAt: null,
       ...(row.hasRun ? { stoppedAt: now, purgeAt: new Date(now.getTime() + SANDBOX_KEEP_DAYS * DAY_MS) } : {}),
     });
-    if (moved) await releaseSandboxCompute(tx, row.id);
-    return moved;
+    if (!moved) return false;
+    await releaseSandboxCompute(tx, row.id);
+    await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'FAILED', detail: failure.slice(0, 4000), at: now });
+    return true;
+  }
+
+  /**
+   * A stop is recorded, in the account's transaction: STOPPING for `reason`, its line of history written, and its run,
+   * if it had started one, ended here: core-hours count a run up to the moment its stop is recorded.
+   */
+  private async stopIn(tx: Prisma.TransactionClient, row: Pick<ManagedSandbox, 'id' | 'state'>, reason: ManagedSandboxStopReason, now: Date): Promise<boolean> {
+    const moved = await this.move(tx, row, { state: 'STOPPING', stopReason: reason, stateDeadlineAt: deadlineOf(this.deadlines, 'STOPPING', now) });
+    if (!moved) return false;
+    await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'STOPPED', stopReason: reason, at: now });
+    await closeSandboxRun(tx, row.id, now);
+    return true;
   }
 
   /**
@@ -738,8 +813,10 @@ export class SandboxLifecycle {
         podName: null,
         stateDeadlineAt: null,
       });
-      if (moved) await releaseSandboxCompute(tx, row.id);
-      return moved;
+      if (!moved) return false;
+      await releaseSandboxCompute(tx, row.id);
+      await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'STOPPED', stopReason: 'NO_CAPACITY', at: now });
+      return true;
     });
     if (!stopped) return;
     this.waiting.delete(row.id);

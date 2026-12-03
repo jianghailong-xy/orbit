@@ -472,7 +472,7 @@ and the store ones `ORBIT_DRIVE_STORE_QUOTA_BYTES`. No label names an account, a
 | `orbit_managed_runner_storage_volumes` | Managed runner data volumes holding a share of the storage pool, whether their runner is awake or asleep. |
 | `orbit_sandboxes{state}` | Orbit Cloud sandboxes by state (`resolving` to `purged`; `other` is a state this version does not know). |
 | `orbit_sandbox_reserved{resource}` | What all sandboxes hold together: `cpu` (cores), `memory`, `ephemeral_storage` and `disk` (bytes), `pods` and `attachments`. Orbit keeps no total for them: that is the sandbox namespace's ResourceQuota, which Orbit does not read, so compare this with the quota you set. |
-| `orbit_sandbox_account_limit{kind}`, `orbit_sandbox_accounts_at_limit{kind}` | The limits Orbit does know: the most sandboxes one account may have `running` at once and `kept` (running and stopped together), and how many accounts are at each. |
+| `orbit_sandbox_account_limit{kind}`, `orbit_sandbox_accounts_at_limit{kind}` | The limits Orbit does know: the most sandboxes one account may have `running` at once (2) and `kept` (1000, running and stopped together), and how many accounts are at each. An account at the running limit is refused a third; one at the kept limit is not refused, and each create recycles its oldest stopped sandbox. |
 | `orbit_drive_store_quota_bytes`, `orbit_drive_store_used_bytes` | The S3 store's configured capacity (`ORBIT_DRIVE_STORE_QUOTA_BYTES`, or its older `ORBIT_DOCUMENTS_` and `ORBIT_FILES_` names) and the bytes Orbit keeps in it: the two figures Drive → Storage warns on at 80%. |
 | `orbit_drive_accounts_at_quota{percent}` | How many accounts' Drives are at or above `80` and `100` percent of the quota that applies to them: their own, or `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES`. The 80 count includes the 100 one. Accounts with no limit, and closed accounts, are not counted. Read from the Drive usage Orbit stores for each account, which follows a write within seconds. |
 | `orbit_drive_account_max_usage_ratio` | The highest Drive usage over quota of any account, 0 when no account is under a quota. |
@@ -2199,6 +2199,52 @@ Managed runners are switched in `.env`, and only there. An upgrade never writes 
   existed, or with `--no-managed-runner-firewall`. Upgrade it first, then run
   `scripts/install-server.sh --enable-managed-runner-firewall`. Turning the firewall off and removing its rules are in
   [the runbook](managed-runner-docker-operations.md#turn-it-off).
+
+### Sandboxes
+
+With managed runners on Kubernetes, a deployment can also offer agents **Orbit Cloud sandboxes**: a disposable
+machine from any public container image, run under gVisor in its own namespace, with its own volume and no route to
+the cluster's private network ([design](sandbox-design.md)). They are off unless `.env` says
+`ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true`, and neither the install nor an upgrade writes that line. Under the Docker
+backend they stay off, with one warning in the apiserver's log.
+
+Switching them on takes work on the cluster that Orbit does not do for you:
+
+- gVisor and its containerd shim on every node, and k3s's network policy controller left on;
+- the objects in [deploy/managed-runner/sandbox](../deploy/managed-runner/sandbox/README.md): the namespace, the
+  `gvisor` RuntimeClass, the StorageClass, the egress NetworkPolicy, the ResourceQuota that holds the sandboxes'
+  totals, the manager's own ServiceAccount and Role, and two admission webhook configurations;
+- the release's sandbox images in your registry (`deploy/two-stage/publish-sandbox-images.sh`), and a `sandbox`
+  section in the managed-runner profile naming them, the manager's kubeconfig, your hosts' public addresses to refuse,
+  and the addresses a sandbox's network check must find refused.
+
+In short, once the cluster is prepared:
+
+- **Enable:** set `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true` in `.env`, then `docker compose up -d apiserver`.
+- **Check:** within about a minute, `docker logs orbit-apiserver 2>&1 | grep 'sandbox readiness'` shows the runtime,
+  the storage and the network ready (a line is written only when one changes). The network is proven by a canary Pod,
+  and nothing starts until it has passed.
+  `kubectl -n orbit-cloud-sandboxes describe resourcequota sandbox-budget` shows what the sandboxes hold of their
+  totals; `kubectl edit` changes them.
+- **Turn off:** set the switch to `false` and `docker compose up -d apiserver`. Every running sandbox is stopped and
+  the stopped ones' volumes are kept until their 30-day purge. Keep the profile's `sandbox` section and the cluster
+  objects until none is kept.
+
+[The sandbox runbook](sandbox-operations.md) gives each step, the refusal codes, a check from inside a sandbox, and
+what to do when a public address of yours changes.
+
+Once they are on, each account also has a switch of its own, which only its owner turns: **Settings → Sandboxes**, on
+by default. Off, that account's running sandboxes stop (their volumes kept the same 30 days) and its agents cannot
+create or wake one until the owner turns it on again. The page also lists every sandbox the account has had, each
+with its history, and the account's usage in **core-hours** (CPU cores requested × hours running) per calendar month.
+Nothing in `.env` sets any of this; [the runbook](sandbox-operations.md#an-accounts-own-switch-and-its-usage) says how
+an operator reads it.
+
+An account runs at most 2 sandboxes at once and keeps at most 1000, running and stopped together. A third running
+one is refused. A create at 1000 kept is not: it deletes the account's oldest stopped sandbox to make room (recycling),
+and never a running one. Neither limit is a setting. All accounts together are bounded by the ResourceQuota you set,
+which is usually reached first; [the runbook](sandbox-operations.md#an-accounts-limits-and-recycling) says what each
+looks like.
 
 ### What an upgrade does
 
