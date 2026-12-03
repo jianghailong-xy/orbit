@@ -77,7 +77,7 @@ DeepSeek 学到的身份（`model_identity` 表）不参与路由：它是异步
 | 7 | Kimi K3.1 Pro | | | high | max | `kimi-k3.1-pro`, `kimi-code/k3.1-pro` | |
 | 8 | Kimi K3 | low | high | high | max | `kimi-k3`, `kimi-code/k3` | |
 | 9 | Gemini Pro Orchestrator Neon | | | high | max | `gemini-pro-orchestrator-neon` | 2026-11-21 |
-| 10 | DeepSeek V4.1 Flash | low | medium | | | `deepseek-flash` | 2026-11-21 |
+| 10 | DeepSeek Flash | low | medium | | | `deepseek-flash` | 2026-11-21 |
 | 11 | Grok 4.7 | low | medium | | | `grok-4.7` | 2026-11-21 |
 | 12 | GPT-5.6 Sol | low | medium | | | `gpt-5.6-sol` | 2026-11-21 |
 | 13 | GPT-5.6 Terra | low | medium | | | `gpt-5.6-terra` | 2026-11-21 |

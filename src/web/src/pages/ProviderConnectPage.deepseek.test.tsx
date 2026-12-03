@@ -25,7 +25,8 @@ vi.mock('../api', async (importOriginal) => ({
 const apiMock = vi.mocked(api);
 
 const DEEPSEEK_MODELS = [
-  { value: 'deepseek-flash', label: 'DeepSeek V4.1 Flash' },
+  { value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
+  { value: 'deepseek-v4-flash', label: 'DeepSeek V4 Flash' },
 ];
 /** A DeepSeek key as GET /providers/mine serves it. */
 const deepseekRow: ProviderRow = {
@@ -36,7 +37,7 @@ const deepseekRow: ProviderRow = {
   engines: ['claude', 'opencode', 'dsh'] as ProviderRow['engines'],
   baseUrl: 'https://api.deepseek.com/anthropic',
   models: DEEPSEEK_MODELS,
-  defaultModel: 'deepseek-flash',
+  defaultModel: 'deepseek-v4-pro',
   presetSlug: 'deepseek',
   followsPreset: true,
   enabled: true,
@@ -198,17 +199,17 @@ describe('a DeepSeek key’s pages', { timeout: 30_000 }, () => {
 
   it('says on Connect DeepSeek the protocol, the engines the key works with and who gets it — never a single engine', async () => {
     await mount('/settings/providers/new/deepseek');
-    expect(text(container.querySelector('.provider-idbar'))).toBe('DeepSeekAnthropic-compatible · 1 model included');
+    expect(text(container.querySelector('.provider-idbar'))).toBe('DeepSeekAnthropic-compatible · 2 models included');
     expect(text(container.querySelector('.provider-works-head'))).toBe(
       'Works with— pick the engine when you start a session; this key is one of its providers',
     );
     expect(worksWith()).toEqual([
-      ['Claude Code', "DeepSeek's Anthropic-compatible API · DeepSeek V4.1 Flash"],
-      ['OpenCode', 'as an OpenCode provider · DeepSeek V4.1 Flash'],
+      ['Claude Code', "DeepSeek's Anthropic-compatible API · DeepSeek V4 Pro, V4 Flash"],
+      ['OpenCode', 'as an OpenCode provider · DeepSeek V4 Pro, V4 Flash'],
       ['DeepSeek Harness', "DeepSeek's own agent · models from its catalogue on each machine"],
     ]);
     // The default model leads, in bold.
-    expect(text(container.querySelector('.provider-works-how b'))).toBe('DeepSeek V4.1 Flash');
+    expect(text(container.querySelector('.provider-works-how b'))).toBe('DeepSeek V4 Pro');
     expect([...container.querySelectorAll('.provider-who li')].map((li) => text(li))).toEqual([
       'Sessions on Claude Code and OpenCode hand this key to the CLI in its environment, where commands the agent runs can read it.',
       "DeepSeek Harness keeps it out of the commands it runs, but any program running as the runner's user can still read it from the Harness process.",
@@ -232,7 +233,7 @@ describe('a DeepSeek key’s pages', { timeout: 30_000 }, () => {
     expect(sent[0]).toEqual({
       method: 'POST',
       path: '/providers/test',
-      body: { baseUrl: 'https://api.deepseek.com/anthropic', apiKey: 'sk-deepseek-test', model: 'deepseek-flash', runtime: 'claude' },
+      body: { baseUrl: 'https://api.deepseek.com/anthropic', apiKey: 'sk-deepseek-test', model: 'deepseek-v4-pro', runtime: 'claude' },
     });
     expect(sent[1]).toMatchObject({
       method: 'POST',
@@ -264,7 +265,7 @@ describe('a DeepSeek key’s pages', { timeout: 30_000 }, () => {
     expect(sent[0]).toEqual({
       method: 'POST',
       path: '/providers/test',
-      body: { baseUrl: 'https://api.deepseek.com/anthropic', apiKey: 'sk-new-key', model: 'deepseek-flash', runtime: 'dsh' },
+      body: { baseUrl: 'https://api.deepseek.com/anthropic', apiKey: 'sk-new-key', model: 'deepseek-v4-pro', runtime: 'dsh' },
     });
     expect(sent[1]).toMatchObject({ method: 'PATCH', path: `${PROVIDERS_BASE}/p-harness`, body: { runtime: 'dsh', apiKey: 'sk-new-key' } });
   });
@@ -277,8 +278,8 @@ describe('a DeepSeek key’s pages', { timeout: 30_000 }, () => {
       'Works with— pick it in the Provider menu of a session on any of these',
     );
     expect(worksWith()).toEqual([
-      ['Claude Code', 'DeepSeek V4.1 Flash', '2 open sessions · 1 task pinned'],
-      ['OpenCode', 'DeepSeek V4.1 Flash', 'Not in use'],
+      ['Claude Code', 'DeepSeek V4 Pro, V4 Flash', '2 open sessions · 1 task pinned'],
+      ['OpenCode', 'DeepSeek V4 Pro, V4 Flash', 'Not in use'],
       ['DeepSeek Harness', 'models from its catalogue on each machine', '1 open session'],
     ]);
     expect(text()).toContain('Off stops it on Claude Code, OpenCode and DeepSeek Harness, and hides it from their Provider menus.');
