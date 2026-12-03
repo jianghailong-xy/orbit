@@ -189,6 +189,8 @@ test('Feishu apps: saved only once Feishu trades the credentials, one account pe
       'open_sessions_per_day_total int4 NOT NULL = 50',
       // Show Orbit in Feishu (migration 1150, §15.2).
       'show_orbit bool NOT NULL = true',
+      // Send alerts to Feishu (migration 2198): off by default.
+      'alerts_in_feishu bool NOT NULL = false',
     ]);
     assert.deepEqual(await columns('feishu_deployment_setting'), [
       'id int2 NOT NULL = 1',
