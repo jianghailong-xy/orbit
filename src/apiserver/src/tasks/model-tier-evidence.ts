@@ -194,9 +194,13 @@ export function addTally(into: Tally, from: Tally): void {
   into.passWeight += from.passWeight;
 }
 
-/** `(Σw)² / Σw²`: what weighted samples are worth as a count. Every minimum of §4.3 is one of these. */
+/**
+ * `(Σw)² / Σw²`: what weighted samples are worth as a count. Every minimum of §4.3 is one of these, so it is rounded
+ * at the ninth decimal: twenty samples of one age are 20 on paper, and the division would make them
+ * 19.999999999999996, one short of a minimum of 20.
+ */
 export function effectiveSize(tally: Tally): number {
-  return tally.weightSquared > 0 ? (tally.weight * tally.weight) / tally.weightSquared : 0;
+  return tally.weightSquared > 0 ? Math.round(((tally.weight * tally.weight) / tally.weightSquared) * 1e9) / 1e9 : 0;
 }
 
 /** A pass rate on an effective size: how weighted counts enter the formulas of §4.2. */
@@ -529,6 +533,8 @@ export interface TierSample {
   engine: string;
   model: string | null;
   stratum: string;
+  /** Whole days since the run started: what a row's `evidence_since` is read against (§4.5). */
+  startedDaysAgo: number;
   /** Days since the run ended; 0 for one still running. */
   ageDays: number;
   outcome: 'pass' | 'fail' | 'pending';
@@ -555,6 +561,7 @@ export function tierSamples(
       controlOfRowId: group.trialArm === 'control' ? group.trialRowId : null,
       provider: group.provider, engine: group.engine, model: group.model,
       stratum: stratumOf(acceptanceKind(group.completionCriterion, group.hasAcceptanceCommand), group.tierSource),
+      startedDaysAgo: group.startedDaysAgo,
       ageDays: group.endedDaysAgo ?? 0,
       outcome, runs: group.runs, ownerIds: group.ownerIds,
     });

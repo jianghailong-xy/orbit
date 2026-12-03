@@ -1320,7 +1320,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 from the global boundary; nothing was written, and the admin saves again.',
   },
   // Admin → Model tiers' adaptive actions (migration 2198, docs/model-tier-adaptive-design.md §7.4): the same advisory
-  // lock, which the daily job will hold too, so a person's action and an evaluation never interleave.
+  // lock, which the daily job holds too (model-tier-job.ts#wake), so a person's action and an evaluation never interleave.
   {
     at: 'providers/admin-model-tiers.service.ts#undo',
     shape: 'TX_RETRIED',
@@ -1364,6 +1364,19 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     replay: "The row is read again under the lock: a row that is not locked is left as it is and no entry is written, so a re-run adds nothing.",
     effects: "None inside. After the commit this process reads its copy of the table again.",
     answer: 'Typed 503 from the global boundary; nothing was written, and the admin unlocks it again.',
+  },
+  // The adaptive tiers' daily job (docs/model-tier-adaptive-design.md §7.1): the server-wide writer that holds the same
+  // advisory lock as an admin's write.
+  {
+    at: 'providers/model-tier-job.ts#wake',
+    shape: 'TX_RETRIED',
+    locks: "pg_advisory_xact_lock(4002143, 0), the model tier table's write serializer, a key rather than a row; then plain reads (the one model_tier_adaptive_state row, model_tier, and the evidence query over session, task, task_route_decision and task_evidence_decision, which locks nothing); then one UPDATE of `standing` per model_tier row, one model_tier_event INSERT per cell newly shown worse, and the upsert of the model_tier_adaptive_state row, in that order. None of the three tables has a foreign key or a trigger. An admin's switch (setAdaptive) takes only the state row, so there is no second lock to close a cycle with.",
+    identity: "The instant the wake runs at, taken above the closure. Whether an evaluation is due is read inside, under the lock, from model_tier_adaptive_state.last_evaluated_at.",
+    isolation: '',
+    attempts: 4,
+    replay: "Everything is read again under the lock: whether it is due, the table, the stored standings and the evidence. A re-run after a commit that was not seen finds the date written and does nothing; one after an abort finds nothing written. A SHOWN_WORSE entry is written only for a cell whose stored state was not already `worse`, so no attempt and no later evaluation writes it twice.",
+    effects: "None inside. After the commit this process reads its copy of the table again and each SHOWN_WORSE entry is announced to the admins once (ModelTierNotices.announce, which never throws). A process that dies between the commit and the announcement leaves the entry in the history and sends no notification for it.",
+    answer: 'No caller: the timer logs the failure, nothing was written, and the next hourly wake evaluates.',
   },
   // The provider/engine data migration (migration 0419, providers/provider-engine-migration.ts): one unit
   // per owner, run once per start of the API server, and the rehearsal that runs them all and rolls back.
