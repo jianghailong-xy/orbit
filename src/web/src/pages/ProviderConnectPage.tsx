@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
@@ -353,9 +353,11 @@ function ProviderForm({
   // The vendor's other platform, when the key this one refused works there: offered as the fix.
   const [probeRegion, setProbeRegion] = useState<{ id: string; label: string; baseUrl: string } | null>(null);
   const [probing, setProbing] = useState(false);
-  // What the probe said about a key it passed even so — a Gemini model too busy to answer — told once it is saved.
-  // A ref, not state: the save that follows the probe runs before the page draws again.
-  const probeNote = useRef<string | undefined>(undefined);
+  // The probe passed the key but its model could not answer (a busy Gemini model): `probeError` then holds
+  // the server's note, shown as "Key accepted" with Save key in place of Connect, and nothing is saved until
+  // the owner says so. Any edit that clears `probeError` clears this with it.
+  const [probeAccepted, setProbeAccepted] = useState(false);
+  const keyAccepted = probeAccepted && probeError !== null;
   // Why the server refused the save — a key in use on an engine its new endpoint can't serve among the
   // reasons (PROVIDER_DIALECT_IN_USE) — shown above the buttons, as the server worded it.
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -444,10 +446,7 @@ function ProviderForm({
           .catch(() => undefined)
           .finally(() => void qc.invalidateQueries({ queryKey: PROVIDERS_LIST_KEY }));
       }
-      // A key saved while its model could not answer is saved as asked, but the reader should take in why
-      // sessions may fail for now: a warning keeps the whole line, where a success's one line is cut short.
-      if (probeNote.current) message.warning(editing ? 'Provider updated' : 'Provider created', probeNote.current);
-      else message.success(editing ? 'Provider updated' : 'Provider created');
+      message.success(editing ? 'Provider updated' : 'Provider created');
       navigate(vendorPage);
     },
     onError: (e: Error) => setSaveError(e.message),
@@ -492,7 +491,7 @@ function ProviderForm({
    * probe with, so it saves directly.
    */
   const connect = async () => {
-    probeNote.current = undefined;
+    setProbeAccepted(false);
     setProbeError(null);
     setProbeRefused(false);
     setProbeRegion(null);
@@ -532,7 +531,11 @@ function ProviderForm({
           setProbeRegion(r.region ?? null);
           return;
         }
-        probeNote.current = r.note;
+        if (r.note) {
+          setProbeError(r.note);
+          setProbeAccepted(true);
+          return;
+        }
       } catch (e) {
         setProbeError((e as Error).message || 'Could not reach the endpoint');
         return;
@@ -1079,7 +1082,16 @@ function ProviderForm({
             </Button>
           )}
           <span style={{ color: 'var(--error)', fontSize: 12, lineHeight: 1.4 }}>
-            {probing ? <span style={{ color: 'var(--text-3)' }}>Testing the connection…</span> : probeError}
+            {probing ? (
+              <span style={{ color: 'var(--text-3)' }}>Testing the connection…</span>
+            ) : keyAccepted ? (
+              <>
+                <b style={{ color: 'var(--success)' }}>✓ Key accepted.</b>{' '}
+                <span style={{ color: 'var(--text-3)' }}>{probeError}</span>
+              </>
+            ) : (
+              probeError
+            )}
             {/* A plan's key is refused on the pay-as-you-go endpoint with the same 401 as a wrong one. */}
             {!probing && probeError && !probeRegion && plan && !onPlan && (
               <span style={{ color: 'var(--text-3)' }}> · A {plan.label} key needs Key type: {plan.label}.</span>
@@ -1099,7 +1111,8 @@ function ProviderForm({
             </Button>
           ) : (
             probeError &&
-            !probeRefused && (
+            !probeRefused &&
+            !keyAccepted && (
               <Button loading={saveMut.isPending} onClick={() => saveMut.mutate()}>
                 Save anyway
               </Button>
@@ -1111,9 +1124,10 @@ function ProviderForm({
               variant="primary"
               disabled={!canSave}
               loading={probing || saveMut.isPending}
-              onClick={() => canSave && void save()}
+              // The key has been checked already: saving it needs no second probe.
+              onClick={() => canSave && (keyAccepted ? saveMut.mutate() : void save())}
             >
-              {editing ? 'Save' : 'Connect'}
+              {keyAccepted ? 'Save key' : editing ? 'Save' : 'Connect'}
             </Button>
           )}
         </span>

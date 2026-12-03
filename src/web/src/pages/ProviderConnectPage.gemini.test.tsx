@@ -213,21 +213,42 @@ describe('connecting a Gemini key', { timeout: 30_000 }, () => {
     expect((sent[0].body as { label?: string }).label).toBe('Gemini');
   });
 
-  it('saves a key Google accepted while its model was busy, and says so once saved', async () => {
+  it('shows a key Google accepted while its model was busy as Key accepted, and saves it only on Save key', async () => {
     probe = {
       ok: true,
       status: 503,
       message: 'Connected',
-      note: 'Your key works. gemini-3.8-flash is busy right now (HTTP 503), so sessions on it may need to retry or use another model.',
+      note: 'Google says gemini-3.8-flash is busy right now (HTTP 503), so the test got no answer. Sessions on it may need to retry or use another model.',
     };
     await mount('/settings/providers/new/gemini');
     await type(container.querySelector<HTMLInputElement>('input[type="password"]'), 'AQ.test');
     await click(button('Connect'));
 
-    expect(sent.map((s) => s.path)).toEqual(['/providers/test', PROVIDERS_BASE]);
+    // Nothing is saved yet: the owner reads why first (docs/mocks/gemini-busy-key-accepted, option A).
+    expect(sent.map((s) => s.path)).toEqual(['/providers/test']);
+    expect(text()).toContain(`✓ Key accepted. ${probe.note}`);
     expect(button('Save anyway')).toBeNull();
-    expect(toastWarning).toHaveBeenCalledWith('Provider created', probe.note);
-    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(button('Connect')).toBeNull();
+
+    // The key has been checked: Save key saves it with no second probe.
+    await click(button('Save key'));
+    expect(sent.map((s) => s.path)).toEqual(['/providers/test', PROVIDERS_BASE]);
+    expect(toastSuccess).toHaveBeenCalledWith('Provider created');
+    expect(toastWarning).not.toHaveBeenCalled();
+  });
+
+  it('drops Key accepted once the key is edited, and asks to Connect again', async () => {
+    probe = { ok: true, status: 503, message: 'Connected', note: 'Google says gemini-3.8-flash is busy right now (HTTP 503).' };
+    await mount('/settings/providers/new/gemini');
+    const input = () => container.querySelector<HTMLInputElement>('input[type="password"]');
+    await type(input(), 'AQ.test');
+    await click(button('Connect'));
+    expect(button('Save key')).not.toBeNull();
+
+    await type(input(), 'AQ.other');
+    expect(text()).not.toContain('Key accepted');
+    expect(button('Save key')).toBeNull();
+    expect(button('Connect')).not.toBeNull();
   });
 
   it('offers a Google account beside the key, signed in on a machine rather than pasted here', async () => {
