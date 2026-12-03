@@ -42,8 +42,8 @@ import { evidence, paramsOf, TENANT_ISOLATION_BG_JOB_ID, type Tenant, type Tenan
  * stores the figure it had to compute, in the row its key names (DriveUsageStore): a count of that account's own rows;
  * and the three tables of the adaptive tiers, `model_tier`, `model_tier_event` and `model_tier_adaptive_state`
  * (migrations 2143, 2198), which the daily job writes on its own timer, a minute after the apiserver started and
- * whatever is being asked (providers/model-tier-job.ts): every cell's standing, the history entry of a cell shown worse
- * and the date of the evaluation. They are the server's one table of models and name no account: the job reads counts
+ * whatever is being asked (providers/model-tier-job.ts): every cell's standing, the history entry of each decision and
+ * of a cell shown worse, the tiers and the episode of a row it changes, and the date of the evaluation. They are the server's one table of models and name no account: the job reads counts
  * across every owner and writes none of their rows, and no id of anybody's object reaches these tables through a route
  * (tenant-isolation-runner-cases.ts, `model_tier_add`).
  */

@@ -1954,9 +1954,15 @@ export function SessionProjectRowContent({ project }: { project: SessionProjectR
       <div className="session-main">
         <div className="session-title-row">
           <div className="session-title">{project.title}</div>
-          {/* The coordinator's title-line icons and the tasks it started outside the project, where a session row
-              draws them; the project's own tasks are its bar (docs/mocks/project-row-created-tasks, option A). */}
-          {project.coordinator && <SessionRowIcons icons={sessionRowIcons(project.coordinator)} />}
+          {/* The coordinator's title-line icons, with Failed / Retrying read as the line reads them, and the tasks it
+              started outside the project, where a session row draws them; the project's own tasks are its bar
+              (docs/mocks/project-row-created-tasks, option A). */}
+          {project.coordinator && (
+            <SessionRowIcons icons={[
+              ...(project.coordinatorDown ? [project.coordinatorDown === 'failed' ? 'FAILED' as const : 'RETRYING' as const] : []),
+              ...sessionRowIcons(project.coordinator).filter((icon) => icon !== 'FAILED' && icon !== 'RETRYING'),
+            ]} />
+          )}
           <SessionCreatedTasksIcon active={project.coordinator?.createdTasksActive} />
           <span className="session-time">{fmtTime(sessionListedAt(project) ?? undefined)}</span>
         </div>

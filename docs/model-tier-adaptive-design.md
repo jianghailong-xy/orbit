@@ -955,14 +955,37 @@ Each evaluation, inside one transaction holding the advisory lock Admin's writes
 Whether an evaluation is due is read inside that transaction, from the date the last one wrote, so two processes that
 both believe they lead evaluate once: the second waits for the lock, finds the date and stops. The notifications of
 step 5 are sent after the commit, each at most once. The job is `providers/model-tier-job.ts`; what one evaluation
-finds is a pure function of the table, the stored standings and the evidence (`tasks/model-tier-evaluation.ts`). Task
-8 of §14 built steps 1, 4 and 6 and, of step 5, the `SHOWN_WORSE` event; steps 2 and 3 are task 11's.
+finds is a pure function of what the job read (`tasks/model-tier-evaluation.ts`): the table, the stored standings and
+the evidence, and for the rules the job's own decisions of the window that were not undone (the waits of §4.5 count
+from them), the SubAgent ratings (§3.5), and for each open episode the trial runs it has started, counted as dispatch
+counts them for its cap (§6.5). Task 8 of §14 built steps 1, 4 and 6 and, of step 5, the `SHOWN_WORSE` event; task 11
+built steps 2 and 3 and the rest of step 5.
+
+How step 2 reads the rules where §4 leaves a choice:
+
+- **One change per row, in the order of §4.3.** A row shown worse at its top tier on the day its episode would promote
+  it is demoted (or benched), which ends the episode; the demotion's entry says so (`endedTrial`). A row that was
+  changed is not put through the gate that day.
+- **An episode ends as not proven** at 50 trial samples, at 60 days, when its 50 trial runs are all started and
+  settled with fewer than 50 of them counted, or when fewer than 5 were started in its first 14 days (§6.3). The entry
+  says which (`endedBy`: `runs`, `days` or `unreached`).
+- **"Samples from after it"** (§4.5) is read to the day, as the evidence is: a sample counts from after an instant when
+  its day began after it. A demotion from T, a failed trial at T and a trial at T not proven each start that count
+  for the row at T, and a person's change starts it for the whole row.
+- **An undone change starts no wait of its own.** The undo is a person's change, and its 30 days hold the row.
+- **The engines check** (§5) is made before a demotion, a bench and a promotion. A change it holds back is one
+  `SKIPPED_ENGINES_DISAGREE` entry and one notification when the state begins, and none while it lasts: the cell's
+  standing keeps a mark (`skipped`) for that. An episode whose promotion is held back goes on to its end, and ends as
+  not proven.
+- **A single-tier row that loses its tier** is given the tier below at that tier's effort (§4.6); its notification
+  says which tier it serves now.
 
 There are three switches, set on Admin → Model tiers and kept in a one-row table (as the server's mail settings are,
 in `EmailSettings`). **Adaptive tiers** is the main one. Off, the job does not evaluate, dispatch draws nothing and
 reads no standing, and routing is what it was before this design, with the table as it stands. **Tier trials** and
 **Own-tier exploration** each stop their own draw and nothing else: with one of them off the job still measures, and
-still applies what the evidence it already has supports. All three are on from the moment their code is deployed
+still applies what the evidence it already has supports. With Tier trials off the job opens no episode, since no run
+would be drawn for it and it could only run out; an episode already open is still judged on the runs it has. All three are on from the moment their code is deployed
 (the owner, §2 e). They are emergency stops, not stages: the job has no mode that evaluates without applying, and it
 writes no event for a change it did not make.
 
@@ -1063,6 +1086,7 @@ only a person can act on it: a cell shown worse at a tier the rules cannot remov
 |---|---|---|
 | Promote | DeepSeek V4.1 Flash now also serves tier L | In its tier trial, 27 of 32 tier L tasks passed first time (84 %), against 80 % for the other models on the same kind of task (96 of 120). Undo or lock it in Admin → Model tiers. |
 | Demote | Kimi K3 no longer serves tier XL | 8 of 16 first runs at tier XL passed (50 %), against 82 % for the other tier XL models (90 of 110). It still serves S, M and L. Undo or lock it in Admin → Model tiers. |
+| Demote, of a row that served one tier | Claude Opus 5.5 no longer serves tier L | 7 of 16 first runs at tier L passed (44 %), against 83 % for the other tier L models (100 of 120). It now serves tier M instead. Undo or lock it in Admin → Model tiers. |
 | Bench | Claude Haiku 5.5 is no longer routed automatically | At tier S, its only tier, 6 of 21 first runs passed (29 %), against 83 % for the other tier S models (250 of 300). It can still be chosen by name. Put it back in Admin → Model tiers. |
 | Skipped | DeepSeek V4.1 Flash was not moved: its results differ by engine | At tier M, 4 of 14 first runs passed on opencode and 31 of 36 on claude. Lock the row, or change which engines its provider runs on. |
 | Shown worse | Gemini 4 Carbon is below the other tier L models | 7 of 16 first runs at tier L passed (44 %), against 83 % for the other tier L models (400 of 480). It keeps tiers L and XL: only a model's top tier is changed automatically, and tier XL has too few runs to judge it there. It now ranks last at both and gets no more exploration runs at L. Change its tiers or lock it in Admin → Model tiers. |

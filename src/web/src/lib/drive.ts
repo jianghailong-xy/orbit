@@ -296,6 +296,23 @@ export function formatBinarySize(bytes: number): string {
   return `${value < 100 ? Math.round(value * 10) / 10 : Math.round(value)} ${BINARY_UNITS[unit]}`;
 }
 
+/**
+ * What is said beside the Drive's figure (docs/mocks/drive-usage-states): "Updating…" while it is `stale`, "as of 14:02"
+ * (the reader's time, with the day when it is not today) once it is over 10 minutes old, or when reading it again failed
+ * and it stays on screen; both on one line; null otherwise. OrbitKit and the Android core say the same.
+ */
+export function storageFreshness(usage: { asOf?: string; stale?: boolean }, now = new Date(), refreshFailed = false): string | null {
+  const parts: string[] = [];
+  const at = usage.asOf ? new Date(usage.asOf) : null;
+  if (at && (refreshFailed || now.getTime() - at.getTime() > 10 * 60_000)) {
+    const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    const day = at.toDateString() === now.toDateString() ? '' : `${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, `;
+    parts.push(`as of ${day}${time}`);
+  }
+  if (usage.stale) parts.push('Updating…');
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
 /** The code of a Drive write refused because the account's Drive is at its quota (507). */
 export const DRIVE_STORAGE_FULL = 'DRIVE_STORAGE_FULL';
 

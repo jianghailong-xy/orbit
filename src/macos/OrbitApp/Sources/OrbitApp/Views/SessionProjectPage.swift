@@ -150,10 +150,8 @@ struct SessionProjectRowView: View {
     }
 
     /// The coordinator's title-line icons (Failed, On hold, Background, Will resume), as its session row draws them.
-    @ViewBuilder private var coordinatorIcons: some View {
-        if let coordinator = row.coordinator {
-            SessionRowIconsView(icons: SessionDisplay.rowIcons(coordinator.displayFacts))
-        }
+    private var coordinatorIcons: some View {
+        SessionRowIconsView(icons: row.coordinatorIcons)
     }
 
     /// The tasks the coordinator started outside the project; the project's own are its progress chip
@@ -186,6 +184,7 @@ struct SessionProjectRowView: View {
     private var lineColor: Color {
         switch row.line.tone {
         case .approval, .warning: return .orange
+        case .failed: return .red
         case .running: return .blue
         case .preview, .queued, .background, .watching, .review: return .secondary
         }

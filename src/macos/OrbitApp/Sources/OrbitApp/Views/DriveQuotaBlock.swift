@@ -45,3 +45,33 @@ struct DriveQuotaBlock: View {
         .accessibilityIdentifier("drive-quota")
     }
 }
+
+/// The note beside Storage's total (docs/mocks/drive-usage-states): quiet text, with a small spinner while the figure is
+/// being recomputed.
+struct DriveStorageFreshness: View {
+    let note: String
+    let updating: Bool
+
+    var body: some View {
+        // The spinner is an overlay: a ProgressView has no text baseline, and beside the text it would pull the note
+        // below the figure's.
+        Text(note).font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
+            .padding(.leading, updating ? 20 : 0)
+            .overlay(alignment: .leading) {
+                if updating { ProgressView().controlSize(.mini) }
+            }
+            .accessibilityIdentifier("drive-usage-freshness")
+    }
+}
+
+/// The failed read's sentence, above its Retry.
+struct DriveStorageReadFailed: View {
+    var body: some View {
+        Label {
+            Text(DriveLogic.storageReadFailed).font(.orbitLabel)
+        } icon: {
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+        }
+        .accessibilityIdentifier("drive-usage-failed")
+    }
+}

@@ -71,6 +71,8 @@ final class DriveModel {
     /// Which group each paused-link file went in (it may be deep in a deleted folder).
     private(set) var trashGroupOf: [String: String] = [:]
     private(set) var usage: DriveUsage?
+    /// Why the last read of `usage` failed; the figures read before it stay.
+    private(set) var usageError: String?
     private(set) var storage: StorageUsage?
     private(set) var storageError: String?
 
@@ -732,12 +734,31 @@ final class DriveModel {
     // MARK: Storage
 
     func loadStorage() async {
-        usage = try? await api.driveUsage()
+        await loadUsage()
         do {
             storage = try await api.storageUsage()
             storageError = nil
         } catch {
             storageError = APIClient.failureReason(error)
+        }
+    }
+
+    private func loadUsage() async {
+        do {
+            usage = try await api.driveUsage()
+            usageError = nil
+        } catch {
+            // A page that closed mid-read has not failed to read.
+            if !Task.isCancelled { usageError = APIClient.failureReason(error) }
+        }
+    }
+
+    /// While the server is still recomputing the figure, read it again every 15 s, for as long as the caller's task
+    /// (the open Storage page) lives.
+    func refreshStaleUsage() async {
+        while usage?.stale == true {
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            await loadUsage()
         }
     }
 

@@ -1506,10 +1506,10 @@ test('(t) Loki keeps the logs with a bounded retention, and Alloy reads them wit
 test('(t) Prometheus scrapes the apiservers by their shared name on the internal listener, and the link gateway by its own name', () => {
   const config = readFileSync(path.join(repo, 'deploy/monitoring/prometheus.yml'), 'utf8');
   const jobs = [...config.matchAll(/^ {2}- job_name: ([a-z-]+)$/gm)].map((m) => m[1]);
-  assert.deepEqual(jobs, ['apiserver', 'link-gateway', 'nginx', 'nats', 'db-proxy', 'node', 'postgres', 'prometheus', 'ceph', 'node-extra', 'postgres-standby', 'kube-state-metrics', 'kubelet', 'kubelet-resource']);
+  assert.deepEqual(jobs, ['apiserver', 'link-gateway', 'nginx', 'nats', 'db-proxy', 'node', 'postgres', 'prometheus', 'ceph', 'node-extra', 'postgres-standby', 'kube-state-metrics', 'kubelet', 'kubelet-resource', 'registry']);
   // The operator's jobs read the files under the read-only mount alone, at the global scrape interval. The kubelet's
   // two jobs share one directory: the same target, asked for two paths.
-  for (const [job, sub] of [['ceph', 'ceph'], ['node-extra', 'node'], ['postgres-standby', 'postgres-standby'], ['kube-state-metrics', 'kube-state-metrics'], ['kubelet', 'kubelet'], ['kubelet-resource', 'kubelet']]) {
+  for (const [job, sub] of [['ceph', 'ceph'], ['node-extra', 'node'], ['postgres-standby', 'postgres-standby'], ['kube-state-metrics', 'kube-state-metrics'], ['kubelet', 'kubelet'], ['kubelet-resource', 'kubelet'], ['registry', 'registry']]) {
     assert.ok(config.includes(`  - job_name: ${job}\n    file_sd_configs:\n      - files: [/etc/prometheus/targets/${sub}/*.yml]\n`), job);
   }
   // One job alone has an interval and a timeout of its own: the kubelet's /metrics, megabytes of which only the volume statistics are kept.

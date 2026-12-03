@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A project row whose coordinator is down, retrying, or ended</title>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+
+<section class="b-part" id="p1">
+  <h1>A project row whose coordinator is down, retrying, or ended — web</h1>
+  <p class="b-lead">Today the coordinator's conversation is folded into the project row, which says only “needs you” or “running”: a failed coordinator reads like an idle one. Proposed: the row carries the plain session row's own <b>Failed</b> / <b>Retrying</b> icon in the same title-line slot, and says it on its second line; a project paused because its coordinator ended says so instead of a bare “Paused”. Screenshots of the built app: today's tree, and the same tree with <code>prototype.patch</code> (a throwaway, not client code to merge).</p>
+  <ul class="b-key">
+    <li><b>1 · down, no retry</b> — <i>Search index migration</i>: red ✕ and red “Coordinator failed”.</li>
+    <li><b>2 · retrying</b> — <i>Android parity with iOS</i>: grey ↻ and grey “Coordinator retrying”.</li>
+    <li><b>3 · ended, paused</b> — <i>Open sign-up with Google</i>: ⏸ and amber “Coordinator ended” (today: “Paused · 2h”). No title icon: a plain row draws nothing for Ended.</li>
+    <li><b>Overlap</b> — <i>Runner disk cleanup</i>: a member waits on you, so its amber line stays; the red ✕ still shows.</li>
+    <li><b>For reference</b> — <i>Rotate certificates</i> and <i>Nightly replay</i> are plain sessions, failed and retrying, unchanged.</li>
+  </ul>
+  <div class="b-shots">
+    <figure><figcaption>Today · light</figcaption><img src="shots/web-today-light.png" width="295"></figure>
+    <figure><figcaption>Proposed · light</figcaption><img src="shots/web-proposed-light.png" width="295"></figure>
+    <figure><figcaption>Today · dark</figcaption><img src="shots/web-today-dark.png" width="295"></figure>
+    <figure><figcaption>Proposed · dark</figcaption><img src="shots/web-proposed-dark.png" width="295"></figure>
+  </div>
+</section>
+
+<section class="b-part" id="p2">
+  <h2>iOS (compact list)</h2>
+  <p class="b-lead">Drawn from <code>SessionProjectPage.swift</code> and the plain row in <code>AgentsView.swift</code>, not captured on a device. The compact row has no leading glyph, so the title line is the only place a marker can sit: ✕ / ↻ (SF Symbols <code>xmark</code> / <code>arrow.clockwise</code>) go before the spinner or amber dot and the time, exactly where a plain row puts them. Rows are shown in one fixed order; sections are left out. The iPad's regular-width row takes the same slot.</p>
+  <div class="b-phones" data-platform="ios" data-theme="light"></div>
+  <div class="b-phones" data-platform="ios" data-theme="dark"></div>
+</section>
+
+<section class="b-part" id="p3">
+  <h2>macOS (sidebar list)</h2>
+  <p class="b-lead">Drawn from <code>SessionProjectRowView.macRow</code>. The Projects glyph keeps its amber dot and spinner; ✕ / ↻ go on the title line before the time, as on a plain Mac row.</p>
+  <div class="b-phones" data-platform="mac" data-theme="light"></div>
+  <div class="b-phones" data-platform="mac" data-theme="dark"></div>
+</section>
+
+<section class="b-part" id="p4">
+  <h2>Android</h2>
+  <p class="b-lead">Drawn from <code>SessionProjectPage.kt</code> with <code>OrbitTheme.kt</code>'s colours and type, not captured on a device. The icons are the plain row's <code>ic_mark_failed</code> / <code>ic_mark_retrying</code>, before the indicator and the time; the pause glyph is the row's own <code>ic_pause</code>.</p>
+  <div class="b-phones" data-platform="droid" data-theme="light"></div>
+  <div class="b-phones" data-platform="droid" data-theme="dark"></div>
+</section>
+
+<section class="b-part" id="p5">
+  <h2>Open choices 1–2: what marks it, and where</h2>
+  <p class="b-lead">Web screenshots of the prototype with one thing changed in the live page. The same choice applies to all three clients.</p>
+  <div class="b-shots">
+    <figure class="b-pick"><figcaption><b>1A · icon and line</b> <em>recommended</em></figcaption><img src="shots/web-proposed-light.png" width="295"></figure>
+    <figure><figcaption><b>1B · icon only</b></figcaption><img src="shots/web-v-marker-only.png" width="295"></figure>
+    <figure><figcaption><b>1C · line only</b></figcaption><img src="shots/web-v-line-only.png" width="295"></figure>
+    <figure><figcaption><b>2B · icon on the project glyph</b></figcaption><img src="shots/web-v-glyph.png" width="295"></figure>
+  </div>
+  <table class="b-tab">
+    <tr><th>#</th><th>Question</th><th>Options</th><th>Recommendation and why</th></tr>
+    <tr><td>1</td><td>Marker, line, or both?</td><td>A both · B icon only · C line only</td><td><b>A.</b> The icon never disappears, even when a higher line holds the row (“Waiting for approval…”, an owner's pause). The line says <i>whose</i> failure it is: an ✕ alone on a project row reads as “a task failed”. B leaves the row's line quoting an old recap as if all were well. C is lost under the overlap and pause lines.</td></tr>
+    <tr><td>2</td><td>Where does the icon sit?</td><td>A title line, before the time · B badge on the Projects glyph</td><td><b>A.</b> The plain row's own slot on all three clients, so one thing to learn. The glyph already holds the needs-you dot and the spinner (B hides the dot in the overlap row), and the iOS compact and Android rows have no leading glyph at all.</td></tr>
+  </table>
+</section>
+
+<section class="b-part" id="p6">
+  <h2>Open choices 3–7: wording, colour, priority, placement</h2>
+  <div class="b-shots">
+    <figure class="b-pick"><figcaption><b>“Coordinator ended”</b> <em>recommended</em></figcaption><img src="shots/web-proposed-light.png" width="295"></figure>
+    <figure><figcaption><b>“Paused · coordinator ended”</b> — cut off on web</figcaption><img src="shots/web-v-ended-long.png" width="295"></figure>
+    <figure><figcaption><b>4B · failed line in grey</b></figcaption><img src="shots/web-v-line-grey.png" width="295"></figure>
+  </div>
+  <table class="b-tab">
+    <tr><th>#</th><th>Question</th><th>Options</th><th>Recommendation and why</th></tr>
+    <tr><td>3a</td><td>Words for down</td><td>Coordinator failed · Coordinator down · Coordinator stopped</td><td><b>Coordinator failed.</b> “Failed” is the plain row's word for the same fact, and the icon's tooltip / VoiceOver label stays <b>Failed</b>. “Stopped” is what a stopped runner or a person's Stop reads as.</td></tr>
+    <tr><td>3b</td><td>Words for retrying</td><td>Coordinator retrying · Coordinator retrying · in 4m</td><td><b>Coordinator retrying</b>, no countdown: the plain row has none, and the row is not redrawn every second. Icon label <b>Retrying</b>.</td></tr>
+    <tr><td>3c</td><td>Words for ended and paused</td><td>Coordinator ended · Paused · coordinator ended · Coordinator ended · evidence waiting</td><td><b>⏸ Coordinator ended.</b> The pause glyph and the grey progress bar already say paused; the longer forms are cut off at the web list's width. The push already says that evidence is waiting.</td></tr>
+    <tr><td>4</td><td>Line colour</td><td>failed: red · grey &nbsp;|&nbsp; ended: amber · grey</td><td><b>Failed red, retrying grey, ended amber.</b> The marks' own rule: red = a failure nobody is retrying, grey = nothing to do. Amber for ended because only the owner can move it (as the daily-limit pause is amber), with no needs-you dot.</td></tr>
+    <tr><td>5</td><td>Which line wins?</td><td>New line above the coordinator's items · below landing</td><td><b>Order:</b> coordinator's own question → a member waiting on you → pause (daily limit, then <b>coordinator ended</b>, then owner's) → <b>coordinator failed / retrying</b> → coordinator's items (“Handling a failed task”) → coordinator running → landing → recap. A down coordinator is handling nothing, so “Handling…” would be false. “Coordinator ended” replaces “Paused · N runs finishing” too. A tap opens what the line speaks for: the coordinator.</td></tr>
+    <tr><td>6</td><td>Move a failed project row into “Needs you”, as a failed plain row is?</td><td>A stay where it is · B move it</td><td><b>A, stay.</b> D3 asks for a mark. The section, the sidebar's Needs-you count and the paged list's order are the server's, and the owner already got the coordinator's failure push. Cost: on web the project row can sit under Today while a failed plain row sits under Needs you (shots above).</td></tr>
+    <tr><td>7</td><td>Owner presses Resume while the coordinator is still ended</td><td>A no mark · B keep “Coordinator ended” unpaused</td><td><b>A, no mark.</b> The owner chose to go on without it, and the evidence is then their ordinary evidence card.</td></tr>
+  </table>
+</section>
+
+<section class="b-part" id="p7">
+  <h2>The rule each client implements (T6–T8)</h2>
+  <table class="b-tab">
+    <tr><th>State</th><th>Read from</th><th>Draws</th></tr>
+    <tr><td>Down, no retry</td><td>coordinator row: <code>released && !endReason && lastTurnOutcome == FAILED && retryAt == null</code></td><td>red ✕ “Failed” + “Coordinator failed”</td></tr>
+    <tr><td>Retrying</td><td>the same release by failure, <code>retryAt != null</code></td><td>grey ↻ “Retrying” + “Coordinator retrying”</td></tr>
+    <tr><td>Ended and paused</td><td>project sidebar row: <code>pausedReason == COORDINATOR_ENDED</code> (needs no coordinator row)</td><td>⏸ “Coordinator ended”, amber; no title icon</td></tr>
+  </table>
+  <ul class="b-key">
+    <li>Keyed on <code>retryAt</code>, never <code>waitingOn</code>: a failed coordinator with a scheduled wake-up reads <code>waitingOn = WAKE</code> and the project row still says <b>failed</b>. (A plain row says Retrying there today; this board does not change it.)</li>
+    <li>A retry armed on a session that is not released (a quota wait parked at its prompt) is not marked, as on a plain row. An older server without the facts: no mark.</li>
+    <li>Only the project row changes. The project's sessions page already shows the coordinator as a plain row with its own Failed icon; a member's project chip in another workspace is unchanged.</li>
+    <li><b>Not covered:</b> a project with no session in the Open view has no row there, so there is nothing to mark; the pause's push is the signal.</li>
+    <li>State 3 appears only once the server writes the pause (T1, T4). Before this change every client already draws it as “Paused”.</li>
+  </ul>
+</section>
+
+<script src="board.js"></script>
+</body>
+</html>

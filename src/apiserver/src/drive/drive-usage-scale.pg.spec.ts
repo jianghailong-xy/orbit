@@ -167,8 +167,8 @@ test('Drive usage: a large account answers within 5 s', { skip: !URL, concurrenc
     const figures = { totalBytes: driveBytes + otherBytes, driveBytes, trashBytes: 0, otherBytes, asOf: stored.asOf, stale: false, quotaBytes };
     assert.deepEqual(usage, figures);
 
-    // The same route on a deployment with a store quota: the S3 store's bytes are summed when FilesService has no
-    // answer under 3 minutes old (cold: a service made for each read), and not otherwise (warm).
+    // The same route on a deployment with a store quota: the request waits for the S3 store's bytes to be summed only
+    // when FilesService has no figure yet (cold: a service made for each read), and not otherwise (warm).
     const storeQuotaBytes = 2 * VERSION_CHUNKS * CHUNK;
     const withStoreQuota = () => new FilesService(db as never, { dir, storage: 'local', storeQuotaBytes });
     await routeWith(withStoreQuota()).usage({ userId: owner } as never);

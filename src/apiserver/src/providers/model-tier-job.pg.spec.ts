@@ -8,6 +8,9 @@
  * the day is over, not when two processes wake at once, not after an evaluation that stopped half-way, and never while
  * an admin's write holds the table's lock.
  *
+ * The same evaluations decide, and these histories give them three things to decide: a row loses its top tier, a row
+ * is tried a tier up, and a row is benched. They are counted here and held in model-tier-job-deciding.pg.spec.ts.
+ *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/providers/model-tier-job.pg.spec.ts
  */
 import 'reflect-metadata';
@@ -217,10 +220,12 @@ test('the daily job measures: standings, queues and SHOWN_WORSE, once a day whoe
 
     // A locked row is left alone: Grok has no standing, and its three passes still count in the others' bars.
     assert.equal(stored[GROK], null);
-    // Every other row has a cell for each tier it holds, and for no other.
-    for (const row of table.filter((entry) => entry.name !== GROK)) {
-      assert.deepEqual(Object.keys(stored[row.name] ?? {}).sort(), Object.keys(row.tiers).sort(), row.name);
+    // Every other row has a cell for each tier it holds now, one more for a tier it is tried at, and no other.
+    const decided = await modelTierTableOf(db as unknown as ModelTierDb).rows();
+    for (const row of decided.filter((entry) => entry.name !== GROK)) {
+      assert.deepEqual(Object.keys(stored[row.name] ?? {}).sort(), [...Object.keys(row.tiers), ...(row.trial ? [row.trial.tier] : [])].sort(), row.name);
     }
+    assert.deepEqual(decided.filter((row) => row.trial).map((row) => [row.name, row.trial!.tier]), [[SONNET, 'L']], 'Sonnet, past the gate at M');
 
     // Tier M.
     assert.deepEqual(cellOf(stored, SONNET, 'M'), ['share', 40, 46, 0, day1]);
@@ -229,7 +234,8 @@ test('the daily job measures: standings, queues and SHOWN_WORSE, once a day whoe
     assert.equal(stored[SONNET]!.M!.effectivePasses.toFixed(3), '40.000');
     assert.deepEqual(cellOf(stored, KIMI, 'M'), ['worse', 5, 16, 0, day1]);
     assert.deepEqual(stored[KIMI]!.M!.bar, { passes: 53, samples: 71 });
-    assert.deepEqual(cellOf(stored, HYDROGEN, 'M'), ['worse', 5, 16, 0, day1], 'an Antigravity id is its row\'s without the level suffix');
+    // Hydrogen (S, M) was shown worse at M too, its top tier: the Demote rule took the tier in this evaluation.
+    assert.deepEqual(Object.keys(stored[HYDROGEN]!), ['S']);
     assert.deepEqual(cellOf(stored, DEEPSEEK, 'M'), ['below', 5, 6, 2, day1], 'a run not judged yet and one still running are open');
     assert.deepEqual(cellOf(stored, FLASH, 'M'), ['below', 0, 0, 0, day1]);
     // Tier S. Haiku's only tier is S, where it is the bench test that shows a row worse, from 20 first runs: 16 are
@@ -275,11 +281,16 @@ test('the daily job measures: standings, queues and SHOWN_WORSE, once a day whoe
   });
 
   await t.test('a cell shown worse below its row\'s top tier is one history entry and one notification; at the top, neither', async () => {
-    const written = await events();
+    const all = await events();
+    const written = all.filter((event) => event.kind === 'SHOWN_WORSE');
     assert.deepEqual(written.map((event) => [event.name, event.kind, event.tier, event.actor, event.at.toISOString()]), [
       [FLASH, 'SHOWN_WORSE', 'S', null, day1],
       [KIMI, 'SHOWN_WORSE', 'M', null, day1],
     ], 'not Hydrogen, shown worse at M, its top tier: that is the Demote rule\'s to act on');
+    const decided = all.filter((event) => event.kind !== 'SHOWN_WORSE');
+    assert.deepEqual(decided.map((event) => [event.name, event.kind, event.tier]), [[SONNET, 'TRIAL_OPENED', 'L'], [HYDROGEN, 'DEMOTE', 'M']]);
+    assert.deepEqual(decided[1].evidence.split, [{ provider: 'antigravity', engine: 'antigravity', model: 'gemini-4-hydrogen-low', runs: 16, passes: 5 }],
+      'an Antigravity id is its row\'s without the level suffix');
     const [flash, kimi] = written;
     assert.deepEqual([kimi.before, kimi.after], [{ S: 'low', M: 'high', L: 'high', XL: 'max' }, { S: 'low', M: 'high', L: 'high', XL: 'max' }]);
     assert.deepEqual([flash.before, flash.after], [{ S: 'low', M: 'medium' }, { S: 'low', M: 'medium' }]);
@@ -298,10 +309,11 @@ test('the daily job measures: standings, queues and SHOWN_WORSE, once a day whoe
     assert.deepEqual(numbers.presumedTiers, ['L', 'XL']);
     assert.deepEqual([flash.evidence.rowPasses, flash.evidence.rowRuns, flash.evidence.barPasses, flash.evidence.barRuns], [4, 16, 38, 52]);
     assert.deepEqual(flash.evidence.presumedTiers, ['M']);
-    assert.ok(!JSON.stringify(written).includes(ownerA) && !JSON.stringify(written).includes(ownerB));
+    assert.ok(!JSON.stringify(all).includes(ownerA) && !JSON.stringify(all).includes(ownerB));
 
     assert.deepEqual(sent.map((notice) => notice.title).sort(), [
       'Gemini 3.8 Flash is below the other tier S models',
+      'Gemini 4 Hydrogen no longer serves tier M',
       'Kimi K3 is below the other tier M models',
     ]);
     const told = sent.find((notice) => notice.title.startsWith('Kimi'))!;
@@ -320,7 +332,7 @@ test('the daily job measures: standings, queues and SHOWN_WORSE, once a day whoe
     await sql.query('UPDATE model_tier_adaptive_state SET enabled = false WHERE id = 1');
     assert.equal(await job.wake(later(1)), null, 'due, and switched off');
     assert.equal(await everything(), before);
-    assert.equal(sent.length, 2);
+    assert.equal(sent.length, 3);
     await sql.query('UPDATE model_tier_adaptive_state SET enabled = true WHERE id = 1');
   });
 
@@ -345,8 +357,10 @@ test('the daily job measures: standings, queues and SHOWN_WORSE, once a day whoe
     assert.deepEqual(queueOf(stored, 'S'), [KIMI, DEEPSEEK, SOL, TERRA, LUNA, HYDROGEN, GROK, SONNET]);
     assert.deepEqual(owedOf(stored, 'M'), [FLASH, DEEPSEEK, SOL, TERRA, LUNA, GROK]);
 
-    assert.equal((await events()).length, 2, 'Kimi and Gemini 3.8 Flash are still shown worse: no second entry');
-    assert.equal(sent.length, 2);
+    // Kimi and Gemini 3.8 Flash are still shown worse: no second entry. The one entry and the one notification of the
+    // day are Haiku's bench.
+    assert.deepEqual((await events()).filter((event) => event.at.toISOString() === day2).map((event) => [event.name, event.kind]), [[HAIKU, 'BENCH']]);
+    assert.deepEqual(sent.slice(3).map((notice) => notice.title), ['Claude Haiku 5.5 is no longer routed automatically']);
     assert.equal((await state()).at?.toISOString(), day2);
   });
 
@@ -355,8 +369,8 @@ test('the daily job measures: standings, queues and SHOWN_WORSE, once a day whoe
     const done = await Promise.all([job.wake(day3), jobOn(other).wake(day3)]);
     assert.equal(done.filter(Boolean).length, 1, 'the second waits for the lock, finds the date, and stops');
     assert.equal((await state()).at?.toISOString(), day3.toISOString());
-    assert.equal((await events()).length, 2);
-    assert.equal(sent.length, 2);
+    assert.equal((await events()).length, 5);
+    assert.equal(sent.length, 4);
   });
 
   await t.test('an evaluation waits for an admin\'s write of the table, and is not due twice after it', async () => {
@@ -409,8 +423,8 @@ test('the daily job measures: standings, queues and SHOWN_WORSE, once a day whoe
     assert.deepEqual(cellOf(stored, DEEPSEEK, 'M'), ['below', 8, 9, 2, day1]);
     // Kimi K3 was shown worse all along: unlocking it starts no new state, so there is no new entry.
     assert.deepEqual(cellOf(stored, KIMI, 'M'), ['worse', 5, 16, 0, day1]);
-    assert.equal((await events()).length, 2);
-    assert.equal(sent.length, 2);
+    assert.equal((await events()).length, 5);
+    assert.equal(sent.length, 4);
     assert.equal((await state()).at?.toISOString(), hourLater.toISOString());
     assert.equal(await job.wake(later(4, 2)), null, 'and the day is done');
   });

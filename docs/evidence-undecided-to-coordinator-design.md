@@ -122,6 +122,14 @@ Server
    card again after the owner's Resume with that coordinator still over. Clients need no change: they
    draw any pause as Paused, and the owner's Resume already clears `paused_at` and `paused_reason`.
    Copy for the pause reason on the project page is a later, board-first change if the owner wants it.
+   As built (T4): in a started project, a delivery to a coordinator that is over is refused before the
+   conversation is asked, with a refusal of its own (`DELIVERY_COORDINATOR_ENDED`,
+   `completion-evidence.producer.ts`). `coordinatorHolds` reads it like the pause refusal, so the
+   revision waits and the queue delivers it once the coordinator is back. A refusal by the conversation
+   itself (`DELIVERY_COORDINATOR_SESSION_UNAVAILABLE`: an unstarted project, a replica from before this
+   change) stays the owner's card and pauses nothing. What the sweep pauses over is a revision that
+   waits this way, so an undecidable one, or one the coordinator took part in, pauses nothing either.
+   The push opens the ended conversation (`sessionID`), where writing to it brings the coordinator back.
 6. Kept: the kind, the decision and revision edges, `evidenceUndecidedDetailLine` (historical rows).
 7. Clients: no change for items 1-6 (only web and shared name the kind; no client decodes
    `resolution`). D3 does change clients: see §6, T5-T8.
