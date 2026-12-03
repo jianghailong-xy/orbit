@@ -950,6 +950,12 @@ Each evaluation, inside one transaction holding the advisory lock Admin's writes
 5. writes one event per decision (§7.2), and for an applied change the row itself;
 6. refreshes the table copy; other apiserver processes see the change within 30 seconds.
 
+Whether an evaluation is due is read inside that transaction, from the date the last one wrote, so two processes that
+both believe they lead evaluate once: the second waits for the lock, finds the date and stops. The notifications of
+step 5 are sent after the commit, each at most once. The job is `providers/model-tier-job.ts`; what one evaluation
+finds is a pure function of the table, the stored standings and the evidence (`tasks/model-tier-evaluation.ts`). Task
+8 of §14 built steps 1, 4 and 6 and, of step 5, the `SHOWN_WORSE` event; steps 2 and 3 are task 11's.
+
 There are three switches, set on Admin → Model tiers and kept in a one-row table (as the server's mail settings are,
 in `EmailSettings`). **Adaptive tiers** is the main one. Off, the job does not evaluate, dispatch draws nothing and
 reads no standing, and routing is what it was before this design, with the table as it stands. **Tier trials** and
@@ -970,7 +976,7 @@ writes no event for a change it did not make.
 | `benched_at` | Set while the row is benched. |
 | `evidence_since` | Only samples after this count for the row: set by a person's change (§4.5). |
 | `trial_tier`, `trial_started_at` | The open episode, if any. |
-| `standing` | Per tier of the row, what the job last found (§6.7): the state (`below`, `share` or `worse`), since when, the cell's place in its tier's queue when it has one, and the counts behind it (passes and samples, raw and effective; runs still open). NULL until the first evaluation. Dispatch reads the queue and the order of §6.10 from it; the page reads the counts. |
+| `standing` | Per tier of the row, what the job last found (§6.7): the state (`below`, `share` or `worse`), since when, the cell's place in its tier's queue when it has one with the part of the queue it stands in (`part`: `below` or `share`, counted with its open runs, §6.8), and the counts behind it (passes and samples, raw and effective; runs still open). The raw counts are every first run the row has at the tier, which is what it is compared on; the effective ones are its own-tier samples, which the minimum reads. NULL until the first evaluation. Dispatch reads the queue and the order of §6.10 from it; the page reads the counts. The cell at the head of its tier's queue also holds since when it is (`headSince`), which only the next evaluation reads, to find a cell no task reaches (§6.8). A locked or benched row keeps the counts it had and loses its places. |
 
 What Admin → Model tiers reads beyond these columns is in the shared wire types (`src/shared/src/dto.ts`), and the job
 writes it there: in a `standing` cell, `bar` (the other models' raw passes and samples) and `unreached` (§6.8); while a

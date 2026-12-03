@@ -325,7 +325,8 @@ runners when the owner chose; 24 GiB fits three ([runbook](sandbox-operations.md
   10.66.0.1's public address was already one of the three.
 - **`sandboxProbeTargets`** (owner, 09:34Z; each measured open from `.3`): `192.168.1.11:6443`,
   `192.168.1.11:10250`, `10.66.0.3:6443`, `10.66.0.3:10250`, `192.168.1.12:3300`, `192.168.1.12:6789`,
-  `10.66.0.1:5000`, `10.43.0.1:443`. Ceph is probed at `192.168.1.12`: `10.66.0.2:3300` and `:6789`, which the design
+  `10.66.0.1:5000` (the registry until 2026-12-04, when it moved to k3s and `10.66.0.3:30500` replaced it, refused from
+  a gVisor Pod under a copy of `sandbox-egress`), `10.43.0.1:443`. Ceph is probed at `192.168.1.12`: `10.66.0.2:3300` and `:6789`, which the design
   once named, are refused from `.3` even unconfined, so they would prove nothing.
   T19 added the Ceph daemons that appeared since, each measured open from `.3` unconfined on 2026-12-02: the monitor
   on `.3` itself (`192.168.1.11:3300`, `:6789`), the monitor on 10.66.0.4 (`10.66.0.4:3300`, `:6789`) and an OSD on

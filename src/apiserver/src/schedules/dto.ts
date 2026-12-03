@@ -5,7 +5,7 @@
  * runner doors').
  */
 import { IsPublicId } from '../common/public-id';
-import { IsBoolean, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, MaxLength, Min, ValidateIf } from 'class-validator';
 
 export class ScheduleCreateDto {
   @IsString() @MaxLength(4000) intent!: string;
@@ -70,6 +70,12 @@ export class ScheduleDecisionDto {
 /** A change conversation's first words (§8.2). */
 export class ScheduleChangeDto {
   @IsString() @MaxLength(4000) text!: string;
+  /** The composer's picks (02-not-started ①), named only when the person changed them; else as a session of its workspace. */
+  @IsOptional() @IsString() @MaxLength(200) model?: string;
+  @IsOptional() @IsString() @MaxLength(50) permissionMode?: string;
+  @IsOptional() @IsString() @MaxLength(50) effort?: string;
+  @IsOptional() @IsBoolean() fastMode?: boolean;
+  @IsOptional() @IsArray() @IsString({ each: true }) attachmentIds?: string[];
 }
 
 export class ScheduleDraftDto {

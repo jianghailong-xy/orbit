@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -90,7 +90,7 @@ import { useConfirm } from '../components/ui/ConfirmDialog';
 import { RenameField } from '../components/RenameField';
 import { Menu } from '../components/ui/Menu';
 import { Tooltip } from '../components/ui/Tooltip';
-import { SessionChat } from '../components/WikiChatPanel';
+import { SessionChat, SessionChatNew, type ChatOpening } from '../components/WikiChatPanel';
 import { sessionQuery } from '../lib/queries';
 import '../components/Scheduled.css';
 
@@ -965,7 +965,10 @@ function NotStartedPane({ schedule, run, onSchedule, onOpenRun, onRan }: {
   const now = new Date();
   const detail = useQuery(scheduleDetailQuery(schedule.id)).data;
   const s = detail?.schedule ?? schedule;
+  const qc = useQueryClient();
   const change = useQuery(scheduleChangeQuery(schedule.id));
+  // The first message, drawn at once in the conversation it opened while the server's copy is on its way.
+  const [opened, setOpened] = useState<{ sessionId: string; message: ChatOpening } | null>(null);
   const sessionId = change.data?.sessionId ?? null;
   const session = useQuery({ ...sessionQuery(sessionId), enabled: Boolean(sessionId) });
   const engineId = ((session.data as { engine?: string | null } | undefined)?.engine ?? schedule.engine) as AgentProvider;
@@ -1003,53 +1006,59 @@ function NotStartedPane({ schedule, run, onSchedule, onOpenRun, onRan }: {
         </div>
       </div>
       {sessionId ? (
-        <SessionChat sessionId={sessionId} placeholder={C.changeConversation.placeholder} scheduleRun headCard={card} />
+        <SessionChat
+          sessionId={sessionId}
+          placeholder={C.changeConversation.placeholder}
+          scheduleRun
+          headCard={card}
+          opening={opened?.sessionId === sessionId ? opened.message : null}
+        />
       ) : change.data ? (
-        <ChangeStart scheduleId={s.id} card={card} />
+        <ChangeStart
+          schedule={s}
+          card={card}
+          onOpened={(id, message) => {
+            setOpened({ sessionId: id, message });
+            void qc.invalidateQueries({ queryKey: scheduleChangeQuery(schedule.id).queryKey });
+          }}
+        />
       ) : null}
     </aside>
   );
 }
 
-/** Before the change conversation exists: the card, what can change, and a composer whose first words open it. */
-function ChangeStart({ scheduleId, card }: { scheduleId: string; card: JSX.Element }): JSX.Element {
-  const qc = useQueryClient();
-  const [text, setText] = useState('');
-  const send = useMutation({
-    mutationFn: (words: string) => openScheduleChange(scheduleId, words),
-    onSuccess: () => qc.invalidateQueries({ queryKey: scheduleChangeQuery(scheduleId).queryKey }),
-  });
-  const words = text.trim();
-  const submit = () => {
-    if (words && !send.isPending) send.mutate(words);
-  };
-  const error = scheduleErrorText(send.error);
+/**
+ * Before the change conversation exists: the card and what can change, over the session page's whole composer (owner
+ * 2026-12-04: the real composer, not a box of its own). Its first message, with the model, mode and files picked, opens
+ * the conversation, which the column then draws in place.
+ */
+function ChangeStart({ schedule, card, onOpened }: {
+  schedule: ScheduleListRow | ScheduleView;
+  card: JSX.Element;
+  onOpened: (sessionId: string, message: ChatOpening) => void;
+}): JSX.Element {
+  const workspace = useMemo(
+    () => ({ id: schedule.workspaceId, name: schedule.workspaceName ?? '', runner: null, online: true }),
+    [schedule.workspaceId, schedule.workspaceName],
+  );
+  const create = useCallback(
+    ({ content, ...picks }: { content: string } & Parameters<typeof openScheduleChange>[2]) =>
+      openScheduleChange(schedule.id, content, picks),
+    [schedule.id],
+  );
   return (
-    <>
-      <div className="sched-not-started-body" data-change-start="">
-        {card}
-        <p className="sched-not-started-tail">{C.changeConversation.tail}</p>
-      </div>
-      <div className="sched-not-started-foot">
-        {error ? <span className="sched-error" role="alert">{error}</span> : null}
-        <div className="sched-change-composer">
-          <textarea
-            rows={1}
-            value={text}
-            placeholder={C.changeConversation.placeholder}
-            aria-label={C.changeConversation.placeholder}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                submit();
-              }
-            }}
-          />
-          <Button size="small" variant="primary" disabled={!words || send.isPending} onClick={submit} aria-label="Send">↑</Button>
+    <SessionChatNew
+      workspace={workspace}
+      placeholder={C.changeConversation.placeholder}
+      lead={(
+        <div className="sched-not-started-body" data-change-start="">
+          {card}
+          <p className="sched-not-started-tail">{C.changeConversation.tail}</p>
         </div>
-      </div>
-    </>
+      )}
+      create={create}
+      onCreated={onOpened}
+    />
   );
 }
 

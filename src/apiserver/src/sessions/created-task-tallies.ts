@@ -8,6 +8,13 @@ export const SESSION_CREATED_TASKS_MAX_HOPS = 10;
 export const taskTakenOverSql = (alias: string) =>
   Prisma.raw(`(${alias}."terminal_reason" = 'SUPERSEDED' AND ${alias}."superseded_by_task_id" IS NOT NULL)`);
 
+/** A task that is not filed under the project its creator coordinates: the only kind a list row's badge counts. A
+ *  coordinator's project tasks are the project's own progress (its row's bar, its progress card), so its badge counts
+ *  the work it started outside the project (owner 2026-12-03, docs/mocks/project-row-created-tasks, A and Q2 yes). */
+export const taskOutsideCreatorsProjectSql = (alias: string) =>
+  Prisma.raw(`NOT EXISTS (SELECT 1 FROM "project" cp WHERE cp."id" = ${alias}."project_id"
+                 AND cp."coordinator_session_id" = ${alias}."creator_session_id")`);
+
 /** The Tasks strip's three tallies for one session: `done` and `failed` of `total`, cancelled tasks left out. */
 export interface CreatedTaskTally {
   total: number;
@@ -19,7 +26,8 @@ export interface CreatedTaskTally {
  * Per session in `creators`, the tallies the Tasks strip above its composer draws (`done/total done`,
  * `N failed`; tasks/session-created-tasks.service.ts), counted the same way: a task another one took
  * over is counted as the task its chain reaches, once per chain end, and a cancelled one is not counted at all
- * (the owner, 2026-11-29). Read for the list row's progress
+ * (the owner, 2026-11-29), except that a coordinator's tasks in its own project are left out
+ * (`taskOutsideCreatorsProjectSql`). Read for the list row's progress
  * badge (docs/mocks/session-row-task-progress), only for the sessions that have one, so a handful.
  * A session with no tasks is absent.
  */
@@ -37,6 +45,7 @@ export async function readCreatedTaskTallies(
        WHERE t."owner_id" = ${ownerId}::uuid
          AND t."creator_session_id" = ANY(${[...creators]}::uuid[])
          AND ${taskTakenOverSql('t')}
+         AND ${taskOutsideCreatorsProjectSql('t')}
       UNION ALL
       SELECT w."creator_id", w."origin_id", n."superseded_by_task_id", w."depth" + 1
         FROM walk w
@@ -56,6 +65,7 @@ export async function readCreatedTaskTallies(
        WHERE t."owner_id" = ${ownerId}::uuid
          AND t."creator_session_id" = ANY(${[...creators]}::uuid[])
          AND t."id" NOT IN (SELECT w."origin_id" FROM walk w)
+         AND ${taskOutsideCreatorsProjectSql('t')}
     ),
     beyond AS (
       SELECT r."creator_id", t."status"

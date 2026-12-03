@@ -64,7 +64,7 @@ what v1 then added; §2 onwards describes it.
     and on 10.66.0.4, the apiserver's host. .3's Pods reach the first over the LAN and the last over WireGuard;
   - no NetworkPolicy for the runners, although kube-router's policy chains are loaded (the sandboxes' own,
     `sandbox-egress`, is the only one). From a runner Pod the probe
-    reached the Ceph monitor, the Kubernetes API, the kubelet, the registry at 10.66.0.1:5000, SSH on other hosts and
+    reached the Ceph monitor, the Kubernetes API, the kubelet, the registry (then at 10.66.0.1:5000), SSH on other hosts and
     the LAN router. Runner egress is outside this design (Q9), but it is why §4.4 must hold from a sandbox's first
     second;
   - Ceph-CSI v3.18.2 with Orbit's XFS reflink patch, mounted with `rbd-nbd`;
@@ -326,7 +326,7 @@ next run.
    must be refused. These are `host:port` pairs known to listen, such as the kubelet (10250) and the Kubernetes API
    (6443) on the node's private and public addresses, the Ceph monitors (on .3, 192.168.1.11:3300 and :6789,
    and on 192.168.1.12; their WireGuard address 10.66.0.2 is refused even unconfined, so it proves nothing) and the
-   registry (10.66.0.1:5000). A refusal at an address where nothing listens would prove
+   registry (10.66.0.3:30500). A refusal at an address where nothing listens would prove
    nothing, since an unconfined Pod fails there too. Until they are, `ctl run` answers "the
    sandbox's network is not yet confined". If they are not refused within 60 s, the supervisor exits, and the sandbox
    fails with `NETWORK_UNCONFINED`. This closes the seconds before the policy controller programs a new Pod's rules. The spike measured that window: a

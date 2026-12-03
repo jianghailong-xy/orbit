@@ -3,7 +3,7 @@ import { DownloadOutlined, PlusOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { AgentProvider, ENGINE_CLI_NAMES } from '@orbit/shared';
 import { api } from '../api';
-import { DSH_STATE_HINT, DSH_STATE_LABEL, dshRunnerState } from '../lib/dshRuntime';
+import { DSH_KEY_ONLY_HINT, DSH_STATE_HINT, DSH_STATE_LABEL, dshRunnerState } from '../lib/dshRuntime';
 import { encodeId } from '../lib/idCodec';
 import { runnersQuery } from '../lib/queries';
 import { engineVersionNumber, updateNoteOf } from '../lib/runnerEngines';
@@ -104,6 +104,8 @@ export function DshRunnerStatus({ runner }: { runner: Runner }) {
       {!installing && state !== 'ready' && state !== 'notInstalled' && (
         <div className="re-panel-hint re-login-note">{DSH_STATE_HINT[state]}</div>
       )}
+      {/* Why it says Uses API keys, apart from the keys footer under the card that runs every engine. */}
+      {!installing && state === 'ready' && <div className="re-panel-hint re-login-note">{DSH_KEY_ONLY_HINT}</div>}
       {/* The machine's own words for an install that failed, which nothing here can guess. */}
       {relay?.status === 'failed' && !health?.installed && (
         <div className="re-panel bad">

@@ -656,6 +656,36 @@ public enum ScheduleDisplay {
     }
 
     static let inProgress: Set<String> = ["QUEUED", "RUNNING", "AWAITING_APPROVAL"]
+    /// A run that gave its place to another one or was called off: it did no work, so it has no row of its own.
+    static let noRow: Set<String> = ["SKIPPED", "CANCELLED"]
+
+    /// The runs the timeline shows (schedule.ts timelineRuns): one per schedule (owner 2026-12-04), its most recent.
+    /// That is the one under way when there is one (a started run before a queued one behind it), else the latest of
+    /// today's ended runs; when that one is MISSED, the streak of MISSED runs it ends, which `collapseMissedItems`
+    /// draws as one row. Skipped and cancelled runs are never shown.
+    static func timelineRuns(_ runs: [ScheduleRunView], isToday: (ScheduleRunView) -> Bool) -> [ScheduleRunView] {
+        var order: [String] = []
+        var bySchedule: [String: [ScheduleRunView]] = [:]
+        for run in runs where !noRow.contains(run.state) && (inProgress.contains(run.state) || isToday(run)) {
+            if bySchedule[run.scheduleId] == nil { order.append(run.scheduleId) }
+            bySchedule[run.scheduleId, default: []].append(run)
+        }
+        var out: [ScheduleRunView] = []
+        for id in order {
+            let list = bySchedule[id]!.sorted {
+                (parse($0.plannedAt) ?? .distantPast) > (parse($1.plannedAt) ?? .distantPast)
+            }
+            if let live = list.first(where: { $0.state != "QUEUED" && inProgress.contains($0.state) })
+                ?? list.first(where: { $0.state == "QUEUED" }) {
+                out.append(live)
+                continue
+            }
+            guard let latest = list.first else { continue }
+            if latest.state != "MISSED" { out.append(latest); continue }
+            for r in list { if r.state != "MISSED" { break }; out.append(r) }
+        }
+        return out
+    }
 
     /// The Scheduled page's groups (§9.2), in the viewer's zone: Waiting for a condition (the ACTIVE WHEN schedules and
     /// the tasks waiting on their startWhen, the ones whose condition cannot be read first: a condition has no day, so
@@ -663,7 +693,7 @@ public enum ScheduleDisplay {
     /// its name, Later, Paused (held before paused: a held one has no next run to be placed on). A schedule appears on
     /// the day of its next run, a draft on the day of its first; a run under way on its planned day, an ended one on
     /// today's when it was planned today (docs/mocks/schedule-last-run D4; earlier ones are its schedule's
-    /// `lastRunLine`). There is no group of errors (owner 2026-11-19, replacing Needs you): a failing
+    /// `lastRunLine`); a schedule shows one run, its most recent, never a skipped or cancelled one (`timelineRuns`). There is no group of errors (owner 2026-11-19, replacing Needs you): a failing
     /// schedule is tagged on its own row (`scheduleCircle(_:runs:)`). Ended schedules appear nowhere; empty groups are
     /// left out; a day is in time order.
     public static func timeline(schedules: [ScheduleView], runs: [ScheduleRunView] = [], drafts: [ScheduleCard] = [],
@@ -709,14 +739,12 @@ public enum ScheduleDisplay {
         for card in drafts {
             if let first = card.when?.firstRunAt { place(.draft(card, at: first), first) }
         }
-        for run in runs {
+        let isToday: (ScheduleRunView) -> Bool = { run in
+            parse(run.plannedAt).map { localParts($0, timezone: timezone).dayNumber == today } ?? false
+        }
+        for run in timelineRuns(runs, isToday: isToday) {
             guard let schedule = byID[run.scheduleId] else { continue }
-            if inProgress.contains(run.state) {
-                place(.run(schedule, run, at: run.plannedAt), run.plannedAt)
-            } else if let planned = parse(run.plannedAt),
-                      localParts(planned, timezone: timezone).dayNumber == today {
-                place(.run(schedule, run, at: run.plannedAt), run.plannedAt)
-            }
+            place(.run(schedule, run, at: run.plannedAt), run.plannedAt)
         }
 
         func byTime(_ a: (Int, TimelineItem), _ b: (Int, TimelineItem)) -> Bool {
