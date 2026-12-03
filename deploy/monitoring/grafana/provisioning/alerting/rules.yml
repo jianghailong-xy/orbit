@@ -386,8 +386,8 @@ groups:
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
   # Machines (docs/self-hosting.md, "Monitoring", "A machine that stops answering"). Every alert about a target that does
   # not answer, these two and the ceph, standby and Kubernetes ones below, carries an `address` label: the instance
-  # without its port. policies.yml groups by it, so that a machine that dies sends one notification. $$ is how a
-  # provisioning file writes the $ of label_replace's $1.
+  # without its port. policies.yml groups by it, so that a machine that dies sends one notification. label_replace's
+  # $1 is written as it is: provisioning reads no variables in a rule's query, and a $$ there stays two dollar signs.
   - orgId: 1
     name: orbit-machine-down
     folder: Orbit
@@ -408,7 +408,7 @@ groups:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(up{job=~"node|node-extra"}, "address", "$$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(up{job=~"node|node-extra"}, "address", "$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
@@ -435,7 +435,7 @@ groups:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: '(max by (address) (label_replace(up, "address", "$$1", "instance", "(.*?)(:[0-9]+)?")) == bool 0) and on (address) (count by (address) (count by (address, instance) (label_replace(up, "address", "$$1", "instance", "(.*?)(:[0-9]+)?"))) > 1)', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: '(max by (address) (label_replace(up, "address", "$1", "instance", "(.*?)(:[0-9]+)?")) == bool 0) and on (address) (count by (address) (count by (address, instance) (label_replace(up, "address", "$1", "instance", "(.*?)(:[0-9]+)?"))) > 1)', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
@@ -600,7 +600,7 @@ groups:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(up{job="ceph"}, "address", "$$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(up{job="ceph"}, "address", "$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
@@ -629,7 +629,7 @@ groups:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(min by (instance) ({__name__=~"up|pg_up", job="postgres-standby"}), "address", "$$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(min by (instance) ({__name__=~"up|pg_up", job="postgres-standby"}), "address", "$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
@@ -904,7 +904,7 @@ groups:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(up{job=~"kube-state-metrics|kubelet|kubelet-resource"}, "address", "$$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(up{job=~"kube-state-metrics|kubelet|kubelet-resource"}, "address", "$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}

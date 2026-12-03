@@ -10,9 +10,9 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = 'deploy/monitoring/grafana/provisioning/alerting';
 const read = (file) => readFileSync(path.join(repo, file), 'utf8');
 
-// A target-down expression with the `address` label policies.yml groups by: the instance without its port. $$ is the
-// provisioning file's $.
-const addressed = (expr) => `label_replace(${expr}, "address", "$$1", "instance", "(.*?)(:[0-9]+)?")`;
+// A target-down expression with the `address` label policies.yml groups by: the instance without its port. One $:
+// Grafana reads no variables in a provisioned query, so $$1 would label every address "$1".
+const addressed = (expr) => `label_replace(${expr}, "address", "$1", "instance", "(.*?)(:[0-9]+)?")`;
 
 test('the rules cover every alert the monitoring criterion names, and the Watchdog', () => {
   const uids = [...read(`${dir}/rules.yml`).matchAll(/^ {6}- uid: (\S+)/gm)].map((m) => m[1]);
