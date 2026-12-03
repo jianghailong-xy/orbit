@@ -421,7 +421,7 @@ test('SubAgent runs: the row, the cost roll-up, the refusals and runningSubagent
       `^Picked claude-opus-5-5 · high on ${team.slug} \\(claude\\) \\(Cost\\): a subscription pool whose account Bob has 80% `
       + 'of its quota left until \\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\dZ, used before any metered key$'));
     assert.deepEqual(rest, [
-      '3 candidates in tier L, 8 more in other tiers or untiered; ties go by the owner\'s provider order',
+      '3 candidates in tier L, 9 more in other tiers or untiered; ties go by the owner\'s provider order',
       `${decision.candidates.length} candidates removed, each with its reason`,
     ]);
     const why = (provider: string) => decision.candidates
