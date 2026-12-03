@@ -168,7 +168,7 @@ test('admins list, add, edit, delete and reorder the model tier table; others ar
 
   await t.test('GET answers the rows in order and every id offered now, with who offers it and its row', async () => {
     const seeded = await listed();
-    assert.deepEqual(seeded.rows.map((row) => row.position), Array.from({ length: 18 }, (_, i) => i + 1));
+    assert.deepEqual(seeded.rows.map((row) => row.position), Array.from({ length: 19 }, (_, i) => i + 1));
     // This check's own row, so that what inherits does not turn on what the migrations seed.
     const fixture = await asAdmin('POST', '', { name: 'Fixture 1 Sol', ids: ['fixture-1-sol'], tiers: { S: 'low' } });
     assert.equal(fixture.status, 201, fixture.text);
@@ -229,7 +229,7 @@ test('admins list, add, edit, delete and reorder the model tier table; others ar
     newId = row.id;
     assert.deepEqual(
       [row.name, row.position, row.ids, row.tiers, row.measuredOn, row.addedBy, toUuid(row.addedById!), row.sourceUrl],
-      ['Newthing 9', 19, ['newthing-9', 'vendor/newthing-9'], { S: 'low' }, '2026-12-01', 'admin', admin.id, null],
+      ['Newthing 9', 20, ['newthing-9', 'vendor/newthing-9'], { S: 'low' }, '2026-12-01', 'admin', admin.id, null],
     );
     const written = (await stored()).at(-1);
     assert.deepEqual([written.rule_keys, written.added_by, written.added_by_id], [
@@ -321,7 +321,7 @@ test('admins list, add, edit, delete and reorder the model tier table; others ar
     const reply = await asAdmin('DELETE', `/${newId}`);
     assert.equal(reply.status, 200, reply.text);
     assert.deepEqual(reply.json, { ok: true });
-    assert.equal((await stored()).length, 18);
+    assert.equal((await stored()).length, 19);
     assert.equal(await routedS(), 'gemini-4-neon');
     assert.equal((await asAdmin('DELETE', `/${newId}`)).status, 404);
 
