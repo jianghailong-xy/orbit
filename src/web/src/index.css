@@ -25767,9 +25767,6 @@ div.landing-jobs-open {
   justify-content: space-between;
   gap: 16px;
 }
-.admin-signin-row-off > div:first-child {
-  opacity: 0.5;
-}
 .admin-signin-field {
   display: grid;
   gap: 6px;

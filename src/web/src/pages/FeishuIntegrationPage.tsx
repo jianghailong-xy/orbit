@@ -133,8 +133,6 @@ function AppSummary({
   const showOrbitId = useId();
   const workspaceId = useId();
   const workspaces = useQuery(workspacesQuery());
-  /** The rows that only shape alert cards: greyed out, keeping their values, while no alert is sent. */
-  const alertsOff = app.alertsInFeishu ? 'admin-signin-row' : 'admin-signin-row admin-signin-row-off';
   const change = useMutation({
     mutationFn: (body: FeishuAppChange) => api<FeishuIntegration>('/integrations/feishu', { method: 'PATCH', body }),
     onSuccess: (integration) => qc.setQueryData(feishuIntegrationQuery().queryKey, integration),
@@ -216,36 +214,39 @@ function AppSummary({
             onCheckedChange={(alertsInFeishu) => change.mutate({ alertsInFeishu })}
           />
         </div>
-        <div className={alertsOff}>
-          <div>
-            <div className="admin-signin-label" id={detailId}>
-              Include details in alerts
+        {/* These two only shape alert cards, so they are shown only while alerts are sent; their values are kept. */}
+        {app.alertsInFeishu && (
+          <>
+            <div className="admin-signin-row">
+              <div>
+                <div className="admin-signin-label" id={detailId}>
+                  Include details in alerts
+                </div>
+                <div className="admin-signin-hint">{MESSAGE_DETAIL_HINT}</div>
+              </div>
+              <Switch
+                aria-labelledby={detailId}
+                checked={app.messageDetail === 'FULL'}
+                loading={change.isPending && change.variables?.messageDetail !== undefined}
+                onCheckedChange={(on) => change.mutate({ messageDetail: on ? 'FULL' : 'TITLES_ONLY' })}
+              />
             </div>
-            <div className="admin-signin-hint">{MESSAGE_DETAIL_HINT}</div>
-          </div>
-          <Switch
-            aria-labelledby={detailId}
-            checked={app.messageDetail === 'FULL'}
-            disabled={!app.alertsInFeishu}
-            loading={change.isPending && change.variables?.messageDetail !== undefined}
-            onCheckedChange={(on) => change.mutate({ messageDetail: on ? 'FULL' : 'TITLES_ONLY' })}
-          />
-        </div>
-        <div className={alertsOff}>
-          <div>
-            <div className="admin-signin-label" id={approvalsId}>
-              Answer approvals in Feishu
+            <div className="admin-signin-row">
+              <div>
+                <div className="admin-signin-label" id={approvalsId}>
+                  Answer approvals in Feishu
+                </div>
+                <div className="admin-signin-hint">{APPROVALS_IN_FEISHU_HINT}</div>
+              </div>
+              <Switch
+                aria-labelledby={approvalsId}
+                checked={app.approvalsInFeishu}
+                loading={change.isPending && change.variables?.approvalsInFeishu !== undefined}
+                onCheckedChange={(approvalsInFeishu) => change.mutate({ approvalsInFeishu })}
+              />
             </div>
-            <div className="admin-signin-hint">{APPROVALS_IN_FEISHU_HINT}</div>
-          </div>
-          <Switch
-            aria-labelledby={approvalsId}
-            checked={app.approvalsInFeishu}
-            disabled={!app.alertsInFeishu}
-            loading={change.isPending && change.variables?.approvalsInFeishu !== undefined}
-            onCheckedChange={(approvalsInFeishu) => change.mutate({ approvalsInFeishu })}
-          />
-        </div>
+          </>
+        )}
         <div className="admin-signin-row">
           <div>
             <div className="admin-signin-label" id={showOrbitId}>
