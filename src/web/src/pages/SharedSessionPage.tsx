@@ -21,8 +21,10 @@ import {
   PublicLinkResolverCtx,
   type PublicLinkResolver,
   StreamingDraftsCtx,
+  TaskActivityCtx,
   Transcript,
 } from '../components/Transcript';
+import { transcriptTaskActivity } from '../lib/backgroundShells';
 import { memoizeEventFull } from '../lib/eventFull';
 import { routeId } from '../lib/idCodec';
 import { projectLinkResolver, taskLinkResolver } from '../lib/publicLinks';
@@ -268,6 +270,10 @@ function SharedConversation() {
   const events = useMemo(() => [...older, ...(data?.events ?? []), ...newer], [older, data, newer]);
   // The header as it stands now.
   const head = now ?? data;
+  // A background Agent's call answers at its launch: whether it still runs is read off the transcript, as the
+  // owner's page reads it.
+  const sessionLive = !!head && isSessionLive(head);
+  const taskActivity = useMemo(() => transcriptTaskActivity(events, sessionLive), [events, sessionLive]);
 
   const loadOlder = useCallback(() => {
     const cursor =
@@ -623,7 +629,9 @@ function SharedConversation() {
           <ArtifactResolverContext.Provider value={resolveArtifact}>
             <EventFullCtx.Provider value={fetchFull}>
               <StreamingDraftsCtx.Provider value={drafts}>
-                <Transcript events={events} streamingAfterSeq={draftsAfter} />
+                <TaskActivityCtx.Provider value={taskActivity}>
+                  <Transcript events={events} streamingAfterSeq={draftsAfter} />
+                </TaskActivityCtx.Provider>
               </StreamingDraftsCtx.Provider>
             </EventFullCtx.Provider>
           </ArtifactResolverContext.Provider>
