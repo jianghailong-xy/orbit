@@ -1,0 +1,225 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../../../src/web/src/components/Scheduled.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/foundation.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/Button.css">
+<style>
+@font-face { font-family: Inter; src: url(/var/tmp/landing-mock-render/fonts/Inter.ttf); }
+@font-face { font-family: JetBrains Mono; src: url(/var/tmp/landing-mock-render/fonts/JetBrainsMono.ttf); }
+body { margin: 0; background: #eef0f3; font-family: Inter, sans-serif; padding: 28px; width: 1560px; box-sizing: border-box; color: var(--text-1); }
+.b-title { font-size: 22px; font-weight: 700; margin: 0 0 4px; }
+.b-sub { color: #555; font-size: 14px; margin: 0 0 22px; line-height: 1.5; }
+.b-cap { font-size: 15px; font-weight: 700; margin: 0 0 8px; }
+.b-cap small { font-weight: 400; color: #666; font-size: 13px; }
+.b-note { font-size: 13px; color: #444; line-height: 1.55; margin: 10px 2px 0; }
+.b-frame { margin-bottom: 30px; }
+.b-row { display: flex; gap: 22px; align-items: flex-start; margin-bottom: 30px; }
+.b-row > div { flex: 1; min-width: 0; }
+.b-win { background: var(--bg-base); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12); overflow: hidden; }
+.b-win .sched-page { height: auto; align-items: stretch; }
+.b-win .sched-list { padding: 22px 28px 26px; overflow: visible; }
+.b-dec { background: #fff; border-radius: 10px; padding: 16px 20px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.b-dec h3 { margin: 0 0 8px; font-size: 16px; }
+.b-dec ol { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.6; }
+.b-dec li { margin-bottom: 6px; }
+.b-rec { color: #1a7f37; font-weight: 600; }
+.b-done { color: var(--text-3); }
+.b-mark { outline: 2px dashed #e5484d; outline-offset: 3px; border-radius: 4px; }
+.b-num { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; background: #e5484d; color: #fff; font-size: 12px; font-weight: 700; align-items: center; justify-content: center; margin-right: 6px; vertical-align: 1px; }
+
+/* proposal: the run pane, the inspector column holding the run's session (would be .sched-run-pane) */
+.b-pane { width: 560px; flex: none; border-left: 1px solid var(--border); background: var(--bg-base); display: flex; flex-direction: column; }
+.b-pane.is-alone { width: auto; border-left: 0; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12); overflow: hidden; }
+.b-pane-head { padding: 16px 20px 12px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-subtle); }
+.b-pane-top { display: flex; align-items: center; gap: 10px; }
+.b-pane-top .sched-inspector-title { font-size: 17px; line-height: 24px; flex: 1; min-width: 0; }
+.b-pane-doors { display: flex; gap: 14px; font-size: 13px; }
+.b-pane-meta { font-size: 12.5px; color: var(--text-3); margin-top: 2px; display: flex; gap: 6px; align-items: center; }
+.b-pane-meta b { font-weight: 600; }
+.b-pane-meta b[data-tone='new'] { color: var(--success); }
+.b-pane-meta b[data-tone='fail'] { color: var(--error); }
+.b-pane-meta b[data-tone='held'] { color: var(--warning); }
+.b-pane-meta b[data-tone='run'] { color: var(--brand); }
+.b-pane-body { padding: 2px 16px 10px; flex: 1; font-size: 14px; line-height: 22px; }
+.b-pane-body .chat-msg { margin: 8px 0; }
+.b-pane-foot { padding: 6px 14px 14px; }
+.b-pane-foot .composer-box { padding: 12px 16px 10px 22px; }
+.b-ph { color: var(--text-4); font-size: 15px; line-height: 24px; }
+.b-cbar { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; color: var(--text-3); }
+.b-cbar .b-chip { border: 1px solid var(--border-subtle); border-radius: 999px; padding: 1px 9px; }
+.b-send { margin-left: auto; width: 30px; height: 30px; border-radius: 50%; background: var(--text-1); color: var(--bg-base); display: inline-flex; align-items: center; justify-content: center; font-size: 15px; }
+.b-send.is-stop { background: var(--text-1); font-size: 11px; }
+.b-tool { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--text-2); padding: 3px 12px; }
+.b-tool .n { font-weight: 600; color: var(--text-1); }
+.b-tool code { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-tool .ok { margin-left: auto; color: var(--success-solid); }
+.b-tool .spin { margin-left: auto; width: 11px; height: 11px; border: 2px solid var(--brand); border-right-color: transparent; border-radius: 50%; }
+.b-text { padding: 0 12px; margin: 6px 0; }
+.b-fold { font-size: 12.5px; color: var(--text-3); padding: 3px 12px; }
+.b-working { font-size: 13px; color: var(--text-3); padding: 6px 12px; }
+.b-gone { margin: 22px 16px; padding: 14px 16px; border: 1px dashed var(--border); border-radius: 8px; color: var(--text-3); font-size: 13.5px; }
+.b-inspector { width: 400px; flex: none; }
+.b-strike { text-decoration: line-through; color: var(--text-3); }
+.b-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--brand-tint); border: 1px solid var(--brand-border); vertical-align: -1px; }
+.b-pane { width: 600px; }
+.b-pane-meta b[data-tone='open'] { color: var(--text-2); }
+.b-pane-meta b[data-tone='wait'] { color: var(--warning); }
+.b-pane-body .sched-run-card { max-width: none; }
+.b-card-rows { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; margin: 10px 0 0; font-size: 13.5px; line-height: 20px; }
+.b-card-rows dt { color: var(--text-3); } .b-card-rows dd { margin: 0; color: var(--text-1); }
+.b-card-rows dd.clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.b-orbit { padding: 0 12px; margin: 10px 0 4px; color: var(--text-2); font-size: 13.5px; }
+.b-new { outline: 2px dashed #e5484d; outline-offset: 2px; border-radius: 12px; }
+.b-day { text-align: center; font-size: 12px; color: var(--text-4); margin: 14px 0 2px; }
+</style></head>
+<body>
+<h1 class="b-title">Scheduled: a run that hasn't started shows the same session column, opening with a "Not started" card</h1>
+<p class="b-sub">Follows <code>01-board</code> (a run that has run opens its session beside the list). Here: clicking an <b>upcoming</b> row (Tomorrow, Waiting for a condition) gives the same column, head and composer, instead of today's inspector. There is no run session yet, so the conversation is the schedule's existing <b>change conversation</b> (the one <b>Change…</b> opens, §8.2): Orbit's opening becomes a live "Not started" card at the top, and what you type changes the schedule. Drawn on the shipped <code>Scheduled.css</code> (<code>.sched-run-card</code>, <code>.sched-record</code>) and the session page's classes. Data is from your Dec 3 screenshot. "Now" is Thu Dec 3, 09:20.</p>
+
+<!-- ① -->
+<div class="b-frame">
+  <div class="b-cap"><span class="b-num">①</span>Click Tomorrow's "Engine version bump" <small>(no change conversation yet): the column opens on the card and an empty composer</small></div>
+  <div class="b-win"><div class="sched-page">
+    <div class="sched-list">
+      <header class="sched-head"><h1>Scheduled</h1><span class="sched-total">4</span></header>
+      <div class="sched-tools"><button class="sched-chip">All workspaces ▾</button></div>
+      <section class="sched-group"><h2>Waiting for a condition <small>1</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Ceph guard G3 proof (line below reading)</span><div class="sched-row-line">↻ When pROOF: Ceph raw used ratio above 0.370 · HPC</div></span><span class="sched-row-time"><b>0.37 ratio</b> · just now</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Today <small>Thu, Dec 3</small></h2>
+        <div class="sched-row is-past"><span class="sched-circle" data-circle="new">✓</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Engine version bump</span><div class="sched-row-line">codex 0.172.0 → 0.173.0; claude 2.1.333 → 2.1.334; antigravity 1.5.21 → 1.5.22…</div></span><span class="sched-tag" data-tone="new">New</span><span class="sched-row-time">06:00</span></span></div>
+        <div class="sched-row is-past"><span class="sched-circle" data-circle="new">✓</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">New-model tier table update</span><div class="sched-row-line">model_tier_list / model_tier_add are not available yet… · not notified</div></span><span class="sched-tag" data-tone="new">Passed</span><span class="sched-row-time">08:28</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Tomorrow <small>Fri, Dec 4</small></h2>
+        <div class="sched-row is-selected"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Engine version bump</span><div class="sched-row-line">↻ Every day at 06:00 · orbit-ws01 · Edit and land on main</div></span><span class="sched-row-time">06:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">New-model tier table update</span><div class="sched-row-line">↻ Every day at 07:00 · orbit-ws01 · Check only</div></span><span class="sched-row-time">07:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Production Postgres daily check</span><div class="sched-row-line">↻ Every day at 08:00 · orbit-ws01 · Check only</div></span><span class="sched-row-time">08:00</span></span></div>
+      </section>
+    </div>
+    <div class="sched-resizer" style="background:var(--border)"></div>
+    <aside class="b-pane">
+      <div class="b-pane-head">
+        <div class="b-pane-top"><h2 class="sched-inspector-title">Engine version bump</h2>
+          <span class="b-pane-doors"><a class="sched-link">Schedule ›</a></span></div>
+        <div class="b-pane-meta">Tomorrow 06:00 · <b data-tone="open">Not started</b> · orbit-ws01 · Codex</div>
+      </div>
+      <div class="b-pane-body">
+        <div class="sched-strip"><span class="sched-icon">📅</span><span>Changes to “Engine version bump” · you can undo each one</span></div>
+        <div class="sched-run-card b-new">
+          <div class="sched-run-title"><span class="sched-run-dot"></span>Not started · next run tomorrow 06:00, in 20 h 40 min</div>
+          <dl class="b-card-rows">
+            <dt>Does</dt><dd class="clip">Every day at 06:00 Singapore time I check the latest Codex, Claude Code, OpenCode, Kimi Code, Antigravity and Cursor releases against the engine versions pinned in the repo; when one is newer I update the pins…</dd>
+            <dt>When</dt><dd>Every day at 06:00 · Asia/Singapore</dd>
+            <dt>Runs in</dt><dd>orbit-ws01 · Codex agent</dd>
+            <dt>May</dt><dd>Edit and land on main</dd>
+            <dt>Notes</dt><dd class="clip">Kimi manifest URL redirects (302), use curl -L. Report tool takes one key per call; combine engines into one key…</dd>
+            <dt>Last</dt><dd>Today 06:00 · <span style="color:var(--success)">New</span> · <a class="sched-link">Open run ›</a></dd>
+          </dl>
+          <div class="sched-run-doors">
+            <button class="orbit-button orbit-button-primary orbit-button-small sched-run-door">Run now</button>
+            <button class="orbit-button orbit-button-small sched-run-door">Pause</button>
+          </div>
+        </div>
+        <div class="b-orbit">I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, more access or another workspace need your Allow.</div>
+      </div>
+      <div class="b-pane-foot b-mark"><div class="composer-box">
+        <div class="b-ph">Say what to change…</div>
+        <div class="b-cbar"><span class="b-chip">＋</span><span class="b-chip">Auto</span><span class="b-chip">Claude Opus 5.5</span><span class="b-send">↑</span></div>
+      </div></div>
+    </aside>
+  </div></div>
+  <p class="b-note">The card (dashed) is the change conversation's opening (Does / When / Runs in / May / Costs today), drawn live rather than as a snapshot, with the inspector's top in it: next run, notes, last run, Run now and Pause. <b>Schedule ›</b> swaps the column to the full inspector (What was asked, This month, History, Change…, ⋯), as on the run pane. There is no <b>Open ↗</b> until the conversation exists. Nothing is created by clicking the row: the conversation starts with your first message (<code>POST /schedules/:id/change</code>), as Change… does today.</p>
+</div>
+
+<!-- ② ③ -->
+<div class="b-row">
+  <div>
+    <div class="b-cap"><span class="b-num">②</span>After a message <small>— the card stays on top and shows the schedule as it now is</small></div>
+    <aside class="b-pane is-alone">
+      <div class="b-pane-head"><div class="b-pane-top"><h2 class="sched-inspector-title">Engine version bump</h2><span class="b-pane-doors"><a class="sched-link">Schedule ›</a><a class="sched-link">Open ↗</a></span></div>
+        <div class="b-pane-meta">Tomorrow 07:00 · <b data-tone="open">Not started</b> · orbit-ws01 · Codex</div></div>
+      <div class="b-pane-body">
+        <div class="sched-run-card">
+          <div class="sched-run-title"><span class="sched-run-dot"></span>Not started · next run tomorrow <span class="b-mark">07:00</span>, in 21 h 40 min</div>
+          <dl class="b-card-rows"><dt>When</dt><dd>Every day at 07:00 · Asia/Singapore</dd><dt>Runs in</dt><dd>orbit-ws01 · Codex agent</dd><dt>May</dt><dd>Edit and land on main</dd></dl>
+          <div class="sched-run-doors"><button class="orbit-button orbit-button-primary orbit-button-small sched-run-door">Run now</button><button class="orbit-button orbit-button-small sched-run-door">Pause</button></div>
+        </div>
+        <div class="chat-user-wrap"><div class="chat-msg chat-user">Run it an hour later, after the 06:00 Codex release usually lands.</div></div>
+        <div class="b-text">Moved it to 07:00. Tomorrow's run is the first at the new time.</div>
+        <div class="sched-record"><span class="sched-icon">↻</span><span><b>Changed Engine version bump:</b> time 06:00 → 07:00</span><span class="sched-record-doors"><a class="sched-link">Undo</a></span></div>
+      </div>
+      <div class="b-pane-foot"><div class="composer-box"><div class="b-ph">Say what to change…</div><div class="b-cbar"><span class="b-chip">＋</span><span class="b-chip">Auto</span><span class="b-chip">Claude Opus 5.5</span><span class="b-send">↑</span></div></div></div>
+    </aside>
+    <p class="b-note">The row in the list moves to 07:00 too. Once there is a conversation, <b>Open ↗</b> opens it full page, where it already lives.</p>
+  </div>
+  <div>
+    <div class="b-cap"><span class="b-num">③</span>A change conversation already open from Nov 30 <small>— card first, then its turns</small></div>
+    <aside class="b-pane is-alone">
+      <div class="b-pane-head"><div class="b-pane-top"><h2 class="sched-inspector-title">Production Postgres daily check</h2><span class="b-pane-doors"><a class="sched-link">Schedule ›</a><a class="sched-link">Open ↗</a></span></div>
+        <div class="b-pane-meta">Tomorrow 08:00 · <b data-tone="open">Not started</b> · orbit-ws01 · Codex</div></div>
+      <div class="b-pane-body">
+        <div class="sched-run-card">
+          <div class="sched-run-title"><span class="sched-run-dot"></span>Not started · next run tomorrow 08:00, in 22 h 40 min</div>
+          <dl class="b-card-rows"><dt>When</dt><dd>Every day at 08:00 · Asia/Singapore</dd><dt>Runs in</dt><dd>orbit-ws01 · Codex agent</dd><dt>May</dt><dd>Check only</dd></dl>
+          <div class="sched-run-doors"><button class="orbit-button orbit-button-primary orbit-button-small sched-run-door">Run now</button><button class="orbit-button orbit-button-small sched-run-door">Pause</button></div>
+        </div>
+        <div class="b-day">Nov 30</div>
+        <div class="chat-user-wrap"><div class="chat-msg chat-user">Also report replication lag above 30 s.</div></div>
+        <div class="b-text">Added: it now reports when replication lag is above 30 s.</div>
+        <div class="sched-record"><span class="sched-icon">↻</span><span><b>Changed Production Postgres daily check:</b> what it checks</span><span class="sched-record-doors"><a class="sched-link">Undo</a></span></div>
+      </div>
+      <div class="b-pane-foot"><div class="composer-box"><div class="b-ph">Say what to change…</div><div class="b-cbar"><span class="b-chip">＋</span><span class="b-chip">Auto</span><span class="b-chip">Claude Opus 5.5</span><span class="b-send">↑</span></div></div></div>
+    </aside>
+    <p class="b-note">The card is pinned as the first item and always shows now. The Nov 30 turns follow it, dated, so the card is never read as a reply.</p>
+  </div>
+</div>
+
+<!-- ④ ⑤ -->
+<div class="b-row">
+  <div>
+    <div class="b-cap"><span class="b-num">④</span>Waiting for a condition <small>— the card says what it waits for and the last reading</small></div>
+    <aside class="b-pane is-alone">
+      <div class="b-pane-head"><div class="b-pane-top"><h2 class="sched-inspector-title">Ceph guard G3 proof (line below reading)</h2><span class="b-pane-doors"><a class="sched-link">Schedule ›</a></span></div>
+        <div class="b-pane-meta"><b data-tone="wait">Waiting</b> · until 23:00 tomorrow · HPC · Check only</div></div>
+      <div class="b-pane-body">
+        <div class="sched-run-card">
+          <div class="sched-run-title"><span class="sched-run-dot" data-tone="waiting"></span>Not started · waiting for Ceph raw used ratio above 0.370</div>
+          <div class="sched-run-chips"><span class="sched-run-chip">now 0.37</span><span class="sched-run-chip">checked just now</span><span class="sched-run-chip">gives up 23:00 tomorrow</span></div>
+          <dl class="b-card-rows"><dt>Runs in</dt><dd>HPC · Codex agent</dd><dt>May</dt><dd>Check only</dd></dl>
+          <div class="sched-run-doors"><button class="orbit-button orbit-button-primary orbit-button-small sched-run-door">Run now</button><button class="orbit-button orbit-button-small sched-run-door">Pause</button></div>
+        </div>
+        <div class="b-orbit">I can change the condition, how often it is read and how it reports right away, and you can undo it.</div>
+      </div>
+      <div class="b-pane-foot"><div class="composer-box"><div class="b-ph">Say what to change…</div><div class="b-cbar"><span class="b-chip">＋</span><span class="b-chip">Auto</span><span class="b-chip">Claude Opus 5.5</span><span class="b-send">↑</span></div></div></div>
+    </aside>
+  </div>
+  <div>
+    <div class="b-cap"><span class="b-num">⑤</span>Run now from the card <small>— the column becomes that run's session</small></div>
+    <aside class="b-pane is-alone">
+      <div class="b-pane-head"><div class="b-pane-top"><h2 class="sched-inspector-title">Engine version bump</h2><span class="b-pane-doors"><a class="sched-link">Schedule ›</a><a class="sched-link">Open ↗</a></span></div>
+        <div class="b-pane-meta">Today 09:21 · <b data-tone="run">Running</b> · orbit-ws01 · Codex</div></div>
+      <div class="b-pane-body">
+        <div class="sched-strip"><span class="sched-icon">📅</span><span>Run of “Engine version bump”, started by you 09:21 · Edit and land on main</span></div>
+        <div class="chat-user-wrap"><div class="chat-msg chat-user">Check the latest Codex, Claude Code, OpenCode, Kimi Code, Antigravity and Cursor releases against the pinned versions…</div></div>
+        <div class="b-tool"><span>›</span><span class="n">Bash</span><code>npm view @openai/codex version</code><span class="spin"></span></div>
+        <div class="b-working">Working…</div>
+      </div>
+      <div class="b-pane-foot"><div class="composer-box"><div class="b-ph">Ask about this run…</div><div class="b-cbar"><span class="b-chip">＋</span><span class="b-chip">Auto</span><span class="b-chip">GPT-5.5 · high</span><span class="b-send is-stop">■</span></div></div></div>
+    </aside>
+    <p class="b-note">The new run row appears in Today and is selected. The column is the run pane from <code>01-board</code> ②. Tomorrow's row goes back to ①.</p>
+  </div>
+</div>
+
+<div class="b-dec">
+  <h3>Decisions (open ones, with the recommendation in green)</h3>
+  <ol>
+    <li><b>N1 What the composer talks to:</b> <span class="b-rec">the schedule's change conversation, the one Change… opens (it already exists, with undo and Allow)</span>. The alternatives: a note for <i>only</i> the next run (new: the server would have to keep it and hand it to that one run), or a message that starts the run now with your words added.</li>
+    <li><b>N2 The card:</b> <span class="b-rec">live: always the schedule as it is now, with the next time and a countdown</span>. The alternative is the opening as recorded when the conversation started (a snapshot), as the session page draws it today.</li>
+    <li><b>N3 What the card holds:</b> <span class="b-rec">next run · Does (2 lines) · When · Runs in · May · Notes (2 lines) · Last · Run now / Pause</span>. What was asked, This month and History stay behind <b>Schedule ›</b>.</li>
+    <li><b>N4 An older change conversation (③):</b> <span class="b-rec">card first, then its turns, dated</span>. Or a fresh conversation each time, with the old one reached through Open ↗.</li>
+    <li><b>N5 Skipped and missed rows</b> (the five greyed "Skipped" Ceph rows have no session): <span class="b-rec">the same column, with a grey card "Skipped 21:22 · why"</span>, or keep the inspector for them.</li>
+    <li><b>N6 Order:</b> <span class="b-rec">web first, as before</span>.</li>
+  </ol>
+</div>
+</body></html>

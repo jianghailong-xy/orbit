@@ -137,7 +137,8 @@ test('a task run does not start on a benched row, the Agent\'s own engine includ
   };
   const benched = routeTaskRun({ ...value, pool });
   assert.deepEqual([benched.level, benched.model, benched.effort, benched.pickLevel], ['S', SONNET, 'low', 'S']);
-  const free = routeTaskRun({ ...value, pool: { ...pool, modelTiers: pool.modelTiers.map((row) => ({ ...row, benchedAt: null })) } });
+  // Without the standing too, which a task run reads for the order within the tier.
+  const free = routeTaskRun({ ...value, pool: { ...pool, modelTiers: pool.modelTiers.map((row) => ({ ...row, benchedAt: null, standing: null })) } });
   assert.equal(free.model, HAIKU);
 });
 

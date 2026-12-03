@@ -1,12 +1,21 @@
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { EllipsisOutlined, HolderOutlined, PlusOutlined } from '@ant-design/icons';
-import { toUuid, type ModelTierOffered, type ModelTiersResponse, type ModelTierTableRow, type ModelTierWrite, type SubagentSize } from '@orbit/shared';
+import {
+  ArrowDownOutlined, ArrowUpOutlined, CheckOutlined, DeleteOutlined, DownOutlined, EditOutlined, EllipsisOutlined,
+  ExperimentOutlined, HistoryOutlined, HolderOutlined, LockOutlined, PauseCircleOutlined, PlusOutlined, RightOutlined,
+  StopOutlined, UndoOutlined, UnlockOutlined, WarningOutlined,
+} from '@ant-design/icons';
+import {
+  toUuid, type ModelTierAdaptiveState, type ModelTierAdaptiveUpdate, type ModelTierOffered, type ModelTiersResponse,
+  type ModelTierTableRow, type ModelTierWrite, type SubagentSize,
+} from '@orbit/shared';
 import { api } from '../api';
-import { SettingsHeader, SettingsSection } from '../components/settings';
+import { ModelTierHistory, modelTierHistoryQuery } from '../components/ModelTierHistory';
+import { modelTiersQuery, useRowAction } from '../components/modelTierActions';
+import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../components/settings';
 import { Button } from '../components/ui/Button';
 import { Checkbox } from '../components/ui/Checkbox';
 import { useConfirm } from '../components/ui/ConfirmDialog';
@@ -16,25 +25,20 @@ import { Menu } from '../components/ui/Menu';
 import { MultiSelect } from '../components/ui/MultiSelect';
 import { Select } from '../components/ui/Select';
 import { Spinner } from '../components/ui/Spinner';
+import { Switch } from '../components/ui/Switch';
 import { TableFrame } from '../components/ui/Table';
+import {
+  benchedText, cellView, checkedText, DEFAULT_EFFORT, dayText, judged, lockedText, markText, needsHistory, SIZES, SWITCHES,
+  tierLine, tierMarks, trialText, worseLines, type CellView,
+} from '../lib/modelTierAdaptive';
+import { meQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
 import './AdminModelTiersPage.css';
 
-/** GET /admin/model-tiers: the table in order, and every model id offered now with the row it uses. */
-export const modelTiersQuery = () => ({
-  queryKey: ['admin', 'model-tiers'] as const,
-  queryFn: () => api<ModelTiersResponse>('/admin/model-tiers'),
-});
+export { modelTiersQuery };
 
-const SIZES: SubagentSize[] = ['S', 'M', 'L', 'XL'];
 /** The efforts a size may ask for, least first (the apiserver's EFFORT_ORDER). */
 const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
-/** What a size asks for when it is first ticked. */
-const DEFAULT_EFFORT: Record<SubagentSize, string> = { S: 'low', M: 'medium', L: 'high', XL: 'max' };
-
-/** "Nov 21": a stored day or instant, read in UTC as the server writes it. */
-const dayText = (value: string): string =>
-  new Date(value.length === 10 ? `${value}T00:00:00Z` : value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 /** When a row was added. Its id is a UUIDv7 (model_tier.id defaults to uuid(7)), whose first 48 bits are the time it
  *  was made; `updatedAt` cannot say, as every reorder moves it. Null for an id of another version. */
@@ -76,10 +80,12 @@ const draftOf = (row: ModelTierTableRow): Draft => ({
 const newDraft = (ids: string[] = []): Draft => ({ id: null, name: '', ids, tiers: {}, measuredOn: null });
 
 /**
- * Admin → Model tiers (docs/mocks/model-tier-table/admin.html, parts 1-2): the server-wide table routing picks a
- * model for each size from. Rows are dragged into order (within a size, higher goes first), each edited or deleted
- * from its ⋯; On this server now lists every model id offered today with the row it uses, and offers to add one as
- * a model of its own.
+ * Admin → Model tiers (docs/mocks/model-tier-table/admin.html, parts 1-2, and docs/mocks/model-tier-adaptive): the
+ * server-wide table routing picks a model for each size from. Rows are dragged into order (within a size, higher goes
+ * first), each edited or deleted from its ⋯; On this server now lists every model id offered today with the row it
+ * uses, and offers to add one as a model of its own. With the adaptive tiers the page holds their three switches and
+ * a line for each tier, each row shows its cells' standings and the marks of automatic changes, and a row is locked,
+ * undone, put back and its history read from it.
  */
 export function AdminModelTiersPage() {
   const tiers = useQuery(modelTiersQuery());
@@ -103,7 +109,8 @@ export function AdminModelTiersPage() {
         </p>
       ) : (
         <>
-          <Models rows={tiers.data.rows} onEdit={(row) => setDraft(draftOf(row))} />
+          <Adaptive rows={tiers.data.rows} adaptive={tiers.data.adaptive} />
+          <Models rows={tiers.data.rows} adaptive={tiers.data.adaptive} onEdit={(row) => setDraft(draftOf(row))} />
           <OnServer offered={tiers.data.onServer} onAdd={(model) => setDraft(newDraft([model]))} />
         </>
       )}
@@ -112,12 +119,92 @@ export function AdminModelTiersPage() {
   );
 }
 
-function Models({ rows, onEdit }: { rows: ModelTierTableRow[]; onEdit: (row: ModelTierTableRow) => void }) {
+/** The three switches (§7.1) and a line for each tier: whether it is explored, and what is being tried there. */
+function Adaptive({ rows, adaptive }: { rows: ModelTierTableRow[]; adaptive: ModelTierAdaptiveState }) {
+  const qc = useQueryClient();
+  const message = useToast();
+  const key = modelTiersQuery().queryKey;
+  const flip = useMutation({
+    mutationFn: (change: ModelTierAdaptiveUpdate) => api<ModelTierAdaptiveState>('/admin/model-tiers/adaptive', { method: 'PATCH', body: change }),
+    onMutate: async (change) => {
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<ModelTiersResponse>(key);
+      if (previous) qc.setQueryData<ModelTiersResponse>(key, { ...previous, adaptive: { ...previous.adaptive, ...change } });
+      return { previous };
+    },
+    onSuccess: (_state, change) => {
+      const entry = SWITCHES.find((s) => s.key in change)!;
+      const on = change[entry.key] === true;
+      message.success(`${entry.title} is ${on ? 'on' : 'off'}`, on ? entry.on : entry.off);
+    },
+    onError: (e: Error, change, context) => {
+      if (context?.previous) qc.setQueryData(key, context.previous);
+      const entry = SWITCHES.find((s) => s.key in change)!;
+      message.error(`Couldn’t change ${entry.title}`, `${e.message.replace(/\.$/, '')}. It is still ${change[entry.key] ? 'off' : 'on'}.`);
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: key }),
+  });
+  return (
+    <SettingsSection
+      title="Adaptive tiers"
+      action={<span className="model-tiers-checked">{checkedText(adaptive, Date.now())}</span>}
+    >
+      <SettingsCard>
+        {SWITCHES.map((entry) => (
+          <SettingsRow
+            key={entry.key}
+            title={entry.title}
+            description={entry.description}
+            control={
+              <Switch
+                aria-label={entry.title}
+                checked={adaptive[entry.key]}
+                loading={flip.isPending && entry.key in (flip.variables ?? {})}
+                disabled={flip.isPending || (entry.key !== 'enabled' && !adaptive.enabled)}
+                onCheckedChange={(on) => flip.mutate({ [entry.key]: on })}
+              />
+            }
+          />
+        ))}
+      </SettingsCard>
+      {adaptive.enabled ? (
+        <div className="model-tiers-lines">
+          {SIZES.map((size) => {
+            const line = tierLine(size, rows, adaptive);
+            return (
+              <div className={`model-tiers-line${line.out ? ' model-tiers-line--out' : ''}`} key={size} data-size={size}>
+                <b>{line.head}</b>
+                <span>{line.trial}</span>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="model-tiers-notice">
+          <PauseCircleOutlined aria-hidden />
+          <span>Adaptive tiers is off. Orbit isn’t judging runs; routing uses the table as it stands.</span>
+        </p>
+      )}
+    </SettingsSection>
+  );
+}
+
+function Models({
+  rows,
+  adaptive,
+  onEdit,
+}: {
+  rows: ModelTierTableRow[];
+  adaptive: ModelTierAdaptiveState;
+  onEdit: (row: ModelTierTableRow) => void;
+}) {
   const qc = useQueryClient();
   const message = useToast();
   const [confirm, confirmation] = useConfirm();
   const key = modelTiersQuery().queryKey;
   const admins = useQuery({ queryKey: ['admin', 'users'], queryFn: () => api<Array<{ id: string; name: string; email: string }>>('/admin/users') });
+  const [historyOf, setHistoryOf] = useState<string | null>(null);
+  const historyRow = rows.find((row) => row.id === historyOf);
   const reorder = useMutation({
     mutationFn: (ids: string[]) => api<ModelTierTableRow[]>('/admin/model-tiers/order', { method: 'PUT', body: { ids } }),
     onMutate: async (ids) => {
@@ -156,7 +243,7 @@ function Models({ rows, onEdit }: { rows: ModelTierTableRow[]; onEdit: (row: Mod
       const added = addedAt(row.id);
       return (
         <>
-          Daily new-model check
+          Daily check
           <small>
             {added && dayText(added)}
             {added && row.sourceUrl && ' · '}
@@ -183,7 +270,10 @@ function Models({ rows, onEdit }: { rows: ModelTierTableRow[]; onEdit: (row: Mod
       onConfirm: () => remove.mutateAsync(row.id),
     });
   return (
-    <SettingsSection title="Models">
+    <SettingsSection
+      title="Models"
+      description={adaptive.enabled ? 'Under each tier: first runs that passed there. A tick holds its own, an arrow is below the other models, “n of 20” still needs runs.' : undefined}
+    >
       <TableFrame>
         <table className="orbit-table model-tiers-table" aria-label="Models">
           <thead>
@@ -201,111 +291,301 @@ function Models({ rows, onEdit }: { rows: ModelTierTableRow[]; onEdit: (row: Mod
               <th scope="col" aria-label="Actions" />
             </tr>
           </thead>
-          <tbody>
-            {rows.length === 0 ? (
+          {rows.length === 0 ? (
+            <tbody>
               <tr className="orbit-table-empty">
                 <td colSpan={10}>
                   <div>No models yet. Routing has no table to pick from.</div>
                 </td>
               </tr>
-            ) : (
-              <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-                <SortableContext items={rows.map((row) => row.id)} strategy={verticalListSortingStrategy}>
-                  {rows.map((row) => (
-                    <ModelRow
-                      key={row.id}
-                      row={row}
-                      dragDisabled={reorder.isPending}
-                      addedBy={addedBy(row)}
-                      onEdit={() => onEdit(row)}
-                      onDelete={() => askDelete(row)}
-                    />
-                  ))}
-                </SortableContext>
-              </DndContext>
-            )}
-          </tbody>
+            </tbody>
+          ) : (
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={onDragEnd}
+              // Its live region would otherwise be a <div> inside the <table>.
+              accessibility={{ container: document.body }}
+            >
+              <SortableContext items={rows.map((row) => row.id)} strategy={verticalListSortingStrategy}>
+                {rows.map((row) => (
+                  <ModelRow
+                    key={row.id}
+                    rows={rows}
+                    row={row}
+                    adaptive={adaptive}
+                    dragDisabled={reorder.isPending}
+                    addedBy={addedBy(row)}
+                    onEdit={() => onEdit(row)}
+                    onDelete={() => askDelete(row)}
+                    onHistory={() => setHistoryOf(row.id)}
+                  />
+                ))}
+              </SortableContext>
+            </DndContext>
+          )}
         </table>
       </TableFrame>
       {confirmation}
+      {historyRow && <ModelTierHistory row={historyRow} onClose={() => setHistoryOf(null)} />}
     </SettingsSection>
   );
 }
 
+/** One model: its row, then a line for each thing it has to say and, when opened, each cell's standing in words. The
+ *  whole of it is one <tbody>, which is what is dragged. */
 function ModelRow({
+  rows,
   row,
+  adaptive,
   dragDisabled,
   addedBy,
   onEdit,
   onDelete,
+  onHistory,
 }: {
+  rows: ModelTierTableRow[];
   row: ModelTierTableRow;
+  adaptive: ModelTierAdaptiveState;
   dragDisabled: boolean;
   addedBy: ReactNode;
   onEdit: () => void;
   onDelete: () => void;
+  onHistory: () => void;
 }) {
   const { attributes, listeners, setActivatorNodeRef, setNodeRef, transform, transition, isDragging } = useSortable({
     id: row.id,
     disabled: dragDisabled,
   });
+  const [open, setOpen] = useState(false);
+  const action = useRowAction(row);
+  const meId = useQuery(meQuery()).data?.id;
+  // The marks of changes older than the newest are named from the row's history.
+  const older = useQuery({ ...modelTierHistoryQuery(row.id), enabled: needsHistory(row) });
   const fresh = row.addedBy === 'schedule' && row.measuredOn === null;
+  const cells = SIZES.map((size) => ({ size, view: cellView(rows, row, size, adaptive) }));
+  const standings = cells.filter(({ view }) => view.standing);
+  const benched = row.benchedAt !== null;
+  const lines: ReactNode[] = [];
+  const press = (label: string, icon: ReactNode, what: 'undo' | 'unlock' | 'put-back') => (
+    <Button size="small" icon={icon} loading={action.isPending && action.variables === what} disabled={action.isPending} onClick={() => action.mutate(what)}>
+      {label}
+    </Button>
+  );
+  if (row.autoLocked) {
+    lines.push(
+      <Fragment key="locked">
+        <span className="model-tiers-badge model-tiers-badge--locked">
+          <LockOutlined aria-hidden />
+          Locked
+        </span>
+        <span className="model-tiers-note">{lockedText(row, meId, Date.now())}</span>
+        {press('Unlock', <UnlockOutlined />, 'unlock')}
+      </Fragment>,
+    );
+  }
+  if (benched) {
+    lines.push(
+      <Fragment key="benched">
+        <span className="model-tiers-badge model-tiers-badge--bad">
+          <StopOutlined aria-hidden />
+          Not routed: below the other tier S models
+        </span>
+        <span className="model-tiers-note">{benchedText(row)}</span>
+        {press('Put back', <UndoOutlined />, 'put-back')}
+      </Fragment>,
+    );
+  }
+  for (const mark of tierMarks(row, older.data ?? [])) {
+    const newest = mark.event.id === row.adjustment?.id;
+    lines.push(
+      <Fragment key={`mark-${mark.size}`}>
+        {mark.kind === 'added' ? (
+          <span className="model-tiers-badge model-tiers-badge--added">
+            <ArrowUpOutlined aria-hidden />
+            {mark.size} · {markText(mark)}
+          </span>
+        ) : (
+          <span className="model-tiers-badge model-tiers-badge--removed">
+            <s>{mark.size}</s>· {markText(mark)}
+          </span>
+        )}
+        <span className="model-tiers-note">
+          {dayText(mark.event.createdAt)}
+          {!newest && row.canUndo && ' · change it by editing the row’s tiers'}
+        </span>
+        {newest && row.canUndo && press('Undo', <UndoOutlined />, 'undo')}
+      </Fragment>,
+    );
+  }
+  if (adaptive.enabled && row.trial) {
+    const trial = trialText(row);
+    lines.push(
+      <Fragment key="trial">
+        <span className="model-tiers-badge model-tiers-badge--trial">
+          <ExperimentOutlined aria-hidden />
+          {trial.badge}
+        </span>
+        <span className="model-tiers-note">{trial.note}</span>
+      </Fragment>,
+    );
+  }
+  if (judged(row, adaptive)) {
+    for (const line of worseLines(row)) {
+      lines.push(
+        <Fragment key={`worse-${line.size}`}>
+          <span className="model-tiers-badge model-tiers-badge--bad">
+            <ArrowDownOutlined aria-hidden />
+            {line.badge}
+          </span>
+          <span className="model-tiers-note">{line.note}</span>
+        </Fragment>,
+      );
+    }
+  }
+  const opened = open && standings.length > 0;
+  const lock = () => action.mutate(row.autoLocked ? 'unlock' : 'lock');
   return (
-    <tr
+    <tbody
       ref={setNodeRef}
       data-id={row.id}
-      className={[fresh && 'model-tiers-row--new', isDragging && 'model-tiers-row--dragging'].filter(Boolean).join(' ') || undefined}
+      className={[
+        'model-tiers-group',
+        fresh && 'model-tiers-row--new',
+        benched && 'model-tiers-row--benched',
+        isDragging && 'model-tiers-row--dragging',
+      ].filter(Boolean).join(' ')}
       style={{ transform: CSS.Translate.toString(transform), transition }}
     >
-      <td className="model-tiers-handle-cell">
-        <button
-          type="button"
-          ref={setActivatorNodeRef}
-          className="model-tiers-handle"
-          aria-label={`Reorder ${row.name}`}
-          {...attributes}
-          {...listeners}
-        >
-          <HolderOutlined />
-        </button>
-      </td>
-      <td className="model-tiers-name">{row.name}</td>
-      {SIZES.map((size) => {
-        const effort = row.tiers[size];
-        return (
-          <td key={size} data-size={size}>
-            {effort ? (
-              <span className={`model-tiers-effort model-tiers-effort--${size === 'S' || size === 'M' ? 'small' : 'large'}`}>{effort}</span>
-            ) : (
-              <span className="model-tiers-effort model-tiers-effort--off">—</span>
-            )}
+      <tr className={`model-tiers-main${lines.length > 0 || opened ? ' model-tiers-main--sub' : ''}`}>
+        <td className="model-tiers-handle-cell">
+          <button
+            type="button"
+            ref={setActivatorNodeRef}
+            className="model-tiers-handle"
+            aria-label={`Reorder ${row.name}`}
+            {...attributes}
+            {...listeners}
+          >
+            <HolderOutlined />
+          </button>
+        </td>
+        <td className="model-tiers-name">
+          <div className="model-tiers-name-line">
+            <button
+              type="button"
+              className="model-tiers-fold"
+              aria-label={`${opened ? 'Hide' : 'Show'} standings of ${row.name}`}
+              aria-expanded={opened}
+              disabled={standings.length === 0}
+              onClick={() => setOpen(!open)}
+            >
+              {opened ? <DownOutlined aria-hidden /> : <RightOutlined aria-hidden />}
+            </button>
+            <span className="model-tiers-name-text">{row.name}</span>
+          </div>
+        </td>
+        {cells.map(({ size, view }) => (
+          <TierCell key={size} size={size} view={view} />
+        ))}
+        <td>
+          <div className="model-tiers-ids">
+            {row.ids.map((id) => (
+              <span className="model-tiers-chip model-tiers-chip--mono" key={id}>
+                {id}
+              </span>
+            ))}
+          </div>
+        </td>
+        <td className="model-tiers-muted model-tiers-measured-cell">
+          {row.measuredOn ? dayText(row.measuredOn) : row.addedBy === 'initial' ? '—' : 'Not measured'}
+        </td>
+        <td className="model-tiers-muted model-tiers-source">{addedBy}</td>
+        <td className="model-tiers-more">
+          <Button
+            size="small"
+            variant="text"
+            className={row.autoLocked ? 'model-tiers-lock-on' : undefined}
+            icon={row.autoLocked ? <LockOutlined /> : <UnlockOutlined />}
+            aria-label={`${row.autoLocked ? 'Unlock' : 'Lock'} ${row.name}`}
+            disabled={action.isPending}
+            onClick={lock}
+          />
+          <Button size="small" variant="text" icon={<HistoryOutlined />} aria-label={`History of ${row.name}`} onClick={onHistory} />
+          <Menu
+            align="end"
+            items={[
+              { key: 'edit', label: 'Edit', icon: <EditOutlined />, onSelect: onEdit },
+              { key: 'lock', label: row.autoLocked ? 'Unlock' : 'Lock', icon: row.autoLocked ? <UnlockOutlined /> : <LockOutlined />, onSelect: lock },
+              { key: 'history', label: 'History', icon: <HistoryOutlined />, onSelect: onHistory },
+              { type: 'separator', key: 'separator' },
+              { key: 'delete', label: 'Delete', icon: <DeleteOutlined />, danger: true, onSelect: onDelete },
+            ]}
+            trigger={<Button size="small" variant="text" icon={<EllipsisOutlined />} aria-label={`More for ${row.name}`} />}
+          />
+        </td>
+      </tr>
+      {lines.map((line, index) => (
+        <tr className="model-tiers-sub" key={index}>
+          <td />
+          <td colSpan={9}>
+            <div className="model-tiers-state">{line}</div>
           </td>
-        );
-      })}
-      <td>
-        <div className="model-tiers-ids">
-          {row.ids.map((id) => (
-            <span className="model-tiers-chip model-tiers-chip--mono" key={id}>
-              {id}
-            </span>
-          ))}
-        </div>
-      </td>
-      <td className="model-tiers-muted model-tiers-measured-cell">
-        {row.measuredOn ? dayText(row.measuredOn) : row.addedBy === 'initial' ? '—' : 'Not measured'}
-      </td>
-      <td className="model-tiers-muted model-tiers-source">{addedBy}</td>
-      <td className="model-tiers-more">
-        <Menu
-          align="end"
-          items={[
-            { key: 'edit', label: 'Edit', onSelect: onEdit },
-            { key: 'delete', label: 'Delete', danger: true, onSelect: onDelete },
-          ]}
-          trigger={<Button size="small" variant="text" icon={<EllipsisOutlined />} aria-label={`More for ${row.name}`} />}
-        />
-      </td>
-    </tr>
+        </tr>
+      ))}
+      {opened && (
+        <tr className="model-tiers-sub">
+          <td />
+          <td colSpan={9}>
+            <dl className="model-tiers-standings" aria-label={`Standings of ${row.name}`}>
+              {standings.map(({ size, view }) => (
+                <Fragment key={size}>
+                  <dt>
+                    {size} <span>· {view.effort}</span>
+                  </dt>
+                  <dd>
+                    {view.standing!.say}
+                    <small>{view.standing!.more}</small>
+                  </dd>
+                </Fragment>
+              ))}
+            </dl>
+          </td>
+        </tr>
+      )}
+    </tbody>
+  );
+}
+
+const STANDING_ICON = { share: CheckOutlined, worse: ArrowDownOutlined, unreached: WarningOutlined } as const;
+
+/** One size of one model: the effort it asks, marked when a trial or the job made it differ, and its standing. */
+function TierCell({ size, view }: { size: SubagentSize; view: CellView }) {
+  const { effort, flag, standing } = view;
+  const kind = size === 'S' || size === 'M' ? 'small' : 'large';
+  const tone = !effort ? 'off' : flag === 'removed' || flag === 'trial' ? flag : kind;
+  const Glyph = standing?.glyph ? STANDING_ICON[standing.glyph] : null;
+  return (
+    <td data-size={size}>
+      <span
+        className={`model-tiers-effort model-tiers-effort--${tone}${flag === 'added' ? ' model-tiers-effort--added' : ''}`}
+        title={flag === 'added' ? 'Added by performance' : flag === 'removed' ? 'Removed by performance' : undefined}
+      >
+        {effort ?? '—'}
+      </span>
+      {standing && (
+        <span className={`model-tiers-standing model-tiers-standing--${standing.tone}`} title={standing.say}>
+          {Glyph && <Glyph aria-hidden />}
+          {standing.short}
+        </span>
+      )}
+      {flag === 'trial' && (
+        <span className="model-tiers-standing model-tiers-standing--trial">
+          <ExperimentOutlined aria-hidden />
+          trial
+        </span>
+      )}
+    </td>
   );
 }
 

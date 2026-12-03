@@ -27,8 +27,10 @@ vi.mock('../lib/schedules', async (importOriginal) => ({
 // The session's conversation is the session page's own (SessionConversation and SessionComposer, via the Wiki chat's
 // embedding), whose tests own it; here it is the session it was given.
 vi.mock('../components/WikiChatPanel', () => ({
-  SessionChat: ({ sessionId, scheduleRun, placeholder }: { sessionId: string; scheduleRun?: boolean; placeholder: string }) => (
-    <div data-session-chat={sessionId} data-schedule-run={String(Boolean(scheduleRun))} data-placeholder={placeholder} />
+  SessionChat: ({ sessionId, scheduleRun, placeholder, headCard }: {
+    sessionId: string; scheduleRun?: boolean; placeholder: string; headCard?: React.ReactNode;
+  }) => (
+    <div data-session-chat={sessionId} data-schedule-run={String(Boolean(scheduleRun))} data-placeholder={placeholder}>{headCard}</div>
   ),
 }));
 const { api, ApiError } = await import('../api');
@@ -48,14 +50,33 @@ interface Served {
   list?: ReturnType<typeof listAnswer>;
   /** Sessions whose read fails, as a deleted one's does. */
   goneSessions?: string[];
+  /** Schedules with a change conversation open, by id (§8.2). */
+  changes?: Record<string, string>;
 }
 const calls: Array<{ path: string; method: string; body: unknown }> = [];
 
-function serve({ schedules = LIST_ROWS, drafts = [DRAFT_CARD], list, goneSessions = [] }: Served = {}) {
+function serve({ schedules = LIST_ROWS, drafts = [DRAFT_CARD], list, goneSessions = [], changes = {} }: Served = {}) {
+  const open = { ...changes };
   apiMock.mockImplementation((async (path: string, options: { method?: string; body?: unknown } = {}) => {
     const method = options.method ?? 'GET';
     calls.push({ path, method, body: options.body });
     if (method === 'POST' && path === '/schedules/drafts') return { sessionId: 'sess-new', session: {} };
+    const change = /^\/schedules\/([^/?]+)\/change$/.exec(path);
+    if (change && method === 'POST') {
+      open[decodeURIComponent(change[1]!)] = 'sess-change-new';
+      return { sessionId: 'sess-change-new', created: true };
+    }
+    if (change) {
+      const id = decodeURIComponent(change[1]!);
+      const row = schedules.find((r) => r.id === id);
+      return {
+        sessionId: open[id] ?? null,
+        opening: {
+          scheduleId: id, title: row?.title ?? id, revision: 1, does: `${row?.title ?? id} does its check.`,
+          when: 'Every day at 09:00 · Asia/Shanghai', runsIn: 'apiserver · Codex agent', may: 'Open a PR', costs: 'Up to 7 runs a week',
+        },
+      };
+    }
     if (method !== 'GET') return {};
     if (path.startsWith('/schedules?') || path === '/schedules') return list ?? listAnswer(schedules);
     if (path === '/schedules/drafts') return { drafts };
@@ -119,6 +140,8 @@ const click = async (el: Element) => {
 const button = (scope: ParentNode, label: string) =>
   [...scope.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label)!;
 const inspector = () => host.querySelector<HTMLElement>('.sched-inspector')!;
+/** An upcoming row opens its not-started column (02-not-started ①); Schedule › there is the schedule's inspector. */
+const toSchedule = () => click(button(host.querySelector('[data-schedule-inspector="not-started"]')!, 'Schedule ›'));
 const block = (name: string) => inspector().querySelector<HTMLElement>(`[data-inspector-block="${name}"]`)!;
 
 beforeEach(() => {
@@ -147,7 +170,8 @@ describe('the Scheduled page: a timeline by date (board 1/2 ①)', () => {
     expect(rows(group('TODAY')).filter((r) => r.classList.contains('is-past'))).toHaveLength(3);
     expect(reads().filter((p) => p !== '/schedules/drafts')).toEqual(['/schedules']);
     await click(row(group('TOMORROW'), 'Codex stable check'));
-    expect(reads().filter((p) => p !== '/schedules/drafts')).toEqual(['/schedules', '/schedules/sch-codex']);
+    expect(reads().filter((p) => p !== '/schedules/drafts').sort())
+      .toEqual(['/schedules', '/schedules/sch-codex', '/schedules/sch-codex/change']);
   });
 
   it('has the title, the total and the tools', async () => {
@@ -286,6 +310,101 @@ describe('today’s ended runs and each schedule’s last run (docs/mocks/schedu
   });
 });
 
+describe('an upcoming row opens its not-started column (docs/mocks/schedule-run-session/02-not-started)', () => {
+  const column = () => host.querySelector<HTMLElement>('[data-schedule-inspector="not-started"]');
+  const card = () => column()!.querySelector<HTMLElement>('[data-not-started-card]')!;
+  const codex = () => row(group('TOMORROW'), 'Codex stable check');
+  const changeWrites = () => calls.filter((c) => c.method === 'POST' && c.path.endsWith('/change'));
+
+  it('① leads with the card of the schedule as it is now, and a composer whose words change it', async () => {
+    serve();
+    await open();
+    await click(codex());
+    expect(column()!.querySelector('.sched-inspector-title')!.textContent).toBe('Codex stable check');
+    expect(column()!.querySelector('[data-run-meta]')!.textContent).toBe('Tomorrow 09:00 · Not started · apiserver · Codex');
+    expect(card().querySelector('.sched-run-title')!.textContent).toBe('Not started · next run tomorrow 09:00, in 20 h 30 min');
+    expect([...card().querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['Does', 'When', 'Runs in', 'May', 'Notes', 'Last']);
+    expect([...card().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Open run ›', 'Run now', 'Pause']);
+    // No conversation yet: nothing opens it but the first words, so no Open ↗.
+    expect(button(column()!, 'Open ↗')).toBeUndefined();
+    expect(column()!.querySelector('[data-session-chat]')).toBeNull();
+    expect(column()!.querySelector('textarea')!.placeholder).toBe('Say what to change…');
+    expect(changeWrites()).toEqual([]);
+  });
+
+  it('② the first message opens the change conversation, which the column then draws, the card still first', async () => {
+    serve();
+    await open();
+    await click(codex());
+    const field = column()!.querySelector('textarea')!;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setValue.call(field, 'Run it at 10:00');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(button(column()!, '↑'));
+    expect(changeWrites().map((c) => [c.path, c.body])).toEqual([['/schedules/sch-codex/change', { text: 'Run it at 10:00' }]]);
+    const chat = column()!.querySelector<HTMLElement>('[data-session-chat]')!;
+    expect(chat.dataset.sessionChat).toBe('sess-change-new');
+    expect(chat.dataset.placeholder).toBe('Say what to change…');
+    expect(chat.dataset.scheduleRun).toBe('true');
+    expect(chat.querySelector('[data-not-started-card]')).not.toBeNull();
+    expect(button(column()!, 'Open ↗')).toBeDefined();
+  });
+
+  it('③ an open change conversation is drawn at once, led by the card', async () => {
+    serve({ changes: { 'sch-codex': 'sess-codex-change' } });
+    await open();
+    await click(codex());
+    const chat = column()!.querySelector<HTMLElement>('[data-session-chat]')!;
+    expect(chat.dataset.sessionChat).toBe('sess-codex-change');
+    expect(chat.firstElementChild!.hasAttribute('data-not-started-card')).toBe(true);
+    await click(button(column()!, 'Open ↗'));
+    expect(host.querySelector('[data-where]')!.textContent).toBe('/sessions/sess-codex-change');
+  });
+
+  it('⑤ Run now on the card starts a run and the column becomes its session', async () => {
+    serve();
+    const served = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((async (path: string, options: { method?: string } = {}) => {
+      if (options.method === 'POST' && path === '/schedules/sch-codex/run') {
+        calls.push({ path, method: 'POST', body: undefined });
+        return { run: { id: 'run-codex-nov14' } };
+      }
+      return served(path, options as never);
+    }) as never);
+    await open();
+    await click(codex());
+    await click(button(card(), 'Run now'));
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/schedules/sch-codex/run']);
+    expect(host.querySelector<HTMLElement>('[data-schedule-inspector="run"] [data-session-chat]')!.dataset.sessionChat)
+      .toBe('sess-codex-run-nov14');
+  });
+
+  it('Schedule › opens the whole inspector, and the row again brings the column back', async () => {
+    serve();
+    await open();
+    await click(codex());
+    await toSchedule();
+    expect(inspector().dataset.scheduleInspector).toBe('schedule');
+    expect(codex().classList).toContain('is-selected');
+    await click(codex());
+    expect(column()).not.toBeNull();
+  });
+
+  it('a row’s menu still opens the inspector, which does what was picked', async () => {
+    serve();
+    await open();
+    await act(async () => {
+      codex().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 60 }));
+    });
+    await flush();
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === 'Rename…')!);
+    expect(inspector().dataset.scheduleInspector).toBe('schedule');
+    expect(inspector().querySelector('input')).not.toBeNull();
+  });
+});
+
 describe('a run’s row opens its session beside the list (docs/mocks/schedule-run-session)', () => {
   const pastCodex = () => rows(group('TODAY')).find((r) => r.classList.contains('is-past')
     && r.querySelector('.sched-row-title')!.textContent === 'Codex stable check')!;
@@ -348,6 +467,7 @@ describe('a run’s row opens its session beside the list (docs/mocks/schedule-r
     serve();
     await open();
     await click(row(group('TOMORROW'), 'Codex stable check'));
+    await toSchedule();
     await click(button(block('next'), 'Open run ›'));
     expect(pane()!.querySelector<HTMLElement>('[data-session-chat]')!.dataset.sessionChat).toBe('sess-codex-run-nov14');
   });
@@ -411,6 +531,7 @@ describe('the inspector (board 1/2 ②)', () => {
     await open();
     await click(row(group('TOMORROW'), 'Codex stable check'));
     expect(row(group('TOMORROW'), 'Codex stable check').classList).toContain('is-selected');
+    await toSchedule();
   }
 
   it('opens beside the list, with the rule, next run and last result', async () => {
@@ -438,6 +559,23 @@ describe('the inspector (board 1/2 ②)', () => {
     expect(page.style.getPropertyValue('--sched-inspector-width')).toBe('740px');
     mouse('mouseup', 0);
     expect(localStorage.getItem('orbit.scheduleInspectorWidth')).toBe('740');
+  });
+
+  it('in a wide window widens up to 1400 px, past the old 900', async () => {
+    await openCodex();
+    const page = document.querySelector<HTMLElement>('.sched-page')!;
+    const handle = document.querySelector<HTMLElement>('[data-schedule-resizer]')!;
+    vi.spyOn(inspector(), 'getBoundingClientRect').mockReturnValue({ width: 400 } as DOMRect);
+    vi.spyOn(handle.previousElementSibling!, 'getBoundingClientRect').mockReturnValue({ width: 2000 } as DOMRect);
+    const mouse = (type: string, clientX: number) =>
+      act(() => { (type === 'mousedown' ? handle : document).dispatchEvent(new MouseEvent(type, { bubbles: true, clientX })); });
+    mouse('mousedown', 2400);
+    mouse('mousemove', 1400);
+    expect(page.style.getPropertyValue('--sched-inspector-width')).toBe('1400px');
+    mouse('mousemove', 0);
+    expect(page.style.getPropertyValue('--sched-inspector-width')).toBe('1400px');
+    mouse('mouseup', 0);
+    expect(localStorage.getItem('orbit.scheduleInspectorWidth')).toBe('1400');
   });
 
   it('has Run now, Pause, Change… and ⋯', async () => {
@@ -679,6 +817,7 @@ describe('Rename… (§8.4 Rename; board docs/mocks/schedule-rename)', () => {
     serve();
     await open();
     await click(codexRow());
+    await toSchedule();
   }
   async function openField() {
     await openCodex();

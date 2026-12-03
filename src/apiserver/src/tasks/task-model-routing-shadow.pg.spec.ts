@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { CreatorType, PrismaClient, RunnerStatus } from '@prisma/client';
+import { CreatorType, Prisma, PrismaClient, RunnerStatus } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
 
 import { PrismaService } from '../prisma/prisma.service';
@@ -221,7 +221,7 @@ test('a fresh run records one decision, frozen in a v3 target, and runs on it',
       assert.deepEqual(
         { applied: row.applied, policyVersion: row.policyVersion, level: row.level,
           provider: row.provider, model: row.model, effort: row.effort },
-        { applied: true, policyVersion: 5, level: 'M', provider: 'claude', model: SONNET, effort: 'medium' },
+        { applied: true, policyVersion: 6, level: 'M', provider: 'claude', model: SONNET, effort: 'medium' },
       );
       assert.equal(row.reasons[0], `[coordinator] Tier M: suggested by the coordinator — ${HINT_REASON}`);
       assert.deepEqual(row.baseline, {
@@ -524,7 +524,7 @@ test('earlier work runs feed the decision; task and session details carry each r
 
       const summary = {
         level: 'L', provider: 'claude', model: OPUS, effort: 'high', applied: true, escalated: true,
-        reasons: row.reasons, relaxedRun: null, policyVersion: 5, decidedAt: row.createdAt,
+        reasons: row.reasons, relaxedRun: null, policyVersion: 6, decidedAt: row.createdAt,
       };
       const detail = await services.tasks.get(target.ownerId, taskId) as unknown as {
         sessions: Array<{ id: string; route: Record<string, unknown> | null }>;
@@ -562,7 +562,7 @@ test('missing hint infers a tier from current features while hint and pin keep p
         const index = target.taskIds.indexOf(taskId);
         assert.equal(row.level, index === 0 ? 'L' : index === 1 ? 'S' : null);
         assert.equal(row.applied, index !== 2, 'a decided tier is applied; the pin decides none');
-        assert.equal(row.policyVersion, 5);
+        assert.equal(row.policyVersion, 6);
         if (index === 0) {
           assert.match(row.reasons[0], /\[rule\] Rule inference/);
           assert.equal((row.features as Record<string, unknown>).isForeman, true);
@@ -648,6 +648,66 @@ test('each routed decision records where its tier came from; the draw\'s columns
       const plain = await services.sessions.get(target.ownerId, named) as unknown as { route: object };
       assert.equal('trialArm' in plain.route || 'trialRowId' in plain.route, false);
     } finally {
+      await services.db.$disconnect();
+    }
+  });
+
+test('a dispatch reads a cell\'s standing and the Adaptive tiers switch, and an escalated run leaves the row that failed',
+  { skip, timeout: 120_000 }, async () => {
+    assertCoordinatorPgUrlIsIsolated(URL!);
+    const services = connect();
+    const FABLE = 'claude-fable-5-2';
+    const row = { name: 'Claude Fable 5.2' };
+    const switches = (enabled: boolean) => services.db.modelTierAdaptiveState.update({ where: { id: 1 }, data: { enabled } });
+    try {
+      // The table as the daily job would leave it: Fable, which stands before Opus, shown worse at L.
+      await services.db.modelTier.updateMany({
+        where: row,
+        data: { standing: { L: { state: 'worse', since: new Date().toISOString(), passes: 7, samples: 16, effectiveSamples: 16 } } },
+      });
+      const target = await fixture(services.db, 'standing', [{ modelHint: 'L' }, { modelHint: 'L' }]);
+      await services.db.runner.update({
+        where: { id: target.runnerId },
+        data: {
+          modelCatalog: {
+            claude: [FABLE, OPUS, SONNET].map((value) => ({ value, label: value, permissionModes: ['default', 'auto'] })),
+          },
+        },
+      });
+      const [read, unread] = target.taskIds;
+      const decisionOf = async (taskId: string, sessionId: string) =>
+        (await decisionsOf(services.db, taskId)).find((r) => r.sessionId === sessionId)!;
+      const fail = (sessionId: string, model: string) => services.db.session.update({
+        where: { id: sessionId },
+        data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date(), model, error: 'the engine exited 1' },
+      });
+
+      const first = await runNow(services, target, read, randomUUID());
+      const ranked = await decisionOf(read, first);
+      assert.deepEqual([ranked.level, ranked.model, ranked.policyVersion], ['L', OPUS, 6]);
+      assert.ok(ranked.reasons.includes('Claude Fable 5.2 is below the other tier L models (7 of 16 first runs passed)'),
+        ranked.reasons.join(' | '));
+      await assertSessionIsRoute(services.db, first, ranked, ranked.baseline);
+      // Opus fails: at XL the Agent's own Opus would be kept, and the re-run rule moves it to Fable.
+      await fail(first, OPUS);
+      const second = await runNow(services, target, read, randomUUID());
+      const rerun = await decisionOf(read, second);
+      assert.deepEqual([rerun.level, rerun.model], ['XL', FABLE]);
+      assert.ok(rerun.reasons.includes('Not Claude Opus 5.5 again: run 1 failed on it'), rerun.reasons.join(' | '));
+      await assertSessionIsRoute(services.db, second, rerun, rerun.baseline);
+
+      // Off, the switch stops both: Fable by its place in the table, and the row that failed runs again.
+      await switches(false);
+      const off = await runNow(services, target, unread, randomUUID());
+      const plain = await decisionOf(unread, off);
+      assert.deepEqual([plain.level, plain.model], ['L', FABLE]);
+      await fail(off, FABLE);
+      const again = await decisionOf(unread, await runNow(services, target, unread, randomUUID()));
+      assert.deepEqual([again.level, again.model], ['XL', FABLE]);
+      assert.equal(again.reasons.some((r) => r.includes(' again: ') || r.includes(' is below ')), false, again.reasons.join(' | '));
+    } finally {
+      await switches(true);
+      await services.db.modelTier.updateMany({ where: row, data: { standing: Prisma.DbNull } });
       await services.db.$disconnect();
     }
   });
