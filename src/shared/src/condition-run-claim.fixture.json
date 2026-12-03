@@ -20,6 +20,8 @@
         "mcp__orbit__schedule_update",
         "mcp__orbit__schedule_end",
         "mcp__orbit__notify",
+        "mcp__orbit__model_tier_list",
+        "mcp__orbit__model_tier_add",
         "mcp__orbit__task_get",
         "mcp__orbit__task_list",
         "mcp__orbit__session_get",
