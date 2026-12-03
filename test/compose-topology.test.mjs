@@ -1464,9 +1464,9 @@ test('(t) Loki keeps the logs with a bounded retention, and Alloy reads them wit
 test('(t) Prometheus scrapes the apiservers by their shared name on the internal listener, and the link gateway by its own name', () => {
   const config = readFileSync(path.join(repo, 'deploy/monitoring/prometheus.yml'), 'utf8');
   const jobs = [...config.matchAll(/^ {2}- job_name: ([a-z-]+)$/gm)].map((m) => m[1]);
-  assert.deepEqual(jobs, ['apiserver', 'link-gateway', 'node', 'postgres', 'prometheus', 'ceph', 'node-extra']);
-  // The operator's two jobs read the files under the read-only mount alone, at the global scrape interval.
-  for (const [job, sub] of [['ceph', 'ceph'], ['node-extra', 'node']]) {
+  assert.deepEqual(jobs, ['apiserver', 'link-gateway', 'node', 'postgres', 'prometheus', 'ceph', 'node-extra', 'postgres-standby']);
+  // The operator's three jobs read the files under the read-only mount alone, at the global scrape interval.
+  for (const [job, sub] of [['ceph', 'ceph'], ['node-extra', 'node'], ['postgres-standby', 'postgres-standby']]) {
     assert.ok(config.includes(`  - job_name: ${job}\n    file_sd_configs:\n      - files: [/etc/prometheus/targets/${sub}/*.yml]\n`), job);
   }
   assert.doesNotMatch(config.slice(config.indexOf('scrape_configs:')), /scrape_interval/);
