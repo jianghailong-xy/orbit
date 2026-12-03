@@ -56,6 +56,7 @@ struct SessionProjectRowView: View {
                     HStack(spacing: 8) {
                         Text(row.title).foregroundStyle(.primary).lineLimit(1).layoutPriority(1)
                         Spacer(minLength: 8)
+                        coordinatorMark
                         if let timestamp = row.listedAt ?? row.createdAt,
                            let relative = RelativeTime.format(timestamp) {
                             Text(relative).font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1).fixedSize()
@@ -116,6 +117,7 @@ struct SessionProjectRowView: View {
                 .lineLimit(1)
                 .layoutPriority(1)
             Spacer(minLength: 8)
+            coordinatorMark
             liveIndicator
             if let timestamp = row.listedAt ?? row.createdAt,
                let relative = RelativeTime.format(timestamp) {
@@ -146,6 +148,11 @@ struct SessionProjectRowView: View {
                                    paused: row.pause != nil)
     }
 
+    /// The coordinator's own Failed / Retrying icon, where a plain session row draws it.
+    private var coordinatorMark: some View {
+        SessionRowIconsView(icons: row.coordinatorDown.map { [$0] } ?? [])
+    }
+
     @ViewBuilder private var liveIndicator: some View {
         switch row.indicator {
         case .needsYou:
@@ -160,6 +167,7 @@ struct SessionProjectRowView: View {
     private var lineColor: Color {
         switch row.line.tone {
         case .approval, .warning: return .orange
+        case .failed: return .red
         case .running: return .blue
         case .preview, .queued, .background, .watching, .review: return .secondary
         }

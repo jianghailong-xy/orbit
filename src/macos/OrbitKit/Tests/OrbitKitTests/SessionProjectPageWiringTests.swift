@@ -326,6 +326,17 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertFalse(row.contains("BreathingGlyph"), "a background job spins the row, no separate breathing mark")
         XCTAssertTrue(row.contains(".fill(.orange)"))
         XCTAssertTrue(row.contains("row.listedAt"), "time follows the group's newest listing, where the row sits")
+        // The down coordinator's icon: before the spinner or amber dot on iOS, before the time on both.
+        let mac = try slice(row, from: "private var macRow: some View {", to: "\n    }")
+        for line in [firstLine, mac] {
+            let mark = try XCTUnwrap(line.range(of: "coordinatorMark"))
+            let time = try XCTUnwrap(line.range(of: "Text(relative)"))
+            XCTAssertLessThan(mark.lowerBound, time.lowerBound)
+        }
+        XCTAssertLessThan(try XCTUnwrap(firstLine.range(of: "coordinatorMark")).lowerBound,
+                          try XCTUnwrap(firstLine.range(of: "liveIndicator")).lowerBound)
+        XCTAssertTrue(row.contains("SessionRowIconsView(icons: row.coordinatorDown.map { [$0] } ?? [])"))
+        XCTAssertTrue(row.contains("case .failed: return .red"))
     }
 
     /// One tap target: the shell is the button, and the content carries no press of its own — the

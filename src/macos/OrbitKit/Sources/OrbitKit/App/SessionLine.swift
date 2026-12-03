@@ -16,6 +16,7 @@ public struct SessionLine: Equatable, Sendable {
         case watching    // parked on a watch that will resume it — not a process, not waiting on you
         case review      // its report is with its reviewer — drawn, not counted, never amber
         case warning     // amber words for a fact that asks nothing: a landing the server judged timed out
+        case failed      // red words: a project row whose coordinator is down with no retry
     }
     public let text: String
     public let tone: Tone
