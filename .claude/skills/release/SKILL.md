@@ -108,7 +108,7 @@ and report at the first step that fails; do not retry, re-run, delete a tag or p
 
 ## Orbit Cloud runner image
 
-The tag also publishes the Orbit Cloud (managed) runners' image, `10.66.0.1:5000/orbit-cloud-runner:<version>`, whose
+The tag also publishes the Orbit Cloud (managed) runners' image, `10.66.0.3:30500/orbit-cloud-runner:<version>`, whose
 runner reports the release version (docs/release-process.md, "Orbit Cloud runner image comes from the release tag").
 It is built and pushed on the build host, workspace **orbit-ws04** (wikova): the registry is reached only over
 WireGuard, so `release.yml` cannot. Once the tag is on `origin`, start it beside the tag brief, in the background:
@@ -129,10 +129,10 @@ the first step that fails; do not improvise around a guard. Never push to git, n
 1. The tag is on origin: `git -C /root/orbit fetch --quiet origin "refs/tags/v<version>:refs/tags/v<version>"`.
 2. W=/dev/shm/wkdir-publish-cloud-runner-<version>; `git -C /root/orbit worktree add --detach "$W" "v<version>"`.
    Do not check out or change anything in /root/orbit itself.
-3. `cd "$W" && ORBIT_REGISTRY=10.66.0.1:5000 deploy/two-stage/publish-managed-runner.sh v<version>`. It builds from
+3. `cd "$W" && ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh v<version>`. It builds from
    the tag's commit (several minutes, about 4.4 GiB) and pushes, or says the image is in the registry already. It
-   must end with a line starting `✓ 10.66.0.1:5000/orbit-cloud-runner:<version> is in 10.66.0.1:5000`.
-   Then, in the same checkout, `ORBIT_REGISTRY=10.66.0.1:5000 deploy/two-stage/publish-sandbox-images.sh v<version>`:
+   must end with a line starting `✓ 10.66.0.3:30500/orbit-cloud-runner:<version> is in 10.66.0.3:30500`.
+   Then, in the same checkout, `ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-sandbox-images.sh v<version>`:
    it publishes `orbit-sandbox` and `orbit-sandbox-base` (sandboxes' default and run-Pod images) and must end with
    a `✓` line for each, naming its digest.
 4. `git -C /root/orbit worktree remove --force "$W"`.
@@ -140,7 +140,7 @@ the first step that fails; do not improvise around a guard. Never push to git, n
 ```
 
 **Then pull it onto the node.** Once the publish brief hands back its `✓` line, take the reference by digest from it
-(`10.66.0.1:5000/orbit-cloud-runner@sha256:<64 hex>`, the one a deploy writes into the profile) and pull it onto
+(`10.66.0.3:30500/orbit-cloud-runner@sha256:<64 hex>`, the one a deploy writes into the profile) and pull it onto
 production's k3s node, workspace **orbit-ws03** (`workstation`), in the background:
 `delegate({ description: "Pull Orbit Cloud runner <version> onto the node", size: "S", workspace: "orbit-ws03",
 background: true, prompt: <the pre-pull brief> })`. A runner's Pod pulls its image only as it starts, so without this
@@ -208,7 +208,7 @@ no k3s setting. Stop and report at the first step that fails.
    workspace through the SubAgent in [Orbit Cloud runner image](#orbit-cloud-runner-image):
 
    ```bash
-   ORBIT_REGISTRY=10.66.0.1:5000 deploy/two-stage/publish-managed-runner.sh v0.2.0-beta.3
+   ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh v0.2.0-beta.3
    ```
 
 5. **Watch the build and report the result.** All seven jobs run in the one `release.yml` run:
