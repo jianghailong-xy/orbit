@@ -1902,9 +1902,20 @@ Switching them on takes work on the cluster that Orbit does not do for you:
   section in the managed-runner profile naming them, the manager's kubeconfig, your hosts' public addresses to refuse,
   and the addresses a sandbox's network check must find refused.
 
-[The sandbox runbook](sandbox-operations.md) gives each step, how to check that the network is confined before an
-agent gets a sandbox, and how to turn them off. Turning them off stops every running sandbox and keeps the stopped
-ones' volumes until their 30-day purge.
+In short, once the cluster is prepared:
+
+- **Enable:** set `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true` in `.env`, then `docker compose up -d apiserver`.
+- **Check:** within about a minute, `docker logs orbit-apiserver 2>&1 | grep 'sandbox readiness'` shows the runtime,
+  the storage and the network ready (a line is written only when one changes). The network is proven by a canary Pod,
+  and nothing starts until it has passed.
+  `kubectl -n orbit-cloud-sandboxes describe resourcequota sandbox-budget` shows what the sandboxes hold of their
+  totals; `kubectl edit` changes them.
+- **Turn off:** set the switch to `false` and `docker compose up -d apiserver`. Every running sandbox is stopped and
+  the stopped ones' volumes are kept until their 30-day purge. Keep the profile's `sandbox` section and the cluster
+  objects until none is kept.
+
+[The sandbox runbook](sandbox-operations.md) gives each step, the refusal codes, a check from inside a sandbox, and
+what to do when a public address of yours changes.
 
 ### What an upgrade does
 
