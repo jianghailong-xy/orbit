@@ -1,5 +1,5 @@
 /**
- * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199 and 2200; docs/sandbox-design.md §10), over a real PostgreSQL that
+ * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199, 2200 and 2201; docs/sandbox-design.md §10), over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, so that every migration, this one included, has applied on a fresh
  * database before the first case runs:
  *
@@ -28,7 +28,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage']
+const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled']
   .map((name) => path.resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'));
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
@@ -75,7 +75,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
       'TURNED_OFF_IN_SETTINGS',
     ]);
     assert.deepEqual(labels('managed_sandbox_event_kind'), ['CREATED', 'STOPPED', 'WOKEN', 'FAILED', 'PURGED']);
-    assert.deepEqual(labels('managed_sandbox_purge_reason'), ['EXPIRED', 'AGENT', 'OWNER', 'ACCOUNT_DELETED']);
+    assert.deepEqual(labels('managed_sandbox_purge_reason'), ['EXPIRED', 'AGENT', 'OWNER', 'ACCOUNT_DELETED', 'RECYCLED']);
     assert.deepEqual(labels('managed_sandbox_state'), [
       'RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'STOPPING', 'STOPPED', 'WAKING', 'FAILED', 'PURGED',
     ]);
@@ -145,7 +145,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
       }),
     });
     const waking = await db.managedSandbox.create({ data: sandboxData(accountId, { state: 'WAKING', hasRun: true, createdAt: at('2026-11-04T08:00:00Z'), runStartedAt: at('2026-11-04T08:10:00Z') }) });
-    const backfill = readFileSync(MIGRATIONS[MIGRATIONS.length - 1], 'utf8');
+    const backfill = readFileSync(MIGRATIONS.find((migration) => migration.includes('2200_managed_sandbox_history_usage'))!, 'utf8');
     const lines = async (id: string) =>
       (await db.managedSandboxEvent.findMany({ where: { sandboxId: id }, orderBy: [{ at: 'asc' }, { kind: 'asc' }] }))
         .map((e) => [e.kind, e.at.toISOString(), e.stopReason ?? e.purgeReason ?? e.detail]);

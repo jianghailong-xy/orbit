@@ -14,7 +14,7 @@ import type {
 import { KubeApiError, sandboxPodState, type KubeExec, type KubeObjectMeta, type PersistentVolumeClaim, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { sandboxSizes } from './sandbox-sizes';
-import { createSandbox, inSandboxAccount, releaseSandboxCompute, releaseSandboxDisk, SANDBOX_NO_CAPACITY, wakeSandbox } from './managed-sandbox-capacity';
+import { createSandbox, inSandboxAccount, releaseSandboxCompute, releaseSandboxDisk, SANDBOX_KEPT_CAP, SANDBOX_NO_CAPACITY, wakeSandbox } from './managed-sandbox-capacity';
 import {
   buildSandboxRunPod,
   buildSandboxUnpackPod,
@@ -45,7 +45,8 @@ import type { SandboxRefusal } from './sandbox-readiness';
  *
  *   create: RESOLVING → PROVISIONING → UNPACKING → STARTING → SEEDING? → RUNNING ⇄ STOPPING → STOPPED
  *   wake:                                                 STOPPED → WAKING → RUNNING
- *   STOPPED ─(30 days, or delete)─▶ PURGED;  any state before RUNNING may go to FAILED
+ *   STOPPED ─(30 days, a delete, or recycled by a create at the kept limit)─▶ PURGED;  any state before RUNNING may
+ *   go to FAILED
  *
  *   RESOLVING     the image resolved to a digest; its Env, WorkingDir and compressed size read from the registry, the
  *                 4 GiB ceiling enforced (sandbox-registry.ts); the default image is read from the profile instead,
@@ -187,6 +188,8 @@ export class SandboxLifecycle {
   /** Off: the switch is off (§3), and no create or wake is accepted; stops and purges go on. */
   readonly enabled: boolean;
   private readonly readiness?: { refusal(): Promise<SandboxRefusal | null> };
+  /** The most sandboxes one account keeps (§5); a create at it recycles the oldest stopped one. */
+  private readonly keptLimit: number;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -201,6 +204,8 @@ export class SandboxLifecycle {
       enabled?: boolean;
       /** Runtime readiness (sandbox-readiness.ts): a create or a wake is refused while it gives a refusal. */
       readiness?: { refusal(): Promise<SandboxRefusal | null> };
+      /** The kept limit, for a spec that reaches it with a few sandboxes. Default 1000 (SANDBOX_KEPT_CAP). */
+      keptLimit?: number;
     } = {},
   ) {
     if (!profile.sandbox) throw new Error('the managed runner profile has no sandbox section');
@@ -211,13 +216,15 @@ export class SandboxLifecycle {
     this.log = options.log ?? new Logger('Sandboxes');
     this.enabled = options.enabled ?? true;
     this.readiness = options.readiness;
+    this.keptLimit = options.keptLimit ?? SANDBOX_KEPT_CAP;
   }
 
   // ---- the calls -------------------------------------------------------------------------------------------------
 
   /**
    * sandbox_create: the row, RESOLVING and holding its reservation, before anything else exists (§5, §6). Returns at
-   * once; the worker takes it from there.
+   * once; the worker takes it from there. At the kept limit the account's oldest stopped sandbox was recycled in the
+   * same transaction (§5), and its volume is deleted here, as a delete's is.
    */
   async create(request: SandboxCreateRequest): Promise<ManagedSandbox> {
     await this.mayStart();
@@ -230,7 +237,7 @@ export class SandboxLifecycle {
     }
     const ttlMinutes = checkedTtl(request.ttlMinutes);
     const id = randomUUID();
-    const row = await createSandbox(this.prisma, {
+    const { created: row, recycled } = await createSandbox(this.prisma, {
       id,
       accountId: request.accountId,
       createdBySessionId: request.createdBySessionId,
@@ -247,7 +254,8 @@ export class SandboxLifecycle {
       memoryMiB: request.memoryMiB,
       diskGiB: request.diskGiB,
       at: this.now(),
-    }, sandboxSizes(this.sandbox));
+    }, sandboxSizes(this.sandbox), this.keptLimit);
+    if (recycled) await this.dropRecycled(recycled);
     this.onChange(row.id);
     return row;
   }
@@ -725,6 +733,22 @@ export class SandboxLifecycle {
       this.onChange(row.id);
     }
     return row;
+  }
+
+  /**
+   * The sandbox a create recycled is PURGED already (managed-sandbox-capacity.ts): its volume goes now, with no Pod
+   * started, as after a delete. The create it made room for is committed, so a volume Kubernetes will not delete now
+   * does not fail it: the row still holds its disk, and the worker's next pass deletes it (`due`).
+   */
+  private async dropRecycled(row: ManagedSandbox): Promise<void> {
+    this.waiting.delete(row.id);
+    this.log.log(`sandbox ${row.id} was recycled: its account was at the limit of ${this.keptLimit} kept sandboxes, and it was the oldest stopped one`);
+    try {
+      await this.settle(row);
+    } catch (error) {
+      this.log.error(`sandbox ${row.id}: its volume was not deleted after it was recycled and is tried again: ${(error as Error).message}`);
+    }
+    this.onChange(row.id);
   }
 
   /** FAILED, with `failure`, outside any transaction of the caller's; `settle` then takes what the failure leaves. */

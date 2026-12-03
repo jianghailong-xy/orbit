@@ -46,6 +46,7 @@ const PURGE_WORDS: Record<SandboxPurgeReason, string> = {
   AGENT: 'by an agent',
   OWNER: 'by you',
   ACCOUNT_DELETED: 'the account was deleted',
+  RECYCLED: 'recycled to make room for a new sandbox',
 };
 
 /** Running first (those still coming up with them), then stopped and the rest; each group newest first. */

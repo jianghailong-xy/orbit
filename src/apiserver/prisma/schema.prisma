@@ -11716,6 +11716,9 @@ enum ManagedSandboxPurgeReason {
   AGENT
   OWNER
   ACCOUNT_DELETED
+  /// A create found its account at the limit of kept sandboxes and made room: this one was the account's oldest
+  /// stopped sandbox, purged in the create's transaction (docs/sandbox-design.md §5; migration 2201).
+  RECYCLED
 
   @@map("managed_sandbox_purge_reason")
 }

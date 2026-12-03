@@ -5576,7 +5576,10 @@ export type SandboxStopReason =
   | 'TURNED_OFF_IN_SETTINGS';
 
 /** Why a sandbox's storage was deleted (§6). */
-export type SandboxPurgeReason = 'EXPIRED' | 'AGENT' | 'OWNER' | 'ACCOUNT_DELETED';
+export type SandboxPurgeReason =
+  | 'EXPIRED' | 'AGENT' | 'OWNER' | 'ACCOUNT_DELETED'
+  /** A create at the account's limit of kept sandboxes made room: this was its oldest stopped one (§5). */
+  | 'RECYCLED';
 
 /**
  * One sandbox of the account as `GET /sandboxes` (the owner's door) and `GET /runner/sandboxes` answer it

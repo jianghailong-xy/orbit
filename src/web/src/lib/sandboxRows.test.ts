@@ -67,6 +67,13 @@ describe('a sandbox of the account, in words', () => {
     expect(accountDiskLine(kept)).toBe('50 MB of 5 GB');
   });
 
+  it('says a recycled one was deleted to make room for a new sandbox', () => {
+    const purged = captured.sandboxes.find((row) => row.state === 'PURGED')!;
+    expect(deletedLine({ ...purged, purgeReason: 'RECYCLED' })).toMatch(/^Deleted on [A-Z][a-z]{2} \d{1,2}, \d{4}: recycled to make room for a new sandbox$/);
+    const line = every.find((event) => event.kind === 'PURGED')!;
+    expect(historyLine({ ...line, purgeReason: 'RECYCLED' })).toBe('Deleted: recycled to make room for a new sandbox');
+  });
+
   it('counts what turning the switch off would stop: what runs, not what is stopped, failed, deleted or stopping', () => {
     expect(stoppedByTurningOff(captured.sandboxes).map((row) => row.state)).toEqual(['RUNNING', 'RUNNING']);
     expect(stoppedByTurningOff(captured.sandboxesStopping)).toEqual([]);

@@ -3808,7 +3808,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // (its history) and managed_sandbox_run (its run intervals), each filled once from managed_sandbox. Their foreign
       // keys name managed_sandbox and session only (ON DELETE CASCADE and SET NULL); no session row is written, and no
       // task, preserved relation, trigger, function or DONE fence is named.
-      '2200_managed_sandbox_history_usage'],
+      '2200_managed_sandbox_history_usage',
+      // 2201 adds the value RECYCLED to the enum managed_sandbox_purge_reason: why a create at the kept limit purged
+      // the account's oldest stopped sandbox. One ALTER TYPE: no row is rewritten, and no task, preserved relation,
+      // trigger, function or DONE fence is named.
+      '2201_managed_sandbox_recycled'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
