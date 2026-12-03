@@ -103,9 +103,9 @@ class RunnerStackDeviceTest {
         await("41%")
         capture("stack-claude-engine")
         back(); back()
-        // macOS: Google sign-in not supported there; Antigravity on the runner's own key.
+        // A Mac runner from before the macOS sign-in: an update fixes it; Antigravity on the runner's own key.
         click(hasText("a13c-mac") and hasClickAction()); await("Max Concurrent")
-        await("Google sign-in is not supported on this runner's operating system. Use a Gemini API key."); await("env key")
+        await("Update this runner to sign in with Google."); await("env key")
         capture("stack-mac-runner")
         back()
         // Too old to relay Google sign-in.

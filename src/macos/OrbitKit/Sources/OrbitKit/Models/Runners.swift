@@ -259,7 +259,13 @@ public struct RotateTokenResponse: Codable, Equatable, Sendable {
 public enum AntigravityGoogleLogin: String, Codable, Equatable, Sendable {
     case available
     case needsUpdate = "needs_update"
-    case unsupportedPlatform = "unsupported_platform"
+
+    /// Anything but `available` is a runner an update fixes. That takes in the `unsupported_platform` a
+    /// server from before the Windows sign-in still answers for a Windows runner, and any answer a later
+    /// server adds: neither may fail the decode of the whole runner row.
+    public init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .needsUpdate
+    }
 }
 
 /// Server-resolved Antigravity support, CLI readiness, and credential availability.

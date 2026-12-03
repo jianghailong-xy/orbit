@@ -32,6 +32,17 @@ const antigravityGoogleLoginCapabilityV1 = "antigravity-google-login/v1"
 // A Mac runner without it refuses the sign-in, so the control plane asks for an update instead.
 const antigravityGoogleLoginMacOSCapabilityV1 = "antigravity-google-login-macos/v1"
 
+// antigravityGoogleLoginWindowsCapabilityV1 declares the same of Windows, where the sign-in runs in a
+// pseudoconsole this runner hosts (pty_host_windows.go). A Windows runner without it refuses the sign-in.
+const antigravityGoogleLoginWindowsCapabilityV1 = "antigravity-google-login-windows/v1"
+
+// loginTerminalColumns and loginTerminalRows are the size of the terminal a sign-in runs in where the runner
+// makes it: wide enough that no CLI wraps its sign-in link.
+const (
+	loginTerminalColumns = 4096
+	loginTerminalRows    = 48
+)
+
 // lookLoginEngine is lookEngine, the binary the relay probes. A variable so a test can stand a
 // fake CLI in: the service PATH lookEngine searches puts ~/.local/bin first, where a dev machine's
 // real codex lives.
@@ -128,7 +139,8 @@ func codexDeviceCode(s string) string {
 // not merely in command spelling:
 //
 //   - claude prints a URL whose redirect_uri is Anthropic-hosted, then waits on stdin for the
-//     code that page hands the user. It is a TUI, so it needs a pty to print anything at all.
+//     code that page hands the user. It is a TUI, so it needs a pty to print anything at all:
+//     `script`'s, or on Windows a pseudoconsole the runner hosts (underPTYHost).
 //   - codex's `--device-auth` prints a URL *and* a one-time code to enter there, then polls for
 //     the approval itself. Nothing is handed back, and it is plain stdout — no pty needed.
 //   - kimi's `login` is also a device flow, printed to stderr. Its documented exit 0 is the
@@ -352,10 +364,6 @@ func (r *loginRelay) start(lr LoginCommand, report func(LoginResultRequest)) {
 		report(LoginResultRequest{Status: loginFailed, Message: "OpenCode sign-in is provider-specific — run `opencode auth login` on this runner and choose the provider there", Attempt: attempt})
 		return
 	}
-	if flow.engine == providerAntigravity && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		report(LoginResultRequest{Status: loginFailed, Message: "Signing Antigravity in with Google works only on a Linux or macOS runner for now.", Attempt: attempt})
-		return
-	}
 	// An engine whose CLI keeps a login per directory can sign in another account; every other
 	// engine signs in the one login it keeps, whatever the request says.
 	kind, hasAccounts := accountSlotKindFor(flow.engine)
@@ -576,11 +584,13 @@ func (r *loginRelay) start(lr LoginCommand, report func(LoginResultRequest)) {
 		// The whole tree goes when the sign-in ends early: the launcher execs node, which keeps polling.
 		configureEngineCommandTree(cmd)
 	} else if flow.pty && runtime.GOOS == "windows" {
-		// The sign-in needs a terminal, and Windows has no `script` to give it one.
-		r.mu.Unlock()
-		cancel()
-		giveUp("signing in from Orbit is not available on a Windows runner yet — run `" + flow.cmdLine() + "` on it directly")
-		return
+		// The sign-in needs a terminal, and Windows has no `script` to give it one: the runner hosts it.
+		name := flow.argv[0]
+		if path, ok := lookLoginEngine(flow.engine); ok {
+			name = path
+		}
+		cmd = engineCommandContext(ctx, name, flow.argv[1:]...)
+		underPTYHost(cmd, loginTerminalColumns, loginTerminalRows)
 	} else if flow.pty {
 		cmd = ptyCommand(ctx, flow.argv...)
 	} else {
@@ -968,11 +978,20 @@ func (r *loginRelay) submitCode(lr LoginCommand, report func(LoginResultRequest)
 		return
 	}
 	seen := strings.Count(run.out.String(), loginInvalidCodeMarker)
-	if _, err := io.WriteString(run.stdin, strings.TrimSpace(code)+"\n"); err != nil {
+	if _, err := io.WriteString(run.stdin, strings.TrimSpace(code)+loginCodeEnter()); err != nil {
 		report(LoginResultRequest{Status: loginFailed, Message: "could not hand the code to the CLI: " + err.Error()})
 		return
 	}
 	go r.watchRejected(run, seen, report)
+}
+
+// loginCodeEnter is what ends a pasted code: a line's end to `script`, which the CLI reads as Enter, and
+// the Enter key itself to the pseudoconsole a Windows runner hosts (pty_host_windows.go).
+func loginCodeEnter() string {
+	if runtime.GOOS == "windows" {
+		return "\r"
+	}
+	return "\n"
 }
 
 // watchRejected turns the CLI's "Invalid code" line into a report the user can act on.
@@ -1045,7 +1064,7 @@ func engineDisplayName(engine string) string {
 }
 
 func signInStartError(err error, flow loginFlow) string {
-	if flow.pty && strings.Contains(err.Error(), "executable file not found") {
+	if flow.pty && runtime.GOOS != "windows" && strings.Contains(err.Error(), "executable file not found") {
 		return "this machine has no `script` command, which the browser-less sign-in needs — run `" + flow.cmdLine() + "` on it directly"
 	}
 	return "could not start the sign-in: " + firstLine(err.Error())

@@ -99,6 +99,10 @@ while true; do
  if [[ "$GOOGLE_REPLAY_MODE" == reject && ! -f "$GOOGLE_REPLAY_DIR/rejected" ]]; then
   cat "$GOOGLE_REPLAY_DIR/rejection"
   touch "$GOOGLE_REPLAY_DIR/rejected"
+ elif [[ "$GOOGLE_REPLAY_MODE" == error_page ]]; then
+  # agy 1.5.23: the code prompt is gone, and any key leads back to the menu and a new link.
+  printf '\x1b[2J\x1b[H\x1b[31mGot an error: token exchange failed: oauth2: "invalid_grant" "Bad Request"\x1b[0m\r\n\r\nPress any key to go back.'
+  sleep 30
  elif [[ "$GOOGLE_REPLAY_MODE" == hang ]]; then sleep 30
  else
   mkdir -p "$gd/antigravity-cli"
@@ -380,6 +384,19 @@ func TestAntigravityGoogleLoginReplayRejectThenSuccess(t *testing.T) {
 	}
 	h.code()
 	h.wait(t, loginDone)
+}
+
+// agy 1.5.23 answers a code Google refuses with an error page, not the prompt again: the attempt ends there,
+// said so, instead of waiting out the relay's ten minutes on a page no code can be pasted into.
+func TestAntigravityGoogleLoginReplayErrorPageEndsTheAttempt(t *testing.T) {
+	h := newGoogleLoginHarness(t, "error_page")
+	h.start()
+	h.wait(t, loginAwaitingCode)
+	h.code()
+	failed := h.wait(t, loginFailed)
+	if failed.Message != "That code wasn't accepted — start the sign-in again." {
+		t.Fatalf("message = %q", failed.Message)
+	}
 }
 
 func TestAntigravityGoogleLoginReplayExitZeroIsNotSuccess(t *testing.T) {

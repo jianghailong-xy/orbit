@@ -399,6 +399,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == bgJobKeeperCommand {
 		os.Exit(runBgJobKeeper(os.Args[2:]))
 	}
+	// The terminal an engine's sign-in runs in on Windows (pty_host_windows.go), as early and for the same reason.
+	if len(os.Args) > 1 && os.Args[1] == ptyHostCommand {
+		os.Exit(runPTYHost(os.Args[2:]))
+	}
 	// The browser tool's stdio proxy (browser_mcp.go), a child of the engine like `orbit mcp`.
 	if len(os.Args) > 1 && os.Args[1] == browserMCPCommand {
 		cmdBrowserMCP()
