@@ -173,7 +173,7 @@ final class DriveChatWiringTests: XCTestCase {
     /// opened — on the iPhone's and iPad's folder page and in the Mac's table.
     func testTheListsCarryTheMarksUntilOpened() throws {
         let phone = code(try source("Views/DrivePhoneViews.swift"))
-        assertOrder(phone, ["let mark = app.driveChat?.mark(entry.id)", "mark: mark) {", ".listRowBackground(mark != nil ? Color.driveMarkedRow : nil)"],
+        assertOrder(phone, ["let mark = app.driveChat?.mark(entry.id)", "mark: mark, activity: path.flatMap(model.activity(atPath:)),", ".listRowBackground(mark != nil ? Color.driveMarkedRow : nil)"],
                     "the folder page's rows")
         XCTAssertTrue(phone.contains("if let mark { DriveMarkPill(mark: mark) }"))
         XCTAssertTrue(phone.contains("app.driveChat?.opened(entry.id)"))

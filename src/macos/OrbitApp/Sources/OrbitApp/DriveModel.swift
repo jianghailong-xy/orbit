@@ -29,6 +29,8 @@ final class DriveModel {
     private(set) var changes = 0
     /// Every entry a phone page has read, by id: a pushed page draws from here before its own read answers.
     private(set) var known: [String: DriveEntry] = [:]
+    /// The phone's Select (a folder's ⋯ menu) is on: the chat button steps aside for the Move and Trash bar.
+    var selecting = false
 
     // MARK: the folder
 
@@ -730,6 +732,43 @@ final class DriveModel {
     }
 
     // MARK: Storage
+
+    /// The account's figures alone, for the summary at the end of the drive's top level.
+    func loadUsage() async {
+        if let read = try? await api.driveUsage() { usage = read }
+    }
+
+    // MARK: what goes on in a folder (docs/mocks/drive-ios-files-native ③)
+
+    /// A folder's path under the drive's root, "/" for the root, walked up the folders read so far; nil when one on
+    /// the way has not been read.
+    func folderPath(of id: String?) -> String? {
+        guard var current = id else { return "/" }
+        var names: [String] = []
+        for _ in 0..<64 {
+            guard let entry = known[current] else { return nil }
+            guard let parent = entry.parentId else { return "/" + names.reversed().joined(separator: "/") }
+            names.append(entry.name)
+            current = parent
+        }
+        return nil
+    }
+
+    /// What a folder row says about the syncs and uploads going into the folder at `path`, or a sync into it that left
+    /// files behind; the syncs are the tray's, so one cleared on this device is gone here too.
+    func activity(atPath path: String) -> DriveLogic.FolderActivity? {
+        let sending = uploads.compactMap { item -> (path: String, item: DriveUploadItem)? in
+            guard let base = folderPath(of: item.parentID) else { return nil }
+            let dirs = (item.relativePath ?? "").split(separator: "/").dropLast().joined(separator: "/")
+            return ((base == "/" ? "" : base) + "/" + dirs, item)
+        }
+        return DriveLogic.folderActivity(folderPath: path, syncs: syncs, uploads: sending)
+    }
+
+    /// The sync into the folder at `path` whose failures still need the owner, for its Details.
+    func syncNeedingHandling(atPath path: String) -> DriveSync? {
+        syncs.first { $0.needsHandling && DriveLogic.path($0.destPath, isIn: path) }
+    }
 
     func loadStorage() async {
         usage = try? await api.driveUsage()
