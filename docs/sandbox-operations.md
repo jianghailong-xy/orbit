@@ -122,13 +122,14 @@ sandboxes are not affected. (Read from the code; not observed on `.3`.)
 
    The sandbox worker starts once the apiserver listens, so on a deployment with a single apiserver the first
    canary's webhook call, which the cluster sends back to that same apiserver, finds it answering. A build from
-   before that fix (commit `fix(sandboxes): start the sandbox worker once the server listens`) started the canary a
-   moment earlier, and its first canary after a restart could fail with `SANDBOX_NETWORK_UNPROVEN: the canary Pod
+   before that fix (commit `fix(sandboxes): start the sandbox worker once the server listens`) starts the canary a
+   moment earlier, and its first canary after a restart can fail with `SANDBOX_NETWORK_UNPROVEN: the canary Pod
    could not be run (HTTP 500) … failed calling webhook "pods.sandboxes.orbit.dev" … context deadline exceeded`.
-   The next sweep's canary then passed about a minute later, and creates were refused until it did. `.3` ran such a
-   build when sandboxes were switched on (2026-12-02: the first canary failed at 23:16:34Z, the second passed at
-   23:17:36Z), and keeps doing so until its next deploy. A canary that still fails after the apiserver is up is a
-   real failure: read its reason.
+   The next sweep's canary then passes about a minute later, and creates are refused until it does. This happened on
+   `.3` when sandboxes were switched on (2026-12-02: the first canary failed at 23:16:34Z, the second passed at
+   23:17:36Z). On 2026-12-03 the fix was not yet on main, from which `.3` deploys; a restart during a two-stage
+   handover that day passed its first canary. A canary that still fails after the apiserver is up is a real failure:
+   read its reason.
 
 ## Check
 

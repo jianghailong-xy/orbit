@@ -418,6 +418,15 @@ On `.3`, against this section:
 - Kubelet image GC 85/80, minimum age 2m, hard eviction below 5% free. 62 GiB of memory, 36 GiB available with one
   8 GiB sandbox running.
 
+On the apiserver's host:
+- The switch reads `true` in the container and in `docker compose config apiserver`.
+- The profile's `sandbox` section and the runners' `capacity` are as listed above (four blocked `/32`s, the thirteen
+  probe targets, both resolvers, the two image digests; no `sizes`, `deadlines`, `clusterDns` or `budget`), and the
+  apiserver's own parser accepts it. `maxActiveUsers` is 32 and storage `headroom` 1Ti.
+- The release had moved on from `f8a4a2c8fb`: a deploy of main was under way (`26bf753f62` to `4f31252623`). The
+  apiserver's log, read during it, began at about 02:38Z and showed the sandbox runtime, storage and network ready
+  within 11 seconds of sandboxes starting.
+
 ## Incident 2026-12-02: a k3s restart under a new host name
 
 At 09:38Z .3's host name was changed from `workstation` to `gateway`, because it clashed with the Ceph host's when
