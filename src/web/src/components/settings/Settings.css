@@ -632,6 +632,18 @@
   font-size: 12px;
   color: var(--text-3);
 }
+/* On a phone the note takes its own line under the figure, so "as of … · Updating…" stays one line. */
+@media (max-width: 700px) {
+  .storage-drive-head:has(.storage-drive-freshness) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .storage-drive-head .storage-drive-freshness {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+}
 .storage-drive-freshness .orbit-spinner {
   color: inherit;
 }
