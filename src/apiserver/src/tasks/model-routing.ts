@@ -422,8 +422,6 @@ export interface ModelRoutingDecision extends ModelRoutingSelection {
   /** The tier of the pick's own row, which is not `level` when nothing in the asked tier could run: what the next
    *  run is escalated from when this one fails. Null for an untiered pick; absent when nothing was routed. */
   pickLevel?: ModelRoutingLevel | null;
-  /** Where `level` came from, recorded in the decision's features; absent when no tier was routed. */
-  tierSource?: ModelRoutingTierSource;
 }
 
 /**
@@ -496,6 +494,16 @@ export function startingTier(
   return { level, source, reasons };
 }
 
+/** Where the tier `routeTaskRun` decided for `input` came from, read off the same values: `escalate` after a counted run
+ *  that failed, else what the starting tier came from. Null when `level`, the decision's, is none. */
+export function routedTierSource(input: ModelRoutingInput, level: ModelRoutingLevel | null): ModelRoutingTierSource | null {
+  if (!level) return null;
+  const last = input.history.find((run) => !run.notCounted);
+  if (last?.outcome && last.outcome !== 'OK'
+    && priorLevel(last, input.environment.runtime, input.pool?.modelTiers ?? [])) return 'escalate';
+  return startingTier(input.task.modelHint, input.features, input.optimizeFor ?? 'cost').source;
+}
+
 /** No I/O or writes to the task: every decision depends only on these value snapshots. */
 export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
   const { task, baseline, environment, history } = input;
@@ -539,7 +547,6 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
   const mode = input.optimizeFor ?? 'cost';
   const starting = startingTier(task.modelHint, input.features, mode);
   let { level } = starting;
-  let tierSource: ModelRoutingTierSource | null = starting.source;
   const { reasons } = starting;
   const lastLevel = last ? priorLevel(last, runtime, input.pool?.modelTiers ?? []) : null;
   // How the last run ended is its outcome (task-route-decision.ts readRunHistory reads it off the release, design
@@ -549,7 +556,6 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
   if (last && lastLevel && failure) {
     const next = Math.min(MODEL_ROUTING_LEVELS.indexOf(lastLevel) + 1, 3);
     level = MODEL_ROUTING_LEVELS[Math.max(next, level ? MODEL_ROUTING_LEVELS.indexOf(level) : 0)];
-    tierSource = 'escalate';
     // A run that could not start in the tier it asked is counted at the tier it ran at, and the line says both.
     const ran = last.ranLevel && last.level && last.ranLevel !== last.level
       ? `asked ${last.level}, ran at ${last.ranLevel}${last.model ? ` on ${last.model}` : ''}`
@@ -613,7 +619,7 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     const relaxed = held && input.relaxBlockedPins && (task.provider || task.engine)
       ? relaxedPin(input, input.pool, level, mode, own, credential, held, [...reasons, ...lines])
       : null;
-    if (relaxed) return { ...relaxed, ...(tierSource ? { tierSource } : {}) };
+    if (relaxed) return relaxed;
     if (held) return { ...unchanged([...reasons, ...lines, held.reason]), hold: held };
     // Nor a model more than one tier below the asked one (§3.6): the task waits for one in reach.
     const waits = tierHold(input, input.pool, route, level, own, credential);
@@ -643,7 +649,6 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     model: pick.model,
     effort: pick.effort,
     pickLevel: pick.level ?? null,
-    ...(tierSource ? { tierSource } : {}),
     reasons,
     ...(pick.trial ? { trial: { subject: pick.trial.subject, scopeModel: '', provider: pick.provider } } : {}),
   };

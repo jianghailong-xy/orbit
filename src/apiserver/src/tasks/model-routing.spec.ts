@@ -4,6 +4,7 @@ import {
   ENGINE_QUOTA_LIMIT,
   MODEL_ROUTING_POLICY_VERSION,
   priorLevel,
+  routedTierSource,
   routeTaskRun,
   type ModelRoutingDecision,
   type ModelRoutingEngineState,
@@ -849,8 +850,9 @@ test('a routed decision names where its tier came from; one with no tier names n
     const value = input();
     value.task = {};
     change(value);
-    const result = routeTaskRun(value);
-    return [result.level, result.tierSource];
+    const asked = { ...value, pool: poolOf(value) };
+    const { level } = routeTaskRun(asked);
+    return [level, routedTierSource(asked, level)];
   };
   const foreman = { isForeman: true };
   assert.deepEqual(sourceOf((v) => { v.task = { modelHint: 'M' }; v.optimizeFor = 'intelligence'; }), ['M', 'hint']);
@@ -869,6 +871,6 @@ test('a routed decision names where its tier came from; one with no tier names n
     v.task = { modelHint: 'M' };
     v.history = [failedRun({ level: 'M', model: SONNET, outcome: 'OK' })];
   }), ['M', 'hint']);
-  assert.deepEqual(sourceOf(() => {}), [null, undefined]);
-  assert.deepEqual(sourceOf((v) => { v.task = { model: OPUS }; }), [null, undefined]);
+  assert.deepEqual(sourceOf(() => {}), [null, null]);
+  assert.deepEqual(sourceOf((v) => { v.task = { model: OPUS }; }), [null, null]);
 });

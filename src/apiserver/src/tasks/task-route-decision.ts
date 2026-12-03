@@ -48,6 +48,7 @@ import {
   MODEL_ROUTING_LEVELS,
   baselineHealth,
   priorLevel,
+  routedTierSource,
   routeTaskRun,
   type ModelRoutingEngineState,
   type ModelRoutingHold,
@@ -571,7 +572,7 @@ export async function planTaskRunRoute(
   };
   // The account's, for every Agent (owner, 2026-11-19).
   const optimizeFor = optimizeForOf(await reads.owner());
-  const decision = routeTaskRun({
+  const input: ModelRoutingInput = {
     optimizeFor,
     relaxBlockedPins: relaxBlockedPinsOf(await reads.owner()),
     features: structuralFeatures,
@@ -594,7 +595,9 @@ export async function planTaskRunRoute(
     },
     engines,
     pool,
-  });
+  };
+  const decision = routeTaskRun(input);
+  const tierSource = routedTierSource(input, decision.level);
   // The run the router compared against: the newest one that is counted (§7.4).
   const skipped = history.findIndex((run) => !run.notCounted);
   const last = skipped < 0 ? undefined : history[skipped];
@@ -635,7 +638,7 @@ export async function planTaskRunRoute(
     features: {
       modelHint,
       // Where the tier came from (docs/model-tier-adaptive-design.md §6.6): absent when no tier was routed.
-      ...(decision.tierSource ? { tierSource: decision.tierSource } : {}),
+      ...(tierSource ? { tierSource } : {}),
       ...structuralFeatures,
       optimizeFor,
       priorRuns: history.length,
