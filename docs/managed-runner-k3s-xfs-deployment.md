@@ -324,7 +324,8 @@ of them sampled were not in the registry (404), so GC could remove old rollback 
 
 ## Monitoring (2026-12-03)
 
-Production's Prometheus on `10.66.0.4` watches this cluster ([self-hosting, Kubernetes](self-hosting.md#kubernetes)).
+Production's Prometheus on `10.66.0.4` watches this cluster ([self-hosting, Kubernetes](self-hosting.md#kubernetes))
+from the release that carries the three scrape jobs, once the two targets files below exist.
 The owner approved installing the two components; they were applied from workspace `orbit-ws03` with
 `kubectl apply -f deploy/monitoring/k8s/`, into a new namespace, `orbit-monitoring`. Nothing else on the node changed:
 no k3s file, no restart, no other namespace.
@@ -369,6 +370,21 @@ registry instead of upstream, use that address in the manifests' `image:` lines;
 there and a k3s restart first.
 
 To remove it: `kubectl delete -f deploy/monitoring/k8s/`, and delete the two targets files on `10.66.0.4`.
+
+Checked on 2026-12-03, before any release carried the jobs:
+
+- Both Deployments rolled out in 9 seconds with 0 restarts. Every other Pod of the cluster had the same UID, start
+  time and restart counts before and after: the five runners, the Drive and documents CSI, the registry, the
+  Postgres standby, Ceph-CSI, `kube-system` and qBittorrent.
+- From the node, the two NodePorts answered 200 on `10.66.0.3` and nothing on `192.168.1.11`, `192.168.1.240` and
+  `127.0.0.1`; from another machine of the LAN, nothing on `192.168.1.11`. The proxy answered 404 to
+  `/metrics/cadvisor`, `/pods`, `/stats/summary`, `/logs/`, `/configz` and to a POST.
+- A Prometheus and a Grafana started from the repository's own files on another WireGuard machine scraped the three
+  jobs. All 16 panels of the `Kubernetes` dashboard had data and all 7 rules evaluated.
+- A throwaway Pod that exits at once, in a throwaway namespace `orbit-alert-test`, raised "Pod restarting repeatedly"
+  5 minutes after the rule first saw it, with the rules as shipped. Between restarts the kubelet reported the
+  container now as `terminated`, now as waiting in `CrashLoopBackOff`; the rule reads both. The namespace was deleted
+  afterwards.
 
 ## Rollback
 
