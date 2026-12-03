@@ -48,6 +48,19 @@ import { conversationIsOver } from './project-open-item';
  * 2026-11-24 the sweep also opened an owner `EVIDENCE_UNDECIDED` item, with a push, for such a revision
  * still unanswered the project's `exceptionEscalationSeconds` after its first notice; that item is
  * retired (`evidence-undecided.ts`), and nothing here waits for a deadline or counts down.
+ *
+ * REMINDERS (the same design, §3 D2 and §4 item 4). A decidable revision a live coordinator has read
+ * stays HELD by it with no deadline (`coordinatorHolds`), and is no orphan: it has an addressee that
+ * was told. So that it is not forgotten there, the sweep writes that conversation a plain-text turn
+ * when the revision has been held for the project's window (`exceptionEscalationSeconds`), twice it,
+ * four times it, and so on, counted from when the delivery's turn was taken up (its `deliveredAt`):
+ * reminder n is due at window × 2^n. One pass writes at most the latest one due, so a wait nobody
+ * swept through (a paused project, a paused conversation) is one reminder and not a burst. None is
+ * written to a paused conversation (a turn written there disarms its retry), and none once the
+ * revision is decided or replaced: the read lists only unanswered latest revisions. The ledger is
+ * the same table, key `EVIDENCE_REMIND:<evidenceId>:<n>`, kind EVIDENCE, recipient COORDINATOR, and
+ * the turn is keyed from it, written before the row: a sweep cut off between the two replays that
+ * turn rather than writing a second one.
  */
 
 /** How often the sweep runs; the reconcile tick it rides is a minute. */
@@ -82,6 +95,49 @@ export function orphanMessage(root: PendingItem, waiting: readonly PendingItem[]
     + `What would move it: ${root.needed}\n\n`
     + 'This is the orphan sweep\'s one notice about this item in this state: it is not repeated while nothing changes, '
     + 'and it starts no clock. Go by the state you read now; it may have moved since this was written.'
+  );
+}
+
+/** The ledger key of reminder `n` (0, 1, 2, …) about one evidence revision. */
+export function evidenceReminderKey(evidenceId: string, n: number): string {
+  return `EVIDENCE_REMIND:${evidenceId}:${n}`;
+}
+
+/**
+ * The latest reminder due for a delivery taken up at `takenAt`: the largest n with
+ * window × 2^n elapsed at `readAt`, or null inside the first window.
+ */
+export function evidenceReminderDue(takenAt: Date, windowSeconds: number, readAt: Date): number | null {
+  const elapsed = readAt.getTime() - takenAt.getTime();
+  let due = windowSeconds * 1_000;
+  if (due <= 0 || elapsed < due) return null;
+  let n = 0;
+  while (elapsed >= due * 2) {
+    due *= 2;
+    n += 1;
+  }
+  return n;
+}
+
+/** The plain-text turn that reminds a coordinator of a revision it holds. */
+export function evidenceReminderMessage(
+  task: { id: string; title: string },
+  revision: string,
+  takenAt: Date,
+  n: number,
+): string {
+  const taskId = uuidToBase62(task.id);
+  return (
+    `[Reminder ${n + 1}: completion evidence you hold has no decision yet]\n\n`
+    + `Revision ${revision} of the completion evidence of task “${task.title}” (${taskId}) was handed to you, `
+    + `and you took it up at ${takenAt.toISOString()}. Nobody has decided it.\n`
+    + 'It stays yours with no deadline: no timer hands it to the account owner. '
+    + `Read it with task_evidence_list (taskId: ${taskId}) and decide it with task_evidence_decide `
+    + `(taskId: ${taskId}, evidenceRevision: "${revision}"): CONFIRM if it proves the criterion it quotes, or `
+    + 'SEND_BACK with a note saying what the next revision has to prove. A question that really needs the '
+    + 'account owner’s call is asked separately with ask_owner.\n\n'
+    + 'Orbit reminds you again each time this wait doubles, and stops once the revision is decided or replaced '
+    + 'by a newer one. Go by the state you read now; it may have moved since this was written.'
   );
 }
 
@@ -129,11 +185,66 @@ export class ProjectOrphanSweepService {
     return reports;
   }
 
-  /** One project's orphans, each reported unless it already was. Returns the reports written now. */
+  /**
+   * One project's orphans, each reported unless it already was, and the reminders due about evidence
+   * its coordinator holds. Returns the reports and reminders written now.
+   */
   async sweepProject(ownerId: string, projectId: string, readAt: Date = new Date()): Promise<OrphanReport[]> {
     const pending = await readPendingWithEvidence(this.prisma, ownerId, projectId, readAt);
     if (!pending) return [];
-    return this.reportOrphans(ownerId, projectId, pending);
+    return [
+      ...await this.reportOrphans(ownerId, projectId, pending),
+      ...await this.remindHeld(ownerId, projectId, pending, readAt),
+    ];
+  }
+
+  /** The latest reminder due for each revision a live coordinator holds and has read, unless it was written. */
+  private async remindHeld(
+    ownerId: string,
+    projectId: string,
+    pending: PendingReadWithEvidence,
+    readAt: Date,
+  ): Promise<OrphanReport[]> {
+    const held = pending.evidence.flatMap(({ item, held: hold }) => (hold ? [{ item, hold }] : []));
+    if (held.length === 0) return [];
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId, ownerId },
+      select: { exceptionEscalationSeconds: true },
+    });
+    if (!project) return [];
+    const due = held.flatMap(({ item, hold }) => {
+      const n = evidenceReminderDue(hold.takenAt, project.exceptionEscalationSeconds, readAt);
+      return n === null ? [] : [{ item, hold, n, orphanKey: evidenceReminderKey(item.subjectId, n) }];
+    });
+    if (due.length === 0) return [];
+    const written = new Set((await this.prisma.projectOrphanNotice.findMany({
+      where: { projectId, orphanKey: { in: due.map((one) => one.orphanKey) } },
+      select: { orphanKey: true },
+    })).map((row) => row.orphanKey));
+    const fresh = due.filter((one) => !written.has(one.orphanKey));
+    if (fresh.length === 0) return [];
+    // A paused holder is not written to: a turn there disarms its retry. It is reminded once it is back.
+    const live = new Set((await this.prisma.session.findMany({
+      where: { ownerId, id: { in: [...new Set(fresh.map((one) => one.hold.sessionId))] } },
+      select: { id: true, ...COORDINATOR_PAUSE_SELECT },
+    })).filter((session) => !conversationIsPaused(session)).map((session) => session.id));
+
+    const reports: OrphanReport[] = [];
+    for (const { item, hold, n, orphanKey } of fresh) {
+      if (!live.has(hold.sessionId)) continue;
+      const clientTurnId = derivedUuid(`project-orphan:v1:${projectId}:${orphanKey}`);
+      const content = evidenceReminderMessage({ id: item.taskId, title: item.title }, hold.revision, hold.takenAt, n);
+      if (!await this.tell(ownerId, hold.sessionId, clientTurnId, content)) continue;
+      await this.prisma.projectOrphanNotice.createMany({
+        data: [{
+          projectId, ownerId, taskId: item.taskId, orphanKey, kind: 'EVIDENCE',
+          recipient: 'COORDINATOR', sessionId: hold.sessionId, clientTurnId,
+        }],
+        skipDuplicates: true,
+      });
+      reports.push({ projectId, orphanKey, recipient: 'COORDINATOR', sessionId: hold.sessionId, taskIds: [item.taskId] });
+    }
+    return reports;
   }
 
   private async reportOrphans(ownerId: string, projectId: string, pending: PendingReadWithEvidence): Promise<OrphanReport[]> {
