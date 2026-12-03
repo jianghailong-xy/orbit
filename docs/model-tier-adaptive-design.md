@@ -805,7 +805,7 @@ fit → a healthy account before a suspect one → a subscription before a meter
 | Cut-off | shown worse: from 15 samples (20 for a row whose only tier is S) | The demotion's own test and level, so the design has one meaning of "worse". |
 | Per cell, per rolling 24 hours | 3 exploration runs | The trial cap, for its reason (§6.5): outcomes should be known before more runs are spent. It still fills a cell in 7 days. Counted and read as the trial cap is. |
 | Per task | 1 exploration run | §6.8: no task waits twice. |
-| Rotation | by turns: the cell longest below the minimum first, then the least evidence first; the order is rewritten daily | §6.8 and §6.10. |
+| Rotation | by turns: the cell longest below the minimum first, then the least evidence first; the order is rewritten daily | Spread evenly, every cell would reach the minimum at the same late moment, and on a thin tier never (§6.8). Least evidence first divides the share evenly and sends the runs where they tell the most (§6.10). |
 | A tier is explored from | 4 eligible first runs a day | §6.7: under that a tenth settles nothing. |
 | A key-only cell | only while below the minimum | §6.9: money buys the measurement, not a share. |
 
