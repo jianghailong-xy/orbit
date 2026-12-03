@@ -436,7 +436,8 @@ public enum ComposerLogic {
               bubble.sessionMessage == nil,
               WatchWakeText.parse(bubble.text) == nil,
               BackgroundWakeText.parse(bubble.text) == nil,
-              SubagentFinishedText.parse(bubble.text) == nil else { return nil }
+              SubagentFinishedText.parse(bubble.text) == nil,
+              OwnerRequests.resolutionTurnRequestId(bubble.text) == nil else { return nil }
         let body = bubble.text.trimmingCharacters(in: .whitespacesAndNewlines)
         return body.isEmpty ? nil : body
     }
