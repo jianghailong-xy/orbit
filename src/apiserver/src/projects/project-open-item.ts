@@ -189,6 +189,8 @@ export const OPEN_ITEM_RESOLUTIONS = [
   'DECIDED',
   /** A newer evidence revision replaced the one an `EVIDENCE_UNDECIDED` item was about (1110). */
   'REVISED',
+  /** An `EVIDENCE_UNDECIDED` item closed because the owner is no longer asked about undecided evidence (2195). */
+  'RETIRED',
 ] as const;
 export type OpenItemResolution = (typeof OPEN_ITEM_RESOLUTIONS)[number];
 
