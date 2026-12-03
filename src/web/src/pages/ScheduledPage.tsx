@@ -102,7 +102,8 @@ interface PendingDraft {
 }
 
 type Selection =
-  | { kind: 'schedule'; id: string }
+  /** `run`: a past run row was clicked; it shows as selected, and the inspector is its schedule's. */
+  | { kind: 'schedule'; id: string; run?: string }
   | { kind: 'draft'; id: string }
   | { kind: 'pending'; sessionId: string }
   | null;
@@ -112,7 +113,7 @@ type RowAsk = { id: string; action: 'run' | 'pause' | 'resume' | 'rename' | 'del
 
 function selectionOf(params: URLSearchParams): Selection {
   const id = params.get('id');
-  if (id) return { kind: 'schedule', id };
+  if (id) return { kind: 'schedule', id, run: params.get('run') ?? undefined };
   const draft = params.get('draft');
   if (draft) return { kind: 'draft', id: draft };
   const pending = params.get('pending');
@@ -280,7 +281,9 @@ export function ScheduledPage(): JSX.Element {
     p.delete('id');
     p.delete('draft');
     p.delete('pending');
+    p.delete('run');
     if (next?.kind === 'schedule') p.set('id', next.id);
+    if (next?.kind === 'schedule' && next.run) p.set('run', next.run);
     if (next?.kind === 'draft') p.set('draft', next.id);
     if (next?.kind === 'pending') p.set('pending', next.sessionId);
     setParams(p, { replace: true });
@@ -304,8 +307,8 @@ export function ScheduledPage(): JSX.Element {
         repeats: false,
         time: scheduleClock(item.at, timezone),
         cls: ' is-past',
-        selected: false,
-        onSelect: () => select({ kind: 'schedule', id: item.schedule.id }),
+        selected: selection?.kind === 'schedule' && selection.run === first.id,
+        onSelect: () => select({ kind: 'schedule', id: item.schedule.id, run: first.id }),
         noCursor: true,
       };
     }
@@ -327,7 +330,7 @@ export function ScheduledPage(): JSX.Element {
       };
     }
     const schedule = item.schedule;
-    const selected = selection?.kind === 'schedule' && sameResourceId(selection.id, schedule.id);
+    const selected = selection?.kind === 'schedule' && !selection.run && sameResourceId(selection.id, schedule.id);
     const onSelect = () => select({ kind: 'schedule', id: schedule.id });
     if (item.kind === 'RUN') {
       const run = item.run;
@@ -348,8 +351,8 @@ export function ScheduledPage(): JSX.Element {
         repeats: underWay && scheduleRuleRepeats(schedule.rule),
         time: scheduleClock(run.plannedAt, timezone),
         cls: underWay ? '' : ' is-past',
-        selected: false,
-        onSelect,
+        selected: selection?.kind === 'schedule' && selection.run === run.id,
+        onSelect: () => select({ kind: 'schedule', id: schedule.id, run: run.id }),
         noCursor: true,
       };
     }
@@ -387,7 +390,7 @@ export function ScheduledPage(): JSX.Element {
     repeats: true,
     time: '',
     cls: '',
-    selected: selection?.kind === 'schedule' && sameResourceId(selection.id, schedule.id),
+    selected: selection?.kind === 'schedule' && !selection.run && sameResourceId(selection.id, schedule.id),
     onSelect: () => select({ kind: 'schedule', id: schedule.id }),
     gauge: cantRead ? 'cant-read' : 'waiting',
     reading: !cantRead && schedule.condition ? conditionRowReading(schedule.condition, nowMs) : undefined,
@@ -446,6 +449,11 @@ export function ScheduledPage(): JSX.Element {
   // while typing, while a menu or dialog is open, and when something else already took the key.
   const cursorRef = useRef(cursorRows);
   cursorRef.current = cursorRows;
+  // A selected past run is not a stop: Up/Down step on from its schedule's row.
+  const cursorAtRef = useRef(-1);
+  cursorAtRef.current = selection?.kind === 'schedule' && selection.run
+    ? cursorRows.findIndex((row) => !!row.schedule && sameResourceId(row.schedule.id, selection.id))
+    : cursorRows.findIndex((row) => row.selected);
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -454,7 +462,7 @@ export function ScheduledPage(): JSX.Element {
       const rows = cursorRef.current;
       if (rows.length === 0) return;
       const down = e.key === 'ArrowDown';
-      const cur = rows.findIndex((row) => row.selected);
+      const cur = cursorAtRef.current;
       const next = cur === -1 ? (down ? 0 : rows.length - 1) : cur + (down ? 1 : -1);
       if (next < 0 || next >= rows.length) return;
       e.preventDefault();
