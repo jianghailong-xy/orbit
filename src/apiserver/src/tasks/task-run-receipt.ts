@@ -85,6 +85,10 @@ export interface TaskRunRouteV2 {
 export interface TaskRunRoute extends Omit<TaskRunRouteV2, 'provider'> {
   engine: string | null;
   provider: string | null;
+  /** The tier of the pick's own row, which is not `level` when nothing in the asked tier could run: recorded with the
+   *  decision, and what the next run is escalated from (docs/model-routing-design.md §3.3). Null for an untiered
+   *  pick or no tier; absent on a route bound before it was kept. */
+  pickLevel?: ModelRoutingLevel | null;
 }
 
 /**

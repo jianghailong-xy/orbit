@@ -134,8 +134,16 @@ preset 自带的档位（价格取自 models.dev，preset 列表本来就从那�
 没有就回到无档位。只对 runner 报了的模型生效；用同一引擎目录的 key（例如 Claude Code 上的 Anthropic key）也读这份档位。
 任务 run 的路由（`routeTaskRun`）经同一份路由输入，也读这份档位。
 
-**先按贴合度**：要的那一档 → 更高的档（近的先）→ 无档位的默认模型 → 更低的档（近的先）。选中的不在要的档时，理由里写明
+**先按贴合度**：要的那一档 → 更高的档（近的先）→ 无档位的默认模型 → **低一档**。选中的不在要的档时，理由里写明
 （`Nothing in tier M can run: …`）。贴合度在每种模式下都是最外层的键。
+
+**最多降一档**（owner，2026-12-03，策略版本 `p9-one-tier-below-1`）：以前"更低的档"不限距离，L 或 XL 的调用可能跑在
+只有 S 的模型上。现在比要的档低两档及以上的行不进候选，记为去掉，原因 `More than one tier below the asked tier`
+（没有别的原因去掉它时，`candidates[].below` 记它自己的档）。它们也不在 `fallbacks` 里，所以额度 / 容量失败后也不会换过去。
+要的档、更高的档、无档位、低一档都没有能跑的：调用被拒 `NO_SUBAGENT_PROVIDER`，写明要的档和最近能跑的档
+（`Nothing in tier L or above, no untiered model and nothing one tier below can run: the nearest tier that can is S, more than one tier below L`），
+不会在低两档的模型上跑。无档位的默认模型位置不变。点名的模型（调用或定义文件里写的）不路由，不受这条限制。
+任务 run 借用同一个路由器，够不着时不是拒绝而是等（`docs/model-routing-design.md` §3.6）。
 
 **同一贴合度内分两步：先选模型，再选账号**（owner，2026-11-22，策略版本 `p7-model-then-account-1`）。之前所有
 「凭据 × 引擎 × 模型」一起按额度排，结果是哪个账号的额度先过期就由它决定模型（S 档跑成了 Kimi K3 69 次、Sonnet 9 次），
@@ -213,6 +221,7 @@ Opus、Fable 各自的周窗口不算进账号的「快用完」和过期时刻�
   Why 里计入被去掉的数目。
 - **活本身失败**：不升档、不重跑，交回父 Agent，结果里写明。父 Agent 决定加档再派，还是自己做。
 - 池子是空的：`delegate` 立刻返回错误 `NO_SUBAGENT_PROVIDER`，并列出每个 Provider 被去掉的原因；不会退回父会话的模型。
+  只剩比要的档低两档及以上的模型时也是这样（§4.2「最多降一档」），消息里先写要的档和最近能跑的档，再列原因。
 
 ## 5. 执行
 

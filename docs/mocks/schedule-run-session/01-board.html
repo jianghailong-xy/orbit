@@ -1,0 +1,212 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../../../src/web/src/components/Scheduled.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/foundation.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/Button.css">
+<style>
+@font-face { font-family: Inter; src: url(/var/tmp/landing-mock-render/fonts/Inter.ttf); }
+@font-face { font-family: JetBrains Mono; src: url(/var/tmp/landing-mock-render/fonts/JetBrainsMono.ttf); }
+body { margin: 0; background: #eef0f3; font-family: Inter, sans-serif; padding: 28px; width: 1560px; box-sizing: border-box; color: var(--text-1); }
+.b-title { font-size: 22px; font-weight: 700; margin: 0 0 4px; }
+.b-sub { color: #555; font-size: 14px; margin: 0 0 22px; line-height: 1.5; }
+.b-cap { font-size: 15px; font-weight: 700; margin: 0 0 8px; }
+.b-cap small { font-weight: 400; color: #666; font-size: 13px; }
+.b-note { font-size: 13px; color: #444; line-height: 1.55; margin: 10px 2px 0; }
+.b-frame { margin-bottom: 30px; }
+.b-row { display: flex; gap: 22px; align-items: flex-start; margin-bottom: 30px; }
+.b-row > div { flex: 1; min-width: 0; }
+.b-win { background: var(--bg-base); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12); overflow: hidden; }
+.b-win .sched-page { height: auto; align-items: stretch; }
+.b-win .sched-list { padding: 22px 28px 26px; overflow: visible; }
+.b-dec { background: #fff; border-radius: 10px; padding: 16px 20px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.b-dec h3 { margin: 0 0 8px; font-size: 16px; }
+.b-dec ol { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.6; }
+.b-dec li { margin-bottom: 6px; }
+.b-rec { color: #1a7f37; font-weight: 600; }
+.b-done { color: var(--text-3); }
+.b-mark { outline: 2px dashed #e5484d; outline-offset: 3px; border-radius: 4px; }
+.b-num { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; background: #e5484d; color: #fff; font-size: 12px; font-weight: 700; align-items: center; justify-content: center; margin-right: 6px; vertical-align: 1px; }
+
+/* proposal: the run pane, the inspector column holding the run's session (would be .sched-run-pane) */
+.b-pane { width: 560px; flex: none; border-left: 1px solid var(--border); background: var(--bg-base); display: flex; flex-direction: column; }
+.b-pane.is-alone { width: auto; border-left: 0; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12); overflow: hidden; }
+.b-pane-head { padding: 16px 20px 12px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-subtle); }
+.b-pane-top { display: flex; align-items: center; gap: 10px; }
+.b-pane-top .sched-inspector-title { font-size: 17px; line-height: 24px; flex: 1; min-width: 0; }
+.b-pane-doors { display: flex; gap: 14px; font-size: 13px; }
+.b-pane-meta { font-size: 12.5px; color: var(--text-3); margin-top: 2px; display: flex; gap: 6px; align-items: center; }
+.b-pane-meta b { font-weight: 600; }
+.b-pane-meta b[data-tone='new'] { color: var(--success); }
+.b-pane-meta b[data-tone='fail'] { color: var(--error); }
+.b-pane-meta b[data-tone='held'] { color: var(--warning); }
+.b-pane-meta b[data-tone='run'] { color: var(--brand); }
+.b-pane-body { padding: 2px 16px 10px; flex: 1; font-size: 14px; line-height: 22px; }
+.b-pane-body .chat-msg { margin: 8px 0; }
+.b-pane-foot { padding: 6px 14px 14px; }
+.b-pane-foot .composer-box { padding: 12px 16px 10px 22px; }
+.b-ph { color: var(--text-4); font-size: 15px; line-height: 24px; }
+.b-cbar { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; color: var(--text-3); }
+.b-cbar .b-chip { border: 1px solid var(--border-subtle); border-radius: 999px; padding: 1px 9px; }
+.b-send { margin-left: auto; width: 30px; height: 30px; border-radius: 50%; background: var(--text-1); color: var(--bg-base); display: inline-flex; align-items: center; justify-content: center; font-size: 15px; }
+.b-send.is-stop { background: var(--text-1); font-size: 11px; }
+.b-tool { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--text-2); padding: 3px 12px; }
+.b-tool .n { font-weight: 600; color: var(--text-1); }
+.b-tool code { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-tool .ok { margin-left: auto; color: var(--success-solid); }
+.b-tool .spin { margin-left: auto; width: 11px; height: 11px; border: 2px solid var(--brand); border-right-color: transparent; border-radius: 50%; }
+.b-text { padding: 0 12px; margin: 6px 0; }
+.b-fold { font-size: 12.5px; color: var(--text-3); padding: 3px 12px; }
+.b-working { font-size: 13px; color: var(--text-3); padding: 6px 12px; }
+.b-gone { margin: 22px 16px; padding: 14px 16px; border: 1px dashed var(--border); border-radius: 8px; color: var(--text-3); font-size: 13.5px; }
+.b-inspector { width: 400px; flex: none; }
+.b-strike { text-decoration: line-through; color: var(--text-3); }
+.b-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--brand-tint); border: 1px solid var(--brand-border); vertical-align: -1px; }
+</style></head>
+<body>
+<h1 class="b-title">Scheduled: a ticked run row opens that run's session, drawn as a normal session</h1>
+<p class="b-sub">Hand-drawn board on the shipped <code>index.css</code> tokens and <code>Scheduled.css</code> classes (<code>.sched-row</code>, <code>.sched-strip</code>, <code>.sched-report</code>, <code>.sched-run-card</code>) plus the session page's <code>.chat-user</code>, <code>.chat-assistant</code> and <code>.composer-box</code>. Only the pane's head (title, result, Schedule ›, Open ↗) is new. In the build, the pane's body is the session page's own <code>SessionConversation</code> and <code>SessionComposer</code>, which the Wiki chat panel already embeds, not a copy. Data is from your Dec 3 screenshot. "Now" is Thu Dec 3, 09:20.</p>
+
+<!-- ① MAIN -->
+<div class="b-frame">
+  <div class="b-cap"><span class="b-num">①</span>Click a ticked run row <small>— the right column becomes that run's session: its strip, the agent's work, the report card, and the composer at the foot, as on the session page. Wider than the inspector by default (560 px), still dragged by its left edge.</small></div>
+  <div class="b-win"><div class="sched-page">
+    <div class="sched-list">
+      <header class="sched-head"><h1>Scheduled</h1><span class="sched-total">3</span></header>
+      <div class="sched-tools"><button class="sched-chip">All workspaces ▾</button></div>
+      <section class="sched-group"><h2>Today <small>Thu, Dec 3</small></h2>
+        <div class="sched-row is-past is-selected"><span class="sched-circle" data-circle="new">✓</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Engine version bump</span><div class="sched-row-line">codex 0.172.0 → 0.173.0; claude 2.1.333 → 2.1.334; antigravity 1.5.21 → 1.5.22 (commit 4b5533697d)…</div></span><span class="sched-tag" data-tone="new">New</span><span class="sched-row-time">06:00</span></span></div>
+        <div class="sched-row is-past"><span class="sched-circle" data-circle="new">✓</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">New-model tier table update</span><div class="sched-row-line">model_tier_list / model_tier_add are not available yet; nothing was checked or added. · not notified</div></span><span class="sched-tag" data-tone="new">Passed</span><span class="sched-row-time">08:28</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Tomorrow <small>Fri, Dec 4</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Engine version bump</span><div class="sched-row-line">↻ Every day at 06:00 · orbit-ws01 · Edit and land on main</div></span><span class="sched-row-time">06:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">New-model tier table update</span><div class="sched-row-line">↻ Every day at 07:00 · orbit-ws01 · Check only</div></span><span class="sched-row-time">07:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Production Postgres daily check</span><div class="sched-row-line">↻ Every day at 08:00 · orbit-ws01 · Check only</div></span><span class="sched-row-time">08:00</span></span></div>
+      </section>
+      <p class="b-note" style="margin-top:18px">Up/Down now stop on run rows too, so the keyboard walks today's results one by one. A schedule row (Tomorrow) still opens the schedule's inspector, as today.</p>
+    </div>
+    <div class="sched-resizer" style="background:var(--border)"></div>
+    <aside class="b-pane">
+      <div class="b-pane-head b-mark">
+        <div class="b-pane-top"><h2 class="sched-inspector-title">Engine version bump</h2>
+          <span class="b-pane-doors"><a class="sched-link">Schedule ›</a><a class="sched-link">Open ↗</a></span></div>
+        <div class="b-pane-meta">Today 06:00 · <b data-tone="new">New</b> · ran 24 min · orbit-ws01 · Codex</div>
+      </div>
+      <div class="b-pane-body">
+        <div class="sched-strip"><span class="sched-icon">📅</span><span>Run of “Engine version bump”, planned 06:00 · Edit and land on main</span></div>
+        <div class="chat-user-wrap"><div class="chat-msg chat-user">Check the latest Codex, Claude Code, OpenCode, Kimi Code, Antigravity and Cursor releases against the pinned versions…</div></div>
+        <div class="b-text">Three engines have newer releases than the repo pins: codex 0.173.0, claude 2.1.334 and antigravity 1.5.22. I'll update the pins and prove they install.</div>
+        <div class="b-tool"><span>›</span><span class="n">Edit</span><code>src/managed-runner/engines.lock</code><span class="ok">✓</span></div>
+        <div class="b-tool"><span>›</span><span class="n">Bash</span><code>pytest src/managed-runner -q</code><span class="ok">✓</span></div>
+        <div class="b-tool"><span>›</span><span class="n">Bash</span><code>docker build -t managed-runner:amd64 …</code><span class="ok">✓</span></div>
+        <div class="b-fold">+ 14 more steps</div>
+        <div class="b-text">The amd64 image builds with the smoke check passing, and the Python tests match main's baseline (no new failures).</div>
+        <div class="sched-report"><div class="sched-report-head"><span class="sched-icon">✓</span>Reported New · you were notified</div><span>codex 0.172.0 → 0.173.0; claude 2.1.333 → 2.1.334; antigravity 1.5.21 → 1.5.22. Landed on main: <a class="sched-link">4b5533697d</a></span></div>
+      </div>
+      <div class="b-pane-foot b-mark"><div class="composer-box">
+        <div class="b-ph">Ask about this run…</div>
+        <div class="b-cbar"><span class="b-chip">＋</span><span class="b-chip">Auto</span><span class="b-chip">GPT-5.5 · high</span><span class="b-send">↑</span></div>
+      </div></div>
+    </aside>
+  </div></div>
+  <p class="b-note">Dashed red: the only new pieces. The head is the row's own facts (when · result · how long · where · engine). <b>Schedule ›</b> swaps the column back to the schedule's inspector, keeping the run selected, and <b>Open ↗</b> opens <code>/sessions/:id</code> full page. The composer is the session page's, always shown (your call): a run that ended "No change" has a completed session, and sending into it wakes it, as on the session page.</p>
+</div>
+
+<!-- ② ③ ④ -->
+<div class="b-row">
+  <div>
+    <div class="b-cap"><span class="b-num">②</span>A run under way <small>— the live session; an approval card is answered here</small></div>
+    <aside class="b-pane is-alone">
+      <div class="b-pane-head"><div class="b-pane-top"><h2 class="sched-inspector-title">Production Postgres daily check</h2><span class="b-pane-doors"><a class="sched-link">Schedule ›</a><a class="sched-link">Open ↗</a></span></div>
+        <div class="b-pane-meta">Today 08:00 · <b data-tone="run">Running for 6 min</b> · orbit-ws01 · Claude Code</div></div>
+      <div class="b-pane-body">
+        <div class="sched-strip"><span class="sched-icon">📅</span><span>Run of “Production Postgres daily check”, started 08:00 · Check only</span></div>
+        <div class="b-text">Reading replication lag and the last base backup…</div>
+        <div class="b-tool"><span>›</span><span class="n">Bash</span><code>kubectl -n pg exec pg-0 -- psql -c …</code><span class="ok">✓</span></div>
+        <div class="b-tool"><span>›</span><span class="n">Bash</span><code>kubectl -n pg logs pg-standby-0 --tail 200</code><span class="spin"></span></div>
+        <div class="b-working">Working…</div>
+      </div>
+      <div class="b-pane-foot"><div class="composer-box"><div class="b-ph">Message the run…</div><div class="b-cbar"><span class="b-chip">＋</span><span class="b-chip">Auto</span><span class="b-chip">Opus 5.5</span><span class="b-send is-stop">■</span></div></div></div>
+    </aside>
+    <p class="b-note">The row's spinner and the pane move together. A message sent here goes into the running turn, as on the session page. The report it files does not change once sent (§7.1).</p>
+  </div>
+  <div>
+    <div class="b-cap"><span class="b-num">③</span>A failed run <small>— the red report card at the end; ask it why below</small></div>
+    <aside class="b-pane is-alone">
+      <div class="b-pane-head"><div class="b-pane-top"><h2 class="sched-inspector-title">Nightly e2e check</h2><span class="b-pane-doors"><a class="sched-link">Schedule ›</a><a class="sched-link">Open ↗</a></span></div>
+        <div class="b-pane-meta">Today 02:00 · <b data-tone="fail">Failed</b> · ran 3 min · orbit-ws01 · Codex</div></div>
+      <div class="b-pane-body">
+        <div class="sched-strip"><span class="sched-icon">📅</span><span>Run of “Nightly e2e check”, planned 02:00 · Check only</span></div>
+        <div class="b-tool"><span>›</span><span class="n">Bash</span><code>curl -sf https://ci.example/releases</code><span class="ok" style="color:var(--error)">✕</span></div>
+        <div class="b-text">The releases page returns 503, so I can't compare against the last green run. Reporting a failure.</div>
+        <div class="sched-report is-failed"><div class="sched-report-head"><span class="sched-icon">!</span>Reported a failure: The releases page returned 503</div></div>
+      </div>
+      <div class="b-pane-foot"><div class="composer-box"><div class="b-ph">Ask about this run…</div><div class="b-cbar"><span class="b-chip">＋</span><span class="b-chip">Auto</span><span class="b-chip">GPT-5.5 · high</span><span class="b-send">↑</span></div></div></div>
+    </aside>
+  </div>
+  <div>
+    <div class="b-cap"><span class="b-num">④</span>A run with no session <small>— missed or held: the run card the session page draws today</small></div>
+    <aside class="b-pane is-alone">
+      <div class="b-pane-head"><div class="b-pane-top"><h2 class="sched-inspector-title">Docs link check</h2><span class="b-pane-doors"><a class="sched-link">Schedule ›</a></span></div>
+        <div class="b-pane-meta">Today 07:00 · <b data-tone="held">Missed</b></div></div>
+      <div class="b-pane-body">
+        <div class="sched-run-card" data-schedule-run-card="DIDNT_RUN" style="margin-top:14px">
+          <div class="sched-run-title"><span class="sched-run-dot" data-tone="muted"></span>Didn't run</div>
+          <p class="sched-run-body">orbit-ws01 was offline at 07:00 and stayed offline for the hour the run may start in.</p>
+          <div class="sched-run-chips"><span class="sched-run-chip">07:00</span><span class="sched-run-chip">07:20</span><span class="sched-run-chip">07:40</span></div>
+          <div class="sched-run-meta">Next run tomorrow 07:00</div>
+          <div class="sched-run-doors"><button class="orbit-button orbit-button-primary orbit-button-small sched-run-door">Run now</button><button class="orbit-button orbit-button-default orbit-button-small sched-run-door">Open schedule</button></div>
+        </div>
+      </div>
+    </aside>
+    <div class="b-gone"><b>A run whose session was deleted:</b> the same head, then “This run's session was deleted.” and its report card, read from the run row (§7.4 keeps it). No composer, since there is no session to send into.</div>
+  </div>
+</div>
+
+<!-- ⑤ -->
+<div class="b-row">
+  <div style="flex:0 0 430px">
+    <div class="b-cap"><span class="b-num">⑤</span>A schedule row <small>— still the schedule's inspector; its Last line opens the run</small></div>
+    <aside class="sched-inspector b-inspector" style="border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.12);border-left:0">
+      <h2 class="sched-inspector-title">Engine version bump</h2>
+      <div class="sched-inspector-meta">↻ Every day at 06:00 · Asia/Singapore · orbit-ws01 · Edit and land on main</div>
+      <div class="sched-block">
+        <div class="sched-label">Next run</div>
+        <div class="sched-big">Tomorrow 06:00</div>
+        <div class="b-mark" style="margin-top:4px"><span class="sched-label">Last</span> · Today 06:00 · <b style="color:var(--success)">New</b> · codex 0.172.0 → 0.173.0; claude 2.1.333 → 2.1.334; antigravity 1.5.21 → 1.5.22 · you were notified · <a class="sched-link">Open run ›</a></div>
+      </div>
+      <div class="sched-buttons"><button class="orbit-button orbit-button-primary orbit-button-small">Run now</button><button class="orbit-button orbit-button-default orbit-button-small">Pause</button><button class="orbit-button orbit-button-default orbit-button-small">Change…</button><button class="orbit-button orbit-button-default orbit-button-small sched-more">⋯</button></div>
+      <div class="sched-section">What it does</div>
+      <div class="sched-block" style="color:var(--text-3)">…</div>
+    </aside>
+  </div>
+  <div>
+    <div class="b-cap">Today's Last line, from your screenshot <small>— a separate bug this change fixes on the way</small></div>
+    <div class="sched-block" style="background:#fff;font-size:13.5px;line-height:1.55">
+      <span class="sched-label">Last</span> · Today 06:00 · codex 0.172.0 → 0.173.0; … Landed on main: 4b5533697d36dc08daf2369947d944a412d67f26. · you were <span class="b-mark">notified<span class="b-strike">codex 0.172.0 → 0.173.0; … Landed on main: 4b5533697d36dc08daf2369947d944a412d67f26. · not notified</span></span>
+    </div>
+    <p class="b-note">In your screenshot the summary appears twice, once ending "you were notified" and once "not notified", run together with no space. I have not traced the cause yet. ⑤ draws it once: the result word in its tone, the summary cut at the first sentence, the commit as a short SHA, and <b>Open run ›</b> to the run's session (① for that run). The full summary is the report card inside the session.</p>
+    <div class="b-dec" style="margin-top:18px">
+      <h3>Elsewhere</h3>
+      <ol>
+        <li><b>Phone width (≤ 900 px), where the inspector stacks under the list:</b> a run row opens the run's session as its own page, with a back arrow to Scheduled. A transcript stacked under a list doesn't read.</li>
+        <li><b>macOS:</b> the same as ① in its inspector column. <b>iOS / Android:</b> a run row pushes the run's session (the inspector is a sheet there). <b>Phone push / notification:</b> lands on Scheduled with the run selected (<code>?id=…&amp;run=…</code>) on desktop, and on the session itself on a phone.</li>
+        <li><b>Scheduled chat panel open (≥ 1440 px):</b> list · run pane · chat, two conversations side by side. The pane's head says which run it is, so they don't get mixed up.</li>
+      </ol>
+    </div>
+  </div>
+</div>
+
+<div class="b-dec">
+  <h3>Decisions (yours in grey, open ones with the recommendation in green)</h3>
+  <ol>
+    <li class="b-done"><b>Upcoming schedule rows:</b> keep the schedule's inspector (⑤). <i>Decided.</i></li>
+    <li class="b-done"><b>Where the run shows:</b> in the inspector column, wider (① 560 px). <i>Decided.</i></li>
+    <li class="b-done"><b>Composer:</b> always shown, rendered as a normal session. <i>Decided.</i></li>
+    <li><b>D4 Width:</b> <span class="b-rec">the run pane keeps its own dragged width, apart from the inspector's</span> (a 560 px session and a 400 px inspector each stay as you left them), or one shared width.</li>
+    <li><b>D5 Pane head:</b> <span class="b-rec">title · Schedule › · Open ↗, and one line of when · result · how long · where · engine</span>, or no head at all (the session's own strip names the schedule, but then there is no way back to the schedule's inspector except the row below).</li>
+    <li><b>D6 Keyboard:</b> <span class="b-rec">Up/Down stop on run rows</span>, loading each transcript as you land, or keep skipping them as today.</li>
+    <li><b>D7 Clients:</b> <span class="b-rec">web first, then macOS, iOS and Android</span>, since a push to the session is what those clients already do from a run notification. Or all four at once, as on the last board.</li>
+  </ol>
+</div>
+</body></html>
