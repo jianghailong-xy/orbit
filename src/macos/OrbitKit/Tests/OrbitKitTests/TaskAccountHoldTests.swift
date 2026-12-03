@@ -62,6 +62,15 @@ final class TaskAccountHoldTests: XCTestCase {
         XCTAssertEqual(TaskAccountHoldCopy.line(hold, timeZone: utc), "Held · No account can run it now")
     }
 
+    func testATierWaitIsTheReasonAndOffersNoOpenAccount() throws {
+        let reason = "Waiting for a model in tier L or M: the nearest that can run now is tier S (claude-haiku-5-5 on claude), more than one tier below."
+        let tier = try decode(TaskAccountHold.self, #"{"kind":"MODEL_TIER_UNAVAILABLE","reason":"\#(reason)","until":null,"accounts":[]}"#)
+        XCTAssertFalse(tier.offersAccount)
+        XCTAssertEqual(TaskAccountHoldCopy.line(tier, timeZone: utc), "Held · \(reason)")
+        XCTAssertEqual(TaskAccountHoldCopy.accessibilityLine(tier, timeZone: utc), "Held · \(reason)")
+        XCTAssertTrue(try decode(TaskAccountHold.self, holdJSON).offersAccount, "an account hold keeps Open account")
+    }
+
     func testTheLineStandsDownWhileItRunsOrIsQueued() {
         let hold = TaskAccountHold(reason: "r")
         XCTAssertTrue(TaskAccountHoldCopy.showsOnRow(hold, signInHold: nil, running: false, queued: false))
@@ -91,6 +100,8 @@ final class TaskAccountHoldTests: XCTestCase {
         XCTAssertTrue(views.contains("TaskAccountHoldCopy.relaxPinsURL(base: base)"))
         let line = views.components(separatedBy: "struct TaskAccountHoldNote")[0]
         XCTAssertFalse(line.contains("Capsule()"), "the row's line is no chip")
+        XCTAssertEqual(views.components(separatedBy: "if hold.offersAccount {").count - 1, 2,
+                       "neither the row's line nor the task view draws Open account for a tier wait")
     }
 
     func testKeyAndPoolRowsDrawTheirBlock() throws {
