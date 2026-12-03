@@ -199,6 +199,24 @@ object ScheduleCopy {
         const val sessionGone = "This run’s session was deleted."
         const val ended = "This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page."
     }
+    object NotStarted {
+        const val state = "Not started"
+        const val waiting = "Waiting"
+        const val next = "Not started · next run {when}, in {left}"
+        const val noNext = "Not started · no next run"
+        const val waitingFor = "Not started · waiting for {condition}"
+        const val paused = "Paused · no run until you resume it"
+        const val held = "Held · {clause}"
+        const val skipped = "{state} {when}"
+        const val notes = "Notes"
+        const val last = "Last"
+        const val reading = "now {value}"
+        const val checked = "checked {age}"
+        const val leftMinutes = "{minutes} min"
+        const val leftHours = "{hours} h {minutes} min"
+        const val leftWholeHours = "{hours} h"
+        const val leftDays = "{days} days"
+    }
     object Actions {
         const val runNow = "Run now"
         const val pause = "Pause"
@@ -568,6 +586,22 @@ object ScheduleCopy {
         "runPane.placeholder" to RunPane.placeholder,
         "runPane.sessionGone" to RunPane.sessionGone,
         "runPane.ended" to RunPane.ended,
+        "notStarted.state" to NotStarted.state,
+        "notStarted.waiting" to NotStarted.waiting,
+        "notStarted.next" to NotStarted.next,
+        "notStarted.noNext" to NotStarted.noNext,
+        "notStarted.waitingFor" to NotStarted.waitingFor,
+        "notStarted.paused" to NotStarted.paused,
+        "notStarted.held" to NotStarted.held,
+        "notStarted.skipped" to NotStarted.skipped,
+        "notStarted.notes" to NotStarted.notes,
+        "notStarted.last" to NotStarted.last,
+        "notStarted.reading" to NotStarted.reading,
+        "notStarted.checked" to NotStarted.checked,
+        "notStarted.left.minutes" to NotStarted.leftMinutes,
+        "notStarted.left.hours" to NotStarted.leftHours,
+        "notStarted.left.wholeHours" to NotStarted.leftWholeHours,
+        "notStarted.left.days" to NotStarted.leftDays,
         "actions.runNow" to Actions.runNow,
         "actions.pause" to Actions.pause,
         "actions.resume" to Actions.resume,
