@@ -3760,7 +3760,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2144 adds the nullable user.free_model_trial_consented_at and session.free_trial (BOOLEAN NOT NULL DEFAULT
       // false), each ALTER in 2 s lock tries with a COMMIT between them. Catalog changes only: no row is written, and no
       // task, preserved relation, trigger, function or DONE fence is named.
-      '2144_free_model_trial'],
+      '2144_free_model_trial',
+      // 2199 re-declares the check on session_permission_mode_change (1807, 1811) to allow the reason CONDITION_RUN.
+      // No row is rewritten, and no task, preserved relation, trigger, function or DONE fence changes.
+      '2199_permission_mode_change_condition_run'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

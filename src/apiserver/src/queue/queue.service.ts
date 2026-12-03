@@ -129,6 +129,7 @@ import { openingTurnId } from '../sessions/orbit-authored-turn';
 import { chatFiledItsOpening } from '../sessions/chat-opening';
 import {
   runAccessLevel,
+  runTrigger,
   scheduleRunAgentFields,
   scheduleRunAllowedTools,
   scheduleRunDisallowedTools,
@@ -990,7 +991,7 @@ export class QueueService {
         // approval a human already answered into one this session never has to ask again.
         workspace: { include: { permissionRules: { orderBy: { createdAt: 'asc' } } } },
         // A scheduled task's run: its level decides the tools it may and may not call (§6.2, schedule-access.ts).
-        scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } },
+        scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
         task: {
           select: {
             codeless: true,
@@ -1294,10 +1295,10 @@ export class QueueService {
         : await this.sourceBinding(session.sourceCodebaseId),
     );
     // The mode as asked, but for the substitutions that are not predictions: a scheduled run on Claude Code runs in
-    // Auto, and Bypass reaching a root runner (a session that would exit during startup) runs as Auto. A Claude model
+    // Auto (one its schedule's condition started in Default), and Bypass reaching a root runner (a session that would exit during startup) runs as Auto. A Claude model
     // whose catalogue row lists no Auto is handed Auto all the same: its engine says what it settles on, and the runner
     // corrects it when it settles lower (claim-permission-mode.ts). Each substitution is logged and recorded.
-    const claimedMode = claimPermissionMode(provider, permissionMode, runAccessLevel(session.scheduleRun), session.assignedRunner?.runsAsRoot);
+    const claimedMode = claimPermissionMode(provider, permissionMode, runAccessLevel(session.scheduleRun), session.assignedRunner?.runsAsRoot, runTrigger(session.scheduleRun));
     const handedPermissionMode = claimedMode.mode;
     if (claimedMode.substitution) {
       this.logger.log(claimPermissionModeLogLine({
@@ -1417,6 +1418,7 @@ export class QueueService {
           provider,
           workspace?.permissionRules ?? [],
           session.assignedRunner?.capabilities,
+          runTrigger(session.scheduleRun),
         ),
         disallowedTools: scheduleRunDisallowedTools(
           (workspace?.disallowedTools as string[] | null) ?? [],
@@ -1424,7 +1426,7 @@ export class QueueService {
           provider,
         ),
         // A CHECK_ONLY run's Plan runs Codex in its read-only sandbox (design §6.2); absent for every other session.
-        ...scheduleRunAgentFields(runAccessLevel(session.scheduleRun)),
+        ...scheduleRunAgentFields(runAccessLevel(session.scheduleRun), runTrigger(session.scheduleRun)),
         // Normalized above, where it is recorded as the session's actual mode.
         permissionMode: handedPermissionMode,
         // Whether the fast lane is actually on. Policed HERE rather than where it was picked,

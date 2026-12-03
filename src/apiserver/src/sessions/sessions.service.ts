@@ -38,7 +38,7 @@ import {
 } from '@prisma/client';
 import { appendBackgroundWakeContext, isBackgroundWakeTurn } from '../runner-api/background-job-wake';
 import { appendScheduledWakeupContext, endWakeupLoop, readSessionWakeups } from '../runner-api/scheduled-wakeup';
-import { checkOnlyCommandRules, checkOnlyRuleRefusal, runAccessLevel, SCHEDULE_CHECK_ONLY_RULE_REFUSED } from '../schedules/schedule-access';
+import { checkOnlyCommandRules, checkOnlyRuleRefusal, runAccessLevel, runTrigger, SCHEDULE_CHECK_ONLY_RULE_REFUSED } from '../schedules/schedule-access';
 import { settleUnrunWakeTurns } from '../runner-api/wake-turn-withdraw';
 import { linkNotFound } from '../share-links/share-link';
 import { freshRunningBgJobs } from './background-job-activity';
@@ -13227,7 +13227,7 @@ export class SessionsService {
           // The account-level permission default, which replaced the per-workspace one.
           owner: { select: { preferences: true } },
           // A scheduled run's level, which holds its Claude engine in Auto (claimPermissionMode).
-          scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } },
+          scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
         },
       });
       if (isReleased(session)) {
@@ -13290,6 +13290,7 @@ export class SessionsService {
         requestedPermissionMode,
         runAccessLevel(session.scheduleRun),
         session.assignedRunner?.runsAsRoot,
+        runTrigger(session.scheduleRun),
       );
       const normalizedPermissionMode = handed.mode;
       substitutionLine = handed.substitution

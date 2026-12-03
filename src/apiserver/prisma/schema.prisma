@@ -3286,7 +3286,7 @@ model RunEvent {
 /// (the runner switched the engine itself), RESPAWN (the engine came back from a re-spawn in this mode) or ORBIT_CHANGE
 /// (a config change Orbit made). Append-only, but for a refused correction written onto the report it answers
 /// (migration 1821); the CHECKs live in the migrations. A CLAIM, OWNER_PICK or ORBIT_CHANGE that handed another mode than the one asked for carries the mode asked for and why (`requestedMode`,
-/// `reason`: ROOT_RUNNER or SCHEDULED_RUN, migrations 1807 and 1811); both are null on every other row. `seq` is the
+/// `reason`: ROOT_RUNNER, SCHEDULED_RUN or CONDITION_RUN, migrations 1807, 1811 and 2199); both are null on every other row. `seq` is the
 /// order the rows were inserted in (migration 1810): `createdAt` has milliseconds only, so two changes can share it,
 /// and the detail and the page of older changes order and continue by `seq`.
 model SessionPermissionModeChange {
