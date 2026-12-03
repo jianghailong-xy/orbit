@@ -48,7 +48,7 @@ struct FollowingMacPage: View {
             let grouped = Dictionary(grouping: watches) { WatchProjection.group(of: $0, now: context.date) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("What you and your sessions are waiting on. A watch waits on the server, so nothing keeps running in the background.")
+                    Text("What you and your sessions are waiting on. A watch waits on the server, so nothing stays running in the background.")
                         .font(.orbitListSubtitle)
                         .foregroundStyle(OrbitTokens.Palette.text2)
                     tabs(grouped)
