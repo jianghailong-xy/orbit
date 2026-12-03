@@ -6,10 +6,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
@@ -17,16 +20,28 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import io.orbitd.android.R
 import io.orbitd.android.core.drive.DriveEntry
 import io.orbitd.android.core.drive.DriveListing
@@ -40,6 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A folder of Drive (board 04-android frames 2, 3, 5, 7 and 13): full-width Material rows, folders first, each file with who last
@@ -136,10 +152,31 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
 
     val list = rememberLazyListState()
     val entries = remember(listing) { DriveLogic.sorted(listing?.entries.orEmpty()) }
+    // A row dragged onto a folder: long press lifts it, moving drags it, and letting go without moving opens
+    // its actions as before. The folder under the finger is found by its bounds on the page.
+    var dragEntry by remember { mutableStateOf<DriveEntry?>(null) }
+    var dragAt by remember { mutableStateOf<Offset?>(null) }
+    var dropOn by remember { mutableStateOf<DriveEntry?>(null) }
+    var pageAt by remember { mutableStateOf(Offset.Zero) }
+    val rowAt = remember { mutableStateMapOf<String, Offset>() }
+    val folderBounds = remember { mutableStateMapOf<String, Rect>() }
+    fun folderUnder(point: Offset): DriveEntry? =
+        entries.firstOrNull { it.isFolder && it.id != dragEntry?.id && folderBounds[it.id]?.contains(point) == true }
+    fun clearDrag() {
+        dragEntry = null
+        dragAt = null
+        dropOn = null
+    }
+    fun endDrag(moved: Boolean) {
+        val dragged = dragEntry
+        val into = dropOn
+        if (moved && dragged != null && into != null) actions.move(dragged, into.id, into.name)
+        clearDrag()
+    }
     val here = uploads.filter { it.state != DriveUploadState.DONE && it.relativePath == null &&
         (if (root) it.parentId == null else ObjectId.same(it.parentId, folderId)) }
     val going = uploads.any { it.state == DriveUploadState.UPLOADING || it.state == DriveUploadState.QUEUED } || store.syncs.any { it.running }
-    Box(Modifier.fillMaxSize().testTag("drive-folder")) {
+    Box(Modifier.fillMaxSize().testTag("drive-folder").onGloballyPositioned { pageAt = it.positionInRoot() }) {
         // Room under the rows for Upload and the chat's button over it.
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 168.dp)) {
             if (!root) item { Crumb(DriveLogic.crumb(path?.split("/")?.filter { it.isNotEmpty() } ?: listOf(title))) }
@@ -161,12 +198,39 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
                 // A Drive chat's change marks the row until it is opened (board frame 9).
                 val mark = store.chat.markOf(entry.id)
                 val opening = { store.chat.opened(entry.id); openEntry(entry, open) }
+                // Long press lifts the row; let go without moving and its actions open, as before.
+                val dragModifier = Modifier.testTag("drive-entry:${entry.name}")
+                    .onGloballyPositioned { coords ->
+                        rowAt[entry.id] = coords.positionInRoot()
+                        if (entry.isFolder) folderBounds[entry.id] = coords.boundsInRoot()
+                    }
+                    .driveRowDrag(
+                        key = entry.id,
+                        onLongPress = { start ->
+                            dragEntry = entry
+                            dragAt = rowAt[entry.id]?.plus(start)
+                            dropOn = null
+                        },
+                        onMove = { local ->
+                            val origin = rowAt[entry.id]
+                            if (origin != null) {
+                                val point = origin + local
+                                dragAt = point
+                                dropOn = folderUnder(point)
+                            }
+                        },
+                        onEnd = { moved ->
+                            if (moved) endDrag(true) else { clearDrag(); sheetFor = entry }
+                        },
+                    )
+                    .alpha(if (dragEntry?.id == entry.id) 0.5f else 1f)
                 if (entry.isFolder) DriveRow(entry.name, AnnotatedString(DriveLogic.folderLine(entry, store.counts[entry.id])),
-                    Modifier.testTag("drive-entry:${entry.name}"), leading = { EntryIcon(DriveLogic.Icon.FOLDER) },
-                    onClick = opening, onLongClick = { sheetFor = entry }, mark = mark)
+                    dragModifier, leading = { EntryIcon(DriveLogic.Icon.FOLDER) },
+                    onClick = opening, mark = mark, dropTarget = dropOn?.id == entry.id)
                 else DriveRow(entry.name, writerLine(store, entry.lastWriter, DriveLogic.formatWhen(entry.lastWriter.at ?: entry.updatedAt), openSession),
-                    Modifier.testTag("drive-entry:${entry.name}"), leading = { EntryThumb(store, entry) },
-                    trailing = DriveLogic.formatSize(entry.sizeBytes), onClick = opening, onLongClick = { sheetFor = entry }, mark = mark,
+                    dragModifier, leading = { EntryThumb(store, entry) },
+                    trailing = DriveLogic.formatSize(entry.sizeBytes), onClick = opening, mark = mark,
+                    dropTarget = dropOn?.id == entry.id,
                     end = {
                         IconButton(onClick = { sheetFor = entry }, Modifier.size(36.dp).testTag("drive-more:${entry.name}")) {
                             Icon(painterResource(R.drawable.ic_more), "Actions for ${entry.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -201,6 +265,22 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = DriveMetrics.uploadBottom).testTag("drive-upload"))
         // Over Upload and the chat's round button stacked on it, so neither covers the snackbar's Undo.
         DriveSnackbar(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 166.dp))
+        // The card a dragged row carries, below and to the right of the finger, as the web's drag does.
+        dragAt?.let { point ->
+            val at = point - pageAt
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 3.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .offset { IntOffset((at.x + 16).roundToInt(), (at.y + 16).roundToInt()) }
+                    .testTag("drive-drag-card"),
+            ) {
+                Text(dragEntry?.name.orEmpty(), Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    fontSize = DriveMetrics.line, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 
     sheetFor?.let { entry ->
@@ -289,5 +369,51 @@ internal fun DriveSnackbar(state: SnackbarHostState, modifier: Modifier = Modifi
     SnackbarHost(state, modifier.testTag("drive-snackbar")) { data ->
         Snackbar(data, containerColor = Color(0xFF313033), contentColor = Color(0xFFF4EFF4), actionColor = Color(0xFF8AC6FF),
             shape = RoundedCornerShape(6.dp))
+    }
+}
+
+/**
+ * Long press lifts a Drive row; moving then drags it, and letting go reports whether it moved at all, so a
+ * long press that goes nowhere can still open the row's actions. A tap or a scroll before the timeout is
+ * left to the row's own click and the list, which is why the press is watched on the Initial pass rather
+ * than through the row's clickable — that clickable consumes the down, and a drag detector sharing it
+ * would never see the long press.
+ */
+private fun Modifier.driveRowDrag(
+    key: String,
+    onLongPress: (Offset) -> Unit,
+    onMove: (Offset) -> Unit,
+    onEnd: (moved: Boolean) -> Unit,
+): Modifier = pointerInput(key) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val slop = viewConfiguration.touchSlop
+        // Null when the press is held past the timeout; false when it was let go or moved first.
+        val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                if (change.changedToUpIgnoreConsumed()) return@withTimeoutOrNull false
+                if ((change.position - down.position).getDistance() > slop) return@withTimeoutOrNull false
+            }
+            false
+        }
+        if (released != null) return@awaitEachGesture
+        onLongPress(down.position)
+        var moved = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (change.changedToUpIgnoreConsumed()) {
+                change.consume()
+                onEnd(moved)
+                break
+            }
+            if ((change.position - down.position).getDistance() > slop) {
+                moved = true
+                onMove(change.position)
+            }
+            change.consume()
+        }
     }
 }
