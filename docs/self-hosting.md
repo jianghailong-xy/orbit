@@ -384,11 +384,15 @@ up for about 15 minutes. Memory is `docker stats` in MiB; disk is `du -sb` of th
 | `prometheus` | 26.3 | 1024 | About 296 MiB a day measured (736 samples a second, 11,085 series, 0.4 MiB a minute while the data sits in the write-ahead log). At 15 days that exceeds the 4 GB size cap, so the cap is what bounds it |
 | `node-exporter` | 13.1 | 128 | None |
 | `postgres-exporter` | 14.0 | 128 | None |
+| `nginx-exporter` | 12.7 | 64 | None |
+| `nats-exporter` | 15.6 | 64 | None |
 | `grafana` | 24.9 | 384 | 50 MiB, fixed (`grafana-data`) |
 | `loki` | 20.9 | 512 | Follows the logs: about 7 MiB a day in, so about 48 MiB for 7 days if Loki compressed nothing, and about 5 MiB at the 10x gzip measured on these logs (estimate; see below). Under 1 MiB on an idle stack |
 | `alloy` | 21.6 | 256 | Under 1 MiB (`alloy-data`) |
 | `pg-monitor-role` | 0 (exited after it runs) | 64 | None |
-| **Total** | **120.7** | | |
+| **Total** | **149.0** | | |
+
+The `nginx-exporter` and `nats-exporter` rows were measured later, on a stack with one runner and steady traffic.
 
 Loki's figure is an estimate from the json-file logs of Compose stacks on one host that had run for about a day
 (`du` of each container's `*-json.log`, divided by its age): the web gateway wrote 0.7 to 4.0 MiB a day, the link gateway
