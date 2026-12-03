@@ -857,7 +857,7 @@ describe('one DeepSeek key on each engine that runs it (contract §2.2)', () => 
     presetSlug: 'deepseek',
     models: [
       { value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
-      { value: 'deepseek-flash', label: 'DeepSeek Flash' },
+      { value: 'deepseek-flash', label: 'DeepSeek V4.1 Flash' },
     ],
     defaultModel: 'deepseek-v4-pro',
     runsOnOpenCode: true,
@@ -875,7 +875,7 @@ describe('one DeepSeek key on each engine that runs it (contract §2.2)', () => 
   it('brings its own models to Claude Code and to OpenCode, bare — nothing names the key in a model any more', () => {
     const own = [
       { value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
-      { value: 'deepseek-flash', label: 'DeepSeek Flash' },
+      { value: 'deepseek-flash', label: 'DeepSeek V4.1 Flash' },
     ];
     expect(modelOptionsFor(CLAUDE, 'deepseek', catalog, [deepseekKey])).toEqual(own);
     expect(modelOptionsFor(OPENCODE, 'deepseek', catalog, [deepseekKey])).toEqual(own);

@@ -77,11 +77,13 @@ DeepSeek 学到的身份（`model_identity` 表）不参与路由：它是异步
 | 7 | Kimi K3.1 Pro | | | high | max | `kimi-k3.1-pro`, `kimi-code/k3.1-pro` | |
 | 8 | Kimi K3 | low | high | high | max | `kimi-k3`, `kimi-code/k3` | |
 | 9 | Gemini Pro Orchestrator Neon | | | high | max | `gemini-pro-orchestrator-neon` | 2026-11-21 |
-| 10 | DeepSeek Flash | low | medium | | | `deepseek-flash` | 2026-11-21 |
+| 10 | DeepSeek V4.1 Flash | low | medium | | | `deepseek-v41-flash-1017`, `deepseek-v4-1-flash-free`, `deepseek-flash` | 2026-11-21 |
 | 11 | Grok 4.7 | low | medium | | | `grok-4.7` | 2026-11-21 |
 | 12 | GPT-5.6 Sol | low | medium | | | `gpt-5.6-sol` | 2026-11-21 |
 | 13 | GPT-5.6 Terra | low | medium | | | `gpt-5.6-terra` | 2026-11-21 |
 | 14 | GPT-5.6 Luna | low | medium | | | `gpt-5.6-luna` | 2026-11-21 |
+
+第 10 行由迁移 2181 改成现在的名字和三个 id（owner 2026-12-03 定）：`model_identity` 种子（迁移 1433）里这三个写法是同一个模型。
 
 去掉的：Composer（`composer-\d`，今天没有 Cursor 目录可查它测的是哪个 id，等 Cursor 解封后补一行）；
 `gpt-oss-120b` 照旧不入表（S 档全挂）。
