@@ -754,7 +754,7 @@ docker compose exec grafana grafana cli admin reset-admin-password "$GRAFANA_ADM
 | Orbit overview | Are the targets up; requests per second, 5xx ratio and p95 latency; the slowest routes; queued work; the fullest disk. |
 | Orbit runners & sessions | Runners by state and the oldest heartbeat; sessions and tasks, queued and running; whether the gauges could be read. |
 | Orbit database | PostgreSQL's connections, transactions, rows, cache hit ratio and size; the apiservers' transaction counters and p95 time; base backup age and WAL-archive failures; with a [standby](#a-standby) target, whether it is up, in recovery and streaming, the age of its last replayed transaction and the WAL it has not received. |
-| Orbit host | CPU, memory, load, disk space and throughput of the host, and the exporter container's network. |
+| Orbit host | CPU, memory, load, disk space and throughput of the host, and the exporter container's network; in its Machines row, whether each node-exporter target ([extra](#extra-targets) ones included) is up and when it was last scraped. |
 | Edge | The web gateway: whether it is read, requests per second, answers by status class and the 5xx ratio, and its connections; NATS: connections, messages, slow consumers and memory; the database proxy: healthy servers, sessions, traffic and failures. The NATS and proxy panels are empty without the [runner link](#runner-link) or the [database proxy](postgres-standby.md#database-proxy). |
 | Ceph | Health and the active health checks; OSDs up and in; raw and per-pool usage and what each pool can still take; client throughput and operations; OSD apply and commit latency. Empty without a [ceph target](#ceph). |
 | Kubernetes | Are the cluster's metrics targets up and its nodes Ready; Pods by phase and namespace; container restarts; how full each mounted volume claim is; each ResourceQuota against its limit; node conditions; CPU and memory by namespace. Empty without [Kubernetes targets](#kubernetes). |
@@ -793,6 +793,8 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
 | Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |
 | Postgres conflict spike | Conflict 503s plus PostgreSQL deadlocks exceed 0.1 per second. | 5 min |
+| Machine down | A node-exporter target (job `node` or `node-extra`) does not answer. One alert for each target, naming its instance and `host` label. Critical. See [a machine that stops answering](#a-machine-that-stops-answering). | 3 min |
+| Machine unreachable from several jobs | Every target at one address, whatever its job, does not answer, and there are at least two (`host:port`) there. One alert for each address. Critical. | 3 min |
 | Managed runner pool over 80% | More than 80% of a resource of a managed runner pool is reserved: CPU, memory, temporary storage, runner slots, attachments, active users, or the storage pool (against usable less headroom). One alert for each resource, named in its summary. | 15 min |
 | Managed runner pool over 95% | The same, over 95%. Critical: the next runners will wait for room. | 15 min |
 | Files and Drive store over 80% | The S3 store holds more than 80% of `ORBIT_DRIVE_STORE_QUOTA_BYTES`. | 15 min |
@@ -829,6 +831,26 @@ ResourceQuota on the Orbit capacity dashboard.
 
 A rule that cannot read Prometheus raises a "DatasourceError" alert of its own, so a broken Prometheus is not silent.
 
+<a id="a-machine-that-stops-answering"></a>**A machine that stops answering.** "Machine down" says that one machine's
+node-exporter is silent, which a stopped exporter does too. "Machine unreachable from several jobs" says that nothing at
+its address answers: it takes the part of `instance` before the port, so on a node that runs node-exporter,
+kube-state-metrics and the kubelet metrics proxy it needs all of their jobs down. The machine or the network path to it
+is then gone. It needs at least two `host:port` pairs at the address; `kubelet` and `kubelet-resource` share one, and a
+machine with a single target has "Machine down" or its job's own rule. List each machine under one address in every
+target file, either its IP or one name, or the two count as two machines. With no target of your own, every target
+of the stack's has a name to itself, so the second rule has nothing to combine, and both treat no data as OK. The
+machine Orbit runs on cannot report its own death: that is what the [Watchdog](#the-watchdog) is for.
+
+Alerts about a target that does not answer (these two, "Ceph metrics unreachable", "Postgres standby down" and
+"Kubernetes metrics unreachable") carry an `address` label, and `policies.yml` groups them by it rather than by alert
+name, for the Orbit app and for `ORBIT_ALERT_CONTACT` alike. So a machine that dies sends one notification, titled
+`[FIRING:n] Machine <address>`, with a line for each alert. The price is time: the first notification of a group waits
+3 min 30 s after its first alert, for the 5-minute rules to join it, so a dead machine reaches your phone about 7 to 8
+minutes after it stops, and so does a single exporter's "Machine down". An alert that comes later still, such as the
+once-a-minute `kubelet` job's on a slow round, follows in an update of the same group up to 5 minutes after the first.
+The gateway, NATS and database proxy rule keeps its own grouping: those exporters are containers of this stack, not
+machines, and if this host dies Grafana dies with it.
+
 **Where alerts go.** Set these in `.env`, then `docker compose up -d grafana`:
 
 | Variable | Meaning |
@@ -843,7 +865,7 @@ A rule that cannot read Prometheus raises a "DatasourceError" alert of its own, 
 **ntfy, the default.** Install the ntfy app on your phone, subscribe to a topic name, and put the same name in
 `ORBIT_NTFY_TOPIC`. Pick a long random one (`openssl rand -hex 16`): on the public `ntfy.sh` service the topic is the
 only secret, and anyone who knows it can read your alerts and send you fake ones. The service also sees the alert text
-(the alert's name and summary, and a mount point for a disk alert); nothing else leaves the host. To keep alerts off a
+(the alert's name and summary, with the addresses and `host` labels they name, and a mount point for a disk alert); nothing else leaves the host. To keep alerts off a
 public service, run your own ntfy server and set `ORBIT_NTFY_SERVER` to it, or choose email or a webhook.
 
 <a id="alerts-in-the-orbit-app"></a>**Alerts in the Orbit app.** Grafana can also push each alert to the Orbit app on your
