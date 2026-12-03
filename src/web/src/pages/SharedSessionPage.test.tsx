@@ -671,6 +671,43 @@ describe('a conversation still going', () => {
   });
 });
 
+describe("a background Agent's card", () => {
+  // Claude Code's own background Agent: its call answers the moment it starts (Claude Code 2.1.282's receipt).
+  const ACK =
+    'Async agent launched successfully. (This tool result is internal metadata — never quote or paste' +
+    ' any part of it, including the agentId below, into a user-facing reply.) agentId: a05fc3596d22b3d3e';
+  const row = (seq: number, type: string, payload: Record<string, unknown>): SharedEvent => ({
+    seq,
+    type,
+    payload,
+    turnId: 'turn-1',
+    ts: `2026-12-03T09:46:${String(seq).padStart(2, '0')}.000Z`,
+  });
+  const launched: SharedEvent[] = [
+    row(1, 'tool_use', {
+      id: 'toolu_agent',
+      name: 'Agent',
+      input: { description: 'Deploy to production', prompt: 'Deploy it.', subagent_type: 'general-purpose', run_in_background: true },
+    }),
+    row(2, 'tool_result', { toolUseId: 'toolu_agent', content: ACK }),
+  ];
+  const status = () => container.querySelector('.chat-tool-card[data-seq="1"] .chat-tool-status');
+
+  it('spins while the session is live and the work has not ended, as the owner sees it', async () => {
+    answer = served(rows.THIS_RUN, launched, false);
+    current = rows.THIS_RUN;
+    await mountPage();
+    expect(status()?.classList.contains('running')).toBe(true);
+  });
+
+  it('is checked off once its background_task ends it', async () => {
+    answer = served(rows.THIS_RUN, [...launched, row(3, 'background_task', { toolUseId: 'toolu_agent', status: 'completed' })], false);
+    current = rows.THIS_RUN;
+    await mountPage();
+    expect(status()?.classList.contains('ok')).toBe(true);
+  });
+});
+
 describe('the header', () => {
   it('reads Orbit, the title, the state, Live, Read-only — in that order, and offers no download', async () => {
     await mountPage();

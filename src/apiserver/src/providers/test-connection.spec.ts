@@ -294,3 +294,53 @@ test('a Qwen key from Singapore, tried on Beijing, is named as the international
     restore();
   }
 });
+
+test("a failed probe leaves a server log line with the vendor's answer, and never the key", async () => {
+  const { restore } = stubFetch({
+    status: 503,
+    body: JSON.stringify({ error: { code: 503, message: 'This model is currently experiencing high demand.', status: 'UNAVAILABLE' } }),
+  });
+  const service = svc();
+  const lines: string[] = [];
+  (service as unknown as { log: { warn: (m: string) => void } }).log = { warn: (m) => lines.push(m) };
+  try {
+    const r = await service.testConnection(
+      {
+        baseUrl: 'https://generativelanguage.googleapis.com',
+        apiKey: 'AQ.secret-gemini-key',
+        model: 'gemini-3.8-flash',
+        runtime: 'antigravity',
+      },
+      'owner-1',
+    );
+    assert.equal(r.ok, false);
+    assert.equal(lines.length, 1);
+    assert.equal(
+      lines[0],
+      'connection test failed: owner=owner-1 runtime=antigravity host=generativelanguage.googleapis.com ' +
+        'model=gemini-3.8-flash status=503 — HTTP 503 — This model is currently experiencing high demand.',
+    );
+    assert.doesNotMatch(lines[0], /secret-gemini-key/);
+  } finally {
+    restore();
+  }
+});
+
+test('a probe that connects writes no log line', async () => {
+  const { restore } = stubFetch({ status: 200 });
+  const service = svc();
+  const lines: string[] = [];
+  (service as unknown as { log: { warn: (m: string) => void } }).log = { warn: (m) => lines.push(m) };
+  try {
+    const r = await service.testConnection({
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      apiKey: 'AQ.k',
+      model: 'gemini-3.8-flash',
+      runtime: 'antigravity',
+    });
+    assert.equal(r.ok, true);
+    assert.deepEqual(lines, []);
+  } finally {
+    restore();
+  }
+});

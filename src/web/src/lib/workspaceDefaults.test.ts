@@ -532,8 +532,8 @@ describe('Retired models', () => {
       'anthropic/claude-sonnet-4',
     );
     expect(livePinnedModel('claude-opus-5', OPENCODE, 'anthropic', catalog, byok)).toBe('claude-opus-5');
-    // A blank model is OpenCode's "you pick" sentinel, not a stale id.
-    expect(livePinnedModel('', OPENCODE, 'opencode', catalog)).toBe('');
+    // A blank model on OpenCode's own config is shown as the model dispatch runs it on (the default).
+    expect(livePinnedModel('', OPENCODE, 'opencode', catalog)).toBeUndefined();
   });
 
   it('falls through a retired session pin AND a retired workspace pin to the current default', () => {
@@ -560,22 +560,28 @@ describe('OpenCode defaults', () => {
     ],
   };
 
-  it('is a distinct engine whose empty default never falls back to Claude', () => {
-    expect(defaultModelFor(OPENCODE, 'opencode', catalog)).toBe('');
-    expect(modelOptionsFor(OPENCODE, 'opencode')).toEqual([{ value: '', label: 'Managed by OpenCode' }]);
+  it('is a distinct engine whose default is a named model, never Claude\'s and never blank', () => {
+    expect(defaultModelFor(OPENCODE, 'opencode', catalog)).toBe('anthropic/claude-sonnet-4');
+    // No catalogue yet: the free trial's default, pinned (board docs/mocks/free-model-trial/03-opencode-picker.png).
+    expect(defaultModelFor(OPENCODE, 'opencode')).toBe('opencode/deepseek-v4.1-flash-free');
+    expect(modelOptionsFor(OPENCODE, 'opencode').map((option) => option.value)).toEqual(['opencode/deepseek-v4.1-flash-free']);
     expect(modelOptionsFor(OPENCODE, 'opencode', catalog)).toEqual([
-      { value: '', label: 'Managed by OpenCode · Claude Sonnet 4' },
-      { value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4' },
+      { value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'own' },
     ]);
     expect(supportsAuto('', OPENCODE, 'opencode')).toBe(true);
     expect(supportsAuto('anthropic/claude-sonnet-4', OPENCODE, 'opencode')).toBe(true);
   });
 
-  it('resolves a null session model through its workspace while preserving an explicit empty value', () => {
+  it('resolves a null session model through its workspace, and a blank one to the model dispatch runs it on', () => {
     expect(effectiveSessionModel(OPENCODE, 'opencode', null, 'anthropic/claude-sonnet-4', catalog)).toBe(
       'anthropic/claude-sonnet-4',
     );
-    expect(effectiveSessionModel(OPENCODE, 'opencode', '', 'anthropic/claude-sonnet-4', catalog)).toBe('');
+    const free: RunnerModelCatalog = {
+      opencode: [{ value: 'opencode/deepseek-v4.1-flash-free', label: 'opencode · DeepSeek V4.1 Flash Free' }],
+    };
+    expect(effectiveSessionModel(OPENCODE, 'opencode', '', 'anthropic/claude-sonnet-4', free)).toBe(
+      'opencode/deepseek-v4.1-flash-free',
+    );
   });
 
   it('resolves a null session effort through its workspace while preserving an explicit empty value', () => {

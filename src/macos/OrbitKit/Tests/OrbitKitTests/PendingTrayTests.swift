@@ -72,6 +72,24 @@ final class PendingTrayTests: XCTestCase {
         XCTAssertEqual(r.state.items.last?.asUser?.undelivered, true)
     }
 
+    func testAWindowReseededFromTheTailLeavesNoSteerFromTheWindowBeforeInTheTray() {
+        // Production session 356t2FIZQrHDM4Z6G4HW7, steer seq 2128: read at 2133 on 2026-12-01, and still
+        // "Waiting to be read" on the phone two days later. A window opened at an older record stopped
+        // between the steer and the event saying it was read; jumping back to the tail dropped that
+        // window's rows but kept its tray, and no event the new window holds could settle it.
+        var r = TranscriptReducer()
+        r.applyRecordPage(EventPage(events: [said(2127, "pushing round 3"), steer(2128, turn: "t1", delivery: "enqueued"),
+                                             delivery(2129, turn: "t1", "written")],
+                                    hasMore: true, before: 2127, after: 2129))
+        XCTAssertEqual(r.state.unreadSteers.map(\.turnId), ["t1"])
+
+        XCTAssertNil(r.replaceWindow(readerAtTail: true))
+        r.applyTailPage(EventPage(events: [said(3000, "the README now opens with a tour")], hasMore: true))
+
+        XCTAssertTrue(r.state.unreadSteers.isEmpty)
+        XCTAssertTrue(PendingTray.rows(state: r.state, withdrawing: [], steering: [], steerOffered: false).isEmpty)
+    }
+
     func testOneTheEngineDroppedIsNeverDrawn() {
         var r = running()
         r.apply(steer(2, turn: "t1"))
