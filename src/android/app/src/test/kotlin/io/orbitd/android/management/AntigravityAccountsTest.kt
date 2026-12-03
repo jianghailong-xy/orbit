@@ -274,9 +274,9 @@ class AntigravityAccountsTest {
             assertEquals(login, "Update this runner to sign in with Google.", RunnerPage.signInHint(outdated, "antigravity"))
             // Every other engine is as it was.
             assertTrue(login, RunnerPage.canAddAccount(outdated, "claude"))
+            assertTrue(login, RunnerPage.canSignIn(outdated, "codex"))
+            assertNull(login, RunnerPage.signInHint(outdated, "claude"))
         }
-        assertTrue(RunnerPage.canSignIn(mac, "codex"))
-        assertNull(RunnerPage.signInHint(mac, "claude"))
         assertFalse(RunnerPage.canAddAccount(hpc, "kimi"))
     }
 
@@ -348,7 +348,7 @@ class AntigravityAccountsTest {
     @Test fun machinesAndModelsCountsAntigravityOnlyWhereGoogleSignInIsOffered() {
         val now = System.currentTimeMillis()
         assertEquals("1 of 4 signed in", MachinesAndModels.summary(fixture("google"), now))
-        assertEquals("0 of 3 signed in", MachinesAndModels.summary(fixture("macos"), now))
+        assertEquals("0 of 3 signed in", MachinesAndModels.summary(fixture("older-server"), now))
         assertEquals("0 of 3 signed in", MachinesAndModels.summary(fixture("old"), now))
     }
 }

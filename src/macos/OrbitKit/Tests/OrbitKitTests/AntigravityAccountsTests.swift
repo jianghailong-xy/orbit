@@ -226,9 +226,9 @@ final class AntigravityAccountsTests: XCTestCase {
                            "Update this runner to sign in with Google.", login)
             // Every other engine is as it was.
             XCTAssertTrue(RunnerPageFormat.canAddAccount(outdated, engine: "claude"), login)
+            XCTAssertTrue(RunnerPageFormat.canSignIn(outdated, engine: "codex"), login)
+            XCTAssertNil(RunnerPageFormat.signInHint(outdated, engine: "claude"), login)
         }
-        XCTAssertTrue(RunnerPageFormat.canSignIn(mac, engine: "codex"))
-        XCTAssertNil(RunnerPageFormat.signInHint(mac, engine: "claude"))
         XCTAssertFalse(RunnerPageFormat.canAddAccount(hpc, engine: "kimi"))
     }
 
