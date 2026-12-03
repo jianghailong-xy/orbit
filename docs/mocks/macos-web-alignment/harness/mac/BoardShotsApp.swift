@@ -155,8 +155,41 @@ enum Board {
             }
         }
         await keyWalk(model, out: out)
+        await bandProbe(model, out: out)
         log("done")
         exit(0)
+    }
+
+    /// Probe only (task 3589zy4O, not on the branch): which view a press lands on in the toolbar band's lowest
+    /// points, where the lifted pages now draw. Projects' History button stands at y 33-65: the view under (888, 35)
+    /// and (888, 52), then a press at each with a shot after it (History turns into Open projects when it lands).
+    @MainActor
+    static func bandProbe(_ model: AppModel, out: String) async {
+        resize(1100, 720)
+        model.selectedSection = .projects
+        try? await Task.sleep(for: .seconds(3))
+        guard let window = mainWindow, let frame = window.contentView?.superview else { log("band: no window"); return }
+        var lines: [String] = []
+        func chain(_ x: CGFloat, _ y: CGFloat) -> String {
+            let point = NSPoint(x: x, y: window.frame.height - y)
+            var view = frame.hitTest(point)
+            var names: [String] = []
+            while let v = view, names.count < 6 { names.append(NSStringFromClass(type(of: v))); view = v.superview }
+            return "hit (\(x), \(y)): " + (names.isEmpty ? "nil" : names.joined(separator: " < "))
+        }
+        for (x, y) in [(888.0, 35.0), (888.0, 37.0), (888.0, 39.0), (888.0, 52.0), (600.0, 20.0), (60.0, 19.0), (97.0, 19.0)] {
+            lines.append(chain(CGFloat(x), CGFloat(y)))
+        }
+        shoot(to: "\(out)/band-0-before.png")
+        click(window, x: 888, yFromTop: 35)
+        try? await Task.sleep(for: .seconds(2))
+        shoot(to: "\(out)/band-1-after-press-y35.png")
+        click(window, x: 888, yFromTop: 52)
+        try? await Task.sleep(for: .seconds(2))
+        shoot(to: "\(out)/band-2-after-press-y52.png")
+        let text = lines.joined(separator: "\n") + "\n"
+        try? text.write(toFile: "\(out)/band.txt", atomically: true, encoding: .utf8)
+        log("band:\n" + text)
     }
 
     /// The sidebar's keyboard, as a person uses it: a click on the Projects row gives the rail the keyboard, then
