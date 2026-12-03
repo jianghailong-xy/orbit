@@ -92,6 +92,8 @@ type codexAppServer struct {
 	orbitMCP bool
 	// consentScope tells this process's JSON-RPC ids from another's (mcpConsentToolUseID).
 	consentScope string
+	// windowsSandbox is the sandbox this process runs commands in on Windows (codex_windows_sandbox.go).
+	windowsSandbox codexWindowsSandbox
 
 	orbitExecutable string
 	// resetNotePending says the conversation was compacted or resumed since the last turn/start: the next one leads
@@ -390,7 +392,7 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	}
 	job.RuntimeSessionID = threadID
 	writeSessionMetaWithCodexState(scratchDir, job, execDir, state.Layout, state.Partition, state.CodexHome)
-	emit(evSystem, map[string]interface{}{"subtype": "init", "sessionId": threadID, "provider": providerCodex, "runtime": "app-server"})
+	emit(evSystem, app.windowsSandbox.record(map[string]interface{}{"subtype": "init", "sessionId": threadID, "provider": providerCodex, "runtime": "app-server"}))
 	agentTools.carrier(app.currentInstructionMode())
 
 	var activeMu sync.Mutex
@@ -1364,6 +1366,14 @@ func startCodexAppServer(ctx context.Context, job *ClaimedSession, execDir, stat
 		exe = ""
 	}
 	args := codexAppServerCommandArgs(job, stateDir, exe)
+	var windowsSandbox codexWindowsSandbox
+	if codexHome, err := effectiveCodexHome(processEnv, execDir); err == nil {
+		windowsSandbox = codexWindowsSandboxFor(codexHome)
+	}
+	args = windowsSandbox.appendConfig(args)
+	if windowsSandbox.Mode != "" {
+		logln("session", job.SessionID, "— Codex Windows sandbox:", windowsSandbox.Mode)
+	}
 	cmd := engineCommandContext(procCtx, "codex", args...)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = execDir
@@ -1420,6 +1430,7 @@ func startCodexAppServer(ctx context.Context, job *ClaimedSession, execDir, stat
 		orbitExecutable: orbitCLIExecutable(),
 		orbitMCP:        exe != "",
 		consentScope:    consentScope,
+		windowsSandbox:  windowsSandbox,
 	}
 	if err := startSessionEngine(cmd, job.SessionID); err != nil {
 		cancel()
