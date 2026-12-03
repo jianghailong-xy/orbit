@@ -1016,8 +1016,7 @@ private struct RoutingMacModelRow: View {
                 if let single = block.single, let provider = single.provider, let model = single.model {
                     ModelTierCell(agents: agents, provider: provider, model: model)
                 } else {
-                    let text = ModelRouting.blockTierText(block)
-                    Text(text).foregroundStyle(text == SubagentSettings.varies || text == "—" ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+                    RoutingMacBlockText(text: ModelRouting.blockTierText(block))
                 }
             }
             .frame(width: RoutingMacColumns.tier, alignment: .leading)
@@ -1029,8 +1028,7 @@ private struct RoutingMacModelRow: View {
                 if let single = block.single {
                     ModelPriceCell(account: single)
                 } else {
-                    let text = ModelRouting.blockPriceText(block)
-                    Text(text).foregroundStyle(text == SubagentSettings.varies || text == "—" ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+                    RoutingMacBlockText(text: ModelRouting.blockPriceText(block))
                 }
             }
             .frame(width: RoutingMacColumns.price, alignment: .leading)
@@ -1054,6 +1052,19 @@ private struct RoutingMacModelRow: View {
         } else {
             label
         }
+    }
+}
+
+/// What a model on several accounts reads in Tier or Price: the one value they share, or Varies, muted as the web's
+/// `.model-tiers-muted` draws it (12, in --text-2).
+private struct RoutingMacBlockText: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(text == SubagentSettings.varies ? .orbitLabel : .orbitTableCell)
+            .foregroundStyle(text == SubagentSettings.varies ? OrbitTokens.Palette.text2
+                : text == "—" ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
     }
 }
 

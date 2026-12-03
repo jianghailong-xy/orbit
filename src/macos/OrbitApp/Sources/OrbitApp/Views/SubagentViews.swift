@@ -155,7 +155,13 @@ struct ModelQualityCell: View {
         let summary = SubagentSettings.qualitySummary(quality)
         let text = Text(summary.text)
             .monospacedDigit()
+            #if os(macOS)
+            // The web's `.model-tiers-muted` as it draws: 12, in --text-2.
+            .font(summary.muted ? .orbitLabel : .orbitTableCell)
+            .foregroundStyle(summary.muted ? OrbitTokens.Palette.text2 : Color.primary)
+            #else
             .foregroundStyle(summary.muted ? .secondary : .primary)
+            #endif
             .lineLimit(1)
         if let detail = summary.detail {
             #if os(iOS)
