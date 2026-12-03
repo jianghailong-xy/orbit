@@ -402,6 +402,24 @@
       "text": "No Import Claude Code history / Imported conversations rows.",
       "by": "second pass 357cgCLF",
       "status": "accepted by the owner 2026-12-02, needs OrbitKit"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "The Mac’s rows were shorter than the web’s: a row with a description sat 57 pt tall where the web’s is 69. Now the Mac takes the web’s 22 pt title line, 20 pt description line (on every wrapped line), 24 pt section titles, 32 pt Name field and 64 pt page bottom: rows with a description measure 68–70 pt on both, and the edited row behind the Environment variables drawer is within 3 pt of the web’s at 1100x720 and 1600x1000.",
+      "by": "workspace rows 358D0MU6",
+      "status": "fixed 2026-12-03 (task 358D0MU6)"
+    },
+    {
+      "page": "settings-workspace-instructions",
+      "text": "At 1600x1000, behind the Instructions drawer the page is scrolled to its end, and the Mac’s rows below the edited one add up about 1 pt shorter per row (the wrapped Agent tools row, Always allowed, the Danger zone title), so the edited row sits about 5 pt lower than the web’s (the web’s Always allowed→Disable pitch is 131 pt, the Mac’s 130). At 1100x720 it is within 1 pt.",
+      "by": "workspace rows 358D0MU6",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "Above the first row the Mac’s page head is about 14 pt shorter than the web’s (title and subtitle lines), so with no drawer open every row sits about 14 pt higher than the web’s, and the Landing card’s text is shorter, so the Sessions rows sit about 25 pt higher. Row spacing itself matches.",
+      "by": "workspace rows 358D0MU6",
+      "status": "open: awaiting the owner’s ruling"
     }
   ]
 }
