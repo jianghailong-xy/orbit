@@ -853,6 +853,144 @@ groups:
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  # The web gateway, the runner link's NATS and the database proxy (docs/self-hosting.md, "Monitoring"). A deployment
+  # without NATS or db-proxy has no series for its rules, which must never alert.
+  - orgId: 1
+    name: orbit-gateway-5xx
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-gateway-5xx
+        title: 'High gateway 5xx rate'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'More than 5% of the requests the web gateway answered are 5xx'
+          description: 'Over 5% of the lines of nginx''s access log in the last 5 minutes were 5xx, for 5 minutes. The gateway answers 502 or 504 itself when it cannot reach an apiserver, the web container or the link gateway, which the apiserver''s own 5xx rule never sees. No traffic is not an error: the rule has no data then. Read docker logs orbit-gateway.'
+        data:
+          - refId: A
+            queryType: instant
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-loki
+            model: {refId: A, datasource: {type: loki, uid: orbit-loki}, expr: '(sum(count_over_time({service="gateway"} |~ `" 5[0-9]{2} [0-9]+ "` [5m])) or vector(0)) / sum(count_over_time({service="gateway"} |~ `" [1-5][0-9]{2} [0-9]+ "` [5m]))', queryType: instant}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.05]}}]}
+  - orgId: 1
+    name: orbit-nats-slow-consumers
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-nats-slow-consumers
+        title: 'NATS slow consumers'
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'NATS dropped a client that could not keep up'
+          description: 'nats-server counted a slow consumer in the last 5 minutes: a subscriber, the apiserver or the link gateway, was too slow to take what was published to it, and messages to it were lost. Read docker logs orbit-nats.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max(increase(gnatsd_varz_slow_consumers{job="nats"}[5m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-nats-no-connections
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-nats-no-connections
+        title: 'NATS has no client while runners are online'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'No client is connected to NATS while runners are online'
+          description: 'NATS has had no connection for 5 minutes while at least one runner is online: neither the apiserver nor the link gateway reaches it, so hints and live streams are lost and runners learn of work at their next heartbeat. Read docker logs orbit-nats, orbit-apiserver and orbit-link-gateway.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max(gnatsd_varz_connections{job="nats"}) and on() (max(orbit_runners{state="online"}) > 0)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
+    name: orbit-db-proxy-backend-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-db-proxy-backend-down
+        title: 'Database proxy backend down'
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The database proxy has no healthy server ({{ .Labels.proxy }})'
+          description: 'HAProxy has had no server up in its postgres backend for 2 minutes, so no connection reaches the database through it. Check the database ORBIT_DB_PROXY_TARGET names, and docker logs orbit-db-proxy.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'min by (proxy) (haproxy_backend_active_servers{job="db-proxy",proxy="postgres"})', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
+    name: orbit-edge-target-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-edge-target-down
+        title: 'Gateway, NATS or database proxy metrics unreachable'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Prometheus cannot read the metrics of {{ .Labels.job }}'
+          description: 'For 5 minutes the nginx-exporter, nats-exporter or db-proxy target did not answer, or, for nginx, the exporter could not read the gateway. NATS and db-proxy have a target only where the deployment runs them. Check docker compose ps.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'min by (job) ({__name__=~"up|nginx_up", job=~"nginx|nats|db-proxy"})', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
   - orgId: 1
     name: orbit-watchdog
     folder: Orbit

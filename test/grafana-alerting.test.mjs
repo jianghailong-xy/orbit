@@ -15,9 +15,10 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
   assert.deepEqual(uids.sort(), [
     'orbit-apiserver-down', 'orbit-base-backup-old',
     'orbit-ceph-health-err', 'orbit-ceph-health-warn', 'orbit-ceph-osd-down', 'orbit-ceph-pool-80', 'orbit-ceph-raw-80', 'orbit-ceph-target-down',
-    'orbit-disk-85', 'orbit-drive-accounts-full', 'orbit-drive-store-80', 'orbit-drive-store-95', 'orbit-http-5xx',
-    'orbit-http-p95', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed', 'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting',
-    'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-mirror-failing', 'orbit-postgres-conflicts', 'orbit-runner-pool-80',
+    'orbit-db-proxy-backend-down', 'orbit-disk-85', 'orbit-drive-accounts-full', 'orbit-drive-store-80', 'orbit-drive-store-95',
+    'orbit-edge-target-down', 'orbit-gateway-5xx', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed',
+    'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting', 'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-mirror-failing',
+    'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-runner-pool-80',
     'orbit-runner-pool-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
     'orbit-standby-wal-receiver', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
   ]);
@@ -175,10 +176,10 @@ test("wikova's standby exporter runs the pinned image, on the WireGuard address 
   assert.match(unit, /--collector\.stat_wal_receiver$/m);
 });
 
-test('the Ceph, Capacity and Kubernetes dashboards sit beside the others, each linking to all seven', () => {
+test('the Ceph, Capacity, Kubernetes and Edge dashboards sit beside the others, each linking to all eight', () => {
   const dashboards = 'deploy/monitoring/grafana/dashboards';
   const all = Object.fromEntries(readdirSync(path.join(repo, dashboards)).map((file) => [file, JSON.parse(read(`${dashboards}/${file}`))]));
-  assert.deepEqual(Object.keys(all).sort(), ['capacity.json', 'ceph.json', 'database.json', 'host.json', 'kubernetes.json', 'overview.json', 'runners-sessions.json']);
+  assert.deepEqual(Object.keys(all).sort(), ['capacity.json', 'ceph.json', 'database.json', 'edge.json', 'host.json', 'kubernetes.json', 'overview.json', 'runners-sessions.json']);
   const uids = Object.values(all).map((dashboard) => dashboard.uid).sort();
   for (const [file, dashboard] of Object.entries(all)) {
     assert.deepEqual(dashboard.links.map((link) => link.url.replace('/d/', '')).sort(), uids, file);
@@ -286,6 +287,46 @@ test('the cluster manifests are read-only, pinned by digest and published as Nod
   }
   assert.deepEqual([...`${ksm}\n${kubelet}`.matchAll(/^ +nodePort: (\d+)$/gm)].map((m) => m[1]), ['30808', '30910']);
   assert.equal([...`${ksm}\n${kubelet}`.matchAll(/^ {2}namespace: (\S+)$/gm)].every((m) => m[1] === 'orbit-monitoring'), true);
+});
+
+// The web gateway, NATS and the database proxy. The gateway's 5xx come from nginx's access log in Loki, since its
+// stub_status counts requests but no statuses; NATS and db-proxy have series only where the deployment runs them, so no
+// data must never alert.
+test('the gateway, NATS and database proxy rules wait as long as they say, and stay quiet without their service', () => {
+  const rules = read(`${dir}/rules.yml`);
+  const block = (uid) => {
+    const start = rules.indexOf(`- uid: ${uid}\n`);
+    return rules.slice(start, rules.indexOf('\n  - orgId:', start));
+  };
+  for (const [uid, wait, severity, expr, op, value] of [
+    ['orbit-nats-slow-consumers', '0s', 'warning', 'max(increase(gnatsd_varz_slow_consumers{job="nats"}[5m]))', 'gt', '0'],
+    // Only while a runner is online: a stack nobody uses has nothing to say to NATS.
+    ['orbit-nats-no-connections', '5m', 'critical', 'max(gnatsd_varz_connections{job="nats"}) and on() (max(orbit_runners{state="online"}) > 0)', 'lt', '1'],
+    ['orbit-db-proxy-backend-down', '2m', 'critical', 'min by (proxy) (haproxy_backend_active_servers{job="db-proxy",proxy="postgres"})', 'lt', '1'],
+    // nginx_up too: the exporter answers while the gateway does not.
+    ['orbit-edge-target-down', '5m', 'warning', 'min by (job) ({__name__=~"up|nginx_up", job=~"nginx|nats|db-proxy"})', 'lt', '1'],
+  ]) {
+    const rule = block(uid);
+    assert.match(rule, new RegExp(`^ {8}for: ${wait}\n {8}noDataState: OK$`, 'm'), uid);
+    assert.match(rule, new RegExp(`^ {10}severity: ${severity}$`, 'm'), uid);
+    assert.ok(rule.includes(`expr: '${expr}', instant: true`), `${uid} does not query ${expr}`);
+    assert.ok(rule.includes(`evaluator: {type: ${op}, params: [${value}]}`), `${uid} does not compare ${op} ${value}`);
+    assert.doesNotMatch(rule, /watchdog/, uid);
+  }
+  const gateway = block('orbit-gateway-5xx');
+  assert.match(gateway, /^ {8}for: 5m\n {8}noDataState: OK$/m);
+  assert.match(gateway, /datasourceUid: orbit-loki\n/);
+  assert.match(gateway, /expr: '\(sum\(count_over_time\(\{service="gateway"\} \|~ `" 5\[0-9\]\{2\} \[0-9\]\+ "` \[5m\]\)\) or vector\(0\)\) \//);
+  assert.match(gateway, /evaluator: \{type: gt, params: \[0\.05\]\}/);
+  // The pattern the rule counts reads the status and size that follow the request line in the gateway's log format.
+  assert.match(read('gateway/nginx.conf'), /"\$logged_request" '\n\s+'\$status \$body_bytes_sent "/);
+  const edge = JSON.parse(read('deploy/monitoring/grafana/dashboards/edge.json'));
+  assert.equal(edge.uid, 'orbit-edge');
+  const queries = edge.panels.flatMap((panel) => panel.targets.map((target) => target.expr)).join('\n');
+  for (const family of ['nginx_up', 'nginx_http_requests_total', 'nginx_connections_active', 'gnatsd_varz_connections',
+    'gnatsd_varz_slow_consumers', 'haproxy_backend_active_servers', 'haproxy_backend_current_sessions']) {
+    assert.match(queries, new RegExp(`\\b${family}\\b`), `no panel reads ${family}`);
+  }
 });
 
 test('apiserver down is judged across every target, so a two-stage handover does not fire it', () => {
