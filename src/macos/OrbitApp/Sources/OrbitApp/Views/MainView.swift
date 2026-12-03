@@ -877,10 +877,11 @@ struct MacPagePanel: View {
                 SectionContent(section: section)
                     .frame(maxHeight: .infinity)
             }
-            .padding(.top, Self.contentTop)
             // The list gives way to the task panel: what no longer fits is cut at its right edge, as the web's is.
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .clipShape(Self.bottomCorners)
+            // Under the clip, so rows that scroll up are still cut where the list starts.
+            .padding(.top, Self.contentTop)
             .background { panelCard }
             SectionDetail(section: section)
                 .frame(width: taskPanelWidth)
@@ -933,6 +934,9 @@ struct MacPagePanel: View {
                             .frame(maxHeight: .infinity)
                     }
                 }
+                // Rows that scroll up are cut where the page starts, as the title bar's band cut them. The top edge
+                // only: the shape is three columns wide.
+                .clipShape(Rectangle().scale(x: 3, y: 1))
                 .padding(.top, -listLift)
                 .frame(width: detail && fixedDetail == nil ? width : nil)
                 .frame(maxWidth: detail && fixedDetail == nil ? nil : .infinity)
@@ -971,13 +975,20 @@ struct MacPagePanel: View {
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    /// How far the list column starts above `contentTop`: the pages whose web page is a `.page` and that have no
-    /// top padding of their own (Following, the projects index, Drive's files).
+    /// How far the list column starts above `contentTop`, so its first line is on the web's.
     private var listLift: CGFloat {
-        guard settingsNav == nil else { return 0 }
+        if settingsNav != nil {
+            // A machine's page: the form's own top margin and its head's put the machine's name 15pt under the web's
+            // (58 down the window). The other Settings pages are on the web's line as they are.
+            return model.selectedSection == .runners && model.selectedRunnerID != nil ? 15 : 0
+        }
         switch section {
+        // The pages whose web page is a `.page` and that have no top padding of their own.
         case .following, .projects: return Self.webPageLift
         case .drive: return model.drive?.place == .drive ? Self.webPageLift : 0
+        // The web's contents column starts 12pt further up than the list's own first row does: the space's name is
+        // 33 down the window there.
+        case .wiki: return 12
         default: return 0
         }
     }
