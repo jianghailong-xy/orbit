@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.12.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `8866a0f09ff60ed712b12df5fed82771b33ad9f4c3318940ea432e5791ab33e6`.
+> Content hash: `4a24caaa8788bb9eeab7be3c0495c6911e2d43b84a3ad17524c4e91ccc294a21`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -67,6 +67,8 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `logout` | account | medium | yes | none | no | none | refused | absent | headless — `orbit logout` | Sign this machine out. |
 | `merge_receipt` | merge_receipt | medium | yes | none | no | none | refused | always | always — `orbit session merge-receipt` | Record that a merge happened, as evidence about the caller's own work. |
 | `merge_receipts` | merge_receipt | low | no | none | no | read | runs | always | always — `orbit session merge-receipts` | Read the merge receipts recorded for a session. |
+| `model_tier_add` | provider | medium | yes | none | no | none | refused | always | absent | Add a newly released model to the server's model tier table (admin owners only). |
+| `model_tier_list` | provider | low | no | none | no | read | runs | always | absent | Check which models have or inherit a model tier row (admin owners only). |
 | `notify` | owner | medium | yes | none | no | none | runs | always | always — `orbit notify` | Alert the person this run works for on their devices. |
 | `open_item_hand_over` | owner | high | yes | owner | no | none | refused | always | absent | Hand an open item to the account owner. |
 | `open_item_resolve` | project | medium | yes | none | no | none | refused | always | absent | Close an open integration or task-failure item. |
@@ -219,6 +221,8 @@ An operation missing from one surface is a declared decision, not drift: the cat
 | `integration_abandon` | CLI | abandons a running job as the project's coordinator session: a terminal outside one is refused by the server |
 | `integration_observe` | CLI | asks for an observation as the project's coordinator session: a terminal outside one is refused by the server |
 | `integration_retry` | CLI | reruns a landing as the project's coordinator session: a terminal outside one is refused by the server |
+| `model_tier_add` | CLI | adds a row as the calling session, for the daily new-model schedule; a person adds one in Admin → Model tiers |
+| `model_tier_list` | CLI | reads the table as the calling session, for the daily new-model schedule; a person reads it in Admin → Model tiers |
 | `open_item_hand_over` | CLI | hands an item to the account owner as the project's coordinator session: a terminal outside one is refused by the server |
 | `open_item_resolve` | CLI | closes an item as the project's coordinator session: a terminal outside one is refused by the server |
 | `permission_prompt` | CLI | runtime approval bridge, called by the engine mid-turn |

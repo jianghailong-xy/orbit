@@ -31,7 +31,7 @@ import { turnStateOfWord } from '../sessions/session-turn-state';
  *
  * The router's rules are unit-tested (model-routing.spec.ts). What is proven here is the history a
  * dispatch hands it, read off a real PostgreSQL: the task's work runs, newest first; the tier each
- * one's Route Decision named, found by `session_id`, else the model family the run used; how each
+ * one's Route Decision named, found by `session_id`, else the model tier table's row of the model the run used; how each
  * run ended, read as `autoRunHoldOff` reads it — a usage-limit error says nothing about the task —
  * with the acceptance round's `acceptance command exited N; expected M` told apart; and a verifier's
  * FAIL or the owner's SEND_BACK, counted against the run they followed.
@@ -489,7 +489,7 @@ test('the tier is one above the last run\'s or the suggestion, whichever is high
     }
   });
 
-test('a task with no suggestion still escalates; with no tier on record, the model family its run used decides',
+test('a task with no suggestion still escalates; with no tier on record, the model its run used decides',
   { skip, timeout: 120_000 }, async () => {
     assertCoordinatorPgUrlIsIsolated(URL!);
     const services = connect();
@@ -527,16 +527,17 @@ test('a task with no suggestion still escalates; with no tier on record, the mod
 
       const afterPin = await runNow(services, target, unpinned);
 
+      // Sonnet 5.5's row of the model tier table serves S and M: a run with no tier counts at its lowest, S.
       row = await decisionOf(db, afterPin);
       assert.deepEqual(routed(row), {
-        level: 'L', applied: true, model: OPUS, effort: 'high',
-        lastRun: { ordinal: 1, level: 'M', model: SONNET, outcome: 'FAILED' },
-        escalatedFrom: 'M',
+        level: 'M', applied: true, model: SONNET, effort: 'medium',
+        lastRun: { ordinal: 1, level: 'S', model: SONNET, outcome: 'FAILED' },
+        escalatedFrom: 'S',
       });
       assert.deepEqual(row.reasons, [
-        '[escalate] Tier L — raised after run 1 (M) failed', `[escalate] Run 1 used Sonnet 5.5 · ${AGENT_EFFORT}, which counts as tier M`, ...AT.L,
+        '[escalate] Tier M — raised after run 1 (S) failed', `[escalate] Run 1 used Sonnet 5.5 · ${AGENT_EFFORT}, which counts as tier S`, ...AT.M,
       ]);
-      assert.deepEqual(await sessionOf(db, afterPin), { provider: 'claude', model: OPUS, effort: 'high' });
+      assert.deepEqual(await sessionOf(db, afterPin), { provider: 'claude', model: SONNET, effort: 'medium' });
     } finally {
       await services.db.$disconnect();
     }
@@ -550,7 +551,7 @@ test('the last tier is the one its decision named, not the model the run happene
       const { db } = services;
       const target = await fixture(services, 'named');
       const taskId = await taskIn(db, target);
-      // Run 1 was decided at M and created on Sonnet, but its run reports Opus — tier L by its family
+      // Run 1 was decided at M and created on Sonnet, but its run reports Opus — tier L by its row
       // (as a shadow run from before 2026-11-20, which ran the runtime default, does).
       const run1 = await runNow(services, target, taskId);
       assert.deepEqual(await sessionOf(db, run1), { provider: 'claude', model: SONNET, effort: 'medium' });

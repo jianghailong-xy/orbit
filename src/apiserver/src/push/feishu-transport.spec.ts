@@ -75,6 +75,7 @@ test('an approval reaches Feishu with no device: one card for the stretch, its a
     // The open owner requests and waiting task moves the same row counts (none here).
     ownerRequest: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
+    scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
     // The decision cards (push/owner-cards.ts) the same count reads: no project, task or confirmation, so none.
     project: { findMany: async () => [] },
@@ -216,6 +217,7 @@ test('an owner item reaches Feishu: one card per item, announced again into the 
     // The open owner requests and waiting task moves the same row counts (none here).
     ownerRequest: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
+    scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: {
       findUnique: async () => ({
         kind: 'COORDINATOR_QUESTION', state: 'OPEN', assignee: 'OWNER', assigneeReason: 'DEFAULT',

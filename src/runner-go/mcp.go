@@ -390,11 +390,11 @@ const maxTaskAcceptanceCriteriaChars = 4000
 
 const maxTaskModelHintReasonChars = 500
 
-const taskModelHintDescription = "Suggested difficulty tier: S = mechanical edits, copy changes, version upgrades (Sonnet · low); " +
-	"M = a well-specified feature or fix (Sonnet · medium); " +
-	"L = unknown root cause, concurrency, cross-module work, migrations, or dispatch/core paths (Opus · high); " +
-	"XL = architecture design, long unattended work, or repeated failures at L (Opus · max). " +
-	"Codex uses the same default model with low/medium/high/xhigh for S/M/L/XL. " +
+const taskModelHintDescription = "Suggested difficulty tier: S = mechanical edits, copy changes, version upgrades; " +
+	"M = a well-specified feature or fix; " +
+	"L = unknown root cause, concurrency, cross-module work, migrations, or dispatch/core paths; " +
+	"XL = architecture design, long unattended work, or repeated failures at L. " +
+	"The models of each tier, and the effort each runs at, come from Admin → Model tiers. " +
 	"modelHint is a suggestion that failures can escalate; model is a hard pin that takes precedence. " +
 	"To pin the engine (the CLI) or the provider (the credential), use engine and provider. " +
 	"Omit to preserve the suggestion on update; null clears it."
@@ -572,6 +572,10 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 	}
 	// And the scheduled tasks' tools, which act as this session (schedule_tools.go).
 	if result, handled := s.callScheduleTool(name, args); handled {
+		return result
+	}
+	// model_tier_list and model_tier_add read and add to the model tier table as this session (model_tier_tools.go).
+	if result, handled := s.callModelTierTool(name, args); handled {
 		return result
 	}
 	// condition_get reads a task's or a schedule's condition (condition_tools.go).
