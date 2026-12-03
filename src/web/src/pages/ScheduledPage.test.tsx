@@ -490,9 +490,9 @@ describe('the keyboard', () => {
     await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
     await flush();
   };
-  // A run's row, a missed run's and a waiting task's never show as selected, so the cursor steps over them.
+  // A waiting task's row opens the task instead of selecting, so the cursor steps over it; a run's row is a stop.
   const all = () => [...host.querySelectorAll<HTMLElement>('.sched-row')]
-    .filter((r) => !/^(run|missed|CONDITION:task):/.test(r.dataset.row!));
+    .filter((r) => !/^CONDITION:task:/.test(r.dataset.row!));
   beforeEach(() => { Element.prototype.scrollIntoView = () => {}; });
   const selectedTitle = () => host.querySelector('.sched-row.is-selected .sched-row-title')?.textContent ?? null;
 
@@ -515,7 +515,7 @@ describe('the keyboard', () => {
     expect(selectedTitle()).toBe(titles[titles.length - 1]);
   });
 
-  it('a click on a past run selects that run’s row, not its schedule’s, opens the schedule, and Down steps on from the schedule', async () => {
+  it('a click on a past run selects that run’s row, not its schedule’s, opens the schedule, and Up/Down step from that row', async () => {
     serve();
     await open();
     const pastRun = () => rows(group('TODAY')).find((r) => r.classList.contains('is-past')
@@ -526,9 +526,12 @@ describe('the keyboard', () => {
     expect(row(group('TOMORROW'), 'Codex stable check').classList).not.toContain('is-selected');
     expect(inspector().querySelector('.sched-inspector-title')!.textContent).toBe('Codex stable check');
     const titles = all().map((r) => r.dataset.row);
-    const at = titles.findIndex((key) => key === row(group('TOMORROW'), 'Codex stable check').dataset.row);
+    const at = titles.findIndex((key) => key === pastRun().dataset.row);
+    expect(at).toBeGreaterThanOrEqual(0);
     await press('ArrowDown');
     expect(host.querySelector<HTMLElement>('.sched-row.is-selected')!.dataset.row).toBe(titles[at + 1]);
+    await press('ArrowUp');
+    expect(pastRun().classList).toContain('is-selected');
     await click(row(group('TOMORROW'), 'Codex stable check'));
     expect(row(group('TOMORROW'), 'Codex stable check').classList).toContain('is-selected');
     expect(pastRun().classList).not.toContain('is-selected');
