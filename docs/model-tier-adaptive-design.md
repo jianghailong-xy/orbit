@@ -972,6 +972,11 @@ writes no event for a change it did not make.
 | `trial_tier`, `trial_started_at` | The open episode, if any. |
 | `standing` | Per tier of the row, what the job last found (§6.7): the state (`below`, `share` or `worse`), since when, the cell's place in its tier's queue when it has one, and the counts behind it (passes and samples, raw and effective; runs still open). NULL until the first evaluation. Dispatch reads the queue and the order of §6.10 from it; the page reads the counts. |
 
+What Admin → Model tiers reads beyond these columns is in the shared wire types (`src/shared/src/dto.ts`), and the job
+writes it there: in a `standing` cell, `bar` (the other models' raw passes and samples) and `unreached` (§6.8); while a
+trial is open, a `standing` entry at the tier being tried, which counts the trial's runs; in an event's `evidence`, the
+keys of `ModelTierEventEvidence`. The page leaves out of a sentence any number it is not given.
+
 `added_by` keeps saying who added the row. Who adjusted it is the event `adjustment_event_id` points at, and the wire
 shape gives it as `adjustedBy: 'performance'` with that event.
 
@@ -1079,7 +1084,10 @@ put back, history and the switches.
 The owner's own Model tiers view (in Settings, on the web, macOS, iOS and Android) already says where each tier comes
 from. A tier that performance set is marked there too, as the ruling of 2026-11-19 asks ("M · learned from 12
 runs"). The wire shape gains an optional field beside `source` instead of a new `source` value, so a client released
-before the change keeps decoding the list.
+before the change keeps decoding the list. The field is `learned` on each model of `GET /providers/subagent-tiers`:
+`[{tier, removed?, runs}]`, the tiers performance added to the model as it is listed there, or, when it added none, the
+ones it removed (`removed: true`), with `runs` the change's `rowRuns`. It is absent on a model performance did not
+move and on a tier the owner set.
 
 ### 7.7 Audit
 

@@ -163,6 +163,26 @@ describe('Settings → Providers → Model routing', () => {
     expect(listed.filter((row) => row.includes('GPT-6.2'))).toEqual(['▸|GPT-6.2 Sol|2 accounts|Varies|No runs yet|Varies|M|L|33|91%']);
   });
 
+  it('marks a tier performance set on a line under the tier, and nothing from a payload without the field', () => {
+    // The field is optional: an older server sends none, and every model reads as before.
+    expect(render(PAGE)).not.toContain('learned from');
+    const marked: Record<string, ProviderModelTier['learned']> = {
+      'claude-sonnet-5-5': [{ tier: 'M', runs: 16 }],
+      'gpt-6.2-sol': [{ tier: 'L', removed: true, runs: 19 }, { tier: 'XL', removed: true, runs: 1 }],
+    };
+    const html = render(PAGE, BOARD_REPORT, undefined, {
+      providers: TIERS.providers.map((provider) => ({
+        ...provider, models: provider.models.map((m) => (marked[m.model] ? { ...m, learned: marked[m.model] } : m)),
+      })),
+    });
+    const listed = rows(html);
+    expect(listed).toContain('▸|Claude Sonnet 5.5|Claude Code|S · M|M · learned from 16 runs|No runs yet|Subscription|M|22|68%');
+    expect(listed).toContain(
+      '▸|GPT-6.2 Sol|Codex|S–XL by effort|L removed · learned from 19 runs|XL removed · learned from 1 run|No runs yet|Subscription|L|18|94%',
+    );
+    expect(html.match(/class="model-tiers-learned"/g)).toHaveLength(3);
+  });
+
   it("keeps Model tiers' Quality column beside the tier, its footnote under the table", () => {
     const html = render(PAGE);
     const heads = [...html.slice(html.indexOf('<thead>'), html.indexOf('</thead>')).matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);

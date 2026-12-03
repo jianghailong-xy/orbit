@@ -72,7 +72,7 @@ RELEASE_FILES=(docker-compose.yml gateway scripts/pg-archive-wal.sh scripts/pg-b
 
 # Every value that reaches the other host's shell is one of these shapes, so none of them needs quoting there.
 if ! [[ "$REGISTRY" =~ ^[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
-  echo "error: ORBIT_REGISTRY must be the registry's host[:port], such as 10.66.0.1:5000 (it is \"$REGISTRY\")" >&2
+  echo "error: ORBIT_REGISTRY must be the registry's host[:port], such as 10.66.0.3:30500 (it is \"$REGISTRY\")" >&2
   exit 2
 fi
 if [ "$MODE" != build ]; then
