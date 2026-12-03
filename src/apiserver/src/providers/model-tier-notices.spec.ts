@@ -66,6 +66,7 @@ function harness(options: { failFor?: string } = {}) {
         if (where.userId === options.failFor) throw new Error('database away');
         return devices.filter((row) => matches(row, where));
       },
+      findFirst: async ({ where }: { where: Record<string, unknown> }) => devices.find((row) => matches(row, where)) ?? null,
       deleteMany: async () => ({ count: 0 }),
     },
     refreshToken: { findMany: async () => [] },
