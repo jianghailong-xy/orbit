@@ -490,7 +490,9 @@ A run can be a tier trial only if all of these hold:
 The first six define the **eligible population**; every such run is recorded as belonging to the episode, drawn or
 not (§6.6). A drawn run that the daily cap turns away runs on the normal pick and belongs to neither arm, and neither
 does a run in exploration's band of the draw (§6.2), whether or not a cell took it: the control arm is exactly the
-runs no draw can take. Tests 1 to 5 are also what makes a run eligible for exploration (§6.8).
+runs no draw can take. A run whose normal pick is the very row on trial (a key's list that ships it at the asked tier)
+is in neither arm either: the row would be compared with itself. Tests 1 to 5 are also what makes a run eligible for
+exploration (§6.8).
 
 ### 6.2 The draw
 
@@ -567,7 +569,7 @@ task's change to remote SubAgents affects this design only through the ratings a
 |---|---|---|
 | Share | 10 % of the eligible first runs at a tier | the owner's number |
 | Per row, per rolling 24 hours | 3 trial runs | A batch of forty tasks would otherwise start four trials at once, before one outcome is known; a model that fails would fail them together. Three a day still reaches 30 samples in 10 days. The count is read with the other dispatch inputs, and a batch counts its own picks. It is read, not locked: two dispatches at the same instant can pass it by one, which the cap of 50 absorbs. |
-| Per episode | 50 trial runs, 60 days | §4.3 |
+| Per episode | 50 trial runs, 60 days | §4.3. Dispatch counts the trial runs recorded since the episode began, a run that ended as not counted among them, and after the 50th the row is no longer tried: neither arm is recorded. The 60 days are the job's, which ends the episode. |
 | Episodes at once | one per tier, so at most three (M, L, XL) and 9 trial runs a day on the whole server | §6.3 |
 | Failed trial runs per episode | 11.5 expected at worst, whatever the model's true rate; 7.3 for a row equal to its peers | Table B. A row that fails often is stopped early; one that fails rarely fails few. |
 | What a failed trial costs | one extra run at the asked tier, and its delay | §6.4 |

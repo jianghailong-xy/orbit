@@ -90,7 +90,7 @@ export interface TaskRunRoute extends Omit<TaskRunRouteV2, 'provider'> {
    *  pick or no tier; absent on a route bound before it was kept. */
   pickLevel?: ModelRoutingLevel | null;
   /** How the draw recorded the run and the model tier table row it tried or explored
-   *  (docs/model-tier-adaptive-design.md §6.6, §6.12): absent on a run no draw took, and on a route bound before. */
+   *  (docs/model-tier-adaptive-design.md §6.6, §6.12): absent on a run no draw recorded, and on a route bound before. */
   trialArm?: ModelRoutingTrialArm;
   trialRowId?: string;
 }
