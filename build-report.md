@@ -1,7 +1,7 @@
 # GitHub Pages build
 
 - source: site/
-- source_sha: 397c820148459a2903f4652dd3f4c05d3ca4d685
+- source_sha: 176eacc5104fa33ce410d3ed1b46cd3e1606ef93
 - languages: English at / and Simplified Chinese at /zh/
 - entry_points: index.html, 404.html, zh/index.html, zh/404.html
 - output: dist/pages
