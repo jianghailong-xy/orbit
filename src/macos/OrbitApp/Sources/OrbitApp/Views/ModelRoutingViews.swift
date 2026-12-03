@@ -963,10 +963,11 @@ private struct RoutingMacColumn {
 private enum RoutingMacColumns {
     // Narrow enough that the table fits the 1100 window's column unscrolled, as the web's auto layout does, with room
     // left for a model's name and its provider whole ("Claude Sonnet 5.5  Claude Code").
-    static let tier: CGFloat = 110
-    static let quality: CGFloat = 96
-    static let price: CGFloat = 86
-    static let ranAt: CGFloat = 66
+    static let tier: CGFloat = 104
+    static let quality: CGFloat = 84
+    /// ModelPriceCell's own width: it sets its words at its right edge, so a narrower column pushes them into Ran at.
+    static let price: CGFloat = 96
+    static let ranAt: CGFloat = 58
     static let num: CGFloat = 40
     /// The room between two columns.
     static let gap: CGFloat = 10
