@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -196,8 +195,8 @@ type wikiFolderFile struct {
 	size   int64
 	hash   string
 	binary bool
-	// oid is the file's git blob id, for a file within wikiRepoOpWholeFileBytes that did not change size while it was
-	// read: what the folder's store keeps it under (wiki_repo_folder_store.go). Empty otherwise.
+	// oid is the git blob id of the bytes the scan read, for a file within wikiRepoOpWholeFileBytes: what the folder's
+	// store keeps it under (wiki_repo_folder_store.go). Empty for a larger one.
 	oid string
 }
 
@@ -211,8 +210,10 @@ type wikiFolderScan struct {
 }
 
 // scanWikiFolder reads the folder at root: which files there are, and of each its size and hash. wantText names the
-// files whose text is kept as well, when it is text and within wikiRepoOpWholeFileBytes.
-func scanWikiFolder(root string, wantText func(string) bool) (*wikiFolderScan, error) {
+// files whose text is kept as well, when it is text and within wikiRepoOpWholeFileBytes. keep, when it is given, is
+// handed each file within that limit with the very bytes its hash was taken of, as it is read: what the folder's store
+// keeps, so that a tree it stores is the tree its hash names however busy the folder is.
+func scanWikiFolder(root string, wantText func(string) bool, keep func(file wikiFolderFile, content []byte)) (*wikiFolderScan, error) {
 	rulesOf := map[string][]wikiIgnoreRule{}
 	var paths []string
 	walkErr := filepath.WalkDir(root, func(full string, entry fs.DirEntry, err error) error {
@@ -270,10 +271,13 @@ func scanWikiFolder(root string, wantText func(string) bool) (*wikiFolderScan, e
 	scan := &wikiFolderScan{root: root, byPath: map[string]int{}, texts: map[string]string{}}
 	var tree bytes.Buffer
 	for _, rel := range paths {
-		file, text, err := readWikiFolderFile(root, rel, wantText != nil && wantText(rel))
+		file, text, content, err := readWikiFolderFile(root, rel, wantText != nil && wantText(rel))
 		if err != nil {
 			// A file that went between the listing and the read is not in this tree.
 			continue
+		}
+		if keep != nil && content != nil {
+			keep(file, content)
 		}
 		scan.byPath[rel] = len(scan.files)
 		scan.files = append(scan.files, file)
@@ -281,6 +285,9 @@ func scanWikiFolder(root string, wantText func(string) bool) (*wikiFolderScan, e
 			scan.texts[rel] = *text
 		}
 		fmt.Fprintf(&tree, "%s\x00%d\x00%s\n", file.path, file.size, file.hash)
+		if wikiFolderScanned != nil {
+			wikiFolderScanned(rel)
+		}
 	}
 	sum := sha1.Sum(tree.Bytes())
 	scan.tree = hex.EncodeToString(sum[:])
@@ -288,6 +295,10 @@ func scanWikiFolder(root string, wantText func(string) bool) (*wikiFolderScan, e
 }
 
 var errWikiFolderTooManyFiles = errors.New("too many files")
+
+// wikiFolderScanned is called after the scan has read each file; nil but in tests, which change the folder under a
+// scan with it as a busy folder does.
+var wikiFolderScanned func(rel string)
 
 func readWikiIgnoreFile(dir string) string {
 	full := filepath.Join(dir, ".gitignore")
@@ -301,58 +312,43 @@ func readWikiIgnoreFile(dir string) string {
 	return string(content)
 }
 
-// readWikiFolderFile hashes one file, and keeps its text when it is wanted, text, and within the whole-file limit.
-func readWikiFolderFile(root, rel string, wantText bool) (wikiFolderFile, *string, error) {
+// readWikiFolderFile hashes one file in one read. A file within wikiRepoOpWholeFileBytes comes back whole, as the bytes
+// its hash and its git blob id were taken of; its text as well when it is wanted and not binary.
+func readWikiFolderFile(root, rel string, wantText bool) (wikiFolderFile, *string, []byte, error) {
 	handle, err := os.Open(filepath.Join(root, filepath.FromSlash(rel)))
 	if err != nil {
-		return wikiFolderFile{}, nil, err
+		return wikiFolderFile{}, nil, nil, err
 	}
 	defer handle.Close()
-	info, err := handle.Stat()
-	if err != nil {
-		return wikiFolderFile{}, nil, err
-	}
 	sha := sha256.New()
-	var hasher io.Writer = sha
-	// A git blob id hashes the size first, so it is taken by the size the file had when it was opened: a file that
-	// read to another size has none.
-	var blobID hash.Hash
-	if info.Size() <= wikiRepoOpWholeFileBytes {
-		blobID = sha1.New()
-		fmt.Fprintf(blobID, "blob %d\x00", info.Size())
-		hasher = io.MultiWriter(sha, blobID)
-	}
-	head := make([]byte, wikiRepoFolderBinaryProbe)
-	n, err := io.ReadFull(handle, head)
-	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return wikiFolderFile{}, nil, err
-	}
-	head = head[:n]
-	hasher.Write(head)
-	file := wikiFolderFile{path: rel, binary: bytes.IndexByte(head, 0) >= 0}
-	var body bytes.Buffer
-	keep := wantText && !file.binary
-	if keep {
-		body.Write(head)
-	}
-	rest := hasher
-	if keep {
-		rest = io.MultiWriter(hasher, &limitedWikiBuffer{buf: &body, max: wikiRepoOpWholeFileBytes + 1})
-	}
-	copied, err := io.Copy(rest, handle)
+	// At most one byte over the limit is held: enough to tell a file within it from one that is not.
+	body := &limitedWikiBuffer{buf: &bytes.Buffer{}, max: wikiRepoOpWholeFileBytes + 1}
+	size, err := io.Copy(io.MultiWriter(sha, body), handle)
 	if err != nil {
-		return wikiFolderFile{}, nil, err
+		return wikiFolderFile{}, nil, nil, err
 	}
-	file.size = int64(n) + copied
-	file.hash = hex.EncodeToString(sha.Sum(nil))
-	if blobID != nil && file.size == info.Size() {
-		file.oid = hex.EncodeToString(blobID.Sum(nil))
+	head := body.buf.Bytes()
+	if len(head) > wikiRepoFolderBinaryProbe {
+		head = head[:wikiRepoFolderBinaryProbe]
 	}
-	if keep && file.size <= wikiRepoOpWholeFileBytes {
-		text := body.String()
-		return file, &text, nil
+	file := wikiFolderFile{path: rel, size: size, hash: hex.EncodeToString(sha.Sum(nil)), binary: bytes.IndexByte(head, 0) >= 0}
+	if size > wikiRepoOpWholeFileBytes {
+		return file, nil, nil, nil
 	}
-	return file, nil, nil
+	content := body.buf.Bytes()
+	if content == nil {
+		// An empty file is a blob as well: kept, not skipped.
+		content = []byte{}
+	}
+	blobID := sha1.New()
+	fmt.Fprintf(blobID, "blob %d\x00", len(content))
+	blobID.Write(content)
+	file.oid = hex.EncodeToString(blobID.Sum(nil))
+	if wantText && !file.binary {
+		text := string(content)
+		return file, &text, content, nil
+	}
+	return file, nil, content, nil
 }
 
 // limitedWikiBuffer keeps at most max bytes and swallows the rest, so a large file is hashed without being held.
@@ -433,7 +429,7 @@ func runWikiRepoOpFolder(cmd WikiRepoOpCommand, root string, input wikiRepoOpInp
 		if stored {
 			return wikiRepoOpReadAt(sha, input, blob)
 		}
-		scan, err := scanWikiFolder(root, nil)
+		scan, err := scanWikiFolder(root, nil, nil)
 		if err != nil {
 			return wikiRepoOpFailedWith(err)
 		}
@@ -455,14 +451,23 @@ func wikiRepoOpFolderSnapshot(root string, input wikiRepoOpInput) wikiRepoOpOutc
 	wanted := func(rel string) bool {
 		return wikiPlanIsDoc(rel) || wikiPlanIsSource(rel) || strings.HasPrefix(rel, "contracts/")
 	}
-	scan, err := scanWikiFolder(root, wanted)
+	// Kept as it is scanned, so a read at this tree hash is answered after the folder moves on; a store that fails leaves
+	// the read to the folder as it stands, which is what it was before the store.
+	store, storeErr := beginWikiFolderStore(root)
+	var keep func(wikiFolderFile, []byte)
+	if store != nil {
+		keep = store.keep
+	}
+	scan, err := scanWikiFolder(root, wanted, keep)
 	if err != nil {
+		store.abort()
 		return wikiRepoOpFailedWith(err)
 	}
-	// Kept, so a read at this tree hash is answered after the folder moves on; a store that fails leaves the read to the
-	// folder as it stands, which is what it was before the store.
-	if err := storeWikiFolderTree(scan); err != nil {
-		logln("wiki folder store", root, "did not keep the snapshot", shortWikiHash(scan.tree)+":", err)
+	if storeErr == nil {
+		storeErr = store.finish(scan)
+	}
+	if storeErr != nil {
+		logln("wiki folder store", root, "did not keep the snapshot", shortWikiHash(scan.tree)+":", storeErr)
 	}
 	if skip := strings.ToLower(strings.TrimSpace(input.SkipSha)); skip != "" && skip == scan.tree {
 		return wikiRepoOpSucceeded(map[string]interface{}{"sha": scan.tree, "skipped": true})
@@ -504,7 +509,7 @@ func wikiRepoOpFolderSnapshot(root string, input wikiRepoOpInput) wikiRepoOpOutc
 // file or a directory, a symbol is found as `git grep -w -F -I` finds it and its region hashed the same way. The answer
 // names the tree it checked. A commit anchor is not checked on a folder, and the server sends none.
 func wikiRepoOpFolderAnchors(root string, input wikiRepoOpInput) wikiRepoOpOutcome {
-	scan, err := scanWikiFolder(root, nil)
+	scan, err := scanWikiFolder(root, nil, nil)
 	if err != nil {
 		return wikiRepoOpFailedWith(err)
 	}

@@ -3105,6 +3105,22 @@ final class AppModel {
         return failure
     }
 
+    /// Run now (docs/mocks/queued-run-now): start the turn a full runner, run or batch holds, over the
+    /// limit. Nil when it started, else the server's reason, for the alert.
+    func runNow(_ id: String) async -> String? {
+        guard let api else { return "Not signed in." }
+        var failure: String?
+        do {
+            try await api.runNow(id)
+        } catch APIError.http(_, let body) {
+            failure = ComposerLogic.serverMessage(body) ?? QueuedCapacity.RUN_NOW_FAILED
+        } catch {
+            failure = QueuedCapacity.RUN_NOW_FAILED
+        }
+        await reloadSessionLists()
+        return failure
+    }
+
     /// Clear a session out of the pane that has it open (the agent console selection), so a
     /// completed/trashed session can't linger in the detail view. Used by ⌘D and row actions.
     private func dropIfOpen(_ id: String) {
