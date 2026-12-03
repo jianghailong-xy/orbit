@@ -265,7 +265,7 @@ private struct DriveListColumn: View {
                     .onSubmit { commitRename(entry) }
                     .onExitCommand { renaming = nil }
             } else {
-                Text(entry.name).font(.orbitListTitle).lineLimit(1).truncationMode(.middle)
+                Text(entry.name).font(.orbitListTitle).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                 // What a Drive chat made, moved in or renamed, until the row is opened (board drive-chat 02 ②).
                 if let mark = app.driveChat?.mark(entry.id) { DriveMarkPill(mark: mark) }
                 if model.link(of: entry) != nil {
@@ -295,32 +295,50 @@ private struct DriveListColumn: View {
     @ViewBuilder
     private func activityMark(_ activity: DriveLogic.FolderActivity, path: String) -> some View {
         switch activity {
+        // A narrow column keeps the folder's name whole: the line goes, its pie or ▲ stays (and carries it as help).
         case .running(let line, let fraction):
-            HStack(spacing: 6) {
-                Text(line).font(.orbitMeta).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(1)
-                if let fraction {
-                    ZStack {
-                        Circle().fill(Color.secondary.opacity(0.2))
-                        DrivePie(fraction: max(0.03, fraction)).fill(OrbitTokens.Palette.brand)
-                    }
-                    .frame(width: 14, height: 14)
-                } else {
-                    ProgressView().controlSize(.mini)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Text(line).font(.orbitMeta).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(1).fixedSize()
+                    runningMark(fraction)
                 }
+                runningMark(fraction)
             }
-            .accessibilityElement(children: .combine)
+            .help(line)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(line)
         case .failed(let line):
-            HStack(spacing: 6) {
-                Text(line).font(.orbitMeta).foregroundStyle(.red).lineLimit(1)
-                Button { syncDetails = model.syncNeedingHandling(atPath: path) } label: {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Text(line).font(.orbitMeta).foregroundStyle(.red).lineLimit(1).fixedSize()
+                    failedMark(line, path: path)
                 }
-                .buttonStyle(.plain)
-                .help(DriveLogic.activityDetails)
-                .accessibilityLabel(DriveLogic.activityDetails)
-                .accessibilityIdentifier("drive-activity-\(path)")
+                failedMark(line, path: path)
             }
         }
+    }
+
+    @ViewBuilder
+    private func runningMark(_ fraction: Double?) -> some View {
+        if let fraction {
+            ZStack {
+                Circle().fill(Color.secondary.opacity(0.2))
+                DrivePie(fraction: max(0.03, fraction)).fill(OrbitTokens.Palette.brand)
+            }
+            .frame(width: 14, height: 14)
+        } else {
+            ProgressView().controlSize(.mini)
+        }
+    }
+
+    private func failedMark(_ line: String, path: String) -> some View {
+        Button { syncDetails = model.syncNeedingHandling(atPath: path) } label: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+        .buttonStyle(.plain)
+        .help("\(line) · \(DriveLogic.activityDetails)")
+        .accessibilityLabel(DriveLogic.activityDetails)
+        .accessibilityIdentifier("drive-activity-\(path)")
     }
 
     /// Finder's status bar under the list: what the folder holds and what the account uses (⑦), the iPhone's words.
@@ -370,7 +388,8 @@ private struct DriveListColumn: View {
                 .font(.orbitPageTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .accessibilityAddTraits(.isHeader)
-            storagePill
+                .fixedSize()
+            storagePill.fixedSize()
             Spacer(minLength: 12)
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
@@ -379,7 +398,8 @@ private struct DriveListColumn: View {
                     .font(.orbitListTitle)
             }
             .padding(.horizontal, 10)
-            .frame(width: 280, height: 32)
+            .frame(minWidth: 120, maxWidth: 280)
+            .frame(height: 32)
             .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                 .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
             if model.trayShown {
