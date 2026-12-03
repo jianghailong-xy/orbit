@@ -214,6 +214,12 @@ export interface PendingEvidence {
    * up — what the orphan sweep's reminders count from. Null for every other revision.
    */
   held: { sessionId: string; revision: string; takenAt: Date } | null;
+  /**
+   * For a decidable revision that waits for the project's coordinator (`coordinatorHolds`, WAITING):
+   * the conversation it waits for. When that conversation is over, this is what the orphan sweep
+   * pauses the project over. Null for every other revision.
+   */
+  waitsFor: string | null;
 }
 
 export interface PendingReadWithEvidence {
@@ -636,7 +642,8 @@ export async function readPendingWithEvidence(
     const held = undecidableReason === null && place?.place === 'HELD' && place.takenAt !== null
       ? { sessionId: place.sessionId, revision: task.completionEvidence[0]!.revision.toString(), takenAt: place.takenAt }
       : null;
-    return [{ item, undecidableReason, held }];
+    const waitsFor = undecidableReason === null && place?.place === 'WAITING' ? place.coordinatorSessionId : null;
+    return [{ item, undecidableReason, held, waitsFor }];
   });
   return { read, evidence };
 }
