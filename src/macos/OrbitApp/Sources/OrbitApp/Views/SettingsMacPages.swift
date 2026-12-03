@@ -17,6 +17,8 @@ struct SettingsMacPageBody<Content: View>: View {
     var head: AnyView? = nil
     @ViewBuilder let content: Content
 
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -27,7 +29,7 @@ struct SettingsMacPageBody<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
                 .padding(.top, 16)
-                .padding(.bottom, 48)
+                .padding(.bottom, webLineHeights ? 64 : 48)
             }
         }
     }
@@ -42,12 +44,15 @@ struct SettingsMacSection<Content: View>: View {
     var action: AnyView? = nil
     @ViewBuilder let content: Content
 
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
                     .font(.orbitCardTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(minHeight: webLineHeights ? 24 : nil)
                 if let count {
                     Text(count).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
                 }
