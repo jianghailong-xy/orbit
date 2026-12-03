@@ -9,8 +9,8 @@ import type { ProjectPauseReason, ProjectPauseState } from '@orbit/shared';
  * main by itself, and an agent's `task_start` is refused (`tasks/project-pause-dispatch.ts`). The
  * owner's own Run still starts a task, and a run that is already going is not stopped.
  *
- * TWO WAYS IN, AND WHICH WAY OUT EACH ONE HAS
- * ===========================================
+ * THREE WAYS IN, AND WHICH WAY OUT EACH ONE HAS
+ * =============================================
  * - The owner presses Pause project (`POST /projects/:id/pause`): reason `OWNER`. Only Resume
  *   project (`POST /projects/:id/resume`) lifts it.
  * - A client that only knows the one Automatic switch turns it off (`PATCH /projects/:id
@@ -18,6 +18,11 @@ import type { ProjectPauseReason, ProjectPauseState } from '@orbit/shared';
  *   the project's on switch, and "Nothing here starts or asks on its own" is what they promise when it
  *   is off — so its off still stops the project, and its on lifts that pause and no other. A newer
  *   client writes Automatic as `{automatic}`, which says who decides and leaves the pause alone.
+ * - The orphan sweep finds evidence waiting for a coordinator conversation that is over
+ *   (`project-orphan-sweep.service.ts`, WHEN THE COORDINATOR HAS ENDED): reason `COORDINATOR_ENDED`.
+ *   The platform's own pause, and the one that lifts by itself: the sweep clears it once the project's
+ *   coordinator is no longer over. Resume project lifts it too, and Pause project pressed on top of
+ *   it makes it the owner's (`ownerPauseWrite`), which the sweep never lifts.
  *
  * Only a started project is paused (0334's CHECK): an unstarted one runs nothing by itself already,
  * and a pause written on it would still be standing — unseen — after the owner pressed Start.
@@ -61,8 +66,9 @@ export function legacySwitchPauseWrite(
 /**
  * What the owner's Pause project writes, null when nothing changes, or NOT_STARTED.
  *
- * A project the older switch paused becomes the owner's pause — same instant, since that is when it
- * stopped — so the older switch can no longer lift it.
+ * A project the older switch paused, or the sweep paused over an ended coordinator, becomes the
+ * owner's pause — same instant, since that is when it stopped — so neither the older switch nor the
+ * coordinator coming back can lift it.
  */
 export function ownerPauseWrite(row: ProjectPauseRow, at: Date): ProjectPauseWrite | 'NOT_STARTED' | null {
   if (row.startedAt == null) return 'NOT_STARTED';
@@ -70,9 +76,17 @@ export function ownerPauseWrite(row: ProjectPauseRow, at: Date): ProjectPauseWri
   return { pausedAt: row.pausedAt ?? at, pausedReason: 'OWNER' };
 }
 
-/** What the owner's Resume project writes, or null when the project is not paused. Lifts either pause. */
+/** What the owner's Resume project writes, or null when the project is not paused. Lifts any pause. */
 export function resumeWrite(row: ProjectPauseRow): ProjectPauseWrite | null {
   return row.pausedAt == null ? null : { pausedAt: null, pausedReason: null };
+}
+
+/**
+ * The reason a paused row carries, as its readers name it. A value this build does not know — one a
+ * newer build wrote — reads as the owner's: the pause only Resume project lifts.
+ */
+export function projectPauseReasonOf(stored: string | null): ProjectPauseReason {
+  return stored === 'LEGACY_AUTOMATIC_OFF' || stored === 'COORDINATOR_ENDED' ? stored : 'OWNER';
 }
 
 /** The answer both doors give: whether the project moves now, and why not. */
@@ -81,9 +95,7 @@ export function projectPauseState(projectId: string, row: ProjectPauseRow): Proj
     projectId,
     startedAt: row.startedAt?.toISOString() ?? null,
     pausedAt: row.pausedAt?.toISOString() ?? null,
-    pausedReason: row.pausedAt == null
-      ? null
-      : row.pausedReason === 'LEGACY_AUTOMATIC_OFF' ? 'LEGACY_AUTOMATIC_OFF' : 'OWNER',
+    pausedReason: row.pausedAt == null ? null : projectPauseReasonOf(row.pausedReason),
   };
 }
 

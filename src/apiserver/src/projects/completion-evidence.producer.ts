@@ -17,12 +17,14 @@ import {
 } from './coordinator-delivery.service';
 import {
   COORDINATOR_PAUSE_SELECT,
+  DELIVERY_COORDINATOR_ENDED,
   DELIVERY_COORDINATOR_PAUSED,
   conversationIsPaused,
 } from './coordinator-evidence-queue';
 import { type WakeFact, wakeIdempotencyKey } from './coordinator-wake';
 import type { WakeAuthorization, WakeAuthorizer } from './coordinator-wake.service';
 import { PROJECT_FUSE_PAUSED, openFuseEpisodeId, refusingWhileFusePaused } from './project-fuse';
+import { conversationIsOver } from './project-open-item';
 
 /** The project disappeared between the committed read and the wake's authorization. */
 export const COMPLETION_EVIDENCE_WAKE_PROJECT_GONE = 'PROJECT_GONE';
@@ -58,17 +60,17 @@ export const COMPLETION_EVIDENCE_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABL
  * quotes a live stated standard (`criterionStandingRefusal`); and the conversation took no part in
  * the work (`decidingSessionDisqualification`). Anything else is recorded exactly as it was before this
  * producer existed (`CompletionInputRouter.routeCompletionEvidence`) and is the owner's question
- * from the start. A project with no conversation, or one that has ended, is NOT filtered here:
- * `CoordinatorDeliveryService.queue` refuses those, and the refusal is the record of why the owner
- * was asked.
+ * from the start. A project with no conversation, or one nobody started whose conversation has ended,
+ * is NOT filtered here: `CoordinatorDeliveryService.queue` refuses those, and the refusal is the
+ * record of why the owner was asked.
  *
  * WHY THE AUTHORIZER IS THIS UNIT'S
  * =================================
  * The switch is read again at authorization — the router's read is not a permission — then the
  * fuse (`refusingWhileFusePaused`: a coordinator paused for over-spending is not handed more to
  * decide, and the owner's card covers the pause), then whether the coordinator conversation is
- * paused, and `convergence.authorizeWake` LAST, because it records a judgment and no refusal may
- * follow it.
+ * paused or, in a started project, over, and `convergence.authorizeWake` LAST, because it records a
+ * judgment and no refusal may follow it.
  *
  * WHEN THE COORDINATOR IS PAUSED, THE REVISION WAITS FOR IT (2026-10-09)
  * =====================================================================
@@ -79,6 +81,16 @@ export const COMPLETION_EVIDENCE_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABL
  * for the coordinator rather than in front of the owner (`coordinator-evidence-queue.ts`), and
  * `CoordinatorEvidenceQueueService` hands it over through `deliverWaiting` below once the
  * coordinator is back.
+ *
+ * WHEN IT HAS ENDED, IN A STARTED PROJECT, THE REVISION WAITS FOR IT TOO (2026-12-03)
+ * ==================================================================================
+ * A coordinator conversation that is over (`conversationIsOver`: ended by a person, completed, filed)
+ * is refused with DELIVERY_COORDINATOR_ENDED when the project has been started, for the same reason
+ * and at the same point: the orphan sweep pauses the project and tells its owner
+ * (`project-orphan-sweep.service.ts`), the revision waits (`coordinator-evidence-queue.ts`, WHEN THE
+ * COORDINATOR HAS ENDED), and `deliverWaiting` hands it over once the project's coordinator is no
+ * longer over. A project nobody started is not paused, so there the conversation is still asked,
+ * refuses as ended, and the revision is the owner's card as it always was.
  */
 @Injectable()
 export class CompletionEvidenceProducer {
@@ -248,22 +260,30 @@ export class CompletionEvidenceProducer {
   };
 
   /**
-   * A coordinator that is paused is refused before the judgment is recorded, for the reason the fuse
-   * is: this fact is delivered once the coordinator is back, and that delivery records its judgment
-   * then.
+   * A coordinator that is paused, or over in a started project, is refused before the judgment is
+   * recorded, for the reason the fuse is: this fact is delivered once the coordinator is back, and
+   * that delivery records its judgment then.
    */
-  private readonly authorizeUnlessPaused: WakeAuthorizer = async (fact, claim) => (
-    await this.coordinatorPaused(fact.projectId)
-      ? { allowed: false, refusalCode: DELIVERY_COORDINATOR_PAUSED }
-      : this.convergence.authorizeWake(fact, claim)
-  );
+  private readonly authorizeUnlessPaused: WakeAuthorizer = async (fact, claim) => {
+    const refusalCode = await this.waitsForCoordinator(fact.projectId);
+    return refusalCode ? { allowed: false, refusalCode } : this.convergence.authorizeWake(fact, claim);
+  };
 
-  /** Whether the project's coordinator conversation is paused (`conversationIsPaused`). */
-  private async coordinatorPaused(projectId: string): Promise<boolean> {
+  /**
+   * The refusal that leaves the revision waiting for the project's coordinator, or null when the
+   * conversation is asked now: it is paused (`conversationIsPaused`), or the project has been started
+   * and it is over (`conversationIsOver`).
+   */
+  private async waitsForCoordinator(
+    projectId: string,
+  ): Promise<typeof DELIVERY_COORDINATOR_PAUSED | typeof DELIVERY_COORDINATOR_ENDED | null> {
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
-      select: { coordinatorSession: { select: COORDINATOR_PAUSE_SELECT } },
+      select: { startedAt: true, coordinatorSession: { select: COORDINATOR_PAUSE_SELECT } },
     });
-    return !!project?.coordinatorSession && conversationIsPaused(project.coordinatorSession);
+    const coordinator = project?.coordinatorSession;
+    if (!project || !coordinator) return null;
+    if (conversationIsPaused(coordinator)) return DELIVERY_COORDINATOR_PAUSED;
+    return project.startedAt !== null && conversationIsOver(coordinator) ? DELIVERY_COORDINATOR_ENDED : null;
   }
 }
