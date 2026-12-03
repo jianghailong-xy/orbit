@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PAGES, SETTINGS_PAGES, SIZES } from './pages.mjs';
+import { FOLLOWING_CARD_PAGES, PAGES, SETTINGS_PAGES, SIZES } from './pages.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(join(HERE, '../../../../src/web/package.json'));
@@ -71,8 +71,8 @@ for (const size of SIZES.filter((s) => !process.env.SIZES || process.env.SIZES.s
     localStorage.setItem('orbit_refresh', refresh);
   }, [login.accessToken, login.refreshToken]);
   const page = await context.newPage();
-  // Settings' own pages only when named; a Mac-only page has no web address.
-  for (const p of [...PAGES, ...SETTINGS_PAGES.filter((s) => s.web && only.includes(s.key))]) {
+  // Settings' own pages and the Following card pages only when named; a Mac-only page has no web address.
+  for (const p of [...PAGES, ...[...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES].filter((s) => s.web && only.includes(s.key))]) {
     if (only.length && !only.includes(p.key)) continue;
     const url = `${WEB}${p.web(seed)}`;
     await page.goto(url, { waitUntil: 'networkidle' }).catch(() => undefined);

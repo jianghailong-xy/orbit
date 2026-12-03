@@ -154,7 +154,7 @@ enum Board {
                 }
             }
         }
-        await keyWalk(model, out: out)
+        if arg("-board.keys") != "off" { await keyWalk(model, out: out) }
         log("done")
         exit(0)
     }
@@ -314,6 +314,11 @@ enum Board {
         case "drive": model.selectedSection = .drive
         case "scheduled": model.selectedSection = .scheduled
         case "following": model.selectedSection = .following
+        // The Following cards (../pages.mjs FOLLOWING_CARD_PAGES): the page, then its tab, pressed as a person presses it.
+        case "following-active", "following-attention", "following-history":
+            model.selectedSection = .following
+            try? await Task.sleep(for: .seconds(2))
+            await pressFollowingTab(String(page.dropFirst("following-".count)))
         case "settings": model.selectedSection = .settings
         case "machines":
             model.selectedSection = .runners
@@ -321,6 +326,58 @@ enum Board {
         default: log("unknown page \(page)"); return false
         }
         return true
+    }
+
+    /// Presses a tab of the Following page: Active, Needs attention or Triggered history. The strip is found on the
+    /// window's own picture (its muted track, under the page's head, which is one line or two by the window's width);
+    /// each tab is pressed inside the span it keeps whatever its count reads.
+    @MainActor
+    static func pressFollowingTab(_ tab: String) async {
+        guard let window = mainWindow else { log("following: no window"); return }
+        let x: CGFloat = tab == "attention" ? 450 : tab == "history" ? 600 : 340
+        guard let top = followingTabsTop(window) else { log("following: no tab strip on the page"); return }
+        trackedClick(window, x: x, yFromTop: top + 17)
+        try? await Task.sleep(for: .seconds(1))
+        // The picked tab is the white one. A press the button did not take is sent again as a plain click.
+        if !followingTabIsOn(window, x: x, top: top) {
+            click(window, x: x, yFromTop: top + 17)
+            try? await Task.sleep(for: .seconds(1))
+        }
+        log("following: pressed \(tab) at \(x), \(top + 17); picked: \(followingTabIsOn(window, x: x, top: top))")
+    }
+
+    /// The top of the Following page's tab strip, in points from the window's top: the first row, under the title,
+    /// where a tab's span is the track's muted grey.
+    @MainActor
+    static func followingTabsTop(_ window: NSWindow) -> CGFloat? {
+        guard let (rep, scale) = windowPixels(window) else { return nil }
+        var y: CGFloat = 90
+        while y < 260 {
+            for x in [CGFloat(340), 450, 600] where isTrack(rep, x: x, y: y, scale: scale) { return y }
+            y += 1
+        }
+        return nil
+    }
+
+    @MainActor
+    static func followingTabIsOn(_ window: NSWindow, x: CGFloat, top: CGFloat) -> Bool {
+        guard let (rep, scale) = windowPixels(window),
+              let c = rep.colorAt(x: Int(x * scale), y: Int((top + 5) * scale))?.usingColorSpace(.sRGB) else { return false }
+        return c.redComponent > 0.985 && c.greenComponent > 0.985 && c.blueComponent > 0.985
+    }
+
+    @MainActor
+    static func windowPixels(_ window: NSWindow) -> (NSBitmapImageRep, CGFloat)? {
+        guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
+                                                  [.boundsIgnoreFraming, .bestResolution]) else { return nil }
+        return (NSBitmapImageRep(cgImage: image), CGFloat(image.width) / max(window.frame.width, 1))
+    }
+
+    /// `--fill-inset` under the tabs: a light grey a touch blue (241, 241, 244), neither the page's white nor ink.
+    static func isTrack(_ rep: NSBitmapImageRep, x: CGFloat, y: CGFloat, scale: CGFloat) -> Bool {
+        guard let c = rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) else { return false }
+        return (0.92...0.965).contains(c.redComponent) && (0.92...0.965).contains(c.greenComponent)
+            && (0.93...0.975).contains(c.blueComponent)
     }
 
     /// Opens the Settings page whose sidebar row is titled `title`, as a person would: types the title into "Search

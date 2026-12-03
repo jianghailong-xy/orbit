@@ -20,7 +20,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const { PAGES, SETTINGS_PAGES, SHARED_SWIFT } = await import(pathToFileURL(join(HERE, '../harness/pages.mjs')).href);
+const { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, SHARED_SWIFT } = await import(pathToFileURL(join(HERE, '../harness/pages.mjs')).href);
 const SWIFT_ROOT = 'src/macos/OrbitApp/Sources/OrbitApp';
 const MAX_PICTURES = 24;
 // The task's description names at most this many regions per page, size and side, and elements per region, and past
@@ -49,7 +49,7 @@ const PROJECT = env('ORBIT_PROJECT_ID');
 const ASSIGNEE = env('ORBIT_ASSIGNEE_ID');
 
 const report = JSON.parse(readFileSync(join(REPORT, 'report.json'), 'utf8'));
-const byKey = Object.fromEntries([...PAGES, ...SETTINGS_PAGES].map((p) => [p.key, p]));
+const byKey = Object.fromEntries([...PAGES, ...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES].map((p) => [p.key, p]));
 // Drift is filed only where the web moved; a Mac that moved alone is reported, not filed.
 const webMoved = (p) => p.sizes.some((e) => e.drift && e.verdict !== 'Mac changed, web did not');
 const macOnly = report.pages.filter((p) => p.drift && !webMoved(p));

@@ -55,6 +55,17 @@ export const SETTINGS_PAGES = [
   { key: 'settings-machines', title: 'Settings: Machines & models (Mac only)', mac: 'Machines & models' },
 ].map((p) => ({ ...p, swift: SETTINGS_SWIFT }));
 
+// The Following cards no board page shows (task 3589zuCVAUraeO1Kouzm8): the page's other two tabs, and its Active tab
+// once seed-following-cards.mjs has added a watch over five targets and watches in the newer condition grammars.
+// run.sh shoots them last, after that seed, so the board's own pages are pictures of the board's dataset alone.
+// `tab` is the tab the Mac harness presses (mac/BoardShotsApp.swift); the web opens it by its address.
+const FOLLOWING_SWIFT = ['Views/FollowingMacPage.swift', 'Views/FollowingView.swift', 'Views/WatchViews.swift'];
+export const FOLLOWING_CARD_PAGES = [
+  { key: 'following-active', title: 'Following: five targets and a newer condition', tab: 'active', web: () => '/following?tab=active' },
+  { key: 'following-attention', title: 'Following: Needs attention', tab: 'attention', web: () => '/following?tab=attention' },
+  { key: 'following-history', title: 'Following: Triggered history', tab: 'history', web: () => '/following?tab=history' },
+].map((p) => ({ ...p, swift: FOLLOWING_SWIFT }));
+
 /** Presses Edit on the settings row titled `title` and waits for its drawer to slide in. */
 async function openRowEdit(page, title) {
   const row = page.locator('.settings-row').filter({ has: page.getByText(title, { exact: true }) });

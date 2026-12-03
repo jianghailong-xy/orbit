@@ -35,6 +35,13 @@ build of the harness app, then about two minutes of shots).
 5. `web-shots.mjs`: Playwright Chromium signs in with the owner's token, opens each page's address and writes
    `<page>-<size>-web.png` at the Mac window's pixel scale (1x on the runner).
 
+6. The Following cards (`pages.mjs` `FOLLOWING_CARD_PAGES`: `following-active`, `following-attention`,
+   `following-history`), last. `seed-following-cards.mjs` adds their watches only now, so every picture above is
+   of the board's dataset alone: a watch over five targets, conditions in the newer grammars (a quorum, progress
+   marks, a stall, a quiet job, a session that finished all its work), one that was stopped, one that expired
+   unheard, one that lost a target and one that lost them all. Then the Mac app is started again for those three
+   pages (it presses the page's tabs), and the web is shot at their addresses (`?tab=`).
+
 ## The dataset (`seed.mjs`)
 
 Owner `alex@example.com`; machines mac-studio and build-linux (online) and travel-laptop (offline); workspaces
