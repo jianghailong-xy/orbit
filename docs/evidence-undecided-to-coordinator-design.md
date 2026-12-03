@@ -1,6 +1,6 @@
 # Undecided evidence stays the coordinator's: retiring the owner's `EVIDENCE_UNDECIDED` card
 
-Status: proposal, revision 2, 2026-12-03. Owner's ask: remove the "Escalated to you · Now yours — the coordinator
+Status: decided, revision 3, 2026-12-03. D1 and D2 answered by the owner (§3). Owner's ask: remove the "Escalated to you · Now yours — the coordinator
 didn't get to it · Evidence waiting for a decision" card. In an Automatic project, an evidence
 exception is the coordinator's to handle, not the owner's.
 
@@ -39,7 +39,7 @@ Revision 2, after review (Fable 5.2, Orbit SubAgent run 3587uqNyBJE18CgvBAMpX). 
 | C1. Project not Automatic (switch off) | Owner's evidence card (normal path). W1 can also open an item if a delivery was once attempted | Owner's evidence card only. Not an exception: in Manual mode the owner decides evidence |
 | C2. Coordinator paused, retry armed / down and coming back | Waits; delivered when back (`CoordinatorEvidenceQueueService`) | Unchanged |
 | C3. Coordinator down, **no retry pending** (ladder spent, runner lost, sign-in expired, auto-retry switched off) | Waits with no end; after the window W1 opens the owner card | No evidence card and no platform wake. The failure already reached the owner as a coordinator-level signal: the auto-retry disarm publishes a final FAILED status, which pushes (`sessions/auto-retry.service.ts` disarm). Arming `retry_at` instead does not work: a spent ladder disarms again at once (`auto-retry.service.ts:760`), a lost runner disarms, and otherwise it sends CONTINUE against the owner's auto-retry switch |
-| C4. Coordinator over in an Automatic project: ended by a person, completed, filed. (Trashed is already replaced at once, `projects.service.ts` after-trash hook, and the revision then waits for the new conversation) | Owner's evidence card at once (`coordinatorHolds`), plus the W1 card after the window: two cards for one revision | Owner's ordinary evidence card only (D1 b). The duplicate "Escalated" card goes |
+| C4. Coordinator over in an Automatic project: ended by a person, completed, filed. (Trashed is already replaced at once, `projects.service.ts` after-trash hook, and the revision then waits for the new conversation) | Owner's evidence card at once (`coordinatorHolds`), plus the W1 card after the window: two cards for one revision | The project pauses, the owner gets one push, and the revision waits for the coordinator to resume (D1, owner's answer). No evidence card |
 | C5. Live coordinator read it and did not decide within the window | `coordinatorHolds` drops it to the owner's evidence card | Stays HELD by the coordinator with no deadline; the coordinator gets reminder turns (D2 a, §4 item 4) |
 | C6. Delivered turn sits unread on the coordinator's queue | Held, no deadline | Unchanged |
 | C7. `UNDECIDABLE` revision | `tellEvidenceUndecidable` tells the task's run, or the coordinator when no run is live (`tasks/undecidable-evidence.ts`); W2 opens the owner card after the window | Same notice; W2 gone. Whoever was told restarts the task so a run submits a new revision. The owner's Restart row in the pending read (`tasks/pending-evidence-judgments.ts`) is unchanged |
@@ -52,15 +52,23 @@ These are the ordinary evidence decision card, not the "Escalated to you" card.
 
 ## 3. Decisions for the owner
 
-**D1. A revision whose coordinator is over (C4).** Recommended **(b)**: keep the ordinary evidence
-card; only the duplicate "Escalated" card goes. Alternative (a), open a new coordinator conversation
-on a timer, is not the trash hook's path: `coordinator(…, 'open')` hands back an ended conversation
-unchanged, so it needs a platform-initiated `replace` (today behind the owner's card or an agent's
-judgement), a once-per-revision ledger so ending the new one does not open another, a fallback for
-`COORDINATOR_UNAVAILABLE`, and the opening turn's tokens. It also reopens a conversation the owner
-ended on purpose.
+**D1. A revision whose coordinator is over (C4). Owner's answer (2026-12-03): pause the project,
+notify the owner, and wait for the coordinator to resume.** Neither alternative put to them (the owner's
+ordinary evidence card; a platform-opened new coordinator) was taken. So:
+- The sweep, finding an unanswered revision in an Automatic, started, unpaused project whose
+  coordinator conversation is over, pauses the project with a new reason `COORDINATOR_ENDED` and sends
+  one push ("<project>: paused — its coordinator has ended and evidence is waiting for it"). Once per
+  coordinator conversation: the ledger is `project_orphan_notice` key `COORDINATOR_ENDED:<sessionId>`.
+- While so paused, the revision is WAITING for the project's coordinator, not the owner's card.
+- The pause lifts by itself when the project's coordinator is reachable again: the owner revived the
+  ended conversation by writing to it, or a new coordinator was opened (trash, Replace, an agent's
+  `ensureCoordinator`). Only a `COORDINATOR_ENDED` pause lifts this way, never the owner's own. The
+  evidence queue then delivers as it does for a coordinator back from a pause.
+- The owner may press Resume without bringing a coordinator back. Then the revision is the owner's
+  ordinary evidence card (the owner chose to go on without one), and the same coordinator conversation
+  does not pause the project again (the ledger key above).
 
-**D2. A live coordinator that read it and did not decide (C5).** Recommended **(a)**: no deadline,
+**D2. A live coordinator that read it and did not decide (C5). Owner's answer (2026-12-03): (a).** no deadline,
 and reminder turns to the coordinator. One reminder and then silence would recreate the 8-day case,
 so they repeat with a doubling gap (window, 2× window, 4× window, …), and none is written to a paused
 conversation (a turn written there disarms its retry, `coordinator-evidence-queue.ts` header).
@@ -70,7 +78,7 @@ Alternative (b): keep today's hold expiry to the owner's evidence card.
 down with no retry. Waking it would break G6 and the auto-retry opt-out; the owner already has the
 failure push.
 
-## 4. Changes (D1 = b, D2 = a)
+## 4. Changes (D1 = pause, D2 = a)
 
 Server
 1. Drop W1: remove `openUndecidedEvidenceItems` and its push from the tick chain
@@ -88,8 +96,15 @@ Server
    `EVIDENCE_REMIND:<evidenceId>:<n>` (check 0585's `kind`/`recipient` constraints), turn key derived
    from it so a sweep cut off between turn and row replays rather than repeats. Note: the sweep skips
    paused projects; so did nothing in C5 before (the hold expiry is a read), so that is acceptable.
-5. Kept: the kind, the decision and revision edges, `evidenceUndecidedDetailLine` (historical rows).
-6. Clients: no change. Only web and shared name the kind; no client decodes `resolution`.
+5. D1 pause: a migration widens 0334's `paused_reason` CHECK with `COORDINATOR_ENDED`. The sweep
+   writes the pause and its push (its paused-project skip must not hide the lift: the lift check runs
+   for projects paused with this reason). `coordinatorHolds` returns WAITING, not the owner's card, for
+   a revision whose project is paused `COORDINATOR_ENDED` and whose coordinator is over, and the owner's
+   card again after the owner's Resume with that coordinator still over. Clients need no change: they
+   draw any pause as Paused, and the owner's Resume already clears `paused_at` and `paused_reason`.
+   Copy for the pause reason on the project page is a later, board-first change if the owner wants it.
+6. Kept: the kind, the decision and revision edges, `evidenceUndecidedDetailLine` (historical rows).
+7. Clients: no change. Only web and shared name the kind; no client decodes `resolution`.
 
 Tests and censuses
 - `evidence-undecided.pg.spec.ts`, `undecidable-evidence-escalation.pg.spec.ts`: opening cases become
