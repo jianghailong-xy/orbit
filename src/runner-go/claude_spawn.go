@@ -214,6 +214,8 @@ func writeClaudeSettings(scratchDir, orbitExe string, fastMode bool) (string, er
 		settings["hooks"] = map[string]interface{}{
 			"PreToolUse": []map[string]interface{}{
 				{"matcher": "Bash", "hooks": guard},
+				// Claude Code's second shell tool on Windows, with the same run_in_background.
+				{"matcher": "PowerShell", "hooks": guard},
 				{"matcher": "BashOutput|KillShell|TaskOutput|TaskStop", "hooks": guard},
 				{"matcher": "ScheduleWakeup|CronCreate", "hooks": guard},
 				// Claude's own alert, which reaches the engine's sign-in rather than the person (bgGuardPushNotificationReason).
