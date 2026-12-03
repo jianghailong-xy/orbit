@@ -192,7 +192,7 @@ beforeEach(() => {
     if (path.startsWith('/owner-requests')) {
       return reply({
         requests: [{
-          id: REQUEST_ID, kind: 'MANUAL_STEP', state: 'DONE', title: 'Sign in to the npm registry on the build machine',
+          id: encodeId(REQUEST_ID), kind: 'MANUAL_STEP', state: 'DONE', title: 'Sign in to the npm registry on the build machine',
           why: '', blocksTaskIds: [], askedBySessionId: SESSION_PUBLIC, createdAt: '2026-10-02T03:20:00.000Z',
           resolvedAt: '2026-10-02T03:30:20.000Z', resolvedByUserId: 'user-1', resolvedClient: 'web',
         }],
