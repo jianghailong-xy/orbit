@@ -634,7 +634,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | High HTTP 5xx rate | More than 5% of the answers of the last 5 minutes were 5xx. | 5 min |
 | High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes and provider key checks, which can hold for minutes on request, are left out. | 10 min |
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
-| Disk over 85% | Any filesystem the host mounts (tmpfs, overlay and the like left out) is over 85% full. | 5 min |
+| Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
 | Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
 | WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
 | Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |
@@ -1975,9 +1975,20 @@ Switching them on takes work on the cluster that Orbit does not do for you:
   section in the managed-runner profile naming them, the manager's kubeconfig, your hosts' public addresses to refuse,
   and the addresses a sandbox's network check must find refused.
 
-[The sandbox runbook](sandbox-operations.md) gives each step, how to check that the network is confined before an
-agent gets a sandbox, and how to turn them off. Turning them off stops every running sandbox and keeps the stopped
-ones' volumes until their 30-day purge.
+In short, once the cluster is prepared:
+
+- **Enable:** set `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true` in `.env`, then `docker compose up -d apiserver`.
+- **Check:** within about a minute, `docker logs orbit-apiserver 2>&1 | grep 'sandbox readiness'` shows the runtime,
+  the storage and the network ready (a line is written only when one changes). The network is proven by a canary Pod,
+  and nothing starts until it has passed.
+  `kubectl -n orbit-cloud-sandboxes describe resourcequota sandbox-budget` shows what the sandboxes hold of their
+  totals; `kubectl edit` changes them.
+- **Turn off:** set the switch to `false` and `docker compose up -d apiserver`. Every running sandbox is stopped and
+  the stopped ones' volumes are kept until their 30-day purge. Keep the profile's `sandbox` section and the cluster
+  objects until none is kept.
+
+[The sandbox runbook](sandbox-operations.md) gives each step, the refusal codes, a check from inside a sandbox, and
+what to do when a public address of yours changes.
 
 Once they are on, each account also has a switch of its own, which only its owner turns: **Settings → Sandboxes**, on
 by default. Off, that account's running sandboxes stop (their volumes kept the same 30 days) and its agents cannot

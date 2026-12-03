@@ -1,9 +1,11 @@
-import { Injectable, Logger, Optional, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { fileGraceMs, offHostPruneAtFor } from '../files/file-retention';
 import { messageOf } from '../files/file-store';
 import { FilesService } from '../files/files.service';
+import { deleteAccountSandboxRows, purgeAccountSandboxes } from '../managed-runners/sandbox-account-deletion';
+import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
 import { PrismaService } from '../prisma/prisma.service';
 import { ControlPlaneLeader } from '../realtime/control-plane-leader';
 import { ACCOUNT_PURGE_DAYS } from './account-closure';
@@ -81,6 +83,10 @@ const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = 
  * nobody; after the commit, the bytes of its attachments and Drive files go from the store unless another
  * row still holds the same content.
  *
+ * Before the transaction, because it calls Kubernetes: the account's sandboxes are deleted, their Pods and
+ * volumes with them (managed-runners/sandbox-account-deletion.ts). While one of them cannot be, the account is
+ * left as it is for the next sweep.
+ *
  * The transaction, in order:
  *  1. The `user` row FOR UPDATE (the owner graph mutex, rank 10, as the closure takes it), re-read under the
  *     lock: an account not closed, or closed too recently, is left as it is.
@@ -93,7 +99,7 @@ const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = 
  *     are already refused; deleting the runners below also revokes their link credentials, which cuts off
  *     a runner still connected to the link gateway.
  *  4. The deletes whose foreign keys do not cascade from `user`, children before parents: managed runners,
- *     sessions (and their events, turns, tool calls, approvals and attachments), tasks, projects, lists,
+ *     sandboxes, sessions (and their events, turns, tool calls, approvals and attachments), tasks, projects, lists,
  *     merge receipts, attachments, Drive entries and versions and trash, workspaces, agents, runners,
  *     enrollment tokens.
  *  5. The `user` row, which takes every other row of the account with it through ON DELETE CASCADE.
@@ -114,6 +120,8 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly files: FilesService,
     /** Which process sweeps. `@Optional()` for a spec that calls `sweep` itself. */
     @Optional() private readonly leader?: ControlPlaneLeader,
+    /** Null or absent: this process has no sandbox runtime, and an account that still holds a sandbox's volume waits. */
+    @Optional() @Inject(SANDBOX_RUNTIME) private readonly sandboxes?: SandboxRuntime | null,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -174,6 +182,9 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
    */
   async purge(userId: string, now: Date = new Date()): Promise<AccountPurgeResult | null> {
     const cutoff = new Date(now.getTime() - ACCOUNT_PURGE_GRACE_DAYS * DAY_MS);
+    // Asked before anything outside the database is deleted; a close is never taken back, and step 1 asks again.
+    if (!(await this.prisma.user.count({ where: { id: userId, closedAt: { lt: cutoff } } }))) return null;
+    await purgeAccountSandboxes(this.prisma, this.sandboxes, userId);
     // The content the account's rows name, read before they go: after the commit, these are the bytes to
     // let go of. A row written after this read cannot be the account's: it is disabled, and step 3 holds it.
     const blobs = await this.prisma.$queryRaw<Array<{ sha256: string }>>`
@@ -222,6 +233,7 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     // 4. What does not cascade from `user`, children first.
     let rows = 0;
     rows += await tx.$executeRaw`DELETE FROM managed_runner WHERE owner_id = ${userId}::uuid`;
+    rows += await deleteAccountSandboxRows(tx, userId);
     rows += await tx.$executeRaw`DELETE FROM session WHERE owner_id = ${userId}::uuid OR creator_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM task WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM project WHERE owner_id = ${userId}::uuid`;

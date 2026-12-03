@@ -648,6 +648,13 @@ func wikiRepoOpReadOne(blob func(path string) (string, bool, error), item wikiRe
 		return piece, fmt.Errorf("a read item names no path")
 	}
 	text, exists, err := blob(path)
+	var large *wikiRepoTooLargeError
+	if errors.As(err, &large) {
+		// A folder's store keeps a size, not the content, of a file a read would not return anyway.
+		piece.Size = large.size
+		piece.Reason = "too_large"
+		return piece, nil
+	}
 	if err != nil {
 		return piece, err
 	}
