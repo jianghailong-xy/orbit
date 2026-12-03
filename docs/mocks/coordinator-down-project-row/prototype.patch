@@ -1,0 +1,92 @@
+diff --git a/src/web/src/components/WorkspaceView.tsx b/src/web/src/components/WorkspaceView.tsx
+index d1685e1..720a75e 100644
+--- a/src/web/src/components/WorkspaceView.tsx
++++ b/src/web/src/components/WorkspaceView.tsx
+@@ -1954,6 +1954,7 @@ export function SessionProjectRowContent({ project }: { project: SessionProjectR
+       <div className="session-main">
+         <div className="session-title-row">
+           <div className="session-title">{project.title}</div>
++          {project.coordinatorDown && <SessionRowIcons icons={[project.coordinatorDown === 'failed' ? 'FAILED' : 'RETRYING']} />}
+           <span className="session-time">{fmtTime(sessionListedAt(project) ?? undefined)}</span>
+         </div>
+         <div className="session-sub">
+diff --git a/src/web/src/index.css b/src/web/src/index.css
+index 8b4b540..ee16c1a 100755
+--- a/src/web/src/index.css
++++ b/src/web/src/index.css
+@@ -6782,6 +6782,9 @@ button.toast--pill:focus-visible {
+ .session-preview.tone-warning {
+   color: var(--warning-solid);
+ }
++.session-preview.tone-failed {
++  color: var(--error);
++}
+ .session-preview.tone-paused {
+   color: var(--text-3);
+ }
+diff --git a/src/web/src/lib/sessionProjects.ts b/src/web/src/lib/sessionProjects.ts
+index deb5702..85093f7 100644
+--- a/src/web/src/lib/sessionProjects.ts
++++ b/src/web/src/lib/sessionProjects.ts
+@@ -33,7 +33,7 @@ export interface SessionProjectLine {
+   text: string;
+   /** `warning` is a fact the row states in amber without asking anything: a landing the server
+    *  judged timed out. It is deliberately not `approval`, which lights the row's needs-you dot. */
+-  tone: 'preview' | 'running' | 'approval' | 'queued' | 'background' | 'watching' | 'review' | 'warning' | 'paused';
++  tone: 'failed' | 'preview' | 'running' | 'approval' | 'queued' | 'background' | 'watching' | 'review' | 'warning' | 'paused';
+   /** A pause glyph leads the line (§4.2 2a/2b). */
+   glyph?: 'pause';
+ }
+@@ -49,6 +49,8 @@ export interface SessionProjectRow<T> extends GroupableSession {
+   needsYou: boolean;
+   running: boolean;
+   indicator: 'needs-you' | 'running' | null;
++  /** The coordinator is down: released by a failure, with (retrying) or without (failed) a retry armed. */
++  coordinatorDown: 'failed' | 'retrying' | null;
+   line: SessionProjectLine;
+   target: { kind: 'session' | 'project'; id: string };
+   taskCounts?: ProjectSidebarTaskCounts;
+@@ -137,6 +139,9 @@ export const SESSION_PROJECT_COPY = {
+   markProgressHint: (title: string, done: number, total: number) => `${title} · ${done}/${total} done · open its sessions`,
+   waitingSession: (text: string, title: string) => `${text} · ${title}`,
+   noCoordinator: 'No coordinator',
++  coordinatorFailed: 'Coordinator failed',
++  coordinatorRetrying: 'Coordinator retrying',
++  pausedCoordinatorEnded: 'Coordinator ended',
+   /** A project row whose title nothing the list read names: a project with no coordinator, no sidebar row and
+    *  no member the list holds (a list read a page at a time). */
+   untitled: 'Project',
+@@ -874,8 +879,13 @@ export function sessionProjectRow<T extends SessionProjectSession>(
+   const pause: ProjectRowPause | null = fuse?.paused && fuse.episodeId ? { kind: 'fuse', episodeId: fuse.episodeId }
+     : summary?.pausedAt ? { kind: 'owner' } : null;
+   const runningNow = summary?.buckets.running ?? 0;
++  const facts = coordinator as { released?: boolean; endReason?: string | null; lastTurnOutcome?: string | null; retryAt?: string | null } | null;
++  const coordinatorDown = facts?.released === true && !facts.endReason && facts.lastTurnOutcome === 'FAILED'
++    ? (facts.retryAt ? 'retrying' as const : 'failed' as const) : null;
+   const pausedLine: SessionProjectLine | null = fuse?.paused
+     ? { text: SESSION_PROJECT_COPY.pausedAtLimit(fuse.observed, fuse.limit), tone: 'warning', glyph: 'pause' }
++    : summary?.pausedAt && (summary.pausedReason as string) === 'COORDINATOR_ENDED'
++      ? { text: SESSION_PROJECT_COPY.pausedCoordinatorEnded, tone: 'warning', glyph: 'pause' }
+     : summary?.pausedAt
+       ? { text: runningNow > 0 ? SESSION_PROJECT_COPY.pausedRuns(runningNow) : SESSION_PROJECT_COPY.pausedAgo(elapsedLabel(summary.pausedAt, now)), tone: 'paused', glyph: 'pause' }
+       : null;
+@@ -893,6 +903,11 @@ export function sessionProjectRow<T extends SessionProjectSession>(
+   } else if (pausedLine) {
+     line = pausedLine;
+     target = coordinator ? { kind: 'session', id: coordinator.id } : { kind: 'project', id: projectId };
++  } else if (coordinatorDown) {
++    line = coordinatorDown === 'failed'
++      ? { text: SESSION_PROJECT_COPY.coordinatorFailed, tone: 'failed' }
++      : { text: SESSION_PROJECT_COPY.coordinatorRetrying, tone: 'preview' };
++    target = { kind: 'session', id: coordinator!.id };
+   } else if (coordinator && summary?.attention?.coordinatorItems) {
+     const held = summary.attention.coordinatorItems;
+     const copy = SESSION_PROJECT_COORDINATOR_COPY[held.leadKind];
+@@ -944,6 +959,7 @@ export function sessionProjectRow<T extends SessionProjectSession>(
+     needsYou,
+     running,
+     indicator: needsYou ? 'needs-you' : running ? 'running' : null,
++    coordinatorDown,
+     line,
+     target,
+     taskCounts: summary?.taskCounts,

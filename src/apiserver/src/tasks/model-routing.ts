@@ -15,7 +15,14 @@ import {
   type RuntimeDefaultModels,
 } from '@orbit/shared';
 import { modelRuleKey } from '../runner-api/model-identity';
-import { CELL_MIN_SAMPLES, EXPLORATION_RUNS_PER_CELL_PER_DAY, EXPLORATION_SHARE, acceptanceKind } from './model-tier-evidence';
+import {
+  CELL_MIN_SAMPLES,
+  EXPLORATION_RUNS_PER_CELL_PER_DAY,
+  EXPLORATION_SHARE,
+  TRIAL_MAX_SAMPLES,
+  TRIAL_RUNS_PER_ROW_PER_DAY,
+  acceptanceKind,
+} from './model-tier-evidence';
 import type { ModelTierCellStanding, ModelTierRow } from './model-tier-table';
 
 /** Version 3: account health removes, ranks and holds (docs/routing-account-health-design.md §7). Version 4: a pin
@@ -24,8 +31,10 @@ import type { ModelTierCellStanding, ModelTierRow } from './model-tier-table';
  *  task waits (docs/model-routing-design.md §3.3, §3.6). Version 6: within a tier a task run ranks a cell shown worse
  *  after the others, and an escalated run does not go back to the row that just failed (docs/model-tier-adaptive-design.md
  *  §6.4, §6.10). Version 7: one eligible first run in five at an explored tier goes to that tier's exploration queue,
- *  ahead of the Agent's own engine (§6.2, §6.8, §6.9). */
-export const MODEL_ROUTING_POLICY_VERSION = 7;
+ *  ahead of the Agent's own engine (§6.2, §6.8, §6.9). Version 8: one eligible first run in ten at a tier a row is
+ *  being tried at runs on that row, one tier below, at the effort the promotion would write, and the runs no draw can
+ *  take are its control arm (§6.1 to §6.6). */
+export const MODEL_ROUTING_POLICY_VERSION = 8;
 export const MODEL_ROUTING_LEVELS = ['S', 'M', 'L', 'XL'] as const;
 export type ModelRoutingLevel = (typeof MODEL_ROUTING_LEVELS)[number];
 
@@ -502,6 +511,9 @@ export interface ModelRoutingInput {
     /** The exploration runs each cell has started in the last 24 hours, by exploreCellKey: every owner's, and the
      *  picks this batch has already made. */
     exploreRuns: ReadonlyMap<string, number>;
+    /** The tier trial runs of each row on trial, by row id: every owner's, and the picks this batch has already
+     *  made. Absent: the server's Tier trials switch is off, and no run is tried or counted as control. */
+    trialRuns?: ReadonlyMap<string, TierTrialRuns>;
   };
 }
 
@@ -523,6 +535,9 @@ export interface ModelRoutingDecision extends ModelRoutingSelection {
   /** The run is an own-tier exploration run (docs/model-tier-adaptive-design.md §6.12): the row explored, the part of
    *  its tier's queue that gave the run, and the draw's value. */
   explore?: { rowId: string; part: 'below' | 'share'; draw: number };
+  /** The run belongs to a tier trial episode (§6.6): the row tried, whether this run tries it or is its control, and
+   *  the draw's value. */
+  tierTrial?: { rowId: string; arm: 'trial' | 'control'; draw: number };
 }
 
 /**
@@ -660,11 +675,12 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     const next = Math.min(MODEL_ROUTING_LEVELS.indexOf(lastLevel) + 1, 3);
     level = MODEL_ROUTING_LEVELS[Math.max(next, level ? MODEL_ROUTING_LEVELS.indexOf(level) : 0)];
     // A run that could not start in the tier it asked is counted at the tier it ran at, and the line says both. An
-    // exploration run is named as one (docs/model-tier-adaptive-design.md §6.12).
-    const explored = last.trialArm === 'explore'
+    // exploration run and a tier trial are named as such (docs/model-tier-adaptive-design.md §6.6, §6.12).
+    const drawnRow = last.trialArm === 'explore' || last.trialArm === 'trial'
       ? input.pool?.modelTiers.find((row) => row.id === last.trialRowId)?.name ?? last.model
       : null;
-    const ran = explored ? `tier ${lastLevel}, own-tier exploration of ${explored}`
+    const ran = drawnRow && last.trialArm === 'explore' ? `tier ${lastLevel}, own-tier exploration of ${drawnRow}`
+      : drawnRow ? `a tier trial of ${drawnRow} at ${last.level}, which ran at ${lastLevel}`
       : last.ranLevel && last.level && last.ranLevel !== last.level
         ? `asked ${last.level}, ran at ${last.ranLevel}${last.model ? ` on ${last.model}` : ''}`
         : lastLevel;
@@ -723,9 +739,13 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
   const ownMatch = runnable.find((c) => c.engine === own && c.provider === credential && c.level === level);
   const ownPick = ownMatch?.suspect && runnable.some((c) => !c.suspect) ? undefined : ownMatch;
   const normal = fresh ?? ownPick ?? runnable[0];
-  // A drawn run goes to its cell ahead of the Agent's own engine, and no other run does
+  // A drawn run goes to the row tried or to its cell ahead of the Agent's own engine, and no other run does
   // (docs/model-tier-adaptive-design.md §6.9). A verification is never drawn, so `fresh` and `drawn` never meet.
-  const drawn = normal ? exploreRun(input, pool, level, own, credential, runnable, normal) : null;
+  // The two draws are two bands of one number, so a run is never both.
+  const trial = normal ? trialRun(input, pool, level, own, credential, runnable, normal) : null;
+  const tried = trial?.arm === 'trial' ? trial : null;
+  const explore = normal ? exploreRun(input, pool, level, own, credential, runnable, normal) : null;
+  const drawn = tried ?? explore;
   const pick = drawn?.candidate ?? normal;
   // The router's own words, less what only a SubAgent says: the caller that set the tier, and its refusal.
   const [ranked] = candidates;
@@ -760,10 +780,12 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
   }
   const runsOn = `Runs on ${pick.model}${pick.effort ? ` · ${pick.effort}` : ''} on ${pick.provider}`;
   if (drawn) {
-    reasons.push(exploreLine(drawn, level));
+    reasons.push(tried ? trialLine(tried, level) : exploreLine(explore!, level));
     reasons.push(...lines.filter((r) => !r.startsWith('Picked ')));
+    // On a metered key the line says why; an exploration run also, that its cell is still owed runs.
+    const short = explore ? `, and it is short of its ${CELL_MIN_SAMPLES} first runs at tier ${level}` : '';
     reasons.push(drawn.metered
-      ? `${runsOn}, a metered key: no subscription on this runner offers it, and it is short of its ${CELL_MIN_SAMPLES} first runs at tier ${level}`
+      ? `${runsOn}, a metered key: no subscription on this runner offers it${short}`
       : `${runsOn}${pick.note ? `, ${pick.note}` : ''}`);
   } else if (pick !== candidates[0]) {
     // The router's "Picked …" names the candidate it ranked first, not this one.
@@ -787,11 +809,12 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     pickLevel: pick.level ?? null,
     reasons,
     ...(pick.trial ? { trial: { subject: pick.trial.subject, scopeModel: '', provider: pick.provider } } : {}),
-    ...(drawn ? { explore: { rowId: drawn.row.id, part: drawn.part, draw: drawn.draw } } : {}),
+    ...(explore ? { explore: { rowId: explore.row.id, part: explore.part, draw: explore.draw } } : {}),
+    ...(trial ? { tierTrial: { rowId: trial.row.id, arm: trial.arm, draw: trial.draw } } : {}),
   };
 }
 
-// ───────────── The draw and own-tier exploration (docs/model-tier-adaptive-design.md §6.2, §6.7 to §6.12) ─────────────
+// ───────────── The draw, tier trials and own-tier exploration (docs/model-tier-adaptive-design.md §6) ─────────────
 
 /** The draw's seed (§6.2): its version changes when a band does. */
 const TIER_DRAW_SEED = 'tier-draw-v1:';
@@ -819,6 +842,115 @@ export function exploreCellKey(rowId: string, level: ModelRoutingLevel): string 
   return `${rowId}:${level}`;
 }
 
+/** A row's tier trial runs, as the caps of §6.5 count them. */
+export interface TierTrialRuns {
+  /** Started in the last 24 hours. */
+  day: number;
+  /** Started since its open episode began. */
+  episode: number;
+}
+
+/**
+ * The effort a promotion would write for `row` at `tier`, the tier above its top (§4.6): what an owner's tier asks for
+ * at that size, never lower than the row's effort at its current top. A tier trial runs at exactly this, so a
+ * promotion creates the configuration that was tested. Clamped per model at routing, as every effort is.
+ */
+export function promotionEffort(row: ModelTierRow, tier: ModelRoutingLevel): string {
+  const asked = OWNER_TIER_EFFORT[tier];
+  const top = highestTier(row.tiers);
+  const held = top ? row.tiers[top]! : asked;
+  return EFFORT_ORDER.indexOf(held) > EFFORT_ORDER.indexOf(asked) ? held : asked;
+}
+
+/**
+ * The run's u when it is eligible for a draw (§6.1 tests 1 to 5, §6.8), else null: the task is accepted by a command or
+ * by evidence judgment, is no verification and no foreman work, has no counted run behind it, and its normal pick is in
+ * the asked tier (a named model never comes here). Nothing is drawn with Adaptive tiers off.
+ */
+function eligibleDraw(input: ModelRoutingInput, level: ModelRoutingLevel, normal: SubagentFallback): number | null {
+  const { draw, features, history } = input;
+  if (!draw || input.adaptive === false) return null;
+  const accepted = acceptanceKind(features?.completionCriterion ?? '', features?.hasAcceptanceCommand === true);
+  if (accepted !== 'command' && accepted !== 'evidence') return null;
+  if (features?.verifiesTask || features?.isForeman) return null;
+  if (history.some((run) => !run.notCounted)) return null;
+  if (normal.level !== level) return null;
+  return tierDraw(draw.taskId);
+}
+
+/** A run of a tier trial episode: the row tried, and for a trial run the candidate that takes it. */
+type TrialRun = { row: ModelTierRow; draw: number } & (
+  | { arm: 'control' }
+  | { arm: 'trial'; candidate: SubagentFallback; metered: boolean; ordinal: number }
+);
+
+/**
+ * What a tier trial episode makes of this task run (§6.1 to §6.5): null when the run is in neither arm.
+ *
+ * A row is being tried at the asked tier when the daily job opened its episode there, the row is neither locked nor
+ * benched, its top tier is the one below, and its episode has not had its TRIAL_MAX_SAMPLES trial runs. The run is of
+ * the eligible population when it passes tests 1 to 5 (eligibleDraw) and a candidate of that row, one tier below, can
+ * take it (accountOf); the normal pick being that row's own is not, since it would be compared with itself. Of that
+ * population, a run in the trial's band tries the row, unless the row has had TRIAL_RUNS_PER_ROW_PER_DAY trial runs in
+ * the last 24 hours: then it runs on the normal pick and belongs to neither arm. So does a run in exploration's band.
+ * The rest, which no draw can take, are the control arm.
+ */
+function trialRun(
+  input: ModelRoutingInput,
+  pool: SubagentRoutingInput,
+  level: ModelRoutingLevel,
+  own: string,
+  credential: string,
+  runnable: readonly SubagentFallback[],
+  normal: SubagentFallback,
+): TrialRun | null {
+  const trialRuns = input.draw?.trialRuns;
+  const below = MODEL_ROUTING_LEVELS[levelIndex(level) - 1];
+  if (!trialRuns || !below) return null;
+  const u = eligibleDraw(input, level, normal);
+  if (u === null) return null;
+  // One row per tier at a time (§6.3): the job opens one episode; were there two, the table's order decides.
+  const row = [...pool.modelTiers]
+    .sort((a, b) => a.position - b.position)
+    .find((r) => r.trial?.tier === level && !r.autoLocked && !r.benchedAt && highestTier(r.tiers) === below);
+  if (!row || modelTierRowOf(normal.model, pool.modelTiers, normal.engine) === row) return null;
+  const runs = trialRuns.get(row.id) ?? { day: 0, episode: 0 };
+  if (runs.episode >= TRIAL_MAX_SAMPLES) return null;
+  const found = accountOf(pool, below, own, credential, runnable, row);
+  if (!found) return null;
+  const band = drawBand(u);
+  if (band === 'normal') return { arm: 'control', row, draw: u };
+  if (band === 'explore' || runs.day >= TRIAL_RUNS_PER_ROW_PER_DAY) return null;
+  const candidate = { ...found.candidate, effort: trialEffort(pool, found.candidate, row, level) };
+  return { arm: 'trial', row, draw: u, candidate, metered: found.metered, ordinal: runs.episode + 1 };
+}
+
+/** The effort a trial candidate runs at (§4.6, §7.3): on an engine's catalogue the promotion's, clamped to the model's
+ *  levels as modelTierRows clamps; on a key's own list the candidate's, since a promotion there serves the tier above
+ *  at the very same configuration. */
+function trialEffort(
+  pool: SubagentRoutingInput,
+  candidate: SubagentFallback,
+  row: ModelTierRow,
+  level: ModelRoutingLevel,
+): string | null {
+  const spec = pool.providers.find((p) => p.slug === candidate.provider)?.engines.find((e) => e.engine === candidate.engine);
+  if (!spec || spec.models) return candidate.effort;
+  const levels = pool.modelCatalog?.[candidate.engine as AgentProvider]?.find((m) => m.value === candidate.model)?.reasoningLevels;
+  const wanted = promotionEffort(row, level);
+  return candidate.engine === AgentProvider.CLAUDE && !levels?.length ? wanted : clampEffort(wanted, levels);
+}
+
+/**
+ * The reason line of a tier trial run (§6.6): which row takes the task, which run of its episode this is, and what a
+ * failure costs.
+ */
+function trialLine(run: Extract<TrialRun, { arm: 'trial' }>, level: ModelRoutingLevel): string {
+  return `[trial] Tier trial: ${run.row.name}, a tier ${highestTier(run.row.tiers)} model, takes this tier ${level} task ` +
+    `(1 eligible task in ${Math.round(1 / TIER_TRIAL_SHARE)}; run ${run.ordinal} of at most ${TRIAL_MAX_SAMPLES}). ` +
+    `If it fails, the task runs again at tier ${level}.`;
+}
+
 /** An exploration run: the candidate that takes it, and the cell it is for. */
 interface ExploreRun {
   candidate: SubagentFallback;
@@ -843,10 +975,9 @@ function queuePart(cell: ModelTierCellStanding): 'below' | 'share' {
  * exploration's band, the first cell of the asked tier's queue that can take it. Null for every other run, which
  * takes `normal`, the pick it would have had.
  *
- * Eligible (§6.1 tests 1 to 5, §6.8): the task is accepted by a command or by evidence judgment, is no verification
- * and no foreman work, has no counted run and no exploration run behind it, and its normal pick is in the asked tier
- * (a named model never comes here). A tier is explored when the job wrote a queue for it. A cell can take the run when
- * its row is not the normal pick's, a candidate of it can run (exploreCandidate), and it has had fewer than
+ * Eligible: eligibleDraw (§6.1 tests 1 to 5), and the task has had no exploration run before (§6.8). A tier is
+ * explored when the job wrote a queue for it. A cell can take the run when its row is not the normal pick's, a
+ * candidate of it can run (exploreCandidate), and it has had fewer than
  * EXPLORATION_RUNS_PER_CELL_PER_DAY exploration runs in the last 24 hours.
  */
 function exploreRun(
@@ -858,15 +989,10 @@ function exploreRun(
   runnable: readonly SubagentFallback[],
   normal: SubagentFallback,
 ): ExploreRun | null {
-  const { draw, features, history } = input;
-  if (!draw?.exploration || input.adaptive === false) return null;
-  const accepted = acceptanceKind(features?.completionCriterion ?? '', features?.hasAcceptanceCommand === true);
-  if (accepted !== 'command' && accepted !== 'evidence') return null;
-  if (features?.verifiesTask || features?.isForeman) return null;
-  if (history.some((run) => !run.notCounted || run.trialArm === 'explore')) return null;
-  if (normal.level !== level) return null;
-  const u = tierDraw(draw.taskId);
-  if (drawBand(u) !== 'explore') return null;
+  const { draw, history } = input;
+  if (!draw?.exploration || history.some((run) => run.trialArm === 'explore')) return null;
+  const u = eligibleDraw(input, level, normal);
+  if (u === null || drawBand(u) !== 'explore') return null;
   const table = pool.modelTiers;
   const normalRow = modelTierRowOf(normal.model, table, normal.engine);
   // Cells shown worse are not in the queue, nor are the cells of locked and benched rows.
@@ -891,11 +1017,9 @@ function exploreRun(
 }
 
 /**
- * The candidate of `row` an exploration run at `level` goes to (§6.9), or null when the cell cannot take one. Of the
- * row's candidates at exactly that tier in the run's pool: where a subscription offers the row, no key is considered;
- * a row only metered keys offer is explored only while its cell is below the minimum. The account has to have room
- * and a clean record: not suspect, not due its own trial, not near its limit (one at the limit is not in the pool).
- * Among those, the Agent's own engine and credential first, else the router's order.
+ * The candidate of `row` an exploration run at `level` goes to (§6.9), or null when the cell cannot take one: the
+ * account rule of accountOf at exactly that tier, where a row only metered keys offer is explored only while its cell
+ * is below the minimum, and never on an account near its limit (one at the limit is not in the pool).
  */
 function exploreCandidate(
   pool: SubagentRoutingInput,
@@ -906,17 +1030,36 @@ function exploreCandidate(
   row: ModelTierRow,
   part: 'below' | 'share',
 ): { candidate: SubagentFallback; metered: boolean } | null {
+  return accountOf(pool, level, own, credential, runnable, row, { keys: part === 'below', room: true });
+}
+
+/**
+ * The account a drawn run of `row` goes to (§6.3, §6.9), among the row's candidates at exactly `tier` in the run's
+ * pool, or null when none can take it. Where a subscription offers the row, no key is considered; `keys` false refuses
+ * a key even where only keys offer it. The account has to have a clean record: not suspect, not due its own trial;
+ * `room` also passes over one near its limit. Among those, the Agent's own engine and credential first, else the
+ * router's order.
+ */
+function accountOf(
+  pool: SubagentRoutingInput,
+  tier: ModelRoutingLevel,
+  own: string,
+  credential: string,
+  runnable: readonly SubagentFallback[],
+  row: ModelTierRow,
+  { keys = true, room = false }: { keys?: boolean; room?: boolean } = {},
+): { candidate: SubagentFallback; metered: boolean } | null {
   const offers = runnable.flatMap((candidate) => {
     const provider = pool.providers.find((p) => p.slug === candidate.provider);
-    return provider && candidate.level === level && modelTierRowOf(candidate.model, pool.modelTiers, candidate.engine) === row
+    return provider && candidate.level === tier && modelTierRowOf(candidate.model, pool.modelTiers, candidate.engine) === row
       ? [{ candidate, provider }]
       : [];
   });
   const subscriptions = offers.filter((offer) => offer.provider.billing === 'subscription');
-  const allowed = subscriptions.length > 0 ? subscriptions : part === 'below' ? offers : [];
+  const allowed = subscriptions.length > 0 ? subscriptions : keys ? offers : [];
   const usable = allowed.filter(({ candidate, provider }) => {
     const verdict = engineVerdict(pool, provider, candidate.engine);
-    return !candidate.suspect && !candidate.trial && !('reason' in verdict) && !verdict.nearLimit;
+    return !candidate.suspect && !candidate.trial && !('reason' in verdict) && !(room && verdict.nearLimit);
   });
   const found = usable.find(({ candidate }) => candidate.engine === own && candidate.provider === credential) ?? usable[0];
   return found ? { candidate: found.candidate, metered: found.provider.billing === 'key' } : null;

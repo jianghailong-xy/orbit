@@ -55,6 +55,8 @@ export const CELL_MIN_SAMPLES = 20;
 export const EXPLORATION_SHARE = 0.20;
 /** Exploration runs one cell may take in a rolling 24 hours (§6.11). */
 export const EXPLORATION_RUNS_PER_CELL_PER_DAY = 3;
+/** Tier trial runs one row may take in a rolling 24 hours (§6.5). An episode ends at TRIAL_MAX_SAMPLES of them. */
+export const TRIAL_RUNS_PER_ROW_PER_DAY = 3;
 /** A tier is explored from this many eligible first runs a day (§6.7): under it the share cannot bring one cell to
  *  the minimum in 60 days. */
 export const EXPLORED_FROM_RUNS_A_DAY = 2;
