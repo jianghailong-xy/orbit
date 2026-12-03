@@ -87,7 +87,8 @@ import kotlinx.serialization.json.JsonObject
 // A05-6's row and A05-7's page (iOS SessionProjectPage.swift): a project in its coordinator's place in a workspace's list, and the
 // project's own sessions page that row opens.
 
-/** The project in its coordinator's place, with a session row's two lines and padding (iOS `SessionProjectRowView`): its name, what its
+/** The project in its coordinator's place, with a session row's two lines and padding (iOS `SessionProjectRowView`): its name, its
+ * coordinator's Failed or Retrying icon as on a plain row (docs/mocks/coordinator-down-project-row), what its
  * sessions are doing — waiting on you, running, a background job — and when; then its progress and what the row says. A tap opens the
  * project's sessions; a long press the row's menu. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -100,6 +101,9 @@ internal fun SessionProjectRowView(row: SessionProjectRow, onOpen: () -> Unit, o
         verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(row.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            row.coordinatorDown?.let {
+                SessionRowIcons(listOf(if (it == SessionProjectRow.CoordinatorDown.FAILED) SessionRowIcon.FAILED else SessionRowIcon.RETRYING))
+            }
             ProjectIndicator(row.indicator)
             // An instant this clock cannot read draws no time at all.
             (row.listedAt ?: row.createdAt)?.let { WikiDate.relative(it, Instant.now()) }?.let {
@@ -226,6 +230,7 @@ internal fun ProjectSessionsSheet(app: OrbitApplication, handle: SessionHandle, 
 internal fun lineColor(tone: SessionLine.Tone): Color = when (tone) {
     SessionLine.Tone.APPROVAL, SessionLine.Tone.WARNING -> LocalOrbitColors.current.needsYou
     SessionLine.Tone.RUNNING -> MaterialTheme.colorScheme.primary
+    SessionLine.Tone.FAILED -> MaterialTheme.colorScheme.error
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
