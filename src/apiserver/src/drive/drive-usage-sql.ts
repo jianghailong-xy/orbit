@@ -49,7 +49,12 @@ export function trashOnlySql(ownerId: string): Prisma.Sql {
       ) AS t`;
 }
 
-/** The attachments' share for one account, as `bytes`: each content once, none the Drive already counts. */
+/**
+ * The attachments' share for one account, as `bytes`: each content once, none the Drive already counts. It reads the
+ * unexpired rows' `sha256` and `size_bytes`, so it moves when an attachment is made or deleted (a session, turn or task
+ * delete takes its rows by cascade), gets or loses its tombstone (`expired_at`) or gets its `sha256`, and when a Drive
+ * write names or lets go of a content an attachment holds.
+ */
 export function otherSql(ownerId: string): Prisma.Sql {
   return Prisma.sql`
     SELECT COALESCE(SUM(o.size), 0)::bigint AS bytes
@@ -65,20 +70,22 @@ export function otherSql(ownerId: string): Prisma.Sql {
 }
 
 /**
- * One account's Drive share and what only its Trash holds, as `drive` and `trash`, in one statement so both come from
- * one snapshot: what DriveUsageWorker stores (docs/drive-usage-snapshot-change-plan.md §B1.3), and the same figures
- * FilesService.driveUsage answers.
+ * One account's Drive share, what only its Trash holds and the attachments' share, as `drive`, `trash` and `other`, in
+ * one statement so all three come from one snapshot: what DriveUsageWorker stores
+ * (docs/drive-usage-snapshot-change-plan.md §B1.3), and the figures GET /drive/usage answers.
  */
-export function driveAndTrashSql(ownerId: string): Prisma.Sql {
+export function usageFiguresSql(ownerId: string): Prisma.Sql {
   return Prisma.sql`
     SELECT COALESCE((SELECT bytes FROM (${driveShareSql(ownerId)}) AS d), 0)::bigint AS drive,
-           (${trashOnlySql(ownerId)}) AS trash`;
+           (${trashOnlySql(ownerId)}) AS trash,
+           (${otherSql(ownerId)}) AS other`;
 }
 
 const flagLog = new Logger('DriveUsage');
 
 /**
- * After a Drive write committed: the account's stored usage may not count it yet (§B1.3, D1, D6). One autocommit
+ * After a Drive write or an attachment write committed: the account's stored usage may not count it yet (§B1.3, D1,
+ * D6; every writer is in the census, drive-usage-writers.spec.ts). One autocommit
  * statement, never inside the writer's transaction. It creates the account's row when there is none (flagged, never
  * computed), and sets `stale` on one that is not already: a flag that waits on the worker's claim re-checks the row
  * after it and still sets it. An account already purged selects nothing, so no foreign key can fail.

@@ -249,7 +249,14 @@ Changing an owner's mode selection or enabled flag selects existing policy behav
   （`RECONCILE_INTERVAL_MS`，60 秒）都会重新路由这个任务，够得着的模型一能跑，同一个时刻就把它启动。
   这种 hold 不列账号（`accounts` 为空）：任务等的是档位，不是某一个账号，行上显示整句 `reason`。
 - **任务详情**上 `accountHold` 照样给出这个 hold；因为它和账号健康无关，单个任务的读取不再以"owner 有被搁置的账号"
-  为前提去算（列表与项目行仍只在有账号被 block 时才逐个去算，上限 50 个）。
+  为前提去算。
+- **列表与项目行**也给出档位等待（上限 50 个）。有账号被 block 时，逐个任务都可能被 hold；没有时只有档位等待可能成立，
+  它要求智能选型开着、任务没 pin 模型、没有正在承载它的 run、要的档是 L 或以上（现在就要，或可能被之前的 run 抬上去）。
+  找出这些行固定四次读取（block 探测、owner、任务、run），与页面大小无关；一个都没有就到此为止。要路由的行里，
+  从没跑过、且在同一 workspace / 项目 / pin 上要同一档的行共用一次路由。
+- **项目的 Needs you 行**：全是档位等待时是 `N tasks wait for a model tier`，不带 Open accounts；两种都有时是
+  `N tasks wait for an account or a model tier`。
+- **自动派发的跳过词**是 `model-tier-unavailable`（账号 hold 仍是 `account-needs-action`），扫描另记一行日志。
 - **SubAgent 直接拒绝**：`NO_SUBAGENT_PROVIDER`（409），写明要的档和最近能跑的档，见 `docs/subagent-design.md` §4.2、§4.3。
 - **点名的模型 / 任务的 model pin 不受影响**：点了名就不路由（§3.2 第 1 条），照 pin 跑。
 - pin 放宽（§7.5 的 `relaxBlockedPins`）在放宽后的候选里同样只降一档。

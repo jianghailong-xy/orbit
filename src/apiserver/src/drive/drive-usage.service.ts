@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, Optional, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { driveAndTrashSql, flagDriveUsage } from './drive-usage-sql';
+import { flagDriveUsage, usageFiguresSql } from './drive-usage-sql';
 
 /** How long the worker waits after one pass ends before the next starts (owner ruling Q1: a 15 s round is fine). */
 export const DRIVE_USAGE_POLL_MS = 15_000;
@@ -20,10 +20,10 @@ export const DRIVE_USAGE_WORKER_OPTIONS = Symbol('DRIVE_USAGE_WORKER_OPTIONS');
  * Keeps drive_usage current (docs/drive-usage-snapshot-change-plan.md §B1.3, §B1.4): one loop per apiserver, as
  * EmailOutboxWorker's is. Each pass claims what is due — flagged by a writer (`stale`), never computed, or computed
  * more than 6 hours ago — 20 rows at a time with SKIP LOCKED, clearing `stale` in the same autocommit statement, so no
- * two apiservers take one row in one round and nothing waits on a long transaction. Each account's Drive and Trash
- * bytes are then computed in one statement and settled. A write that commits during the computation flags the row
+ * two apiservers take one row in one round and nothing waits on a long transaction. Each account's Drive, Trash and
+ * attachment bytes are then computed in one statement and settled. A write that commits during the computation flags the row
  * again, and the next round counts it. A computation or settle that fails flags the row again, so it is not left
- * looking current. Nothing reads the figure yet (stage B1): GET /drive/usage, the quota and Admin → Users stay live.
+ * looking current. DriveUsageStore, below, is what reads the figure.
  *
  * The settle is a compare-and-set on the `computed_at` the claim saw. A row never computed, or due by age, is still due
  * after a claim, so a second apiserver can claim it before the first settles; whichever settles second finds
@@ -116,9 +116,9 @@ export class DriveUsageWorker implements OnModuleInit, OnModuleDestroy {
   /** One account computed and settled; on any failure, or a settle another apiserver beat, the row is flagged again. */
   private async refresh(ownerId: string, seen: Date | null): Promise<boolean> {
     try {
-      const { drive, trash } = await this.compute(ownerId);
+      const figures = await this.compute(ownerId);
       await this.options.afterCompute?.(ownerId);
-      if (await this.settle(ownerId, drive, trash, seen)) return true;
+      if (await this.settle(ownerId, figures, seen)) return true;
     } catch (error) {
       this.log.warn(`drive usage of ${ownerId} not computed: ${(error as Error)?.message ?? String(error)}`);
     }
@@ -127,16 +127,103 @@ export class DriveUsageWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   /** It does not touch `stale`: a write that committed during the computation set it again, and the next round counts it. */
-  private async settle(ownerId: string, driveBytes: bigint, trashBytes: bigint, seen: Date | null): Promise<boolean> {
+  private async settle(ownerId: string, { drive, trash, other }: UsageFigures, seen: Date | null): Promise<boolean> {
     const settled = await this.prisma.$executeRaw`
-      UPDATE "drive_usage" SET "drive_bytes" = ${driveBytes}, "trash_bytes" = ${trashBytes}, "computed_at" = now()
+      UPDATE "drive_usage"
+         SET "drive_bytes" = ${drive}, "trash_bytes" = ${trash}, "other_bytes" = ${other}, "computed_at" = now()
        WHERE "owner_id" = ${ownerId}::uuid AND "computed_at" IS NOT DISTINCT FROM ${seen}::timestamptz`;
     return settled === 1;
   }
 
-  /** The account's Drive share and what only its Trash holds, from one snapshot. A read. */
-  private async compute(ownerId: string): Promise<{ drive: bigint; trash: bigint }> {
-    const [row] = await this.prisma.$queryRaw<Array<{ drive: bigint; trash: bigint }>>(driveAndTrashSql(ownerId));
+  /** The account's Drive share, what only its Trash holds and its attachments' share, from one snapshot. A read. */
+  private async compute(ownerId: string): Promise<UsageFigures> {
+    const [row] = await this.prisma.$queryRaw<UsageFigures[]>(usageFiguresSql(ownerId));
+    return row;
+  }
+}
+
+/** What `usageFiguresSql` answers. */
+interface UsageFigures {
+  drive: bigint;
+  trash: bigint;
+  other: bigint;
+}
+
+/**
+ * An account's stored usage: what its Drive keeps, the part only Trash holds, what its attachments keep beyond the
+ * Drive's, when that was computed, and whether a change may not be counted yet.
+ */
+export interface StoredDriveUsage {
+  driveBytes: number;
+  trashBytes: number;
+  otherBytes: number;
+  /** `computed_at`, ISO 8601. */
+  asOf: string;
+  stale: boolean;
+}
+
+/**
+ * Reads drive_usage (docs/drive-usage-snapshot-change-plan.md §B2.1): what GET /drive/usage, the Drive quota, the
+ * mount's `df` and Admin → Users show of an account's Drive and attachments, instead of computing it per request. The worker above keeps
+ * the rows current; this computes one itself only for an account that has no figure yet, and for the quota before it
+ * refuses a write (DriveQuotaService.assertRoom).
+ */
+@Injectable()
+export class DriveUsageStore {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** The account's stored figure; one with no row, or a row never computed, is computed now and stored. */
+  async stored(ownerId: string): Promise<StoredDriveUsage> {
+    const [row] = await this.prisma.$queryRaw<
+      Array<{ drive_bytes: bigint; trash_bytes: bigint; other_bytes: bigint; computed_at: Date | null; stale: boolean }>
+    >`
+      SELECT "drive_bytes", "trash_bytes", "other_bytes", "computed_at", "stale" FROM "drive_usage" WHERE "owner_id" = ${ownerId}::uuid`;
+    if (!row?.computed_at) return this.recompute(ownerId);
+    return {
+      driveBytes: Number(row.drive_bytes),
+      trashBytes: Number(row.trash_bytes),
+      otherBytes: Number(row.other_bytes),
+      asOf: row.computed_at.toISOString(),
+      stale: row.stale,
+    };
+  }
+
+  /**
+   * The account's figure computed now, stored, and answered. The row is made first, so a write that commits during the
+   * computation has one to flag; `stale` is never written here, so that flag stands and the worker counts the write.
+   * The settle is the worker's compare-and-set on the `computed_at` read before computing: when the worker settled
+   * meanwhile, its figure stays (this one may be from an older snapshot) and the answer is still what was computed here.
+   */
+  async recompute(ownerId: string): Promise<StoredDriveUsage> {
+    await this.prisma.$executeRaw`
+      INSERT INTO "drive_usage" ("owner_id") SELECT "id" FROM "user" WHERE "id" = ${ownerId}::uuid ON CONFLICT DO NOTHING`;
+    const [before] = await this.prisma.$queryRaw<Array<{ computed_at: Date | null }>>`
+      SELECT "computed_at" FROM "drive_usage" WHERE "owner_id" = ${ownerId}::uuid`;
+    const { drive, trash, other } = await this.compute(ownerId);
+    const [settled] = await this.prisma.$queryRaw<Array<{ computed_at: Date; stale: boolean }>>`
+      UPDATE "drive_usage"
+         SET "drive_bytes" = ${drive}, "trash_bytes" = ${trash}, "other_bytes" = ${other}, "computed_at" = now()
+       WHERE "owner_id" = ${ownerId}::uuid AND "computed_at" IS NOT DISTINCT FROM ${before?.computed_at ?? null}::timestamptz
+      RETURNING "computed_at", "stale"`;
+    return {
+      driveBytes: Number(drive),
+      trashBytes: Number(trash),
+      otherBytes: Number(other),
+      asOf: (settled?.computed_at ?? new Date()).toISOString(),
+      stale: settled?.stale ?? false,
+    };
+  }
+
+  /** Every account's stored Drive bytes, by account id; an account with no figure yet is not in the map. */
+  async all(): Promise<Map<string, number>> {
+    const rows = await this.prisma.$queryRaw<Array<{ owner_id: string; drive_bytes: bigint }>>`
+      SELECT "owner_id"::text AS "owner_id", "drive_bytes" FROM "drive_usage" WHERE "computed_at" IS NOT NULL`;
+    return new Map(rows.map((row) => [row.owner_id, Number(row.drive_bytes)]));
+  }
+
+  /** The account's three figures, from one snapshot. A read; a spec holds a computation here. */
+  protected async compute(ownerId: string): Promise<UsageFigures> {
+    const [row] = await this.prisma.$queryRaw<UsageFigures[]>(usageFiguresSql(ownerId));
     return row;
   }
 }

@@ -4,6 +4,7 @@ import {
   ENGINE_QUOTA_LIMIT,
   MODEL_ROUTING_POLICY_VERSION,
   priorLevel,
+  routedTierSource,
   routeTaskRun,
   type ModelRoutingDecision,
   type ModelRoutingEngineState,
@@ -842,4 +843,34 @@ test('a tier hold ends at the earliest health end among the removed accounts, wh
     until: '2026-12-03T08:00:00.000Z',
     accounts: [],
   });
+});
+
+test('a routed decision names where its tier came from; one with no tier names nothing', () => {
+  const sourceOf = (change: (value: ModelRoutingInput) => void) => {
+    const value = input();
+    value.task = {};
+    change(value);
+    const asked = { ...value, pool: poolOf(value) };
+    const { level } = routeTaskRun(asked);
+    return [level, routedTierSource(asked, level)];
+  };
+  const foreman = { isForeman: true };
+  assert.deepEqual(sourceOf((v) => { v.task = { modelHint: 'M' }; v.optimizeFor = 'intelligence'; }), ['M', 'hint']);
+  assert.deepEqual(sourceOf((v) => { v.features = foreman; }), ['L', 'rule']);
+  // A rule's tier that already meets the mode's minimum stays the rule's.
+  assert.deepEqual(sourceOf((v) => { v.features = foreman; v.optimizeFor = 'balance'; }), ['L', 'rule']);
+  assert.deepEqual(sourceOf((v) => { v.optimizeFor = 'balance'; }), ['M', 'default']);
+  assert.deepEqual(sourceOf((v) => {
+    v.features = { completionCriterion: 'EXECUTABLE', hasAcceptanceCommand: true };
+    v.optimizeFor = 'intelligence';
+  }), ['L', 'default']);
+  assert.deepEqual(sourceOf((v) => { v.task = { modelHint: 'M' }; v.history = [failedRun({ level: 'M', model: SONNET })]; }),
+    ['L', 'escalate']);
+  // A run that ended well raises nothing: the tier is the suggestion's again.
+  assert.deepEqual(sourceOf((v) => {
+    v.task = { modelHint: 'M' };
+    v.history = [failedRun({ level: 'M', model: SONNET, outcome: 'OK' })];
+  }), ['M', 'hint']);
+  assert.deepEqual(sourceOf(() => {}), [null, null]);
+  assert.deepEqual(sourceOf((v) => { v.task = { model: OPUS }; }), [null, null]);
 });

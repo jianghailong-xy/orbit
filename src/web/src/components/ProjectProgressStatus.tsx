@@ -3210,9 +3210,9 @@ export function SignInWaitRowView({ wait }: { wait: ProjectSignInWait }): JSX.El
 }
 
 /**
- * The project's tasks held because no account can run them (`accountWait`): "2 tasks wait for an account", the
- * provider's words and the next try, and a link to the account rows where Check again is. Derived on each read, so it
- * goes once an account can run them.
+ * The project's held tasks (`accountWait`): "2 tasks wait for an account", the provider's words and the next try, and a
+ * link to the account rows where Check again is. Tasks that all wait for a model tier get no link: no account's page
+ * answers that. Derived on each read, so it goes once they can run.
  */
 export function AccountWaitRowView({ wait }: { wait: ProjectAccountWait }): JSX.Element {
   return (
@@ -3230,9 +3230,11 @@ export function AccountWaitRowView({ wait }: { wait: ProjectAccountWait }): JSX.
         <span>{WHO.OWNER}</span>
       </div>
       <div className="project-open-item-press">
-        <Link className="project-open-item-action is-primary" to="/settings/machines">
-          Open accounts
-        </Link>
+        {wait.kind === 'MODEL_TIER_UNAVAILABLE' ? null : (
+          <Link className="project-open-item-action is-primary" to="/settings/machines">
+            Open accounts
+          </Link>
+        )}
       </div>
     </li>
   );

@@ -3939,15 +3939,17 @@ model DriveVersionChunk {
   @@map("drive_version_chunk")
 }
 
-/// An account's Drive usage as last computed (2110, docs/drive-usage-snapshot-change-plan.md §B1): Drive and Trash
-/// bytes, when, and whether a Drive write committed since. Every Drive writer flags it after its commit
-/// (drive/drive-usage-sql.ts flagDriveUsage), creating the row when missing; DriveUsageWorker recomputes flagged rows,
-/// uncomputed ones and any older than 6 hours. `computedAt` is null for a row flagged and never computed.
+/// An account's usage as last computed (2110, docs/drive-usage-snapshot-change-plan.md §B1): Drive and Trash bytes,
+/// what its attachments keep beyond them (`otherBytes`, 2197), when, and whether a write committed since. Every Drive
+/// writer and every attachment writer flags it after its commit (drive/drive-usage-sql.ts flagDriveUsage), creating
+/// the row when missing; DriveUsageWorker recomputes flagged rows, uncomputed ones and any older than 6 hours.
+/// `computedAt` is null for a row flagged and never computed.
 model DriveUsage {
   ownerId    String    @id @map("owner_id") @db.Uuid
   owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_usage_owner_id_fkey")
   driveBytes BigInt    @default(0) @map("drive_bytes")
   trashBytes BigInt    @default(0) @map("trash_bytes")
+  otherBytes BigInt    @default(0) @map("other_bytes")
   computedAt DateTime? @map("computed_at") @db.Timestamptz(3)
   stale      Boolean   @default(false)
 
@@ -7346,6 +7348,11 @@ model TaskRouteDecision {
   // The tier of the pick's own row, which is not `level` when nothing in the asked tier could run. NULL on a row
   // written before 2194, for an untiered pick and for no routing; 2194 checks S/M/L/XL for non-null values.
   pickLevel     String?  @map("pick_level")
+  // How the draw of docs/model-tier-adaptive-design.md §6.2 recorded the run (`trial`, `control`, `explore`; 2196
+  // checks them) and the model tier table row tried or explored. NULL on every other run. No foreign key: a decision
+  // outlives a deleted row. 2196's partial index on (trial_row_id, created_at) lives in the migration's SQL only.
+  trialArm      String?  @map("trial_arm")
+  trialRowId    String?  @map("trial_row_id") @db.Uuid
   provider      String
   model         String?
   effort        String?
