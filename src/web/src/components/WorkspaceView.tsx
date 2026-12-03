@@ -1954,6 +1954,9 @@ export function SessionProjectRowContent({ project }: { project: SessionProjectR
       <div className="session-main">
         <div className="session-title-row">
           <div className="session-title">{project.title}</div>
+          {project.coordinatorDown && (
+            <SessionRowIcons icons={[project.coordinatorDown === 'failed' ? 'FAILED' : 'RETRYING']} />
+          )}
           <span className="session-time">{fmtTime(sessionListedAt(project) ?? undefined)}</span>
         </div>
         <div className="session-sub">
