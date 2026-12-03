@@ -499,8 +499,18 @@ from their own terminal (S17) runs for no session.
 | --- | --- |
 | 30 days after its last stop, unless woken before. The PVC is deleted without any Pod being started | `EXPIRED` |
 | A session or the owner calls `sandbox_delete`, or the owner presses Delete | `AGENT` / `OWNER` |
-| The account is deleted | `ACCOUNT_DELETED` (not wired in v1, §15) |
+| The account is deleted | `ACCOUNT_DELETED` |
 
+- **Deleting an account** (the purge of a closed account, or an administrator's delete) deletes its sandboxes first,
+  whatever their state and whether the switch is on or off: each not yet purged becomes `PURGED` with
+  `ACCOUNT_DELETED`, and every Pod and PVC still there is deleted.
+  - Their rows, and their commands' rows, are deleted in the transaction that deletes the account, as its managed
+    runner mapping is. So the recorded reason lasts as long as the account does.
+  - A row goes only once it names no Pod and no PVC. While one still does (Kubernetes refuses, the apiserver has no
+    sandbox runtime, or the row is another deployment's), the account stays: the purge tries again within the hour,
+    and the administrator is refused 409 `ACCOUNT_SANDBOXES_LEFT`.
+  - An administrator's delete that would be refused anyway, because the account still owns runners, workspaces or
+    tasks, deletes no sandbox.
 - **A stop keeps everything on the PVC (S13):** the whole root filesystem as the agent left it, and the supervisor's
   records. Processes end. A wake starts a new run Pod, and the agent starts its services again.
 - **A wake** (`sandbox_wake <id>`) reserves compute again, waits for the volume's old attachment to go, starts a run
@@ -798,7 +808,7 @@ secret.
 - `attachedCount`, `heartbeatAt`, `exitCode`, `startedAt`, `endedAt`.
 
 The per-account caps are enforced under a transaction advisory lock on the account (§5). PostgreSQL has no count
-constraint. Purged rows are kept (§15).
+constraint. Purged rows are kept until their account is deleted (§6, §15).
 
 ## 11. Security
 
@@ -985,8 +995,7 @@ Compared with the code and manifests on 2026-12-03. Everything else above descri
 | **No administrator stops a sandbox.** `ADMIN` is a stop reason nothing records | The administrator's list is v1.1 (§9, S11). An operator stops sandboxes with kubectl or the switch ([runbook](sandbox-operations.md#turn-off)) |
 | **The sweep's unknown PVCs are only logged** | The administrator's list that would show them is v1.1 (§9) |
 | **Terminal, and the iOS, Android and macOS rows, are not built** | v1.1 (S11) |
-| **A purged sandbox appears on no surface, and its row is never deleted** (§9 and §10 once said: kept in the session's history, and deleted after 30 days) | The owner chose on 2026-12-03 that the panel lists the open session's sandboxes. History and usage are the account's Settings section, not yet built, which reads these rows. Deletion after 30 days was not built |
-| **Deleting or purging an account does not purge its sandboxes.** Nothing calls the purge with `ACCOUNT_DELETED`, and `managed_sandbox.account_id` is `ON DELETE RESTRICT`, so an account that ever had a sandbox cannot be removed from the database | **A defect, not a decision,** filed as Orbit task "Deleting or purging an account must purge its sandboxes". Until it is fixed, disable such an account instead: its sandboxes stop (`ACCOUNT_DISABLED`) and are purged on their date |
+| **A purged sandbox appears on no surface, and its row is deleted only with its account** (§9 and §10 once said: kept in the session's history, and deleted after 30 days) | The owner chose on 2026-12-03 that the panel lists the open session's sandboxes. History and usage are the account's Settings section, not yet built, which reads these rows. Deletion after 30 days was not built |
 | **The ResourceQuota holds the totals, and Orbit shows none** (the first drafts gave sandboxes a pool in Orbit) | Owner decision, 2026-12-02 (§5) |
 | **The canary counts in the quota, so a pool filled to the last MiB fails it.** With three 8 GiB sandboxes running in .3's 24 GiB, the canary Pod (128 MiB) is refused: creates and wakes then answer `SANDBOX_NETWORK_UNPROVEN` until a canary has passed again, within about a minute of room appearing | Follows from the totals being the quota alone (§5). The 24 GiB pool leaves no room for a canary beside three ceiling-sized sandboxes |
 | **A default sandbox's `/` is the image plus the agent's changes, without file capabilities, `security.*`, `trusted.*` or ACLs** (§4.3) | gVisor cannot write them on this volume |

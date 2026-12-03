@@ -214,8 +214,11 @@ After switching on, and after any change to the node, the policy or the profile:
 
 The cluster objects can stay in place while sandboxes are off; nothing in them runs.
 
-An account that has ever had a sandbox cannot at present be deleted or purged
-([design §15](sandbox-design.md#15-where-v1-differs-from-this-design)); disable it instead.
+Deleting or purging an account deletes its sandboxes first, with the switch on or off
+([design §6](sandbox-design.md#6-lifetime)). While one still holds a Pod or a volume that the apiserver cannot
+delete, the account stays: the administrator is refused 409 `ACCOUNT_SANDBOXES_LEFT`, and the purge of a closed account
+logs `could not purge a closed account` and tries again every hour. With managed runners off, or the profile's
+`sandbox` section gone, put them back until the account is deleted.
 
 ## Not verified here
 
