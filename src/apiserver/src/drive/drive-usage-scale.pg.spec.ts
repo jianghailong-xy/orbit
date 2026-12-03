@@ -6,9 +6,10 @@
  *
  * One account with 200,000 version chunks, 10,000 staging chunks and 20,000 attachments. The old statement asked
  * `sha256 NOT IN (SELECT sha256 FROM held)` for every attachment; past work_mem that is a scan of every held content per
- * attachment, and production's largest account did not answer in 300 s. Here driveUsage must answer the right figures
- * within 5 s: a ceiling for CI, not the target. DriveUsageWorker's pass() over the same account (§B1.8) settles its
- * stored figure, its time logged, within the same ceiling.
+ * attachment, and production's largest account did not answer in 300 s. Here the account's first read, which computes
+ * its figures, must answer the right ones within 5 s: a ceiling for CI, not the target. DriveUsageWorker's pass() over
+ * the same account (§B1.8) settles its stored figure, its time logged, within the same ceiling. Once stored, GET
+ * /drive/usage reads the row and counts the attachments (§B2.3): the row within 50 ms, each time logged apart.
  *
  * Not destructive: every row belongs to a user this run creates.
  */
@@ -28,7 +29,8 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { DriveChunksService } from './drive-chunks.service';
 import { DriveQuotaService } from './drive-quota.service';
-import { DriveUsageWorker } from './drive-usage.service';
+import { DriveUsageStore, DriveUsageWorker } from './drive-usage.service';
+import { DriveController } from './drive.controller';
 import { DriveService } from './drive.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -55,6 +57,7 @@ test('Drive usage: a large account answers within 5 s', { skip: !URL, concurrenc
   const files = new FilesService(db as never, { dir, storage: 'local' });
   const chunks = new DriveChunksService(db as never, files);
   const drive = new DriveService(db as never);
+  const store = new DriveUsageStore(db as never);
 
   const owner = randomUUID();
   await db.user.create({ data: { id: owner, email: `usage-scale-${RUN}@orbit-drive.invalid`, name: 'usage-scale', passwordHash: 'x' } });
@@ -98,18 +101,22 @@ test('Drive usage: a large account answers within 5 s', { skip: !URL, concurrenc
 
   const driveBytes = first.length + (VERSION_CHUNKS + STAGING_CHUNKS) * CHUNK;
 
-  await t.test('driveUsage answers the right figures within 5 s', async () => {
+  const otherBytes = (ATTACHMENTS / 2) * ATTACHMENT;
+
+  await t.test('the first read computes the right figures within 5 s', async () => {
+    // The writers above flagged the account's row and nothing has computed it: this read does.
     const started = Date.now();
-    const usage = await files.driveUsage(owner);
+    const { asOf, stale, ...figures } = await files.driveUsage(owner, await store.stored(owner));
     const ms = Date.now() - started;
-    t.diagnostic(`driveUsage: ${ms} ms`);
-    assert.deepEqual(usage, { totalBytes: driveBytes + (ATTACHMENTS / 2) * ATTACHMENT, driveBytes, trashBytes: 0, otherBytes: (ATTACHMENTS / 2) * ATTACHMENT });
+    t.diagnostic(`driveUsage, computing: ${ms} ms`);
+    assert.deepEqual(figures, { totalBytes: driveBytes + otherBytes, driveBytes, trashBytes: 0, otherBytes });
+    assert.ok(asOf && stale, 'computed now, and still flagged for the worker');
     assert.ok(ms < 5_000, `driveUsage took ${ms} ms`);
   });
 
   await t.test('the quota\'s count agrees, within 5 s', async () => {
     const started = Date.now();
-    const used = (await new DriveQuotaService(db as never, files).usageByOwner(owner)).get(owner);
+    const used = (await new DriveQuotaService(db as never, files, store).usageByOwner(owner)).get(owner);
     const ms = Date.now() - started;
     t.diagnostic(`usageByOwner: ${ms} ms`);
     assert.equal(used, driveBytes);
@@ -126,5 +133,28 @@ test('Drive usage: a large account answers within 5 s', { skip: !URL, concurrenc
       'SELECT drive_bytes::text, trash_bytes::text, stale FROM drive_usage WHERE owner_id = $1', [owner]);
     assert.deepEqual(row, { drive_bytes: String(driveBytes), trash_bytes: '0', stale: false });
     assert.ok(ms < 5_000, `pass took ${ms} ms`);
+  });
+
+  await t.test('GET /drive/usage reads the stored row within 50 ms', async () => {
+    const route = new DriveController(null!, null!, null!, null!, null!, files, null!, null!, store);
+    const timed = async <T>(read: () => Promise<T>): Promise<[T, number]> => {
+      const started = performance.now();
+      const answer = await read();
+      return [answer, performance.now() - started];
+    };
+    // Once each first, so no time below is a connection opening or a statement's first plan.
+    await route.usage({ userId: owner } as never);
+    // The row is one read by its key: the best of five, so a busy host's scheduling is not what is measured.
+    let [stored, storedMs] = await timed(() => store.stored(owner));
+    for (let again = 0; again < 4; again += 1) {
+      const [answer, ms] = await timed(() => store.stored(owner));
+      if (ms < storedMs) [stored, storedMs] = [answer, ms];
+    }
+    const [other, otherMs] = await timed(() => files.otherBytes(owner));
+    const [usage, usageMs] = await timed(() => route.usage({ userId: owner } as never));
+    t.diagnostic(`stored row: ${storedMs.toFixed(1)} ms; the attachments' share, counted now: ${otherMs.toFixed(1)} ms; GET /drive/usage: ${usageMs.toFixed(1)} ms`);
+    assert.deepEqual(usage, { totalBytes: driveBytes + otherBytes, driveBytes, trashBytes: 0, otherBytes, asOf: stored.asOf, stale: false });
+    assert.equal(other, otherBytes);
+    assert.ok(storedMs < 50, `the stored row took ${storedMs.toFixed(1)} ms`);
   });
 });

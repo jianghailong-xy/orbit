@@ -463,6 +463,24 @@ function effortLevel(effort: string | null | undefined, table: readonly ModelTie
   }) ?? null;
 }
 
+/** The tier a run asks for before any earlier run raises it: the task's suggestion, else the rule's, and for a task
+ *  with no suggestion at least the Optimize For minimum. */
+export function startingTier(
+  modelHint: ModelRoutingLevel | null | undefined,
+  features: ModelRoutingFeatures | undefined,
+  mode: ModelRoutingOptimizeFor,
+): { level: ModelRoutingLevel | null; reasons: string[] } {
+  const rule = modelHint ? null : inferRuleTier(features);
+  let level = modelHint ?? rule?.level ?? null;
+  const reasons: string[] = rule?.level ? [...rule.reasons] : [];
+  const floor = mode === 'balance' ? 'M' : mode === 'intelligence' ? 'L' : null;
+  if (!modelHint && floor && (!level || MODEL_ROUTING_LEVELS.indexOf(level) < MODEL_ROUTING_LEVELS.indexOf(floor))) {
+    level = floor;
+    reasons.push(`[default] Tier ${floor}: ${mode === 'balance' ? 'Balance' : 'Intelligence'} minimum for a task without a suggestion`);
+  }
+  return { level, reasons };
+}
+
 /** No I/O or writes to the task: every decision depends only on these value snapshots. */
 export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
   const { task, baseline, environment, history } = input;
@@ -503,15 +521,10 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     }
     skipped.push(notCountedLine(run));
   }
-  const rule = task.modelHint ? null : inferRuleTier(input.features);
-  let level = task.modelHint ?? rule?.level ?? null;
-  const reasons: string[] = rule?.level ? [...rule.reasons] : [];
   const mode = input.optimizeFor ?? 'cost';
-  const floor = mode === 'balance' ? 'M' : mode === 'intelligence' ? 'L' : null;
-  if (!task.modelHint && floor && (!level || MODEL_ROUTING_LEVELS.indexOf(level) < MODEL_ROUTING_LEVELS.indexOf(floor))) {
-    level = floor;
-    reasons.push(`[default] Tier ${floor}: ${mode === 'balance' ? 'Balance' : 'Intelligence'} minimum for a task without a suggestion`);
-  }
+  const starting = startingTier(task.modelHint, input.features, mode);
+  let { level } = starting;
+  const { reasons } = starting;
   const lastLevel = last ? priorLevel(last, runtime, input.pool?.modelTiers ?? []) : null;
   // How the last run ended is its outcome (task-route-decision.ts readRunHistory reads it off the release, design
   // §12.3), never its terminal status word: an end that was asked for and not honoured left the status FAILED and

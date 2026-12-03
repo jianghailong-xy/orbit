@@ -1484,13 +1484,17 @@ export interface ProjectSignInWait {
 
 /**
  * The project's tasks held because no account that could run them can run now
- * (docs/routing-account-health-design.md §7.5, §8 item 3), as one Needs you row: "2 tasks wait for an account" over the
- * provider's words and when the first account is tried again. Derived on every read: empty once an account can run them.
+ * (docs/routing-account-health-design.md §7.5, §8 item 3) or because no model in their tier or one below can
+ * (docs/model-routing-design.md §3.6), as one Needs you row: "2 tasks wait for an account" over the hold's sentence and
+ * when it is tried again. Derived on every read: empty once they can run.
  */
 export interface ProjectAccountWait<Instant = string> {
+  /** MODEL_TIER_UNAVAILABLE when every held task waits for a model tier, which no account's page answers; else
+   *  ACCOUNT_NEEDS_ACTION. Absent from a server that predates it. */
+  kind?: 'ACCOUNT_NEEDS_ACTION' | 'MODEL_TIER_UNAVAILABLE';
   /** The held tasks, oldest first. */
   taskIds: string[];
-  /** "2 tasks wait for an account". */
+  /** "2 tasks wait for an account", "2 tasks wait for a model tier", or both named. */
   title: string;
   /** The hold's own sentence: "Waiting for an account: Cursor said "Add a payment method to continue". Next try at 21:19." */
   detailLine: string;
@@ -1554,7 +1558,7 @@ export interface ProjectOpenItemsView<Instant = string> {
    * Absent from a server that predates it.
    */
   signIns?: ProjectSignInWait[];
-  /** The held-for-an-account Needs you row (`ProjectAccountWait`), or null when no task is held so. Absent from a server that predates it. */
+  /** The held-tasks Needs you row (`ProjectAccountWait`), or null when no task is held so. Absent from a server that predates it. */
   accountWait?: ProjectAccountWait<Instant> | null;
 }
 

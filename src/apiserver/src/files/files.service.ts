@@ -40,7 +40,7 @@ import { IMAGE_HEADER_BYTES, imageSizeOf, type ImageSize } from './image-size';
 import { S3FileStore } from './s3-file-store';
 import { parseTestReport, type TestReportSummary, type TEST_REPORT_UPLOAD } from './test-report';
 import { attachmentDisposition, inlineType } from './user-file-response';
-import { driveShareSql, otherSql, trashOnlySql } from '../drive/drive-usage-sql';
+import { otherSql } from '../drive/drive-usage-sql';
 
 /** A FilesConfig to use instead of the environment's; nothing provides one but a spec. */
 export const FILES_CONFIG = Symbol('FILES_CONFIG');
@@ -109,6 +109,10 @@ export interface DriveUsage {
   nearQuota?: boolean;
   /** The account's Drive quota, which `driveBytes` counts against; absent when it has none (`DriveQuotaService`). */
   quotaBytes?: number;
+  /** When `driveBytes` and `trashBytes` were computed (ISO 8601): they are the account's stored figure (drive_usage). */
+  asOf?: string;
+  /** A change to the Drive may not be counted in them yet; the next round of the worker counts it. */
+  stale?: boolean;
 }
 
 /** How many files one page of a Storage file list holds. */
@@ -871,20 +875,22 @@ export class FilesService implements OnApplicationBootstrap {
    * What the account keeps in all (§2.5): the drive's share, the rest, and their sum, each content once. A content the
    * drive names (a chunk of a version, current or in Trash, or of a write not committed yet) is the drive's even when an
    * attachment holds the same bytes, so it is never counted twice. `driveBytes` is what the account's Drive quota counts
-   * (drive/drive-quota.service.ts).
+   * (drive/drive-quota.service.ts). The drive's share is `stored`, the account's stored figure with when it was computed
+   * (drive/drive-usage.service.ts); the rest is counted now.
    */
-  async driveUsage(ownerId: string): Promise<DriveUsage> {
-    const [row] = await this.prisma.$queryRaw<Array<{ drive: bigint; trash: bigint; other: bigint }>>`
-      SELECT COALESCE((SELECT bytes FROM (${driveShareSql(ownerId)}) AS d), 0)::bigint AS drive,
-             (${trashOnlySql(ownerId)}) AS trash,
-             (${otherSql(ownerId)}) AS other`;
-    const driveBytes = Number(row.drive);
-    const otherBytes = Number(row.other);
-    const usage = { totalBytes: driveBytes + otherBytes, driveBytes, trashBytes: Number(row.trash), otherBytes };
+  async driveUsage(ownerId: string, stored: Pick<DriveUsage, 'driveBytes' | 'trashBytes' | 'asOf' | 'stale'>): Promise<DriveUsage> {
+    const otherBytes = await this.otherBytes(ownerId);
+    const usage = { totalBytes: stored.driveBytes + otherBytes, ...stored, otherBytes };
     const { storeQuotaBytes } = this.config;
     if (storeQuotaBytes === undefined) return usage;
     const storeUsedBytes = await this.s3StoreUsedBytes();
     return { ...usage, storeUsedBytes, storeQuotaBytes, nearQuota: storeUsedBytes >= storeQuotaBytes - Math.floor(storeQuotaBytes / 5) };
+  }
+
+  /** What the account's attachments keep that its Drive does not already count, each content once. Counted on every read. */
+  async otherBytes(ownerId: string): Promise<number> {
+    const [row] = await this.prisma.$queryRaw<Array<{ bytes: bigint }>>(otherSql(ownerId));
+    return Number(row.bytes);
   }
 
   /** Count the bytes Orbit still keeps in S3. Refresh on request and share the read across concurrent callers. */
