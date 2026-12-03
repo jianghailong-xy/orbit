@@ -429,6 +429,11 @@ test('the Host dashboard has a Machines row: up per machine and when each was la
   const host = JSON.parse(read('deploy/monitoring/grafana/dashboards/host.json'));
   const row = host.panels.findIndex((panel) => panel.type === 'row' && panel.title === 'Machines');
   assert.ok(row >= 0, 'no Machines row');
+  // Everything above the row is about the machine Orbit runs on: without the job, a node-extra target would be averaged
+  // into its figures or drawn beside them unnamed.
+  for (const { expr } of host.panels.slice(0, row).flatMap((panel) => panel.targets)) {
+    for (const [selector] of expr.matchAll(/\bnode_\w+(\{[^}]*\})?/g)) assert.match(selector, /\{job="node"[,}]/, expr);
+  }
   const panels = host.panels.slice(row + 1);
   assert.deepEqual(panels.map((panel) => [panel.title, panel.targets[0].expr]), [
     ['Machines up', 'up{job=~"node|node-extra"}'],

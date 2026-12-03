@@ -77,7 +77,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m]))",
+          "expr": "1 - avg(rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\"}[5m]))",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -138,7 +138,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes",
+          "expr": "1 - node_memory_MemAvailable_bytes{job=\"node\"} / node_memory_MemTotal_bytes{job=\"node\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -199,7 +199,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "max(1 - node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"} / node_filesystem_size_bytes{fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"})",
+          "expr": "max(1 - node_filesystem_avail_bytes{job=\"node\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"} / node_filesystem_size_bytes{job=\"node\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"})",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -260,7 +260,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_load1",
+          "expr": "node_load1{job=\"node\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -313,7 +313,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "time() - node_boot_time_seconds",
+          "expr": "time() - node_boot_time_seconds{job=\"node\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -365,7 +365,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "count(count by (cpu) (node_cpu_seconds_total))",
+          "expr": "count(count by (cpu) (node_cpu_seconds_total{job=\"node\"}))",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -417,7 +417,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum by (mode) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m])) / scalar(count(count by (cpu) (node_cpu_seconds_total)))",
+          "expr": "sum by (mode) (rate(node_cpu_seconds_total{job=\"node\",mode!=\"idle\"}[5m])) / scalar(count(count by (cpu) (node_cpu_seconds_total{job=\"node\"})))",
           "legendFormat": "{{mode}}",
           "refId": "A",
           "range": true
@@ -467,7 +467,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes",
+          "expr": "node_memory_MemTotal_bytes{job=\"node\"} - node_memory_MemAvailable_bytes{job=\"node\"}",
           "legendFormat": "used",
           "refId": "A",
           "range": true
@@ -477,7 +477,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_memory_MemAvailable_bytes",
+          "expr": "node_memory_MemAvailable_bytes{job=\"node\"}",
           "legendFormat": "available",
           "refId": "B",
           "range": true
@@ -487,7 +487,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_memory_SwapTotal_bytes - node_memory_SwapFree_bytes",
+          "expr": "node_memory_SwapTotal_bytes{job=\"node\"} - node_memory_SwapFree_bytes{job=\"node\"}",
           "legendFormat": "swap used",
           "refId": "C",
           "range": true
@@ -537,7 +537,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_load1",
+          "expr": "node_load1{job=\"node\"}",
           "legendFormat": "1 m",
           "refId": "A",
           "range": true
@@ -547,7 +547,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_load5",
+          "expr": "node_load5{job=\"node\"}",
           "legendFormat": "5 m",
           "refId": "B",
           "range": true
@@ -557,7 +557,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_load15",
+          "expr": "node_load15{job=\"node\"}",
           "legendFormat": "15 m",
           "refId": "C",
           "range": true
@@ -607,7 +607,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "1 - node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"} / node_filesystem_size_bytes{fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"}",
+          "expr": "1 - node_filesystem_avail_bytes{job=\"node\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"} / node_filesystem_size_bytes{job=\"node\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"}",
           "legendFormat": "{{mountpoint}} {{device}}",
           "refId": "A",
           "range": true
@@ -659,7 +659,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(node_disk_read_bytes_total[5m]))",
+          "expr": "sum(rate(node_disk_read_bytes_total{job=\"node\"}[5m]))",
           "legendFormat": "read",
           "refId": "A",
           "range": true
@@ -669,7 +669,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(node_disk_written_bytes_total[5m]))",
+          "expr": "sum(rate(node_disk_written_bytes_total{job=\"node\"}[5m]))",
           "legendFormat": "written",
           "refId": "B",
           "range": true
@@ -719,7 +719,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(node_network_receive_bytes_total{device!=\"lo\"}[5m]))",
+          "expr": "sum(rate(node_network_receive_bytes_total{job=\"node\",device!=\"lo\"}[5m]))",
           "legendFormat": "received",
           "refId": "A",
           "range": true
@@ -729,7 +729,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(node_network_transmit_bytes_total{device!=\"lo\"}[5m]))",
+          "expr": "sum(rate(node_network_transmit_bytes_total{job=\"node\",device!=\"lo\"}[5m]))",
           "legendFormat": "sent",
           "refId": "B",
           "range": true
