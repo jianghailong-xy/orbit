@@ -359,6 +359,7 @@ final class DriveLogicTests: XCTestCase {
             return DriveLogic.storageFreshness(usage, now: now, refreshFailed: refreshFailed, calendar: utc)
         }
         XCTAssertEqual(note(minutesOld: 1, stale: true), "Updating…")
+        XCTAssertEqual(note(minutesOld: nil, stale: true), "Updating…")
         XCTAssertEqual(note(minutesOld: 11, stale: false), "as of 14:49")
         XCTAssertNil(note(minutesOld: 9, stale: false))
         XCTAssertNil(note(minutesOld: nil, stale: nil))
