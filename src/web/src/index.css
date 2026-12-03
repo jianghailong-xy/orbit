@@ -3285,7 +3285,7 @@ button.toast--pill:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* `Full · 2 waiting` beside the list's title: grey, since a full runner asks nothing of you; it opens the slot count. */
+/* `2 waiting` beside the list's title: grey, since a full runner asks nothing of you; it opens the slot count. */
 .session-waiting-chip {
   display: inline-flex;
   flex: none;

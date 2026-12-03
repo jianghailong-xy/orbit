@@ -134,6 +134,6 @@ describe('the waiting clock and chip (board queue-on-folder-and-workspace)', () 
   it('says how many wait and which machine is full', () => {
     expect(waitingMarkHint(2, 'orbit-ws01')).toBe('2 sessions waiting for a free slot · orbit-ws01 is full');
     expect(waitingMarkHint(1, ' ')).toBe('1 session waiting for a free slot');
-    expect(waitingChipText(2)).toBe('Full · 2 waiting');
+    expect(waitingChipText(2)).toBe('2 waiting');
   });
 });

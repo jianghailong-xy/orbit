@@ -91,8 +91,9 @@ export function waitingMarkHint(count: number, machine?: string | null): string 
   return who ? `${sessions} · ${who} is full` : sessions;
 }
 
-/** The list header's chip: `Full · 2 waiting`. */
-export const waitingChipText = (count: number): string => `Full · ${count} waiting`;
+/** The list header's chip: `2 waiting`. The board's `Full · ` came off so the workspace's name keeps its room in a
+ *  narrow column; the popover's title says Runner full. */
+export const waitingChipText = (count: number): string => `${count} waiting`;
 
 /** A claimed session as the runner keeps it waiting for its slot (enginePhase `waiting_for_slot`). */
 export interface SlotWaitSource extends SessionStateSource {

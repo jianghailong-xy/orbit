@@ -3000,7 +3000,7 @@ function CapacityMeter({ meter }: { meter: SlotMeter }) {
 
 /**
  * The list header's chip while a full runner holds this workspace's sessions (board queue-on-folder-and-workspace ②):
- * `Full · 2 waiting`, opening the slot count the runner-full popover draws. Run now stays on each held message, the
+ * `2 waiting`, opening the slot count the runner-full popover draws. Run now stays on each held message, the
  * one it starts; the header names the cause.
  */
 export function WaitingChip({ count, gate, machine }: { count: number; gate: CapacityGate | null; machine?: string | null }) {
