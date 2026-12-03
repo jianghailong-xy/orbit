@@ -3781,7 +3781,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2191_model_tier_gpt6_gemini4',
       // 2193 inserts one model_tier row, GPT-6.2 Astra, unless some row already holds that model. Only model_tier is
       // written; no task, preserved relation, ledger table, trigger or DONE fence is named.
-      '2193_model_tier_gpt62_astra'],
+      '2193_model_tier_gpt62_astra',
+      // 2194 adds the nullable task_route_decision.pick_level and its CHECK (added NOT VALID, then validated), the
+      // ALTER in 2 s lock tries. Catalog changes on a table this file does not preserve: no row is written, and no
+      // task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2194_task_route_decision_pick_level'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
