@@ -11,13 +11,15 @@ const { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, SIZES } = await import(path
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // [page key, difference, task that listed it, the owner's ruling when one was given after sign-off]
-const T = { found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9', fol6: 'Following six 35827u7v', folc: 'Following cards 3589zuCV' };
+const T = { found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9', fol6: 'Following six 35827u7v', folc: 'Following cards 3589zuCV', tb: 'title bar offset 3589zy4O' };
 // The owner's ruling of 2026-12-03 on the six Following rows: fix them. Task 35827u7v did.
 const FOLLOWING_FIXED = 'fixed 2026-12-03 after the owner’s ruling (task 35827u7v)';
 // The owner's ruling B of 2026-12-03 on the Following cards no shot compared: fix them. Task 3589zuCV did.
 const FOLLOWING_CARDS_FIXED = 'fixed 2026-12-03 after the owner’s ruling (task 3589zuCV)';
 // The owner's ruling of 2026-12-02 on the second pass's leftovers: items 1–4 fixed by the third pass, items 5–8 accepted.
 const NEEDS_ORBITKIT = 'accepted by the owner 2026-12-02, needs OrbitKit';
+// The owner's ruling A of 2026-12-03 on the title bar offset: fix it. Task 3589zy4O did, on every page that sat low.
+const TOP_FIXED = 'fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)';
 const AWAITING = 'open: awaiting the owner’s ruling';
 // The owner's ruling of 2026-12-03 on what the third pass left: three differences accepted.
 const ACCEPTED_1203 = 'accepted by the owner 2026-12-03';
@@ -29,9 +31,11 @@ const DIFFS = [
   ['session', 'The legacy AppKit scroll bar takes 15 pt at the right of the transcript (runner setting).', T.console],
   ['session', 'The Create task glyph is OrbitKit’s checklist, not the web’s ticked square.', T.console],
   ['session', 'Create task cards now stand alone on the iPhone too (the one approved OrbitKit change, TranscriptRows.isGroupable).', T.console],
-  ['projects', 'Title and rows sit about 5 pt low.', T.pt],
+  ['projects', 'Title and rows sat about 5 pt low. Now the page starts where the web’s does: the title is 40 pt down the window on both.', T.pt, TOP_FIXED],
+  ['projects', 'Under the title the Mac’s page is spaced tighter than the web’s, so its lines sit 1 to 4 pt above the web’s at the tabs and the first group, and 6 to 10 pt above at the first project’s row (before the page moved up: 4 below to 5 above).', T.tb, AWAITING],
   ['projects', 'The New project draft lacks the web’s “engine · model · Manage” line.', T.pt],
   ['projects', 'The New project draft’s composer placeholder is “Reply…”; the web says “Send this workspace a task…”.', T.pt],
+  ['project', '“← Back” and the page under it sat 4 pt low. Now within 1 pt of the web’s (37 against 38 pt down the window).', T.tb, TOP_FIXED],
   ['project', 'Delete project is faded while the project has tasks.', T.pt],
   ['project', 'The ⋯ button is circled; the landing answer is not bold.', T.pt],
   ['project', 'Open items has chevrons and no divider.', T.pt],
@@ -42,16 +46,20 @@ const DIFFS = [
   ['project', 'Not compared by any shot: the page below its first screen, and states the seed lacks (History, running or failed tasks, batch dialogs, labels, a started coordinator).', T.pt],
   ['tasks', 'With a task open, the narrow list with pop-ups stays.', T.pt],
   ['tasks', 'No Batches view.', T.pt],
-  ['tasks', 'Title sits about 5 pt low.', T.pt],
+  ['tasks', 'Title sat about 5 pt low. No longer: measured on 2026-12-03, before the title bar fix, “All tasks” was within 1 pt of the web’s (42 against 43 pt down the window), and the fix did not move it.', T.pt, TOP_FIXED],
   ['tasks', 'With a task open, the Provider line reads “Runner sign-in” where the web reads “Sign-in on build-linux”. From OrbitKit: TaskRunPin.', T.tp, ACCEPTED_1203],
+  ['wiki', 'The contents column sat 12 pt low. Now the space’s name is on the web’s line (33 pt down the window); the article beside it did not move.', T.tb, TOP_FIXED],
+  ['wiki', 'Under the space’s name the contents column is spaced tighter than the web’s: Plan sits 10 pt below the web’s and the category rows 5 to 16 pt above (before the column moved up: 22 below to 4 above).', T.tb, AWAITING],
   ['wiki', 'Wiki category rows below Plan keep system chevrons.', T.wd],
   ['wiki', 'The space switcher is a capsule.', T.wd],
   ['wiki', 'Contents tree is 220 pt wide; the web’s is 180 pt.', T.wd],
+  ['drive', 'The head row (title, search and buttons) sat 8 pt low. Now on the web’s line (41 pt down the window); the tree and the list did not move.', T.tb, TOP_FIXED],
   ['drive', 'The gear is tinted.', T.wd],
   ['drive', 'Folders show “N items” where the web shows “—”.', T.wd],
   ['drive', 'The “Last written by” column is dropped.', T.wd],
   ['drive', 'The Drive head has a gear that opens Settings › Storage; the web’s Drive head has none (the web moved Storage under Settings, web 403012acf8).', T.tp, ACCEPTED_1203],
   ['scheduled', 'No difference left was listed for Scheduled (row time is now 14 pt).', T.sfm],
+  ['scheduled', 'The title sat 11 pt low. Now on the web’s line (48 pt down the window); the filter and the rows did not move.', T.tb, TOP_FIXED],
   ['following', 'No difference left was listed for Following (progress bar fixed).', T.sfm],
   ['following', 'Progress read “0 finished”, “0 done” or “0 completed or trashed”; the web reads “0 met”. Now the web’s words (a new OrbitKit reading, WatchProjection.cardProgress).', T.fol, FOLLOWING_FIXED],
   ['following', 'A session watch’s title read “When the session is completed or trashed”; the web says “is moved to Completed or Trash”. Now the web’s sentence (a new OrbitKit reading, WatchProjection.cardCondition).', T.fol, FOLLOWING_FIXED],
@@ -59,7 +67,7 @@ const DIFFS = [
   ['following', 'The Watching badge had no dot before its word, as the web’s has. Now the web’s pill: dot, frame and tone.', T.fol, FOLLOWING_FIXED],
   ['following', 'Stop was a plain bordered button, not the web’s red one. Now red words in a red frame, at the web’s size.', T.fol, FOLLOWING_FIXED],
   ['following', 'At 1100 the header sentence stayed on one line where the web’s wraps to two. Now the page heads itself at the web’s 32 pt side padding and 14 pt type, and the sentence wraps where the web’s does.', T.fol, FOLLOWING_FIXED],
-  ['following', 'Title and cards sit about 5 pt low: the Mac’s title bar band is 5 pt taller than the web’s page padding (the shell’s, as on Projects and Tasks).', T.fol6, AWAITING],
+  ['following', 'Title and cards sat about 5 pt low: the Mac’s title bar band is 5 pt taller than the web’s page padding (the shell’s, as on Projects). Now the page starts where the web’s does, and the title and the cards are within 2 pt of the web’s.', T.fol6, TOP_FIXED],
   ['following', 'No shot compared the Needs attention and Triggered history cards, a watch over more than three targets, or a condition newer than OrbitKit’s grammar (the Mac called it “a condition this version of Orbit can’t show”). Now three pages shoot them (following-active, following-attention, following-history), the Mac draws the web’s problem banner and frame, Result row, delivery words and “+N more”, and OrbitKit reads the conditions of grammars 2 to 4 (the iPhone too).', T.fol6, FOLLOWING_CARDS_FIXED],
   ['following-active', '“+N more” names the rest of the targets in the Watching row; the web’s also opens the card’s details in place. The Mac’s Details opens the watch’s own page instead of unfolding the card.', T.folc, AWAITING],
   ['following-history', 'Not compared by any shot: a watch that resumes a session (the web links the session’s name in Then; the Mac prints it), and a delivery that is retrying, was withdrawn or was not delivered (the Mac says the web’s words; no seeded watch has one).', T.folc, AWAITING],
@@ -67,6 +75,8 @@ const DIFFS = [
   ['settings', 'The Mac caps the content column at 860 pt; the web’s is wider at 1600.', T.set],
   ['settings', 'The ⌘, window keeps one column.', T.sfm],
   ['settings', 'General has no “Tasks a session files without asking” row: OrbitKit has no field for it.', T.sp, NEEDS_ORBITKIT],
+  ['machines', 'The machine’s name sat 15 pt low. Now on the web’s line (58 pt down the window): the whole page moved up 15 pt.', T.tb, TOP_FIXED],
+  ['machines', 'Under its head the Mac’s form is spaced tighter than the web’s cards, so its lines sit 6 to 20 pt above the web’s (before the page moved up: 9 below to 5 above).', T.tb, AWAITING],
   ['machines', 'The Resources tiles lack the web’s card borders.', T.sfm],
   ['machines', 'Engines rows for engines the harness machine lacks (Kimi, DeepSeek Harness, Install) were not compared.', T.sfm],
   ['settings-notifications', 'No “This browser” card (web push).', T.set],
@@ -91,6 +101,7 @@ const DIFFS = [
   ['tokens', 'Status pill radius: Mac 10, web 999 px (Radius.pill).', T.tok],
   ['tokens', 'Sidebar width: Mac 280, web 264 (Sidebar.width).', T.tok],
   ['all', 'Not shot: dark mode on any page; the iPhone (its own check task 354BJRET).', 'all tasks'],
+  ['all', 'The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it. The pages that now start above its foot keep working, but the top 4 to 5 pt of a control in their first row does not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher, and the top 1 pt of ← Back.', T.tb, AWAITING],
 ];
 
 const ROWS = [
@@ -113,6 +124,6 @@ writeFileSync(join(HERE, 'final.html'), `<!doctype html><html lang="en"><head><m
 <h1>macOS client matches the web: final sign-off</h1>
 <p>Final web and Mac shots of every page, at 1100×720 and 1600×1000, from one harness run on the project branch tip <code>fe0588e8ee</code> (macos-15, one real apiserver, the board's seeded data). Board pages: run 46836971049. Settings pages: run 46831187571. The three Following card pages were added on 2026-12-03 (task 3589zuCV): parity run 47071802969. Each remaining difference is one row, grouped by page, for the owner to accept or reject.</p>
 <p>Earlier first-and-after columns: <a href="index.html">index.html</a>.</p>
-<p>Owner rulings after sign-off are in each row's Owner cell. On 2026-12-02 the owner accepted, for now, the second pass's leftovers that need new OrbitKit calls (Duplicate in the workspace ⋮ menu; per-engine account pickers and Import Claude Code history; Add key and New pool; the “Tasks a session files without asking” setting): “${esc(NEEDS_ORBITKIT)}”. The rows the third pass fixed (the open task's panel, the Tasks list's wrapping, the routing Tier cells, the workspace page's bold model and drawers) are in the parity baseline (<code>parity/baseline.json</code>), no longer as differences. On 2026-12-03 the owner accepted three of what the third pass left (the Drive head’s gear, the open task’s Provider line and the Model routing column’s width): “${esc(ACCEPTED_1203)}”.</p>
+<p>Owner rulings after sign-off are in each row's Owner cell. On 2026-12-02 the owner accepted, for now, the second pass's leftovers that need new OrbitKit calls (Duplicate in the workspace ⋮ menu; per-engine account pickers and Import Claude Code history; Add key and New pool; the “Tasks a session files without asking” setting): “${esc(NEEDS_ORBITKIT)}”. The rows the third pass fixed (the open task's panel, the Tasks list's wrapping, the routing Tier cells, the workspace page's bold model and drawers) are in the parity baseline (<code>parity/baseline.json</code>), no longer as differences. On 2026-12-03 the owner accepted three of what the third pass left (the Drive head’s gear, the open task’s Provider line and the Model routing column’s width): “${esc(ACCEPTED_1203)}”. The same day the owner ruled that the pages sitting low under the title bar be fixed; task 3589zy4O moved Following, Projects, the project page, Drive’s head, Scheduled’s title, the Wiki’s contents column and the machine page up to the web’s first line, and the Mac pictures the parity check now compares against are that task’s (<code>parity/baseline/</code>, parity run 47115679555); the pictures on this board are still the signed-off ones.</p>
 ${ROWS.map(section).join('\n')}</body></html>`);
 console.log(DIFFS.length, 'rows');
