@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -173,9 +174,10 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 
 // §7.4's line reaches a session served the sandbox tools, and no other.
 func TestSandboxInstructionLineIsForSessionsServedTheTools(t *testing.T) {
-	with := SessionShape{Role: roleTopLevel, Tools: map[string]bool{"sandbox_create": true}, CLI: "/usr/bin/orbit"}
-	without := SessionShape{Role: roleTopLevel, Tools: map[string]bool{"task_create": true}, CLI: "/usr/bin/orbit"}
-	nilTools := SessionShape{Role: roleTopLevel, CLI: "/usr/bin/orbit"}
+	cli := filepath.Join(t.TempDir(), "orbit") // absolute on Windows too, which the instructions require
+	with := SessionShape{Role: roleTopLevel, Tools: map[string]bool{"sandbox_create": true}, CLI: cli}
+	without := SessionShape{Role: roleTopLevel, Tools: map[string]bool{"task_create": true}, CLI: cli}
+	nilTools := SessionShape{Role: roleTopLevel, CLI: cli}
 	for _, profile := range engineProfiles {
 		if got := compose(with, profile); !strings.Contains(got.System, sandboxInstructionLine) {
 			t.Errorf("%s: a session with the tools is not told the line", profile.Engine)

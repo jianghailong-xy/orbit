@@ -21,7 +21,7 @@ vi.mock('../api', async (importOriginal) => ({
   getSession: vi.fn(),
 }));
 const { api, authedFetch, getSession } = await import('../api');
-const { DrivePage } = await import('./DrivePage');
+const { DrivePage, DRIVE_ROWS_DRAG_TYPE } = await import('./DrivePage');
 const { resetDriveUploadsForTest } = await import('../lib/driveUploads');
 
 // ── the drive in memory ────────────────────────────────────────────────────────────────────────
@@ -303,6 +303,31 @@ async function menu(name: string, item: string): Promise<void> {
     if (!found) throw new Error(`no ${item} in the menu`);
   });
   await click(found!);
+}
+
+/** Drag a row (with whatever is picked with it) onto a folder in the tree, as the browser would. */
+async function dragRows(source: string, target: string): Promise<void> {
+  let payload = '';
+  const dataTransfer = {
+    types: [DRIVE_ROWS_DRAG_TYPE],
+    setData: (_type: string, value: string) => { payload = value; },
+    getData: () => payload,
+    effectAllowed: '',
+    dropEffect: '',
+  };
+  const fire = async (element: Element, type: string) => {
+    await act(async () => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+      element.dispatchEvent(event);
+    });
+  };
+  await fire(row(source), 'dragstart');
+  const folder = [...document.querySelectorAll<HTMLElement>('.files-tree-row')]
+    .find((r) => r.querySelector('.files-tree-name')?.textContent === target)!;
+  await fire(folder, 'dragover');
+  expect(folder.className).toContain('drop-over');
+  await fire(folder, 'drop');
 }
 
 async function pick(input: HTMLInputElement, files: File[]): Promise<void> {
@@ -832,6 +857,38 @@ describe('rename and move', () => {
     await click(pickerRow('Datasets'));
     await click(button('Move to Datasets'));
     expect(calls.find((c) => c.method === 'PATCH')).toEqual({ method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' } });
+  });
+
+  it('drags a row onto a folder in the tree to move it', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    expect(row('migration-notes.md').getAttribute('draggable')).toBe('true');
+    await dragRows('migration-notes.md', 'Datasets');
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' },
+      }),
+    );
+    expect(entries.find((e) => e.id === 'notes')!.parentId).toBe('f-data');
+    await until(() => expect(document.body.textContent).toContain('Moved to Datasets'));
+  });
+
+  it('drags the picked rows together: one drop moves all of them', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    for (const name of ['migration-notes.md', 'deploy-checklist.docx']) {
+      await act(async () => {
+        row(name).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      });
+    }
+    await dragRows('migration-notes.md', 'Datasets');
+    await until(() =>
+      expect(calls.filter((c) => c.method === 'PATCH')).toEqual([
+        { method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' } },
+        { method: 'PATCH', path: '/drive/entries/deploy', body: { parentId: 'f-data' } },
+      ]),
+    );
+    await until(() => expect(document.body.textContent).toContain('Moved 2 items to Datasets'));
   });
 });
 
