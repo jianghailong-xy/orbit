@@ -1273,3 +1273,79 @@
 .landing-setting-name { font-weight: 600; font-size: 13px; }
 .landing-setting-body { font-size: 12px; color: var(--text-secondary, #6b7280); line-height: 1.45; }
 .landing-setting-notice { margin: 0 16px 12px; padding: 10px 12px; font-size: 12px; border-radius: 8px; background: #fff7e6; color: #b45309; border: 1px solid #fcd9a0; }
+
+/* Settings → Sandboxes (docs/sandbox-design.md §9): a month of usage with each sandbox's share under it, and one row
+   per sandbox with its facts, its actions and, opened, its history. */
+.sandbox-usage-month,
+.sandbox-account-row {
+  align-items: flex-start;
+}
+.sandbox-usage-share {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.sandbox-usage-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sandbox-usage-total {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.sandbox-account-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+.sandbox-account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sandbox-account-state {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.sandbox-account-row[data-sandbox-state='PURGED'] .sandbox-account-name {
+  color: var(--text-2);
+}
+.sandbox-account-session a {
+  color: inherit;
+  text-decoration: underline;
+}
+.sandbox-account-actions {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0 0 -8px;
+}
+.sandbox-history {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  list-style: none;
+  border-radius: 8px;
+  background: var(--fill-muted);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.sandbox-history-line {
+  display: flex;
+  gap: 12px;
+  padding: 2px 0;
+}
+.sandbox-history-at {
+  flex-shrink: 0;
+  min-width: 150px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.sandbox-history-what a {
+  color: inherit;
+  text-decoration: underline;
+}

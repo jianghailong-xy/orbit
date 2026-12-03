@@ -165,7 +165,8 @@ test('Settings → Sandboxes on the wire: the list, history, usage and the switc
   // Now: two cores for a session since 50 minutes ago, one stopped before it ran, and one core for another since 20.
   at(real.getTime() - 50 * MINUTE);
   await ready();
-  const live = await w.running(user.id, fixing, { purpose: 'Run the apiserver pg specs for the canary fix', cpuMillis: 2000, diskGiB: 10, ttlMinutes: 480 });
+  // No image named: the deployment's default one, as most creates have it.
+  const live = await w.running(user.id, fixing, { purpose: 'Run the apiserver pg specs for the canary fix', imageRef: undefined, cpuMillis: 2000, diskGiB: 10, ttlMinutes: 480 });
   at(real.getTime() - 30 * MINUTE);
   const failed = await w.lifecycle.create({ accountId: user.id, createdBySessionId: building, runsForSessionId: building, createdByRunnerId: null, purpose: 'Load the fixture database', imageRef: 'postgres:17', diskGiB: 20 });
   at(real.getTime() - 29 * MINUTE);

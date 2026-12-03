@@ -367,11 +367,19 @@ describe('Settings search', () => {
   });
 
   it('searches every setting in the index, by title', () => {
-    const sources = { runners: [], keys: [], workspaces: [], webPush: true, drive: true };
+    const sources = { runners: [], keys: [], workspaces: [], webPush: true, drive: true, sandboxes: true };
     for (const setting of Object.values(PERSONAL_SETTINGS)) {
       const found = searchSettings(setting.title, sources).flatMap((g) => g.hits);
       expect(found).toContainEqual(expect.objectContaining({ to: setting.path, anchor: setting.anchor }));
     }
+  });
+
+  it('finds Sandboxes and its switch only where the server has sandboxes', () => {
+    const hits = (sandboxes: boolean) =>
+      searchSettings('sandbox', { runners: [], keys: [], workspaces: [], sandboxes }).flatMap((g) => g.hits);
+    expect(hits(true)).toContainEqual(expect.objectContaining({ label: 'Sandboxes', to: '/settings/sandboxes', key: '/settings/sandboxes' }));
+    expect(hits(true)).toContainEqual(expect.objectContaining({ label: 'Sandboxes', to: '/settings/sandboxes', anchor: 'sandboxesEnabled' }));
+    expect(hits(false).map((h) => h.to)).not.toContain('/settings/sandboxes');
   });
 
   it('finds This browser\'s notifications switch only where the server sends web push', () => {

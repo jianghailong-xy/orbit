@@ -23,7 +23,10 @@ import type {
   WorkflowRunView,
 } from '@orbit/shared';
 import type {
+  AccountSandboxView,
   BackgroundJobStopResponse,
+  SandboxEventView,
+  SandboxUsageView,
   SandboxView,
   BackgroundJobTailResponse,
   BgShell,
@@ -528,6 +531,16 @@ export const stopSandbox = (id: string): Promise<SandboxView> =>
 /** Deletes a sandbox and its storage at once (§6). */
 export const deleteSandbox = (id: string): Promise<SandboxView> =>
   api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+/** Every sandbox the account has had, newest first, a deleted one included (Settings → Sandboxes, §9). */
+export const listAccountSandboxes = (): Promise<AccountSandboxView[]> => api<AccountSandboxView[]>('/sandboxes/account');
+
+/** One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (§9). */
+export const sandboxHistory = (id: string): Promise<SandboxEventView[]> =>
+  api<SandboxEventView[]>(`/sandboxes/${encodeURIComponent(id)}/history`);
+
+/** The account's core-hours, per calendar month and per sandbox (§9). */
+export const sandboxUsage = (): Promise<SandboxUsageView> => api<SandboxUsageView>('/sandboxes/usage');
 
 /** The session's SubAgent runs, oldest first: what each `delegate` block shows beside its call. */
 export const getSessionSubagents = (id: string): Promise<SubagentRunView[]> =>
