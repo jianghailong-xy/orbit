@@ -1,5 +1,5 @@
 /**
- * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2182 and 2192; docs/sandbox-design.md §10), over a real PostgreSQL that
+ * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199 and 2200; docs/sandbox-design.md §10), over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, so that every migration, this one included, has applied on a fresh
  * database before the first case runs:
  *
@@ -10,7 +10,7 @@
  *   (3) a deployment's PVC name is held to one row, and a command goes with its sandbox;
  *   (4) an account with sandboxes cannot be deleted under them (RESTRICT);
  *   (5) the migrations' SQL can run a second time and changes nothing;
- *   (6) a sandbox's history lines and runs go with it, and 2192 gives a sandbox made before it the history and the
+ *   (6) a sandbox's history lines and runs go with it, and 2200 gives a sandbox made before it the history and the
  *       last run its columns still say, once.
  *
  * Not destructive: every row belongs to a user this run creates.
@@ -28,7 +28,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2182_managed_sandbox_purpose', '2192_managed_sandbox_history_usage']
+const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage']
   .map((name) => path.resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'));
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
@@ -129,10 +129,10 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     assert.deepEqual(await shape(), before);
   });
 
-  await t.test('(6) history and runs go with their sandbox, and 2192 fills in a sandbox made before it, once', async () => {
+  await t.test('(6) history and runs go with their sandbox, and 2200 fills in a sandbox made before it, once', async () => {
     const accountId = await makeUser('history');
     const at = (iso: string) => new Date(iso);
-    // As rows written before 2192 are: no history line, no run.
+    // As rows written before 2200 are: no history line, no run.
     const running = await db.managedSandbox.create({ data: sandboxData(accountId, { state: 'RUNNING', hasRun: true, createdAt: at('2026-11-01T08:00:00Z'), runStartedAt: at('2026-11-01T08:05:00Z') }) });
     const stopped = await db.managedSandbox.create({
       data: sandboxData(accountId, { state: 'STOPPED', hasRun: true, cpu: 500, createdAt: at('2026-11-02T08:00:00Z'), runStartedAt: at('2026-11-02T09:00:00Z'), stopReason: 'IDLE', stoppedAt: at('2026-11-02T09:30:00Z') }),

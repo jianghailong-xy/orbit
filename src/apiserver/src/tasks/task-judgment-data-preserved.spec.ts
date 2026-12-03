@@ -3776,17 +3776,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2181 updates model_tier's seeded DeepSeek row: its name, ids and rule keys become DeepSeek V4.1 Flash's. Only
       // that row of model_tier is written; no task, preserved relation, ledger table, trigger or DONE fence is named.
       '2181_model_tier_deepseek_v41_flash',
-      // 2182 adds the nullable managed_sandbox.purpose (VARCHAR(200)): what a sandbox is for, as its creator said. The
-      // sandbox table only: no row is rewritten, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2182_managed_sandbox_purpose',
       // 2191 updates model_tier's three seeded GPT rows (name, ids, rule keys, measured date) and inserts four Gemini
       // rows. Only model_tier is written; no task, preserved relation, ledger table, trigger or DONE fence is named.
       '2191_model_tier_gpt6_gemini4',
-      // 2192 adds the stop reason TURNED_OFF_IN_SETTINGS and two new tables of a sandbox's own, managed_sandbox_event
-      // (its history) and managed_sandbox_run (its run intervals), each filled once from managed_sandbox. Their foreign
-      // keys name managed_sandbox and session only (ON DELETE CASCADE and SET NULL); no session row is written, and no
-      // task, preserved relation, trigger, function or DONE fence is named.
-      '2192_managed_sandbox_history_usage',
       // 2193 inserts one model_tier row, GPT-6.2 Astra, unless some row already holds that model. Only model_tier is
       // written; no task, preserved relation, ledger table, trigger or DONE fence is named.
       '2193_model_tier_gpt62_astra',
@@ -3808,7 +3800,15 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // rest nullable) with three CHECKs, and creates model_tier_event and the one-row model_tier_adaptive_state, which
       // it seeds. Only model_tier's catalog and the two new tables are written; no task, preserved relation, ledger
       // table, trigger, function or DONE fence is named.
-      '2198_model_tier_adjustment_state'],
+      '2198_model_tier_adjustment_state',
+      // 2199 adds the nullable managed_sandbox.purpose (VARCHAR(200)): what a sandbox is for, as its creator said. The
+      // sandbox table only: no row is rewritten, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2199_managed_sandbox_purpose',
+      // 2200 adds the stop reason TURNED_OFF_IN_SETTINGS and two new tables of a sandbox's own, managed_sandbox_event
+      // (its history) and managed_sandbox_run (its run intervals), each filled once from managed_sandbox. Their foreign
+      // keys name managed_sandbox and session only (ON DELETE CASCADE and SET NULL); no session row is written, and no
+      // task, preserved relation, trigger, function or DONE fence is named.
+      '2200_managed_sandbox_history_usage'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

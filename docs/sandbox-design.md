@@ -850,7 +850,7 @@ secret.
 - `accountId`, `createdBySessionId?`, `runsForSessionId?` (null: the owner's, S17), `createdByRunnerId?`
   (attribution only), `deploymentId`;
 - `purpose?` (what it is for, as its creator said: one trimmed line of at most 200 characters, `VARCHAR(200)`,
-  migration 2182; null only on a sandbox made before the create route asked for one, §5);
+  migration 2199; null only on a sandbox made before the create route asked for one, §5);
 - `imageRef`, `imageDigest`, `imageEnv`, `imageWorkingDir`, `imageSizeBytes` (from the registry, §4.5);
 - `pvcName`, `podName`;
 - `cpu` (millicores), `memoryMiB`, `diskGiB`, and the reservation it holds: `reservedCpu`, `reservedMemoryMiB`,
@@ -868,14 +868,14 @@ secret.
 - `state` (`RUNNING`, `EXITED`, `KILLED`, `KILLED_UNATTACHED`, `LOST`, `OUT_OF_MEMORY`);
 - `attachedCount`, `heartbeatAt`, `exitCode`, `startedAt`, `endedAt`.
 
-`ManagedSandboxEvent` (migration 2192), a sandbox's history, append-only:
+`ManagedSandboxEvent` (migration 2200), a sandbox's history, append-only:
 - `id`, `sandboxId`, `at`;
 - `kind`: `CREATED`, `STOPPED`, `WOKEN`, `FAILED`, `PURGED`;
 - `stopReason?` (a `STOPPED` line), `purgeReason?` (a `PURGED` line), `detail?` (a `FAILED` line: the failure's words);
 - `sessionId?`: the session that created or woke it, null for the owner's own terminal (S17) and set null when that
   session is deleted.
 
-`ManagedSandboxRun` (migration 2192), one run, which core-hours are summed from:
+`ManagedSandboxRun` (migration 2200), one run, which core-hours are summed from:
 - `id`, `sandboxId`, `cpu` (the millicores this run asked for);
 - `startedAt` (it became `RUNNING` or `SEEDING`), `endedAt?` (its stop was recorded, or it was deleted while running;
   null while it runs).
@@ -884,10 +884,10 @@ Both are written in the transaction that moves the sandbox's row, under the acco
 never recorded for a change that rolled back. Both go with their sandbox (`ON DELETE CASCADE`).
 
 - **The row's own `stopReason` and `stoppedAt` are only the last stop**; the history is the event table.
-- **Sandboxes made before 2192** get, once, what their columns still say: their creation, their last stop, a failure,
+- **Sandboxes made before 2200** get, once, what their columns still say: their creation, their last stop, a failure,
   their purge, and their last run (none for one that was `WAKING`, whose last run's end the wake had cleared). Earlier
   stops, wakes and runs of such a sandbox were never recorded and are not made up.
-- **A run started by an apiserver from before 2192** while the new one is being deployed has no run row, so it is not
+- **A run started by an apiserver from before 2200** while the new one is being deployed has no run row, so it is not
   metered; the next run of that sandbox is.
 
 The account's switch is no column: it is the preference `sandboxesEnabled` in `User.preferences` (§3).

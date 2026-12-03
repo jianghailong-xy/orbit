@@ -257,8 +257,8 @@ SELECT s.account_id,
 
 `managed_sandbox_event` holds each sandbox's history (created, each stop with its reason, each wake, a failure, its
 delete), which the page shows per sandbox and which is the place to read why a sandbox stopped more than once. Both
-tables came with migration 2192. A sandbox made before it has only what its row still said: its creation, its last
-stop, and its last run. A run started by the previous apiserver while 2192 was being deployed is not metered.
+tables came with migration 2200. A sandbox made before it has only what its row still said: its creation, its last
+stop, and its last run. A run started by the previous apiserver while 2200 was being deployed is not metered.
 
 ## Not verified here
 

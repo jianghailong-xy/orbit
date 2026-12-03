@@ -1,7 +1,7 @@
 import type { ManagedSandboxEventKind, ManagedSandboxPurgeReason, ManagedSandboxStopReason, Prisma } from '@prisma/client';
 
 /**
- * A sandbox's history and its runs (docs/sandbox-design.md §9, §10; migration 2192), written by the lifecycle in the
+ * A sandbox's history and its runs (docs/sandbox-design.md §9, §10; migration 2200), written by the lifecycle in the
  * transaction that changes the sandbox (`inSandboxAccount`), so a line of history exists exactly when its change does:
  *
  *   managed_sandbox_event  append-only: CREATED, STOPPED (with the stop reason), WOKEN, FAILED (with the failure) and
