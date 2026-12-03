@@ -30,8 +30,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ACCEPTED_DIR = join(HERE, 'baseline');
 const config = JSON.parse(readFileSync(join(HERE, 'baseline.json'), 'utf8'));
 const SIGNED_DIR = resolve(HERE, config.shots);
-const { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, SIZES } = await import(pathToFileURL(join(HERE, '../harness/pages.mjs')).href);
-const ALL_PAGES = [...PAGES, ...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES];
+const { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, SIZES } = await import(pathToFileURL(join(HERE, '../harness/pages.mjs')).href);
+const ALL_PAGES = [...PAGES, ...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES];
 const SIDES = ['web', 'mac'];
 const SIDE_NAME = { web: 'web', mac: 'Mac' };
 

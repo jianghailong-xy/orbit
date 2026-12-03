@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import ObjectiveC
 import OrbitKit
+import Vision
 
 // The Mac half of the alignment board (docs/mocks/macos-web-alignment). The real app's shared
 // sources with this file in place of OrbitApp.swift: the same RootView chain, signed in to a real
@@ -19,6 +20,7 @@ import OrbitKit
 @main
 struct BoardShotsApp: App {
     @State private var model: AppModel
+    @State private var look = Board.look
     @StateObject private var updater = UpdaterModel()
 
     init() {
@@ -32,7 +34,8 @@ struct BoardShotsApp: App {
             BoardRoot()
                 .environment(model)
                 .environmentObject(updater)
-                .preferredColorScheme(.light)
+                // Light, but for a page marked dark (../pages.mjs `dark`), which the walk switches to.
+                .preferredColorScheme(look.dark ? .dark : .light)
                 .frame(minWidth: 820, minHeight: 520)
                 .hidesTitlebarSeparator()
                 .environment(\.openURL, OpenURLAction { url in
@@ -68,8 +71,14 @@ enum OrbitApp {
     static let runnerWindowID = "runner-manager"
 }
 
+/// Whether the window is drawn dark: the page being shot is marked `dark` (../pages.mjs FOLLOWING_STATE_PAGES).
+@Observable final class BoardLook {
+    var dark = false
+}
+
 enum Board {
     static let args = ProcessInfo.processInfo.arguments
+    static let look = BoardLook()
 
     static func arg(_ name: String) -> String? {
         guard let i = args.firstIndex(of: name), args.count > i + 1 else { return nil }
@@ -257,10 +266,34 @@ enum Board {
         return rows
     }()
 
+    /// The Following pages (../pages.mjs FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES), from the file run.sh writes:
+    /// key → the tab pressed, what is pressed in the cards (`more`, `details` or nothing), and whether it is dark.
+    struct FollowingPage: Decodable {
+        let tab: String
+        let press: String
+        let dark: Bool
+    }
+
+    static let followingPages: [String: FollowingPage] = {
+        guard let path = arg("-board.followingPages"), let data = FileManager.default.contents(atPath: path),
+              let pages = try? JSONDecoder().decode([String: FollowingPage].self, from: data) else { return [:] }
+        return pages
+    }()
+
     /// Opens the page; false when the Mac has no such page (a Settings row it does not list), so nothing is shot.
     @MainActor
     static func open(_ page: String, _ model: AppModel, _ seed: Seed, out: String) async -> Bool {
         log("open \(page)")
+        // Every page is light unless it says otherwise; a dark one is switched once its tab is pressed.
+        if look.dark {
+            look.dark = false
+            NSApp.appearance = NSAppearance(named: .aqua)
+            try? await Task.sleep(for: .seconds(1))
+        }
+        if let following = followingPages[page] {
+            await openFollowing(following, model)
+            return true
+        }
         // A workspace drawer the last page opened goes before the next page is opened.
         model.workspaceDrawer = nil
         // A drawer page opens its workspace page afresh, scrolled to the top, as the web's shot loads it anew.
@@ -314,11 +347,6 @@ enum Board {
         case "drive": model.selectedSection = .drive
         case "scheduled": model.selectedSection = .scheduled
         case "following": model.selectedSection = .following
-        // The Following cards (../pages.mjs FOLLOWING_CARD_PAGES): the page, then its tab, pressed as a person presses it.
-        case "following-active", "following-attention", "following-history":
-            model.selectedSection = .following
-            try? await Task.sleep(for: .seconds(2))
-            await pressFollowingTab(String(page.dropFirst("following-".count)))
         case "settings": model.selectedSection = .settings
         case "machines":
             model.selectedSection = .runners
@@ -326,6 +354,70 @@ enum Board {
         default: log("unknown page \(page)"); return false
         }
         return true
+    }
+
+    /// A Following page (../pages.mjs FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES): the page, its tab pressed as a person
+    /// presses it, then what the page presses in the cards, then dark mode when the page is dark. The tab is found on
+    /// the light picture, so a dark page is switched only once its tab is on.
+    @MainActor
+    static func openFollowing(_ page: FollowingPage, _ model: AppModel) async {
+        // A watch an earlier page opened in the detail column goes first.
+        model.selectedWatchID = nil
+        model.selectedSection = .following
+        try? await Task.sleep(for: .seconds(2))
+        await pressFollowingTab(page.tab)
+        if page.press == "more" || page.press == "details" { await pressInCards(page.press) }
+        if page.dark {
+            look.dark = true
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+            try? await Task.sleep(for: .seconds(1.5))
+            log("following: dark")
+        }
+    }
+
+    /// `more`: the first card's "+N more"; `details`: every Details on screen, the lowest first, so a card that unfolds
+    /// moves none still to be pressed. Each is found by its words on the window's picture (Vision), as ocr.swift reads
+    /// the Mac's pictures, and clicked at their middle.
+    @MainActor
+    static func pressInCards(_ what: String) async {
+        guard let window = mainWindow else { log("following: no window"); return }
+        let pattern = what == "more" ? #"\+\d+ more"# : #"(?<![A-Za-z] )\bDetails\b"#
+        var targets = textRects(window, matching: pattern)
+        if what == "more" { targets = Array(targets.prefix(1)) } else { targets.sort { $0.midY > $1.midY } }
+        for rect in targets {
+            trackedClick(window, x: rect.midX, yFromTop: rect.midY)
+            try? await Task.sleep(for: .seconds(0.8))
+        }
+        let open = textRects(window, matching: #"Hide details"#).count
+        log("following: pressed \(what) at \(targets.map { "(\(Int($0.midX)), \(Int($0.midY)))" }.joined(separator: " ")); \(open) card(s) read Hide details")
+    }
+
+    /// The window's words that match `pattern`, each as the rectangle (points from the window's top left) of the
+    /// match within its line.
+    @MainActor
+    static func textRects(_ window: NSWindow, matching pattern: String) -> [CGRect] {
+        guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
+                                                  [.boundsIgnoreFraming, .bestResolution]),
+              let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        request.recognitionLanguages = ["en-US"]
+        try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        let width = CGFloat(image.width), height = CGFloat(image.height)
+        let scale = width / max(window.frame.width, 1)
+        var rects: [CGRect] = []
+        for line in request.results ?? [] {
+            guard let text = line.topCandidates(1).first else { continue }
+            let string = text.string
+            for match in regex.matches(in: string, range: NSRange(string.startIndex..., in: string)) {
+                guard let range = Range(match.range, in: string),
+                      let box = try? text.boundingBox(for: range)?.boundingBox else { continue }
+                rects.append(CGRect(x: box.minX * width / scale, y: (1 - box.maxY) * height / scale,
+                                    width: box.width * width / scale, height: box.height * height / scale))
+            }
+        }
+        return rects
     }
 
     /// Presses a tab of the Following page: Active, Needs attention or Triggered history. The strip is found on the

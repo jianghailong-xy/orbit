@@ -40,7 +40,14 @@ build of the harness app, then about two minutes of shots).
    of the board's dataset alone: a watch over five targets, conditions in the newer grammars (a quorum, progress
    marks, a stall, a quiet job, a session that finished all its work), one that was stopped, one that expired
    unheard, one that lost a target and one that lost them all. Then the Mac app is started again for those three
-   pages (it presses the page's tabs), and the web is shot at their addresses (`?tab=`).
+   pages (it presses the page's tabs), and the web is shot at their addresses (`?tab=`). `following-more` also
+   presses the first card's "+N more", which unfolds the card's details in place.
+7. The Following states (`pages.mjs` `FOLLOWING_STATE_PAGES`), last of all. `seed-following-states.mjs` adds a watch
+   that resumes a session, a notification whose delivery is retrying, a wake refused because its session was moved to
+   Completed (not delivered) and a wake the owner withdrew from its session's queue. Their pages show the tab each
+   lands on, some with every on-screen Details pressed, and the three tabs in dark mode (`dark`: the web's browser
+   prefers dark; the Mac harness draws its window dark). The Mac harness finds "+N more" and Details by their words
+   on the window's own picture (Vision) and clicks them, the lowest first.
 
 ## The dataset (`seed.mjs`)
 

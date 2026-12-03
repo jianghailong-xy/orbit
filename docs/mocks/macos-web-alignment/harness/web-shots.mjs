@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FOLLOWING_CARD_PAGES, PAGES, SETTINGS_PAGES, SIZES } from './pages.mjs';
+import { FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, PAGES, SETTINGS_PAGES, SIZES } from './pages.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(join(HERE, '../../../../src/web/package.json'));
@@ -58,11 +58,18 @@ function layoutBoxes() {
 }
 
 const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
-for (const size of SIZES.filter((s) => !process.env.SIZES || process.env.SIZES.split(',').includes(s.key))) {
+// Settings' own pages and the Following pages only when named; a Mac-only page has no web address. A page marked
+// `dark` is shot in a browser that prefers dark (the owner's theme is the system's), the rest in a light one.
+const named = [...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES].filter((s) => s.web && only.includes(s.key));
+const shot = [...PAGES, ...named].filter((p) => !only.length || only.includes(p.key));
+for (const [size, scheme] of SIZES.filter((s) => !process.env.SIZES || process.env.SIZES.split(',').includes(s.key))
+  .flatMap((s) => [[s, 'light'], [s, 'dark']])) {
+  const pages = shot.filter((p) => (p.dark ? 'dark' : 'light') === scheme);
+  if (!pages.length) continue;
   const context = await browser.newContext({
     viewport: { width: size.width, height: size.height },
     deviceScaleFactor: Number(process.env.DSF ?? 1),
-    colorScheme: 'light',
+    colorScheme: scheme,
     timezoneId: 'UTC',
     locale: 'en-US',
   });
@@ -71,9 +78,7 @@ for (const size of SIZES.filter((s) => !process.env.SIZES || process.env.SIZES.s
     localStorage.setItem('orbit_refresh', refresh);
   }, [login.accessToken, login.refreshToken]);
   const page = await context.newPage();
-  // Settings' own pages and the Following card pages only when named; a Mac-only page has no web address.
-  for (const p of [...PAGES, ...[...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES].filter((s) => s.web && only.includes(s.key))]) {
-    if (only.length && !only.includes(p.key)) continue;
+  for (const p of pages) {
     const url = `${WEB}${p.web(seed)}`;
     await page.goto(url, { waitUntil: 'networkidle' }).catch(() => undefined);
     await page.waitForTimeout(p.settleMs ?? 2500);
