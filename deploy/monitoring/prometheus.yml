@@ -1,5 +1,6 @@
-# What the prometheus service in docker-compose.yml scrapes (docs/self-hosting.md, "Monitoring"). Every target is
-# reached by name over the Compose project's network; none of them publishes a port on the host.
+# What the prometheus service in docker-compose.yml scrapes (docs/self-hosting.md, "Monitoring"). The stack's own targets
+# are reached by name over the Compose project's network; none of them publishes a port on the host. The operator's
+# targets (Ceph, other machines) are read from files under ./data/monitoring/targets, which no release writes.
 global:
   scrape_interval: 15s
   scrape_timeout: 10s
@@ -36,3 +37,13 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
+
+  # The operator's own targets, from ./data/monitoring/targets on the host (docs/self-hosting.md, "Extra targets"). The
+  # files are re-read as they change, without a restart; with none, a job has no target.
+  - job_name: ceph
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/ceph/*.yml]
+
+  - job_name: node-extra
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/node/*.yml]
