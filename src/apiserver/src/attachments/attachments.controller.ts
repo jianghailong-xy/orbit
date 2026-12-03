@@ -37,13 +37,14 @@ export class AttachmentsController {
   // multipart also avoids base64's ~33% inflation. The file streams to a temporary file on disk
   // and is hashed on the way (FILE_UPLOAD_STORAGE), never held in memory whole; `limits.fileSize`
   // bounds what it may write, and FileUploadCleanupInterceptor removes it however the request ends.
+  // `defParamCharset: 'utf8'`: a browser sends the file name as raw UTF-8, which busboy otherwise reads as Latin-1.
   @PatScope('tasks:write', { workspaceConfinable: false })
   // A terminal attaches a file to a session on its own machine, and to nothing else (no task inputs).
   @TerminalRoute('SESSION_UPLOAD')
   @Post()
   @UseInterceptors(
     FileUploadCleanupInterceptor,
-    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES } }),
+    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES }, defParamCharset: 'utf8' }),
   )
   upload(
     @CurrentUser() user: AuthUser,
