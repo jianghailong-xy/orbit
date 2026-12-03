@@ -610,7 +610,7 @@ test('each routed decision records where its tier came from; the draw\'s columns
         where: { id: target.ownerId }, data: { preferences: { modelRouting: true, optimizeFor: 'balance' } },
       });
       await services.db.session.update({
-        where: { id: ruled }, data: { turnState: null, lastTurnOutcome: 'SUCCEEDED', finishedAt: new Date() },
+        where: { id: ruled }, data: { turnState: null, lastTurnOutcome: 'ANSWERED', finishedAt: new Date() },
       });
       const floored = await runNow(services, target, unhinted, randomUUID());
       assert.equal((await featuresOf(unhinted, floored)).tierSource, 'default');
