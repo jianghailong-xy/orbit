@@ -319,8 +319,167 @@
   </div>
 </section>
 
+<!-- ============ 5 · unified guide card, no key yet ============ -->
+<style>
+  .g-card { margin-top: 12px; background: #fff; border: 1px solid #e4e6eb; border-radius: 12px; padding: 16px 18px 18px; position: relative; }
+  .g-h { display: flex; justify-content: space-between; align-items: center; }
+  .g-h b { font-size: 15px; }
+  .g-h .n { color: #6b7280; font-weight: 400; font-size: 13px; margin-left: 6px; }
+  .g-sub { font-size: 12.5px; color: #6b7280; margin: 3px 0 0; }
+  .g-label { font-size: 11.5px; font-weight: 600; color: #8b919c; letter-spacing: .02em; margin: 14px 0 6px; text-transform: uppercase; }
+  .g-pick { display: flex; align-items: center; gap: 10px; border: 1px solid #e4e6eb; border-radius: 10px; padding: 9px 12px; margin-bottom: 8px; }
+  .g-pick .who { flex: 1; min-width: 0; }
+  .g-pick .who b { font-size: 13.5px; }
+  .g-pick .runs { font-size: 12px; color: #6b7280; }
+  .g-pick .why { font-size: 12px; color: #c2620a; white-space: nowrap; }
+  .g-pick .go { color: #9aa0aa; }
+  .g-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .g-tile { border: 1px solid #e4e6eb; border-radius: 10px; padding: 8px 10px; display: flex; gap: 8px; align-items: flex-start; }
+  .g-tile .w-tile { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; line-height: 22px; }
+  .g-tile b { font-size: 12.5px; display: block; line-height: 1.35; }
+  .g-tile span { font-size: 11px; color: #6b7280; line-height: 1.35; display: block; }
+  .g-key { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid #eceef1; font-size: 13px; }
+  .g-key:first-of-type { border-top: 0; }
+  .g-key .w-tile { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; line-height: 22px; }
+  .g-key .runs { font-size: 12px; color: #6b7280; }
+  .g-key .used { font-size: 12px; color: #8b919c; white-space: nowrap; }
+  .g-gap { margin-top: 10px; padding: 10px 12px; background: #fff8ef; border-radius: 9px; font-size: 12.5px; color: #6a4a1e; }
+  .g-gap a { color: #2563eb; text-decoration: none; margin-left: 8px; white-space: nowrap; }
+  .g-mini .w-row { grid-template-columns: 200px 96px 1fr 104px; padding: 11px 16px; }
+</style>
+<section class="b-part" id="part-5">
+  <h2><span class="b-tag new">新 · 统一入口</span>⑤ 一张 API keys 卡，配所有 key 都从这里进</h2>
+  <p class="b-lede">放在机器页 Engines 卡片正下方，与它同宽。行不再各自长出 key 链接：断了登录的行只指向这张卡。卡按「这台机器缺什么」排序——先列能救活断掉引擎的那几家，再列其他。下图是账号里还<b>一把 key 都没有</b>时。</p>
+  <div class="b-cols">
+    <div class="w-sec g-mini" id="g5">
+      <div class="w-head"><h4>Engines</h4><span>Subscriptions signed in here are spent only by sessions on this machine.</span></div>
+      <div class="w-card">
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#d97757">✳</div><div><div class="w-name">Claude Code</div><div class="w-meta">2.1.334</div></div></div>
+          <div><span class="w-badge ok">Available</span></div>
+          <div class="w-q"><div class="t"><span>Weekly · all models</span><span>85%</span></div><div class="bar"><i style="width:85%"></i></div></div>
+          <div class="w-act"><span class="w-btn bord">+ Add account</span></div>
+        </div>
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#24272e">◎</div><div><div class="w-name">Codex</div><div class="w-meta">0.173.0</div></div></div>
+          <div><span class="w-badge out">Signed out</span></div>
+          <div class="w-none">Sign in to see quota</div>
+          <div class="w-act"><span class="w-btn pri">Sign in</span></div>
+          <div class="w-hint" id="g5-hint">Sessions on this runner can’t use Codex until you sign in again — or <a>run it on an API key ↓</a></div>
+        </div>
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#111">K</div><div><div class="w-name">Kimi Code</div><div class="w-meta">2.8.1</div></div></div>
+          <div><span class="w-badge out">Signed out</span></div>
+          <div class="w-none">Sign in to see quota</div>
+          <div class="w-act"><span class="w-btn pri">Sign in</span></div>
+          <div class="w-hint">Sessions on this runner can’t use Kimi Code until you sign in again — or <a>run it on an API key ↓</a></div>
+        </div>
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#4d6bfe">🐋</div><div><div class="w-name">DeepSeek Harness</div><div class="w-meta">0.2.0-rc.2</div></div></div>
+          <div><span class="w-badge gray">Uses API keys</span></div>
+          <div class="w-none">—</div>
+          <div class="w-act" id="g5-dsh"><span class="w-none">No key yet ↓</span></div>
+        </div>
+      </div>
+
+      <div class="g-card" id="g5-card">
+        <div class="g-h" id="g5-head"><b>API keys</b><span class="w-btn link">+ Add key</span></div>
+        <p class="g-sub">Keys belong to your account: every machine can use them, billed per token by the vendor. Nothing to sign in to here.</p>
+        <div id="g5-fix">
+          <div class="g-label">Runs what’s signed out here</div>
+          <div class="g-pick"><div class="w-tile" style="background:#24272e">◎</div><div class="who"><b>OpenAI</b><div class="runs">Runs on Codex · OpenCode</div></div><span class="why">Codex is signed out</span><span class="go">›</span></div>
+          <div class="g-pick"><div class="w-tile" style="background:#111">K</div><div class="who"><b>Kimi (Moonshot)</b><div class="runs">Runs on Kimi Code · OpenCode</div></div><span class="why">Kimi Code is signed out</span><span class="go">›</span></div>
+          <div class="g-pick"><div class="w-tile" style="background:#4d6bfe">D</div><div class="who"><b>DeepSeek</b><div class="runs">Runs on DeepSeek Harness · Claude Code · OpenCode</div></div><span class="why" style="color:#6b7280">DeepSeek Harness needs one</span><span class="go">›</span></div>
+        </div>
+        <div class="g-label">Other vendors</div>
+        <div class="g-grid" id="g5-grid">
+          <div class="g-tile"><div class="w-tile" style="background:#d97757">A</div><div><b>Anthropic</b><span>Claude Code · OpenCode</span></div></div>
+          <div class="g-tile"><div class="w-tile" style="background:#4f7df5">G</div><div><b>Gemini</b><span>Antigravity CLI · OpenCode</span></div></div>
+          <div class="g-tile"><div class="w-tile" style="background:#1f2329">C</div><div><b>Cursor</b><span>Cursor CLI</span></div></div>
+          <div class="g-tile"><div class="w-tile" style="background:#3b5bdb">Z</div><div><b>Z.AI (GLM)</b><span>Claude Code · OpenCode</span></div></div>
+          <div class="g-tile"><div class="w-tile" style="background:#e8467c">M</div><div><b>MiniMax</b><span>Claude Code · OpenCode</span></div></div>
+          <div class="g-tile"><div class="w-tile" style="background:#6d4aff">Q</div><div><b>Qwen</b><span>Claude Code · OpenCode</span></div></div>
+          <div class="g-tile"><div class="w-tile" style="background:#9aa0aa">+</div><div><b>Custom</b><span>Any compatible endpoint</span></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="b-notes">
+      <ol>
+        <li><span class="b-num">1</span><span><b>行只指路，不各开入口。</b>断了登录的那句后面接 "run it on an API key ↓"，点它滚到下面这张卡，并把对应那家（OpenAI）闪一下。②里每行各自的链接、⋯ 菜单项都不要了。</span></li>
+        <li><span class="b-num">2</span><span><b>DeepSeek Harness 的 + Add key 也收进卡里</b>，行上只说 "No key yet ↓"。全页只有一个加 key 的按钮。</span></li>
+        <li><span class="b-num">3</span><span><b>卡头：</b>标题 + 唯一的 "+ Add key"（打开全部厂商的列表），一句话讲清 key 和订阅的区别。表头那半句就不用加了。</span></li>
+        <li><span class="b-num">4</span><span><b>先列「能救这台机器」的厂商</b>，橙字写原因（Codex is signed out）。由这台机器上断掉 / 只认 key 的引擎，反查兼容表得到。都登录好时这一组不出现。</span></li>
+        <li><span class="b-num">5</span><span><b>其他厂商一格一家</b>，小字写能跑哪些引擎。点任何一家都直达它的表单（③那张），存完回到这台机器。</span></li>
+      </ol>
+      <p class="b-cap">厂商顺序 = PROVIDER_PRESETS 的顺序；已退役的 deepseek-harness、作为 Qwen 第二种 key 的 Coding Plan 不单列。Cursor 只跑 Cursor CLI，这台没装 Cursor 时这格照样在（key 是账号的）。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 6 · with keys + flow ============ -->
+<section class="b-part" id="part-6">
+  <h2>⑥ 账号里已经有 key：卡变成清单，缺口写在底下</h2>
+  <p class="b-lede">同一张卡，有 key 后不再铺满厂商：列出账号的每把 key 和它在这台机器上能跑什么；还缺的引擎写成一行，直接给那家的链接。</p>
+  <div class="b-cols">
+    <div class="w-sec" style="width:640px" id="g6">
+      <div class="g-card" id="g6-card" style="margin-top:0">
+        <div class="g-h" id="g6-head"><b>API keys<span class="n">2 on your account</span></b><span><span class="w-btn link">+ Add key</span><span class="w-btn link" style="color:#6b7280">Manage ›</span></span></div>
+        <p class="g-sub">Keys belong to your account: every machine can use them, billed per token by the vendor.</p>
+        <div style="margin-top:8px" id="g6-list">
+          <div class="g-key"><div class="w-tile" style="background:#d97757">A</div><div><b>Anthropic</b> <span class="w-meta">· Work</span><div class="runs">Runs on Claude Code · OpenCode</div></div><span class="used">last used 2h ago</span></div>
+          <div class="g-key"><div class="w-tile" style="background:#4d6bfe">D</div><div><b>DeepSeek</b> <span class="w-meta">· Personal</span><div class="runs">Runs on DeepSeek Harness · Claude Code · OpenCode</div></div><span class="used">last used yesterday</span></div>
+        </div>
+        <div class="g-gap" id="g6-gap">Codex and Kimi Code are signed out here, and none of your keys runs them.<br><a style="margin-left:0">Add an OpenAI key</a><a>Add a Moonshot key</a></div>
+      </div>
+      <p class="b-cap">都覆盖到了（或都登录好）时，底下那条橙色缺口不出现，卡只剩清单。</p>
+
+      <div class="g-card" style="margin-top:22px" id="g6-fold">
+        <div class="g-h"><b>API keys<span class="n">2 on your account · Claude Code, DeepSeek Harness, OpenCode</span></b><span class="w-btn link" style="color:#6b7280">Show ⌄</span></div>
+      </div>
+      <p class="b-cap">收起后一行：几把 key、在这台能跑哪些引擎。收起状态记在本机（同 Engines 行的折叠）。</p>
+    </div>
+    <div class="b-notes">
+      <ol>
+        <li><span class="b-num">1</span><span><b>卡头多一个计数和 Manage ›</b>（去 Settings › API keys 改名、删、看余额）。+ Add key 仍是唯一的加入口。</span></li>
+        <li><span class="b-num">2</span><span><b>每把 key 一行：</b>厂商 · 名字、"Runs on …"（兼容表，和 key 表单上的同一句）、last used。不在这里放删除——那是 Settings 的事。</span></li>
+        <li><span class="b-num">3</span><span><b>缺口一行：</b>只在「这台有引擎断了登录、且没有一把 key 能跑它」时出现，链接直接写厂商。这句话也是 Engines 行里 "run it on an API key ↓" 滚到的落点。</span></li>
+        <li><span class="b-num">4</span><span><b>可以收起成一行。</b>key 多了、天天来的人不需要每次看清单。</span></li>
+      </ol>
+      <div class="b-box" style="margin-top:6px">
+        <h3>点进去之后</h3>
+        和③一样：直达那家的表单，返回链接是 "‹ MacBook Pro · Engines"，Connect 后回到这页，卡里新 key 那一行高亮一下，缺口那句随之消失；Codex 行的 "can’t use Codex…" 换成 "Runs on your OpenAI key"。
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 7 · decisions ============ -->
+<section class="b-part" id="part-7">
+  <h2>⑦ 统一入口：待定与落地</h2>
+  <div class="b-box b-rec" style="margin-top:0">
+    <h3>待定 · 要你拍板</h3>
+    <table class="b-t">
+      <tr><th style="width:190px">问题</th><th>建议</th><th>另一种</th></tr>
+      <tr><td>Engines 行还要不要提 key</td><td><b>要，但只指路</b>："run it on an API key ↓" 滚到卡。出问题的那一行最需要知道还有这条路。</td><td>行完全不动，只靠卡。最干净，但 Codex 断了的人不一定往下看。</td></tr>
+      <tr><td>选厂商在哪发生</td><td><b>就在卡里</b>（⑤的厂商格），点一家直达它的表单。卡本身就是第一步。</td><td>卡上只放一个 "+ Add key"，进今天的 /settings/providers/new 厂商列表。少画一套格子，但第一眼看不出哪家跑哪个引擎。</td></tr>
+      <tr><td>有 key 后卡的样子</td><td><b>清单 + 缺口</b>（⑥），可收起。</td><td>永远是⑤的厂商格。新人友好，老用户每次都要越过它。</td></tr>
+      <tr><td>Settings › Machines 列表页</td><td><b>只放机器页</b>：缺口是按机器算的。</td><td>列表页也放一张，缺口按全部机器合计。</td></tr>
+    </table>
+  </div>
+  <div class="b-box">
+    <h3>落地（按代价排）</h3>
+    <ol style="margin:0;padding-left:20px">
+      <li><b>web：机器页 API keys 卡</b>（新组件，放 MachineSettingsPage 的 Engines 下面）。数据：<code>/providers</code>（已带每把 key 的 engines、lastUsedAt）+ 这台的 engines 健康状态；「能救这台的厂商」= 断掉的引擎反查 <code>credentialEngines</code>。</li>
+      <li><b>行的指路</b>：RunnerEngines.tsx 断登录那句接 "run it on an API key ↓"；DshRunnerStatus 的 + Add key 换成 "No key yet ↓"；OpenCode 那句的 "use a configured key" 同样指向卡。</li>
+      <li><b>表单回程</b>：ProviderConnectPage 认 <code>?from=machine/&lt;id&gt;</code>，返回链接和 Connect 后去向跟着它；小字加 "billed per token"。</li>
+      <li><b>有 key 时行上那句</b>换成 "Runs on your OpenAI key"（③-4）。</li>
+      <li><b>iOS / Android</b>：机器页同一张卡（inset-grouped 一节），文案相同。</li>
+    </ol>
+  </div>
+</section>
+
 <script>
-const MARKS = { 'part-2': ['a-head','a-codex-hint','a-menu','a-ag-hint','a-oc-hint'], 'part-3': ['f-back','f-small','after-toast','after-keys'] };
+const MARKS = { 'part-2': ['a-head','a-codex-hint','a-menu','a-ag-hint','a-oc-hint'], 'part-3': ['f-back','f-small','after-toast','after-keys'], 'part-5': ['g5-hint','g5-dsh','g5-head','g5-fix','g5-grid'], 'part-6': ['g6-head','g6-list','g6-gap','g6-fold'] };
 window.drawMarks = () => {
   for (const [part, ids] of Object.entries(MARKS)) {
     const host = document.getElementById(part); host.style.position = 'relative';
