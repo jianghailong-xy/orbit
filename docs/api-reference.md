@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 42 |
 | `user` | 609 |
-| `admin` | 37 |
+| `admin` | 43 |
 | `runner` | 271 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **963** |
+| **Total** | **969** |
 
 ## Public routes
 
@@ -774,6 +774,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/admin/model-tiers` | body `CreateModelTierDto` | `AdminModelTiersController.create` |
 | `DELETE` | `/api/admin/model-tiers/:id` | path `id` | `AdminModelTiersController.remove` |
 | `PATCH` | `/api/admin/model-tiers/:id` | body `UpdateModelTierDto`; path `id` | `AdminModelTiersController.update` |
+| `GET` | `/api/admin/model-tiers/:id/history` | path `id` | `AdminModelTiersController.history` |
+| `POST` | `/api/admin/model-tiers/:id/lock` | path `id` | `AdminModelTiersController.lock` |
+| `POST` | `/api/admin/model-tiers/:id/put-back` | path `id` | `AdminModelTiersController.putBack` |
+| `POST` | `/api/admin/model-tiers/:id/undo` | path `id` | `AdminModelTiersController.undo` |
+| `POST` | `/api/admin/model-tiers/:id/unlock` | path `id` | `AdminModelTiersController.unlock` |
+| `PATCH` | `/api/admin/model-tiers/adaptive` | body `UpdateModelTierAdaptiveDto` | `AdminModelTiersController.setAdaptive` |
 | `PUT` | `/api/admin/model-tiers/order` | body `OrderModelTiersDto` | `AdminModelTiersController.order` |
 | `GET` | `/api/admin/providers` | — | `AdminProvidersController.list` |
 | `POST` | `/api/admin/providers` | body `CreateModelProviderDto` | `AdminProvidersController.create` |

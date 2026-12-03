@@ -103,6 +103,26 @@ final class SubagentSettingsTests: XCTestCase {
         XCTAssertEqual(SubagentSettings.modelTierText(rows[1]), "S · M")
     }
 
+    /// A tier performance set is marked (docs/model-tier-adaptive-design.md §7.6); a row without `learned` (every other
+    /// model, and an older server's rows) decodes with no mark, and one this build cannot read costs only the mark.
+    func testARowDecodesWithAndWithoutLearned() throws {
+        let rows = try JSONDecoder().decode([ProviderModelTier].self, from: Data(#"""
+            [{"model":"deepseek-flash","levels":["M","L"],"source":"catalogue","editable":true,"outputPricePerMTok":0.6,"learned":[{"tier":"L","runs":32}]},
+             {"model":"kimi-k3","levels":["S","M"],"source":"catalogue","editable":true,"outputPricePerMTok":null,
+              "learned":[{"tier":"L","removed":true,"runs":19},{"tier":"XL","removed":true,"runs":1}]},
+             {"model":"gpt-5.6-sol","levels":["S","M"],"source":"catalogue","editable":true,"outputPricePerMTok":null},
+             {"model":"grok-4.7","levels":["M"],"source":"catalogue","editable":true,"outputPricePerMTok":null,"learned":[{"tier":"M"}]}]
+            """#.utf8))
+        XCTAssertEqual(rows[0].learned, [LearnedTier(tier: "L", runs: 32)])
+        XCTAssertEqual(SubagentSettings.learnedTexts(rows[0]), ["L · learned from 32 runs"])
+        XCTAssertEqual(SubagentSettings.learnedTexts(rows[1]),
+                       ["L removed · learned from 19 runs", "XL removed · learned from 1 run"])
+        XCTAssertEqual(SubagentSettings.learnedTexts(rows[2]), [])
+        XCTAssertEqual(rows[3].learned, [])
+        XCTAssertEqual(rows[3].levels, ["M"])
+        XCTAssertEqual(SubagentSettings.modelTierText(rows[0]), "M · L", "the Tier cell reads as before")
+    }
+
     /// The tier write's door, Clear and the Yours tag (board 2026-11-20): a built-in engine's every model is the owner's
     /// to tier through providers/builtin/:slug/model-tier; Clear only where the owner set it; a key keeps its own door.
     func testBuiltinTierDoorClearAndYours() {

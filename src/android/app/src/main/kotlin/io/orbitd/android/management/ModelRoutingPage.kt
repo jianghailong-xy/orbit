@@ -257,17 +257,18 @@ private fun ModelRow(wide: Boolean, block: RoutingModelBlock, ranAt: RanAt, isOp
             Text(it, Modifier.padding(start = ARROW).testTag("routing-flag:$tag"), style = MaterialTheme.typography.bodySmall, color = Ink.amber)
         }
     }
+    val learned = @Composable { modifier: Modifier -> block.single?.model?.let { LearnedMarks(it, "tier-learned:$tag", modifier) } ?: Unit }
     if (wide) Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(2.15f)) { name(); flag() }
-            Box(Modifier.weight(1.1f)) { tier() }
+            Column(Modifier.weight(1.1f)) { tier(); learned(Modifier) }
             Box(Modifier.weight(2.1f)) { quality() }
             Box(Modifier.weight(0.75f), contentAlignment = Alignment.CenterEnd) { price() }
         }
         Figures(block, ranAt, "routing-figures:$tag", Modifier.padding(start = ARROW))
     } else Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        // A phone, as iOS: the name on its own line; under it the provider or account count, Tier and Price, the flag, the Quality line,
-        // then the runs.
+        // A phone, as iOS: the name on its own line; under it the provider or account count, Tier and Price, the mark of a tier
+        // performance set, the flag, the Quality line, then the runs.
         name()
         Row(Modifier.fillMaxWidth().padding(start = ARROW), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -275,6 +276,7 @@ private fun ModelRow(wide: Boolean, block: RoutingModelBlock, ranAt: RanAt, isOp
             Box(Modifier.width(112.dp)) { tier() }
             Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) { price() }
         }
+        learned(Modifier.padding(start = ARROW))
         flag()
         Box(Modifier.padding(start = ARROW)) { quality() }
         Figures(block, ranAt, "routing-figures:$tag", Modifier.padding(start = ARROW))
@@ -294,9 +296,10 @@ private fun AccountRow(wide: Boolean, account: RoutingModelRow, ranAt: RanAt, se
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(account.providerLabel ?: "—", (if (wide) Modifier.weight(2.15f) else Modifier.weight(1f)).padding(start = indent),
                 style = body, color = Ink.muted, maxLines = 2)
-            Box(if (wide) Modifier.weight(1.1f) else Modifier.width(112.dp)) {
+            Column(if (wide) Modifier.weight(1.1f) else Modifier.width(112.dp)) {
                 if (provider != null && model != null) TierCell(provider, model, body) { path, t -> setTier(path, model.model, t) }
                 else Text("—", style = body, color = Ink.muted)
+                if (wide && model != null) LearnedMarks(model, "tier-learned:$tag")
             }
             if (wide) Spacer(Modifier.weight(2.1f))
             Box(if (wide) Modifier.weight(0.75f) else Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) {
@@ -305,11 +308,22 @@ private fun AccountRow(wide: Boolean, account: RoutingModelRow, ranAt: RanAt, se
                 else Text("—", style = body, color = Ink.muted)
             }
         }
+        if (!wide && model != null) LearnedMarks(model, "tier-learned:$tag", Modifier.padding(start = indent))
         (if (ranAt == RanAt.TIERS) ModelRouting.flag(account) else null)?.let {
             Text(it, Modifier.padding(start = indent).testTag("routing-account-flag:$tag"), style = MaterialTheme.typography.bodySmall,
                 color = Ink.amber)
         }
         Figures(account, ranAt, "routing-account-figures:$tag", Modifier.padding(start = indent))
+    }
+}
+
+/** The mark of each tier performance set on a model, a line apiece under its tier (docs/model-tier-adaptive-design.md §7.6). */
+@Composable
+private fun LearnedMarks(model: SubagentTierModel, tag: String, modifier: Modifier = Modifier) {
+    val texts = Subagents.learnedTexts(model)
+    if (texts.isEmpty()) return
+    Column(modifier.testTag(tag)) {
+        texts.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
     }
 }
 

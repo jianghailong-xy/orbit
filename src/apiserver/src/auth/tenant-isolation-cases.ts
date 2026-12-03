@@ -326,6 +326,13 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   // The model tier table is the server's, not an account's: a member is refused. Rows 1 and 14 of migration 2143.
   'PATCH /admin/model-tiers/:id': { request: () => ({ params: { id: '01a23745-0580-7c93-83fb-d44fd054d13f' }, body: { name: 'renamed by the census' } }) },
   'DELETE /admin/model-tiers/:id': { request: () => ({ params: { id: '01a23745-058d-7b38-8ba2-ed7b3d7c1f86' } }) },
+  // The adaptive tiers' actions and history on a row (docs/model-tier-adaptive-design.md §7.4): the same table, so a
+  // member is refused before any of them reads the row. Row 1 again.
+  'GET /admin/model-tiers/:id/history': { request: () => ({ params: { id: '01a23745-0580-7c93-83fb-d44fd054d13f' } }) },
+  'POST /admin/model-tiers/:id/undo': { request: () => ({ params: { id: '01a23745-0580-7c93-83fb-d44fd054d13f' } }) },
+  'POST /admin/model-tiers/:id/lock': { request: () => ({ params: { id: '01a23745-0580-7c93-83fb-d44fd054d13f' } }) },
+  'POST /admin/model-tiers/:id/unlock': { request: () => ({ params: { id: '01a23745-0580-7c93-83fb-d44fd054d13f' } }) },
+  'POST /admin/model-tiers/:id/put-back': { request: () => ({ params: { id: '01a23745-0580-7c93-83fb-d44fd054d13f' } }) },
 
   // ── workspaces, under both of their names ────────────────────────────────────────────────────
   ...workspaceRoutes('agents', (t) => t.agentRuleId, (t) => t.spare.agentId),

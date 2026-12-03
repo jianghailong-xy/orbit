@@ -3940,15 +3940,17 @@ model DriveVersionChunk {
   @@map("drive_version_chunk")
 }
 
-/// An account's Drive usage as last computed (2110, docs/drive-usage-snapshot-change-plan.md §B1): Drive and Trash
-/// bytes, when, and whether a Drive write committed since. Every Drive writer flags it after its commit
-/// (drive/drive-usage-sql.ts flagDriveUsage), creating the row when missing; DriveUsageWorker recomputes flagged rows,
-/// uncomputed ones and any older than 6 hours. `computedAt` is null for a row flagged and never computed.
+/// An account's usage as last computed (2110, docs/drive-usage-snapshot-change-plan.md §B1): Drive and Trash bytes,
+/// what its attachments keep beyond them (`otherBytes`, 2197), when, and whether a write committed since. Every Drive
+/// writer and every attachment writer flags it after its commit (drive/drive-usage-sql.ts flagDriveUsage), creating
+/// the row when missing; DriveUsageWorker recomputes flagged rows, uncomputed ones and any older than 6 hours.
+/// `computedAt` is null for a row flagged and never computed.
 model DriveUsage {
   ownerId    String    @id @map("owner_id") @db.Uuid
   owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_usage_owner_id_fkey")
   driveBytes BigInt    @default(0) @map("drive_bytes")
   trashBytes BigInt    @default(0) @map("trash_bytes")
+  otherBytes BigInt    @default(0) @map("other_bytes")
   computedAt DateTime? @map("computed_at") @db.Timestamptz(3)
   stale      Boolean   @default(false)
 
@@ -7347,6 +7349,11 @@ model TaskRouteDecision {
   // The tier of the pick's own row, which is not `level` when nothing in the asked tier could run. NULL on a row
   // written before 2194, for an untiered pick and for no routing; 2194 checks S/M/L/XL for non-null values.
   pickLevel     String?  @map("pick_level")
+  // How the draw of docs/model-tier-adaptive-design.md §6.2 recorded the run (`trial`, `control`, `explore`; 2196
+  // checks them) and the model tier table row tried or explored. NULL on every other run. No foreign key: a decision
+  // outlives a deleted row. 2196's partial index on (trial_row_id, created_at) lives in the migration's SQL only.
+  trialArm      String?  @map("trial_arm")
+  trialRowId    String?  @map("trial_row_id") @db.Uuid
   provider      String
   model         String?
   effort        String?
@@ -11481,8 +11488,75 @@ model ModelTier {
   addedById  String?   @map("added_by_id") @db.Uuid
   sourceUrl  String?   @map("source_url")
   updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // The adaptive tiers' state of the row (migration 2198, docs/model-tier-adaptive-design.md §7.2).
+  /// The lock: the daily job neither tries nor moves this row.
+  autoLocked        Boolean   @default(false) @map("auto_locked")
+  /// The tiers a person last set, kept while an automatic change is in effect; null when none is. What marks the row
+  /// as performance-adjusted, and what a key's own model list reads (keyModelRow, §7.3).
+  baseTiers         Json?     @map("base_tiers")
+  /// The newest applied change that has not been undone (a `model_tier_event`): the one Undo reverses. No relation:
+  /// an event is never deleted.
+  adjustmentEventId String?   @map("adjustment_event_id") @db.Uuid
+  /// Set while the row is benched: routing removes every candidate it would give.
+  benchedAt         DateTime? @map("benched_at") @db.Timestamptz(3)
+  /// Only samples after this count for the row: set by a person's change (§4.5).
+  evidenceSince     DateTime? @map("evidence_since") @db.Timestamptz(3)
+  /// The open tier-trial episode, if any: its tier and its start, both set or both null (a CHECK holds it).
+  trialTier         String?   @map("trial_tier")
+  trialStartedAt    DateTime? @map("trial_started_at") @db.Timestamptz(3)
+  /// Per tier of the row, what the daily job last found (§6.7); null until its first evaluation. Written by the job.
+  standing          Json?
 
   @@map("model_tier")
+}
+
+/// The history of the adaptive tiers (migration 2198, docs/model-tier-adaptive-design.md §7.2, §7.7): one row per
+/// decision, the daily job's and a person's, never updated except to mark an undo and never deleted. It holds counts,
+/// never a task or an owner. No relation to `model_tier`: the history outlives a deleted row.
+model ModelTierEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  /// The `model_tier` row; named apart from the many other `rowId`s so its public-id class is its own.
+  tierRowId   String    @map("row_id") @db.Uuid
+  /// The row's name when the event was written.
+  rowName     String    @map("row_name")
+  /// PROMOTE, DEMOTE, BENCH, TRIAL_OPENED, TRIAL_FAILED, TRIAL_NOT_PROVEN, SKIPPED_ENGINES_DISAGREE, SHOWN_WORSE, and a
+  /// person's UNDO, LOCK, UNLOCK, PUT_BACK; a CHECK holds it to these.
+  kind        String
+  /// The tier added, removed, tried or shown worse; null for a lock or an unlock.
+  tier        String?
+  /// The row's tier → effort map on each side: `tiersBefore` is what Undo restores.
+  tiersBefore Json      @map("tiers_before")
+  tiersAfter  Json      @map("tiers_after")
+  /// The numbers the decision rests on; null for a person's action that has none.
+  evidence    Json?
+  /// Null for the job, else the admin. An id rather than a relation: the account purge clears it.
+  actorId     String?   @map("actor_id") @db.Uuid
+  undoneAt    DateTime? @map("undone_at") @db.Timestamptz(3)
+  undoneById  String?   @map("undone_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([tierRowId, createdAt])
+  @@map("model_tier_event")
+}
+
+/// The adaptive tiers' switches and what the daily job last counted (migration 2198,
+/// docs/model-tier-adaptive-design.md §7.1): one row, id 1 (a CHECK holds it), seeded by the migration with every
+/// switch on. Adaptive tiers (`enabled`) is the main switch; the other two each stop their own draw.
+model ModelTierAdaptiveState {
+  id                Int       @id @default(1) @db.SmallInt
+  enabled           Boolean   @default(true)
+  tierTrials        Boolean   @default(true) @map("tier_trials")
+  exploration       Boolean   @default(true)
+  lastEvaluatedAt   DateTime? @map("last_evaluated_at") @db.Timestamptz(3)
+  /// The version of the rules the last evaluation ran under.
+  ruleVersion       Int?      @map("rule_version")
+  /// Tier → its eligible first runs a day, as the job last counted them: `{"S": 8.3, "M": 30.8}`.
+  eligibleFirstRuns Json?     @map("eligible_first_runs")
+  /// The administrator who last set a switch. An id rather than a relation, so deleting them writes nothing here.
+  updatedById       String?   @map("updated_by_id") @db.Uuid
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("model_tier_adaptive_state")
 }
 
 /// Account health (migration 1494, docs/routing-account-health-design.md §6): what Orbit has learned about an

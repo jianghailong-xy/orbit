@@ -273,6 +273,7 @@ import { forkRefusalBody } from '../tasks/task-fork';
 import { isCodelessTaskRun } from './codeless-checkout';
 import { readWikiChatContext, sameWikiChatContext, wikiContextOutsideChat } from '../wiki/wiki-chat-context';
 import { driveContextOutsideChat, readDriveChatContext, sameDriveChatContext } from '../drive/drive-chat-context';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { chatFiledItsOpening } from './chat-opening';
 import { branchName } from '../projects/project-criterion-landing';
 import { settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
@@ -7592,6 +7593,7 @@ export class SessionsService {
           await this.prisma.attachment.deleteMany({
             where: { id: attachment.id, turnId: turn.id, ownerId, sessionId: id },
           });
+          await flagDriveUsage(this.prisma, [ownerId]);
           if (!uploaded) throw new NotFoundException('File is no longer available.');
           return {
             data: uploaded.data, mimeType: uploaded.mimeType,
@@ -7807,6 +7809,7 @@ export class SessionsService {
         sha256,
       },
     });
+    await flagDriveUsage(this.prisma, [session.ownerId]);
   }
 
   /**
@@ -8956,6 +8959,8 @@ export class SessionsService {
       // is shorter than a legitimate contender can hold it, so make the deadline explicit.
       transaction: { maxWait: 10_000, timeout: 30_000 },
     }));
+    // A file sent again is a new row (assertLinkableAttachments): the account's stored usage may not count it yet.
+    if (dto.attachmentIds?.length) await flagDriveUsage(this.prisma, [ownerId]);
     if (queued.wakeQueue) this.queue.notifySessionQueued(turnRunnerId);
     if (queued.wakeInbox) this.realtime.notifyInbox(id);
     // A held message starts being translated now that the turn exists for everyone to see.
@@ -9554,6 +9559,8 @@ export class SessionsService {
         idled: idleAfterStop,
       };
     }, loggedRetry(this.logger, 'sessions.interrupt'));
+    // As createTurn: a file sent again with the follow-up is a new row.
+    if (dto?.attachmentIds?.length) await flagDriveUsage(this.prisma, [ownerId]);
     // The inbox is woken unconditionally: the interrupt turn is what it is waiting for, and
     // it is deliverable the moment this commits, whatever the follow-up's status implies.
     if (queued.wakeQueue) this.queue.notifySessionQueued(interruptRunnerId);
@@ -12779,6 +12786,8 @@ export class SessionsService {
     // Either way this delivery's receipt is that one, and none of the post-commit work below
     // belongs to it: nothing on THIS row was revived.
     if ('routed' in revived) return revived.routed;
+    // As createTurn: a file sent again is a new row.
+    if (dto.attachmentIds?.length) await flagDriveUsage(this.prisma, [ownerId]);
     // Un-filing is a list-membership change with no STATUS event of its own — mirror restore()
     // and signal the control plane, so every other client moves the row out of Completed and
     // into Open without polling.
@@ -14612,6 +14621,8 @@ export class SessionsService {
       // wide, TOASTed rows in the two largest tables. It took 1.2s idle and 7–36s on a loaded
       // production database (2026-11-20), so Prisma's 5s default expired it into a 500 every time.
     }, loggedRetry(this.logger, 'sessions.purge', { transaction: { timeout: 60_000, maxWait: 10_000 } }));
+    // The session's files went with it (`Attachment.session`, ON DELETE CASCADE).
+    await flagDriveUsage(this.prisma, [ownerId]);
     this.realtime.publishViewerRevoked({ sessionId: id });
     return { ok: true };
   }
