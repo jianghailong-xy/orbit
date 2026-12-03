@@ -5356,15 +5356,22 @@ export class SessionsService {
       ]);
       return { ...counted, capacityHeld };
     };
+    // The coordinator is read by its id inside a LATERAL, with OFFSET 0 so it stays one probe per project: as a
+    // plain LEFT JOIN … ON with the membership in the condition, the planner hashed every session of the owner
+    // and computed each one's membership (production, 2026-12-03: 180 ms a list, against 3 ms).
     const [found, tallied] = await Promise.all([
       projectIds.length === 0 ? [] : this.prisma.$queryRaw<Array<{ projectId: string } & Partial<ListingCoordinator>>>(Prisma.sql`
         SELECT p.id AS "projectId", c.id, c.workspace_id AS "workspaceId", c.folder_id AS "folderId",
                c.pinned_at AS "pinnedAt", c.created_at AS "createdAt"
           FROM project p
-          LEFT JOIN session c
-            ON c.id = p.coordinator_session_id
-           AND c.deleted_at IS NULL AND c.kind = 'CONVERSATION' AND c.help_ask IS NULL ${confined}
-           AND (${sessionProjectMembershipSql('c')} ->> 'projectId')::uuid = p.id
+          LEFT JOIN LATERAL (
+            SELECT c.id, c.workspace_id, c.folder_id, c.pinned_at, c.created_at
+              FROM session c
+             WHERE c.id = p.coordinator_session_id
+               AND c.deleted_at IS NULL AND c.kind = 'CONVERSATION' AND c.help_ask IS NULL ${confined}
+               AND (${sessionProjectMembershipSql('c')} ->> 'projectId')::uuid = p.id
+            OFFSET 0
+          ) c ON true
          WHERE p.owner_id = ${ownerId}::uuid AND p.id = ANY(${projectIds}::uuid[])`),
       // A project entry reads them too: whether a member it holds runs, or has a job moving.
       (!opts.after && !opts.folderId && folders.length > 0) || projectIds.length > 0 ? tallies() : null,

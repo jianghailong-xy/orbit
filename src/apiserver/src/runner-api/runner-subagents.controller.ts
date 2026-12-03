@@ -715,8 +715,9 @@ export class RunnerSubagentsController {
    * names the workspace and why it was chosen. What it runs on is judged on the target runner (planRemoteSubagent,
    * §10.3): a named model as named, or refused now with what the workspace can run (409 SUBAGENT_TARGET_CANNOT_RUN);
    * otherwise the workspace's own default engine and model while that engine is installed, signed in and under its
-   * quota there, else the routed candidate the target runner can run, the default skipped with its reason (none:
-   * 409 NO_SUBAGENT_PROVIDER). The parent's limits count it like any other of its SubAgents. The target runner is
+   * quota there (a default on an API key only when no subscription of that runner can run it), else the routed
+   * candidate the target runner can run, the default skipped with its reason (none: 409 NO_SUBAGENT_PROVIDER). The
+   * parent's limits count it like any other of its SubAgents. The target runner is
    * hinted once this commits; its heartbeat lists the run until it claims it.
    */
   private async openRemoteSubagentRun(
