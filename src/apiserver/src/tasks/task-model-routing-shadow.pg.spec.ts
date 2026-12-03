@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { CreatorType, PrismaClient, RunnerStatus } from '@prisma/client';
+import { CreatorType, Prisma, PrismaClient, RunnerStatus } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
 
 import { PrismaService } from '../prisma/prisma.service';
@@ -648,6 +648,66 @@ test('each routed decision records where its tier came from; the draw\'s columns
       const plain = await services.sessions.get(target.ownerId, named) as unknown as { route: object };
       assert.equal('trialArm' in plain.route || 'trialRowId' in plain.route, false);
     } finally {
+      await services.db.$disconnect();
+    }
+  });
+
+test('a dispatch reads a cell\'s standing and the Adaptive tiers switch, and an escalated run leaves the row that failed',
+  { skip, timeout: 120_000 }, async () => {
+    assertCoordinatorPgUrlIsIsolated(URL!);
+    const services = connect();
+    const FABLE = 'claude-fable-5-2';
+    const row = { name: 'Claude Fable 5.2' };
+    const switches = (enabled: boolean) => services.db.modelTierAdaptiveState.update({ where: { id: 1 }, data: { enabled } });
+    try {
+      // The table as the daily job would leave it: Fable, which stands before Opus, shown worse at L.
+      await services.db.modelTier.updateMany({
+        where: row,
+        data: { standing: { L: { state: 'worse', since: new Date().toISOString(), passes: 7, samples: 16, effectiveSamples: 16 } } },
+      });
+      const target = await fixture(services.db, 'standing', [{ modelHint: 'L' }, { modelHint: 'L' }]);
+      await services.db.runner.update({
+        where: { id: target.runnerId },
+        data: {
+          modelCatalog: {
+            claude: [FABLE, OPUS, SONNET].map((value) => ({ value, label: value, permissionModes: ['default', 'auto'] })),
+          },
+        },
+      });
+      const [read, unread] = target.taskIds;
+      const decisionOf = async (taskId: string, sessionId: string) =>
+        (await decisionsOf(services.db, taskId)).find((r) => r.sessionId === sessionId)!;
+      const fail = (sessionId: string, model: string) => services.db.session.update({
+        where: { id: sessionId },
+        data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date(), model, error: 'the engine exited 1' },
+      });
+
+      const first = await runNow(services, target, read, randomUUID());
+      const ranked = await decisionOf(read, first);
+      assert.deepEqual([ranked.level, ranked.model, ranked.policyVersion], ['L', OPUS, 6]);
+      assert.ok(ranked.reasons.includes('Claude Fable 5.2 is below the other tier L models (7 of 16 first runs passed)'),
+        ranked.reasons.join(' | '));
+      await assertSessionIsRoute(services.db, first, ranked, ranked.baseline);
+      // Opus fails: at XL the Agent's own Opus would be kept, and the re-run rule moves it to Fable.
+      await fail(first, OPUS);
+      const second = await runNow(services, target, read, randomUUID());
+      const rerun = await decisionOf(read, second);
+      assert.deepEqual([rerun.level, rerun.model], ['XL', FABLE]);
+      assert.ok(rerun.reasons.includes('Not Claude Opus 5.5 again: run 1 failed on it'), rerun.reasons.join(' | '));
+      await assertSessionIsRoute(services.db, second, rerun, rerun.baseline);
+
+      // Off, the switch stops both: Fable by its place in the table, and the row that failed runs again.
+      await switches(false);
+      const off = await runNow(services, target, unread, randomUUID());
+      const plain = await decisionOf(unread, off);
+      assert.deepEqual([plain.level, plain.model], ['L', FABLE]);
+      await fail(off, FABLE);
+      const again = await decisionOf(unread, await runNow(services, target, unread, randomUUID()));
+      assert.deepEqual([again.level, again.model], ['XL', FABLE]);
+      assert.equal(again.reasons.some((r) => r.includes(' again: ') || r.includes(' is below ')), false, again.reasons.join(' | '));
+    } finally {
+      await switches(true);
+      await services.db.modelTier.updateMany({ where: row, data: { standing: Prisma.DbNull } });
       await services.db.$disconnect();
     }
   });
