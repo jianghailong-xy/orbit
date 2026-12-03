@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Engines · 加 API key 的引导</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef0f4; font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; color: #1f2329; }
+  .b-part { width: 1240px; padding: 36px 44px 44px; background: #f6f7f9; margin: 0 0 24px; }
+  .b-part h2 { margin: 0 0 4px; font-size: 24px; }
+  .b-part .b-lede { margin: 0 0 22px; color: #5b6270; font-size: 15px; }
+  .b-cols { display: flex; gap: 28px; align-items: flex-start; }
+  .b-notes { flex: 1; min-width: 0; }
+  .b-notes ol { margin: 0; padding: 0; list-style: none; }
+  .b-notes li { display: flex; gap: 10px; margin: 0 0 14px; font-size: 14.5px; }
+  .b-notes li b { color: #111; }
+  .b-num { flex: none; width: 22px; height: 22px; border-radius: 11px; background: #e5484d; color: #fff; font: 600 12px/22px Inter, sans-serif; text-align: center; }
+  .b-mark { position: absolute; width: 22px; height: 22px; border-radius: 11px; background: #e5484d; color: #fff; font: 600 12px/22px Inter, sans-serif; text-align: center; box-shadow: 0 0 0 3px #fff; z-index: 5; }
+  .b-ring { position: absolute; border: 2px dashed #e5484d; border-radius: 10px; pointer-events: none; z-index: 4; }
+  .b-tag { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; margin-right: 6px; vertical-align: 1px; }
+  .b-tag.now { background: #fde2e1; color: #b42318; }
+  .b-tag.new { background: #dcfce7; color: #166534; }
+  .b-tag.alt { background: #e0e7ff; color: #3730a3; }
+  .b-shot { position: relative; flex: none; }
+  .b-shot img { display: block; width: 720px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .b-cap { font-size: 13px; color: #6b7280; margin: 8px 0 0; }
+  table.b-t { border-collapse: collapse; width: 100%; font-size: 14px; background: #fff; border-radius: 10px; overflow: hidden; }
+  table.b-t th, table.b-t td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #eceef2; vertical-align: top; }
+  table.b-t th { background: #f1f3f6; font-weight: 600; font-size: 13px; color: #4b5260; }
+  .b-box { background: #fff; border-radius: 12px; padding: 18px 22px; margin-top: 18px; }
+  .b-box h3 { margin: 0 0 8px; font-size: 17px; }
+  .b-rec { border-left: 4px solid #16a34a; }
+  code { font: 13px "JetBrains Mono", monospace; background: #eef0f3; padding: 1px 5px; border-radius: 4px; }
+
+  /* ---------- the drawn web page (English copy, shipped tokens) ---------- */
+  .w-sec { position: relative; width: 760px; flex: none; }
+  .w-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 12px; }
+  .w-head h4 { margin: 0; font-size: 17px; font-weight: 600; }
+  .w-head span { font-size: 13px; color: #6b7280; }
+  .w-head a { color: #2563eb; text-decoration: none; }
+  .w-card { background: #fff; border: 1px solid #e4e6eb; border-radius: 12px; }
+  .w-row { display: grid; grid-template-columns: 228px 104px 1fr 150px; column-gap: 14px; padding: 14px 16px; border-top: 1px solid #eceef1; align-items: start; position: relative; }
+  .w-row:first-child { border-top: 0; }
+  .w-id { display: flex; gap: 10px; align-items: flex-start; }
+  .w-tile { width: 28px; height: 28px; border-radius: 7px; flex: none; color: #fff; font: 700 14px/28px Inter, sans-serif; text-align: center; }
+  .w-name { font-weight: 600; font-size: 14.5px; line-height: 1.35; }
+  .w-meta { color: #6b7280; font-size: 12.5px; }
+  .w-badge { white-space: nowrap; display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12.5px; line-height: 1.5; }
+  .w-badge.ok { background: #f0fdf0; color: #3f8f2c; }
+  .w-badge.out { background: #fff4e5; color: #c2620a; }
+  .w-badge.gray { background: #f1f2f4; color: #2b2f36; }
+  .w-q { font-size: 12.5px; }
+  .w-q .t { display: flex; justify-content: space-between; font-weight: 600; color: #374151; }
+  .w-q .bar { height: 4px; background: #eceef1; border-radius: 2px; margin: 4px 0 3px; }
+  .w-q .bar i { display: block; height: 4px; background: #3b6cf6; border-radius: 2px; }
+  .w-q .r { color: #6b7280; }
+  .w-none { color: #9aa0aa; font-size: 12.5px; }
+  .w-act { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+  .w-btn { font: 500 12.5px/1 Inter, sans-serif; border-radius: 7px; padding: 7px 11px; white-space: nowrap; border: 1px solid transparent; }
+  .w-btn.pri { background: #3b6cf6; color: #fff; }
+  .w-btn.bord { background: #fff; color: #2563eb; border-color: #dbe3f7; }
+  .w-btn.link { color: #2563eb; padding: 7px 4px; }
+  .w-more { color: #6b7280; font-size: 16px; letter-spacing: 1px; padding: 0 4px; }
+  .w-hint { grid-column: 2 / -1; margin-top: 8px; font-size: 12.5px; color: #5b6270; }
+  .w-hint.full { grid-column: 1 / -1; }
+  .w-hint a, .w-a { color: #2563eb; text-decoration: none; }
+  .w-keys { grid-column: 2 / -1; margin-top: 8px; font-size: 12.5px; color: #5b6270; }
+  .w-keys .k { font-size: 12px; }
+  .w-menu { position: absolute; right: 12px; top: 44px; width: 230px; background: #fff; border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.16), 0 0 0 1px rgba(0,0,0,.05); padding: 5px; z-index: 3; font-size: 13px; }
+  .w-menu div { padding: 7px 10px; border-radius: 6px; }
+  .w-menu .on { background: #eef3ff; color: #1d4ed8; }
+  .w-menu hr { border: 0; border-top: 1px solid #eceef1; margin: 4px 0; }
+  .w-menu .sub { color: #8b919c; font-size: 11.5px; display: block; }
+
+  .w-page { background: #fff; border: 1px solid #e4e6eb; border-radius: 12px; padding: 22px 26px; width: 520px; flex: none; position: relative; }
+  .w-back { color: #2563eb; font-size: 13px; }
+  .w-title { font-size: 21px; font-weight: 650; margin: 6px 0 14px; }
+  .w-idbar { display: flex; gap: 10px; align-items: center; padding: 10px 12px; background: #f7f8fa; border-radius: 10px; margin-bottom: 18px; }
+  .w-step { display: flex; justify-content: space-between; font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+  .w-step a { font-weight: 500; font-size: 13px; color: #2563eb; }
+  .w-input { border: 1px solid #d9dce2; border-radius: 8px; padding: 9px 11px; color: #9aa0aa; font-size: 13.5px; }
+  .w-small { font-size: 12px; color: #6b7280; margin-top: 6px; }
+  .w-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+  .w-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .w-vendor { border: 1px solid #e4e6eb; border-radius: 10px; padding: 10px 12px; display: flex; gap: 10px; align-items: center; font-size: 13.5px; font-weight: 600; }
+  .w-vendor .w-meta { font-weight: 400; }
+  .w-toast { position: absolute; top: -50px; left: 50%; transform: translateX(-50%); background: #1f2329; color: #fff; font-size: 13px; padding: 8px 14px; border-radius: 8px; white-space: nowrap; box-shadow: 0 6px 20px rgba(0,0,0,.2); z-index: 6; }
+
+  .w-guide { margin-top: 12px; background: #fff; border: 1px solid #e4e6eb; border-radius: 12px; padding: 14px 16px; }
+  .w-guide .h { display: flex; justify-content: space-between; align-items: center; }
+  .w-guide .h b { font-size: 14.5px; }
+  .w-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .w-chip { border: 1px solid #e4e6eb; border-radius: 8px; padding: 5px 9px; font-size: 12.5px; display: flex; align-items: center; gap: 6px; }
+  .w-chip .w-tile { width: 18px; height: 18px; border-radius: 5px; font-size: 10px; line-height: 18px; }
+  .arrow { font-size: 30px; color: #9aa0aa; align-self: center; }
+</style>
+</head>
+<body>
+
+<!-- ============ 1 · today ============ -->
+<section class="b-part" id="part-1">
+  <h2>① 今天：Engines 只讲「登录」，API key 藏在 Settings 里</h2>
+  <p class="b-lede">机器页的 Engines 一节逐个引擎回答「这台机器能不能跑它」。可是 API key 是账号级的、每台机器都能用——它能让一个没登录的引擎照样跑，但这页几乎不提。</p>
+  <div class="b-cols">
+    <div class="b-shot">
+      <img src="00-today-owner.png" alt="today">
+      <div class="b-ring" style="left:245px;top:94px;width:412px;height:70px"></div><div class="b-mark" style="left:233px;top:82px">1</div>
+      <div class="b-ring" style="left:245px;top:450px;width:412px;height:66px"></div><div class="b-mark" style="left:233px;top:438px">2</div>
+      <div class="b-ring" style="left:42px;top:577px;width:638px;height:24px"></div><div class="b-mark" style="left:30px;top:565px">3</div>
+      <div class="b-ring" style="left:590px;top:612px;width:62px;height:26px"></div><div class="b-mark" style="left:578px;top:600px">4</div>
+      <div class="b-ring" style="left:356px;top:6px;width:344px;height:22px"></div><div class="b-mark" style="left:344px;top:-6px">5</div>
+      <p class="b-cap">店主 12-03 的截图（Engines，web）</p>
+    </div>
+    <div class="b-notes">
+      <ol>
+        <li><span class="b-num">1</span><span><b>Codex 退出登录，只给 Sign in。</b>没有 ChatGPT 订阅、或者不想在这台机器上登录的人，不知道一把 OpenAI key 就能让 Codex 跑起来。</span></li>
+        <li><span class="b-num">2</span><span><b>Kimi Code 同上。</b>"can't use Kimi Code until you sign in again" 说得像唯一出路；其实 Moonshot 的 key 也跑 Kimi Code。</span></li>
+        <li><span class="b-num">3</span><span><b>OpenCode 说 "or use a configured key"，但没有链接</b>，也不说是哪种 key（任何一家的都行）。</span></li>
+        <li><span class="b-num">4</span><span><b>只有 DeepSeek Harness 有 + Add key。</b>同样是 key，入口只在一行出现，看起来像 DeepSeek 专属。</span></li>
+        <li><span class="b-num">5</span><span><b>表头只讲订阅：</b>"spent only by sessions on this machine"。key 和订阅的区别（每台机器 vs 只这台；按 token 计费 vs 订阅额度）在这一页没说过。</span></li>
+      </ol>
+      <div class="b-box">
+        <h3>这次要的：在 Engines 上把「用 API key」做成每个引擎都看得见的第二条路</h3>
+        不新造页面：key 的表单已经有了（<code>/settings/providers/new/:vendor</code>，带 "Get your API key ↗" 和 Runs on…）。要做的是从引擎行<b>直达对的那家</b>、存完<b>回到这台机器</b>、回来后行上<b>看得出已经有 key</b>。
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 2 · proposal A ============ -->
+<section class="b-part" id="part-2">
+  <h2><span class="b-tag new">建议 · 方案 A</span>② 每个引擎行自带「用 key」这条路</h2>
+  <p class="b-lede">不加卡片、不加颜色。登录断了的行，在已有的那句提示后面接一个蓝色链接；登录好的行，把它放进 ⋯ 菜单。按钮列不变（一行仍只有一个按钮）。</p>
+  <div class="b-cols">
+    <div class="w-sec" id="engA">
+      <div class="w-head"><h4>Engines</h4><span id="a-head">Subscriptions signed in here are spent only by sessions on this machine. <a>API keys</a> work on every machine.</span></div>
+      <div class="w-card">
+        <div class="w-row" id="a-claude">
+          <div class="w-id"><div class="w-tile" style="background:#d97757">✳</div><div><div class="w-name">Claude Code</div><div class="w-meta">2.1.334</div></div></div>
+          <div><span class="w-badge ok">Available</span></div>
+          <div class="w-q"><div class="t"><span>Weekly · all models</span><span>85%</span></div><div class="bar"><i style="width:85%"></i></div><div class="r">resets Mon, Dec 7 at 7:00 PM</div></div>
+          <div class="w-act"><span class="w-btn bord">+ Add account</span><span class="w-more">···</span></div>
+          <div class="w-menu" id="a-menu">
+            <div class="on">Add API key…<span class="sub">Anthropic or a Claude-compatible vendor</span></div>
+            <hr><div style="color:#c0362c">Sign out</div>
+          </div>
+        </div>
+        <div class="w-row" id="a-codex">
+          <div class="w-id"><div class="w-tile" style="background:#24272e">◎</div><div><div class="w-name">Codex</div><div class="w-meta">0.173.0</div></div></div>
+          <div><span class="w-badge out">Signed out</span></div>
+          <div class="w-none">Sign in to see quota</div>
+          <div class="w-act"><span class="w-btn pri">Sign in</span></div>
+          <div class="w-hint" id="a-codex-hint">Sessions on this runner can’t use Codex until you sign in again — or <a>use an OpenAI API key</a>.</div>
+        </div>
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:linear-gradient(135deg,#4f7df5,#9b6cf0)">✦</div><div><div class="w-name">Antigravity CLI</div><div class="w-meta">1.5.22</div></div></div>
+          <div><span class="w-badge ok">Available</span></div>
+          <div class="w-q"><div class="t"><span>3p-weekly · Weekly</span><span>64%</span></div><div class="bar"><i style="width:64%"></i></div><div class="r">resets Wed, Dec 9 at 9:50 AM · +3 more</div></div>
+          <div class="w-act"><span class="w-btn bord">+ Add account</span><span class="w-more">···</span></div>
+          <div class="w-hint" id="a-ag-hint"><a>Google terms</a> restrict personal account sign-in through third-party tools; your account may be suspended. A <a>Gemini API key</a> avoids that.</div>
+        </div>
+        <div class="w-row" id="a-kimi">
+          <div class="w-id"><div class="w-tile" style="background:#111">K</div><div><div class="w-name">Kimi Code</div><div class="w-meta">2.8.1</div></div></div>
+          <div><span class="w-badge out">Signed out</span></div>
+          <div class="w-none">Sign in to see quota</div>
+          <div class="w-act"><span class="w-btn pri">Sign in</span></div>
+          <div class="w-hint">Sessions on this runner can’t use Kimi Code until you sign in again — or <a>use a Moonshot API key</a>.</div>
+        </div>
+        <div class="w-row" id="a-oc">
+          <div class="w-id"><div class="w-tile" style="background:#7b7f88">O</div><div><div class="w-name">OpenCode</div><div class="w-meta">1.19.6 · sign-in unknown</div></div></div>
+          <div><span class="w-badge gray">Unknown</span></div>
+          <div class="w-none">—</div>
+          <div class="w-act"><span class="w-btn link">+ Add key</span></div>
+          <div class="w-hint full" id="a-oc-hint">Run <code>opencode auth login</code> on that machine, or <a>add an API key</a> — any vendor’s key runs on OpenCode.</div>
+        </div>
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#4d6bfe">🐋</div><div><div class="w-name">DeepSeek Harness</div><div class="w-meta">0.2.0-rc.2</div></div></div>
+          <div><span class="w-badge gray">Uses API keys</span></div>
+          <div class="w-none">—</div>
+          <div class="w-act"><span class="w-btn link">+ Add key</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="b-notes">
+      <ol>
+        <li><span class="b-num">1</span><span><b>表头补半句</b>："<i>API keys</i> work on every machine." 一句话讲清两种凭据的差别，"API keys" 链到 Settings › API keys。</span></li>
+        <li><span class="b-num">2</span><span><b>登录断了：提示句接一个链接</b>，写明是哪家的 key（OpenAI / Moonshot）。主按钮仍是 Sign in——它是这台机器原来的路，key 是第二条。</span></li>
+        <li><span class="b-num">3</span><span><b>登录好的行：⋯ 菜单加 "Add API key…"</b>。Claude 剩 15% 时有人想用 key 兜底，但不该常驻在行上抢 Add account 的位置。</span></li>
+        <li><span class="b-num">4</span><span><b>Antigravity：</b>那句 Google 条款警告后面直接给出路——Gemini key 不受这条限制。</span></li>
+        <li><span class="b-num">5</span><span><b>OpenCode：</b>"use a configured key" 改成链接，并说清「任何一家都行」；按钮列跟 DeepSeek Harness 一样给 + Add key（蓝字链接，不是主按钮）。</span></li>
+      </ol>
+      <table class="b-t" style="margin-top:6px">
+        <tr><th>引擎行</th><th>链接去哪</th></tr>
+        <tr><td>Codex</td><td>OpenAI 表单（直达）</td></tr>
+        <tr><td>Kimi Code</td><td>Kimi (Moonshot) 表单，Pay as you go</td></tr>
+        <tr><td>Antigravity CLI</td><td>Gemini 表单（直达）</td></tr>
+        <tr><td>Cursor CLI</td><td>Cursor 表单（直达）</td></tr>
+        <tr><td>DeepSeek Harness</td><td>DeepSeek 表单（今天就是）</td></tr>
+        <tr><td>Claude Code</td><td>厂商列表，<b>只列能跑 Claude Code 的</b>（Anthropic、DeepSeek、GLM、MiniMax、Qwen…）</td></tr>
+        <tr><td>OpenCode</td><td>厂商列表，全部</td></tr>
+      </table>
+      <p class="b-cap">去哪由 providerEngines.ts 的兼容表决定（同一张表也写出表单上的 "Runs on …"），不另维护一份。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 3 · the flow ============ -->
+<section class="b-part" id="part-3">
+  <h2>③ 点了之后：直达那家的表单，存完回到这台机器</h2>
+  <p class="b-lede">表单就是今天 Settings 里那张，只改两处：返回链接回到来的机器；存完回到机器页，行上多一行灰字。</p>
+  <div class="b-cols" style="gap:20px">
+    <div class="w-page" id="form">
+      <div class="w-back" id="f-back">‹ MacBook Pro · Engines</div>
+      <div class="w-title">Connect OpenAI (Codex)</div>
+      <div class="w-idbar"><div class="w-tile" style="background:#24272e">◎</div><div><div style="font-weight:600;font-size:14px">OpenAI (Codex)</div><div class="w-meta">Runs on Codex · OpenCode</div></div></div>
+      <div class="w-step"><span>Paste your OpenAI API key</span><a>Get your API key ↗</a></div>
+      <div class="w-input">Provider API key</div>
+      <div class="w-small" id="f-small">Stored encrypted — only you can see it. Works on every machine, billed per token by OpenAI.</div>
+      <div class="w-foot"><span class="w-btn bord" style="color:#374151">Cancel</span><span class="w-btn pri" id="f-save">Connect</span></div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="w-sec" style="width:560px;margin-top:60px" id="after">
+      <div class="w-toast" id="after-toast">OpenAI key connected · sessions here can run Codex on it</div>
+      <div class="w-card">
+        <div class="w-row" style="grid-template-columns:170px 92px 1fr 90px" id="after-row">
+          <div class="w-id"><div class="w-tile" style="background:#24272e">◎</div><div><div class="w-name">Codex</div><div class="w-meta">0.173.0</div></div></div>
+          <div><span class="w-badge out">Signed out</span></div>
+          <div class="w-none">Sign in to see quota</div>
+          <div class="w-act"><span class="w-btn pri">Sign in</span></div>
+          <div class="w-keys" id="after-keys"><span class="k">🔑</span>Runs on your <a class="w-a">OpenAI key</a> — the ChatGPT sign-in is only for this machine’s subscription.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="b-cols" style="margin-top:20px">
+    <div class="b-notes">
+      <ol>
+        <li><span class="b-num">1</span><span><b>返回链接写来处</b>（"‹ MacBook Pro · Engines"），不是 "‹ All providers"。地址带 <code>?from=machine/&lt;id&gt;</code>，从 Settings 进来的照旧。</span></li>
+        <li><span class="b-num">2</span><span><b>小字多半句</b>"Works on every machine, billed per token by OpenAI."——在花钱之前说清这是按量计费。</span></li>
+        <li><span class="b-num">3</span><span><b>Connect 后回到机器页</b>，那一行滚到视口中间并高亮（沿用 deep link 的 <code>focused</code>），toast 说结果。</span></li>
+        <li><span class="b-num">4</span><span><b>"can’t use Codex until you sign in" 那句换掉</b>：有了能跑 Codex 的 key，这句话就不对了。换成灰字一行，说它跑在 key 上；Sign in 还在，给想用订阅的人。</span></li>
+      </ol>
+    </div>
+    <div class="w-page" style="width:560px" id="gallery">
+      <div class="w-back">‹ MacBook Pro · Engines</div>
+      <div class="w-title" style="margin-bottom:4px">Add a key for Claude Code</div>
+      <div class="w-small" style="margin:0 0 14px">These vendors’ keys run on Claude Code. <a class="w-a">Show every vendor</a></div>
+      <div class="w-grid">
+        <div class="w-vendor"><div class="w-tile" style="background:#d97757">A</div><div>Anthropic<div class="w-meta">Claude</div></div></div>
+        <div class="w-vendor"><div class="w-tile" style="background:#4d6bfe">D</div><div>DeepSeek<div class="w-meta">also DeepSeek Harness</div></div></div>
+        <div class="w-vendor"><div class="w-tile" style="background:#3b5bdb">Z</div><div>Z.AI (GLM)<div class="w-meta">International · China</div></div></div>
+        <div class="w-vendor"><div class="w-tile" style="background:#e8467c">M</div><div>MiniMax<div class="w-meta">International · China</div></div></div>
+        <div class="w-vendor"><div class="w-tile" style="background:#6d4aff">Q</div><div>Qwen (Model Studio)<div class="w-meta">or Coding Plan</div></div></div>
+        <div class="w-vendor"><div class="w-tile" style="background:#9aa0aa">+</div><div>Custom endpoint<div class="w-meta">Anthropic-compatible</div></div></div>
+      </div>
+      <p class="b-cap" style="margin-top:12px">Claude Code / OpenCode 这两行能接很多家，链接先到这里：今天的厂商列表加一个 <code>?engine=claude</code> 过滤。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 4 · alternative B + decisions ============ -->
+<section class="b-part" id="part-4">
+  <h2><span class="b-tag alt">方案 B</span>④ 对照：Engines 底下一张「改用 API key」引导卡</h2>
+  <p class="b-lede">各行不动，在卡片下面加一块：说明 key 是什么，列出哪家 key 跑哪个引擎，点一家直达表单。</p>
+  <div class="b-cols">
+    <div class="w-sec" style="width:700px">
+      <div class="w-card">
+        <div class="w-row" style="grid-template-columns:200px 100px 1fr 120px">
+          <div class="w-id"><div class="w-tile" style="background:#111">K</div><div><div class="w-name">Kimi Code</div><div class="w-meta">2.8.1</div></div></div>
+          <div><span class="w-badge out">Signed out</span></div><div class="w-none">Sign in to see quota</div><div class="w-act"><span class="w-btn pri">Sign in</span></div>
+        </div>
+        <div class="w-row" style="grid-template-columns:200px 100px 1fr 120px">
+          <div class="w-id"><div class="w-tile" style="background:#4d6bfe">🐋</div><div><div class="w-name">DeepSeek Harness</div><div class="w-meta">0.2.0-rc.2</div></div></div>
+          <div><span class="w-badge gray">Uses API keys</span></div><div class="w-none">—</div><div class="w-act"><span class="w-btn link">+ Add key</span></div>
+        </div>
+      </div>
+      <div class="w-guide">
+        <div class="h"><b>Run engines on an API key instead</b><span class="w-btn link">+ Add key</span></div>
+        <div class="w-small" style="margin-top:2px">A key works on every machine and is billed per token by its vendor — no sign-in on this machine needed.</div>
+        <div class="w-chips">
+          <span class="w-chip"><span class="w-tile" style="background:#d97757">A</span>Anthropic → Claude Code</span>
+          <span class="w-chip"><span class="w-tile" style="background:#24272e">O</span>OpenAI → Codex</span>
+          <span class="w-chip"><span class="w-tile" style="background:#111">K</span>Moonshot → Kimi Code</span>
+          <span class="w-chip"><span class="w-tile" style="background:#4f7df5">G</span>Gemini → Antigravity CLI</span>
+          <span class="w-chip"><span class="w-tile" style="background:#4d6bfe">D</span>DeepSeek → Harness · Claude Code</span>
+          <span class="w-chip"><span class="w-tile" style="background:#7b7f88">+</span>Any vendor → OpenCode</span>
+        </div>
+      </div>
+    </div>
+    <div class="b-notes">
+      <p style="margin:0 0 10px"><b>好处：</b>一处讲全，第一次来的人一眼看懂 key 能干什么。</p>
+      <p style="margin:0 0 10px"><b>代价：</b>常驻一块卡，已经有 key、或全都登录好的人每次都看到它；离出问题的那一行远（Codex 断了，眼睛在 Codex 行上，答案在页底）。</p>
+      <p style="margin:0"><b>可以合并：</b>B 只在「这台机器上有引擎登录断了、且账号一把 key 都没有」时出现，其他时候收起——但条件越多越难讲清楚它为什么时有时无。</p>
+    </div>
+  </div>
+
+  <div class="b-box b-rec">
+    <h3>待定 · 要你拍板</h3>
+    <table class="b-t">
+      <tr><th style="width:150px">问题</th><th>方案 A（建议）</th><th>方案 B</th></tr>
+      <tr><td>入口放哪</td><td><b>每行自己的提示句 / ⋯ 菜单</b>，答案就在出问题的那一行</td><td>页底一张引导卡，一处讲全</td></tr>
+      <tr><td>视觉重量</td><td>零新块；只多蓝色链接和表头半句</td><td>常驻一块卡（约 110 px）</td></tr>
+      <tr><td>Claude Code 已登录时</td><td>藏在 ⋯ 里</td><td>卡上那颗 chip 一直在</td></tr>
+    </table>
+    <p style="margin:12px 0 0"><b>建议 A。</b>另有两个小问题顺带定：<br>
+      ① 有 key 之后，登录断了那句 "can’t use … until you sign in" 换成「跑在你的 key 上」（③-4）——<b>建议换</b>，否则这句话是错的。<br>
+      ② 存完是否回到机器页——<b>建议回</b>（③-3），从 Settings 进来的仍回 API keys。</p>
+  </div>
+
+  <div class="b-box">
+    <h3>落地（按代价排）</h3>
+    <ol style="margin:0;padding-left:20px">
+      <li><b>web 文案 + 链接</b>：表头半句、各行提示句的链接、⋯ 菜单 "Add API key…"、OpenCode 的 + Add key。引擎 → 厂商取自 <code>credentialEngines</code>。（RunnerEngines.tsx、MachineSettingsPage.tsx）</li>
+      <li><b>表单回程</b>：<code>?from=</code> 决定返回链接和 Connect 之后去哪；小字加 "billed per token"。（ProviderConnectPage.tsx）</li>
+      <li><b>厂商列表按引擎过滤</b>：<code>/settings/providers/new?engine=claude</code>。</li>
+      <li><b>有 key 时行上那句灰字</b>：机器页要读账号的 key 列表（<code>/providers</code> 已带每把 key 的 engines），算出「这台的 X 引擎能否跑在 key 上」。</li>
+      <li><b>iOS / Android 同步</b>：同样的链接和文案（机器页的 Engines）。</li>
+    </ol>
+  </div>
+</section>
+
+<script>
+const MARKS = { 'part-2': ['a-head','a-codex-hint','a-menu','a-ag-hint','a-oc-hint'], 'part-3': ['f-back','f-small','after-toast','after-keys'] };
+window.drawMarks = () => {
+  for (const [part, ids] of Object.entries(MARKS)) {
+    const host = document.getElementById(part); host.style.position = 'relative';
+    const hb = host.getBoundingClientRect();
+    ids.forEach((id, i) => {
+      const r = document.getElementById(id).getBoundingClientRect();
+      const ring = document.createElement('div'); ring.className = 'b-ring';
+      Object.assign(ring.style, { left: r.left - hb.left - 4 + 'px', top: r.top - hb.top - 4 + 'px', width: r.width + 8 + 'px', height: r.height + 8 + 'px' });
+      const m = document.createElement('div'); m.className = 'b-mark'; m.textContent = i + 1;
+      Object.assign(m.style, { left: r.left - hb.left - 16 + 'px', top: r.top - hb.top - 14 + 'px' });
+      host.append(ring, m);
+    });
+  }
+};
+</script>
+</body>
+</html>
