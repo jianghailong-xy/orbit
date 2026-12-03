@@ -95,7 +95,7 @@ export function FollowingPage() {
       <header className="following-head">
         <h1 className="page-title">Following</h1>
         <p className="following-sub">
-          What you and your sessions are waiting on. A watch waits on the server, so nothing stays
+          What you and your sessions are waiting on. A watch waits on the server, so nothing keeps
           running in the background.
         </p>
       </header>
