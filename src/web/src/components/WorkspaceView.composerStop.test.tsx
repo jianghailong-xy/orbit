@@ -80,9 +80,16 @@ const parkedAndIdle = (): Record<string, unknown> => ({
 });
 
 class FakeEventSource {
+  static open: FakeEventSource[] = [];
   onmessage: ((e: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
-  close() {}
+  closed = false;
+  constructor(readonly url: string) {
+    FakeEventSource.open.push(this);
+  }
+  close() {
+    this.closed = true;
+  }
 }
 
 let container: HTMLDivElement | null = null;
@@ -120,6 +127,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal('EventSource', FakeEventSource);
+  FakeEventSource.open = [];
   // A few readers in api.ts (background shells among them) call the module-local `api`, so they
   // reach this stub rather than the mocked export. Answer every one of them: the interrupt with
   // the server's own receipt, everything else with an empty list, which is the shape those
@@ -304,6 +312,33 @@ describe('Stop in the composer', { timeout: 60_000 }, () => {
     await waitForUi(() => expect((stop() as HTMLButtonElement).disabled).toBe(true));
     await click(stop()!);
     expect(hits()).toBe(1);
+  });
+
+  it('stays disabled after the server takes it, until the engine answers, so a second press files no second interrupt', async () => {
+    // The server only files the interrupt; the engine's answer can take up to the runner's 30 s wait. A Stop that
+    // re-armed on the server's answer was pressed again, and each press was drawn as another "⊘ interrupted".
+    session = { ...parkedAndIdle(), engineTurnActive: true };
+    await mountSession();
+    await waitForUi(() => expect(stop()).not.toBeNull());
+    const interrupts = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/interrupt')).length;
+
+    await click(stop()!);
+    await waitForUi(() => expect(interrupts()).toBe(1));
+    // Answered by the server, not yet by the engine.
+    await act(async () => {});
+    expect((stop() as HTMLButtonElement).disabled, 'still waiting on the engine').toBe(true);
+    await click(stop()!);
+    expect(interrupts(), 'a press while it waits files nothing').toBe(1);
+
+    let stream: FakeEventSource | undefined;
+    await waitForUi(() => {
+      stream = FakeEventSource.open.find((es) => !es.closed && es.url.startsWith(`/api/sessions/${SESSION_PUBLIC}/events`));
+      expect(stream).toBeTruthy();
+    });
+    const answer = { seq: 5, type: 'interrupt', turnId: null, ts: '2026-10-05T08:11:00Z', payload: { requestId: 'req-1' } };
+    await act(async () => stream!.onmessage?.({ data: JSON.stringify(answer) }));
+    // Still offered (the session row says the engine is busy), and pressable again.
+    await waitForUi(() => expect((stop() as HTMLButtonElement).disabled, 'the engine answered').toBe(false));
   });
 
   it('gives up after the answer limit and says so, and Stop can be pressed again', async () => {

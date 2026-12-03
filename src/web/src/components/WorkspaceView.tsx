@@ -734,6 +734,7 @@ import {
   STOP_NOT_ANSWERED,
   withPendingSend,
 } from '../lib/pendingSend';
+import { STOP_ANSWER_CEILING_MS, stopAnswered } from '../lib/stopAnswer';
 import { compatibleUuid } from '../lib/uuid';
 import {
   TASK_RUN_RESEND_AFTER_MS,
@@ -8121,6 +8122,9 @@ export function WorkspaceView({
       sendMutateForConflict({ ...vars, stopSessionId });
     }
   };
+  // A Stop the server took and the engine has not answered yet (lib/stopAnswer): the newest event when it
+  // was pressed, so the answer is the first settling event past it.
+  const [stopAwaiting, setStopAwaiting] = useState<{ sessionId: string; afterSeq: number } | null>(null);
   const control = useMutation({
     // The composer's Stop. It ends the session's background work along with the turn — the dev
     // server or build the stopped turn left running is what the person pointing at Stop can still
@@ -8139,7 +8143,9 @@ export function WorkspaceView({
         deadline.done();
       }
     },
-    onSuccess: () => {
+    onSuccess: (_d, id) => {
+      const seen = eventsSessionId === id ? events : [];
+      setStopAwaiting({ sessionId: id, afterSeq: seen.length > 0 ? seen[seen.length - 1].seq : -1 });
       // Interrupt drops queued follow-ups server-side. Rather than silently lose what the
       // user typed, fold their queued text back into the composer so it can be edited and
       // resent — the composer is guaranteed empty here (showStop only offers Stop with an
@@ -9750,6 +9756,20 @@ export function WorkspaceView({
   // turn instead of into this one — which ⌥Enter does from a keyboard (decided 2026-10-16,
   // docs/mocks/steer-tray). A phone has no ⌥.
   const queueOffered = defaultSendIntent === 'CURRENT_WORK' && !showStop && runtimeTakesMidTurnSteer(selectedEngine);
+  // Stop stays "Stopping…" from the press until the engine answers it, the turn ends, Stop is no longer offered, or the
+  // ceiling passes: a second press before then would only be a second interrupt of the same turn.
+  const stopAnsweredNow = !!stopAwaiting && eventsSessionId === stopAwaiting.sessionId &&
+    stopAnswered(events, stopAwaiting.afterSeq);
+  const awaitingStop = !!stopAwaiting && stopAwaiting.sessionId === selectedId && showStop && !stopAnsweredNow;
+  useEffect(() => {
+    if (!stopAwaiting) return;
+    if (!awaitingStop) {
+      setStopAwaiting(null);
+      return;
+    }
+    const timer = setTimeout(() => setStopAwaiting(null), STOP_ANSWER_CEILING_MS);
+    return () => clearTimeout(timer);
+  }, [stopAwaiting, awaitingStop]);
 
   const taRef = useRef<HTMLTextAreaElement>(null);
   // Drag-and-drop files anywhere onto the session pane (transcript + composer) — a far bigger
@@ -14229,8 +14249,8 @@ export function WorkspaceView({
           shownProvider={shownProvider}
           configuredProviders={configuredProviders}
           showStop={showStop}
-          onStop={() => selected && !control.isPending && control.mutate(selected.id)}
-          stopping={control.isPending}
+          onStop={() => selected && !control.isPending && !awaitingStop && control.mutate(selected.id)}
+          stopping={control.isPending || awaitingStop}
           canSend={canSend && !handingOver}
           // A send waiting as a bubble says Sending… there; the button need not say it too.
           sending={send.isPending && !send.variables?.pendingKey}
