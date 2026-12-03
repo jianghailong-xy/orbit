@@ -85,7 +85,8 @@ internal object SteerDelivery {
      * no card Orbit draws it as — a delivery, a brief, a review's turn, another session's message or its replies — and no wake. */
     fun readersOwn(event: RunEvent): Boolean = cardKeys.none { event.fields[it].let { value -> value != null && value != JsonNull } } &&
         transcriptCards(event).isEmpty() && queuedWake(event.fields.string("text").orEmpty()) == null &&
-        SubagentFinished.parse(event.fields.string("text")) == null && !orbitOnly(event)
+        SubagentFinished.parse(event.fields.string("text")) == null && !orbitOnly(event) &&
+        io.orbitd.android.core.cards.OwnerRequests.resolutionTurnLabel(event.fields.string("text")) == null
 
     /** Whether an echo is Orbit's alone — nothing typed, nothing attached, a recorded note — which draws the From Orbit line ([OrbitEvent]). */
     fun orbitOnly(event: RunEvent): Boolean = event.type == "user" && transcriptCards(event).isEmpty() &&
