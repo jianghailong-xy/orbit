@@ -126,6 +126,12 @@
       "by": "projects/tasks 354BJRBS"
     },
     {
+      "page": "tasks-open",
+      "text": "With a task open, the Provider line reads “Runner sign-in” where the web reads “Sign-in on build-linux”. From OrbitKit: TaskRunPin.",
+      "by": "third pass 357xOBtu",
+      "status": "accepted by the owner 2026-12-03"
+    },
+    {
       "page": "wiki",
       "text": "Wiki category rows below Plan keep system chevrons.",
       "by": "wiki/Drive 354BJRC2"
@@ -154,7 +160,7 @@
       "page": "drive",
       "text": "The Drive head has a gear that opens Settings › Storage; the web’s Drive head has none (the web moved Storage under Settings, web 403012acf8).",
       "by": "third pass 357xOBtu",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-03"
     },
     {
       "page": "scheduled",
@@ -300,7 +306,8 @@
     {
       "page": "settings-routing",
       "text": "The Mac’s column is 1060 wide where the web’s wide page is 1080.",
-      "by": "second pass 357cgCLF"
+      "by": "second pass 357cgCLF",
+      "status": "accepted by the owner 2026-12-03"
     },
     {
       "page": "settings-workspace",

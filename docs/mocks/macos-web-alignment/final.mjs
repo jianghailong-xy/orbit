@@ -17,6 +17,8 @@ const FOLLOWING_FIXED = 'fixed 2026-12-03 after the owner’s ruling (task 35827
 // The owner's ruling of 2026-12-02 on the second pass's leftovers: items 1–4 fixed by the third pass, items 5–8 accepted.
 const NEEDS_ORBITKIT = 'accepted by the owner 2026-12-02, needs OrbitKit';
 const AWAITING = 'open: awaiting the owner’s ruling';
+// The owner's ruling of 2026-12-03 on what the third pass left: three differences accepted.
+const ACCEPTED_1203 = 'accepted by the owner 2026-12-03';
 const DIFFS = [
   ['shell', 'The + on Workspaces stays on the Mac.', T.found],
   ['shell', 'Projects has no ⌘P hint; the Mac has no such shortcut.', T.found],
@@ -39,13 +41,14 @@ const DIFFS = [
   ['tasks', 'With a task open, the narrow list with pop-ups stays.', T.pt],
   ['tasks', 'No Batches view.', T.pt],
   ['tasks', 'Title sits about 5 pt low.', T.pt],
+  ['tasks', 'With a task open, the Provider line reads “Runner sign-in” where the web reads “Sign-in on build-linux”. From OrbitKit: TaskRunPin.', T.tp, ACCEPTED_1203],
   ['wiki', 'Wiki category rows below Plan keep system chevrons.', T.wd],
   ['wiki', 'The space switcher is a capsule.', T.wd],
   ['wiki', 'Contents tree is 220 pt wide; the web’s is 180 pt.', T.wd],
   ['drive', 'The gear is tinted.', T.wd],
   ['drive', 'Folders show “N items” where the web shows “—”.', T.wd],
   ['drive', 'The “Last written by” column is dropped.', T.wd],
-  ['drive', 'The Drive head has a gear that opens Settings › Storage; the web’s Drive head has none (the web moved Storage under Settings, web 403012acf8).', T.tp, AWAITING],
+  ['drive', 'The Drive head has a gear that opens Settings › Storage; the web’s Drive head has none (the web moved Storage under Settings, web 403012acf8).', T.tp, ACCEPTED_1203],
   ['scheduled', 'No difference left was listed for Scheduled (row time is now 14 pt).', T.sfm],
   ['following', 'No difference left was listed for Following (progress bar fixed).', T.sfm],
   ['following', 'Progress read “0 finished”, “0 done” or “0 completed or trashed”; the web reads “0 met”. Now the web’s words (a new OrbitKit reading, WatchProjection.cardProgress).', T.fol, FOLLOWING_FIXED],
@@ -72,6 +75,7 @@ const DIFFS = [
   ['settings-pools', 'New pool has no Mac page: OrbitKit has no create-pool call.', T.set, NEEDS_ORBITKIT],
   ['settings-routing', 'Model routing is the shared grouped Form: no “Run pinned tasks elsewhere” row.', T.set],
   ['settings-routing', 'The models table has no SubAgents/Workflows tabs or All agents filter.', T.set],
+  ['settings-routing', 'The Mac’s column is 1060 wide where the web’s wide page is 1080.', T.sp, ACCEPTED_1203],
   ['settings-workspace', 'Lacks the Landing card, Compact Claude Code, SubAgents and Always-allowed rows.', T.set],
   ['settings-workspace', 'The head lacks session count and last used, and the ⋯ menu; Repository URL is read-only.', T.set],
   ['settings-workspace', 'Workspaces are not ordered by recent use.', T.set],
@@ -104,6 +108,6 @@ writeFileSync(join(HERE, 'final.html'), `<!doctype html><html lang="en"><head><m
 <h1>macOS client matches the web: final sign-off</h1>
 <p>Final web and Mac shots of every page, at 1100×720 and 1600×1000, from one harness run on the project branch tip <code>fe0588e8ee</code> (macos-15, one real apiserver, the board's seeded data). Board pages: run 46836971049. Settings pages: run 46831187571. Each remaining difference is one row, grouped by page, for the owner to accept or reject.</p>
 <p>Earlier first-and-after columns: <a href="index.html">index.html</a>.</p>
-<p>Owner rulings after sign-off are in each row's Owner cell. On 2026-12-02 the owner accepted, for now, the second pass's leftovers that need new OrbitKit calls (Duplicate in the workspace ⋮ menu; per-engine account pickers and Import Claude Code history; Add key and New pool; the “Tasks a session files without asking” setting): “${esc(NEEDS_ORBITKIT)}”. The rows the third pass fixed (the open task's panel, the Tasks list's wrapping, the routing Tier cells, the workspace page's bold model and drawers) are in the parity baseline (<code>parity/baseline.json</code>), no longer as differences.</p>
+<p>Owner rulings after sign-off are in each row's Owner cell. On 2026-12-02 the owner accepted, for now, the second pass's leftovers that need new OrbitKit calls (Duplicate in the workspace ⋮ menu; per-engine account pickers and Import Claude Code history; Add key and New pool; the “Tasks a session files without asking” setting): “${esc(NEEDS_ORBITKIT)}”. The rows the third pass fixed (the open task's panel, the Tasks list's wrapping, the routing Tier cells, the workspace page's bold model and drawers) are in the parity baseline (<code>parity/baseline.json</code>), no longer as differences. On 2026-12-03 the owner accepted three of what the third pass left (the Drive head’s gear, the open task’s Provider line and the Model routing column’s width): “${esc(ACCEPTED_1203)}”.</p>
 ${ROWS.map(section).join('\n')}</body></html>`);
 console.log(DIFFS.length, 'rows');
