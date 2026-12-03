@@ -132,6 +132,24 @@ class SessionCreatedTasksTest {
         assertEquals(3, compose.onAllNodesWithTag("session-created-tasks-ring", useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
+    /** A project's row draws its coordinator's ring, as its session row would: the server counts only the tasks the coordinator started
+     * outside the project there (owner 2026-12-03, docs/mocks/project-row-created-tasks, option A). */
+    @Test fun aProjectRowDrawsItsCoordinatorsRing() {
+        fun project(id: String, coordinator: DirectorySession?) = SessionProjectRow(id, id, "DONE", emptyList(), 1, coordinator, null, null,
+            null, null, false, false, null, SessionLine("Deployed", SessionLine.Tone.PREVIEW), SessionProjectRow.Target.Project(id), null, 0)
+        compose.setContent { OrbitTheme { Column {
+            SessionProjectRowView(project("p1", tallyRow("c1", """{"running":2,"queued":0,"done":0,"failed":0,"total":2}""")), {}, {})
+            SessionProjectRowView(project("p2", tallyRow("c2", "null")), {}, {})
+            SessionProjectRowView(project("p3", null), {}, {})
+        } } }
+        compose.mainClock.autoAdvance = false
+        val marks = compose.onAllNodesWithTag("session-created-tasks", useUnmergedTree = true)
+        assertEquals(1, marks.fetchSemanticsNodes().size)
+        marks[0].assertContentDescriptionEquals("0 of 2 tasks done · 2 running")
+        marks[0].assert(hasAnyDescendant(hasText("0/2")))
+        compose.onNodeWithTag("project-row:p1", useUnmergedTree = true).assert(hasAnyDescendant(hasTestTag("session-created-tasks")))
+    }
+
     @Test fun withAnimationsRemovedNothingMoves() {
         val app = RuntimeEnvironment.getApplication()
         android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)

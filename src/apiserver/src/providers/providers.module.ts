@@ -18,6 +18,7 @@ import {
   POOL_LOGIN_UPSTREAM,
 } from './codex-login-gateway';
 import { ModelCatalogService } from './model-catalog.service';
+import { ModelTierJob } from './model-tier-job';
 import { ModelTierNotices } from './model-tier-notices';
 import { ProviderPlanUsageService } from './plan-usage.service';
 import { PoolGatewayController } from './pool-gateway.controller';
@@ -43,6 +44,8 @@ import { SharedPoolsService } from './shared-pools.service';
     AdminModelTiersService,
     // What the admins are told of an adaptive tier change (docs/model-tier-adaptive-design.md §7.5), for the daily job.
     ModelTierNotices,
+    // The adaptive tiers' daily job (§7.1), on the process that runs the singleton sweeps.
+    ModelTierJob,
     ModelCatalogService,
     ProviderPlanUsageService,
     // The DeepSeek account balance of a DeepSeek key, read with the stored key and cached per key.

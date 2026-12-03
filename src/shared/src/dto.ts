@@ -3697,6 +3697,9 @@ export interface ModelTierCellStanding {
   since: string;
   /** Its place in its tier's exploration queue, 1 first; null when it is not in it. */
   queue: number | null;
+  /** The part of the queue it stands in, counted with its open runs: owed runs (`below`), or keeping a share (§6.8).
+   *  Absent on a cell with no place. */
+  part?: 'below' | 'share';
   /** First runs that passed and first runs counted, as they were. */
   passes: number;
   samples: number;

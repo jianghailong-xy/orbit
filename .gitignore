@@ -48,3 +48,6 @@ DerivedData/
 /orbit-uploads/
 
 .rebase-pc/
+
+# Cloudflare CLI account cache (holds the account id and the owner's email)
+.cloudflare/

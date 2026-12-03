@@ -2,8 +2,8 @@
  * The adaptive tiers' adjustment state and its Admin API (docs/model-tier-adaptive-design.md §7.2 to §7.4, §7.6, §8)
  * on a real PostgreSQL: what migration 2198 leaves, and the production controller behind JwtAuthGuard, AdminRoleGuard
  * and PatForbidden undoing, locking, unlocking and putting back rows, reading their history and setting the three
- * switches, in the process that also routes. The daily job does not exist yet, so each automatic change is written here
- * by SQL exactly as the job will write it (the row and its event), from "another process".
+ * switches, in the process that also routes. The daily job does not move a tier yet, so each automatic change is written
+ * here by SQL exactly as the job will write it (the row and its event), from "another process".
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/providers/admin-model-tiers-adaptive.pg.spec.ts
  */

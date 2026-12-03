@@ -1954,6 +1954,10 @@ export function SessionProjectRowContent({ project }: { project: SessionProjectR
       <div className="session-main">
         <div className="session-title-row">
           <div className="session-title">{project.title}</div>
+          {/* The coordinator's title-line icons and the tasks it started outside the project, where a session row
+              draws them; the project's own tasks are its bar (docs/mocks/project-row-created-tasks, option A). */}
+          {project.coordinator && <SessionRowIcons icons={sessionRowIcons(project.coordinator)} />}
+          <SessionCreatedTasksIcon active={project.coordinator?.createdTasksActive} />
           <span className="session-time">{fmtTime(sessionListedAt(project) ?? undefined)}</span>
         </div>
         <div className="session-sub">
@@ -6347,9 +6351,10 @@ export function WorkspaceView({
     />
   ) : null;
   // The reader's own waiting messages sit in the tray, which carries the tag itself; only where nothing
-  // anywhere is waiting does it fall back to the last message they sent.
+  // anywhere is waiting does it fall back to the last message they sent. The message whose turn the hold
+  // keeps from starting (no turn_end after it) keeps the tag — and its Run now — whatever waits behind it.
   const tailHeld = !!queuedHeldTag && visibleQueuedTurns.some((turn) => queuedTurnWaitsItsTurn(turn));
-  const footSeq = queuedHeldTag && !tailHeld ? lastUserEventSeq(transcriptEvents) : null;
+  const footSeq = queuedHeldTag ? lastUserEventSeq(transcriptEvents, tailHeld) : null;
   // That message, while no runner has taken it yet, can still be taken back: Cancel beside the tag,
   // as a queued row has, and its words return to the composer.
   const heldTurn = footSeq !== null ? cancellableHeldTurn(transcriptEvents, footSeq, acceptedUserTurns) : null;

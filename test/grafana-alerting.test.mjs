@@ -165,15 +165,14 @@ test('Prometheus reads the standby from a targets directory that install and upg
   }
 });
 
-test("wikova's standby exporter runs the pinned image, on the WireGuard address alone, with the password in a file", () => {
-  const unit = read('deploy/pg-standby-exporter/orbit-pg-standby-exporter.service');
+test("the standby's exporter on k3s runs the pinned image, on the node's WireGuard NodePort, with the password in a file", () => {
+  const manifest = read('deploy/pg-standby/standby.yaml');
   const image = read('deploy/two-stage/base-images.env').match(/^ORBIT_POSTGRES_EXPORTER_IMAGE=(\S+)$/m)[1];
-  assert.ok(unit.includes(` 10.66.0.1:5000/${image} `), 'the unit does not run the image base-images.env pins');
-  assert.deepEqual([...unit.matchAll(/--publish (\S+)/g)].map((m) => m[1]), ['10.66.0.1:9187:9187']);
-  assert.doesNotMatch(unit, /--network host|DATA_SOURCE_PASS=|DATA_SOURCE_NAME/);
-  assert.match(unit, /^After=docker\.service wg-quick@wg1\.service$/m);
-  assert.match(unit, /^Restart=always$/m);
-  assert.match(unit, /--collector\.stat_wal_receiver$/m);
+  assert.ok(manifest.includes(`image: docker.io/${image}`), 'the exporter does not run the image base-images.env pins');
+  assert.match(manifest, /args: \["--collector\.stat_wal_receiver"\]/);
+  assert.match(manifest, /name: DATA_SOURCE_PASS_FILE\n\s+value: \/run\/orbit-monitor\/password/);
+  assert.doesNotMatch(manifest, /DATA_SOURCE_PASS\n|DATA_SOURCE_NAME|hostNetwork/);
+  assert.match(manifest, /nodePort: 30187/);
 });
 
 test('the Ceph, Capacity, Kubernetes and Edge dashboards sit beside the others, each linking to all eight', () => {
