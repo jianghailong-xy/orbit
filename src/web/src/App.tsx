@@ -39,6 +39,7 @@ import { AdminGithubPage } from './pages/AdminGithubPage';
 import { AdminIntegrationsPage } from './pages/AdminIntegrationsPage';
 import { AdminHelpFeedbackPage } from './pages/AdminHelpFeedbackPage';
 import { AdminModelTiersPage } from './pages/AdminModelTiersPage';
+import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
 import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPage';
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
 import { CliLoginPage } from './pages/CliLoginPage';
@@ -102,8 +103,8 @@ function FilesRedirect() {
 
 /** Drive's routes: the page once the server has Drive, the not-found page without it, a spinner while that is read. */
 /**
- * Settings → Sandboxes: the page once the account read says the server has sandboxes (`sandboxesAvailable`), the
- * not-found page without them, a spinner while that is read.
+ * Settings → Sandboxes and Admin → Sandboxes: the page once the account read says the server has sandboxes
+ * (`sandboxesAvailable`), the not-found page without them, a spinner while that is read.
  */
 function SandboxesGate({ children, notFound }: { children: ReactNode; notFound: ReactNode }) {
   const me = useQuery(meQuery());
@@ -356,6 +357,8 @@ export function App() {
             <Route path="sign-in" element={<AdminSignInPage />} />
             <Route path="email" element={<AdminEmailPage />} />
             <Route path="model-tiers" element={<AdminModelTiersPage />} />
+            {/* The largest sandbox (docs/sandbox-design.md §5): not found on a server without sandboxes. */}
+            <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><AdminSandboxesPage /></SandboxesGate>} />
             <Route path="integrations" element={<AdminIntegrationsPage />} />
             <Route path="help-feedback" element={<AdminHelpFeedbackPage />} />
             <Route path="integrations/github" element={<AdminGithubPage />} />

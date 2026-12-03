@@ -2382,6 +2382,8 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 	rt := newClaudeRuntime(proc)
 	defer rt.close()
 	cmd, stdout, stderr := proc.cmd, proc.stdout, proc.stderr
+	// The shell calls the CLI has open, for a stop to end the commands it cuts (claude_turn_commands.go).
+	shellCalls := &openShellCalls{tools: claudeShellTools}
 
 	var stderrWg sync.WaitGroup
 	stderrWg.Add(1)
@@ -2938,6 +2940,9 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				// hosts are its own to end. A turn without the flag leaves this untouched and
 				// is the interrupt this arm has always been.
 				stopBackgroundWorkForTurn(bg, resp)
+				// Listed before the CLI is asked: its answer closes the calls the stop cuts, and on
+				// Windows it ends the process the rest of a command's tree is found by.
+				cut := listTurnCommands(cmd, shellCalls.openSince())
 				w, err := rt.requestControl(ctrlInterrupt)
 				if err != nil {
 					logln("interrupting", rt.String(), "failed for", job.SessionID+":", err)
@@ -2948,6 +2953,11 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 					err := rt.awaitControl(procCtx, w, claudeInterruptTimeout)
 					switch {
 					case err == nil:
+						// The CLI ends a stopped command itself, except where Windows refuses it the
+						// means: there the runner ends the commands this stop cut.
+						if n := cut.end(); n > 0 {
+							logln("claude:", job.SessionID, "— ended", n, "process tree(s) the stopped turn left running")
+						}
 						// The marker goes up only now. Emitting it on the way out would say
 						// the turn was stopped before anything had agreed to stop it — which
 						// is precisely the claim an unconfirmed interrupt cannot make.
@@ -3236,7 +3246,10 @@ scanLoop:
 			}
 			continue
 		}
-		handleMessage(msg, emit, bg)
+		handleMessage(msg, func(eventType string, payload map[string]interface{}) {
+			shellCalls.observe(eventType, payload)
+			emit(eventType, payload)
+		}, bg)
 		claudeNoteEngineMode(job, msg)
 		if msg["type"] == "system" && msg["subtype"] == "compact_boundary" && msg["parent_tool_use_id"] == nil {
 			contextReset.Store(true)

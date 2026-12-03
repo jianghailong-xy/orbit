@@ -386,7 +386,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     const w = await readyWorld();
     const accountId = await w.account();
     const sessionId = await w.session(accountId);
-    const sandbox = await w.running(accountId, sessionId, { memoryMiB: 2048 });
+    const sandbox = await w.running(accountId, sessionId, { cpuMillis: 500 });
     await new Promise((resolve) => setImmediate(resolve));
     const runningNotice = w.told.find((n) => n.key === `sandbox:${sandbox.id}:running:${sandbox.runStartedAt!.getTime()}`);
     assert.ok(runningNotice);
@@ -397,7 +397,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     await w.lifecycle.advance(sandbox.id);
     await new Promise((resolve) => setImmediate(resolve));
     const oom = w.told.find((n) => n.key.startsWith(`sandbox:${sandbox.id}:oom:`));
-    assert.equal(oom?.text, `Sandbox ${sandbox.id} ran out of memory at 2 GiB and stopped; its files are kept. Wake it with more memory (sandbox_wake memoryGiB, up to 8 GiB).`);
+    assert.equal(oom?.text, `Sandbox ${sandbox.id} ran out of memory at 2 GiB and stopped; its files are kept. Wake it with more cpu (sandbox_wake cpu): memory follows CPU at 4 GiB per core.`);
 
     // A create that fails at its deadline: the session is told why.
     const stalled = await w.lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 });

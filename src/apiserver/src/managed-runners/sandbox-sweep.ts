@@ -263,7 +263,7 @@ export class SandboxSweep {
     } else {
       await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${row.id} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `
-        + `Wake it with more memory (sandbox_wake memoryGiB, up to ${gib(sandboxSizes(this.lifecycle.sandbox).ceilings.memoryMiB)}).`);
+        + `Wake it with more cpu (sandbox_wake cpu): memory follows CPU at ${sandboxSizes(this.lifecycle.sandbox).memoryGiBPerCore} GiB per core.`);
     }
   }
 

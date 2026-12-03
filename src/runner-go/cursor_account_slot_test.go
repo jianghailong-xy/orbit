@@ -966,19 +966,20 @@ func TestCursorDefaultAccountDirectoryIsUnchanged(t *testing.T) {
 	assertNoCursorStateIn(t, home)
 }
 
-// Accounts beside Default are kept on Linux and macOS, where approach A of D4 was measured (§8.4, §18.7): a
-// runner on either declares both account capabilities. Anywhere else the runner keeps Default alone (approach
-// D): it declares neither, adds no account and signs none in, and runs no session on one — while Default
-// still signs in.
-func TestCursorAccountsAreKeptOnLinuxAndMacOS(t *testing.T) {
+// Accounts beside Default are kept on Linux and macOS, where approach A of D4 was measured (§8.4, §18.7), and
+// on Windows, where a login lands in the account's own APPDATA (cursorLoginEnv): a runner on any of them
+// declares both account capabilities, without which the control plane hands it no Cursor CLI sign-in at all.
+// Anywhere else the runner keeps Default alone (approach D): it declares neither, adds no account and signs
+// none in, and runs no session on one — while Default still signs in.
+func TestCursorAccountsAreKeptOnLinuxMacOSAndWindows(t *testing.T) {
 	_, r := cursorAccountsRunner(t)
 	declared := "," + runnerCapabilitiesV1 + ","
 	for _, capability := range []string{"cursor-account-login/v1", "cursor-account-remove/v1"} {
-		if want := runtime.GOOS == "linux" || runtime.GOOS == "darwin"; strings.Contains(declared, ","+capability+",") != want {
+		if want := runtime.GOOS == "linux" || runtime.GOOS == "darwin" || runtime.GOOS == "windows"; strings.Contains(declared, ","+capability+",") != want {
 			t.Fatalf("this %s runner declares %s: %v, want %v (%q)", runtime.GOOS, capability, !want, want, runnerCapabilitiesV1)
 		}
 	}
-	for _, platform := range [][2]string{{"darwin", "arm64"}, {"linux", "amd64"}} {
+	for _, platform := range [][2]string{{"darwin", "arm64"}, {"linux", "amd64"}, {"windows", "amd64"}} {
 		useCursorPlatform(t, platform[0], platform[1])
 		if got := cursorAccountCapabilities(); !reflect.DeepEqual(got, []string{cursorAccountLoginCapabilityV1, cursorAccountRemoveCapabilityV1}) {
 			t.Fatalf("a %s/%s runner declares %v", platform[0], platform[1], got)
@@ -1022,6 +1023,52 @@ func TestCursorAccountsAreKeptOnLinuxAndMacOS(t *testing.T) {
 	const def = "2026-10-17T04:42:00.000Z"
 	if got := relay.signInWith(t, r, LoginCommand{Attempt: def}, "approve"); got[len(got)-1].Status != loginDone {
 		t.Fatalf("on FreeBSD Default's sign-in = %+v", got)
+	}
+}
+
+// On Windows Cursor CLI saves its login to %APPDATA%\Cursor\auth.json, and falls back to Node's home
+// (USERPROFILE) for APPDATA: `agent login` gets both inside the account's directory, so a sign-in lands
+// where the runner reads that account's login, and never in the runner user's own AppData.
+func TestCursorWindowsSignInStaysInTheAccount(t *testing.T) {
+	useCursorPlatform(t, "windows", "amd64")
+	dir := t.TempDir()
+	env := map[string]string{}
+	for _, entry := range cursorLoginEnv(dir) {
+		key, value, _ := strings.Cut(entry, "=")
+		env[key] = value
+	}
+	home := filepath.Join(dir, "home")
+	for key, want := range map[string]string{
+		"USERPROFILE":                home,
+		"APPDATA":                    filepath.Join(home, "AppData", "Roaming"),
+		"LOCALAPPDATA":               filepath.Join(home, "AppData", "Local"),
+		"AGENT_CLI_CREDENTIAL_STORE": "file",
+	} {
+		if env[key] != want {
+			t.Fatalf("%s = %q, want %q", key, env[key], want)
+		}
+	}
+	// Where the CLI's getAuthFilePath puts it on win32: APPDATA, then "Cursor", then auth.json.
+	if got, want := cursorStoredLoginPath(dir), filepath.Join(env["APPDATA"], "Cursor", "auth.json"); got != want {
+		t.Fatalf("the runner reads the login at %s, the CLI saves it at %s", got, want)
+	}
+	token := cursorTestToken(t, time.Now().Add(24*time.Hour))
+	signInCursorAccount(t, dir, token)
+	if got, err := cursorStoredLogin(dir); err != nil || got != token {
+		t.Fatalf("cursorStoredLogin = %q, %v", got, err)
+	}
+
+	// Elsewhere the login keeps the places it was measured at, and no Windows variable is added.
+	useCursorPlatform(t, "linux", "amd64")
+	for _, entry := range cursorLoginEnv(dir) {
+		if key, _, _ := strings.Cut(entry, "="); key == "USERPROFILE" || key == "APPDATA" || key == "LOCALAPPDATA" {
+			if _, inherited := os.LookupEnv(key); !inherited {
+				t.Fatalf("a Linux sign-in gets %s", entry)
+			}
+		}
+	}
+	if got, want := cursorStoredLoginPath(dir), filepath.Join(dir, "xdg-config", "cursor", "auth.json"); got != want {
+		t.Fatalf("on Linux the login is read at %s, want %s", got, want)
 	}
 }
 

@@ -21,6 +21,9 @@ const DEMOTE_MIN_SAMPLES = 15;
 const PROMOTE_MIN_SAMPLES = 30;
 const TRIAL_MAX_SAMPLES = 50;
 const TRIAL_MAX_DAYS = 60;
+/** §6.3: an episode with fewer than this many trial runs in its first days ends as not proven. */
+const TRIAL_REACHED_MIN_RUNS = 5;
+const TRIAL_REACHED_WITHIN_DAYS = 14;
 const UNREACHED_DAYS = 14;
 const DAY_MS = 86_400_000;
 
@@ -352,6 +355,7 @@ export function eventText(event: ModelTierEvent, history: readonly ModelTierEven
   const bar = barCounts(event);
   const evidence = evidenceOf(event);
   const sentences = (...parts: Array<string | null | false | undefined>) => parts.filter(Boolean).join(' ');
+  const endedTrial = evidence.endedTrial && `The open trial at tier ${evidence.endedTrial.tier} ended.`;
   const against = (size: string) => row && bar
     ? `${row.passes} of ${row.runs} first runs at tier ${size} passed (${percent(row.passes, row.runs)}), against ${percent(bar.passes, bar.runs)} for the other tier ${size} models (${bar.passes} of ${bar.runs}).`
     : null;
@@ -362,11 +366,12 @@ export function eventText(event: ModelTierEvent, history: readonly ModelTierEven
         row && bar && `In its tier trial, ${row.passes} of ${row.runs} tier ${tier} tasks passed first time (${percent(row.passes, row.runs)}), against ${percent(bar.passes, bar.runs)} for the other models on the same kind of task (${bar.passes} of ${bar.runs}).`,
       );
     case 'DEMOTE':
-      return sentences(`Stopped serving tier ${tier}.`, against(tier!));
+      return sentences(`Stopped serving tier ${tier}.`, against(tier!), endedTrial);
     case 'BENCH':
       return sentences(
         'No longer routed automatically.',
         row && bar && `At tier ${tier}, its only tier, ${row.passes} of ${row.runs} first runs passed (${percent(row.passes, row.runs)}), against ${percent(bar.passes, bar.runs)} for the other tier ${tier} models (${bar.passes} of ${bar.runs}).`,
+        endedTrial,
       );
     case 'TRIAL_OPENED': {
       const below = SIZES[SIZES.indexOf(tier!) - 1];
@@ -381,10 +386,18 @@ export function eventText(event: ModelTierEvent, history: readonly ModelTierEven
         'Nothing changed.', `Not tried at ${tier} again before ${laterDay(event.createdAt, TRIAL_MAX_DAYS)}.`,
       );
     case 'TRIAL_NOT_PROVEN': {
-      const after = row ? (row.runs >= TRIAL_MAX_SAMPLES ? ` after ${TRIAL_MAX_SAMPLES} runs` : ` after ${TRIAL_MAX_DAYS} days`) : '';
+      const again = `Not tried at ${tier} again before ${laterDay(event.createdAt, TRIAL_MAX_DAYS)}.`;
+      if (evidence.endedBy === 'unreached') {
+        return sentences(
+          `Trial at tier ${tier} ended: fewer than ${TRIAL_REACHED_MIN_RUNS} trial runs started in its first ${TRIAL_REACHED_WITHIN_DAYS} days.`,
+          'Nothing changed.', again,
+        );
+      }
+      const byRuns = evidence.endedBy ? evidence.endedBy === 'runs' : row && row.runs >= TRIAL_MAX_SAMPLES;
+      const after = evidence.endedBy || row ? (byRuns ? ` after ${TRIAL_MAX_SAMPLES} runs` : ` after ${TRIAL_MAX_DAYS} days`) : '';
       return sentences(
         `Trial at tier ${tier} ended${after}${row ? `: ${row.passes} of ${row.runs} passed, neither shown no worse nor worse.` : ', neither shown no worse nor worse.'}`,
-        'Nothing changed.', `Not tried at ${tier} again before ${laterDay(event.createdAt, TRIAL_MAX_DAYS)}.`,
+        'Nothing changed.', again,
       );
     }
     case 'SKIPPED_ENGINES_DISAGREE': {
@@ -411,7 +424,7 @@ export function eventText(event: ModelTierEvent, history: readonly ModelTierEven
     case 'PUT_BACK':
       return 'Routed automatically again. Orbit waits 30 days and counts only new runs.';
     case 'LOCK':
-      return sentences('Orbit neither tries nor moves it.', evidence.endedTrial && `The open trial at tier ${evidence.endedTrial.tier} ended.`);
+      return sentences('Orbit neither tries nor moves it.', endedTrial);
     case 'UNLOCK':
       return 'Orbit judges it again, with the runs gathered meanwhile.';
   }
