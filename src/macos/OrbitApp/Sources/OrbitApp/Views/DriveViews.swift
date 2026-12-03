@@ -608,7 +608,10 @@ final class DriveDragState {
         timer?.invalidate()
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard NSEvent.pressedMouseButtons & 1 != 0 else { self?.end() }
+                guard NSEvent.pressedMouseButtons & 1 != 0 else {
+                    self?.end()
+                    return
+                }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
