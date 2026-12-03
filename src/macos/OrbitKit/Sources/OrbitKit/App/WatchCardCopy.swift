@@ -9,19 +9,20 @@ import Foundation
 
 extension WatchProjection {
     /// The card's heading, the web's `describeCondition`: "When the task finishes", "When both tasks
-    /// finish, or any 1 of these 2 tasks fails". A leaf counts the targets of its own kind, deleted ones
-    /// included, as the web counts them.
+    /// finish, or any 1 of these 2 tasks fails", "When at least 2 of 4 tasks are done". A leaf counts the
+    /// targets of its own kind, deleted ones included, as the web counts them.
     public static func cardCondition(for watch: Watch) -> String {
         "When \(cardPhrase(watch.predicate, targets: watch.targets))"
     }
 
     private static func cardPhrase(_ predicate: WatchPredicate, targets: [WatchTarget]) -> String {
         switch predicate {
-        case .all(let leaf), .any(let leaf):
+        case .all(let leaf), .any(let leaf), .atLeast(_, let leaf):
             guard let kind = leaf.targetKind, let verb = cardVerb(leaf) else { return cardUnreadCondition }
             let n = targets.filter { $0.targetKind == kind }.count
             let noun = kind == .session ? "session" : "task"
             if n <= 1 { return "the \(noun) \(verb.one)" }
+            if case .atLeast(let count, _) = predicate { return "at least \(count) of \(n) \(noun)s \(verb.many)" }
             // The threshold, not the set: one of them is enough, and the sentence says so.
             if case .any = predicate { return "any 1 of these \(n) \(noun)s \(verb.one)" }
             return "\(n == 2 ? "both" : "all \(n)") \(noun)s \(verb.many)"
@@ -34,7 +35,7 @@ extension WatchProjection {
         }
     }
 
-    /// A condition this build's grammar has no words for (a leaf or a term newer than it).
+    /// A condition this build has no words for (a leaf or a term newer than every grammar it reads).
     static let cardUnreadCondition = "a condition this version of Orbit can't show"
 
     /// The web's `LEAF_COPY` `one` and `many`.
@@ -47,7 +48,147 @@ extension WatchProjection {
         case .taskTerminal: return ("finishes", "finish")
         case .taskDone: return ("is done", "are done")
         case .taskFailed: return ("fails", "fail")
+        case .taskProgressAtLeast: return ("reaches its progress mark", "reach their progress mark")
+        case .taskNoProgressFor: return ("stalls", "stall")
+        case .sessionJobNoOutputFor: return ("has a job that goes quiet", "have a job that goes quiet")
+        case .sessionQuiescent: return ("finishes all its work", "finish all their work")
         case .unknown: return nil
+        }
+    }
+
+    // MARK: what went wrong, and where the card is filed
+
+    /// Why a watch needs somebody to look at it, as the card's banner says it.
+    public struct CardProblem: Equatable, Sendable {
+        public enum Tone: Sendable { case error, warning }
+        public let tone: Tone
+        public let title: String
+        public let detail: String?
+    }
+
+    /// The web's `watchProblem`, in its order: a watch that stopped because it lost access or every
+    /// target, a delivery that gave up or keeps failing, a notify watch that expired with nobody told,
+    /// and a live watch that is losing its targets. Nil when nothing is wrong.
+    public static func cardProblem(for watch: Watch) -> CardProblem? {
+        if watch.state == .revoked {
+            return CardProblem(tone: .error, title: "Stopped: this account can no longer read a target",
+                               detail: "Nothing about the targets was delivered once access was lost.")
+        }
+        if watch.state == .unresolvable {
+            return CardProblem(tone: .error, title: "Stopped: every target was deleted",
+                               detail: "The condition can never be decided.")
+        }
+        let all = deliveries(of: watch)
+        if let dead = all.first(where: WatchDeadLetter.needsAttention) {
+            return CardProblem(tone: .error,
+                               title: dead.action == .notifyUser ? "The notification was not delivered"
+                                                                 : "The session was not woken",
+                               detail: cardErrorProse(dead.lastError))
+        }
+        if let retrying = all.first(where: { ($0.state == .pending || $0.state == .inFlight) && $0.attempts > 0 }) {
+            return CardProblem(tone: .warning,
+                               title: "Delivery is retrying: \(retrying.attempts) of \(WatchLimits.maxDeliveryAttempts) attempts failed",
+                               detail: cardErrorProse(retrying.lastError))
+        }
+        if watch.state == .expired, WatchAttentionRule.expiredActions.contains(watch.action) {
+            return CardProblem(tone: .warning, title: "Expired before its condition held",
+                               detail: "Nothing triggered, so no notification was sent.")
+        }
+        let gone = watch.targets.filter { $0.state == .gone }.count
+        if WatchStateMachine.isLive(watch.state), gone > 0 {
+            return CardProblem(tone: .warning,
+                               title: "\(gone) of \(watch.targets.count) targets \(gone == 1 ? "was" : "were") deleted",
+                               detail: "A deleted target no longer counts toward the condition.")
+        }
+        return nil
+    }
+
+    /// A delivery's `lastError` without the machine code that leads it (`OBSERVER_SESSION_ENDED: …`),
+    /// starting with a capital. Nil when nothing is left.
+    static func cardErrorProse(_ lastError: String?) -> String? {
+        guard let lastError else { return nil }
+        let text = lastError.replacingOccurrences(of: "^[A-Z][A-Z_]+:\\s*", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// The tab a card is under, the web's `watchBucket`: Needs attention while `cardProblem` names
+    /// something, otherwise Active while the watch is live and history once it ended.
+    public static func cardGroup(of watch: Watch) -> WatchGroup {
+        if cardProblem(for: watch) != nil { return .needsAttention }
+        return WatchStateMachine.isLive(watch.state) ? .active : .history
+    }
+
+    /// Every tab's cards, the web's `groupWatches`: each tab keeps the order the watches came in, but
+    /// history, which reads newest end first.
+    public static func cardGroups(_ watches: [Watch]) -> [WatchGroup: [Watch]] {
+        var groups = Dictionary(grouping: watches, by: cardGroup(of:))
+        let ended = (groups[.history] ?? []).enumerated().map { (index: $0.offset, watch: $0.element,
+                                                                 at: RelativeTime.parse(cardEndedAt($0.element))) }
+        groups[.history] = ended.sorted { a, b in
+            let (x, y) = (a.at ?? .distantPast, b.at ?? .distantPast)
+            return x == y ? a.index < b.index : x > y
+        }.map(\.watch)
+        return groups
+    }
+
+    /// When a watch stopped being live: its last Match, its deadline, or the write that ended it.
+    static func cardEndedAt(_ watch: Watch) -> String {
+        if watch.state == .matched, let match = watch.matches.last { return match.matchedAt }
+        return watch.state == .expired ? watch.expiresAt : watch.updatedAt
+    }
+
+    // MARK: the rows
+
+    /// A target's name on the card: its own, or "Deleted task" once the watch records it gone, which
+    /// the card strikes through.
+    public static func cardTargetName(_ target: WatchTarget, name: String?) -> String {
+        if target.state == .gone { return target.targetKind == .session ? "Deleted session" : "Deleted task" }
+        return targetTitle(kind: target.targetKind, id: target.targetResourceId, name: name)
+    }
+
+    /// The label of the row under Watching: "Progress" while the watch is live, "Result" once it ended.
+    public static func cardProgressLabel(for watch: Watch) -> String {
+        WatchStateMachine.isLive(watch.state) ? WatchRowLabel.progress : "Result"
+    }
+
+    /// What an ended watch's Result row says in place of the bar: its last Match's reason in words
+    /// ("1 of 1 finished all their work"). Nil while the watch is live, and for an end with no Match,
+    /// which keeps the bar and its count.
+    public static func cardResult(for watch: Watch) -> String? {
+        guard !WatchStateMachine.isLive(watch.state), let match = watch.matches.last else { return nil }
+        return WatchWakeCard.describeReason(match.reason)
+    }
+
+    /// How the watch's latest delivery went, which the Then row says after its action.
+    public struct CardDelivery: Equatable, Sendable {
+        /// The colour the words are drawn in: the web's `is-delivered` and `is-dead_letter`.
+        public enum Tone: Sendable { case plain, delivered, failed }
+        /// "sent 2m ago", "turn queued 2m ago", "wake withdrawn", "not delivered", "retrying", "delivering".
+        public let text: String
+        public let tone: Tone
+    }
+
+    /// The Then row's second half (the web's `ThenLine`): the delivery made last. Nil until there is one.
+    public static func cardDelivery(for watch: Watch, now: Date = Date()) -> CardDelivery? {
+        var latest: (delivery: WatchDelivery, at: Date)?
+        for delivery in deliveries(of: watch) {
+            let at = RelativeTime.parse(delivery.createdAt) ?? .distantPast
+            if let held = latest, at < held.at { continue }
+            latest = (delivery, at)
+        }
+        guard let delivery = latest?.delivery else { return nil }
+        switch delivery.state {
+        case .delivered:
+            let verb = delivery.action == .notifyUser ? "sent" : "turn queued"
+            return CardDelivery(text: "\(verb) \(cardAgo(delivery.deliveredAt, now: now))", tone: .delivered)
+        case .deadLetter:
+            // Taken back on purpose before it ran, which is no failure and never takes its colour.
+            return WatchDeadLetter.needsAttention(delivery)
+                ? CardDelivery(text: "not delivered", tone: .failed)
+                : CardDelivery(text: "wake withdrawn", tone: .plain)
+        case .pending, .inFlight, .unknown:
+            return CardDelivery(text: delivery.attempts > 0 ? "retrying" : "delivering", tone: .plain)
         }
     }
 

@@ -105,8 +105,10 @@ public enum WatchObserverType: String, Codable, Sendable {
     }
 }
 
-/// The v1 leaves (contract §2.2). Deliberately not interchangeable: a settled turn is not a
-/// terminal run, and neither of them is a task being done.
+/// The leaves of every grammar the server serves (contract §2.2, `servedPredicateVersions`). Deliberately
+/// not interchangeable: a settled turn is not a terminal run, and neither of them is a task being done.
+/// A leaf a later grammar added takes parameters (a progress mark, a number of seconds); no card says
+/// them, and this build never writes such a leaf (`WatchPredicate.isWritable`), so they are not kept.
 public enum WatchLeaf: String, Codable, Sendable, CaseIterable {
     case sessionTurnSettled = "SESSION_TURN_SETTLED"
     case sessionRunTerminal = "SESSION_RUN_TERMINAL"
@@ -115,6 +117,13 @@ public enum WatchLeaf: String, Codable, Sendable, CaseIterable {
     case taskTerminal = "TASK_TERMINAL"
     case taskFailed = "TASK_FAILED"
     case taskDone = "TASK_DONE"
+    // predicateVersion 2
+    case taskProgressAtLeast = "TASK_PROGRESS_AT_LEAST"
+    case taskNoProgressFor = "TASK_NO_PROGRESS_FOR"
+    // predicateVersion 3
+    case sessionJobNoOutputFor = "SESSION_JOB_NO_OUTPUT_FOR"
+    // predicateVersion 4
+    case sessionQuiescent = "SESSION_QUIESCENT"
     case unknown = "UNKNOWN"
 
     public init(from decoder: Decoder) throws {
@@ -122,12 +131,27 @@ public enum WatchLeaf: String, Codable, Sendable, CaseIterable {
         self = WatchLeaf(rawValue: raw) ?? .unknown
     }
 
+    /// The grammar that introduced the leaf (the contract's `sinceVersion`); nil for a leaf this build
+    /// doesn't know.
+    public var sinceVersion: Int? {
+        switch self {
+        case .sessionTurnSettled, .sessionRunTerminal, .sessionLifecycleTerminal, .sessionNeedsAttention,
+             .taskTerminal, .taskFailed, .taskDone:
+            return 1
+        case .taskProgressAtLeast, .taskNoProgressFor: return 2
+        case .sessionJobNoOutputFor: return 3
+        case .sessionQuiescent: return 4
+        case .unknown: return nil
+        }
+    }
+
     /// The only kind of target the leaf is evaluated against; nil for a leaf this build doesn't know.
     public var targetKind: WatchTargetKind? {
         switch self {
-        case .sessionTurnSettled, .sessionRunTerminal, .sessionLifecycleTerminal, .sessionNeedsAttention:
+        case .sessionTurnSettled, .sessionRunTerminal, .sessionLifecycleTerminal, .sessionNeedsAttention,
+             .sessionJobNoOutputFor, .sessionQuiescent:
             return .session
-        case .taskTerminal, .taskFailed, .taskDone:
+        case .taskTerminal, .taskFailed, .taskDone, .taskProgressAtLeast, .taskNoProgressFor:
             return .task
         case .unknown:
             return nil
@@ -154,17 +178,20 @@ public indirect enum WatchPredicate: Codable, Hashable, Sendable {
     case all(WatchLeaf)
     /// Holds when the leaf holds for at least one target.
     case any(WatchLeaf)
+    /// A quorum (predicateVersion 2): holds when the leaf holds for at least this many targets.
+    case atLeast(Int, WatchLeaf)
     case allOf([WatchPredicate])
     case anyOf([WatchPredicate])
     /// A term this build can't read, named by its `kind`. Drawn as such and never sent back: an
     /// edit replaces the predicate whole.
     case unknown(String)
 
-    /// The grammar version this build reads and writes. The server serves it beside the newer ones
-    /// (contract `servedPredicateVersions`) and refuses a version it does not serve.
+    /// The grammar version this build writes: what the Edit sheet and Follow say. The server serves it
+    /// beside the newer ones (contract `servedPredicateVersions`), which this build reads and never
+    /// writes (`isWritable`), and refuses a version it does not serve.
     public static let version = 1
 
-    private enum CodingKeys: String, CodingKey { case kind, over, leaf, operands }
+    private enum CodingKeys: String, CodingKey { case kind, over, leaf, operands, count }
     private static let allTargets = "ALL_TARGETS"
 
     public init(from decoder: Decoder) throws {
@@ -172,13 +199,21 @@ public indirect enum WatchPredicate: Codable, Hashable, Sendable {
         let kind = try c.decode(String.self, forKey: .kind)
         switch kind {
         case "ALL", "ANY":
-            // v1 has one selector. A term over some other set means something this build can't say.
+            // The grammar has one selector. A term over some other set means something this build can't say.
             guard try c.decodeIfPresent(String.self, forKey: .over) == Self.allTargets else {
                 self = .unknown(kind)
                 return
             }
             let leaf = try c.decode(WatchLeaf.self, forKey: .leaf)
             self = kind == "ALL" ? .all(leaf) : .any(leaf)
+        case "AT_LEAST":
+            // A quorum without its count is no quorum this build can say.
+            guard try c.decodeIfPresent(String.self, forKey: .over) == Self.allTargets,
+                  let count = try? c.decode(Int.self, forKey: .count) else {
+                self = .unknown(kind)
+                return
+            }
+            self = .atLeast(count, try c.decode(WatchLeaf.self, forKey: .leaf))
         case "ALL_OF", "ANY_OF":
             let operands = try c.decode([WatchPredicate].self, forKey: .operands)
             self = kind == "ALL_OF" ? .allOf(operands) : .anyOf(operands)
@@ -198,6 +233,11 @@ public indirect enum WatchPredicate: Codable, Hashable, Sendable {
             try c.encode("ANY", forKey: .kind)
             try c.encode(Self.allTargets, forKey: .over)
             try c.encode(leaf, forKey: .leaf)
+        case .atLeast(let count, let leaf):
+            try c.encode("AT_LEAST", forKey: .kind)
+            try c.encode(count, forKey: .count)
+            try c.encode(Self.allTargets, forKey: .over)
+            try c.encode(leaf, forKey: .leaf)
         case .allOf(let operands):
             try c.encode("ALL_OF", forKey: .kind)
             try c.encode(operands, forKey: .operands)
@@ -212,18 +252,29 @@ public indirect enum WatchPredicate: Codable, Hashable, Sendable {
     /// Every leaf the predicate names, in order.
     public var leaves: [WatchLeaf] {
         switch self {
-        case .all(let leaf), .any(let leaf): return [leaf]
+        case .all(let leaf), .any(let leaf), .atLeast(_, let leaf): return [leaf]
         case .allOf(let operands), .anyOf(let operands): return operands.flatMap(\.leaves)
         case .unknown: return []
         }
     }
 
-    /// Whether this build can read every term — and so describe it, or offer to keep it.
+    /// Whether this build can read every term, and so describe it.
     public var isKnown: Bool {
         switch self {
-        case .all(let leaf), .any(let leaf): return leaf != .unknown
+        case .all(let leaf), .any(let leaf), .atLeast(_, let leaf): return leaf != .unknown
         case .allOf(let operands), .anyOf(let operands): return operands.allSatisfy(\.isKnown)
         case .unknown: return false
+        }
+    }
+
+    /// Whether this build may send the predicate back: every term is of the grammar it writes (`version`),
+    /// which has no quorum and no leaf that takes parameters. A condition of a newer grammar is read and
+    /// shown, and an edit replaces it whole, as it does a term this build can't read.
+    public var isWritable: Bool {
+        switch self {
+        case .all(let leaf), .any(let leaf): return leaf.sinceVersion.map { $0 <= Self.version } ?? false
+        case .allOf(let operands), .anyOf(let operands): return operands.allSatisfy(\.isWritable)
+        case .atLeast, .unknown: return false
         }
     }
 }

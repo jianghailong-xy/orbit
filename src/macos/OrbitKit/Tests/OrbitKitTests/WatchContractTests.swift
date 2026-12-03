@@ -100,39 +100,48 @@ final class WatchContractTests: XCTestCase {
 
     func testLeavesAndTheKindEachIsEvaluatedAgainstMatchTheContract() throws {
         let leaves = try object(contract()["leaves"], "leaves")
-        // The leaves of the grammar this build reads and writes. A leaf a later grammar introduced declares its
-        // sinceVersion, and is one this build reads as a leaf it does not know.
-        let served = leaves.filter { (($0.value as? [String: Any])?["sinceVersion"] as? Int ?? 1) <= WatchPredicate.version }
-        XCTAssertEqual(Set(served.keys), Set(known(WatchLeaf.self)))
-        for later in leaves.keys where served[later] == nil {
-            XCTAssertEqual(try JSONDecoder().decode([WatchLeaf].self, from: Data("[\"\(later)\"]".utf8)), [.unknown], later)
-        }
+        // This build reads the leaves of every grammar the contract has, each under the grammar that introduced
+        // it (a leaf that declares no sinceVersion is the first grammar's).
+        XCTAssertEqual(Set(leaves.keys), Set(known(WatchLeaf.self)))
+        let served = try XCTUnwrap(contract()["servedPredicateVersions"] as? [Int])
         for leaf in WatchLeaf.allCases where leaf != .unknown {
             let definition = try object(leaves[leaf.rawValue], "leaves.\(leaf.rawValue)")
             XCTAssertEqual(definition["targetKind"] as? String, leaf.targetKind?.rawValue, leaf.rawValue)
+            XCTAssertEqual(definition["sinceVersion"] as? Int ?? 1, leaf.sinceVersion, leaf.rawValue)
+            XCTAssertTrue(served.contains(try XCTUnwrap(leaf.sinceVersion)), leaf.rawValue)
+            // Only a leaf of the grammar this build writes may be sent back.
+            XCTAssertEqual(WatchPredicate.all(leaf).isWritable, leaf.sinceVersion == WatchPredicate.version, leaf.rawValue)
         }
+        // A leaf some later grammar adds is still one this build reads as a leaf it does not know.
+        XCTAssertEqual(try JSONDecoder().decode([WatchLeaf].self, from: Data("[\"TASK_REOPENED\"]".utf8)), [.unknown])
         XCTAssertEqual(Set(try strings(contract()["watchableTargetKinds"], "watchableTargetKinds")),
                        [WatchTargetKind.session.rawValue, WatchTargetKind.task.rawValue])
     }
 
     func testKindsSelectorsAndActionsMatchTheContract() throws {
         let c = try contract()
-        let encoded = try [WatchPredicate.all(.taskDone), .any(.taskDone), .allOf([.all(.taskDone)]),
-                           .anyOf([.all(.taskDone)])].map { predicate -> [String: Any] in
+        let terms: [WatchPredicate] = [.all(.taskDone), .any(.taskDone), .atLeast(2, .taskDone),
+                                       .allOf([.all(.taskDone)]), .anyOf([.all(.taskDone)])]
+        let encoded = try terms.map { predicate -> [String: Any] in
             try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(predicate)) as? [String: Any])
         }
         let kinds = encoded.compactMap { $0["kind"] as? String }
-        // This build's two aggregations are the contract's, in its order; one a later grammar added (a quorum) is a
-        // term this build reads as one it does not know, and never sends back.
-        let aggregations = try strings(c["aggregations"], "aggregations")
-        XCTAssertEqual(Array(kinds.prefix(2)), aggregations.filter { kinds.prefix(2).contains($0) })
-        for later in aggregations where !kinds.prefix(2).contains(later) {
-            let term: [String: Any] = ["kind": later, "count": 1, "over": "ALL_TARGETS", "leaf": WatchLeaf.taskDone.rawValue]
-            let data = try JSONSerialization.data(withJSONObject: term)
-            XCTAssertEqual(try JSONDecoder().decode(WatchPredicate.self, from: data), .unknown(later), later)
+        // This build's three aggregations are the contract's, in its order. The quorum a later grammar added is
+        // one it reads, count and all, and never sends back.
+        XCTAssertEqual(Array(kinds.prefix(3)), try strings(c["aggregations"], "aggregations"))
+        for (term, object) in zip(terms, encoded) {
+            let data = try JSONSerialization.data(withJSONObject: object)
+            XCTAssertEqual(try JSONDecoder().decode(WatchPredicate.self, from: data), term, "\(term)")
         }
+        XCTAssertEqual(encoded[2]["count"] as? Int, 2)
+        XCTAssertFalse(WatchPredicate.atLeast(2, .taskDone).isWritable)
+        XCTAssertFalse(WatchPredicate.anyOf([.all(.taskDone), .atLeast(2, .taskDone)]).isWritable)
+        // A quorum that states no count is no quorum this build can say.
+        let bare: [String: Any] = ["kind": "AT_LEAST", "over": "ALL_TARGETS", "leaf": WatchLeaf.taskDone.rawValue]
+        XCTAssertEqual(try JSONDecoder().decode(WatchPredicate.self, from: JSONSerialization.data(withJSONObject: bare)),
+                       .unknown("AT_LEAST"))
         XCTAssertEqual(Array(kinds.suffix(2)), try strings(c["composites"], "composites"))
-        XCTAssertEqual(Set(encoded.prefix(2).compactMap { $0["over"] as? String }),
+        XCTAssertEqual(Set(encoded.prefix(3).compactMap { $0["over"] as? String }),
                        Set(try strings(c["targetSelectors"], "targetSelectors")))
         let actions = try XCTUnwrap(c["actions"] as? [[String: Any]]).compactMap { $0["kind"] as? String }
         XCTAssertEqual(actions, known(WatchAction.self))
@@ -207,7 +216,7 @@ final class WatchContractTests: XCTestCase {
     /// Terms counted from the root, as the server's `parseRequestedPredicate` counts them.
     private func depth(_ predicate: WatchPredicate) -> Int {
         switch predicate {
-        case .all, .any: return 1
+        case .all, .any, .atLeast: return 1
         case .allOf(let operands), .anyOf(let operands): return 1 + (operands.map(depth).max() ?? 0)
         case .unknown: return Int.max
         }
@@ -215,7 +224,7 @@ final class WatchContractTests: XCTestCase {
 
     private func widest(_ predicate: WatchPredicate) -> Int {
         switch predicate {
-        case .all, .any, .unknown: return 0
+        case .all, .any, .atLeast, .unknown: return 0
         case .allOf(let operands), .anyOf(let operands): return max(operands.count, operands.map(widest).max() ?? 0)
         }
     }
@@ -227,6 +236,7 @@ final class WatchContractTests: XCTestCase {
             XCTAssertFalse(offered.isEmpty, "\(kind)")
             for predicate in offered {
                 XCTAssertTrue(predicate.isKnown, "\(predicate)")
+                XCTAssertTrue(predicate.isWritable, "\(predicate) is not of the grammar this build writes")
                 XCTAssertTrue(predicate.leaves.allSatisfy { $0.targetKind == kind },
                               "\(predicate) would be refused as TARGET_KIND_MISMATCH on \(kind) targets")
                 XCTAssertLessThanOrEqual(depth(predicate), WatchLimits.maxPredicateDepth, "\(predicate)")

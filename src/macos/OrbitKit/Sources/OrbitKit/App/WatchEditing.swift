@@ -29,10 +29,11 @@ public enum WatchEditing {
     }
 
     /// The conditions for this watch, its current one first — even when it isn't one of the
-    /// offered ones — so opening the sheet and saving changes nothing.
+    /// offered ones — so opening the sheet and saving changes nothing. A condition this build can't
+    /// write back (a newer grammar's, or a term it can't read) isn't offered.
     public static func conditions(for watch: Watch) -> [WatchPredicate] {
         let offered = watch.targets.first.map { conditions(for: $0.targetKind) } ?? []
-        guard watch.predicate.isKnown else { return offered }
+        guard watch.predicate.isWritable else { return offered }
         return [watch.predicate] + offered.filter { $0 != watch.predicate }
     }
 
@@ -49,10 +50,10 @@ public enum WatchEditing {
     }
 
     /// The PATCH for what the sheet changed, or nil when it changed nothing — the server refuses an
-    /// empty edit, so Save stays disabled instead. A condition this build can't read is never sent.
-    /// `ttlSeconds` nil keeps the current deadline.
+    /// empty edit, so Save stays disabled instead. A condition this build can't write (`isWritable`) is
+    /// never sent. `ttlSeconds` nil keeps the current deadline.
     public static func request(for watch: Watch, condition: WatchPredicate, ttlSeconds: Int?) -> UpdateWatchRequest? {
-        let changed = condition != watch.predicate && condition.isKnown ? condition : nil
+        let changed = condition != watch.predicate && condition.isWritable ? condition : nil
         guard changed != nil || ttlSeconds != nil else { return nil }
         return UpdateWatchRequest(predicate: changed, ttlSeconds: ttlSeconds)
     }
