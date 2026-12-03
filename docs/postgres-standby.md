@@ -125,6 +125,9 @@ and wiki-worker at `db-proxy:5432`. Turn it on with `COMPOSE_FILE`
 per client connection. `LISTEN/NOTIFY` and session-level advisory locks therefore behave as they do without it.
 pgbouncer in transaction mode would break both.
 
+With the [monitoring profile](self-hosting.md#monitoring), Prometheus reads HAProxy's own exporter on port 8404 of the
+project network, which nothing publishes, and an alert fires while the backend has no healthy server.
+
 `deploy/db-proxy/haproxy.cfg` works like this:
 
 - The target is `ORBIT_DB_PROXY_TARGET`, `postgres:5432` by default. It is resolved through Docker's DNS every few
