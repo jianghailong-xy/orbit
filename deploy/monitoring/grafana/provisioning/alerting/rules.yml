@@ -661,7 +661,9 @@ groups:
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
   # A Kubernetes cluster (docs/self-hosting.md, "Kubernetes"), scraped as jobs kube-state-metrics, kubelet and
   # kubelet-resource. With no such target every one of these has no data, which is OK. Those about state read the last
-  # value of 5 minutes, so one missed scrape does not send a rule back to Normal mid-wait.
+  # value of a few minutes, so one missed scrape does not send a rule back to Normal mid-wait: 5 minutes for a node or
+  # a quota, and less than the rule's own wait for a Pod or a mounted volume, which go away and would otherwise keep
+  # their last value long enough to fire after they are gone.
   - orgId: 1
     name: orbit-k8s-pod-restarting
     folder: Orbit
@@ -709,7 +711,7 @@ groups:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Pending"}[5m]))', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Pending"}[2m]))', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
@@ -736,7 +738,7 @@ groups:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Failed"}[5m]))', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Failed"}[2m]))', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
@@ -763,7 +765,7 @@ groups:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, persistentvolumeclaim) ((1 - last_over_time(kubelet_volume_stats_available_bytes[5m]) / last_over_time(kubelet_volume_stats_capacity_bytes[5m])) and last_over_time(kubelet_volume_stats_available_bytes[5m]) < 10 * 1024 * 1024 * 1024)', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, persistentvolumeclaim) ((1 - last_over_time(kubelet_volume_stats_available_bytes[3m]) / last_over_time(kubelet_volume_stats_capacity_bytes[3m])) and last_over_time(kubelet_volume_stats_available_bytes[3m]) < 10 * 1024 * 1024 * 1024)', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}

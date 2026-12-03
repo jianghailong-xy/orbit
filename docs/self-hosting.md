@@ -608,7 +608,7 @@ A NodePort listens on every address of a node unless kube-proxy is told otherwis
 
 With targets listed, the `Kubernetes` [dashboard](#grafana) shows the cluster and these [alerts](#alerts) watch it.
 Without them, all of them have no data, which is treated as OK, so a deployment without Kubernetes never alerts. The
-rules about state read the last value of the past 5 minutes, so one missed scrape does not restart their wait. "Pod restarting
+rules about state read the last value of the past few minutes, so one missed scrape does not restart their wait. "Pod restarting
 repeatedly" looks only at namespaces whose name starts with `orbit-`, which Orbit's own are; the other rules look at
 the whole cluster. The kubelet reports a volume only while a Pod mounts it, so the volume of a sleeping runner has no
 figure and cannot alert.

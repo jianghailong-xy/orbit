@@ -208,10 +208,12 @@ test('the Kubernetes rules wait as long as they say, and stay quiet on a deploym
     // any scrape of the last 2 minutes, which a single crash does not keep up for the rule's 5: waiting in
     // CrashLoopBackOff, or, as the kubelet of k3s 1.37 reports the same wait, terminated in error after a restart.
     ['orbit-k8s-pod-restarting', '5m', 'warning', `max by (namespace, pod) (((kube_pod_container_status_restarts_total{${orbit}} - kube_pod_container_status_restarts_total{${orbit}} offset 15m) > bool 3) or max_over_time(kube_pod_container_status_waiting_reason{${orbit}, reason="CrashLoopBackOff"}[2m]) or (max_over_time(kube_pod_container_status_terminated_reason{${orbit}, reason!="Completed"}[2m]) and on (namespace, pod, container) kube_pod_container_status_restarts_total{${orbit}} > 0))`, 'gt', '0'],
-    ['orbit-k8s-pod-pending', '10m', 'warning', 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Pending"}[5m]))', 'gt', '0'],
-    ['orbit-k8s-pod-failed', '5m', 'warning', 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Failed"}[5m]))', 'gt', '0'],
+    // A Pod that is deleted keeps its last value for the window, so the window is well under the wait: a Pod that was
+    // Pending or Failed at its last scrape and then removed does not fire.
+    ['orbit-k8s-pod-pending', '10m', 'warning', 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Pending"}[2m]))', 'gt', '0'],
+    ['orbit-k8s-pod-failed', '5m', 'warning', 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Failed"}[2m]))', 'gt', '0'],
     // Over 85% only with less than 10 GiB free, as the disk rule: a large volume with room to spare does not alert.
-    ['orbit-k8s-pvc-85', '5m', 'warning', 'max by (namespace, persistentvolumeclaim) ((1 - last_over_time(kubelet_volume_stats_available_bytes[5m]) / last_over_time(kubelet_volume_stats_capacity_bytes[5m])) and last_over_time(kubelet_volume_stats_available_bytes[5m]) < 10 * 1024 * 1024 * 1024)', 'gt', '0.85'],
+    ['orbit-k8s-pvc-85', '5m', 'warning', 'max by (namespace, persistentvolumeclaim) ((1 - last_over_time(kubelet_volume_stats_available_bytes[3m]) / last_over_time(kubelet_volume_stats_capacity_bytes[3m])) and last_over_time(kubelet_volume_stats_available_bytes[3m]) < 10 * 1024 * 1024 * 1024)', 'gt', '0.85'],
     // A resource whose hard limit is 0 has no ratio.
     ['orbit-k8s-quota-90', '15m', 'warning', 'max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{type="used"}[5m]) / ignoring (type) (last_over_time(kube_resourcequota{type="hard"}[5m]) > 0))', 'gt', '0.9'],
     // Ready is judged on status="true" being 0, which covers both false and unknown.
