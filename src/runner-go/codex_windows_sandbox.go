@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -101,3 +102,92 @@ var codexUnelevatedSandboxStarts = sync.OnceValue(func() bool {
 	}
 	return true
 })
+
+// One sandbox identity for every session-local Codex home.
+//
+// The unelevated sandbox lets a command write a directory by granting it to a SID Codex makes up for that
+// directory, and keeps the SIDs it has made in its home (cap_sid). A session on a signed-in account runs in
+// the account's home, so it finds the SIDs the session before it made. A session with a home of its own (an
+// API key, an account pool) starts with none, so each one would grant the directories every session shares
+// (the cache root, the repository's .git, the user's Temp) to a new SID, an entry Windows keeps on the
+// directory and on everything under it for good (measured 2026-12-03 on 0.173.0: three sessions left three
+// on Temp). So those homes start with the SIDs the runner keeps, and hand back the ones they made.
+
+// codexSandboxSIDsFile is where Codex keeps its sandbox SIDs in a Codex home.
+const codexSandboxSIDsFile = "cap_sid"
+
+var codexSandboxSIDsMu sync.Mutex
+
+// keptCodexSandboxSIDs is the runner's own copy of them, for the homes it makes.
+func keptCodexSandboxSIDs() string {
+	return filepath.Join(machineHome(), "codex-windows-sandbox", codexSandboxSIDsFile)
+}
+
+// seedCodexSandboxSIDs gives a session-local Codex home the SIDs the runner keeps, before Codex starts in it.
+// A home that already has its own keeps them.
+func seedCodexSandboxSIDs(home string) {
+	if !codexOnWindows() {
+		return
+	}
+	codexSandboxSIDsMu.Lock()
+	defer codexSandboxSIDsMu.Unlock()
+	path := filepath.Join(home, codexSandboxSIDsFile)
+	if _, err := os.Stat(path); err == nil {
+		return
+	}
+	if kept, err := os.ReadFile(keptCodexSandboxSIDs()); err == nil {
+		_ = writeFileAtomically(path, kept, 0o600)
+	}
+}
+
+// keepCodexSandboxSIDs adds what a session-local Codex home made to the SIDs the runner keeps, once its
+// Codex has ended. A SID the runner already keeps for a directory stays, and one for a directory that is gone
+// (a session's checkout, its uploads) is dropped. A file this cannot read as Codex wrote it on 0.173.0 is left
+// where it is: its session's SIDs are then made again by the next.
+func keepCodexSandboxSIDs(home string) {
+	if !codexOnWindows() {
+		return
+	}
+	codexSandboxSIDsMu.Lock()
+	defer codexSandboxSIDsMu.Unlock()
+	var made map[string]json.RawMessage
+	if raw, err := os.ReadFile(filepath.Join(home, codexSandboxSIDsFile)); err != nil || json.Unmarshal(raw, &made) != nil {
+		return
+	}
+	kept := map[string]json.RawMessage{}
+	if raw, err := os.ReadFile(keptCodexSandboxSIDs()); err == nil && json.Unmarshal(raw, &kept) != nil {
+		kept = map[string]json.RawMessage{}
+	}
+	for name, value := range made {
+		var byDir map[string]string
+		if json.Unmarshal(value, &byDir) != nil {
+			// One SID, not a table of them by directory.
+			if _, ok := kept[name]; !ok {
+				kept[name] = value
+			}
+			continue
+		}
+		var keptByDir map[string]string
+		if json.Unmarshal(kept[name], &keptByDir) != nil || keptByDir == nil {
+			keptByDir = map[string]string{}
+		}
+		for dir, sid := range byDir {
+			if _, ok := keptByDir[dir]; !ok {
+				keptByDir[dir] = sid
+			}
+		}
+		for dir := range keptByDir {
+			if _, err := os.Stat(filepath.FromSlash(dir)); err != nil {
+				delete(keptByDir, dir)
+			}
+		}
+		if merged, err := json.Marshal(keptByDir); err == nil {
+			kept[name] = merged
+		}
+	}
+	out, err := json.Marshal(kept)
+	if err != nil || ensurePrivateDir(filepath.Dir(keptCodexSandboxSIDs())) != nil {
+		return
+	}
+	_ = writeFileAtomically(keptCodexSandboxSIDs(), out, 0o600)
+}
