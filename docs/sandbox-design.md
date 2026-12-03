@@ -295,7 +295,8 @@ next run.
    nothing, since an unconfined Pod fails there too. Until they are, `ctl run` answers "the
    sandbox's network is not yet confined". If they are not refused within 60 s, the supervisor exits, and the sandbox
    fails with `NETWORK_UNCONFINED`. This closes the seconds before the policy controller programs a new Pod's rules. The spike measured that window: a
-   new gVisor Pod reached refused targets for 0.17 to 1.7 s after it started (6 Pods, on a loaded host).
+   new gVisor Pod reached refused targets for 0.17 to 1.7 s after it started (6 Pods, on a loaded host). T1b
+   measured 66–132 ms on a quiet .3, and up to 1.7 s loaded.
    The proof covers one moment, so after start the supervisor probes `sandboxProbeTargets` again every 5 minutes and
    reports any blocked target that connects; the sweep then stops the sandbox (`NETWORK_UNCONFINED`, §6).
 3. Then it serves commands. Each runs chrooted into `rootfs`, in its working directory, with the row's image
