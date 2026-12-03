@@ -20,9 +20,12 @@ What that gives each account, and what the environment admits together:
 
 | | Per runner | Environment budget |
 | --- | --- | --- |
-| Data volume | 100 GiB, thin XFS PVC | 10 TiB usable, 1 TiB headroom |
-| Waking compute | requests 250m CPU / 1 GiB, limits 2 CPU / 4 GiB; 1 GiB `/tmp` | 8 CPU / 32 GiB / 32 GiB ephemeral, 32 Pods, 32 attachments |
+| Data volume | 100 GiB, thin XFS PVC | 9 TiB usable, 1 TiB headroom |
+| Waking compute | requests 250m CPU / 1 GiB, limits 2 CPU / 4 GiB; 1 GiB `/tmp` | 4 CPU / 16 GiB / 24 GiB ephemeral, 24 Pods, 24 attachments |
 | Users awake at once | 1 | `maxActiveUsers` 32 |
+
+The environment budget was 10 TiB, 8 CPU / 32 GiB / 32 GiB ephemeral, 32 Pods and 32 attachments until 2026-12-02,
+when sandboxes took their share of it ([Sandboxes](#sandboxes), Q8).
 
 Raised on 2026-11-16 by the owner from 3 awake runners (2 CPU / 4 GiB requests = limits) to 32, by overcommitting:
 each runner reserves 250m CPU / 1 GiB and may burst to its 2 CPU / 4 GiB limits. The node has 8 CPU / 62 GiB and
@@ -362,6 +365,40 @@ of them sampled were not in the registry (404), so GC could remove old rollback 
   - An unconfined probe reached that API in 205 of its 207 checks over the same window.
   - The node stayed `workstation`. The four runners kept running (0 restarts), every volume stayed attached, and
     csi-attacher kept its lease.
+
+### Switched on by T19 (2026-12-02, with the owner's approval)
+
+- **Release:** production runs `f8a4a2c8fb` (apiserver started 23:16:15Z), on main after `d3762088b4`, with the
+  sandbox images of `v0.1.261-beta.136`: `10.66.0.1:5000/orbit-sandbox-base@sha256:bdd2cc4d…79dbdd` and
+  `10.66.0.1:5000/orbit-sandbox@sha256:5653ad48…1cc1d8`.
+- **The profile's `sandbox` section:** `context` with kubeconfig `kubeconfig-orbit-ws03-sandbox.json` (mode 0600,
+  `/var/lib/orbit-cloud-runners/` in the container), context `orbit-ws03-sandbox-manager`, server
+  `https://10.66.0.3:6443`, namespace `orbit-cloud-sandboxes`, username
+  `system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager`; `runtimeClass` `gvisor`; `storageClass`
+  `sandbox-data-xfs`; `baseImage` and `defaultImage` as printed by `publish-sandbox-images.sh`; the four `/32`s;
+  the thirteen probe targets above; resolvers `1.1.1.1` and `8.8.8.8`. No `clusterDns`: `kube-dns` is
+  `10.43.0.10`, the default. No `budget`.
+- **The runners' `capacity`** cut by the sandboxes' share in the same write: `cpu` 4, `memory` 16Gi,
+  `ephemeralStorage` 24Gi, `pods` 24, `attachments` 24, storage `usable` 9Ti. The profile before it is
+  `profile.json.bak-20261202T231533Z-before-t19-sandbox`.
+- **The switch:** `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true` in `.env` (the one before it is
+  `.env.bak-20261202T231551Z-before-t19-sandbox-switch`), read inside the container with `docker exec … env`.
+- **Readiness:** the RuntimeClass and the StorageClass were ready at 23:16:24Z. The first canary failed on the
+  startup race ([the runbook](sandbox-operations.md#enable)), and the next passed: `the sandbox network is ready` at
+  23:17:36Z.
+- **Checked from sandboxes Orbit made** (T19's evidence report has each output):
+  - Every private probe target, cluster DNS, the router, the apiserver's host and the public `/32`s were refused.
+    A listener on `.3`'s own public address, and one in a scratch Pod on the Pod network, were refused too. The
+    scratch Pod stood in for a runner Pod, which listens on nothing. The node reached each of them.
+  - The webhook refused nine shape changes of a sandbox's run Pod at its wake (`NOT_THE_SANDBOX_SHAPE`).
+  - The manager's exec into `orbit-cloud` was refused (403).
+  - A create the quota could not fit failed `SANDBOX_NO_CAPACITY` and left no PVC.
+  - With the RuntimeClass, and then the StorageClass, deleted for a minute, a create was refused
+    `SANDBOX_RUNTIME_MISSING`, then `SANDBOX_STORAGE_MISSING`. Each was put back from its saved copy and read ready
+    again within a minute.
+  - Stopped sandboxes woke in another session with their files, packages and Postgres data.
+  - A Cloud session ran the apiserver's sandbox pg specs in a sandbox of 8 GiB, peaking under 3.3 GiB, and its
+    runner was held awake only while the sandbox ran.
 
 ## Incident 2026-12-02: a k3s restart under a new host name
 
