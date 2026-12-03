@@ -214,6 +214,16 @@ function CreatedTasksRing({ progress, running }: { progress: SessionCreatedTasks
   );
 }
 
+/** The list row's "Needs you" — its hand and its word — for the conversation's top capsule, which says the same fact. */
+export function NeedsYouWord({ className }: { className: string }) {
+  return (
+    <span className={className}>
+      {svg(MARK_ICON.NEEDS_YOU, 14)}
+      {SESSION_MARKS.NEEDS_YOU.word}
+    </span>
+  );
+}
+
 /** The marks after the state word, in the order given. `max` (a narrow row) draws the first ones and "+N" for the rest. */
 export function SessionMarkChips({ marks, max }: { marks: readonly SessionMark[] | null; max?: number }) {
   if (!marks || marks.length === 0) return null;

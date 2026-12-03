@@ -204,7 +204,7 @@ export function brandForProvider(
 
 /** The label to show for the model a session on `engine` with `provider` resolves to. Falls back to
  *  the raw id when the catalogue doesn't name it; an engine that picks for itself shows the option
- *  that says so — OpenCode's "Managed by OpenCode", agy's fallback named for Gemini's default. */
+ *  that says so — agy's fallback named for Gemini's default (OpenCode's own models always name one). */
 export function defaultModelLabel(
   engine: AgentProvider,
   provider: string,

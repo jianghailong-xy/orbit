@@ -1,7 +1,7 @@
 /**
- * The model tier table as migration 2143 seeds it (docs/model-tier-table-design.md §4): the 14 starting rows, in
- * order, as ModelTierTable reads them, for routing specs that hold no database. model-tier-table.pg.spec.ts checks
- * the migration writes these same rows.
+ * The model tier table as migrations 2143 and 2181 seed it (docs/model-tier-table-design.md §4): the 14 starting
+ * rows, in order, as ModelTierTable reads them, for routing specs that hold no database. model-tier-table.pg.spec.ts
+ * checks the migrations write these same rows.
  */
 import { modelRuleKey } from '../runner-api/model-identity';
 import type { ModelTierRow, ModelTierSize } from '../tasks/model-tier-table';
@@ -22,7 +22,7 @@ const SECTION_4: Array<[string, Tiers, string[], string | null]> = [
   ['Kimi K3.1 Pro', LH, ['kimi-k3.1-pro', 'kimi-code/k3.1-pro'], null],
   ['Kimi K3', { S: 'low', M: 'high', L: 'high', XL: 'max' }, ['kimi-k3', 'kimi-code/k3'], null],
   ['Gemini Pro Orchestrator Neon', LH, ['gemini-pro-orchestrator-neon'], MEASURED],
-  ['DeepSeek Flash', LM, ['deepseek-flash'], MEASURED],
+  ['DeepSeek V4.1 Flash', LM, ['deepseek-v41-flash-1017', 'deepseek-v4-1-flash-free', 'deepseek-flash'], MEASURED],
   ['Grok 4.7', LM, ['grok-4.7'], MEASURED],
   ['GPT-5.6 Sol', LM, ['gpt-5.6-sol'], MEASURED],
   ['GPT-5.6 Terra', LM, ['gpt-5.6-terra'], MEASURED],

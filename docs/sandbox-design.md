@@ -789,7 +789,7 @@ secret.
 - `accountId`, `createdBySessionId?`, `runsForSessionId?` (null: the owner's, S17), `createdByRunnerId?`
   (attribution only), `deploymentId`;
 - `purpose?` (what it is for, as its creator said: one trimmed line of at most 200 characters, `VARCHAR(200)`,
-  migration 2180; null only on a sandbox made before the create route asked for one, §5);
+  migration 2182; null only on a sandbox made before the create route asked for one, §5);
 - `imageRef`, `imageDigest`, `imageEnv`, `imageWorkingDir`, `imageSizeBytes` (from the registry, §4.5);
 - `pvcName`, `podName`;
 - `cpu` (millicores), `memoryMiB`, `diskGiB`, and the reservation it holds: `reservedCpu`, `reservedMemoryMiB`,
