@@ -161,27 +161,31 @@ struct RunnerUpdatingTagView: View {
     private var full: Bool { QueuedCapacity.holds(foot.session) }
 
     var body: some View {
+        // The tag's words are muted one by one, not the row: a popover inherits the environment of the
+        // view it hangs from, and a muted row greyed the popover's title and Run now's label with it.
         HStack(spacing: 4) {
-            Text(RunnerUpdating.queuedWord)
-            Text("·")
+            Group {
+                Text(RunnerUpdating.queuedWord)
+                Text("·")
+            }
+            .font(.orbitMeta).foregroundStyle(.secondary)
             Button { open = true } label: {
                 Text(full ? QueuedCapacity.tag(foot.session) : RunnerUpdating.tag(foot.session))
                     .underline(pattern: .dot)
+                    .font(.orbitMeta).foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
             .popover(isPresented: $open) { pop }
             if let onCancel {
-                Text("·")
+                Text("·").font(.orbitMeta).foregroundStyle(.secondary)
                 Button { onCancel() } label: {
-                    Text(HeldCancel.label)
+                    Text(HeldCancel.label).font(.orbitMeta)
                 }
                 .buttonStyle(.plain).foregroundStyle(.tint)
                 .contentShape(Rectangle())
                 .accessibilityIdentifier("held-cancel")
             }
         }
-        .font(.orbitMeta)
-        .foregroundStyle(.secondary)
         .accessibilityIdentifier("runner-updating-tag")
     }
 

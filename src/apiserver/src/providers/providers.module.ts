@@ -1,4 +1,5 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
+import { PushModule } from '../push/push.module';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { AccountHealthController } from './account-health.controller';
 import { AccountHealthService } from './account-health.service';
@@ -17,6 +18,7 @@ import {
   POOL_LOGIN_UPSTREAM,
 } from './codex-login-gateway';
 import { ModelCatalogService } from './model-catalog.service';
+import { ModelTierNotices } from './model-tier-notices';
 import { ProviderPlanUsageService } from './plan-usage.service';
 import { PoolGatewayController } from './pool-gateway.controller';
 import { OPENAI_API_BASE, POOL_GATEWAY_UPSTREAM, PoolGatewayService } from './pool-gateway.service';
@@ -29,6 +31,8 @@ import { SharedPoolsController } from './shared-pools.controller';
 import { SharedPoolsService } from './shared-pools.service';
 
 @Module({
+  // For ModelTierNotices. forwardRef: PushModule reaches back here through FeishuModule and SessionsModule.
+  imports: [forwardRef(() => PushModule)],
   controllers: [
     ProvidersController, AccountHealthController, AdminProvidersController, AdminModelTiersController, SharedPoolsController, PoolGatewayController, AnthropicGatewayController,
   ],
@@ -37,6 +41,8 @@ import { SharedPoolsService } from './shared-pools.service';
   providers: [
     ProvidersService,
     AdminModelTiersService,
+    // What the admins are told of an adaptive tier change (docs/model-tier-adaptive-design.md §7.5), for the daily job.
+    ModelTierNotices,
     ModelCatalogService,
     ProviderPlanUsageService,
     // The DeepSeek account balance of a DeepSeek key, read with the stored key and cached per key.
@@ -69,6 +75,6 @@ import { SharedPoolsService } from './shared-pools.service';
   // quota. Exported rather than re-provided there: a second provider entry would be a second
   // instance — for the quota, a second cache that starts cold — which is how the auto-run sweep
   // once ran twice.
-  exports: [ProvidersService, ProviderPlanUsageService, AccountHealthService, AdminModelTiersService],
+  exports: [ProvidersService, ProviderPlanUsageService, AccountHealthService, AdminModelTiersService, ModelTierNotices],
 })
 export class ProvidersModule {}

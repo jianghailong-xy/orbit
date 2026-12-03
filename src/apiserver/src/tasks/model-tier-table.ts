@@ -34,6 +34,10 @@ export interface ModelTierCellStanding {
   effectiveSamples: number;
   /** Runs that have started and have no outcome yet. */
   open: number;
+  /** The tier's other models' first runs the cell was compared with; absent without a bar. */
+  bar?: { passes: number; samples: number };
+  /** The cell headed its tier's queue for 14 days and got no run while cells behind it did (§6.8). */
+  unreached?: boolean;
 }
 
 /** One model of the table, as routing reads it. */
@@ -162,6 +166,12 @@ export function tierMapOf(stored: unknown): Partial<Record<ModelTierSize, string
   return tiers;
 }
 
+/** A stored cell's bar, when it has both counts. */
+function barOf(stored: unknown): { passes: number; samples: number } | null {
+  const bar = stored && typeof stored === 'object' ? stored as Record<string, unknown> : {};
+  return typeof bar.passes === 'number' && typeof bar.samples === 'number' ? { passes: bar.passes, samples: bar.samples } : null;
+}
+
 /** A stored `standing` as routing reads it: per size, a cell with one of the three states; anything else is dropped. */
 function standingOf(stored: unknown): ModelTierRow['standing'] {
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return null;
@@ -180,6 +190,8 @@ function standingOf(stored: unknown): ModelTierRow['standing'] {
       effectivePasses: count(cell.effectivePasses),
       effectiveSamples: count(cell.effectiveSamples),
       open: count(cell.open),
+      ...(barOf(cell.bar) ? { bar: barOf(cell.bar)! } : {}),
+      ...(cell.unreached === true ? { unreached: true } : {}),
     };
   }
   return standing;
