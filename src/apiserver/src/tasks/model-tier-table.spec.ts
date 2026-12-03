@@ -10,7 +10,9 @@ import { ModelTierTable, REREAD_MS, type ModelTierDb } from './model-tier-table'
 
 type StoredRow = Awaited<ReturnType<ModelTierDb['modelTier']['findMany']>>[number];
 
-const row = (position: number, name: string, tiers: Record<string, unknown>, measuredOn: Date | null = null): StoredRow => ({
+const row = (
+  position: number, name: string, tiers: Record<string, unknown>, measuredOn: Date | null = null, state: Partial<StoredRow> = {},
+): StoredRow => ({
   id: `00000000-0000-7000-8000-${String(position).padStart(12, '0')}`,
   position,
   name,
@@ -22,6 +24,15 @@ const row = (position: number, name: string, tiers: Record<string, unknown>, mea
   addedById: null,
   sourceUrl: null,
   updatedAt: new Date('2026-12-02T00:00:00Z'),
+  autoLocked: false,
+  baseTiers: null,
+  adjustmentEventId: null,
+  benchedAt: null,
+  evidenceSince: null,
+  trialTier: null,
+  trialStartedAt: null,
+  standing: null,
+  ...state,
 });
 
 /** A model_tier table in memory, as the client sees it, counting its reads. */
@@ -153,4 +164,45 @@ test('a failed read keeps the copy and is tried again on the next read; with no 
   db.fail = false;
   db.rows.push(row(2, 'Claude Opus 5.5', { L: 'high' }));
   assert.equal((await table.rows()).length, 2);
+});
+
+test('a row carries its adjustment state: the lock, the base tiers, the bench, the open trial and each cell\'s standing', async () => {
+  const benchedAt = new Date('2026-12-03T04:00:00Z');
+  const startedAt = new Date('2026-12-01T00:00:00Z');
+  const db = memoryDb([
+    row(1, 'Plain', { S: 'low' }),
+    row(2, 'Adjusted', { S: 'low', M: 'medium', L: 'high' }, null, {
+      autoLocked: true,
+      baseTiers: { S: 'low', M: 'medium', XXL: 'max' },
+      adjustmentEventId: '00000000-0000-7000-8000-0000000000e1',
+      evidenceSince: startedAt,
+      trialTier: 'XL',
+      trialStartedAt: startedAt,
+      standing: {
+        M: { state: 'share', since: '2026-12-02T00:00:00.000Z', queue: 4, passes: 19, samples: 21, effectivePasses: 18.2, effectiveSamples: 20.1, open: 1 },
+        // Not one of the three states, and not a size: both are dropped.
+        L: { state: 'unknown', passes: 3, samples: 4 },
+        XXL: { state: 'worse' },
+      },
+    }),
+    row(3, 'Benched', { S: 'low' }, null, {
+      benchedAt, standing: { S: { state: 'worse', since: '2026-12-03T04:00:00.000Z', passes: 6, samples: 21 } },
+      // A tier that is not a size opens no trial.
+      trialTier: 'XXL', trialStartedAt: startedAt,
+    }),
+  ]);
+  const [plain, adjusted, benched] = await new ModelTierTable(db, clock().now).rows();
+  assert.deepEqual(
+    [plain.autoLocked, plain.baseTiers, plain.adjustmentEventId, plain.benchedAt, plain.evidenceSince, plain.trial, plain.standing],
+    [false, null, null, null, null, null, null]);
+  assert.deepEqual(
+    [adjusted.autoLocked, adjusted.baseTiers, adjusted.adjustmentEventId, adjusted.evidenceSince, adjusted.trial],
+    [true, { S: 'low', M: 'medium' }, '00000000-0000-7000-8000-0000000000e1', startedAt, { tier: 'XL', startedAt }]);
+  assert.deepEqual(adjusted.standing, {
+    M: { state: 'share', since: '2026-12-02T00:00:00.000Z', queue: 4, passes: 19, samples: 21, effectivePasses: 18.2, effectiveSamples: 20.1, open: 1 },
+  });
+  assert.deepEqual([benched.benchedAt, benched.trial], [benchedAt, null]);
+  assert.deepEqual(benched.standing, {
+    S: { state: 'worse', since: '2026-12-03T04:00:00.000Z', queue: null, passes: 6, samples: 21, effectivePasses: 0, effectiveSamples: 0, open: 0 },
+  });
 });
