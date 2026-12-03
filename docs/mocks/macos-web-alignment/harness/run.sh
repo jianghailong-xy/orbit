@@ -19,7 +19,7 @@ OUT="${OUT:-$HERE/out}"
 API_PORT="${API_PORT:-3300}"
 PG_PORT="${PG_PORT:-5544}"
 WEB_PORT="${WEB_PORT:-5180}"
-PAGES="${PAGES:-}"        # comma list of page keys; empty = all (pages.mjs)
+PAGES="${PAGES:-projects,project,wiki,drive}"        # comma list of page keys; empty = all (pages.mjs)
 SIZES="${SIZES:-1100x720,1600x1000}"
 # The Following card pages (pages.mjs FOLLOWING_CARD_PAGES) are shot last, after their own seed: with no PAGES all of
 # them, otherwise the ones PAGES names. BOARD is what is left of PAGES for the first pass (empty = every board page).
