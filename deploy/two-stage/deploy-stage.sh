@@ -693,8 +693,8 @@ fi
 # The operator's own scrape targets (docs/self-hosting.md, "Extra targets"), where the monitoring profile is on: no
 # release ships them, and Prometheus, which runs as nobody, reads them.
 if listed prometheus; then
-  ( umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node ) \
-    || echo "!!  warning: could not create data/monitoring/targets/{ceph,node}" >&2
+  ( umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby ) \
+    || echo "!!  warning: could not create data/monitoring/targets/{ceph,node,postgres-standby}" >&2
 fi
 # From here on, plain `docker compose`, as anyone on this host would run it.
 up() { docker compose up -d --wait --no-deps --no-build "$@"; }
