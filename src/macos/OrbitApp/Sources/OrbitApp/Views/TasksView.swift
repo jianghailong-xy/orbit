@@ -1686,8 +1686,7 @@ private struct TaskDetailContent: View {
                     .onAppear { headerOnScreen = true }
                     .onDisappear { headerOnScreen = false }
                 banners(task)
-                // Beside the Mac's table the presses are the top bar's (`panelTopBar`), as the web's are.
-                actions(task, presses: !macPanel)
+                actions(task)
             }
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
@@ -1949,8 +1948,9 @@ private struct TaskDetailContent: View {
     /// the left, the one that moves it forward on the right. The pointer to a waiting run's card is
     /// too long to share the row, so in that one state the two stack.
     @ViewBuilder
-    private func actions(_ task: TaskItem, presses: Bool = true) -> some View {
-        let row = presses ? actionRow(task) : TaskDetailActionRow(leading: nil, trailing: nil)
+    private func actions(_ task: TaskItem) -> some View {
+        // Beside the Mac's table the presses are the top bar's (`panelTopBar`), as the web's are.
+        let row = macPanel ? TaskDetailActionRow(leading: nil, trailing: nil) : actionRow(task)
         // A task that starts when its condition holds says so where a task says why it has not started
         // (docs/condition-triggers-design.md §6.2): "Waiting for: 3 or more OSDs are in", and the newest reading.
         if let waiting = ConditionDisplay.taskWaiting(task.startWhen, now: Date()) {
