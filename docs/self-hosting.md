@@ -634,7 +634,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | High HTTP 5xx rate | More than 5% of the answers of the last 5 minutes were 5xx. | 5 min |
 | High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes and provider key checks, which can hold for minutes on request, are left out. | 10 min |
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
-| Disk over 85% | Any filesystem the host mounts (tmpfs, overlay and the like left out) is over 85% full. | 5 min |
+| Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
 | Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
 | WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
 | Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |
