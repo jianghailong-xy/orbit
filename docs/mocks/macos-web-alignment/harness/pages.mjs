@@ -91,6 +91,7 @@ function following(p) {
 /** `more`: the first "+N more"; `details`: every Details whose button is on screen. Pressed as DOM clicks, so no
  *  pointer is left hovering over what unfolded. */
 async function pressInCards(page, press) {
+  await page.waitForSelector('.watch-card', { timeout: 15000 }).catch(() => undefined);
   const pressed = await page.evaluate((what) => {
     const buttons = [...document.querySelectorAll(what === 'more' ? 'button.watch-more' : 'button.watch-details-toggle')]
       .filter((b) => { const r = b.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; });

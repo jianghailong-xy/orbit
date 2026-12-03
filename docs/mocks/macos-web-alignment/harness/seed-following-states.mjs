@@ -7,8 +7,8 @@
 //
 // Every watch is made at the owner's own door (POST /watches, action RESUME_SESSION with the session it wakes), and
 // three of the four states are ones the server reaches itself: a live watch that resumes a session, a wake the owner
-// withdraws from the session's queue (DELETE /sessions/:id/turns/:turnId), and a wake refused because its session was
-// moved to Completed (POST /sessions/:id/complete). A failed attempt with more to come is the one nobody can cause
+// withdraws from the session's queue (DELETE /sessions/:id/turns/:turnId, the turn's id read from its table), and a
+// wake refused because its session was moved to Completed (POST /sessions/:id/complete). A failed attempt with more to come is the one nobody can cause
 // from a door (a database or network fault), so it is written as the delivery worker writes one (`afterFailedAttempt`
 // in watch-delivery.service.ts): two attempts, the next one a day away so no worker takes it before the shots.
 import { createRequire } from 'node:module';
@@ -28,13 +28,18 @@ const seed = JSON.parse(readFileSync(join(OUT, 'seed.json'), 'utf8'));
 const { toUuid, uuidToBase62 } = require('@orbit/shared');
 
 let token = '';
-async function http(method, path, body) {
+// A 5xx is tried again (a busy host times transactions out); anything else is an answer.
+async function http(method, path, body, tries = 4) {
   const res = await fetch(`${API}/api${path}`, {
     method,
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
+  if (res.status >= 500 && tries > 1) {
+    await new Promise((r) => setTimeout(r, 2000));
+    return http(method, path, body, tries - 1);
+  }
   if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}: ${text.slice(0, 600)}`);
   return text ? JSON.parse(text) : null;
 }
@@ -77,18 +82,20 @@ async function until(what, check) {
   throw new Error(`${what}: not reached after 2 minutes`);
 }
 
-// The worker queues the wake on the router session; the owner withdraws it from there.
+// The worker queues the wake on the router session; the owner withdraws it from there. The owner's queue read leaves
+// a watch's wake out (it carries nobody's words), so its turn id is read from the table the worker wrote it to.
 await until('the wake queued', async () => lastDelivery(await read(withdrawn.id))?.state === 'DELIVERED');
-const queued = await http('GET', `/sessions/${router}/turns`);
-const wake = (Array.isArray(queued) ? queued : queued.turns ?? queued.items ?? [])
-  .find((t) => String(t.clientTurnId ?? '').startsWith(`watch:${toUuid(withdrawn.id)}:`));
-if (!wake) throw new Error(`no queued wake on the router session: ${JSON.stringify(queued).slice(0, 600)}`);
+const db = new Client({ connectionString: DATABASE_URL.replace(/\?.*$/, '') });
+await db.connect();
+const { rows: [wake] } = await db.query(
+  `SELECT id FROM conversation_turn WHERE session_id = $1::uuid AND client_turn_id LIKE $2 AND status = 'PENDING'`,
+  [seed.sessions.extra[0], `watch:${toUuid(withdrawn.id)}:%`],
+);
+if (!wake) throw new Error('no queued wake on the router session');
 await http('DELETE', `/sessions/${router}/turns/${wake.id}`);
 
 // The retrying notification: the worker delivered it at once; it is written back to a failed second attempt.
 await until('the notification sent', async () => lastDelivery(await read(retrying.id))?.state === 'DELIVERED');
-const db = new Client({ connectionString: DATABASE_URL.replace(/\?.*$/, '') });
-await db.connect();
 const moved = await db.query(
   `UPDATE watch_delivery d SET state = 'PENDING', attempts = 2, delivered_at = NULL,
           last_error = 'Connection terminated due to connection timeout', next_attempt_at = now() + interval '1 day',
