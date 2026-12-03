@@ -200,7 +200,7 @@ test('02-not-started: each message\'s note carries the card: the next run, the n
   assert.ok(note.includes('Last run: 2026-12-03 10:00 · CHANGED · codex 0.172.0 → 0.173.0'), note);
   assert.ok(note.trimEnd().endsWith('</orbit_schedule_change>'), 'inside the block');
 
-  await db.schedule.update({ where: { id: s.id }, data: { state: 'PAUSED' } });
+  await db.schedule.update({ where: { id: s.id }, data: { state: 'PAUSED', nextDueAt: null } });
   assert.ok((await appendScheduleChangeNote(db, { ownerId: w.ownerId, scheduleId: s.id }, 'x'))!
     .includes('Next run: none while it is paused.'));
 });
