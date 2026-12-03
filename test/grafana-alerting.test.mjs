@@ -205,8 +205,9 @@ test('the Kubernetes rules wait as long as they say, and stay quiet on a deploym
   const orbit = 'namespace=~"orbit-.*"';
   for (const [uid, wait, severity, expr, op, value] of [
     // More than 3 restarts in 15 minutes, counted exactly (a container's counter never goes back), or crash-looping at
-    // any scrape of the last 2 minutes, which a single crash does not keep up for the rule's 5: waiting in
-    // CrashLoopBackOff, or, as the kubelet of k3s 1.37 reports the same wait, terminated in error after a restart.
+    // any scrape of the last 2 minutes, which a single crash does not keep up for the rule's 5. Between two restarts
+    // the kubelet reports the container now as waiting in CrashLoopBackOff, now as terminated in error (seen on k3s
+    // 1.37, the first minutes above all), so the rule reads both.
     ['orbit-k8s-pod-restarting', '5m', 'warning', `max by (namespace, pod) (((kube_pod_container_status_restarts_total{${orbit}} - kube_pod_container_status_restarts_total{${orbit}} offset 15m) > bool 3) or max_over_time(kube_pod_container_status_waiting_reason{${orbit}, reason="CrashLoopBackOff"}[2m]) or (max_over_time(kube_pod_container_status_terminated_reason{${orbit}, reason!="Completed"}[2m]) and on (namespace, pod, container) kube_pod_container_status_restarts_total{${orbit}} > 0))`, 'gt', '0'],
     // A Pod that is deleted keeps its last value for the window, so the window is well under the wait: a Pod that was
     // Pending or Failed at its last scrape and then removed does not fire.

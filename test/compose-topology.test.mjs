@@ -1470,9 +1470,9 @@ test('(t) Prometheus scrapes the apiservers by their shared name on the internal
   for (const [job, sub] of [['ceph', 'ceph'], ['node-extra', 'node'], ['postgres-standby', 'postgres-standby'], ['kube-state-metrics', 'kube-state-metrics'], ['kubelet', 'kubelet'], ['kubelet-resource', 'kubelet']]) {
     assert.ok(config.includes(`  - job_name: ${job}\n    file_sd_configs:\n      - files: [/etc/prometheus/targets/${sub}/*.yml]\n`), job);
   }
-  // One job alone has an interval of its own: the kubelet's /metrics, megabytes of which only the volume statistics are kept.
-  assert.deepEqual([...config.slice(config.indexOf('scrape_configs:')).matchAll(/^ +scrape_interval: .*$/gm)].map((m) => m[0].trim()), ['scrape_interval: 1m']);
-  assert.match(config, /job_name: kubelet\n {4}file_sd_configs:\n {6}- files: \[[^\]]+\]\n {4}scrape_interval: 1m\n {4}metric_relabel_configs:\n {6}- source_labels: \[__name__\]\n {8}regex: kubelet_volume_stats_\.\+\n {8}action: keep\n/);
+  // One job alone has an interval and a timeout of its own: the kubelet's /metrics, megabytes of which only the volume statistics are kept.
+  assert.deepEqual([...config.slice(config.indexOf('scrape_configs:')).matchAll(/^ +scrape_(?:interval|timeout): .*$/gm)].map((m) => m[0].trim()), ['scrape_interval: 1m', 'scrape_timeout: 30s']);
+  assert.match(config, /job_name: kubelet\n {4}file_sd_configs:\n {6}- files: \[[^\]]+\]\n {4}scrape_interval: 1m\n {4}scrape_timeout: 30s\n {4}metric_relabel_configs:\n {6}- source_labels: \[__name__\]\n {8}regex: kubelet_volume_stats_\.\+\n {8}action: keep\n/);
   assert.match(config, /job_name: kubelet-resource\n {4}file_sd_configs:\n {6}- files: \[[^\]]+\]\n {4}metrics_path: \/metrics\/resource\n {4}track_timestamps_staleness: true\n/);
   assert.match(config, /job_name: apiserver\n {4}dns_sd_configs:\n {6}- names: \[orbit-apiservers\]\n {8}type: A\n {8}port: 9091\n/);
   assert.match(config, /job_name: link-gateway\n {4}dns_sd_configs:\n {6}- names: \[link-gateway\]\n {8}type: A\n {8}port: 9464\n/);

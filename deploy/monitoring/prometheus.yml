@@ -62,11 +62,12 @@ scrape_configs:
       - files: [/etc/prometheus/targets/kube-state-metrics/*.yml]
 
   # The kubelet's /metrics is megabytes of its own internals. Only the volume statistics are kept, and they move
-  # slowly, so it is read once a minute.
+  # slowly, so it is read once a minute, with longer than the global 10 seconds to come.
   - job_name: kubelet
     file_sd_configs:
       - files: [/etc/prometheus/targets/kubelet/*.yml]
     scrape_interval: 1m
+    scrape_timeout: 30s
     metric_relabel_configs:
       - source_labels: [__name__]
         regex: kubelet_volume_stats_.+

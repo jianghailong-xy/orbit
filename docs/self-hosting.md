@@ -597,7 +597,7 @@ and `data/monitoring/targets/kubelet/cluster.yml`:
 ```
 
 Three jobs read them. `kube-state-metrics` is scraped like the other extra targets. `kubelet` asks the proxy for
-`/metrics` once a minute and keeps the `kubelet_volume_stats_*` series alone: the kubelet's answer is megabytes of its
+`/metrics` once a minute, waiting up to 30 seconds for it, and keeps the `kubelet_volume_stats_*` series alone: the kubelet's answer is megabytes of its
 own internals, and how full a volume is moves slowly. `kubelet-resource` asks the same target for `/metrics/resource`
 every 15 seconds.
 
