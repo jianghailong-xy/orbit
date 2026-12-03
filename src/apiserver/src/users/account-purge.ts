@@ -75,6 +75,7 @@ const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = 
   ['model_tier_event', 'undone_by_id'],
   ['runner_link_revocation', 'owner_id'],
   ['runner_link_switch', 'updated_by_id'],
+  ['sandbox_deployment_setting', 'updated_by_id'],
   ['sign_in_provider', 'updated_by_id'],
   ['workspace_permission_rule', 'created_by_id'],
 ];
