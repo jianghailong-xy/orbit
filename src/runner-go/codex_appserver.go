@@ -1525,9 +1525,10 @@ func (a *codexAppServer) startTurn(ctx context.Context, threadID string, job *Cl
 	result, err := a.request(ctx, "turn/start", codexTurnParams(
 		threadID, job, execDir, upDir, orbitTurnID, prompt, imagePaths,
 		codexTurnContextOptions{
-			Executable: a.orbitExecutable,
-			Mode:       mode,
-			Generation: generation,
+			Executable:     a.orbitExecutable,
+			Mode:           mode,
+			Generation:     generation,
+			WindowsSandbox: a.windowsSandbox,
 		},
 	))
 	if err != nil {
@@ -1580,6 +1581,8 @@ type codexTurnContextOptions struct {
 	Executable string
 	Mode       codexInstructionMode
 	Generation uint64
+	// WindowsSandbox is the sandbox the turn's commands run in on Windows (codex_windows_sandbox.go).
+	WindowsSandbox codexWindowsSandbox
 }
 
 func (a *codexAppServer) setInstructionMode(mode codexInstructionMode) {
@@ -1801,6 +1804,12 @@ func codexTurnParams(threadID string, job *ClaimedSession, execDir, upDir, orbit
 		if additional := codexAgentAdditionalContext(
 			job.instructionAgent(), job.sessionShape(contextOptions.Executable), contextOptions.Generation,
 		); len(additional) > 0 {
+			if note := contextOptions.WindowsSandbox.gitNote(codexPermissionMode(job)); note != "" {
+				additional[fmt.Sprintf("orbit_%08d_windows_sandbox_git", contextOptions.Generation)] = map[string]interface{}{
+					"kind":  "application",
+					"value": note,
+				}
+			}
 			// Application context becomes developer-role fragments without replacing
 			// local/project developer_instructions. Keys stay stable across ordinary
 			// turns and advance a generation after history compaction so the context

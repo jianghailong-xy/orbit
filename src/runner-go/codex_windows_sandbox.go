@@ -79,6 +79,24 @@ func (s codexWindowsSandbox) record(payload map[string]interface{}) map[string]i
 	return payload
 }
 
+// codexWindowsSandboxGitNote tells Codex what its Windows sandbox does to Git. Codex write-protects the Git
+// directory of the checkout a command runs in, and on Windows that outweighs the grant of the repository's
+// .git that lets a sandboxed `git add` through on Linux: it fails with "Permission denied" on index.lock.
+// Asked to commit its work, Codex then reported the change uncommitted rather than ask to run the command
+// outside the sandbox, which its reviewer allows (measured 2026-12-03 on 0.173.0).
+const codexWindowsSandboxGitNote = "This session's commands run in Codex's Windows sandbox, which cannot write this checkout's Git files " +
+	"(its index, HEAD and refs). A Git command that writes, such as git add, git commit, git merge, git rebase, git stash " +
+	"or git checkout, fails there with \"Permission denied\". Run such a command with escalated sandbox permissions from the " +
+	"start. If one has already failed that way, run it again with escalated permissions rather than leaving the work uncommitted."
+
+// gitNote is that note for a turn whose commands run in the sandbox: Auto, with a sandbox on.
+func (s codexWindowsSandbox) gitNote(permissionMode string) string {
+	if s.Mode == "" || s.Mode == codexWindowsSandboxOff || permissionMode != "auto" {
+		return ""
+	}
+	return codexWindowsSandboxGitNote
+}
+
 // codexUnelevatedSandboxStarts is whether Codex's unelevated sandbox can start PowerShell where this runner
 // runs, asked once: the answer is the runner's logon session's, which does not change while it runs. A var so
 // a test can answer for it.
