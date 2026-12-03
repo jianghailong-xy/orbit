@@ -56,7 +56,17 @@ export type ScheduleRule =
    * kind as WEEKLY and need both (§9.3).
    */
   | { kind: 'EVERY'; minutes: number; time: string; weekdays: Weekday[]; until?: string }
-  | { kind: 'WHEN'; conditionId: string | null; runsPerWeek: number; condition: WhenCondition };
+  | { kind: 'WHEN'; conditionId: string | null; runsPerWeek: number; condition: WhenCondition; diagnosticCommands?: string[] };
+
+/**
+ * A WHEN rule's diagnostic commands (docs/condition-triggers-design.md §7; project criterion 11 calls the list "the
+ * grant"): the exact read-only shell commands a run its condition started may run with no approval card. Each is
+ * matched literally, the whole command, so no prefix or wildcard is taken (owner ruling 2026-11-16 for CHECK_ONLY), and
+ * the probe command is never one of them: the probe is approved as its own envelope part (PROBE_COMMAND), the list as
+ * another (DIAGNOSTIC_COMMANDS). Absent on a rule with none, and on every rule stored before it existed.
+ */
+export const WHEN_MAX_DIAGNOSTIC_COMMANDS = 10;
+export const WHEN_MAX_DIAGNOSTIC_COMMAND_LENGTH = 500;
 
 /** A WHEN rule's limits (§3): checked at least every 60 s, a probe timeout of 1 to 60 s, up to 7 runs a week. */
 export const WHEN_MIN_INTERVAL_SECONDS = 60;
@@ -302,7 +312,9 @@ function parseWhenRule(rule: Partial<Record<string, unknown>>): ScheduleRule {
   }
   const conditionId = rule.conditionId ?? null;
   if (conditionId !== null && typeof conditionId !== 'string') whenInvalid('conditionId is set by Orbit.');
+  const diagnosticCommands = parseDiagnosticCommands(rule.diagnosticCommands, c.command.trim());
   return {
+    ...(diagnosticCommands.length > 0 ? { diagnosticCommands } : {}),
     kind: 'WHEN',
     conditionId: conditionId as string | null,
     runsPerWeek: wholeNumber(rule.runsPerWeek, WHEN_DEFAULT_RUNS_PER_WEEK, 1, WHEN_MAX_RUNS_PER_WEEK, "A WHEN rule's runsPerWeek"),
@@ -318,6 +330,31 @@ function parseWhenRule(rule: Partial<Record<string, unknown>>): ScheduleRule {
       repeatSeconds,
     },
   };
+}
+
+/** A WHEN rule's diagnostic commands, each trimmed, in the order given; [] when there are none. */
+function parseDiagnosticCommands(raw: unknown, probe: string): string[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > WHEN_MAX_DIAGNOSTIC_COMMANDS) {
+    whenInvalid(`A WHEN rule's diagnosticCommands is a list of at most ${WHEN_MAX_DIAGNOSTIC_COMMANDS} exact shell commands.`);
+  }
+  const out: string[] = [];
+  for (const item of raw) {
+    const command = typeof item === 'string' ? item.trim() : '';
+    if (!command || command.length > WHEN_MAX_DIAGNOSTIC_COMMAND_LENGTH || /[\r\n]/.test(command)) {
+      whenInvalid(
+        `A diagnostic command is one line of at most ${WHEN_MAX_DIAGNOSTIC_COMMAND_LENGTH} characters: the exact command, as the run will type it.`,
+      );
+    }
+    if (command === '*' || command.endsWith(':*') || command.endsWith(' *')) {
+      whenInvalid(`A diagnostic command is matched whole, so a prefix or wildcard is not taken: ${JSON.stringify(command)}. List each exact command.`);
+    }
+    if (command === probe) {
+      whenInvalid('The probe command is approved as the probe and cannot also be a diagnostic command. List the commands the run will use to look further.');
+    }
+    if (!out.includes(command)) out.push(command);
+  }
+  return out;
 }
 
 /**
@@ -343,6 +380,8 @@ export function mergeRule(current: ScheduleRule, raw: unknown): unknown {
     conditionId: current.conditionId,
     runsPerWeek: next!.runsPerWeek ?? current.runsPerWeek,
     condition: { ...current.condition, ...condition },
+    // Named, the list replaces the one the schedule has ([] clears it); left out, it stays.
+    diagnosticCommands: next!.diagnosticCommands !== undefined ? next!.diagnosticCommands : current.diagnosticCommands,
   };
 }
 
@@ -368,6 +407,11 @@ export function runsPerWeek(rule: ScheduleRule): number {
  */
 export function ruleCommandHash(rule: ScheduleRule): string | null {
   return rule.kind === 'WHEN' ? createHash('sha256').update(rule.condition.command, 'utf8').digest('hex') : null;
+}
+
+/** A rule's diagnostic commands: [] for a timed rule and a WHEN rule with none. */
+export function ruleDiagnosticCommands(rule: ScheduleRule): string[] {
+  return rule.kind === 'WHEN' ? [...(rule.diagnosticCommands ?? [])] : [];
 }
 
 export interface SlotWindow {

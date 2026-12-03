@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Model tier table</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<style>
+  /* Board-local classes carry the mt- prefix: index.css has bare short class names. */
+  body { background: #eef0f4; margin: 0; padding: 28px; font-family: Inter, "Noto Sans SC", sans-serif; color: var(--text-1); }
+  .mt-board { width: 1480px; }
+  .mt-title { font-size: 22px; font-weight: 750; margin: 0 0 4px; }
+  .mt-sub { font-size: 13px; color: var(--text-2); margin: 0 0 20px; }
+  section.b-part { background: var(--bg-base); border: 1px solid #dde0e6; border-radius: 12px; padding: 18px 22px 22px; }
+  section.b-part + section.b-part { margin-top: 22px; }
+  .mt-h2 { font-size: 16px; font-weight: 700; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+  .mt-n { width: 22px; height: 22px; border-radius: 50%; background: var(--text-1); color: #fff; font-size: 12px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center; }
+  .mt-lead { font-size: 12.5px; color: var(--text-2); margin: 0 0 14px; line-height: 1.6; }
+  .mt-code { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 11.5px; background: var(--fill-inset);
+    border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+  .mt-vs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .mt-lane { border-radius: 10px; padding: 14px 16px; border: 1px solid var(--border-subtle); background: var(--bg-subtle); }
+  .mt-lane.new { border: 1.5px solid var(--brand); background: var(--bg-raised); }
+  .mt-lane h3 { margin: 0 0 10px; font-size: 14px; font-weight: 700; }
+  .mt-node { border: 1px solid var(--border); background: var(--bg-raised); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; line-height: 1.55; }
+  .mt-node + .mt-node { margin-top: 8px; }
+  .mt-node .mt-code { white-space: normal; word-break: break-word; }
+  .mt-node small { display: block; color: var(--text-2); font-size: 11.5px; }
+  .mt-node.bad { background: var(--error-bg); border-color: var(--error-border); }
+  .mt-node.good { border-left: 4px solid var(--success-solid); }
+  .mt-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .mt-chip { font-size: 11.5px; padding: 1px 8px; border-radius: 10px; line-height: 19px; border: 1px solid var(--border); background: var(--bg-raised); white-space: nowrap; }
+  .mt-chip.bad { background: var(--error-bg); color: var(--error); border-color: var(--error-border); }
+  .mt-chip.good { background: var(--success-bg); color: var(--success); border-color: var(--success-border); }
+  .mt-chip.inh { background: var(--warning-bg); color: var(--warning); border-color: var(--warning-border); }
+  .mt-chip.off { color: var(--text-3); background: var(--fill-inset); border-color: transparent; }
+  table.mt-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .mt-tbl th { text-align: left; font-size: 11.5px; color: var(--text-3); font-weight: 650; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  .mt-tbl td { padding: 6px 8px; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
+  .mt-tbl td.mt-cell { width: 70px; text-align: center; }
+  .mt-tier { display: inline-block; min-width: 52px; border-radius: 6px; padding: 1px 6px; font-size: 11.5px; font-weight: 650; }
+  .mt-tier.s { background: #e8f3ff; color: #1f5fae; }
+  .mt-tier.l { background: #f3ecff; color: #6a3fc0; }
+  .mt-tbl tr.mt-inh td { background: #fffaf0; }
+  .mt-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .mt-step { border: 1px solid var(--border); border-radius: 10px; padding: 12px 13px; background: var(--bg-raised); }
+  .mt-step h4 { margin: 0 0 6px; font-size: 13px; font-weight: 700; display: flex; gap: 6px; align-items: center; }
+  .mt-step p { margin: 0 0 8px; font-size: 12px; color: var(--text-2); line-height: 1.55; }
+  .mt-ex { font-size: 11.5px; line-height: 1.7; }
+  .mt-ord { display: grid; grid-template-columns: 70px 1fr 1fr; gap: 0; font-size: 12.5px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .mt-ord > div { padding: 9px 11px; border-bottom: 1px solid var(--border-subtle); line-height: 1.75; }
+  .mt-ord > div.h { background: var(--bg-subtle); font-weight: 700; font-size: 12px; color: var(--text-2); }
+  .mt-ord > div.t { font-weight: 700; display: flex; align-items: center; }
+  .mt-arrow { color: var(--text-4); margin: 0 3px; }
+  .mt-ui { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .mt-pane { border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); overflow: hidden; }
+  .mt-pane-h { padding: 8px 12px; font-size: 12px; font-weight: 700; color: var(--text-2); background: var(--bg-subtle); border-bottom: 1px solid var(--border-subtle); }
+  .mt-row { display: grid; grid-template-columns: 1fr 260px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); font-size: 12.5px; align-items: center; }
+  .mt-row .v { color: var(--text-2); }
+  .mt-row .v.older { color: var(--text-3); font-style: italic; }
+  .mt-row .v.unset { color: var(--text-4); }
+  .mt-row .v.inh { color: var(--warning); }
+  .mt-row.hl { outline: 2px dashed var(--brand); outline-offset: -3px; }
+  .mt-ab { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .mt-q { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--bg-raised); }
+  .mt-q h4 { margin: 0 0 8px; font-size: 13.5px; }
+  .mt-opt { border-radius: 8px; padding: 8px 10px; font-size: 12.5px; line-height: 1.55; border: 1px solid var(--border-subtle); }
+  .mt-opt + .mt-opt { margin-top: 8px; }
+  .mt-opt.mt-rec { border: 1.5px solid var(--brand); background: var(--brand-tint); }
+  .mt-opt b { display: block; margin-bottom: 2px; }
+  ol.mt-ol { margin: 0; padding-left: 20px; font-size: 12.5px; line-height: 1.8; }
+  .mt-note { font-size: 11.5px; color: var(--text-3); margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="mt-board">
+  <h1 class="mt-title">模型档位表：按模型定档，取代「模型家族」</h1>
+  <p class="mt-sub">设计稿 2026-12-02 · 数据：HPC runner 今天上报的目录（67 个模型 id） · 文档 docs/model-tier-table-design.md</p>
+
+  <section class="b-part" id="part-1">
+    <h2 class="mt-h2"><span class="mt-n">1</span>今天 vs 改成</h2>
+    <p class="mt-lead">今天一条正则管一个「家族」，每档取版本号最新的那个；改成一张表，一行一个模型，写明它的档位和它的各种 id 写法。</p>
+    <div class="mt-vs">
+      <div class="mt-lane">
+        <h3>① 今天：家族正则 + 取最新</h3>
+        <div class="mt-node"><span class="mt-code">{ family: 'Gemini', match: /^gemini-\d[\d.]*-(?!flash$)[a-z]+$/, tiers: { L, XL } }</span>
+          <small>匹配上的 id 里，按版本号取最新的那个进档</small></div>
+        <div class="mt-node bad">gemini key 上 <span class="mt-code">gemini-4-carbon</span>、<span class="mt-code">gemini-4-hydrogen</span>、旧的 <span class="mt-code">gemini-3.1-pro</span> 都按家族进了 L/XL</div>
+        <div class="mt-node bad">内置 Antigravity 上三个 Gemini 4 版本号相同，只取一个，取谁只看目录顺序，另两个显示「Older」</div>
+        <div class="mt-node bad">测过的家族只能钉死到 id（<span class="mt-code">/^gpt-5\.6-sol$/</span>），GPT-6 七个 id 全部无档位</div>
+        <div class="mt-node bad"><span class="mt-code">opencode/*</span> 带前缀，正则从 ^ 开始，永远匹配不上</div>
+        <div class="mt-node bad">Claude 引擎按前缀 <span class="mt-code">claude-opus-</span>；Codex 不看模型，只换 effort</div>
+      </div>
+      <div class="mt-lane new">
+        <h3>② 改成：一张模型表，所有引擎共用</h3>
+        <div class="mt-node good"><span class="mt-code">{ model: 'Kimi K3', ids: ['kimi-k3', 'kimi-code/k3'], tiers: { S: 'low', M: 'high', L: 'high', XL: 'max' }, measured: null }</span>
+          <small>同一档里的先后 = 表里的顺序；没有正则，没有「取最新」</small></div>
+        <div class="mt-node good">id 匹配复用 <span class="mt-code">modelRuleKey</span>：去掉 <span class="mt-code">vendor/</span> 前缀、Cursor 的 <span class="mt-code">[context=1m]</span>、Harness token，<span class="mt-code">5.5</span> = <span class="mt-code">5-5</span></div>
+        <div class="mt-node good">后继版本（只升了版本号）暂时沿用上一版的档位，标「未测评」——你 12-02 定的</div>
+        <div class="mt-node good">Claude、Codex、Kimi Code 的内置表一起去掉，都查这张表——你 12-02 定的</div>
+        <div class="mt-tags"><span class="mt-chip good">gemini-4-hydrogen 不再误进 L/XL</span><span class="mt-chip good">GPT-6 Sol/Terra/Luna 沿用 S/M</span><span class="mt-chip good">opencode/ 前缀能匹配</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="b-part" id="part-2">
+    <h2 class="mt-h2"><span class="mt-n">2</span>初始表（从今天的规则平移）+ 今天目录里的沿用</h2>
+    <p class="mt-lead">顺序即优先级。effort 按模型自己报的等级夹取。黄色行是今天目录里按后继规则沿用的模型，不写进表，路由时算出来。</p>
+    <table class="mt-tbl">
+      <thead><tr><th>#</th><th>模型</th><th>S</th><th>M</th><th>L</th><th>XL</th><th>ids（匹配写法）</th><th>测评</th><th>今天目录里谁命中</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>Claude Sonnet 5.5</td><td class="mt-cell"><span class="mt-tier s">low</span></td><td class="mt-cell"><span class="mt-tier s">medium</span></td><td></td><td></td><td><span class="mt-code">claude-sonnet-5-5</span></td><td>—</td><td>Claude、Antigravity、anthropic key</td></tr>
+        <tr><td>2</td><td>Claude Fable 5.2</td><td></td><td></td><td class="mt-cell"><span class="mt-tier l">high</span></td><td class="mt-cell"><span class="mt-tier l">max</span></td><td><span class="mt-code">claude-fable-5-2</span></td><td>11-21</td><td>Claude、anthropic key</td></tr>
+        <tr><td>3</td><td>Claude Opus 5.5</td><td></td><td></td><td class="mt-cell"><span class="mt-tier l">high</span></td><td class="mt-cell"><span class="mt-tier l">max</span></td><td><span class="mt-code">claude-opus-5-5</span></td><td>—</td><td>Claude、Antigravity、anthropic key</td></tr>
+        <tr><td>4</td><td>Gemini 3.8 Flash</td><td class="mt-cell"><span class="mt-tier s">low</span></td><td class="mt-cell"><span class="mt-tier s">medium</span></td><td></td><td></td><td><span class="mt-code">gemini-3.8-flash</span></td><td>—</td><td>gemini key（OpenCode）</td></tr>
+        <tr><td>5</td><td>Gemini 4 Neon</td><td></td><td></td><td class="mt-cell"><span class="mt-tier l">high</span></td><td class="mt-cell"><span class="mt-tier l">max</span></td><td><span class="mt-code">gemini-4-neon</span></td><td>—</td><td>Antigravity、gemini key</td></tr>
+        <tr><td>6</td><td>Claude Haiku 5.5</td><td class="mt-cell"><span class="mt-tier s">low</span></td><td></td><td></td><td></td><td><span class="mt-code">claude-haiku-5-5</span></td><td>—</td><td>Claude、anthropic key</td></tr>
+        <tr><td>7</td><td>Kimi K3.1 Pro</td><td></td><td></td><td class="mt-cell"><span class="mt-tier l">high</span></td><td class="mt-cell"><span class="mt-tier l">max</span></td><td><span class="mt-code">kimi-k3.1-pro</span> <span class="mt-code">kimi-code/k3.1-pro</span></td><td>—</td><td>moonshot key</td></tr>
+        <tr><td>8</td><td>Kimi K3</td><td class="mt-cell"><span class="mt-tier s">low</span></td><td class="mt-cell"><span class="mt-tier s">high</span></td><td class="mt-cell"><span class="mt-tier l">high</span></td><td class="mt-cell"><span class="mt-tier l">max</span></td><td><span class="mt-code">kimi-k3</span> <span class="mt-code">kimi-code/k3</span></td><td>—</td><td>Kimi Code、moonshot、youdao</td></tr>
+        <tr><td>9</td><td>Gemini Pro Orchestrator Neon</td><td></td><td></td><td class="mt-cell"><span class="mt-tier l">high</span></td><td class="mt-cell"><span class="mt-tier l">max</span></td><td><span class="mt-code">gemini-pro-orchestrator-neon</span></td><td>11-21</td><td>Antigravity、gemini key</td></tr>
+        <tr><td>10</td><td>DeepSeek Flash</td><td class="mt-cell"><span class="mt-tier s">low</span></td><td class="mt-cell"><span class="mt-tier s">medium</span></td><td></td><td></td><td><span class="mt-code">deepseek-flash</span></td><td>11-21</td><td>deepseek key、Harness、youdao</td></tr>
+        <tr><td>11</td><td>Grok 4.7</td><td class="mt-cell"><span class="mt-tier s">low</span></td><td class="mt-cell"><span class="mt-tier s">medium</span></td><td></td><td></td><td><span class="mt-code">grok-4.7</span></td><td>11-21</td><td><span class="mt-chip off">今天没人提供</span></td></tr>
+        <tr><td>12</td><td>GPT-5.6 Sol</td><td class="mt-cell"><span class="mt-tier s">low</span></td><td class="mt-cell"><span class="mt-tier s">medium</span></td><td></td><td></td><td><span class="mt-code">gpt-5.6-sol</span></td><td>11-21</td><td>Codex、codex-pool</td></tr>
+        <tr class="mt-inh"><td>↳</td><td>GPT-6.2 Sol</td><td class="mt-cell"><span class="mt-tier s">low</span></td><td class="mt-cell"><span class="mt-tier s">medium</span></td><td></td><td></td><td><span class="mt-code">gpt-6.2-sol</span></td><td><span class="mt-chip inh">沿用 #12 · 未测评</span></td><td>Codex、codex-pool</td></tr>
+        <tr><td>13</td><td>GPT-5.6 Terra</td><td class="mt-cell"><span class="mt-tier s">low</span></td><td class="mt-cell"><span class="mt-tier s">medium</span></td><td></td><td></td><td><span class="mt-code">gpt-5.6-terra</span></td><td>11-21</td><td>Codex、codex-pool</td></tr>
+        <tr class="mt-inh"><td>↳</td><td>GPT-6.1 Terra</td><td class="mt-cell"><span class="mt-tier s">low</span></td><td class="mt-cell"><span class="mt-tier s">medium</span></td><td></td><td></td><td><span class="mt-code">gpt-6.1-terra</span></td><td><span class="mt-chip inh">沿用 #13 · 未测评</span></td><td>Codex、codex-pool</td></tr>
+        <tr><td>14</td><td>GPT-5.6 Luna</td><td class="mt-cell"><span class="mt-tier s">low</span></td><td class="mt-cell"><span class="mt-tier s">medium</span></td><td></td><td></td><td><span class="mt-code">gpt-5.6-luna</span></td><td>11-21</td><td>Codex、codex-pool</td></tr>
+        <tr class="mt-inh"><td>↳</td><td>GPT-6 Luna</td><td class="mt-cell"><span class="mt-tier s">low</span></td><td class="mt-cell"><span class="mt-tier s">medium</span></td><td></td><td></td><td><span class="mt-code">gpt-6-luna</span></td><td><span class="mt-chip inh">沿用 #14 · 未测评</span></td><td>Codex、codex-pool</td></tr>
+      </tbody>
+    </table>
+    <p class="mt-note">不入表：Composer（今天没有 Cursor 目录，查不到测的是哪个 id，解封后补一行）；gpt-oss-120b（S 档全挂）。「—」= 没有测评记录。</p>
+  </section>
+
+  <section class="b-part" id="part-3">
+    <h2 class="mt-h2"><span class="mt-n">3</span>一个 id 怎么找到它的档位（依次，找到即停）</h2>
+    <p class="mt-lead">用今天的 67 个 id 跑过原型：15 个按 id 命中，3 个按后继沿用，49 个无档位。</p>
+    <div class="mt-steps">
+      <div class="mt-step"><h4><span class="mt-n">1</span>owner / preset 定的档</h4>
+        <p>设置里给这个 id 定过档，或 key 的 preset 自带档位：和今天一样最优先。</p>
+        <div class="mt-ex"><span class="mt-chip">builtinModelTiers</span> <span class="mt-chip">model_provider.model_tiers</span></div></div>
+      <div class="mt-step"><h4><span class="mt-n">2</span>id 相同</h4>
+        <p><span class="mt-code">modelRuleKey(id)</span> 等于某行任一 id 的 key。</p>
+        <div class="mt-ex"><span class="mt-chip good">kimi-code/k3 → Kimi K3</span><br><span class="mt-chip good">["deepseek-official","deepseek-flash"] → DeepSeek Flash</span><br><span class="mt-chip good">claude-opus-5-5[context=1m] → Opus 5.5</span></div></div>
+      <div class="mt-step"><h4><span class="mt-n">3</span>后继版本：沿用</h4>
+        <p>id 拆成「模板 + 版本号」：<span class="mt-code">gpt-6-2-sol</span> = <span class="mt-code">gpt-{v}-sol</span> + [6, 2]。模板相同、版本更高，每行只取最高的一个。</p>
+        <div class="mt-ex"><span class="mt-chip inh">gpt-6.2-sol ← GPT-5.6 Sol</span><br><span class="mt-chip off">gpt-6.1-sol、gpt-6-sol：不是最高，无档位</span><br><span class="mt-chip bad">gemini-4-hydrogen ≠ gemini-{v}-neon，不沿用</span></div></div>
+      <div class="mt-step"><h4><span class="mt-n">4</span>都不是：无档位</h4>
+        <p>路由不自动选它，只能按名字固定，或你在设置里给它定档；每日新模型任务也会补行。</p>
+        <div class="mt-ex"><span class="mt-chip off">gemini-4-carbon</span> <span class="mt-chip off">gemini-4-hydrogen</span> <span class="mt-chip off">gemini-3.7-flash</span> <span class="mt-chip off">gpt-6.2-astra</span> <span class="mt-chip off">kimi-k3.1-pro-highspeed</span> <span class="mt-chip off">deepseek-v4-pro</span> <span class="mt-chip off">qwen4-max</span> <span class="mt-chip off">glm-5.3</span> …</div></div>
+    </div>
+    <p class="mt-note">DeepSeek 学到的模型身份（model_identity 表，Quality 列用的）不参与路由：它是异步、由模型判断的，路由要确定、可复现。</p>
+  </section>
+
+  <section class="b-part" id="part-4">
+    <h2 class="mt-h2"><span class="mt-n">4</span>各档的先后：今天 vs 改成（HPC 今天的目录）</h2>
+    <p class="mt-lead">只列每档按顺序可选的模型；账号额度、健康、Cost / Balance / Intelligence 的排序照旧在这之上。</p>
+    <div class="mt-ord">
+      <div class="h">档</div><div class="h">今天</div><div class="h">改成</div>
+      <div class="t">S</div>
+      <div>Sonnet 5.5<span class="mt-arrow">→</span>Gemini 3.8 Flash<span class="mt-arrow">→</span>Haiku 5.5<span class="mt-arrow">→</span>Kimi K3<span class="mt-arrow">→</span>DeepSeek Flash<span class="mt-arrow">→</span>GPT-5.6 Sol / Terra / Luna<br><span class="mt-chip">Codex：默认模型 · low</span></div>
+      <div>Sonnet 5.5<span class="mt-arrow">→</span>Gemini 3.8 Flash<span class="mt-arrow">→</span>Haiku 5.5<span class="mt-arrow">→</span>Kimi K3<span class="mt-arrow">→</span>DeepSeek Flash<span class="mt-arrow">→</span><span class="mt-chip inh">GPT-6.2 Sol</span><span class="mt-arrow">→</span>GPT-5.6 Sol<span class="mt-arrow">→</span><span class="mt-chip inh">GPT-6.1 Terra</span><span class="mt-arrow">→</span>GPT-5.6 Terra<span class="mt-arrow">→</span><span class="mt-chip inh">GPT-6 Luna</span><span class="mt-arrow">→</span>GPT-5.6 Luna</div>
+      <div class="t">M</div>
+      <div>同 S，去掉 Haiku<br><span class="mt-chip">Codex：默认模型 · medium</span></div>
+      <div>同 S，去掉 Haiku</div>
+      <div class="t">L</div>
+      <div>Fable 5.2<span class="mt-arrow">→</span>Opus 5.5<span class="mt-arrow">→</span>Gemini 4 Neon <span class="mt-chip bad">gemini key 上 Carbon / Hydrogen / 3.1 Pro 也在</span><span class="mt-arrow">→</span>Kimi K3.1 Pro<span class="mt-arrow">→</span>Orchestrator Neon<br><span class="mt-chip">Codex：默认模型 · high</span></div>
+      <div>Fable 5.2<span class="mt-arrow">→</span>Opus 5.5<span class="mt-arrow">→</span>Gemini 4 Neon<span class="mt-arrow">→</span>Kimi K3.1 Pro<span class="mt-arrow">→</span>Kimi K3（替补）<span class="mt-arrow">→</span>Orchestrator Neon<br><span class="mt-chip bad">Codex 不上 L：GPT 只到 S/M</span></div>
+      <div class="t">XL</div>
+      <div>同 L<br><span class="mt-chip">Codex：默认模型 · xhigh</span></div>
+      <div>同 L<br><span class="mt-chip bad">Codex 不上 XL，直到 GPT-6 有自己一行</span></div>
+    </div>
+  </section>
+
+  <section class="b-part" id="part-5">
+    <h2 class="mt-h2"><span class="mt-n">5</span>客户端 Tier 列（web / Mac / Android 同一处）</h2>
+    <p class="mt-lead">去掉「Older · uses &lt;newest&gt;」（家族才有）；沿用的后继多一种显示，可以像未定档的模型一样改档，改了就是你的档位。文案英文。</p>
+    <div class="mt-ui">
+      <div class="mt-pane"><div class="mt-pane-h">① 今天 · Providers 的 Tier 列（codex 与 gemini key 各摘两行）</div>
+        <div class="mt-row"><span>gpt-6.2-sol</span><span class="v unset">Not set</span></div>
+        <div class="mt-row"><span>gpt-5.6-sol</span><span class="v">S · M</span></div>
+        <div class="mt-row hl"><span>gemini-3.7-flash（gemini key）</span><span class="v older">Older · uses gemini-3.8-flash</span></div>
+        <div class="mt-row"><span>gemini-4-hydrogen（gemini key）</span><span class="v">L · XL</span></div>
+      </div>
+      <div class="mt-pane"><div class="mt-pane-h">② 改成</div>
+        <div class="mt-row hl"><span>gpt-6.2-sol</span><span class="v inh">S · M · Inherits GPT-5.6 Sol · Unmeasured</span></div>
+        <div class="mt-row"><span>gpt-5.6-sol</span><span class="v">S · M</span></div>
+        <div class="mt-row"><span>gemini-3.7-flash（gemini key）</span><span class="v unset">Not set</span></div>
+        <div class="mt-row hl"><span>gemini-4-hydrogen（gemini key）</span><span class="v unset">Not set</span></div>
+      </div>
+    </div>
+    <p class="mt-note">DTO：<span class="mt-code">supersededBy</span> → <span class="mt-code">inheritedFrom</span>。老客户端读不到新字段，沿用的后继会显示成它的档位（不带「Inherits」），不报错。</p>
+  </section>
+
+  <section class="b-part" id="part-6">
+    <h2 class="mt-h2"><span class="mt-n">6</span>已定（12-02）</h2>
+    <div class="mt-ab">
+      <div class="mt-q"><h4>A. 沿用的后继，在档里排哪儿？</h4>
+        <div class="mt-opt"><b>A1 · 排在该档所有入表模型之后</b>没测过的不抢在测过的前面；GPT-6.2 Sol 排在 GPT-5.6 Luna 之后。</div>
+        <div class="mt-opt mt-rec"><b>A2 · 紧跟在它的前一版前面（你 12-02 选的）</b>新版通常更强；GPT-6.2 Sol 排在 GPT-5.6 Sol 前面，先用没测过的。</div></div>
+      <div class="mt-q"><h4>B. Kimi K3 在 L/XL？</h4>
+        <div class="mt-opt mt-rec"><b>B1 · 一律作 K3.1 Pro 之后的替补（你 12-02 选的）</b>表里一行写清，不需要 unless 特例；Pro 因额度或健康被拿掉时 K3 接上。</div>
+        <div class="mt-opt"><b>B2 · 保留「目录里没有 Pro 才顶上」</b>和今天完全一样，但表里要留一个只给 Kimi 用的特例字段。</div></div>
+    </div>
+  </section>
+
+  <section class="b-part" id="part-7">
+    <h2 class="mt-h2"><span class="mt-n">7</span>落地（按代价排）</h2>
+    <ol class="mt-ol">
+      <li>apiserver：<span class="mt-code">MODEL_TIER_TABLE</span> + 匹配（id、后继），替换 <span class="mt-code">MODEL_FAMILY_TIERS</span>、<span class="mt-code">familyNewest</span>、<span class="mt-code">familyTier</span>、<span class="mt-code">DEFAULT_MODEL_TIER_TABLE</span>、<span class="mt-code">markSuperseded</span>；失败升档的 <span class="mt-code">priorLevel</span> 查表；spec 跟着改。</li>
+      <li>shared DTO：<span class="mt-code">supersededBy</span> → <span class="mt-code">inheritedFrom</span>。</li>
+      <li>web、Mac、Android 的 Tier 列文案和测试。</li>
+      <li>文档：subagent-design §4.2、model-routing-design 档位表、MCP 工具说明和 coordinator 开场里的档位文字。</li>
+      <li>每日新模型定时任务的 prompt：从「加家族」改为「加一行：模型、档位、ids」。</li>
+    </ol>
+  </section>
+</div>
+</body>
+</html>

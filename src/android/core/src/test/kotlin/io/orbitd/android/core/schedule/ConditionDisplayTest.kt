@@ -271,6 +271,32 @@ class ConditionDisplayTest {
         assertEquals(listOf("PROBE_COMMAND"), ScheduleDisplay.widenedParts(before, before.copy(commandHash = "b")))
     }
 
+    @Test fun theWidenCardForNewDiagnosticCommands() {
+        val rule = ScheduleRule.parse(json(guardRule.replace("\"condition\":", "\"diagnosticCommands\":[\"ceph -s\",\"ceph osd df\"],\"condition\":")))
+        val before = ScheduleEnvelope("w", "CHECK_ONLY", 3)
+        val after = before.copy(diagnosticCommands = listOf("ceph -s"))
+        val widens = ScheduleDisplay.widenedParts(before, after)
+        assertEquals(listOf("DIAGNOSTIC_COMMANDS"), widens)
+        assertEquals(emptyList<String>(), ScheduleDisplay.widenedParts(after, before))
+        val sides = ScheduleDisplay.envelopeSides(widens, before, after, ruleNow = null, ruleAsked = rule)
+        assertEquals("No diagnostic commands", sides.now?.text)
+        assertEquals("ceph -s; ceph osd df", sides.asked.text)
+        assertEquals("Let Ceph capacity guard run new diagnostic commands?", ScheduleDisplay.envelopeTitle("Ceph capacity guard", widens))
+        assertEquals("Keep the approved commands", ScheduleDisplay.keepLabel(widens, before))
+        assertEquals(ScheduleConditionCopy.diagnosticsNote, ScheduleDisplay.envelopeNote(widens))
+    }
+
+    @Test fun theCreateCardAndTheRunRecordCarryTheCommands() {
+        val lines = ScheduleWhenLines.parse(json("""{"text":"t","detail":"","command":"ceph df",
+            "diagnostics":{"label":"Its runs may run","commands":["ceph -s"]}}"""))!!
+        assertEquals(ScheduleDiagnosticsLine("Its runs may run", listOf("ceph -s")), lines.diagnostics)
+        assertNull(ScheduleWhenLines.parse(json("""{"text":"t","detail":"","command":"c","diagnostics":null}"""))!!.diagnostics)
+        val run = ScheduleRunView.parse(json("""{"id":"r","scheduleId":"s","plannedAt":"2026-11-21T03:12:00.000Z","state":"CHANGED",
+            "refusedCommands":["ceph osd purge 3","rm -rf /x"]}"""))!!
+        assertEquals("Refused · ceph osd purge 3; rm -rf /x", ConditionDisplay.refusedText(run))
+        assertNull(ConditionDisplay.refusedText(run.copy(refusedCommands = emptyList())))
+    }
+
     // Waiting on you (board ⑥ ①) and Tasks
 
     @Test fun theConditionItemsAreReadBesideTheRequests() {

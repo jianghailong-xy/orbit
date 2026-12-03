@@ -32,7 +32,7 @@ const TIERS: SubagentTiersResponse = {
         model('claude-opus-5-5', ['L', 'XL']),
         model('claude-fable-5-2', ['L', 'XL']),
         model('claude-haiku-5-5', []),
-        model('claude-haiku-5', [], { supersededBy: 'claude-haiku-5-5' }),
+        model('claude-haiku-5', []),
       ],
     },
     {

@@ -13,7 +13,7 @@ import XCTest
 final class ClaudeRegionTests: XCTestCase {
 
     private let shanghai = TimeZone(identifier: "Asia/Shanghai")!
-    /// 2026-10-31 12:00 in Shanghai, and HPC's check two minutes before: the card's "Checked 11:58".
+    /// 2026-10-31 12:00 in Shanghai, and HPC's check two minutes before: the card's "Checked 11:58 AM".
     private let now = Date(timeIntervalSince1970: 1_793_419_200)
     private let checkedAt = "2026-10-31T03:58:00Z"
 
@@ -112,7 +112,7 @@ final class ClaudeRegionTests: XCTestCase {
         XCTAssertEqual(card.link, SessionRunStart.Link(label: "Supported regions",
                                                        url: "https://www.anthropic.com/legal/supported-regions"))
         XCTAssertEqual(card.lines, ["CLAUDE_REGION_UNSUPPORTED · CN",
-                                    "Checked 11:58 · Claude’s connection: mainland China (no proxy)"])
+                                    "Checked 11:58 AM · Claude’s connection: mainland China (no proxy)"])
         XCTAssertEqual(card.actions.map(\.kind), [.otherProvider, .moveSession, .checkAgain])
         XCTAssertEqual(card.actions.map(\.label), ["Use another provider", "Move to another machine", "Check again"])
         // Use another provider is the press the card wants: drawn filled, the other two beside it.
@@ -124,7 +124,7 @@ final class ClaudeRegionTests: XCTestCase {
         let proxied = RunnerRegionView(verdict: "blocked", country: "CN", name: "mainland China", viaProxy: true,
                                        checkedAt: checkedAt)
         XCTAssertEqual(try XCTUnwrap(card(session(error: refusal()), region: proxied)).lines.last,
-                       "Checked 11:58 · Claude’s connection: mainland China (through a proxy)")
+                       "Checked 11:58 AM · Claude’s connection: mainland China (through a proxy)")
     }
 
     func testTheCheckTimeOfAnotherDayCarriesItsWeekday() throws {

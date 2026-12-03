@@ -1,0 +1,198 @@
+/* Admin → Model tiers (docs/mocks/model-tier-table/admin.html, parts 1-2): the board's 1160px column, as ten columns
+   do not fit Settings' 880px. */
+.settings-column:has(> .settings-page.model-tiers-page) {
+  max-width: 1160px;
+}
+.model-tiers-table td,
+.model-tiers-table th {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  vertical-align: middle;
+}
+.model-tiers-table tbody tr.model-tiers-row--new > td {
+  background: var(--brand-tint);
+}
+.model-tiers-table tbody tr.model-tiers-row--inherits > td {
+  background: var(--warning-bg);
+}
+.model-tiers-table tbody tr.model-tiers-row--dragging {
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 4px 14px rgba(20, 30, 50, 0.12);
+}
+.model-tiers-table tbody tr.model-tiers-row--dragging > td {
+  background: var(--bg-raised);
+}
+.model-tiers-table .model-tiers-handle-cell {
+  width: 18px;
+  padding-left: 12px;
+  padding-right: 0;
+}
+.model-tiers-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-4);
+  cursor: grab;
+  touch-action: none;
+}
+.model-tiers-handle:hover,
+.model-tiers-handle:focus-visible {
+  color: var(--text-2);
+  background: var(--fill-inset);
+}
+.model-tiers-name {
+  min-width: 120px;
+}
+.model-tiers-table td[data-size],
+.model-tiers-measured-cell {
+  white-space: nowrap;
+}
+.model-tiers-effort {
+  display: inline-block;
+  min-width: 44px;
+  padding: 0 5px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 19px;
+  text-align: center;
+}
+.model-tiers-effort--small {
+  background: #e8f3ff;
+  color: #1f5fae;
+}
+.model-tiers-effort--large {
+  background: #f3ecff;
+  color: #6a3fc0;
+}
+:root[data-theme='dark'] .model-tiers-effort--small {
+  background: rgba(64, 150, 255, 0.18);
+  color: #8dc2ff;
+}
+:root[data-theme='dark'] .model-tiers-effort--large {
+  background: rgba(146, 84, 222, 0.22);
+  color: #c9a9ff;
+}
+.model-tiers-effort--off {
+  color: var(--text-4);
+  font-weight: 400;
+}
+.model-tiers-ids {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.model-tiers-chip {
+  display: inline-block;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  font-size: 11.5px;
+  line-height: 19px;
+  white-space: nowrap;
+}
+.model-tiers-chip--mono {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+}
+.model-tiers-chip--inherits {
+  background: var(--warning-bg);
+  color: var(--warning);
+  border-color: var(--warning-border);
+}
+.model-tiers-chip--own {
+  background: var(--success-bg);
+  color: var(--success);
+  border-color: var(--success-border);
+}
+.model-tiers-chip--off {
+  background: var(--fill-inset);
+  color: var(--text-3);
+  border-color: transparent;
+}
+.model-tiers-muted {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.model-tiers-source {
+  white-space: nowrap;
+}
+.model-tiers-source small {
+  display: block;
+  color: var(--text-3);
+  font-size: 11px;
+}
+.model-tiers-source small a {
+  color: inherit;
+}
+.model-tiers-more,
+.model-tiers-add {
+  text-align: right;
+  width: 1%;
+  white-space: nowrap;
+}
+
+/* The Add model / Edit model dialog. */
+.model-tiers-field {
+  margin-bottom: 14px;
+}
+.model-tiers-field > label,
+.model-tiers-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.model-tiers-hint {
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.model-tiers-ids-input {
+  width: 100%;
+}
+.model-tiers-ids-input .orbit-multi-chip-label {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+}
+.model-tiers-sizes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.model-tiers-size {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.model-tiers-size--on {
+  border-color: var(--brand);
+  background: var(--brand-tint);
+}
+.model-tiers-size .orbit-select {
+  width: 100%;
+  font-weight: 400;
+}
+.model-tiers-measured {
+  display: flex;
+  gap: 8px;
+}
+.model-tiers-measured > .orbit-select {
+  flex: 1;
+}
+@media (max-width: 560px) {
+  .model-tiers-sizes {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

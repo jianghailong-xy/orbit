@@ -24,6 +24,11 @@ export interface RunBlockInput {
   accessLevel: AccessLevel;
   /** A CONDITION run's firing (docs/condition-triggers-design.md §6.1); null for a run of a time. */
   firing?: RunBlockFiring | null;
+  /**
+   * A CONDITION run's diagnostic commands (docs/condition-triggers-design.md §7): the exact commands it may run with
+   * nobody asked; anything else that needs approval is refused at once. Null for a run of a time.
+   */
+  diagnosticCommands?: string[] | null;
 }
 
 export interface RunBlockFiring {
@@ -48,7 +53,8 @@ export interface RunBlockFiring {
 /** At most this many recent samples are listed in a firing. */
 export const RUN_BLOCK_MAX_SAMPLES = 10;
 
-function reading(value: number | null, unit: string | null): string {
+/** A reading in words, with its unit: "90.4%", "3 OSDs", "no reading". */
+export function reading(value: number | null, unit: string | null): string {
   if (value === null) return 'no reading';
   if (!unit) return String(value);
   return unit === '%' ? `${value}%` : `${value} ${unit}`;
@@ -127,6 +133,14 @@ export function scheduledRunTurn(input: RunBlockInput): string {
   }
   lines.push(`Note from the last run: ${input.note ?? 'none.'}`);
   lines.push(`Access: ${input.accessLevel}.`);
+  if (input.diagnosticCommands) {
+    lines.push(input.diagnosticCommands.length > 0
+      ? 'Nobody is asked anything during this run. Besides what you may already run, you may run exactly these '
+        + `diagnostic commands the owner approved, each whole and as written: ${input.diagnosticCommands.map((c) => JSON.stringify(c)).join(', ')}. `
+        + 'Any other command that needs approval is refused at once; go on without it and say in your report what you could not check.'
+      : 'Nobody is asked anything during this run, and the owner approved no diagnostic commands: any command that needs '
+        + 'approval is refused at once; go on without it and say in your report what you could not check.');
+  }
   if (input.accessLevel === 'LAND') {
     lines.push('Commit your work on your branch. Do not open a PR, merge, push, release or deploy. '
       + 'Orbit lands it on main after your turn ends and you report CHANGED or NO_CHANGE, using the normal merge check.');

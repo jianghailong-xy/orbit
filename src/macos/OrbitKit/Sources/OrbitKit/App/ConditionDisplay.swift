@@ -27,6 +27,14 @@ public enum ScheduleConditionCopy {
     public static let seconds = "{count} s"
     public static let minutes = "{count} min"
     public static let hours = "{count} h"
+    public static let mayRun = "Its runs may run"
+    public static let diagnosticsTitle = "Let {title} run new diagnostic commands?"
+    public static let diagnosticsKeep = "Keep the approved commands"
+    public static let diagnosticsNote =
+        "Runs its condition starts may run each of these, exactly as written, with nobody asked. Read them before you allow them."
+    public static let diagnosticsNone = "No diagnostic commands"
+    /// A condition run's record, when its door refused commands (§7): one line, the commands verbatim.
+    public static let refused = "Refused · {commands}"
     public static let keep = "Keep the approved command"
     public static let commandNote =
         "It runs on its own, without a model, every time the condition is checked. Read it before you allow it."
@@ -38,6 +46,8 @@ public enum ScheduleConditionCopy {
             "rearmWhenFalse": rearmWhenFalse, "repeat": `repeat`, "checked": checked,
             "checkedNoRunner": checkedNoRunner, "seconds": seconds, "minutes": minutes, "hours": hours, "keep": keep,
             "commandNote": commandNote,
+            "mayRun": mayRun, "diagnosticsTitle": diagnosticsTitle, "diagnosticsKeep": diagnosticsKeep,
+            "diagnosticsNote": diagnosticsNote, "diagnosticsNone": diagnosticsNone, "refused": refused,
         ]
         for (k, v) in rearmOps { out["rearmOps.\(k)"] = v }
         for (k, v) in repeatUnits { out["repeatUnits.\(k)"] = v }
@@ -219,7 +229,7 @@ public enum ConditionDisplay {
 
     /// A WHEN rule's lines worked out on the client, for a card from a server that sends none.
     public static func whenLines(_ condition: ScheduleWhenCondition, runner: String?,
-                                 keepsWorkspaceAwake: Bool = false) -> ScheduleWhenLines {
+                                 keepsWorkspaceAwake: Bool = false, diagnosticCommands: [String] = []) -> ScheduleWhenLines {
         let text = condition.holdSeconds > 0
             ? fill(CC.held, ["condition": condition.text, "duration": durationText(condition.holdSeconds)])
             : condition.text
@@ -234,7 +244,15 @@ public enum ConditionDisplay {
             ?? fill(CC.checkedNoRunner, ["interval": interval])
         return ScheduleWhenLines(text: text, detail: "\(rearm) \(checked)", command: condition.command,
                                  repeat: repeatText(condition.repeatSeconds),
-                                 awake: keepsWorkspaceAwake ? CC.keepsAwake : nil)
+                                 awake: keepsWorkspaceAwake ? CC.keepsAwake : nil,
+                                 diagnostics: diagnosticCommands.isEmpty ? nil
+                                     : ScheduleDiagnosticsLine(label: CC.mayRun, commands: diagnosticCommands))
+    }
+
+    /// "Refused: ceph osd purge 3; rm -rf /tmp/x" for a run whose door refused commands; nil for none.
+    public static func refusedText(_ run: ScheduleRunView) -> String? {
+        guard let commands = run.refusedCommands, !commands.isEmpty else { return nil }
+        return fill(CC.refused, ["commands": commands.joined(separator: "; ")])
     }
 
     /// The When line split for drawing: the condition in bold, the hold after it ("**Raw used above 90%** for 10 min").

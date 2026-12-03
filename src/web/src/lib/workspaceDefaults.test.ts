@@ -564,7 +564,7 @@ describe('OpenCode defaults', () => {
     expect(defaultModelFor(OPENCODE, 'opencode', catalog)).toBe('');
     expect(modelOptionsFor(OPENCODE, 'opencode')).toEqual([{ value: '', label: 'Managed by OpenCode' }]);
     expect(modelOptionsFor(OPENCODE, 'opencode', catalog)).toEqual([
-      { value: '', label: 'Managed by OpenCode' },
+      { value: '', label: 'Managed by OpenCode · Claude Sonnet 4' },
       { value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4' },
     ]);
     expect(supportsAuto('', OPENCODE, 'opencode')).toBe(true);

@@ -2876,8 +2876,9 @@ private struct PlanUsageDetailRows: View {
                     .font(compact ? .caption : .subheadline)
                     UsageBar(percent: row.percent, warn: row.remaining ? row.nearLimit : nil, spent: row.spent)
                         .frame(height: compact ? 5 : 8)
-                    if let reset = row.window.resetsAt.flatMap(formatReset) {
-                        Text("Resets \(reset)")
+                    // The Engines page's clock (`RunnerPageFormat.resetsLine`), so one reset reads alike in both.
+                    if let reset = RunnerPageFormat.resetsLine(row, now: Date()) {
+                        Text(verbatim: reset)
                             .font(compact ? .caption2 : .caption)
                             .foregroundStyle(.tertiary)
                     }
@@ -2940,21 +2941,6 @@ private struct UsageRing: View {
         }
         .padding(1.25)
     }
-}
-
-/// Best-effort format of an ISO-8601 reset timestamp → "Jun 26, 10:00 AM"; raw string on failure.
-private func formatReset(_ iso: String) -> String? {
-    let parser = ISO8601DateFormatter()
-    parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    var date = parser.date(from: iso)
-    if date == nil {   // some payloads omit fractional seconds
-        parser.formatOptions = [.withInternetDateTime]
-        date = parser.date(from: iso)
-    }
-    guard let date else { return iso }
-    let out = DateFormatter()
-    out.dateFormat = "MMM d, h:mm a"
-    return out.string(from: date)
 }
 
 // The send/stop glyph is the composer's primary action, so on iOS it's sized up to read as the CTA

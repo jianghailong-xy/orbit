@@ -554,6 +554,14 @@ The rules an agent follows with a condition ([`condition-triggers-design.md`](./
    back: its state (`WAITING`, `HOLDING`, `FIRED`, `UNKNOWN`, `ENDED`), its newest samples and its events.
 5. **`repeatSeconds` is a `WHEN` rule's alone**: "and again every N while it stays that way", for a guard whose run
    may fail to fix what it found. On an Orbit Cloud workspace a condition keeps the workspace awake while it waits.
+6. **A guard's diagnostic commands are proposed with it.** A `WHEN` rule carries `diagnosticCommands`: the exact
+   read-only commands its fired run will need to look further (`["ceph df", "ceph osd df", "ceph -s"]`), each one the
+   agent has run once itself, as it ran the probe for the baseline. The create card shows them under the probe command
+   ("Its runs may run") and one Create approves both. A run the condition starts raises no approval card: a listed
+   command, matched whole and exactly as written, runs; any other command that needs approval is refused at once, the
+   run goes on and reports, and its run record lists what was refused. No prefixes or wildcards, never the probe
+   command itself, and adding one later waits for the owner's Allow
+   ([`condition-triggers-design.md`](./condition-triggers-design.md) §7).
 
 ---
 
