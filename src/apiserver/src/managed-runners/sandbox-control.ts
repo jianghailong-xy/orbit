@@ -224,12 +224,15 @@ export class SandboxControl {
     return sandboxView(row);
   }
 
-  /** The account's sandboxes, running and stopped, the calling session's first; a purged one is gone. */
-  async list(caller: SandboxCaller): Promise<SandboxView[]> {
+  /**
+   * The account's sandboxes, running and stopped, the calling session's first; a purged one is gone. With
+   * `runsForSessionId` (the owner's web door only), just those that run for that session.
+   */
+  async list(caller: SandboxCaller, runsForSessionId?: string): Promise<SandboxView[]> {
     const lifecycle = this.lifecycle();
     const session = await this.callingSession(caller);
     const rows = await this.prisma.managedSandbox.findMany({
-      where: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId, state: { not: 'PURGED' } },
+      where: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId, state: { not: 'PURGED' }, runsForSessionId },
       orderBy: { createdAt: 'desc' },
     });
     const mine = (row: ManagedSandbox) => (session && row.runsForSessionId === session.id ? 0 : 1);
