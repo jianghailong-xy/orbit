@@ -1062,7 +1062,8 @@ private struct MacPageHeader: View {
         case .projects: return nil
         // The table heads itself, with a task open beside it too; under a task opened over another page, the narrow list.
         case .tasks: return model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
-        case .following: return AppSection.following.title
+        // Following heads itself too, at the web's side padding (`FollowingMacPage.head`).
+        case .following: return nil
         case .settings: return AppSection.settings.title
         // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Storage and Trash are headed
         // here, by their own names.
