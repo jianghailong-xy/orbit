@@ -2441,15 +2441,14 @@ export type ReportedEngine = LoginEngine | 'opencode' | 'dsh';
 export type AntigravityAuthSource = 'google' | 'env_key';
 
 /**
- * Whether Orbit can sign this runner's Antigravity into a Google account: `available`;
- * `needs_update`, a runner that does not declare `antigravity-google-login/v1`, or a Mac runner
- * that does not also declare `antigravity-google-login-macos/v1`; or `unsupported_platform`, one
- * that reported an operating system other than Linux and macOS, which the sign-in does not support
- * (show it as not supported, with the Gemini key as the way in). A
- * runner that has not reported its OS is `available`: it refuses a platform it cannot do itself,
- * and the relay reports that as the sign-in's failure.
+ * Whether Orbit can sign this runner's Antigravity into a Google account: `available`; or
+ * `needs_update`, a runner that does not declare `antigravity-google-login/v1`, a Mac runner that
+ * does not also declare `antigravity-google-login-macos/v1`, or a Windows runner that does not
+ * also declare `antigravity-google-login-windows/v1`. A runner that has not reported its OS is
+ * `available`. A server from before the Windows sign-in also answered `unsupported_platform`, for
+ * a runner on Windows: a client reads that as `needs_update`.
  */
-export type AntigravityGoogleLogin = 'available' | 'needs_update' | 'unsupported_platform';
+export type AntigravityGoogleLogin = 'available' | 'needs_update';
 
 /** Control-plane answer for the Gemini runtime. No credential values leave the server. */
 export interface RunnerAntigravityState {
