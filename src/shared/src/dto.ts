@@ -3583,8 +3583,9 @@ export interface ModelSubagentQuality {
 
 /**
  * Tasks whose first run was on this model in the last MODEL_QUALITY_WINDOW_DAYS days and that are done, and how
- * many of them passed first time: one run, never failed, sent back or failed by a verifier. A run that failed on a
- * usage limit or a model at capacity is not counted at all. The rate is null below MODEL_QUALITY_MIN_TASKS.
+ * many of them passed first time: one run, never failed, sent back or failed by a verifier. A run that failed for a
+ * reason outside the model (a usage limit, a model at capacity, the account, the connection) is not counted at all.
+ * The rate is null below MODEL_QUALITY_MIN_TASKS.
  */
 export interface ModelTaskQuality {
   firstPassRate: number | null;
