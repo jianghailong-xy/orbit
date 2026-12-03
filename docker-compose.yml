@@ -662,7 +662,7 @@ services:
       retries: 6
       start_period: 5s
 
-  # Monitoring (docs/self-hosting.md, "Monitoring"): Prometheus and the two exporters it scrapes beside the apiservers
+  # Monitoring (docs/self-hosting.md, "Monitoring"): Prometheus and the exporters it scrapes beside the apiservers
   # and the link gateway, under the monitoring profile. None of them publishes a port on this host, none is given the
   # Docker socket, and each has a memory limit.
   #
@@ -731,6 +731,39 @@ services:
       - ./data/pg-archive/metrics:/textfile:ro
     expose:
       - "9100"
+
+  # The web gateway's counters, read from the stub_status port gateway/nginx.conf serves inside this project's network.
+  nginx-exporter:
+    profiles: [monitoring]
+    image: ${ORBIT_REGISTRY:+${ORBIT_REGISTRY}/}${ORBIT_NGINX_EXPORTER_IMAGE:-nginx/nginx-prometheus-exporter:1.5.3@sha256:85666e7fde7e253f1c6d978f9a961245df4c9cdb7677e1866d9bb28e8f9ee41d}
+    container_name: orbit-nginx-exporter
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 64m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["--nginx.scrape-uri=http://gateway:8081/stub_status"]
+    expose:
+      - "9113"
+
+  # The runner link's NATS, read from its monitoring port inside this project's network. NATS runs only under the
+  # runner-link profile, and Prometheus scrapes this only while the name nats resolves (deploy/monitoring/prometheus.yml):
+  # Compose cannot ask for two profiles at once, so without the link this waits, unscraped.
+  nats-exporter:
+    profiles: [monitoring]
+    image: ${ORBIT_REGISTRY:+${ORBIT_REGISTRY}/}${ORBIT_NATS_EXPORTER_IMAGE:-natsio/prometheus-nats-exporter:0.20.3@sha256:4b8ddc1c86fec360b5cd3d5e1fbc6fb52bdafd5805bba3901cc52926538af255}
+    container_name: orbit-nats-exporter
+    restart: unless-stopped
+    logging: *logging
+    user: "65534:65534"
+    mem_limit: 64m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["-varz", "http://nats:8222"]
+    expose:
+      - "7777"
 
   # postgres-exporter's role (docs/self-hosting.md, "Monitoring"): runs once each time the profile comes up, over the
   # socket pgbackup uses, and exits. It makes orbit_monitor, a login role in pg_monitor with no other right and at most
