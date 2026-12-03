@@ -789,7 +789,9 @@ import {
   capacityHeldPop,
   capacityHeldTitle,
   capacityHeldWaited,
+  heldByFullRunner,
   isCapacityHeld,
+  RUNNER_FULL_TITLE,
   RUN_NOW,
   RUN_NOW_FAILED,
   runNowNote,
@@ -799,6 +801,8 @@ import {
   type RunningOverLimit,
   type SlotMeter,
   slotWaitGate,
+  waitingChipText,
+  waitingMarkHint,
 } from '../lib/queuedCapacity';
 import { type QueuedTurn, type RunEvent, useSessionStream } from '../lib/useSessionStream';
 import { SessionConversation } from './SessionConversation';
@@ -2994,6 +2998,46 @@ function CapacityMeter({ meter }: { meter: SlotMeter }) {
   );
 }
 
+/**
+ * The list header's chip while a full runner holds this workspace's sessions (board queue-on-folder-and-workspace ②):
+ * `Full · 2 waiting`, opening the slot count the runner-full popover draws. Run now stays on each held message, the
+ * one it starts; the header names the cause.
+ */
+export function WaitingChip({ count, gate, machine }: { count: number; gate: CapacityGate | null; machine?: string | null }) {
+  const [open, setOpen] = useState(false);
+  if (count <= 0) return null;
+  const pop = capacityHeldPop(gate ?? { queuedReason: 'runner_at_capacity' }, machine);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      title={RUNNER_FULL_TITLE}
+      side="bottom"
+      align="start"
+      trigger={
+        <button type="button" className="session-waiting-chip" aria-label={waitingMarkHint(count, machine)}>
+          <ClockCircleOutlined aria-hidden="true" />
+          {waitingChipText(count)}
+        </button>
+      }
+    >
+      <div className="runner-updating-pop">
+        <p className="capacity-held-headline">{pop.headline}</p>
+        {pop.meter && <CapacityMeter meter={pop.meter} />}
+        {pop.legend.length > 0 && (
+          <p className="capacity-held-legend">
+            <span><i className="is-turn" />{pop.legend[0]}</span>
+            <span><i className="is-job" />{pop.legend[1]}</span>
+          </p>
+        )}
+        <p className="capacity-held-when">
+          {count === 1 ? '1 session here is waiting.' : `${count} sessions here are waiting.`} Each starts as soon as a slot frees up.
+        </p>
+      </div>
+    </Popover>
+  );
+}
+
 function RunningOverLimitFoot({ overflow }: { overflow: RunningOverLimit }) {
   return (
     <span className="chat-runner-updating">
@@ -4724,6 +4768,16 @@ export function WorkspaceView({
   // not the open conversation's fresher detail, so a frame of any of them leaves it as it is; what a
   // row says about them is the row's own to work out when it is drawn (SessionEntryRow), and the
   // folder and project rows' live readings are `liveListing`'s below.
+  // The list header's chip (board queue-on-folder-and-workspace): how many of this workspace's sessions a full runner
+  // holds, counted by the server as the sidebar's row counts them, and a held row's gate for the popover's slot count.
+  const waitingCountsQ = useQuery(workspaceSessionCountsQuery());
+  const waitingHere = runner.online === false || !resolvedWorkspaceId ? 0
+    : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(resolvedWorkspaceId))?.capacityHeld ?? 0;
+  const waitingGate = useMemo(
+    () => (visibleSessions.find((s) => heldByFullRunner(s as CapacityGate)) as CapacityGate | undefined) ?? null,
+    [visibleSessions],
+  );
+  const waitingChip = <WaitingChip count={waitingHere} gate={waitingGate} machine={runnerShownName} />;
   const listingOptions = useMemo(() => ({
     view: effectiveView,
     byTag: listByTag,
@@ -4734,6 +4788,7 @@ export function WorkspaceView({
     sessionCounts: projectData.sessionCounts,
     runnerOffline: runner.online === false,
     needsYou: sessionNeedsYou,
+    waiting: (s: SessionListItem) => heldByFullRunner(s as CapacityGate),
   }), [effectiveView, listByTag, openFolder?.id, projectData.coordinators, resolvedWorkspaceId, projectData.contentSessions,
     projectData.sessionCounts, runner.online]);
   const folderListing = useMemo(
@@ -10938,6 +10993,13 @@ export function WorkspaceView({
             <Tooltip content="Running" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
               <span className="session-folder-activity" aria-label="Running" />
             </Tooltip>
+          ) : row.waiting ? (
+            // Held by a full runner with nothing in it running: the waiting clock (board queue-on-folder-and-workspace).
+            <Tooltip content={CAPACITY_HELD_LINE} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <span className="session-folder-waiting" role="img" aria-label={CAPACITY_HELD_LINE}>
+                <ClockCircleOutlined aria-hidden="true" />
+              </span>
+            </Tooltip>
           ) : null}
         </span>
         <span className="session-folder-name">{row.folder.name}</span>
@@ -12509,6 +12571,7 @@ export function WorkspaceView({
               )}
               <span className="session-folder-workspace">{headWorkspaceName}</span>
             </span>
+            {waitingChip}
             {scopeMenu}
             <Menu
               side="bottom"
@@ -12558,6 +12621,7 @@ export function WorkspaceView({
               <span className={`workspace-status-dot ${runner.online ? 'online' : ''}`} />
             )}
             <span className="session-col-title">{headWorkspaceName}</span>
+            {waitingChip}
             {/* View + tag filter/grouping, folded into one menu rather than a tab row and a
                 chip row — both read as clutter in a narrow column, and Open is nearly always
                 the answer. The trigger names the current view so a list scoped to

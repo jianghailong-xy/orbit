@@ -617,6 +617,9 @@ export interface WorkspaceSessionCounts {
   /** Queued sessions Keep Free holds for low disk (queuedReason disk_below_floor): the folder's amber
    *  badge. Optional for a control plane from before this field. */
   diskHeld?: number;
+  /** Queued sessions a full runner holds (queuedReason runner_at_capacity): the row's waiting clock and the list
+   *  header's chip. Optional for a control plane from before this field. */
+  capacityHeld?: number;
 }
 
 /**

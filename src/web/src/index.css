@@ -1001,6 +1001,29 @@ button.toast--pill:focus-visible {
   background: var(--brand-tint);
   box-shadow: 0 0 0 1px var(--brand-tint);
 }
+/* Sessions here wait for a free slot on a full runner, nothing running (board queue-on-folder-and-workspace):
+   a grey clock in the corner the running dot uses, quieter than the disk badge because nothing is asked of you. */
+.tp-workspace-icon-waiting,
+.session-folder-waiting {
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  z-index: 1;
+  display: inline-flex;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--bg-raised);
+  color: var(--text-3);
+  font-size: 10px;
+}
+.tp-item.active .tp-workspace-icon-waiting {
+  background: var(--brand-tint);
+  box-shadow: 0 0 0 1px var(--brand-tint);
+}
+.session-folder-waiting {
+  background: var(--row-bg);
+  box-shadow: 0 0 0 1px var(--row-bg);
+}
 .tp-rail-disk {
   position: absolute;
   right: 2px;
@@ -3261,6 +3284,26 @@ button.toast--pill:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* `Full · 2 waiting` beside the list's title: grey, since a full runner asks nothing of you; it opens the slot count. */
+.session-waiting-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.session-waiting-chip:hover {
+  color: var(--text-1);
 }
 .session-new {
   display: flex;

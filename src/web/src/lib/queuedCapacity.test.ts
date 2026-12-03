@@ -5,7 +5,10 @@ import {
   capacityHeldTag,
   capacityHeldTitle,
   capacityHeldWaited,
+  heldByFullRunner,
   isCapacityHeld,
+  waitingChipText,
+  waitingMarkHint,
   type CapacityGate,
 } from './queuedCapacity';
 
@@ -117,5 +120,20 @@ describe('a queued message a full runner, run or batch holds', () => {
     expect(capacityHeldWaited(hpc, at + 75 * 60_000)).toBe('Waiting 1 h 15 min');
     expect(capacityHeldWaited({ ...hpc, lastTurnAt: null }, at)).toBeNull();
     expect(capacityHeldWaited(hpc, at - 1)).toBeNull();
+  });
+});
+
+describe('the waiting clock and chip (board queue-on-folder-and-workspace)', () => {
+  it('counts only a full runner: a run or batch limit is the project\'s to show', () => {
+    expect(heldByFullRunner({ queuedReason: 'runner_at_capacity' })).toBe(true);
+    expect(heldByFullRunner({ queuedReason: 'tree_at_capacity' })).toBe(false);
+    expect(heldByFullRunner({ queuedReason: 'batch_at_capacity' })).toBe(false);
+    expect(heldByFullRunner(null)).toBe(false);
+  });
+
+  it('says how many wait and which machine is full', () => {
+    expect(waitingMarkHint(2, 'orbit-ws01')).toBe('2 sessions waiting for a free slot · orbit-ws01 is full');
+    expect(waitingMarkHint(1, ' ')).toBe('1 session waiting for a free slot');
+    expect(waitingChipText(2)).toBe('Full · 2 waiting');
   });
 });

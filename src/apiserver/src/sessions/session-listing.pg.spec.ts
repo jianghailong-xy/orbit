@@ -408,7 +408,7 @@ test('a cursor from before the Completed order switched starts again from the fi
   assert.equal(fresh.restarted, undefined);
   assert.deepEqual(named(s, second).entries, named(s, fresh).entries, "a restart's entries are a fresh first page's");
   assert.deepEqual(named(s, second).entries, whole.slice(0, 2), 'the new order from the top');
-  assert.deepEqual(named(s, second).folders, [{ folderId: 'F10', rowCount: 1, needsYou: 0, running: false, jobs: false }],
+  assert.deepEqual(named(s, second).folders, [{ folderId: 'F10', rowCount: 1, needsYou: 0, running: false, jobs: false, waiting: false }],
     'a restart carries the folder rows a first page does');
   assert.deepEqual(named(s, second).folders, named(s, fresh).folders);
   assert.equal(second.next, fresh.next);
