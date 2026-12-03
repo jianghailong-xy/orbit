@@ -125,11 +125,9 @@ export interface ProviderPreset {
    * The vendor's subscription for coding tools, which takes keys of its own: offered on this preset's
    * connect page as a second key type. `preset` is the preset its keys are connected with; `signIn` is
    * an engine whose own sign-in on a machine is the only way in (Kimi Code's chat API serves only the
-   * coding agents it lists, which Kimi CLI is and Orbit's server is not; a Google account is spent only
-   * by the Antigravity CLI it signs in to). `keyLabel` names the switch's other side, a plain key,
-   * when "Pay as you go" would not say it.
+   * coding agents it lists, which Kimi CLI is and Orbit's server is not).
    */
-  codingPlan?: { label: string; preset: string } | { label: string; signIn: 'kimi' | 'antigravity'; keyLabel?: string };
+  codingPlan?: { label: string; preset: string } | { label: string; signIn: 'kimi' };
   /** Set on a coding plan's preset: the pay-as-you-go preset it is the plan of, which it is grouped and offered with. */
   planOf?: string;
   /** The vendor's own rule for these keys, shown under the key field. */
@@ -217,9 +215,6 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     modelsFromRuntime: true,
     brand: { mono: 'G', from: '#4285f4', to: '#9b72cb' },
     keyUrl: 'https://aistudio.google.com/apikey',
-    // The same Gemini quota is reached by signing in to the Antigravity CLI with Google on a machine:
-    // offered beside the key so the two ways in are found in one place (docs/mocks/gemini-antigravity, board 2).
-    codingPlan: { label: 'Google account', signIn: 'antigravity', keyLabel: 'API key' },
   },
   {
     slug: 'deepseek',

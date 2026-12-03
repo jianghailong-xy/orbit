@@ -24,7 +24,7 @@ type engineSpec struct {
 	name       string   // display name, e.g. "Claude Code"
 	bin        string   // the engine's name, and its executable on PATH unless exe says otherwise
 	exe        string   // the executable when it is not named after the engine: agy, for antigravity
-	installCmd string   // recommended install, run via `sh -c` when the user consents
+	installCmd string   // recommended install, run via `sh -c` (PowerShell on Windows) when the user consents
 	updateCmd  string   // in-place update run periodically by engineUpdateLoop; empty => re-run installCmd (idempotent)
 	installAlt string   // alternative shown if the default install is declined/fails
 	loginArgs  []string // interactive sign-in argv
@@ -41,6 +41,9 @@ type engineSpec struct {
 	// loginHeadless is the sign-in for a machine with no browser at hand — printed in
 	// reports and after a failed interactive sign-in.
 	loginHeadless string
+	// npmPackage is the npm package an engine is installed from on Windows when npm installed it, which is how
+	// Orbit updates such an install there (engineUpdateCommand). Empty for an engine npm does not install.
+	npmPackage string
 	// apiKeyEnv is set for an engine Orbit runs on an API key alone, never on a sign-in: the
 	// variable the key is read from. Such an engine counts as signed in when the key is there,
 	// and has no sign-in command for anyone to run.
@@ -86,116 +89,157 @@ func codexInstallAlt(goos string) string {
 	if goos == "darwin" {
 		return "brew install codex   (macOS)"
 	}
+	if goos == "windows" {
+		// OpenAI's standalone Windows installer: a release codex.exe under %LOCALAPPDATA%, no Node needed.
+		return "irm https://chatgpt.com/codex/install.ps1 | iex"
+	}
 	return "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
 }
 
-var engineSpecs = []engineSpec{
-	{
-		name:          "Claude Code",
-		bin:           providerClaude,
-		installCmd:    "curl -fsSL https://claude.ai/install.sh | bash",
-		updateCmd:     "claude update",
-		installAlt:    "npm install -g @anthropic-ai/claude-code",
-		latestURL:     "https://downloads.claude.ai/claude-code-releases/latest",
-		loginArgs:     []string{"auth", "login"},
-		loginHeadless: "claude setup-token",
-	},
-	{
-		name:       "Codex",
-		bin:        providerCodex,
-		installCmd: "npm install -g @openai/codex",
-		// `codex update` updates whichever install is on PATH (standalone or npm global).
-		// Falling back to installCmd instead would run `npm i -g`, which targets `npm prefix
-		// -g` regardless of what PATH actually resolves — silently upgrading a copy the runner
-		// never execs (root: standalone ~/.local/bin wins over the npm global), and failing
-		// with EACCES when the service user doesn't own that prefix.
-		updateCmd:  "codex update",
-		installAlt: codexInstallAlt(runtime.GOOS),
-		// npm is where `codex update` reads its own newest version from, standalone install or not.
-		latestURL:   "https://registry.npmjs.org/@openai/codex/latest",
-		latestField: "version",
-		loginArgs:   []string{"login"},
-		// Plain `codex login` finishes on http://localhost:1455/auth/callback — a port on
-		// *this* machine, so approving the URL from a laptop's browser leaves the CLI
-		// waiting forever. `--device-auth` prints a code instead and works anywhere.
-		loginRemoteFlag: "--device-auth",
-		loginHeadless:   "codex login --device-auth",
-	},
-	{
-		name:       "Kimi Code",
-		bin:        providerKimi,
-		installCmd: "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
-		// `kimi update` deliberately becomes a read-only/manual hint without a
-		// TTY. The runner updater is unattended, so repeat the official
-		// idempotent installer instead (engineupdate.go's empty-command fallback).
-		updateCmd:  "",
-		installAlt: "npm install -g @moonshot-ai/kimi-code",
-		// The same endpoint the installer resolves against, asked directly — which is also the
-		// one that has been timing out and failing silently, so being able to say "we couldn't
-		// even ask" is worth as much here as the version itself.
-		latestURL:     "https://code.kimi.com/kimi-code/latest",
-		loginArgs:     []string{"login"},
-		loginHeadless: "kimi login",
-	},
-	{
-		name:          "OpenCode",
-		bin:           providerOpenCode,
-		installCmd:    "curl -fsSL https://opencode.ai/install | bash",
-		updateCmd:     "opencode upgrade",
-		installAlt:    "npm install -g opencode-ai",
-		latestURL:     "https://registry.npmjs.org/opencode-ai/latest",
-		latestField:   "version",
-		loginArgs:     []string{"auth", "login"},
-		loginHeadless: "opencode auth login",
-	},
-	{
-		name: "Antigravity",
-		bin:  providerAntigravity,
-		exe:  agyExecutable,
-		// The official installer puts agy in ~/.local/bin, already on the service PATH. It also runs
-		// `agy install`, which appends a PATH line to ~/.bashrc and ~/.profile
-		// (docs/antigravity-runtime-contract.md §6.4).
-		installCmd: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
-		// Updates in place and unattended, which the AGY_CLI_DISABLE_AUTO_UPDATE every Orbit session
-		// runs with does not stop (§6.2): the binary changes when this updater runs, between sessions,
-		// and not behind a running one. --gemini_dir keeps the updater's state out of ~/.gemini.
-		updateCmd:  agyUpdateCmd(),
-		installAlt: "download agy from https://antigravity.google/cli and put it on PATH",
-		// The manifest the installer and the updater read.
-		latestURL:   "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/" + runtime.GOOS + "_" + runtime.GOARCH + ".json",
-		latestField: "version",
-		// A key, or the runner's Google sign-in, which is made from Orbit and only on Linux
-		// (antigravity_google_login.go): `orbit doctor` has no sign-in of its own to offer.
-		apiKeyEnv:     "GEMINI_API_KEY",
-		loginHeadless: "set GEMINI_API_KEY in the runner's environment or give the session a Gemini API key — or, on a Linux runner, sign in to Google from Orbit",
-	},
-	{
-		name:          "DeepSeek Harness",
-		bin:           providerDsh,
-		installCmd:    dshInstallDescription,
-		updateCmd:     dshInstallDescription,
-		installAlt:    "install DeepSeek Harness from Orbit or run orbit doctor",
-		apiKeyEnv:     "ORBIT_DSH_API_KEY",
-		loginHeadless: "connect a DeepSeek API key in Orbit; only a real model request validates it",
-	},
-	{
-		name: "Cursor CLI",
-		bin:  providerCursor,
-		exe:  cursorEntryPoint,
-		// The runner fetches and unpacks the pinned build itself, into Orbit's own version directory
-		// (cursor_install.go), and never runs Cursor's installer or `agent update`.
-		installCmd: cursorInstallDescription,
-		updateCmd:  cursorInstallDescription,
-		installAlt: "run `orbit doctor` on this runner",
-		// No sign-in argv: the Default account signs in under Orbit's own directory, never the user's
-		// ~/.config/cursor (docs/cursor-runtime-contract.md §16.2).
-		loginHeadless: cursorLoginHint(),
-	},
+// engineSpecs is this machine's engine table.
+var engineSpecs = engineSpecsFor(runtime.GOOS)
+
+// windowsNpmInstall is an npm-installed engine's install and update on Windows. Optional dependencies are asked for
+// by name: an npm that skipped them left Codex without its platform binary ("Missing optional dependency"), which
+// is an engine that is installed and cannot start.
+func windowsNpmInstall(pkg string) string {
+	return "npm install -g " + pkg + "@latest --include=optional"
 }
 
-// agyUpdateCmd is `agy update`, pointed at a Gemini directory of the runner's own.
-func agyUpdateCmd() string {
-	return agyExecutable + " --gemini_dir=" + shellQuote(filepath.Join(machineHome(), "antigravity", "updater")) + " update"
+// engineSpecsFor is the engine table for one operating system. On Windows every install and update command line
+// runs under PowerShell (installerCommand), and each engine is installed the way its vendor documents for Windows:
+// a PowerShell installer where there is one (Claude Code, Kimi Code, Antigravity), else npm (Codex, OpenCode).
+func engineSpecsFor(goos string) []engineSpec {
+	windows := goos == "windows"
+	pick := func(other, onWindows string) string {
+		if windows {
+			return onWindows
+		}
+		return other
+	}
+	return []engineSpec{
+		{
+			name:          "Claude Code",
+			bin:           providerClaude,
+			installCmd:    pick("curl -fsSL https://claude.ai/install.sh | bash", "irm https://claude.ai/install.ps1 | iex"),
+			updateCmd:     "claude update",
+			installAlt:    "npm install -g @anthropic-ai/claude-code",
+			latestURL:     "https://downloads.claude.ai/claude-code-releases/latest",
+			loginArgs:     []string{"auth", "login"},
+			loginHeadless: "claude setup-token",
+		},
+		{
+			name:       "Codex",
+			bin:        providerCodex,
+			installCmd: pick("npm install -g @openai/codex", windowsNpmInstall("@openai/codex")),
+			// `codex update` updates whichever install is on PATH (standalone or npm global).
+			// Falling back to installCmd instead would run `npm i -g`, which targets `npm prefix
+			// -g` regardless of what PATH actually resolves — silently upgrading a copy the runner
+			// never execs (root: standalone ~/.local/bin wins over the npm global), and failing
+			// with EACCES when the service user doesn't own that prefix. On Windows an npm-installed
+			// Codex is updated with npm instead (engineUpdateCommand), which asks for its platform binary.
+			updateCmd:  "codex update",
+			installAlt: codexInstallAlt(goos),
+			npmPackage: "@openai/codex",
+			// npm is where `codex update` reads its own newest version from, standalone install or not.
+			latestURL:   "https://registry.npmjs.org/@openai/codex/latest",
+			latestField: "version",
+			loginArgs:   []string{"login"},
+			// Plain `codex login` finishes on http://localhost:1455/auth/callback — a port on
+			// *this* machine, so approving the URL from a laptop's browser leaves the CLI
+			// waiting forever. `--device-auth` prints a code instead and works anywhere.
+			loginRemoteFlag: "--device-auth",
+			loginHeadless:   "codex login --device-auth",
+		},
+		{
+			name:       "Kimi Code",
+			bin:        providerKimi,
+			installCmd: pick("curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash", "irm https://code.kimi.com/kimi-code/install.ps1 | iex"),
+			// `kimi update` deliberately becomes a read-only/manual hint without a
+			// TTY. The runner updater is unattended, so repeat the official
+			// idempotent installer instead (engineupdate.go's empty-command fallback).
+			updateCmd:  "",
+			installAlt: "npm install -g @moonshot-ai/kimi-code",
+			// The same endpoint the installer resolves against, asked directly — which is also the
+			// one that has been timing out and failing silently, so being able to say "we couldn't
+			// even ask" is worth as much here as the version itself.
+			latestURL:     "https://code.kimi.com/kimi-code/latest",
+			loginArgs:     []string{"login"},
+			loginHeadless: "kimi login",
+		},
+		{
+			name: "OpenCode",
+			bin:  providerOpenCode,
+			// OpenCode has no PowerShell installer; on Windows its documented installs are npm, Scoop and Chocolatey.
+			installCmd:    pick("curl -fsSL https://opencode.ai/install | bash", windowsNpmInstall("opencode-ai")),
+			updateCmd:     "opencode upgrade",
+			installAlt:    pick("npm install -g opencode-ai", "scoop install opencode"),
+			npmPackage:    "opencode-ai",
+			latestURL:     "https://registry.npmjs.org/opencode-ai/latest",
+			latestField:   "version",
+			loginArgs:     []string{"auth", "login"},
+			loginHeadless: "opencode auth login",
+		},
+		{
+			name: "Antigravity",
+			bin:  providerAntigravity,
+			exe:  agyExecutable,
+			// The official installer puts agy in ~/.local/bin, already on the service PATH. It also runs
+			// `agy install`, which appends a PATH line to ~/.bashrc and ~/.profile
+			// (docs/antigravity-runtime-contract.md §6.4). On Windows it puts agy.exe in %LOCALAPPDATA%\agy\bin,
+			// which is on the service PATH too (engineInstallerDirs).
+			installCmd: pick("curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex"),
+			// Updates in place and unattended, which the AGY_CLI_DISABLE_AUTO_UPDATE every Orbit session
+			// runs with does not stop (§6.2): the binary changes when this updater runs, between sessions,
+			// and not behind a running one. --gemini_dir keeps the updater's state out of ~/.gemini.
+			updateCmd:  agyUpdateCmd(goos),
+			installAlt: "download agy from https://antigravity.google/cli and put it on PATH",
+			// The manifest the installer and the updater read.
+			latestURL:   "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/" + goos + "_" + runtime.GOARCH + ".json",
+			latestField: "version",
+			// A key, or the runner's Google sign-in, which is made from Orbit and only on Linux
+			// (antigravity_google_login.go): `orbit doctor` has no sign-in of its own to offer.
+			apiKeyEnv:     "GEMINI_API_KEY",
+			loginHeadless: "set GEMINI_API_KEY in the runner's environment or give the session a Gemini API key — or, on a Linux runner, sign in to Google from Orbit",
+		},
+		{
+			name:          "DeepSeek Harness",
+			bin:           providerDsh,
+			installCmd:    dshInstallDescription,
+			updateCmd:     dshInstallDescription,
+			installAlt:    "install DeepSeek Harness from Orbit or run orbit doctor",
+			apiKeyEnv:     "ORBIT_DSH_API_KEY",
+			loginHeadless: "connect a DeepSeek API key in Orbit; only a real model request validates it",
+		},
+		{
+			name: "Cursor CLI",
+			bin:  providerCursor,
+			exe:  cursorEntryPoint,
+			// The runner fetches and unpacks the pinned build itself, into Orbit's own version directory
+			// (cursor_install.go), and never runs Cursor's installer or `agent update`.
+			installCmd: cursorInstallDescription,
+			updateCmd:  cursorInstallDescription,
+			installAlt: "run `orbit doctor` on this runner",
+			// No sign-in argv: the Default account signs in under Orbit's own directory, never the user's
+			// ~/.config/cursor (docs/cursor-runtime-contract.md §16.2).
+			loginHeadless: cursorLoginHint(),
+		},
+	}
+}
+
+// agyUpdateCmd is `agy update`, pointed at a Gemini directory of the runner's own, quoted for the shell the
+// command line runs in (installerCommand).
+func agyUpdateCmd(goos string) string {
+	dir := filepath.Join(machineHome(), "antigravity", "updater")
+	if goos == "windows" {
+		return agyExecutable + " " + powershellQuote("--gemini_dir="+dir) + " update"
+	}
+	return agyExecutable + " --gemini_dir=" + shellQuote(dir) + " update"
+}
+
+// powershellQuote is s as one PowerShell argument: single-quoted, in which only a quote is special, written twice.
+func powershellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
 // authState is a tri-state sign-in probe result.
@@ -345,7 +389,7 @@ const engineVersionTimeout = 20 * time.Second
 func engineVersion(binPath string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), engineVersionTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, binPath, "--version").Output()
+	out, err := engineCommandContext(ctx, binPath, "--version").Output()
 	if err != nil {
 		return ""
 	}
@@ -363,7 +407,7 @@ func engineVersion(binPath string) string {
 func engineStarts(binPath string, timeout time.Duration) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	return exec.CommandContext(ctx, binPath, "--version").Run() == nil
+	return engineCommandContext(ctx, binPath, "--version").Run() == nil
 }
 
 // probeAuth reports whether the engine is signed in, using each CLI's own
@@ -439,7 +483,7 @@ func probeAuthIn(ctx context.Context, bin, binPath string, env []string) authSta
 			return authUnknown
 		}
 		// Parse stdout regardless of exit code — the JSON carries the answer.
-		cmd := exec.CommandContext(ctx, binPath, "auth", "status")
+		cmd := engineCommandContext(ctx, binPath, "auth", "status")
 		cmd.Env = claudeQuietEnv(env, envAsAgent(env))
 		out, _ := cmd.Output()
 		var s struct {
@@ -482,7 +526,7 @@ var openCodeCountRe = regexp.MustCompile(`(?i)\b(\d+)\s+(?:credentials?|environm
 // unknown with noKey false. (Before 2026-11-17 a "0 credentials" anywhere made it unknown, so a
 // key found in the environment, listed under its own "0 credentials" store, never read as one.)
 func probeOpenCodeAuth(ctx context.Context, binPath string, env []string) (auth authState, noKey bool) {
-	cmd := exec.CommandContext(ctx, binPath, "auth", "list")
+	cmd := engineCommandContext(ctx, binPath, "auth", "list")
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -505,7 +549,7 @@ func probeOpenCodeAuth(ctx context.Context, binPath string, env []string) (auth 
 // codexLoginStatus is probeAuth's codex question, asked with env as the CLI's environment (nil:
 // this process's own) — so one Codex account's CODEX_HOME can be asked instead of the runner's.
 func codexLoginStatus(ctx context.Context, binPath string, env []string) authState {
-	cmd := exec.CommandContext(ctx, binPath, "login", "status")
+	cmd := engineCommandContext(ctx, binPath, "login", "status")
 	cmd.Env = env
 	err := cmd.Run()
 	if err == nil {
@@ -547,7 +591,7 @@ func readKimiACPResponse(dec *json.Decoder, wantID int) (kimiACPResponse, error)
 // reports a false signed-out state. env is the CLI's environment (nil: this process's
 // own), so one account's KIMI_CODE_HOME can be asked instead of the runner's.
 func probeKimiACPAuth(ctx context.Context, binPath string, env []string) authState {
-	cmd := exec.CommandContext(ctx, binPath, "acp")
+	cmd := engineCommandContext(ctx, binPath, "acp")
 	cmd.Env = env
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -683,7 +727,7 @@ func supportsLoginFlag(binPath string, spec engineSpec, env []string) bool {
 func loginHelpMentions(binPath string, spec engineSpec, env []string, flag string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binPath, append(append([]string{}, spec.loginArgs...), "--help")...)
+	cmd := engineCommandContext(ctx, binPath, append(append([]string{}, spec.loginArgs...), "--help")...)
 	cmd.Env = env
 	out, _ := cmd.CombinedOutput()
 	return strings.Contains(string(out), flag)
@@ -711,7 +755,7 @@ func signInEngine(spec engineSpec, binPath string) bool {
 		}
 	}
 	fmt.Printf("  running: %s\n", cmdLine)
-	cmd := exec.Command(binPath, args...)
+	cmd := engineCommand(binPath, args...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

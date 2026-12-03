@@ -3786,7 +3786,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // (its history) and managed_sandbox_run (its run intervals), each filled once from managed_sandbox. Their foreign
       // keys name managed_sandbox and session only (ON DELETE CASCADE and SET NULL); no session row is written, and no
       // task, preserved relation, trigger, function or DONE fence is named.
-      '2192_managed_sandbox_history_usage'],
+      '2192_managed_sandbox_history_usage',
+      // 2193 inserts one model_tier row, GPT-6.2 Astra, unless some row already holds that model. Only model_tier is
+      // written; no task, preserved relation, ledger table, trigger or DONE fence is named.
+      '2193_model_tier_gpt62_astra'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

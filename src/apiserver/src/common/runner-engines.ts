@@ -592,6 +592,7 @@ function sanitizeEngineUpdate(value: unknown): RunnerEngineUpdate | undefined {
     ...(latest ? { latest } : {}),
     ...(behindSince ? { behindSince } : {}),
     ...(message ? { message } : {}),
+    ...(raw.broken === true ? { broken: true } : {}),
   };
 }
 

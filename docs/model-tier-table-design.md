@@ -86,6 +86,7 @@ DeepSeek 学到的身份（`model_identity` 表）不参与路由：它是异步
 | 16 | Gemini 4 Hydrogen | low | medium | | | `gemini-4-hydrogen` | |
 | 17 | Gemini Pro Orchestrator | | | high | max | `gemini-pro-orchestrator` | |
 | 18 | Gemini Pro Orchestrator Argon | | | high | max | `gemini-pro-orchestrator-argon` | |
+| 19 | GPT-6.2 Astra | | | high | max | `gpt-6.2-astra` | |
 
 第 10 行由迁移 2181 改成现在的名字和三个 id（owner 2026-12-03 定）：`model_identity` 种子（迁移 1433）里这三个写法是同一个模型。
 
@@ -107,13 +108,21 @@ DeepSeek 学到的身份（`model_identity` 表）不参与路由：它是异步
 - 新行排在表尾：GPT 保持 12–14，已有各行之间的先后不变，没测过的新模型在它的档里排在后面。表里已经有别的行占了某个
   id 时，迁移不再添它；位置接在当时的最后一行之后。
 
+第 19 行来自迁移 2193（owner 2026-12-03 定），未测评：
+
+- GPT-6.2 Astra：OpenAI 称它是自家旗舰、给最难项目用的前沿模型，所以 L/XL
+  （<https://openai.com/index/introducing-gpt-6-2-astra-sol/>，模型页 <https://developers.openai.com/api/docs/models>）。
+  它不是哪一行的另一种写法：同时发布的 GPT-6.2 Sol 是价格不同的日常模型，表里也没有别的 Astra。
+- `gpt-6.1-sol`、`gpt-6-sol` 不入表：它们是 GPT-6.2 Sol（第 12 行）的旧版本，owner 对被取代的 5.6 id 也是移出表。
+- 新行排在表尾。表里已经有别的行占了这个 id 时，迁移不添它。
+
 去掉的：Composer（`composer-\d`，今天没有 Cursor 目录可查它测的是哪个 id，等 Cursor 解封后补一行）；
 `gpt-oss-120b` 照旧不入表（S 档全挂）。
 
 ## 5. 行为变化
 
-- **Codex 不再上 L/XL**：表里的 GPT 只到 S/M（GPT-5.6 在 2026-11-21 测评 XL 未过，迁移 2191 换成的 6.x 行沿用这两档），
-  L/XL 不会路由到 Codex。今天 Codex 是默认模型 high / xhigh。
+- **Codex 的 L/XL 只有 GPT-6.2 Astra**：Sol、Terra、Luna 行只到 S/M（GPT-5.6 在 2026-11-21 测评 XL 未过，迁移 2191
+  换成的 6.x 行沿用这两档）；迁移 2193 之前表里的 GPT 都不上 L/XL。原先按家族定档时 Codex 是默认模型 high / xhigh。
 - **Kimi K3 在 L/XL 永远是 K3.1 Pro 之后的替补**，不再是「目录里没有 Pro 才顶上」；Pro 因额度或健康被拿掉时 K3 会接上。
 - **旧版本不再自动让位给新版本**：`gemini-3.7-flash` 今天显示「Older · uses gemini-3.8-flash」，以后就是无档位。
 - **失败升档的「上一次算几档」**（`priorLevel`，只用于没记档的旧 run）：查表取该行最低档，不再按前缀。Sonnet 的旧 run 从 M 变成 S。
@@ -135,7 +144,7 @@ Tier 列（web `ModelTiers.tsx` / `subagentTiers.ts`，Mac `SubagentSettings.swi
 
 - 表 `model_tier`：`position`（全表一个顺序）、`name`、`ids text[]`、`rule_keys text[]`（`modelRuleKey(ids)`，跨行唯一由服务端检查）、
   `tiers jsonb`（档 → effort）、`measured_on date null`、`added_by`（`initial` / `admin` / `schedule`）、`added_by_id`、`source_url`、`updated_at`。
-  迁移写入 §4 的行（2143 的初始 14 行，2181、2191 改动和添加）；代码里不再有档位表。
+  迁移写入 §4 的行（2143 的初始 14 行，2181、2191、2193 改动和添加）；代码里不再有档位表。
 - 路由读表的内存副本；本进程写入后立刻刷新，其他 apiserver 进程约 30 s 内重读。路由函数仍是纯函数：表作为输入传进去。
 - Admin → Server → **Model tiers**（`AdminRoleGuard`，和 Users 同一道门）：表（拖动改顺序、每档 effort、IDs、Measured、Added by）、
   编辑框（Name、IDs、Sizes、Measured）、Delete，以及 **On this server now**（今天目录里每个 id 用到哪一行，可一键 Add as model）。

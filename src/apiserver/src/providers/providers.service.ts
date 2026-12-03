@@ -1172,7 +1172,7 @@ export class ProvidersService {
     status?: number;
     message: string;
     keyCheck?: CursorKeyCheckOutcome;
-    /** Set when the key works but the model could not answer: what to tell the owner once it is saved. */
+    /** Set when the key works but the model could not answer: why, shown beside "Key accepted" before it is saved. */
     note?: string;
     /** The vendor's other platform, when the key this one refused works there. */
     region?: { id: string; label: string; baseUrl: string };
@@ -1265,7 +1265,7 @@ export class ProvidersService {
             ok: true,
             status: resp.status,
             message: 'Connected',
-            note: `Your key works. ${model} ${why} right now (HTTP ${resp.status}), so sessions on it may need to retry or use another model.`,
+            note: `Google says ${model} ${why} right now (HTTP ${resp.status}), so the test got no answer. Sessions on it may need to retry or use another model.`,
           };
         }
       }

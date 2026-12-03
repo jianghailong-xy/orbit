@@ -381,7 +381,7 @@ test('the operator targets are outside the release, and the install, the upgrade
   assert.deepEqual(shipped.filter((entry) => entry === '.' || entry.split('/')[0] === 'data'), []);
   for (const script of ['scripts/install-server.sh', ...UPGRADES, 'deploy/two-stage/deploy-stage.sh']) {
     assert.match(readFileSync(path.join(repo, script), 'utf8'),
-      /\( umask 022 && mkdir -p data\/monitoring\/targets\/ceph data\/monitoring\/targets\/node \)/, script);
+      /\( umask 022 && mkdir -p data\/monitoring\/targets\/ceph data\/monitoring\/targets\/node data\/monitoring\/targets\/postgres-standby \)/, script);
   }
 });
 

@@ -144,7 +144,7 @@ func startCursorACP(ctx context.Context, spec CursorLaunchSpec, mapper *cursorEv
 		return nil, errors.New("CURSOR_CONFIG_CONFLICT: the Cursor CLI launch needs an absolute entry point and working directory")
 	}
 	procCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(procCtx, spec.Executable, spec.Args...)
+	cmd := engineCommandContext(procCtx, spec.Executable, spec.Args...)
 	configureSessionProcessTree(cmd)
 	cmd.Dir, cmd.Env = spec.Cwd, append([]string{}, spec.Env...)
 	stdin, err := cmd.StdinPipe()

@@ -371,7 +371,7 @@ test('a busy Gemini model does not fail a key that Google accepts', async () => 
       });
       assert.equal(r.ok, true);
       assert.equal(r.status, status);
-      assert.match(r.note ?? '', new RegExp(`^Your key works\\. gemini-3\\.8-flash .* right now \\(HTTP ${status}\\)`));
+      assert.match(r.note ?? '', new RegExp(`^Google says gemini-3\\.8-flash .* right now \\(HTTP ${status}\\), so the test got no answer\\.`));
       // The second request asks about the key alone, and spends nothing.
       assert.deepEqual(seen[1], { url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', method: 'GET' });
     } finally {

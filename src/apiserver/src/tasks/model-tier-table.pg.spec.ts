@@ -1,8 +1,8 @@
 /**
- * `model_tier` (migrations 2143, 2181 and 2191, docs/model-tier-table-design.md §4 and §7.1) on a real PostgreSQL that
- * every migration ran on from empty: the table holds the 18 starting rows of §4, in that order, with their ids, sizes,
+ * `model_tier` (migrations 2143, 2181, 2191 and 2193, docs/model-tier-table-design.md §4 and §7.1) on a real PostgreSQL that
+ * every migration ran on from empty: the table holds the 19 starting rows of §4, in that order, with their ids, sizes,
  * efforts, measured dates and sources, every rule key is modelRuleKey of its id, ModelTierTable reads them as routing
- * will, and 2181 and 2191 leave alone a row whose ids were edited, and never put an id in two rows.
+ * will, 2181 and 2191 leave alone a row whose ids were edited, and neither they nor 2193 put an id in two rows.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/tasks/model-tier-table.pg.spec.ts
  *
@@ -52,6 +52,7 @@ const SECTION_4: Array<[string, Record<string, string>, string[], string | null]
   ['Gemini 4 Hydrogen', LM, ['gemini-4-hydrogen'], null],
   ['Gemini Pro Orchestrator', LH, ['gemini-pro-orchestrator'], null],
   ['Gemini Pro Orchestrator Argon', LH, ['gemini-pro-orchestrator-argon'], null],
+  ['GPT-6.2 Astra', LH, ['gpt-6.2-astra'], null],
 ];
 
 const GPT_ROWS = [
@@ -70,7 +71,9 @@ const GEMINI_ROWS: Array<[number, string, string, Record<string, string>, string
     'https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md'],
 ];
 
-test('a fresh database migrates to the 18 starting rows of model_tier, in order', {
+const ASTRA_SOURCE = 'https://openai.com/index/introducing-gpt-6-2-astra-sol/';
+
+test('a fresh database migrates to the 19 starting rows of model_tier, in order', {
   skip, concurrency: 1, timeout: 120_000,
 }, async (t) => {
   const url = URL!;
@@ -93,6 +96,7 @@ test('a fresh database migrates to the 18 starting rows of model_tier, in order'
   assert.ok(applied.includes('2143_model_tier'));
   assert.ok(applied.includes('2181_model_tier_deepseek_v41_flash'));
   assert.ok(applied.includes('2191_model_tier_gpt6_gemini4'));
+  assert.ok(applied.includes('2193_model_tier_gpt62_astra'));
 
   // The rows as stored, by SQL: no client in between.
   const stored = (await sql.query<{
@@ -108,7 +112,8 @@ test('a fresh database migrates to the 18 starting rows of model_tier, in order'
   for (const r of stored) {
     assert.deepEqual(r.rule_keys, r.ids.map(modelRuleKey), `${r.name}: rule_keys are modelRuleKey of its ids`);
     assert.deepEqual([r.added_by, r.added_by_id, r.source_url],
-      ['initial', null, GEMINI_ROWS.find(([, name]) => name === r.name)?.[4] ?? null], r.name);
+      ['initial', null, r.name === 'GPT-6.2 Astra' ? ASTRA_SOURCE : GEMINI_ROWS.find(([, name]) => name === r.name)?.[4] ?? null],
+      r.name);
   }
   // No rule key and no id names two rows.
   const keys = stored.flatMap((r) => r.rule_keys);
@@ -151,12 +156,19 @@ test('a fresh database migrates to the 18 starting rows of model_tier, in order'
   }
   // So are the new Gemini rows, unmeasured, each with its source.
   assert.deepEqual(
-    rows.filter((r) => r.position > 14).map((r) => [r.position, r.name, r.ids, r.ruleKeys, r.tiers, r.measuredOn, r.addedBy, r.sourceUrl]),
+    rows.filter((r) => r.position > 14 && r.position <= 18).map((r) => [r.position, r.name, r.ids, r.ruleKeys, r.tiers, r.measuredOn, r.addedBy, r.sourceUrl]),
     GEMINI_ROWS.map(([position, name, id, tiers, source]) => [position, name, [id], [id], tiers, null, 'initial', source]),
   );
   const offered = [...GPT_ROWS.map((gpt) => gpt.model), ...GEMINI_ROWS.map(([, , id]) => id)];
   assert.deepEqual(matchCatalogue(offered, rows).map((match) => [match.row?.name, match.inheritedFrom]),
     [...GPT_ROWS.map((gpt) => gpt.name), ...GEMINI_ROWS.map(([, name]) => name)].map((name) => [name, null]));
+  // GPT-6.2 Astra is the row 2193 adds: the flagship's sizes, unmeasured, with OpenAI's page, and the id takes it itself.
+  const astra = modelTierRowOf('gpt-6.2-astra', rows)!;
+  assert.deepEqual([astra.position, astra.name, astra.ids, astra.ruleKeys, astra.tiers, astra.measuredOn, astra.addedBy, astra.sourceUrl],
+    [19, 'GPT-6.2 Astra', ['gpt-6.2-astra'], ['gpt-6-2-astra'], LH, null, 'initial', ASTRA_SOURCE]);
+  assert.deepEqual(matchCatalogue(['gpt-6.2-astra'], rows), [{ row: astra, inheritedFrom: null }]);
+  // The older Sol versions have no tier.
+  assert.deepEqual(matchCatalogue(['gpt-6.1-sol', 'gpt-6-sol'], rows).map((match) => match.row), [null, null]);
 });
 
 test('2181 changes the DeepSeek row only from its seeded ids, and never puts an id in two rows', {
@@ -241,7 +253,7 @@ test('2191 changes a GPT row only from its seeded id, adds no model a row holds,
   await before();
   await sql.query(migration);
   const migrated = await table();
-  assert.deepEqual(migrated.map((r) => [r.position, r.ids]), SECTION_4.map(([, , ids], i) => [i + 1, ids]));
+  assert.deepEqual(migrated.map((r) => [r.position, r.ids]), SECTION_4.slice(0, 18).map(([, , ids], i) => [i + 1, ids]));
   assert.deepEqual(migrated.slice(11, 14).map((r) => [r.name, r.measured_on]), GPT_ROWS.map((gpt) => [gpt.name, null]));
   await sql.query(migration);
   assert.deepEqual(await table(), migrated);
@@ -270,4 +282,55 @@ test('2191 changes a GPT row only from its seeded id, adds no model a row holds,
   assert.equal(new Set(keys).size, keys.length);
   const ids = after.flatMap((r) => r.ids);
   assert.equal(new Set(ids).size, ids.length);
+});
+
+test('2193 adds GPT-6.2 Astra after the last row, once, and not when a row already holds the model', {
+  skip, concurrency: 1, timeout: 60_000,
+}, async (t) => {
+  const url = URL!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  await verifyCoordinatorPgIdentity(sql);
+  t.after(async () => {
+    await sql.query('ROLLBACK').catch(() => undefined);
+    await sql.end().catch(() => undefined);
+  });
+  const migration = readFileSync(join(MIGRATIONS, '2193_model_tier_gpt62_astra', 'migration.sql'), 'utf8');
+  const added = async () => (await sql.query<{ position: number; name: string }>(
+    'SELECT position, name FROM model_tier WHERE position > 18 ORDER BY position',
+  )).rows.map((r) => [r.position, r.name]);
+  const add = (position: number, id: string, key: string) => sql.query(
+    `INSERT INTO model_tier (id, position, name, ids, rule_keys, tiers, added_by)
+     VALUES (gen_random_uuid(), $1, 'theirs', ARRAY[$2], ARRAY[$3], '{}', 'admin')`, [position, id, key],
+  );
+  /** The table as it was before 2193. */
+  const before = async () => {
+    await sql.query('ROLLBACK');
+    await sql.query('BEGIN');
+    await sql.query('DELETE FROM model_tier WHERE position > 18');
+  };
+  await sql.query('BEGIN');
+
+  // From the table before it: row 19, and running it again adds nothing.
+  await before();
+  await sql.query(migration);
+  assert.deepEqual(await added(), [[19, 'GPT-6.2 Astra']]);
+  await sql.query(migration);
+  assert.deepEqual(await added(), [[19, 'GPT-6.2 Astra']]);
+
+  // An admin's row holds the id itself, or another spelling with its rule key: no second row.
+  for (const [id, key] of [['gpt-6.2-astra', 'gpt-6-2-astra'], ['cursor/GPT-6.2-Astra', 'gpt-6-2-astra']]) {
+    assert.equal(modelRuleKey(id), key);
+    await before();
+    await add(19, id, key);
+    await sql.query(migration);
+    assert.deepEqual(await added(), [[19, 'theirs']], id);
+  }
+
+  // An admin's row for another model: Astra goes after it.
+  await before();
+  await add(19, 'gpt-mine', 'gpt-mine');
+  await sql.query(migration);
+  assert.deepEqual(await added(), [[19, 'theirs'], [20, 'GPT-6.2 Astra']]);
 });

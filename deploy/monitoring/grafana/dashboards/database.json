@@ -45,6 +45,11 @@
       "title": "Ceph",
       "type": "link",
       "url": "/d/orbit-ceph"
+    },
+    {
+      "title": "Capacity",
+      "type": "link",
+      "url": "/d/orbit-capacity"
     }
   ],
   "panels": [
@@ -62,7 +67,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "pg_up",
+          "expr": "pg_up{job=\"postgres\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -132,7 +137,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(pg_stat_database_numbackends{datname=\"orbit\"})",
+          "expr": "sum(pg_stat_database_numbackends{job=\"postgres\",datname=\"orbit\"})",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -184,7 +189,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "pg_database_size_bytes{datname=\"orbit\"}",
+          "expr": "pg_database_size_bytes{job=\"postgres\",datname=\"orbit\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -236,7 +241,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(pg_stat_database_blks_hit{datname=\"orbit\"}[5m])) / (sum(rate(pg_stat_database_blks_hit{datname=\"orbit\"}[5m])) + sum(rate(pg_stat_database_blks_read{datname=\"orbit\"}[5m])))",
+          "expr": "sum(rate(pg_stat_database_blks_hit{job=\"postgres\",datname=\"orbit\"}[5m])) / (sum(rate(pg_stat_database_blks_hit{job=\"postgres\",datname=\"orbit\"}[5m])) + sum(rate(pg_stat_database_blks_read{job=\"postgres\",datname=\"orbit\"}[5m])))",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -408,7 +413,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(pg_stat_database_xact_commit{datname=\"orbit\"}[5m]))",
+          "expr": "sum(rate(pg_stat_database_xact_commit{job=\"postgres\",datname=\"orbit\"}[5m]))",
           "legendFormat": "commit",
           "refId": "A",
           "range": true
@@ -418,7 +423,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(pg_stat_database_xact_rollback{datname=\"orbit\"}[5m]))",
+          "expr": "sum(rate(pg_stat_database_xact_rollback{job=\"postgres\",datname=\"orbit\"}[5m]))",
           "legendFormat": "rollback",
           "refId": "B",
           "range": true
@@ -468,7 +473,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(pg_stat_database_tup_returned{datname=\"orbit\"}[5m]))",
+          "expr": "sum(rate(pg_stat_database_tup_returned{job=\"postgres\",datname=\"orbit\"}[5m]))",
           "legendFormat": "returned",
           "refId": "A",
           "range": true
@@ -478,7 +483,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(pg_stat_database_tup_fetched{datname=\"orbit\"}[5m]))",
+          "expr": "sum(rate(pg_stat_database_tup_fetched{job=\"postgres\",datname=\"orbit\"}[5m]))",
           "legendFormat": "fetched",
           "refId": "B",
           "range": true
@@ -488,7 +493,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(pg_stat_database_tup_inserted{datname=\"orbit\"}[5m]))",
+          "expr": "sum(rate(pg_stat_database_tup_inserted{job=\"postgres\",datname=\"orbit\"}[5m]))",
           "legendFormat": "inserted",
           "refId": "C",
           "range": true
@@ -498,7 +503,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(pg_stat_database_tup_updated{datname=\"orbit\"}[5m]))",
+          "expr": "sum(rate(pg_stat_database_tup_updated{job=\"postgres\",datname=\"orbit\"}[5m]))",
           "legendFormat": "updated",
           "refId": "D",
           "range": true
@@ -548,7 +553,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(pg_stat_database_numbackends{datname=\"orbit\"})",
+          "expr": "sum(pg_stat_database_numbackends{job=\"postgres\",datname=\"orbit\"})",
           "legendFormat": "open",
           "refId": "A",
           "range": true
@@ -598,7 +603,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(pg_stat_database_deadlocks{datname=\"orbit\"}[5m]))",
+          "expr": "sum(rate(pg_stat_database_deadlocks{job=\"postgres\",datname=\"orbit\"}[5m]))",
           "legendFormat": "deadlocks",
           "refId": "A",
           "range": true
@@ -608,7 +613,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(pg_stat_database_conflicts{datname=\"orbit\"}[5m]))",
+          "expr": "sum(rate(pg_stat_database_conflicts{job=\"postgres\",datname=\"orbit\"}[5m]))",
           "legendFormat": "recovery conflicts",
           "refId": "B",
           "range": true
@@ -843,6 +848,321 @@
         "w": 12,
         "x": 12,
         "y": 28
+      }
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "Standby up",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "min by (instance) ({__name__=~\"up|pg_up\", job=\"postgres-standby\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "UP",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 0,
+        "y": 36
+      },
+      "description": "The standby exporter answers and reaches its PostgreSQL. No data without a postgres-standby target."
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Standby in recovery",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "pg_replication_is_replica{job=\"postgres-standby\"}",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "NO",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "YES",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 8,
+        "y": 36
+      },
+      "description": "pg_is_in_recovery() on the standby."
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Standby WAL receiver",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "(pg_replication_is_replica{job=\"postgres-standby\"} * 0 + 1 and on (instance) pg_stat_wal_receiver_latest_end_lsn{job=\"postgres-standby\", status=\"streaming\"}) or on (instance) pg_replication_is_replica{job=\"postgres-standby\"} * 0",
+          "legendFormat": "",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "NOT STREAMING",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "STREAMING",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 16,
+        "y": 36
+      },
+      "description": "Whether the standby has a WAL receiver in the streaming state."
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Standby: age of the last replayed transaction",
+      "description": "Seconds since the commit time of the newest transaction the standby replayed. It also grows while the primary writes nothing.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "pg_replication_last_replay_seconds{job=\"postgres-standby\"}",
+          "legendFormat": "{{instance}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      }
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Standby: primary WAL not yet received",
+      "description": "The primary's WAL position minus the position the standby has flushed.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "clamp_min(max(pg_replication_slots_slot_current_wal_lsn{job=\"postgres\"}) - on () group_right () pg_stat_wal_receiver_flushed_lsn{job=\"postgres-standby\"}, 0)",
+          "legendFormat": "{{instance}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 40
       }
     }
   ]

@@ -10,9 +10,12 @@ import {
   deriveSessionLifecycleState,
   deriveSessionRunState,
   deriveSessionState,
+  type SubagentRunView,
+  withoutToolOutput,
 } from '@orbit/shared';
 import { sharedStreamUrl, type SharedEvent, type SharedSession, type SharedSessionNow } from '../api';
-import { Transcript } from '../components/Transcript';
+import { SubagentRunsCtx, TaskActivityCtx, Transcript } from '../components/Transcript';
+import { transcriptTaskActivity } from '../lib/backgroundShells';
 import { encodeId } from '../lib/idCodec';
 import { TASK_START_OPEN_TASK } from '../lib/taskStartCard';
 import { SharedSessionPage } from './SharedSessionPage';
@@ -668,6 +671,115 @@ describe('a conversation still going', () => {
       expect(container.textContent).toContain(FIRST);
       expect(wires.map((w) => w.url)).toEqual([streamAt(208), streamAt(210)]);
     });
+  });
+});
+
+describe("the owner's page and a link show each background run alike", () => {
+  // One live session's background work, in every state it can be in: Claude Code's own Agent (its 2.1.282 ack) and
+  // Orbit's SubAgent (runner-go subagent.go's receipt, terminal background_task and the control plane's end turn).
+  const ACK = (id: string) =>
+    'Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it,' +
+    ` including the agentId below, into a user-facing reply.) agentId: ${id}`;
+  const row = (seq: number, type: string, payload: Record<string, unknown>): SharedEvent => ({
+    seq, type, payload, turnId: 'turn-1', ts: `2026-12-03T09:46:${String(seq).padStart(2, '0')}.000Z`,
+  });
+  const agent = (seq: number, id: string, agentId: string): SharedEvent[] => [
+    row(seq, 'tool_use', { id, name: 'Agent', input: { description: `Agent ${id}`, prompt: 'Go.', run_in_background: true } }),
+    row(seq + 1, 'tool_result', { toolUseId: id, content: ACK(agentId) }),
+  ];
+  const delegate = (seq: number, id: string, result: string, isError = false): SharedEvent[] => [
+    row(seq, 'tool_use', { id, name: 'mcp__orbit__delegate', input: { description: `Run ${id}`, prompt: 'Go.', background: true } }),
+    row(seq + 1, 'tool_result', { toolUseId: id, content: [{ type: 'text', text: result }], ...(isError ? { isError } : {}) }),
+  ];
+  // A foreground answer as delegateResult writes it: only FAILED is an error.
+  const answered = (runId: string, status: string) =>
+    JSON.stringify({ runId, status, result: 'Three callers.', changedFiles: [], model: 'm', costUsd: 0 }, null, 2);
+  const receipt = (runId: string) => JSON.stringify({ runId, status: 'running' }, null, 2);
+  const wake = (seq: number, runId: string, status: string): SharedEvent => {
+    const note = `<orbit-subagent-finished>\n  SubAgent Run (run ${runId}) finished: ${status}\n  (no result)\n` +
+      '  The control plane opened this turn for it.\n</orbit-subagent-finished>';
+    return row(seq, 'user', { text: note, controlPlaneNote: note });
+  };
+  const events: SharedEvent[] = [
+    ...agent(1, 'toolu_agent_running', 'a0000000000000001'),
+    ...agent(3, 'toolu_agent_done', 'a0000000000000002'),
+    row(5, 'background_task', { toolUseId: 'toolu_agent_done', status: 'completed', summary: 'Agent done' }),
+    ...delegate(6, 'toolu_sub_running', receipt('run-a')),
+    ...delegate(8, 'toolu_sub_done', receipt('run-b')),
+    row(10, 'background_task', { toolUseId: 'toolu_sub_done', status: 'completed', subagentRunId: 'run-b', output: 'ok' }),
+    ...delegate(11, 'toolu_sub_failed', receipt('run-c')),
+    row(13, 'background_task', { toolUseId: 'toolu_sub_failed', status: 'failed', subagentRunId: 'run-c', output: 'no' }),
+    ...delegate(14, 'toolu_sub_lost', receipt('run-d')),
+    wake(16, 'run-d', 'INTERRUPTED'),
+    ...delegate(17, 'toolu_sub_fg', answered('run-e', 'DONE')),
+    ...delegate(19, 'toolu_sub_fg_failed', answered('run-f', 'FAILED'), true),
+    ...delegate(21, 'toolu_sub_fg_stopped', answered('run-g', 'STOPPED')),
+  ];
+  const LAUNCHES = [1, 3, 6, 8, 11, 14, 17, 19, 21];
+  // What the owner's page reads besides the transcript: each SubAgent's run (GET /sessions/:id/subagents).
+  const runOf = (toolUseId: string, status: SubagentRunView['status'], background = true) =>
+    ({ toolUseId, status, background, type: 'general', level: 'S', model: 'm', modelLabel: 'M', effort: null, reasons: [],
+      why: null, removed: [], costUsd: 0, resultSummary: null, workspaceName: null, description: null, engine: 'claude',
+      readonly: false, changedFiles: [], createdAt: '2026-12-03T09:46:06.000Z',
+      endedAt: status === 'RUNNING' ? null : '2026-12-03T09:50:00.000Z' }) as SubagentRunView;
+  const RUNS = new Map([
+    runOf('toolu_sub_running', 'RUNNING'), runOf('toolu_sub_done', 'DONE'), runOf('toolu_sub_failed', 'FAILED'),
+    runOf('toolu_sub_lost', 'INTERRUPTED'), runOf('toolu_sub_fg', 'DONE', false),
+    runOf('toolu_sub_fg_failed', 'FAILED', false), runOf('toolu_sub_fg_stopped', 'STOPPED', false),
+  ].map((r) => [r.toolUseId, r]));
+
+  /** Each launch's status as drawn: spinning, or its end's mark and word. */
+  const statuses = (scope: Element) =>
+    LAUNCHES.map((seq) => {
+      const mark = scope.querySelector(`.chat-tool-card[data-seq="${seq}"] .chat-tool-row .chat-tool-status`);
+      const kind = ['running', 'ok', 'err', 'stopped'].find((k) => mark?.classList.contains(k)) ?? 'none';
+      return `${seq}:${kind}${mark?.getAttribute('aria-label') ? `:${mark.getAttribute('aria-label')}` : ''}`;
+    });
+
+  /** The owner's conversation: the transcript with its runs, and its running Agents as useSessionStream derives them. */
+  function ownerStatuses(): string[] {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const owner = createRoot(host);
+    act(() =>
+      owner.render(
+        <MemoryRouter>
+          <SubagentRunsCtx.Provider value={RUNS}>
+            <TaskActivityCtx.Provider value={transcriptTaskActivity(events, true)}>
+              <Transcript events={events} live />
+            </TaskActivityCtx.Provider>
+          </SubagentRunsCtx.Provider>
+        </MemoryRouter>,
+      ),
+    );
+    const out = statuses(host);
+    act(() => owner.unmount());
+    host.remove();
+    return out;
+  }
+
+  /** A link to that session, with or without Tool output, served through the server's own cut. Each case mounts
+   *  the page once: a second mount under the same token keeps the first one's conversation. */
+  async function linkStatuses(toolOutput: boolean): Promise<string[]> {
+    answer = served(rows.THIS_RUN, toolOutput ? events : events.map(withoutToolOutput), false);
+    current = rows.THIS_RUN;
+    await mountPage();
+    return statuses(container);
+  }
+
+  it("the owner's page draws each run as it stands", () => {
+    expect(ownerStatuses()).toEqual([
+      '1:running:loading', '3:ok:check-circle', '6:running:loading', '8:ok:done', '11:err:failed', '14:err:interrupted',
+      '17:ok:done', '19:err:failed', '21:stopped:stopped',
+    ]);
+  });
+
+  it('a link with Tool output draws every run as the owner sees it', async () => {
+    expect(await linkStatuses(true)).toEqual(ownerStatuses());
+  });
+
+  it('a link without Tool output draws every run as the owner sees it', async () => {
+    expect(await linkStatuses(false)).toEqual(ownerStatuses());
   });
 });
 

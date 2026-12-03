@@ -47,3 +47,9 @@ scrape_configs:
   - job_name: node-extra
     file_sd_configs:
       - files: [/etc/prometheus/targets/node/*.yml]
+
+  # postgres-exporter beside a hot standby of this database (docs/self-hosting.md, "A standby"). A job of its own: its
+  # pg_* series have the primary's names, so the dashboards and the alert rules tell the two apart by job.
+  - job_name: postgres-standby
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/postgres-standby/*.yml]

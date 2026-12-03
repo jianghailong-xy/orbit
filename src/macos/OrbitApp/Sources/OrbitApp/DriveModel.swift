@@ -325,7 +325,8 @@ final class DriveModel {
     func loadPreview(_ entry: DriveEntry) async {
         let kind = DriveLogic.preview(name: entry.name, size: entry.sizeBytes)
         let key = previewKey(entry)
-        guard kind != .none, previews[key] == nil || previews[key] == .failed else { return }
+        // A video is never read here: its player streams it from a play URL (board drive-video-player 02).
+        guard kind != .none, kind != .video, previews[key] == nil || previews[key] == .failed else { return }
         previews[key] = .loading
         do {
             let data = try await api.driveContent(entry.id, maxBytes: DriveLogic.previewBytes(kind, size: entry.sizeBytes))
@@ -557,6 +558,12 @@ final class DriveModel {
                 await self.refreshAfterWrite()
             }
         })
+    }
+
+    /// A video's play URL, which AVPlayer streams in ranges and a player app opens as it is; nil when the server
+    /// would not give one.
+    func playURL(_ entry: DriveEntry) async -> URL? {
+        try? await api.drivePlayURL(entry.id)
     }
 
     /// Download a file (or one version) into the Downloads folder and show it in Finder. The server mints a link that
