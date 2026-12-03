@@ -8,7 +8,7 @@
       "app.kubernetes.io/name": "orbit-sandbox"
     },
     "annotations": {
-      "orbit.dev/totals": "The only place the sandboxes' totals exist. The cluster operator sets every value here directly; Orbit neither writes nor reads this object, and no profile field templates it. On .3, requests.memory and limits.memory are 24Gi."
+      "orbit.dev/totals": "The only place the sandboxes' totals exist. The cluster operator sets every value here directly; Orbit neither writes nor reads this object, and no profile field templates it. On .3, requests.memory and limits.memory are 32Gi (owner, 2026-12-04)."
     }
   },
   "spec": {

@@ -1,7 +1,8 @@
 # Orbit Cloud sandboxes: design (v1)
 
 **Status:** **decided** (owner, 2026-12-01): S1 = A; S2–S7 as recommended; S8; after the first review, S9–S13; then
-S14 and S15; after the second review, S16–S18; on 2026-12-03, S19–S21 (Settings → Sandboxes). **v1 is built**, and switched on on production (.3) since 2026-12-02
+S14 and S15; after the second review, S16–S18; on 2026-12-03, S19–S21 (Settings → Sandboxes); on 2026-12-04, S22 (the
+kept limit) and S23–S25 (a sandbox's size). **v1 is built**, and switched on on production (.3) since 2026-12-02
 ([deployment record](managed-runner-k3s-xfs-deployment.md#sandboxes), [operator runbook](sandbox-operations.md)). This
 text was compared with the code and manifests on 2026-12-03; where v1 differs from what was decided here, §15 says so.
 
@@ -32,7 +33,7 @@ Docker, run another OS, or be one the owner does not want an agent to install th
 | S1 | How much power inside a sandbox | **A**: root inside a container run under **gVisor** (`runsc`). No nested Docker in v1. A microVM with nested Docker is v2. A privileged container is ruled out. |
 | S2 | Lifetime | Started by a session (or by the owner, S17). **Stops** with that session, at its TTL (default 2 h, extendable to 8 h per run), or when idle (S12). A running sandbox keeps the runner awake. What happens to its storage is S13. |
 | S3 | Getting code in | `seed: checkout` at create, and `orbit sandbox cp` both ways. No shared mount. |
-| S4 | Quota and approval | No card inside the account's quota (2 running sandboxes; 1000 kept, running and stopped; per-sandbox ceilings; within the sandboxes' share, §5, which since the owner's decision of 2026-12-02 is the namespace's ResourceQuota alone). Refused in Plan and Don't Ask. Over quota is a refusal, not a queue, except the kept limit: since the owner's decision of 2026-12-04 (S22) a create at it is not refused, and recycles the account's oldest stopped sandbox. |
+| S4 | Quota and approval | No card inside the account's quota (2 running sandboxes; 1000 kept, running and stopped; no sandbox larger than the administrator's limit, S24; within the sandboxes' share, §5, which since the owner's decision of 2026-12-02 is the namespace's ResourceQuota alone). Refused in Plan and Don't Ask. Over quota is a refusal, not a queue, except the kept limit: since the owner's decision of 2026-12-04 (S22) a create at it is not refused, and recycles the account's oldest stopped sandbox. |
 | S5 | Images | Any public image up to a size ceiling, resolved and recorded by digest, plus a default `orbit-sandbox` image with common toolchains and services. |
 | S6 | Network | Public internet and DNS only. No private address, not the node (by any of its addresses), not Ceph, no other sandbox, no runner. |
 | S7 | Where | Sandboxes **run** only on Orbit Cloud's cluster, behind their own switch, off by default. Who may **use** them is S15 and S18. |
@@ -105,7 +106,7 @@ what v1 then added; §2 onwards describes it.
 ```
 agent on any runner of the account (managed, or registered by the account), or the owner's own terminal
   ├─ sandbox_create / _wake / _stop / _delete / _extend / _list  ── MCP or CLI ──▶ apiserver
-  │                                                                          │ admission (account caps, ceilings)
+  │                                                                          │ admission (account caps, largest size)
   │                                                                          ▼
   │                       Kubernetes, namespace orbit-cloud-sandboxes ──▶ PVC (Ceph RBD) + Pod (gVisor, supervisor)
   ├─ orbit sandbox exec <id> [-- cmd] ── WebSocket, gateway ──▶ apiserver ──▶ pods/exec ──▶ supervisor ──▶ chroot
@@ -155,7 +156,22 @@ that, automatically scroll and recycle; creation should not be restricted."
 
 | # | What | Decision |
 | --- | --- | --- |
-| S22 | The kept limit | An account keeps at most **1000** sandboxes, running and stopped. A create at the limit is **not refused**: it purges the account's **oldest stopped** sandbox (the earliest last stop; purge reason `RECYCLED`) and then creates the new one (§5, §6). A running sandbox is never recycled, and a wake recycles nothing. The 2-running cap, the per-sandbox ceilings and the namespace's quota are as they were. |
+| S22 | The kept limit | An account keeps at most **1000** sandboxes, running and stopped. A create at the limit is **not refused**: it purges the account's **oldest stopped** sandbox (the earliest last stop; purge reason `RECYCLED`) and then creates the new one (§5, §6). A running sandbox is never recycled, and a wake recycles nothing. The 2-running cap, the per-sandbox ceilings (since replaced, S23 and S24) and the namespace's quota are as they were. |
+
+## Owner decisions (2026-12-04): a sandbox's size
+
+S1–S22 stand, but for how a sandbox's size is chosen and bounded. CPU (1 core, at most 2) and memory (4 GiB, at most 8)
+were chosen independently, each under a ceiling fixed in the profile. The owner's words: "An 8 GiB sandbox (the
+maximum memory a sandbox can have) — this limit is also unreasonable. What we need to control is just the 1:4 memory
+ratio; for example, if a user requests 4 cores, that corresponds to 16g of memory." And: "There is no need to limit
+the maximum memory and CPU that a single sandbox can request; even if a limit is needed, it should be set higher, for
+example 16 cores, and it should support configuration in Admin."
+
+| # | What | Decision |
+| --- | --- | --- |
+| S23 | Memory follows CPU | **CPU is the one size an agent chooses**, a positive number of cores in steps of 0.5, 1 by default. Memory is not chosen: it is CPU × `memoryGiBPerCore`, a profile value that is **4** unless the profile says otherwise, so 1 core has 4 GiB and 4 cores have 16 GiB. `memoryGiB` and `--memory` are no longer inputs (§7.1). |
+| S24 | The largest sandbox | **No ceiling is fixed in the profile or the code.** The most CPU one sandbox may ask for is **"Largest sandbox (CPU cores)" in Admin → Sandboxes**, **16** by default, which an administrator raises, lowers or clears (no limit). It holds from the next create and the next wake, with no restart (§5). Disk is as it was: 10 GiB, at most 20. |
+| S25 | .3's memory total | The quota's memory on .3 is **32 GiB**, raised from 24 GiB (§5, §13 Q8). Its CPU is still 4 cores of requests. |
 
 ## 3. The switch
 
@@ -316,8 +332,12 @@ with `IMAGE_TOO_LARGE`.
   sandbox sat pinned at its limit during the repo's `tsc`; the sandbox with no request was the first the node's OOM
   killer took. **The CPU limit is twice the request** (`cpuLimitFactor`), which keeps the Pod **Burstable, never
   Guaranteed**.
-  - The sizes are profile values (`sandbox.sizes`), not constants. Where the profile names none: CPU 1 core, at most 2;
-    memory 4 GiB, at most 8; disk 10 GiB, at most 20; ephemeral 1 GiB.
+  - **The size is the CPU, and memory follows it** (S23): memory = CPU × `memoryGiBPerCore`. A sandbox of 4 cores
+    requests 4 CPU and 16 GiB, with a memory limit of 16 GiB and a CPU limit of 8.
+  - The sizes are profile values (`sandbox.sizes`), not constants. Where the profile names none: CPU 1 core
+    (`cpuMillis.default`); `memoryGiBPerCore` 4, so 4 GiB; disk 10 GiB, at most 20; ephemeral 1 GiB;
+    `cpuLimitFactor` 2. The profile holds **no CPU or memory ceiling**: one that still names `cpuMillis.ceiling` or
+    `memoryMiB` is refused with what replaced it. The largest sandbox is the administrator's setting (§5).
   - **What goes first when the node runs short of memory** follows from the requests. A sandbox holds its whole memory
     as its request and never exceeds it. .3's runner Pods are Burstable with requests of 250m and 1 GiB and limits of
     2 CPU and 4 GiB. Kubelet eviction takes Pods over their request first, and the kernel's `oom_score_adj` is lower
@@ -327,8 +347,8 @@ with `IMAGE_TOO_LARGE`.
 **At the memory limit the whole sandbox ends** (T1b, measured on .3). gVisor sheds file cache, but when process memory
 reaches the limit the kernel kills `gvisor_sentry`, which is the whole sandbox: the Pod ends `OOMKilled` (exit 137),
 where a runc Pod would lose only the process. The manager reads that from the Pod and records the stop as
-`OUT_OF_MEMORY` (§6): storage kept, the session told, and `sandbox_wake` takes a larger `memoryGiB` or `cpu` for the
-next run.
+`OUT_OF_MEMORY` (§6): storage kept, the session told, and `sandbox_wake` takes a larger `cpu` for the next run, which
+brings more memory with it.
 
 **What the supervisor does at start:**
 1. It mounts, under `/.orbit/vol/rootfs`: `proc`; `sysfs`, read-only; `/dev`, bound from the container; a fresh
@@ -425,7 +445,7 @@ start:
   ResourceQuota `sandbox-budget` in `orbit-cloud-sandboxes` (owner decision, 2026-12-02). It bounds CPU, memory and
   ephemeral-storage requests (and memory and ephemeral limits), the storage of all kept sandboxes' volumes, Pods and
   PVCs. The cluster operator sets its values directly (`deploy/managed-runner/sandbox/README.md`); on .3, memory is
-  24 GiB. Orbit holds no copy of them: the profile has no sandbox budget, `managed_runner_capacity` has no row for
+  32 GiB. Orbit holds no copy of them: the profile has no sandbox budget, `managed_runner_capacity` has no row for
   sandboxes (migration 2111), and the manager has no RBAC on `resourcequotas`, so Orbit never reads the quota
   either. No Orbit surface shows the totals or what is left of them: not the API, a refusal, the CLI, a tool, the
   guide or the web panel. A sandbox shows only its own size. Every sandbox Pod, its init containers included, states
@@ -447,16 +467,36 @@ start:
     that marks it `STOPPED` or `FAILED`. The unpack Pod runs within it;
   - disk (`diskGiB`) is held from create, and released in the transaction that purges it, or that deletes the PVC of
     a sandbox that failed before it first ran (§6).
-- **.3's memory pool is 24 GiB** (the owner raised it from 16 GiB on 2026-12-02; the runners keep 16 GiB). A full
-  TypeScript build of this repository needs an 8 GiB sandbox (§13, Q10), and a sandbox holds its whole memory as a
-  request, running or idle. At 16 GiB two such sandboxes filled the pool across all accounts. .3 has 62 GiB, and
-  showed 37–46 GiB free beside its runners when the owner chose; at 24 GiB three 8 GiB sandboxes fit.
+- **.3's memory pool is 32 GiB** (the owner raised it from 16 GiB to 24 GiB on 2026-12-02, and to 32 GiB on
+  2026-12-04, S25; the runners keep 16 GiB). A full TypeScript build of this repository needs an 8 GiB sandbox, which
+  is 2 cores (§13, Q10), and a sandbox holds its whole memory as a request, running or idle. At 16 GiB two such
+  sandboxes filled the pool across all accounts. .3 has 62 GiB, and showed 37–46 GiB free beside its runners when the
+  owner chose 24 GiB.
+- **On .3 the CPU total binds before the memory total.** Its quota holds 4 CPU of requests, which the owner left as it
+  is. At 4 GiB per core, sandboxes that fill those 4 cores hold 16 GiB, so a 4-core sandbox fits only when nothing
+  else runs there: no other sandbox of any account, and no readiness canary (0.1 CPU) at that moment. A larger one is
+  within the administrator's default limit and is still refused by the quota, `SANDBOX_NO_CAPACITY`. A sandbox made
+  before S23 keeps the memory it had until it is woken with a new `cpu`; only such sandboxes, of 1 core and 8 GiB,
+  can together hold more than 16 GiB there.
 - **The node.** Each running sandbox's gVisor processes are charged to its Pod, inside its own memory, and so is the
   file cache (§4.3). Its `rbd-nbd` daemon runs outside the Pod and is in no sandbox's request: the spike measured
   24–26 MiB resident per volume (up to 55 MiB under I/O) and about 20 MiB for the containerd shim, which the operator
   leaves room for.
 - **Per account and per sandbox, in Orbit,** because one namespace's quota cannot say them:
-  - each sandbox's size defaults and ceilings (the profile's `sandbox.sizes`; §4.2, §4.3);
+  - each sandbox's size: its CPU, the memory that follows it and its disk, with the disk's ceiling (the profile's
+    `sandbox.sizes`; §4.2, §4.3);
+  - **the largest sandbox** (S24), in CPU cores: `sandbox_deployment_setting` (one row, migration 2202), edited at
+    **Admin → Sandboxes** as "Largest sandbox (CPU cores)". No row is the default, **16**; an administrator raises it,
+    lowers it, or clears it for no limit. Admission reads it in the transaction of every create and every wake, so a
+    change holds from the next one with no restart, and a `cpu` above it is refused 400 `SANDBOX_OVER_LARGEST`: "The
+    largest sandbox here is 16 cores (set by an administrator)." A wake that names no new size is held to it too.
+    Lowering it stops nothing that runs. With it cleared, the namespace's quota is the only bound
+    (`SANDBOX_NO_CAPACITY`). Only an administrator reads or writes it (`GET` and `PUT /admin/sandboxes`, 403 for
+    anyone else, no personal access token, 404 on a server without sandboxes); an ordinary account learns it only
+    from that refusal. Memory has no setting: it follows the ratio;
+  - the other size refusals, both 400: a `cpu` that is not a positive number of cores in steps of 0.5
+    (`SANDBOX_CPU_INVALID`), and a `memoryGiB` from an older runner that is not what its `cpu` gives
+    (`SANDBOX_MEMORY_FOLLOWS_CPU`, §7.1). A disk over its ceiling is still 409 `SANDBOX_SIZE_OVER_CEILING`;
   - at most **2 running** and **1000 kept** (running plus stopped; S22);
   - a create or wake beyond 2 running is refused, and the refusal lists the running ones;
   - a create at 1000 kept is **not refused**. It recycles: in the create's own transaction, under the account's
@@ -476,7 +516,7 @@ start:
     history (§9). No purge sends a notice (§6);
   - creates, wakes, stops and deletes of one account are serialized under a per-account transaction advisory lock, so
     concurrent calls never pass the running cap or the kept limit, and never recycle one sandbox twice.
-- **Refused, not queued.** A sandbox over the running cap or a ceiling is refused at once with the reason, and one
+- **Refused, not queued.** A sandbox over the running cap or the largest size is refused at once with the reason, and one
   the quota has no room for ends as above. No runner or running sandbox is stopped to make room; the one thing given
   up for a create is the account's own oldest stopped sandbox, at the kept limit.
 - **A create says what the sandbox is for** (the owner's request, 2026-12-03). `purpose` is one short sentence from
@@ -614,13 +654,21 @@ from their own terminal (S17) runs for no session.
 
 | Tool | Input | Returns |
 | --- | --- | --- |
-| `sandbox_create` | `purpose` (required: one short sentence saying what it will do in the sandbox, §5), `image?` (default `orbit-sandbox`), `cpu?`, `memoryGiB?`, `diskGiB?`, `ttlMinutes?`, `seed?` (`checkout` or `none`, default `none`) | a receipt at once, state `RESOLVING`, with id, purpose and link; the session is woken when it is `RUNNING` (with the digest) or `FAILED` |
-| `sandbox_wake` | `id`, `ttlMinutes?`, `cpu?`, `memoryGiB?` (a new size for the run, within the ceilings; absent, as before) | a receipt at once, state `WAKING`; woken as for create |
+| `sandbox_create` | `purpose` (required: one short sentence saying what it will do in the sandbox, §5), `image?` (default `orbit-sandbox`), `cpu?` (cores in steps of 0.5, default 1; memory follows at 4 GiB per core), `diskGiB?`, `ttlMinutes?`, `seed?` (`checkout` or `none`, default `none`) | a receipt at once, state `RESOLVING`, with id, purpose and link; the session is woken when it is `RUNNING` (with the digest) or `FAILED` |
+| `sandbox_wake` | `id`, `ttlMinutes?`, `cpu?` (a new size for the run, and its memory with it, up to the largest sandbox; absent, as before) | a receipt at once, state `WAKING`; woken as for create |
 | `sandbox_list` | none | the account's sandboxes that are not purged, this session's first, with purpose, state, disk used (as last measured while running), purge date and the session each runs for |
 | `sandbox_extend` | `id`, `minutes` | the new stop time, or a refusal past 8 h for this run |
 | `sandbox_stop` | `id` | a receipt; storage kept until the purge date it names |
 | `sandbox_delete` | `id` | a receipt; stops it if running, then deletes its storage |
 
+- **Size (S23).** `cpu` is the one size input; `memoryGiB` is no longer in either tool's schema, and a current runner
+  refuses a call that still names it, before anything is sent: "memoryGiB is not an input: memory follows cpu at 4 GiB
+  per core; set cpu instead". A runner from before S23 may still send `memoryGiB`: the apiserver accepts it only when
+  it equals `cpu` × `memoryGiBPerCore` (with no `cpu` on a create, the default CPU's; on a wake, the sandbox's own),
+  and otherwise refuses 400 `SANDBOX_MEMORY_FOLLOWS_CPU`: "Memory follows CPU at 4 GiB per core; set cpu instead." A
+  wake with a new `cpu` changes the memory with it; a wake that names no size runs the sandbox at the CPU and memory
+  it had. `sandbox_list` and Settings → Sandboxes show each sandbox's cores and memory as before, and core-hours (S21)
+  count the same cores.
 - **Where they are offered:** to every session of an eligible account (S18) while the switch is on, on its managed
   runner and on any machine it registered (S15), once that runner runs a release that has them. An older runner simply
   lacks them. Against a deployment whose switch is off, a current runner refuses with "This Orbit server has no
@@ -688,8 +736,9 @@ from their own terminal (S17) runs for no session.
 
 **As built (T14).** `src/runner-go/sandbox_cli.go`, `sandbox_copy.go`, and the package `src/runner-go/sandboxtar`:
 - **Flags.** `create` needs `--purpose` (§5) and refuses without it before anything is sent. The sizes are `--cpu`
-  (cores), `--memory` and `--disk` (GiB), `--ttl-minutes` and `--seed`. `extend` takes `--minutes`. Every control
-  command takes `--json`, and `list` prints each sandbox's purpose with the rest of it.
+  (cores; memory follows it, and there is no `--memory`, S23) and `--disk` (GiB), with `--ttl-minutes` and `--seed`.
+  `extend` takes `--minutes`. Every control command takes `--json`, and `list` prints each sandbox's purpose with the
+  rest of it.
 - **Catalogue.** The six control commands are in the catalogue beside their tools. They are listed and pre-approved
   in a session only while its sandbox switch is on, and always in the owner's own shell. Orbit's Plan gate refuses
   `orbit sandbox create` and `wake` before anything is sent. `exec` and `cp` are not catalogued, so no rule
@@ -760,10 +809,12 @@ The `sandbox` topic's rules, and one sentence of `sandbox_create`'s description,
 running, a third refused `SANDBOX_RUNNING_LIMIT`; and at most 1000 kept, where a create is not refused and deletes the
 account's oldest stopped sandbox to make room, never a running one, and a wake deletes nothing.
 
-The `sandbox_create` and `sandbox_wake` descriptions add what a size costs: the default and ceiling, that a full
-TypeScript build of a large repository can pass 8 GiB, this repository's apiserver pg specs at `memoryGiB: 8` with the
-specs-only compile (`RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh`, peaking at about 6 GiB), and that a sandbox
-over its limit stops whole and can be woken larger.
+The `sandbox_create` and `sandbox_wake` descriptions add what a size costs: that the size is `cpu` and memory follows
+it at 4 GiB per core (the default 1 core has 4 GiB, 2 have 8 GiB, 4 have 16 GiB), that the largest sandbox is set by
+the server's administrator in Admin (16 cores unless they changed it), that a full TypeScript build of a large
+repository can pass 8 GiB, this repository's apiserver pg specs at `cpu: 2` with the specs-only compile
+(`RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh`, peaking at about 6 GiB), and that a sandbox over its memory limit
+stops whole and can be woken with more `cpu`, which brings more memory.
 
 ## 8. The exec path
 
@@ -954,7 +1005,7 @@ Settings → Sandboxes lists it, and its core-hours stay in the month they were 
   any web page.
 - **The manager's new power is limited to one namespace.** It can exec only in `orbit-cloud-sandboxes`. The webhook
   refuses its exec anywhere else, and admits only Pods a row expects, in the two exact shapes of §4.3 (§4.1).
-- **Load** is bounded by the ceilings, §5's caps, and the namespace's ResourceQuota. **Egress abuse** (scanning,
+- **Load** is bounded by the largest sandbox the administrator allows, §5's caps, and the namespace's ResourceQuota. **Egress abuse** (scanning,
   mining, spam) leaves from the node's public address, as a runner's can today. The operator's existing policy for
   runners applies.
 - **Untrusted images** run only inside gVisor, once, to be copied, and never again. The digest is recorded, so what
@@ -1004,7 +1055,8 @@ Accepted when:
    them deletes storage. A full disk gives ENOSPC and does not stop the sandbox.
 6. **Deadlines and failures.** A forced stall in each pre-running state ends in `FAILED` at its deadline, with its
    reservation released. A failure before the first run leaves no PVC; a failure in `WAKING` keeps it.
-7. **Caps.** A third running sandbox and one over a ceiling are refused with §5's reasons. A sixth kept one is
+7. **Caps.** A third running sandbox, one larger than the administrator's limit (S24) and a disk over its ceiling are
+   refused with §5's reasons. A sixth kept one is
    not: the kept limit is 1000, and a create at the limit purges the account's oldest stopped sandbox (its PVC
    deleted, its row `PURGED` with `RECYCLED`, that line in its history) and succeeds. A running sandbox is never
    recycled, and a wake recycles nothing. Twenty concurrent creates for one account never pass the running cap or the
@@ -1058,13 +1110,14 @@ Closed questions:
   on there ([deployment record](managed-runner-k3s-xfs-deployment.md#sandboxes)).
 - Q5: production's public path is Cloudflare's proxy on a non-Enterprise plan, with no WebSocket limit of its own; an
   idle connection is closed after a while, so the exec relay pings (deployment record, Q5).
-- Q8: on .3 the ResourceQuota `sandbox-budget` holds 4 CPU of requests, 24 GiB of memory, 8 GiB of ephemeral
-  storage, 1 TiB of volumes, 8 Pods and 100 PVCs, and the runners' budget shrank by the same share (deployment
-  record, Q8). The canary (§3) counts in the quota.
+- Q8: on .3 the ResourceQuota `sandbox-budget` holds 4 CPU of requests, 32 GiB of memory (24 GiB until the owner's
+  decision of 2026-12-04, S25), 8 GiB of ephemeral storage, 1 TiB of volumes, 8 Pods and 100 PVCs, and the runners'
+  budget shrank by the same share (deployment record, Q8). The canary (§3) counts in the quota. At 4 GiB per core
+  the 4 CPU are reached first (§5).
 - Q10: on .3 (T19), a default 4 GiB sandbox ran `npm ci` at about 3.1 GiB, and web vitest and runner-go's
   `go test ./...` to their ends at the 4 GiB limit, where the kernel reclaims gVisor's file-backed memory: no OOM
-  kill. The default holds, and 8 GiB gives those suites room. The apiserver pg specs need 8 GiB and the specs-only
-  compile (the `sandbox_create` guidance). Before that, T1b found the apiserver's full test compile with 11 pg specs
+  kill. The default holds, and 8 GiB gives those suites room. The apiserver pg specs need `cpu: 2`, which is 8 GiB
+  since S23, and the specs-only compile (the `sandbox_create` guidance). Before that, T1b found the apiserver's full test compile with 11 pg specs
   dying at 4 GiB and passing at 8 GiB (peak about 7 GiB), in gVisor and runc alike; nothing between was tried.
 - The `subPath` questions of the Kubernetes draft were closed by S16.
 
@@ -1118,7 +1171,7 @@ Compared with the code and manifests on 2026-12-03. Everything else above descri
 | **A purged sandbox leaves the session panel, and its row is deleted only with its account** (§9 and §10 once said: kept in the session's history, and deleted after 30 days) | The owner chose on 2026-12-03 that the panel lists the open session's sandboxes. History and usage are the account's Settings section (§9, S19–S21), which reads these rows and shows a purged sandbox with its history. Deletion after 30 days was not built |
 | **Settings → Sandboxes is on the web only** | The other clients' sandbox surfaces are v1.1 (S11). A settings card that proposes the switch names it on every client |
 | **The ResourceQuota holds the totals, and Orbit shows none** (the first drafts gave sandboxes a pool in Orbit) | Owner decision, 2026-12-02 (§5) |
-| **The canary counts in the quota, so a pool filled to the last MiB fails it.** With three 8 GiB sandboxes running in .3's 24 GiB, the canary Pod (128 MiB) is refused: creates and wakes then answer `SANDBOX_NETWORK_UNPROVEN` until a canary has passed again, within about a minute of room appearing | Follows from the totals being the quota alone (§5). The 24 GiB pool leaves no room for a canary beside three ceiling-sized sandboxes |
+| **The canary counts in the quota, so a pool filled to the last MiB fails it.** With sandboxes holding all of .3's 4 CPU of requests (one of 4 cores, or two of 2), the canary Pod (0.1 CPU, 128 MiB) is refused: creates and wakes then answer `SANDBOX_NETWORK_UNPROVEN` until a canary has passed again, within about a minute of room appearing | Follows from the totals being the quota alone (§5). The 4 CPU leave no room for a canary beside sandboxes that fill them |
 | **A default sandbox's `/` is the image plus the agent's changes, without file capabilities, `security.*`, `trusted.*` or ACLs** (§4.3) | gVisor cannot write them on this volume |
 | **The session panel lists the open session's sandboxes,** not every one of the account | Owner decision, 2026-12-03 (§9) |
 | **.3's StorageClass `sandbox-data-xfs`** has the node-publish secret parameters and no explicit `tryOtherMounters` (defaults to false), unlike `storageclass.template.json` | It follows .3's `runner-data-xfs` ([deployment record](managed-runner-k3s-xfs-deployment.md#applied-by-t19-2026-12-02-with-the-owners-approval)) |
