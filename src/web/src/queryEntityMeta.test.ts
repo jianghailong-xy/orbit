@@ -110,6 +110,7 @@ const EXEMPT: Record<string, string> = {
   'src/components/ModelTierHistory.tsx#1': "a tier row's history is written by this tab's actions and the server's daily check; no control-plane event announces it",
   'src/components/modelTierActions.ts#1': "the server's model tier table is written from this tab, by the daily new-model schedule and by the daily check; no control-plane event announces it",
   'src/pages/AdminModelTiersPage.tsx#1': "the admin user list, for who added a row; no control-plane event announces account creation",
+  'src/pages/AdminSandboxesPage.tsx#1': "the admin sandbox settings are written from this tab; no control-plane event announces them",
   'src/pages/AdminSignInPage.tsx#1': "admin sign-in settings are written from this tab; no control-plane event announces them",
   'src/pages/AdminUsersPage.tsx#1': "a user's avatar, versioned by the user row; no control-plane event announces it",
   'src/pages/AdminUsersPage.tsx#2': "the admin user list; no control-plane event announces account creation",
