@@ -5,7 +5,7 @@
  * runner's door still answers an agent), then the owner's Stop and Delete, on the production apiserver over a real PostgreSQL (the setup of sandbox-control.pg.spec.ts).
  * Each sandbox is created through the route with its purpose and its image as a caller gives them: the default image
  * (the profile's `<registry>/orbit-sandbox@sha256:…`), `postgres:17`, `ubuntu:24.04` and one from another registry.
- * The stopped one then has its purpose cleared, as a row from before migration 2170 has none:
+ * The stopped one then has its purpose cleared, as a row from before migration 2180 has none:
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/managed-runners/sandbox-wire.pg.spec.ts
  *
