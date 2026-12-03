@@ -15,7 +15,7 @@ const sw = (on, { disabled, label } = {}) =>
 const SWITCHES = [
   ['Adaptive tiers', 'Judges each model by how its first runs go and changes this table. Off: nothing is judged or drawn, and routing uses the table as it stands.'],
   ['Tier trials', 'Tries a model one tier above its top on 1 in 10 eligible tasks of that tier.'],
-  ['Own-tier exploration', 'Gives 1 in 10 eligible tasks of an explored tier to a model that holds the tier, so every model gets judged.'],
+  ['Own-tier exploration', 'Gives 1 in 5 eligible tasks of an explored tier to a model that holds the tier, so every model gets judged.'],
 ];
 function switchCard([adaptive, trials, explore], ids = false) {
   const on = [adaptive, trials, explore];
