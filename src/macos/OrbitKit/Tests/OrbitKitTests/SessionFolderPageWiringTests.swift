@@ -216,29 +216,68 @@ final class SessionFolderPageWiringTests: XCTestCase {
                       "the ✎ composes for the folder's own workspace")
 
         // The page's list is the list outside: Pinned then the recency sections, the same rows.
-        XCTAssertTrue(page.contains("SessionTimeGrouping.sections(sessions, pinnedFirst: inputs.view == .open)"))
+        XCTAssertTrue(page.contains("SessionTimeGrouping.sections(sessions, pinnedFirst: inputs.view == .open && inputs.tagFilter == nil,"))
         XCTAssertTrue(page.contains("SessionFolderGrouping.sessions(inputs.sessions, inFolder: inputs.folderID ?? \"\","))
     }
 
-    /// The page's ⋯ switches its scope in place — Open, Completed or Trash, as web's folder head
-    /// does — rather than holding the page to the scope it was opened from; everything the page
-    /// lists and loads follows the picked one.
-    func testThePageSwitchesItsScopeInPlace() throws {
+    /// The folder page's ⋯ is the workspace list's ≡ menu (docs/mocks/ios-folder-page-scope, option A,
+    /// owner 2026-12-03): the view first, then the tag filter and grouping, then the folder's own two.
+    /// Trash leaves for the workspace's Trash, and a page outside Open says so under its title.
+    func testThePageCarriesTheListsMenu() throws {
         let page = code(try appSource("Views/SessionFolderPage.swift"))
-        XCTAssertTrue(page.contains("private var view: SessionView { pickedView ?? address.view }"))
         let menu = try slice(page, from: "private var folderMenu: some View {", to: "\n    }")
-        XCTAssertTrue(menu.contains("ForEach(SessionView.pickerCases) { v in\n                Button { pickedView = v }"),
-                      "iOS: the workspace list's tick rows")
-        XCTAssertTrue(menu.contains("Picker(\"View\", selection: Binding(get: { view }, set: { pickedView = $0 }))"),
+        let order = try [
+            XCTUnwrap(menu.range(of: "ForEach(SessionView.pickerCases) { v in\n                    Button { pick(v) }")?.lowerBound),
+            XCTUnwrap(menu.range(of: "tagMenu")?.lowerBound),
+            XCTUnwrap(menu.range(of: "folderActions")?.lowerBound),
+        ]
+        XCTAssertEqual(order, order.sorted(), "view, then tags, then Rename… / Delete Folder…")
+        XCTAssertTrue(menu.contains("Picker(\"View\", selection: Binding(get: { view }, set: { pick($0) }))"),
                       "the Mac: an inline picker, as its list head's view menu")
+        XCTAssertTrue(menu.contains("\"line.3.horizontal.decrease.circle.fill\" : \"line.3.horizontal.decrease\""),
+                      "the list's ≡ glyph, not ⋯")
+        XCTAssertFalse(menu.contains("ellipsis.circle"))
+        XCTAssertTrue(menu.contains("Text(SessionFolderCopy.trashLeaves)"))
+        let pick = try slice(page, from: "private func pick(_ next: SessionView) {", to: "\n    }")
+        XCTAssertTrue(pick.contains("app.setSessionListView(next, for: address.agentID)"))
+        XCTAssertTrue(pick.contains("if next == .trash { app.leaveFolder(address.folderID) }"))
+        let tags = try slice(page, from: "private var tagMenu: some View {", to: "\n    }")
+        XCTAssertTrue(tags.contains("Label(\"Filter by Tag\", systemImage: \"tag\")"))
+        XCTAssertTrue(tags.contains("Text(\"Group by Tag\")"))
+        XCTAssertTrue(page.contains("ForEach(SessionTagGrouping.sections(sessions)) { section in"))
         XCTAssertLessThan(try XCTUnwrap(page.range(of: "ToolbarItem(placement: actionPlacement) { folderMenu }")?.lowerBound),
                           try XCTUnwrap(page.range(of: "if !address.isScheduledRuns {\n                ToolbarItem")?.lowerBound),
-                          "Scheduled runs gets the ⋯ too, for its scope")
-        XCTAssertTrue(page.contains(".task(id: shown) {"), "a new scope reloads")
+                          "Scheduled runs gets the menu too, for its view")
+        let title = try slice(page, from: "private var title: some View {", to: "\n    }")
+        XCTAssertTrue(title.contains("if view != .open {\n                        Text(\"· \\(view.title)\")"))
+        XCTAssertEqual(SessionFolderCopy.trashLeaves, "Opens the workspace’s Trash")
+    }
+
+    /// Open / Completed is one choice for a workspace's list and its folders' pages (board Q2, web's
+    /// rule), held by the app because a wide shell takes the list down while a folder has its column.
+    /// The tag filter stays the page's own, dropped on Back.
+    func testTheViewIsSharedWithTheList() throws {
+        let page = code(try appSource("Views/SessionFolderPage.swift"))
+        let agents = code(try appSource("Views/AgentsView.swift"))
+        let app = code(try appSource("AppModel.swift"))
+        XCTAssertTrue(app.contains("private(set) var sessionListScope: (workspaceID: String, view: SessionView)?"))
+        XCTAssertTrue(app.contains("func sessionListView(for workspaceID: String) -> SessionView {"))
+        XCTAssertTrue(app.contains("func setSessionListView(_ view: SessionView, for workspaceID: String) {"))
+        XCTAssertTrue(agents.contains("get { app.sessionListView(for: agent.id) }\n        nonmutating set { app.setSessionListView(newValue, for: agent.id) }"))
+        XCTAssertFalse(agents.contains("@State private var view: SessionView"))
+        XCTAssertTrue(page.contains("private var view: SessionView { seededView ? app.sessionListView(for: address.agentID) : address.view }"))
+        XCTAssertTrue(page.contains("app.setSessionListView(address.view, for: address.agentID)"),
+                      "the view the page was opened in becomes the list's")
+        XCTAssertTrue(page.contains("@State private var tagFilter: String?"))
+        XCTAssertTrue(page.contains("tagFilter: tagFilter, folderID: address.folderID,"))
+        XCTAssertTrue(page.contains(".task(id: shown) {"), "a new view reloads")
         XCTAssertTrue(page.contains("await app.agents?.loadSessions(agentID: address.agentID, view: view)"))
-        XCTAssertTrue(page.contains("view: view, searching: isSearching,"), "the grouping reads the picked scope")
         XCTAssertFalse(page.contains("address.view ==") || page.contains("view: address.view"),
-                       "nothing reads the opening scope but `view`")
+                       "nothing reads the opening view but `view` and the seed")
+        // The phone's list names a view other than Open under the workspace's name (board Q3).
+        XCTAssertTrue(agents.contains("scope: view,"))
+        let identity = code(try appSource("Views/AgentIdentity.swift"))
+        XCTAssertTrue(identity.contains("} else if scope != .open {\n                Text(scope.title)"))
     }
 
     /// The page's rows are the workspace list's rows: the one entry builder draws both, and the
