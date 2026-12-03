@@ -57,11 +57,16 @@ const HINT_REASON = 'one service plus its spec';
  * decision ends its tier reasons with the Agent's own engine keeping the run, the router's pick at the tier and its
  * count of candidates.
  */
-const picked = (level: string, model: string, effort: string) => [
-  `Engine claude: this agent's own engine, which can take the run at tier ${level}`,
-  `Picked ${model} · ${effort} on claude (Cost): a subscription whose quota was not read, used before any metered key`,
-  `1 candidate in tier ${level}, 3 more in other tiers or untiered; ties go by the owner's provider order`,
-];
+const picked = (level: 'S' | 'M' | 'L' | 'XL', model: string, effort: string) => {
+  // A row more than one tier below the asked tier is removed, not a candidate: Sonnet's S row at L, its S and M rows at XL.
+  const below = { S: 0, M: 0, L: 1, XL: 2 }[level];
+  return [
+    `Engine claude: this agent's own engine, which can take the run at tier ${level}`,
+    `Picked ${model} · ${effort} on claude (Cost): a subscription whose quota was not read, used before any metered key`,
+    `1 candidate in tier ${level}, ${3 - below} more in other tiers or untiered; ties go by the owner's provider order`,
+    ...(below ? [`${below} candidate${below === 1 ? '' : 's'} removed, each with its reason`] : []),
+  ];
+};
 const AT = {
   S: picked('S', SONNET, 'low'), M: picked('M', SONNET, 'medium'), L: picked('L', OPUS, 'high'), XL: picked('XL', OPUS, 'max'),
 };

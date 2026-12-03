@@ -248,7 +248,9 @@ test('a fresh run records one decision, frozen in a v3 target, and runs on it',
         { provider: bound.target.provider, model: bound.target.model, effort: bound.target.effort },
         { provider: 'claude', model: SONNET, effort: 'medium' },
       );
-      assert.deepEqual(bound.target.route, { ...snapshotOf(row), engine: 'claude' });
+      // The frozen route carries the tier its pick runs at, as the row records it (pick_level).
+      assert.deepEqual(bound.target.route, { ...snapshotOf(row), engine: 'claude', pickLevel: 'M' });
+      assert.equal(row.pickLevel, 'M');
 
       await assertSessionIsRoute(services.db, sessionId, row, row.baseline);
 
@@ -312,7 +314,7 @@ test('a bulk run records one decision per fresh item, under that item\'s own req
         assert.equal(row.reasons[0], want.reason);
         const item = bound.target.items.find((i: { taskId: string }) => i.taskId === taskId);
         assert.equal(item.effort, row.applied ? row.effort : null);
-        assert.deepEqual(item.route, { ...snapshotOf(row), engine: 'claude' });
+        assert.deepEqual(item.route, { ...snapshotOf(row), engine: 'claude', pickLevel: row.pickLevel });
         if (row.applied) await assertSessionIsRoute(services.db, sessionId!, want.session, row.baseline);
         else await assertSessionIsBaseline(services.db, sessionId!, want.session, row.baseline);
       }
@@ -332,7 +334,7 @@ test('a takeover carries out the bound decision instead of routing again, and re
       // Decided at S by a holder that died between binding and recording; the task now says M. Bound
       // as a shadow decision (`applied: false`), as one bound before 2026-11-20 is: it is carried out as bound.
       const route = {
-        policyVersion: 5, applied: false, level: 'S', provider: 'claude', model: SONNET, effort: 'low',
+        policyVersion: 4, applied: false, level: 'S', provider: 'claude', model: SONNET, effort: 'low',
         baseline: { provider: 'claude', model: null, effort: AGENT_EFFORT }, features: { modelHint: 'S' },
         reasons: ['decided by the holder that died'],
       };
