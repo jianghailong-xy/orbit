@@ -321,6 +321,7 @@ import { runnerUpdateIndicator } from '../lib/runnerUpdateIndicator';
 import { CreatedWorkspaceLine } from './CreatedWorkspaceLine';
 import { MachineSetupCard, RevealedOnArrival, setupCredentialOf, type HistoryChoice } from './MachineSetupCard';
 import { FreeModelCard } from './FreeModelCard';
+import { ConnectModelDialog } from './ConnectModelDialog';
 import { freeModelTrialQuery, freeTrialPillLabel, trialModelOf } from '../lib/freeModelTrial';
 import { startHistoryImport } from '../lib/claudeHistoryImport';
 import { ManagedRunnerNotice } from './ManagedRunnerNotice';
@@ -788,7 +789,9 @@ import {
   capacityHeldPop,
   capacityHeldTitle,
   capacityHeldWaited,
+  heldByFullRunner,
   isCapacityHeld,
+  RUNNER_FULL_TITLE,
   RUN_NOW,
   RUN_NOW_FAILED,
   runNowNote,
@@ -798,6 +801,8 @@ import {
   type RunningOverLimit,
   type SlotMeter,
   slotWaitGate,
+  waitingChipText,
+  waitingMarkHint,
 } from '../lib/queuedCapacity';
 import { type QueuedTurn, type RunEvent, useSessionStream } from '../lib/useSessionStream';
 import { SessionConversation } from './SessionConversation';
@@ -2993,6 +2998,46 @@ function CapacityMeter({ meter }: { meter: SlotMeter }) {
   );
 }
 
+/**
+ * The list header's chip while a full runner holds this workspace's sessions (board queue-on-folder-and-workspace ②):
+ * `2 waiting`, opening the slot count the runner-full popover draws. Run now stays on each held message, the
+ * one it starts; the header names the cause.
+ */
+export function WaitingChip({ count, gate, machine }: { count: number; gate: CapacityGate | null; machine?: string | null }) {
+  const [open, setOpen] = useState(false);
+  if (count <= 0) return null;
+  const pop = capacityHeldPop(gate ?? { queuedReason: 'runner_at_capacity' }, machine);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      title={RUNNER_FULL_TITLE}
+      side="bottom"
+      align="start"
+      trigger={
+        <button type="button" className="session-waiting-chip" aria-label={waitingMarkHint(count, machine)}>
+          <ClockCircleOutlined aria-hidden="true" />
+          {waitingChipText(count)}
+        </button>
+      }
+    >
+      <div className="runner-updating-pop">
+        <p className="capacity-held-headline">{pop.headline}</p>
+        {pop.meter && <CapacityMeter meter={pop.meter} />}
+        {pop.legend.length > 0 && (
+          <p className="capacity-held-legend">
+            <span><i className="is-turn" />{pop.legend[0]}</span>
+            <span><i className="is-job" />{pop.legend[1]}</span>
+          </p>
+        )}
+        <p className="capacity-held-when">
+          {count === 1 ? '1 session here is waiting.' : `${count} sessions here are waiting.`} Each starts as soon as a slot frees up.
+        </p>
+      </div>
+    </Popover>
+  );
+}
+
 function RunningOverLimitFoot({ overflow }: { overflow: RunningOverLimit }) {
   return (
     <span className="chat-runner-updating">
@@ -4723,6 +4768,16 @@ export function WorkspaceView({
   // not the open conversation's fresher detail, so a frame of any of them leaves it as it is; what a
   // row says about them is the row's own to work out when it is drawn (SessionEntryRow), and the
   // folder and project rows' live readings are `liveListing`'s below.
+  // The list header's chip (board queue-on-folder-and-workspace): how many of this workspace's sessions a full runner
+  // holds, counted by the server as the sidebar's row counts them, and a held row's gate for the popover's slot count.
+  const waitingCountsQ = useQuery(workspaceSessionCountsQuery());
+  const waitingHere = runner.online === false || !resolvedWorkspaceId ? 0
+    : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(resolvedWorkspaceId))?.capacityHeld ?? 0;
+  const waitingGate = useMemo(
+    () => (visibleSessions.find((s) => heldByFullRunner(s as CapacityGate)) as CapacityGate | undefined) ?? null,
+    [visibleSessions],
+  );
+  const waitingChip = <WaitingChip count={waitingHere} gate={waitingGate} machine={runnerShownName} />;
   const listingOptions = useMemo(() => ({
     view: effectiveView,
     byTag: listByTag,
@@ -4733,6 +4788,7 @@ export function WorkspaceView({
     sessionCounts: projectData.sessionCounts,
     runnerOffline: runner.online === false,
     needsYou: sessionNeedsYou,
+    waiting: (s: SessionListItem) => heldByFullRunner(s as CapacityGate),
   }), [effectiveView, listByTag, openFolder?.id, projectData.coordinators, resolvedWorkspaceId, projectData.contentSessions,
     projectData.sessionCounts, runner.online]);
   const folderListing = useMemo(
@@ -5927,6 +5983,9 @@ export function WorkspaceView({
   // its Provider level (board 02 C), so both are held here rather than inside the menu.
   const regionCheck = useClaudeRegionCheckAgain(runner);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  // Connect a model (board free-model-trial/04 ③): opened by the Orbit Cloud banner, the No model chip and the free
+  // models' menu link.
+  const [connectModelOpen, setConnectModelOpen] = useState(false);
   const [providerMenuOpen, setProviderMenuOpen] = useState(false);
   // On the next tick: opened inside the card's own click, the menu would take that click for one
   // outside it and close again.
@@ -9276,6 +9335,10 @@ export function WorkspaceView({
     refetchInterval: heldForTrial?.connecting ? 5_000 : false,
   });
   const trialOffer = !selectedId && trialEligibility.data?.eligible ? trialModelOf(trialEligibility.data) : null;
+  // No model of the owner's, and this machine cannot run OpenCode's free ones either (Orbit Cloud while the trial is
+  // off, or no working OpenCode): the menu offers none of them, and the chip says No model (board free-model-trial/04 ②).
+  const freeModelsCantRun =
+    !selectedId && FREE_MODELS_CANT_RUN.has(trialEligibility.data?.reason ?? '');
   // The card's own sign-ins: the login CLIs this machine has installed.
   const trialSignInEngines = installedLogins(runner.engines);
   // The held first message goes, as it was typed: on the trial (the card's press), on the engine a sign-in from
@@ -9911,8 +9974,12 @@ export function WorkspaceView({
   // The models of the pair the composer is on: a key brings its own table to every engine that runs
   // it, OpenCode included, and DeepSeek Harness lists its runner's catalogue.
   const catalogModelOptions = shownProviderCapabilitiesResolved
-    ? modelOptionsFor(shownEngine, shownProvider, runner.modelCatalog, configuredProviders)
+    ? modelOptionsFor(shownEngine, shownProvider, runner.modelCatalog, configuredProviders).filter(
+        (option) => !(freeModelsCantRun && (option.group === 'safe' || option.group === 'unsafe')),
+      )
     : [];
+  // Nothing left to offer: the chip opens Connect a model instead of a menu of models that cannot run.
+  const noModel = freeModelsCantRun && shownEngine === AgentProvider.OPENCODE && catalogModelOptions.length === 0;
   // Runtime configuration can name a valid model that is not in the reported catalog yet. Keep
   // that effective default/selectable session value visible in the picker instead of rendering a
   // value the user cannot return to after trying another model.
@@ -10926,6 +10993,13 @@ export function WorkspaceView({
             <Tooltip content="Running" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
               <span className="session-folder-activity" aria-label="Running" />
             </Tooltip>
+          ) : row.waiting ? (
+            // Held by a full runner with nothing in it running: the waiting clock (board queue-on-folder-and-workspace).
+            <Tooltip content={CAPACITY_HELD_LINE} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <span className="session-folder-waiting" role="img" aria-label={CAPACITY_HELD_LINE}>
+                <ClockCircleOutlined aria-hidden="true" />
+              </span>
+            </Tooltip>
           ) : null}
         </span>
         <span className="session-folder-name">{row.folder.name}</span>
@@ -11469,6 +11543,30 @@ export function WorkspaceView({
       : pendingResumeProvider
       ? !pendingResumeAccount || pendingResumeAccount === AUTOMATIC_ACCOUNT
       : !detailForSelected?.[ACCOUNT_PINNED_FIELD[shownAccountEngine]]);
+  // The runner's other accounts of a session's engine, a line each in the Plan usage popover
+  // (docs/mocks/plan-usage-accounts): Switch there is the Provider menu's pick of that account, pinning
+  // it. Listed where the runner can't carry the conversation across too, without the Switch. A draft
+  // picks its account in the menu.
+  const planUsageOthers = ((): ComponentProps<typeof PlanUsageIndicator>['others'] => {
+    if (!selected || !shownAccountEngine) return undefined;
+    const rows = providerSwitchChoices.find((choice) => choice.slug === shownAccountEngine)?.accounts ?? [];
+    if (rows.length < 2) return undefined;
+    const current = shownAccountRow?.id ?? shownAccount;
+    const switching =
+      accountMut.isPending && accountMut.variables?.id === selected.id ? accountMut.variables.account : undefined;
+    return {
+      accounts: rows
+        .filter((row) => row.id !== current)
+        .map((row) => ({
+          id: row.id,
+          label: row.label,
+          usage: accountPlanUsage(runnerUsage, shownAccountEngine, row.id),
+          signedOut: !!row.unavailable,
+        })),
+      onSwitch: accountsMove(shownAccountEngine) && !cursorMoveBlocked ? pickAccount : undefined,
+      switching,
+    };
+  })();
   // Another built-in engine's accounts, listed under it as the engine's own are: a switch
   // onto that engine can land on any of them. For a session, on a runner that carries a conversation
   // between them.
@@ -11704,6 +11802,10 @@ export function WorkspaceView({
     shownFastMode,
     pickFastMode,
     openTask: () => openTaskOverPage(encodeId(selected.taskId)),
+    connectModel: () => {
+      setModelMenuOpen(false);
+      setConnectModelOpen(true);
+    },
   });
   const selectedSessionTagIds = ((selected?.tags ?? []) as SessionTagRef[]).map((t) => t.id);
   const setTagsFromMenu = ({
@@ -12493,6 +12595,7 @@ export function WorkspaceView({
               )}
               <span className="session-folder-workspace">{headWorkspaceName}</span>
             </span>
+            {waitingChip}
             {scopeMenu}
             <Menu
               side="bottom"
@@ -12542,6 +12645,7 @@ export function WorkspaceView({
               <span className={`workspace-status-dot ${runner.online ? 'online' : ''}`} />
             )}
             <span className="session-col-title">{headWorkspaceName}</span>
+            {waitingChip}
             {/* View + tag filter/grouping, folded into one menu rather than a tab row and a
                 chip row — both read as clutter in a narrow column, and Open is nearly always
                 the answer. The trigger names the current view so a list scoped to
@@ -13784,9 +13888,16 @@ export function WorkspaceView({
               {MANAGED_RUNNER_COPY.asleep.composer}
             </div>
           ) : (
-            <ManagedRunnerNotice managed={managed} />
+            <ManagedRunnerNotice managed={managed} onConnectModel={() => setConnectModelOpen(true)} />
           )
         )}
+        <ConnectModelDialog
+          open={connectModelOpen}
+          onClose={() => setConnectModelOpen(false)}
+          runnerId={runner.id}
+          machine={runnerShownName}
+          signInEngines={installedLogins(runner.engines)}
+        />
         {/* What this session is waiting on: live watches it observes. A watch waits on the server,
             not in a process, so it gets its own strip rather than a row in the tray below
             (docs/watch-contract.md §9.2). Hidden when there are none. */}
@@ -14034,6 +14145,8 @@ export function WorkspaceView({
           setModelMenuOpen={setModelMenuOpen}
           setProviderMenuOpen={setProviderMenuOpen}
           modelMenuItems={modelMenuItems}
+          noModel={noModel}
+          onConnectModel={() => setConnectModelOpen(true)}
           smartRoute={smartRoute}
           shownModelLabel={shownModelLabel}
           freeTrialLabel={selectedSession?.freeTrial ? freeTrialPillLabel(shownModel, shownModelLabel) : null}
@@ -14063,9 +14176,10 @@ export function WorkspaceView({
                 }
               : undefined
           }
+          planUsageOthers={planUsageOthers}
           // Earned reset credits belong to the runner's own Codex sign-ins, so only a session on
-          // the built-in Codex runtime is offered them: each account's, the one whose quota this is
-          // first. The create route judges the workspace.
+          // the built-in Codex runtime is offered them: the session account's alone. The create
+          // route judges the workspace.
           planUsageReset={
             shownProvider === 'codex'
               ? { runner, workspaceId: shownWorkspaceId, accountSlot: shownCodexAccount }
@@ -14288,6 +14402,9 @@ export interface SessionComposerProps {
   setModelMenuOpen: (open: boolean) => void;
   setProviderMenuOpen: (open: boolean) => void;
   modelMenuItems: MenuItem[];
+  /** No model can run here (board free-model-trial/04 ②): the chip reads No model and opens Connect a model. */
+  noModel?: boolean;
+  onConnectModel?: () => void;
   /** A task run's smart-selection pick, while the chip still shows it: the chip carries its ✦. */
   smartRoute: object | null;
   shownModelLabel: string;
@@ -14303,6 +14420,7 @@ export interface SessionComposerProps {
   shownPlanUsage: ComponentProps<typeof PlanUsageIndicator>['usage'] | null;
   shownModel: string;
   planUsageAccount: ComponentProps<typeof PlanUsageIndicator>['account'];
+  planUsageOthers?: ComponentProps<typeof PlanUsageIndicator>['others'];
   planUsageReset: ComponentProps<typeof PlanUsageIndicator>['reset'];
   contextTokens: number;
   reportedContextWindow?: number;
@@ -14379,6 +14497,8 @@ export function SessionComposer({
   setModelMenuOpen,
   setProviderMenuOpen,
   modelMenuItems,
+  noModel = false,
+  onConnectModel,
   smartRoute,
   shownModelLabel,
   freeTrialLabel,
@@ -14392,6 +14512,7 @@ export function SessionComposer({
   shownPlanUsage,
   shownModel,
   planUsageAccount,
+  planUsageOthers,
   planUsageReset,
   contextTokens,
   reportedContextWindow,
@@ -15526,6 +15647,11 @@ export function SessionComposer({
             label's colour, the effort after it in the secondary one. The menu behind it
             (`modelMenuItems`) keeps each field's own rules. */}
           <span className="composer-pill composer-model-pill">
+            {noModel ? (
+              <button type="button" className="composer-model-chip is-no-model" onClick={onConnectModel}>
+                <span className="composer-model-name">{NO_MODEL_LABEL}</span>
+              </button>
+            ) : (
             <Menu
               side="top"
               align="end"
@@ -15572,6 +15698,7 @@ export function SessionComposer({
                 </button>
               }
             />
+            )}
           </span>
         {shownPool && shownPoolAccount && (
           <Tooltip content={poolAccountHelp(shownPool, shownPoolAccount)}>
@@ -15586,6 +15713,7 @@ export function SessionComposer({
             // The pill's number is the quota the model the control names spends, not another model's.
             model={shownModel}
             account={planUsageAccount}
+            others={planUsageOthers}
             reset={planUsageReset}
           />
         )}
@@ -15737,6 +15865,14 @@ export function composerSlashItems(
  * task run's smart-selection note. Every pick is the caller's: the session page's moves a draft, a live session or an
  * ended one (`pickModel`, `pickEffort`, …); the wiki chat panel's a new chat, or the chat's session.
  */
+/** The chip where nothing can run here (board free-model-trial/04 ②). */
+export const NO_MODEL_LABEL = 'No model';
+
+/** Why the free-model trial is not offered that also means OpenCode's free models cannot run on that machine: Orbit
+ *  Cloud while its switch is off, or no working OpenCode. The reasons about the owner (a sign-in, a key, a pool, a
+ *  workspace credential) mean a real model, beside which the free ones still run. */
+const FREE_MODELS_CANT_RUN: ReadonlySet<string> = new Set(['MANAGED_RUNNER', 'OPENCODE_NOT_INSTALLED', 'OPENCODE_INSTALLATION_ERROR']);
+
 /** Whether a model menu offers only OpenCode's free models: its heading then says so, and a link to connect a model
  *  of one's own ends them. */
 const freeModelsOnly = (options: ReadonlyArray<ModelOption>): boolean =>
@@ -15746,7 +15882,11 @@ const freeModelsOnly = (options: ReadonlyArray<ModelOption>): boolean =>
  *  docs/mocks/free-model-trial/03-opencode-picker.png): the free ones that keep nothing, then, in amber, those that
  *  may keep or train on code, then a link to connect a model of one's own; where its config brings models of its
  *  own, those lead and the free ones fold behind one row. Every other engine's rows come as they are. */
-function modelRows(options: ReadonlyArray<ModelOption>, row: (option: ModelOption) => MenuItem): MenuItem[] {
+function modelRows(
+  options: ReadonlyArray<ModelOption>,
+  row: (option: ModelOption) => MenuItem,
+  connectModel?: () => void,
+): MenuItem[] {
   if (!options.some((option) => option.group)) return options.map(row);
   const of = (group: 'own' | 'safe' | 'unsafe') => options.filter((option) => (option.group ?? 'own') === group);
   const own = of('own');
@@ -15767,7 +15907,7 @@ function modelRows(options: ReadonlyArray<ModelOption>, row: (option: ModelOptio
     {
       key: 'connect-own-model',
       label: <span className="model-connect-link">{CONNECT_OWN_MODEL_LABEL}</span>,
-      onSelect: () => window.open(CONNECT_OWN_MODEL_HREF, '_blank', 'noopener'),
+      onSelect: connectModel ?? (() => window.open(CONNECT_OWN_MODEL_HREF, '_blank', 'noopener')),
     },
   ];
 }
@@ -15797,6 +15937,7 @@ export function composerModelMenuItems({
   shownFastMode,
   pickFastMode,
   openTask,
+  connectModel,
 }: {
   shownEngine: AgentProvider;
   /** The menu's title: the engine the session runs on (`engineTitleFor`). */
@@ -15824,6 +15965,8 @@ export function composerModelMenuItems({
   shownFastMode: boolean;
   pickFastMode: (fast: boolean) => void;
   openTask: () => void;
+  /** Opens Connect a model where the host has it; else the free models' link opens a new key in a tab. */
+  connectModel?: () => void;
 }): MenuItem[] {
   const engineTitleGlyph = engineTitle.glyphKey ? PROVIDER_GLYPHS[engineTitle.glyphKey] : undefined;
   const modelMenuItems: MenuItem[] = [
@@ -15920,7 +16063,7 @@ export function composerModelMenuItems({
         </span>
       ),
       onSelect: () => pickModel(option.value),
-    })),
+    }), connectModel),
     { key: 'effort-divider', type: 'separator' as const },
     // Cursor CLI's Auto takes no parameters (contract §10): no Effort to offer, and a line on what it
     // does instead. Every other Cursor model offers the efforts it takes, by their own values.

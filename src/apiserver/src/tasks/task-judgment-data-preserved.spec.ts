@@ -3775,7 +3775,32 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2167_drop_executable_runtime_heartbeat',
       // 2181 updates model_tier's seeded DeepSeek row: its name, ids and rule keys become DeepSeek V4.1 Flash's. Only
       // that row of model_tier is written; no task, preserved relation, ledger table, trigger or DONE fence is named.
-      '2181_model_tier_deepseek_v41_flash'],
+      '2181_model_tier_deepseek_v41_flash',
+      // 2191 updates model_tier's three seeded GPT rows (name, ids, rule keys, measured date) and inserts four Gemini
+      // rows. Only model_tier is written; no task, preserved relation, ledger table, trigger or DONE fence is named.
+      '2191_model_tier_gpt6_gemini4',
+      // 2193 inserts one model_tier row, GPT-6.2 Astra, unless some row already holds that model. Only model_tier is
+      // written; no task, preserved relation, ledger table, trigger or DONE fence is named.
+      '2193_model_tier_gpt62_astra',
+      // 2194 adds the nullable task_route_decision.pick_level and its CHECK (added NOT VALID, then validated), the
+      // ALTER in 2 s lock tries. Catalog changes on a table this file does not preserve: no row is written, and no
+      // task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2194_task_route_decision_pick_level',
+      // 2196 adds the nullable task_route_decision.trial_arm and trial_row_id, their CHECK (added NOT VALID, then
+      // validated) and a partial index that holds for no existing row, in 2 s lock tries. Catalog changes on a table
+      // this file does not preserve: no row is written, and no task, preserved relation, ledger table, trigger,
+      // function or DONE fence is named.
+      '2196_task_route_decision_trial_arm',
+      // 2197 adds drive_usage.other_bytes (BIGINT NOT NULL DEFAULT 0), inserts a flagged drive_usage row for every
+      // account with an unexpired attachment and none yet, and writes every drive_usage row: flagged, with the
+      // attachments' share computed from attachment and the two Drive chunk tables, which it only reads. Only
+      // drive_usage is written; no `task`, `session`, ledger table or preserved trigger/function is named.
+      '2197_drive_usage_other_bytes',
+      // 2198 adds eight columns to model_tier (the adaptive tiers' adjustment state: one constant-default boolean, the
+      // rest nullable) with three CHECKs, and creates model_tier_event and the one-row model_tier_adaptive_state, which
+      // it seeds. Only model_tier's catalog and the two new tables are written; no task, preserved relation, ledger
+      // table, trigger, function or DONE fence is named.
+      '2198_model_tier_adjustment_state'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -663,7 +663,7 @@ func runClaudeTokenRefresh(ctx context.Context, configDir string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(cctx, "claude", claudeTokenRefreshArgs...)
+	cmd := engineCommandContext(cctx, "claude", claudeTokenRefreshArgs...)
 	cmd.Dir = dir
 	cmd.Env = envWithAgent(nil)
 	if configDir != "" {
@@ -785,7 +785,7 @@ func withCodexAppServer(ctx context.Context, env []string, budget time.Duration,
 func startBareCodexAppServer(ctx context.Context, stateDir string, env []string, cwd string) (*codexAppServer, error) {
 	procCtx, cancel := context.WithCancel(ctx)
 	args := []string{"app-server", "--stdio", "-c", fmt.Sprintf("sqlite_home=%q", stateDir)}
-	cmd := exec.CommandContext(procCtx, "codex", args...)
+	cmd := engineCommandContext(procCtx, "codex", args...)
 	cmd.Env = env
 	if cwd != "" {
 		cmd.Dir = cwd

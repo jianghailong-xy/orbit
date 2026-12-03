@@ -17,7 +17,7 @@ import {
   type SubagentProvider,
   type SubagentRoutingInput,
 } from './model-routing';
-import { modelTierRow, STARTING_MODEL_TIERS, startingTiersAndEverySize } from '../test-support/starting-model-tiers';
+import { GPT_5_6_MODEL_TIERS, modelTierRow, STARTING_MODEL_TIERS, startingTiersAndEverySize } from '../test-support/starting-model-tiers';
 
 const OPUS = 'claude-opus-5-5';
 const SONNET = 'claude-sonnet-5-5';
@@ -261,7 +261,7 @@ test('each removal is recorded with its reason', () => {
 // Codex and Kimi Code route by the model tier table like every other engine (docs/model-tier-table-design.md §5, B1).
 const CODEX_LEVELS = ['low', 'medium', 'high', 'xhigh'];
 const CODEX_ONLY: RunnerModelCatalog = {
-  codex: ['gpt-6.2-astra', 'gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol']
+  codex: ['gpt-6.2-astra', 'gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol']
     .map((value) => ({ value, label: value, reasoningLevels: CODEX_LEVELS })),
 };
 const KIMI_LEVELS = ['low', 'high', 'max'];
@@ -271,40 +271,36 @@ const kimiLogin = (quota = 0): SubagentProvider => ({
   slug: 'kimi', billing: 'subscription', inScope: true, credential: { kind: 'login', engine: 'kimi' }, engines: [{ engine: 'kimi' }],
   account: { quota: { utilization: quota, window: '5-hour' }, paused: false },
 });
-const rowsOf = (engine: string, modelCatalog: RunnerModelCatalog) =>
-  subagentEngineRows({ engine }, { modelCatalog, modelTiers: STARTING_MODEL_TIERS })
+const rowsOf = (engine: string, modelCatalog: RunnerModelCatalog, modelTiers = STARTING_MODEL_TIERS) =>
+  subagentEngineRows({ engine }, { modelCatalog, modelTiers })
     .filter((row) => row.level).map((row) => [row.level, row.model, row.effort]);
 
-test('a Codex catalogue is tiered by the table: the GPT rows serve S and M, no Codex model L or XL', () => {
+test('a Codex catalogue is tiered by the table: the GPT rows serve S and M, and only GPT-6.2 Astra L and XL', () => {
   assert.deepEqual(rowsOf('codex', CODEX_ONLY), [
-    ['S', 'gpt-5.6-sol', 'low'], ['S', 'gpt-5.6-terra', 'low'], ['S', 'gpt-5.6-luna', 'low'],
-    ['M', 'gpt-5.6-sol', 'medium'], ['M', 'gpt-5.6-terra', 'medium'], ['M', 'gpt-5.6-luna', 'medium'],
+    ['S', 'gpt-6.2-sol', 'low'], ['S', 'gpt-6.1-terra', 'low'], ['S', 'gpt-6-luna', 'low'],
+    ['M', 'gpt-6.2-sol', 'medium'], ['M', 'gpt-6.1-terra', 'medium'], ['M', 'gpt-6-luna', 'medium'],
+    // XL asks for max; these levels stop at xhigh.
+    ['L', 'gpt-6.2-astra', 'high'], ['XL', 'gpt-6.2-astra', 'xhigh'],
   ], "table order, whatever the runner lists first or names as its default");
-  const at = (size: 'S' | 'M' | 'L' | 'XL', providers: SubagentProvider[]) => route(input({
-    caller: { size }, providers, modelCatalog: { ...CATALOG, ...CODEX_ONLY }, runtimeDefaultModels: { codex: 'gpt-6.2-astra' },
+  const at = (size: 'S' | 'M' | 'L' | 'XL') => route(input({
+    caller: { size }, providers: [codex()], modelCatalog: { ...CATALOG, ...CODEX_ONLY }, runtimeDefaultModels: { codex: 'gpt-6.2-astra' },
   }));
-  for (const [size, effort] of [['S', 'low'], ['M', 'medium']] as const) {
-    const d = at(size, [codex()]);
-    assert.deepEqual([d.model, d.effort, d.pickLevel], ['gpt-5.6-sol', effort, size]);
-  }
-  for (const size of ['L', 'XL'] as const) {
-    // Beside an engine that serves the tier, Codex is not picked, however much more quota it has left.
-    const d = at(size, [codex(), claude({ account: { quota: { utilization: 80, window: '5-hour' } } })]);
-    assert.equal(d.provider, 'claude', size);
-    assert.ok(d.fallbacks.filter((f) => f.provider === 'codex').every((f) => f.level === 'S' || f.level === 'M'), size);
-    // Alone, it is the router's lower-tier fallback, as for any engine, and the reasons say so.
-    const alone = at(size, [codex()]);
-    assert.deepEqual([alone.model, alone.effort, alone.pickLevel], ['gpt-5.6-sol', 'medium', 'M']);
-    assert.ok(alone.reasons.some((r) => r.endsWith('the nearest tier below is M')), alone.reasons.join(' | '));
+  for (const [size, model, effort] of [
+    ['S', 'gpt-6.2-sol', 'low'], ['M', 'gpt-6.2-sol', 'medium'], ['L', 'gpt-6.2-astra', 'high'], ['XL', 'gpt-6.2-astra', 'xhigh'],
+  ] as const) {
+    const d = at(size);
+    assert.deepEqual([d.model, d.effort, d.pickLevel], [model, effort, size]);
   }
 });
 
 test('a later GPT on Codex inherits its row, just before it, and so serves no L or XL either', () => {
-  const later: RunnerModelCatalog = { codex: [...CODEX_ONLY.codex!, { value: 'gpt-6.2-sol', label: 'Sol', reasoningLevels: CODEX_LEVELS }] };
-  assert.deepEqual(rowsOf('codex', later).filter((row) => String(row[1]).endsWith('-sol')), [
+  const later: RunnerModelCatalog = {
+    codex: ['gpt-5.6-sol', 'gpt-6.2-sol'].map((value) => ({ value, label: value, reasoningLevels: CODEX_LEVELS })),
+  };
+  assert.deepEqual(rowsOf('codex', later, GPT_5_6_MODEL_TIERS).filter((row) => String(row[1]).endsWith('-sol')), [
     ['S', 'gpt-6.2-sol', 'low'], ['S', 'gpt-5.6-sol', 'low'], ['M', 'gpt-6.2-sol', 'medium'], ['M', 'gpt-5.6-sol', 'medium'],
   ]);
-  assert.ok(rowsOf('codex', later).every((row) => row[0] === 'S' || row[0] === 'M'));
+  assert.ok(rowsOf('codex', later, GPT_5_6_MODEL_TIERS).every((row) => row[0] === 'S' || row[0] === 'M'));
 });
 
 test('B1: Kimi K3 serves every tier, behind K3.1 Pro at L and XL, and takes them alone without it', () => {
@@ -363,14 +359,14 @@ test("Kimi's sign-in is routed by the model tier table, weighed by its quota lik
     caller: { size: 'M' },
     providers: [codex({ account: { quota: { utilization: 40, window: '5-hour' } } }), kimi(70)],
     engines: { claude: { installed: true }, codex: { installed: true }, kimi: { installed: true } },
-    modelCatalog: { ...full, codex: [{ value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', reasoningLevels: CODEX_LEVELS }] },
+    modelCatalog: { ...full, codex: [{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', reasoningLevels: CODEX_LEVELS }] },
   }));
   assert.equal(busy.provider, 'codex');
   assert.deepEqual(busy.fallbacks.map((f) => [f.provider, f.model, f.effort]), [
     ['kimi', 'kimi-code/k3', 'high'],
     ['kimi', 'kimi-code/k3.1-pro', 'high'], ['kimi', 'kimi-code/k3', 'high'],
     ['kimi', 'kimi-code/k3.1-pro', 'max'], ['kimi', 'kimi-code/k3', 'max'],
-    ['codex', 'gpt-5.6-sol', 'low'], ['kimi', 'kimi-code/k3', 'low'],
+    ['codex', 'gpt-6.2-sol', 'low'], ['kimi', 'kimi-code/k3', 'low'],
   ]);
   // At the quota limit, or signed out, it is removed with the reason, as Claude and Codex are.
   const spent = route(input({ caller: { size: 'M' }, providers: [codex(), kimi(95)], engines: { codex: { installed: true }, kimi: { installed: true } }, modelCatalog: full }));
@@ -425,9 +421,21 @@ test('every registered provider joins: the asked tier, then higher tiers, then u
   const untiered = route(input({ caller: { size: 'L' }, providers: [small, cursor], engines, modelCatalog }));
   assert.deepEqual([untiered.provider, untiered.model, untiered.effort], ['cursor', 'default', null]);
   assert.equal(untiered.reasons[1], 'Nothing in tier L or above can run: default is the default model of cursor (cursor), which has no tiers');
-  const lower = route(input({ caller: { size: 'XL' }, providers: [small], engines, modelCatalog }));
-  assert.equal(lower.reasons[1], 'Nothing in tier XL or above, and no untiered model, can run: the nearest tier below is S');
-  assert.equal(lower.model, 'tiny');
+  // One tier below runs; a tier further down does not (owner, 2026-12-03).
+  const lower = route(input({ caller: { size: 'M' }, providers: [small], engines, modelCatalog }));
+  assert.equal(lower.reasons[1], 'Nothing in tier M or above, and no untiered model, can run: the nearest tier below is S');
+  assert.deepEqual([lower.model, lower.pickLevel], ['tiny', 'S']);
+  for (const size of ['L', 'XL'] as const) {
+    const refused = route(input({ caller: { size }, providers: [small], engines, modelCatalog }));
+    assert.deepEqual([refused.provider, refused.model, refused.fallbacks], [null, null, []], size);
+    assert.deepEqual(refused.reasons.slice(1), [
+      `Nothing in tier ${size} or above, no untiered model and nothing one tier below can run: the nearest tier that can is S, more than one tier below ${size}`,
+      'No provider can run a SubAgent: the SubAgent is refused with NO_SUBAGENT_PROVIDER',
+    ]);
+    assert.deepEqual(refused.candidates, [
+      { provider: 's-only', engine: 'claude', model: 'tiny', effort: null, reason: 'More than one tier below the asked tier', below: 'S' },
+    ]);
+  }
 });
 
 test('an engine with no tier table of its own is tiered by the model tier table: rows in table order, at the effort its model takes', () => {
@@ -522,7 +530,8 @@ test('an id matches a row by modelRuleKey: vendor prefix, Cursor variant, Harnes
   const token = '["deepseek-official","deepseek-flash"]';
   const flash = rows(dsh, { dsh: [{ value: token, label: 'DeepSeek V4.1 Flash', reasoningLevels: levels }] });
   assert.deepEqual(flash.slice(0, 2), [[token, 'low', 'S'], [token, 'medium', 'M']]);
-  assert.deepEqual(flash.slice(2).map((r) => r[2]), ['M', 'M'], 'no row serves L or XL: the nearest tier below');
+  assert.deepEqual(flash.slice(2), [[token, 'medium', 'M'], [null, null, undefined]],
+    'no row serves L or XL: L takes the tier one below, XL is refused rather than run two tiers down');
   // A Cursor variant, upper case and a dotted version are Claude Opus 5.5.
   for (const id of ['claude-opus-5-5[context=1m]', 'Claude-Opus-5.5', 'anthropic/claude-opus-5-5']) {
     assert.deepEqual(rows(cursor, { cursor: [{ value: id, label: id, reasoningLevels: levels }] }).slice(2),
@@ -643,15 +652,15 @@ test("owner tiers apply to Claude, Codex and Kimi catalogues too, and with none 
   const mini = route(input({ caller: { size: 'S' }, providers: [codex()], engines, modelCatalog,
     builtinModelTiers: { codex: { 'gpt-5.6-mini': 'S' } } }));
   assert.ok(mini.fallbacks.some((f) => f.model === 'gpt-5.6-mini' && f.level === 'S' && f.effort === null));
-  // And a tabled model the owner tiers takes only the owner's tier: Opus at M, so XL falls back to the tier below.
-  const opusM = route(input({ caller: { size: 'XL' }, providers: [claude()], engines, modelCatalog,
+  // And a tabled model the owner tiers takes only the owner's tier: Opus at M, so L falls back to the tier below.
+  const opusM = route(input({ caller: { size: 'L' }, providers: [claude()], engines, modelCatalog,
     builtinModelTiers: { claude: { [OPUS]: 'M' } } }));
-  assert.deepEqual([opusM.model, opusM.pickLevel], [SONNET, 'M'], 'nothing at XL or L: the tier below, the table row first');
+  assert.deepEqual([opusM.model, opusM.pickLevel], [SONNET, 'M'], 'nothing at L or XL: the tier below, the table row first');
   assert.deepEqual(opusM.fallbacks.filter((f) => f.model === OPUS).map((f) => [f.effort, f.level]), [[null, 'M']],
     'Opus at M only, and no levels reported: no effort');
 });
 
-test('the measured rows (2026-11-21) tier Cursor and Antigravity models in table position order', () => {
+test('the table\'s later rows tier Cursor and Antigravity models in table position order', () => {
   const login = (slug: string): SubagentProvider => ({
     slug, billing: 'subscription', inScope: true, credential: { kind: 'login', engine: slug as 'cursor' }, engines: [{ engine: slug }],
     account: { quota: null },
@@ -663,8 +672,8 @@ test('the measured rows (2026-11-21) tier Cursor and Antigravity models in table
       { value: 'claude-fable-5-2', label: 'Fable 5.2', reasoningLevels: ladder },
       { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', reasoningLevels: ladder },
       { value: 'grok-4.7', label: 'Grok 4.7', reasoningLevels: ['low', 'medium', 'high'] },
-      { value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' },
-      { value: 'gpt-5.6-luna', label: 'GPT-5.6 Luna' },
+      { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
+      { value: 'gpt-6-luna', label: 'GPT-6 Luna' },
     ],
     antigravity: [
       { value: 'gemini-4-neon', label: 'Gemini 4 Neon', reasoningLevels: ['low', 'medium', 'high'] },
@@ -680,11 +689,11 @@ test('the measured rows (2026-11-21) tier Cursor and Antigravity models in table
   const l = at('L', 'cursor');
   assert.deepEqual([l.model, l.pickLevel], ['claude-fable-5-2', 'L']);
   assert.deepEqual(l.fallbacks.filter((f) => f.level === 'L').map((f) => f.model), ['claude-opus-5-5']);
-  // At S Sonnet first, then the measured S rows in table order.
+  // At S Sonnet first, then the later S rows in table order.
   const s = at('S', 'cursor');
   assert.equal(s.model, 'claude-sonnet-5-5');
   assert.deepEqual(s.fallbacks.filter((f) => f.level === 'S').map((f) => [f.model, f.effort]),
-    [['grok-4.7', 'low'], ['gpt-5.6-sol', null], ['gpt-5.6-luna', null]]);
+    [['grok-4.7', 'low'], ['gpt-6.2-sol', null], ['gpt-6-luna', null]]);
   // Antigravity: Neon first at L, the measured Orchestrator after it; G1 and gpt-oss stay untiered.
   const ag = at('L', 'antigravity');
   assert.equal(ag.model, 'gemini-4-neon');
@@ -714,11 +723,15 @@ test('modelTierRowOf: a key model takes the lowest tier of its row of the table;
   }
   assert.equal(modelTierRowOf('claude-opus-5-5[context=1m]', STARTING_MODEL_TIERS)?.name, 'Claude Opus 5.5');
   assert.equal(tier('grok-4.7'), 'S');
-  assert.equal(tier('gpt-5.6-sol'), 'S');
-  assert.equal(tier('gpt-5.6-luna'), 'S');
+  assert.equal(tier('gpt-6.2-sol'), 'S');
+  assert.equal(tier('gpt-6-luna'), 'S');
+  assert.equal(tier('gemini-4-carbon'), 'L');
+  assert.equal(tier('gemini-4-hydrogen'), 'S');
+  assert.equal(tier('gemini-pro-orchestrator'), 'L');
+  assert.equal(tier('gemini-pro-orchestrator-argon'), 'L');
   // No row of its own, whatever family the name looks like (inheriting is matchCatalogue's, over a catalogue).
   for (const model of ['claude-opus-5-6', 'claude-sonnet-4-5', 'gemini-4-argon', 'kimi-k2.6', 'qwen3.8-27b-uncensored-fp8',
-    'gemini-pro-orchestrator-g1-pro', 'deepseek-v4-flash', 'gpt-6.2-sol', 'gpt-oss-120b', 'composer-2.5']) {
+    'gemini-pro-orchestrator-g1-pro', 'deepseek-v4-flash', 'gpt-5.6-sol', 'gpt-oss-120b', 'composer-2.5']) {
     assert.equal(modelTierRowOf(model, STARTING_MODEL_TIERS), null, model);
   }
 });
@@ -1043,4 +1056,74 @@ test('fallbacks: the rest of the pool after the pick, in rank order (§4.3); non
   ]);
   assert.deepEqual(decision.fallbacks.map((f) => f.level), ['M', 'M', 'L', 'XL', 'S'], 'each fallback carries its own tier');
   assert.deepEqual(route(input({ caller: { model: 'deepseek-v4-pro' } })).fallbacks, []);
+});
+
+// ── The one-tier floor (owner, 2026-12-03; docs/subagent-design.md §4.2) ──
+
+test('a SubAgent asked at L with only tier S usable is refused, naming the nearest tier that can run', () => {
+  const small = key('s-only', [{ model: 'tiny', effort: null, level: 'S', outputPricePerMTok: 0.1 }]);
+  const decision = route(input({ caller: { size: 'L', sizeReason: 'a wide change' }, providers: [small] }));
+  assert.deepEqual([decision.level, decision.engine, decision.provider, decision.model, decision.pickLevel],
+    ['L', null, null, null, undefined]);
+  assert.deepEqual(decision.fallbacks, []);
+  assert.deepEqual(decision.reasons, [
+    'Tier L, set by the caller: a wide change',
+    'Nothing in tier L or above, no untiered model and nothing one tier below can run: the nearest tier that can is S, more than one tier below L',
+    'No provider can run a SubAgent: the SubAgent is refused with NO_SUBAGENT_PROVIDER',
+  ]);
+  assert.deepEqual(decision.candidates, [
+    { provider: 's-only', engine: 'claude', model: 'tiny', effort: null, reason: 'More than one tier below the asked tier', below: 'S' },
+  ]);
+  assert.equal(decision.policyVersion, 'p9-one-tier-below-1');
+  assert.equal(SUBAGENT_ROUTING_POLICY_VERSION, 'p9-one-tier-below-1');
+});
+
+test('one tier below still runs, and nothing further down is a fallback', () => {
+  const tiers = key('ladder', [
+    { model: 'mid', effort: null, level: 'M', outputPricePerMTok: 1 },
+    { model: 'tiny', effort: null, level: 'S', outputPricePerMTok: 0.1 },
+  ]);
+  const decision = route(input({ caller: { size: 'L' }, providers: [tiers] }));
+  assert.deepEqual([decision.model, decision.pickLevel], ['mid', 'M']);
+  assert.equal(decision.reasons[1], 'Nothing in tier L or above, and no untiered model, can run: the nearest tier below is M');
+  assert.deepEqual(decision.fallbacks, [], 'tiny is two tiers down: a SubAgent whose account hit its limit never moves there');
+  assert.deepEqual(decision.candidates.map((c) => [c.model, c.reason, c.below]), [['tiny', 'More than one tier below the asked tier', 'S']]);
+  // At XL the M row is two tiers down too, and the nearest that can run is M.
+  const refused = route(input({ caller: { size: 'XL' }, providers: [tiers] }));
+  assert.equal(refused.model, null);
+  assert.ok(refused.reasons.includes(
+    'Nothing in tier XL or above, no untiered model and nothing one tier below can run: the nearest tier that can is M, more than one tier below XL'));
+  // S and M ask nothing further down than one tier: nothing is removed for it.
+  for (const size of ['S', 'M'] as const) {
+    const near = route(input({ caller: { size }, providers: [tiers] }));
+    assert.ok(near.model !== null && !near.candidates.some((c) => c.below), size);
+  }
+});
+
+test('a row too far below that could not run anyway is not named as the nearest tier', () => {
+  // Sonnet's S and M rows are two and more tiers below XL, and Opus is out on its own weekly window.
+  const decision = route(input({
+    caller: { size: 'XL' },
+    providers: [claude({ account: { quota: null, opusUtilization: 95 } })],
+    engines: { claude: { installed: true } },
+    modelTiers: STARTING_MODEL_TIERS,
+    modelCatalog: { claude: CATALOG.claude },
+  }));
+  assert.equal(decision.model, null);
+  assert.deepEqual(decision.candidates.map((c) => [c.model, c.effort, c.reason, c.below ?? null]), [
+    [SONNET, 'low', 'More than one tier below the asked tier', 'S'],
+    [SONNET, 'medium', 'More than one tier below the asked tier', 'M'],
+    [OPUS, 'high', "Opus's weekly quota is at 95% on this account", null],
+    [OPUS, 'max', "Opus's weekly quota is at 95% on this account", null],
+  ]);
+  assert.ok(decision.reasons.some((reason) => reason.endsWith('the nearest tier that can is M, more than one tier below XL')));
+});
+
+test('a named model is never routed: it runs as named, however small beside the size asked', () => {
+  const small = key('s-only', [{ model: 'tiny', effort: null, level: 'S', outputPricePerMTok: 0.1 }]);
+  const named = route(input({ caller: { model: 'tiny', size: 'XL' }, providers: [small] }));
+  assert.deepEqual([named.tierSource, named.provider, named.model, named.level], ['named-model', 's-only', 'tiny', null]);
+  assert.deepEqual(named.candidates, []);
+  const defined = route(input({ definition: { model: 'tiny', size: 'XL' }, providers: [small] }));
+  assert.deepEqual([defined.tierSource, defined.provider, defined.model], ['definition-model', 's-only', 'tiny']);
 });

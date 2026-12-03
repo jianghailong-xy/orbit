@@ -236,7 +236,7 @@ func fetchCursorModelCatalogWith(ctx context.Context, exe, credential string) (m
 	}
 	cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, exe, cursorACPArgs()...)
+	cmd := engineCommandContext(cctx, exe, cursorACPArgs()...)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = workspace
 	cmd.Env = append(cursorProbeEnv(root), credential)

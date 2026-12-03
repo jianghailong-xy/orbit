@@ -87,7 +87,7 @@ internal object KeyEngines {
         ?.let { engines -> engines.map(ProviderEngines::cliName) + listOfNotNull(DeepSeekBalance.SUBSCRIPTION_TOKEN.takeIf { subscriptionToken(key) }) }
         ?.joinToString(RunnerCopy.SEP)
 
-    /** The protocol a key's endpoint speaks, its row's `runtime` (web `runtimeSummary`) — not an engine: a key runs on several. */
+    /** The protocol a key's endpoint speaks, its row's `runtime` — not an engine: a key runs on several. */
     fun protocol(runtime: String?) = when (runtime) {
         ProviderEngines.CODEX -> "OpenAI-compatible"; ProviderEngines.KIMI -> "Moonshot API"; ProviderEngines.ANTIGRAVITY -> "Gemini API"
         ProviderEngines.CURSOR -> CursorCopy.PROTOCOL

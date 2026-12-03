@@ -4,15 +4,21 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 /**
- * The census of what changes an account's Drive usage (docs/drive-usage-snapshot-change-plan.md §B1.6): every method
- * in the tree that writes a row the stored figure counts, and how it marks that figure out of date.
+ * The census of what changes an account's stored usage (docs/drive-usage-snapshot-change-plan.md §B1.6): every method
+ * in the tree that writes a row the stored figures count — the Drive's, Trash's and the attachments' share
+ * (`other_bytes`, migration 2197) — and how it marks them out of date.
  *
  * The scan is the one common/db-write-inventory.spec.ts runs: every non-spec `.ts` under src, comments blanked, each
  * line attributed to `<file>#<method>` by the same declaration patterns. A line is a Drive usage write when it
  *   - writes drive_version_chunk, drive_staging_chunk, drive_version or drive_staging through Prisma or raw SQL;
  *   - deletes drive_entry rows (their versions and chunk rows go by cascade);
  *   - writes `trashedAt` / `trashGroupId` of a drive_entry through Prisma, or `trashed_at` in a raw UPDATE: Trash's
- *     bytes move with them (D4).
+ *     bytes move with them (D4);
+ *   - makes or deletes attachment rows, through Prisma or raw SQL;
+ *   - writes what the attachments' share reads of a row: `sha256`, `expiredAt`, `sizeBytes` or `ownerId` in a Prisma
+ *     update's `data`, or those columns in a raw UPDATE's SET;
+ *   - deletes session, conversation_turn or task rows: their attachments go by cascade (`Attachment.session`, `.turn`,
+ *     `.task`).
  * The set found must equal DRIVE_USAGE_WRITERS below. A new writer, or one that moved, fails here until it is declared:
  * flagged by the public method(s) whose committed transaction it runs in, which call flagDriveUsage after it, or exempt
  * with the reason it moves no byte.
@@ -23,6 +29,9 @@ const SRC = path.resolve(__dirname, '../../src');
 type Declared = { flaggedBy: readonly string[] } | { exempt: string };
 
 const DRIVE = 'drive/drive.service.ts';
+const FILES = 'files/files.service.ts';
+const SESSIONS = 'sessions/sessions.service.ts';
+const TASKS = 'tasks/tasks.service.ts';
 const DRIVE_USAGE_WRITERS: Record<string, Declared> = {
   [`${DRIVE}#commit`]: { flaggedBy: [`${DRIVE}#commit`] },
   [`${DRIVE}#finishCommit`]: { flaggedBy: [`${DRIVE}#commit`] },
@@ -51,6 +60,43 @@ const DRIVE_USAGE_WRITERS: Record<string, Declared> = {
     exempt: 'an empty folder, or one whose every item is already in Trash: it refuses a folder with a live entry or an open upload',
   },
   'users/account-purge.ts#eraseRows': { exempt: 'the account goes, and its drive_usage row with it (ON DELETE CASCADE)' },
+
+  // The attachments' share: every upload door ends in createAttachment.
+  [`${FILES}#createAttachment`]: { flaggedBy: [`${FILES}#createAttachment`] },
+  [`${FILES}#createBundle`]: { flaggedBy: [`${FILES}#createBundle`] },
+  [`${FILES}#referenceOf`]: { flaggedBy: [`${FILES}#referenceOf`] },
+  [`${FILES}#setPinned`]: { flaggedBy: [`${FILES}#setPinned`] },
+  [`${FILES}#deleteEverywhere`]: { flaggedBy: [`${FILES}#deleteEverywhere`] },
+  'files/file-retention-sweep.ts#tombstoneDue': { flaggedBy: ['files/file-retention-sweep.ts#tombstoneDue'] },
+  'attachments/attachments.service.ts#removeTaskInput': { flaggedBy: ['attachments/attachments.service.ts#removeTaskInput'] },
+  [`${SESSIONS}#assertLinkableAttachments`]: { flaggedBy: [`${SESSIONS}#createTurn`, `${SESSIONS}#interrupt`, `${SESSIONS}#resume`] },
+  [`${SESSIONS}#persistLegacyArtifactAttachment`]: { flaggedBy: [`${SESSIONS}#persistLegacyArtifactAttachment`] },
+  [`${SESSIONS}#readWorktreeArtifact`]: { flaggedBy: [`${SESSIONS}#readWorktreeArtifact`] },
+  [`${SESSIONS}#purge`]: { flaggedBy: [`${SESSIONS}#purge`] },
+  'sessions/auto-retry.service.ts#copyAttachments': { flaggedBy: ['sessions/auto-retry.service.ts#copyAttachments'] },
+  'sessions/auto-retry.service.ts#discardCopies': { flaggedBy: ['sessions/auto-retry.service.ts#discardCopies'] },
+  [`${TASKS}#copyAttachmentsToTask`]: { flaggedBy: [`${TASKS}#create`, `${TASKS}#createManyPass`] },
+  [`${TASKS}#copyTaskAttachments`]: { flaggedBy: [`${TASKS}#copyTaskAttachments`] },
+  [`${TASKS}#discardTaskAttachmentCopies`]: { flaggedBy: [`${TASKS}#discardTaskAttachmentCopies`] },
+  [`${TASKS}#deleteAndStopRuns`]: { flaggedBy: [`${TASKS}#deleteAndStopRuns`] },
+  'realtime/reaper.service.ts#purgeTrash': { flaggedBy: ['realtime/reaper.service.ts#purgeTrash'] },
+  'session-guests/session-guests.service.ts#endInvitation': { flaggedBy: ['session-guests/session-guests.service.ts#endInvitation'] },
+
+  'sessions/withdrawn-turn-attachments.ts#deleteTurnsKeepingAttachments': {
+    exempt: 'the turns\' files are taken off them first (turnId: null), so no attachment goes with a turn',
+  },
+  [`${SESSIONS}#awaitSteerWithdrawal`]: { exempt: 'a `withdraw` request turn: Orbit writes it, and no file is ever linked to one' },
+  'sessions/session-request.ts#foldQueuedReplyTurnsInto': {
+    exempt: 'a reply turn Orbit writes from another session\'s answer: words only, no file is ever linked to one',
+  },
+  'runner-api/background-job-wake.ts#foldQueuedWakeTurnsInto': {
+    exempt: 'a wake turn Orbit writes for a background job: words only, no file is ever linked to one',
+  },
+  'runner-api/background-job-wake.ts#takeJobOffNextTurnQueue': {
+    exempt: 'a wake turn Orbit writes for a background job: words only, no file is ever linked to one',
+  },
+  'auth/tenant-isolation-fixtures.ts#censusFixtures': { exempt: 'a spec\'s fixture rows, in a database the spec made' },
+  'tasks/task-completion-test-helper.ts#completeHumanTaskForPgTest': { exempt: 'a spec helper: it deletes the verifier task a spec\'s own completion made' },
 };
 
 /** The same declaration patterns as common/db-write-inventory.spec.ts. */
@@ -67,6 +113,14 @@ const ENTRY_WRITE = /\.driveEntry\.(?:create|createMany|update|updateMany|upsert
 const COUNTED_RAW_WRITE = /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"?drive_(?:version_chunk|staging_chunk|version|staging)"?(?![A-Za-z0-9_])/i;
 const ENTRY_RAW_DELETE = /\bDELETE\s+FROM\s+"?drive_entry"?(?![A-Za-z0-9_])/i;
 const ENTRY_RAW_UPDATE = /\bUPDATE\s+"?drive_entry"?(?![A-Za-z0-9_])/i;
+const ATTACHMENT_ROWS = /\.attachment\.(?:create|createMany|createManyAndReturn|upsert|delete|deleteMany)\(/;
+const ATTACHMENT_UPDATE = /\.attachment\.(?:update|updateMany|updateManyAndReturn)\(/;
+const ATTACHMENT_COUNTED_FIELD = /\b(?:sha256|expiredAt|sizeBytes|ownerId)\b/;
+const ATTACHMENT_RAW_ROWS = /\b(?:INSERT\s+INTO|DELETE\s+FROM)\s+"?attachment"?(?![A-Za-z0-9_])/i;
+const ATTACHMENT_RAW_UPDATE = /\bUPDATE\s+"?attachment"?(?![A-Za-z0-9_])/i;
+const ATTACHMENT_COUNTED_COLUMN = /\b(?:sha256|expired_at|size_bytes|owner_id)\b/;
+const CASCADING_DELETE = /\.(?:session|conversationTurn|task)\.(?:delete|deleteMany)\(/;
+const CASCADING_RAW_DELETE = /\bDELETE\s+FROM\s+"?(?:session|conversation_turn|task)"?(?![A-Za-z0-9_])/i;
 
 function sources(dir: string, found: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -102,6 +156,25 @@ function callFrom(code: string, at: number): string {
 function sqlFrom(code: string, at: number): string {
   const end = code.indexOf('`', at);
   return code.slice(at, end < 0 ? undefined : end);
+}
+
+/** What a Prisma update call writes: its `data` object, or the whole call when `data` is not written out there. */
+function dataOf(call: string): string {
+  const data = /\bdata:\s*/.exec(call);
+  if (!data) return call;
+  const open = data.index + data[0].length;
+  if (call[open] !== '{') return call;
+  let depth = 0;
+  for (let cursor = open; cursor < call.length; cursor += 1) {
+    if (call[cursor] === '{') depth += 1;
+    else if (call[cursor] === '}' && --depth === 0) return call.slice(open, cursor + 1);
+  }
+  return call;
+}
+
+/** What a raw UPDATE writes: its SET list, up to the FROM, WHERE or RETURNING that ends it. */
+function setOf(sql: string): string {
+  return /\bSET\b([\s\S]*?)(?:\bFROM\b|\bWHERE\b|\bRETURNING\b|$)/.exec(sql)?.[1] ?? sql;
 }
 
 interface Method {
@@ -144,7 +217,13 @@ function methodsOf(rel: string, source: string): Method[] {
       (ENTRY_WRITE.test(line) && /\b(?:trashedAt|trashGroupId)\b/.test(callFrom(code, at + line.search(ENTRY_WRITE)))) ||
       COUNTED_RAW_WRITE.test(line) ||
       ENTRY_RAW_DELETE.test(line) ||
-      (ENTRY_RAW_UPDATE.test(line) && /\btrashed_at\b/.test(sqlFrom(code, at + line.search(ENTRY_RAW_UPDATE))));
+      (ENTRY_RAW_UPDATE.test(line) && /\btrashed_at\b/.test(sqlFrom(code, at + line.search(ENTRY_RAW_UPDATE)))) ||
+      ATTACHMENT_ROWS.test(line) ||
+      (ATTACHMENT_UPDATE.test(line) && ATTACHMENT_COUNTED_FIELD.test(dataOf(callFrom(code, at + line.search(ATTACHMENT_UPDATE))))) ||
+      ATTACHMENT_RAW_ROWS.test(line) ||
+      (ATTACHMENT_RAW_UPDATE.test(line) && ATTACHMENT_COUNTED_COLUMN.test(setOf(sqlFrom(code, at + line.search(ATTACHMENT_RAW_UPDATE))))) ||
+      CASCADING_DELETE.test(line) ||
+      CASCADING_RAW_DELETE.test(line);
     if (writes) current.writes.push(here);
   });
   return methods;
@@ -164,13 +243,13 @@ for (const file of sources(SRC).sort()) {
 }
 const WRITERS = [...METHODS.values()].filter((method) => method.writes.length > 0).map((method) => method.at).sort();
 
-test('every method that changes what an account\'s Drive holds is declared, and nothing else is', () => {
+test('every method that changes what an account\'s Drive or its attachments hold is declared, and nothing else is', () => {
   const declared = Object.keys(DRIVE_USAGE_WRITERS).sort();
   assert.deepEqual(
     WRITERS.filter((at) => !declared.includes(at)),
     [],
-    'a Drive usage writer appeared with no entry in DRIVE_USAGE_WRITERS — call flagDriveUsage after its commit and ' +
-      'declare who flags it, or declare it exempt with the reason it moves no byte',
+    'a writer of Drive or attachment rows appeared with no entry in DRIVE_USAGE_WRITERS — call flagDriveUsage after ' +
+      'its commit and declare who flags it, or declare it exempt with the reason it moves no byte',
   );
   assert.deepEqual(
     declared.filter((at) => !WRITERS.includes(at)),
@@ -193,11 +272,11 @@ test('every declared writer is flagged by a method that calls flagDriveUsage aft
         unflagged.push(`${at}: ${by} does not exist`);
         continue;
       }
-      // After the transaction that commits (its loggedRetry, which closes the withTransactionRetry call), or for a
-      // method with no transaction after its last write: never inside the closure, where a retry would flag before
-      // the commit and a rollback would leave a flag for nothing.
+      // After the transaction that commits (its loggedRetry or transientWriteRetry, which closes the
+      // withTransactionRetry call), or for a method with no transaction after its last write: never inside the
+      // closure, where a retry would flag before the commit and a rollback would leave a flag for nothing.
       const last = Math.max(
-        ...method.lines.map((line, index) => (/loggedRetry\(/.test(line) ? index : -1)),
+        ...method.lines.map((line, index) => (/(?:loggedRetry|transientWriteRetry)\(/.test(line) ? index : -1)),
         ...method.writes,
       );
       const flag = method.lines.findIndex((line, index) => index > last && /\bflagDriveUsage\(/.test(line));

@@ -415,18 +415,19 @@ public enum ScheduleDisplay {
         }
     }
 
-    /// A run's circle. A CHANGED run is `new` when its finding was new, else a grey tick tagged Known.
+    /// A run's circle. A run that passed or changed is a green tick (docs/mocks/schedule-last-run D7); a CHANGED one
+    /// is tagged New when its finding was new, else Known.
     public static func runCircle(state: String, newFinding: Bool = false) -> CircleView {
         let label = C.runStates[state] ?? state
         switch state {
         case "QUEUED": return CircleView(.open, .clock)
         case "RUNNING": return CircleView(.running)
         case "AWAITING_APPROVAL": return CircleView(.held, .alert, Tag(tone: .held, text: label))
-        case "NO_CHANGE": return CircleView(.done, .check, Tag(tone: .mute, text: label))
+        case "NO_CHANGE": return CircleView(.new, .check, Tag(tone: .new, text: label))
         case "CHANGED":
             return newFinding
                 ? CircleView(.new, .check, Tag(tone: .new, text: C.Tags.new))
-                : CircleView(.done, .check, Tag(tone: .mute, text: C.Tags.known))
+                : CircleView(.new, .check, Tag(tone: .mute, text: C.Tags.known))
         case "FAILED": return CircleView(.failed, .alert, Tag(tone: .fail, text: C.Tags.failed))
         case "HELD": return CircleView(.held, .alert, Tag(tone: .held, text: C.Tags.held))
         default: return CircleView(.muted, .check, Tag(tone: .mute, text: label))
@@ -570,6 +571,50 @@ public enum ScheduleDisplay {
         return parts.joined(separator: C.separator)
     }
 
+    /// A schedule row's last-run line (docs/mocks/schedule-last-run ②), the shared `ScheduleLastRunLine`.
+    public struct LastRunLine: Equatable, Sendable {
+        public let tone: TagTone
+        /// "Last run yesterday 10:00"; on a phone "Yesterday 10:00".
+        public let when: String
+        /// The result, set in the tone: "Passed", "Changed", "Failed", "Missed".
+        public let state: String
+        /// Why or what: the failure's clause, else the run's summary.
+        public let detail: String?
+        public var text: String { ([when, state] + (detail.map { [$0] } ?? [])).joined(separator: C.separator) }
+    }
+
+    static let lastRunTones: [String: TagTone] = [
+        "QUEUED": .mute, "RUNNING": .mute, "AWAITING_APPROVAL": .held, "NO_CHANGE": .new, "CHANGED": .new,
+        "FAILED": .fail, "MISSED": .held, "HELD": .held, "SKIPPED": .mute, "CANCELLED": .mute,
+    ]
+
+    /// How a schedule's last ended run went, for its row (the shared `scheduleLastRunLine`): nil when it never ran
+    /// (D3), or when that run was planned today, since Today lists it as a row of its own (D6). A run of the last week
+    /// is named by its weekday ("Monday 09:00"), an older one by its date ("Nov 30 09:00").
+    public static func lastRunLine(_ schedule: ScheduleView, now: Date, timezone: String,
+                                   phone: Bool = false) -> LastRunLine? {
+        guard let run = schedule.lastRun, let planned = parse(run.plannedAt) else { return nil }
+        let at = localParts(planned, timezone: timezone)
+        let back = localParts(now, timezone: timezone).dayNumber - at.dayNumber
+        if back <= 0 { return nil }
+        let day = back == 1 ? (phone ? C.Dates.yesterday : C.Dates.yesterdayLower)
+            : back < 7 ? (C.weekdays[at.weekday] ?? at.weekday)
+            : fill(C.Dates.day, ["month": C.months[at.month - 1], "day": String(at.day)])
+        let dayAt = fill(C.Dates.at, ["day": day, "time": at.time])
+        let when = phone ? dayAt : fill(C.Row.lastRun, ["when": dayAt])
+        let failed = run.state == "FAILED" || run.state == "MISSED" || run.state == "HELD"
+        let detail: String?
+        if failed {
+            detail = (reportedFailureClause(failureReason: run.failureReason, reasonText: run.reasonText, summary: run.summary)
+                ?? failureClause(failureReason: run.failureReason, reasonText: run.reasonText)).map(capitalize)
+        } else {
+            let flat = (run.summary ?? "").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            detail = flat.isEmpty ? nil : flat
+        }
+        return LastRunLine(tone: lastRunTones[run.state] ?? .mute, when: when, state: C.runStates[run.state] ?? run.state,
+                           detail: detail)
+    }
+
     // MARK: - The timeline
 
     public enum GroupKey: String, Sendable { case condition = "CONDITION", today = "TODAY",
@@ -617,12 +662,13 @@ public enum ScheduleDisplay {
     /// it is a group of its own above Today, condition-triggers §9), Today, Tomorrow, each day of the coming week by
     /// its name, Later, Paused (held before paused: a held one has no next run to be placed on). A schedule appears on
     /// the day of its next run, a draft on the day of its first; a run under way on its planned day, an ended one on
-    /// today's only with `showPastRuns`. There is no group of errors (owner 2026-11-19, replacing Needs you): a failing
+    /// today's when it was planned today (docs/mocks/schedule-last-run D4; earlier ones are its schedule's
+    /// `lastRunLine`). There is no group of errors (owner 2026-11-19, replacing Needs you): a failing
     /// schedule is tagged on its own row (`scheduleCircle(_:runs:)`). Ended schedules appear nowhere; empty groups are
     /// left out; a day is in time order.
     public static func timeline(schedules: [ScheduleView], runs: [ScheduleRunView] = [], drafts: [ScheduleCard] = [],
                                 waitingTasks: [ScheduleWaitingTask] = [],
-                                showPastRuns: Bool = false, now: Date, timezone: String) -> [TimelineGroup] {
+                                now: Date, timezone: String) -> [TimelineGroup] {
         let today = localParts(now, timezone: timezone).dayNumber
         var byID: [String: ScheduleView] = [:]
         for s in schedules { byID[s.id] = s }
@@ -667,7 +713,7 @@ public enum ScheduleDisplay {
             guard let schedule = byID[run.scheduleId] else { continue }
             if inProgress.contains(run.state) {
                 place(.run(schedule, run, at: run.plannedAt), run.plannedAt)
-            } else if showPastRuns, let planned = parse(run.plannedAt),
+            } else if let planned = parse(run.plannedAt),
                       localParts(planned, timezone: timezone).dayNumber == today {
                 place(.run(schedule, run, at: run.plannedAt), run.plannedAt)
             }

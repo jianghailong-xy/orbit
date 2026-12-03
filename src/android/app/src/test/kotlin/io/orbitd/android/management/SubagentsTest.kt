@@ -330,6 +330,22 @@ class SubagentsTest {
             written("PATCH providers/mine/${ManagementFixture.KEY_OPENAI}/model-tier").single())
     }
 
+    /** A tier performance set is marked under the model's tier (docs/model-tier-adaptive-design.md §7.6). */
+    @Test fun aTierPerformanceSetIsMarkedAndAnOlderPayloadCarriesNone() {
+        // The field is optional: an older server sends none.
+        assertTrue(Subagents.decode(Json.parseToJsonElement(SubagentFixtures.TIERS)).flatMap { it.models }.all { it.learned.isEmpty() })
+        val marked = SubagentFixtures.TIERS.replace(""""model":"deepseek-chat",""",
+            """"model":"deepseek-chat","learned":[{"tier":"M","runs":32},{"tier":"L","removed":true,"runs":16},{"tier":"XL","removed":true,"runs":1}],""")
+        val deepseek = Subagents.decode(Json.parseToJsonElement(marked)).first { it.slug == "deepseek" }.models.single()
+        val texts = listOf("M · learned from 32 runs", "L removed · learned from 16 runs", "XL removed · learned from 1 run")
+        assertEquals(texts, Subagents.learnedTexts(deepseek))
+        fixture.subagentTiers = marked
+        routing(api(), unfold = true)
+        await("qwen-coder")
+        texts.forEach { assertEquals(it, 1, compose.onAllNodesWithText(it, useUnmergedTree = true).fetchSemanticsNodes().size) }
+        assertEquals(1, compose.onAllNodesWithText("learned from 32", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
     /** The Quality lines (docs/subagent-design.md §7.1, board docs/mocks/model-quality/01-board.png, owner's A1·B1·C1). */
     @Test fun theQualityLinesReadAsIosAndWebReadThem() {
         val claude = Subagents.decode(Json.parseToJsonElement(SubagentFixtures.TIERS)).first { it.slug == "claude" }

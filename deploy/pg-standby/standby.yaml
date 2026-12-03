@@ -1,0 +1,214 @@
+# Production's streaming standby on the k3s node 10.66.0.3, its data on a Ceph RBD volume, with its postgres-exporter.
+#
+# It replaces orbit-pg-standby and orbit-pg-standby-exporter on wikova (10.66.0.1) (docs/postgres-standby.md). The
+# primary is orbit-postgres on 10.66.0.4. Pods reach WireGuard with the node's address, so the primary sees
+# 10.66.0.3: its pg_hba.conf lets replicator replicate from there and rejects anything else, the forward on
+# 10.66.0.4 (deploy/pg-standby-forward) admits it, and the standby streams through slot standby_10_66_0_3.
+#
+# Before the first apply, two Secrets, made from the files that hold them, never printed:
+#
+#   kubectl create namespace orbit-pg-standby
+#   ssh root@10.66.0.4 cat /root/orbit-pg-replication/password \
+#     | kubectl -n orbit-pg-standby create secret generic pg-standby-replication --from-file=password=/dev/stdin
+#   ssh root@10.66.0.1 cat /etc/orbit-pg-standby-exporter/password \
+#     | kubectl -n orbit-pg-standby create secret generic pg-standby-monitor --from-file=password=/dev/stdin
+#
+# Then the volume, the base backup into it (basebackup.yaml), and the rest:
+#
+#   kubectl apply -f deploy/pg-standby/standby.yaml       # the StatefulSet waits on the volume's data
+#   kubectl apply -f deploy/pg-standby/basebackup.yaml    # once; it fills an empty volume and refuses a full one
+#
+# The volume's PersistentVolume is set to Retain once bound (the ceph-rbd class deletes):
+#
+#   kubectl patch pv "$(kubectl -n orbit-pg-standby get pvc pg-standby-data -o jsonpath='{.spec.volumeName}')" \
+#     -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+#
+# The exporter is reached at 10.66.0.3:30187 (the node's NodePorts listen on its WireGuard address only).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: orbit-pg-standby
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pg-standby-data
+  namespace: orbit-pg-standby
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ceph-rbd
+  resources:
+    requests:
+      storage: 100Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pg-standby
+  namespace: orbit-pg-standby
+spec:
+  selector:
+    app: pg-standby
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: pg-standby
+  namespace: orbit-pg-standby
+spec:
+  serviceName: pg-standby
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pg-standby
+  template:
+    metadata:
+      labels:
+        app: pg-standby
+    spec:
+      terminationGracePeriodSeconds: 120
+      initContainers:
+        # Start only on a volume the base backup filled: never initdb an empty one into a fresh, unrelated cluster.
+        - name: wait-for-basebackup
+          image: docker.io/library/postgres@sha256:d845e7f0ac8517b9d9868b6d20379f9688ba3676595e50ca7c0b664964b2a760 # 16.14-alpine
+          command: ["sh", "-c", "until [ -f /var/lib/postgresql/data/pgdata/standby.signal ]; do echo waiting for the base backup; sleep 10; done"]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres@sha256:d845e7f0ac8517b9d9868b6d20379f9688ba3676595e50ca7c0b664964b2a760 # 16.14-alpine
+          # The same server settings as the standby on wikova; postgresql.auto.conf (copied from the primary by the
+          # base backup) adds primary_conninfo and primary_slot_name.
+          args:
+            - postgres
+            - -c
+            - hot_standby=on
+            - -c
+            - archive_mode=off
+            - -c
+            - shared_buffers=1GB
+            - -c
+            - effective_cache_size=4GB
+            - -c
+            - shared_preload_libraries=pg_stat_statements
+            - -c
+            - pg_stat_statements.max=10000
+            - -c
+            - pg_stat_statements.track=top
+            - -c
+            - jit=off
+            - -c
+            - statement_timeout=300s
+            - -c
+            - idle_in_transaction_session_timeout=300s
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "orbit", "-d", "orbit", "-q"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-U", "orbit", "-d", "orbit", "-q"]
+            periodSeconds: 10
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              memory: 4Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: pg-standby-data
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pg-standby-exporter
+  namespace: orbit-pg-standby
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pg-standby-exporter
+  template:
+    metadata:
+      labels:
+        app: pg-standby-exporter
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: exporter
+          image: docker.io/prometheuscommunity/postgres-exporter@sha256:3b8e05a84282cd1199ad2fb6c66f362738bf4c68c1547d8f4226a34a7dd6d8d7
+          args: ["--collector.stat_wal_receiver"]
+          env:
+            - name: DATA_SOURCE_URI
+              value: pg-standby:5432/orbit?sslmode=disable
+            - name: DATA_SOURCE_USER
+              value: orbit_monitor
+            - name: DATA_SOURCE_PASS_FILE
+              value: /run/orbit-monitor/password
+          ports:
+            - containerPort: 9187
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: 9187
+            periodSeconds: 30
+            timeoutSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: monitor-password
+              mountPath: /run/orbit-monitor
+              readOnly: true
+      volumes:
+        - name: monitor-password
+          secret:
+            secretName: pg-standby-monitor
+            defaultMode: 0444
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pg-standby-exporter
+  namespace: orbit-pg-standby
+spec:
+  type: NodePort
+  selector:
+    app: pg-standby-exporter
+  ports:
+    - port: 9187
+      targetPort: 9187
+      nodePort: 30187

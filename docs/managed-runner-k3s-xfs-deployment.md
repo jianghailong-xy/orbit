@@ -97,7 +97,7 @@ archive at `/root/orbit-cloud-runner-main-dcb75cb6e.tar.gz` on the node.
 ### From the registry, with each release
 
 From then on the image comes with the release tag (docs/release-process.md, "Orbit Cloud runner image"). When /release
-creates a tag, the build host builds `10.66.0.1:5000/orbit-cloud-runner:<version>` from the tag's commit and pushes it
+creates a tag, the build host builds `10.66.0.3:30500/orbit-cloud-runner:<version>` from the tag's commit and pushes it
 (`deploy/two-stage/publish-managed-runner.sh`); its runner reports that version. A two-stage deploy builds no runner
 image: it takes the one of the newest release tag at or behind the commit it deploys, and stops before changing anything
 when that image is not in the registry. The deploy on `10.66.0.4` sets the profile's `runner.image` to it by digest,
@@ -115,9 +115,14 @@ starts, from `/etc/rancher/k3s/registries.yaml`:
 
 ```yaml
 mirrors:
+  "10.66.0.3:30500":
+    endpoint:
+      - "http://10.66.0.3:30500"
+  # The registry's address before it moved to k3s (deploy/registry, 2026-12-03): references that still name it
+  # (a hosted runners' image written into the profile before the move) are pulled from the new one.
   "10.66.0.1:5000":
     endpoint:
-      - "http://10.66.0.1:5000"
+      - "http://10.66.0.3:30500"
 ```
 
 then `systemctl restart k3s`. Without it, a runner woken on a release's image ends in `ImagePullBackOff`, and its
@@ -322,6 +327,69 @@ used, 255 GB free).
 When GC does run, it can remove unused images. 27 `orbit-cloud-runner` digests on the node were unused, and the three
 of them sampled were not in the registry (404), so GC could remove old rollback images for good.
 
+## Monitoring (2026-12-03)
+
+Production's Prometheus on `10.66.0.4` watches this cluster ([self-hosting, Kubernetes](self-hosting.md#kubernetes))
+from the release that carries the three scrape jobs, once the two targets files below exist.
+The owner approved installing the two components; they were applied from workspace `orbit-ws03` with
+`kubectl apply -f deploy/monitoring/k8s/`, into a new namespace, `orbit-monitoring`. Nothing else on the node changed:
+no k3s file, no restart, no other namespace.
+
+| Piece | Actual |
+| --- | --- |
+| kube-state-metrics | Deployment `kube-state-metrics`, v2.20.0, `registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe372…fc5b`; `--resources=nodes,persistentvolumeclaims,pods,resourcequotas`; ClusterRole `orbit-kube-state-metrics`, list and watch on those four; NodePort **30808** |
+| Kubelet metrics proxy | Deployment `kubelet-metrics`, Caddy 2.11.9, `docker.io/library/caddy@sha256:003a9780…36f0`; forwards `GET /metrics` and `GET /metrics/resource` to `https://192.168.1.11:10250` with its own ServiceAccount token, checking the kubelet's certificate (issued by the k3s server CA for `workstation`); ClusterRole `orbit-kubelet-metrics`, get on `nodes/metrics`; NodePort **30910** |
+| Reach | Both NodePorts answer on `10.66.0.3` (WireGuard) and on no other address of the node: `kube-proxy-arg: nodeport-addresses=10.66.0.3/32`. Plain HTTP, no password |
+| Images | Pulled from upstream by digest. The same digests are also in the registry as `kube-state-metrics/kube-state-metrics:v2.20.0` and `library/caddy:2.11.9-alpine`, at `10.66.0.1:5000` and at `10.66.0.3:30500` |
+| Scrape cost | The kubelet's `/metrics` is 7.2 MB (k3s serves the API server's metrics there too), 0.3 MB compressed. Prometheus reads it once a minute and keeps the 54 `kubelet_volume_stats_*` series; `/metrics/resource` is about 200 series every 15 seconds |
+
+No token for the cluster is on `10.66.0.4`: the proxy adds its own inside the cluster, and Prometheus asks it without
+one. The two files Prometheus finds the cluster through, on `10.66.0.4` under `/root/orbit`, both mode 644:
+
+`data/monitoring/targets/kube-state-metrics/k3s.yml`
+
+```yaml
+- targets:
+    - 10.66.0.3:30808
+  labels:
+    cluster: orbit-ws03
+```
+
+`data/monitoring/targets/kubelet/k3s.yml`
+
+```yaml
+- targets:
+    - 10.66.0.3:30910
+  labels:
+    cluster: orbit-ws03
+```
+
+The alerts are in [self-hosting, Alerts](self-hosting.md#alerts). "Pod restarting repeatedly" watches every namespace
+whose name starts with `orbit-`: the runners, the sandboxes, the Drive and documents CSI, the registry, the Postgres
+standby and `orbit-monitoring` itself. The others watch the whole cluster, qBittorrent and Ceph-CSI included. A
+sleeping runner's volume is not mounted, so the kubelet has no figure for it and "Volume claim over 85%" cannot see
+it until the runner wakes. A sandbox volume is 10 GiB, always under the 10 GiB floor, so it alerts at 85% full.
+
+To have the node pull these two images from the WireGuard registry instead of upstream, use `10.66.0.3:30500` in the
+manifests' `image:` lines: the node's `registries.yaml` lists it.
+
+To remove it: `kubectl delete -f deploy/monitoring/k8s/`, and delete the two targets files on `10.66.0.4`.
+
+Checked on 2026-12-03, before any release carried the jobs:
+
+- Both Deployments rolled out in 9 seconds with 0 restarts. Every other Pod of the cluster had the same UID, start
+  time and restart counts before and after: the five runners, the Drive and documents CSI, the registry, the
+  Postgres standby, Ceph-CSI, `kube-system` and qBittorrent.
+- From the node, the two NodePorts answered 200 on `10.66.0.3` and nothing on `192.168.1.11`, `192.168.1.240` and
+  `127.0.0.1`; from another machine of the LAN, nothing on `192.168.1.11`. The proxy answered 404 to
+  `/metrics/cadvisor`, `/pods`, `/stats/summary`, `/logs/`, `/configz` and to a POST.
+- A Prometheus and a Grafana started from the repository's own files on another WireGuard machine scraped the three
+  jobs. All 16 panels of the `Kubernetes` dashboard had data and all 7 rules evaluated.
+- A throwaway Pod that exits at once, in a throwaway namespace `orbit-alert-test`, raised "Pod restarting repeatedly"
+  5 minutes after the rule first saw it, with the rules as shipped. Between restarts the kubelet reported the
+  container now as `terminated`, now as waiting in `CrashLoopBackOff`; the rule reads both. The namespace was deleted
+  afterwards.
+
 ## Rollback
 
 The Docker profile, the owner's mapping row and the Docker volume are preserved. To roll back: delete the Kubernetes
@@ -337,3 +405,4 @@ rollback.
 - [Session checkout storage design](session-checkout-storage-design.md)
 - [Ceph-CSI XFS reflink patch](../deploy/managed-runner/csi-xfs-reflink/README.md)
 - [Ceph RBD storage preparation](../deploy/managed-runner/storage/README.md)
+- [Cluster monitoring manifests](../deploy/monitoring/k8s/kube-state-metrics.yaml)

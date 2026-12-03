@@ -401,6 +401,24 @@ export function delegateLaunchReceipt(content: unknown): { runId: string } | nul
   return typeof runId === 'string' && runId && status === 'running' ? { runId } : null;
 }
 
+/**
+ * How a foreground `mcp__orbit__delegate` call's SubAgent ended, as its answer says: `{ "runId": "…", "status": "DONE"
+ * | "FAILED" | "STOPPED" | "INTERRUPTED", "result": … }` (runner-go subagent.go `delegateResult`). Only FAILED marks the
+ * answer an error, so its end is read here rather than off the call. Null for anything else, a launch receipt among them.
+ */
+export function delegateEndReceipt(content: unknown): { runId: string; status: 'DONE' | 'FAILED' | 'STOPPED' | 'INTERRUPTED' } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(toolResultText(content).trim());
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const { runId, status } = parsed as { runId?: unknown; status?: unknown };
+  if (typeof runId !== 'string' || !runId) return null;
+  return status === 'DONE' || status === 'FAILED' || status === 'STOPPED' || status === 'INTERRUPTED' ? { runId, status } : null;
+}
+
 /** The tool name of Orbit's own workflow (docs/subagent-workflow-design.md), as engines report it. */
 export const ORBIT_WORKFLOW_TOOL = 'mcp__orbit__workflow';
 

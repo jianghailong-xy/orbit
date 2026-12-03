@@ -74,6 +74,10 @@ class DriveLogicTest {
         assertEquals(DriveLogic.Preview.MARKDOWN, DriveLogic.preview("notes.md", 10))
         assertEquals(DriveLogic.Preview.TEXT, DriveLogic.preview("route-inventory.csv", 10))
         assertEquals(DriveLogic.Preview.NONE, DriveLogic.preview("eval.zip", 10))
+        // A video plays however large it is: it streams (board drive-video-player 02).
+        assertEquals(DriveLogic.Preview.VIDEO, DriveLogic.preview("Episode 01.MKV", 900L * 1024 * 1024))
+        assertEquals(DriveLogic.Preview.VIDEO, DriveLogic.preview("clip.webm", 10))
+        assertEquals(DriveLogic.Preview.NONE, DriveLogic.preview("old.avi", 10))
         assertEquals(DriveLogic.TEXT_PREVIEW_BYTES, DriveLogic.previewBytes(DriveLogic.Preview.MARKDOWN, 5L * 1024 * 1024))
         assertNull(DriveLogic.previewBytes(DriveLogic.Preview.PICTURE, 5L * 1024 * 1024))
         assertEquals("PNG · 1.2 MB · 1179 × 2556 · Orbit UI migration",
@@ -186,6 +190,32 @@ class DriveLogicTest {
         assertEquals("holiday.mov → Videos", DriveLogic.uploadTitle(upload("holiday.mov", DriveUploadState.QUEUED, 1, parent = "Videos")))
         assertEquals("310 MB of 800 MB · 12 MB/s · under a minute left",
             DriveLogic.uploadStatus(upload("h", DriveUploadState.UPLOADING, 800_000_000, 310_000_000, rate = 12_000_000.0)))
+    }
+
+    /** docs/mocks/drive-usage-states: the same cases for web, OrbitKit and Android. now is 2026-11-24 15:00 UTC. */
+    @Test fun storageFreshnessSaysUpdatingAndHowOldTheFigureIs() {
+        data class Case(val name: String, val asOf: String?, val stale: Boolean?, val says: String?, val refreshFailed: Boolean = false)
+        listOf(
+            Case("stale", "2026-11-24T14:59:00.000Z", true, "Updating…"),
+            Case("stale, never computed", null, true, "Updating…"),
+            Case("11 minutes old", "2026-11-24T14:49:00.000Z", false, "as of 14:49"),
+            Case("exactly 10 minutes old", "2026-11-24T14:50:00.000Z", false, null),
+            Case("9 minutes old", "2026-11-24T14:51:00.000Z", false, null),
+            Case("neither field", null, null, null),
+            Case("stale and 11 minutes old", "2026-11-24T14:49:00.000Z", true, "as of 14:49 · Updating…"),
+            Case("another day", "2026-11-23T14:02:00.000Z", false, "as of Nov 23, 14:02"),
+            Case("a refresh failed over a young figure", "2026-11-24T14:59:00.000Z", false, "as of 14:59", refreshFailed = true),
+            Case("a refresh failed, no asOf", null, null, null, refreshFailed = true),
+        ).forEach { case ->
+            assertEquals(case.name, case.says,
+                DriveLogic.storageFreshness(DriveUsage(asOf = case.asOf, stale = case.stale), now, utc, case.refreshFailed))
+        }
+        assertEquals("the reader's own time", "as of 22:49",
+            DriveLogic.storageFreshness(DriveUsage(asOf = "2026-11-24T14:49:00Z"), now, ZoneId.of("Asia/Singapore")))
+        val read = Wire.decode("""{"totalBytes":1,"asOf":"2026-11-24T14:49:00.000Z","stale":true}""".encodeToByteArray(), DriveUsage.serializer())
+        assertEquals("2026-11-24T14:49:00.000Z" to true, read.asOf to read.stale)
+        val old = Wire.decode("""{"totalBytes":1}""".encodeToByteArray(), DriveUsage.serializer())
+        assertEquals("a server before the stored figure", null to null, old.asOf to old.stale)
     }
 
     @Test fun answersDecodeAsTheServerWritesThem() {

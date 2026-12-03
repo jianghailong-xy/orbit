@@ -59,3 +59,24 @@
   font-size: 12.5px;
   color: var(--text-3);
 }
+
+/* The Connect a model dialog (ConnectModelDialog, board free-model-trial/04 ③): the card's connect options, grouped. */
+.fmc-connect {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fmc-group {
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.fmc-connect .fmc-fine {
+  margin-top: 6px;
+}
+.fmc-connect .fmc-fine a {
+  color: var(--text-3);
+}

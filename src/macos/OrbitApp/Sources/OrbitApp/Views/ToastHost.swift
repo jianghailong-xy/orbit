@@ -118,8 +118,8 @@ private struct ToastHost: ViewModifier {
                 guard new > old, let toast = model.toasts.front else { return nil }
                 return toast.tone == .error ? SensoryFeedback.error : SensoryFeedback.warning
             }
-            // Something has just started waiting on you: felt once, as it is shown.
-            .sensoryFeedback(.warning, trigger: model.needsYouToasts.count) { old, new in new > old }
+            // Something starting to wait on you is seen, not felt (the owner, 2026-12-03,
+            // docs/mocks/needs-you-capsule/14-softer, B).
             #endif
     }
 

@@ -40,7 +40,7 @@ fun DriveDestination(app: OrbitApplication, handle: SessionHandle, route: OrbitR
         }
         when (route.destination) {
             Destination.DRIVE_TRASH, Destination.DRIVE_STORAGE -> {}
-            Destination.DRIVE_FILE -> DriveChatLayer(store, api, data, open, fabBottom = ChatMetrics.fabEdge)
+            Destination.DRIVE_FILE -> if (!store.videoOpen) DriveChatLayer(store, api, data, open, fabBottom = ChatMetrics.fabEdge)
             else -> DriveChatLayer(store, api, data, open, fabBottom = DriveMetrics.uploadBottom + 56.dp + ChatMetrics.fabEdge)
         }
     }

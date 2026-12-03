@@ -41,7 +41,7 @@ func fetchOpenCodeModelCatalog(ctx context.Context, dir string) ([]ModelInfo, er
 	defer cancel()
 	// Model discovery is metadata-only; never execute project/global plugins while
 	// probing a runner heartbeat catalog.
-	cmd := exec.CommandContext(cctx, providerOpenCode, "--pure", "models", "--verbose")
+	cmd := engineCommandContext(cctx, providerOpenCode, "--pure", "models", "--verbose")
 	cmd.Dir = dir
 	// Match session isolation so providers defined only in global config stay out of
 	// the catalog. Keep the inherited data directory so auth-store sign-ins still work.

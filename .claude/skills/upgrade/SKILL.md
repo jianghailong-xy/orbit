@@ -211,20 +211,20 @@ show: see the [backup and restore runbook](../../../docs/postgres-backup-restore
 
 With `ORBIT_REGISTRY` set, the upgrade builds on this host and deploys on another, which runs the
 deployment and builds nothing. Orbit's production builds on wikova, pushes to the WireGuard-only
-registry `10.66.0.1:5000`, and runs on `10.66.0.4`. Without `ORBIT_REGISTRY` nothing in this section
+registry `10.66.0.3:30500`, and runs on `10.66.0.4`. Without `ORBIT_REGISTRY` nothing in this section
 applies, and the script does exactly what the sections above say.
 
 ```bash
 # Build and check here, push, then deploy on the target: the usual upgrade.
-ORBIT_REGISTRY=10.66.0.1:5000 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --prune
+ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --prune
 # Build, check and push only: the release is in the registry, and nothing runs it yet.
-ORBIT_REGISTRY=10.66.0.1:5000 .claude/skills/upgrade/upgrade.sh --build-only
+ORBIT_REGISTRY=10.66.0.3:30500 .claude/skills/upgrade/upgrade.sh --build-only
 # Deploy a release that is in the registry already, building nothing. A rollback is this, with an earlier commit.
-ORBIT_REGISTRY=10.66.0.1:5000 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --deploy <40-character commit>
+ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --deploy <40-character commit>
 # What that deploy would change on the target, changing nothing there.
-ORBIT_REGISTRY=10.66.0.1:5000 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --plan <40-character commit>
+ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --plan <40-character commit>
 # A release whose migration the running release's code cannot run against: stop, then start (below).
-ORBIT_REGISTRY=10.66.0.1:5000 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --deploy <40-character commit> --stop-then-start
+ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --deploy <40-character commit> --stop-then-start
 ```
 
 `ORBIT_DEPLOY_DIR` is the deployment's directory on the target, `/root/orbit` unless it is set. The script
@@ -267,7 +267,7 @@ is. For each other image that is not there yet:
 tag; docs/release-process.md, "Orbit Cloud runner image comes from the release tag"):
 
 ```bash
-ORBIT_REGISTRY=10.66.0.1:5000 deploy/two-stage/publish-managed-runner.sh v0.1.261-beta.83
+ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh v0.1.261-beta.83
 ```
 
 It fetches the tag from origin if this checkout lacks it, checks that the tag's `package.json` names that version, and
@@ -362,8 +362,8 @@ back. Make it once, before the first deploy; for the move to `10.66.0.4`, a copy
 `COMPOSE_FILE=docker-compose.yml:deploy/postgres-pinned.yml:deploy/db-proxy.yml`, its `ORBIT_REGISTRY` and its
 pgbackup's `ORBIT_BACKUP_*` (docs/postgres-standby.md). A deploy writes only the block between
 `# >>> The release this host runs` and `# <<< The release this host runs` at its end: `ORBIT_REGISTRY`,
-`ORBIT_IMAGE_TAG`, `ORBIT_LINK_GATEWAY_TAG`, `ORBIT_NGINX_IMAGE`, `ORBIT_NATS_IMAGE` and the monitoring profile's six
-images, `ORBIT_PROMETHEUS_IMAGE` to `ORBIT_ALLOY_IMAGE` (docs/configuration.md,
+`ORBIT_IMAGE_TAG`, `ORBIT_LINK_GATEWAY_TAG`, `ORBIT_NGINX_IMAGE`, `ORBIT_NATS_IMAGE` and the monitoring profile's eight
+images, `ORBIT_PROMETHEUS_IMAGE` to `ORBIT_NATS_EXPORTER_IMAGE` (docs/configuration.md,
 "Images and the two-stage release"). It replaces the whole file by a rename, every other line as it was, so that
 any later `docker compose` there renders the release that runs, and never builds anything. `COMPOSE_FILE` lists
 `docker-compose.yml` and `deploy/postgres-pinned.yml` on every target, and `deploy/db-proxy.yml` where the
@@ -375,7 +375,7 @@ with each release; a service it adds is left as it is. Its `./data` stays where 
 `library/<name>`. `postgres` and `pgbackup` run PostgreSQL 16.14 as `deploy/postgres-pinned.yml` pins it, never
 the floating `16-alpine` tag, which has moved on, and `db-proxy` the HAProxy `deploy/db-proxy.yml` pins; the
 release's `deploy/two-stage/base-images.env` pins `gateway` (nginx), `nats` and the monitoring profile's Prometheus,
-node-exporter, postgres-exporter, Grafana, Loki and Alloy (their paths in the registry are Docker Hub's, such as `prom/prometheus`). Each pin is in one file only,
+node-exporter, postgres-exporter, Grafana, Loki, Alloy, nginx-exporter and nats-exporter (their paths in the registry are Docker Hub's, such as `prom/prometheus`). Each pin is in one file only,
 and changes in a commit, so a release and its rollback both name the base images they ran with. A new digest has
 to be copied to the registry, as `base-images.env` says, before a release names it.
 
@@ -391,11 +391,11 @@ runners' image is its own too: the profile names it again, and the runners move 
 target's `.upgrade/history` lists the releases it ran, newest last. The database keeps the migrations a later
 release applied: roll back past a migration only to code that runs on the database as that migration left it.
 
-**Requirements.** Both hosts' Docker trust the registry. One served over plain HTTP, as `10.66.0.1:5000` is,
+**Requirements.** Both hosts' Docker trust the registry. One served over plain HTTP, as `10.66.0.3:30500` is,
 is listed in each host's `/etc/docker/daemon.json` under `insecure-registries`, which
 `systemctl reload docker` applies without stopping a container; the build stage checks this host's before it
 builds. Where the target runs managed runners on Kubernetes, the node pulls the hosted runners' image from the
-registry too: k3s on `10.66.0.3` lists `10.66.0.1:5000` as a plain-HTTP mirror in
+registry too: k3s on `10.66.0.3` lists `10.66.0.3:30500`, and the registry's old address `10.66.0.1:5000`, as plain-HTTP mirrors in
 `/etc/rancher/k3s/registries.yaml` (docs/managed-runner-k3s-xfs-deployment.md, "Runner image"). Without it a woken
 runner's Pod ends in `ImagePullBackOff`. This host reaches the target as root over `ssh` with a key, and has `git`, `curl` and
 `docker manifest`; the target has Docker with Compose v2, and GNU `tar` and `tee`. `--no-cache` applies to
@@ -480,7 +480,12 @@ Orbit's production spans two workspaces, each with its own git checkout of this 
 - **orbit-ws04** is wikova, the build host. Other sessions share its `/root/orbit`, so a release is never built there
   and nothing is checked out or merged in it. Each release is built and driven from a fresh detached worktree of it,
   `/dev/shm/wkdir-release-main-<first 9 characters of the commit>`. That worktree gets the small build-only `.env`
-  (`PUBLIC_ORIGIN`, `JWT_SECRET`, `PROVIDER_SECRET_KEY`, `RUNNER_LINK_SIGNING_KEY`), copied from the newest earlier one.
+  (`PUBLIC_ORIGIN`, `JWT_SECRET`, `PROVIDER_SECRET_KEY`, `RUNNER_LINK_SIGNING_KEY`), copied from
+  `/root/.config/orbit/release-build.env`. It is kept there, not in a release worktree, because each release removes
+  its worktree when it ends, `.env` and all, and `/dev/shm` empties on a reboot. Only `PUBLIC_ORIGIN` reaches an image
+  (`src/web/Dockerfile`), and it must be production's. The three secrets only have to be set for
+  `docker-compose.yml` to render (`${…:?}`), and `scripts/image-boot-check.sh` boots with secrets of its own. So
+  the file holds placeholders for them, and the brief makes it again when it is missing.
 - **orbit-prod** is `10.66.0.4`, where the release runs. Its `/root/orbit` is the deploy directory. It is also a git
   checkout, detached at the commit production runs, so that a SubAgent can run there. The deploy stage does not read
   it as a checkout: it ships the release's files from orbit-ws04, and nothing is built on `10.66.0.4`. Its
@@ -533,41 +538,54 @@ Hard rules: other sessions share /root/orbit. Never build in it, never run a com
 out, merge, reset or stash anything there; read it and add a worktree to it only. Deploy only to root@10.66.0.4,
 never on wikova. Never edit 10.66.0.4's .env. Never print a value from any .env.
 
-1. Nothing else is releasing. First claim the commit, before anything else is created:
-   `git -C /root/orbit show <commit>:.claude/skills/upgrade/release-claim.sh | bash -s -- claim <commit> <session>`.
+1. Nothing else is releasing. First claim the commit, before anything else is created. Fetch it, then write the claim
+   script to a file and run that file, never `git show … | bash`: a pipe hides a commit that is not here yet, since
+   `bash` reads an empty script and exits 0, which reads as a claim made.
+   `git -C /root/orbit fetch origin`, then
+   CLAIM=/tmp/orbit-release-claim-<c9>.sh, `git -C /root/orbit show <commit>:.claude/skills/upgrade/release-claim.sh
+   > "$CLAIM"` (if it fails, stop), then `bash "$CLAIM" claim <commit> <session>`.
    If it exits 3, another session is already deploying this commit: stop, create nothing, and hand back its message
-   word for word. On any later stop, run the script with `release <commit>` first, unless a unit you started is
+   word for word. Any other non-zero exit is a stop too. On any later stop, run `bash "$CLAIM" release <commit>`
+   first, unless a unit you started is
    still running. Then `cat /tmp/orbit-upgrade.lock/pid` here and `ssh root@10.66.0.4 cat
    /tmp/orbit-upgrade.lock/pid` there must name no live process, and `systemctl list-units 'orbit-build-*'
    'orbit-deploy-*' --no-legend` must list none running. `df -h / /dev/shm`: at least 1.5G free on /dev/shm.
    Note / as it is, but do not stop for it: the build in step 4 makes its own room on / (earlier release images,
    then build cache) and stops by itself if that is not enough.
-2. `git -C /root/orbit fetch origin` and `git -C /root/orbit cat-file -e "<commit>^{commit}"`. The commit production
+2. `git -C /root/orbit cat-file -e "<commit>^{commit}"`. The commit production
    runs, R, is the second field of `ssh root@10.66.0.4 tail -1 /root/orbit/.upgrade/history`. R must be an ancestor
    of <commit> (`git -C /root/orbit merge-base --is-ancestor R <commit>`): otherwise this would roll production
    back, so stop. Run `git -C /root/orbit diff --stat R <commit> -- src/apiserver/prisma/migrations/`. If it lists a
    migration that drops or renames a table or column, adds a NOT NULL column without a default, or adds a constraint
    or trigger, stop and report it: this deploy hands over without a gap only for additive migrations.
-3. W=/dev/shm/wkdir-release-main-<c9>. `git -C /root/orbit worktree add --detach "$W" <commit>`. Copy the build-only
-   .env from the newest other /dev/shm/wkdir-release-*/.env (141 bytes, names PUBLIC_ORIGIN, JWT_SECRET,
-   PROVIDER_SECRET_KEY, RUNNER_LINK_SIGNING_KEY): `install -m 600 <that file> "$W/.env"`. If there is none, stop.
-4. Run the same script with `phase <commit> build`. Build and push, as a transient unit so that neither a command timeout nor your own end cuts it short:
-   systemd-run --unit orbit-build-<c9> -p WorkingDirectory="$W" env ORBIT_REGISTRY=10.66.0.1:5000 \
+3. The build-only .env is E=/root/.config/orbit/release-build.env. Its secrets are placeholders on purpose: the build
+   bakes only PUBLIC_ORIGIN into an image, and the boot check uses secrets of its own. If E is missing, make it,
+   printing no value:
+     install -d -m 700 /root/.config/orbit && umask 077 && {
+       ssh root@10.66.0.4 "grep -m1 '^PUBLIC_ORIGIN=' /root/orbit/.env"
+       for k in JWT_SECRET PROVIDER_SECRET_KEY RUNNER_LINK_SIGNING_KEY; do echo "$k=$(openssl rand -base64 32)"; done
+     } > "$E.tmp" && mv "$E.tmp" "$E"
+   Then check E: it has exactly these four keys, each with a non-empty value, and its PUBLIC_ORIGIN equals
+   production's (compare `grep -m1 '^PUBLIC_ORIGIN=' <file> | sha256sum` here and on 10.66.0.4). If not, stop.
+   W=/dev/shm/wkdir-release-main-<c9>. `git -C /root/orbit worktree add --detach "$W" <commit>` and
+   `install -m 600 "$E" "$W/.env"`.
+4. Run `bash "$CLAIM" phase <commit> build`. Build and push, as a transient unit so that neither a command timeout nor your own end cuts it short:
+   systemd-run --unit orbit-build-<c9> -p WorkingDirectory="$W" env ORBIT_REGISTRY=10.66.0.3:30500 \
      ORBIT_DEPLOY_HOST=root@10.66.0.4 "$W/.claude/skills/upgrade/upgrade.sh" --no-pull --build-only
    It takes 10 to 15 minutes. Wait in steps shorter than 10 minutes
    (`timeout 540 bash -c 'while systemctl is-active -q orbit-build-<c9>; do sleep 10; done'`). Read its output
-   with `journalctl -u orbit-build-<c9> --no-pager`. It must end with `✓ Release <commit> is in 10.66.0.1:5000`.
-5. Plan: `cd "$W" && ORBIT_REGISTRY=10.66.0.1:5000 ORBIT_DEPLOY_HOST=root@10.66.0.4
+   with `journalctl -u orbit-build-<c9> --no-pager`. It must end with `✓ Release <commit> is in 10.66.0.3:30500`.
+5. Plan: `cd "$W" && ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4
    .claude/skills/upgrade/upgrade.sh --plan <commit>`. Stop without deploying if the plan would create, start or
    recreate postgres, db-proxy, pgbackup, nats or link-gateway, or if it renders docker-channel or
    managed-runner-firewall. Recreating apiserver, web and wiki-worker is expected, and so is a new hosted runners'
    image under "The hosted runners' image". Note the "Replacing the apiserver and web" line, and that image line.
-6. Run the script with `phase <commit> deploy`. Deploy, the same way as step 4, as unit orbit-deploy-<c9> running
+6. Run `bash "$CLAIM" phase <commit> deploy`. Deploy, the same way as step 4, as unit orbit-deploy-<c9> running
    `"$W/.claude/skills/upgrade/upgrade.sh" --deploy <commit>` with the same env. It takes 1 to 2 minutes. Its
    output must end with `✓ Release <commit> runs on root@10.66.0.4`.
 7. `curl -fsS https://orbitd.io/api/health`.
-8. Remove your worktree, and only yours: `git -C /root/orbit worktree remove --force "$W"`. Run the script with
-   `release <commit>`.
+8. Remove your worktree, and only yours: `git -C /root/orbit worktree remove --force "$W"`. Run
+   `bash "$CLAIM" release <commit>`, then `rm -f "$CLAIM"`.
 9. Hand back: the commit, R (the rollback target), the plan table and its "Replacing the apiserver and web" line,
    the health answer, and the deploy unit's last 15 lines. On a failure, also hand back the step it failed at, the
    failing unit's last 40 lines, and whether $W is still there.

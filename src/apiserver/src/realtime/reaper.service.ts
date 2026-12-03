@@ -13,6 +13,7 @@ import {
   isConnectionFailureText,
 } from '@orbit/shared';
 import { initializesRuntimeDynamically } from '../common/runtime-provider';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { sessionEngine } from '../providers/session-engine';
 import { carryingTurnOf, recordCarryingTurnOutcome } from '../common/carrying-turn';
 import { heldFilter } from '../common/session-release';
@@ -577,9 +578,12 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    */
   private async purgeTrash(): Promise<void> {
     const cutoff = new Date(Date.now() - TRASH_RETENTION_MS);
-    const res = await this.prisma.session.deleteMany({
-      where: { deletedAt: { lt: cutoff }, attachments: { none: KEEPS_SESSION_IN_TRASH } },
-    });
+    const where = { deletedAt: { lt: cutoff }, attachments: { none: KEEPS_SESSION_IN_TRASH } };
+    // Whose sessions go: their files go with them, and each account's stored usage is flagged for it
+    // (drive/drive-usage-sql.ts).
+    const owners = await this.prisma.session.findMany({ where, select: { ownerId: true }, distinct: ['ownerId'] });
+    const res = await this.prisma.session.deleteMany({ where });
+    await flagDriveUsage(this.prisma, owners.map((session) => session.ownerId));
     if (res.count > 0) {
       this.log.log(`purged ${res.count} trashed session(s) past ${TRASH_RETENTION_DAYS}-day retention`);
     }

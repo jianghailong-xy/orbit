@@ -148,19 +148,6 @@ export interface AccountChoice {
 export const compactWindowLabel = (label: string): string =>
   label.replace(/ limit$/, '').replace(/^5-hour$/, '5h').replace(/ · all models$/, '').replace(' · ', ' ');
 
-/** The protocol a key's endpoint speaks (its row's `runtime`), for the connect form's identity bar.
- *  Not an engine: a key runs on several (`engines`), and the protocol is what decides which. */
-export const runtimeSummary = (runtime?: string | null): string =>
-  runtime === AgentProvider.CODEX
-    ? 'OpenAI-compatible'
-    : runtime === AgentProvider.KIMI
-      ? 'Moonshot API'
-      : runtime === AgentProvider.ANTIGRAVITY
-        ? 'Gemini API'
-        : runtime === AgentProvider.CURSOR
-          ? 'Cursor API'
-          : 'Anthropic-compatible';
-
 // A built-in engine has no ModelProvider row, so it has no preset to inherit a look from. Borrow
 // the vendor preset that ships the same mark: the engine and the BYOK provider are the same
 // company, and a user who sees both should see one logo.
@@ -170,15 +157,9 @@ export const ENGINE_PRESET: Record<string, string> = {
   [AgentProvider.KIMI]: 'moonshot',
   // Cursor CLI wears the mark of a Cursor key, Cursor's cube (the owner's choice D3).
   [AgentProvider.CURSOR]: CURSOR_KEY_PRESET,
-};
-
-// Antigravity, the engine, ships no preset to borrow a mark from. A Gemini key is Google Gemini's
-// and wears that preset's own.
-const ENGINE_BRAND: Record<string, { brand: ProviderBrand; glyphKey: string }> = {
-  [AgentProvider.ANTIGRAVITY]: {
-    brand: { mono: 'A', from: '#3186ff', to: '#00b95c' },
-    glyphKey: 'antigravity',
-  },
+  // The Antigravity CLI spends the same Gemini quota a Gemini key buys, so it wears Google Gemini's mark
+  // on every client (the owner's choice D2, docs/mocks/gemini-antigravity board 2, 2026-12-03).
+  [AgentProvider.ANTIGRAVITY]: 'gemini',
 };
 
 const NEUTRAL_BRAND = (label: string): ProviderBrand => ({
@@ -195,11 +176,12 @@ export function brandForProvider(
   presetSlug?: string | null,
 ): { brand: ProviderBrand; glyphKey?: string } {
   if (slug === AgentProvider.DSH && !presetSlug) presetSlug = DSH_PRESET_SLUG;
-  const presetKey = presetSlug ?? ENGINE_PRESET[slug];
-  const preset = presetKey ? PROVIDER_PRESETS.find((p) => p.slug === presetKey) : undefined;
+  const presetOf = (key?: string | null) => (key ? PROVIDER_PRESETS.find((p) => p.slug === key) : undefined);
+  // An engine named as its own preset (a tile drawn for `antigravity`) borrows its vendor's.
+  const preset = presetOf(presetSlug) ?? presetOf(ENGINE_PRESET[slug]);
   // A coding plan wears its vendor's mark.
   if (preset) return { brand: preset.brand, glyphKey: preset.planOf ?? preset.slug };
-  return ENGINE_BRAND[slug] ?? { brand: NEUTRAL_BRAND(label) };
+  return { brand: NEUTRAL_BRAND(label) };
 }
 
 /** The label to show for the model a session on `engine` with `provider` resolves to. Falls back to

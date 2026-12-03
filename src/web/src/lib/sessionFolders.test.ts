@@ -106,6 +106,16 @@ describe('sessionFolderListing', () => {
     expect(wiki).toMatchObject({ needsYou: 0, running: true });
   });
 
+  it('waits where a full runner holds a session inside, read from the list\'s own reading, and never offline', () => {
+    const held = (s: Row) => s.id === 's1';
+    const [empty, release] = sessionFolderListing(sessions, folders, { view: 'open', byTag: false, ...readings, waiting: held }).folders;
+    expect([empty.waiting, release.waiting]).toEqual([false, true]);
+    // Without the reading no folder waits; with the Runner offline none does either.
+    expect(sessionFolderListing(sessions, folders, { view: 'open', byTag: false, ...readings }).folders.some((r) => r.waiting)).toBe(false);
+    expect(sessionFolderListing(sessions, folders, { view: 'open', byTag: false, runnerOffline: true, ...readings, waiting: held })
+      .folders.some((r) => r.waiting)).toBe(false);
+  });
+
   it('draws no activity while the Runner is offline, but still counts who waits on you', () => {
     const [, release, wiki] = sessionFolderListing(sessions, folders, {
       view: 'open',

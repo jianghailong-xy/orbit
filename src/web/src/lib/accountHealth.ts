@@ -45,13 +45,14 @@ export function runnerAccountBlock(
   return blocks?.find((b) => b.runnerId === runnerId && b.engine === engine && b.account === account && b.scopeModel === '');
 }
 
-/** A task held because no account that could run it can run now (`accountHold` on the task reads; §7.5). */
+/** A task held because no account that could run it can run now (`accountHold` on the task reads; §7.5), or because
+ *  the only models that can run are more than one tier below the tier it asks (MODEL_TIER_UNAVAILABLE). */
 export interface TaskAccountHold {
-  kind: 'ACCOUNT_NEEDS_ACTION';
-  /** The sentence to show: the provider's words and the next try. */
+  kind: 'ACCOUNT_NEEDS_ACTION' | 'MODEL_TIER_UNAVAILABLE';
+  /** The sentence to show: the provider's words and the next try, or the tiers the task waits for. */
   reason: string;
-  /** When the first account is tried again (ISO). */
-  until: string;
+  /** When the first account is tried again (ISO); null when no end is known (a tier hold lists no account). */
+  until: string | null;
   accounts: Array<{ provider: string; engine: string | null; line: string; until: string }>;
   /** A pinned task held with relaxation off: `orbit-settings:relaxBlockedPins`. */
   setting?: string;

@@ -219,6 +219,13 @@
 // On 2026-12-03 the owner asked to monitor Ceph and, next, other machines (task 3580Q6mVuh2uUpupiaH3r): the prometheus
 // service gains one read-only mount, ./data/monitoring/targets, the operator's own file_sd target files, which no
 // release writes. No service, port or volume is added; (t) pins the mount.
+//
+// On 2026-12-03 the monitoring project (task 3585Hs0wx8DObsWS9K0lg) added two exporters under the monitoring profile,
+// nginx-exporter for the web gateway's stub_status port and nats-exporter for the runner link's NATS monitoring port.
+// Neither publishes a port, mounts anything or is given a secret, and each has a memory limit; (t) pins them. The
+// gateway's and NATS's definitions are unchanged: gateway/nginx.conf gains the stub_status server, on a port the
+// gateway's definition does not publish, and src/link-gateway/nats.conf is as (q) pins it. Compose cannot ask for two
+// profiles at once, so without the runner link nats-exporter runs with nothing to read, and Prometheus has no target for it.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -286,14 +293,18 @@ const PROMETHEUS = 'prometheus';
 const NODE_EXPORTER = 'node-exporter';
 const PG_MONITOR_ROLE = 'pg-monitor-role';
 const POSTGRES_EXPORTER = 'postgres-exporter';
+const NGINX_EXPORTER = 'nginx-exporter';
+const NATS_EXPORTER = 'nats-exporter';
 const GRAFANA = 'grafana';
 const LOKI = 'loki';
 const ALLOY = 'alloy';
-const MONITORING = [PROMETHEUS, NODE_EXPORTER, PG_MONITOR_ROLE, POSTGRES_EXPORTER, GRAFANA, LOKI, ALLOY];
+const MONITORING = [PROMETHEUS, NODE_EXPORTER, NGINX_EXPORTER, NATS_EXPORTER, PG_MONITOR_ROLE, POSTGRES_EXPORTER, GRAFANA, LOKI, ALLOY];
 // Each image by version and index digest, the default its ORBIT_*_IMAGE variable falls back to.
 const PROMETHEUS_IMAGE = 'prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06';
 const NODE_EXPORTER_IMAGE = 'prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe';
 const POSTGRES_EXPORTER_IMAGE = 'prometheuscommunity/postgres-exporter:v0.21.1@sha256:3b8e05a84282cd1199ad2fb6c66f362738bf4c68c1547d8f4226a34a7dd6d8d7';
+const NGINX_EXPORTER_IMAGE = 'nginx/nginx-prometheus-exporter:1.5.3@sha256:85666e7fde7e253f1c6d978f9a961245df4c9cdb7677e1866d9bb28e8f9ee41d';
+const NATS_EXPORTER_IMAGE = 'natsio/prometheus-nats-exporter:0.20.3@sha256:4b8ddc1c86fec360b5cd3d5e1fbc6fb52bdafd5805bba3901cc52926538af255';
 // Its two named volumes, the last lines of the file, and the comment above them.
 const GRAFANA_IMAGE = 'grafana/grafana:12.2.0@sha256:74144189b38447facf737dfd0f3906e42e0776212bf575dc3334c3609183adf7';
 const LOKI_IMAGE = 'grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7';
@@ -395,9 +406,9 @@ test('the approved configuration commits still have exactly the five surviving s
   assert.deepEqual([...survivingConfigurationServices.keys()], EXPECTED_SERVICES);
 });
 
-test('(a) Compose declares exactly the five surviving services, the wiki worker, the Docker channel, the managed runners\' firewall, the runner link gateway, its NATS and the monitoring profile\'s four', () => {
+test('(a) Compose declares exactly the five surviving services, the wiki worker, the Docker channel, the managed runners\' firewall, the runner link gateway, its NATS and the monitoring profile\'s', () => {
   assert.deepEqual([...currentServices.keys()].sort(), [...EXPECTED_SERVICES, ...APPROVED_ADDITIONS].sort());
-  assert.equal(currentServices.size, 17);
+  assert.equal(currentServices.size, 19);
 });
 
 test('(b) no removed sidecar is named anywhere in Compose', () => {
@@ -438,7 +449,7 @@ test('(c) nothing was added back: no new service, no new always-on process, no i
     [NATS, [`    profiles: [${LINK_PROFILE}]`]],
     ...MONITORING.map((name) => [name, [`    profiles: [${MONITORING_PROFILE}]`]]),
   ]);
-  assert.equal(current.match(/^\s+profiles:/gm).length, 11);
+  assert.equal(current.match(/^\s+profiles:/gm).length, 13);
   assert.doesNotMatch(current, /^\s+restart: (on-failure|always)$/m);
   assert.doesNotMatch(current, /\bexecutable-acceptance-dead-man\b/);
 });
@@ -474,6 +485,8 @@ test('(s) the two-stage release names each image through variables, and changes 
       // which deploy/postgres-pinned.yml pins with theirs.
       `    image: \${ORBIT_REGISTRY:+\${ORBIT_REGISTRY}/}\${ORBIT_PROMETHEUS_IMAGE:-${PROMETHEUS_IMAGE}}`,
       `    image: \${ORBIT_REGISTRY:+\${ORBIT_REGISTRY}/}\${ORBIT_NODE_EXPORTER_IMAGE:-${NODE_EXPORTER_IMAGE}}`,
+      `    image: \${ORBIT_REGISTRY:+\${ORBIT_REGISTRY}/}\${ORBIT_NGINX_EXPORTER_IMAGE:-${NGINX_EXPORTER_IMAGE}}`,
+      `    image: \${ORBIT_REGISTRY:+\${ORBIT_REGISTRY}/}\${ORBIT_NATS_EXPORTER_IMAGE:-${NATS_EXPORTER_IMAGE}}`,
       '    image: postgres:16-alpine',
       `    image: \${ORBIT_REGISTRY:+\${ORBIT_REGISTRY}/}\${ORBIT_POSTGRES_EXPORTER_IMAGE:-${POSTGRES_EXPORTER_IMAGE}}`,
       `    image: \${ORBIT_REGISTRY:+\${ORBIT_REGISTRY}/}\${ORBIT_GRAFANA_IMAGE:-${GRAFANA_IMAGE}}`,
@@ -1316,6 +1329,35 @@ test('(t) the monitoring services are exactly the ones the monitoring project ad
     '    expose:',
     '      - \"9100\"',
   ]);
+  assert.deepEqual(directives(currentServices.get(NGINX_EXPORTER)), [
+    '  nginx-exporter:',
+    `    profiles: [${MONITORING_PROFILE}]`,
+    `    image: \${ORBIT_REGISTRY:+\${ORBIT_REGISTRY}/}\${ORBIT_NGINX_EXPORTER_IMAGE:-${NGINX_EXPORTER_IMAGE}}`,
+    '    container_name: orbit-nginx-exporter',
+    '    restart: unless-stopped',
+    '    mem_limit: 64m',
+    '    read_only: true',
+    '    cap_drop: [ALL]',
+    '    security_opt: ["no-new-privileges:true"]',
+    '    command: ["--nginx.scrape-uri=http://gateway:8081/stub_status"]',
+    '    expose:',
+    '      - "9113"',
+  ]);
+  assert.deepEqual(directives(currentServices.get(NATS_EXPORTER)), [
+    '  nats-exporter:',
+    `    profiles: [${MONITORING_PROFILE}]`,
+    `    image: \${ORBIT_REGISTRY:+\${ORBIT_REGISTRY}/}\${ORBIT_NATS_EXPORTER_IMAGE:-${NATS_EXPORTER_IMAGE}}`,
+    '    container_name: orbit-nats-exporter',
+    '    restart: unless-stopped',
+    '    user: "65534:65534"',
+    '    mem_limit: 64m',
+    '    read_only: true',
+    '    cap_drop: [ALL]',
+    '    security_opt: ["no-new-privileges:true"]',
+    '    command: ["-varz", "http://nats:8222"]',
+    '    expose:',
+    '      - "7777"',
+  ]);
   assert.deepEqual(directives(currentServices.get(PG_MONITOR_ROLE)), [
     '  pg-monitor-role:',
     `    profiles: [${MONITORING_PROFILE}]`,
@@ -1464,14 +1506,32 @@ test('(t) Loki keeps the logs with a bounded retention, and Alloy reads them wit
 test('(t) Prometheus scrapes the apiservers by their shared name on the internal listener, and the link gateway by its own name', () => {
   const config = readFileSync(path.join(repo, 'deploy/monitoring/prometheus.yml'), 'utf8');
   const jobs = [...config.matchAll(/^ {2}- job_name: ([a-z-]+)$/gm)].map((m) => m[1]);
-  assert.deepEqual(jobs, ['apiserver', 'link-gateway', 'node', 'postgres', 'prometheus', 'ceph', 'node-extra']);
-  // The operator's two jobs read the files under the read-only mount alone, at the global scrape interval.
-  for (const [job, sub] of [['ceph', 'ceph'], ['node-extra', 'node']]) {
+  assert.deepEqual(jobs, ['apiserver', 'link-gateway', 'nginx', 'nats', 'db-proxy', 'node', 'postgres', 'prometheus', 'ceph', 'node-extra', 'postgres-standby', 'kube-state-metrics', 'kubelet', 'kubelet-resource']);
+  // The operator's jobs read the files under the read-only mount alone, at the global scrape interval. The kubelet's
+  // two jobs share one directory: the same target, asked for two paths.
+  for (const [job, sub] of [['ceph', 'ceph'], ['node-extra', 'node'], ['postgres-standby', 'postgres-standby'], ['kube-state-metrics', 'kube-state-metrics'], ['kubelet', 'kubelet'], ['kubelet-resource', 'kubelet']]) {
     assert.ok(config.includes(`  - job_name: ${job}\n    file_sd_configs:\n      - files: [/etc/prometheus/targets/${sub}/*.yml]\n`), job);
   }
-  assert.doesNotMatch(config.slice(config.indexOf('scrape_configs:')), /scrape_interval/);
+  // One job alone has an interval and a timeout of its own: the kubelet's /metrics, megabytes of which only the volume statistics are kept.
+  assert.deepEqual([...config.slice(config.indexOf('scrape_configs:')).matchAll(/^ +scrape_(?:interval|timeout): .*$/gm)].map((m) => m[0].trim()), ['scrape_interval: 1m', 'scrape_timeout: 30s']);
+  assert.match(config, /job_name: kubelet\n {4}file_sd_configs:\n {6}- files: \[[^\]]+\]\n {4}scrape_interval: 1m\n {4}scrape_timeout: 30s\n {4}metric_relabel_configs:\n {6}- source_labels: \[__name__\]\n {8}regex: kubelet_volume_stats_\.\+\n {8}action: keep\n/);
+  assert.match(config, /job_name: kubelet-resource\n {4}file_sd_configs:\n {6}- files: \[[^\]]+\]\n {4}metrics_path: \/metrics\/resource\n {4}track_timestamps_staleness: true\n/);
   assert.match(config, /job_name: apiserver\n {4}dns_sd_configs:\n {6}- names: \[orbit-apiservers\]\n {8}type: A\n {8}port: 9091\n/);
   assert.match(config, /job_name: link-gateway\n {4}dns_sd_configs:\n {6}- names: \[link-gateway\]\n {8}type: A\n {8}port: 9464\n/);
+  // The gateway's stub_status, on a port of its own that the gateway publishes nowhere, read by nginx-exporter.
+  assert.match(config, /job_name: nginx\n {4}static_configs:\n {6}- targets: \["nginx-exporter:9113"\]\n/);
+  const gateway = readFileSync(path.join(repo, 'gateway/nginx.conf'), 'utf8').replace(/^\s*#.*$/gm, '');
+  assert.deepEqual([...gateway.matchAll(/^\s*listen\s+([^;]+);/gm)].map((m) => m[1]), ['80', '8081']);
+  assert.equal(gateway.match(/stub_status;/g).length, 1);
+  assert.ok(gateway.indexOf('stub_status;') > gateway.indexOf('listen 8081;'), 'stub_status is on the public server');
+  assert.deepEqual([...currentServices.get('gateway').matchAll(/^ {6}- "(\d+:\d+)"$/gm)].map((m) => m[1]), ['2086:80']);
+  // NATS has a target only while the name nats resolves, as the link gateway does, and then it is the exporter's.
+  assert.match(config, /job_name: nats\n {4}dns_sd_configs:\n {6}- names: \[nats\]\n {8}type: A\n {8}port: 7777\n {8}refresh_interval: 15s\n {4}relabel_configs:\n {6}- target_label: __address__\n {8}replacement: nats-exporter:7777\n/);
+  // The database proxy's own exporter, only where it runs, on a port deploy/db-proxy.yml publishes nowhere.
+  assert.match(config, /job_name: db-proxy\n {4}dns_sd_configs:\n {6}- names: \[db-proxy\]\n {8}type: A\n {8}port: 8404\n/);
+  const haproxy = readFileSync(path.join(repo, 'deploy/db-proxy/haproxy.cfg'), 'utf8');
+  assert.match(haproxy, /\nfrontend metrics\n {4}mode http\n {4}bind :8404\n[^\n]*\n[^\n]*\n[^\n]*\n {4}http-request use-service prometheus-exporter if \{ path \/metrics \}\n {4}http-request deny\n/);
+  assert.doesNotMatch(readFileSync(path.join(repo, 'deploy/db-proxy.yml'), 'utf8'), /^ {4}(ports|network_mode):/m);
   // The apiserver's listener opens on the port Prometheus scrapes.
   assert.match(currentServices.get('apiserver'), /^ {6}METRICS_INTERNAL_PORT: "9091"$/m);
 });

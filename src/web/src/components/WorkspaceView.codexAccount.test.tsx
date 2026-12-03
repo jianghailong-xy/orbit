@@ -534,6 +534,20 @@ describe('the runner account a session runs on', { timeout: 60_000 }, () => {
     expect(vi.mocked(switchSessionAccount)).toHaveBeenCalledWith(SESSION, WORK);
   });
 
+  it("moves a live session from the Plan usage popover's Switch, as the Provider menu does", async () => {
+    runner = { ...RUNNER, capabilities: ['codex-account-move/v1'] } as unknown as Runner;
+    detail = { ...session('default', null), codexAccountPinned: false };
+    vi.mocked(switchSessionAccount).mockResolvedValue({ ok: true } as never);
+    await mount(`/sessions/${SESSION}`, '.composer-box textarea');
+    await settlesOn('Plan usage 100%');
+    await click(usage());
+    await render(() => document.querySelector('.cu-accts'));
+    // The session's own account is the popover's windows; the others are a line each.
+    expect([...document.querySelectorAll('.cu-acct-name')].map((name) => name.textContent)).toEqual(['Work']);
+    await click(document.querySelector('button[aria-label="Switch to Work"]'));
+    expect(vi.mocked(switchSessionAccount)).toHaveBeenCalledWith(SESSION, WORK);
+  });
+
   it('a session pinned to an account is ticked there, and Automatic puts it back', async () => {
     runner = { ...RUNNER, capabilities: ['codex-account-move/v1'] } as unknown as Runner;
     detail = { ...session(WORK, null), codexAccountPinned: true };

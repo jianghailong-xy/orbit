@@ -134,8 +134,16 @@ preset 自带的档位（价格取自 models.dev，preset 列表本来就从那�
 没有就回到无档位。只对 runner 报了的模型生效；用同一引擎目录的 key（例如 Claude Code 上的 Anthropic key）也读这份档位。
 任务 run 的路由（`routeTaskRun`）经同一份路由输入，也读这份档位。
 
-**先按贴合度**：要的那一档 → 更高的档（近的先）→ 无档位的默认模型 → 更低的档（近的先）。选中的不在要的档时，理由里写明
+**先按贴合度**：要的那一档 → 更高的档（近的先）→ 无档位的默认模型 → **低一档**。选中的不在要的档时，理由里写明
 （`Nothing in tier M can run: …`）。贴合度在每种模式下都是最外层的键。
+
+**最多降一档**（owner，2026-12-03，策略版本 `p9-one-tier-below-1`）：以前"更低的档"不限距离，L 或 XL 的调用可能跑在
+只有 S 的模型上。现在比要的档低两档及以上的行不进候选，记为去掉，原因 `More than one tier below the asked tier`
+（没有别的原因去掉它时，`candidates[].below` 记它自己的档）。它们也不在 `fallbacks` 里，所以额度 / 容量失败后也不会换过去。
+要的档、更高的档、无档位、低一档都没有能跑的：调用被拒 `NO_SUBAGENT_PROVIDER`，写明要的档和最近能跑的档
+（`Nothing in tier L or above, no untiered model and nothing one tier below can run: the nearest tier that can is S, more than one tier below L`），
+不会在低两档的模型上跑。无档位的默认模型位置不变。点名的模型（调用或定义文件里写的）不路由，不受这条限制。
+任务 run 借用同一个路由器，够不着时不是拒绝而是等（`docs/model-routing-design.md` §3.6）。
 
 **同一贴合度内分两步：先选模型，再选账号**（owner，2026-11-22，策略版本 `p7-model-then-account-1`）。之前所有
 「凭据 × 引擎 × 模型」一起按额度排，结果是哪个账号的额度先过期就由它决定模型（S 档跑成了 Kimi K3 69 次、Sonnet 9 次），
@@ -213,6 +221,7 @@ Opus、Fable 各自的周窗口不算进账号的「快用完」和过期时刻�
   Why 里计入被去掉的数目。
 - **活本身失败**：不升档、不重跑，交回父 Agent，结果里写明。父 Agent 决定加档再派，还是自己做。
 - 池子是空的：`delegate` 立刻返回错误 `NO_SUBAGENT_PROVIDER`，并列出每个 Provider 被去掉的原因；不会退回父会话的模型。
+  只剩比要的档低两档及以上的模型时也是这样（§4.2「最多降一档」），消息里先写要的档和最近能跑的档，再列原因。
 
 ## 5. 执行
 
@@ -470,9 +479,22 @@ P1 不路由，所以可以先把最难的部分（同 cwd 子进程、事件内
     写明每个提供者被去掉的原因，并列出这个 workspace 能跑的模型（按 Provider 和引擎）。**不会换成别的模型。**
   - **没点名**：先看目标 workspace 自己的默认引擎在目标 runner 上能不能用（同样过 §4.2 的 1–4 条，登录看
     `engines[].auth` 和 `engineState` 的 `signedOut`，含 `loginExpiresAt`）。能用就照旧跑默认引擎和模型
-    （`tierSource: not-routed`，`policyVersion: subagent-remote-v2`）；不能用就按 `routeSubagent` 在目标 runner 的报告上选，
+    （`tierSource: not-routed`，`policyVersion: subagent-remote-v3`）；不能用就按 `routeSubagent` 在目标 runner 的报告上选，
     跳过的默认引擎和原因写进 `reasons`（`Skipped <workspace>'s default <provider>: <reason>`）和 `candidates`。
     一个能用的都没有，回 `NO_SUBAGENT_PROVIDER`，列出每个 Provider 的原因；不会退回父会话的模型。
+  - **默认是 API key 时，订阅优先**（owner 决策 2026-12-03：「先订阅，再 API key」，点名 workspace 时也一样）：
+    默认 Provider 按量计费（`provider.billing !== 'subscription'`，和 `compareAccounts` 用的是同一个判断：自己配的 key、
+    OpenCode 自带配置、DeepSeek Harness 的默认 key）且能用时，不直接跑它，先按 `routeSubagent` 在目标 runner 上路由
+    （调用给的 `size` 这时生效），从路由排好的候选里按顺序取**订阅**的那些（`subscriptionCandidates`），第一个能起的就用，
+    `reasons` 第二条记 `<workspace>'s default <provider> is an API key: routed, subscriptions first`，其余和路由的决策一样。
+    - 没有订阅能跑（没登录、额度到 `ENGINE_QUOTA_LIMIT`、暂停、被屏蔽，或者是还不能跑远程 SubAgent 的账号池）：
+      **照旧跑默认的 key**，不拒绝；`reasons` 多一条
+      `<workspace>'s default <provider> is an API key, and no subscription on <workspace>'s runner can run this SubAgent`，
+      `candidates` 记每个订阅没用上的原因。这时不会改用路由排出的别的 key：默认 key 是在这个 workspace 上开会话的人选的。
+    - 上一次开跑失败的订阅账号（`suspect`）不算：路由自己也把健康的 key 排在它前面（`docs/routing-account-health-design.md` §7.2）。
+    - 关了 Route by tier（`modelRouting: false`）就不路由，默认 key 照旧跑。
+    - **不变**：默认本来就是订阅的 workspace 照旧跑默认；点名模型（含续跑时服务端补上的上一次模型）照旧按点名跑，
+      点的是 key 上的模型就在 key 上跑。
   - 定义文件里的 `model` 在父会话那台机器上读，跨 workspace 时不参与选择。
   - 领取（claim）按开跑时记下的候选建 `exec`；记的是默认引擎的，按默认引擎重建。
   - 目标 runner 上的跑没有 §4.3 的换候选回路：开跑前已经跳过没登录的引擎，跑起来再撞上登录失败或额度，失败交回父 Agent。

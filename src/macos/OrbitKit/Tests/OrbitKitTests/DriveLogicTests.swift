@@ -175,6 +175,15 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertEqual(DriveLogic.preview(name: "Dockerfile", size: 10), .text)
         XCTAssertEqual(DriveLogic.preview(name: "spec.pdf", size: 10), .pdf)
         XCTAssertEqual(DriveLogic.preview(name: "figma-export.zip", size: 10), .none)
+        // A video streams, however large (board drive-video-player 02); AVPlayer opens MP4 and QuickTime only.
+        XCTAssertEqual(DriveLogic.preview(name: "Episode 01.MKV", size: 900_000_000), .video)
+        XCTAssertEqual(DriveLogic.systemImage(DriveEntry(id: "v", parentId: "r", kind: "FILE", name: "clip.webm", sizeBytes: 10)), "film")
+        XCTAssertTrue(DriveLogic.playsHere("Episode 02.mp4"))
+        XCTAssertFalse(DriveLogic.playsHere("Episode 01.mkv"))
+        XCTAssertEqual(DriveLogic.videoUnplayable(on: "iPhone"), "iPhone can't play this video")
+        XCTAssertEqual(DriveLogic.videoUnplayableNote("Episode 01.mkv"),
+                       "It's an .mkv file. Open it in a player app such as VLC or Infuse, or download it.")
+        XCTAssertEqual(DriveLogic.downloadSized(882_900_000), "Download (883 MB)")
         XCTAssertEqual(DriveLogic.previewBytes(.markdown, size: 5_000_000), DriveLogic.textPreviewBytes)
         XCTAssertNil(DriveLogic.previewBytes(.markdown, size: 5_000))
         XCTAssertNil(DriveLogic.previewBytes(.picture, size: 5_000_000))

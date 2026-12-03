@@ -74,10 +74,14 @@ test('admins list, add, edit, delete and reorder the model tier table; others ar
       engines: [{ engine: 'antigravity', installed: true, auth: 'yes' }],
       modelCatalog: {
         claude: [{ value: 'claude-opus-5-5', label: 'Opus 5.5' }],
-        codex: [{ value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' }, { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }],
+        // fixture-1-sol is the row the GET check adds for itself, and fixture-2-sol its later version.
+        codex: [
+          { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
+          { value: 'fixture-1-sol', label: 'Fixture 1 Sol' }, { value: 'fixture-2-sol', label: 'Fixture 2 Sol' },
+        ],
         // Antigravity's catalogue is tiered by the model tier table: what the routing checks below decide on.
         antigravity: [
-          { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+          { value: 'gemini-4-argon', label: 'Gemini 4 Argon' },
           { value: 'gemini-4-neon', label: 'Gemini 4 Neon' },
           { value: 'newthing-9', label: 'Newthing 9' },
         ],
@@ -153,7 +157,7 @@ test('admins list, add, edit, delete and reorder the model tier table; others ar
   /** The model a size-S SubAgent of the admin's Antigravity session runs on now, decided in this process. */
   const routedS = async () => (await planSubagentRoute(prisma as never, {
     ownerId: admin.id, workspaceId, runnerId,
-    parent: { engine: 'antigravity', provider: 'antigravity', model: 'gemini-4-hydrogen', effort: 'high' },
+    parent: { engine: 'antigravity', provider: 'antigravity', model: 'gemini-4-argon', effort: 'high' },
     dto: { toolUseId: `toolu_${randomUUID()}`, type: 'general', definitionSource: 'builtin', size: 'S' },
   })).model;
   // Only Antigravity's own sign-in can be routed onto, so what a route picks is what the table says of its catalogue.
@@ -163,8 +167,12 @@ test('admins list, add, edit, delete and reorder the model tier table; others ar
   });
 
   await t.test('GET answers the rows in order and every id offered now, with who offers it and its row', async () => {
+    const seeded = await listed();
+    assert.deepEqual(seeded.rows.map((row) => row.position), Array.from({ length: 19 }, (_, i) => i + 1));
+    // This check's own row, so that what inherits does not turn on what the migrations seed.
+    const fixture = await asAdmin('POST', '', { name: 'Fixture 1 Sol', ids: ['fixture-1-sol'], tiers: { S: 'low' } });
+    assert.equal(fixture.status, 201, fixture.text);
     const { rows, onServer } = await listed();
-    assert.deepEqual(rows.map((row) => row.position), Array.from({ length: 14 }, (_, i) => i + 1));
     assert.deepEqual([rows[0].name, rows[0].ids, rows[0].tiers, rows[0].addedBy], [
       'Claude Sonnet 5.5', ['claude-sonnet-5-5'], { S: 'low', M: 'medium' }, 'initial',
     ]);
@@ -176,14 +184,16 @@ test('admins list, add, edit, delete and reorder the model tier table; others ar
     };
     assert.deepEqual(uses('claude-opus-5-5'), [['claude'], 'Claude Opus 5.5', false]);
     assert.deepEqual(uses('newthing-9'), [['antigravity'], null, false]);
-    assert.deepEqual(uses('gpt-5.6-sol'), [['codex'], 'GPT-5.6 Sol', false]);
-    assert.deepEqual(uses('gpt-6.2-sol'), [['codex'], 'GPT-5.6 Sol', true], 'a newer version inherits, and says from which row');
-    assert.deepEqual(uses('gemini-4-hydrogen'), [['antigravity'], null, false]);
+    assert.deepEqual(uses('gpt-6.2-sol'), [['codex'], 'GPT-6.2 Sol', false]);
+    assert.deepEqual(uses('fixture-1-sol'), [['codex'], 'Fixture 1 Sol', false]);
+    assert.deepEqual(uses('fixture-2-sol'), [['codex'], 'Fixture 1 Sol', true], 'a newer version inherits, and says from which row');
+    assert.deepEqual(uses('gemini-4-argon'), [['antigravity'], null, false]);
     // The key's own list, matched as routing matches: the vendor prefix is not part of the model.
     assert.deepEqual(uses('kimi-code/k3'), [['house-key'], 'Kimi K3', false]);
     assert.deepEqual(uses('qwen-coder'), [['house-key'], null, false]);
     assert.equal(offered.has('claude-of-yesterday'), false, 'only the most recently heard-from runner');
-    assert.equal(offered.get('gpt-5.6-sol')!.row!.id, rows.find((row) => row.name === 'GPT-5.6 Sol')!.id);
+    assert.equal(offered.get('gpt-6.2-sol')!.row!.id, rows.find((row) => row.name === 'GPT-6.2 Sol')!.id);
+    assert.equal((await asAdmin('DELETE', `/${fixture.json.id}`)).status, 200);
   });
 
   await t.test('a member and the admin\'s own access token are refused on every route, and nothing is written', async () => {
@@ -196,6 +206,9 @@ test('admins list, add, edit, delete and reorder the model tier table; others ar
       ['PATCH', `/${first}`, { name: 'Theirs' }],
       ['DELETE', `/${first}`],
       ['PUT', '/order', { ids: every }],
+      ['GET', `/${first}/history`],
+      ['POST', `/${first}/undo`], ['POST', `/${first}/lock`], ['POST', `/${first}/unlock`], ['POST', `/${first}/put-back`],
+      ['PATCH', '/adaptive', { enabled: false }],
     ];
     for (const [method, path, body] of doors) {
       const byMember = await call(memberLogin, method, path, body);
@@ -219,7 +232,7 @@ test('admins list, add, edit, delete and reorder the model tier table; others ar
     newId = row.id;
     assert.deepEqual(
       [row.name, row.position, row.ids, row.tiers, row.measuredOn, row.addedBy, toUuid(row.addedById!), row.sourceUrl],
-      ['Newthing 9', 15, ['newthing-9', 'vendor/newthing-9'], { S: 'low' }, '2026-12-01', 'admin', admin.id, null],
+      ['Newthing 9', 20, ['newthing-9', 'vendor/newthing-9'], { S: 'low' }, '2026-12-01', 'admin', admin.id, null],
     );
     const written = (await stored()).at(-1);
     assert.deepEqual([written.rule_keys, written.added_by, written.added_by_id], [
@@ -231,9 +244,9 @@ test('admins list, add, edit, delete and reorder the model tier table; others ar
   await t.test('an id another row holds is refused naming that row, on POST and PATCH', async () => {
     const before = await stored();
     // Another spelling of the same rule key.
-    const posted = await asAdmin('POST', '', { name: 'Again', ids: ['fresh-1', 'opencode/GPT-5-6-Sol'], tiers: { S: 'low' } });
+    const posted = await asAdmin('POST', '', { name: 'Again', ids: ['fresh-1', 'opencode/GPT-6-2-Sol'], tiers: { S: 'low' } });
     assert.equal(posted.status, 409, posted.text);
-    assert.equal(posted.json.message, '"opencode/GPT-5-6-Sol" is already in "GPT-5.6 Sol"');
+    assert.equal(posted.json.message, '"opencode/GPT-6-2-Sol" is already in "GPT-6.2 Sol"');
     const patched = await asAdmin('PATCH', `/${newId}`, { ids: ['claude-opus-5.5'] });
     assert.equal(patched.status, 409, patched.text);
     assert.equal(patched.json.message, '"claude-opus-5.5" is already in "Claude Opus 5.5"');
@@ -311,7 +324,7 @@ test('admins list, add, edit, delete and reorder the model tier table; others ar
     const reply = await asAdmin('DELETE', `/${newId}`);
     assert.equal(reply.status, 200, reply.text);
     assert.deepEqual(reply.json, { ok: true });
-    assert.equal((await stored()).length, 14);
+    assert.equal((await stored()).length, 19);
     assert.equal(await routedS(), 'gemini-4-neon');
     assert.equal((await asAdmin('DELETE', `/${newId}`)).status, 404);
 

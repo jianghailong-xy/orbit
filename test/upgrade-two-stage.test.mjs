@@ -26,6 +26,7 @@ const MONITORING = [
   'deploy/monitoring/alloy/run.sh',
   'deploy/monitoring/grafana/dashboards/ceph.json',
   'deploy/monitoring/grafana/dashboards/database.json',
+  'deploy/monitoring/grafana/dashboards/edge.json',
   'deploy/monitoring/grafana/dashboards/host.json',
   'deploy/monitoring/grafana/dashboards/overview.json',
   'deploy/monitoring/grafana/dashboards/runners-sessions.json',
@@ -39,7 +40,7 @@ const MONITORING = [
   'deploy/monitoring/loki.yml',
   'deploy/monitoring/prometheus.yml',
 ];
-const MONITORING_SERVICES = ['prometheus', 'node-exporter', 'postgres-exporter', 'grafana', 'loki', 'alloy'];
+const MONITORING_SERVICES = ['prometheus', 'node-exporter', 'postgres-exporter', 'nginx-exporter', 'nats-exporter', 'grafana', 'loki', 'alloy'];
 const COPIED = [
   ...UPGRADES, 'deploy/two-stage/release.sh', 'deploy/two-stage/deploy-stage.sh', 'deploy/two-stage/base-images.env',
   'deploy/two-stage/registry.sh', 'deploy/two-stage/publish-managed-runner.sh',
@@ -381,7 +382,7 @@ test('the operator targets are outside the release, and the install, the upgrade
   assert.deepEqual(shipped.filter((entry) => entry === '.' || entry.split('/')[0] === 'data'), []);
   for (const script of ['scripts/install-server.sh', ...UPGRADES, 'deploy/two-stage/deploy-stage.sh']) {
     assert.match(readFileSync(path.join(repo, script), 'utf8'),
-      /\( umask 022 && mkdir -p data\/monitoring\/targets\/ceph data\/monitoring\/targets\/node \)/, script);
+      /\( umask 022 && mkdir -p data\/monitoring\/targets\/ceph data\/monitoring\/targets\/node data\/monitoring\/targets\/postgres-standby data\/monitoring\/targets\/kube-state-metrics data\/monitoring\/targets\/kubelet \)/, script);
   }
 });
 
@@ -438,7 +439,7 @@ test('with ORBIT_REGISTRY unset, Compose renders exactly what the file rendered 
     `${REGISTRY}/library/postgres@sha256:d845e7f0ac8517b9d9868b6d20379f9688ba3676595e50ca7c0b664964b2a760`,
     `${REGISTRY}/orbit-apiserver:${'a'.repeat(40)}`, `${REGISTRY}/orbit-apiserver:${'a'.repeat(40)}`,
     `${REGISTRY}/orbit-link-gateway:${'b'.repeat(40)}`, `${REGISTRY}/orbit-web:${'a'.repeat(40)}`,
-    // The monitoring profile's: pg-monitor-role pinned beside postgres, and the six images by digest, each from base-images.env.
+    // The monitoring profile's: pg-monitor-role pinned beside postgres, and the eight images by digest, each from base-images.env.
     `${REGISTRY}/library/postgres@sha256:d845e7f0ac8517b9d9868b6d20379f9688ba3676595e50ca7c0b664964b2a760`,
     `${REGISTRY}/prom/node-exporter@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe`,
     `${REGISTRY}/prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06`,
@@ -446,6 +447,8 @@ test('with ORBIT_REGISTRY unset, Compose renders exactly what the file rendered 
     `${REGISTRY}/grafana/grafana@sha256:74144189b38447facf737dfd0f3906e42e0776212bf575dc3334c3609183adf7`,
     `${REGISTRY}/grafana/loki@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7`,
     `${REGISTRY}/grafana/alloy@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189`,
+    `${REGISTRY}/nginx/nginx-prometheus-exporter@sha256:85666e7fde7e253f1c6d978f9a961245df4c9cdb7677e1866d9bb28e8f9ee41d`,
+    `${REGISTRY}/natsio/prometheus-nats-exporter@sha256:4b8ddc1c86fec360b5cd3d5e1fbc6fb52bdafd5805bba3901cc52926538af255`,
   ].sort());
 });
 
@@ -496,7 +499,7 @@ for (const upgrade of UPGRADES) {
       '# >>> The release this host runs: written by /upgrade\'s two-stage deploy, and replaced whole by the next one',
       `ORBIT_REGISTRY=${REGISTRY}`, `ORBIT_IMAGE_TAG=${first}`, `ORBIT_LINK_GATEWAY_TAG=${link}`,
       `ORBIT_NGINX_IMAGE=${base.ORBIT_NGINX_IMAGE}`, `ORBIT_NATS_IMAGE=${base.ORBIT_NATS_IMAGE}`,
-      ...['PROMETHEUS', 'NODE_EXPORTER', 'POSTGRES_EXPORTER', 'GRAFANA', 'LOKI', 'ALLOY'].map((name) => `ORBIT_${name}_IMAGE=${base[`ORBIT_${name}_IMAGE`]}`),
+      ...['PROMETHEUS', 'NODE_EXPORTER', 'POSTGRES_EXPORTER', 'GRAFANA', 'LOKI', 'ALLOY', 'NGINX_EXPORTER', 'NATS_EXPORTER'].map((name) => `ORBIT_${name}_IMAGE=${base[`ORBIT_${name}_IMAGE`]}`),
       '# <<< The release this host runs',
     ]);
     const rendered = spawnSync(realDocker, ['compose', 'config', '--images'], {

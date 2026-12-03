@@ -48,12 +48,14 @@ import {
   MODEL_ROUTING_LEVELS,
   baselineHealth,
   priorLevel,
+  routedTierSource,
   routeTaskRun,
   type ModelRoutingEngineState,
   type ModelRoutingHold,
   type ModelRoutingInput,
   type ModelRoutingLevel,
   type ModelRoutingRun,
+  type ModelRoutingTrialArm,
   type RoutingHealthEntry,
 } from './model-routing';
 import type { TaskRunRoute } from './task-run-receipt';
@@ -107,6 +109,11 @@ export function taskRouteReads(prisma: PrismaService, ownerId: string, now: Date
       () => routeEngine(prisma, ownerId, provider, providerBuiltin),
     ),
     deepSeekKey: () => once('deepseek-key', () => defaultDeepSeekKey(prisma, ownerId)),
+    /** The server's Adaptive tiers switch (docs/model-tier-adaptive-design.md §7.1): on until its row says otherwise. */
+    adaptive: () => once('adaptive', async () => (await prisma.modelTierAdaptiveState.findUnique({
+      where: { id: 1 },
+      select: { enabled: true },
+    }))?.enabled !== false),
     /** The owner's live account health by subject key (docs/routing-account-health-design.md §7.1): one batched read. */
     health: () => once('health', () => routingHealthIndex(prisma, ownerId, now)),
   };
@@ -402,17 +409,28 @@ async function routeEngines(
   return { verifiedRunEngine: task.verifiesTaskId ? await lastRunEngine(reads, task.verifiesTaskId) : null };
 }
 
+/** The arm and row a decision's draw recorded, as the history and the run summaries carry them: neither key for a run
+ *  no draw recorded. */
+function drawOf(row: { trialArm: string | null; trialRowId: string | null }): {
+  trialArm?: ModelRoutingTrialArm; trialRowId?: string;
+} {
+  return {
+    ...(row.trialArm ? { trialArm: row.trialArm as ModelRoutingTrialArm } : {}),
+    ...(row.trialRowId ? { trialRowId: row.trialRowId } : {}),
+  };
+}
+
 /**
  * The task's work runs as the router reads them (§3.3): newest first, numbered in the order they
  * were started ("run 1" is the first), each with the tier its own Route Decision named — a shadow
- * one included — and how it ended.
+ * one included — the tier its pick ran at, and how it ended.
  *
  * A verifier's FAIL and the owner's SEND_BACK come after the run they judge, so each belongs to the
  * newest run started before it: the reading the routing report counts failures by (§10.1), so the
  * run routing escalated after is the run the report counts as failed. A verifier keeps only the
  * verdict it holds now, dated by its row's last write.
  */
-async function readRunHistory(
+export async function readRunHistory(
   prisma: PrismaService,
   ownerId: string,
   taskId: string,
@@ -430,7 +448,7 @@ async function readRunHistory(
   if (runs.length === 0) return [];
   const decisions = await prisma.taskRouteDecision.findMany({
     where: { ownerId, taskId, sessionId: { in: runs.map((run) => run.id) } },
-    select: { sessionId: true, level: true },
+    select: { sessionId: true, level: true, pickLevel: true, trialArm: true, trialRowId: true },
   });
   const failedVerdicts = await prisma.task.findMany({
     where: { ownerId, verifiesTaskId: taskId, verdict: TaskVerdict.FAIL },
@@ -441,6 +459,9 @@ async function readRunHistory(
     select: { decidedAt: true },
   });
   const levels = new Map(decisions.map((row) => [row.sessionId, row.level]));
+  // The tier each ran at (the pick's own row); null on a decision recorded before the column, and for an untiered pick.
+  const ranLevels = new Map(decisions.map((row) => [row.sessionId, row.pickLevel]));
+  const draws = new Map(decisions.map((row) => [row.sessionId, drawOf(row)]));
   return runs.map((run, index): ModelRoutingRun => {
     // The run failed: released by a failure (common/session-release.ts).
     const failed = releaseWasFailure(run);
@@ -454,6 +475,8 @@ async function readRunHistory(
       ...(failed && runNotCounted(run) ? { notCounted: runNotCounted(run) } : {}),
       ...(failed && run.accountHealthEffect === 'TRIAL' ? { trialOf: run.provider } : {}),
       level: MODEL_ROUTING_LEVELS.find((level) => level === levels.get(run.id)) ?? null,
+      ranLevel: MODEL_ROUTING_LEVELS.find((level) => level === ranLevels.get(run.id)) ?? null,
+      ...draws.get(run.id),
       model: run.model,
       effort: run.effort,
       runtime: engines.get(run.id) ?? undefined,
@@ -554,8 +577,9 @@ export async function planTaskRunRoute(
   };
   // The account's, for every Agent (owner, 2026-11-19).
   const optimizeFor = optimizeForOf(await reads.owner());
-  const decision = routeTaskRun({
+  const input: ModelRoutingInput = {
     optimizeFor,
+    adaptive: await reads.adaptive(),
     relaxBlockedPins: relaxBlockedPinsOf(await reads.owner()),
     features: structuralFeatures,
     task: {
@@ -577,7 +601,9 @@ export async function planTaskRunRoute(
     },
     engines,
     pool,
-  });
+  };
+  const decision = routeTaskRun(input);
+  const tierSource = routedTierSource(input, decision.level);
   // The run the router compared against: the newest one that is counted (§7.4).
   const skipped = history.findIndex((run) => !run.notCounted);
   const last = skipped < 0 ? undefined : history[skipped];
@@ -598,6 +624,7 @@ export async function planTaskRunRoute(
     provider: decision.provider,
     model: decision.model,
     effort: decision.effort,
+    pickLevel: decision.pickLevel ?? null,
     baseline: {
       engine: env.engine,
       engineSource: env.engineSource,
@@ -616,6 +643,8 @@ export async function planTaskRunRoute(
     // No ids: earlier runs are named by ordinal, as the clients name them.
     features: {
       modelHint,
+      // Where the tier came from (docs/model-tier-adaptive-design.md §6.6): absent when no tier was routed.
+      ...(tierSource ? { tierSource } : {}),
       ...structuralFeatures,
       optimizeFor,
       priorRuns: history.length,
@@ -625,6 +654,7 @@ export async function planTaskRunRoute(
       capacityFailuresSkipped: passedOver.filter((run) => run.notCounted === 'capacity').length,
       // The rest of what §7.4 does not count: an account's refusal, a lost connection, a failure at admission.
       accountFailuresSkipped: passedOver.filter((run) => run.notCounted === 'account' || run.notCounted === 'admission').length,
+      // `level` is the tier the run counts as (priorLevel): the one it ran at, when its decision recorded one.
       lastRun: last
         ? { ordinal: last.ordinal, level: lastLevel, model: last.model ?? null, outcome: last.outcome }
         : null,
@@ -698,6 +728,8 @@ export async function recordTaskRouteDecision(
       applied: route.applied,
       policyVersion: route.policyVersion,
       level: route.level,
+      // The tier the run runs at (§3.3); a plan frozen before routes carried it records none.
+      pickLevel: route.pickLevel ?? null,
       // The credential the run spends — an engine's own sign-in is named by the engine (§4.4).
       provider: route.provider ?? route.engine ?? '',
       model: route.model,
@@ -724,6 +756,10 @@ export interface TaskRouteSummary {
   relaxedRun: string | null;
   policyVersion: number;
   decidedAt: Date;
+  /** The draw's arm and the model tier table row it tried or explored (docs/model-tier-adaptive-design.md §6.6,
+   *  §6.12); absent for a run no draw recorded. */
+  trialArm?: ModelRoutingTrialArm;
+  trialRowId?: string;
 }
 
 /**
@@ -755,6 +791,8 @@ export async function readTaskRouteSummaries(
       reasons: true,
       policyVersion: true,
       createdAt: true,
+      trialArm: true,
+      trialRowId: true,
     },
   });
   return new Map(rows.map((row) => [row.sessionId!, {
@@ -768,6 +806,7 @@ export async function readTaskRouteSummaries(
     relaxedRun: relaxedRunSentence(row.reasons),
     policyVersion: row.policyVersion,
     decidedAt: row.createdAt,
+    ...drawOf(row),
   }]));
 }
 

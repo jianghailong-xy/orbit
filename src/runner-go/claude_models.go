@@ -119,7 +119,7 @@ func fetchClaudeModelCapabilities(ctx context.Context, dir, model, settings stri
 	}
 	cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(
+	cmd := engineCommandContext(
 		cctx,
 		"claude",
 		"-p",
@@ -243,7 +243,7 @@ func claudeModelPermissionModes(auto bool) []string {
 func fetchClaudeContextWindow(ctx context.Context, dir, model string) int {
 	cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(
+	cmd := engineCommandContext(
 		cctx,
 		"claude",
 		"-p",
@@ -296,7 +296,7 @@ func resolveClaudeModelName(ctx context.Context, dir, alias string) (string, err
 	defer cancel()
 	// Recent Claude Code versions resolve `/model` client-side. Any unsupported/failed invocation
 	// is treated as a catalog refresh failure, leaving the runner's previous catalog untouched.
-	cmd := exec.CommandContext(
+	cmd := engineCommandContext(
 		cctx,
 		"claude",
 		"-p",

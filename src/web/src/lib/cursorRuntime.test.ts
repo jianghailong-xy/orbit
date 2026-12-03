@@ -8,7 +8,7 @@ import {
   runnerKnowsCursor,
 } from './cursorRuntime';
 import { cursorUsageLimit, currentPlanUsageRows, planUsageSnapshotForProvider } from './planUsage';
-import { brandForProvider, engineChoices, engineProviders, runtimeSummary, type ChoiceSources } from './sessionProviderChoices';
+import { brandForProvider, engineChoices, engineProviders, type ChoiceSources } from './sessionProviderChoices';
 import { slashAssetMatchesEngine } from './slashCommands';
 import {
   clampPermissionModeForEngine,
@@ -302,8 +302,7 @@ describe('Cursor CLI in the New Session hero and the Provider menu', () => {
     ]);
   });
 
-  it('names a Cursor key’s protocol and brand by Cursor’s own', () => {
-    expect(runtimeSummary('cursor')).toBe('Cursor API');
+  it('names a Cursor key’s brand by Cursor’s own', () => {
     expect(brandForProvider(CURSOR, 'Cursor CLI').glyphKey).toBe('cursor-api');
   });
 });
