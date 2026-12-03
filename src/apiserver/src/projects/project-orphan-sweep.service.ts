@@ -7,13 +7,15 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { ProjectStatus, TaskStatus } from '@prisma/client';
-import { uuidToBase62 } from '@orbit/shared';
+import { Prisma, ProjectStatus, TaskStatus } from '@prisma/client';
+import { type ProjectPauseReason, RunEventType, uuidToBase62 } from '@orbit/shared';
 
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
-import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-evidence-queue';
+import { COORDINATOR_PAUSE_SELECT, conversationIsPaused, coordinatorEndedKey } from './coordinator-evidence-queue';
 import { type PendingItem, type PendingReadWithEvidence, readPendingWithEvidence } from './pending-addressees';
 import { derivedUuid } from './project-dispatch-identity';
 import { conversationIsOver } from './project-open-item';
@@ -61,6 +63,26 @@ import { conversationIsOver } from './project-open-item';
  * the same table, key `EVIDENCE_REMIND:<evidenceId>:<n>`, kind EVIDENCE, recipient COORDINATOR, and
  * the turn is keyed from it, written before the row: a sweep cut off between the two replays that
  * turn rather than writing a second one.
+ *
+ * WHEN THE COORDINATOR HAS ENDED (the same design, §3 D1 and §4 item 5). In an Automatic project that
+ * has been started, a revision waits for the project's coordinator even when that conversation is
+ * over — ended by a person, completed, filed (`coordinatorHolds`, WHEN THE COORDINATOR HAS ENDED). A
+ * conversation that is over is not written to, and waiting for it in silence is how a project stops
+ * with nobody told, so the sweep PAUSES the project (`paused_reason` `COORDINATOR_ENDED`,
+ * `project-pause.ts`) and tells its owner with one push, once per coordinator conversation: the
+ * ledger row is keyed `COORDINATOR_ENDED:<sessionId>` (kind EVIDENCE, recipient OWNER, the waiting
+ * revision's task) and written with the pause in one transaction, under the project lock. A project
+ * paused here is this pass's whole report; its other orphans are not reported while it is paused,
+ * as no paused project's are.
+ *
+ * The pause LIFTS by itself. A sweep skips paused projects, so the lift is a read of its own: every
+ * project paused with this reason whose coordinator conversation is no longer over — the owner wrote
+ * to the ended one and revived it, or the project was given a new one (Replace, the hand-over after
+ * Trash, an agent's `project_ensure_coordinator`) — has the pause cleared, by a statement that names
+ * the reason, so a pause the owner made their own is never lifted here. The evidence queue hands the
+ * coordinator what waited (`CoordinatorEvidenceQueueService`); it does not wait for the lift. The
+ * owner's Resume project lifts the pause too, without a coordinator: the revision is then their
+ * evidence card, and the ledger row keeps the same conversation from pausing the project again.
  */
 
 /** How often the sweep runs; the reconcile tick it rides is a minute. */
@@ -96,6 +118,17 @@ export function orphanMessage(root: PendingItem, waiting: readonly PendingItem[]
     + 'This is the orphan sweep\'s one notice about this item in this state: it is not repeated while nothing changes, '
     + 'and it starts no clock. Go by the state you read now; it may have moved since this was written.'
   );
+}
+
+/** The pause the sweep writes over an ended coordinator, and the only one it lifts. */
+const COORDINATOR_ENDED = 'COORDINATOR_ENDED' satisfies ProjectPauseReason;
+
+/** The one push that tells the owner their project was paused over an ended coordinator. */
+export function coordinatorEndedPush(projectTitle: string): { title: string; body: string } {
+  return {
+    title: `${projectTitle}: paused`,
+    body: 'Its coordinator has ended and evidence is waiting for it.',
+  };
 }
 
 /** The ledger key of reminder `n` (0, 1, 2, …) about one evidence revision. */
@@ -150,6 +183,8 @@ export class ProjectOrphanSweepService {
     private readonly prisma: PrismaService,
     private readonly sessions: SessionsService,
     @Optional() private readonly push?: PushService,
+    /** A pause written or lifted here changes the project's row on every client, so its readers re-read. */
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   /** The reconcile tick's call: a sweep at most every `ORPHAN_SWEEP_INTERVAL_MS`. Never rejects. */
@@ -163,8 +198,16 @@ export class ProjectOrphanSweepService {
     }
   }
 
-  /** Every open, unpaused project with an unfinished task. */
+  /**
+   * Every open, unpaused project with an unfinished task — after the pauses written over an ended
+   * coordinator are lifted where the coordinator is back, so a project lifted now is swept now.
+   */
   async sweep(readAt: Date = new Date()): Promise<OrphanReport[]> {
+    try {
+      await this.liftEndedCoordinatorPauses();
+    } catch (error) {
+      this.logger.warn(`lifting pauses over ended coordinators failed: ${error instanceof Error ? error.message : error}`);
+    }
     const projects = await this.prisma.project.findMany({
       where: {
         status: ProjectStatus.OPEN,
@@ -187,15 +230,132 @@ export class ProjectOrphanSweepService {
 
   /**
    * One project's orphans, each reported unless it already was, and the reminders due about evidence
-   * its coordinator holds. Returns the reports and reminders written now.
+   * its coordinator holds. Returns the reports and reminders written now. A project with evidence
+   * waiting for a coordinator conversation that is over is paused instead, and that is its report.
    */
   async sweepProject(ownerId: string, projectId: string, readAt: Date = new Date()): Promise<OrphanReport[]> {
     const pending = await readPendingWithEvidence(this.prisma, ownerId, projectId, readAt);
     if (!pending) return [];
+    const paused = await this.pauseForEndedCoordinator(ownerId, projectId, pending);
+    if (paused) return paused;
     return [
       ...await this.reportOrphans(ownerId, projectId, pending),
       ...await this.remindHeld(ownerId, projectId, pending, readAt),
     ];
+  }
+
+  /**
+   * The header's WHEN THE COORDINATOR HAS ENDED: pause a started Automatic project whose coordinator
+   * conversation is over while evidence waits for it, and tell its owner, once per conversation.
+   *
+   * Null when no revision waits for an ended coordinator, and the ordinary sweep goes on. Otherwise
+   * the report of the pause written now, or none when this pass wrote nothing: another replica
+   * paused it first, or the rows moved between the read and the lock — which the next pass reads.
+   */
+  private async pauseForEndedCoordinator(
+    ownerId: string,
+    projectId: string,
+    pending: PendingReadWithEvidence,
+  ): Promise<OrphanReport[] | null> {
+    const waiting = pending.evidence.filter((one) => one.waitsFor !== null);
+    if (waiting.length === 0) return null;
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId, ownerId },
+      select: {
+        title: true,
+        coordinatorEnabled: true,
+        startedAt: true,
+        coordinatorSession: { select: { id: true, ...COORDINATOR_PAUSE_SELECT } },
+      },
+    });
+    const coordinator = project?.coordinatorSession;
+    if (!project?.coordinatorEnabled || project.startedAt === null || !coordinator) return null;
+    if (!conversationIsOver(coordinator)) return null;
+    // The revision that has waited longest names the pause: the ledger row carries its task.
+    const [trigger] = waiting
+      .filter((one) => one.waitsFor === coordinator.id)
+      .sort((left, right) => left.item.since.getTime() - right.item.since.getTime()
+        || left.item.taskId.localeCompare(right.item.taskId));
+    if (!trigger) return null;
+
+    const orphanKey = coordinatorEndedKey(coordinator.id);
+    const taskId = trigger.item.taskId;
+    const paused = await withTransactionRetry(this.prisma, async (tx) => {
+      const [locked] = await tx.$queryRaw<Array<{
+        startedAt: Date | null;
+        pausedAt: Date | null;
+        coordinatorEnabled: boolean;
+        coordinatorSessionId: string | null;
+      }>>(Prisma.sql`
+        SELECT "started_at" AS "startedAt", "paused_at" AS "pausedAt",
+               "coordinator_enabled" AS "coordinatorEnabled",
+               "coordinator_session_id" AS "coordinatorSessionId"
+          FROM "project"
+         WHERE "id" = ${projectId}::uuid AND "owner_id" = ${ownerId}::uuid
+           FOR NO KEY UPDATE`);
+      // Decided again from the row this holds: started, not paused by anybody, still Automatic, and
+      // still coordinated from the conversation the read found over.
+      if (!locked || locked.startedAt === null || locked.pausedAt !== null) return false;
+      if (!locked.coordinatorEnabled || locked.coordinatorSessionId !== coordinator.id) return false;
+      const conversation = await tx.session.findUnique({
+        where: { id: coordinator.id },
+        select: COORDINATOR_PAUSE_SELECT,
+      });
+      if (!conversation || !conversationIsOver(conversation)) return false;
+      // Once per coordinator conversation: a row that is already there is a pause the owner has since
+      // resumed, and the revision is their card (`coordinatorHolds`). Nothing is written again.
+      const written = await tx.projectOrphanNotice.createMany({
+        data: [{ projectId, ownerId, taskId, orphanKey, kind: 'EVIDENCE', recipient: 'OWNER', sessionId: coordinator.id }],
+        skipDuplicates: true,
+      });
+      if (written.count === 0) return false;
+      await tx.project.update({
+        where: { id: projectId },
+        data: { pausedAt: new Date(), pausedReason: COORDINATOR_ENDED },
+      });
+      return true;
+    }, loggedRetry(this.logger, 'orphanSweep.pauseForEndedCoordinator'));
+    if (!paused) return [];
+
+    this.realtime?.publishForUser(ownerId, RunEventType.PROJECT_CHANGED, projectId);
+    void this.push?.notifyProjectOrphan({
+      ownerId,
+      projectId,
+      noticeId: derivedUuid(`project-orphan:v1:${projectId}:${orphanKey}`),
+      ...coordinatorEndedPush(project.title),
+      taskId,
+      // A tap opens the conversation that ended: writing to it is what brings the coordinator back.
+      sessionId: coordinator.id,
+    });
+    return [{ projectId, orphanKey, recipient: 'OWNER', sessionId: null, taskIds: [taskId] }];
+  }
+
+  /**
+   * The header's lift: every project paused over an ended coordinator whose coordinator conversation
+   * is no longer over is resumed. Returns the projects lifted now.
+   *
+   * One statement per project, and it names the reason: a pause the owner made their own between
+   * the read and the write matches nothing. A project with no coordinator conversation at all is
+   * left paused — nothing is back — for its owner's Resume project.
+   */
+  async liftEndedCoordinatorPauses(): Promise<string[]> {
+    const paused = await this.prisma.project.findMany({
+      where: { pausedReason: COORDINATOR_ENDED, coordinatorSessionId: { not: null } },
+      select: { id: true, ownerId: true, coordinatorSession: { select: COORDINATOR_PAUSE_SELECT } },
+      orderBy: { id: 'asc' },
+    });
+    const lifted: string[] = [];
+    for (const project of paused) {
+      if (!project.coordinatorSession || conversationIsOver(project.coordinatorSession)) continue;
+      const written = await this.prisma.project.updateMany({
+        where: { id: project.id, pausedReason: COORDINATOR_ENDED },
+        data: { pausedAt: null, pausedReason: null },
+      });
+      if (written.count === 0) continue;
+      lifted.push(project.id);
+      this.realtime?.publishForUser(project.ownerId, RunEventType.PROJECT_CHANGED, project.id);
+    }
+    return lifted;
   }
 
   /** The latest reminder due for each revision a live coordinator holds and has read, unless it was written. */
