@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Plan usage · this session's account, others one line each</title>
+<link rel="stylesheet" href="../../../src/web/src/components/ui/root.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/foundation.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/Button.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/Floating.css">
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<style>
+  /* ---------- board chrome (not product) ---------- */
+  body { margin: 0; background: #17181b; }
+  .board { width: 1880px; padding: 40px 44px 48px; background: #17181b; color: #e8e8ea;
+    font-family: -apple-system, BlinkMacSystemFont, Inter, 'PingFang SC', 'Noto Sans SC', sans-serif; }
+  .b-title { font-size: 26px; font-weight: 700; margin: 0 0 6px; }
+  .b-sub { font-size: 15px; color: #a9abb2; margin: 0 0 30px; line-height: 1.6; }
+  .b-frames { display: flex; gap: 34px; align-items: flex-start; }
+  .b-frame { display: flex; flex-direction: column; gap: 12px; }
+  .b-cap { font-size: 16px; font-weight: 600; }
+  .b-cap small { display: block; font-size: 13px; font-weight: 400; color: #a9abb2; margin-top: 3px; line-height: 1.5; max-width: 360px; }
+  .b-stage { background: #232428; border-radius: 14px; padding: 22px; position: relative; }
+  .b-shot { width: 322px; display: block; border-radius: 10px; }
+  .b-notes { display: grid; grid-template-columns: 1.25fr 1fr; gap: 34px; margin-top: 38px; }
+  .b-box { background: #202125; border-radius: 12px; padding: 20px 24px; font-size: 14px; line-height: 1.65; }
+  .b-box h3 { margin: 0 0 10px; font-size: 16px; }
+  .b-box table { border-collapse: collapse; width: 100%; }
+  .b-box td, .b-box th { text-align: left; vertical-align: top; padding: 6px 10px 6px 0; border-top: 1px solid #33353b; }
+  .b-box th { color: #a9abb2; font-weight: 500; border-top: 0; }
+  .b-box code { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #c9d4ff; }
+  .b-box ol { margin: 0; padding-left: 20px; }
+  .b-box li { margin-bottom: 8px; }
+  .b-box .rec { color: #7fd49a; }
+  .mark { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #ff5a5f; color: #fff;
+    font: 700 12px/22px Inter, sans-serif; text-align: center; box-shadow: 0 0 0 2px #232428; z-index: 5; }
+
+  /* ---------- the popover as it would be (static, no positioner) ---------- */
+  .m-pop { width: 344px; }
+  .m-pop .orbit-popover { background: var(--orbit-bg-elevated); color: var(--text-1); font-size: 14px; }
+
+  /* Proposed styles — what would go into index.css */
+  .cu-rc-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--brand-tint); }
+  .cu-rc-row .cu-rc-icon { margin-top: 0; font-size: 16px; color: var(--brand); display: inline-flex; }
+  .cu-rc-row .cu-rc-icon svg { width: 16px; height: 16px; }
+  .cu-rc-row-text { flex: 1; min-width: 0; }
+  .cu-rc-row-count { font-size: 13px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }
+  .cu-rc-row-meta { font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cu-accts { padding-top: 12px; border-top: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 2px; }
+  .cu-accts > .cu-label { font-size: 12px; margin-bottom: 4px; }
+  .cu-acct { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+  .cu-acct-name { flex: 0 1 auto; min-width: 0; max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-1); }
+  .cu-acct-use { flex: 1; min-width: 0; font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; text-align: right; }
+  .cu-acct-use b { color: var(--text-1); font-weight: 600; }
+  .cu-acct-use b.spent { color: var(--error-solid); }
+  .cu-acct .orbit-button { flex: none; }
+  .cu-acct-busy { font-size: 12px; color: var(--brand); flex: none; }
+  .anticon svg { width: 1em; height: 1em; fill: currentColor; }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1 class="b-title">Plan usage 弹层 · 只展开本会话的账号，其他账号一行 + Switch</h1>
+  <p class="b-sub">问题：多个 Codex 账号时，每个账号都画一张完整的 Reset credit 卡片 + 整宽按钮，弹层要滚三屏；而要换账号还得进 Model → Provider 菜单。<br>
+  提议：本会话的账号照旧（用量条 + 重置），重置卡缩成一行；其他账号各占一行：名字 · 用量 · 重置日 · <b>Switch</b>。弹层宽度不变（328），英文文案。</p>
+
+  <div class="b-frames">
+    <!-- ① today -->
+    <div class="b-frame">
+      <div class="b-cap">① 现在（你的截图）<small>3 个账号 × (卡片 + 按钮)，约 800 px 高，需要滚动；别的账号的 Reset 也摊开。</small></div>
+      <div class="b-stage"><img class="b-shot" src="00-today-owner.png" alt=""></div>
+    </div>
+
+    <!-- ② proposal -->
+    <div class="b-frame">
+      <div class="b-cap">② 提议 · Automatic 会话在 junbo-gpt<small>本账号：用量条 + 一行重置（右侧 Use）。其他账号：一行，Switch 直接把本会话移过去。</small></div>
+      <div class="b-stage" style="position:relative">
+        <span class="mark" style="left:8px;top:236px">1</span>
+        <span class="mark" style="left:8px;top:318px">2</span>
+        <span class="mark" style="left:356px;top:322px">3</span>
+        <div class="m-pop"><div class="orbit-popover">
+          <div class="orbit-popover-title">Plan usage</div>
+          <div class="cu-pop cu-pop-reset" style="width:320px">
+            <div class="cu-account">
+              <div class="cu-head"><span class="cu-label">Account</span><span class="cu-account-name">junbo-gpt</span></div>
+              <div class="cu-reset">Automatic — moves to another account when this one hits its limit</div>
+            </div>
+            <div class="cu-row">
+              <div class="cu-head"><span class="cu-label">Weekly limit</span><span class="cu-pct">53%</span></div>
+              <div class="runner-util"><span class="runner-util-fill" style="width:53%"></span></div>
+              <div class="cu-reset">Resets Wed, Dec 9 at 12:48 PM</div>
+            </div>
+            <div class="cu-rc-row">
+              <span class="anticon cu-rc-icon"><svg viewBox="64 64 896 896"><path d="M866.9 169.9L527.1 54.1C523 52.7 517.5 52 512 52s-11 .7-15.1 2.1L157.1 169.9c-8.3 2.8-15.1 12.4-15.1 21.2v482.4c0 8.8 5.7 20.4 12.6 25.9L499.3 968c3.5 2.7 8 4.1 12.6 4.1s9.2-1.4 12.6-4.1l344.7-268.6c6.9-5.4 12.6-17 12.6-25.9V191.1c.2-8.8-6.6-18.3-14.9-21.2zM810 654.3L512 886.5 214 654.3V226.7l298-101.6 298 101.6v427.6zm-405.8-201c-3-4.1-7.8-6.6-13-6.6H336c-6.5 0-10.3 7.4-6.5 12.7l126.4 174a16.1 16.1 0 0026 0l212.6-292.7c3.8-5.3 0-12.7-6.5-12.7h-55.2c-5.1 0-10 2.5-13 6.6L468.9 542.4l-64.7-89.1z"/></svg></span>
+              <div class="cu-rc-row-text">
+                <div class="cu-rc-row-count">2 reset credits</div>
+                <div class="cu-rc-row-meta">Next expires Dec 13 · updated 2 min ago</div>
+              </div>
+              <button class="orbit-button orbit-button-primary orbit-button-small" type="button"><span>Use</span></button>
+            </div>
+            <div class="cu-accts">
+              <div class="cu-label">Other accounts</div>
+              <div class="cu-acct">
+                <span class="cu-acct-name">austin-gpt</span>
+                <span class="cu-acct-use">Weekly <b>4%</b> · resets Dec 10</span>
+                <button class="orbit-button orbit-button-default orbit-button-small" type="button"><span>Switch</span></button>
+              </div>
+              <div class="cu-acct">
+                <span class="cu-acct-name">bruce-gpt</span>
+                <span class="cu-acct-use">Weekly <b>17%</b> · resets Dec 12</span>
+                <button class="orbit-button orbit-button-default orbit-button-small" type="button"><span>Switch</span></button>
+              </div>
+            </div>
+          </div>
+        </div></div>
+      </div>
+    </div>
+
+    <!-- ③ edge cases -->
+    <div class="b-frame">
+      <div class="b-cap">③ 边界<small>上：刚按了 Switch（该行变 Switching…）、账号已用完（Switch 置灰、红字）、长 email 省略。下：Claude 会话（没有 reset credit），同样的账号行。</small></div>
+      <div class="b-stage" style="display:flex;flex-direction:column;gap:22px">
+        <div class="m-pop"><div class="orbit-popover">
+          <div class="orbit-popover-title">Plan usage</div>
+          <div class="cu-pop" style="width:320px">
+            <div class="cu-row">
+              <div class="cu-head"><span class="cu-label">Weekly limit</span><span class="cu-pct">53%</span></div>
+              <div class="runner-util"><span class="runner-util-fill" style="width:53%"></span></div>
+            </div>
+            <div class="cu-accts">
+              <div class="cu-label">Other accounts</div>
+              <div class="cu-acct">
+                <span class="cu-acct-name">austin-gpt</span>
+                <span class="cu-acct-use">Weekly <b>4%</b> · resets Dec 10</span>
+                <span class="cu-acct-busy">Switching…</span>
+              </div>
+              <div class="cu-acct">
+                <span class="cu-acct-name">bruce-gpt</span>
+                <span class="cu-acct-use">Weekly <b class="spent">100%</b> · resets Dec 12</span>
+                <button class="orbit-button orbit-button-default orbit-button-small" type="button" disabled><span>Switch</span></button>
+              </div>
+              <div class="cu-acct">
+                <span class="cu-acct-name">platform-team@example.com</span>
+                <span class="cu-acct-use">5h <b>12%</b> · resets 3:40 PM</span>
+                <button class="orbit-button orbit-button-default orbit-button-small" type="button"><span>Switch</span></button>
+              </div>
+            </div>
+          </div>
+        </div></div>
+
+        <div class="m-pop"><div class="orbit-popover">
+          <div class="orbit-popover-title">Plan usage</div>
+          <div class="cu-pop" style="width:320px">
+            <div class="cu-account">
+              <div class="cu-head"><span class="cu-label">Account</span><span class="cu-account-name">Work</span></div>
+            </div>
+            <div class="cu-row">
+              <div class="cu-head"><span class="cu-label">5h limit</span><span class="cu-pct">30%</span></div>
+              <div class="runner-util"><span class="runner-util-fill" style="width:30%"></span></div>
+              <div class="cu-reset">Resets 3:40 PM</div>
+            </div>
+            <div class="cu-accts">
+              <div class="cu-label">Other accounts</div>
+              <div class="cu-acct">
+                <span class="cu-acct-name">Default</span>
+                <span class="cu-acct-use">Weekly <b>64%</b> · resets Dec 8</span>
+                <button class="orbit-button orbit-button-default orbit-button-small" type="button"><span>Switch</span></button>
+              </div>
+            </div>
+          </div>
+        </div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="b-notes">
+    <div class="b-box">
+      <h3>规则</h3>
+      <table>
+        <tr><th style="width:26%">位置</th><th>怎么显示</th></tr>
+        <tr><td>① 本会话账号</td><td>不变：Account 行 + Automatic 说明 + 各窗口用量条 + Resets。</td></tr>
+        <tr><td>② 重置（仅本账号）</td><td>原来约 220 px（卡片 + 整宽按钮）→ 一行约 48 px：盾牌 · “2 reset credits” · 小字 “Next expires … · updated …” · 右侧 <b>Use</b>。确认对话框、进行中 / 结果状态行不变（出现在这一行下面）。不可用时 Use 置灰，原因照旧放在下一行。</td></tr>
+        <tr><td>③ 其他账号</td><td>一行一个：名字（长 email 省略号）· 卡住它的那个窗口（与 pill 同一读数：已用 %）· 该窗口重置日 · <b>Switch</b>。不再显示它们的 reset credit。</td></tr>
+        <tr><td>Switch</td><td>和 Model → Provider 菜单里点那个账号是同一个动作（Codex <code>switchSessionAccount</code>，Claude 走 <code>updateSessionConfig</code>）。按下后该行显示 “Switching…”，成功后弹层直接换成新账号的视图；失败用现有 toast。</td></tr>
+        <tr><td>没有 Switch 的情况</td><td>账号已用完 → 按钮置灰；Runner 不支持迁移会话（无 <code>*-account-move/v1</code>）→ 只显示行，不给按钮；草稿（还没开始的会话）→ 不显示其他账号（新会话用 Provider 菜单选）。</td></tr>
+        <tr><td>高度</td><td>3 个账号：约 800 px → 约 330 px，不再需要滚动。</td></tr>
+      </table>
+    </div>
+    <div class="b-box">
+      <h3>待你定</h3>
+      <ol>
+        <li>Automatic 会话按 Switch 后，<b>是否固定在那个账号</b>（Automatic 关掉）？<br><span class="rec">建议：是</span>——和 Provider 菜单点账号一样；想回到 Automatic 还在菜单里。</li>
+        <li>其他账号的 reset credit：<b>完全不显示</b>，还是在行尾加一个小字 “2 credits”？<br><span class="rec">建议：完全不显示</span>（按你说的）；切过去之后自然能看到并使用。</li>
+        <li>“Other accounts” 是否也给 <b>Claude / Kimi 多账号</b>会话（③ 下图）？今天弹层只对 Codex 列其他账号。<br><span class="rec">建议：是</span>，凡 Provider 菜单能换账号的引擎都显示。</li>
+      </ol>
+      <h3 style="margin-top:16px">会改的文件（web）</h3>
+      <code>src/web/src/components/PlanUsageIndicator.tsx</code> · <code>CodexResetCredit.tsx</code>（卡片 → 一行）· <code>WorkspaceView.tsx</code>（把 Switch 接到 Provider 菜单同一个 handler）· <code>index.css</code> · 对应测试。<br>
+      macOS / iOS / Android 的弹层各自要跟，等 web 定了再出它们的图。
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -15,10 +15,21 @@ import {
   scheduleDetail,
 } from '../test/scheduleFixtures';
 
-vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), api: vi.fn() }));
+vi.mock('../api', async (importOriginal) => {
+  const api = vi.fn();
+  // The session read goes through this file's api like every other read here.
+  return { ...(await importOriginal<typeof import('../api')>()), api, getSession: (id: string) => api(`/sessions/${id}`) };
+});
 vi.mock('../lib/schedules', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/schedules')>()),
   viewerTimezone: () => 'Asia/Shanghai',
+}));
+// The session's conversation is the session page's own (SessionConversation and SessionComposer, via the Wiki chat's
+// embedding), whose tests own it; here it is the session it was given.
+vi.mock('../components/WikiChatPanel', () => ({
+  SessionChat: ({ sessionId, scheduleRun, placeholder }: { sessionId: string; scheduleRun?: boolean; placeholder: string }) => (
+    <div data-session-chat={sessionId} data-schedule-run={String(Boolean(scheduleRun))} data-placeholder={placeholder} />
+  ),
 }));
 const { api, ApiError } = await import('../api');
 const { ScheduledPage } = await import('./ScheduledPage');
@@ -35,10 +46,12 @@ interface Served {
   schedules?: typeof LIST_ROWS;
   drafts?: (typeof DRAFT_CARD)[];
   list?: ReturnType<typeof listAnswer>;
+  /** Sessions whose read fails, as a deleted one's does. */
+  goneSessions?: string[];
 }
 const calls: Array<{ path: string; method: string; body: unknown }> = [];
 
-function serve({ schedules = LIST_ROWS, drafts = [DRAFT_CARD], list }: Served = {}) {
+function serve({ schedules = LIST_ROWS, drafts = [DRAFT_CARD], list, goneSessions = [] }: Served = {}) {
   apiMock.mockImplementation((async (path: string, options: { method?: string; body?: unknown } = {}) => {
     const method = options.method ?? 'GET';
     calls.push({ path, method, body: options.body });
@@ -50,6 +63,9 @@ function serve({ schedules = LIST_ROWS, drafts = [DRAFT_CARD], list }: Served = 
     if (detail) return scheduleDetail(decodeURIComponent(detail[1]!));
     if (path === '/workspaces') return [WS.apiserver, WS.web, WS.baseline];
     if (path === '/sessions/sess-codex-watch') return { id: 'sess-codex-watch', title: 'Codex release watch' };
+    const session = /^\/sessions\/([^/?]+)$/.exec(path);
+    if (session && goneSessions.includes(session[1]!)) throw new ApiError('Not found', 404);
+    if (session) return { id: session[1], engine: 'codex' };
     if (path.startsWith('/owner-requests')) return { requests: [] };
     throw new Error(`unserved ${method} ${path}`);
   }) as never);
@@ -270,6 +286,96 @@ describe('today’s ended runs and each schedule’s last run (docs/mocks/schedu
   });
 });
 
+describe('a run’s row opens its session beside the list (docs/mocks/schedule-run-session)', () => {
+  const pastCodex = () => rows(group('TODAY')).find((r) => r.classList.contains('is-past')
+    && r.querySelector('.sched-row-title')!.textContent === 'Codex stable check')!;
+  const pane = () => host.querySelector<HTMLElement>('[data-schedule-inspector="run"]');
+  const where = () => host.querySelector('[data-where]')?.textContent ?? null;
+
+  it('shows the run’s session, as the session page draws it, under a title bar with the run’s facts', async () => {
+    serve();
+    await open();
+    await click(pastCodex());
+    expect(pastCodex().classList).toContain('is-selected');
+    expect(host.querySelector('[data-schedule-inspector="schedule"]')).toBeNull();
+    expect(pane()!.classList).toContain('sched-inspector');
+    expect(pane()!.querySelector('.sched-inspector-title')!.textContent).toBe('Codex stable check');
+    const meta = pane()!.querySelector<HTMLElement>('[data-run-meta]')!;
+    expect(meta.textContent).toMatch(/^Today 10:0\d · Known · ran \d+ min · apiserver · Codex$/);
+    expect(meta.querySelector('b')!.dataset.tone).toBe('mute');
+    const chat = pane()!.querySelector<HTMLElement>('[data-session-chat]')!;
+    expect(chat.dataset.sessionChat).toBe('sess-codex-run-nov14');
+    expect(chat.dataset.scheduleRun).toBe('true');
+    expect(chat.dataset.placeholder).toBe('Ask about this run…');
+  });
+
+  it('shares the inspector’s one width, dragged by the same edge and kept in this browser', async () => {
+    localStorage.setItem('orbit.scheduleInspectorWidth', '560');
+    serve();
+    await open();
+    await click(pastCodex());
+    const page = document.querySelector<HTMLElement>('.sched-page')!;
+    expect(page.style.getPropertyValue('--sched-inspector-width')).toBe('560px');
+    expect(document.querySelector('[data-schedule-resizer]')!.nextElementSibling).toBe(pane());
+  });
+
+  it('Schedule › shows the schedule’s inspector with the run still selected; Open ↗ opens the session page', async () => {
+    serve();
+    await open();
+    await click(pastCodex());
+    await click(button(pane()!, 'Schedule ›'));
+    expect(pane()).toBeNull();
+    expect(inspector().dataset.scheduleInspector).toBe('schedule');
+    expect(pastCodex().classList).toContain('is-selected');
+    await click(pastCodex());
+    expect(pane()).not.toBeNull();
+    await click(button(pane()!, 'Open ↗'));
+    expect(where()).toBe('/sessions/sess-codex-run-nov14');
+  });
+
+  it('opens from a link too: ?id=…&run=… draws the run, and view=schedule its schedule', async () => {
+    serve();
+    await open('/scheduled?id=sch-codex&run=run-codex-nov14');
+    expect(pane()!.querySelector<HTMLElement>('[data-session-chat]')!.dataset.sessionChat).toBe('sess-codex-run-nov14');
+    act(() => root?.unmount());
+    host.remove();
+    await open('/scheduled?id=sch-codex&run=run-codex-nov14&view=schedule');
+    expect(pane()).toBeNull();
+    expect(inspector().dataset.scheduleInspector).toBe('schedule');
+  });
+
+  it('the inspector’s Last line opens that run’s session', async () => {
+    serve();
+    await open();
+    await click(row(group('TOMORROW'), 'Codex stable check'));
+    await click(button(block('next'), 'Open run ›'));
+    expect(pane()!.querySelector<HTMLElement>('[data-session-chat]')!.dataset.sessionChat).toBe('sess-codex-run-nov14');
+  });
+
+  it('says so when the run’s session was deleted, with what the run reported, and no Open ↗', async () => {
+    serve({ goneSessions: ['sess-codex-run-nov14'] });
+    await open();
+    await click(pastCodex());
+    expect(pane()!.querySelector('[data-session-chat]')).toBeNull();
+    expect(pane()!.querySelector('[data-run-pane-empty]')!.textContent)
+      .toBe('This run’s session was deleted.Known 0.49.0, linked PR #831 · not notified');
+    expect(button(pane()!, 'Open ↗')).toBeUndefined();
+  });
+
+  it('where the inspector stacks under the list, opens the session as its own page', async () => {
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: query === '(max-width: 900px)' })) as typeof window.matchMedia;
+    try {
+      serve();
+      await open();
+      await click(pastCodex());
+      expect(where()).toBe('/sessions/sess-codex-run-nov14');
+    } finally {
+      window.matchMedia = matchMedia;
+    }
+  });
+});
+
 describe('the line at the end of the list (board 1/2 ③)', () => {
   it('sends one sentence to the chosen workspace and draws a draft row at once', async () => {
     serve();
@@ -312,7 +418,7 @@ describe('the inspector (board 1/2 ②)', () => {
     expect(inspector().querySelector('.sched-inspector-title')!.textContent).toBe('Codex stable check');
     expect(inspector().querySelector('.sched-inspector-meta')!.textContent)
       .toBe('↻Every day at 09:00 · Asia/Shanghai · apiserver · Open a PR');
-    expect(block('next').textContent).toBe('Next runTomorrow 09:00Last · Today 10:00 · Known 0.49.0, linked PR #831 · not notified');
+    expect(block('next').textContent).toBe('Next runTomorrow 09:00Last · Today 10:00 · Known 0.49.0, linked PR #831 · not notified Open run ›');
   });
 
   it('widens by dragging its left edge, within the list’s room, and keeps the width in this browser', async () => {
@@ -490,9 +596,9 @@ describe('the keyboard', () => {
     await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
     await flush();
   };
-  // A run's row, a missed run's and a waiting task's never show as selected, so the cursor steps over them.
+  // A waiting task's row opens the task instead of selecting, so the cursor steps over it; a run's row is a stop.
   const all = () => [...host.querySelectorAll<HTMLElement>('.sched-row')]
-    .filter((r) => !/^(run|missed|CONDITION:task):/.test(r.dataset.row!));
+    .filter((r) => !/^CONDITION:task:/.test(r.dataset.row!));
   beforeEach(() => { Element.prototype.scrollIntoView = () => {}; });
   const selectedTitle = () => host.querySelector('.sched-row.is-selected .sched-row-title')?.textContent ?? null;
 
@@ -515,7 +621,7 @@ describe('the keyboard', () => {
     expect(selectedTitle()).toBe(titles[titles.length - 1]);
   });
 
-  it('a click on a past run selects that run’s row, not its schedule’s, opens the schedule, and Down steps on from the schedule', async () => {
+  it('a click on a past run selects that run’s row, not its schedule’s, opens the schedule, and Up/Down step from that row', async () => {
     serve();
     await open();
     const pastRun = () => rows(group('TODAY')).find((r) => r.classList.contains('is-past')
@@ -526,9 +632,12 @@ describe('the keyboard', () => {
     expect(row(group('TOMORROW'), 'Codex stable check').classList).not.toContain('is-selected');
     expect(inspector().querySelector('.sched-inspector-title')!.textContent).toBe('Codex stable check');
     const titles = all().map((r) => r.dataset.row);
-    const at = titles.findIndex((key) => key === row(group('TOMORROW'), 'Codex stable check').dataset.row);
+    const at = titles.findIndex((key) => key === pastRun().dataset.row);
+    expect(at).toBeGreaterThanOrEqual(0);
     await press('ArrowDown');
     expect(host.querySelector<HTMLElement>('.sched-row.is-selected')!.dataset.row).toBe(titles[at + 1]);
+    await press('ArrowUp');
+    expect(pastRun().classList).toContain('is-selected');
     await click(row(group('TOMORROW'), 'Codex stable check'));
     expect(row(group('TOMORROW'), 'Codex stable check').classList).toContain('is-selected');
     expect(pastRun().classList).not.toContain('is-selected');
