@@ -21,6 +21,10 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
+<p align="center">
+  <img alt="Orbit in the browser and on iPhone: a project's sessions on the left, a live agent run in the middle" src="docs/readme/01-hero.jpg" width="900">
+</p>
+
 Orbit is for small engineering and infrastructure teams already running coding agents against private code or
 internal systems; individual power users coordinating several agent sessions across machines are a good secondary
 audience. It keeps work visible and resumable across sessions, machines, and context windows, while execution
@@ -47,10 +51,46 @@ collisions, but it is not a security boundary.
 VPN, or cluster access. Runners poll outward, and a risky command can appear as an approval card before it
 proceeds. The runner account still has the OS access you grant it.
 
-[![Orbit project and merge-review UI preview](docs/mocks/project-progress/04-merge-to-main.png)](docs/90-second-demo.md)
+## A tour
 
-*An annotated UI preview from the repository's design evidence, not a hosted-service guarantee. The narrated
-walkthrough is the [90-second demo](docs/90-second-demo.md).*
+Everything below is the same server seen from the web app and the iPhone app. The macOS and Android clients
+show the same pages. The narrated walkthrough is the [90-second demo](docs/90-second-demo.md).
+
+<table>
+  <tr>
+    <td width="50%"><img alt="A project page with its goal, acceptance criteria and task counts" src="docs/readme/02-projects.jpg"></td>
+    <td width="50%"><img alt="A project's task graph with dependencies between tasks" src="docs/readme/03-task-graph.jpg"></td>
+  </tr>
+  <tr>
+    <td><b>Plan work as projects.</b> A goal, its acceptance criteria and the tasks agents carry through to done.</td>
+    <td><b>See how the work connects.</b> Dependencies decide what runs next; nothing starts before its prerequisites.</td>
+  </tr>
+  <tr>
+    <td><img alt="A machine's live CPU, memory and disk, with the machine list on iPhone" src="docs/readme/04-machines.jpg"></td>
+    <td><img alt="The model picker in a session, on the web and on iPhone" src="docs/readme/05-models.jpg"></td>
+  </tr>
+  <tr>
+    <td><b>Every machine in one console.</b> Laptops, build servers and, if you turn on
+      <a href="docs/self-hosting.md#managed-runners">managed runners</a> (Orbit Cloud), sandboxed cloud runners.</td>
+    <td><b>The right model for each job.</b> Claude Code, Codex, OpenCode, Kimi, DeepSeek and more, chosen per session.</td>
+  </tr>
+  <tr>
+    <td><img alt="A live session transcript with commands, file changes and test results" src="docs/readme/06-live.jpg"></td>
+    <td><img alt="A task waiting for confirmation, with its acceptance criteria and runs" src="docs/readme/07-approve.jpg"></td>
+  </tr>
+  <tr>
+    <td><b>Watch every run, live.</b> Commands, file changes, tests and answers as they happen.</td>
+    <td><b>Approve in a tap.</b> Agents wait for you where it matters; you decide from wherever you are.</td>
+  </tr>
+  <tr>
+    <td><img alt="A wiki page written by agents, with its table of contents" src="docs/readme/08-wiki.jpg"></td>
+    <td><img alt="Drive folders on the web and on iPhone" src="docs/readme/09-drive.jpg"></td>
+  </tr>
+  <tr>
+    <td><b>A wiki your agents keep.</b> Conventions, design notes and how-tos, written from the code and kept current.</td>
+    <td><b>Files, everywhere.</b> Specs, reports and assets your agents read and write, on every device.</td>
+  </tr>
+</table>
 
 ## Quick Start
 
