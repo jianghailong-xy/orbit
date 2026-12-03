@@ -455,7 +455,7 @@ func TestSandboxExecSaysTheSandboxRanOutOfMemory(t *testing.T) {
 		if code := runTestExec(t, c, "tsc"); code != 255 {
 			t.Fatalf("exit %d", code)
 		}
-		if !strings.Contains(errb.String(), "the sandbox ran out of memory and stopped; wake it with more memory") {
+		if !strings.Contains(errb.String(), "the sandbox ran out of memory and stopped; wake it with more cpu (memory follows cpu)") {
 			t.Errorf("stderr = %q", errb.String())
 		}
 	})
@@ -683,9 +683,9 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 		args               []string
 		method, path, body string
 	}{
-		{[]string{"create", "--purpose", "Load the fixture database", "--image", "postgres:17", "--cpu", "2", "--memory", "8", "--disk", "20", "--ttl-minutes", "60", "--seed", "checkout", "--json"},
-			"POST", "/api/runner/sandboxes", `{"cpu":2,"diskGiB":20,"image":"postgres:17","memoryGiB":8,"purpose":"Load the fixture database","seed":"checkout","ttlMinutes":60}`},
-		{[]string{"wake", "sbx-1", "--memory", "16", "--cpu", "4"}, "POST", "/api/runner/sandboxes/sbx-1/wake", `{"cpu":4,"memoryGiB":16}`},
+		{[]string{"create", "--purpose", "Load the fixture database", "--image", "postgres:17", "--cpu", "2", "--disk", "20", "--ttl-minutes", "60", "--seed", "checkout", "--json"},
+			"POST", "/api/runner/sandboxes", `{"cpu":2,"diskGiB":20,"image":"postgres:17","purpose":"Load the fixture database","seed":"checkout","ttlMinutes":60}`},
+		{[]string{"wake", "sbx-1", "--ttl-minutes", "30", "--cpu", "4"}, "POST", "/api/runner/sandboxes/sbx-1/wake", `{"cpu":4,"ttlMinutes":30}`},
 		{[]string{"extend", "sbx-1", "--minutes", "30"}, "POST", "/api/runner/sandboxes/sbx-1/extend", `{"minutes":30}`},
 		{[]string{"stop", "sbx-1"}, "POST", "/api/runner/sandboxes/sbx-1/stop", `{}`},
 		{[]string{"delete", "sbx-1"}, "DELETE", "/api/runner/sandboxes/sbx-1", ``},
@@ -700,10 +700,23 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{{"wake"}, {"extend", "sbx-1", "--image", "x"}, {"create", "--purpose", "Try a seed", "--seed", "everything"}, {"list", "sbx-1"},
-		{"wake", "sbx-1", "--purpose", "Another purpose"}} {
+		{"wake", "sbx-1", "--purpose", "Another purpose"},
+		// Memory follows cpu: --memory is no flag of create or wake.
+		{"create", "--purpose", "Run the pg specs", "--memory", "8"}, {"wake", "sbx-1", "--memory", "16"}} {
 		got = nil
 		if err := run(args...); err == nil || len(got) != 0 {
 			t.Errorf("%v: err %v after %d requests, want a refusal before any", args, err, len(got))
+		}
+	}
+	for _, text := range []string{sandboxHelp, sandboxActionHelp["create"], sandboxActionHelp["wake"], sandboxCLICapabilities[0].Usage,
+		strings.Join(sandboxCLICapabilities[0].Arguments, " "), sandboxCLICapabilities[1].Usage, strings.Join(sandboxCLICapabilities[1].Arguments, " ")} {
+		if strings.Contains(text, "--memory") {
+			t.Errorf("the CLI still offers --memory: %s", text)
+		}
+	}
+	for _, action := range []string{"create", "wake"} {
+		if help := sandboxActionHelp[action]; !strings.Contains(help, "--cpu N") || !strings.Contains(help, "4 GiB per core") {
+			t.Errorf("orbit sandbox %s --help does not say memory follows --cpu: %s", action, help)
 		}
 	}
 	off = true
@@ -737,7 +750,7 @@ func TestSandboxCreateCLIRequiresPurpose(t *testing.T) {
 			return out.String(), err
 		}
 		want := `orbit sandbox: orbit sandbox create needs --purpose: say what you will do in the sandbox, in one short sentence, for example "Run the apiserver pg specs for the canary fix"`
-		for _, args := range [][]string{{"create"}, {"create", "--memory", "8", "--json"}, {"create", "--purpose", ""}, {"create", "--purpose", " \t "}} {
+		for _, args := range [][]string{{"create"}, {"create", "--cpu", "2", "--json"}, {"create", "--purpose", ""}, {"create", "--purpose", " \t "}} {
 			if _, err := run(args...); err == nil || err.Error() != want {
 				t.Errorf("session %q, %v: %v", session, args, err)
 			}
@@ -748,11 +761,11 @@ func TestSandboxCreateCLIRequiresPurpose(t *testing.T) {
 		if len(bodies) != 0 {
 			t.Fatalf("session %q: a refused create reached the server: %v", session, bodies)
 		}
-		out, err := run("create", "--purpose", " Run the pg specs for the canary fix ", "--memory", "8", "--json")
+		out, err := run("create", "--purpose", " Run the pg specs for the canary fix ", "--cpu", "2", "--json")
 		if err != nil {
 			t.Fatalf("session %q, with --purpose: %v", session, err)
 		}
-		if len(bodies) != 1 || bodies[0] != `{"memoryGiB":8,"purpose":"Run the pg specs for the canary fix"}` {
+		if len(bodies) != 1 || bodies[0] != `{"cpu":2,"purpose":"Run the pg specs for the canary fix"}` {
 			t.Errorf("session %q sent %v", session, bodies)
 		}
 		if !strings.Contains(out, `"purpose":"Run the pg specs for the canary fix"`) {

@@ -11830,6 +11830,22 @@ model ManagedSandbox {
   @@map("managed_sandbox")
 }
 
+/// The administrators' "Largest sandbox (CPU cores)" (docs/sandbox-design.md §5, migration 2202): at most one row,
+/// id 1, written only by an administrator through PUT /api/admin/sandboxes (sandbox-admin-setting.ts) and read at
+/// the admission of every create and wake. No row is the default, 16 cores; a row whose `largestCpuMillis` is null
+/// is no limit. `sandbox_deployment_setting_one_row_chk` (`id` = 1) and `sandbox_deployment_setting_largest_chk`
+/// (a positive whole number of half cores) live only in the migration.
+model SandboxDeploymentSetting {
+  id               Int      @id @default(1) @db.SmallInt
+  /// The most CPU one sandbox may ask for, in millicores; null: no limit.
+  largestCpuMillis Int?     @map("largest_cpu_millis")
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// The administrator who set it. An id rather than a relation, so deleting them writes nothing here.
+  updatedById      String?  @map("updated_by_id") @db.Uuid
+
+  @@map("sandbox_deployment_setting")
+}
+
 /// One command run in a sandbox by its supervisor (docs/sandbox-design.md §8, §10).
 model ManagedSandboxExec {
   id            String                  @id @default(uuid(7)) @db.Uuid

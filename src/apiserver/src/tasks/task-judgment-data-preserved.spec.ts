@@ -3816,7 +3816,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2201 adds the value RECYCLED to the enum managed_sandbox_purge_reason: why a create at the kept limit purged
       // the account's oldest stopped sandbox. One ALTER TYPE: no row is rewritten, and no task, preserved relation,
       // trigger, function or DONE fence is named.
-      '2201_managed_sandbox_recycled'],
+      '2201_managed_sandbox_recycled',
+      // 2202 creates `sandbox_deployment_setting`, the administrators' "Largest sandbox (CPU cores)" of at most one
+      // row (`sandbox_deployment_setting_one_row_chk`, `id` = 1; `sandbox_deployment_setting_largest_chk`, a positive
+      // whole number of half cores or NULL) with no foreign key. No existing table, row or column is touched, and no
+      // task, preserved relation, trigger, function or DONE fence is named.
+      '2202_sandbox_deployment_setting'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
