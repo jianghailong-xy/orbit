@@ -8,6 +8,7 @@ import {
   diskLine,
   imageLine,
   orderSandboxes,
+  purposeLine,
   stateLine,
   timeLine,
 } from '../lib/sandboxRows';
@@ -20,9 +21,10 @@ const SETTLED = new Set(['STOPPED', 'FAILED', 'PURGED']);
 
 /**
  * The Sandboxes row of the session panel (docs/sandbox-design.md §9, S11): one row per sandbox that runs for the
- * open session, running first, then stopped. Each says its image and digest, its disk used of its size, its state
- * and the time left or the purge date, with Stop on a running one and Delete on any, which asks first and names what
- * is deleted. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`). Hidden while the
+ * open session, running first, then stopped. Each is headed by its purpose, with its image's short name and digest,
+ * its disk used of its size and the time left or the purge date under it, and its state beside it; one made before
+ * create asked for a purpose is headed by its image. Stop is on a running one and Delete on any, which asks first and
+ * names what is deleted. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`). Hidden while the
  * session has none and while the server has sandboxes off (the route is a 404).
  */
 export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
@@ -104,15 +106,25 @@ function SandboxRow({
   onDelete: () => Promise<unknown>;
 }) {
   const { image, digest } = imageLine(row);
+  const purpose = purposeLine(row);
+  const imageText = (
+    <>
+      {image}
+      {digest && <span className="bg-shell-id sandbox-digest"> @{digest}</span>}
+    </>
+  );
   const time = timeLine(row, now);
   const question = deleteQuestion(row);
   return (
     <div className={`bg-shell sandbox-row sandbox-${row.state.toLowerCase()}`} data-sandbox-state={row.state}>
       <div className="bg-shell-head">
-        <span className="bg-shell-cmd sandbox-image">
-          {image}
-          {digest && <span className="bg-shell-id sandbox-digest"> @{digest}</span>}
-        </span>
+        {purpose ? (
+          <span className="bg-shell-cmd sandbox-purpose" title={purpose}>
+            {purpose}
+          </span>
+        ) : (
+          <span className="bg-shell-cmd sandbox-image">{imageText}</span>
+        )}
         <span className="sandbox-state">{stateLine(row)}</span>
         {row.state === 'RUNNING' && (
           <Popconfirm
@@ -142,6 +154,12 @@ function SandboxRow({
         />
       </div>
       <div className="bg-shell-sub sandbox-facts">
+        {purpose && (
+          <>
+            <span className="sandbox-image">{imageText}</span>
+            {' · '}
+          </>
+        )}
         {[diskLine(row), time].filter(Boolean).join(' · ')}
       </div>
     </div>

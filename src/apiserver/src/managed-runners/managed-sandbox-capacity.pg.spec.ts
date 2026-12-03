@@ -48,7 +48,7 @@ const URL = process.env.COORDINATOR_PG_URL;
 interface Refusal {
   code: string;
   message: string;
-  sandboxes?: { id: string; state: string; purgeAt: string | null }[];
+  sandboxes?: { id: string; purpose: string | null; state: string; purgeAt: string | null }[];
   dimension?: string;
 }
 
@@ -166,12 +166,14 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
   await t.test('(2) a third running sandbox is refused with the running ones listed', async () => {
     const w = await environment();
     const accountId = await w.account();
-    const first = await w.create(accountId);
+    const first = await w.create(accountId, { purpose: 'Run the apiserver pg specs' });
     const second = await w.create(accountId, { imageRef: 'postgres:17' });
     const third = await refusal(w.create(accountId));
     assert.equal(third.code, 'SANDBOX_RUNNING_LIMIT');
     assert.match(third.message, /at most 2 sandboxes at once, and 2 are running/);
     assert.deepEqual(third.sandboxes!.map((s) => s.id).sort(), [first.id, second.id].sort());
+    // Each is listed with what it is for, so the caller can tell which to stop; one from before the purpose says null.
+    assert.deepEqual(Object.fromEntries(third.sandboxes!.map((s) => [s.id, s.purpose])), { [first.id]: 'Run the apiserver pg specs', [second.id]: null });
     assert.deepEqual(await w.counts(accountId), { running: 2, kept: 2, rows: 2 }, 'a refusal writes nothing');
 
     // One STOPPING still holds its compute, so it still counts.

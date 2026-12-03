@@ -509,7 +509,7 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
 
   /** A sandbox of A's, RUNNING with a run Pod, as the worker leaves one. */
   const runningSandbox = async () => {
-    const reply = await call(B, 'POST', '/api/runner/sandboxes', r1.token, {}, { 'x-orbit-session-id': uuidToBase62(s1) });
+    const reply = await call(B, 'POST', '/api/runner/sandboxes', r1.token, { purpose: 'Run commands through the exec relay' }, { 'x-orbit-session-id': uuidToBase62(s1) });
     assert.equal(reply.status, 202, reply.text);
     const id = toUuid(reply.json.id as string);
     await sql.query(
