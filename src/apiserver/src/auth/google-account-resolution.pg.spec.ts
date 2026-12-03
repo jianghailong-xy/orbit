@@ -142,6 +142,8 @@ test('Google account resolution on PostgreSQL: 0392, §5.2 row by row under both
       // 1970: an administrator's Drive quota for the account (users/drive-quota).
       'drive_quota_bytes int8 NULL',
       'drive_quota_unlimited bool NOT NULL DEFAULT false',
+      // 2144: when the account accepted the free-model trial (sessions/free-trial).
+      'free_model_trial_consented_at timestamp NULL',
     ];
     assert.deepEqual(await columns(), shape);
     const indexes = async () => (await rows(

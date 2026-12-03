@@ -261,6 +261,11 @@ test('condition-firing-one-push', { skip }, async () => {
     pushed = [];
     const first = await fire(w, schedule.id, c.id, 0, 95);
     await runs.report(w.ownerId, first.sessionId!, { outcome: 'NO_CHANGE', summary: 'fine' });
+    // The budget counts runs delivered to their engine, which it reads as a delivered turn on the
+    // run's session. The real session door writes it; this spec's fake port opens the session only.
+    await db.conversationTurn.create({
+      data: { sessionId: first.sessionId!, seq: 1, clientTurnId: randomUUID(), deliveredAt: t(0) },
+    });
     await feed(w, value(c.id, 300, 80));
     const second = await fire(w, schedule.id, c.id, 600, 96);
     assert.equal(second.outcome, 'MISSED');
@@ -295,7 +300,8 @@ test('condition-firing-one-push', { skip }, async () => {
     await runs.report(w.ownerId, a.sessionId!, { outcome: 'CHANGED', key: BASELINE, summary: 'Committed the cleanup script.' });
     assert.equal(pushesOf(a.run.id).length, 0, 'a LAND run waits for its landing before the firing is told');
     await db.session.update({ where: { id: a.sessionId! }, data: {
-      status: 'AWAITING_INPUT', isolationStatus: 'worktree', baseSha: 'a'.repeat(40), branchSha: 'a'.repeat(40),
+      // The session is parked already (no turn state): the landing reads its worktree facts alone.
+      isolationStatus: 'worktree', baseSha: 'a'.repeat(40), branchSha: 'a'.repeat(40),
     } });
     await runs.landReportedRuns();
     assert.equal((await runOf(a.run.id)).landingStatus, 'NO_COMMITS');
@@ -309,7 +315,7 @@ test('condition-firing-one-push', { skip }, async () => {
     const b = await fire(w, schedule.id, c.id, 600, 95);
     await runs.report(w.ownerId, b.sessionId!, { outcome: 'NO_CHANGE', summary: 'Nothing to clear.' });
     await db.session.update({ where: { id: b.sessionId! }, data: {
-      status: 'AWAITING_INPUT', isolationStatus: 'worktree', baseSha: 'a'.repeat(40), branchSha: 'b'.repeat(40),
+      isolationStatus: 'worktree', baseSha: 'a'.repeat(40), branchSha: 'b'.repeat(40),
       mergeStatus: 'error', mergeError: 'Merge check failed: tests are red.',
     } });
     await runs.landReportedRuns();

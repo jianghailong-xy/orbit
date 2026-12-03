@@ -50,6 +50,40 @@ export const OPENCODE_FREE_MODELS: readonly OpenCodeFreeModel[] = [
  *  freeModelUnavailableCode in src/runner-go/opencode_free_models.go. */
 export const FREE_MODEL_UNAVAILABLE = 'FREE_MODEL_UNAVAILABLE';
 
+/** What OpenCode answers for a free model that cannot run. Keep it identical to openCodeFreeModelFailures in
+ *  src/runner-go/opencode_free_models.go. */
+export const OPENCODE_FREE_MODEL_FAILURES: readonly string[] = ['has been deprecated', 'Model is unavailable', 'Unexpected server error'];
+
+/**
+ * Whether OpenCode serves `id` free: `opencode/*-free`, and big-pickle, which carries no suffix. Read from the id
+ * rather than from the list, so a dead one still counts. Keep it identical to isOpenCodeFreeModel in Go.
+ */
+export function isOpenCodeFreeModelId(id: string | null | undefined): boolean {
+  return id === 'opencode/big-pickle' || (!!id && id.startsWith('opencode/') && id.endsWith('-free'));
+}
+
+/**
+ * Whether a turn's error means the free model it ran on is unavailable: what the runner marks
+ * FREE_MODEL_UNAVAILABLE, and what the server marks for a runner too old to.
+ */
+export function isOpenCodeFreeModelFailure(model: string | null | undefined, message: string): boolean {
+  return isOpenCodeFreeModelId(model) && OPENCODE_FREE_MODEL_FAILURES.some((said) => message.includes(said));
+}
+
+/**
+ * The model a built-in OpenCode session that names none runs, from the runner's catalogue in its own order:
+ * "Managed by OpenCode". The first model that is not one of OpenCode's free ones wins (one the owner's OpenCode
+ * config brings a key for). With none, Orbit picks for the person, and only a free model it offers that keeps
+ * nothing: the default first. Never a dead one, and never one that keeps or trains on code. Undefined with no
+ * catalogue, or with none of those in it: OpenCode then picks for itself.
+ */
+export function openCodeManagedModel(catalogue: readonly string[] | null | undefined): string | undefined {
+  if (!catalogue?.length) return undefined;
+  const own = catalogue.find((id) => !!id && !isOpenCodeFreeModelId(id));
+  if (own) return own;
+  return OPENCODE_FREE_MODELS.find((model) => model.dataPolicy === 'NONE' && catalogue.includes(model.id))?.id;
+}
+
 /** The free model with this id, or null when Orbit offers none by it. */
 export function openCodeFreeModel(id: string | null | undefined): OpenCodeFreeModel | null {
   return OPENCODE_FREE_MODELS.find((model) => model.id === id) ?? null;
