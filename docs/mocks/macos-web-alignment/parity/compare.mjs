@@ -258,7 +258,26 @@ function zoneOf(r, scale) {
 
 // ── web layout boxes ───────────────────────────────────────────────────────────────────────────────
 const STYLE_NAMES = { color: 'text colour', background: 'background', fontSize: 'font size', fontWeight: 'font weight', borderRadius: 'corner radius', border: 'border', opacity: 'opacity' };
-const label = (b) => `${b.tag}${b.text ? ` “${b.text}”` : ''}`;
+// Words in the report are shortened (report.json and the filed task carry these lines): an element is named by its
+// first LABEL characters, and changed words are shown with CONTEXT characters either side of the change.
+const LABEL = 80, CONTEXT = 30, MAX_CHANGE = 120;
+const shorten = (t) => (t.length > LABEL ? `${t.slice(0, LABEL)}…` : t);
+const label = (b) => `${b.tag}${b.text ? ` “${shorten(b.text)}”` : ''}`;
+/** Two long texts cut down to where they differ, in whole words: [before, after], “…” marking what was left out. */
+function excerpts(a, b) {
+  if (a.length <= LABEL && b.length <= LABEL) return [a, b];
+  let head = 0, tail = 0;
+  while (head < Math.min(a.length, b.length) && a[head] === b[head]) head++;
+  while (head && a[head - 1] !== ' ') head--;
+  while (tail < Math.min(a.length, b.length) - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  while (tail && a[a.length - tail] !== ' ') tail--;
+  return [a, b].map((t) => {
+    const start = Math.max(0, head - CONTEXT), end = Math.min(t.length, t.length - tail + CONTEXT);
+    let change = t.slice(head, t.length - tail);
+    if (change.length > MAX_CHANGE) change = `${change.slice(0, MAX_CHANGE / 2)}…${change.slice(-MAX_CHANGE / 2)}`;
+    return `${start ? '…' : ''}${t.slice(start, head)}${change}${t.slice(t.length - tail, end)}${end < t.length ? '…' : ''}`;
+  });
+}
 const overlaps = (a, b, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 function iou(a, b) {
   const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
@@ -297,7 +316,8 @@ function boxChanges(before, after) {
     const i = removed.findIndex((a) => a.tag === b.tag && iou(a, b) > 0.4);
     if (i >= 0) {
       const [a] = removed.splice(i, 1);
-      if (!a.volatile && !b.volatile) changes.push({ box: b, was: a, text: `${b.tag} text “${a.text}” → “${b.text}”` });
+      const [was, is] = excerpts(a.text, b.text);
+      if (!a.volatile && !b.volatile) changes.push({ box: b, was: a, text: `${b.tag} text “${was}” → “${is}”` });
     } else if (!b.volatile) changes.push({ box: b, text: `${label(b)} appeared at (${b.x}, ${b.y}) ${b.w}×${b.h}` });
   }
   for (const a of removed) if (!a.volatile) changes.push({ box: a, was: a, text: `${label(a)} is gone (was at (${a.x}, ${a.y}) ${a.w}×${a.h})` });

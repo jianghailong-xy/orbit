@@ -76,8 +76,9 @@ the verdict for each page and size says which client moved:
   page head (the top 80 pt of the panel) or page body.
 - **Layout boxes (web).** `harness/web-shots.mjs` writes `<page>-<size>-web.boxes.json` beside each picture.
   It lists every visible element that has its own words or is a control, with its box, colours, type, corner
-  radius and border. The check matches these with the accepted boxes, so a region also names the element that
-  moved, resized, changed colour or type, changed its words, appeared or went away.
+  radius and border. An element's words are recorded up to 2,000 characters. The check matches these with the
+  accepted boxes, so a region also names the element that moved, resized, changed colour or type, changed its words,
+  appeared or went away. The report shortens long words: changed words are shown with the text around the change.
 - **Text lines (Mac).** In-process accessibility returns nothing for SwiftUI's views on a CI Mac (run
   46779490674). Instead, `ocr.swift` reads each Mac picture's lines of text with Vision, for this run's pictures
   and for the accepted ones. A Mac region then names the line that moved, changed its words, appeared or went
