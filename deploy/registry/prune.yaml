@@ -7,6 +7,20 @@
 #     OCI index child manifests) and restart the registry, whose in-memory blob cache still holds what was deleted;
 #   - collect nothing while an upload is in flight, and neither collect nor restart when nothing was deleted.
 #
+# A release is more than the manifest its tag names. buildx pushes an index, and under it one manifest per platform and
+# one attestation manifest per platform, none of them tagged. Garbage collection without -m keeps the layers of every
+# manifest a repository still links, tagged or not, so deleting the index alone frees nothing: by 2026-12-03 that had
+# left 35 GB of a 46 GB registry held by manifests no tag reached. So after a tag's index is deleted, every manifest
+# under it is deleted by digest too, unless a kept manifest lists it: one that a kept tag names, or one that
+# production pulled in the last 7 days, or anything under either. Two releases built from the same cache can share a
+# platform manifest, and the kept one keeps it. A repository whose kept manifests cannot all be read is left alone
+# for that run: what is unknown is never taken for unreferenced.
+#
+# SWEEP=1 deletes, besides, every manifest of a repository that nothing kept reaches, whichever tag it once belonged
+# to: the clean-up of what the runs before this rule left behind, and of a tag pushed again over an older image. It
+# is not for the hourly run. A push sends its platform manifests before the index that names them, so a sweep is for
+# a window with no push: it refuses while an upload is in flight and passes over any manifest younger than an hour.
+#
 # What production pulled is read from the registry Pod's log. A restart starts a new Pod and that log goes with it,
 # so every run writes what it read to a pull record on the registry's own volume (orbit-prune/prod-pulls, lines of
 # "<epoch> <repository> <tag or digest>", folded to 7 days) and protects from the record. The run reads 2 hours of
@@ -19,11 +33,20 @@
 #   kubectl apply -f deploy/registry/prune.yaml
 #   kubectl -n orbit-registry patch cronjob registry-prune -p '{"spec":{"suspend":false}}'   # start the hourly runs
 #
-# One run that deletes nothing, for a look at what it would do:
+# One run that deletes nothing and lists every manifest it would delete, each tag's index and what is under it:
 #
 #   kubectl -n orbit-registry create job --from=cronjob/registry-prune prune-dry --dry-run=client -o json \
 #     | jq '.spec.template.spec.containers[0].env |= map(if .name == "DRY_RUN" then .value = "1" else . end)' \
 #     | kubectl apply -f -
+#
+# A sweep, with no release building or deploying (no orbit-build-* or orbit-deploy-* unit active on the build host)
+# and the hourly run paused for it. Dry first: set DRY_RUN beside SWEEP, read the list, then run it for real.
+#
+#   kubectl -n orbit-registry patch cronjob registry-prune -p '{"spec":{"suspend":true}}'
+#   kubectl -n orbit-registry create job --from=cronjob/registry-prune prune-sweep --dry-run=client -o json \
+#     | jq '.spec.template.spec.containers[0].env |= map(if .name == "SWEEP" then .value = "1" else . end)' \
+#     | kubectl apply -f -
+#   kubectl -n orbit-registry patch cronjob registry-prune -p '{"spec":{"suspend":false}}'
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -77,8 +100,8 @@ data:
   prune.sh: |
     #!/bin/bash
     set -u
-    R="http://registry.orbit-registry.svc:5000"
-    DATA=/var/lib/registry
+    R=${REGISTRY_URL:-http://registry.orbit-registry.svc:5000}
+    DATA=${REGISTRY_DATA:-/var/lib/registry}
     BASE="$DATA/docker/registry/v2/repositories"
     STATE="$DATA/orbit-prune"
     RECORD="$STATE/prod-pulls"
@@ -86,7 +109,11 @@ data:
     KEEP=3
     WINDOW=$((7 * 24 * 3600))
     DRY=${DRY_RUN:-0}
-    ACCEPT="application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
+    SWEEP=${SWEEP:-0}
+    SWEEP_MIN_AGE=3600
+    # Every kind of manifest the registry holds. Asked for a tag of a Docker manifest list without that type here, it
+    # answers with the linux/amd64 manifest under the list, and that digest would be taken for the tag's.
+    ACCEPT="application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
     K="kubectl -n orbit-registry"
 
     mkdir -p "$STATE"
@@ -98,7 +125,55 @@ data:
         | grep -i '^docker-content-digest:' | awk '{print $2}'
     }
 
+    # The manifests an index lists, a digest a line: none for an image's own manifest, and none for a digest the
+    # registry no longer has. It fails when the registry could not say, so that unknown is never read as none.
+    children_of() { # repo digest
+      local answer code
+      answer=$(curl -s -w '\n%{http_code}' -H "Accept: $ACCEPT" "$R/v2/$1/manifests/$2") || return 1
+      code=${answer##*$'\n'}
+      case "$code" in
+        200) printf '%s' "${answer%$'\n'*}" | jq -r '.manifests[]?.digest' ;;
+        404) ;;
+        *) return 1 ;;
+      esac
+    }
+
+    # Those digests and every manifest under them, a digest a line.
+    closure_of() { # repo digest...
+      local repo=$1 d under
+      shift
+      for d in "$@"; do
+        echo "$d"
+        under=$(children_of "$repo" "$d") || return 1
+        [ -z "$under" ] || closure_of "$repo" $under || return 1
+      done
+    }
+
+    # Delete one manifest by digest, or say that the run would: what it was is the log line's.
+    delete_manifest() { # repo digest what
+      case " $gone " in *" $2 "*) return 0 ;; esac
+      if [ "$DRY" = 1 ]; then
+        log "DRY: would delete $1@$2 ($3)"
+        gone="$gone $2"
+        return 0
+      fi
+      local code
+      code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "$R/v2/$1/manifests/$2")
+      if [ "$code" = 202 ]; then
+        log "deleted $1@$2 ($3)"
+        gone="$gone $2"
+        deleted=$((deleted + 1))
+      else
+        log "DELETE $1@$2 ($3) -> HTTP $code"
+        return 1
+      fi
+    }
+
     curl -sf "$R/v2/" >/dev/null || { log "registry not answering; skip"; exit 0; }
+    if [ "$SWEEP" = 1 ] && find "$BASE" -path '*/_uploads/*' -type f 2>/dev/null | grep -q .; then
+      log "uploads in progress; a sweep needs a window with no push. Nothing done"
+      exit 0
+    fi
 
     # 1. What production pulled, into the record; then the record folded to its newest line per reference, 7 days.
     now=$(date +%s)
@@ -141,30 +216,65 @@ data:
         esac
       done
 
+      # What stays: the manifest of every kept tag, every digest production pulled, and all that is under them. A
+      # kept tag that cannot be read leaves the repository alone: one of its manifests may be under a tag that goes.
       kept_digests=""
+      unread=""
       for t in $kept $protected; do
         d=$(digest_of "$repo" "$t")
-        [ -n "$d" ] && kept_digests="$kept_digests $d"
+        if [ -n "$d" ]; then
+          kept_digests="$kept_digests $d"
+        elif [ -d "$tagsdir/$t" ]; then
+          unread="$unread $t"
+        fi
       done
+      if [ -n "$unread" ]; then
+        log "could not read$unread of $repo; skip it"
+        continue
+      fi
       # A digest production pulled is kept even when no tag names it.
       kept_digests="$kept_digests $(awk -v r="$repo" '$2 == r && $3 ~ /^sha256:/ {print $3}' "$RECORD" | sort -u | tr '\n' ' ')"
+      if ! keep=$(closure_of "$repo" $kept_digests); then
+        log "could not read what $repo keeps; skip it"
+        continue
+      fi
+      keep=$(echo $keep)
 
+      gone=""
+      sweep=$SWEEP
       for t in $all; do
         case " $kept $protected " in *" $t "*) continue ;; esac
         d=$(digest_of "$repo" "$t")
-        [ -n "$d" ] || continue
-        case " $kept_digests " in *" $d "*) continue ;; esac
-        if [ "$DRY" = 1 ]; then
-          log "DRY: would delete $repo/$t ($d)"
+        [ -z "$d" ] || case " $keep " in *" $d "*) continue ;; esac
+        # Read what is under the index while the registry still has it.
+        if [ -z "$d" ] || ! under=$(closure_of "$repo" "$d"); then
+          log "could not read $repo/$t; skip it"
+          sweep=0
           continue
         fi
-        code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "$R/v2/$repo/manifests/$d")
-        if [ "$code" = 202 ]; then
-          log "deleted $repo/$t"
-          deleted=$((deleted + 1))
-        else
-          log "DELETE $repo/$t -> HTTP $code"
+        if ! delete_manifest "$repo" "$d" "$t"; then
+          sweep=0
+          continue
         fi
+        for m in $under; do
+          case " $keep " in *" $m "*) continue ;; esac
+          delete_manifest "$repo" "$m" "under $t"
+        done
+      done
+
+      # The sweep: every manifest the repository links that nothing kept reaches. A tag that stayed without being
+      # kept, because it could not be read or deleted, leaves the repository unswept.
+      [ "$sweep" = 1 ] || continue
+      for link in "$BASE/$repo"/_manifests/revisions/sha256/*/link; do
+        [ -f "$link" ] || continue
+        m=${link%/link}
+        m="sha256:${m##*/}"
+        case " $keep " in *" $m "*) continue ;; esac
+        if [ $((now - $(stat -c %Y "$link"))) -lt "$SWEEP_MIN_AGE" ]; then
+          log "$repo@$m is under an hour old, it may be a push in flight; left"
+          continue
+        fi
+        delete_manifest "$repo" "$m" "untagged"
       done
     done
 
@@ -173,7 +283,7 @@ data:
       if find "$BASE" -path '*/_uploads/*' -type f 2>/dev/null | grep -q .; then
         log "uploads in progress; deferring GC"
       else
-        log "GC start (deleted $deleted tags)"
+        log "GC start (deleted $deleted manifests)"
         $K exec deploy/registry -- registry garbage-collect /etc/docker/registry/config.yml >> "$STATE/prune.log" 2>&1
         $K rollout restart deploy/registry
         $K rollout status deploy/registry --timeout=300s
@@ -211,6 +321,8 @@ spec:
               command: ["/bin/bash", "/scripts/prune.sh"]
               env:
                 - name: DRY_RUN
+                  value: "0"
+                - name: SWEEP
                   value: "0"
               volumeMounts:
                 - name: data

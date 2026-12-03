@@ -1,0 +1,284 @@
+// What the registry's hourly prune (deploy/registry/prune.yaml, prune.sh) deletes, against a real registry: the image and
+// the configuration deploy/registry/registry.yaml runs, with releases pushed by buildx as it pushes them, an index over one
+// manifest per platform and one attestation manifest per platform. The script deletes manifests on the path every deploy and
+// rollback pulls from, so this runs on every push (.github/workflows/ci.yml) and fails, rather than skips, without Docker.
+//
+//   npm run test:registry-prune
+//
+// Only kubectl is a stand-in: the script reads the registry's log, collects garbage in it and restarts it through kubectl, and
+// here those three reach the container instead.
+//
+// A pruned tag goes whole: its index, its platform manifests and its attestation manifests, and after the collection its
+// layers. What a kept manifest lists stays, whichever tag is pruned over it: a platform manifest two releases share, and one
+// production pulled by digest. Every kept tag still resolves down to its last layer. A dry run lists the same manifests and
+// deletes none. A Docker manifest list goes whole as well: asked without its media type the registry answers for its
+// linux/amd64 manifest, and deleting that one left the tag naming a list with a hole in it.
+//
+// A sweep (SWEEP=1) deletes what no tag ever reaches again: an index pushed over, and the manifests under an index an older
+// prune deleted alone. It passes over a manifest younger than an hour, which may be a push in flight, and does nothing while
+// an upload is.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir, userInfo } from 'node:os';
+import path from 'node:path';
+import test, { after, before } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (file) => readFileSync(path.join(repo, file), 'utf8');
+
+// A `key: |` block of a ConfigMap, as the file it becomes in the Pod.
+const block = (file, key) => {
+  const lines = read(file).split('\n');
+  const start = lines.indexOf(`  ${key}: |`);
+  assert.notEqual(start, -1, `${file} has a ${key} block`);
+  return `${lines.slice(start + 1, lines.indexOf('---', start)).map((line) => line.slice(4)).join('\n')}\n`;
+};
+
+const INDEX = 'application/vnd.oci.image.index.v1+json';
+const LIST = 'application/vnd.docker.distribution.manifest.list.v2+json';
+const ACCEPT = `${INDEX}, ${LIST}, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json`;
+
+const name = `orbit-registry-prune-test-${process.pid}`;
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+let root;
+let data;
+let url;
+let host;
+
+before(async () => {
+  root = mkdtempSync(path.join(tmpdir(), 'orbit-registry-prune-'));
+  data = path.join(root, 'data');
+  mkdirSync(data);
+  writeFileSync(path.join(root, 'config.yml'), block('deploy/registry/registry.yaml', 'config.yml'));
+  writeFileSync(path.join(root, 'prune.sh'), block('deploy/registry/prune.yaml', 'prune.sh'));
+  mkdirSync(path.join(root, 'bin'));
+  writeFileSync(path.join(root, 'bin/kubectl'), `#!/bin/bash
+# kubectl -n orbit-registry <what prune.sh asks of the cluster>, answered by the registry's container.
+shift 2
+case "$1 $2" in
+  "logs deploy/registry") docker logs ${name} 2>&1 ;;
+  "exec deploy/registry") shift 3; docker exec ${name} "$@" ;;
+  "rollout restart") docker restart ${name} >/dev/null ;;
+  "rollout status") for _ in $(seq 100); do curl -sf "$REGISTRY_URL/v2/" >/dev/null && exit 0; sleep 0.2; done; exit 1 ;;
+  *) echo "kubectl stand-in: unexpected $*" >&2; exit 1 ;;
+esac
+`);
+  chmodSync(path.join(root, 'bin/kubectl'), 0o755);
+
+  const image = read('deploy/registry/registry.yaml').match(/image: (docker\.io\/library\/registry@sha256:[0-9a-f]{64})/)[1];
+  const { uid, gid } = userInfo();
+  // One port for the registry's whole life: a port Docker picks is picked again at the restart after a collection.
+  const port = await new Promise((resolve) => {
+    const server = createServer().listen(0, '127.0.0.1', () => {
+      const { port: free } = server.address();
+      server.close(() => resolve(free));
+    });
+  });
+  host = `127.0.0.1:${port}`;
+  url = `http://${host}`;
+  docker('run', '-d', '--name', name, '--user', `${uid}:${gid}`, '-p', `${host}:5000`,
+    '-v', `${data}:/var/lib/registry`, '-v', `${path.join(root, 'config.yml')}:/etc/docker/registry/config.yml:ro`, image);
+  for (let i = 0; ; i += 1) {
+    if (await fetch(`${url}/v2/`).then((res) => res.ok, () => false)) break;
+    assert.ok(i < 100, 'the registry answers');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  // The default builder cannot push more than one platform; this one reaches the registry on the host's loopback.
+  docker('buildx', 'create', '--name', name, '--driver', 'docker-container', '--driver-opt', 'network=host');
+});
+
+after(() => {
+  spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' });
+  spawnSync('docker', ['buildx', 'rm', '-f', name], { stdio: 'ignore' });
+  if (root) rmSync(root, { recursive: true, force: true });
+});
+
+// A release as buildx pushes one: two platforms, each with its attestation. No RUN, so neither platform needs emulation.
+const push = (image, tag, { payload = `${image}:${tag}`, legacy = false } = {}) => {
+  const context = mkdtempSync(path.join(root, 'context-'));
+  writeFileSync(path.join(context, 'payload'), `${payload}\n`);
+  writeFileSync(path.join(context, 'Dockerfile'), 'FROM scratch\nCOPY payload /payload\n');
+  docker('buildx', 'build', '--builder', name, '--platform', 'linux/amd64,linux/arm64',
+    `--provenance=${legacy ? 'false' : 'mode=min'}`,
+    '--output', `type=registry,name=${host}/${image}:${tag},registry.insecure=true,oci-mediatypes=${legacy ? 'false' : 'true'}`,
+    context);
+};
+
+// A request of the registry. The restart after a collection closes the connections kept open to it, and the first request
+// on one of those fails before it is sent.
+const ask = (route, options) => fetch(`${url}/v2/${route}`, options).catch(() => fetch(`${url}/v2/${route}`, options));
+
+const manifest = async (image, ref) => {
+  const res = await ask(`${image}/manifests/${ref}`, { headers: { Accept: ACCEPT } });
+  if (res.status === 404) return null;
+  assert.equal(res.status, 200, `${image}@${ref}`);
+  return { digest: res.headers.get('docker-content-digest'), type: res.headers.get('content-type'), body: await res.json() };
+};
+
+// A tag down to its last blob: the digest of every manifest under it, each one's config and layers answered for.
+const resolved = async (image, ref) => {
+  const top = await manifest(image, ref);
+  assert.ok(top, `${image}:${ref} resolves`);
+  const digests = [top.digest];
+  for (const child of top.body.manifests ?? []) digests.push(...await resolved(image, child.digest));
+  for (const blob of top.body.manifests ? [] : [top.body.config, ...top.body.layers]) {
+    const res = await ask(`${image}/blobs/${blob.digest}`, { method: 'HEAD' });
+    assert.equal(res.status, 200, `${image}@${top.digest} has its blob ${blob.digest}`);
+  }
+  return digests;
+};
+
+const tagsDir = (image) => path.join(data, 'docker/registry/v2/repositories', image, '_manifests/tags');
+const revisionsDir = (image) => path.join(data, 'docker/registry/v2/repositories', image, '_manifests/revisions/sha256');
+// The manifests the repository links, which is what garbage collection keeps the layers of.
+const revisions = (image) => readdirSync(revisionsDir(image)).filter((hex) => existsSync(path.join(revisionsDir(image), hex, 'link'))).map((hex) => `sha256:${hex}`).sort();
+// Push times, oldest first, a minute apart and all of them over an hour ago.
+const pushedInOrder = (image, tags) => tags.forEach((tag, i) => {
+  const at = Date.now() / 1000 - 7200 - (tags.length - i) * 60;
+  utimesSync(path.join(tagsDir(image), tag), at, at);
+});
+const aged = (image) => readdirSync(revisionsDir(image)).forEach((hex) => {
+  const link = path.join(revisionsDir(image), hex, 'link');
+  if (existsSync(link)) utimesSync(link, Date.now() / 1000 - 7200, Date.now() / 1000 - 7200);
+});
+
+const prune = (env = {}) => {
+  const run = spawnSync('bash', [path.join(root, 'prune.sh')], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${path.join(root, 'bin')}:${process.env.PATH}`, REGISTRY_URL: url, REGISTRY_DATA: data, ...env },
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  return run.stdout;
+};
+// What a run said it deleted, or would: "<repository>@<digest> (<what it was>)".
+const named = (log, verb) => [...log.matchAll(new RegExp(`${verb} (\\S+@sha256:[0-9a-f]{64}) \\(([^)]*)\\)`, 'g'))].map((m) => `${m[1]} (${m[2]})`).sort();
+
+test('a pruned release goes whole, and what a kept one or production\'s pulls reference stays', { timeout: 600_000 }, async () => {
+  for (const tag of ['r0', 'r1', 'r2', 'r3', 'r4', 'r6']) push('app', tag);
+  const under = async (tag) => (await manifest('app', tag)).body.manifests;
+  for (const tag of ['r0', 'r1', 'r2', 'r3', 'r4', 'r6']) {
+    const children = await under(tag);
+    assert.equal(children.length, 4, `${tag}: two platforms, each with its attestation`);
+    assert.equal(children.filter((child) => child.annotations?.['vnd.docker.reference.type'] === 'attestation-manifest').length, 2);
+  }
+  // r5 is another index over r2's linux/amd64 manifest: two releases built from one cache share a platform manifest.
+  const [shared] = await under('r2');
+  const put = await ask('app/manifests/r5', {
+    method: 'PUT',
+    headers: { 'Content-Type': INDEX },
+    body: JSON.stringify({ schemaVersion: 2, mediaType: INDEX, manifests: [shared] }),
+  });
+  assert.equal(put.status, 201);
+  pushedInOrder('app', ['r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6']);
+  // Production pulled r0 by its tag, and r3's linux/arm64 manifest by digest.
+  const pulled = (await under('r3'))[1].digest;
+  mkdirSync(path.join(data, 'orbit-prune'));
+  writeFileSync(path.join(data, 'orbit-prune/prod-pulls'), `${Math.floor(Date.now() / 1000)} app r0\n${Math.floor(Date.now() / 1000)} app ${pulled}\n`);
+
+  // What goes: the three tags neither rule keeps, with everything under them that nothing kept lists.
+  const digestOf = async (tag) => (await manifest('app', tag)).digest;
+  const expected = [];
+  for (const tag of ['r1', 'r2', 'r3']) {
+    expected.push(`app@${await digestOf(tag)} (${tag})`);
+    for (const child of await under(tag)) {
+      if (child.digest !== shared.digest && child.digest !== pulled) expected.push(`app@${child.digest} (under ${tag})`);
+    }
+  }
+  expected.sort();
+  assert.equal(expected.length, 3 + 4 + 3 + 3);
+  const kept = [...new Set([...(await Promise.all(['r0', 'r4', 'r5', 'r6'].map((tag) => resolved('app', tag)))).flat(), pulled])].sort();
+  const before = revisions('app');
+  assert.equal(before.length, kept.length + expected.length, 'every manifest is either kept or due');
+  const goingLayer = (await manifest('app', (await under('r1'))[0].digest)).body.layers[0].digest;
+
+  // A dry run names them and deletes nothing.
+  const dry = prune({ DRY_RUN: '1' });
+  assert.deepEqual(named(dry, 'DRY: would delete'), expected);
+  assert.match(dry, /DRY run done/);
+  assert.deepEqual(revisions('app'), before);
+  assert.deepEqual(readdirSync(tagsDir('app')).sort(), ['r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6']);
+
+  // The run deletes exactly those, collects and restarts.
+  const log = prune();
+  assert.deepEqual(named(log, 'deleted'), expected);
+  assert.match(log, /GC start \(deleted 13 manifests\)/);
+  assert.match(log, /GC done, registry restarted/);
+  assert.deepEqual(revisions('app'), kept, 'the repository links what is kept and nothing else');
+  for (const tag of ['r1', 'r2', 'r3']) assert.equal(await manifest('app', tag), null, `${tag} is gone`);
+  // Every kept tag still resolves, each platform's config and layers with it; so does what production pulled by digest.
+  for (const tag of ['r0', 'r4', 'r5', 'r6']) await resolved('app', tag);
+  await resolved('app', pulled);
+  // The collection freed a pruned release's layer.
+  assert.equal((await ask(`app/blobs/${goingLayer}`, { method: 'HEAD' })).status, 404);
+
+  // The next run finds nothing to do, and neither collects nor restarts.
+  const again = prune();
+  assert.deepEqual(named(again, 'deleted'), []);
+  assert.match(again, /no deletions this round/);
+});
+
+test('a pruned Docker manifest list goes whole, and the tag with it', { timeout: 600_000 }, async () => {
+  for (const tag of ['l1', 'l2', 'l3', 'l4']) push('legacy', tag, { legacy: true });
+  pushedInOrder('legacy', ['l1', 'l2', 'l3', 'l4']);
+  const first = await manifest('legacy', 'l1');
+  assert.equal(first.type, LIST);
+  const expected = [`legacy@${first.digest} (l1)`, ...first.body.manifests.map((child) => `legacy@${child.digest} (under l1)`)].sort();
+  const kept = (await Promise.all(['l2', 'l3', 'l4'].map((tag) => resolved('legacy', tag)))).flat().sort();
+
+  const log = prune();
+  assert.deepEqual(named(log, 'deleted').filter((line) => line.startsWith('legacy@')), expected);
+  assert.deepEqual(readdirSync(tagsDir('legacy')).sort(), ['l2', 'l3', 'l4']);
+  assert.deepEqual(revisions('legacy'), kept);
+  for (const tag of ['l2', 'l3', 'l4']) await resolved('legacy', tag);
+});
+
+test('a sweep deletes what no kept manifest reaches, once it is old enough and nothing is being pushed', { timeout: 600_000 }, async () => {
+  // An index pushed over, and the manifests under an index that was deleted alone, as the prune once deleted them.
+  push('swept', 'a', { payload: 'first' });
+  const over = await resolved('swept', 'a');
+  push('swept', 'a', { payload: 'second' });
+  push('swept', 'b');
+  const [alone, ...orphans] = await resolved('swept', 'b');
+  assert.equal((await ask(`swept/manifests/${alone}`, { method: 'DELETE' })).status, 202);
+  push('swept', 'c');
+  pushedInOrder('swept', ['a', 'c']);
+  const kept = (await Promise.all(['a', 'c'].map((tag) => resolved('swept', tag)))).flat().sort();
+  const expected = [...over, ...orphans].map((digest) => `swept@${digest} (untagged)`).sort();
+  assert.equal(expected.length, 5 + 4);
+  const everything = revisions('swept');
+  assert.equal(everything.length, kept.length + expected.length);
+
+  // The hourly run leaves them: it deletes under the tags it prunes, and none is due here.
+  assert.deepEqual(named(prune(), 'deleted'), []);
+  assert.deepEqual(revisions('swept'), everything);
+
+  // Minutes old, each of them may be the first half of a push.
+  const young = prune({ SWEEP: '1' });
+  assert.deepEqual(named(young, 'deleted'), []);
+  assert.equal([...young.matchAll(/swept@sha256:[0-9a-f]{64} is under an hour old, it may be a push in flight; left/g)].length, expected.length);
+  assert.deepEqual(revisions('swept'), everything);
+
+  aged('swept');
+  // With an upload in flight a sweep does nothing at all.
+  const upload = path.join(data, 'docker/registry/v2/repositories/swept/_uploads/0b2e3f6e-test');
+  mkdirSync(upload, { recursive: true });
+  writeFileSync(path.join(upload, 'data'), 'half a layer');
+  const busy = prune({ SWEEP: '1' });
+  assert.match(busy, /uploads in progress; a sweep needs a window with no push\. Nothing done/);
+  assert.deepEqual(revisions('swept'), everything);
+  rmSync(upload, { recursive: true });
+
+  // Dry, it names them; for real, it deletes them and what is kept still resolves.
+  assert.deepEqual(named(prune({ SWEEP: '1', DRY_RUN: '1' }), 'DRY: would delete'), expected);
+  assert.deepEqual(revisions('swept'), everything);
+  const log = prune({ SWEEP: '1' });
+  assert.deepEqual(named(log, 'deleted'), expected);
+  assert.match(log, /GC done, registry restarted/);
+  assert.deepEqual(revisions('swept'), kept);
+  for (const tag of ['a', 'c']) await resolved('swept', tag);
+  assert.deepEqual(named(prune({ SWEEP: '1' }), 'deleted'), [], 'a second sweep finds nothing');
+});
