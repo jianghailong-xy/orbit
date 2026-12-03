@@ -114,6 +114,23 @@ show the same pages. The narrated walkthrough is the [90-second demo](docs/90-se
    runner, carries on from the plan instead of from a lost context window. You review the changes and choose what
    to merge.
 
+### Many machines on one piece of work
+
+<p align="center">
+  <img alt="A project's coordinator files tasks and delegates a subagent through the Orbit server; a Linux build server, a Mac and an Orbit Cloud runner each take the piece they can run and send their results back the same way" src="docs/readme/11-many-machines.jpg" width="900">
+</p>
+
+Agents on different machines work together through the server, never directly:
+
+- **Projects.** A project's coordinator conversation splits the goal into tasks with dependencies. Each task runs
+  on the agent it is given, so the API can build on a Linux server while the iOS app builds on a Mac, and a task
+  waits until the ones it depends on are done. Each finished task reports what it proved against the project's
+  acceptance criteria, and the coordinator reviews it.
+- **Subagents.** Any session can hand one piece to another agent and carry on: by the agent's name, or by what the
+  machine has (`needs: ["os:darwin"]` picks a Mac). The session is woken when the subagent finishes, with its
+  result.
+- **Messages.** A session can ask another session, or a project's coordinator, a question and wait for the reply.
+
 ## Quick Start
 
 From a fresh Linux host to an online runner and a first task. Keep the server and runner on a private network
