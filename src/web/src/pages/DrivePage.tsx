@@ -1033,25 +1033,29 @@ function DriveBrowser() {
     } catch {
       return;
     }
-    const moving = ids
-      .map((id) => entries.find((entry) => entry.id === id))
-      .filter((entry): entry is DriveEntry => entry != null && entry.id !== into.id && entry.parentId !== into.id);
+    // A folder dragged from the tree need not be in this folder's listing: only the rows the list knows are
+    // checked for already being here; the rest go to the server, which leaves a move to the same folder alone.
+    const moving = ids.filter((id) => id !== into.id && entries.find((entry) => entry.id === id)?.parentId !== into.id);
     if (moving.length === 0) return;
     setPicked([]);
     void (async () => {
-      const moved: string[] = [];
-      for (const entry of moving) {
+      const moved: Array<{ name: string | null }> = [];
+      for (const id of moving) {
+        const entry = entries.find((candidate) => candidate.id === id);
         try {
-          await moveDriveEntry(entry.id, into.id);
-          moved.push(entry.name);
+          await moveDriveEntry(id, into.id);
+          moved.push({ name: entry?.name ?? null });
         } catch (error) {
-          toast.error(`Couldn't move ${entry.name}`, messageOf(error));
+          toast.error(`Couldn't move ${entry?.name ?? 'the item'}`, messageOf(error));
         }
       }
       if (moved.length === 0) return;
       await client.invalidateQueries({ queryKey: ['drive'] });
-      if (moved.length === 1) toast.success(`Moved to ${into.name}`, moved[0]);
-      else toast.success(`Moved ${moved.length} items to ${into.name}`, moved.join(', '));
+      if (moved.length === 1) toast.success(`Moved to ${into.name}`, moved[0]!.name ?? undefined);
+      else {
+        const names = moved.map((item) => item.name).filter((name): name is string => name != null);
+        toast.success(`Moved ${moved.length} items to ${into.name}`, names.length > 0 ? names.join(', ') : undefined);
+      }
     })();
   };
 
