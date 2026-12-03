@@ -55,7 +55,15 @@ export type ScheduleHeldReason = (typeof SCHEDULE_HELD_REASONS)[number];
 
 /** PROBE_COMMAND: a WHEN rule's probe command other than the one the owner approved. */
 export const SCHEDULE_ENVELOPE_PARTS = ['WORKSPACE', 'ACCESS_LEVEL', 'RUNS_PER_WEEK', 'PROBE_COMMAND'] as const;
-export type ScheduleEnvelopePart = (typeof SCHEDULE_ENVELOPE_PARTS)[number];
+/**
+ * DIAGNOSTIC_COMMANDS: a WHEN rule's diagnostic commands naming one the owner has not approved
+ * (docs/condition-triggers-design.md §7). Not yet in contracts/schedule.contract.json, like the rest of
+ * SCHEDULE_CONDITION_COPY: OrbitKit and Android take it there when they draw the list.
+ */
+export const SCHEDULE_CONDITION_ENVELOPE_PARTS = ['DIAGNOSTIC_COMMANDS'] as const;
+export type ScheduleEnvelopePart =
+  | (typeof SCHEDULE_ENVELOPE_PARTS)[number]
+  | (typeof SCHEDULE_CONDITION_ENVELOPE_PARTS)[number];
 
 export const SCHEDULE_REQUEST_KINDS = ['CREATE', 'UPDATE'] as const;
 export type ScheduleRequestKind = (typeof SCHEDULE_REQUEST_KINDS)[number];
@@ -96,7 +104,6 @@ export const SCHEDULE_COPY = {
   page: {
     title: 'Scheduled',
     allWorkspaces: 'All workspaces',
-    showPastRuns: 'Show past runs',
   },
   groups: {
     TODAY: 'Today',
@@ -122,6 +129,8 @@ export const SCHEDULE_COPY = {
     tomorrow: 'Tomorrow',
     todayLower: 'today',
     tomorrowLower: 'tomorrow',
+    yesterday: 'Yesterday',
+    yesterdayLower: 'yesterday',
     at: '{day} {time}',
   },
   /** A rule in words: `short` on cards and in the iOS inspector, `long` on a row's second line and the web inspector. */
@@ -172,6 +181,8 @@ export const SCHEDULE_COPY = {
     /** The phone's row line (schedulePhoneRowLine): "Daily 12:00 · web · running 21 min", "… · draft". */
     runningShort: 'running {minutes} min',
     draftShort: 'draft',
+    /** A schedule row's last-run line (scheduleLastRunLine): "Last run yesterday 10:00 · Passed · …". */
+    lastRun: 'Last run {when}',
   },
   tags: {
     failedInARow: 'Failed {count} in a row',
@@ -185,7 +196,7 @@ export const SCHEDULE_COPY = {
     QUEUED: 'Queued',
     RUNNING: 'Running',
     AWAITING_APPROVAL: 'Waiting for you',
-    NO_CHANGE: 'No change',
+    NO_CHANGE: 'Passed',
     CHANGED: 'Changed',
     FAILED: 'Failed',
     SKIPPED: 'Skipped',
@@ -274,6 +285,16 @@ export const SCHEDULE_COPY = {
     session: 'session',
     late: 'late',
     draftMeta: 'Draft · set up by the agent in {workspace} from what you typed',
+    openRun: 'Open run ›',
+  },
+  /** A run's row opens its session in the inspector's column (docs/mocks/schedule-run-session ①). */
+  runPane: {
+    schedule: 'Schedule ›',
+    openSession: 'Open ↗',
+    took: 'ran {minutes} min',
+    placeholder: 'Ask about this run…',
+    sessionGone: 'This run’s session was deleted.',
+    ended: 'This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page.',
   },
   actions: {
     runNow: 'Run now',
@@ -540,6 +561,18 @@ export const SCHEDULE_CONDITION_COPY = {
   seconds: '{count} s',
   minutes: '{count} min',
   hours: '{count} h',
+  /**
+   * The create card's line under the probe command (§7): the exact read-only commands the condition's runs may run
+   * with nobody asked, approved by the same press. Shown only when there are any.
+   */
+  mayRun: 'Its runs may run',
+  /** An envelope card for diagnostic commands the owner has not approved: its title, decline button and note. */
+  diagnosticsTitle: 'Let {title} run new diagnostic commands?',
+  diagnosticsKeep: 'Keep the approved commands',
+  diagnosticsNote: 'Runs its condition starts may run each of these, exactly as written, with nobody asked. Read them before you allow them.',
+  diagnosticsNone: 'No diagnostic commands',
+  /** A condition run's record, when its door refused commands (§7): one line, the commands verbatim. */
+  refused: 'Refused · {commands}',
   /** The decline button of a card for a new probe command. */
   keep: 'Keep the approved command',
   /** Under a card for a new probe command: changing the command is changing what was approved (board ⑥). */
@@ -577,7 +610,7 @@ export type ScheduleRule =
    */
   | { kind: 'EVERY'; minutes: number; time: string; weekdays: ScheduleWeekday[]; until?: string }
   /** Starts when its condition fires; `conditionId` is null on a create card, before Create writes the condition. */
-  | { kind: 'WHEN'; conditionId: string | null; runsPerWeek: number; condition: ScheduleWhenCondition };
+  | { kind: 'WHEN'; conditionId: string | null; runsPerWeek: number; condition: ScheduleWhenCondition; diagnosticCommands?: string[] };
 
 /** A WHEN schedule's condition as a list shows it: the newest reading and its age (condition-triggers board ④). */
 export interface ScheduleConditionReading {
@@ -595,6 +628,8 @@ export interface ScheduleEnvelope {
   runsPerWeek: number;
   /** A WHEN rule's approved probe command, as its sha256; null or absent for a timed schedule. */
   commandHash?: string | null;
+  /** A WHEN rule's approved diagnostic commands (§7), verbatim; [] or absent for none. */
+  diagnosticCommands?: string[];
 }
 
 export interface ScheduleLink {
@@ -624,6 +659,11 @@ export interface ScheduleRunView {
   reasonText?: string | null;
   /** Where the run's session stands (§7.4), where the door reads it. */
   session?: { id: string; state: ScheduleRunSessionState } | null;
+  /**
+   * What a run its condition started asked to run that was not one of its diagnostic commands, refused with no card
+   * (docs/condition-triggers-design.md §7); [] for none. Absent from a server that predates it.
+   */
+  refusedCommands?: string[];
 }
 
 /** A schedule as the list and the inspector read it. */
@@ -1278,6 +1318,11 @@ export interface ScheduleWhenLines {
   /** "Keeps this cloud workspace awake while it waits." under the check line, for a workspace on Orbit Cloud; null
    *  otherwise. */
   awake: string | null;
+  /**
+   * Under the probe command, its own line (§7): "Its runs may run" and the diagnostic commands verbatim, approved by
+   * the same press as the probe; null when the rule lists none. Absent from a server that predates it.
+   */
+  diagnostics?: { label: string; commands: string[] } | null;
 }
 
 /** "2 hours", "hour", "90 minutes": a repeat's interval as the sentence says it. */
@@ -1300,6 +1345,7 @@ export function scheduleWhenLines(
   condition: ScheduleWhenCondition,
   runner: string | null,
   keepsWorkspaceAwake = false,
+  diagnosticCommands: readonly string[] = [],
 ): ScheduleWhenLines {
   const text = condition.holdSeconds > 0
     ? scheduleFill(CC.held, { condition: condition.text, duration: scheduleDurationText(condition.holdSeconds) })
@@ -1321,6 +1367,7 @@ export function scheduleWhenLines(
     command: condition.command,
     repeat: scheduleRepeatText(condition.repeatSeconds),
     awake: keepsWorkspaceAwake ? CC.keepsAwake : null,
+    diagnostics: diagnosticCommands.length > 0 ? { label: CC.mayRun, commands: [...diagnosticCommands] } : null,
   };
 }
 
@@ -1405,9 +1452,9 @@ export function scheduleCreateWhen(card: Pick<ScheduleCreateCard, 'when'>, now: 
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * A row's circle (board 1/2 ①): `open` is to come (a queued run wears clock hands in it), `running` turns, `done` a grey tick (no change, or already
- * reported), `new` a green tick (a new finding), `failed` red, `held` amber, `draft` dashed, `paused` faint, `muted`
- * a run that never did the work (skipped, missed, cancelled).
+ * A row's circle (board 1/2 ①): `open` is to come (a queued run wears clock hands in it), `running` turns, `done` a grey
+ * tick, `new` a green tick (a run that passed or changed, docs/mocks/schedule-last-run D7), `failed` red, `held` amber,
+ * `draft` dashed, `paused` faint, `muted` a run that never did the work (skipped, missed, cancelled).
  */
 export const SCHEDULE_CIRCLES = ['open', 'running', 'done', 'new', 'failed', 'held', 'draft', 'paused', 'muted'] as const;
 export type ScheduleCircle = (typeof SCHEDULE_CIRCLES)[number];
@@ -1439,11 +1486,11 @@ export function scheduleRunCircle(
     case 'AWAITING_APPROVAL':
       return { circle: 'held', mark: 'alert', tag: { tone: 'held', text: label } };
     case 'NO_CHANGE':
-      return { circle: 'done', mark: 'check', tag: { tone: 'mute', text: label } };
+      return { circle: 'new', mark: 'check', tag: { tone: 'new', text: label } };
     case 'CHANGED':
       return opts.newFinding
         ? { circle: 'new', mark: 'check', tag: { tone: 'new', text: C.tags.new } }
-        : { circle: 'done', mark: 'check', tag: { tone: 'mute', text: C.tags.known } };
+        : { circle: 'new', mark: 'check', tag: { tone: 'mute', text: C.tags.known } };
     case 'FAILED':
       return { circle: 'failed', mark: 'alert', tag: { tone: 'fail', text: C.tags.failed } };
     case 'HELD':
@@ -1633,6 +1680,49 @@ export function scheduleRunLine(
   return parts.join(C.separator);
 }
 
+/** A schedule row's last-run line (docs/mocks/schedule-last-run ②): the dot's tone, then its parts. */
+export interface ScheduleLastRunLine {
+  tone: ScheduleTagTone;
+  /** "Last run yesterday 10:00"; on a phone just "Yesterday 10:00". */
+  when: string;
+  /** The result, set in the tone: "Passed", "Changed", "Failed", "Missed". */
+  state: string;
+  /** Why or what: the failure's clause, else the run's summary. */
+  detail: string | null;
+  text: string;
+}
+
+const LAST_RUN_TONES: Record<ScheduleRunState, ScheduleTagTone> = {
+  QUEUED: 'mute', RUNNING: 'mute', AWAITING_APPROVAL: 'held',
+  NO_CHANGE: 'new', CHANGED: 'new', FAILED: 'fail', MISSED: 'held', HELD: 'held', SKIPPED: 'mute', CANCELLED: 'mute',
+};
+
+/**
+ * How a schedule's last ended run went, for its row: "Last run yesterday 10:00 · Changed · Bumped claude-code".
+ * None when it has never run (D3), or when that run was planned today, since Today lists it as a row of its own (D6).
+ * A run of the last week is named by its weekday ("Monday 09:00"), an older one by its date ("Nov 30 09:00").
+ */
+export function scheduleLastRunLine(
+  schedule: Pick<ScheduleListRow, 'lastRun'>,
+  opts: { now: Date; timezone: string; phone?: boolean },
+): ScheduleLastRunLine | null {
+  const run = schedule.lastRun;
+  if (!run) return null;
+  const at = localParts(new Date(run.plannedAt), opts.timezone);
+  const back = localParts(opts.now, opts.timezone).dayNumber - at.dayNumber;
+  if (back <= 0) return null;
+  const day = back === 1 ? (opts.phone ? C.dates.yesterday : C.dates.yesterdayLower)
+    : back < 7 ? C.weekdays[at.weekday]
+      : scheduleFill(C.dates.day, { month: C.months[at.month - 1]!, day: at.day });
+  const dayAt = scheduleFill(C.dates.at, { day, time: at.time });
+  const when = opts.phone ? dayAt : scheduleFill(C.row.lastRun, { when: dayAt });
+  const failed = run.state === 'FAILED' || run.state === 'MISSED' || run.state === 'HELD';
+  const clause = failed ? reportedFailureClause(run) ?? scheduleFailureClause(run) : null;
+  const detail = failed ? (clause ? capitalize(clause) : null) : run.summary?.replace(/\s+/g, ' ').trim() || null;
+  const state = C.runStates[run.state];
+  return { tone: LAST_RUN_TONES[run.state], when, state, detail, text: [when, state, detail].filter(Boolean).join(C.separator) };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The timeline
 // ---------------------------------------------------------------------------------------------------------------
@@ -1660,7 +1750,8 @@ const IN_PROGRESS: readonly ScheduleRunState[] = ['QUEUED', 'RUNNING', 'AWAITING
  *
  *   * Today, Tomorrow, then each day of the coming week by its name ("Monday"), then Later. A schedule appears on
  *     the day of its next run, a draft on the day of its first. A run under way (queued, running or waiting for an
- *     approval) appears on its planned day; a run that has ended appears on today's list only with `showPastRuns`.
+ *     approval) appears on its planned day; a run that has ended appears on today's list when it was planned today
+ *     (docs/mocks/schedule-last-run D4); earlier ones are told by their schedule's last-run line (scheduleLastRunLine).
  *   * Paused: the schedules that do not run, held before paused; a held one has no next run to be placed on.
  *
  * There is no group of errors (owner 2026-11-19): the page lists the schedules, and a failing one is tagged on its own
@@ -1669,10 +1760,9 @@ const IN_PROGRESS: readonly ScheduleRunState[] = ['QUEUED', 'RUNNING', 'AWAITING
  */
 export function scheduleTimeline(input: {
   schedules: ScheduleListRow[];
-  /** Runs to place: what is under way, and today's ended runs for Show past runs. */
+  /** Runs to place: what is under way, and today's ended runs. */
   runs?: ScheduleRunView[];
   drafts?: ScheduleCreateCard[];
-  showPastRuns?: boolean;
   now: Date;
   timezone: string;
 }): ScheduleTimelineGroup[] {
@@ -1701,7 +1791,7 @@ export function scheduleTimeline(input: {
     if (!schedule) continue;
     if (IN_PROGRESS.includes(run.state)) {
       place({ kind: 'RUN', schedule, run, at: run.plannedAt });
-    } else if (input.showPastRuns && localParts(new Date(run.plannedAt), timezone).dayNumber === today) {
+    } else if (localParts(new Date(run.plannedAt), timezone).dayNumber === today) {
       place({ kind: 'RUN', schedule, run, at: run.plannedAt });
     }
   }
@@ -1750,6 +1840,7 @@ export function scheduleWidenedParts(before: ScheduleEnvelope, after: ScheduleEn
   if (ACCESS_ORDER[after.accessLevel] > ACCESS_ORDER[before.accessLevel]) parts.push('ACCESS_LEVEL');
   if (after.runsPerWeek > before.runsPerWeek) parts.push('RUNS_PER_WEEK');
   if (after.commandHash && after.commandHash !== (before.commandHash ?? null)) parts.push('PROBE_COMMAND');
+  if ((after.diagnosticCommands ?? []).some((c) => !(before.diagnosticCommands ?? []).includes(c))) parts.push('DIAGNOSTIC_COMMANDS');
   return parts;
 }
 
@@ -1762,7 +1853,7 @@ export interface ScheduleEnvelopeSide {
 
 /** The part a card is about: access first, then where it runs, how often. */
 function headPart(widens: readonly ScheduleEnvelopePart[]): ScheduleEnvelopePart | null {
-  for (const p of ['ACCESS_LEVEL', 'WORKSPACE', 'PROBE_COMMAND', 'RUNS_PER_WEEK'] as const) if (widens.includes(p)) return p;
+  for (const p of ['ACCESS_LEVEL', 'WORKSPACE', 'PROBE_COMMAND', 'DIAGNOSTIC_COMMANDS', 'RUNS_PER_WEEK'] as const) if (widens.includes(p)) return p;
   return null;
 }
 
@@ -1797,6 +1888,12 @@ export function scheduleEnvelopeSides(input: {
       const command = rule?.kind === 'WHEN' ? rule.condition.command : '';
       return { lead: command, detail: '', text: command };
     }
+    if (part === 'DIAGNOSTIC_COMMANDS') {
+      // The commands verbatim on both sides: what was approved, and what Allow would approve.
+      const commands = isNow ? (e.diagnosticCommands ?? []) : (rule?.kind === 'WHEN' ? rule.diagnosticCommands ?? [] : e.diagnosticCommands ?? []);
+      const text = commands.length > 0 ? commands.join('; ') : CC.diagnosticsNone;
+      return { lead: text, detail: '', text };
+    }
     const costs = scheduleFill(C.costs.runsOnly, { runs: scheduleRunsPerWeekText(e.runsPerWeek) });
     const lead = part === 'WORKSPACE'
       ? (input.workspaceNames?.[e.workspaceId] ?? e.workspaceId)
@@ -1812,6 +1909,7 @@ export function scheduleEnvelopeSides(input: {
 /** "Let Codex stable check open PRs?" */
 export function scheduleEnvelopeTitle(title: string, widens: readonly ScheduleEnvelopePart[], workspaceName?: string, accessLevel?: ScheduleAccessLevel): string {
   const part = headPart(widens) ?? 'RUNS_PER_WEEK';
+  if (part === 'DIAGNOSTIC_COMMANDS') return scheduleFill(CC.diagnosticsTitle, { title });
   return scheduleFill(part === 'ACCESS_LEVEL' && accessLevel === 'LAND' ? C.envelopeCard.landTitle : C.envelopeCard.titles[part], { title, ...(workspaceName ? { workspace: workspaceName } : {}) });
 }
 
@@ -1826,12 +1924,14 @@ export function scheduleKeepLabel(
   if (part === 'RUNS_PER_WEEK' && now?.runsPerWeek === 1) return C.keep.RUNS_PER_WEEK;
   if (part === 'WORKSPACE' && workspaceName) return scheduleFill(C.keep.WORKSPACE, { workspace: workspaceName });
   if (part === 'PROBE_COMMAND') return CC.keep;
+  if (part === 'DIAGNOSTIC_COMMANDS') return CC.diagnosticsKeep;
   return C.keep.other;
 }
 
 /** The note under an envelope card. */
 export function scheduleEnvelopeNote(widens: readonly ScheduleEnvelopePart[]): string {
   if (widens.includes('PROBE_COMMAND')) return CC.commandNote;
+  if (widens.includes('DIAGNOSTIC_COMMANDS')) return CC.diagnosticsNote;
   return widens.includes('ACCESS_LEVEL')
     ? `${C.envelopeCard.appliesFromNextRun} ${C.envelopeCard.checkedEachRun}`
     : C.envelopeCard.appliesFromNextRun;
@@ -2141,6 +2241,12 @@ export function scheduleRunStripText(
     started: run.startedAt ? localParts(new Date(run.startedAt), timezone).time : '—',
     access: C.access[accessLevel].label,
   });
+}
+
+/** "Refused · ceph osd purge; rm -rf /tmp/x" for a run that asked to run commands its door refused; null for none. */
+export function scheduleRefusedText(run: Pick<ScheduleRunView, 'refusedCommands'>): string | null {
+  const commands = run.refusedCommands ?? [];
+  return commands.length > 0 ? scheduleFill(CC.refused, { commands: commands.join('; ') }) : null;
 }
 
 /** "run of Nov 13". */

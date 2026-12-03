@@ -84,3 +84,30 @@
   .orbit-image-preview-switch:focus-visible,
   .orbit-image-preview-action:focus-visible { transition: outline-offset 0s, outline 0s; }
 }
+/* A page in the picture's place (the stage prop): the room above the footer, clear of the arrows, read and selected as
+   text. What the page is, and how wide, is the caller's. */
+.orbit-image-preview-stage {
+  display: flex; justify-content: center; height: 100%; max-width: calc(100% - 136px); min-width: 0; flex: 1 1 auto;
+  text-align: left; user-select: text;
+}
+/* A panel down the right side (the aside prop): everything else keeps to the room left of it. */
+.orbit-image-preview-aside {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 340px; overflow: auto; text-align: left; user-select: text;
+  background: var(--bg-raised); color: var(--text-1);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.3);
+}
+.orbit-image-preview-asided .orbit-image-preview-body { right: 340px; }
+.orbit-image-preview-asided .orbit-image-preview-close,
+.orbit-image-preview-asided .orbit-image-preview-switch-next { right: 352px; }
+.orbit-image-preview-asided .orbit-image-preview-footer { left: calc((100% - 340px) / 2); }
+.orbit-image-preview-asided.orbit-image-preview-captioned .orbit-image-preview-footer { width: calc(100% - 340px - 32px); }
+.orbit-image-preview-action[aria-pressed='true'] { color: #fff; background: rgba(255, 255, 255, 0.18); border-radius: 50%; }
+@media (max-width: 600px) {
+  .orbit-image-preview-stage { max-width: 100%; }
+  .orbit-image-preview-aside { width: 100%; bottom: auto; height: 50%; }
+  .orbit-image-preview-asided .orbit-image-preview-body { right: 0; }
+  .orbit-image-preview-asided .orbit-image-preview-close,
+  .orbit-image-preview-asided .orbit-image-preview-switch-next { right: 12px; }
+  .orbit-image-preview-asided .orbit-image-preview-footer { left: 50%; }
+  .orbit-image-preview-asided.orbit-image-preview-captioned .orbit-image-preview-footer { width: calc(100% - 32px); }
+}

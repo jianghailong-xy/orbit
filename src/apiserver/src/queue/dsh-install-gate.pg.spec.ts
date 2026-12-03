@@ -38,8 +38,8 @@ const ENGINES = {
   notInstalled: [{ engine: 'dsh', installed: false, auth: 'unknown',
     installationError: "DSH_NOT_INSTALLED: DeepSeek Harness 0.2.0-rc.2 is not installed in Orbit's version directory: stat engines/dsh/0.2.0-rc.2: no such file or directory" }],
   installed: [{ engine: 'dsh', installed: true, version: '0.2.0-rc.2', auth: 'unknown', dsh: { ...health, versionCompatible: true } }],
-  windows: [{ engine: 'dsh', installed: false, auth: 'unknown',
-    installationError: 'DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness 0.2.0-rc.2 is supported only on Linux x64 and macOS; this runner is windows/amd64' }],
+  freebsd: [{ engine: 'dsh', installed: false, auth: 'unknown',
+    installationError: 'DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness 0.2.0-rc.2 is supported only on Linux (x64, arm64), macOS and Windows (x64, arm64); this runner is freebsd/amd64' }],
   otherVersion: [{ engine: 'dsh', installed: true, version: '0.2.0-rc.1', auth: 'unknown',
     installationError: 'DSH_VERSION_INCOMPATIBLE: DeepSeek Harness version incompatible: supported version is exactly 0.2.0-rc.2', dsh: { ...health, versionCompatible: false } }],
 };
@@ -197,7 +197,7 @@ test('dsh install gate on PostgreSQL', { timeout: 300_000 }, async (t) => {
     const g = await fixture();
     const waiting = await g.persisted(RunStatus.AWAITING_INPUT);
     await sessions.createTurn(g.ownerId, waiting, { clientTurnId: 'platform-follow-up', content: 'follow-up' });
-    for (const [engines, notice] of [[ENGINES.windows, DSH_PLATFORM_UNSUPPORTED_ERROR], [ENGINES.otherVersion, DSH_VERSION_INCOMPATIBLE_ERROR]] as const) {
+    for (const [engines, notice] of [[ENGINES.freebsd, DSH_PLATFORM_UNSUPPORTED_ERROR], [ENGINES.otherVersion, DSH_VERSION_INCOMPATIBLE_ERROR]] as const) {
       await g.beat(CURRENT, engines);
       await refusal(() => g.create('dsh'), notice);
       assert.equal(await g.poll(CURRENT), null);

@@ -108,7 +108,7 @@ final class SubagentFinishedCopyParityTests: XCTestCase {
         XCTAssertEqual(SubagentCardEnd.runLine("R1", readAt: nil), "Run R1")
         XCTAssertTrue(card.contains("toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })"))
         // The chip is the status in lower case, every end but DONE; grey for a stop, red otherwise.
-        XCTAssertTrue(card.contains("const word = run.status.toLowerCase();"))
+        XCTAssertTrue(card.contains("const word = status.toLowerCase();"))
         XCTAssertTrue(card.contains("status === 'DONE' ? 'ok' : status === 'STOPPED' ? 'stopped' : 'failed'"))
         XCTAssertEqual(SubagentCardEnd.chip("INTERRUPTED"), "interrupted")
         XCTAssertNil(SubagentCardEnd.chip("DONE"))

@@ -147,6 +147,8 @@ object ManagementFixture {
     @Volatile var deviceConflict = false
     @Volatile var deviceLastSeen: String? = null
     @Volatile var deviceGate: CompletableDeferred<Unit>? = null
+    /** The request is gone — past its ten minutes, used, or decided by another account: every device route answers 404. */
+    @Volatile var deviceGone = false
     /** GET auth/capabilities' body, or null for a server from before it (404). Without one there is no managed UI and no managed read. */
     @Volatile var capabilities: String? = null
     /** The first runner's version; null is one that has never reported (a managed runner still being prepared). */
@@ -170,7 +172,7 @@ object ManagementFixture {
         codeSent = """{"status":"done"}"""; onCode = {}; loginBodies.clear(); pauseBodies.clear(); installBodies.clear(); onRegionCheck = {}
         defaultRemoveRefusal = null; setDefaultRefusal = null; restoreFails = false; signOutRefusal = null; onAccountWrite = {}; onEngineDismiss = {}; dismissLatest = "0.169.0"
         agentFixBodies.clear(); onAgentFix = {}; agentFixRefusal = null
-        deviceStatus = "PENDING"; deviceConflict = false; deviceLastSeen = null; deviceGate = null
+        deviceStatus = "PENDING"; deviceConflict = false; deviceLastSeen = null; deviceGate = null; deviceGone = false
         drop = CompletableDeferred(); opened = 0
         queries.clear(); modelRouting = null; optimizeFor = null; recaps = null; accessTokens = emptyList(); accessTokensFail = false; terminals = emptyList(); terminalRequests = emptyList(); terminalRefusal = null; TerminalRequestStore.reset(); providerCatalog = "[]"; providersMine = "[]" ; accountHealth = """{"blocks":[]}"""
         balances.clear(); balanceGates.clear(); task = "{}"; evidence = "[]"; project = "{}"
@@ -329,9 +331,9 @@ object ManagementFixture {
             "runners/$RUNNER/self-update" -> ok("""{"requestedAt":"$now"}""")
             "runners/$RUNNER/install" -> { installBodies += body(); ok("""{"status":"pending","engine":${body()["engine"]},"mode":"install"}""") }
             "runners/$RUNNER/region-check" -> { onRegionCheck(); ok("""{"requestedAt":"$now"}""") }
-            "runners/device/$DEVICE_CODE" -> ok(device())
-            "runners/device/$DEVICE_CODE/approve" -> decide("APPROVED")
-            "runners/device/$DEVICE_CODE/deny" -> decide("DENIED")
+            "runners/device/$DEVICE_CODE" -> if (deviceGone) fail(404, "enrollment request not found or expired") else ok(device())
+            "runners/device/$DEVICE_CODE/approve" -> if (deviceGone) fail(404, "enrollment request not found or expired") else decide("APPROVED")
+            "runners/device/$DEVICE_CODE/deny" -> if (deviceGone) fail(404, "enrollment request not found or expired") else decide("DENIED")
             "sessions" -> ok(if (api.query.contains("view" to "open")) "[${sessionRow()}]" else "[]")
             "sessions/$SESSION/share" -> when {
                 shareFails -> fail(503, "share read failed")

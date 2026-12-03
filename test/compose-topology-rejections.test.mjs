@@ -16,6 +16,16 @@ const natsConf = readFileSync(path.join(repo, NATS_CONF), 'utf8');
 // The backup sidecar's script, one round of which the suite runs (case (r)); a counterexample may replace it instead.
 const BACKUP_SCRIPT = 'scripts/pg-backup.sh';
 const backupScript = readFileSync(path.join(repo, BACKUP_SCRIPT), 'utf8');
+// What else the suite reads from the working tree, copied into the fixture as it is.
+const ALSO_READ = [
+  'gateway/nginx.conf',
+  'src/web/nginx.conf',
+  'deploy/monitoring/loki.yml',
+  'deploy/monitoring/prometheus.yml',
+  'deploy/monitoring/alloy/log-targets.sh',
+  'deploy/db-proxy.yml',
+  'deploy/db-proxy/haproxy.cfg',
+];
 
 function replace(before, after) {
   assert.ok(source.includes(before), `counterexample target missing: ${before}`);
@@ -198,15 +208,15 @@ const cases = [
   ['JetStream in the NATS configuration', "the runner link's NATS configuration is exactly the one task B4 added",
     replaceConf('http_port: 8222\n', 'http_port: 8222\njetstream: enabled\n')],
   ['a gateway allowed to publish hints', "the runner link's NATS configuration is exactly the one task B4 added",
-    replaceConf('publish: { allow: ["ses.*.live"] }', 'publish: { allow: ["ses.*.live", "rnr.>"] }')],
+    replaceConf('publish: { allow: ["ses.*.live", "vnc.>", "lfx.*"] }', 'publish: { allow: ["ses.*.live", "vnc.>", "lfx.*", "rnr.>"] }')],
   ['an apiserver allowed to publish live streams', "the runner link's NATS configuration is exactly the one task B4 added",
-    replaceConf('publish: { allow: ["rnr.>", "api.>"] }', 'publish: { allow: ["rnr.>", "api.>", "ses.*.live"] }')],
+    replaceConf('publish: { allow: ["rnr.>", "api.>", "vnc.*.down"] }', 'publish: { allow: ["rnr.>", "api.>", "vnc.*.down", "ses.*.live"] }')],
   // Several apiservers behind the link, 2026-10-28: what their processes hand each other on api.>, in replies to their
   // inboxes, is theirs alone, and nothing NATS logs prints it.
   ["a gateway allowed to read what the apiservers hand each other", "the runner link's NATS configuration is exactly the one task B4 added",
-    replaceConf('subscribe: { allow: ["rnr.>"] }', 'subscribe: { allow: ["rnr.>", "api.>"] }')],
+    replaceConf('subscribe: { allow: ["rnr.>", "vnc.>", "lfx.*", "_LFX.>"] }', 'subscribe: { allow: ["rnr.>", "vnc.>", "lfx.*", "_LFX.>", "api.>"] }')],
   ["a gateway allowed to read the apiservers' inboxes", "the runner link's NATS configuration is exactly the one task B4 added",
-    replaceConf('subscribe: { allow: ["rnr.>"] }', 'subscribe: { allow: ["rnr.>", "_INBOX.>"] }')],
+    replaceConf('subscribe: { allow: ["rnr.>", "vnc.>", "lfx.*", "_LFX.>"] }', 'subscribe: { allow: ["rnr.>", "vnc.>", "lfx.*", "_LFX.>", "_INBOX.>"] }')],
   ['trace logging in the NATS configuration', "the runner link's NATS configuration is exactly the one task B4 added",
     replaceConf('http_port: 8222\n', 'http_port: 8222\ntrace: true\n')],
   ['NATS run with trace logging', "the runner link's NATS is exactly the service",
@@ -228,11 +238,12 @@ const cases = [
   ['a files copy that carries tmp/', 'the sidecar copies the files after the archive, beside its target',
     replaceScript(" --exclude '/tmp/' \\\n", ' \\\n')],
   ['the files copied before the archive', 'the sidecar copies the files after the archive, beside its target',
-    replaceScript('    sync_archive || true\n    sync_files || true\n', '    sync_files || true\n    sync_archive || true\n')],
+    replaceScript('    [ -n "$ARCHIVE_S3_TARGET" ] || sync_archive || MIRROR_FAILED_ARCHIVE=$((MIRROR_FAILED_ARCHIVE + 1))\n    sync_files || MIRROR_FAILED_FILES=$((MIRROR_FAILED_FILES + 1))\n', '    sync_files || MIRROR_FAILED_FILES=$((MIRROR_FAILED_FILES + 1))\n    [ -n "$ARCHIVE_S3_TARGET" ] || sync_archive || MIRROR_FAILED_ARCHIVE=$((MIRROR_FAILED_ARCHIVE + 1))\n')],
   ['a files copy that ends the loop when it fails', 'a failed off-host copy is logged',
-    replaceScript('    sync_files || true\n', '    sync_files\n')],
+    replaceScript('    sync_files || MIRROR_FAILED_FILES=$((MIRROR_FAILED_FILES + 1))\n', '    sync_files\n')],
   ['an archive failure that skips the files copy', 'a failed off-host copy is logged',
-    replaceScript('    sync_archive || true\n    sync_files || true\n', '    sync_archive && sync_files || true\n')],
+    replaceScript('    [ -n "$ARCHIVE_S3_TARGET" ] || sync_archive || MIRROR_FAILED_ARCHIVE=$((MIRROR_FAILED_ARCHIVE + 1))\n    sync_files || MIRROR_FAILED_FILES=$((MIRROR_FAILED_FILES + 1))\n',
+      '    [ -n "$ARCHIVE_S3_TARGET" ] || sync_archive && sync_files || MIRROR_FAILED_FILES=$((MIRROR_FAILED_FILES + 1))\n')],
   ['a files copy attempted with nothing to copy', 'a files directory with nothing but tmp/ has nothing to copy',
     replaceScript('  if [ -d "$FILES_DIR" ] && [ -z "$(ls -A "$FILES_DIR" | grep -vx tmp)" ]; then\n    return 0\n  fi\n', '')],
   ['a missing files directory taken for an empty one', 'a files directory that is not there is still tried',
@@ -271,6 +282,10 @@ test('the topology checks accept the control and reject deployment counterexampl
       path.join(fixture, 'test/compose-topology.test.mjs'));
     mkdirSync(path.join(fixture, path.dirname(NATS_CONF)), { recursive: true });
     mkdirSync(path.join(fixture, path.dirname(BACKUP_SCRIPT)));
+    for (const file of ALSO_READ) {
+      mkdirSync(path.join(fixture, path.dirname(file)), { recursive: true });
+      copyFileSync(path.join(repo, file), path.join(fixture, file));
+    }
     // A child suite must start its own runner rather than inherit node:test's recursion marker.
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;

@@ -327,6 +327,12 @@ public final class APIClient: @unchecked Sendable {
         _ = try await postRaw("sessions/\(id)/start-anyway", body: Optional<Empty>.none)
     }
 
+    /// `POST /sessions/:id/run-now`: start the oldest turn a full runner, run or batch holds, over the
+    /// limit, this turn only (web `runQueuedSessionNow`, docs/mocks/queued-run-now). People only.
+    public func runNow(_ id: String) async throws {
+        _ = try await postRaw("sessions/\(id)/run-now", body: Optional<Empty>.none)
+    }
+
     /// One session request as it stands now — the state a request card shows (`SessionRequestView`).
     public func sessionRequest(_ id: String) async throws -> SessionRequestView {
         try await get("session-requests/\(id)")
@@ -713,6 +719,12 @@ public final class APIClient: @unchecked Sendable {
     public func guestSessions() async throws -> [GuestSessionSummary] {
         let list: GuestSessionList = try await get("guest-sessions")
         return list.sessions
+    }
+
+    /// Leave a session shared with you: it leaves Shared with me, its guest door answers 404 after,
+    /// and your messages still queued are withdrawn. Web parity: `leaveGuestSession`.
+    public func leaveGuestSession(_ sessionID: String) async throws {
+        try await postRaw("guest-sessions/\(sessionID)/leave", body: Optional<Empty>.none)
     }
 
     /// The guest view's root: the head and the newest `limit` events. A 404 is "not shared with you"
@@ -1174,6 +1186,43 @@ public final class APIClient: @unchecked Sendable {
     /// The owner's saved secrets, by label: no route returns a value.
     public func accountSecrets() async throws -> AccountSecretList {
         try await get("account-secrets")
+    }
+
+    // Settings → Secrets (the web's lib/accountSecrets.ts): the saved secrets with their dates and live copies, every
+    // copy on a machine, and the page's four writes. No answer carries a value.
+
+    /// The saved secrets as the Secrets page lists them: `GET /account-secrets`, read in full.
+    public func savedAccountSecrets() async throws -> [SavedAccountSecret] {
+        let list: SavedAccountSecretList = try await get("account-secrets")
+        return list.secrets
+    }
+
+    /// Every copy on a machine: live, and removed in the last 30 days (`removed=30d`, as the web asks).
+    public func secretGrants() async throws -> [SecretGrant] {
+        let list: SecretGrantList = try await get("account-secrets/grants",
+                                                  query: [URLQueryItem(name: "removed", value: "30d")])
+        return list.grants
+    }
+
+    /// Revoke one copy, as its card's Revoke would: a delivered one is removed, one not delivered yet is cancelled.
+    public func revokeSecretGrant(_ id: String) async throws {
+        try await postRaw("account-secrets/grants/\(id)/revoke", body: Optional<Empty>.none)
+    }
+
+    /// Add a saved secret. The answer is its label and dates, never the value.
+    public func createSavedSecret(label: String, value: String) async throws -> SavedAccountSecret {
+        try await post("account-secrets", body: CreateAccountSecretBody(label: label, value: value))
+    }
+
+    /// Replace a saved secret's value. Answered with no content.
+    public func replaceSavedSecret(_ id: String, value: String) async throws {
+        _ = try await send(makeRequest("account-secrets/\(id)", method: "PUT", body: ReplaceAccountSecretBody(value: value)))
+    }
+
+    /// Delete a saved secret; `revokeCopies` also revokes every live copy made from it.
+    public func deleteSavedSecret(_ id: String, revokeCopies: Bool) async throws {
+        let query = revokeCopies ? [URLQueryItem(name: "revokeCopies", value: "true")] : []
+        _ = try await send(makeRequest("account-secrets/\(id)", method: "DELETE", query: query, body: Optional<Empty>.none))
     }
 
     // MARK: a project's owner items — the merge to confirm, and the coordinator's question
@@ -2915,6 +2964,18 @@ public final class APIClient: @unchecked Sendable {
         return url
     }
 
+    /// A video's play URL: six hours, sent with the video's own type and answered in ranges, so AVPlayer streams it
+    /// with no login header and seeks without reading it whole (board drive-video-player 02).
+    public func drivePlayURL(_ fileID: String) async throws -> URL {
+        let link: DriveDownloadLink = try await post("drive/entries/\(fileID)/download-link",
+                                                     body: DriveDownloadBody(versionId: nil, play: true))
+        let base = baseURL.absoluteString.hasSuffix("/") ? String(baseURL.absoluteString.dropLast()) : baseURL.absoluteString
+        guard let url = URL(string: base + (link.path.hasPrefix("/") ? link.path : "/" + link.path)) else {
+            throw URLError(.badURL)
+        }
+        return url
+    }
+
     // Resumable uploads: open, send chunks of at most `chunkSize`, complete.
 
     public func driveOpenUpload(parentID: String?, name: String, size: Int, relativePath: String?,
@@ -2945,7 +3006,10 @@ public final class APIClient: @unchecked Sendable {
 
     private struct DriveFolderBody: Encodable { let parentId: String?; let name: String }
     private struct DriveEntryPatch: Encodable { let name: String?; let parentId: String? }
-    private struct DriveDownloadBody: Encodable { let versionId: String? }
+    private struct DriveDownloadBody: Encodable {
+        let versionId: String?
+        var play: Bool? = nil
+    }
     private struct DriveUploadBody: Encodable {
         let parentId: String?
         let name: String

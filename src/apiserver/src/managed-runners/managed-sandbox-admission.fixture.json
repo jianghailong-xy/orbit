@@ -1,0 +1,1843 @@
+{
+ "source": "AdmissionReview requests k3s v1.36.5+k3s1 sent to the repository's sandbox webhook configurations for the Pods managed-sandbox-pods.ts built from testSandboxProfile() (managedFields removed). Captured 2026-12-01 by task T8. On 2026-12-02 task T10 raised the unpack and run containers' limits.cpu from 1 to 2 by hand (managed-sandbox-pods.ts: a CPU limit of twice the reservation keeps sandbox Pods Burstable), and those Pods' status.qosClass from Guaranteed to Burstable with it; nothing else was changed. On 2026-12-02 task T11 appended the cluster DNS service 10.43.0.10:53 (k3s's default) to the canary's ORBIT_SANDBOX_PROBE_TARGETS by hand (managed-sandbox-pods.ts sandboxCanaryTargets); nothing else was changed.",
+ "reviews": {
+  "unpackDryRun": {
+   "kind": "AdmissionReview",
+   "apiVersion": "admission.k8s.io/v1",
+   "request": {
+    "uid": "674e0096-62e3-4a6c-bc0b-6043c6b22064",
+    "kind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "resource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "requestKind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "requestResource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "name": "sandbox-0190a3b2-0000-7000-8000-000000000001-unpack",
+    "namespace": "orbit-cloud-sandboxes",
+    "operation": "CREATE",
+    "userInfo": {
+     "username": "system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager",
+     "groups": [
+      "system:serviceaccounts",
+      "system:serviceaccounts:orbit-cloud-sandboxes",
+      "system:authenticated"
+     ]
+    },
+    "object": {
+     "kind": "Pod",
+     "apiVersion": "v1",
+     "metadata": {
+      "name": "sandbox-0190a3b2-0000-7000-8000-000000000001-unpack",
+      "namespace": "orbit-cloud-sandboxes",
+      "uid": "49064957-97dd-41f3-bca1-0881db7e67a8",
+      "generation": 1,
+      "creationTimestamp": "2026-12-01T15:44:45Z",
+      "labels": {
+       "app.kubernetes.io/name": "orbit-sandbox",
+       "orbit.dev/deployment": "orbit-mr-fake",
+       "orbit.dev/sandbox": "0190a3b2-0000-7000-8000-000000000001",
+       "orbit.dev/sandbox-pod": "unpack"
+      }
+     },
+     "spec": {
+      "volumes": [
+       {
+        "name": "data",
+        "persistentVolumeClaim": {
+         "claimName": "sandbox-0190a3b2-0000-7000-8000-000000000001"
+        }
+       },
+       {
+        "name": "orbit-bin",
+        "emptyDir": {
+         "sizeLimit": "64Mi"
+        }
+       }
+      ],
+      "initContainers": [
+       {
+        "name": "orbit-init",
+        "image": "registry.invalid/orbit-sandbox-base@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "command": [
+         "/.orbit/init",
+         "install",
+         "/orbit-bin/init"
+        ],
+        "resources": {
+         "limits": {
+          "cpu": "2",
+          "ephemeral-storage": "1Gi",
+          "memory": "4Gi"
+         },
+         "requests": {
+          "cpu": "1",
+          "ephemeral-storage": "1Gi",
+          "memory": "4Gi"
+         }
+        },
+        "volumeMounts": [
+         {
+          "name": "orbit-bin",
+          "mountPath": "/orbit-bin"
+         }
+        ],
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+         "privileged": false,
+         "runAsUser": 0,
+         "runAsGroup": 0,
+         "readOnlyRootFilesystem": true,
+         "allowPrivilegeEscalation": false
+        }
+       }
+      ],
+      "containers": [
+       {
+        "name": "unpack",
+        "image": "postgres@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "command": [
+         "/orbit-bin/init",
+         "unpack",
+         "--to",
+         "/target/rootfs"
+        ],
+        "resources": {
+         "limits": {
+          "cpu": "2",
+          "ephemeral-storage": "1Gi",
+          "memory": "4Gi"
+         },
+         "requests": {
+          "cpu": "1",
+          "ephemeral-storage": "1Gi",
+          "memory": "4Gi"
+         }
+        },
+        "volumeMounts": [
+         {
+          "name": "data",
+          "mountPath": "/target"
+         },
+         {
+          "name": "orbit-bin",
+          "readOnly": true,
+          "mountPath": "/orbit-bin"
+         }
+        ],
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+         "privileged": false,
+         "runAsUser": 0,
+         "runAsGroup": 0,
+         "allowPrivilegeEscalation": false
+        }
+       }
+      ],
+      "restartPolicy": "Never",
+      "terminationGracePeriodSeconds": 30,
+      "dnsPolicy": "None",
+      "serviceAccountName": "default",
+      "serviceAccount": "default",
+      "automountServiceAccountToken": false,
+      "securityContext": {},
+      "schedulerName": "default-scheduler",
+      "tolerations": [
+       {
+        "key": "node.kubernetes.io/not-ready",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       },
+       {
+        "key": "node.kubernetes.io/unreachable",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       }
+      ],
+      "priority": 0,
+      "dnsConfig": {
+       "nameservers": [
+        "1.1.1.1",
+        "8.8.8.8"
+       ]
+      },
+      "runtimeClassName": "gvisor",
+      "enableServiceLinks": false,
+      "preemptionPolicy": "PreemptLowerPriority"
+     },
+     "status": {
+      "phase": "Pending",
+      "qosClass": "Burstable"
+     }
+    },
+    "oldObject": null,
+    "dryRun": true,
+    "options": {
+     "kind": "CreateOptions",
+     "apiVersion": "meta.k8s.io/v1",
+     "dryRun": [
+      "All"
+     ],
+     "fieldManager": "kubectl-create",
+     "fieldValidation": "Strict"
+    }
+   }
+  },
+  "unpack": {
+   "kind": "AdmissionReview",
+   "apiVersion": "admission.k8s.io/v1",
+   "request": {
+    "uid": "46c9fd14-665d-4b14-b41f-07618e0207ce",
+    "kind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "resource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "requestKind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "requestResource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "name": "sandbox-0190a3b2-0000-7000-8000-000000000001-unpack",
+    "namespace": "orbit-cloud-sandboxes",
+    "operation": "CREATE",
+    "userInfo": {
+     "username": "system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager",
+     "groups": [
+      "system:serviceaccounts",
+      "system:serviceaccounts:orbit-cloud-sandboxes",
+      "system:authenticated"
+     ]
+    },
+    "object": {
+     "kind": "Pod",
+     "apiVersion": "v1",
+     "metadata": {
+      "name": "sandbox-0190a3b2-0000-7000-8000-000000000001-unpack",
+      "namespace": "orbit-cloud-sandboxes",
+      "uid": "fdda63aa-da03-4b0a-8cee-1d1dc6a31b98",
+      "generation": 1,
+      "creationTimestamp": "2026-12-01T15:44:45Z",
+      "labels": {
+       "app.kubernetes.io/name": "orbit-sandbox",
+       "orbit.dev/deployment": "orbit-mr-fake",
+       "orbit.dev/sandbox": "0190a3b2-0000-7000-8000-000000000001",
+       "orbit.dev/sandbox-pod": "unpack"
+      }
+     },
+     "spec": {
+      "volumes": [
+       {
+        "name": "data",
+        "persistentVolumeClaim": {
+         "claimName": "sandbox-0190a3b2-0000-7000-8000-000000000001"
+        }
+       },
+       {
+        "name": "orbit-bin",
+        "emptyDir": {
+         "sizeLimit": "64Mi"
+        }
+       }
+      ],
+      "initContainers": [
+       {
+        "name": "orbit-init",
+        "image": "registry.invalid/orbit-sandbox-base@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "command": [
+         "/.orbit/init",
+         "install",
+         "/orbit-bin/init"
+        ],
+        "resources": {
+         "limits": {
+          "cpu": "2",
+          "ephemeral-storage": "1Gi",
+          "memory": "4Gi"
+         },
+         "requests": {
+          "cpu": "1",
+          "ephemeral-storage": "1Gi",
+          "memory": "4Gi"
+         }
+        },
+        "volumeMounts": [
+         {
+          "name": "orbit-bin",
+          "mountPath": "/orbit-bin"
+         }
+        ],
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+         "privileged": false,
+         "runAsUser": 0,
+         "runAsGroup": 0,
+         "readOnlyRootFilesystem": true,
+         "allowPrivilegeEscalation": false
+        }
+       }
+      ],
+      "containers": [
+       {
+        "name": "unpack",
+        "image": "postgres@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "command": [
+         "/orbit-bin/init",
+         "unpack",
+         "--to",
+         "/target/rootfs"
+        ],
+        "resources": {
+         "limits": {
+          "cpu": "2",
+          "ephemeral-storage": "1Gi",
+          "memory": "4Gi"
+         },
+         "requests": {
+          "cpu": "1",
+          "ephemeral-storage": "1Gi",
+          "memory": "4Gi"
+         }
+        },
+        "volumeMounts": [
+         {
+          "name": "data",
+          "mountPath": "/target"
+         },
+         {
+          "name": "orbit-bin",
+          "readOnly": true,
+          "mountPath": "/orbit-bin"
+         }
+        ],
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+         "privileged": false,
+         "runAsUser": 0,
+         "runAsGroup": 0,
+         "allowPrivilegeEscalation": false
+        }
+       }
+      ],
+      "restartPolicy": "Never",
+      "terminationGracePeriodSeconds": 30,
+      "dnsPolicy": "None",
+      "serviceAccountName": "default",
+      "serviceAccount": "default",
+      "automountServiceAccountToken": false,
+      "securityContext": {},
+      "schedulerName": "default-scheduler",
+      "tolerations": [
+       {
+        "key": "node.kubernetes.io/not-ready",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       },
+       {
+        "key": "node.kubernetes.io/unreachable",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       }
+      ],
+      "priority": 0,
+      "dnsConfig": {
+       "nameservers": [
+        "1.1.1.1",
+        "8.8.8.8"
+       ]
+      },
+      "runtimeClassName": "gvisor",
+      "enableServiceLinks": false,
+      "preemptionPolicy": "PreemptLowerPriority"
+     },
+     "status": {
+      "phase": "Pending",
+      "qosClass": "Burstable"
+     }
+    },
+    "oldObject": null,
+    "dryRun": false,
+    "options": {
+     "kind": "CreateOptions",
+     "apiVersion": "meta.k8s.io/v1",
+     "fieldManager": "kubectl-create",
+     "fieldValidation": "Strict"
+    }
+   }
+  },
+  "run": {
+   "kind": "AdmissionReview",
+   "apiVersion": "admission.k8s.io/v1",
+   "request": {
+    "uid": "403b974e-0246-4342-b711-6ee6d7ffb85d",
+    "kind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "resource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "requestKind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "requestResource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "name": "sandbox-0190a3b2-0000-7000-8000-000000000001-run",
+    "namespace": "orbit-cloud-sandboxes",
+    "operation": "CREATE",
+    "userInfo": {
+     "username": "system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager",
+     "groups": [
+      "system:serviceaccounts",
+      "system:serviceaccounts:orbit-cloud-sandboxes",
+      "system:authenticated"
+     ]
+    },
+    "object": {
+     "kind": "Pod",
+     "apiVersion": "v1",
+     "metadata": {
+      "name": "sandbox-0190a3b2-0000-7000-8000-000000000001-run",
+      "namespace": "orbit-cloud-sandboxes",
+      "uid": "eeffd345-099e-4c3b-a7f6-ca76d069e1a8",
+      "generation": 1,
+      "creationTimestamp": "2026-12-01T15:44:45Z",
+      "labels": {
+       "app.kubernetes.io/name": "orbit-sandbox",
+       "orbit.dev/deployment": "orbit-mr-fake",
+       "orbit.dev/sandbox": "0190a3b2-0000-7000-8000-000000000001",
+       "orbit.dev/sandbox-pod": "run"
+      }
+     },
+     "spec": {
+      "volumes": [
+       {
+        "name": "data",
+        "persistentVolumeClaim": {
+         "claimName": "sandbox-0190a3b2-0000-7000-8000-000000000001"
+        }
+       }
+      ],
+      "containers": [
+       {
+        "name": "sandbox",
+        "image": "registry.invalid/orbit-sandbox-base@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "command": [
+         "/.orbit/init",
+         "serve"
+        ],
+        "env": [
+         {
+          "name": "ORBIT_SANDBOX_PROBE_TARGETS",
+          "value": "10.0.0.1:6443,192.168.1.5:22,169.254.169.254:80"
+         }
+        ],
+        "resources": {
+         "limits": {
+          "cpu": "2",
+          "ephemeral-storage": "1Gi",
+          "memory": "4Gi"
+         },
+         "requests": {
+          "cpu": "1",
+          "ephemeral-storage": "1Gi",
+          "memory": "4Gi"
+         }
+        },
+        "volumeMounts": [
+         {
+          "name": "data",
+          "mountPath": "/.orbit/vol"
+         }
+        ],
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+         "capabilities": {
+          "add": [
+           "SYS_ADMIN"
+          ]
+         },
+         "privileged": false,
+         "runAsUser": 0,
+         "runAsGroup": 0,
+         "readOnlyRootFilesystem": true,
+         "allowPrivilegeEscalation": true
+        }
+       }
+      ],
+      "restartPolicy": "Never",
+      "terminationGracePeriodSeconds": 30,
+      "dnsPolicy": "None",
+      "serviceAccountName": "default",
+      "serviceAccount": "default",
+      "automountServiceAccountToken": false,
+      "securityContext": {},
+      "schedulerName": "default-scheduler",
+      "tolerations": [
+       {
+        "key": "node.kubernetes.io/not-ready",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       },
+       {
+        "key": "node.kubernetes.io/unreachable",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       }
+      ],
+      "priority": 0,
+      "dnsConfig": {
+       "nameservers": [
+        "1.1.1.1",
+        "8.8.8.8"
+       ]
+      },
+      "runtimeClassName": "gvisor",
+      "enableServiceLinks": false,
+      "preemptionPolicy": "PreemptLowerPriority"
+     },
+     "status": {
+      "phase": "Pending",
+      "qosClass": "Burstable"
+     }
+    },
+    "oldObject": null,
+    "dryRun": false,
+    "options": {
+     "kind": "CreateOptions",
+     "apiVersion": "meta.k8s.io/v1",
+     "fieldManager": "kubectl-create",
+     "fieldValidation": "Strict"
+    }
+   }
+  },
+  "canary": {
+   "kind": "AdmissionReview",
+   "apiVersion": "admission.k8s.io/v1",
+   "request": {
+    "uid": "78625cf0-85cb-4404-9321-a528f9b1a1bd",
+    "kind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "resource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "requestKind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "requestResource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "name": "sandbox-canary-0190a3b2-0000-7000-8000-0000000000ca",
+    "namespace": "orbit-cloud-sandboxes",
+    "operation": "CREATE",
+    "userInfo": {
+     "username": "system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager",
+     "groups": [
+      "system:serviceaccounts",
+      "system:serviceaccounts:orbit-cloud-sandboxes",
+      "system:authenticated"
+     ]
+    },
+    "object": {
+     "kind": "Pod",
+     "apiVersion": "v1",
+     "metadata": {
+      "name": "sandbox-canary-0190a3b2-0000-7000-8000-0000000000ca",
+      "namespace": "orbit-cloud-sandboxes",
+      "uid": "3b36499b-1b94-453f-a4aa-93b244a4f921",
+      "generation": 1,
+      "creationTimestamp": "2026-12-01T15:44:45Z",
+      "labels": {
+       "app.kubernetes.io/name": "orbit-sandbox",
+       "orbit.dev/deployment": "orbit-mr-fake",
+       "orbit.dev/sandbox-pod": "canary"
+      }
+     },
+     "spec": {
+      "containers": [
+       {
+        "name": "canary",
+        "image": "registry.invalid/orbit-sandbox-base@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "command": [
+         "/.orbit/init",
+         "canary"
+        ],
+        "env": [
+         {
+          "name": "ORBIT_SANDBOX_PROBE_TARGETS",
+          "value": "10.0.0.1:6443,192.168.1.5:22,169.254.169.254:80,10.43.0.10:53"
+         },
+         {
+          "name": "ORBIT_SANDBOX_RESOLVERS",
+          "value": "1.1.1.1,8.8.8.8"
+         }
+        ],
+        "resources": {
+         "limits": {
+          "cpu": "100m",
+          "ephemeral-storage": "64Mi",
+          "memory": "128Mi"
+         },
+         "requests": {
+          "cpu": "100m",
+          "ephemeral-storage": "64Mi",
+          "memory": "128Mi"
+         }
+        },
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+         "capabilities": {
+          "drop": [
+           "ALL"
+          ]
+         },
+         "privileged": false,
+         "runAsUser": 0,
+         "runAsGroup": 0,
+         "readOnlyRootFilesystem": true,
+         "allowPrivilegeEscalation": false
+        }
+       }
+      ],
+      "restartPolicy": "Never",
+      "terminationGracePeriodSeconds": 30,
+      "activeDeadlineSeconds": 120,
+      "dnsPolicy": "None",
+      "serviceAccountName": "default",
+      "serviceAccount": "default",
+      "automountServiceAccountToken": false,
+      "securityContext": {},
+      "schedulerName": "default-scheduler",
+      "tolerations": [
+       {
+        "key": "node.kubernetes.io/not-ready",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       },
+       {
+        "key": "node.kubernetes.io/unreachable",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       }
+      ],
+      "priority": 0,
+      "dnsConfig": {
+       "nameservers": [
+        "1.1.1.1",
+        "8.8.8.8"
+       ]
+      },
+      "runtimeClassName": "gvisor",
+      "enableServiceLinks": false,
+      "preemptionPolicy": "PreemptLowerPriority"
+     },
+     "status": {
+      "phase": "Pending",
+      "qosClass": "Guaranteed"
+     }
+    },
+    "oldObject": null,
+    "dryRun": false,
+    "options": {
+     "kind": "CreateOptions",
+     "apiVersion": "meta.k8s.io/v1",
+     "fieldManager": "kubectl-create",
+     "fieldValidation": "Strict"
+    }
+   }
+  },
+  "runByAdmin": {
+   "kind": "AdmissionReview",
+   "apiVersion": "admission.k8s.io/v1",
+   "request": {
+    "uid": "ea24a39a-ec5d-4eda-92b8-04997bbbca2d",
+    "kind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "resource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "requestKind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "requestResource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "name": "sandbox-0190a3b2-0000-7000-8000-000000000001-run",
+    "namespace": "orbit-cloud-sandboxes",
+    "operation": "CREATE",
+    "userInfo": {
+     "username": "system:admin",
+     "groups": [
+      "system:masters",
+      "system:authenticated"
+     ],
+     "extra": {
+      "authentication.kubernetes.io/credential-id": [
+       "X509SHA256=bca04843ec6757e29c0fcb137aabf4d8fa6c70ead15d0a6a4604e70c890388df"
+      ]
+     }
+    },
+    "object": {
+     "kind": "Pod",
+     "apiVersion": "v1",
+     "metadata": {
+      "name": "sandbox-0190a3b2-0000-7000-8000-000000000001-run",
+      "namespace": "orbit-cloud-sandboxes",
+      "uid": "841740f7-7c5c-4473-82a9-206119b9cd3e",
+      "generation": 1,
+      "creationTimestamp": "2026-12-01T15:44:45Z",
+      "labels": {
+       "app.kubernetes.io/name": "orbit-sandbox",
+       "orbit.dev/deployment": "orbit-mr-fake",
+       "orbit.dev/sandbox": "0190a3b2-0000-7000-8000-000000000001",
+       "orbit.dev/sandbox-pod": "run"
+      }
+     },
+     "spec": {
+      "volumes": [
+       {
+        "name": "data",
+        "persistentVolumeClaim": {
+         "claimName": "sandbox-0190a3b2-0000-7000-8000-000000000001"
+        }
+       }
+      ],
+      "containers": [
+       {
+        "name": "sandbox",
+        "image": "registry.invalid/orbit-sandbox-base@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "command": [
+         "/.orbit/init",
+         "serve"
+        ],
+        "env": [
+         {
+          "name": "ORBIT_SANDBOX_PROBE_TARGETS",
+          "value": "10.0.0.1:6443,192.168.1.5:22,169.254.169.254:80"
+         }
+        ],
+        "resources": {
+         "limits": {
+          "cpu": "2",
+          "ephemeral-storage": "1Gi",
+          "memory": "4Gi"
+         },
+         "requests": {
+          "cpu": "1",
+          "ephemeral-storage": "1Gi",
+          "memory": "4Gi"
+         }
+        },
+        "volumeMounts": [
+         {
+          "name": "data",
+          "mountPath": "/.orbit/vol"
+         }
+        ],
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+         "capabilities": {
+          "add": [
+           "SYS_ADMIN"
+          ]
+         },
+         "privileged": false,
+         "runAsUser": 0,
+         "runAsGroup": 0,
+         "readOnlyRootFilesystem": true,
+         "allowPrivilegeEscalation": true
+        }
+       }
+      ],
+      "restartPolicy": "Never",
+      "terminationGracePeriodSeconds": 30,
+      "dnsPolicy": "None",
+      "serviceAccountName": "default",
+      "serviceAccount": "default",
+      "automountServiceAccountToken": false,
+      "securityContext": {},
+      "schedulerName": "default-scheduler",
+      "tolerations": [
+       {
+        "key": "node.kubernetes.io/not-ready",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       },
+       {
+        "key": "node.kubernetes.io/unreachable",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       }
+      ],
+      "priority": 0,
+      "dnsConfig": {
+       "nameservers": [
+        "1.1.1.1",
+        "8.8.8.8"
+       ]
+      },
+      "runtimeClassName": "gvisor",
+      "enableServiceLinks": false,
+      "preemptionPolicy": "PreemptLowerPriority"
+     },
+     "status": {
+      "phase": "Pending",
+      "qosClass": "Burstable"
+     }
+    },
+    "oldObject": null,
+    "dryRun": false,
+    "options": {
+     "kind": "CreateOptions",
+     "apiVersion": "meta.k8s.io/v1",
+     "fieldManager": "kubectl-create",
+     "fieldValidation": "Strict"
+    }
+   }
+  },
+  "execInSandboxNamespace": {
+   "kind": "AdmissionReview",
+   "apiVersion": "admission.k8s.io/v1",
+   "request": {
+    "uid": "cb72652e-7b63-4821-a290-380a1d77a0ef",
+    "kind": {
+     "group": "",
+     "version": "v1",
+     "kind": "PodExecOptions"
+    },
+    "resource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "subResource": "exec",
+    "requestKind": {
+     "group": "",
+     "version": "v1",
+     "kind": "PodExecOptions"
+    },
+    "requestResource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "requestSubResource": "exec",
+    "name": "allow-target",
+    "namespace": "orbit-cloud-sandboxes",
+    "operation": "CONNECT",
+    "userInfo": {
+     "username": "system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager",
+     "groups": [
+      "system:serviceaccounts",
+      "system:serviceaccounts:orbit-cloud-sandboxes",
+      "system:authenticated"
+     ]
+    },
+    "object": {
+     "kind": "PodExecOptions",
+     "apiVersion": "v1",
+     "stdout": true,
+     "stderr": true,
+     "container": "allow-target",
+     "command": [
+      "true"
+     ]
+    },
+    "oldObject": null,
+    "dryRun": false,
+    "options": null
+   }
+  },
+  "ephemeralContainer": {
+   "kind": "AdmissionReview",
+   "apiVersion": "admission.k8s.io/v1",
+   "request": {
+    "uid": "40f8edbc-547d-4a6b-8b97-1e7f65d56da7",
+    "kind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "resource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "subResource": "ephemeralcontainers",
+    "requestKind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "requestResource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "requestSubResource": "ephemeralcontainers",
+    "name": "allow-target",
+    "namespace": "orbit-cloud-sandboxes",
+    "operation": "UPDATE",
+    "userInfo": {
+     "username": "system:admin",
+     "groups": [
+      "system:masters",
+      "system:authenticated"
+     ],
+     "extra": {
+      "authentication.kubernetes.io/credential-id": [
+       "X509SHA256=bca04843ec6757e29c0fcb137aabf4d8fa6c70ead15d0a6a4604e70c890388df"
+      ]
+     }
+    },
+    "object": {
+     "kind": "Pod",
+     "apiVersion": "v1",
+     "metadata": {
+      "name": "allow-target",
+      "namespace": "orbit-cloud-sandboxes",
+      "uid": "4c463143-403c-42ee-925f-9662626cfef0",
+      "resourceVersion": "407",
+      "generation": 2,
+      "creationTimestamp": "2026-12-01T15:44:39Z",
+      "labels": {
+       "run": "allow-target"
+      }
+     },
+     "spec": {
+      "volumes": [
+       {
+        "name": "kube-api-access-lltg9",
+        "projected": {
+         "sources": [
+          {
+           "serviceAccountToken": {
+            "expirationSeconds": 3607,
+            "path": "token"
+           }
+          },
+          {
+           "configMap": {
+            "name": "kube-root-ca.crt",
+            "items": [
+             {
+              "key": "ca.crt",
+              "path": "ca.crt"
+             }
+            ]
+           }
+          },
+          {
+           "downwardAPI": {
+            "items": [
+             {
+              "path": "namespace",
+              "fieldRef": {
+               "apiVersion": "v1",
+               "fieldPath": "metadata.namespace"
+              }
+             }
+            ]
+           }
+          }
+         ],
+         "defaultMode": 420
+        }
+       }
+      ],
+      "containers": [
+       {
+        "name": "allow-target",
+        "image": "registry.invalid/none:1",
+        "resources": {},
+        "volumeMounts": [
+         {
+          "name": "kube-api-access-lltg9",
+          "readOnly": true,
+          "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount"
+         }
+        ],
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent"
+       }
+      ],
+      "ephemeralContainers": [
+       {
+        "name": "debugger-7h5g9",
+        "image": "registry.invalid/none:1",
+        "resources": {},
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+         "capabilities": {
+          "add": [
+           "SYS_PTRACE"
+          ]
+         }
+        },
+        "targetContainerName": "allow-target"
+       }
+      ],
+      "restartPolicy": "Never",
+      "terminationGracePeriodSeconds": 30,
+      "dnsPolicy": "ClusterFirst",
+      "serviceAccountName": "default",
+      "serviceAccount": "default",
+      "nodeName": "9ed387479d98",
+      "securityContext": {},
+      "schedulerName": "default-scheduler",
+      "tolerations": [
+       {
+        "key": "node.kubernetes.io/not-ready",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       },
+       {
+        "key": "node.kubernetes.io/unreachable",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       }
+      ],
+      "priority": 0,
+      "enableServiceLinks": true,
+      "preemptionPolicy": "PreemptLowerPriority"
+     },
+     "status": {
+      "observedGeneration": 1,
+      "phase": "Pending",
+      "conditions": [
+       {
+        "type": "PodReadyToStartContainers",
+        "observedGeneration": 1,
+        "status": "True",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:42Z"
+       },
+       {
+        "type": "Initialized",
+        "observedGeneration": 1,
+        "status": "True",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z"
+       },
+       {
+        "type": "Ready",
+        "observedGeneration": 1,
+        "status": "False",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z",
+        "reason": "ContainersNotReady",
+        "message": "containers with unready status: [allow-target]"
+       },
+       {
+        "type": "ContainersReady",
+        "observedGeneration": 1,
+        "status": "False",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z",
+        "reason": "ContainersNotReady",
+        "message": "containers with unready status: [allow-target]"
+       },
+       {
+        "type": "PodScheduled",
+        "observedGeneration": 1,
+        "status": "True",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z"
+       }
+      ],
+      "hostIP": "172.17.0.30",
+      "hostIPs": [
+       {
+        "ip": "172.17.0.30"
+       }
+      ],
+      "podIP": "10.42.0.3",
+      "podIPs": [
+       {
+        "ip": "10.42.0.3"
+       }
+      ],
+      "startTime": "2026-12-01T15:44:39Z",
+      "containerStatuses": [
+       {
+        "name": "allow-target",
+        "state": {
+         "waiting": {
+          "reason": "ErrImagePull",
+          "message": "failed to pull and unpack image \"registry.invalid/none:1\": failed to resolve reference \"registry.invalid/none:1\": failed to do request: Head \"https://registry.invalid/v2/none/manifests/1\": dial tcp: lookup registry.invalid: no such host"
+         }
+        },
+        "lastState": {},
+        "ready": false,
+        "restartCount": 0,
+        "image": "registry.invalid/none:1",
+        "imageID": "",
+        "started": false,
+        "volumeMounts": [
+         {
+          "name": "kube-api-access-lltg9",
+          "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+          "readOnly": true,
+          "recursiveReadOnly": "Disabled"
+         }
+        ]
+       }
+      ],
+      "qosClass": "BestEffort",
+      "resources": {}
+     }
+    },
+    "oldObject": {
+     "kind": "Pod",
+     "apiVersion": "v1",
+     "metadata": {
+      "name": "allow-target",
+      "namespace": "orbit-cloud-sandboxes",
+      "uid": "4c463143-403c-42ee-925f-9662626cfef0",
+      "resourceVersion": "407",
+      "generation": 1,
+      "creationTimestamp": "2026-12-01T15:44:39Z",
+      "labels": {
+       "run": "allow-target"
+      }
+     },
+     "spec": {
+      "volumes": [
+       {
+        "name": "kube-api-access-lltg9",
+        "projected": {
+         "sources": [
+          {
+           "serviceAccountToken": {
+            "expirationSeconds": 3607,
+            "path": "token"
+           }
+          },
+          {
+           "configMap": {
+            "name": "kube-root-ca.crt",
+            "items": [
+             {
+              "key": "ca.crt",
+              "path": "ca.crt"
+             }
+            ]
+           }
+          },
+          {
+           "downwardAPI": {
+            "items": [
+             {
+              "path": "namespace",
+              "fieldRef": {
+               "apiVersion": "v1",
+               "fieldPath": "metadata.namespace"
+              }
+             }
+            ]
+           }
+          }
+         ],
+         "defaultMode": 420
+        }
+       }
+      ],
+      "containers": [
+       {
+        "name": "allow-target",
+        "image": "registry.invalid/none:1",
+        "resources": {},
+        "volumeMounts": [
+         {
+          "name": "kube-api-access-lltg9",
+          "readOnly": true,
+          "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount"
+         }
+        ],
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent"
+       }
+      ],
+      "restartPolicy": "Never",
+      "terminationGracePeriodSeconds": 30,
+      "dnsPolicy": "ClusterFirst",
+      "serviceAccountName": "default",
+      "serviceAccount": "default",
+      "nodeName": "9ed387479d98",
+      "securityContext": {},
+      "schedulerName": "default-scheduler",
+      "tolerations": [
+       {
+        "key": "node.kubernetes.io/not-ready",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       },
+       {
+        "key": "node.kubernetes.io/unreachable",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       }
+      ],
+      "priority": 0,
+      "enableServiceLinks": true,
+      "preemptionPolicy": "PreemptLowerPriority"
+     },
+     "status": {
+      "observedGeneration": 1,
+      "phase": "Pending",
+      "conditions": [
+       {
+        "type": "PodReadyToStartContainers",
+        "observedGeneration": 1,
+        "status": "True",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:42Z"
+       },
+       {
+        "type": "Initialized",
+        "observedGeneration": 1,
+        "status": "True",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z"
+       },
+       {
+        "type": "Ready",
+        "observedGeneration": 1,
+        "status": "False",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z",
+        "reason": "ContainersNotReady",
+        "message": "containers with unready status: [allow-target]"
+       },
+       {
+        "type": "ContainersReady",
+        "observedGeneration": 1,
+        "status": "False",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z",
+        "reason": "ContainersNotReady",
+        "message": "containers with unready status: [allow-target]"
+       },
+       {
+        "type": "PodScheduled",
+        "observedGeneration": 1,
+        "status": "True",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z"
+       }
+      ],
+      "hostIP": "172.17.0.30",
+      "hostIPs": [
+       {
+        "ip": "172.17.0.30"
+       }
+      ],
+      "podIP": "10.42.0.3",
+      "podIPs": [
+       {
+        "ip": "10.42.0.3"
+       }
+      ],
+      "startTime": "2026-12-01T15:44:39Z",
+      "containerStatuses": [
+       {
+        "name": "allow-target",
+        "state": {
+         "waiting": {
+          "reason": "ErrImagePull",
+          "message": "failed to pull and unpack image \"registry.invalid/none:1\": failed to resolve reference \"registry.invalid/none:1\": failed to do request: Head \"https://registry.invalid/v2/none/manifests/1\": dial tcp: lookup registry.invalid: no such host"
+         }
+        },
+        "lastState": {},
+        "ready": false,
+        "restartCount": 0,
+        "image": "registry.invalid/none:1",
+        "imageID": "",
+        "started": false,
+        "volumeMounts": [
+         {
+          "name": "kube-api-access-lltg9",
+          "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+          "readOnly": true,
+          "recursiveReadOnly": "Disabled"
+         }
+        ]
+       }
+      ],
+      "qosClass": "BestEffort",
+      "resources": {}
+     }
+    },
+    "dryRun": false,
+    "options": {
+     "kind": "UpdateOptions",
+     "apiVersion": "meta.k8s.io/v1"
+    }
+   }
+  },
+  "labelUpdate": {
+   "kind": "AdmissionReview",
+   "apiVersion": "admission.k8s.io/v1",
+   "request": {
+    "uid": "f4438e04-b8ba-454c-a1c4-f7503f19ea3b",
+    "kind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "resource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "requestKind": {
+     "group": "",
+     "version": "v1",
+     "kind": "Pod"
+    },
+    "requestResource": {
+     "group": "",
+     "version": "v1",
+     "resource": "pods"
+    },
+    "name": "allow-target",
+    "namespace": "orbit-cloud-sandboxes",
+    "operation": "UPDATE",
+    "userInfo": {
+     "username": "system:admin",
+     "groups": [
+      "system:masters",
+      "system:authenticated"
+     ],
+     "extra": {
+      "authentication.kubernetes.io/credential-id": [
+       "X509SHA256=bca04843ec6757e29c0fcb137aabf4d8fa6c70ead15d0a6a4604e70c890388df"
+      ]
+     }
+    },
+    "object": {
+     "kind": "Pod",
+     "apiVersion": "v1",
+     "metadata": {
+      "name": "allow-target",
+      "namespace": "orbit-cloud-sandboxes",
+      "uid": "4c463143-403c-42ee-925f-9662626cfef0",
+      "resourceVersion": "414",
+      "generation": 2,
+      "creationTimestamp": "2026-12-01T15:44:39Z",
+      "labels": {
+       "extra": "1",
+       "run": "allow-target"
+      }
+     },
+     "spec": {
+      "volumes": [
+       {
+        "name": "kube-api-access-lltg9",
+        "projected": {
+         "sources": [
+          {
+           "serviceAccountToken": {
+            "expirationSeconds": 3607,
+            "path": "token"
+           }
+          },
+          {
+           "configMap": {
+            "name": "kube-root-ca.crt",
+            "items": [
+             {
+              "key": "ca.crt",
+              "path": "ca.crt"
+             }
+            ]
+           }
+          },
+          {
+           "downwardAPI": {
+            "items": [
+             {
+              "path": "namespace",
+              "fieldRef": {
+               "apiVersion": "v1",
+               "fieldPath": "metadata.namespace"
+              }
+             }
+            ]
+           }
+          }
+         ],
+         "defaultMode": 420
+        }
+       }
+      ],
+      "containers": [
+       {
+        "name": "allow-target",
+        "image": "registry.invalid/none:1",
+        "resources": {},
+        "volumeMounts": [
+         {
+          "name": "kube-api-access-lltg9",
+          "readOnly": true,
+          "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount"
+         }
+        ],
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent"
+       }
+      ],
+      "ephemeralContainers": [
+       {
+        "name": "debugger-7h5g9",
+        "image": "registry.invalid/none:1",
+        "resources": {},
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+         "capabilities": {
+          "add": [
+           "SYS_PTRACE"
+          ]
+         }
+        },
+        "targetContainerName": "allow-target"
+       }
+      ],
+      "restartPolicy": "Never",
+      "terminationGracePeriodSeconds": 30,
+      "dnsPolicy": "ClusterFirst",
+      "serviceAccountName": "default",
+      "serviceAccount": "default",
+      "nodeName": "9ed387479d98",
+      "securityContext": {},
+      "schedulerName": "default-scheduler",
+      "tolerations": [
+       {
+        "key": "node.kubernetes.io/not-ready",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       },
+       {
+        "key": "node.kubernetes.io/unreachable",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       }
+      ],
+      "priority": 0,
+      "enableServiceLinks": true,
+      "preemptionPolicy": "PreemptLowerPriority"
+     },
+     "status": {
+      "observedGeneration": 2,
+      "phase": "Pending",
+      "conditions": [
+       {
+        "type": "PodReadyToStartContainers",
+        "observedGeneration": 2,
+        "status": "True",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:42Z"
+       },
+       {
+        "type": "Initialized",
+        "observedGeneration": 2,
+        "status": "True",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z"
+       },
+       {
+        "type": "Ready",
+        "observedGeneration": 2,
+        "status": "False",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z",
+        "reason": "ContainersNotReady",
+        "message": "containers with unready status: [allow-target]"
+       },
+       {
+        "type": "ContainersReady",
+        "observedGeneration": 2,
+        "status": "False",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z",
+        "reason": "ContainersNotReady",
+        "message": "containers with unready status: [allow-target]"
+       },
+       {
+        "type": "PodScheduled",
+        "observedGeneration": 2,
+        "status": "True",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z"
+       }
+      ],
+      "hostIP": "172.17.0.30",
+      "hostIPs": [
+       {
+        "ip": "172.17.0.30"
+       }
+      ],
+      "podIP": "10.42.0.3",
+      "podIPs": [
+       {
+        "ip": "10.42.0.3"
+       }
+      ],
+      "startTime": "2026-12-01T15:44:39Z",
+      "containerStatuses": [
+       {
+        "name": "allow-target",
+        "state": {
+         "waiting": {
+          "reason": "ImagePullBackOff",
+          "message": "Back-off pulling image \"registry.invalid/none:1\": ErrImagePull: failed to pull and unpack image \"registry.invalid/none:1\": failed to resolve reference \"registry.invalid/none:1\": failed to do request: Head \"https://registry.invalid/v2/none/manifests/1\": dial tcp: lookup registry.invalid: no such host"
+         }
+        },
+        "lastState": {},
+        "ready": false,
+        "restartCount": 0,
+        "image": "registry.invalid/none:1",
+        "imageID": "",
+        "started": false,
+        "volumeMounts": [
+         {
+          "name": "kube-api-access-lltg9",
+          "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+          "readOnly": true,
+          "recursiveReadOnly": "Disabled"
+         }
+        ]
+       }
+      ],
+      "qosClass": "BestEffort",
+      "ephemeralContainerStatuses": [
+       {
+        "name": "debugger-7h5g9",
+        "state": {
+         "waiting": {
+          "reason": "ContainerCreating"
+         }
+        },
+        "lastState": {},
+        "ready": false,
+        "restartCount": 0,
+        "image": "registry.invalid/none:1",
+        "imageID": ""
+       }
+      ],
+      "resources": {}
+     }
+    },
+    "oldObject": {
+     "kind": "Pod",
+     "apiVersion": "v1",
+     "metadata": {
+      "name": "allow-target",
+      "namespace": "orbit-cloud-sandboxes",
+      "uid": "4c463143-403c-42ee-925f-9662626cfef0",
+      "resourceVersion": "414",
+      "generation": 2,
+      "creationTimestamp": "2026-12-01T15:44:39Z",
+      "labels": {
+       "run": "allow-target"
+      }
+     },
+     "spec": {
+      "volumes": [
+       {
+        "name": "kube-api-access-lltg9",
+        "projected": {
+         "sources": [
+          {
+           "serviceAccountToken": {
+            "expirationSeconds": 3607,
+            "path": "token"
+           }
+          },
+          {
+           "configMap": {
+            "name": "kube-root-ca.crt",
+            "items": [
+             {
+              "key": "ca.crt",
+              "path": "ca.crt"
+             }
+            ]
+           }
+          },
+          {
+           "downwardAPI": {
+            "items": [
+             {
+              "path": "namespace",
+              "fieldRef": {
+               "apiVersion": "v1",
+               "fieldPath": "metadata.namespace"
+              }
+             }
+            ]
+           }
+          }
+         ],
+         "defaultMode": 420
+        }
+       }
+      ],
+      "containers": [
+       {
+        "name": "allow-target",
+        "image": "registry.invalid/none:1",
+        "resources": {},
+        "volumeMounts": [
+         {
+          "name": "kube-api-access-lltg9",
+          "readOnly": true,
+          "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount"
+         }
+        ],
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent"
+       }
+      ],
+      "ephemeralContainers": [
+       {
+        "name": "debugger-7h5g9",
+        "image": "registry.invalid/none:1",
+        "resources": {},
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+         "capabilities": {
+          "add": [
+           "SYS_PTRACE"
+          ]
+         }
+        },
+        "targetContainerName": "allow-target"
+       }
+      ],
+      "restartPolicy": "Never",
+      "terminationGracePeriodSeconds": 30,
+      "dnsPolicy": "ClusterFirst",
+      "serviceAccountName": "default",
+      "serviceAccount": "default",
+      "nodeName": "9ed387479d98",
+      "securityContext": {},
+      "schedulerName": "default-scheduler",
+      "tolerations": [
+       {
+        "key": "node.kubernetes.io/not-ready",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       },
+       {
+        "key": "node.kubernetes.io/unreachable",
+        "operator": "Exists",
+        "effect": "NoExecute",
+        "tolerationSeconds": 300
+       }
+      ],
+      "priority": 0,
+      "enableServiceLinks": true,
+      "preemptionPolicy": "PreemptLowerPriority"
+     },
+     "status": {
+      "observedGeneration": 2,
+      "phase": "Pending",
+      "conditions": [
+       {
+        "type": "PodReadyToStartContainers",
+        "observedGeneration": 2,
+        "status": "True",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:42Z"
+       },
+       {
+        "type": "Initialized",
+        "observedGeneration": 2,
+        "status": "True",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z"
+       },
+       {
+        "type": "Ready",
+        "observedGeneration": 2,
+        "status": "False",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z",
+        "reason": "ContainersNotReady",
+        "message": "containers with unready status: [allow-target]"
+       },
+       {
+        "type": "ContainersReady",
+        "observedGeneration": 2,
+        "status": "False",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z",
+        "reason": "ContainersNotReady",
+        "message": "containers with unready status: [allow-target]"
+       },
+       {
+        "type": "PodScheduled",
+        "observedGeneration": 2,
+        "status": "True",
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-01T15:44:39Z"
+       }
+      ],
+      "hostIP": "172.17.0.30",
+      "hostIPs": [
+       {
+        "ip": "172.17.0.30"
+       }
+      ],
+      "podIP": "10.42.0.3",
+      "podIPs": [
+       {
+        "ip": "10.42.0.3"
+       }
+      ],
+      "startTime": "2026-12-01T15:44:39Z",
+      "containerStatuses": [
+       {
+        "name": "allow-target",
+        "state": {
+         "waiting": {
+          "reason": "ImagePullBackOff",
+          "message": "Back-off pulling image \"registry.invalid/none:1\": ErrImagePull: failed to pull and unpack image \"registry.invalid/none:1\": failed to resolve reference \"registry.invalid/none:1\": failed to do request: Head \"https://registry.invalid/v2/none/manifests/1\": dial tcp: lookup registry.invalid: no such host"
+         }
+        },
+        "lastState": {},
+        "ready": false,
+        "restartCount": 0,
+        "image": "registry.invalid/none:1",
+        "imageID": "",
+        "started": false,
+        "volumeMounts": [
+         {
+          "name": "kube-api-access-lltg9",
+          "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+          "readOnly": true,
+          "recursiveReadOnly": "Disabled"
+         }
+        ]
+       }
+      ],
+      "qosClass": "BestEffort",
+      "ephemeralContainerStatuses": [
+       {
+        "name": "debugger-7h5g9",
+        "state": {
+         "waiting": {
+          "reason": "ContainerCreating"
+         }
+        },
+        "lastState": {},
+        "ready": false,
+        "restartCount": 0,
+        "image": "registry.invalid/none:1",
+        "imageID": ""
+       }
+      ],
+      "resources": {}
+     }
+    },
+    "dryRun": false,
+    "options": {
+     "kind": "UpdateOptions",
+     "apiVersion": "meta.k8s.io/v1",
+     "fieldManager": "kubectl-label"
+    }
+   }
+  }
+ }
+}

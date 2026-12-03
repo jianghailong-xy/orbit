@@ -69,8 +69,10 @@ import {
   type QuestionOutcome,
   type SubagentRunView,
   type TaskProgress,
+  FREE_MODEL_UNAVAILABLE,
+  openCodeFreeModelFallback,
 } from '@orbit/shared';
-import { DELEGATE_TOOL, delegateResultText, delegateRunId, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
+import { DELEGATE_TOOL, delegateResultText, delegateRunId, delegateStatusesOf, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
 import type { LoginEngine } from '@orbit/shared';
 import { fetchSessionArtifactObjectUrl } from '../api';
 import {
@@ -87,6 +89,7 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 export { ExportCtx, Pre, relPath, type ExportMode };
 import { copyText } from '../lib/clipboard';
 import { PENDING_SEND_DELIVERY } from '../lib/acceptedUserTurn';
+import { FREE_TRIAL_NOT_SENT_YET } from '../lib/freeModelTrial';
 import { splitRecordedNote } from '../lib/deliveredMessage';
 import { offersSteerWithdraw, steerDeliveryState, WITHDRAWN_DELIVERY } from '../lib/steerDelivery';
 import { BatchGraph } from './BatchGraph';
@@ -137,7 +140,7 @@ import { parseBackgroundWake } from '../lib/backgroundWake';
 import { BG_RUN_TOOL, bgRunReceipt, isRunnerJobLaunch, jobWakesOf, wakeupsOnly } from '../lib/bgJobCard';
 import { deriveBackgroundShells, mergeBackgroundShells, type BgShell } from '../lib/backgroundShells';
 import { BgJobHostCtx, JobCard, JobShellsCtx, JobWakesCtx } from './JobCard';
-import { parseSubagentFinished } from '../lib/subagentFinished';
+import { parseSubagentFinished, type SubagentEnd } from '../lib/subagentFinished';
 import { parseWorkflowFinished, workflowFinishedTitle } from '../lib/orbitWorkflow';
 import { WorkflowRunsCtx } from '../lib/workflowRuns';
 import { OrbitWorkflowBlock, WorkflowFinishedStrip } from './OrbitWorkflowBlock';
@@ -349,6 +352,18 @@ export interface AuthErrorHelp {
 export const AuthErrorCtx = createContext<AuthErrorHelp | null>(null);
 
 /**
+ * Try the next free model under a free-model failure. WorkspaceView supplies it; the shared page, the standalone
+ * export and a wiki chat leave it null, where the line is history with no action.
+ */
+export interface FreeModelHelp {
+  /** Move the session onto this model and continue the conversation on it. Absent where it can take no message. */
+  onTry?: (model: string) => void;
+  /** A send is already on its way, so the button holds. */
+  disabled?: boolean;
+}
+export const FreeModelCtx = createContext<FreeModelHelp | null>(null);
+
+/**
  * Fix with an agent for the missing-bubblewrap warning a transcript caught
  * (docs/mocks/codex-sandbox-fix-with-agent): this machine's agent-fix state and the press.
  * WorkspaceView supplies it; the shared page, the standalone export and a wiki chat leave it null,
@@ -431,7 +446,7 @@ export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: 
               ? `${machine} runs Orbit runner ${help.runnerVersion || 'an unknown version'}, which predates DeepSeek Harness. The runner updates itself when no session is running on it.`
               : repair === 'notInstalled'
                 ? 'Install it from the Machines & models page, then send your message again.'
-                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 and macOS runners with Node 26 only. Move this work to a runner that can.'}
+                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only. Move this work to a runner that can.'}
       </div>
       <div className="chat-authfix-actions">
         {keyProblem && help.onEditDshKey && (
@@ -832,8 +847,20 @@ type AutoRetryNode = {
   // needn't quote it back.
   afterUserMsg?: boolean;
 };
+/** A turn an OpenCode free model could not run (the runner's FREE_MODEL_UNAVAILABLE). `stale` once the
+ *  conversation has moved on, as on AutoRetryNode: the line stays, the offer does not. */
+type FreeModelNode = {
+  kind: 'freeModel';
+  seq: number;
+  /** OpenCode's own words, kept behind the line. */
+  message: string;
+  /** The id of the model that failed. */
+  model: string;
+  stale?: boolean;
+};
 type Node =
   | ToolNode
+  | FreeModelNode
   | TextNode
   | ResultNode
   | MarkerNode
@@ -1276,9 +1303,13 @@ function buildTranscript(
     liveRetry = { kind: 'autoRetry', seq, message, variant, afterUserMsg };
     list.push(liveRetry);
   };
+  // The latest free-model failure still offering the next model.
+  let liveFreeModel: FreeModelNode | undefined;
   const outageOver = () => {
     if (liveRetry) liveRetry.stale = true;
     liveRetry = undefined;
+    if (liveFreeModel) liveFreeModel.stale = true;
+    liveFreeModel = undefined;
   };
   // An engine's stderr is its own running log, not this turn's. Codex re-reports
   // "codex_core::util: Custom tool call output is missing for call id: …" on every request for
@@ -1797,6 +1828,13 @@ function buildTranscript(
         // and the ESC byte is invisible in HTML — what would show is literal "[31m" garbage.
         const msg = stripAnsi(String(p.message ?? 'error'));
         turnAccountedFor = true;
+        // A SubAgent's stays a plain line: the offer would move this session's model, not the child's.
+        if (p.code === FREE_MODEL_UNAVAILABLE && typeof p.model === 'string' && !parent) {
+          outageOver();
+          liveFreeModel = { kind: 'freeModel', seq: ev.seq, message: msg, model: p.model };
+          into(parent).push(liveFreeModel);
+          break;
+        }
         // The Claude region check (docs/claude-region-check-contract.md §9, §10): a refusal is the held
         // session's card's to say, with its ways out, so it draws no line here; a turn stopped by a
         // confirmed flip has no card, and says its sentence without the code.
@@ -1916,8 +1954,13 @@ export type TaskActivity = { live: LiveTaskProgress; running: ReadonlySet<string
 export const TaskActivityCtx = createContext<TaskActivity>({ live: EMPTY_LIVE_TASK_PROGRESS, running: new Set() });
 
 /** One call's progress — live while it runs, then what its end carried — and whether it runs. */
-type TaskLookup = { progress: (id: string) => TaskProgress | null; running: (id: string) => boolean };
-const TaskLookupCtx = createContext<TaskLookup>({ progress: () => null, running: () => false });
+type TaskLookup = {
+  progress: (id: string) => TaskProgress | null;
+  running: (id: string) => boolean;
+  /** A background SubAgent's end as the transcript tells it, for a call whose run this page has not read. */
+  subagentEnd: (id: string) => SubagentEnd | null;
+};
+const TaskLookupCtx = createContext<TaskLookup>({ progress: () => null, running: () => false, subagentEnd: () => null });
 
 /** The session's SubAgent runs by `delegate` call (lib/subagentRuns.ts). Empty where nothing reads them: a
  *  share page, an export. */
@@ -2106,15 +2149,21 @@ export const Transcript = memo(function Transcript({
   // progress frame re-renders those and nothing else.
   const activity = useContext(TaskActivityCtx);
   const ended = useMemo(() => endedTaskProgress(events), [events]);
-  // A SubAgent runs for as long as its run says so: a background one's call answered at once.
+  // A SubAgent runs for as long as its run says so: a background one's call answered at once. Where the page has no
+  // run for it (a share link), the transcript says so instead: its launch receipt, then its end.
   const subagentRuns = useContext(SubagentRunsCtx);
-  const taskLookup = useMemo<TaskLookup>(
-    () => ({
+  const delegateStatuses = useMemo(() => delegateStatusesOf(events, subagentEndsOf(nodes)), [events, nodes]);
+  const taskLookup = useMemo<TaskLookup>(() => {
+    const told = (id: string) => (subagentRuns.has(id) ? undefined : delegateStatuses.get(id));
+    return {
       progress: (id) => activity.live.get(id) ?? ended.get(id) ?? null,
-      running: (id) => activity.running.has(id) || subagentRuns.get(id)?.status === 'RUNNING',
-    }),
-    [activity, ended, subagentRuns],
-  );
+      running: (id) => activity.running.has(id) || subagentRuns.get(id)?.status === 'RUNNING' || told(id) === 'RUNNING',
+      subagentEnd: (id) => {
+        const status = told(id);
+        return status && status !== 'RUNNING' ? status : null;
+      },
+    };
+  }, [activity, ended, subagentRuns, delegateStatuses]);
   // Where each insert goes: after the last top-level card at or before its seq, keyed by that
   // card's seq. Whichever half of the split holds the card draws it, so nothing is drawn twice,
   // and an insert older than every loaded card is not drawn at all — UNLESS it says `head`, which
@@ -2202,6 +2251,16 @@ export const Transcript = memo(function Transcript({
 });
 
 /** The SubAgent end turns among `nodes`, by run id: the block the agent read and, once delivered, when. */
+/** How each SubAgent ended, by run id, as its end turn says. */
+function subagentEndsOf(nodes: Node[]): ReadonlyMap<string, SubagentEnd> {
+  const out = new Map<string, SubagentEnd>();
+  for (const node of nodes) {
+    if (node.kind !== 'user') continue;
+    for (const run of parseSubagentFinished(node.note)?.runs ?? []) out.set(run.runId, run.status);
+  }
+  return out;
+}
+
 function subagentWakesOf(nodes: Node[]): ReadonlyMap<string, SubagentWakeSeen> {
   const out = new Map<string, SubagentWakeSeen>();
   for (const node of nodes) {
@@ -2257,7 +2316,8 @@ function NodeList({
     const head =
       item.kind === 'node' && item.node.kind === 'user' && item.node.turnHead
         && item.node.delivery !== PENDING_SEND_DELIVERY.sending
-        && item.node.delivery !== PENDING_SEND_DELIVERY.notSent ? (
+        && item.node.delivery !== PENDING_SEND_DELIVERY.notSent
+        && item.node.delivery !== PENDING_SEND_DELIVERY.held ? (
         <TurnHead key={`head-${item.node.seq}`} startTs={item.node.ts} endTs={item.node.turnHead.endTs} live={live} />
       ) : null;
     return [
@@ -3060,6 +3120,8 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
           ⚠ {node.message}
         </div>
       );
+    case 'freeModel':
+      return <FreeModelCard node={node} />;
     case 'authError':
       return <AuthErrorCard message={node.message} seq={node.seq} settled={node.settled} />;
     case 'autoRetry':
@@ -3073,6 +3135,39 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         />
       );
   }
+}
+
+/**
+ * The free model a turn could not run on, in one line, with the next free model to try. OpenCode's own words are
+ * the line's tooltip.
+ */
+function FreeModelCard({ node }: { node: FreeModelNode }) {
+  const help = useContext(FreeModelCtx);
+  const live = !node.stale && !!help?.onTry;
+  const next = live ? openCodeFreeModelFallback(node.model) : null;
+  return (
+    <div className="chat-quota" data-seq={node.seq} data-needs-you={live}>
+      <Tooltip content={node.message} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <div className="chat-quota-head">
+          <WarningFilled className="chat-quota-icon" />
+          <div className="chat-quota-title">The free model is unavailable right now.</div>
+        </div>
+      </Tooltip>
+      {next && (
+        <div className="chat-quota-actions">
+          <button
+            type="button"
+            className="chat-quota-retry"
+            data-primary="true"
+            disabled={help?.disabled}
+            onClick={() => help?.onTry?.(next.id)}
+          >
+            Try {next.label}
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function ToolFailureCard({
@@ -3736,6 +3831,9 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   const status =
     sending ? (
       <div className="chat-steer-state">Sending…</div>
+    ) : node.delivery === PENDING_SEND_DELIVERY.held ? (
+      // Held for the free-model card under it (board free-model-trial/01): waiting for an answer, not failed.
+      <div className="chat-steer-state">{FREE_TRIAL_NOT_SENT_YET}</div>
     ) : node.delivery === PENDING_SEND_DELIVERY.notSent ? (
       <Tooltip content={node.deliveryReason} delay={TEXT_TOOLTIP_DELAY_MS}>
         <div className="chat-undelivered">
@@ -5573,6 +5671,7 @@ function TaskBadgeAndStatus({
   const lookup = useContext(TaskLookupCtx);
   const progress = lookup.progress(node.id);
   const badge = (progress && progressBadge(progress)) ?? meta;
+  const toldEnd = lookup.subagentEnd(node.id);
   return (
     <>
       {badge && <span className="chat-tool-meta">{badge}</span>}
@@ -5580,7 +5679,9 @@ function TaskBadgeAndStatus({
         <LoadingOutlined className="chat-tool-status running" spin />
       ) : run && run.status !== 'RUNNING' ? (
         // ✓ for DONE; the mark and a word for every other end, grey for a stop (SubagentCardEnd).
-        <SubagentEndStatus run={run as SubagentEndedRun} />
+        <SubagentEndStatus status={(run as SubagentEndedRun).status} />
+      ) : toldEnd ? (
+        <SubagentEndStatus status={toldEnd} />
       ) : (
         <ToolStatus node={node} live={live} />
       )}

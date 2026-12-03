@@ -1,0 +1,159 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+.today-wrap { position: relative; width: 470px; }
+.today-wrap img { width: 470px; display: block; border-radius: 14px; border: 1px solid #d9d8d3; }
+.mk { position: absolute; width: 26px; height: 26px; border-radius: 50%; background: #b3261e; color: #fff; font-size: 14px; font-weight: 700; display: grid; place-items: center; box-shadow: 0 0 0 3px #fff; }
+
+/* the drawn picker */
+.pk { width: 470px; background: #fff; border-radius: 22px; border: 1px solid #e3e2de; box-shadow: 0 10px 34px rgba(0,0,0,.10); padding: 10px 0 6px; }
+.pk-h { display: flex; align-items: baseline; gap: 10px; padding: 12px 22px 12px; border-bottom: 1px solid #efeeea; margin: 0 8px; }
+.pk-h b { font-size: 19px; }
+.pk-h span { font-size: 13.5px; color: #8a8a90; }
+.pk-g { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #8a8a90; padding: 14px 30px 4px; display: flex; align-items: center; gap: 8px; }
+.pk-g.warn { color: #9a5b00; }
+.pk-g .ic { width: 15px; height: 15px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10px; color: #fff; background: #3a9a5b; }
+.pk-g.warn .ic { background: #c98a00; }
+.pk-r { padding: 9px 30px; display: flex; align-items: center; }
+.pk-r .t { flex: 1; }
+.pk-r .n { font-size: 16.5px; display: flex; align-items: center; gap: 8px; }
+.pk-r .p { font-size: 13.5px; color: #8a8a90; margin-top: 2px; }
+.pk-r .p.w { color: #9a5b00; }
+.pk-r.sel { background: #f3f2ee; border-radius: 12px; margin: 0 8px; padding: 9px 22px; }
+.tag { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 9px; border: 1px solid #cfe6d6; color: #22663b; background: #eef8f1; }
+.tag.free { border-color: #dddcd7; color: #55555a; background: #fff; }
+.chk { font-size: 18px; color: #555; }
+.pk-sep { height: 1px; background: #efeeea; margin: 8px 30px; }
+.pk-foot { display: flex; justify-content: space-between; padding: 10px 30px 8px; font-size: 16px; }
+.pk-foot span { color: #8a8a90; }
+.pk-more { padding: 6px 30px 4px; font-size: 14px; color: #2f6fdb; }
+.pk-fold { padding: 9px 30px; font-size: 15px; color: #55555a; display: flex; justify-content: space-between; }
+.chip { margin-top: 14px; align-self: flex-start; background: #f1f0ec; border-radius: 10px; padding: 8px 14px; font-size: 15px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.chip .tag { font-weight: 600; }
+.chip.old { text-decoration: line-through; color: #a0a0a6; font-weight: 500; }
+
+.notes { margin-top: 40px; display: grid; grid-template-columns: 1.15fr 1fr; gap: 28px; }
+.box { background: #fff; border: 1px solid #e0dfda; border-radius: 14px; padding: 20px 24px; }
+.box h2 { font-size: 18px; margin-bottom: 12px; }
+.box ol, .box ul { padding-left: 20px; font-size: 14.5px; line-height: 1.55; color: #2f2f33; }
+.box li { margin-bottom: 6px; }
+table.rules { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.rules th, table.rules td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #efeeea; vertical-align: top; line-height: 1.4; }
+table.rules th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #8a8a90; }
+code { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; background: #f4f3ef; padding: 1px 5px; border-radius: 5px; }
+.decide { border-color: #e9c46a; background: #fffaf0; }
+</style></head>
+<body><div class="board" style="width:2240px">
+<h1>OpenCode's model menu: name the model, sort by what happens to your code</h1>
+<p class="sub">Today the menu leads with "Managed by OpenCode", a second entry for the same model the list already holds, and every row repeats "opencode ·" and "Free". Proposal: drop the Managed row, tick the named recommended model, and split the free models into "Keeps nothing" and "May keep or train on your code". Web first; iOS, macOS and Android get their own boards. Hand-drawn except ①.</p>
+
+<div class="row">
+  <div class="col">
+    <div class="step today"><b>①</b>Today (your screenshot)</div>
+    <div class="today-wrap">
+      <img src="03-today-picker.png">
+      <div class="mk" style="left:440px;top:72px">1</div>
+      <div class="mk" style="left:440px;top:158px">1</div>
+      <div class="mk" style="left:8px;top:115px">2</div>
+      <div class="mk" style="left:205px;top:100px">3</div>
+      <div class="mk" style="left:440px;top:115px">4</div>
+      <div class="mk" style="left:8px;top:240px">5</div>
+      <div class="mk" style="left:8px;top:325px">5</div>
+      <div class="mk" style="left:380px;top:494px">6</div>
+    </div>
+    <div class="box" style="width:470px;padding:14px 18px">
+      <ol style="font-size:14px">
+        <li><b>Same model twice.</b> "Managed by OpenCode · DeepSeek V4.1 Flash" and "DeepSeek V4.1 Flash Free" run the same thing, and the tick sits on the vague one.</li>
+        <li><b>"opencode ·" on every row</b>, a raw lower-case id under a heading that already says OpenCode.</li>
+        <li><b>"Free" twice per row</b>: in the name and as a tag, on a menu where every model is free.</li>
+        <li><b>Safe and unsafe mixed</b>: Big Pickle (may train) sits between two that keep nothing.</li>
+        <li><b>Catalogue names</b> ("Hy4 flash Free", "MiMo-V2.6-Flash Free") instead of Orbit's own labels.</li>
+        <li><b>The chip</b> says "Managed by OpenCode · … Default": three words before the model.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="arrow">→</div>
+
+  <div class="col">
+    <div class="step"><b>②</b>Proposal: no model of your own</div>
+    <div class="pk">
+      <div class="pk-h"><b>OpenCode</b><span>Free models · no key needed</span></div>
+      <div class="pk-g"><span class="ic">✓</span>Keeps nothing</div>
+      <div class="pk-r sel"><div class="t"><div class="n">DeepSeek V4.1 Flash <span class="tag">Recommended</span></div><div class="p">Doesn't keep or train on your code</div></div><span class="chk">✓</span></div>
+      <div class="pk-r"><div class="t"><div class="n">Hy4 Flash</div><div class="p">Doesn't keep or train on your code</div></div></div>
+      <div class="pk-sep"></div>
+      <div class="pk-g warn"><span class="ic">!</span>May keep or train on your code</div>
+      <div class="pk-r"><div class="t"><div class="n">MiMo V2.6 Flash</div><div class="p w">Policy not stated</div></div></div>
+      <div class="pk-r"><div class="t"><div class="n">Big Pickle</div><div class="p w">May train on your code</div></div></div>
+      <div class="pk-r"><div class="t"><div class="n">Iceman</div><div class="p w">Kept and used for training</div></div></div>
+      <div class="pk-r"><div class="t"><div class="n">Flint 40B</div><div class="p w">May train on your code · kept 30 days</div></div></div>
+      <div class="pk-r"><div class="t"><div class="n">Nemotron 3.5 Lightning</div><div class="p w">Trial terms, logged</div></div></div>
+      <div class="pk-r"><div class="t"><div class="n">Nemotron 3.5 Super VL</div><div class="p w">Trial terms, logged</div></div></div>
+      <div class="pk-sep"></div>
+      <div class="pk-more">Connect your own model for better results →</div>
+      <div class="pk-foot">Effort <span>Default ›</span></div>
+    </div>
+    <div class="chip">DeepSeek V4.1 Flash <span class="tag free">Free</span></div>
+    <div class="chip old">Managed by OpenCode · DeepSeek V4.1 Flash Default</div>
+    <p class="cap">One row per model, named the way Orbit's free list names it. "Free" is said once, in the heading. The safe group comes first, and the recommended model is ticked by name. The second group is still offered (you chose "any working free model"), but in amber, with each model's own policy. The chip names the model alone.</p>
+  </div>
+
+  <div class="arrow">·</div>
+
+  <div class="col">
+    <div class="step"><b>③</b>Proposal: OpenCode has models of your own</div>
+    <div class="pk">
+      <div class="pk-h"><b>OpenCode</b><span>on Build Mac</span></div>
+      <div class="pk-g">Your models</div>
+      <div class="pk-r sel"><div class="t"><div class="n">Claude Sonnet 5.5</div><div class="p">anthropic · from your OpenCode config</div></div><span class="chk">✓</span></div>
+      <div class="pk-r"><div class="t"><div class="n">GPT-5.6 Terra</div><div class="p">openai · from your OpenCode config</div></div></div>
+      <div class="pk-sep"></div>
+      <div class="pk-fold">Free models <span>8 ›</span></div>
+      <div class="pk-sep"></div>
+      <div class="pk-foot">Effort <span>Default ›</span></div>
+    </div>
+    <div class="chip">Claude Sonnet 5.5</div>
+    <p class="cap">Where the machine's OpenCode brings its own key, <em>your model wins</em> (your rule): it is ticked, and the free models fold away behind one row that opens as ②'s two groups. This is the job "Managed by OpenCode" used to do, now with the model named.</p>
+
+    <div class="step" style="margin-top:18px"><b>④</b>Before the machine reports its models</div>
+    <div class="pk">
+      <div class="pk-h"><b>OpenCode</b><span>Free models · no key needed</span></div>
+      <div class="pk-g"><span class="ic">✓</span>Keeps nothing</div>
+      <div class="pk-r sel"><div class="t"><div class="n">DeepSeek V4.1 Flash <span class="tag">Recommended</span></div><div class="p">Doesn't keep or train on your code</div></div><span class="chk">✓</span></div>
+      <div class="pk-r"><div class="t"><div class="p" style="margin:0">Checking this machine for more models…</div></div></div>
+    </div>
+    <p class="cap">No blank choice even here: the trial default is pinned, so OpenCode never falls back to Big Pickle on its own.</p>
+  </div>
+</div>
+
+<div class="notes">
+  <div class="box">
+    <h2>Rules</h2>
+    <table class="rules">
+      <tr><th>Case</th><th>Menu</th><th>Ticked / chip</th></tr>
+      <tr><td>No own model (trial, Cloud)</td><td>② two free groups</td><td>DeepSeek V4.1 Flash</td></tr>
+      <tr><td>OpenCode config brings its own key</td><td>③ Your models, then Free models folded</td><td>Its first own model</td></tr>
+      <tr><td>Machine hasn't reported its catalogue</td><td>④ the recommended model only</td><td>DeepSeek V4.1 Flash</td></tr>
+      <tr><td>Old session saved with no model</td><td>Shown as the model dispatch runs it on (same rule as ②/③)</td><td>That model's name; nothing is migrated</td></tr>
+      <tr><td>A free model the probe found dead</td><td>Not listed (as today)</td><td>An old session on it falls over to the next one (as today)</td></tr>
+      <tr><td>A model OpenCode lists that Orbit's list lacks</td><td>Not listed if it is <code>-free</code>; else under Your models</td><td>—</td></tr>
+    </table>
+    <h2 style="margin-top:18px">What it would change (web)</h2>
+    <ul>
+      <li><code>src/web/src/lib/workspaceDefaults.ts</code>: drop the <code>''</code> option and <code>openCodeManagedOption</code>; free rows take the label and group from <code>OPENCODE_FREE_MODELS</code>; default = <code>openCodeManagedModel()</code> or the trial default.</li>
+      <li><code>src/web/src/components/ModelOptionName.tsx</code> and the picker: group headings, amber policy line, Recommended tag, the folded "Free models" row.</li>
+      <li><code>src/shared/src/openCodeFreeModels.ts</code>: a safe/unsafe split read from <code>dataPolicy</code> (no new data).</li>
+      <li>Dispatch is unchanged: a blank model already resolves through <code>openCodeManagedModel</code>.</li>
+    </ul>
+  </div>
+  <div class="box decide">
+    <h2>For you to decide</h2>
+    <ol>
+      <li><b>The unsafe group</b>: A) shown, in amber, as in ② (recommended: you chose "any working free model", and each policy stays visible); B) folded behind "More free models (6)"; C) not offered in the menu at all, only as failover.</li>
+      <li><b>The tag on the default</b>: A) "Recommended" (recommended: it says why it's first); B) "Default"; C) none, the tick is enough.</li>
+      <li><b>The "Connect your own model" link in ②</b>: A) keep it (recommended: the trial is a way in, not the destination); B) leave it out.</li>
+    </ol>
+  </div>
+</div>
+</div></body></html>

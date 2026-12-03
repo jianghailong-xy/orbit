@@ -29,8 +29,14 @@ import (
 // macOS build, installed by the runner from the darwin/arm64 tarball.
 func cursorMacRunner(t *testing.T) (string, *fakeCursorRelease) {
 	t.Helper()
+	return cursorMacRunnerOn(t, "arm64")
+}
+
+// cursorMacRunnerOn is cursorMacRunner on a Mac of the given GOARCH: arm64 for Apple silicon, amd64 for Intel.
+func cursorMacRunnerOn(t *testing.T, arch string) (string, *fakeCursorRelease) {
+	t.Helper()
 	home := useCursorRealHome(t)
-	useCursorPlatform(t, "darwin", "arm64")
+	useCursorPlatform(t, "darwin", arch)
 	r := newFakeCursorRelease(t)
 	r.onMac(t)
 	installFakeCursor(t)
@@ -97,9 +103,9 @@ const (
 	cursorMacLogin   = "home/.cursor/auth.json"
 )
 
-// The pinned build has a tarball for darwin/arm64 — the one P0b measured, from its own download path — beside
-// Linux x64's. A platform nobody measured, an Intel Mac among them, is refused with CURSOR_PLATFORM_UNSUPPORTED,
-// naming the two that were, and so is a runner standing on one.
+// The pinned build has a tarball for darwin/arm64 — the one P0b measured, from its own download path — and one
+// for Intel Macs, beside Linux x64's and Linux arm64's. A platform nobody measured is refused with
+// CURSOR_PLATFORM_UNSUPPORTED, naming the four that were, and so is a runner standing on one.
 func TestCursorPinnedBuildPerPlatform(t *testing.T) {
 	if cursorSupportedVersion != "2026.10.14-941492e" {
 		t.Fatalf("the pinned version is %s", cursorSupportedVersion)
@@ -109,13 +115,21 @@ func TestCursorPinnedBuildPerPlatform(t *testing.T) {
 		size                     int64
 	}{
 		{"darwin", "arm64", "darwin/arm64", "c6d9e2eaa1b1e24221517e0b4206b1f1593792e6f0d8a52e9b507bbe7ab0cc77", 178006204},
+		{"linux", "arm64", "linux/arm64", "cbba40d90d7f699874e133a5c15bf3854cee006565bd3bb00a6c79b49d62b0d0", 181758368},
+		{"darwin", "amd64", "darwin/x64", "10fbd5d213ab7edfc7377dd00d32e856d8a99c2ec42c3b4d265338c9e533f723", 185427841},
 		{"linux", "amd64", "linux/x64", "6f6bf39dd2df29dcd38643cdfab0155ce71699953889f732deec123f6562bb2d", 183861376},
+		{"windows", "amd64", "windows/x64", "d61e1a977fee1c951488aae6f5728e84adce44a63b7d5329c9ecd67a9f405011", 78240565},
+		{"windows", "arm64", "windows/arm64", "c88cfdd63a13e5091028985e9c6457934a42b90995bae368c33b9b8933879c41", 76128555},
 	} {
 		artifact, err := cursorArtifactFor(c.goos, c.arch)
 		if err != nil || artifact.path != c.path || artifact.sha256 != c.sha256 || artifact.size != c.size {
 			t.Fatalf("%s/%s: %+v, %v; want %s, %d bytes, SHA-256 %s", c.goos, c.arch, artifact, err, c.path, c.size, c.sha256)
 		}
-		want := "https://downloads.cursor.com/lab/2026.10.14-941492e/" + c.path + "/agent-cli-package.tar.gz"
+		file := "agent-cli-package.tar.gz"
+		if c.goos == "windows" {
+			file = "agent-cli-package.zip" // what Cursor's install.ps1 fetches
+		}
+		want := "https://downloads.cursor.com/lab/2026.10.14-941492e/" + c.path + "/" + file
 		if got := cursorTarballURL(artifact); got != want {
 			t.Fatalf("%s/%s downloads from %s, want %s", c.goos, c.arch, got, want)
 		}
@@ -124,15 +138,15 @@ func TestCursorPinnedBuildPerPlatform(t *testing.T) {
 			t.Fatalf("a %s/%s runner: %v", c.goos, c.arch, err)
 		}
 	}
-	if len(cursorArtifacts) != 2 {
-		t.Fatalf("the pinned build has tarballs for %d platforms, want darwin/arm64 and linux/amd64 alone", len(cursorArtifacts))
+	if len(cursorArtifacts) != 6 {
+		t.Fatalf("the pinned build has packages for %d platforms, want darwin/amd64, darwin/arm64, linux/amd64, linux/arm64, windows/amd64 and windows/arm64 alone", len(cursorArtifacts))
 	}
-	for _, platform := range []string{"darwin/amd64", "linux/arm64", "windows/amd64", "freebsd/amd64"} {
+	for _, platform := range []string{"linux/386", "freebsd/amd64"} {
 		goos, arch, _ := strings.Cut(platform, "/")
 		_, err := cursorArtifactFor(goos, arch)
 		if err == nil || !strings.HasPrefix(err.Error(), "CURSOR_PLATFORM_UNSUPPORTED:") ||
-			!strings.Contains(err.Error(), "only on darwin/arm64, linux/amd64 runners") || !strings.HasSuffix(err.Error(), "this runner is "+platform) {
-			t.Fatalf("%s: %v, want CURSOR_PLATFORM_UNSUPPORTED naming the two measured platforms", platform, err)
+			!strings.Contains(err.Error(), "only on darwin/amd64, darwin/arm64, linux/amd64, linux/arm64, windows/amd64, windows/arm64 runners") || !strings.HasSuffix(err.Error(), "this runner is "+platform) {
+			t.Fatalf("%s: %v, want CURSOR_PLATFORM_UNSUPPORTED naming the six measured platforms", platform, err)
 		}
 		useCursorPlatform(t, goos, arch)
 		if err := cursorPlatformError(); err == nil || !strings.HasPrefix(err.Error(), "CURSOR_PLATFORM_UNSUPPORTED:") {
@@ -141,60 +155,37 @@ func TestCursorPinnedBuildPerPlatform(t *testing.T) {
 	}
 }
 
-// A darwin/arm64 runner installs the pinned build from macOS's download path, finds it ready, and declares
-// provider:cursor on every request beside both account capabilities. An Intel Mac reports its platform
-// unsupported, declares no provider:cursor, and downloads and starts nothing. Linux's declaration is as it was.
+// A Mac runner, Apple silicon or Intel, installs the pinned build from its own download path, finds it ready, and
+// declares provider:cursor on every request beside both account capabilities. Linux's declaration is as it was.
 func TestCursorMacRunnerDeclaresCursor(t *testing.T) {
-	without, with := runnerSupportedProviders, runnerSupportedProviders+","+providerCursor
+	with := runnerSupportedProviders + "," + providerCursor
 	both := []string{cursorAccountLoginCapabilityV1, cursorAccountRemoveCapabilityV1}
-	t.Run("darwin-arm64", func(t *testing.T) {
-		home, r := cursorMacRunner(t)
-		registerCursorDriverForTest(t, true)
-		if paths := r.requestPaths(); len(paths) != 1 || paths[0] != "/"+cursorSupportedVersion+"/darwin/arm64/agent-cli-package.tar.gz" {
-			t.Fatalf("the install downloaded %q, want the darwin/arm64 tarball once", paths)
-		}
-		h, report := cursorHealth(t)
-		if !h.installed || h.installError != "" || h.version != cursorSupportedVersion || !report.Installed || report.InstallationError != "" {
-			t.Fatalf("health = %+v, report = %+v", h, report)
-		}
-		if got := supportedProvidersHeader(); got != with {
-			t.Fatalf("declared providers = %q, want %q", got, with)
-		}
-		if got := sentSupportedProviders(t); got != with {
-			t.Fatalf("a request declared %q, want %q", got, with)
-		}
-		if got := cursorAccountCapabilities(); !reflect.DeepEqual(got, both) {
-			t.Fatalf("a macOS runner declares %v, want %v", got, both)
-		}
-		if saves := r.keychainSaves(t); len(saves) != 0 {
-			t.Fatalf("the install and the probes saved into the Keychain: %v", saves)
-		}
-		assertNoCursorStateIn(t, home)
-	})
-	t.Run("darwin-amd64", func(t *testing.T) {
-		home := useCursorRealHome(t)
-		useCursorPlatform(t, "darwin", "amd64")
-		r := newFakeCursorRelease(t)
-		r.onMac(t)
-		delete(cursorArtifacts, "darwin/amd64") // the fake is pinned for this machine's own platform too
-		registerCursorDriverForTest(t, true)
-		allowCursorInstall(t, true)
-		if msg := ensureEngine(context.Background(), providerCursor, func(string) { t.Error("announced an install on an Intel Mac") }); !strings.HasPrefix(msg, "CURSOR_PLATFORM_UNSUPPORTED:") {
-			t.Fatalf("a session's install on an Intel Mac = %q", msg)
-		}
-		h, report := cursorHealth(t)
-		if h.installed || !strings.HasPrefix(h.installError, "CURSOR_PLATFORM_UNSUPPORTED:") || report.Installed ||
-			!strings.HasPrefix(report.InstallationError, "CURSOR_PLATFORM_UNSUPPORTED:") {
-			t.Fatalf("health = %+v, report = %+v", h, report)
-		}
-		if got := supportedProvidersHeader(); got != without {
-			t.Fatalf("an Intel Mac declares providers %q, want %q", got, without)
-		}
-		if len(r.requestPaths()) != 0 || len(r.calls(t)) != 0 {
-			t.Fatalf("an Intel Mac downloaded %v and started %v", r.requestPaths(), r.calls(t))
-		}
-		assertNoCursorStateIn(t, home)
-	})
+	for _, mac := range []struct{ arch, path string }{{"arm64", "darwin/arm64"}, {"amd64", "darwin/x64"}} {
+		t.Run("darwin-"+mac.arch, func(t *testing.T) {
+			home, r := cursorMacRunnerOn(t, mac.arch)
+			registerCursorDriverForTest(t, true)
+			if paths := r.requestPaths(); len(paths) != 1 || paths[0] != "/"+cursorSupportedVersion+"/"+mac.path+"/agent-cli-package.tar.gz" {
+				t.Fatalf("the install downloaded %q, want the %s tarball once", paths, mac.path)
+			}
+			h, report := cursorHealth(t)
+			if !h.installed || h.installError != "" || h.version != cursorSupportedVersion || !report.Installed || report.InstallationError != "" {
+				t.Fatalf("health = %+v, report = %+v", h, report)
+			}
+			if got := supportedProvidersHeader(); got != with {
+				t.Fatalf("declared providers = %q, want %q", got, with)
+			}
+			if got := sentSupportedProviders(t); got != with {
+				t.Fatalf("a request declared %q, want %q", got, with)
+			}
+			if got := cursorAccountCapabilities(); !reflect.DeepEqual(got, both) {
+				t.Fatalf("a macOS runner declares %v, want %v", got, both)
+			}
+			if saves := r.keychainSaves(t); len(saves) != 0 {
+				t.Fatalf("the install and the probes saved into the Keychain: %v", saves)
+			}
+			assertNoCursorStateIn(t, home)
+		})
+	}
 	t.Run("linux-amd64", func(t *testing.T) {
 		home := useCursorRealHome(t)
 		useCursorPlatform(t, "linux", "amd64")
@@ -605,11 +596,23 @@ func cursorCLIStartSites(t *testing.T) []string {
 			if !ok {
 				return true
 			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || (sel.Sel.Name != "Command" && sel.Sel.Name != "CommandContext") {
-				return true
+			// exec.Command(Context), or engineCommand(Context), which starts an engine past its Windows .cmd shim.
+			var fnName string
+			switch fn := call.Fun.(type) {
+			case *ast.SelectorExpr:
+				if pkg, ok := fn.X.(*ast.Ident); !ok || pkg.Name != "exec" {
+					return true
+				}
+				fnName = fn.Sel.Name
+			case *ast.Ident:
+				switch fn.Name {
+				case "engineCommand":
+					fnName = "Command"
+				case "engineCommandContext":
+					fnName = "CommandContext"
+				}
 			}
-			if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "exec" {
+			if fnName != "Command" && fnName != "CommandContext" {
 				return true
 			}
 			args := string(src[fset.Position(call.Lparen).Offset:fset.Position(call.Rparen).Offset])
@@ -618,13 +621,13 @@ func cursorCLIStartSites(t *testing.T) []string {
 				return true
 			}
 			// The sandbox availability trial starts a shell, not Cursor CLI.
-			if name == "cursor_sandbox.go" && enclosing(call.Pos()) == "detectCursorSandbox" && sel.Sel.Name == "CommandContext" && len(call.Args) > 1 {
+			if name == "cursor_sandbox.go" && enclosing(call.Pos()) == "detectCursorSandbox" && fnName == "CommandContext" && len(call.Args) > 1 {
 				if binary, ok := call.Args[1].(*ast.BasicLit); ok && binary.Value == `"/bin/sh"` {
 					return true
 				}
 			}
 			// The command helper starts Bash, never the credential-bearing CLI.
-			if name == "cursor_shell.go" && (enclosing(call.Pos()) == "runCursorShell" || enclosing(call.Pos()) == "runCursorFreshCommand") && sel.Sel.Name == "Command" && len(call.Args) > 0 {
+			if name == "cursor_shell.go" && (enclosing(call.Pos()) == "runCursorShell" || enclosing(call.Pos()) == "runCursorFreshCommand") && fnName == "Command" && len(call.Args) > 0 {
 				if binary, ok := call.Args[0].(*ast.CallExpr); ok && len(binary.Args) == 0 {
 					if fn, ok := binary.Fun.(*ast.Ident); ok && fn.Name == "cursorBash" {
 						return true

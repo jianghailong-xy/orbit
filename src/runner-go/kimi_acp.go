@@ -603,7 +603,7 @@ func (a *kimiACPClient) close() {
 
 func startKimiACP(ctx context.Context, t *Transport, job *ClaimedSession, execDir, kimiHome string, emit emitFn) (*kimiACPClient, error) {
 	procCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(procCtx, providerKimi, "acp")
+	cmd := engineCommandContext(procCtx, providerKimi, "acp")
 	configureSessionProcessTree(cmd)
 	cmd.Dir = execDir
 	cmd.Env = envWithAgent(job.Agent.Env)
@@ -616,6 +616,7 @@ func startKimiACP(ctx context.Context, t *Transport, job *ClaimedSession, execDi
 		envWiki+"="+wikiEnv(job.WikiDisabled),
 		envDocuments+"="+documentsEnv(job.DocumentsDisabled),
 		envBrowser+"="+browserEnv(job.BrowserEnabled),
+		envSandbox+"="+sandboxEnv(job.SandboxEnabled),
 		envWorkflows+"="+workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun+"="+scheduleRunEnv(job.ScheduleRun),
 		envMCPPermissionPrompt+"=0",
@@ -2499,6 +2500,7 @@ func kimiAutomaticPermissionOption(job *ClaimedSession, toolName string, input i
 			orbitCLIPermissionExecutable(orbitCLIExecutable()),
 			job.AllowOrchestration && strings.TrimSpace(job.OrchestrationToken) != "",
 			job.BrowserEnabled,
+			job.SandboxEnabled,
 		)...)
 	for _, rule := range allowed {
 		if kimiToolMatchesRule(rule, toolName, input) {

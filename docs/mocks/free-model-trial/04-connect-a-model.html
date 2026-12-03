@@ -1,0 +1,175 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+.shot { position: relative; }
+.shot img { display: block; border-radius: 12px; border: 1px solid #d9d8d3; }
+.mk { position: absolute; width: 26px; height: 26px; border-radius: 50%; background: #b3261e; color: #fff; font-size: 14px; font-weight: 700; display: grid; place-items: center; box-shadow: 0 0 0 3px #fff; }
+
+/* drawn composer area */
+.pane { width: 640px; background: #fff; border: 1px solid #d9d8d3; border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.ban { border: 1px solid #ecc777; background: #fcf3e6; border-radius: 12px; padding: 12px 16px; display: flex; gap: 12px; align-items: flex-start; }
+.ban .t { flex: 1; }
+.ban b { font-size: 15px; }
+.ban p { font-size: 13.5px; color: #55555a; line-height: 1.45; margin-top: 3px; }
+.ban .btn { white-space: nowrap; }
+.comp { border: 1px solid #e3e2de; border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+.comp .ph { font-size: 14.5px; color: #a0a0a6; }
+.comp .bar { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.comp .bar .sp { flex: 1; }
+.mchip { background: #f1f0ec; border-radius: 10px; padding: 6px 12px; font-weight: 600; font-size: 14px; }
+.mchip.none { background: #fff; border: 1.5px dashed #c9c8c3; color: #55555a; font-weight: 600; }
+.send { width: 34px; height: 34px; border-radius: 50%; background: #e4e3df; }
+
+/* the chooser */
+.ch { width: 420px; background: #fff; border-radius: 18px; border: 1px solid #e3e2de; box-shadow: 0 10px 34px rgba(0,0,0,.10); padding: 8px 0 8px; }
+.ch-h { padding: 12px 22px 10px; border-bottom: 1px solid #efeeea; margin: 0 8px; }
+.ch-h b { font-size: 17px; }
+.ch-h div { font-size: 13px; color: #8a8a90; margin-top: 2px; }
+.ch-g { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #8a8a90; padding: 12px 30px 4px; }
+.ch-r { padding: 9px 30px; display: flex; justify-content: space-between; align-items: baseline; font-size: 15.5px; }
+.ch-r span { font-size: 13px; color: #8a8a90; }
+.ch-r.hi { background: #f3f2ee; border-radius: 12px; margin: 0 8px; padding: 9px 22px; }
+.ch-foot { padding: 10px 30px 4px; font-size: 13px; color: #8a8a90; border-top: 1px solid #efeeea; margin: 6px 8px 0; }
+
+/* the shipped picker, short */
+.pk { width: 420px; background: #fff; border-radius: 18px; border: 1px solid #e3e2de; box-shadow: 0 10px 34px rgba(0,0,0,.10); padding: 8px 0 6px; }
+.pk-h { display: flex; align-items: baseline; gap: 10px; padding: 12px 22px; border-bottom: 1px solid #efeeea; margin: 0 8px; }
+.pk-h b { font-size: 17px; } .pk-h span { font-size: 13px; color: #8a8a90; }
+.pk-g { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #8a8a90; padding: 12px 30px 4px; }
+.pk-g.warn { color: #9a5b00; }
+.pk-r { padding: 8px 30px; font-size: 15.5px; }
+.pk-r .p { font-size: 13px; color: #8a8a90; } .pk-r .p.w { color: #9a5b00; }
+.pk-r.sel { background: #f3f2ee; border-radius: 12px; margin: 0 8px; padding: 8px 22px; }
+.tag { font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 2px 8px; border: 1px solid #cfe6d6; color: #22663b; background: #eef8f1; margin-left: 6px; }
+.pk-more { padding: 8px 30px 4px; font-size: 14px; color: #2f6fdb; }
+.pk-more.hit { outline: 3px solid #e8a33d; outline-offset: 2px; border-radius: 6px; margin: 4px 22px; padding: 4px 8px; }
+.btn.hit { outline: 3px solid #e8a33d; outline-offset: 2px; }
+.mchip.hit { outline: 3px solid #e8a33d; outline-offset: 2px; }
+
+.notes { margin-top: 40px; display: grid; grid-template-columns: 1.15fr 1fr; gap: 28px; }
+.box { background: #fff; border: 1px solid #e0dfda; border-radius: 14px; padding: 20px 24px; }
+.box h2 { font-size: 18px; margin-bottom: 12px; }
+.box ol, .box ul { padding-left: 20px; font-size: 14.5px; line-height: 1.55; color: #2f2f33; }
+.box li { margin-bottom: 6px; }
+table.rules { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.rules th, table.rules td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #efeeea; vertical-align: top; line-height: 1.4; }
+table.rules th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #8a8a90; }
+code { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; background: #f4f3ef; padding: 1px 5px; border-radius: 5px; }
+.decide { border-color: #e9c46a; background: #fffaf0; }
+</style></head>
+<body><div class="board" style="width:2240px">
+<h1>"Connect a model": one name, one place, and a menu that agrees with the banner</h1>
+<p class="sub">Today, on Orbit Cloud, the banner says nothing can run, while the model menu below it offers eight free models and ticks one. The two ways to fix it have different names and go to different places: the banner's "Open Machines &amp; models" opens the Orbit Cloud machine page (that page name no longer exists), and the menu's "Connect your own model" opens Providers › Connect a provider in a new tab. Proposal: one action called <b>Connect a model</b> everywhere, which opens one chooser in place, and a menu that only offers what this machine can run. Web first; the native apps get their own boards. Hand-drawn except ①.</p>
+
+<div class="row">
+  <div class="col">
+    <div class="step today"><b>①</b>Today (your screenshots, Orbit Cloud)</div>
+    <div class="shot" style="width:820px">
+      <img src="04-today-banner.png" style="width:820px">
+      <div class="mk" style="left:735px;top:6px">1</div>
+      <div class="mk" style="left:415px;top:52px">1</div>
+      <div class="mk" style="left:600px;top:120px">2</div>
+    </div>
+    <div style="display:flex;gap:18px;align-items:flex-start">
+      <div class="shot" style="width:330px">
+        <img src="04-today-menu.png" style="width:330px">
+        <div class="mk" style="left:300px;top:90px">2</div>
+        <div class="mk" style="left:225px;top:376px">3</div>
+      </div>
+      <div class="box" style="width:472px;padding:14px 18px">
+        <ol style="font-size:14px">
+          <li><b>"Machines &amp; models" is gone.</b> Settings now has Machines and Providers. The link opens the Orbit Cloud machine page, which can sign a runtime in, but where an API key is not added.</li>
+          <li><b>The banner and the menu disagree.</b> The banner says no model can run; the menu ticks "DeepSeek V4.1 Flash" and the chip shows it as the Default. Orbit Cloud doesn't run the free trial until OpenCode approves it, so a send is refused. The web already knows this: the trial check answers <code>MANAGED_RUNNER</code>.</li>
+          <li><b>Same job, second name, second place.</b> "Connect your own model" opens Providers in a new tab. A sign-in on this machine, the quickest way to a model, is not offered there.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow">→</div>
+
+  <div class="col">
+    <div class="step"><b>②</b>Orbit Cloud, no model yet</div>
+    <div class="pane">
+      <div class="ban">
+        <div class="t"><b>Orbit Cloud needs a model</b>
+          <p>Nothing is signed in here, and none of your API keys runs here. Connect one and you can start right away.</p></div>
+        <span class="btn primary hit">Connect a model</span>
+      </div>
+      <div class="comp">
+        <div class="ph">Send this workspace a task…</div>
+        <div class="bar"><span style="font-size:20px">+</span><span>Auto</span><span class="sp"></span><span class="mchip none hit">No model</span><span class="send"></span></div>
+      </div>
+    </div>
+    <p class="cap" style="max-width:640px">The title uses <em>Orbit Cloud</em>, the name the machine list and Drive chat already use ("Orbit Cloud needs a model"). No page names in the sentence. The chip tells the truth: <em>No model</em>, dashed, and pressing it opens the same chooser as the button. No free models are listed where they can't run.</p>
+  </div>
+
+  <div class="arrow">→</div>
+
+  <div class="col">
+    <div class="step"><b>③</b>The one chooser both open</div>
+    <div class="ch">
+      <div class="ch-h"><b>Connect a model</b><div>for Orbit Cloud · your message stays here</div></div>
+      <div class="ch-g">Sign in on this machine</div>
+      <div class="ch-r hi">Claude Code <span>subscription</span></div>
+      <div class="ch-r">Codex <span>subscription</span></div>
+      <div class="ch-r">Kimi Code <span>subscription</span></div>
+      <div class="ch-r">Antigravity <span>Google account</span></div>
+      <div class="ch-r">Cursor CLI <span>subscription</span></div>
+      <div class="ch-g">Or use a key</div>
+      <div class="ch-r">Add an API key ↗ <span>any vendor</span></div>
+      <div class="ch-foot">Account pools and keys you already have are in Settings › Providers.</div>
+    </div>
+    <p class="cap">The connect step of the one-tap card (board 01), lifted into a menu: a sign-in runs <em>in place</em>, as the card's does, and the banner clears when the machine reports it. Only "Add an API key" leaves, in a new tab, so the typed message isn't lost. On your own machine the list is the engines installed there.</p>
+  </div>
+</div>
+
+<div class="row" style="margin-top:36px">
+  <div class="col">
+    <div class="step"><b>④</b>Your own machine, trial on: the menu as shipped</div>
+    <div style="display:flex;gap:28px;align-items:flex-start">
+      <div class="pk">
+        <div class="pk-h"><b>OpenCode</b><span>Free models · no key needed</span></div>
+        <div class="pk-g">✓ Keeps nothing</div>
+        <div class="pk-r sel">DeepSeek V4.1 Flash<span class="tag">Recommended</span><div class="p">Doesn't keep or train on your code</div></div>
+        <div class="pk-r">Hy4 Flash<div class="p">Doesn't keep or train on your code</div></div>
+        <div class="pk-g warn">! May keep or train on your code</div>
+        <div class="pk-r">MiMo V2.6 Flash<div class="p w">Policy not stated</div></div>
+        <div class="pk-r" style="color:#a0a0a6">… 5 more</div>
+        <div class="pk-more hit">Connect a model for better results →</div>
+      </div>
+      <p class="cap" style="max-width:520px;margin-top:10px">Where the trial does run, there is no banner: a free model is a model. The menu stays as you approved it in board 03; only its link changes, to the same words and the same chooser (③), opened over the menu instead of a Settings page in a new tab.</p>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <div class="box">
+    <h2>Rules</h2>
+    <table class="rules">
+      <tr><th>Machine</th><th>Banner</th><th>Chip / menu</th></tr>
+      <tr><td>Orbit Cloud, no sign-in, no key that runs there (trial off until OpenCode approves)</td><td>② "Orbit Cloud needs a model" · Connect a model</td><td>No model; menu shows no free models, only Connect a model</td></tr>
+      <tr><td>Own machine, nothing connected, trial offered</td><td>None</td><td>④ as shipped; link opens ③</td></tr>
+      <tr><td>Own machine, trial not offered (OpenCode not installed)</td><td>As today's engine repair cards</td><td>No model; Connect a model</td></tr>
+      <tr><td>Anything signed in, or a key that runs here</td><td>None</td><td>Unchanged: the real model wins</td></tr>
+      <tr><td>Other cards that say "Machines &amp; models page" (repair cards, hero tooltip)</td><td colspan="2">Same fix of words: name the page that exists now (Machines or Providers), or open ③ where the fix is a model</td></tr>
+    </table>
+    <h2 style="margin-top:18px">What it would change (web)</h2>
+    <ul>
+      <li><code>src/shared/src/managedRunnerDisplay.ts</code>, <code>managed-runner-manager.ts</code>: the modelUnavailable title, sentence and action words (shared with the natives' fixture, <code>managed-runner-states.fixture.json</code>).</li>
+      <li><code>ManagedRunnerNotice.tsx</code>: its action opens the chooser rather than linking to the machine page.</li>
+      <li>New <code>ConnectModelMenu</code> built from <code>FreeModelCard</code>'s connect step (<code>RunnerSignIn</code>, Add an API key); the card reuses it.</li>
+      <li><code>workspaceDefaults.ts</code> / <code>WorkspaceView.tsx</code>: offer the free models only when the trial check says this machine can run them; else the chip reads "No model".</li>
+      <li>No server change to what runs: the Cloud switch stays off.</li>
+    </ul>
+  </div>
+  <div class="box decide">
+    <h2>For you to decide</h2>
+    <ol>
+      <li><b>Where both links lead</b>: A) one "Connect a model" chooser, opened in place (③; recommended: it is the only place that offers both a sign-in on this machine and a key, and the typed message stays); B) both go to Settings › Providers › Connect a provider; C) keep two destinations, fix only the words.</li>
+      <li><b>Orbit Cloud while the trial is off</b>: A) no free models offered, chip "No model" (recommended: offering what can't run is what made the screen contradict itself); B) list them greyed out with "Not on Orbit Cloud yet".</li>
+      <li><b>The banner's name for the machine</b>: A) "Orbit Cloud needs a model" (recommended: the name used in the machine list and in Drive chat); B) keep "Your managed runner needs a model".</li>
+    </ol>
+  </div>
+</div>
+</div></body></html>

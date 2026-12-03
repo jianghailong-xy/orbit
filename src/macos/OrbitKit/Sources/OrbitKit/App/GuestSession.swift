@@ -257,9 +257,33 @@ public enum SharedWithMe {
     /// No group while there is none.
     public static func showsGroup(_ sessions: [GuestSessionSummary]) -> Bool { !sessions.isEmpty }
 
-    /// The row's second line: who shared it and how it stands, `Ana · Running`.
-    public static func subtitle(_ session: GuestSessionSummary) -> String {
-        "\(session.ownerName) \u{00B7} \(session.state.line)"
+    /// Who shared it and how it stands, `Ana · Idle`: the session's own state and marks (web
+    /// `sharedWithMeStateText`), never its owner's filing — Completed is the owner's state, not the
+    /// guest's (board docs/mocks/share-links/15-shared-with-me-tidy). The row is one line, so this is its
+    /// tooltip, the head of its menu and part of its accessible name.
+    public static func about(_ session: GuestSessionSummary) -> String {
+        let state = session.state
+        let unfiled = GuestSessionState(runState: state.runState, runStatus: state.runStatus,
+                                        sessionState: state.sessionState, lifecycleState: nil,
+                                        waitingOnOwner: state.waitingOnOwner, phase: state.phase,
+                                        released: state.released, lastTurnOutcome: state.lastTurnOutcome,
+                                        waitingOn: state.waitingOn, endReason: state.endReason,
+                                        workFinished: state.workFinished, activity: state.activity,
+                                        pendingApprovals: state.pendingApprovals, runningBgCount: state.runningBgCount)
+        return "\(session.ownerName) \u{00B7} \(unfiled.line)"
+    }
+
+    /// The words of a row's menu and its Leave confirm, the web's (SharedWithMe.tsx).
+    public static let open = "Open"
+    public static let copyLink = "Copy link"
+    public static let leave = "Leave\u{2026}"
+    public static let leaveConfirm = "Leave"
+    public static func leaveTitle(_ session: GuestSessionSummary) -> String {
+        "Leave \u{201C}\(title(session))\u{201D}?"
+    }
+    public static func leaveMessage(_ session: GuestSessionSummary) -> String {
+        "It leaves Shared with me, and you can no longer open it or reply in it. Your messages still "
+            + "waiting to be sent are withdrawn. \(session.ownerName) can invite you again."
     }
 
     /// The row's title: the first non-blank line of the session's title (web `titleFirstLine`).

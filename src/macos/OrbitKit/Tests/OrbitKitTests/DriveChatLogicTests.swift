@@ -130,8 +130,9 @@ final class DriveChatLogicTests: XCTestCase {
 
     func testFolderAndFilesFollowThePageAndWhatIsShownIsSent() {
         var state = WikiChatLogic.Attachments()
-        state = WikiChatLogic.attach(state, .follow(.folder(folderId: "scans", label: DriveChatCopy.folderLabel("Scans"))))
-        XCTAssertEqual(state.page?.label, "Folder · Scans")
+        state = WikiChatLogic.attach(state, .follow(.folder(folderId: "scans", label: "Scans")))
+        XCTAssertEqual(state.page?.label, "Scans")
+        XCTAssertEqual(DriveChatLogic.scopeLine(state), "In Scans")
         XCTAssertEqual(DriveChatLogic.context(state), DriveChatContext(folderId: "scans"))
 
         state = WikiChatLogic.attach(state, .files(WikiChatLogic.Files(ids: ["l"], names: ["lease-2026.pdf"])))
@@ -153,12 +154,14 @@ final class DriveChatLogicTests: XCTestCase {
         state = WikiChatLogic.attach(state, .sent)
         XCTAssertEqual(DriveChatLogic.context(state), DriveChatContext(folderId: "scans", entryIds: ["a", "b"]))
         // The top level is a folder too, named Drive.
-        state = WikiChatLogic.attach(WikiChatLogic.Attachments(), .follow(.folder(folderId: nil, label: DriveChatCopy.folderLabel("Drive"))))
+        state = WikiChatLogic.attach(WikiChatLogic.Attachments(), .follow(.folder(folderId: nil, label: "Drive")))
         XCTAssertEqual(DriveChatLogic.context(state), DriveChatContext(folderId: nil))
+        XCTAssertEqual(DriveChatLogic.scopeLine(state), "In all of Drive")
+        state = WikiChatLogic.attach(state, .files(WikiChatLogic.Files(ids: ["a", "b", "c"], names: ["a", "b", "c"])))
+        XCTAssertEqual(DriveChatLogic.scopeLine(state), "In all of Drive · 3 files selected")
+        XCTAssertNil(DriveChatLogic.scopeLine(WikiChatLogic.Attachments()), "nothing read yet: no line")
         // A folder is no Wiki page.
         XCTAssertNil(WikiChatLogic.context(state))
-        XCTAssertEqual(DriveChatCopy.selection(["lease-2026.pdf"]), "lease-2026.pdf")
-        XCTAssertEqual(DriveChatCopy.selection(Array(repeating: "x", count: 12)), "12 files")
     }
 
     // MARK: the chats read

@@ -220,11 +220,15 @@ extension AppModel {
     /// approve sheet on its code, and answers whether it was one.
     @discardableResult
     func openEnrollLink(_ url: URL) -> Bool {
-        guard let baseURL,
-              let code = OrbitLinkParser.enrollCode(forPageURL: url.absoluteString, host: baseURL.absoluteString)
-        else { return false }
+        guard let code = enrollLinkCode(in: url) else { return false }
         enrollCode = code
         return true
+    }
+
+    /// The code an `/enroll?code=…` page URL of this deployment carries, or nil for any other link.
+    func enrollLinkCode(in url: URL) -> String? {
+        guard let baseURL else { return nil }
+        return OrbitLinkParser.enrollCode(forPageURL: url.absoluteString, host: baseURL.absoluteString)
     }
 
     /// A link that names one record of a session (`SessionRecordLink`: `orbit://session/<id>?at=…`, or

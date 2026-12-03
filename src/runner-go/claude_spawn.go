@@ -255,7 +255,7 @@ type claudeSpawn struct {
 // resolved through PATH per spawn (never an absolute path captured earlier), which is
 // also what lets tests put a fake CLI in front of it.
 func spawnClaude(ctx context.Context, job *ClaimedSession, execDir string, args []string) (*claudeSpawn, error) {
-	cmd := exec.CommandContext(ctx, "claude", args...)
+	cmd := engineCommandContext(ctx, "claude", args...)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = execDir
 	// Start from the runner's own env, then layer the agent's custom env vars on top.
@@ -281,6 +281,7 @@ func spawnClaude(ctx context.Context, job *ClaimedSession, execDir string, args 
 		envWiki+"="+wikiEnv(job.WikiDisabled),
 		envDocuments+"="+documentsEnv(job.DocumentsDisabled),
 		envBrowser+"="+browserEnv(job.BrowserEnabled),
+		envSandbox+"="+sandboxEnv(job.SandboxEnabled),
 		envWorkflows+"="+workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun+"="+scheduleRunEnv(job.ScheduleRun),
 		envScheduledCheckOnly+"="+scheduledCheckOnlyEnv(job.Agent.ScheduledCheckOnly),

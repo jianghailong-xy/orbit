@@ -68,6 +68,11 @@ ORBIT_REGISTRY=10.66.0.1:5000 deploy/two-stage/publish-managed-runner.sh vX.Y.Z-
   runner of the release does. Its labels carry `org.opencontainers.image.revision` (the commit) and
   `org.opencontainers.image.version` (the version), which the script checks, with the version the runner reports,
   before it pushes.
+- The sandboxes' two images are published the same way, right after it:
+  `ORBIT_REGISTRY=10.66.0.1:5000 deploy/two-stage/publish-sandbox-images.sh vX.Y.Z-beta.N` builds `orbit-sandbox`
+  (`deploy/managed-runner/sandbox-image`: toolchains, PostgreSQL and Redis) and `orbit-sandbox-base`
+  (`deploy/managed-runner/sandbox-base`: only `/.orbit/init`), checks what each holds, pushes both as
+  `<registry>/<name>:<version>` and prints each by digest. The manager profile names them by those digests.
 - It is idempotent: a tag whose image is in the registry already is skipped. Running it again after a failure is
   safe.
 - Then /release pulls the published image onto the production k3s node, through workspace orbit-ws03

@@ -24,7 +24,9 @@ const MONITORING = [
   'deploy/monitoring/alloy/config.alloy',
   'deploy/monitoring/alloy/log-targets.sh',
   'deploy/monitoring/alloy/run.sh',
+  'deploy/monitoring/grafana/dashboards/ceph.json',
   'deploy/monitoring/grafana/dashboards/database.json',
+  'deploy/monitoring/grafana/dashboards/edge.json',
   'deploy/monitoring/grafana/dashboards/host.json',
   'deploy/monitoring/grafana/dashboards/overview.json',
   'deploy/monitoring/grafana/dashboards/runners-sessions.json',
@@ -38,7 +40,7 @@ const MONITORING = [
   'deploy/monitoring/loki.yml',
   'deploy/monitoring/prometheus.yml',
 ];
-const MONITORING_SERVICES = ['prometheus', 'node-exporter', 'postgres-exporter', 'grafana', 'loki', 'alloy'];
+const MONITORING_SERVICES = ['prometheus', 'node-exporter', 'postgres-exporter', 'nginx-exporter', 'nats-exporter', 'grafana', 'loki', 'alloy'];
 const COPIED = [
   ...UPGRADES, 'deploy/two-stage/release.sh', 'deploy/two-stage/deploy-stage.sh', 'deploy/two-stage/base-images.env',
   'deploy/two-stage/registry.sh', 'deploy/two-stage/publish-managed-runner.sh',
@@ -84,7 +86,7 @@ if [ "$1" = compose ]; then
 fi
 case "$side $*" in
   "build compose version"|"target compose version") echo "Docker Compose version v5.0.0" ;;
-  "build manifest inspect --insecure "*)
+  "build manifest inspect --insecure "*|"target manifest inspect --insecure "*)
     grep -qxF "$4" "$FAKE_REGISTRY" 2>/dev/null && exit 0
     echo "no such manifest: $4" >&2; exit 1 ;;
   # The digest the registry serves an image under: here, the sha256 of its name.
@@ -371,6 +373,19 @@ test('the deploy ships every file the target\'s Compose files read from its dire
   }
 });
 
+// The operator's own scrape targets (task 3580Q6mVuh2uUpupiaH3r): under ./data, which no release ships over, and made by
+// every script that brings the monitoring profile up, readable by Prometheus's own user.
+test('the operator targets are outside the release, and the install, the upgrades and the deploy make their directories', () => {
+  const shipped = readFileSync(path.join(repo, 'deploy/two-stage/release.sh'), 'utf8')
+    .match(/^RELEASE_FILES=\(([^)]*)\)$/m)[1].split(/\s+/).filter(Boolean);
+  assert.match(readFileSync(path.join(repo, 'docker-compose.yml'), 'utf8'), /^ {6}- \.\/data\/monitoring\/targets:\/etc\/prometheus\/targets:ro$/m);
+  assert.deepEqual(shipped.filter((entry) => entry === '.' || entry.split('/')[0] === 'data'), []);
+  for (const script of ['scripts/install-server.sh', ...UPGRADES, 'deploy/two-stage/deploy-stage.sh']) {
+    assert.match(readFileSync(path.join(repo, script), 'utf8'),
+      /\( umask 022 && mkdir -p data\/monitoring\/targets\/ceph data\/monitoring\/targets\/node data\/monitoring\/targets\/postgres-standby data\/monitoring\/targets\/kube-state-metrics data\/monitoring\/targets\/kubelet \)/, script);
+  }
+});
+
 test('with ORBIT_REGISTRY unset, Compose renders exactly what the file rendered before the two-stage release', { skip: !compose && 'needs docker compose' }, (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'orbit-two-stage-render-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -424,7 +439,7 @@ test('with ORBIT_REGISTRY unset, Compose renders exactly what the file rendered 
     `${REGISTRY}/library/postgres@sha256:d845e7f0ac8517b9d9868b6d20379f9688ba3676595e50ca7c0b664964b2a760`,
     `${REGISTRY}/orbit-apiserver:${'a'.repeat(40)}`, `${REGISTRY}/orbit-apiserver:${'a'.repeat(40)}`,
     `${REGISTRY}/orbit-link-gateway:${'b'.repeat(40)}`, `${REGISTRY}/orbit-web:${'a'.repeat(40)}`,
-    // The monitoring profile's: pg-monitor-role pinned beside postgres, and the six images by digest, each from base-images.env.
+    // The monitoring profile's: pg-monitor-role pinned beside postgres, and the eight images by digest, each from base-images.env.
     `${REGISTRY}/library/postgres@sha256:d845e7f0ac8517b9d9868b6d20379f9688ba3676595e50ca7c0b664964b2a760`,
     `${REGISTRY}/prom/node-exporter@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe`,
     `${REGISTRY}/prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06`,
@@ -432,6 +447,8 @@ test('with ORBIT_REGISTRY unset, Compose renders exactly what the file rendered 
     `${REGISTRY}/grafana/grafana@sha256:74144189b38447facf737dfd0f3906e42e0776212bf575dc3334c3609183adf7`,
     `${REGISTRY}/grafana/loki@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7`,
     `${REGISTRY}/grafana/alloy@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189`,
+    `${REGISTRY}/nginx/nginx-prometheus-exporter@sha256:85666e7fde7e253f1c6d978f9a961245df4c9cdb7677e1866d9bb28e8f9ee41d`,
+    `${REGISTRY}/natsio/prometheus-nats-exporter@sha256:4b8ddc1c86fec360b5cd3d5e1fbc6fb52bdafd5805bba3901cc52926538af255`,
   ].sort());
 });
 
@@ -482,7 +499,7 @@ for (const upgrade of UPGRADES) {
       '# >>> The release this host runs: written by /upgrade\'s two-stage deploy, and replaced whole by the next one',
       `ORBIT_REGISTRY=${REGISTRY}`, `ORBIT_IMAGE_TAG=${first}`, `ORBIT_LINK_GATEWAY_TAG=${link}`,
       `ORBIT_NGINX_IMAGE=${base.ORBIT_NGINX_IMAGE}`, `ORBIT_NATS_IMAGE=${base.ORBIT_NATS_IMAGE}`,
-      ...['PROMETHEUS', 'NODE_EXPORTER', 'POSTGRES_EXPORTER', 'GRAFANA', 'LOKI', 'ALLOY'].map((name) => `ORBIT_${name}_IMAGE=${base[`ORBIT_${name}_IMAGE`]}`),
+      ...['PROMETHEUS', 'NODE_EXPORTER', 'POSTGRES_EXPORTER', 'GRAFANA', 'LOKI', 'ALLOY', 'NGINX_EXPORTER', 'NATS_EXPORTER'].map((name) => `ORBIT_${name}_IMAGE=${base[`ORBIT_${name}_IMAGE`]}`),
       '# <<< The release this host runs',
     ]);
     const rendered = spawnSync(realDocker, ['compose', 'config', '--images'], {
@@ -1153,6 +1170,49 @@ test('the hosted runners\' image is the newest release tag\'s, published from th
     assert.deepEqual(runnerOf(), { image: digestOf(image('0.1.0')), imageRevision: c1, imageVersion: '0.1.0', maxConcurrent: 2 }, text);
     assert.deepEqual(renamed(), [profile()], 'in one rename');
     assert.match(run.stdout, new RegExp(` {4}previousImage +none: ${escaped(unpinned)} is not pinned by digest\n`));
+  }
+
+  // A profile with a sandbox section has a second "image", sandbox.defaultImage.image, and its baseImage: the deploy still
+  // moves runner.image alone, and says that both sandbox images are in the registry.
+  const BASE = `${REGISTRY}/orbit-sandbox-base@sha256:${'b'.repeat(64)}`;
+  const DEFAULT = `${REGISTRY}/orbit-sandbox@sha256:${'c'.repeat(64)}`;
+  const sandbox = (base, image) => ({ baseImage: base, defaultImage: { image, env: ['PATH=/usr/bin'], workingDir: null, sizeBytes: 1 } });
+  appendFileSync(fixture.registry, `${BASE}\n${DEFAULT}\n`);
+  for (const [layout, text] of [
+    ['pretty', (runner, box) => `${JSON.stringify({ backend: 'kubernetes', sandbox: box, runner }, null, 2)}\n`],
+    ['one line', (runner, box) => `${JSON.stringify({ backend: 'kubernetes', runner, sandbox: box })}\n`],
+  ]) {
+    writeFileSync(profilePath, text({ image: digestOf(image('0.1.0')), maxConcurrent: 2 }, sandbox(BASE, DEFAULT)));
+    run = fixture.run(upgrade, ['--deploy', c3]);
+    assert.equal(run.status, 0, `${layout}: ${run.output}`);
+    assert.deepEqual(JSON.parse(profile()), {
+      backend: 'kubernetes',
+      runner: { image: digestOf(image('0.2.0')), imageRevision: c3, imageVersion: '0.2.0', previousImage: digestOf(image('0.1.0')), maxConcurrent: 2 },
+      sandbox: sandbox(BASE, DEFAULT),
+    }, layout);
+    assert.match(run.stdout, new RegExp(` {4}sandbox\\.baseImage +${escaped(BASE)}: in the registry\n {4}sandbox\\.defaultImage\\.image +${escaped(DEFAULT)}: in the registry\n`));
+  }
+
+  // One the registry does not serve, or one not pinned by digest, stops a deploy and a plan before anything changes, with
+  // the runners' image unchanged too.
+  const missing = `${REGISTRY}/orbit-sandbox@sha256:${'d'.repeat(64)}`;
+  for (const [box, why] of [
+    [sandbox(BASE, missing), new RegExp(`sandbox\\.defaultImage\\.image, ${escaped(missing)}, is not in its registry`)],
+    [sandbox(missing, DEFAULT), new RegExp(`sandbox\\.baseImage, ${escaped(missing)}, is not in its registry`)],
+    [sandbox(`${REGISTRY}/orbit-sandbox-base:0.2.0`, DEFAULT), /sandbox\.baseImage is \S+:0\.2\.0, not an image pinned by digest/],
+    [{ defaultImage: sandbox(BASE, DEFAULT).defaultImage }, /sandbox\.baseImage is missing, not an image pinned by digest/],
+  ]) {
+    const text = `${JSON.stringify({ backend: 'kubernetes', runner: { image: digestOf(image('0.1.0')) }, sandbox: box }, null, 2)}\n`;
+    writeFileSync(profilePath, text);
+    const targetBefore = snapshot(fixture.target);
+    for (const args of [['--plan', c3], ['--deploy', c3]]) {
+      run = fixture.run(upgrade, args);
+      assert.notEqual(run.status, 0, run.output);
+      assert.match(run.output, why);
+      assert.equal(profile(), text, `${args[0]}: the profile is as it was`);
+      assert.deepEqual(snapshot(fixture.target), targetBefore, `${args[0]}: nothing changed`);
+      assert.ok(!run.target.some((call) => /^compose (pull|up) /.test(call.args)), `${args[0]}: nothing pulled or brought up`);
+    }
   }
 });
 

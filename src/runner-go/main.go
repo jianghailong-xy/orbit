@@ -81,6 +81,7 @@ Usage:
   orbit wiki <command>              Read the Orbit wiki and propose to it
   orbit file <command>              Keep files in Orbit instead of in the repository
   orbit drive <command>             Work with the owner's Drive
+  orbit sandbox <command>           Orbit Cloud sandboxes: create, exec in, copy to and from, stop
   orbit subagent <command>          Rate a SubAgent run this session started
   orbit secret exec NAME -- CMD     Run CMD with a secret the owner delivered to this runner
   orbit notify --message TEXT       Alert this account's devices with a line you write
@@ -118,6 +119,7 @@ Env:
 
 // Per-command help, shown for `orbit <cmd> --help|-h` and `orbit help <cmd>`.
 var cmdHelp = map[string]string{
+	"sandbox":  sandboxHelp,
 	"secret":   secretHelp,
 	"terminal": terminalHelp,
 	"register": `orbit register — register this machine and install the background service
@@ -363,6 +365,7 @@ var leafHelpFamilies = map[string]bool{
 	"runner": true,
 	// Only routed while the browser switch is on (browser_tools.go); off, `orbit browser --help` is an unknown command.
 	"browser": true,
+	"sandbox": true,
 }
 
 func ownsLeafHelp(cmd string) bool { return leafHelpFamilies[cmd] }
@@ -391,6 +394,10 @@ func main() {
 	// started with is the session process's, and goes to it untouched.
 	if len(os.Args) > 1 && os.Args[1] == sessionScopeCommand {
 		os.Exit(runSessionScope(os.Args[2:]))
+	}
+	// A background job's keeper on Windows (background_job_keeper_windows.go), as early and for the same reason.
+	if len(os.Args) > 1 && os.Args[1] == bgJobKeeperCommand {
+		os.Exit(runBgJobKeeper(os.Args[2:]))
 	}
 	// The browser tool's stdio proxy (browser_mcp.go), a child of the engine like `orbit mcp`.
 	if len(os.Args) > 1 && os.Args[1] == browserMCPCommand {
@@ -571,6 +578,14 @@ func runOrbitCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		cmdHook(args[1:])
 	case "version", "--version", "-v":
 		fmt.Fprintln(out, version)
+	case "sandbox":
+		// Routed whatever ORBIT_SANDBOX says: the owner's own shell has no session to carry the switch, and a server
+		// without sandboxes answers for itself (sandbox_tools.go). exec answers with the command's own exit status, and
+		// streams stdin, so it does not go through runCLICommand's recorder.
+		if len(args) > 1 && args[1] == "exec" {
+			return cmdSandboxCLI(args[1:], in, out, errW)
+		}
+		return runCLICommand("orbit sandbox", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdSandboxCLI(args[1:], in, out, errW) })
 	case "browser":
 		// Off means absent (browser_tools.go): with the browser switch off this is an unknown command like any other.
 		if !browserToolsEnabledFromEnv() {
@@ -1025,6 +1040,8 @@ func cmdRun() {
 	// anything runs Git there, it looks at what the last stop left.
 	recoverManagedRepositories()
 	logManagedVolumeSyncs()
+	// The binaries earlier self-updates moved aside on Windows (selfupdate_restart_windows.go).
+	removeReplacedExecutables()
 	runWithSelfUpdates(cfg, selfUpdate, func() (bool, func()) { return runLoop(cfg) })
 	// Its Pod ends Failed, not Succeeded: the instance did not finish, it was retired or fenced.
 	if managedInstanceRevokedSeen.Load() {
@@ -1263,7 +1280,7 @@ func resumeCommand(sessionID, sessionDir string, meta *sessionMeta) (*exec.Cmd, 
 			args = append(args, "-C", expandTilde(meta.WorkDir))
 		}
 		args = append(args, "resume", "--include-non-interactive", sessionID)
-		cmd = exec.Command("codex", args...)
+		cmd = engineCommand("codex", args...)
 		if state.CodexHome != "" {
 			cmd.Env = envWithValue(os.Environ(), "CODEX_HOME", state.CodexHome)
 		}
@@ -1271,7 +1288,7 @@ func resumeCommand(sessionID, sessionDir string, meta *sessionMeta) (*exec.Cmd, 
 		if meta.RuntimeSessionID == "" {
 			return nil, fmt.Errorf("this Kimi session has no runtime session id yet")
 		}
-		cmd = exec.Command(providerKimi, "--resume", meta.RuntimeSessionID)
+		cmd = engineCommand(providerKimi, "--resume", meta.RuntimeSessionID)
 		// kimi finds the conversation in its KIMI_CODE_HOME: the account's the session ran on, or —
 		// with none recorded — Default's, which this terminal's own environment selects.
 		if meta.KimiCodeHome != "" {
@@ -1281,7 +1298,7 @@ func resumeCommand(sessionID, sessionDir string, meta *sessionMeta) (*exec.Cmd, 
 		if meta.RuntimeSessionID == "" {
 			return nil, fmt.Errorf("this OpenCode session has not been initialized yet")
 		}
-		cmd = exec.Command(providerOpenCode, "--session", meta.RuntimeSessionID)
+		cmd = engineCommand(providerOpenCode, "--session", meta.RuntimeSessionID)
 	case providerAntigravity:
 		if meta.RuntimeSessionID == "" {
 			return nil, fmt.Errorf("this Antigravity session has no conversation yet")
@@ -1311,7 +1328,7 @@ func resumeCommand(sessionID, sessionDir string, meta *sessionMeta) (*exec.Cmd, 
 			"Orbit drives Cursor CLI over ACP, and the session's credential reaches it only with each run Orbit "+
 			"dispatches. Continue it in Orbit, or from here with `orbit session send %s --message TEXT --resume-if-ended`", publicID(sessionID))
 	default:
-		cmd = exec.Command("claude", "--resume", meta.SessionUUID)
+		cmd = engineCommand("claude", "--resume", meta.SessionUUID)
 	}
 	if meta.WorkDir != "" {
 		cmd.Dir = expandTilde(meta.WorkDir)

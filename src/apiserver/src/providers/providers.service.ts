@@ -1,5 +1,12 @@
 import { makeTrialDue } from './account-health.service';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   AgentProvider,
@@ -372,6 +379,8 @@ export type PoolMemberState =
 
 @Injectable()
 export class ProvidersService {
+  private readonly log = new Logger('Providers');
+
   constructor(
     private readonly prisma: PrismaService,
     // @Global RealtimeModule. Providers back every client's model picker, so a change pushes to
@@ -758,7 +767,7 @@ export class ProvidersService {
   /**
    * Set or clear (null) the owner's SubAgent tier for one model of a built-in engine's catalogue
    * (docs/subagent-design.md §4.2, §7): `UserPreferences.builtinModelTiers[engine][model]`, which overrides the
-   * built-in tier table and the family tiers for that model on that engine. A tier is set only for a model one
+   * model tier table for that model on that engine. A tier is set only for a model one
    * of the owner's runners reports for that engine; a clear is always taken.
    */
   async setBuiltinModelTier(ownerId: string, engine: string, model: string, tier: 'S' | 'M' | 'L' | 'XL' | null) {
@@ -1163,6 +1172,8 @@ export class ProvidersService {
     status?: number;
     message: string;
     keyCheck?: CursorKeyCheckOutcome;
+    /** Set when the key works but the model could not answer: why, shown beside "Key accepted" before it is saved. */
+    note?: string;
     /** The vendor's other platform, when the key this one refused works there. */
     region?: { id: string; label: string; baseUrl: string };
   }> {
@@ -1224,11 +1235,42 @@ export class ProvidersService {
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(8000),
       });
+    // The probe's answer otherwise reaches only the form, so a failure an owner reports (Google's
+    // 503 "high demand") left nothing on the server to look up. Never the key.
+    const failed = <T extends { ok: false; status?: number; message: string }>(r: T): T => {
+      this.log.warn(
+        `connection test failed: owner=${ownerId ?? '-'} runtime=${dto.runtime ?? '-'} host=${new URL(base).host} ` +
+          `model=${model} status=${r.status ?? '-'} — ${r.message}`,
+      );
+      return r;
+    };
     try {
       const resp = await send(base);
       if (resp.ok) return { ok: true, status: resp.status, message: 'Connected' };
+      // Google answers 503 when a model is overloaded and 429 when its requests run out, and both say
+      // nothing about the key — a refused key is a 400 (API_KEY_INVALID). Ask about the key alone:
+      // listing models spends nothing, and works even on an account whose credits are used up.
+      if (isGemini && (resp.status === 429 || resp.status >= 500)) {
+        const keyOk = await fetch(`${base}/v1beta/models?pageSize=1`, {
+          method: 'GET',
+          redirect: 'manual',
+          headers: { 'x-goog-api-key': dto.apiKey },
+          signal: AbortSignal.timeout(8000),
+        })
+          .then((r) => r.ok)
+          .catch(() => false);
+        if (keyOk) {
+          const why = resp.status === 503 ? 'is busy' : resp.status === 429 ? 'has no requests left' : "isn't answering";
+          return {
+            ok: true,
+            status: resp.status,
+            message: 'Connected',
+            note: `Google says ${model} ${why} right now (HTTP ${resp.status}), so the test got no answer. Sessions on it may need to retry or use another model.`,
+          };
+        }
+      }
       if (resp.status === 401 || resp.status === 403) {
-        return { ok: false, status: resp.status, ...(await this.refusedKeyElsewhere(base, send)) };
+        return failed({ ok: false, status: resp.status, ...(await this.refusedKeyElsewhere(base, send)) });
       }
       if (resp.status === 404) {
         // For codex a 404 on /responses is usually not a typo in the URL: it is an OpenAI-compatible
@@ -1237,7 +1279,7 @@ export class ProvidersService {
         // model, so a 404 that comes back as Google's own error is about the model, and says which;
         // only a bare one is a path that doesn't exist.
         const detail = isGemini ? this.extractErr(await resp.text().catch(() => '')) : '';
-        return {
+        return failed({
           ok: false,
           status: resp.status,
           message: isResponses
@@ -1245,19 +1287,19 @@ export class ProvidersService {
             : detail
               ? `HTTP ${resp.status} — ${detail}`
               : 'Endpoint not found — check the Base URL',
-        };
+        });
       }
       // Keep the status next to the vendor's own words: a body can carry a message as unhelpful as
       // "Error", and alone it reads like the form itself broke rather than the endpoint answering.
       const detail = this.extractErr(await resp.text().catch(() => ''));
-      return {
+      return failed({
         ok: false,
         status: resp.status,
         message: detail ? `HTTP ${resp.status} — ${detail}` : `Endpoint returned HTTP ${resp.status}`,
-      };
+      });
     } catch (e) {
       const timedOut = e instanceof Error && e.name === 'TimeoutError';
-      return { ok: false, message: timedOut ? 'Timed out reaching the endpoint' : 'Could not reach the endpoint' };
+      return failed({ ok: false, message: timedOut ? 'Timed out reaching the endpoint' : 'Could not reach the endpoint' });
     }
   }
 

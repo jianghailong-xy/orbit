@@ -3,8 +3,10 @@ package io.orbitd.android.navigation
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.DraggableState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -38,6 +40,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -197,14 +200,20 @@ private fun DrawerDisc(icon: Int, description: String, raised: Boolean, onClick:
 }
 
 /** iOS `pill` + `drawerRow`: one drawer row — an optional 24 dp icon, its label, and one trailing slot — with the selected row on a
- * rounded tint. Said as a tab, selected or not, as Material's drawer item was. */
+ * rounded tint. Said as a tab, selected or not, as Material's drawer item was. With [onLongClick], a long press is the row's too
+ * (its menu), said as [longClickLabel]. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DrawerRow(selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = null, iconTint: Color? = null,
-    iconBadge: (@Composable BoxScope.() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, label: @Composable () -> Unit) {
+    iconBadge: (@Composable BoxScope.() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null, longClickLabel: String? = null, label: @Composable () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
+    val press = if (onLongClick == null) Modifier.selectable(selected, onClick = onClick, role = Role.Tab)
+        else Modifier.semantics { this.selected = selected }
+            .combinedClickable(role = Role.Tab, onLongClickLabel = longClickLabel, onLongClick = onLongClick, onClick = onClick)
     Row(modifier.padding(horizontal = DrawerMetrics.hInset, vertical = 1.dp).fillMaxWidth()
         .background(if (selected) accent.copy(alpha = 0.14f) else Color.Transparent, RoundedCornerShape(DrawerMetrics.corner))
-        .selectable(selected, onClick = onClick, role = Role.Tab)
+        .then(press)
         .padding(horizontal = DrawerMetrics.padH, vertical = DrawerMetrics.padV),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) Box {

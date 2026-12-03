@@ -162,6 +162,7 @@ import {
   supportsTargetBoundCurrentWorkSteer,
   uuidToBase62,
   toUuid,
+  openCodeFreeModel,
   accountToMoveTo,
   isAccountEngine,
   planUsageBlockedUntil,
@@ -242,7 +243,7 @@ import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorato
 import type { AuthCredential } from '../common/current-user.decorator';
 import { orchestrationEnabled } from '../common/orchestration-switch';
 import { isStopping } from '../common/graceful-stop';
-import { normalizePermissionRules } from '../common/permission-rules';
+import { backgroundJobCardRules, normalizePermissionRules } from '../common/permission-rules';
 import { reachesPastOneMcpTool } from './remember-rules';
 import { runnerActiveTurns, runnerBackgroundHeldSessions } from '../common/session-tree-sql';
 import { queuedRunnerUpdateOf } from '../common/runner-self-update';
@@ -291,6 +292,8 @@ import { MAX_UPLOAD_BYTES } from '../attachments/attachments.media';
 import { trashHoldOf } from '../files/file-retention';
 import { FilesService } from '../files/files.service';
 import { attachmentDisposition } from '../files/user-file-response';
+import { assertFreeTrialOffered, readFreeTrialRequest } from '../free-model-trial/free-model-trial';
+import { newWorkspaceTrialSeed } from '../workspaces/trial-default';
 import {
   CreateSessionDto,
   MoveSessionDto,
@@ -1528,7 +1531,8 @@ export class SessionsService {
       releasesLostRun?: string;
     },
   ) {
-    refuseOwnerFieldsToToken(opts?.credential, { permissionMode: dto.permissionMode });
+    // Accepting the free-model trial is the owner's own decision, as a permission mode is.
+    refuseOwnerFieldsToToken(opts?.credential, { permissionMode: dto.permissionMode, freeTrialConsent: dto.freeTrialConsent });
     // A repeat of a request that already made its session answers with that session, before anything is checked
     // against the state of now or written: the first one's answer may have been lost on the way back (migration 1730).
     if (dto.clientRequestId !== undefined) {
@@ -1599,6 +1603,13 @@ export class SessionsService {
     ) {
       throw new BadRequestException('cursorAccount must be "default" or the id of one of the runner\'s accounts');
     }
+    // A free-model trial session (docs/opencode-free-model-trial-plan.md): OpenCode's built-in provider on a pinned free
+    // model, resolved as a request naming that pair is. Whether this owner, workspace and runner are offered it, and its
+    // consent, is checked once the runner is known (assertFreeTrialOffered, below).
+    const freeTrial = readFreeTrialRequest(dto);
+    const asked: CreateSessionDto = freeTrial
+      ? { ...dto, engine: AgentProvider.OPENCODE, provider: AgentProvider.OPENCODE, model: freeTrial.model }
+      : dto;
     // A workspace this session makes, on the machine the request names, in the transaction that creates it
     // (docs/first-workspace-contract.md §3). Read and refused before anything else is resolved, so another account's
     // machine is a 403 whatever the rest of the body says. Every check below then reads it as a workspace with no
@@ -1713,19 +1724,38 @@ export class SessionsService {
     // A workspace made with this session has no id for workspace-provider to seed yet. Give an
     // unnamed start on a managed runner the same initial provider as an existing empty workspace.
     let newWorkspaceProvider: string | undefined;
-    if (newWorkspace && !dto.engine && !dto.provider && !opts?.anchor) {
+    if (newWorkspace && !asked.engine && !asked.provider && !opts?.anchor) {
       const managed = await this.prisma.managedRunner.findUnique({
         where: { runnerId: newWorkspace.runnerId }, select: { initialProvider: true },
       });
       if (managed) newWorkspaceProvider = managed.initialProvider ?? await managedFirstSessionKey(this.prisma, ownerId) ?? undefined;
     }
-    const resolved = await this.startResolution(ownerId, { ...dto, provider: dto.provider ?? newWorkspaceProvider, anchor: opts?.anchor });
+    // A workspace made with this session has none to seed the free-model trial from either (trial-default.ts).
+    let trialSeed: ReadSeed | null = newWorkspace && !asked.engine && !asked.provider && !opts?.anchor
+      ? await newWorkspaceTrialSeed(this.prisma, ownerId, newWorkspace.runnerId)
+      : null;
+    const resolved = await this.startResolution(
+      ownerId,
+      { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider, anchor: opts?.anchor },
+      (read) => { trialSeed = read?.freeTrial ? read : null; },
+    );
     const { provider, providerBuiltin } = resolved;
-    // The model as asked; an old OpenCode request's `orbit-<key>/<model>` is stored as its bare id.
-    const model = resolved.model ?? undefined;
+    // The model as asked; an old OpenCode request's `orbit-<key>/<model>` is stored as its bare id. A start on a
+    // trial seed that names none runs the seed's, never OpenCode's own keyless default.
+    const model = resolved.model ?? trialSeed?.model ?? undefined;
+    // Asked as a trial, or started on the trial seed with a free model: the session is one (Session.freeTrial).
+    const onFreeTrial = !!freeTrial
+      || (!!trialSeed && resolved.provider === AgentProvider.OPENCODE && !!openCodeFreeModel(model ?? ''));
     // A key or an account pool brings its own credential; only an engine's own sign-in is the runner's.
     const bringsOwnCredentials = resolved.credential.kind !== 'login';
     await this.assertOwnedRefs(ownerId, { workspaceId: dto.workspaceId, assignedRunnerId }, workspaceScope);
+    // Refused here, with nothing written, when the trial is not offered or not yet accepted. A workspace this request
+    // makes has no environment of its own yet.
+    const recordTrialConsent = freeTrial
+      ? (await assertFreeTrialOffered(
+          this.prisma, ownerId, assignedRunnerId, dto.workspaceId ? { env: workspaceEnv } : undefined, freeTrial,
+        )).recordConsent
+      : false;
     // §3.2: a session opened from a folder's page is filed in that folder, which has to be one of
     // the caller's folders in the workspace this session is created in. A plain read: a folder
     // never changes workspace, and one deleted before the INSERT fails its foreign key there.
@@ -1992,12 +2022,14 @@ export class SessionsService {
     // A managed runner installs no engine on demand, so its first session runs on a runtime it reported
     // ready — the default derived above is the one it became READY with — or is refused MODEL_UNAVAILABLE
     // here (docs/managed-runner-design.md, "Provisioning retry wake and sleep" 3). Keyed on the runner,
-    // whichever workspace the session is in or makes (docs/managed-runner-no-default-workspace.md).
+    // whichever workspace the session is in or makes (docs/managed-runner-no-default-workspace.md). A free-trial
+    // session counts OpenCode there only while ORBIT_OPENCODE_FREE_TRIAL_CLOUD is on.
     if (targetRunner?.managedRunner) {
       await assertManagedFirstSessionRuntime(this.prisma, {
         runnerId: assignedRunnerId,
         runtime,
         bringsOwnCredentials,
+        freeTrial: !!freeTrial,
         workspaceEnv,
         runner: targetRunner,
       });
@@ -2012,7 +2044,7 @@ export class SessionsService {
     const runtimeSessionId = randomUUID();
     // The session INSERT, written by itself (writeFenced) or, for a session that makes its workspace, inside that
     // transaction with the workspace it made (createInNewWorkspace).
-    const insertSession = (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId?: string) => client.session.create({
+    const insertSessionRow = (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId?: string) => client.session.create({
       data: {
         ...(opts?.id ? { id: opts.id } : {}),
         ...(dto.clientRequestId ? { clientRequestId: dto.clientRequestId } : {}),
@@ -2105,8 +2137,22 @@ export class SessionsService {
         ...(wikiChat ? { wikiChatSpaceId: wikiChat.spaceId } : {}),
         // An Ask for its whole life, from this statement (migration 0850); the guard refuses every later write of it.
         ...(opts?.helpAsk ? { helpAsk: opts.helpAsk as unknown as Prisma.InputJsonValue } : {}),
+        // What clients label it by ("<model> · Free trial"), from this statement.
+        ...(onFreeTrial ? { freeTrial: true } : {}),
       },
     });
+    // The account's acceptance of the free-model trial, in the transaction that inserts its first trial session (every
+    // path below runs this in one): kept from the first acceptance, never moved by a later one. Before the INSERT, so the
+    // user row is taken before the session.
+    const insertSession = async (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId?: string) => {
+      if (recordTrialConsent) {
+        await client.user.updateMany({
+          where: { id: ownerId, freeModelTrialConsentedAt: null },
+          data: { freeModelTrialConsentedAt: new Date() },
+        });
+      }
+      return insertSessionRow(client, madeWorkspaceId);
+    };
     // The run this one replaces, released in the insert's own transaction (`releasesLostRun`): only a task's run, on a
     // write that is that task's.
     const lostRun = opts?.releasesLostRun && dto.taskId ? { sessionId: opts.releasesLostRun, taskId: dto.taskId } : null;
@@ -2141,7 +2187,7 @@ export class SessionsService {
             lostRunReleased = lostRun !== null
               && await releaseLostRun(client as Prisma.TransactionClient, lostRun);
             return insertSession(client);
-          }, { transaction: lostRun !== null })
+          }, { transaction: lostRun !== null || recordTrialConsent })
     ).catch(async (e: unknown) => {
       // The same request twice at once: the other one's INSERT won the key's index, so this one answers with the
       // session that one made. Re-read rather than parsed out of the error, as below.
@@ -4321,6 +4367,8 @@ export class SessionsService {
    * `diskHeld` is the queued sessions Keep Free holds (queuedReason `disk_below_floor`, the list's own CASE): the
    * row's amber folder badge, while low disk costs a session its start (board docs/mocks/workspace-disk-low-mark, B).
    * A held session is also in `active`, as every queued one is.
+   * `capacityHeld` is the queued sessions a full runner holds (queuedReason `runner_at_capacity`, the same CASE): the
+   * row's waiting clock, shown while nothing in the workspace runs (board docs/mocks/queue-on-folder-and-workspace).
    * Sessions with no workspace belong to no row and are skipped.
    */
   async workspaceSessionCounts(ownerId: string) {
@@ -4336,7 +4384,7 @@ export class SessionsService {
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
-    const [active, tallies, diskHeld] = await Promise.all([
+    const [active, tallies, diskHeld, capacityHeld] = await Promise.all([
       this.prisma.session.groupBy({
         by: ['workspaceId'],
         where: { ...open, ...turnStateFilter(['QUEUED', 'IN_FLIGHT']) },
@@ -4344,15 +4392,16 @@ export class SessionsService {
       }),
       this.sessionTallies(ownerId, open),
       this.diskHeldWorkspaces(open),
+      this.capacityHeldSessions(open),
     ]);
     const counts = new Map<
       string,
-      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number; diskHeld: number }
+      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number; diskHeld: number; capacityHeld: number }
     >();
     const row = (workspaceId: string) => {
       const existing = counts.get(workspaceId);
       if (existing) return existing;
-      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0 };
+      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0, capacityHeld: 0 };
       counts.set(workspaceId, fresh);
       return fresh;
     };
@@ -4366,7 +4415,28 @@ export class SessionsService {
       else row(session.workspaceId).jobs += 1;
     }
     for (const { workspaceId } of diskHeld) row(workspaceId).diskHeld += 1;
+    for (const { workspaceId } of capacityHeld) row(workspaceId).capacityHeld += 1;
     return [...counts.values()];
+  }
+
+  /**
+   * One row per session `open` selects that a full runner holds, with its workspace: the queued ones whose reason, by
+   * the list's own CASE (queuedReasonSql), is runner_at_capacity. A run or batch limit is the project's to show, not
+   * the machine's, so those are left out. Queued sessions are a handful, so this stays a lookup.
+   */
+  private async capacityHeldSessions(open: Prisma.SessionWhereInput): Promise<Array<{ id: string; workspaceId: string }>> {
+    const candidates = await this.prisma.session.findMany({
+      where: { ...open, ...turnStateFilter(['QUEUED']), cancelRequestedAt: null },
+      select: { id: true },
+    });
+    if (candidates.length === 0) return [];
+    const ids = candidates.map((c) => c.id);
+    return this.prisma.$queryRaw<Array<{ id: string; workspaceId: string }>>(Prisma.sql`
+      SELECT s.id::text AS id, s.workspace_id::text AS "workspaceId"
+        FROM "session" s
+        LEFT JOIN runner r ON r.id = s.assigned_runner_id
+       WHERE s.id = ANY(${ids}::uuid[])
+         AND ${queuedReasonSql()} = 'runner_at_capacity'`);
   }
 
   /**
@@ -5268,7 +5338,7 @@ export class SessionsService {
       : Prisma.empty;
     // Each project's coordinator as `projectPlacement` finds it: in either lifecycle, never in Trash, and
     // only while its own membership still names this project (one that coordinates another first is that one's).
-    const tallies = () => this.sessionTallies(ownerId, {
+    const tallyScope: Prisma.SessionWhereInput = {
       ownerId,
       workspaceId: opts.workspaceId,
       deletedAt: null,
@@ -5277,16 +5347,31 @@ export class SessionsService {
         : { NOT: { completedAt: null, archivedAt: null } }),
       sessionKind: SESSION_KIND_CONVERSATION,
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] },
-    });
+    };
+    // A folder's waiting clock reads the sessions a full runner holds, by the rule the sidebar's row does.
+    const tallies = async () => {
+      const [counted, capacityHeld] = await Promise.all([
+        this.sessionTallies(ownerId, tallyScope),
+        this.capacityHeldSessions(tallyScope),
+      ]);
+      return { ...counted, capacityHeld };
+    };
+    // The coordinator is read by its id inside a LATERAL, with OFFSET 0 so it stays one probe per project: as a
+    // plain LEFT JOIN … ON with the membership in the condition, the planner hashed every session of the owner
+    // and computed each one's membership (production, 2026-12-03: 180 ms a list, against 3 ms).
     const [found, tallied] = await Promise.all([
       projectIds.length === 0 ? [] : this.prisma.$queryRaw<Array<{ projectId: string } & Partial<ListingCoordinator>>>(Prisma.sql`
         SELECT p.id AS "projectId", c.id, c.workspace_id AS "workspaceId", c.folder_id AS "folderId",
                c.pinned_at AS "pinnedAt", c.created_at AS "createdAt"
           FROM project p
-          LEFT JOIN session c
-            ON c.id = p.coordinator_session_id
-           AND c.deleted_at IS NULL AND c.kind = 'CONVERSATION' AND c.help_ask IS NULL ${confined}
-           AND (${sessionProjectMembershipSql('c')} ->> 'projectId')::uuid = p.id
+          LEFT JOIN LATERAL (
+            SELECT c.id, c.workspace_id, c.folder_id, c.pinned_at, c.created_at
+              FROM session c
+             WHERE c.id = p.coordinator_session_id
+               AND c.deleted_at IS NULL AND c.kind = 'CONVERSATION' AND c.help_ask IS NULL ${confined}
+               AND (${sessionProjectMembershipSql('c')} ->> 'projectId')::uuid = p.id
+            OFFSET 0
+          ) c ON true
          WHERE p.owner_id = ${ownerId}::uuid AND p.id = ANY(${projectIds}::uuid[])`),
       // A project entry reads them too: whether a member it holds runs, or has a job moving.
       (!opts.after && !opts.folderId && folders.length > 0) || projectIds.length > 0 ? tallies() : null,
@@ -5312,6 +5397,7 @@ export class SessionsService {
         // Every session with a background job in flight, quiet or not: a quiet job still executes (common/session-working.ts),
         // and its row spins on `phase` RUNNING. Leaving the quiet ones out lit nothing on a folder while its row spun.
         jobs: new Set(activity.jobs.map((session) => session.id)),
+        capacityHeld: new Set(activity.capacityHeld.map((session) => session.id)),
         tasks: withTasks ?? undefined,
       },
     });
@@ -11651,7 +11737,7 @@ export class SessionsService {
     // A workspace write's card holds its variables' values only while it asks (workspace-write-card-values.ts).
     const answering = await this.prisma.approval.findFirst({
       where: { id: approvalId, sessionId: id },
-      select: { toolName: true, input: true, translation: true, status: true },
+      select: { toolName: true, input: true, translation: true, status: true, backgroundJobId: true },
     });
     // CHECK_ONLY scheduled approvals remember only the complete command, computed here. Older clients'
     // prefixes express intent but never become the stored grant. Other approvals keep the client's rules.
@@ -11661,7 +11747,12 @@ export class SessionsService {
       const refused = checkOnlyRuleRefusal(answering!, dto.rememberRules!);
       if (refused) throw new BadRequestException({ code: SCHEDULE_CHECK_ONLY_RULE_REFUSED, message: refused });
     }
-    const rememberRules = checkOnlyRules ? checkOnlyCommandRules(answering!) : dto.rememberRules;
+    // A runner-hosted job's card keeps its rules to where its command runs: a sandbox's, or the machine's (§7.3).
+    const rememberRules = checkOnlyRules
+      ? checkOnlyCommandRules(answering!)
+      : dto.rememberRules && answering?.backgroundJobId
+        ? backgroundJobCardRules(answering.input, dto.rememberRules)
+        : dto.rememberRules;
     // Settings › Translation (3A, reply-translation.ts): what the engine reads is in the account's agent language —
     // options the owner picked in translation mapped back to the card's own, their own words translated. A failed translation
     // records nothing (422 TRANSLATION_FAILED). Only for a card still asking: a late click is a no-op anyway.
@@ -14517,7 +14608,7 @@ export class SessionsService {
         throw new BadRequestException('session must be in Trash before it can be permanently deleted');
       }
       await tx.session.delete({ where: { id: session.id } });
-      // That one delete cascades through the session's run_event and tool_call rows — thousands of
+      // That one delete cascades through the session's run_event rows — thousands of
       // wide, TOASTed rows in the two largest tables. It took 1.2s idle and 7–36s on a loaded
       // production database (2026-11-20), so Prisma's 5s default expired it into a 500 every time.
     }, loggedRetry(this.logger, 'sessions.purge', { transaction: { timeout: 60_000, maxWait: 10_000 } }));

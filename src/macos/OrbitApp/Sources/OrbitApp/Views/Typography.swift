@@ -18,14 +18,20 @@ import SwiftUI
 // orbitTableCell   markdown table cells                              .subheadline 15       13
 // orbitControl     text inputs: composer field, approval free-text   .body        17       14
 // orbitSubtext     one-line content previews (sticky question)       .subheadline 15       13
-// orbitListSubtitle list second lines, composer footer controls      .subheadline 15       10 (.caption)
+// orbitListSubtitle list second lines, composer footer controls      .subheadline 15       13
+// orbitListTitle   list row titles (macOS only)                      —                     14
+// orbitPageTitle   a page's header title (macOS only)                —                     20 semi
+// orbitHeader      a column's / session's header (macOS only)        —                     17 semi
+// orbitComposer    the composer's field (macOS only)                 —                     15
+// orbitInlineCode  inline `code` on its chip (macOS only)            —                     12.3 mono
+// orbitSidebar*    the sidebar's labels, heads, brand (macOS only)   —                     14/13/18
 // orbitLabel       small UI labels/buttons: Show more, banners       .footnote    13       12
 // orbitMono        code blocks, tool output, commands, paths, branch .footnote    13 mono  11.5 mono
 // orbitDiffLine    diff body lines                                   .caption     12 mono  11 mono
 // orbitMonoFine    diff gutters/gaps, tiny mono badges               .caption2    11 mono  10 mono
 // orbitCode        a one-time code to type elsewhere (device sign-in) .title2      22 mono  20 mono
 // orbitSectionLabel tracked-out micro headers (OUTPUT / ERROR)       .caption2    11       9
-// orbitMeta        glance metadata: timestamps, badges, chevrons     .caption2    11       10 (.caption2)
+// orbitMeta        glance metadata: timestamps, badges, chevrons     .caption2    11       12
 // orbitTag(size)   a tag a step under orbitMeta (over limit)         scaled 10             9
 // orbitGlyph       row-scale icons: status glyphs, + button, avatar  .subheadline 15       15
 // orbitHeroGlyph   decorative hero/brand glyphs (login logo)         44 (static)           44
@@ -33,6 +39,8 @@ import SwiftUI
 // orbitGraphMeta   a task-graph mark's status line, fold legend      10.5 (static)         10.5
 // orbitFigure      a machine page Resources tile's reading (`38`)    .title semi  28       28 semi
 // orbitFigureUnit  the `%` beside it                                 .callout med 16       16 med
+// orbitProjectTitle, …CardTitle      the project page (macOS only)   —                     33/16 semi
+// orbitNote/Fine/Badge  the web's 12.5/11.5/11 (macOS only)          —                     12.5/11.5/11
 //
 // Rule of thumb when adding UI: reading text → prose family; tappable words → orbitLabel or
 // larger; monospaced content → the mono family; only true glance-metadata may use orbitMeta.
@@ -80,14 +88,48 @@ extension Font {
     static let orbitTableCell: Font = .system(size: 13)
     static let orbitControl: Font = .system(size: 14)
     static let orbitSubtext: Font = .system(size: 13)
-    static let orbitListSubtitle: Font = .caption
+    // The web's ramp from here (board docs/mocks/macos-web-alignment, Shared foundation: Type ramp); the sizes are
+    // OrbitTokens.TypeSize's, read from index.css.
+    static let orbitListSubtitle: Font = .system(size: OrbitTokens.TypeSize.listSubtitle)
+    /// A list row's title (session, task, project and watch rows): 14.
+    static let orbitListTitle: Font = .system(size: OrbitTokens.TypeSize.listTitle)
+    /// A page's title in its header ("All tasks", "Projects"): 20 semibold.
+    static let orbitPageTitle: Font = .system(size: OrbitTokens.TypeSize.pageTitle, weight: .semibold)
+    /// A column's or a session's header (a workspace's name, a session's title): 17 semibold.
+    static let orbitHeader: Font = .system(size: OrbitTokens.TypeSize.header, weight: .semibold)
+    /// The composer's field: 15 (`.composer-input`).
+    static let orbitComposer: Font = .system(size: OrbitTokens.TypeSize.composer)
+    /// Inline `code` in a message, on its chip: 12.3 mono (`.md code`).
+    static let orbitInlineCode: Font = .system(size: OrbitTokens.TypeSize.inlineCode, design: .monospaced)
+    /// The sidebar: a row's label, a group's head, the brand row, a row's icon and its shortcut hint.
+    static let orbitSidebarLabel: Font = .system(size: OrbitTokens.TypeSize.sidebarLabel)
+    static let orbitSidebarGroup: Font = .system(size: OrbitTokens.TypeSize.sidebarGroup, weight: .semibold)
+    static let orbitBrandName: Font = .system(size: OrbitTokens.TypeSize.brandName, weight: .semibold)
+    static let orbitBrandLogo: Font = .system(size: OrbitTokens.TypeSize.brandLogo)
+    static let orbitSidebarIcon: Font = .system(size: OrbitTokens.TypeSize.sidebarIcon)
+    static let orbitShortcutHint: Font = .system(size: OrbitTokens.TypeSize.shortcutHint)
+    /// A page's large head inside the panel (Scheduled's title and count): 30 bold.
+    static let orbitDisplayTitle: Font = .system(size: 30, weight: .bold)
+    /// A Settings page's title (General, Profile): 22 semibold.
+    static let orbitSettingsTitle: Font = .system(size: 22, weight: .semibold)
+    /// A machine's name on its page: 24 semibold.
+    static let orbitMachineName: Font = .system(size: 24, weight: .semibold)
+    /// A card's small caps label (Following's WATCHING, PROGRESS): 11 semibold.
+    static let orbitCaps: Font = .system(size: 11, weight: .semibold)
+    /// A watch card's target kind tag: 10 medium.
+    static let orbitTargetKind: Font = .system(size: 10, weight: .medium)
     static let orbitLabel: Font = .system(size: 12)
+    /// A card's title on a page body (the wiki home's category card): 15 semibold. The tree's fine chevron and a row's
+    /// trailing chevron.
+    static let orbitCardTitle: Font = .system(size: 15, weight: .semibold)
+    static let orbitChevronFine: Font = .system(size: 9, weight: .semibold)
+    static let orbitChevron: Font = .system(size: 11, weight: .medium)
     static let orbitMono: Font = .system(size: 11.5, design: .monospaced)
     static let orbitDiffLine: Font = .system(size: 11, design: .monospaced)
     static let orbitMonoFine: Font = .system(size: 10, design: .monospaced)
     static let orbitCode: Font = .system(size: 20, weight: .semibold, design: .monospaced)
     static let orbitSectionLabel: Font = .system(size: 9)
-    static let orbitMeta: Font = .caption2
+    static let orbitMeta: Font = .system(size: OrbitTokens.TypeSize.meta)
     /// A row's one quiet line under its title (a held task's): 11pt.
     static let orbitRowNote: Font = .system(size: 11)
     static let orbitGlyph: Font = .system(size: 15)
@@ -96,6 +138,17 @@ extension Font {
     static let orbitGraphMeta: Font = .system(size: 10.5)
     static let orbitFigure: Font = .system(size: 28, weight: .semibold)
     static let orbitFigureUnit: Font = .system(size: 16, weight: .medium)
+    // The web's Projects, project and Tasks pages (index.css sizes).
+    /// A project page's title (`.project-detail-identity .page-title`): 33 at the Mac's widths.
+    static let orbitProjectTitle: Font = .system(size: 33, weight: .semibold)
+    /// A card's own title (Work overview, Coordinator, Open items): 16 semibold.
+    static let orbitProjectCardTitle: Font = .system(size: 16, weight: .semibold)
+    /// A row's goal, a scope note, a group head: 12.5.
+    static let orbitNote: Font = .system(size: 12.5)
+    /// A group's note, a meter's figures: 11.5.
+    static let orbitFine: Font = .system(size: 11.5)
+    /// A row's badge and its task count: 11.
+    static let orbitBadge: Font = .system(size: 11)
 
     static func orbitHeading(_ level: Int) -> Font {
         // The pre-token fixed ramp, kept verbatim: a notch above the 14pt macOS prose so an h4
@@ -132,6 +185,14 @@ extension Font {
     /// The floating disc's jump arrow scaled to a smaller disc (the wiki chat's), a fixed-container
     /// glyph like it.
     static let orbitBarGlyph: Font = .system(size: 13, weight: .semibold)
+
+    /// The machine glyph in a register link's 60pt tile (`AddRunnerSheet`; web `.enroll-mark`), a
+    /// fixed-container glyph like the jump disc's.
+    static let orbitTileGlyph: Font = .system(size: 26)
+
+    /// The arrow in the composer's 32pt send disc (macOS; web `.composer-send`), a fixed-container glyph like the
+    /// jump disc's.
+    static let orbitSendGlyph: Font = .system(size: 15, weight: .semibold)
 
     /// The glyph inside the compact drawer's 44pt circular buttons (search, Settings). Same
     /// fixed-container rationale as `orbitControlGlyph`, but tuned to that larger disc: at 15pt

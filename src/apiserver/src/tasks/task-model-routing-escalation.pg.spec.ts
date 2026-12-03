@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { ConflictException } from '@nestjs/common';
 import {
   CreatorType,
   Prisma,
@@ -23,6 +24,7 @@ import { executableAcceptanceFailureReason } from './executable-acceptance-round
 import { AUTO_RUN_RETRY_BACKOFF_MS } from './task-retry-policy';
 import { TASK_RUN_TRIGGER } from './task-run-identity';
 import { TasksService } from './tasks.service';
+import { readRunHistory } from './task-route-decision';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 
 /**
@@ -31,7 +33,7 @@ import { turnStateOfWord } from '../sessions/session-turn-state';
  *
  * The router's rules are unit-tested (model-routing.spec.ts). What is proven here is the history a
  * dispatch hands it, read off a real PostgreSQL: the task's work runs, newest first; the tier each
- * one's Route Decision named, found by `session_id`, else the model family the run used; how each
+ * one's Route Decision named, found by `session_id`, else the model tier table's row of the model the run used; how each
  * run ended, read as `autoRunHoldOff` reads it — a usage-limit error says nothing about the task —
  * with the acceptance round's `acceptance command exited N; expected M` told apart; and a verifier's
  * FAIL or the owner's SEND_BACK, counted against the run they followed.
@@ -55,11 +57,16 @@ const HINT_REASON = 'one service plus its spec';
  * decision ends its tier reasons with the Agent's own engine keeping the run, the router's pick at the tier and its
  * count of candidates.
  */
-const picked = (level: string, model: string, effort: string) => [
-  `Engine claude: this agent's own engine, which can take the run at tier ${level}`,
-  `Picked ${model} · ${effort} on claude (Cost): a subscription whose quota was not read, used before any metered key`,
-  `1 candidate in tier ${level}, 3 more in other tiers or untiered; ties go by the owner's provider order`,
-];
+const picked = (level: 'S' | 'M' | 'L' | 'XL', model: string, effort: string) => {
+  // A row more than one tier below the asked tier is removed, not a candidate: Sonnet's S row at L, its S and M rows at XL.
+  const below = { S: 0, M: 0, L: 1, XL: 2 }[level];
+  return [
+    `Engine claude: this agent's own engine, which can take the run at tier ${level}`,
+    `Picked ${model} · ${effort} on claude (Cost): a subscription whose quota was not read, used before any metered key`,
+    `1 candidate in tier ${level}, ${3 - below} more in other tiers or untiered; ties go by the owner's provider order`,
+    ...(below ? [`${below} candidate${below === 1 ? '' : 's'} removed, each with its reason`] : []),
+  ];
+};
 const AT = {
   S: picked('S', SONNET, 'low'), M: picked('M', SONNET, 'medium'), L: picked('L', OPUS, 'high'), XL: picked('XL', OPUS, 'max'),
 };
@@ -489,7 +496,7 @@ test('the tier is one above the last run\'s or the suggestion, whichever is high
     }
   });
 
-test('a task with no suggestion still escalates; with no tier on record, the model family its run used decides',
+test('a task with no suggestion still escalates; with no tier on record, the model its run used decides',
   { skip, timeout: 120_000 }, async () => {
     assertCoordinatorPgUrlIsIsolated(URL!);
     const services = connect();
@@ -527,16 +534,17 @@ test('a task with no suggestion still escalates; with no tier on record, the mod
 
       const afterPin = await runNow(services, target, unpinned);
 
+      // Sonnet 5.5's row of the model tier table serves S and M: a run with no tier counts at its lowest, S.
       row = await decisionOf(db, afterPin);
       assert.deepEqual(routed(row), {
-        level: 'L', applied: true, model: OPUS, effort: 'high',
-        lastRun: { ordinal: 1, level: 'M', model: SONNET, outcome: 'FAILED' },
-        escalatedFrom: 'M',
+        level: 'M', applied: true, model: SONNET, effort: 'medium',
+        lastRun: { ordinal: 1, level: 'S', model: SONNET, outcome: 'FAILED' },
+        escalatedFrom: 'S',
       });
       assert.deepEqual(row.reasons, [
-        '[escalate] Tier L — raised after run 1 (M) failed', `[escalate] Run 1 used Sonnet 5.5 · ${AGENT_EFFORT}, which counts as tier M`, ...AT.L,
+        '[escalate] Tier M — raised after run 1 (S) failed', `[escalate] Run 1 used Sonnet 5.5 · ${AGENT_EFFORT}, which counts as tier S`, ...AT.M,
       ]);
-      assert.deepEqual(await sessionOf(db, afterPin), { provider: 'claude', model: OPUS, effort: 'high' });
+      assert.deepEqual(await sessionOf(db, afterPin), { provider: 'claude', model: SONNET, effort: 'medium' });
     } finally {
       await services.db.$disconnect();
     }
@@ -550,7 +558,7 @@ test('the last tier is the one its decision named, not the model the run happene
       const { db } = services;
       const target = await fixture(services, 'named');
       const taskId = await taskIn(db, target);
-      // Run 1 was decided at M and created on Sonnet, but its run reports Opus — tier L by its family
+      // Run 1 was decided at M and created on Sonnet, but its run reports Opus — tier L by its row
       // (as a shadow run from before 2026-11-20, which ran the runtime default, does).
       const run1 = await runNow(services, target, taskId);
       assert.deepEqual(await sessionOf(db, run1), { provider: 'claude', model: SONNET, effort: 'medium' });
@@ -623,6 +631,134 @@ test('an automatic re-run is a fresh run too: the sweep starts it one tier up',
       });
       assert.deepEqual(row.reasons, ['[escalate] Tier L — raised after run 1 (M) failed', ...AT.L]);
       assert.deepEqual(await sessionOf(db, run2), { provider: 'claude', model: OPUS, effort: 'high' });
+    } finally {
+      await services.db.$disconnect();
+    }
+  });
+
+// ── The tier a run ran at, and the one-tier floor (owner, 2026-12-03; design §3.3, §3.6) ──
+
+const HAIKU = 'claude-haiku-5-5';
+/** The fixture's runner reports only these Claude models from now on. */
+const reportOnly = (db: PrismaClient, target: Fixture, models: string[]) => db.runner.update({
+  where: { id: target.runnerId },
+  data: {
+    modelCatalog: { claude: models.map((value) => ({ value, label: value, priority: 0, permissionModes: ['default', 'auto'] })) },
+    runtimeDefaultModels: { claude: models[0] },
+  },
+});
+const history = (services: Services, target: Fixture, taskId: string) =>
+  readRunHistory(services.db as unknown as PrismaService, target.ownerId, taskId);
+
+test('the tier a run ran at is stored with its decision, read back by the run history, and what a failure escalates from',
+  { skip, timeout: 120_000 }, async () => {
+    assertCoordinatorPgUrlIsIsolated(URL!);
+    const services = connect();
+    try {
+      const { db } = services;
+      const target = await fixture(services, 'ran-at');
+      // Nothing in tier M on this runner: Opus alone, whose rows are L and XL.
+      await reportOnly(db, target, [OPUS]);
+      const taskId = await taskIn(db, target);
+      const run1 = await runNow(services, target, taskId);
+
+      const first = await decisionOf(db, run1);
+      assert.deepEqual({ level: first.level, pickLevel: first.pickLevel, model: first.model, effort: first.effort },
+        { level: 'M', pickLevel: 'L', model: OPUS, effort: 'high' });
+      assert.ok(first.reasons.includes('Nothing in tier M can run: the nearest tier above that can is L'), first.reasons.join(' | '));
+      assert.deepEqual(await sessionOf(db, run1), { provider: 'claude', model: OPUS, effort: 'high' });
+      await end(db, run1, RunStatus.FAILED, { error: CRASH });
+      assert.deepEqual(
+        (await history(services, target, taskId)).map((run) => [run.ordinal, run.level, run.ranLevel, run.model, run.outcome]),
+        [[1, 'M', 'L', OPUS, 'FAILED']],
+      );
+
+      // Asked M, ran at L, failed: the next run asks XL, not the same Opus at L again.
+      const run2 = await runNow(services, target, taskId);
+      const second = await decisionOf(db, run2);
+      assert.deepEqual({ ...routed(second), pickLevel: second.pickLevel }, {
+        level: 'XL', applied: true, model: OPUS, effort: 'max', pickLevel: 'XL',
+        lastRun: { ordinal: 1, level: 'L', model: OPUS, outcome: 'FAILED' },
+        escalatedFrom: 'L',
+      });
+      assert.equal(second.reasons[0], '[escalate] Tier XL — raised after run 1 (asked M, ran at L on claude-opus-5-5) failed');
+      assert.deepEqual(await sessionOf(db, run2), { provider: 'claude', model: OPUS, effort: 'max' });
+      assert.equal(await escalatedMark(services, target, taskId, run2), true);
+      assert.deepEqual(
+        (await history(services, target, taskId)).map((run) => [run.ordinal, run.level, run.ranLevel]),
+        [[2, 'XL', 'XL'], [1, 'M', 'L']],
+        'newest first, each with the tier it asked and the tier it ran at',
+      );
+
+      // A decision recorded before the column holds no pick tier: the tier it asked counts, as it did.
+      const older = await taskIn(db, target);
+      const old1 = await runNow(services, target, older);
+      await db.taskRouteDecision.updateMany({ where: { sessionId: old1 }, data: { pickLevel: null } });
+      await end(db, old1, RunStatus.FAILED, { error: CRASH });
+      assert.deepEqual((await history(services, target, older)).map((run) => [run.level, run.ranLevel]), [['M', null]]);
+      const old2 = await decisionOf(db, await runNow(services, target, older));
+      assert.deepEqual({ level: old2.level, pickLevel: old2.pickLevel }, { level: 'L', pickLevel: 'L' });
+      assert.equal(old2.reasons[0], '[escalate] Tier L — raised after run 1 (M) failed');
+
+      // In its own tier a run's pick tier is the tier it asked.
+      await reportOnly(db, target, [OPUS, SONNET]);
+      const exact = await decisionOf(db, await runNow(services, target, await taskIn(db, target)));
+      assert.deepEqual({ level: exact.level, pickLevel: exact.pickLevel, model: exact.model }, { level: 'M', pickLevel: 'M', model: SONNET });
+    } finally {
+      await services.db.$disconnect();
+    }
+  });
+
+test('an L task with only a tier S model usable is held with its reason; with a tier M model it runs one tier below',
+  { skip, timeout: 120_000 }, async () => {
+    assertCoordinatorPgUrlIsIsolated(URL!);
+    const services = connect();
+    try {
+      const { db } = services;
+      const target = await fixture(services, 'floor', { started: true });
+      await reportOnly(db, target, [HAIKU]);
+      const taskId = await taskIn(db, target, { modelHint: 'L', autoRunWhenReady: true });
+      const reason = 'Waiting for a model in tier L or M: the nearest that can run now is tier S (claude-haiku-5-5 on claude), more than one tier below.';
+
+      // A person's start is refused with the reason; nothing is started on Haiku.
+      await assert.rejects(services.tasks.execute(target.ownerId, taskId, undefined, randomUUID()), (error: unknown) => {
+        assert.ok(error instanceof ConflictException);
+        const body = error.getResponse() as { code: string; message: string; hold: { kind: string; until: string | null; accounts: unknown[] } };
+        assert.deepEqual([body.code, body.message], ['MODEL_TIER_UNAVAILABLE', reason]);
+        assert.deepEqual(body.hold, { kind: 'MODEL_TIER_UNAVAILABLE', reason, until: null, accounts: [] });
+        return true;
+      });
+      // An automatic start stands down, released: the same moment is routed again at the next dispatch.
+      const [{ epoch }] = await db.$queryRaw<Array<{ epoch: bigint }>>`
+        SELECT COALESCE((SELECT epoch FROM task_dispatch_epoch WHERE task_id = ${taskId}::uuid), 0)::bigint AS epoch`;
+      const token = TASK_RUN_TRIGGER.dependency(taskId, epoch);
+      assert.deepEqual(await services.tasks.execute(target.ownerId, taskId, { observedEpoch: epoch }, token),
+        { ok: false, skipped: 'account-needs-action' });
+      assert.equal(await db.session.count({ where: { taskId } }), 0, 'no run was started two tiers down');
+      assert.equal(await db.taskRouteDecision.count({ where: { taskId } }), 0);
+      // The task read says why it waits, with no account's health involved.
+      const detail = await services.tasks.get(target.ownerId, taskId) as unknown as { accountHold: unknown };
+      assert.deepEqual(detail.accountHold, { kind: 'MODEL_TIER_UNAVAILABLE', reason, until: null, accounts: [] });
+
+      // A tier M model comes within reach: the same automatic moment starts the run on it, one tier below.
+      await reportOnly(db, target, [HAIKU, SONNET]);
+      const answer = await services.tasks.execute(target.ownerId, taskId, { observedEpoch: epoch }, token);
+      assert.equal(answer.ok, true, JSON.stringify(answer));
+      const row = await decisionOf(db, answer.sessionId!);
+      assert.deepEqual({ level: row.level, pickLevel: row.pickLevel, model: row.model, effort: row.effort },
+        { level: 'L', pickLevel: 'M', model: SONNET, effort: 'medium' });
+      assert.ok(row.reasons.includes('Nothing in tier L or above, and no untiered model, can run: the nearest tier below is M'),
+        row.reasons.join(' | '));
+      assert.deepEqual(await sessionOf(db, answer.sessionId!), { provider: 'claude', model: SONNET, effort: 'medium' });
+      assert.equal((await services.tasks.get(target.ownerId, taskId) as unknown as { accountHold: unknown }).accountHold, null);
+
+      // A task pinned to the tier S model is not routed: it starts on it, whatever tier it suggests.
+      await reportOnly(db, target, [HAIKU]);
+      const pinned = await taskIn(db, target, { modelHint: 'XL', model: HAIKU });
+      const pinnedRun = await runNow(services, target, pinned);
+      assert.deepEqual(await sessionOf(db, pinnedRun), { provider: 'claude', model: HAIKU, effort: AGENT_EFFORT });
+      const pin = await decisionOf(db, pinnedRun);
+      assert.deepEqual({ level: pin.level, pickLevel: pin.pickLevel, applied: pin.applied }, { level: null, pickLevel: null, applied: false });
     } finally {
       await services.db.$disconnect();
     }

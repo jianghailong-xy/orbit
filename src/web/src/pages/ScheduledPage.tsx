@@ -3,11 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CONDITION_KEEPS_AWAKE_LINE,
+  ENGINE_CLI_NAMES,
   SCHEDULE_COPY,
   scheduleAllowedText,
   scheduleCircle,
   scheduleDateText,
   scheduleFill,
+  scheduleLastRunLine,
   scheduleHistoryWho,
   scheduleRecordText,
   scheduleRenamedText,
@@ -20,6 +22,7 @@ import {
   scheduleMissedText,
   scheduleRunCircle,
   scheduleRunLine,
+  scheduleRefusedText,
   scheduleRunOfText,
   scheduleTimeline,
   scheduleUsageText,
@@ -28,12 +31,14 @@ import {
   type ScheduleChangeRecord,
   type ScheduleCircleView,
   type ScheduleCreateCard,
+  type ScheduleLastRunLine,
   type ScheduleDraftAnswer,
   type ScheduleListRow,
   type ScheduleRunView,
   type ScheduleTimelineGroup,
   type ScheduleTimelineItem,
   type ScheduleView,
+  type AgentProvider,
 } from '@orbit/shared';
 import { api } from '../api';
 import {
@@ -78,8 +83,9 @@ import { Button } from '../components/ui/Button';
 import { useConfirm } from '../components/ui/ConfirmDialog';
 import { RenameField } from '../components/RenameField';
 import { Menu } from '../components/ui/Menu';
-import { Switch } from '../components/ui/Switch';
 import { Tooltip } from '../components/ui/Tooltip';
+import { SessionChat } from '../components/WikiChatPanel';
+import { sessionQuery } from '../lib/queries';
 import '../components/Scheduled.css';
 
 const C = SCHEDULE_COPY;
@@ -100,7 +106,11 @@ interface PendingDraft {
 }
 
 type Selection =
-  | { kind: 'schedule'; id: string }
+  /**
+   * `run`: a run's row was clicked; it shows as selected, and the column beside the list is that run's session
+   * (docs/mocks/schedule-run-session ①), or the schedule's inspector once `schedule` is set by its Schedule ›.
+   */
+  | { kind: 'schedule'; id: string; run?: string; schedule?: boolean }
   | { kind: 'draft'; id: string }
   | { kind: 'pending'; sessionId: string }
   | null;
@@ -110,7 +120,7 @@ type RowAsk = { id: string; action: 'run' | 'pause' | 'resume' | 'rename' | 'del
 
 function selectionOf(params: URLSearchParams): Selection {
   const id = params.get('id');
-  if (id) return { kind: 'schedule', id };
+  if (id) return { kind: 'schedule', id, run: params.get('run') ?? undefined, schedule: params.get('view') === 'schedule' };
   const draft = params.get('draft');
   if (draft) return { kind: 'draft', id: draft };
   const pending = params.get('pending');
@@ -142,6 +152,18 @@ function RowLine({ repeats, text, end }: { repeats: boolean; text: string; end?:
   );
 }
 
+/** "● Last run yesterday 10:00 · Changed · Bumped claude-code to 2.1.310": the dot and the result in the run's tone. */
+function LastRunLine({ line }: { line: ScheduleLastRunLine }): JSX.Element {
+  return (
+    <div className="sched-row-line sched-row-last" data-tone={line.tone} data-last-run="">
+      <i aria-hidden="true" />
+      <span>
+        {line.when}{C.separator}<b>{line.state}</b>{line.detail ? `${C.separator}${line.detail}` : null}
+      </span>
+    </div>
+  );
+}
+
 interface RowView {
   key: string;
   circle: ScheduleCircleView;
@@ -149,6 +171,8 @@ interface RowView {
   line: string;
   /** The planned end, on its own line so it is never the part that is cut off. */
   end?: string | null;
+  /** How the schedule's last run went (docs/mocks/schedule-last-run ②); absent on a run's own row. */
+  last?: ScheduleLastRunLine | null;
   repeats: boolean;
   time: string;
   cls: string;
@@ -181,6 +205,7 @@ function Row({ row, onMenu }: { row: RowView; onMenu?: (event: ReactMouseEvent, 
         <span className="sched-row-text">
           <span className="sched-row-title">{row.title}</span>
           <RowLine repeats={row.repeats} text={row.line} end={row.end} />
+          {row.last ? <LastRunLine line={row.last} /> : null}
         </span>
         {row.circle.tag ? <span className="sched-tag" data-tone={row.circle.tag.tone}>{row.circle.tag.text}</span> : null}
         {row.reading ? (
@@ -216,7 +241,6 @@ export function ScheduledPage(): JSX.Element {
   const qc = useQueryClient();
   const timezone = viewerTimezone();
   const workspaceFilter = params.get('workspace');
-  const showPastRuns = params.get('past') === '1';
   const selection = selectionOf(params);
 
   const list = useQuery(schedulesQuery(workspaceFilter));
@@ -257,14 +281,18 @@ export function ScheduledPage(): JSX.Element {
   const now = new Date();
   const runs = list.data?.runs ?? [];
   const placed = new Map(runs.map((run) => [run.id, run]));
-  const groups = scheduleTimeline({ schedules, runs, drafts: draftCards, showPastRuns, now, timezone });
+  const groups = scheduleTimeline({ schedules, runs, drafts: draftCards, now, timezone });
 
   const select = (next: Selection) => {
     const p = new URLSearchParams(params);
     p.delete('id');
     p.delete('draft');
     p.delete('pending');
+    p.delete('run');
+    p.delete('view');
     if (next?.kind === 'schedule') p.set('id', next.id);
+    if (next?.kind === 'schedule' && next.run) p.set('run', next.run);
+    if (next?.kind === 'schedule' && next.run && next.schedule) p.set('view', 'schedule');
     if (next?.kind === 'draft') p.set('draft', next.id);
     if (next?.kind === 'pending') p.set('pending', next.sessionId);
     setParams(p, { replace: true });
@@ -288,9 +316,8 @@ export function ScheduledPage(): JSX.Element {
         repeats: false,
         time: scheduleClock(item.at, timezone),
         cls: ' is-past',
-        selected: false,
-        onSelect: () => select({ kind: 'schedule', id: item.schedule.id }),
-        noCursor: true,
+        selected: selection?.kind === 'schedule' && selection.run === first.id,
+        onSelect: () => select({ kind: 'schedule', id: item.schedule.id, run: first.id }),
       };
     }
     if (item.kind === 'DRAFT') {
@@ -311,7 +338,7 @@ export function ScheduledPage(): JSX.Element {
       };
     }
     const schedule = item.schedule;
-    const selected = selection?.kind === 'schedule' && sameResourceId(selection.id, schedule.id);
+    const selected = selection?.kind === 'schedule' && !selection.run && sameResourceId(selection.id, schedule.id);
     const onSelect = () => select({ kind: 'schedule', id: schedule.id });
     if (item.kind === 'RUN') {
       const run = item.run;
@@ -332,9 +359,13 @@ export function ScheduledPage(): JSX.Element {
         repeats: underWay && scheduleRuleRepeats(schedule.rule),
         time: scheduleClock(run.plannedAt, timezone),
         cls: underWay ? '' : ' is-past',
-        selected: false,
-        onSelect,
-        noCursor: true,
+        selected: selection?.kind === 'schedule' && selection.run === run.id,
+        onSelect: () => {
+          // Where the inspector stacks under the list, a transcript there doesn't read: the session opens as its page.
+          const path = scheduleRunSessionPath(run);
+          if (path && window.matchMedia?.(NARROW).matches) navigate(path);
+          else select({ kind: 'schedule', id: schedule.id, run: run.id });
+        },
       };
     }
     const inPaused = group.key === 'PAUSED';
@@ -349,6 +380,7 @@ export function ScheduledPage(): JSX.Element {
         timezone,
       }),
       end: endOf(schedule, now, timezone),
+      last: scheduleLastRunLine(schedule, { now, timezone }),
       repeats: scheduleRuleRepeats(schedule.rule),
       time: item.at && !inPaused ? scheduleClock(item.at, timezone) : '',
       cls: inPaused ? ' is-paused' : '',
@@ -366,10 +398,11 @@ export function ScheduledPage(): JSX.Element {
     circle: cantRead ? { circle: 'open', mark: null, tag: { tone: 'held', text: K.cantRead } } : scheduleRowCircle(schedule, runs),
     title: schedule.title,
     line: conditionScheduleLine(schedule),
+    last: scheduleLastRunLine(schedule, { now, timezone }),
     repeats: true,
     time: '',
     cls: '',
-    selected: selection?.kind === 'schedule' && sameResourceId(selection.id, schedule.id),
+    selected: selection?.kind === 'schedule' && !selection.run && sameResourceId(selection.id, schedule.id),
     onSelect: () => select({ kind: 'schedule', id: schedule.id }),
     gauge: cantRead ? 'cant-read' : 'waiting',
     reading: !cantRead && schedule.condition ? conditionRowReading(schedule.condition, nowMs) : undefined,
@@ -428,6 +461,12 @@ export function ScheduledPage(): JSX.Element {
   // while typing, while a menu or dialog is open, and when something else already took the key.
   const cursorRef = useRef(cursorRows);
   cursorRef.current = cursorRows;
+  // A selected run whose row is no longer drawn: Up/Down step on from its schedule's row.
+  const cursorAtRef = useRef(-1);
+  const selectedAt = cursorRows.findIndex((row) => row.selected);
+  cursorAtRef.current = selectedAt === -1 && selection?.kind === 'schedule' && selection.run
+    ? cursorRows.findIndex((row) => !!row.schedule && sameResourceId(row.schedule.id, selection.id))
+    : selectedAt;
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -436,7 +475,7 @@ export function ScheduledPage(): JSX.Element {
       const rows = cursorRef.current;
       if (rows.length === 0) return;
       const down = e.key === 'ArrowDown';
-      const cur = rows.findIndex((row) => row.selected);
+      const cur = cursorAtRef.current;
       const next = cur === -1 ? (down ? 0 : rows.length - 1) : cur + (down ? 1 : -1);
       if (next < 0 || next >= rows.length) return;
       e.preventDefault();
@@ -456,6 +495,12 @@ export function ScheduledPage(): JSX.Element {
   const selectedSchedule = selection?.kind === 'schedule'
     ? schedules.find((s) => sameResourceId(s.id, selection.id)) ?? null
     : null;
+  // The run whose session the column shows: one of the timeline's, or a schedule's last run opened from its inspector.
+  // A run that never had a session (slots missed with no try) opens its schedule, whose history says what happened.
+  const pickedRun = selection?.kind === 'schedule' && selection.run && !selection.schedule && selectedSchedule
+    ? runs.find((r) => r.id === selection.run) ?? (selectedSchedule.lastRun?.id === selection.run ? selectedSchedule.lastRun : null)
+    : null;
+  const selectedRun = pickedRun?.sessionId ? pickedRun : null;
   const selectedDraft = selection?.kind === 'draft'
     ? (drafts.data?.drafts ?? []).find((card) => card.id === selection.id) ?? null
     : null;
@@ -542,15 +587,6 @@ export function ScheduledPage(): JSX.Element {
                   })),
                 ]}
               />
-              <label className="sched-past-toggle">
-                <Switch
-                  size="small"
-                  checked={showPastRuns}
-                  onCheckedChange={(on) => setParam('past', on ? '1' : null)}
-                  aria-label={C.page.showPastRuns}
-                />
-                {C.page.showPastRuns}
-              </label>
             </div>
             {scheduleItems.length > 0 ? (
               <div className="sched-waiting-list" data-schedule-waiting="">
@@ -571,12 +607,20 @@ export function ScheduledPage(): JSX.Element {
       {selectedSchedule || selectedDraft || selectedPending ? (
         <div className="sched-resizer" data-schedule-resizer="" onMouseDown={startInspectorResize} />
       ) : null}
-      {selectedSchedule ? (
+      {selectedSchedule && selectedRun ? (
+        <RunPane
+          key={selectedRun.id}
+          schedule={selectedSchedule}
+          run={selectedRun}
+          onSchedule={() => select({ kind: 'schedule', id: selectedSchedule.id, run: selectedRun.id, schedule: true })}
+        />
+      ) : selectedSchedule ? (
         <ScheduleInspector
           key={selectedSchedule.id}
           schedule={selectedSchedule}
           ask={ask && sameResourceId(ask.id, selectedSchedule.id) ? ask : null}
           onAsked={() => setAsk(null)}
+          onOpenRun={(runId) => select({ kind: 'schedule', id: selectedSchedule.id, run: runId })}
         />
       ) : selectedDraft ? (
         <DraftInspector
@@ -825,11 +869,74 @@ function capitalFirst(text: string): string {
 
 const LATE_MS = 15 * 60_000;
 
+/** Scheduled.css's width under which the inspector stacks under the list. */
+const NARROW = '(max-width: 900px)';
+
+/**
+ * A run's session in the inspector's column (docs/mocks/schedule-run-session ①–④, owner 2026-12-03): a title bar with
+ * the run's facts, Schedule › back to the schedule's inspector and Open ↗ to the session page, then the session as the
+ * session page draws it, composer and all. The column's width is the inspector's, dragged and kept as one.
+ */
+function RunPane({ schedule, run, onSchedule }: {
+  schedule: ScheduleListRow;
+  run: ScheduleRunView;
+  onSchedule: () => void;
+}): JSX.Element {
+  const navigate = useNavigate();
+  const timezone = viewerTimezone();
+  const now = new Date();
+  const detail = useQuery(scheduleDetailQuery(schedule.id)).data;
+  const sessionId = run.sessionId ?? null;
+  const session = useQuery({ ...sessionQuery(sessionId), enabled: Boolean(sessionId) });
+  const path = scheduleRunSessionPath(run);
+  const underWay = run.state === 'QUEUED' || run.state === 'RUNNING' || run.state === 'AWAITING_APPROVAL';
+  const view = scheduleRunCircle(run, { newFinding: runFindingFacts(detail, run).newFinding });
+  const minutes = (from: string, to: number) => Math.max(0, Math.round((to - Date.parse(from)) / 60_000));
+  const state = run.state === 'RUNNING' && run.startedAt
+    ? capitalFirst(scheduleFill(C.row.runningFor, { minutes: minutes(run.startedAt, now.getTime()) }))
+    : view.tag?.text ?? C.runStates[run.state];
+  const took = !underWay && run.startedAt && run.endedAt
+    ? scheduleFill(C.runPane.took, { minutes: minutes(run.startedAt, Date.parse(run.endedAt)) })
+    : null;
+  const engineId = ((session.data as { engine?: string | null } | undefined)?.engine ?? schedule.engine) as AgentProvider;
+  const engine = ENGINE_CLI_NAMES[engineId] ?? engineId;
+  const gone = Boolean(sessionId) && (session.isError || Boolean((session.data as { deletedAt?: string | null } | undefined)?.deletedAt));
+  return (
+    <aside className="sched-inspector sched-run-pane" data-schedule-inspector="run">
+      <div className="sched-run-pane-head">
+        <div className="sched-run-pane-top">
+          <h2 className="sched-inspector-title">{schedule.title}</h2>
+          <button type="button" className="sched-link" onClick={onSchedule}>{C.runPane.schedule}</button>
+          {path && !gone ? (
+            <button type="button" className="sched-link" onClick={() => navigate(path)}>{C.runPane.openSession}</button>
+          ) : null}
+        </div>
+        <div className="sched-inspector-meta" data-run-meta="">
+          {scheduleWhenText(new Date(run.startedAt ?? run.plannedAt), now, timezone)}
+          {C.separator}
+          <b data-tone={underWay ? 'run' : view.tag?.tone}>{state}</b>
+          {[took, schedule.workspaceName, engine].filter(Boolean).map((part) => `${C.separator}${part}`).join('')}
+        </div>
+      </div>
+      {!gone ? (
+        <SessionChat sessionId={sessionId!} placeholder={C.runPane.placeholder} scheduleRun endedText={C.runPane.ended} />
+      ) : (
+        <div className="sched-run-pane-empty" data-run-pane-empty="">
+          <div className="sched-label">{C.runPane.sessionGone}</div>
+          <div>{scheduleRunLine(run)}</div>
+        </div>
+      )}
+    </aside>
+  );
+}
+
 /** A schedule's inspector (board 1/2 ②): read-back, next and last run, its doors, and what it has done. */
-function ScheduleInspector({ schedule, ask, onAsked }: {
+function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
   schedule: ScheduleListRow;
   ask: RowAsk | null;
   onAsked: () => void;
+  /** The Last line's Open run ›: that run's session in this column (docs/mocks/schedule-run-session ⑤). */
+  onOpenRun: (runId: string) => void;
 }): JSX.Element {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -991,6 +1098,12 @@ function ScheduleInspector({ schedule, ask, onAsked }: {
             {scheduleWhenText(new Date(lastRun.startedAt ?? lastRun.plannedAt), now, timezone)}
             {C.separator}
             {scheduleRunLine(lastRun, { notified: lastFacts.notified })}
+            {lastRun.sessionId ? (
+              <>
+                {' '}
+                <button type="button" className="sched-link" onClick={() => onOpenRun(lastRun.id)}>{C.inspector.openRun}</button>
+              </>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -1123,6 +1236,7 @@ function ScheduleInspector({ schedule, ask, onAsked }: {
                 <span className="sched-history-what" data-tone={view.tag?.tone}>
                   {what}
                   {late ? `${C.separator}${C.inspector.late}` : ''}
+                  {scheduleRefusedText(run) ? <span className="sched-card-sub" data-run-refused="">{` ${scheduleRefusedText(run)}`}</span> : null}
                   {path ? (
                     <>
                       {C.separator}

@@ -29,12 +29,16 @@ on:
       # The nav guard's rules live outside this file, so it is listed on its own — otherwise a
       # broken edit to it would only be discovered by the next navigation change.
       - "scripts/ci/nav-push-gate.sh"
+      - "scripts/gen-mac-tokens.mjs"
+      - "src/web/src/index.css"
   pull_request:
     paths:
       - "src/macos/**"
       - "src/ios/**"
       - ".github/workflows/client.yml"
       - "scripts/ci/nav-push-gate.sh"
+      - "scripts/gen-mac-tokens.mjs"
+      - "src/web/src/index.css"
   # Manual trigger to compile a branch on the Mac runners without opening a throwaway PR, e.g.
   # `gh workflow run client.yml --ref <branch>`.
   #

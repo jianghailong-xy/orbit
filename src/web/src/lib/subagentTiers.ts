@@ -21,9 +21,16 @@ export function tierText(levels: readonly SubagentSize[]): string {
   return levels.join(' · ');
 }
 
-/** A model's Tier cell text: `tierText`, but an older family member reads "Older · uses <newest>" in place of Not set. */
+/** Whether a model takes its tiers from a model tier table row as a later version (docs/model-tier-table-design.md §6). */
+export function inheritsTiers(model: ProviderModelTier): boolean {
+  return model.levels.length > 0 && !!model.inheritedFrom;
+}
+
+/** A model's Tier cell text: `tierText`, and for a later version that inherits its row's tiers,
+ *  "<tiers> · Inherits <row> · Unmeasured". */
 export function modelTierText(model: ProviderModelTier): string {
-  return model.levels.length === 0 && model.supersededBy ? `Older · uses ${model.supersededBy}` : tierText(model.levels);
+  const text = tierText(model.levels);
+  return inheritsTiers(model) ? `${text} · Inherits ${model.inheritedFrom} · Unmeasured` : text;
 }
 
 /** A model's Price / M out cell. */

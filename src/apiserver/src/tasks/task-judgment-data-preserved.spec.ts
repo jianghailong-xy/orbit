@@ -3704,6 +3704,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
       // function or DONE fence changes. Written as 1940, renumbered to 2010 with 2000.
       '2010_run_event_text_trgm_small_pending_list',
+      // 2011 drops the tool_call table, which run_event had replaced (ingest stopped writing it on 2026-12-01). No task,
+      // preserved relation, trigger, function or DONE fence is named; it reached main without this entry.
+      '2011_drop_tool_call',
+      // 2020 creates the Orbit Cloud sandbox tables managed_sandbox and managed_sandbox_exec with their four enums
+      // (docs/sandbox-design.md §10). Two new tables only: no task, preserved relation, trigger, function or DONE fence
+      // is named, read or written, and no row is written.
+      '2020_managed_sandbox',
       // 2047 adds the nullable workspace.system_purpose with a CHECK (NULL, or DRIVE_CHAT with a runner) and a partial
       // unique index on (owner_id, system_purpose) over live rows. Only `workspace` is touched, catalog only (every row
       // holds NULL): no task, preserved relation, trigger, function or DONE fence changes, and no row is written.
@@ -3713,6 +3720,19 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // touched; no trigger, function, preserved relation or DONE fence changes. 1860, 1890 and 1990 were taken
       // on other branches when it was written.
       '2050_apiserver_process_runner_image',
+      // 2063 widens managed_sandbox_stop_reason and managed_sandbox_exec_state with OUT_OF_MEMORY and adds
+      // managed_sandbox.image_size_bytes, seed_requested and ttl_minutes. The sandbox tables only: no task, preserved
+      // relation, trigger, function or DONE fence changes, and no row is rewritten. Written as 2047, renumbered to
+      // 2063 after main took 2050 and project/drive-chat-runs-on-orbit-cloud-in-home its own 2047.
+      '2063_managed_sandbox_lifecycle',
+      // 2071 widens managed_sandbox_stop_reason with NETWORK_UNCONFINED and adds the nullable managed_sandbox.last_active_at
+      // and network_breach_at (the sandbox sweep's idle clock and re-probe breach). The sandbox tables only: no task,
+      // preserved relation, trigger, function or DONE fence changes, and no row is rewritten.
+      '2071_managed_sandbox_sweep',
+      // 2074 adds managed_sandbox_exec.command_id with a unique index on (sandbox_id, command_id), and
+      // managed_sandbox.last_exec_at. The sandbox tables only: no task, preserved relation, trigger, function or DONE
+      // fence changes, and no row is rewritten.
+      '2074_managed_sandbox_exec_relay',
       // 2083 widens `project_coordinator_wake_event_chk` by `PROJECT_MERGED_INTO_UPSTREAM` and changes nothing else: no
       // row is written, and no `task`, `session`, ledger table or preserved trigger/function is named, so it is not
       // another writer of the DONE fence.
@@ -3729,7 +3749,43 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2110 creates drive_usage (one row per account, cascading with `user`) and inserts a flagged row for every
       // account with a Drive version or staging. Only the new table is written; no `task`, `session`, ledger table or
       // preserved trigger/function is named.
-      '2110_drive_usage'],
+      '2110_drive_usage',
+      // 2111 deletes the sandboxes' row of managed_runner_capacity (namespace orbit-cloud-sandboxes) and widens
+      // managed_sandbox_stop_reason with NO_CAPACITY: the sandboxes' totals are the namespace's ResourceQuota alone.
+      // Only those two sandbox objects: no task, session, preserved relation, trigger, function or DONE fence is named.
+      '2111_sandbox_capacity_is_the_quota',
+      // 2137 adds schedule.envelope_diagnostic_commands and schedule_run.refused_commands (TEXT[] NOT NULL DEFAULT
+      // '{}'); no row is rewritten, and no preserved relation, trigger, function or DONE fence changes.
+      '2137_schedule_diagnostic_commands',
+      // 2143 creates model_tier (the server-wide model tier table, docs/model-tier-table-design.md §7.1) and inserts its
+      // 14 starting rows. Only the new table is written; no `task`, `session`, ledger table or preserved
+      // trigger/function is named.
+      '2143_model_tier',
+      // 2144 adds the nullable user.free_model_trial_consented_at and session.free_trial (BOOLEAN NOT NULL DEFAULT
+      // false), each ALTER in 2 s lock tries with a COMMIT between them. Catalog changes only: no row is written, and no
+      // task, preserved relation, trigger, function or DONE fence is named.
+      '2144_free_model_trial',
+      // 2153 adds statement triggers on schedule_change_request that call 0511's `open_list_bump_owner`, so the Open
+      // list's version moves when a schedule card is raised or pressed; they write `open_list_epoch` alone. No preserved
+      // rows, preserved triggers or DONE fence change.
+      '2153_open_list_schedule_cards',
+      // 2167 drops executable_runtime_heartbeat (unwritten since 2026-09-03), its two views, the overlay function that
+      // read it and its insert guard, in 2 s lock tries for runner's foreign-key triggers. No task, preserved relation,
+      // ledger table or DONE fence is named; 0194's outcome_append_only_guard stays for the tables that still fire it.
+      '2167_drop_executable_runtime_heartbeat',
+      // 2181 updates model_tier's seeded DeepSeek row: its name, ids and rule keys become DeepSeek V4.1 Flash's. Only
+      // that row of model_tier is written; no task, preserved relation, ledger table, trigger or DONE fence is named.
+      '2181_model_tier_deepseek_v41_flash',
+      // 2191 updates model_tier's three seeded GPT rows (name, ids, rule keys, measured date) and inserts four Gemini
+      // rows. Only model_tier is written; no task, preserved relation, ledger table, trigger or DONE fence is named.
+      '2191_model_tier_gpt6_gemini4',
+      // 2193 inserts one model_tier row, GPT-6.2 Astra, unless some row already holds that model. Only model_tier is
+      // written; no task, preserved relation, ledger table, trigger or DONE fence is named.
+      '2193_model_tier_gpt62_astra',
+      // 2194 adds the nullable task_route_decision.pick_level and its CHECK (added NOT VALID, then validated), the
+      // ALTER in 2 s lock tries. Catalog changes on a table this file does not preserve: no row is written, and no
+      // task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2194_task_route_decision_pick_level'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

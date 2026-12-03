@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BootGate, useReportChatOnScreen } from './BootGate';
@@ -22,6 +22,10 @@ const h = vi.hoisted(() => ({
   listReads: [] as string[],
   held: null as string | null,
   release: () => {},
+  // The page's own reads, answered by hand: `pageReads` is what the stand-in page reads ('one', 'chain', none).
+  pageReads: null as 'one' | 'chain' | null,
+  answers: {} as Record<string, (value: string) => void>,
+  client: null as QueryClient | null,
 }));
 
 vi.mock('../lib/transcriptStore', async (importOriginal) => ({
@@ -62,11 +66,17 @@ vi.mock('../api', async (importOriginal) => ({
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
+const pageRead = (key: string) => () => new Promise<string>((done) => { h.answers[key] = done; });
+
 function Chat() {
   const [onScreen, setOnScreen] = useState(false);
   h.show = () => setOnScreen(true);
   useReportChatOnScreen(onScreen);
-  return <div data-testid="app">chat</div>;
+  h.client = useQueryClient();
+  // A page that reads what it draws, as the Wiki, Drive or Scheduled page does: one read, or a list and then its rows.
+  const first = useQuery({ queryKey: ['page', 'first'], queryFn: pageRead('first'), enabled: !!h.pageReads });
+  const rows = useQuery({ queryKey: ['page', 'rows'], queryFn: pageRead('rows'), enabled: h.pageReads === 'chain' && !!first.data });
+  return <div data-testid="app">chat {first.data} {rows.data}</div>;
 }
 
 const splash = () => document.getElementById('boot');
@@ -108,6 +118,8 @@ beforeEach(() => {
   h.filed = {};
   h.listReads = [];
   h.held = null;
+  h.pageReads = null;
+  h.answers = {};
   const boot = document.createElement('div');
   boot.id = 'boot';
   boot.innerHTML = '<div id="boot-fill"></div>';
@@ -136,8 +148,9 @@ describe('BootGate on a session reload', () => {
     await boot(`/sessions/${h.sessionId}`);
     await advance(1000);
     expect(splash()?.classList.contains('hide'), 'lifted before the chat was on screen').toBe(false);
-    // Mounted plus four settled milestones (runners, the session, its list, the drawer) of six, the chat the last.
-    expect(document.getElementById('boot-fill')?.style.width).toBe('83%');
+    // Mounted plus five settled milestones (runners, the session, its list, the drawer, the page's reads) of seven,
+    // the chat the last.
+    expect(document.getElementById('boot-fill')?.style.width).toBe('86%');
 
     await act(async () => h.show());
     expect(splash()?.classList.contains('hide')).toBe(true);
@@ -166,6 +179,7 @@ describe('BootGate on a session reload', () => {
 
   it('does not wait for a chat anywhere else', async () => {
     await boot(`/workspaces/${h.workspaceId}`);
+    await advance(200);
     expect(splash()?.classList.contains('hide')).toBe(true);
     expect(apiModule.getSessionEventPage).not.toHaveBeenCalled();
   });
@@ -227,5 +241,55 @@ describe('BootGate on a session reload', () => {
     await act(async () => h.release());
     await advance(10);
     expect(app()).not.toBeNull();
+  });
+});
+
+// Every other page reads what it draws once it mounts: the Wiki its space, Drive its folder, Scheduled its schedules. The
+// splash used to lift as the page mounted, so each of them filled in after it.
+describe('BootGate on a reload of any page', () => {
+  for (const path of ['/wiki', '/drive', '/scheduled']) {
+    it(`holds the splash on ${path} until the page's own read has landed`, async () => {
+      h.pageReads = 'one';
+      await boot(path);
+      await advance(1000);
+      expect(splash()?.classList.contains('hide'), 'lifted before the page had read what it draws').toBe(false);
+      await act(async () => h.answers.first('drawn'));
+      await advance(200);
+      expect(splash()?.classList.contains('hide')).toBe(true);
+      expect(app()?.textContent).toContain('drawn');
+    });
+  }
+
+  it('holds the splash through a read that starts only once another has landed', async () => {
+    h.pageReads = 'chain';
+    await boot('/wiki');
+    await act(async () => h.answers.first('list'));
+    await advance(1000);
+    expect(splash()?.classList.contains('hide'), 'lifted between the list and its rows').toBe(false);
+    await act(async () => h.answers.rows('rows'));
+    await advance(200);
+    expect(splash()?.classList.contains('hide')).toBe(true);
+  });
+
+  it('is not held by a read no page watches, nor by a refresh of what is already drawn', async () => {
+    h.pageReads = 'one';
+    await boot('/wiki');
+    await act(async () => h.answers.first('drawn'));
+    await act(async () => {
+      // A prefetch with no page behind it, and a refresh of the page's read: neither has anything new to draw.
+      void h.client!.prefetchQuery({ queryKey: ['unwatched'], queryFn: () => new Promise(() => {}) });
+      void h.client!.invalidateQueries({ queryKey: ['page', 'first'] });
+    });
+    await advance(200);
+    expect(splash()?.classList.contains('hide')).toBe(true);
+  });
+
+  it('lifts the splash at the 8 s backstop when a page read never lands', async () => {
+    h.pageReads = 'one';
+    await boot('/drive');
+    await advance(7000);
+    expect(splash()?.classList.contains('hide')).toBe(false);
+    await advance(1100);
+    expect(splash()?.classList.contains('hide')).toBe(true);
   });
 });

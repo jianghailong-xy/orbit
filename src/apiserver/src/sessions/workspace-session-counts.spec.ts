@@ -46,6 +46,8 @@ test('workspace counts separate queued activity from Session-list spinner work',
     // in a project whose coordinator shares its workspace.
     $queryRaw: async (...args: unknown[]) => {
       const sql = args[0] as any;
+      // The full-runner read: of the queued candidates, those the list's CASE names runner_at_capacity.
+      if (renderRawQuery(args).text.includes("END = 'runner_at_capacity'")) return [{ id: 's-capacity-held', workspaceId: 'w-queued' }];
       // The disk-hold read: of the queued candidates, those the list's CASE names disk_below_floor.
       if (renderRawQuery(args).text.includes('LEFT JOIN runner')) return [{ workspaceId: 'w-disk-held' }];
       rawCalls.push(sql);
@@ -66,6 +68,8 @@ test('workspace counts separate queued activity from Session-list spinner work',
       findMany: async (args: any) => {
         // The held-for-disk candidates: queued, never started. Answered before the other populations.
         if (args?.where?.startedAt === null) return [{ id: 's-disk-held' }];
+        // The full-runner candidates: every queued session not being cancelled, whether or not it ever ran.
+        if (args?.where?.cancelRequestedAt === null) return [{ id: 's-capacity-held' }];
         findManyCalls.push(args);
         // Five different questions reach this method, told apart by what they ask for rather than
         // by call order. The first is the jobs-only set — work in flight with nobody generating,
@@ -167,6 +171,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     // The open owner requests and waiting task moves the same row counts (none here).
     ownerRequest: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
+    scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
   } as never;
   const service = new SessionsService(prisma, {} as never, {} as never);
@@ -182,6 +187,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     stalledJobs: 0,
     needsYou: 0,
     diskHeld: 0,
+    capacityHeld: 1,
   });
   // Two turns in flight, one of them blocked on you: the count says the blocked one and the spinner
   // tally says the other — the sidebar draws them side by side, so neither may say both.
@@ -193,6 +199,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     stalledJobs: 0,
     needsYou: 1,
     diskHeld: 0,
+    capacityHeld: 0,
   });
   // The third tally, and the only row here that is neither generating nor waiting on anyone: the
   // rail draws its own quieter mark for it rather than borrowing either of theirs.
@@ -204,6 +211,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     stalledJobs: 0,
     needsYou: 0,
     diskHeld: 0,
+    capacityHeld: 0,
   });
   // The same session shape with one thing changed — the job stopped producing long enough ago. It is
   // still executing (common/session-working.ts), so the workspace is still counted; the flag beside
@@ -216,6 +224,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     stalledJobs: 1,
     needsYou: 0,
     diskHeld: 0,
+    capacityHeld: 0,
   });
   // And the third: nobody has said when this job last produced output, which is not the same claim
   // as "it has produced nothing for ten minutes". Counting it either way is a choice; counting it
@@ -228,6 +237,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     stalledJobs: 0,
     needsYou: 0,
     diskHeld: 0,
+    capacityHeld: 0,
   });
   // Keep Free holds this queued session for low disk: the row's amber badge. Its `active` is 0 only
   // because the groupBy fixture above does not list it; in production a held session is in `active`.
@@ -239,6 +249,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     stalledJobs: 0,
     needsYou: 0,
     diskHeld: 1,
+    capacityHeld: 0,
   });
   assert.equal(byWorkspace.get('w-engine-turn')?.running, 1);
   assert.equal(byWorkspace.get('w-subagent')?.running, 1);
@@ -252,6 +263,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     stalledJobs: 0,
     needsYou: 1,
     diskHeld: 0,
+    capacityHeld: 0,
   });
   // The third source, and the one the other two cannot see: a card a runner-hosted job is still
   // reading on a conversation that is parked — no turn in flight, a live process polling for the
@@ -267,6 +279,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     stalledJobs: 0,
     needsYou: 1,
     diskHeld: 0,
+    capacityHeld: 0,
   });
   assert.equal(byWorkspace.get('w-job-gone'), undefined);
   assert.equal(byWorkspace.get('w-turn-card'), undefined);
@@ -281,6 +294,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     stalledJobs: 0,
     needsYou: 1,
     diskHeld: 0,
+    capacityHeld: 0,
   });
   // A failed session with no retry armed sits in the Session list's Needs you section, so the rail
   // counts it there too, by the failure facts (common/session-release.ts) over the same Open scope.
@@ -292,6 +306,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     stalledJobs: 0,
     needsYou: 1,
     diskHeld: 0,
+    capacityHeld: 0,
   });
   // A failed member of a project is folded into its project's row, which a failure does not light,
   // so the list has no Needs you row for it and the rail counts nothing.

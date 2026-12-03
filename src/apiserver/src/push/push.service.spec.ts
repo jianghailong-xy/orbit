@@ -33,6 +33,7 @@ test('needs-you includes only canonical Open, non-ending sessions', async () => 
     // The open owner requests and waiting task moves the same row counts (none here).
     ownerRequest: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
+    scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
     // The decision cards (push/owner-cards.ts) the same count reads: no project, task or confirmation, so none.
     project: { findMany: async () => [] },
@@ -68,6 +69,7 @@ function approvalPrisma() {
     // The open owner requests and waiting task moves the same row counts (none here).
     ownerRequest: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
+    scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async (): Promise<any[]> => [] },
     // The decision cards (push/owner-cards.ts) the same count reads: no project, task or confirmation, so none.
     project: { findMany: async () => [] },
@@ -636,6 +638,7 @@ function ownerItemHarness(
     // The open owner requests and waiting task moves the same row counts (none here).
     ownerRequest: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
+    scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findUnique: async () => item },
     // Whether the item is one nobody owes any more (`openItemsNoLongerOwed`): it is still owed.
     $queryRaw: async (): Promise<Array<{ id: string }>> => [],

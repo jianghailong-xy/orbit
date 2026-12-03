@@ -273,18 +273,26 @@ function windowName(window: PlanUsageWindow | undefined, slot: string): string {
 export function quotaTiming(
   snapshot: PlanUsageSnapshot | null | undefined,
   now: Date,
-): { expiresAt: number | null; expiryWindowMins: number | null; nearLimit: boolean; opusUtilization: number | null } {
-  // A model family's own window (Opus or Sonnet weekly) caps that family, not the account: it moves the family's
-  // rows (opusUtilization), never the account's place.
+): {
+  expiresAt: number | null; expiryWindowMins: number | null; nearLimit: boolean;
+  opusUtilization: number | null; fableUtilization: number | null;
+} {
+  // A model family's own window (Opus or Sonnet weekly, Fable's weekly limit) caps that family, not the account: it
+  // moves the family's rows (opusUtilization, fableUtilization), never the account's place.
+  // modelLimits is display-only for the account's place too: it never fed quotaExpiry or quotaNearLimit.
   const account = snapshot ? { ...snapshot, sevenDayOpus: undefined, sevenDaySonnet: undefined } : snapshot;
   const { at, mins } = quotaExpiry(account, now);
   const opus = snapshot?.sevenDayOpus;
   const live = opus && !(Date.parse(opus.resetsAt ?? '') <= now.getTime());
+  // The endpoint names Fable's limit by display name only (`scope.model.id` is null): "Fable".
+  const fable = snapshot?.modelLimits?.find((limit) => /^fable\b/i.test(limit.model.trim()));
+  const fableLive = fable && !(Date.parse(fable.resetsAt ?? '') <= now.getTime());
   return {
     expiresAt: Number.isFinite(at) ? at : null,
     expiryWindowMins: Number.isFinite(at) ? mins : null,
     nearLimit: quotaNearLimit(account, now),
     opusUtilization: live ? opus.utilization : null,
+    fableUtilization: fableLive ? fable.utilization : null,
   };
 }
 
@@ -397,14 +405,14 @@ async function routeEngines(
 /**
  * The task's work runs as the router reads them (§3.3): newest first, numbered in the order they
  * were started ("run 1" is the first), each with the tier its own Route Decision named — a shadow
- * one included — and how it ended.
+ * one included — the tier its pick ran at, and how it ended.
  *
  * A verifier's FAIL and the owner's SEND_BACK come after the run they judge, so each belongs to the
  * newest run started before it: the reading the routing report counts failures by (§10.1), so the
  * run routing escalated after is the run the report counts as failed. A verifier keeps only the
  * verdict it holds now, dated by its row's last write.
  */
-async function readRunHistory(
+export async function readRunHistory(
   prisma: PrismaService,
   ownerId: string,
   taskId: string,
@@ -422,7 +430,7 @@ async function readRunHistory(
   if (runs.length === 0) return [];
   const decisions = await prisma.taskRouteDecision.findMany({
     where: { ownerId, taskId, sessionId: { in: runs.map((run) => run.id) } },
-    select: { sessionId: true, level: true },
+    select: { sessionId: true, level: true, pickLevel: true },
   });
   const failedVerdicts = await prisma.task.findMany({
     where: { ownerId, verifiesTaskId: taskId, verdict: TaskVerdict.FAIL },
@@ -433,6 +441,8 @@ async function readRunHistory(
     select: { decidedAt: true },
   });
   const levels = new Map(decisions.map((row) => [row.sessionId, row.level]));
+  // The tier each ran at (the pick's own row); null on a decision recorded before the column, and for an untiered pick.
+  const ranLevels = new Map(decisions.map((row) => [row.sessionId, row.pickLevel]));
   return runs.map((run, index): ModelRoutingRun => {
     // The run failed: released by a failure (common/session-release.ts).
     const failed = releaseWasFailure(run);
@@ -446,6 +456,7 @@ async function readRunHistory(
       ...(failed && runNotCounted(run) ? { notCounted: runNotCounted(run) } : {}),
       ...(failed && run.accountHealthEffect === 'TRIAL' ? { trialOf: run.provider } : {}),
       level: MODEL_ROUTING_LEVELS.find((level) => level === levels.get(run.id)) ?? null,
+      ranLevel: MODEL_ROUTING_LEVELS.find((level) => level === ranLevels.get(run.id)) ?? null,
       model: run.model,
       effort: run.effort,
       runtime: engines.get(run.id) ?? undefined,
@@ -574,7 +585,7 @@ export async function planTaskRunRoute(
   const skipped = history.findIndex((run) => !run.notCounted);
   const last = skipped < 0 ? undefined : history[skipped];
   const passedOver = skipped < 0 ? history : history.slice(0, skipped);
-  const lastLevel = last ? priorLevel(last, env.runtime) : null;
+  const lastLevel = last ? priorLevel(last, env.runtime, pool.modelTiers) : null;
   const escalatedFrom = decision.level && lastLevel && last?.outcome !== 'OK'
     && MODEL_ROUTING_LEVELS.indexOf(decision.level) > MODEL_ROUTING_LEVELS.indexOf(lastLevel)
     ? lastLevel
@@ -590,6 +601,7 @@ export async function planTaskRunRoute(
     provider: decision.provider,
     model: decision.model,
     effort: decision.effort,
+    pickLevel: decision.pickLevel ?? null,
     baseline: {
       engine: env.engine,
       engineSource: env.engineSource,
@@ -617,6 +629,7 @@ export async function planTaskRunRoute(
       capacityFailuresSkipped: passedOver.filter((run) => run.notCounted === 'capacity').length,
       // The rest of what §7.4 does not count: an account's refusal, a lost connection, a failure at admission.
       accountFailuresSkipped: passedOver.filter((run) => run.notCounted === 'account' || run.notCounted === 'admission').length,
+      // `level` is the tier the run counts as (priorLevel): the one it ran at, when its decision recorded one.
       lastRun: last
         ? { ordinal: last.ordinal, level: lastLevel, model: last.model ?? null, outcome: last.outcome }
         : null,
@@ -690,6 +703,8 @@ export async function recordTaskRouteDecision(
       applied: route.applied,
       policyVersion: route.policyVersion,
       level: route.level,
+      // The tier the run runs at (§3.3); a plan frozen before routes carried it records none.
+      pickLevel: route.pickLevel ?? null,
       // The credential the run spends — an engine's own sign-in is named by the engine (§4.4).
       provider: route.provider ?? route.engine ?? '',
       model: route.model,

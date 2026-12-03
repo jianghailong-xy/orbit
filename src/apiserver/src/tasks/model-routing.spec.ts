@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   ENGINE_QUOTA_LIMIT,
   MODEL_ROUTING_POLICY_VERSION,
+  priorLevel,
   routeTaskRun,
   type ModelRoutingDecision,
   type ModelRoutingEngineState,
@@ -13,6 +14,7 @@ import {
   type SubagentProvider,
   type SubagentRoutingInput,
 } from './model-routing';
+import { STARTING_MODEL_TIERS, startingTiersAndEverySize } from '../test-support/starting-model-tiers';
 
 const SONNET = 'claude-sonnet-5-5';
 const OPUS = 'claude-opus-5-5';
@@ -34,16 +36,15 @@ function input(): ModelRoutingInput {
   };
 }
 
+/** A runner whose Codex catalogue lists a GPT the table has no row for (its default) beside two it does. */
 function codexInput(provider = 'codex'): ModelRoutingInput {
   const value = input();
   value.baseline.provider = provider;
   value.environment = {
     runtime: 'codex',
     modelCatalog: {
-      codex: [
-        { value: 'gpt-first', label: 'First model', priority: 5, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
-        { value: 'gpt-default', label: 'Default model', priority: 0, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
-      ],
+      codex: ['gpt-default', 'gpt-6.1-terra', 'gpt-6.2-sol']
+        .map((model) => ({ value: model, label: model, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] })),
     },
     runtimeDefaultModels: { codex: 'gpt-default' },
   };
@@ -69,6 +70,7 @@ function poolOf(value: ModelRoutingInput): SubagentRoutingInput {
     parent: { engine: own, provider: value.baseline.provider, model: '', effort: null },
     providers, blockedProviders: [], engines: null,
     modelCatalog: catalog, runtimeDefaultModels: value.environment.runtimeDefaultModels ?? null,
+    modelTiers: STARTING_MODEL_TIERS,
   };
 }
 
@@ -83,9 +85,10 @@ function assertDecision(
   actual: ModelRoutingDecision,
   expected: ModelRoutingSelection & { level: ModelRoutingLevel | null; engine?: string },
 ): void {
-  const { reasons, engine, ...selection } = actual;
+  // The pick's own tier is checked by the cases that are about it.
+  const { reasons, engine, pickLevel: _pickLevel, ...selection } = actual;
   const { engine: expectedEngine, ...rest } = expected;
-  assert.deepEqual(selection, { policyVersion: 4, ...rest });
+  assert.deepEqual(selection, { policyVersion: 5, ...rest });
   if (expectedEngine !== undefined) assert.equal(engine, expectedEngine);
   assert.ok(reasons.some((reason) => /^\[(coordinator|rule|escalate|not-routed)\]/.test(reason)));
   assert.ok(reasons.every((reason) => typeof reason === 'string' && reason.length > 0));
@@ -95,7 +98,7 @@ const claudeTiers: Array<[ModelRoutingLevel, string, string]> = [
   ['S', SONNET, 'low'], ['M', SONNET, 'medium'], ['L', OPUS, 'high'], ['XL', OPUS, 'max'],
 ];
 for (const [level, model, effort] of claudeTiers) {
-  test(`Claude suggestion ${level} selects its model family and effort`, () => {
+  test(`Claude suggestion ${level} selects its model and effort`, () => {
     const value = input();
     value.task = { modelHint: level, modelHintReason: 'one service plus its spec' };
     const result = route(value);
@@ -104,8 +107,8 @@ for (const [level, model, effort] of claudeTiers) {
   });
 }
 
-test('policy version is three: account health removes, ranks and holds', () => {
-  assert.equal(MODEL_ROUTING_POLICY_VERSION, 4);
+test('policy version is five: escalation from the tier a run ran at, and at most one tier below the asked one', () => {
+  assert.equal(MODEL_ROUTING_POLICY_VERSION, 5);
 });
 
 test('no suggestion preserves the full baseline for new and nonfailed runs', () => {
@@ -151,35 +154,33 @@ test('a provider pin fixes the engine and still routes model and effort', () => 
   assert.equal(result.engine, 'claude');
 });
 
-test('family matching uses value prefixes and minimum priority, returning exact ids', () => {
+test('Claude is routed by the table: an id with a row, whatever its prefix or priority, else untiered', () => {
   const value = input();
   value.environment.modelCatalog = { claude: [
-    { value: 'claude-opus-5', label: 'Opus 5', priority: 8 },
-    { value: 'sonnet', label: 'Sonnet alias', priority: -10 },
-    { value: 'claude-sonnet-5', label: 'Sonnet 5', priority: 9 },
-    { value: 'claude-sonnet-6', label: 'Sonnet 6', priority: 1 },
-    { value: 'claude-opus-6', label: 'Opus 6', priority: 2 },
-    { value: 'claude-sonnet-7', label: 'Sonnet 7' },
-    { value: 'claude-fable-6', label: 'Opus label is not a model family', priority: -20 },
+    { value: 'claude-opus-6', label: 'Opus 6', priority: 0 },
+    { value: OPUS, label: 'Opus 5.5', priority: 5 },
+    { value: 'claude-fable-5-2', label: 'Fable 5.2', priority: 9 },
+    { value: SONNET, label: 'Sonnet 5.5', priority: 9 },
   ] };
-  value.task.modelHint = 'M';
-  assert.equal(route(value).model, 'claude-sonnet-6');
-  value.task.modelHint = 'XL';
-  assert.equal(route(value).model, 'claude-opus-6');
+  // Table order: Fable (row 2) before Opus (row 3). The catalogue reports no levels, so the row's effort stands.
+  for (const [level, model, effort] of [['S', SONNET, 'low'], ['L', 'claude-fable-5-2', 'high'], ['XL', 'claude-fable-5-2', 'max']] as const) {
+    value.task.modelHint = level;
+    assertDecision(route(value), { level, provider: 'claude', model, effort });
+  }
 });
 
-test('Auto excludes an authoritative non-Auto row, then selects the eligible family priority', () => {
+test('Auto excludes an authoritative non-Auto row, then takes the next row of the tier', () => {
   const value = input();
-  value.task.modelHint = 'M';
+  value.task.modelHint = 'L';
   value.environment.defaultPermissionMode = 'auto';
   value.environment.modelCatalog!.claude!.push(
-    { value: 'claude-sonnet-6', label: 'Sonnet 6', priority: 0, permissionModes: ['default'] },
+    { value: 'claude-fable-5-2', label: 'Fable 5.2', priority: 1, permissionModes: ['default'] },
   );
   const result = route(value);
-  assert.equal(result.model, SONNET);
+  assert.equal(result.model, OPUS);
   assert.ok(result.reasons.some((reason) => /Auto permission support/.test(reason)));
   value.environment.defaultPermissionMode = 'default';
-  assert.equal(route(value).model, 'claude-sonnet-6');
+  assert.equal(route(value).model, 'claude-fable-5-2');
 });
 
 test('Auto follows autoAvailable static fallback only when permissionModes is absent', () => {
@@ -195,24 +196,60 @@ test('Auto follows autoAvailable static fallback only when permissionModes is ab
 });
 
 for (const provider of ['codex', 'codex-pool']) {
-  for (const [level, effort] of [['S', 'low'], ['M', 'medium'], ['L', 'high'], ['XL', 'xhigh']] as const) {
-    test(`${provider} uses runtime codex at ${level} with the reported default`, () => {
+  for (const [level, effort] of [['S', 'low'], ['M', 'medium']] as const) {
+    test(`${provider} routes ${level} to the table's first GPT row, not the runner's default`, () => {
       const value = codexInput(provider);
       value.task = { provider, modelHint: level };
       value.environment.defaultPermissionMode = 'auto';
-      const result = route(value);
-      assertDecision(result, { level, provider, model: 'gpt-default', effort });
+      assertDecision(route(value), { level, provider, model: 'gpt-6.2-sol', effort });
     });
   }
 }
 
-test('Codex falls back to the catalog first row, including when the default is absent from it', () => {
-  for (const defaultModel of [undefined, 'not-in-catalog']) {
+for (const [level, effort] of [['L', 'high'], ['XL', 'max']] as const) {
+  test(`no GPT row serves ${level}: Codex is not picked while another engine serves it`, () => {
+    // The agent's own engine is Codex, and still the run moves.
     const value = codexInput();
-    value.task.modelHint = 'M';
+    value.environment.modelCatalog = { ...value.environment.modelCatalog, claude: input().environment.modelCatalog!.claude };
+    value.task = { modelHint: level };
+    assertDecision(route(value), { level, engine: 'claude', provider: 'claude', model: OPUS, effort });
+  });
+
+}
+
+test('no GPT row serves L: with Codex alone the run takes the tier one below, and says so', () => {
+  const value = codexInput();
+  value.task = { modelHint: 'L' };
+  const result = route(value);
+  assertDecision(result, { level: 'L', provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium' });
+  assert.equal(result.pickLevel, 'M');
+  assert.equal(result.hold, undefined);
+  assert.ok(result.reasons.some((reason) => reason.endsWith('the nearest tier below is M')), result.reasons.join(' | '));
+});
+
+test('no GPT row serves XL: with Codex alone the run is not started two tiers down, and the task waits', () => {
+  const value = codexInput();
+  value.task = { modelHint: 'XL' };
+  const result = route(value);
+  // Not routed and not started: the dispatch reads the hold and stands down (tasks.service.ts execute).
+  assert.deepEqual([result.level, result.provider, result.model, result.pickLevel], [null, 'codex', null, undefined]);
+  assert.deepEqual(result.hold, {
+    kind: 'MODEL_TIER_UNAVAILABLE',
+    reason: 'Waiting for a model in tier XL or L: the nearest that can run now is tier M (gpt-6.2-sol on codex), more than one tier below.',
+    until: null,
+    accounts: [],
+  });
+  assert.ok(result.reasons.includes(`[not-routed] ${result.hold!.reason}`), result.reasons.join(' | '));
+  assert.ok(!result.reasons.some((reason) => reason.includes("keeps the agent's model")), result.reasons.join(' | '));
+});
+
+test('a Codex catalogue no row matches runs the default model, else the first listed, untiered', () => {
+  for (const [defaultModel, expected] of [['gpt-new', 'gpt-new'], [undefined, 'gpt-newer'], ['not-in-catalog', 'gpt-newer']] as const) {
+    const value = codexInput();
+    value.task.modelHint = 'L';
+    value.environment.modelCatalog = { codex: [{ value: 'gpt-newer', label: 'Newer' }, { value: 'gpt-new', label: 'New' }] };
     value.environment.runtimeDefaultModels = { codex: defaultModel };
-    const result = route(value);
-    assertDecision(result, { level: 'M', provider: 'codex', model: 'gpt-first', effort: 'medium' });
+    assertDecision(route(value), { level: 'L', provider: 'codex', model: expected, effort: null });
   }
   const value = codexInput();
   value.task.modelHint = 'M';
@@ -258,8 +295,10 @@ test('prior decision tier takes precedence over the actual model, including shad
   assert.equal(route(value).level, 'M');
 });
 
-for (const [model, expected] of [[SONNET, 'L'], [OPUS, 'XL'], ['sonnet', 'L'], ['opus', 'XL']] as const) {
-  test(`without a decision tier the actual ${model} family determines escalation`, () => {
+// The lowest tier of the model's row of the table (docs/model-tier-table-design.md §5): Sonnet 5.5 serves S and M, so
+// its run counts as S; a Cursor variant is its model's row.
+for (const [model, expected] of [[SONNET, 'M'], [OPUS, 'XL'], ['claude-opus-5-5[context=1m]', 'XL'], ['kimi-code/k3', 'M']] as const) {
+  test(`without a decision tier the table row of ${model} determines escalation`, () => {
     const value = input();
     value.history = [{ ordinal: 1, status: 'FAILED', outcome: 'FAILED', level: null, model }];
     const result = route(value);
@@ -269,9 +308,40 @@ for (const [model, expected] of [[SONNET, 'L'], [OPUS, 'XL'], ['sonnet', 'L'], [
   });
 }
 
+test('priorLevel reads the table: a row\'s lowest tier, an Antigravity level dropped, no row no tier', () => {
+  const run = (model: string, runtime?: string): ModelRoutingRun => ({ ordinal: 1, status: 'FAILED', level: null, model, runtime });
+  assert.equal(priorLevel(run(SONNET), 'claude', STARTING_MODEL_TIERS), 'S');
+  assert.equal(priorLevel(run('claude-fable-5-2'), 'claude', STARTING_MODEL_TIERS), 'L');
+  assert.equal(priorLevel(run('kimi-k3.1-pro'), 'cursor', STARTING_MODEL_TIERS), 'L');
+  assert.equal(priorLevel(run('gemini-4-neon-high', 'antigravity'), 'claude', STARTING_MODEL_TIERS), 'L');
+  // A retired alias and a version the table has no row for are no tier, whatever their name starts with.
+  assert.equal(priorLevel(run('opus'), 'claude', STARTING_MODEL_TIERS), null);
+  assert.equal(priorLevel(run('claude-opus-5-6'), 'claude', STARTING_MODEL_TIERS), null);
+  // The table is what decides: with no row, the same Sonnet run has no tier.
+  assert.equal(priorLevel(run(SONNET), 'claude', []), null);
+});
+
+test('a Codex run of no row counts as the first tier whose table rows all ask at least its effort', () => {
+  const run = (effort?: string): ModelRoutingRun =>
+    ({ ordinal: 1, status: 'FAILED', level: null, model: 'gpt-default', effort, runtime: 'codex' });
+  const prior = (effort?: string, table = STARTING_MODEL_TIERS) => priorLevel(run(effort), 'codex', table);
+  assert.deepEqual(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((effort) => prior(effort)),
+    ['S', 'S', 'M', 'L', 'XL', 'XL']);
+  assert.equal(prior(undefined), null);
+  assert.equal(prior('ultra'), null);
+  assert.equal(prior('high', []), null);
+  // The table is what it reads: where every XL row asks only high, xhigh is above them all.
+  const capped = STARTING_MODEL_TIERS.map((row) => (row.tiers.XL ? { ...row, tiers: { ...row.tiers, XL: 'high' } } : row));
+  assert.equal(prior('xhigh', capped), null);
+  // Another engine's run of no row counts as no tier.
+  assert.equal(priorLevel({ ...run('high'), runtime: 'claude' }, 'claude', STARTING_MODEL_TIERS), null);
+});
+
 for (const [effort, expected] of [['low', 'M'], ['medium', 'L'], ['high', 'XL'], ['xhigh', 'XL']] as const) {
   test(`Codex actual effort ${effort} determines its prior tier`, () => {
     const value = codexInput();
+    // Claude is in the pool so the raised tier has a model in reach: with Codex alone a raise to XL waits.
+    value.environment.modelCatalog = { ...value.environment.modelCatalog, claude: input().environment.modelCatalog!.claude };
     value.history = [{ ordinal: 1, status: 'FAILED', outcome: 'FAILED', model: 'gpt-default', effort, runtime: 'codex' }];
     assert.equal(route(value).level, expected);
   });
@@ -464,7 +534,7 @@ test('Optimize For floors only missing hints, with the same escalation and pin p
 function crossInput(): ModelRoutingInput {
   const value = input();
   value.task = { modelHint: 'M' };
-  value.environment.modelCatalog!.codex = codexInput().environment.modelCatalog!.codex;
+  value.environment.modelCatalog!.codex = codexInput().environment.modelCatalog!.codex!.filter((row) => row.value === 'gpt-default');
   value.environment.runtimeDefaultModels = { codex: 'gpt-default' };
   return value;
 }
@@ -478,6 +548,8 @@ function crossPool(
   const pool = poolOf(value);
   return {
     ...pool,
+    // The cases below move runs onto Codex at every tier: its default has a row at every size here.
+    modelTiers: startingTiersAndEverySize('gpt-default'),
     engines,
     providers: pool.providers.map((p) => (quota[p.slug] === undefined ? p
       : { ...p, account: { quota: { utilization: quota[p.slug], window: 'weekly' } } })),
@@ -582,4 +654,192 @@ test('in Auto mode the pick skips a Claude model that cannot use Auto for the ne
   const result = route(value);
   assert.notEqual(result.model, SONNET);
   assert.ok(result.reasons.includes('Models without Auto permission support were excluded'));
+});
+
+// ── Escalation from the tier a run ran at, and the one-tier floor (owner, 2026-12-03; design §3.3, §3.6) ──
+
+const HAIKU = 'claude-haiku-5-5';
+const claudeRow = (value: string) => ({ value, label: value, priority: 0, permissionModes: ['default', 'auto'] });
+const failedRun = (run: Partial<ModelRoutingRun>): ModelRoutingRun =>
+  ({ ordinal: 2, status: 'FAILED', outcome: 'FAILED', ...run });
+
+test('asked M, ran at L and failed: the next run asks XL, not the same L again', () => {
+  const value = input();
+  value.task = { modelHint: 'M' };
+  value.history = [failedRun({ level: 'M', ranLevel: 'L', model: OPUS, effort: 'high' })];
+  const result = route(value);
+  assertDecision(result, { level: 'XL', provider: 'claude', model: OPUS, effort: 'max' });
+  assert.ok(result.reasons.includes('[escalate] Tier XL — raised after run 2 (asked M, ran at L on claude-opus-5-5) failed'),
+    result.reasons.join(' | '));
+  // The tier it counts as is the one it ran at: no line guesses one from the model.
+  assert.ok(!result.reasons.some((reason) => reason.includes('which counts as tier')));
+});
+
+test('asked L, ran at M and failed: the next run asks L, a proper try, not XL', () => {
+  for (const hint of ['L', undefined] as const) {
+    const value = input();
+    value.task = hint ? { modelHint: hint } : {};
+    value.history = [failedRun({ level: 'L', ranLevel: 'M', model: SONNET, effort: 'medium' })];
+    const result = route(value);
+    assertDecision(result, { level: 'L', provider: 'claude', model: OPUS, effort: 'high' });
+    assert.ok(result.reasons.includes('[escalate] Tier L — raised after run 2 (asked L, ran at M on claude-sonnet-5-5) failed'),
+      result.reasons.join(' | '));
+  }
+});
+
+test('asked M, ran at M and failed: the next run asks L, worded as before', () => {
+  const value = input();
+  value.task = { modelHint: 'M' };
+  value.history = [failedRun({ level: 'M', ranLevel: 'M', model: SONNET, effort: 'medium' })];
+  const result = route(value);
+  assertDecision(result, { level: 'L', provider: 'claude', model: OPUS, effort: 'high' });
+  assert.ok(result.reasons.includes('[escalate] Tier L — raised after run 2 (M) failed'), result.reasons.join(' | '));
+});
+
+test('a run recorded without the tier it ran at escalates as before: from the tier it asked, else its model', () => {
+  // Asked M and ran Opus at its L row, before decisions kept the pick's tier: the asked tier counts, as it did.
+  for (const ranLevel of [undefined, null]) {
+    const value = input();
+    value.task = { modelHint: 'M' };
+    value.history = [failedRun({ level: 'M', ...(ranLevel === null ? { ranLevel } : {}), model: OPUS, effort: 'high' })];
+    const result = route(value);
+    assertDecision(result, { level: 'L', provider: 'claude', model: OPUS, effort: 'high' });
+    assert.ok(result.reasons.includes('[escalate] Tier L — raised after run 2 (M) failed'), result.reasons.join(' | '));
+  }
+  // No decision at all: the model's row of the table, with the line that says so.
+  const bare = input();
+  bare.history = [failedRun({ model: SONNET })];
+  const result = route(bare);
+  assertDecision(result, { level: 'M', provider: 'claude', model: SONNET, effort: 'medium' });
+  assert.ok(result.reasons.includes('[escalate] Run 2 used Sonnet 5.5, which counts as tier S'), result.reasons.join(' | '));
+  assert.equal(priorLevel(failedRun({ level: 'M', ranLevel: 'L' }), 'claude', STARTING_MODEL_TIERS), 'L');
+  assert.equal(priorLevel(failedRun({ level: 'M', ranLevel: null }), 'claude', STARTING_MODEL_TIERS), 'M');
+});
+
+test('the decision names the tier its pick runs at, and a failure there escalates from it', () => {
+  const value = input();
+  // Nothing in M can run: the router takes Opus at its L row, the nearest tier above.
+  value.environment.modelCatalog = { claude: [claudeRow(OPUS)] };
+  value.task = { modelHint: 'M' };
+  const first = route(value);
+  assertDecision(first, { level: 'M', provider: 'claude', model: OPUS, effort: 'high' });
+  assert.equal(first.pickLevel, 'L');
+  value.history = [failedRun({ ordinal: 1, level: first.level, ranLevel: first.pickLevel, model: first.model, effort: first.effort })];
+  const second = route(value);
+  assertDecision(second, { level: 'XL', provider: 'claude', model: OPUS, effort: 'max' });
+  assert.equal(second.pickLevel, 'XL');
+  // In its own tier the pick's tier is the asked one; a run that is not routed names none.
+  assert.equal(route({ ...input(), task: { modelHint: 'S' } }).pickLevel, 'S');
+  assert.equal(route(input()).pickLevel, undefined);
+});
+
+test('an L task with only tier S models usable waits: it is held with its reason, not run two tiers down', () => {
+  const value = input();
+  value.environment.modelCatalog = { claude: [claudeRow(HAIKU)] };
+  value.task = { modelHint: 'L', modelHintReason: 'a wide refactor' };
+  const result = route(value);
+  assert.deepEqual(result.hold, {
+    kind: 'MODEL_TIER_UNAVAILABLE',
+    reason: 'Waiting for a model in tier L or M: the nearest that can run now is tier S (claude-haiku-5-5 on claude), more than one tier below.',
+    until: null,
+    accounts: [],
+  });
+  // Nothing is routed: no tier, no model, and never the Agent's own model.
+  assert.deepEqual([result.level, result.model, result.pickLevel], [null, null, undefined]);
+  assert.ok(result.reasons[0].startsWith('[coordinator] Tier L: suggested by the coordinator'));
+  assert.ok(result.reasons.includes(`[not-routed] ${result.hold!.reason}`), result.reasons.join(' | '));
+  assert.ok(!result.reasons.some((reason) => reason.includes("keeps the agent's model")), result.reasons.join(' | '));
+  // The same at XL with a tier M model: two tiers down.
+  const sonnetOnly = input();
+  sonnetOnly.environment.modelCatalog = { claude: [claudeRow(SONNET)] };
+  sonnetOnly.task = { modelHint: 'XL' };
+  assert.equal(route(sonnetOnly).hold?.reason,
+    'Waiting for a model in tier XL or L: the nearest that can run now is tier M (claude-sonnet-5-5 on claude), more than one tier below.');
+});
+
+test('an L task with a tier M model usable runs on it, one tier below, and says so', () => {
+  const value = input();
+  value.environment.modelCatalog = { claude: [claudeRow(SONNET), claudeRow(HAIKU)] };
+  value.task = { modelHint: 'L' };
+  const result = route(value);
+  assertDecision(result, { level: 'L', provider: 'claude', model: SONNET, effort: 'medium' });
+  assert.equal(result.pickLevel, 'M');
+  assert.equal(result.hold, undefined);
+  assert.ok(result.reasons.includes('Nothing in tier L or above, and no untiered model, can run: the nearest tier below is M'),
+    result.reasons.join(' | '));
+});
+
+test('an untiered default model still runs before a lower tier, wherever the lower tier is', () => {
+  const value = input();
+  value.environment.modelCatalog = { claude: [claudeRow(HAIKU)], cursor: [{ value: 'default', label: 'Auto' }] };
+  value.task = { modelHint: 'L' };
+  const result = route(value);
+  assertDecision(result, { level: 'L', engine: 'cursor', provider: 'cursor', model: 'default', effort: null });
+  assert.equal(result.pickLevel, null);
+  assert.equal(result.hold, undefined);
+});
+
+test('a task model pin is not routed: it runs as pinned, however far below the suggested tier', () => {
+  const value = input();
+  value.environment.modelCatalog = { claude: [claudeRow(HAIKU)] };
+  value.task = { model: HAIKU, modelHint: 'XL' };
+  const result = route(value);
+  assertDecision(result, { level: null, provider: 'claude', model: HAIKU, effort: 'max' });
+  assert.equal(result.hold, undefined);
+  assert.deepEqual(result.reasons, [`[not-routed] Task pin: ${HAIKU}`]);
+});
+
+test("with no candidate at all, the agent's own model is kept only within one tier of the asked tier", () => {
+  const signedOut = { claude: { installed: true, signedOut: true } };
+  const held = (model: string, hint: ModelRoutingLevel) => {
+    const value = input();
+    value.environment.modelCatalog = { claude: [claudeRow(OPUS), claudeRow(SONNET), claudeRow(HAIKU)] };
+    value.environment.runtimeDefaultModels = { claude: model };
+    value.task = { modelHint: hint };
+    value.pool = { ...poolOf(value), engines: signedOut };
+    return route(value);
+  };
+  // The runner's default is Haiku, tier S: an L run is not started on it.
+  const haiku = held(HAIKU, 'L');
+  assert.deepEqual(haiku.hold, {
+    kind: 'MODEL_TIER_UNAVAILABLE',
+    reason: "Waiting for a model in tier L or M: no provider can run it now, and this agent's own model claude-haiku-5-5 is tier S, more than one tier below.",
+    until: null,
+    accounts: [],
+  });
+  // Sonnet reaches M, one tier below L: kept, as before. Two below XL: not kept.
+  const sonnet = held(SONNET, 'L');
+  assert.equal(sonnet.hold, undefined);
+  assert.ok(sonnet.reasons.includes("[not-routed] No provider can run it at this tier — keeps the agent's model"));
+  assert.equal(held(SONNET, 'XL').hold?.kind, 'MODEL_TIER_UNAVAILABLE');
+  // A default nobody named has no tier anybody knows: kept, as before.
+  const unknown = input();
+  unknown.task = { modelHint: 'XL' };
+  unknown.pool = { ...poolOf(unknown), engines: signedOut };
+  assert.equal(route(unknown).hold, undefined);
+});
+
+test('a tier hold ends at the earliest health end among the removed accounts, when one is known', () => {
+  const now = Date.UTC(2026, 11, 3, 6, 0);
+  const value = input();
+  value.environment.modelCatalog = { claude: [claudeRow(HAIKU)], codex: codexInput().environment.modelCatalog!.codex };
+  value.task = { modelHint: 'XL' };
+  const pool = poolOf(value);
+  // Codex, which is not the Agent's own account, is set aside by health for two hours.
+  value.pool = {
+    ...pool,
+    providers: pool.providers.map((p) => (p.slug !== 'codex' ? p : {
+      ...p,
+      account: { health: [{
+        state: 'blocked' as const, model: null, kind: 'USAGE_LIMIT', since: now, last: now, until: now + 2 * 3_600_000, trips: 1,
+        subject: 'runner:r1:codex:default',
+      }] },
+    })),
+  };
+  assert.deepEqual(route(value).hold, {
+    kind: 'MODEL_TIER_UNAVAILABLE',
+    reason: 'Waiting for a model in tier XL or L: the nearest that can run now is tier S (claude-haiku-5-5 on claude), more than one tier below. Next try at 2026-12-03T08:00Z.',
+    until: '2026-12-03T08:00:00.000Z',
+    accounts: [],
+  });
 });

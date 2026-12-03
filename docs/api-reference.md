@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 42 |
-| `user` | 599 |
-| `admin` | 32 |
-| `runner` | 261 |
+| `user` | 606 |
+| `admin` | 37 |
+| `runner` | 271 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **938** |
+| **Total** | **960** |
 
 ## Public routes
 
@@ -268,6 +268,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/drive/versions/:id/content` | path `id` | `DriveController.downloadVersion` |
 | `POST` | `/api/drive/versions/:id/restore` | body `RestoreDriveVersionDto`; path `id` | `DriveController.restoreVersion` |
 | `GET` | `/api/events` | query `hints` | `EventsController.events` |
+| `GET` | `/api/free-model-trial` | query `runnerId`, `workspaceId` | `FreeModelTrialController.eligibility` |
 | `GET` | `/api/guest-sessions` | — | `GuestSessionsController.list` |
 | `GET` | `/api/guest-sessions/:id` | path `id`; query `limit`, `maxPayload` | `GuestSessionsController.get` |
 | `POST` | `/api/guest-sessions/:id/attachments` | path `id` | `GuestSessionsController.uploadImage` |
@@ -484,6 +485,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runners/enrollment-tokens` | — | `RunnersController.listTokens` |
 | `POST` | `/api/runners/enrollment-tokens` | body `CreateEnrollmentTokenDto` | `RunnersController.createToken` |
 | `POST` | `/api/runners/reorder` | body `ReorderRunnersDto` | `RunnersController.reorder` |
+| `GET` | `/api/sandboxes` | — | `OwnerSandboxController.list` |
+| `POST` | `/api/sandboxes` | body `SandboxCreateDto` | `OwnerSandboxController.create` |
+| `DELETE` | `/api/sandboxes/:id` | path `id` | `OwnerSandboxController.delete` |
+| `POST` | `/api/sandboxes/:id/extend` | body `SandboxExtendDto`; path `id` | `OwnerSandboxController.extend` |
+| `POST` | `/api/sandboxes/:id/stop` | path `id` | `OwnerSandboxController.stop` |
+| `POST` | `/api/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `OwnerSandboxController.wake` |
 | `GET` | `/api/schedule-requests` | query `kind`, `state` | `SchedulesController.requests` |
 | `GET` | `/api/schedule-requests/:id` | path `id` | `SchedulesController.request` |
 | `POST` | `/api/schedule-requests/:id/allow` | body `ScheduleDecisionDto`; path `id` | `SchedulesController.allow` |
@@ -760,6 +767,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/admin/integrations/github` | — | `GithubAdminController.settings` |
 | `PUT` | `/api/admin/integrations/github` | body `UpdateGithubAppDto` | `GithubAdminController.update` |
 | `POST` | `/api/admin/managed-runners/:id/volume-switch` | body `ManagedRunnerVolumeSwitchDto`; path `id` | `ManagedRunnerAdminController.switchVolume` |
+| `GET` | `/api/admin/model-tiers` | — | `AdminModelTiersController.list` |
+| `POST` | `/api/admin/model-tiers` | body `CreateModelTierDto` | `AdminModelTiersController.create` |
+| `DELETE` | `/api/admin/model-tiers/:id` | path `id` | `AdminModelTiersController.remove` |
+| `PATCH` | `/api/admin/model-tiers/:id` | body `UpdateModelTierDto`; path `id` | `AdminModelTiersController.update` |
+| `PUT` | `/api/admin/model-tiers/order` | body `OrderModelTiersDto` | `AdminModelTiersController.order` |
 | `GET` | `/api/admin/providers` | — | `AdminProvidersController.list` |
 | `POST` | `/api/admin/providers` | body `CreateModelProviderDto` | `AdminProvidersController.create` |
 | `DELETE` | `/api/admin/providers/:id` | path `id` | `AdminProvidersController.remove` |
@@ -862,6 +874,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/main-checkout/:id/result` | body `Object`; path `id` | `RunnerApiController.mainCheckoutResult` |
 | `POST` | `/api/runner/main-checkout/:id/snapshot` | body `Object`; path `id` | `RunnerApiController.mainCheckoutSnapshot` |
 | `GET` | `/api/runner/me` | — | `RunnerApiController.me` |
+| `GET` | `/api/runner/model-tiers` | — | `RunnerModelTiersController.list` |
+| `POST` | `/api/runner/model-tiers` | body `AddModelTierDto` | `RunnerModelTiersController.add` |
 | `POST` | `/api/runner/notify` | body `NotifyDto` | `RunnerNotifyController.notify` |
 | `POST` | `/api/runner/owner-requests` | body `FileOwnerRequestDto` | `RunnerOwnerRequestsController.file` |
 | `GET` | `/api/runner/owner-requests/:id` | path `id` | `RunnerOwnerRequestsController.get` |
@@ -903,6 +917,14 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/runner/runners/:id` | path `id` | `RunnerDeleteController.deleteRunner` |
 | `GET` | `/api/runner/runners/:id/engine-install` | path `id` | `RunnerEngineInstallController.engineInstallState` |
 | `POST` | `/api/runner/runners/:id/engine-install` | body `RequestEngineInstallDto`; path `id` | `RunnerEngineInstallController.requestEngineInstall` |
+| `GET` | `/api/runner/sandboxes` | — | `RunnerSandboxController.list` |
+| `POST` | `/api/runner/sandboxes` | body `SandboxCreateDto` | `RunnerSandboxController.create` |
+| `DELETE` | `/api/runner/sandboxes/:id` | path `id` | `RunnerSandboxController.delete` |
+| `POST` | `/api/runner/sandboxes/:id/extend` | body `SandboxExtendDto`; path `id` | `RunnerSandboxController.extend` |
+| `POST` | `/api/runner/sandboxes/:id/seed/end` | body `SandboxSeedEndDto`; path `id` | `RunnerSandboxController.seedEnd` |
+| `POST` | `/api/runner/sandboxes/:id/seed/progress` | path `id` | `RunnerSandboxController.seedProgress` |
+| `POST` | `/api/runner/sandboxes/:id/stop` | path `id` | `RunnerSandboxController.stop` |
+| `POST` | `/api/runner/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `RunnerSandboxController.wake` |
 | `POST` | `/api/runner/schedule-runs/:id/stop` | path `id` | `RunnerSchedulesController.stop` |
 | `POST` | `/api/runner/schedule-runs/report` | body `ScheduleRunReportDto` | `RunnerSchedulesController.report` |
 | `GET` | `/api/runner/schedules` | query `state` | `RunnerSchedulesController.list` |

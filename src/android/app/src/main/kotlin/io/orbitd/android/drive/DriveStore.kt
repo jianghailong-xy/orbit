@@ -46,6 +46,8 @@ class DriveStore private constructor(val app: OrbitApplication, val handle: Sess
     private val cleared = mutableSetOf<String>()
     /** Set by the upload notification's Show: the next Drive page opens its uploads sheet. */
     var showUploads by mutableStateOf(false)
+    /** A video's page is up: the player has the whole page, and the chat's round button stays off it (owner 12-03). */
+    var videoOpen by mutableStateOf(false)
     /** Bumped after every write a page made, so every page showing re-reads. */
     var revision by mutableStateOf(0)
         private set

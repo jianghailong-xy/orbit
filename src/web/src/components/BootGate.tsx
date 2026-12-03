@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useMatch } from 'react-router-dom';
 import { getToken } from '../api';
@@ -71,6 +71,41 @@ export function useReportChatOnScreen(onScreen: boolean) {
   }, [onScreen, report]);
 }
 
+// How long the page has to stay without a first read in flight before the splash lifts: a read that only starts
+// once another lands (a page that reads a list, then its rows) starts within this, so the splash does not lift
+// in the gap between the two.
+const FIRST_READS_QUIET_MS = 150;
+
+/** A query the page draws from that has nothing to draw yet: read for the first time, with someone watching it.
+ *  A refresh of a read already on screen does not count, nor does a prefetch no component watches. */
+const drawsNothingYet = (client: QueryClient) =>
+  client.getQueryCache().getAll().some((query) =>
+    query.state.status === 'pending' && query.state.fetchStatus === 'fetching' && query.getObserversCount() > 0);
+
+/** Whether the mounted page's first reads have all landed: true once FIRST_READS_QUIET_MS pass with no query
+ *  the page watches still waiting for its first data. Latched — later reads (a page the person opens, a refresh) never
+ *  take it back. Watching from `active` on, so the warm-up's own reads before the app mounts are not the page's. */
+function useFirstReadsLanded(active: boolean): boolean {
+  const client = useQueryClient();
+  const [landed, setLanded] = useState(false);
+  useEffect(() => {
+    if (!active || landed) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (!drawsNothingYet(client)) timer = setTimeout(() => !drawsNothingYet(client) && setLanded(true), FIRST_READS_QUIET_MS);
+    };
+    const unsubscribe = client.getQueryCache().subscribe(check);
+    check();
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+    };
+  }, [active, landed, client]);
+  return landed;
+}
+
 /** What is left when the app itself has thrown. The splash goes too: it covers the page, and a throw
  *  behind it would otherwise read as a bar that stopped moving. */
 function AppFailed() {
@@ -102,6 +137,9 @@ export function AppBoundary({ children }: { children: React.ReactNode }) {
  * either way, resolve the runner (session detail, or the workspaces list), then warm the runner-scoped
  * Open-session list WorkspaceView reads on load — otherwise the splash dismisses too early and the
  * console flashes a spinner / "Starting…" while that lands.
+ *
+ * Then every page — whatever the address opens — mounts behind the splash, and the splash lifts once the
+ * reads it draws from have landed (useFirstReadsLanded), so Drive, the Wiki or Scheduled appear whole.
  *
  * A /sessions/<id> reload waits for one thing more: the chat's own messages. The chat fetches them
  * itself, so the app mounts behind the splash once the reads above settle, and the splash lifts when
@@ -272,16 +310,22 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   }
   const settled = checks.filter(Boolean).length;
   const ready = settled === checks.length;
-  const revealed = booted && (!waitsForChat || chatOnScreen || timedOut);
-  // The chat is one more milestone on a session reload, so the bar doesn't sit full while it loads.
-  const chatMilestone = gated && hasToken && deep?.kind === 'session' ? 1 : 0;
-  const reached = settled + (chatMilestone && booted && (chatOnScreen || !waitsForChat) ? 1 : 0);
+  // Whatever page the address opens, it mounts behind the splash and reads what it draws; the splash lifts once
+  // those reads have landed, so the page appears whole instead of filling in after it lifted.
+  // A signed-out visitor's page (the sign-in page) has nothing of the account's to read.
+  const pageReads = gated && hasToken;
+  const firstReadsLanded = useFirstReadsLanded(booted && pageReads);
+  const revealed = timedOut || (booted && (firstReadsLanded || !pageReads) && (!waitsForChat || chatOnScreen));
+  // The page's reads, and on a session reload the chat, are milestones too, so the bar doesn't sit full while they load.
+  const pageMilestones = (pageReads ? 1 : 0) + (pageReads && deep?.kind === 'session' ? 1 : 0);
+  const reached = settled + (pageReads && firstReadsLanded ? 1 : 0) +
+    (pageReads && deep?.kind === 'session' && booted && (chatOnScreen || !waitsForChat) ? 1 : 0);
 
   // Push real progress to the splash as each milestone completes.
   useEffect(() => {
     if (revealed || !gated) return;
-    setBootProgress(Math.round(((1 + reached) / (1 + checks.length + chatMilestone)) * 100));
-  }, [reached, checks.length, chatMilestone, revealed, gated]);
+    setBootProgress(Math.round(((1 + reached) / (1 + checks.length + pageMilestones)) * 100));
+  }, [reached, checks.length, pageMilestones, revealed, gated]);
 
   // Mount the app once every critical query settles (success OR error — never trap the user
   // behind the splash).

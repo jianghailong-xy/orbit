@@ -703,6 +703,10 @@ final class ConsoleModel {
     /// credentials expired). Loaded with the footer context.
     private(set) var runnerID: String?
     private(set) var runnerName: String?
+    /// The runner's sessions at work and its limit: what Run now's line counts beside a full run or
+    /// batch (`QueuedCapacity.runNowNote`).
+    private(set) var runnerActiveSessions: Int?
+    private(set) var runnerMaxConcurrent: Int?
     /// Where that machine's Claude connection last came out (`Runner.region`, with the effective
     /// verdict): the place the region card names, and what gates Anthropic credentials in the Provider
     /// menu. Nil for a runner that does not check, which is never gated.
@@ -1985,14 +1989,30 @@ final class ConsoleModel {
     // 200ms still reads as live typing.)
     private var publishScheduled = false
     private func scheduleStatePublish() {
+        guard !holdsPublishes else { heldPublish = true; return }
         guard !publishScheduled else { return }
         publishScheduled = true
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 200_000_000)
             guard let self else { return }
+            guard !self.holdsPublishes else { self.publishScheduled = false; self.heldPublish = true; return }
             self.publishStateNow()
         }
     }
+
+    /// True while the iOS app is in the background (`ConsoleRegistry.setInBackground`). Streamed events
+    /// still fold into the reducer, but their publishes wait: each one re-renders the whole transcript,
+    /// which on a long, busy session takes seconds, and a background scene update has 10 s in all —
+    /// TestFlight 0.1.261 (17217) was killed for it twice on 12-02 (0x8BADF00D scene-update, main thread
+    /// in the transcript's graph update). Nobody sees the transcript there; coming back publishes once.
+    @ObservationIgnored var holdsPublishes = false {
+        didSet {
+            guard oldValue, !holdsPublishes, heldPublish else { return }
+            heldPublish = false
+            publishStateNow()
+        }
+    }
+    @ObservationIgnored private var heldPublish = false
     private func publishStateNow() {
         publishScheduled = false
         trimWindow()
@@ -2597,6 +2617,8 @@ final class ConsoleModel {
 
     private func adoptRunnerSnapshot(_ runner: Runner) {
         runnerName = RunnerPageFormat.displayName(runner)
+        runnerActiveSessions = runner.activeSessions
+        runnerMaxConcurrent = runner.maxConcurrent
         runnerRegion = runner.region
         runnerOnline = runner.online
         runnerHeartbeatLeaseOwner = runner.heartbeatLeaseOwner
@@ -2614,6 +2636,8 @@ final class ConsoleModel {
     }
 
     private func clearRunnerSnapshot() {
+        runnerActiveSessions = nil
+        runnerMaxConcurrent = nil
         runnerRegion = nil
         runnerOnline = nil
         runnerHeartbeatLeaseOwner = nil

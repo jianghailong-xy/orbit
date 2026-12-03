@@ -1,6 +1,7 @@
 export * from './enums';
 export * from './events';
 export * from './background';
+export * from './shareRedaction';
 export * from './backgroundRow';
 export * from './dto';
 export * from './engineUpdateReport';
@@ -30,6 +31,7 @@ export * from './coordinator-handoff';
 export * from './project-ruling';
 export * from './providerPresets';
 export * from './openCodeKeys';
+export * from './openCodeFreeModels';
 export * from './providerEngines';
 export * from './providerTransport';
 export * from './retry';

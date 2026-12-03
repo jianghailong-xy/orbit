@@ -217,6 +217,23 @@ class DriveShellTest {
         listOf("drive-action-download", "drive-action-send", "drive-action-share").forEach { compose.onAllNodesWithTag(it).assertCountEquals(0) }
     }
 
+    @Test fun aLongPressThenDragMovesARowOntoTheFolderUnderTheFinger() {
+        openDrive()
+        val source = compose.onNodeWithTag("drive-entry:reading-list.md")
+        val folder = compose.onNodeWithTag("drive-entry:Datasets")
+        val from = source.fetchSemanticsNode().boundsInRoot
+        val onto = folder.fetchSemanticsNode().boundsInRoot
+        source.performTouchInput {
+            down(center)
+            advanceEventTime(700)
+            moveTo(onto.center - from.topLeft)
+            up()
+        }
+        await { DriveFake.calls.contains("PATCH entries/reading") }
+        await { compose.onAllNodesWithText("Moved reading-list.md to Datasets").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("f-data", DriveFake.nodes.first { it.id == "reading" }.parent)
+    }
+
     @Test fun moveWalksTheFolderTreeAndMovesIntoTheFolderShown() {
         openDrive()
         compose.onNodeWithTag("drive-more:reading-list.md").performClick()

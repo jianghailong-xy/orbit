@@ -11,6 +11,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   Post,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -24,14 +25,19 @@ import {
   admissionReviewResponse,
   claimNamesOf,
   decidePodAdmission,
+  decidePodExecAdmission,
+  decideSandboxPodAdmission,
+  noSandboxesDecision,
   podImages,
   type PodAdmissionDecision,
   type PodAdmissionMapping,
   type PodAdmissionRequest,
 } from './managed-runner-admission';
 import { MANAGED_RUNNER_GATE, managedRunnerDisabledError, type ManagedRunnerGate } from './managed-runner-gate';
-import type { ManagedRunnerProfile } from './managed-runner-profile';
+import { SANDBOX_NAMESPACE, type ManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-runner-runtime';
+import { MANAGED_RUNNER_SANDBOX_GATE, MANAGED_RUNNER_SANDBOX_OFF, type ManagedRunnerSandboxGate } from './managed-runner-sandbox-gate';
+import { sandboxDeploymentId, sandboxPodOfName } from './managed-sandbox-pods';
 import { managedRunnerUnavailableReason } from './managed-runner-status';
 
 /** A server running managed runners on Docker has no Kubernetes admission webhook to answer. */
@@ -136,8 +142,45 @@ export async function reviewPodAdmission(
 }
 
 /**
+ * The decision for one Pod request in the sandbox namespace (managed-runner-admission.ts,
+ * `decideSandboxPodAdmission`), with the row its name points at read from the database: the row, never the Pod,
+ * says what the Pod must be. A failed read throws, which the API server, with `failurePolicy: Fail`, takes as a
+ * refusal.
+ */
+export async function reviewSandboxPodAdmission(
+  prisma: Pick<PrismaService, 'managedSandbox'>,
+  profile: ManagedRunnerProfile,
+  gate: Pick<ManagedRunnerSandboxGate, 'enabled'>,
+  request: PodAdmissionRequest,
+): Promise<PodAdmissionDecision> {
+  const sandbox = profile.sandbox!;
+  const named = request.operation === 'CREATE' ? sandboxPodOfName(request.object?.metadata?.name ?? request.name) : null;
+  const row = named && named.kind !== 'canary'
+    ? await prisma.managedSandbox.findUnique({
+      where: { id: named.id },
+      select: {
+        id: true,
+        deploymentId: true,
+        state: true,
+        imageRef: true,
+        imageDigest: true,
+        pvcName: true,
+        reservedCpu: true,
+        reservedMemoryMiB: true,
+        reservedEphemeralMiB: true,
+        reservedPods: true,
+      },
+    })
+    : null;
+  return decideSandboxPodAdmission(request, row, { sandbox, deploymentId: sandboxDeploymentId(profile), enabled: gate.enabled });
+}
+
+/**
  * POST /api/managed-runner/admission — the single-Pod admission webhook
- * (managed-runner-admission.ts). Raw ids both ways (`@MachineProtocol()`): the answer echoes the
+ * (managed-runner-admission.ts), and with the profile's sandbox section its two sandbox configurations: Pods in the
+ * sandbox namespace (`reviewSandboxPodAdmission`) and the sandbox manager's `pods/exec` CONNECTs
+ * (`decidePodExecAdmission`). Each request goes to the decision its own content names, whichever configuration
+ * sent it. Raw ids both ways (`@MachineProtocol()`): the answer echoes the
  * request's `uid` exactly. 200 with `allowed` true or false is a decision; anything else is the
  * webhook failing, which the API server turns into a refusal.
  */
@@ -148,6 +191,7 @@ export class ManagedRunnerAdmissionController {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(MANAGED_RUNNER_RUNTIME) private readonly runtime: ManagedRunnerRuntime | null,
+    @Optional() @Inject(MANAGED_RUNNER_SANDBOX_GATE) private readonly sandboxGate: ManagedRunnerSandboxGate = MANAGED_RUNNER_SANDBOX_OFF,
   ) {}
 
   /** Every refusal is said here: the API server keeps no record of who was refused or why. */
@@ -160,8 +204,15 @@ export class ManagedRunnerAdmissionController {
     const runtime = this.runtime;
     if (!runtime?.available) throw new ServiceUnavailableException(managedRunnerUnavailableReason());
     if (runtime.profile.backend === 'docker') throw admissionNotApplicable();
-    const decision = await reviewPodAdmission(this.prisma, runtime.profile, request);
-    if (!decision.allowed) this.sayRefusal(request, decision, runtime.profile.runner.image);
+    const profile = runtime.profile;
+    const decision = request.operation === 'CONNECT'
+      ? decidePodExecAdmission(request, profile.sandbox)
+      : profile.sandbox && request.namespace === profile.sandbox.context.namespace
+        ? await reviewSandboxPodAdmission(this.prisma, profile, this.sandboxGate, request)
+        : request.namespace === SANDBOX_NAMESPACE
+          ? noSandboxesDecision()
+          : await reviewPodAdmission(this.prisma, profile, request);
+    if (!decision.allowed) this.sayRefusal(request, decision, profile.runner.image);
     return admissionReviewResponse(request.uid, decision);
   }
 

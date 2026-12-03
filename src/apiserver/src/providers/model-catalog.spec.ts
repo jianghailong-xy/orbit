@@ -71,6 +71,23 @@ test('model-catalog', async (t) => {
     }
   });
 
+  await t.test('a DeepSeek refresh keeps V4.1 Flash the default and still offers V4 Pro and V4 Flash', () => {
+    // models.dev's DeepSeek list as read on 2026-12-03.
+    const catalog = parseModelCatalog(
+      payload(
+        [
+          model({ id: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash', release_date: '2026-10-17' }),
+          model({ id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', release_date: '2026-08-13' }),
+          model({ id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash 1017', release_date: '2026-10-17' }),
+          model({ id: 'deepseek-v4-flash-vision-exp', name: 'DeepSeek V4 Flash Vision Exp', release_date: '2026-10-17' }),
+        ],
+        'deepseek',
+      ),
+    );
+    assert.deepEqual(catalog.get('deepseek')?.map((m) => m.value),
+      ['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp', 'deepseek-v4-pro']);
+  });
+
   await t.test('caps how much of a back catalogue a vendor contributes', () => {
     const catalog = parseModelCatalog(
       payload(

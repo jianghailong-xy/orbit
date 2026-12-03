@@ -221,10 +221,12 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     label: 'DeepSeek',
     baseUrl: 'https://api.deepseek.com/anthropic',
     models: [
+      // DeepSeek's id for V4.1 Flash.
+      { value: 'deepseek-flash', label: 'DeepSeek V4.1 Flash', contextWindow: 1_000_000, tier: 'M', outputPricePerMTok: 0.6 },
       { value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', contextWindow: 1_000_000, tier: 'L', outputPricePerMTok: 1.98 },
       { value: 'deepseek-v4-flash', label: 'DeepSeek V4 Flash', contextWindow: 1_000_000, tier: 'M', outputPricePerMTok: 0.6 },
     ],
-    defaultModel: 'deepseek-v4-pro',
+    defaultModel: 'deepseek-flash',
     catalog: { source: 'deepseek', match: /^deepseek-/ },
     brand: { mono: 'D', from: '#5b7cff', to: '#3a57e8' },
     keyUrl: 'https://platform.deepseek.com',

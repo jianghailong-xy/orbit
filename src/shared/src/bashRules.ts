@@ -18,11 +18,21 @@ const SHELL_WRAPPER_PROGRAMS = new Set([
   '/usr/bin/zsh',
 ]);
 
+/** The shells a Windows line can hand code to (`powershell -Command …`, `cmd /c …`), named as `programName` reads them. */
+const WINDOWS_SHELLS = new Set(['powershell', 'pwsh', 'cmd']);
+
+/** The name a program word runs: its last path element, in lower case and without `.exe`, so that `Node.exe` and
+ * `C:\Windows\System32\cmd.exe` are `node` and `cmd`, which they are on Windows. */
+function programName(program: string): string {
+  const name = program.slice(Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1).toLowerCase();
+  return name.endsWith('.exe') ? name.slice(0, -'.exe'.length) : name;
+}
+
 /** A wrapper prefix is never a useful standing grant: `/bin/bash:*` covers every command that
- * the wrapper may execute. Keep this predicate shared with the server so old or hand-written
- * rules cannot recreate the broad grant that the clients refuse to derive. */
+ * the wrapper may execute, and `powershell:*` every one a Windows shell may. Keep this predicate shared with the
+ * server so old or hand-written rules cannot recreate the broad grant that the clients refuse to derive. */
 export function isBashShellWrapperPrefix(prefix: string): boolean {
-  return SHELL_WRAPPER_PROGRAMS.has(prefix.trim());
+  return SHELL_WRAPPER_PROGRAMS.has(prefix.trim()) || WINDOWS_SHELLS.has(programName(prefix.trim()));
 }
 
 const COMMAND_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', 'time', 'coproc']);
@@ -41,6 +51,8 @@ export function isBashShellWrapperCommand(segment: string): boolean {
   while (i < toks.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(toks[i])) i++;
   const program = toks[i];
   if (!program || !isBashShellWrapperPrefix(program)) return false;
+  // A Windows shell given anything at all: its options are spelled many ways (-c, -Command, -enc, /c, /k).
+  if (WINDOWS_SHELLS.has(programName(program))) return toks[i + 1] !== undefined;
   const option = toks[i + 1];
   return option === '--command' || /^-[A-Za-z]*c[A-Za-z]*$/.test(option ?? '');
 }
@@ -409,18 +421,25 @@ const NEVER_REMEMBERED = new Set([
   'sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'node', 'ruby', 'perl', 'php', 'osascript', 'awk', 'gawk', 'mawk',
   // `find -delete`/`-exec` and `sed -i` change files, so a rule for them is as wide as `rm:*`.
   'find', 'sed',
+  // Windows' shells, which run whatever they are given as well.
+  'powershell', 'pwsh', 'cmd',
 ]);
 
 /** `python`, `python3`, `python3.12`: interpreters, like the ones in `NEVER_REMEMBERED`. */
 const PYTHON = /^python[0-9.]*$/;
 
-/** Sub-commands that run any code or package they are given (`bun run x.ts`, `npm exec`), per program. */
+/**
+ * Sub-commands that run any code or package they are given (`bun run x.ts`, `npm exec`), per program.
+ * `orbit sandbox` is one: its rule, the only one it could have, would cover `orbit sandbox exec`, which runs
+ * anything in a sandbox (docs/sandbox-design.md §7.3).
+ */
 const RUNS_GIVEN_CODE: Record<string, string[]> = {
   bun: ['run', 'x', 'exec', 'repl'],
   deno: ['run', 'eval', 'repl', 'x'],
   npm: ['exec'],
   pnpm: ['exec', 'dlx'],
   yarn: ['exec', 'dlx'],
+  orbit: ['sandbox'],
 };
 
 /**
@@ -437,7 +456,7 @@ function rememberedPrefix(head: string): string | null {
   const prog = toks[i];
   if (!prog || CONSTRUCT_HEADERS.has(prog) || !/^[A-Za-z./_-][\w./-]*$/.test(prog)) return null;
   const name = prog.slice(prog.lastIndexOf('/') + 1);
-  if (NEVER_REMEMBERED.has(name) || PYTHON.test(name)) return null;
+  if (NEVER_REMEMBERED.has(programName(prog)) || PYTHON.test(programName(prog))) return null;
   if (!SUBCOMMAND_PROGRAMS.has(name)) return prog;
   const next = toks[i + 1];
   if (!next || !/^[A-Za-z][\w-]*$/.test(next) || RUNS_GIVEN_CODE[name]?.includes(next)) return null;

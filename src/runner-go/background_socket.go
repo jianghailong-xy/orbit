@@ -183,7 +183,7 @@ func startBgJobService(ctx context.Context, svc *bgJobService, socketPath, token
 
 // serveConn runs one exchange: read a request, answer it, close.
 func (s *bgJobService) serveConn(conn net.Conn) {
-	defer conn.Close()
+	defer closeBgConn(conn)
 	_ = conn.SetDeadline(time.Now().Add(bgSocketTimeout))
 	var req bgSocketRequest
 	if err := json.NewDecoder(io.LimitReader(conn, bgSocketRequestCap)).Decode(&req); err != nil {
@@ -214,6 +214,18 @@ func (s *bgJobService) serveConn(conn net.Conn) {
 	writeBgResponse(conn, s.handle(req))
 }
 
+// closeBgConn ends an exchange in order: this side's stream ends after the answer, and whatever the caller still
+// sent is read off before the socket closes. Windows resets a socket closed with bytes it has not read, and the
+// reset can discard the answer before the caller reads it ("An existing connection was forcibly closed").
+func closeBgConn(conn net.Conn) {
+	if unix, ok := conn.(*net.UnixConn); ok {
+		_ = unix.CloseWrite()
+		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+		_, _ = io.Copy(io.Discard, io.LimitReader(conn, bgSocketRequestCap))
+	}
+	_ = conn.Close()
+}
+
 func writeBgResponse(conn net.Conn, resp bgSocketResponse) {
 	_ = json.NewEncoder(conn).Encode(resp)
 }
@@ -225,7 +237,12 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 	}
 	switch req.Op {
 	case "run":
+		sandbox := strings.TrimSpace(getString(args, "sandbox"))
 		dir, err := s.resolveDir(getString(args, "cwd"))
+		if sandbox != "" {
+			// What runs in a sandbox runs in its /work, with nothing of this machine's environment (§7.3).
+			dir, err = s.execDir, sandboxJobRefusal(args)
+		}
 		if err != nil {
 			return bgSocketResponse{Error: err.Error()}
 		}
@@ -254,7 +271,8 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 			WakeOnOutput: wakeOnOutput,
 			WakeOnStall:  wakeOnStall,
 			// A tool the job runs opens its pages as one the engine's shell runs does (browser_opener.go).
-			BrowserOpener: job != nil && job.BrowserEnabled,
+			BrowserOpener: job != nil && job.BrowserEnabled && sandbox == "",
+			Sandbox:       sandbox,
 		}
 		if err := validateBgJobSpec(spec); err != nil {
 			return bgSocketResponse{Error: err.Error()}
@@ -276,6 +294,10 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 
 	case "owner_wait":
 		return s.startOwnerWait(args)
+
+	case sandboxSeedOp:
+		// sandbox_create {seed: checkout} from this session: the runner seeds it once it takes commands (sandbox_seed.go).
+		return s.startSandboxSeed(args)
 
 	case "subagent_start", "subagent_wait", "subagent_detach", "subagent_send":
 		return s.handleSubagent(req.Op, args)
@@ -339,6 +361,18 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 	return bgSocketResponse{Error: "unknown background job operation: " + req.Op}
 }
 
+// sandboxJobRefusal refuses what a bg_run {sandbox} call may not carry: a cwd (its command runs in /work) and env (no
+// variable of this machine's reaches the sandbox, and the card shows the command alone).
+func sandboxJobRefusal(args map[string]interface{}) error {
+	if strings.TrimSpace(getString(args, "cwd")) != "" {
+		return errors.New("cwd is not taken with sandbox: the command runs in /work in the sandbox; put a cd in the command to run elsewhere")
+	}
+	if env, ok := args["env"].(map[string]interface{}); (ok && len(env) > 0) || (!ok && args["env"] != nil) {
+		return errors.New("env is not taken with sandbox: nothing of this machine's environment reaches the sandbox; set a variable in the command (FOO=bar make test)")
+	}
+	return nil
+}
+
 // resolveDir keeps a job inside the session's own directories. An agent asking to
 // run somewhere else is asking the runner to write outside the checkout its fence
 // protects, which is the one thing this door must not do.
@@ -348,6 +382,11 @@ func (s *bgJobService) resolveDir(cwd string) (string, error) {
 	}
 	abs := cwd
 	if !filepath.IsAbs(abs) {
+		// On Windows `/etc`, as the agent's shell writes a path, is no drive's absolute path but names the root of
+		// one, never a place inside the checkout. Unix never gets here with one.
+		if os.IsPathSeparator(abs[0]) {
+			return "", fmt.Errorf("cwd must be inside %s", s.execDir)
+		}
 		abs = filepath.Join(s.execDir, cwd)
 	}
 	abs = filepath.Clean(abs)

@@ -5,8 +5,9 @@ import OrbitKit
 // model, panel, composer, history and round button (`WikiChatModel` with `ChatOrigin.drive`, `WikiChatPanel`,
 // `WikiChatFab`), docked on Drive. On an iPad at a regular width and on a Mac the panel is the third column, open by
 // default until ✕, which this device keeps per account (frames 1-4); on an iPhone it is a two-height sheet the round
-// button opens (frames 5-8). The folder open is the composer's first chip, the file open (or the Mac's selection) the
-// next; a chat's change groups and overwrite questions are cards after their turn; the rows a chat made, moved or
+// button opens (frames 5-8). It is the quiet panel of board drive-chat 03 ②: no ↗, a new chat's examples alone over a
+// composer of `+` and Send, and the folder open with the file open (or the Mac's selection) said in one grey line under
+// the box instead of chips; ✕ stays, the round button being hidden while the panel is open. A chat's change groups and overwrite questions are cards after their turn; the rows a chat made, moved or
 // renamed carry a mark until opened. Trash and Storage have no chat.
 //
 // Every word is `DriveChatCopy`'s and every rule `DriveChatLogic`'s (OrbitKit), held there to the web.
@@ -44,6 +45,14 @@ private struct DriveChatLive: ViewModifier {
                 // A panel the page opened folds away at a phone's width and comes back at a wide one.
                 chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown)
             }
+            #if os(macOS)
+            // The web keeps the Drive chat closed until its button opens it in a window narrower than 1200
+            // (`WIKI_CHAT_WIDTH.docked`); the Mac measures the window by the detail column's right edge.
+            .onChange(of: chat.windowWidth > 0 && chat.windowWidth < 1200, initial: true) { _, narrow in
+                chat.asSheet = sheet || narrow
+                chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown)
+            }
+            #endif
             .onChange(of: shown) { _, shown in chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown) }
             .onChange(of: followKey, initial: true) { _, _ in follow() }
             // The panel's chat streams while it is open on Drive (`AppModel.syncConsoleFocus`).
@@ -81,7 +90,7 @@ private struct DriveChatLive: ViewModifier {
     private func follow() {
         let page = current
         chat.follow(spaceID: DriveChatLogic.scope,
-                    page: .folder(folderId: page.folderID, label: DriveChatCopy.folderLabel(page.folderName)))
+                    page: .folder(folderId: page.folderID, label: page.folderName))
         chat.files(page.fileIDs.isEmpty ? nil : WikiChatLogic.Files(ids: page.fileIDs, names: page.fileNames))
     }
 }
@@ -140,9 +149,11 @@ struct DriveChatColumn: View {
                     // The whole column, so the button sits at its bottom right whatever the column draws (board ④).
                     base
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        #if os(iOS)
                         .overlay(alignment: .bottomTrailing) {
                             if shown { DriveChatButton(chat: chat, compact: false) }
                         }
+                        #endif
                 }
             }
             .animation(.snappy(duration: 0.25), value: chat.presented)
@@ -197,10 +208,10 @@ private struct DriveChatSheetHost: ViewModifier {
             let shown: Bool = {
                 switch app.nav.path.last {
                 case .driveTrash?, .driveStorage?: return false
-                // A picture opens full screen (05-ios-picture-viewer): nothing floats over it.
+                // A picture or a video opens full screen (05-ios-picture-viewer; owner 12-03 for a video): nothing floats over it.
                 case .driveFile(let id)?:
                     guard let entry = app.drive?.known[id] else { return true }
-                    return DriveLogic.preview(name: entry.name, size: entry.sizeBytes) != .picture
+                    return ![DriveLogic.Preview.picture, .video].contains(DriveLogic.preview(name: entry.name, size: entry.sizeBytes))
                 default: return true
                 }
             }()
@@ -248,25 +259,20 @@ struct DriveChatNewBody: View {
         switch DriveChatLogic.cloudFrame(cloud, managementState: managementState) {
         case .ready, .asleep:
             VStack(spacing: 0) {
-                Text(DriveChatCopy.runsOnCloud)
-                    .font(.orbitLabel)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                Divider()
-                ScrollView {
-                    VStack(spacing: 16) {
-                        (Text(DriveChatCopy.emptyHint) + Text("\n") + Text(DriveChatCopy.emptyNote))
-                            .foregroundStyle(.secondary)
-                        if chat.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            examples
+                // The examples alone, over the box (board drive-chat 03 ② ②): no Runs on line, no empty-state words.
+                GeometryReader { geometry in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            if chat.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                examples
+                            }
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, minHeight: geometry.size.height)
                     }
-                    .multilineTextAlignment(.center)
-                    .font(.orbitSubtext)
-                    .padding(22)
-                    .frame(maxWidth: .infinity)
+                    .defaultScrollAnchor(.bottom)
                 }
                 if cloud?.state == .asleep {
                     Text(DriveChatCopy.asleep)
@@ -332,7 +338,7 @@ struct DriveChatNewBody: View {
         }
     }
 
-    /// The origin's examples, one outlined line each, centred (board drive-chat 02 ① ⑥).
+    /// The origin's examples, one outlined row each, the panel's width, left-aligned (board drive-chat 03 ② ②).
     private var examples: some View {
         VStack(spacing: 8) {
             ForEach(DriveChatCopy.examples, id: \.self) { example in
@@ -340,19 +346,19 @@ struct DriveChatNewBody: View {
                     chat.fillDraft(example)
                 } label: {
                     Text(example)
-                        .font(.orbitLabel)
-                        .foregroundStyle(Color.primary.opacity(0.75))
-                        .multilineTextAlignment(.center)
+                        .font(.orbitSubtext)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.3)))
-                        .contentShape(Capsule())
+                        .padding(.vertical, 9)
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.3)))
+                        .contentShape(RoundedRectangle(cornerRadius: 10))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("chat-example")
             }
         }
-        .padding(.top, 2)
     }
 
 }

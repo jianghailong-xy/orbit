@@ -1274,6 +1274,51 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: "None inside. After commit and outside the closure: `provider_changed` to the pool's owner and to every person of the pool, so their pickers re-read. The pause itself takes effect where the committed columns are read — account selection, the dispatch check (QueueService.pausedPendingSessions), the inbox and the pool gateways.",
     answer: "A transient conflict is the global boundary's typed 503. A wait longer than the bare transaction's own timeout — Prisma's interactive default of 5 s, which a login refresh can outlast — ends it as P2028, which the boundary answers 500. Either way it rolled back whole, so nothing was paused, and the person presses again.",
   },
+  // Admin → Model tiers (migration 2143): every write of model_tier holds one advisory lock.
+  {
+    at: 'providers/admin-model-tiers.service.ts#append',
+    shape: 'TX_RETRIED',
+    locks: "pg_advisory_xact_lock(4002143, 0), the model tier table's write serializer, a key rather than a row, which nothing else takes; then one model_tier INSERT. model_tier has no foreign key and no trigger, and nothing else is written.",
+    identity: "The validated row and who added it (the admin, or the schedule or session behind model_tier_add), computed above the closure.",
+    isolation: '',
+    attempts: 4,
+    replay: "The rows are read again under the lock, so a re-run refuses a taken id and takes the next position as they then stand; the aborted attempt inserted nothing.",
+    effects: "None inside. After the commit this process reads its copy of the table again.",
+    answer: 'Typed 503 from the global boundary; nothing was written, and the caller sends it again.',
+  },
+  {
+    at: 'providers/admin-model-tiers.service.ts#update',
+    shape: 'TX_RETRIED',
+    locks: "pg_advisory_xact_lock(4002143, 0), the model tier table's write serializer, a key rather than a row, which nothing else takes; then one UPDATE of the model_tier row named. model_tier has no foreign key and no trigger, and nothing else is written.",
+    identity: "The row id and the validated fields, computed above the closure.",
+    isolation: '',
+    attempts: 4,
+    replay: "The row and the other rows' rule keys are read again under the lock; the same fields written again leave the same row.",
+    effects: "None inside. After the commit this process reads its copy of the table again.",
+    answer: 'Typed 503 from the global boundary; nothing was written, and the admin saves again.',
+  },
+  {
+    at: 'providers/admin-model-tiers.service.ts#remove',
+    shape: 'TX_RETRIED',
+    locks: "pg_advisory_xact_lock(4002143, 0), the model tier table's write serializer, a key rather than a row, which nothing else takes; then one DELETE of the model_tier row named. model_tier has no foreign key and no trigger, and nothing else is written.",
+    identity: "The row id.",
+    isolation: '',
+    attempts: 4,
+    replay: "The row is read again under the lock; if another request deleted it, the answer is the 404 of a row that does not exist.",
+    effects: "None inside. After the commit this process reads its copy of the table again.",
+    answer: 'Typed 503 from the global boundary; nothing was written, and the admin saves again.',
+  },
+  {
+    at: 'providers/admin-model-tiers.service.ts#order',
+    shape: 'TX_RETRIED',
+    locks: "pg_advisory_xact_lock(4002143, 0), the model tier table's write serializer, a key rather than a row, which nothing else takes; then one UPDATE negating every position, then one UPDATE per row in the order named. model_tier has no foreign key and no trigger, and nothing else is written.",
+    identity: "The list of row ids.",
+    isolation: '',
+    attempts: 4,
+    replay: "The set of rows is read again under the lock and the list judged against it; the same list written again gives the same order.",
+    effects: "None inside. After the commit this process reads its copy of the table again.",
+    answer: 'Typed 503 from the global boundary; nothing was written, and the admin saves again.',
+  },
   // The provider/engine data migration (migration 0419, providers/provider-engine-migration.ts): one unit
   // per owner, run once per start of the API server, and the rehearsal that runs them all and rolls back.
   {
@@ -2650,7 +2695,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'sessions/sessions.service.ts#writeFenced',
     shape: 'TX_RETRIED',
-    locks: "The run request's row (`task_run_request`) FOR UPDATE, then whatever the write it wraps takes — for the only caller that passes a fence, a Session insert and its triggers. The receipt is not in the canonical Task/Session order because it is not in that graph: nothing else locks it, and it is taken first and released only at commit, so it adds no edge between the relations that are. A replacement of a run held for its lost runner (`releasesLostRun`, also without a fence) first releases that run by one conditional UPDATE of its session row (rank 30) and retires its inbox generation, before the insert, whose triggers then take the project (40) and the task (50): the canonical direction (sessions/lost-runner-run.ts#releaseLostRun).",
+    locks: "The run request's row (`task_run_request`) FOR UPDATE, then whatever the write it wraps takes — for the only caller that passes a fence, a Session insert and its triggers. A free-model trial session that records its account's consent (also without a fence) first updates the owner's user row (rank 10), then inserts the session (30). The receipt is not in the canonical Task/Session order because it is not in that graph: nothing else locks it, and it is taken first and released only at commit, so it adds no edge between the relations that are. A replacement of a run held for its lost runner (`releasesLostRun`, also without a fence) first releases that run by one conditional UPDATE of its session row (rank 30) and retires its inbox generation, before the insert, whose triggers then take the project (40) and the task (50): the canonical direction (sessions/lost-runner-run.ts#releaseLostRun).",
     identity: "The claim: owner, door, token, lease holder and attempt. The transaction writes nothing unless that exact row is still BOUND to this delivery.",
     isolation: '',
     attempts: 4,
@@ -2797,6 +2842,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     replay: 'A rolled-back attempt reserved nothing and moved nothing; the re-run re-evaluates the pool from its committed figures. A pool with no room ends the transaction (CapacityRefused) and the mapping is moved to WAITING_CAPACITY by a separate compare-and-set.',
     effects: 'None inside. The PVC, Secret and Pod are created by later steps of the manager, outside any transaction.',
     answer: 'No request waits on it: the worker logs the exhausted conflict and its next pass admits again.',
+  },
+  {
+    at: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount',
+    shape: 'TX_RETRIED',
+    locks: 'pg_advisory_xact_lock(4002020, hash of the account id) — the per-account sandbox serializer, a key rather than a row, which nothing else takes — then whatever its closure writes: managed_sandbox rows of that account (a create\'s INSERT, whose foreign keys take the user, session and runner rows FOR KEY SHARE; a wake\'s, a lifecycle state change\'s and a release\'s UPDATE by id), then, when a stop or a delete ends them, that sandbox\'s running managed_sandbox_exec rows. Always account, sandbox row, command rows. No pool row: the sandboxes\' totals are the namespace\'s ResourceQuota, never a row of Orbit\'s (migration 2111).',
+    identity: 'The account and the closure its caller passes: createSandbox, wakeSandbox, and the manager\'s state changes with the releases. A create\'s row is written once by the attempt that commits; a wake and a release match only a row still in the state and holding the share they read.',
+    isolation: '',
+    attempts: 4,
+    replay: 'A rolled-back attempt reserved, released and wrote nothing. The re-run takes the account lock again and re-reads the caps and the row; a refusal is thrown inside the closure and rolls the whole of it back.',
+    effects: 'None inside. Kubernetes objects are made and deleted by the manager outside this transaction.',
+    answer: 'Typed 503 after retry exhaustion; nothing was admitted, woken or released.',
   },
   {
     at: 'managed-runners/managed-runner-manager.ts#fallAsleep',
@@ -3656,6 +3712,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'github/pull-request-door.service.ts#oweMergeAfterFixTurn', under: "sessions.createTurn's send transaction, as its participateSendTransaction hook for the D5 fix turn (docs/design/protected-branch-landing.md §4.6, `pull-request-fix:v1:`), under the Session lock createTurn holds (rank 30): one UPDATE of that session row writing merge_after_turn_at and merge_after_turn_target, so the turn and the merge it owes commit or roll back together" },
   { at: 'projects/pull-request-landing.ts#recordPullRequestResult', under: "runnerApi.integrationJobResult through runner-api/integration-job-relay.ts#applyIntegrationJobResult, after its claim fence (docs/design/protected-branch-landing.md §4.2 J-T14): the subject's OPENING or OPEN github_pull_request row taken FOR UPDATE by landing_id (rank 60), then its UPDATE with the new head or the INSERT of a new OPENING row (its owner foreign key takes `user` FOR KEY SHARE), then one UPDATE of the job row the result transaction holds (rank 60) to PULL_REQUEST with its lease cleared, and its timeline fact through appendIntegrationJobEvent" },
   { at: 'projects/pull-request-landing.ts#recordSessionMergePullRequest', under: "runnerApi.mergeResult, under the session row it holds FOR UPDATE (rank 30) and after its operation fence (docs/design/protected-branch-landing.md §4.6): the session's OPENING or OPEN github_pull_request row FOR UPDATE by session_id (rank 60), its UPDATE or the INSERT of a new OPENING row, then the one write of the session row (rank 30, held: I3) to `pull_request`. No receipt: nothing has landed" },
+  { at: 'providers/admin-model-tiers.service.ts#lockedRows', under: "the four write transactions of AdminModelTiersService (append, update, remove, order), each handing it its own transaction client and calling it first: pg_advisory_xact_lock(4002143, 0) and then a read of model_tier" },
   { at: 'providers/account-health.service.ts#claimAlert', under: "AccountHealthService.recordFailure's transaction, after it has written or inserted the live account_health row (docs/routing-account-health-design.md §8): one UPDATE of that same row by id stamping notified_at and notified_kind when an alert is due, then a read of the subject's other live rows for a notified sibling. It takes no lock the row's own write did not already hold, and the push is sent after the commit" },
   { at: 'providers/account-health.service.ts#claimTrialByKey', under: "AccountHealthService.claimTrial and the task dispatch (TasksService.routeFreshRun), each handing it the root client, and the SubAgent doors (runnerSubagents.createSubagentRun, nextSubagentCandidate), which hand it their own transaction after the parent session's lock, the run's id standing in for a session's: so it is the trial claim of docs/routing-account-health-design.md §6.5 in its own implicit transaction, one UPDATE of the live BLOCKED account_health row by owner, subject key and scope, predicated on its block having run out and on no other run holding a fresh or running claim, then a read of that row. Two dispatches racing for it serialise on the row lock and the second re-checks the predicate and matches nothing" },
   { at: 'providers/account-health.service.ts#makeTrialDue', under: "AccountHealthService.makeTrialDue, the runner heartbeat (an engine newly signed in) and ProvidersService.update (a key saved again), each handing it the root client: so it is one UPDATE in its own implicit transaction moving blocked_until to now on the owner's live BLOCKED account_health rows of one runner and engine, or of one key, still inside their block (§6.3). The ladder is kept; a concurrent recordFailure on a row waits for this one and then reads its trial as due" },
@@ -3752,6 +3809,23 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // transaction that records or clears the mapping's share.
   { at: 'managed-runners/managed-runner-capacity.ts#reserveCapacity', under: 'managed-runners/managed-runner-manager.ts#admitted' },
   { at: 'managed-runners/managed-runner-capacity.ts#releaseCapacity', under: 'managed-runners/managed-runner-manager.ts#fallAsleep, #commitReleasingCompute and #commitSwitch' },
+  // Sandbox admission (docs/sandbox-design.md §5): the rows' own reservations, each written only inside the account's
+  // unit; no pool row (the totals are the namespace's ResourceQuota).
+  { at: 'managed-runners/managed-sandbox-capacity.ts#createSandbox', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  { at: 'managed-runners/managed-sandbox-capacity.ts#wakeSandbox', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  { at: 'managed-runners/managed-sandbox-capacity.ts#releaseSandboxCompute', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  { at: 'managed-runners/managed-sandbox-capacity.ts#releaseSandboxDisk', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  // The sandbox lifecycle (docs/sandbox-design.md §6, task T10): every change of a sandbox row is one conditional
+  // UPDATE by its id and the state it was read in, run only inside the account's unit, so a step, a stop and a delete
+  // of one account never interleave; a re-run re-reads the state and matches nothing once another moved it. A stop's
+  // commands still recorded as running end in the same unit, by one UPDATE of that sandbox's managed_sandbox_exec rows.
+  { at: 'managed-runners/sandbox-lifecycle.ts#move', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  { at: 'managed-runners/sandbox-lifecycle.ts#endExecs', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  // The exec relay (docs/sandbox-design.md §8, task T13): an attachment is taken in the account's unit, so the cap of 8
+  // is read and taken by one apiserver at a time: the sandbox read, the live attachments summed, then one INSERT of a
+  // command's row (its FKs take the sandbox and session FOR KEY SHARE) or one UPDATE of the command's row by id, then
+  // one UPDATE of the sandbox's last_exec_at by id. Account, sandbox row, exec rows: the lifecycle's order.
+  { at: 'managed-runners/sandbox-exec-records.ts#takeAttachment', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
   { at: 'wiki-worker/wiki-repo-ops.ts#settleRead', under: 'wiki-worker/wiki-repo-ops.ts#applyWikiRepoOpResult' },
   { at: 'wiki-worker/wiki-repo-ops.ts#notifyRepoOpSettled', under: 'wiki-worker/wiki-repo-ops.ts#applyWikiRepoOpResult and #failWikiRepoOp' },
   // What waits on a job that ended for good — its calls, its repository operations, its run or plan job — settled
@@ -4225,6 +4299,12 @@ export interface StatementUnit {
  * whose writes are not atomic with each other.
  */
 export const STATEMENT_UNITS: readonly StatementUnit[] = [
+  { at: 'managed-runners/sandbox-exec-records.ts#nameExec', class: 'ONE_ROW_CAS', statements: 1, note: "The supervisor's `started` for a new command (docs/sandbox-design.md §8): one UPDATE of its managed_sandbox_exec row by id while command_id is NULL." },
+  { at: 'managed-runners/sandbox-exec-records.ts#beatExec', class: 'ONE_ROW_CAS', statements: 2, note: "An attached relay's beat every 30 s: one UPDATE of its exec row's heartbeat_at by id while it holds an attachment, then one UPDATE of the sandbox's last_exec_at by id. Not atomic with each other, and need not be: each is a time that only moves forward." },
+  { at: 'managed-runners/sandbox-exec-records.ts#detachExec', class: 'ONE_ROW_CAS', statements: 2, note: "A client gone or a relay ended: one UPDATE decrementing its exec row's attached_count by id while it is above 0, then one UPDATE of the sandbox's last_exec_at by id." },
+  { at: 'managed-runners/sandbox-exec-records.ts#endExec', class: 'ONE_ROW_CAS', statements: 1, note: "How a command or copy ended: one UPDATE of its exec row by id while still RUNNING, so the first end recorded (the relay's, the settle pass's or a stop's) stands." },
+  { at: 'managed-runners/sandbox-exec-records.ts#dropExec', class: 'ONE_ROW_CAS', statements: 1, note: "A run the supervisor refused to start: one DELETE of its exec row by id while RUNNING with no command id (nothing ran)." },
+  { at: 'managed-runners/sandbox-exec-records.ts#settleExec', class: 'ONE_ROW_CAS', statements: 1, note: "The settle pass, per row no live relay holds: one UPDATE of the exec row by id while RUNNING and still unheld (no attachment with a heartbeat in the last 90 s), recording the end ctl status reports, clearing a dead relay's attachment count, or LOST. A client that reattached meanwhile makes it match nothing." },
   { at: 'owner-requests/git-identity-requests.service.ts#saveOnRunner', class: 'INSERT', statements: 2, note: "The owner's answer to a GIT_IDENTITY request, sent to its runner: one main_checkout_request INSERT of the set_identity action (op action, a fresh request id), whose workspace foreign key takes the workspace FOR KEY SHARE; main_checkout_request_in_flight_key refuses it while another action on that checkout is in flight, answered 409 with nothing written. Then, only if the runner has not answered by its deadline, one UPDATE of that row by id while not finished, ending it TIMEOUT as the main-checkout sweep would." },
   { at: 'runner-api/runner-api.controller.ts#announceGitIdentityRequest', class: 'ONE_ROW_BY_KEY', statements: 1, note: "After the commit, merge or finalize result that paused a write on a missing git identity committed: one UPDATE of the session the request shows in by id, moving listed_at, as every filing's asking session moves. A display fact; writing it twice writes the same kind of value." },
   { at: 'github/pull-request-door.service.ts#announceReview', class: 'ONE_ROW_CAS', statements: 1, note: "§4.5 \"Review required\": the first read that finds the pull request waiting for a review, outside any transaction, one UPDATE of the github_pull_request row by id, state OPEN and review_announced_at NULL, writing review_announced_at (1547). Only the read that wrote it tells the owner; every other matches nothing." },
@@ -4550,7 +4630,7 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "runner-api/runner-api.controller.ts#applyAccountRemoveResult", class: "ONE_ROW_CAS", statements: 2, note: "What one account removal came to, as the runner reports it. The predicate is the removal the report names — `pending`, the engine whose store it is in, the account, and the `codex_account_remove_at` it was asked at — not just the runner id: a report about a removal the row has moved past (the person asked again), about a different account, or about another engine's store, matches no row and is dropped. A success clears the failure message and the session ids (`codex_account_remove_sessions`, the sessions a refusal over an account in use names, kept only where a plain read before the UPDATE finds them assigned to this runner) the last one left; re-POSTing the same outcome writes the same values. A refusal over sessions in the account first moves them off it (SessionsService.moveOffRemovedAccount) and, when every one can leave, writes only the session ids and keeps the row `pending`, so the runner is asked again on its next heartbeat. A success that applied then takes the removed account's key out of `account_names` with a second, hand-written UPDATE of the same row (fenced on the key being there, so a re-POST matches nothing): not atomic with the first, and it need not be — a name left behind names an account no report lists, which nothing shows. A report on a Default sign-out (`account_remove_action` 'sign-out', read before the UPDATE) moves no session and takes no name away: its refusal over sessions on Default is written as it came, listing them." },
   { at: "runner-api/runner-api.controller.ts#claudeAccountSwapResult", class: "ONE_ROW_CAS", statements: 1, note: "Where one Set as default swap stands, as the runner reports it. The predicate is the swap the report names — `pending`, the account and the `claude_account_swap_at` it was asked at — so a report about a swap the row has moved past matches nothing. `pending` writes what it waits on; `failed` ends it and writes no record of either account. Each issues one of its two UPDATEs. `done` issues neither here: it is SessionsService.applyClaudeAccountSwap's transaction." },
   { at: "runner-api/runner-api.controller.ts#drainClaudeAccountSwapRequest", class: "ONE_ROW_CAS", statements: 1, note: "The swap a runner is handed on its heartbeat, redelivered while `pending` like the removal's, and the one write that gives up on it: past the relay window unanswered, past six hours answered, or on a runner that no longer declares claude-account-swap/v1. The UPDATE is fenced on the row still `pending` at the attempt that was read, so a swap asked again in between is left alone." },
-  { at: "runner-api/runner-api.controller.ts#createApproval", class: "INSERT", statements: 1 },
+  { at: "runner-api/runner-api.controller.ts#createApproval", class: "INSERT", statements: 2, note: "The approval row, one INSERT (idempotent on session_id + tool_use_id: a retry finds the row and writes nothing). For a run a WHEN schedule's condition started, a request the door refused (docs/condition-triggers-design.md §7) then appends what was refused to that run's schedule_run.refused_commands: one UPDATE of the run by id, array_append, no lock held across the two and no retry; it runs only on the call that created the row, so a retried ask does not append twice, and a run its schedule's delete removed matches nothing." },
   { at: "runner-api/runner-api.controller.ts#createDeviceSession", class: "INSERT", statements: 1 },
   { at: "runner-api/runner-api.controller.ts#deregister", class: "ONE_ROW_BY_KEY", statements: 1 },
   { at: "runner-api/runner-api.controller.ts#devicePoll", class: "ONE_ROW_BY_KEY", statements: 1 },
@@ -4658,7 +4738,7 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "sessions/sessions.service.ts#translateHeldTurn", class: "ONE_ROW_CAS", statements: 1, note: "A translation that failed: one UPDATE of the conversation_turn by id while it is still HELD and TRANSLATING, to FAILED. A success is released by releaseHeldTurn's own unit." },
   { at: "sessions/sessions.service.ts#queueCheckoutAction", class: "ONE_ROW_CAS", statements: 1, note: "The commit relay's one queued attempt, commit or discard (commitWorktree and discardCheckout both come through here): a single UPDATE of the session by its primary key, guarded on the status, the worktree flag and the commit status the read saw, plus the action so a discard cannot be mistaken for a commit already queued." },
   { at: "sessions/sessions.service.ts#continueMergeRepair", class: "ONE_ROW_BY_KEY", statements: 1, note: "Not a write: after createTurn or resume refused a merge repair's continue message (S2), one autocommit SELECT … FOR SHARE of that repair session's row by id. It waits only for a transaction holding the row FOR UPDATE — another tap's revive or turn — and ends with the statement, so the read after it sees what that transaction committed. It holds no other lock while it waits and takes none after; the message itself is written by createTurn and resume, each its own unit." },
-  { at: "sessions/sessions.service.ts#create", class: "INSERT", statements: 2, note: "Two statements: the session INSERT, then the attachment adoption. An attachment left unadopted is orphaned rather than wrongly attached, which is why this has never needed to be atomic. A session created in a folder (0348) takes that folder FOR KEY SHARE through its foreign key, like every other parent the INSERT names; a folder deleted between the check and the INSERT fails that key, and is answered with the same 400 as naming one that was never there. A session that makes its workspace (`newWorkspace`, migration 0457) runs the same INSERT (`insertSession`) inside createInNewWorkspace's transaction instead, and neither statement runs here; a wiki chat runs both inside writeChat's, which links the uploads to its first turn as it adopts them." },
+  { at: "sessions/sessions.service.ts#create", class: "INSERT", statements: 3, note: "The session INSERT, then the attachment adoption; before the INSERT, for a free-model trial session whose request accepts the trial on an account that had not (`freeTrialConsent`, migration 2144), one conditional UPDATE of the owner's user row (`free_model_trial_consented_at` where still NULL), which always runs in the INSERT's own transaction: writeFenced is asked for one, and the other three paths are one already. Taken before the session INSERT, so the user row (rank 10) comes before the session (30); in createInNewWorkspace it follows the workspace INSERT, whose row nothing else can hold yet. An attachment left unadopted is orphaned rather than wrongly attached, which is why this has never needed to be atomic. A session created in a folder (0348) takes that folder FOR KEY SHARE through its foreign key, like every other parent the INSERT names; a folder deleted between the check and the INSERT fails that key, and is answered with the same 400 as naming one that was never there. A session that makes its workspace (`newWorkspace`, migration 0457) runs the same INSERT (`insertSession`) inside createInNewWorkspace's transaction instead, and neither statement runs here; a wiki chat runs both inside writeChat's, which links the uploads to its first turn as it adopts them." },
   { at: "runner-api/runner-workspace-approval.ts#requireWorkspaceWriteApproval", class: "ONE_ROW_CAS", statements: 1, note: "Spends the owner's yes for one workspace write: one UPDATE of one approval by its primary key, guarded on its status and on the input as it was read, so two copies of a write cannot both spend it. The write that follows is its own statement on purpose: a write that fails after this asks again, refused twice and never written twice." },
   { at: "sessions/sessions.service.ts#enqueueLegacyArtifactRequest", class: "ONE_ROW_BY_KEY", statements: 1 },
   { at: "sessions/sessions.service.ts#readWorktreeArtifact", class: "ONE_ROW_CAS", statements: 2 },
@@ -4833,8 +4913,6 @@ export const TRIGGER_WRITE_SOURCES: readonly TriggerWriteSource[] = [
   {"table":"executable_runtime_expectation","trigger":"executable_runtime_expectation_insert_guard","event":"BEFORE INSERT","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":[]},
   {"table":"executable_runtime_expectation_event","trigger":"executable_runtime_expectation_event_append_only","event":"BEFORE UPDATE OR DELETE","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":[]},
   {"table":"executable_runtime_expectation_event","trigger":"executable_runtime_expectation_event_insert_guard","event":"BEFORE INSERT","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":["executable_runtime_expectation LOCK"]},
-  {"table":"executable_runtime_heartbeat","trigger":"executable_runtime_heartbeat_append_only","event":"BEFORE UPDATE OR DELETE","kind":"ROW/STATEMENT","since":"0200_executable_acceptance_runtime_contract","takes":[]},
-  {"table":"executable_runtime_heartbeat","trigger":"executable_runtime_heartbeat_expectation_guard","event":"BEFORE INSERT","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_antigravity_guard_delete","event":"BEFORE DELETE","kind":"ROW/STATEMENT","since":"0367_antigravity_runtime","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_antigravity_guard_rename","event":"BEFORE UPDATE","kind":"ROW/STATEMENT","since":"0367_antigravity_runtime","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_cursor_guard_delete","event":"BEFORE DELETE","kind":"ROW/STATEMENT","since":"0426_cursor_engine","takes":[]},
@@ -4917,6 +4995,9 @@ export const TRIGGER_WRITE_SOURCES: readonly TriggerWriteSource[] = [
   {"table":"provider_slug_alias","trigger":"provider_slug_alias_dispatch_slug_guard","event":"BEFORE INSERT OR UPDATE OF \"slug\"","kind":"ROW/STATEMENT","since":"0415_provider_slug_alias","takes":[]},
   {"table":"run_event","trigger":"run_event_ingestion_provenance_guard","event":"BEFORE INSERT OR UPDATE OF ingested_at, ingested_by_runner_id, ingested_under_lease_generation","kind":"ROW/STATEMENT","since":"0220_completion_ack_removal","takes":[]},
   {"table":"runner","trigger":"runner_link_credential_revoke","event":"AFTER DELETE OR UPDATE OF \"token_hash\"","kind":"ROW/STATEMENT","since":"0443_runner_link_token","takes":["runner_link_revocation WRITE"]},
+  {"table":"schedule_change_request","trigger":"schedule_change_request_open_list_epoch_delete","event":"AFTER DELETE","kind":"ROW/STATEMENT","since":"2153_open_list_schedule_cards","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
+  {"table":"schedule_change_request","trigger":"schedule_change_request_open_list_epoch_insert","event":"AFTER INSERT","kind":"ROW/STATEMENT","since":"2153_open_list_schedule_cards","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
+  {"table":"schedule_change_request","trigger":"schedule_change_request_open_list_epoch_update","event":"AFTER UPDATE","kind":"ROW/STATEMENT","since":"2153_open_list_schedule_cards","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
   {"table":"session","trigger":"session_acquisition_engine_guard","event":"BEFORE UPDATE OF \"turn_state\", \"inbox_lease_owner\", \"inbox_lease_generation\"","kind":"ROW/STATEMENT","since":"0414_session_engine","takes":[]},
   {"table":"session","trigger":"session_admission_lock_order_insert_delete","event":"BEFORE INSERT OR DELETE","kind":"ROW/STATEMENT","since":"0130_task_supersession_dispatch_guard","takes":["project LOCK","scope_before LOCK","task LOCK"]},
   {"table":"session","trigger":"session_admission_lock_order_update","event":"BEFORE UPDATE OF \"task_id\", \"deleted_at\", \"starts_task_work\", \"finished_at\"","kind":"ROW/STATEMENT","since":"0134_task_aggregate_parent_dispatch_guard","takes":["project LOCK","scope_before LOCK","task LOCK"]},
@@ -5102,6 +5183,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
     why: 'A PostgreSQL-spec fixture helper for the specs that drive the inbox without a supervisor in front of it. It writes the session\'s lease generation a takeover and an activation would have written, in a transaction that declares what the database asks of a lease write. It is not reachable from an application path.',
   },
   {
+    path: 'test-support/sandbox-world.ts',
+    why: 'A PostgreSQL-spec fixture helper for the sandbox sweep spec. It seeds the accounts, runners, workspaces and parked sessions the sandboxes of a spec run for, in that spec\'s own database, and is imported by those specs alone, never by an application module or reachable from an HTTP route.',
+  },
+  {
     path: 'test-support/managed-runner-world.ts',
     why: 'A PostgreSQL-spec fixture helper for the managed runner capacity, wake and sleep specs. It writes what a managed runner\'s heartbeat route would record — the beat, a signed-in runtime, the managed capabilities and the instance\'s workload — onto the runner row of a mapping those specs created, and is imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
@@ -5115,7 +5200,7 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
   },
   {
     path: 'test-support/tool-call-events.ts',
-    why: 'A PostgreSQL-spec fixture helper. It appends the tool_use and tool_result run_event rows a runner\'s batch would have stored to sessions the specs created, so the specs of the tool-call readers seed events rather than tool_call rows. Imported by those specs alone, never by an application module or reachable from an HTTP route.',
+    why: 'A PostgreSQL-spec fixture helper. It appends the tool_use and tool_result run_event rows a runner\'s batch would have stored to sessions the specs created, so the specs of the tool-call readers seed events. Imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
   {
     path: 'test-support/past-create-allowance.ts',

@@ -220,6 +220,23 @@
 :root[data-theme='dark'] .hljs-attribute {
   color: #ffa657;
 }
+/* github.css draws these near-black or on light tints, which vanish on a dark page. */
+:root[data-theme='dark'] .hljs-subst,
+:root[data-theme='dark'] .hljs-emphasis,
+:root[data-theme='dark'] .hljs-strong {
+  color: #c9d1d9;
+}
+:root[data-theme='dark'] .hljs-bullet {
+  color: #e3b341;
+}
+:root[data-theme='dark'] .hljs-addition {
+  color: #7ee787;
+  background-color: rgba(46, 160, 67, 0.15);
+}
+:root[data-theme='dark'] .hljs-deletion {
+  color: #ffa198;
+  background-color: rgba(248, 81, 73, 0.15);
+}
 
 *,
 *::before,
@@ -817,32 +834,16 @@ button.toast--pill:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Shared with me (SharedWithMe): two lines — the title and when, then who shared it and how it stands. */
-.tp-item.tp-guest-session {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  height: auto;
-  padding: 6px 8px;
-}
-.tp-guest-session-top {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-.tp-guest-session-time,
-.tp-guest-session-sub {
+/* Shared with me (SharedWithMe): one line, the title and when; who shared it and how it stands are the title's
+   tooltip. On hover, or with its menu open, the row's ⋯ takes the time's place. */
+.tp-guest-session-time {
+  flex: none;
   color: var(--text-3);
   font-size: 12px;
 }
-.tp-guest-session-time {
-  flex: none;
-}
-.tp-guest-session-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.tp-item.tp-guest-session:hover .tp-guest-session-time,
+.tp-item.tp-guest-session.menu-open .tp-guest-session-time {
+  display: none;
 }
 /* Workspace identity and its runner now share one compact line. The runner is secondary metadata:
    it absorbs truncation first, while the workspace name keeps as much room as possible. */
@@ -895,8 +896,11 @@ button.toast--pill:focus-visible {
     max-width: 60%;
   }
 }
+/* Its own stacking context: the corner marks' z-index orders them over the folder only, so a row
+   scrolled under the sticky group head goes under it whole, marks included. */
 .tp-workspace-icon {
   position: relative;
+  isolation: isolate;
 }
 /* The Session list owns the live spinner. Keep Workspace identity stable and reduce the duplicate
    motion to a small, static aggregate mark on the folder — on the desktop sidebar and the <=960px
@@ -996,6 +1000,29 @@ button.toast--pill:focus-visible {
 .tp-item.active .tp-workspace-icon-disk {
   background: var(--brand-tint);
   box-shadow: 0 0 0 1px var(--brand-tint);
+}
+/* Sessions here wait for a free slot on a full runner, nothing running (board queue-on-folder-and-workspace):
+   a grey clock in the corner the running dot uses, quieter than the disk badge because nothing is asked of you. */
+.tp-workspace-icon-waiting,
+.session-folder-waiting {
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  z-index: 1;
+  display: inline-flex;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--bg-raised);
+  color: var(--text-3);
+  font-size: 10px;
+}
+.tp-item.active .tp-workspace-icon-waiting {
+  background: var(--brand-tint);
+  box-shadow: 0 0 0 1px var(--brand-tint);
+}
+.session-folder-waiting {
+  background: var(--row-bg);
+  box-shadow: 0 0 0 1px var(--row-bg);
 }
 .tp-rail-disk {
   position: absolute;
@@ -3257,6 +3284,26 @@ button.toast--pill:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* `2 waiting` beside the list's title: grey, since a full runner asks nothing of you; it opens the slot count. */
+.session-waiting-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.session-waiting-chip:hover {
+  color: var(--text-1);
 }
 .session-new {
   display: flex;
@@ -6906,10 +6953,10 @@ button.toast--pill:focus-visible {
     opacity: 0;
     pointer-events: none;
   }
-  /* Keyboard focus only: a click focuses the row it opens, which must not keep the ⋯ out. */
+  /* Keyboard focus only (key-focus, set as focus arrives): a click focuses the row it opens, or the ⋯ its menu closes
+     back to, and a key pressed there afterwards must not bring the ⋯ back. */
   .session-row:hover .session-right,
-  .session-row:has(:focus-visible) .session-right,
-  .session-row:focus-visible .session-right,
+  .session-row.key-focus .session-right,
   .session-row.menu-open .session-right {
     opacity: 1;
     pointer-events: auto;
@@ -8797,6 +8844,80 @@ button.toast--pill:focus-visible {
 .orbit-menu.composer-model-menu {
   min-width: max(200px, var(--orbit-menu-anchor-width, var(--anchor-width)));
 }
+/* An OpenCode free model in a model picker (ModelOptionName): its name, the Recommended tag on the trial's default,
+   and under them what happens to what is sent to it, in amber when it may keep or train on code. */
+.model-option-free {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* Wraps where the menu is as wide as a phone allows, so the tag is never cut off. */
+.model-option-free-name {
+  white-space: normal;
+}
+.model-recommended-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 7px;
+  vertical-align: 1px;
+  white-space: nowrap;
+  border: 1px solid var(--success-border);
+  border-radius: 999px;
+  background: var(--success-bg);
+  color: var(--success);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.model-free-policy {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+.model-free-policy.is-unsafe {
+  color: var(--warning);
+}
+/* The headings over OpenCode's model groups: Your models, Keeps nothing (a green check), and May keep or train on
+   your code (amber). */
+.model-group-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.model-group-label.is-unsafe {
+  color: var(--warning);
+}
+.model-group-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0;
+  background: var(--success-solid);
+}
+.model-group-label.is-unsafe .model-group-icon {
+  background: var(--warning-solid);
+}
+.model-connect-link {
+  color: var(--brand);
+  font-size: 13px;
+}
+.composer-engine-title-note {
+  margin-left: 8px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 400;
+}
 /* The rows that open a level down — Provider, Effort and Speed here, Filter by Tag in the session list's
    scope menu — as the replaced submenu titles drew them (the account menu's Appearance row has the same
    rule): the row ends 24px in, and its arrow — 12px, in the icon colour — sits 8px from the row's end,
@@ -8858,6 +8979,16 @@ button.toast--pill:focus-visible {
 }
 .composer-model-chip.is-smart .composer-model-name {
   color: var(--brand-strong);
+}
+/* A free-model trial session (board free-model-trial/01 ③): "<label> · Free trial" on a green ground, for the
+   whole session, so weaker results are understood. */
+.composer-model-chip.is-free-trial {
+  border: 1px solid var(--success-border);
+  background: var(--success-bg);
+}
+.composer-model-chip.is-free-trial .composer-model-name {
+  color: var(--success);
+  font-weight: 600;
 }
 .composer-model-spark {
   align-self: center;
@@ -9603,6 +9734,66 @@ button.chat-jump-start:hover {
 }
 .chat-older-split .decision-strip-caret {
   margin-left: 0;
+}
+/* Something waits on the reader: the capsule takes the amber of the list row's "Needs you" mark, leads with
+   that mark, and ends in a solid "Go to card" button, so it no longer reads like the grey navigation pill
+   (owner 2026-12-03, docs/mocks/needs-you-capsule-stronger). Still one capsule, no flashing. */
+.chat-older-pill.chat-older-split:has(.decision-strip-needs) {
+  border-color: var(--warning-border);
+  background: linear-gradient(var(--warning-bg), var(--warning-bg)), var(--bg-raised);
+  box-shadow: 0 3px 12px rgba(194, 113, 12, 0.22);
+}
+.chat-older-split .decision-strip-line:has(.decision-strip-needs) {
+  gap: 8px;
+  padding: 3px 4px 3px 12px;
+}
+.chat-older-split .decision-strip-line:has(.decision-strip-needs):hover {
+  background: var(--warning-border);
+}
+.chat-older-split .decision-strip-line:has(.decision-strip-needs) .decision-strip-quiet {
+  color: var(--text-2);
+}
+.decision-strip-needs {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warning);
+  font-weight: 600;
+}
+.decision-strip-pos {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:root[data-theme='dark'] .decision-strip-pos {
+  background: rgba(255, 255, 255, 0.08);
+}
+.decision-strip-go {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: var(--warning-solid);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chat-older-split .decision-strip-go .decision-strip-caret {
+  color: inherit;
+  font-weight: 600;
+}
+.chat-older-split:has(.decision-strip-needs) > button.chat-older-start {
+  border-left-color: var(--warning-border);
+  color: var(--warning);
 }
 .chat-older-split .decision-strip-unread {
   display: block;
@@ -11183,20 +11374,10 @@ button.chat-jump-start:hover {
 .decision-strip-line:hover {
   background: var(--bg-hover);
 }
-/* The one mark of attention the collapsed line carries, and only when something is being asked of
-   the reader. */
-.decision-strip-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent, #3b82f6);
-}
 .decision-strip-count {
   font-variant-numeric: tabular-nums;
 }
-.decision-strip-quiet,
-.decision-strip-sep {
+.decision-strip-quiet {
   flex: none;
   white-space: nowrap;
   color: var(--text-3);
@@ -13839,6 +14020,10 @@ button.chat-jump-start:hover {
   /* The text keeps its paragraphs and list items on lines of their own (`markdownToPlainLines`). */
   white-space: pre-wrap;
 }
+/* The box drawn as Markdown (`OwnerConfirmationMarkdown`): the document spaces its own blocks. */
+.owner-confirmation-value.is-markdown {
+  white-space: normal;
+}
 /* What counts as done, folded to one row that opens in place: the key, how many items, a caret. */
 .owner-confirmation-fold {
   display: flex;
@@ -14252,76 +14437,144 @@ button.chat-jump-start:hover {
    and the plan by level — with Start held at the bottom of the scroll and a line under it saying
    what the press does. Mocks: docs/mocks/start-card-redesign (v2, approved 2026-10-07); its width,
    its toggles and the plan as a graph: docs/mocks/start-card-web-width (approved 2026-10-09). */
-/* On a phone the start card rises as a sheet (`ProjectStartDialog`), whose own title already asks
-   the card's question: the card does not ask it twice. */
-.start-card-sheet .settlement-card-head {
-  display: none;
-}
-/* On a wide screen it is a dialog with no title of its own (the card's head asks the question), so
-   no title row: only the close button, above the card. The replaced modal's line height was unitless:
-   the card's smaller text keeps its proportional line (the Dialog shell stays at 22px). */
+/* The review surface (`StartDialog`): a dialog, or a sheet on a phone, whose title is the card's one
+   heading with Orbit's mark beside it. The card is drawn straight on the surface, with no frame and
+   no head of its own (docs/design/start-card-system.md §1.2). The replaced modal's line height was
+   unitless: the card's smaller text keeps its proportional line (the Dialog shell stays at 22px). */
 .start-card-dialog.orbit-overlay {
   line-height: 1.5714285714285714;
 }
-/* The close floats at the dialog's own top-right (12px in, a 32px box), and the dialog's 20px
-   padding left the card's top-right corner under it: an ✕ cutting through the card's border reads as
-   a mistake. The empty title row reserves the rest of the button and the 12px it keeps from the
-   dialog's edges, so the card starts under the close rather than under its corner. */
-.start-card-dialog > .orbit-overlay-header {
-  height: 36px;
-  margin-bottom: 0;
+.start-review-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
 }
-.start-card-dialog .orbit-overlay-title:empty {
-  display: none;
+.start-review-heading {
+  min-width: 0;
 }
-/* From 1200px the start dialog is wide and two columns (docs/mocks/start-review-graph-left, board 02):
-   the card's head, then the project's name and who asked across the top, the plan's graph on the left
-   and the coordinator's words, the criteria and how it runs on the right, each column scrolling on
-   its own, and the presses at the right under them. The graph's column is 680px: wide enough for it
-   to keep the fit the start-card-web-width board ruled (0.7x or more, else the plan by level) and to
-   draw larger than that. Keep the breakpoint identical to START_REVIEW_WIDE_QUERY. */
+.start-review-title .criteria-provenance {
+  flex: none;
+}
+/* The surface is no taller than the window, and its footer is pinned to the bottom of it: the document
+   scrolls above (docs/design/start-card-system.md §2). */
+.orbit-dialog-viewport:has(> .start-card-dialog) { padding: 24px 0; }
+.start-card-dialog.orbit-overlay:not([hidden]) { display: flex; flex-direction: column; max-height: calc(100dvh - 48px); }
+.start-card-dialog > .orbit-overlay-body,
+.start-card-sheet > .orbit-overlay-body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.start-card-sheet > .orbit-overlay-body { padding-bottom: 8px; }
+.start-review { flex-direction: column; }
+.start-review .start-card { display: flex; flex-direction: column; flex: 1; width: 100%; min-height: 0; }
+.start-card-bar { flex: none; }
+/* The presses' row keeps its rule above it, in the surface's hairline rather than a card's blue edge.
+   Chat about this, then Start, at the right, with why Start is dead on its own line above them. */
+.start-card .approval-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.start-card-stale {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: left;
+  color: var(--warning);
+}
+/* On a phone's sheet the two presses share the row equally, with no key to hint at. */
+.start-card-sheet .start-review[data-layout='compact'] .start-card-bar .card-action { flex: 1; width: auto; }
+.start-card-sheet .start-review[data-layout='compact'] .approval-kbd { display: none; }
+.start-card > .approval-body {
+  padding: 0;
+  max-height: none;
+  font-size: 13.5px;
+  color: var(--text-1);
+}
+/* Three classes, over `.approval-body.is-questions`, which draws the body whole. */
+.start-review .start-card > .approval-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* From a 1200px window the start dialog is as wide as the page lets it be, at most 1320. */
 @media (min-width: 1200px) {
   .orbit-dialog-viewport:has(> .start-card-dialog) {
     --start-review-width: min(1320px, calc(100vw - 48px));
-    padding: 24px 0;
   }
-  .start-card-dialog { display: flex; flex-direction: column; height: min(820px, calc(100dvh - 48px)); }
-  .start-card-dialog > .orbit-overlay-body { display: flex; flex: 1; min-height: 0; }
-  .start-card-dialog .start-card { display: flex; flex-direction: column; width: 100%; min-height: 0; }
-  .start-card-dialog .start-card > .approval-body {
-    flex: 1; min-height: 0; max-height: none;
-    display: grid; grid-template-columns: minmax(0, 680px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
-    padding: 0; overflow: hidden;
-  }
-  .start-card-dialog .start-card-head {
-    grid-column: 1 / -1; grid-row: 1; padding: 10px 14px 12px; border-bottom: 1px solid var(--border-subtle);
-  }
-  .start-card-dialog .start-card-side,
-  .start-card-dialog .start-card-main {
-    grid-row: 2; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 14px 12px;
-  }
-  .start-card-dialog .start-card-side {
-    grid-column: 1; border-right: 1px solid var(--border-subtle); display: flex; flex-direction: column;
-  }
-  /* A plan too big to draw whole (StartPlanGraph's `is-explorable`) is drawn to pan and zoom: its canvas
-     fills the column's height rather than the page strip's fixed one, with View tasks under it. */
-  .start-card-dialog .start-card-side > .start-card-plan { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .start-card-dialog .start-card-plan > .start-card-link { align-self: flex-start; }
-  .start-card-dialog .start-card-graph.is-explorable { display: flex; flex-direction: column; flex: 1; min-height: 320px; }
-  .start-card-dialog .start-card-graph.is-explorable > .pdg-canvas { flex: 1; height: auto !important; }
-  .start-card-dialog .start-card-main { grid-column: 2; }
-  .start-card-dialog .start-card-side > .start-card-section:first-child,
-  .start-card-dialog .start-card-main > :first-child { margin-top: 14px; }
-  .start-card-dialog .start-card > .approval-body > .settlement-card-error { grid-column: 1 / -1; grid-row: 3; margin: 8px 14px; }
-  .start-card-dialog .start-card-bar .card-actions { justify-content: flex-end; }
-  .start-card-dialog .start-card-caption { text-align: right; }
 }
-/* The plan as the project page's task graph (`StartPlanGraph`), drawn only while it fits. */
+/* The wide layout, chosen by the review's own width (START_REVIEW_WIDE_FROM, `StartReviewSurface`),
+   not the window's (docs/mocks/start-review-graph-left, board 02): the project's name and who asked
+   across the top, the plan's graph on the left and the coordinator's words, the criteria and how it
+   runs on the right, each column scrolling on its own, over the pinned presses. The
+   graph's column is START_REVIEW_PLAN_COLUMN: wide enough for it to keep the fit the
+   start-card-web-width board ruled (0.7x or more, else the plan by level) and to draw larger. */
+.start-card-dialog:has(.start-review[data-layout='wide']) { height: min(820px, calc(100dvh - 48px)); }
+.start-review[data-layout='wide'] .start-card > .approval-body {
+  flex: 1; min-height: 0;
+  display: grid; grid-template-columns: minmax(0, 680px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+.start-review[data-layout='wide'] .start-card-head {
+  grid-column: 1 / -1; grid-row: 1; padding: 0 0 12px; border-bottom: 1px solid var(--border-subtle);
+}
+.start-review[data-layout='wide'] .start-card-side,
+.start-review[data-layout='wide'] .start-card-main {
+  grid-row: 2; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 0 12px;
+}
+.start-review[data-layout='wide'] .start-card-side {
+  grid-column: 1; padding-right: 20px; border-right: 1px solid var(--border-subtle); display: flex; flex-direction: column;
+}
+/* A plan too big to draw whole (StartPlanGraph's `is-explorable`) is drawn to pan and zoom: its canvas
+   fills the column's height rather than the page strip's fixed one, with View tasks under it. */
+.start-review[data-layout='wide'] .start-card-side > .start-card-plan { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.start-review[data-layout='wide'] .start-card-plan > .start-card-link { align-self: flex-start; }
+.start-review[data-layout='wide'] .start-card-graph.is-explorable { display: flex; flex-direction: column; flex: 1; min-height: 320px; }
+.start-review[data-layout='wide'] .start-card-graph.is-explorable > .pdg-canvas { flex: 1; height: auto !important; }
+.start-review[data-layout='wide'] .start-card-main { grid-column: 2; padding-left: 20px; }
+.start-review[data-layout='wide'] .start-card-side > .start-card-section:first-child,
+.start-review[data-layout='wide'] .start-card-main > :first-child { margin-top: 14px; }
+.start-review[data-layout='wide'] .start-card > .approval-body > .settlement-card-error { grid-column: 1 / -1; grid-row: 3; margin: 8px 0; }
+/* The plan as the project page's task graph (`StartPlanGraph`). */
 .start-card-graph {
   margin: 2px 0 6px;
 }
 .start-card-graph-link {
   margin-left: 14px;
+}
+/* One column's picture of a plan too big to draw whole: one press, over the whole of a still canvas. */
+.start-card-graph-preview {
+  position: relative;
+}
+.start-card-graph-open {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.start-card-graph-open:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+.start-card-graph-open-words {
+  width: 100%;
+  margin: 1px;
+  padding: 24px 8px 9px;
+  border-radius: 0 0 7px 7px;
+  background: linear-gradient(transparent, var(--bg-sunken) 70%);
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.start-card-graph-open:hover .start-card-graph-open-words {
+  text-decoration: underline;
 }
 .start-card-section {
   display: flex;
@@ -14497,20 +14750,60 @@ button.chat-jump-start:hover {
   font-size: 13.5px;
   color: var(--text-1);
 }
+/* A setting's row is pressed anywhere on it: the button takes the row's padding as its own. */
 .start-card-row-button {
+  box-sizing: content-box;
   width: 100%;
-  padding: 0;
+  margin: -10px -12px;
+  padding: 10px 12px;
   border: none;
   background: none;
   font: inherit;
+  font-size: 13.5px;
   text-align: left;
   cursor: pointer;
 }
 .start-card-row-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-3);
+  text-align: right;
+}
+.start-card-row-value > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A choice's row is its menu's trigger: the same row, with the house select's box taken off. */
+.start-card-row .start-card-setting-select {
+  display: flex;
+  height: auto;
+  margin: -10px -12px;
+  padding: 0;
+  border-width: 0;
+  border-radius: 0;
+  font-size: 13.5px;
+  line-height: inherit;
+}
+.start-card-setting-select .orbit-select-trigger {
+  padding: 10px 12px;
+}
+.start-card-setting-select .orbit-choice-value {
+  white-space: normal;
+}
+.start-card-setting-select.orbit-select:not([data-empty]) .orbit-select-trigger[aria-expanded='true'] .orbit-choice-value {
+  opacity: 1;
+}
+.start-card-setting-select.orbit-select[data-disabled] {
   color: var(--text-3);
 }
-.start-card-row .start-card-mono {
-  margin-top: 8px;
+/* The editor a press opens in place, under its row. */
+.start-card-editor {
+  padding-top: 18px;
+}
+.start-card-editor-field {
+  width: 100%;
 }
 .start-card-hint {
   margin-top: 3px;
@@ -14525,9 +14818,6 @@ button.chat-jump-start:hover {
   font-size: 13.5px;
   color: var(--text-1);
   background: color-mix(in srgb, var(--brand) 9%, transparent);
-}
-.start-card-line {
-  min-width: 170px;
 }
 .start-card-line-option {
   max-width: 340px;
@@ -14667,13 +14957,12 @@ button.chat-jump-start:hover {
   line-height: 1.5;
   color: var(--text-3);
 }
-/* Start, with the line saying what pressing it does under it. (The card's own `overflow: hidden`
-   rules out holding it at the bottom of a scrolling dialog; iOS pins it.) */
+/* The line under the presses saying what Start does. */
 .start-card-caption {
-  margin: 4px 14px 8px;
+  margin: 4px 0 0;
   font-size: 11.5px;
   line-height: 1.5;
-  text-align: center;
+  text-align: right;
   color: var(--text-3);
 }
 
@@ -17084,6 +17373,10 @@ button.chat-jump-start:hover {
 }
 .tdg-canvas {
   height: clamp(300px, 46vh, 420px);
+}
+/* It carries `review-card-content` for the keyboard's sake (`CardHotkey.ts`), not that class's row. */
+.review-card-content.tdg-full-canvas {
+  display: block;
 }
 .tdg-full-canvas {
   /* Use the same small viewport unit as the app shell. On iOS, 100vh includes the browser chrome
@@ -22656,7 +22949,9 @@ button.chat-jump-start:hover {
   color: var(--text-1);
   font-weight: 600;
 }
+/* The engine is what the row picks, so its name keeps its width; a long model beside it truncates instead. */
 .np-row-name {
+  flex-shrink: 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -22682,6 +22977,9 @@ button.chat-jump-start:hover {
   font-weight: 400;
   color: var(--text-4);
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .np-sep {
   height: 1px;
@@ -31597,9 +31895,9 @@ button.agent-progress-agent:hover {
 .model-tiers-set.model-tiers-unset {
   color: var(--warning);
 }
-.model-tiers-older,
-.model-tiers-set.model-tiers-older {
-  color: var(--text-3);
+.model-tiers-inherited,
+.model-tiers-set.model-tiers-inherited {
+  color: var(--warning);
 }
 .model-tiers-yours {
   margin-left: 8px;
@@ -33226,7 +33524,7 @@ td > .routing-report-tier + .model-routing-flag {
   }
   .app-shell .files-page:has(.files-pane:not(.is-over)) {
     display: grid;
-    grid-template-columns: 220px minmax(0, 1fr) auto;
+    grid-template-columns: var(--files-side-w, 220px) minmax(0, 1fr) auto;
     grid-template-rows: auto minmax(0, 1fr);
   }
   .app-shell .files-page:has(.files-pane:not(.is-over)) > .files-body {
@@ -33258,6 +33556,20 @@ td > .routing-report-tier + .model-routing-flag {
     border: 1px solid var(--border-subtle);
     border-radius: var(--panel-radius);
     box-shadow: var(--panel-shadow);
+  }
+  /* Trash (docs/mocks/trash-redesign ③) has no folder tree: its list takes the tree's column, the details the next. */
+  .app-shell .files-trash:has(.files-pane:not(.is-over)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .app-shell .files-trash:has(.files-pane:not(.is-over)) > .files-head {
+    grid-column: 1;
+  }
+  .app-shell .files-trash:has(.files-pane:not(.is-over)) .files-list-wrap {
+    border-left: 1px solid var(--border-subtle);
+    border-radius: 0 0 var(--panel-radius) var(--panel-radius);
+  }
+  .app-shell .files-trash .files-pane:not(.is-over) {
+    grid-column: 2;
   }
   /* Drive with its chat docked (board drive-chat 01 ②): the files and the chat are two panels on the canvas. The chat's
      host steps aside, so the files page is the panel — or, with a file's details open, its own panels are. */
@@ -33317,3 +33629,27 @@ td > .routing-report-tier + .model-routing-flag {
 .drive-act-empty { margin-top: 20px; color: var(--text-3); text-align: center; }
 .drive-act-ask { margin-top: 6px; color: var(--text-2); }
 .drive-act-ask span { color: var(--text-1); }
+
+/* The Sandboxes row (SessionSandboxesStrip.tsx) is drawn in the Background processes tray's shell and rows; the
+   image keeps its tail ellipsis, the state sits beside the actions, the facts line under it is the row's grey. */
+.sandbox-row .sandbox-image {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sandbox-row .sandbox-state {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.sandbox-row .sandbox-facts {
+  padding-left: 10px;
+}
+
+/* The model chip where nothing can run here (board free-model-trial/04 ②): dashed, and it opens Connect a model. */
+.composer-model-chip.is-no-model {
+  border: 1.5px dashed var(--border-strong, var(--border));
+  background: transparent;
+  color: var(--text-2);
+}

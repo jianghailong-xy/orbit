@@ -10,6 +10,12 @@ import OrbitKit
 /// seeding writes nothing; the period reads the report again.
 struct ModelRoutingPage: View {
     @Environment(AppModel.self) private var model
+    /// Off where a page head above already says it (the Mac's Settings page, as on the web).
+    private let showsDescription: Bool
+
+    init(showsDescription: Bool = true) {
+        self.showsDescription = showsDescription
+    }
 
     /// Route by tier. Absent on the server means on.
     @State private var modelRouting = true
@@ -31,14 +37,16 @@ struct ModelRoutingPage: View {
                 SettingChangedLineView(key: "modelRouting")
             } header: {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(ModelRouting.description)
-                        .font(.orbitListSubtitle)
-                        .foregroundStyle(.secondary)
-                        .textCase(nil)
+                    if showsDescription {
+                        Text(ModelRouting.description)
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(.secondary)
+                            .textCase(nil)
+                    }
                     RunnerSectionHeader(ModelRouting.routingHeader)
                 }
             } footer: {
-                Text(SettingsCopy.smartModelSelectionHint)
+                Text(SettingsCopy.smartModelSelectionHint).routingHint()
             }
             // Only Route by tier reads it, so it shows only while that is on (owner, 2026-11-20).
             if modelRouting {
@@ -50,7 +58,7 @@ struct ModelRoutingPage: View {
                     .settingRow("optimizeFor")
                     SettingChangedLineView(key: "optimizeFor")
                 } footer: {
-                    Text(SettingsCopy.optimizeForHint)
+                    Text(SettingsCopy.optimizeForHint).routingHint()
                 }
             }
             models
@@ -202,8 +210,9 @@ struct ModelRoutingPage: View {
 /// The Models list's column widths, the old Model tiers table's.
 private enum ModelRoutingColumns {
     #if os(macOS)
-    /// Wide enough for "Older · uses claude-opus-5-5": a Mac pop-up button title cannot wrap, so it would be cut.
-    static let tier: CGFloat = 230
+    /// Wide enough for "S–XL by effort · Inherits GPT-5.6 Terra · Unmeasured": a Mac pop-up button title cannot wrap,
+    /// so it would be cut.
+    static let tier: CGFloat = 340
     #else
     /// A phone wraps a longer value inside this width.
     static let tier: CGFloat = 110
@@ -499,9 +508,9 @@ struct ModelTierCell: View {
 
     @ViewBuilder private var control: some View {
         let text = Text(SubagentSettings.modelTierText(model))
-            .foregroundStyle(SubagentSettings.tierIsOlder(model) ? Color.secondary
-                : SubagentSettings.tierIsUnset(model.levels) ? Color.orange : Color.primary)
-            // "Older · uses <model>" is longer than a phone's Tier column: it wraps there.
+            .foregroundStyle(SubagentSettings.tierIsInherited(model) || SubagentSettings.tierIsUnset(model.levels)
+                ? Color.orange : Color.primary)
+            // "<tiers> · Inherits <row> · Unmeasured" is longer than a phone's Tier column: it wraps there.
             .multilineTextAlignment(.leading)
         if let path = SubagentSettings.tierPath(provider, model) {
             Menu {
@@ -534,5 +543,17 @@ struct ModelTierCell: View {
                 app.showToast(failure, tone: .error)
             }
         }
+    }
+}
+
+private extension View {
+    /// A setting's hint under its row, on the left as on the web: a grouped Form on macOS sets a footer flush
+    /// right. The iPhone's footers are already on the left.
+    @ViewBuilder func routingHint() -> some View {
+        #if os(macOS)
+        multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        #else
+        self
+        #endif
     }
 }

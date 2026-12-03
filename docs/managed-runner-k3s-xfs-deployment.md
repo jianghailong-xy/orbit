@@ -256,6 +256,136 @@ ceph osd pool get-quota orbit-files.rgw.buckets.data
 Set `ORBIT_DRIVE_STORE_QUOTA_BYTES` to the verified pool quota at the corresponding apiserver
 configuration rollout.
 
+## Sandboxes
+
+The inputs for [Orbit Cloud sandboxes](sandbox-design.md) on `.3` (its §14 T2). **Nothing here is applied yet**, and
+collecting it changed nothing on `.3`; the rollout is T19.
+
+**Who decided:** the account owner, who answered each item on an Orbit request card on 2026-12-01 (times in UTC).
+"Measured" means a read-only check of `.3` the owner allowed the same day (09:25Z), run from workspace `orbit-ws03`.
+
+### Q2: gVisor and the network policy controller (owner, 09:35Z)
+
+- **gVisor may be installed at T19.** It is not installed: measured, there is no `runsc`, no
+  `containerd-shim-runsc-v1` and no gVisor RuntimeClass. The host has Debian 12, kernel 6.1.0-52, k3s v1.37.2+k3s1,
+  containerd 2.3.7-k3s1, cgroup v2, user namespaces and seccomp. That `.3` **can run** the shim is therefore not yet
+  proven; the lab spike (T1) and the install at T19 have to show it.
+- **k3s's network policy controller is on** (measured: v2.11.1-k3s1, `KUBE-ROUTER` and `KUBE-NWPLCY` chains loaded,
+  not disabled). There is no NetworkPolicy object in any namespace. Pods are IPv4 only.
+
+### Q5: the public path (owner, 09:35Z)
+
+`orbitd.io` is behind Cloudflare's proxy on a **non-Enterprise** plan, with no custom WebSocket limit, no Worker,
+Tunnel, WAF or rate rule on `/api`, and no other proxy besides Orbit's own gateway.
+[Cloudflare's WebSocket documentation](https://developers.cloudflare.com/network/websockets/), read 2026-12-01:
+WebSockets work on all plans; a connection with no data in either direction is closed after a period, so the exec
+relay must ping; Cloudflare's own restarts can drop connections. No maximum duration is stated there.
+
+### Q8: the sandbox budget (owner, 09:25Z; ephemeral storage 09:34Z)
+
+It comes out of the runners' budget, which shrinks by the same amount. The canary Pod counts inside it.
+
+Since 2026-12-02 these figures are the namespace's ResourceQuota `sandbox-budget` in `orbit-cloud-sandboxes` and
+nowhere else: the operator sets them there (`deploy/managed-runner/sandbox/README.md`), and the managed-runner
+profile has no sandbox budget for T19 to write (docs/sandbox-design.md §5). The owner raised sandbox memory to
+24 GiB on 2026-12-02 (00:28Z), so the quota's `requests.memory` and `limits.memory` on .3 are `24Gi`. Volume
+attachments have no quota line; the quota bounds PVCs instead.
+
+| Dimension | Sandboxes | Runners, now → after |
+| --- | --- | --- |
+| Ceph bytes (all kept sandboxes) | 1 TiB | 10 TiB → 9 TiB usable |
+| CPU requests | 4 | 8 → 4 |
+| Memory requests | 16 GiB | 32 → 16 GiB |
+| Ephemeral storage | 8 GiB | 32 → 24 GiB |
+| Pods | 8 | 32 → 24 |
+| Volume attachments | 8 | 32 → 24 |
+
+### Network lists
+
+- **`sandboxBlockedCidrs`** (owner, 09:34Z): three IPv4 `/32`s, beyond the private and reserved ranges the design
+  already refuses. This repository is public, so the owner decided (09:36Z) to keep the addresses out of it: they are
+  in the comment of 2026-12-01 on Orbit task "T2 Collect the operator and owner inputs for .3", and T19 writes them
+  into the profile. One of them is `.3`'s own public egress address; if it changes, the list must follow. Whether the
+  Ceph host has a public address of its own was not checked.
+- **`sandboxProbeTargets`** (owner, 09:34Z; each measured open from `.3`): `192.168.1.11:6443`,
+  `192.168.1.11:10250`, `10.66.0.3:6443`, `10.66.0.3:10250`, `192.168.1.12:3300`, `192.168.1.12:6789`,
+  `10.66.0.1:5000`, `10.43.0.1:443`. Ceph is probed at `192.168.1.12`: `10.66.0.2:3300` and `:6789`, which the design
+  names, are refused from `.3` even unconfined, so they would prove nothing.
+- **`sandboxResolvers`** (owner, 09:25Z): `1.1.1.1`, `8.8.8.8`. Both answered from `.3`.
+
+### Kubelet image GC (owner, 09:34Z)
+
+Keep the current thresholds: `imageGCHighThresholdPercent` **85**, `imageGCLowThresholdPercent` **80**. No kubelet
+change. Measured: `imageMinimumGCAge` 2m, no maximum age, hard eviction below 5% free; images share `/` (937 GB, 72%
+used, 255 GB free).
+
+When GC does run, it can remove unused images. 27 `orbit-cloud-runner` digests on the node were unused, and the three
+of them sampled were not in the registry (404), so GC could remove old rollback images for good.
+
+## Monitoring (2026-12-03)
+
+Production's Prometheus on `10.66.0.4` watches this cluster ([self-hosting, Kubernetes](self-hosting.md#kubernetes))
+from the release that carries the three scrape jobs, once the two targets files below exist.
+The owner approved installing the two components; they were applied from workspace `orbit-ws03` with
+`kubectl apply -f deploy/monitoring/k8s/`, into a new namespace, `orbit-monitoring`. Nothing else on the node changed:
+no k3s file, no restart, no other namespace.
+
+| Piece | Actual |
+| --- | --- |
+| kube-state-metrics | Deployment `kube-state-metrics`, v2.20.0, `registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe372…fc5b`; `--resources=nodes,persistentvolumeclaims,pods,resourcequotas`; ClusterRole `orbit-kube-state-metrics`, list and watch on those four; NodePort **30808** |
+| Kubelet metrics proxy | Deployment `kubelet-metrics`, Caddy 2.11.9, `docker.io/library/caddy@sha256:003a9780…36f0`; forwards `GET /metrics` and `GET /metrics/resource` to `https://192.168.1.11:10250` with its own ServiceAccount token, checking the kubelet's certificate (issued by the k3s server CA for `workstation`); ClusterRole `orbit-kubelet-metrics`, get on `nodes/metrics`; NodePort **30910** |
+| Reach | Both NodePorts answer on `10.66.0.3` (WireGuard) and on no other address of the node: `kube-proxy-arg: nodeport-addresses=10.66.0.3/32`. Plain HTTP, no password |
+| Images | Pulled from upstream by digest. The same digests are also in the registry as `kube-state-metrics/kube-state-metrics:v2.20.0` and `library/caddy:2.11.9-alpine`, at `10.66.0.1:5000` and at `10.66.0.3:30500` |
+| Scrape cost | The kubelet's `/metrics` is 7.2 MB (k3s serves the API server's metrics there too), 0.3 MB compressed. Prometheus reads it once a minute and keeps the 54 `kubelet_volume_stats_*` series; `/metrics/resource` is about 200 series every 15 seconds |
+
+No token for the cluster is on `10.66.0.4`: the proxy adds its own inside the cluster, and Prometheus asks it without
+one. The two files Prometheus finds the cluster through, on `10.66.0.4` under `/root/orbit`, both mode 644:
+
+`data/monitoring/targets/kube-state-metrics/k3s.yml`
+
+```yaml
+- targets:
+    - 10.66.0.3:30808
+  labels:
+    cluster: orbit-ws03
+```
+
+`data/monitoring/targets/kubelet/k3s.yml`
+
+```yaml
+- targets:
+    - 10.66.0.3:30910
+  labels:
+    cluster: orbit-ws03
+```
+
+The alerts are in [self-hosting, Alerts](self-hosting.md#alerts). "Pod restarting repeatedly" watches every namespace
+whose name starts with `orbit-`: the runners, the sandboxes, the Drive and documents CSI, the registry, the Postgres
+standby and `orbit-monitoring` itself. The others watch the whole cluster, qBittorrent and Ceph-CSI included. A
+sleeping runner's volume is not mounted, so the kubelet has no figure for it and "Volume claim over 85%" cannot see
+it until the runner wakes. A sandbox volume is 10 GiB, always under the 10 GiB floor, so it alerts at 85% full.
+
+The node's `registries.yaml` names `10.66.0.1:5000` only. To have the node pull these two images from a WireGuard
+registry instead of upstream, use that address in the manifests' `image:` lines; `10.66.0.3:30500` would need an entry
+there and a k3s restart first.
+
+To remove it: `kubectl delete -f deploy/monitoring/k8s/`, and delete the two targets files on `10.66.0.4`.
+
+Checked on 2026-12-03, before any release carried the jobs:
+
+- Both Deployments rolled out in 9 seconds with 0 restarts. Every other Pod of the cluster had the same UID, start
+  time and restart counts before and after: the five runners, the Drive and documents CSI, the registry, the
+  Postgres standby, Ceph-CSI, `kube-system` and qBittorrent.
+- From the node, the two NodePorts answered 200 on `10.66.0.3` and nothing on `192.168.1.11`, `192.168.1.240` and
+  `127.0.0.1`; from another machine of the LAN, nothing on `192.168.1.11`. The proxy answered 404 to
+  `/metrics/cadvisor`, `/pods`, `/stats/summary`, `/logs/`, `/configz` and to a POST.
+- A Prometheus and a Grafana started from the repository's own files on another WireGuard machine scraped the three
+  jobs. All 16 panels of the `Kubernetes` dashboard had data and all 7 rules evaluated.
+- A throwaway Pod that exits at once, in a throwaway namespace `orbit-alert-test`, raised "Pod restarting repeatedly"
+  5 minutes after the rule first saw it, with the rules as shipped. Between restarts the kubelet reported the
+  container now as `terminated`, now as waiting in `CrashLoopBackOff`; the rule reads both. The namespace was deleted
+  afterwards.
+
 ## Rollback
 
 The Docker profile, the owner's mapping row and the Docker volume are preserved. To roll back: delete the Kubernetes
@@ -271,3 +401,4 @@ rollback.
 - [Session checkout storage design](session-checkout-storage-design.md)
 - [Ceph-CSI XFS reflink patch](../deploy/managed-runner/csi-xfs-reflink/README.md)
 - [Ceph RBD storage preparation](../deploy/managed-runner/storage/README.md)
+- [Cluster monitoring manifests](../deploy/monitoring/k8s/kube-state-metrics.yaml)

@@ -313,9 +313,12 @@ final class GuestSessionTests: XCTestCase {
 
     func testARowSaysTitleOwnerAndState() {
         XCTAssertEqual(SharedWithMe.title(summary()), "Fix it")
-        XCTAssertEqual(SharedWithMe.subtitle(summary()), "Ana \u{00B7} Running")
-        XCTAssertEqual(SharedWithMe.subtitle(summary(status: "AWAITING_INPUT")), "Ana \u{00B7} Awaiting reply")
-        XCTAssertEqual(SharedWithMe.subtitle(summary(status: "SUCCEEDED", lifecycle: "COMPLETED")), "Ana \u{00B7} Completed")
+        XCTAssertEqual(SharedWithMe.about(summary()), "Ana \u{00B7} Running")
+        XCTAssertEqual(SharedWithMe.about(summary(status: "AWAITING_INPUT")), "Ana \u{00B7} Awaiting reply")
+        // Filed by its owner: the guest is told how the run stands, never Completed (board 15).
+        XCTAssertEqual(SharedWithMe.about(summary(status: "SUCCEEDED", lifecycle: "COMPLETED")),
+                       SharedWithMe.about(summary(status: "SUCCEEDED")))
+        XCTAssertFalse(SharedWithMe.about(summary(status: "SUCCEEDED", lifecycle: "COMPLETED")).contains("Completed"))
     }
 
     func testARowsTimeIsItsLastTurnElseWhenItWasShared() {

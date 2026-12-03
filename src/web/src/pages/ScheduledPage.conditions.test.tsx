@@ -10,6 +10,9 @@ import {
   COMMAND_WIDEN_CARD,
   CONDITIONS,
   CONDITION_NOW,
+  DIAGNOSTICS_CREATE_CARD,
+  DIAGNOSTICS_WIDEN_CARD,
+  REFUSED_RUN,
   IDS,
   MON_CANT_READ_ITEM,
   OSD_STILL_WAITING_ITEM,
@@ -142,7 +145,7 @@ describe('the Scheduled page: a group of its own for conditions (board ④)', ()
 
   it('opens the task, not an inspector, from its row', async () => {
     await mount(<ScheduledPage />, '/scheduled');
-    const task = [...group('CONDITION').querySelectorAll('.sched-row')].find((r) => r.textContent!.includes('kubernetes'))!;
+    const task = [...group('CONDITION').querySelectorAll('.sched-row')].find((r) => r.querySelector('.sched-row-title')!.textContent!.includes('kubernetes'))!;
     await click(task);
     expect(text(host.querySelector('[data-where]'))).toBe(`/tasks/${IDS.osdTask}`);
   });
@@ -222,6 +225,26 @@ describe('the cards (board ② ③) and the widen card for a changed command', (
     expect([...host.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Keep the approved command', 'Allow']);
   });
 
+  it('draws the diagnostic commands on their own line under the probe command, and nothing when there are none', async () => {
+    await mount(<ScheduleCardView card={DIAGNOSTICS_CREATE_CARD as never} />);
+    const when = host.querySelector<HTMLElement>('[data-fact="when"]')!;
+    const line = when.querySelector<HTMLElement>('[data-when-diagnostics]')!;
+    expect(line.previousElementSibling!.getAttribute('data-when-command')).toBe('');
+    expect(text(line)).toBe('Its runs may runceph -sceph osd df');
+    expect([...line.querySelectorAll('code')].map(text)).toEqual(['ceph -s', 'ceph osd df']);
+    await mount(<ScheduleCardView card={WHEN_CREATE_CARD as never} />);
+    expect(host.querySelector('[data-when-diagnostics]')).toBeNull();
+  });
+
+  it('draws the diagnostic-commands widen card with its title, both sides and Keep the approved commands', async () => {
+    await mount(<ScheduleCardView card={DIAGNOSTICS_WIDEN_CARD as never} />);
+    expect(text(host.querySelector('.sched-card-head'))).toBe('Let Ceph capacity guard run new diagnostic commands?');
+    expect(text(host.querySelector('[data-fact="now"]'))).toBe('No diagnostic commands');
+    expect(text(host.querySelector('[data-fact="asked"]'))).toBe('ceph -s; ceph osd df');
+    expect(text(host.querySelector('.sched-card-note'))).toContain('exactly as written');
+    expect([...host.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Keep the approved commands', 'Allow']);
+  });
+
   it("draws the task create card's Starts when, Today and If never", async () => {
     await mount(<ApprovalPanel approval={TASK_CREATE_APPROVAL as never} onDecide={() => undefined} />);
     expect(text(host.querySelector('.approval-head'))).toBe('📝 Confirm: create 1 task that starts on a condition?');
@@ -240,6 +263,16 @@ describe('a run its condition started names the firing (board ⑤)', () => {
     const detail = conditionScheduleDetail(IDS.ceph);
     await mount(<ScheduleRunStrip of={{ schedule: SCHEDULES.ceph as never, run: CEPH_RUN as never, detail: detail as never }} />);
     expect(text(host.querySelector('[data-schedule-strip="condition"]'))).toBe('Fired 03:12 · 90.4% for 10 min · Check only');
+  });
+});
+
+describe('a run its door refused commands for (§7)', () => {
+  it('adds one Refused line to the run strip, and none when nothing was refused', async () => {
+    const detail = conditionScheduleDetail(IDS.ceph);
+    await mount(<ScheduleRunStrip of={{ schedule: SCHEDULES.ceph as never, run: REFUSED_RUN as never, detail: detail as never }} />);
+    expect(text(host.querySelector('[data-run-refused]'))).toBe('Refused · ceph osd purge 3; rm -rf /var/lib/ceph');
+    await mount(<ScheduleRunStrip of={{ schedule: SCHEDULES.ceph as never, run: CEPH_RUN as never, detail: detail as never }} />);
+    expect(host.querySelector('[data-run-refused]')).toBeNull();
   });
 });
 

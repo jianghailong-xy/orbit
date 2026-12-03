@@ -770,6 +770,9 @@ struct NavigationDrawer: View {
     /// than drawing a second header under it; and a work row only switches section, as the source
     /// list it replaced did — the list column is on screen anyway, and the detail keeps its page.
     var inSidebarColumn = false
+    /// The Shared with me row whose Leave… is asking first, and why the last leave failed.
+    @State private var leavingShared: GuestSessionSummary?
+    @State private var leaveFailure: String?
 
     var body: some View {
         return VStack(alignment: .leading, spacing: 0) {
@@ -824,6 +827,23 @@ struct NavigationDrawer: View {
             .task { await model.drive?.loadCapabilities() }
             // Shared with me, the rail's last group: read with the drawer, then every minute.
             .task { await model.followSharedWithMe() }
+            // A Shared with me row's Leave… asks first: it cannot be undone, only its owner inviting you
+            // again brings it back.
+            .alert(leavingShared.map(SharedWithMe.leaveTitle) ?? "", isPresented: Binding(
+                get: { leavingShared != nil }, set: { if !$0 { leavingShared = nil } }), presenting: leavingShared) { session in
+                Button(SharedWithMe.leaveConfirm, role: .destructive) {
+                    Task { leaveFailure = await model.leaveSharedSession(session) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { session in
+                Text(SharedWithMe.leaveMessage(session))
+            }
+            .alert("Couldn\u{2019}t leave", isPresented: Binding(
+                get: { leaveFailure != nil }, set: { if !$0 { leaveFailure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(leaveFailure ?? "")
+            }
             // The action bar *floats over* the rail (ChatGPT-style) rather than being docked below a
             // divider, so the list keeps the full drawer height and rows slide under the buttons. The
             // matching bottom scroll margin lets the last row still be scrolled clear of them.
@@ -1227,24 +1247,21 @@ struct NavigationDrawer: View {
         }
     }
 
-    /// The session's title, who shared it and how it stands; selected while its guest view is showing.
+    /// One line, the session's title and when it last moved (board
+    /// docs/mocks/share-links/15-shared-with-me-tidy); selected while its guest view is showing. A long
+    /// press opens its menu, headed by who shared it and how it stands: Open, Copy link and Leave….
     private func sharedWithMeRow(_ session: GuestSessionSummary) -> some View {
         let selected = model.drawerDestination == .guestSession(sessionID: session.id)
+        let about = SharedWithMe.about(session)
         return Button {
             open(.guestSession(sessionID: session.id))
         } label: {
             pill(selected: selected) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(SharedWithMe.title(session))
-                            .lineLimit(1)
-                            .fontWeight(selected ? .semibold : .regular)
-                            .foregroundStyle(.primary)
-                        Text(SharedWithMe.subtitle(session))
-                            .font(.orbitLabel)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
+                HStack(spacing: 12) {
+                    Text(SharedWithMe.title(session))
+                        .lineLimit(1)
+                        .fontWeight(selected ? .semibold : .regular)
+                        .foregroundStyle(.primary)
                     Spacer(minLength: 6)
                     Text(SharedWithMe.ago(session))
                         .font(.orbitMeta)
@@ -1254,6 +1271,21 @@ struct NavigationDrawer: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("\(SharedWithMe.title(session)), \(about)")
+        .contextMenu {
+            // Who shared it and how it stands head the menu as its section's title, as on the Mac.
+            Section(about) {
+                Button(SharedWithMe.open) { open(.guestSession(sessionID: session.id)) }
+                if let url = model.sessionWebURL(session.id) {
+                    Button(SharedWithMe.copyLink) {
+                        PlatformPasteboard.copyString(url.absoluteString)
+                        model.showToast(SharePanelCopy.linkCopied)
+                    }
+                }
+            }
+            Divider()
+            Button(SharedWithMe.leave, role: .destructive) { leavingShared = session }
+        }
         .drawerRow()
     }
 

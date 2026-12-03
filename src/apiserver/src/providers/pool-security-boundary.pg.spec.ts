@@ -131,8 +131,12 @@ const metered = () => minted(`sk-ant-api03-${randomUUID()}`);
 const usageAnswers = new Map<string, unknown>();
 
 /** The endpoint's body for a 5-hour window at `utilization`, resetting in two hours. */
+/** One reset for every account: the pool takes the member that resets first, and only on a tie the one with the
+ *  most room, so a reset read a millisecond apart would decide which member a session runs on. */
+const FIVE_HOUR_RESETS_AT = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+
 function fiveHour(utilization: number) {
-  return { five_hour: { utilization, resets_at: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString() } };
+  return { five_hour: { utilization, resets_at: FIVE_HOUR_RESETS_AT } };
 }
 
 /** What DeepSeek's balance endpoint answers, for any key. */

@@ -86,6 +86,8 @@ export interface ListingActivity {
   running: ReadonlySet<string>;
   /** Background jobs in flight, quiet or not: the tally's `jobs` and `stalledJobs` together. */
   jobs: ReadonlySet<string>;
+  /** Queued sessions a full runner holds (queuedReason runner_at_capacity): a folder's waiting clock. Absent, none is. */
+  capacityHeld?: ReadonlySet<string>;
   /** Sessions with a task they created running now (`readCreatedTasksActive`): a folder holding one is doing
    *  something, though the session itself is idle. Read for folder rows only; absent, none is. */
   tasks?: ReadonlySet<string>;
@@ -98,6 +100,8 @@ export interface ListingFolderTally {
   needsYou: number;
   running: boolean;
   jobs: boolean;
+  /** A session in it waits for a free slot on a full runner (board docs/mocks/queue-on-folder-and-workspace). */
+  waiting: boolean;
 }
 
 /**
@@ -279,6 +283,7 @@ export function buildSessionListing(input: {
           ? filed.some((session) => activity.running.has(session.id) || !!activity.tasks?.has(session.id))
           : false,
         jobs: activity ? filed.some((session) => activity.jobs.has(session.id)) : false,
+        waiting: activity ? filed.some((session) => !!activity.capacityHeld?.has(session.id)) : false,
       });
     }
   }
