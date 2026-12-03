@@ -55,7 +55,7 @@
   "panels": [
     {
       "type": "stat",
-      "title": "Runner pool, fullest resource",
+      "title": "Fullest pool resource",
       "description": "The most reserved compute resource of the fullest managed runner pool. Empty with managed runners off.",
       "datasource": {
         "type": "prometheus",
@@ -294,7 +294,7 @@
     },
     {
       "type": "stat",
-      "title": "Drive accounts at their quota",
+      "title": "Drive accounts at quota",
       "description": "Accounts whose writes are refused until they free space or their quota is raised.",
       "datasource": {
         "type": "prometheus",
