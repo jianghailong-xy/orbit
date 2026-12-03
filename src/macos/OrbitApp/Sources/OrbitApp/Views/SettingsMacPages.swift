@@ -81,6 +81,17 @@ struct SettingsMacCard<Content: View>: View {
     }
 }
 
+private struct SettingsMacWebLineHeightsKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// Rows drawn with the web's line heights (14 px title at 1.6 = 22 pt, 12.5 px description at 1.6 = 20 pt), which
+    /// makes a row with a description 69 pt tall like the web's. On for a workspace's page.
+    var settingsMacWebLineHeights: Bool {
+        get { self[SettingsMacWebLineHeightsKey.self] }
+        set { self[SettingsMacWebLineHeightsKey.self] = newValue }
+    }
+}
+
 /// `SettingsRow`: the title and its line on the left, the control on the right. Every row but a card's first draws
 /// the subtle line above it.
 struct SettingsMacRow<Control: View>: View {
@@ -90,6 +101,7 @@ struct SettingsMacRow<Control: View>: View {
     /// A line with words of its own weight (the Model row's bold model name), in place of `description`.
     var detail: Text? = nil
     @ViewBuilder let control: Control
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
 
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
@@ -97,11 +109,13 @@ struct SettingsMacRow<Control: View>: View {
                 Text(title)
                     .font(.orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(minHeight: webLineHeights ? 22 : nil, alignment: .leading)
                 if let line = detail ?? description.flatMap({ $0.isEmpty ? nil : Text($0) }) {
                     line
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text2)
-                        .frame(maxWidth: 600, alignment: .leading)
+                        .lineSpacing(webLineHeights ? 5 : 0)
+                        .frame(maxWidth: 600, minHeight: webLineHeights ? 20 : nil, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1223,6 +1237,7 @@ struct SettingsMacWorkspacePage: View {
             environment(workspace)
             danger(workspace, agents)
         }
+        .environment(\.settingsMacWebLineHeights, true)
     }
 
     private func location(_ workspace: Agent, _ agents: AgentsModel, machine: Runner?) -> some View {
