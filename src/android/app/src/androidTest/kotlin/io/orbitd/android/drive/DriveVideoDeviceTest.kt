@@ -1,6 +1,8 @@
 package io.orbitd.android.drive
 
 import android.graphics.Bitmap
+import android.os.Bundle
+import android.os.Process
 import android.os.SystemClock
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -38,6 +40,8 @@ class DriveVideoDeviceTest {
     private val evidence get() = File(app.filesDir, "a07-composer").apply { mkdirs() }
 
     @Test fun frames() {
+        // The device script reads the app's pid from this status to collect its logcat and the captures.
+        instrument.sendStatus(0, Bundle().apply { putString("a07_pid", Process.myPid().toString()) })
         try {
             login()
             compose.onNodeWithContentDescription("Open navigation").performClick()
@@ -49,7 +53,7 @@ class DriveVideoDeviceTest {
             capture("v-list")
 
             compose.onNodeWithTag("drive-entry:Episode 02.webm").performClick()
-            SystemClock.sleep(5000)
+            opened()
             capture("v-play")
             await { exists("drive-video-player") }
             val played = stats().contains("/api/drive/entries/ep2/download-link")
@@ -65,7 +69,9 @@ class DriveVideoDeviceTest {
             compose.onNodeWithContentDescription("Back").performClick()
             await { exists("drive-entry:Episode 01.mkv") }
             compose.onNodeWithTag("drive-entry:Episode 01.mkv").performClick()
-            SystemClock.sleep(5000)
+            opened()
+            // The player gives up on the .mkv's bytes a few seconds after it starts reading them; wait for its card to photograph.
+            runCatching { await { exists("drive-video-card") } }
             capture("v-unplayable")
             await { exists("drive-video-card") }
             compose.onNodeWithText("This phone can't play this video").assertExists()
@@ -78,6 +84,11 @@ class DriveVideoDeviceTest {
         }
     }
 
+    /** The file's page is up (an app from before the player has it too), and a few seconds for it to load and play. */
+    private fun opened() {
+        await { exists("drive-file") }
+        SystemClock.sleep(4000)
+    }
     private fun exists(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun await(timeout: Long = 20_000, condition: () -> Boolean) = compose.waitUntil(timeout, condition)
     private fun drawerRow(text: String) = hasText(text) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)

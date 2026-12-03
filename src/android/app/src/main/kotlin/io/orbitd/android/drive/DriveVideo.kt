@@ -69,6 +69,8 @@ private fun VideoPlayer(url: String, attempt: Int, failed: (VideoFailure) -> Uni
     val player = remember(url, attempt) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(url))
+            // Opened to watch: it plays at once, as on the iPhone.
+            playWhenReady = true
             prepare()
         }
     }
