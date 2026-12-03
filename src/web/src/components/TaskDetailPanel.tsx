@@ -189,12 +189,6 @@ export function elapsedLabel(fromIso: string | null | undefined, now: number): s
   return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`;
 }
 
-/** A run's cost as the panel prints it, or null when nothing has been booked. */
-export function costLabel(usd: number | null | undefined): string | null {
-  if (usd == null || !(usd > 0)) return null;
-  return usd < 0.01 ? '<$0.01' : `$${usd.toFixed(2)}`;
-}
-
 /** Which first block the task run sidebar draws (docs/task-run-sidebar-design.md); null draws none. */
 export type CompactTaskState = 'FAILED' | 'RUNNING' | 'NEEDS_YOU' | 'DONE';
 
@@ -1639,7 +1633,6 @@ export function TaskDetailPanel({
   const headline = liveRunning && ['OPEN', 'IN_PROGRESS'].includes(String(task?.status ?? ''))
     ? { label: ['Running', elapsedLabel(liveRun.createdAt, Date.now())].filter(Boolean).join(' · '), tone: 'blue' }
     : status;
-  const totalCost = costLabel(sessions.reduce((sum: number, s: any) => sum + (Number(s.costUsd) || 0), 0));
   const latestModel: string | null = sessions.find((s: any) => s.model)?.model ?? null;
   // A stopped task offers no Run in its header: Reopen and Run again are in ⋯.
   const stopped = ['DONE', 'CANCELLED'].includes(String(task?.status ?? '')) && !completionOwned;
@@ -1751,7 +1744,6 @@ export function TaskDetailPanel({
             <div className="tdp-session-sub">
               {fmt(s.createdAt)}
               {ranOn && ` · ${modelLabel(ranOn)} · ${ranAt ?? 'default effort'}`}
-                {costLabel(s.costUsd) && ` · ${costLabel(s.costUsd)}`}
               {route && applied && (
                 <button
                   type="button"
@@ -2024,7 +2016,6 @@ export function TaskDetailPanel({
                       {[
                         `Started ${fmt(liveRun.createdAt)}`,
                         liveRun.model ? modelLabel(liveRun.model) : null,
-                        costLabel(liveRun.costUsd) ? `${costLabel(liveRun.costUsd)} so far` : null,
                       ]
                         .filter(Boolean)
                         .join(' · ')}
@@ -2344,9 +2335,8 @@ export function TaskDetailPanel({
     : compactState === 'NEEDS_YOU'
       ? { label: latestEvidence ? `Needs you · evidence r${latestEvidence.revision}` : 'Needs you', tone: 'amber' }
       : headline;
-  const compactMeta = compactState === 'RUNNING'
-    ? (costLabel(liveRun?.costUsd) ? `${costLabel(liveRun?.costUsd)} so far` : null)
-    : [currentRun ? shortDay(currentRun.createdAt) : null, totalCost].filter(Boolean).join(' · ') || null;
+  // The panel shows no money: a running task's pill already carries its elapsed time.
+  const compactMeta = compactState === 'RUNNING' ? null : (currentRun ? shortDay(currentRun.createdAt) : null);
   // This run's acceptance rounds, newest first (migration 1672); the newest across runs judges the command row.
   const rounds: TaskAcceptanceRound[] = currentRun?.acceptanceRounds ?? [];
   const newestRound: TaskAcceptanceRound | null = rounds[0]
@@ -2624,7 +2614,7 @@ export function TaskDetailPanel({
           <div className="tdp-section-title">Runs</div>
           {sessions.map((s: any, i: number) => {
             const here = hereRun != null && s.id === hereRun.id;
-            const sub = [shortDay(s.createdAt), costLabel(s.costUsd)].filter(Boolean).join(' · ');
+            const sub = shortDay(s.createdAt);
             const row = (
               <>
                 <span className={`tdp-dot ${sessionDisplayState(s)?.phase ?? sessionRunStateOf(s)}`} />
@@ -2776,13 +2766,7 @@ export function TaskDetailPanel({
                 {task.assignee.name}
               </span>
             )}
-            {/* Model and cost are one item with the dot between them, so a wrapped meta row never
-                starts a line with "·". */}
-            {(latestModel || totalCost) && (
-              <span className="tdp-meta-item muted">
-                {[latestModel && modelLabel(latestModel), totalCost].filter(Boolean).join(' · ')}
-              </span>
-            )}
+            {latestModel && <span className="tdp-meta-item muted">{modelLabel(latestModel)}</span>}
           </div>
           {/* A task forked from a session says where its checkout came from, in the server's own
               words (docs/task-fork-from-session-design.md §2.3). Absent on an older server. */}
