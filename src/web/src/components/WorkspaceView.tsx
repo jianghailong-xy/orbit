@@ -462,7 +462,7 @@ import {
   type CriteriaDecisionReply,
 } from './CriteriaDecisionCard';
 import { AnsweredQuestionCard, CoordinatorQuestions, closedQuestionRows, coordinatorQuestions } from './CoordinatorQuestionCard';
-import { useSessionOwnerRequestInserts, useSessionOwnerRequestPointers } from './OwnerRequestCard';
+import { ResolutionTurnsCtx, useSessionOwnerRequestInserts, useSessionOwnerRequestPointers } from './OwnerRequestCard';
 import { scheduleCardPointers, useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleInserts } from './ScheduleCards';
 import {
   OWNER_REQUEST_CHAT_PLACEHOLDER,
@@ -470,7 +470,9 @@ import {
   ownerRequestChatContext,
   COMPLETE_WITH_QUESTIONS_COPY,
   questionsCompleteEnds,
+  resolutionTurnRequestId,
   type OwnerRequest,
+  type ResolutionTurnProgress,
 } from '../lib/ownerRequests';
 import { taskMoveSignal, useCrossingDecisionCards } from './CrossingDecisionCard';
 import { AnsweredQuestionsCtx } from './OwnerAnswerLine';
@@ -6320,6 +6322,8 @@ export function WorkspaceView({
         .filter(
           (turn) =>
             !inPendingTray(turn) &&
+            // An owner request's ending waits on the request's card (`resolutionTurns`), unless it settled undelivered.
+            !(turn.delivery == null && resolutionTurnRequestId(turn.content)) &&
             !queuedSubagentWake(turn)?.alone &&
             !(!turn.sessionMessage && queuedJobWake(turn.content)?.alone),
         )
@@ -10412,7 +10416,7 @@ export function WorkspaceView({
   // Steer is offered while a turn runs on an engine that can take a message into one (the server
   // still asks the runner, and refuses one too old).
   const steerOffered = !!live && selectedRunStatus === 'RUNNING' && runtimeTakesMidTurnSteer(selectedEngine);
-  const { cancelQueued, steerWithdrawal, pendingTrayRows } = usePendingTray({
+  const { cancelQueued, steerWithdrawal, pendingTrayRows, steerQueued, steeringTurns } = usePendingTray({
     selectedId: selectedId ?? null,
     selectedTrashed,
     selectedMissing,
@@ -10426,6 +10430,33 @@ export function WorkspaceView({
     steerOffered,
     queuedHeldTag,
   });
+  // The turn telling this session one of its owner requests ended, by request id: nobody typed it, so it waits on the
+  // request's own card rather than in the tray or the queued tail, and the card says where it stands — queued (with
+  // Send now while a turn runs that can take it), sent into the running turn, or read (docs/mocks/owner-request-ended-turn, A).
+  const resolutionTurns = useMemo(() => {
+    const progress = new Map<string, ResolutionTurnProgress>();
+    for (const event of transcriptEvents) {
+      if (event.type !== 'user') continue;
+      const text = (event.payload as { text?: unknown } | undefined)?.text;
+      const requestId = typeof text === 'string' ? resolutionTurnRequestId(text) : null;
+      if (requestId) progress.set(requestId, { stage: 'read', at: event.ts });
+    }
+    if (selectedTrashed) return progress;
+    for (const turn of visibleQueuedTurns) {
+      const requestId = turn.delivery == null ? resolutionTurnRequestId(turn.content) : null;
+      if (!requestId || progress.has(requestId)) continue;
+      const sending = steeringTurns.has(turn.turnId);
+      progress.set(
+        requestId,
+        turn.placement === 'steer'
+          ? { stage: 'steered' }
+          : { stage: 'queued', sending, ...(steerOffered && !sending ? { sendNow: () => void steerQueued(turn.turnId) } : {}) },
+      );
+    }
+    return progress;
+    // steerQueued is rebuilt every render and reads only state it is handed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transcriptEvents, visibleQueuedTurns, selectedTrashed, steeringTurns, steerOffered]);
   // A SubAgent's end turn still on the queue, by run id: its card says the agent has not read it yet, and its
   // `Don't send` does what the tail's Cancel did (SubagentCardEnd).
   const subagentQueuedWakes = useMemo(() => {
@@ -13413,6 +13444,7 @@ export function WorkspaceView({
               {/* The transcript, in the contexts its cards read (SessionConversation). */}
               <MainCheckoutCtx.Provider value={mainCheckout.host}>
               <TurnStatusFootCtx.Provider value={turnFoot}>
+              <ResolutionTurnsCtx.Provider value={resolutionTurns}>
               <SessionConversation
                 sessionId={selectedId}
                 stream={stream}
@@ -13439,6 +13471,7 @@ export function WorkspaceView({
                 jobQueuedWakes={jobQueuedWakes}
                 jobWhere={shownWorkspaceName ?? null}
               />
+              </ResolutionTurnsCtx.Provider>
               </TurnStatusFootCtx.Provider>
               </MainCheckoutCtx.Provider>
               {/* The conversation's last row while it is at rest: its recap whole, the line its list
@@ -16407,7 +16440,7 @@ export function usePendingTray({
       .sort((a, b) => (a.at ?? '\uffff').localeCompare(b.at ?? '\uffff'))
       .map(({ row }) => row);
   })();
-  return { cancelQueued, steerWithdrawal, pendingTrayRows };
+  return { cancelQueued, steerWithdrawal, pendingTrayRows, steerQueued, steeringTurns };
 }
 
 /**
