@@ -275,7 +275,7 @@ export function ownerRequestChatContext(request: Pick<OwnerRequest, 'id' | 'titl
 
 /* ── How a resolution turn reads ──────────────────────────────────────────────────────────────── */
 
-const RESOLUTION_HEAD = /^Orbit owner request \S+ \([A-Z_]+\) ended (DONE|DECLINED|EXPIRED|WITHDRAWN)[:.] /;
+const RESOLUTION_HEAD = /^Orbit owner request (\S+) \([A-Z_]+\) ended (DONE|DECLINED|EXPIRED|WITHDRAWN)[:.] /;
 const RESOLUTION_MARK = 'This turn was queued by Orbit when the request ended, not typed by a person.';
 
 const RESOLUTION_LABELS: Readonly<Record<string, string>> = {
@@ -289,8 +289,32 @@ const RESOLUTION_LABELS: Readonly<Record<string, string>> = {
 export function resolutionTurnLabel(text: string): string | null {
   if (!text.includes(RESOLUTION_MARK)) return null;
   const head = RESOLUTION_HEAD.exec(text);
-  return head ? `${RESOLUTION_LABELS[head[1]]} · turn started automatically` : null;
+  return head ? `${RESOLUTION_LABELS[head[2]]} · turn started automatically` : null;
 }
+
+/**
+ * The request a resolution turn tells its session about, or null for any other turn. Nobody typed it, so it never
+ * waits in the reader's tray: the request's own card says where it stands (docs/mocks/owner-request-ended-turn, A).
+ */
+export function resolutionTurnRequestId(text: string): string | null {
+  if (!text.includes(RESOLUTION_MARK)) return null;
+  return RESOLUTION_HEAD.exec(text)?.[1] ?? null;
+}
+
+/** Where the turn telling the agent a request ended stands, as the request's card says it. */
+export type ResolutionTurnProgress =
+  | { stage: 'queued'; sendNow?: () => void; sending?: boolean }
+  | { stage: 'steered' }
+  | { stage: 'read'; at?: string };
+
+export const RESOLUTION_PROGRESS_COPY = {
+  queued: 'Agent reads it next turn',
+  sendNow: 'Send now',
+  sendNowTip: 'Send into the current turn now',
+  sending: 'Sending…',
+  steered: 'Sent into this turn',
+  read: 'Agent has it',
+} as const;
 
 /* ── Remind me later ──────────────────────────────────────────────────────────────────────────────
    The server has no snooze, so a reminder belongs to this browser: it folds the card here, and

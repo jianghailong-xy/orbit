@@ -5,6 +5,7 @@ import {
   ownerRequestChatContext,
   questionsCompleteEnds,
   resolutionTurnLabel,
+  resolutionTurnRequestId,
   snoozeChoices,
   type OwnerRequest,
 } from './ownerRequests';
@@ -37,6 +38,18 @@ describe('resolutionTurnLabel', () => {
   it('leaves what a person typed alone', () => {
     expect(resolutionTurnLabel('Orbit owner request 34uabc (SECRET) ended DONE: looks wrong to me')).toBeNull();
     expect(resolutionTurnLabel('hello')).toBeNull();
+  });
+});
+
+describe('resolutionTurnRequestId', () => {
+  it('names the request the turn tells its session about', () => {
+    expect(resolutionTurnRequestId(turn('DONE'))).toBe('34uabc');
+    expect(resolutionTurnRequestId(turn('WITHDRAWN'))).toBe('34uabc');
+  });
+
+  it('names none for what a person typed', () => {
+    expect(resolutionTurnRequestId('Orbit owner request 34uabc (SECRET) ended DONE: looks wrong to me')).toBeNull();
+    expect(resolutionTurnRequestId('hello')).toBeNull();
   });
 });
 
