@@ -85,7 +85,7 @@ export const APPROVALS_IN_FEISHU_HINT =
 /** §15.2: what the Show Orbit in Feishu switch says (board 01-hide-orbit ①). On by default. */
 export const SHOW_ORBIT_HINT =
   'Off, cards have no Open in Orbit button and the bot sends nobody a link to Orbit. '
-  + 'Your alerts still arrive and approvals can still be answered on the card; open Orbit yourself for anything else.';
+  + 'Alert cards, when sent, can still be answered there; open Orbit yourself for anything else.';
 
 /** §7.3: what the default workspace is for. */
 export const DEFAULT_WORKSPACE_HINT =
@@ -133,6 +133,8 @@ function AppSummary({
   const showOrbitId = useId();
   const workspaceId = useId();
   const workspaces = useQuery(workspacesQuery());
+  /** The rows that only shape alert cards: greyed out, keeping their values, while no alert is sent. */
+  const alertsOff = app.alertsInFeishu ? 'admin-signin-row' : 'admin-signin-row admin-signin-row-off';
   const change = useMutation({
     mutationFn: (body: FeishuAppChange) => api<FeishuIntegration>('/integrations/feishu', { method: 'PATCH', body }),
     onSuccess: (integration) => qc.setQueryData(feishuIntegrationQuery().queryKey, integration),
@@ -214,7 +216,7 @@ function AppSummary({
             onCheckedChange={(alertsInFeishu) => change.mutate({ alertsInFeishu })}
           />
         </div>
-        <div className="admin-signin-row">
+        <div className={alertsOff}>
           <div>
             <div className="admin-signin-label" id={detailId}>
               Include details in alerts
@@ -224,11 +226,12 @@ function AppSummary({
           <Switch
             aria-labelledby={detailId}
             checked={app.messageDetail === 'FULL'}
+            disabled={!app.alertsInFeishu}
             loading={change.isPending && change.variables?.messageDetail !== undefined}
             onCheckedChange={(on) => change.mutate({ messageDetail: on ? 'FULL' : 'TITLES_ONLY' })}
           />
         </div>
-        <div className="admin-signin-row">
+        <div className={alertsOff}>
           <div>
             <div className="admin-signin-label" id={approvalsId}>
               Answer approvals in Feishu
@@ -238,6 +241,7 @@ function AppSummary({
           <Switch
             aria-labelledby={approvalsId}
             checked={app.approvalsInFeishu}
+            disabled={!app.alertsInFeishu}
             loading={change.isPending && change.variables?.approvalsInFeishu !== undefined}
             onCheckedChange={(approvalsInFeishu) => change.mutate({ approvalsInFeishu })}
           />

@@ -371,6 +371,7 @@ describe('the app connected', () => {
   });
 
   it('sends the details by default, says Feishu stores them, and switches them off and on with PATCH', async () => {
+    alertsInFeishu = true;
     await open();
     const row = [...card('Your app')!.querySelectorAll<HTMLElement>('.admin-signin-row')]
       .find((r) => r.querySelector('.admin-signin-label')?.textContent?.trim() === 'Include details in alerts');
@@ -389,6 +390,7 @@ describe('the app connected', () => {
   });
 
   it('answers approvals in Feishu by default, says "always allow" stays in Orbit, and switches it with PATCH', async () => {
+    alertsInFeishu = true;
     await open();
     const row = [...card('Your app')!.querySelectorAll<HTMLElement>('.admin-signin-row')]
       .find((r) => r.querySelector('.admin-signin-label')?.textContent?.trim() === 'Answer approvals in Feishu');
@@ -428,6 +430,27 @@ describe('the app connected', () => {
     expect(control()?.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('greys out and disables the two alert-only switches while alerts are off, keeping their values, and frees them once on', async () => {
+    await open();
+    const rows = () => [...card('Your app')!.querySelectorAll<HTMLElement>('.admin-signin-row')];
+    const rowOf = (label: string) => rows().find((r) => r.querySelector('.admin-signin-label')?.textContent?.trim() === label)!;
+    const switchOf = (label: string) => rowOf(label).querySelector<HTMLElement>('[role="switch"]')!;
+    const alertOnly = ['Include details in alerts', 'Answer approvals in Feishu'];
+    for (const label of alertOnly) {
+      expect(rowOf(label).classList.contains('admin-signin-row-off'), label).toBe(true);
+      expect(switchOf(label).getAttribute('aria-disabled') ?? (switchOf(label) as HTMLInputElement).disabled?.toString(), label).toBe('true');
+      expect(switchOf(label).getAttribute('aria-checked'), label).toBe('true');
+    }
+    // Show Orbit in Feishu also shapes the bot's replies, so it stays live.
+    expect(rowOf('Show Orbit in Feishu').classList.contains('admin-signin-row-off')).toBe(false);
+    await click(switchOf('Send alerts to Feishu'), 'Send alerts to Feishu');
+    for (const label of alertOnly) {
+      expect(rowOf(label).classList.contains('admin-signin-row-off'), label).toBe(false);
+      expect(switchOf(label).getAttribute('aria-disabled') ?? (switchOf(label) as HTMLInputElement).disabled?.toString(), label).not.toBe('true');
+      expect(switchOf(label).getAttribute('aria-checked'), label).toBe('true');
+    }
+  });
+
   it('shows Orbit in Feishu by default, right under the approvals switch, says what off means, and switches it with PATCH', async () => {
     const { SHOW_ORBIT_HINT } = await import('./FeishuIntegrationPage');
     await open();
@@ -436,8 +459,8 @@ describe('the app connected', () => {
     expect(labels.indexOf('Show Orbit in Feishu')).toBe(labels.indexOf('Answer approvals in Feishu') + 1);
     const row = rows.find((r) => r.querySelector('.admin-signin-label')?.textContent?.trim() === 'Show Orbit in Feishu');
     expect(row?.textContent).toContain(
-      'Off, cards have no Open in Orbit button and the bot sends nobody a link to Orbit. Your alerts still arrive and approvals '
-      + 'can still be answered on the card; open Orbit yourself for anything else.',
+      'Off, cards have no Open in Orbit button and the bot sends nobody a link to Orbit. Alert cards, when sent, can still be '
+      + 'answered there; open Orbit yourself for anything else.',
     );
     expect(row?.textContent).toContain(SHOW_ORBIT_HINT);
     const control = () => row!.querySelector<HTMLElement>('[role="switch"]');
