@@ -2,13 +2,16 @@
  * The sandbox routes' answers as the web session panel reads them (docs/sandbox-design.md §9, T17): `GET /sandboxes`
  * with a sandbox running for a session, one stopped for it, one running for the owner's own terminal and one running
  * for another session, narrowed with `?runsForSessionId=` as the panel reads it (and the whole account's, which the
- * runner's door still answers an agent), then the owner's Stop and Delete, on the production apiserver over a real PostgreSQL (the setup of sandbox-control.pg.spec.ts):
+ * runner's door still answers an agent), then the owner's Stop and Delete, on the production apiserver over a real PostgreSQL (the setup of sandbox-control.pg.spec.ts).
+ * Each sandbox is created through the route with its purpose and its image as a caller gives them: the default image
+ * (the profile's `<registry>/orbit-sandbox@sha256:…`), `postgres:17`, `ubuntu:24.04` and one from another registry.
+ * The stopped one then has its purpose cleared, as a row from before migration 2180 has none:
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/managed-runners/sandbox-wire.pg.spec.ts
  *
  * `src/web/src/test/sandboxPayloads.json` holds these answers. With SANDBOX_WIRE_OUT set to a file, this spec writes
  * what the server answered there (the capture); without it, it holds the committed file to the server: every row of
- * every list and reply has the same keys, of the same kinds, as the committed one.
+ * every list and reply has the same keys, of the same kinds, as the committed one, and the same purpose and image.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -125,17 +128,18 @@ test('sandbox wire: the owner\'s list, Stop and Delete as the web panel reads th
     return id;
   };
 
-  // A: running for the session, 10 minutes in; B: running for the owner's terminal; C: stopped by idle;
-  // D: running for another session.
-  const a = await make(sessionId, { diskGiB: 10, ttlMinutes: 120 });
-  await set(a, `state = 'RUNNING', has_run = true, run_started_at = now() - interval '10 minutes', stops_at = now() + interval '110 minutes', image_ref = 'orbit/sandbox-base:1', image_digest = $2, disk_used_bytes = $3`, [digest('a'), '1288490189']);
-  const b = await make(null, { diskGiB: 5, ttlMinutes: 60 });
-  await set(b, `state = 'RUNNING', has_run = true, run_started_at = now() - interval '5 minutes', stops_at = now() + interval '55 minutes', image_ref = 'orbit/sandbox-base:1', image_digest = $2, disk_used_bytes = $3`, [digest('b'), '52428800']);
-  const c = await make(sessionId, { diskGiB: 20 });
-  await set(c, `state = 'STOPPED', has_run = true, stop_reason = 'IDLE', stopped_at = now() - interval '2 days', purge_at = now() + interval '28 days', image_ref = 'orbit/sandbox-base:1', image_digest = $2, disk_used_bytes = $3`, [digest('c'), '4294967296']);
+  // A: running for the session, 10 minutes in, on the default image; B: running for the owner's terminal; C: stopped
+  // by idle, and from before the purpose (cleared below); D: running for another session. The image is the caller's
+  // own words, kept as given; the digest is what RESOLVING would have read from the registry.
+  const a = await make(sessionId, { purpose: '  Run the apiserver pg specs for the canary fix ', diskGiB: 10, ttlMinutes: 120 });
+  await set(a, `state = 'RUNNING', has_run = true, run_started_at = now() - interval '10 minutes', stops_at = now() + interval '110 minutes', image_digest = $2, disk_used_bytes = $3`, [digest('e'), '1288490189']);
+  const b = await make(null, { purpose: 'Try the release build on Ubuntu 24.04', image: 'ubuntu:24.04', diskGiB: 5, ttlMinutes: 60 });
+  await set(b, `state = 'RUNNING', has_run = true, run_started_at = now() - interval '5 minutes', stops_at = now() + interval '55 minutes', image_digest = $2, disk_used_bytes = $3`, [digest('b'), '52428800']);
+  const c = await make(sessionId, { purpose: 'Load the fixture database', image: 'postgres:17', diskGiB: 20 });
+  await set(c, `purpose = NULL, state = 'STOPPED', has_run = true, stop_reason = 'IDLE', stopped_at = now() - interval '2 days', purge_at = now() + interval '28 days', image_digest = $2, disk_used_bytes = $3`, [`sha256:e711be2c7ff6${'c'.repeat(52)}`, '4294967296']);
 
-  const d = await make(otherSessionId, { diskGiB: 15 });
-  await set(d, `state = 'RUNNING', has_run = true, run_started_at = now() - interval '2 minutes', stops_at = now() + interval '118 minutes', image_ref = 'orbit/sandbox-base:1', image_digest = $2, disk_used_bytes = $3`, [digest('d'), '104857600']);
+  const d = await make(otherSessionId, { purpose: 'Build the web client', image: 'ghcr.io/acme/web-builder:2', diskGiB: 15 });
+  await set(d, `state = 'RUNNING', has_run = true, run_started_at = now() - interval '2 minutes', stops_at = now() + interval '118 minutes', image_digest = $2, disk_used_bytes = $3`, [digest('d'), '104857600']);
 
   type Row = { id: string };
   const read = async (path_: string, bearer: string, headers?: Record<string, string>) => {
@@ -153,6 +157,15 @@ test('sandbox wire: the owner\'s list, Stop and Delete as the web panel reads th
   assert.deepEqual(ids(captured.accountList), [a, b, c, d].sort());
   assert.deepEqual(ids(captured.list), [a, c].sort());
   assert.deepEqual(captured.idleList, []);
+  // The purpose round-trips create → list, trimmed; the row from before the column answers null.
+  type Said = Row & { purpose: string | null; imageRef: string };
+  const said = (rows: unknown) => Object.fromEntries((rows as Said[]).map((row) => [toUuid(row.id), [row.purpose, row.imageRef]]));
+  assert.deepEqual(said(captured.accountList), {
+    [a]: ['Run the apiserver pg specs for the canary fix', `registry.invalid/orbit-sandbox@${digest('e')}`],
+    [b]: ['Try the release build on Ubuntu 24.04', 'ubuntu:24.04'],
+    [c]: [null, 'postgres:17'],
+    [d]: ['Build the web client', 'ghcr.io/acme/web-builder:2'],
+  });
   // What an agent's sandbox_list reads is unchanged: the whole account, its own first, whatever the query says.
   for (const query of ['', `?runsForSessionId=${other}`]) {
     const agents = await read(`/api/runner/sandboxes${query}`, token, { 'x-orbit-session-id': shown });
@@ -182,5 +195,10 @@ test('sandbox wire: the owner\'s list, Stop and Delete as the web panel reads th
   const committed = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, unknown>;
   for (const key of ['stopReply', 'deleteReply']) assert.deepEqual(kinds(committed[key]), kinds(captured[key]), key);
   assert.deepEqual(committed.idleList, captured.idleList);
-  for (const key of ['accountList', 'list', 'listAfterStop']) assert.deepEqual(kinds((committed[key] as unknown[])[0]), kinds((captured[key] as unknown[])[0]), key);
+  // Every row of every list: which of them has a purpose, and which a null one, is part of the shape.
+  const words = (rows: unknown) => (rows as Said[]).map((row) => [row.purpose, row.imageRef, (row as unknown as { imageDigest: string }).imageDigest]);
+  for (const key of ['accountList', 'list', 'listAfterStop', 'listAfterDelete']) {
+    assert.deepEqual(kinds(committed[key]), kinds(captured[key]), key);
+    assert.deepEqual(words(committed[key]), words(captured[key]), key);
+  }
 });

@@ -418,6 +418,24 @@ start:
     concurrent calls never pass either cap.
 - **Refused, not queued.** A sandbox over a cap or a ceiling is refused at once with the reason, and one the quota
   has no room for ends as above. No runner or other sandbox is stopped to make room.
+- **A create says what the sandbox is for** (the owner's request, 2026-12-03). `purpose` is one short sentence from
+  whoever creates it, saying what it will do there, for example "Run the apiserver pg specs for the canary fix". The
+  owner reads it as the sandbox's title (§9), so they can see what each sandbox is doing.
+  - It is required on every create: the tool's `purpose`, `orbit sandbox create --purpose`, and the route's body at
+    both doors. One with no purpose, or a blank one, is refused 400 `SANDBOX_PURPOSE_REQUIRED`: "Say what this sandbox
+    is for in `purpose`, in one short sentence, for example …". Nothing is written. The tool and the CLI refuse it
+    themselves, in the same words, before anything is sent.
+  - It is kept on one line, trimmed, and is at most 200 characters; a longer one is refused 400
+    `SANDBOX_PURPOSE_TOO_LONG`, not cut.
+  - The session rule, the mode gate and eligibility are asked first, so a Plan-mode create is refused for its mode
+    whatever it sends (§12.11).
+  - A sandbox keeps the purpose it was created with: a wake does not take one. Every answer that describes a sandbox
+    carries it: the create, wake, extend, stop and delete receipts, both lists, and the sandboxes a cap refusal lists.
+  - **A runner from before the field** sends no `purpose`, and its tool and CLI have nowhere to put one. Its create is
+    refused like any other without one, and that refusal also says "A runner whose sandbox_create takes no purpose is
+    too old: update this runner to <version> to create sandboxes." (§12.13). Everything else such a runner does with
+    sandboxes (list, wake, exec, stop, delete) works as before, and a newer runner's `purpose` sent to an apiserver
+    from before the field is dropped, not refused.
 - **No runner needed.** A sandbox runs on the cluster whatever runner the calling session is on (S15). It needs no
   managed runner awake, and a self-registered machine going offline does not touch it beyond S12's idle rule.
 
@@ -522,9 +540,9 @@ from their own terminal (S17) runs for no session.
 
 | Tool | Input | Returns |
 | --- | --- | --- |
-| `sandbox_create` | `image?` (default `orbit-sandbox`), `cpu?`, `memoryGiB?`, `diskGiB?`, `ttlMinutes?`, `seed?` (`checkout` or `none`, default `none`) | a receipt at once, state `RESOLVING`, with id and link; the session is woken when it is `RUNNING` (with the digest) or `FAILED` |
+| `sandbox_create` | `purpose` (required: one short sentence saying what it will do in the sandbox, §5), `image?` (default `orbit-sandbox`), `cpu?`, `memoryGiB?`, `diskGiB?`, `ttlMinutes?`, `seed?` (`checkout` or `none`, default `none`) | a receipt at once, state `RESOLVING`, with id, purpose and link; the session is woken when it is `RUNNING` (with the digest) or `FAILED` |
 | `sandbox_wake` | `id`, `ttlMinutes?`, `cpu?`, `memoryGiB?` (a new size for the run, within the ceilings; absent, as before) | a receipt at once, state `WAKING`; woken as for create |
-| `sandbox_list` | none | the account's sandboxes that are not purged, this session's first, with state, disk used (as last measured while running), purge date and the session each runs for |
+| `sandbox_list` | none | the account's sandboxes that are not purged, this session's first, with purpose, state, disk used (as last measured while running), purge date and the session each runs for |
 | `sandbox_extend` | `id`, `minutes` | the new stop time, or a refusal past 8 h for this run |
 | `sandbox_stop` | `id` | a receipt; storage kept until the purge date it names |
 | `sandbox_delete` | `id` | a receipt; stops it if running, then deletes its storage |
@@ -592,8 +610,9 @@ from their own terminal (S17) runs for no session.
   - On macOS it refuses names that differ only in case.
 
 **As built (T14).** `src/runner-go/sandbox_cli.go`, `sandbox_copy.go`, and the package `src/runner-go/sandboxtar`:
-- **Flags.** The sizes are `--cpu` (cores), `--memory` and `--disk` (GiB), `--ttl-minutes` and `--seed`. `extend`
-  takes `--minutes`. Every control command takes `--json`.
+- **Flags.** `create` needs `--purpose` (§5) and refuses without it before anything is sent. The sizes are `--cpu`
+  (cores), `--memory` and `--disk` (GiB), `--ttl-minutes` and `--seed`. `extend` takes `--minutes`. Every control
+  command takes `--json`, and `list` prints each sandbox's purpose with the rest of it.
 - **Catalogue.** The six control commands are in the catalogue beside their tools. They are listed and pre-approved
   in a session only while its sandbox switch is on, and always in the owner's own shell. Orbit's Plan gate refuses
   `orbit sandbox create` and `wake` before anything is sent. `exec` and `cp` are not catalogued, so no rule
@@ -732,10 +751,16 @@ secret.
 - **The session panel** has a **Sandboxes** row per sandbox that runs for the open session (running first, then
   stopped), and no Sandboxes section when it has none. The owner decided this on 2026-12-03; until then the panel
   listed every sandbox of the account. Each row shows:
-  - its image and digest, its disk used of its size, and its state;
+  - its purpose as its headline (§5), and its state;
+  - under it, its image, said short and once: the reference's last name with its tag, and the first twelve digits of
+    its digest (`orbit-sandbox @5653ad480628`, `postgres:17 @e711be2c7ff6`), never the registry or the full
+    `…@sha256:…` reference; then its disk used of its size;
   - the time left (running) or the purge date (stopped);
   - **Stop** (running);
   - **Delete**, with a confirmation that names what is deleted.
+
+  A sandbox made before create asked for a purpose has none: its row is headed by that image line instead, and the
+  line under it starts at the disk.
 
   A purged sandbox leaves the list. Its row keeps the session it ran for and its reasons, which no v1 surface shows
   (§15).
@@ -753,6 +778,8 @@ secret.
 - `id`, the public id;
 - `accountId`, `createdBySessionId?`, `runsForSessionId?` (null: the owner's, S17), `createdByRunnerId?`
   (attribution only), `deploymentId`;
+- `purpose?` (what it is for, as its creator said: one trimmed line of at most 200 characters, `VARCHAR(200)`,
+  migration 2180; null only on a sandbox made before the create route asked for one, §5);
 - `imageRef`, `imageDigest`, `imageEnv`, `imageWorkingDir`, `imageSizeBytes` (from the registry, §4.5);
 - `pvcName`, `podName`;
 - `cpu` (millicores), `memoryMiB`, `diskGiB`, and the reservation it holds: `reservedCpu`, `reservedMemoryMiB`,
@@ -874,7 +901,7 @@ Accepted when:
     deleted after the grace. A PVC made by hand is reported and not deleted.
 13. **Switch and backend.** With the switch off, and under the Docker backend, the tools are refused or absent as §3
     and §7.1 say, on a managed runner and on a registered machine alike. An old runner is refused with the release it
-    needs.
+    needs: for an exec protocol the apiserver does not speak (§8), and for a create that carries no purpose (§5).
 14. **Runner sleep.** A managed runner does not sleep under a sandbox running for one of its sessions. It sleeps under
     a stopped one, under one running for a registered machine's session, and under one running for the owner.
 

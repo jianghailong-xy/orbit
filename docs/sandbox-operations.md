@@ -157,11 +157,14 @@ After switching on, and after any change to the node, the policy or the profile:
 - **One sandbox end to end**, from a shell on one of your runners, outside any session (the call is then yours):
 
   ```bash
-  orbit sandbox create                       # prints the id; RUNNING shows in `orbit sandbox list`
+  orbit sandbox create --purpose "Check the sandbox network"   # prints the id; RUNNING shows in `orbit sandbox list`
   orbit sandbox exec <id> -- bash -c "timeout 5 bash -c '</dev/tcp/10.43.0.1/443' && echo OPEN || echo refused"
   orbit sandbox exec <id> -- bash -c "timeout 10 bash -c '</dev/tcp/one.one.one.one/443' && echo reached || echo FAILED"
   orbit sandbox delete <id>
   ```
+
+  `--purpose` is required: it came with a release whose apiserver refuses a create without it, so update the runner
+  too, since an older one has no such flag ([design §5](sandbox-design.md)).
 
   The first address must be `refused` (use your cluster's API service) and the second `reached`. Try each public
   address of `sandboxBlockedCidrs` the same way, on a port that listens: the canary's targets need not include them.

@@ -48,6 +48,8 @@ export const SANDBOX_NOT_WAKEABLE = 'SANDBOX_NOT_WAKEABLE';
 /** One sandbox a cap refusal lists. */
 export interface ListedSandbox {
   id: string;
+  /** What it is for, so the caller can tell which to stop or delete; null on one made before create asked. */
+  purpose: string | null;
   imageRef: string;
   state: ManagedSandbox['state'];
   /** When its storage is deleted; null while it has not stopped. */
@@ -92,9 +94,9 @@ async function listHolding(tx: Prisma.TransactionClient, where: Prisma.ManagedSa
   const rows = await tx.managedSandbox.findMany({
     where,
     orderBy: [{ purgeAt: 'asc' }, { createdAt: 'asc' }],
-    select: { id: true, imageRef: true, state: true, purgeAt: true },
+    select: { id: true, purpose: true, imageRef: true, state: true, purgeAt: true },
   });
-  return rows.map((r) => ({ id: r.id, imageRef: r.imageRef, state: r.state, purgeAt: r.purgeAt?.toISOString() ?? null }));
+  return rows.map((r) => ({ id: r.id, purpose: r.purpose, imageRef: r.imageRef, state: r.state, purgeAt: r.purgeAt?.toISOString() ?? null }));
 }
 
 async function refuseAtRunningCap(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
@@ -127,8 +129,8 @@ function checkCeilings(size: SandboxSize, ceilings: SandboxSize): void {
 /** The row's columns a create is given; its size, reservation and state are decided here. */
 export type NewSandbox = Pick<
   Prisma.ManagedSandboxUncheckedCreateInput,
-  | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'imageRef' | 'pvcName' | 'stateDeadlineAt'
-  | 'seedRequested' | 'ttlMinutes'
+  | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'purpose' | 'imageRef' | 'pvcName'
+  | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
 > & Partial<SandboxSize>;
 
 /**

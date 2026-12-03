@@ -31,7 +31,7 @@ import (
 const sandboxHelp = `orbit sandbox — Orbit Cloud sandboxes: create, run commands in, copy to and from, stop
 
 Usage:
-  orbit sandbox create [--image REF] [--cpu N] [--memory GIB] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--memory GIB] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--memory GIB] [--json]
   orbit sandbox list [--json]
   orbit sandbox extend <id> --minutes N [--json]
@@ -52,11 +52,14 @@ var sandboxActionHelp = map[string]string{
 	"create": `orbit sandbox create — create a sandbox
 
 Usage:
-  orbit sandbox create [--image REF] [--cpu N] [--memory GIB] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--memory GIB] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]
 
 Answers at once with the sandbox's id and state RESOLVING; ` + "`orbit sandbox list`" + ` shows when it is RUNNING.
 
 Flags:
+  --purpose TEXT       Required. What you will do in the sandbox, in one short sentence (at most 200 characters),
+                       for example "Run the apiserver pg specs for the canary fix". The owner sees it as the
+                       sandbox's title.
   --image REF          The image to start from (default orbit-sandbox).
   --cpu N              Cores; fractions allowed (0.5 is half a core).
   --memory GIB         Memory in GiB (default 4). Ask for 8 for the apiserver pg specs (specs-only compile).
@@ -83,7 +86,7 @@ Flags:
 
 Refused in Plan and Don't Ask modes.
 `,
-	"list": `orbit sandbox list — this account's sandboxes, running and stopped
+	"list": `orbit sandbox list — this account's sandboxes, running and stopped, each with its purpose
 
 Usage:
   orbit sandbox list [--json]
@@ -156,8 +159,8 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "sandbox_create",
 		Argv:  []string{"orbit", "sandbox", "create"},
-		Usage: "orbit sandbox create [--image REF] [--cpu N] [--memory GIB] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]",
-		Arguments: []string{"--image <ref>", "--cpu <cores>", "--memory <GiB>", "--disk <GiB>", "--ttl-minutes <n>",
+		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--memory GIB] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]",
+		Arguments: []string{"--purpose <text> (required)", "--image <ref>", "--cpu <cores>", "--memory <GiB>", "--disk <GiB>", "--ttl-minutes <n>",
 			"--seed checkout|none", "--json"},
 		Mutates: true,
 	},
@@ -262,6 +265,7 @@ func sandboxArgIndex(words []string, word string) int {
 func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	fs := newCLIFlagSet("orbit sandbox " + action)
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
+	purpose := fs.String("purpose", "", "")
 	image := fs.String("image", "", "")
 	seed := fs.String("seed", "", "")
 	cpu := fs.Float64("cpu", 0, "")
@@ -270,7 +274,7 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	ttl := fs.Int("ttl-minutes", 0, "")
 	minutes := fs.Int("minutes", 0, "")
 	allowed := map[string][]string{
-		"create": {"json", "image", "seed", "cpu", "memory", "disk", "ttl-minutes"},
+		"create": {"json", "purpose", "image", "seed", "cpu", "memory", "disk", "ttl-minutes"},
 		"wake":   {"json", "ttl-minutes", "cpu", "memory"},
 		"list":   {"json"},
 		"extend": {"json", "minutes"},
@@ -313,6 +317,12 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	})
 	if refused != nil {
 		return refused
+	}
+	if action == "create" {
+		if strings.TrimSpace(*purpose) == "" {
+			return errors.New("orbit sandbox create needs --purpose: " + sandboxPurposeAdvice)
+		}
+		toolArgs["purpose"] = *purpose
 	}
 	if flagWasSet(fs, "image") {
 		toolArgs["image"] = *image

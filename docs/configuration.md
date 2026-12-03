@@ -384,6 +384,8 @@ two secrets (`JWT_SECRET`, `PROVIDER_SECRET_KEY`) in the same protected backup.
 | `./data/pg-archive` | `base/` base backups and `wal/` archived WAL segments. | Mirrored to `ORBIT_BACKUP_S3_TARGET`, or else to `ORBIT_BACKUP_SYNC_TARGET`, when set. |
 | `./data/files` | Attachment bytes of the local store, and `tmp/` for uploads in flight. Mounted at `/var/lib/orbit/files`. | Copied to `<target>-files` beside the off-host mirror; with `ORBIT_DRIVE_BACKEND=s3`, the bucket holds them instead. |
 | `./data/files/tmp` | Upload staging. Each apiserver start removes files there untouched for a day. | No. |
+| `./data/monitoring/targets` | Your own Prometheus scrape targets, `ceph/*.yml` and `node/*.yml`, mounted read-only into `prometheus` ([Extra targets](self-hosting.md#extra-targets)). No upgrade or release writes the files. | No built-in backup. |
+| `./data/monitoring/targets` | Your own Prometheus scrape targets, `ceph/*.yml` and `node/*.yml`, mounted read-only into `prometheus` ([Extra targets](self-hosting.md#extra-targets)). No upgrade or release writes the files. | No built-in backup. |
 | `./data/managed-runners` | `profile.json`, `channel.json`, the channel's token and socket, and runner state. | No built-in backup; losing the token re-issues it, and losing the profile loses the runner limits. |
 | `RUNNER_LINK_GATEWAY_DIR` | `tls/` certificates and `acme/` state for the link gateway. | The certificates are renewable; keep them if they come from files. |
 | `ORBIT_BACKUP_SSH_DIR` | The mirror's `id_rsa` and `known_hosts`, mounted read-only at `/ssh`. | Keep with the deployment's secrets. |
