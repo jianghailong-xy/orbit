@@ -415,14 +415,11 @@ private struct DriveListColumn: View {
                     DriveUploadsPopover(model: model)
                 }
             }
-            headButton("New folder", glyph: "folder.badge.plus") { Task { await newFolder() } }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-                .help("New Folder (⇧⌘N)")
-                .disabled(model.searching)
-            headButton("Upload", glyph: "square.and.arrow.up") { pickUploads() }
-                .keyboardShortcut("u", modifiers: .command)
-                .help("Upload (⌘U)")
-            agentsButton
+            // A narrow column (the chat open) keeps the buttons' glyphs and drops their words.
+            ViewThatFits(in: .horizontal) {
+                headButtons(compact: false)
+                headButtons(compact: true)
+            }
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
         .padding(.top, 4)
@@ -456,11 +453,25 @@ private struct DriveListColumn: View {
         }
     }
 
-    private func headButton(_ title: String, glyph: String, _ action: @escaping () -> Void) -> some View {
+    private func headButtons(compact: Bool) -> some View {
+        HStack(spacing: 8) {
+            headButton("New folder", glyph: "folder.badge.plus", compact: compact) { Task { await newFolder() } }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .help("New Folder (⇧⌘N)")
+                .disabled(model.searching)
+            headButton("Upload", glyph: "square.and.arrow.up", compact: compact) { pickUploads() }
+                .keyboardShortcut("u", modifiers: .command)
+                .help("Upload (⌘U)")
+            agentsButton(compact: compact)
+        }
+        .fixedSize()
+    }
+
+    private func headButton(_ title: String, glyph: String, compact: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: glyph).font(.orbitSubtext)
-                Text(title).font(.orbitSidebarLabel)
+                if !compact { Text(title).font(.orbitSidebarLabel) }
             }
             .foregroundStyle(OrbitTokens.Palette.text1)
             .padding(.horizontal, 12)
@@ -470,17 +481,18 @@ private struct DriveListColumn: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 
     /// The brand "Agents" button: opens the Drive chat's column, or folds it away again.
-    @ViewBuilder private var agentsButton: some View {
+    @ViewBuilder private func agentsButton(compact: Bool) -> some View {
         if let chat = app.driveChat {
             Button {
                 if chat.presented { chat.closeByOwner() } else { chat.openFromButton(spaceID: DriveChatLogic.scope) }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "ellipsis.bubble").font(.orbitSubtext)
-                    Text("Agents").font(.orbitSidebarLabel.weight(.medium))
+                    if !compact { Text("Agents").font(.orbitSidebarLabel.weight(.medium)) }
                 }
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 14)
@@ -489,6 +501,8 @@ private struct DriveListColumn: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help("Agents")
+            .accessibilityLabel("Agents")
             .accessibilityIdentifier("drive-chat-fab")
         }
     }
