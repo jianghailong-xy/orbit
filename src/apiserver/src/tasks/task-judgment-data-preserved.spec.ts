@@ -3768,7 +3768,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2153 adds statement triggers on schedule_change_request that call 0511's `open_list_bump_owner`, so the Open
       // list's version moves when a schedule card is raised or pressed; they write `open_list_epoch` alone. No preserved
       // rows, preserved triggers or DONE fence change.
-      '2153_open_list_schedule_cards'],
+      '2153_open_list_schedule_cards',
+      // 2167 drops executable_runtime_heartbeat (unwritten since 2026-09-03), its two views, the overlay function that
+      // read it and its insert guard, in 2 s lock tries for runner's foreign-key triggers. No task, preserved relation,
+      // ledger table or DONE fence is named; 0194's outcome_append_only_guard stays for the tables that still fire it.
+      '2167_drop_executable_runtime_heartbeat'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
