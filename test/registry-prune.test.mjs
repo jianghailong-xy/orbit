@@ -17,7 +17,8 @@
 //
 // A sweep (SWEEP=1) deletes what no tag ever reaches again: an index pushed over, and the manifests under an index an older
 // prune deleted alone. It passes over a manifest younger than an hour, which may be a push in flight, over one production
-// pulled by digest in the last 7 days, and does nothing while an upload is in flight.
+// pulled by digest in the last 7 days, and does nothing while an upload is in flight. In orbit-apiserver and orbit-web, which
+// production names by tag alone, the pull record keeps an index it holds and no manifest left on its own.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -288,4 +289,38 @@ test('a sweep deletes what no kept manifest reaches, once it is old enough and n
   assert.deepEqual(revisions('swept'), kept);
   for (const tag of ['a', 'c']) await resolved('swept', tag);
   assert.deepEqual(named(prune({ SWEEP: '1' }), 'deleted'), [], 'a second sweep finds nothing');
+});
+
+test('in a repository production names by tag alone, the pull record keeps no manifest left on its own', { timeout: 600_000 }, async () => {
+  // The same in both repositories: a release whose index was deleted alone, one of its platform manifests in the pull
+  // record; and an index pushed over, in the record too.
+  const expected = {};
+  const kept = {};
+  for (const image of ['orbit-web', 'other']) {
+    push(image, 'a');
+    const [alone, ...fragments] = await resolved(image, 'a');
+    assert.equal((await ask(`${image}/manifests/${alone}`, { method: 'DELETE' })).status, 202);
+    push(image, 'b', { payload: `${image} first` });
+    const over = await resolved(image, 'b');
+    for (const tag of ['b', 'c', 'd']) push(image, tag);
+    pushedInOrder(image, ['b', 'c', 'd']);
+    aged(image);
+    const record = path.join(data, 'orbit-prune/prod-pulls');
+    writeFileSync(record, `${readFileSync(record, 'utf8')}${Math.floor(Date.now() / 1000)} ${image} ${fragments[0]}\n${Math.floor(Date.now() / 1000)} ${image} ${over[0]}\n`);
+    // The index production pulled stays in both, with what is under it. The manifest on its own stays only where
+    // something may name an image by digest.
+    const going = image === 'orbit-web' ? fragments : fragments.slice(1);
+    expected[image] = going.map((digest) => `${image}@${digest} (untagged)`).sort();
+    kept[image] = [...new Set([...(await Promise.all(['b', 'c', 'd'].map((tag) => resolved(image, tag)))).flat(), ...over, ...(image === 'other' ? [fragments[0]] : [])])].sort();
+  }
+  assert.equal(expected['orbit-web'].length, 4);
+  assert.equal(expected.other.length, 3);
+
+  const all = [...expected['orbit-web'], ...expected.other].sort();
+  assert.deepEqual(named(prune({ SWEEP: '1', DRY_RUN: '1' }), 'DRY: would delete'), all);
+  assert.deepEqual(named(prune({ SWEEP: '1' }), 'deleted'), all);
+  for (const image of ['orbit-web', 'other']) {
+    assert.deepEqual(revisions(image), kept[image]);
+    for (const tag of ['b', 'c', 'd']) await resolved(image, tag);
+  }
 });

@@ -18,6 +18,14 @@
 # it, so no run deletes an index and has to leave a platform manifest behind. A repository with a tag that cannot be
 # read is left alone for that run: what is unknown is never taken for unreferenced.
 #
+# One exception to what the pull record keeps, in orbit-apiserver and orbit-web (decision of 2026-12-03, Orbit task
+# 3584oEjn4AzyaLzj57WnT). Production names those two by commit tag and never by digest (docker-compose.yml,
+# ORBIT_IMAGE_TAG), and a rollback pulls the tag. A platform or attestation manifest there that no tag and no index
+# reaches any more cannot be pulled by anything production does, so the record does not keep it: 414 of them, 24.7 GB,
+# were what the old timer had left of 207 releases whose tags it deleted inside the 7 days. An index the record holds
+# is kept there as everywhere, with what is under it. Every other repository keeps whatever the record names: the
+# hosted runners' and the sandboxes' images are pinned by digest, and a digest may outlive its tag.
+#
 # SWEEP=1 deletes, besides, every manifest of a repository that nothing kept reaches, whichever tag it once belonged
 # to: the clean-up of what the runs before this rule left behind, and of a tag pushed again over an older image. It
 # is not for the hourly run. A push sends its platform manifests before the index that names them, so a sweep is for
@@ -112,6 +120,9 @@ data:
     DRY=${DRY_RUN:-0}
     SWEEP=${SWEEP:-0}
     SWEEP_MIN_AGE=3600
+    # The repositories production names by tag alone (see the header): the pull record keeps no manifest of theirs
+    # that is on its own, under no tag and no index.
+    BY_TAG_ONLY="orbit-apiserver orbit-web"
     # Every kind of manifest the registry holds. Asked for a tag of a Docker manifest list without that type here, it
     # answers with the linux/amd64 manifest under the list, and that digest would be taken for the tag's.
     ACCEPT="application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
@@ -247,6 +258,8 @@ data:
           log "could not read what $repo keeps; skip it"
           continue 2
         fi
+        # On its own it is an image's manifest that no tag reaches; an index has others under it.
+        case " $BY_TAG_ONLY " in *" $repo "*) [ "$more" = "$m" ] && continue ;; esac
         keep="$keep $(echo $more)"
       done
 
