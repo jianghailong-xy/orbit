@@ -225,6 +225,12 @@ test('§3.4: weight halves every 30 days inside a 90-day window, and size is (Σ
   assert.equal(effectiveSize(emptyTally()), 0);
   assert.equal(effectiveSize(counts(17, 20)), 20, 'undecayed samples count as themselves');
   assert.deepEqual(rateOf(counts(17, 20)), { rate: 0.85, size: 20 });
+  // Samples of one age are worth their count exactly, whatever the age: twenty of them meet a minimum of 20.
+  for (const age of [1, 7, 29]) {
+    const sameAge = emptyTally();
+    addSamples(sameAge, true, sampleWeight(age), 20);
+    assert.equal(effectiveSize(sameAge), 20, `20 samples ${age} days old`);
+  }
   // A pass rate is Σ(w · pass) / Σw: one fresh pass outweighs one 30-day-old failure two to one.
   const mixed = emptyTally();
   addSamples(mixed, true, sampleWeight(0));
