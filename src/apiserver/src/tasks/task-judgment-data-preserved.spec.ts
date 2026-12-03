@@ -3773,9 +3773,6 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // read it and its insert guard, in 2 s lock tries for runner's foreign-key triggers. No task, preserved relation,
       // ledger table or DONE fence is named; 0194's outcome_append_only_guard stays for the tables that still fire it.
       '2167_drop_executable_runtime_heartbeat',
-      // 2171 renames model_tier's seeded DeepSeek row to DeepSeek V4.1 Flash. No task, preserved relation, ledger table
-      // or DONE fence is named.
-      '2171_model_tier_deepseek_v41_flash',
       // 2180 adds the nullable managed_sandbox.purpose (VARCHAR(200)): what a sandbox is for, as its creator said. The
       // sandbox table only: no row is rewritten, and no task, preserved relation, trigger, function or DONE fence is named.
       '2180_managed_sandbox_purpose'],

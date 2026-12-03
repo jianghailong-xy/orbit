@@ -7,7 +7,7 @@
 --
 -- One nullable column; no row is rewritten and no other table, constraint or trigger is touched. The statement can
 -- run twice. Written as 2160 and renumbered twice as main passed it: to 2170 at main's 2167, then to 2180 at main's
--- 2171 (model_tier_deepseek_v41_flash); no branch on the host used 2172-2199 then.
+-- 2171 (model_tier_deepseek_v41_flash, which main has since reverted); no branch on the host used 2172-2199 then.
 
 -- AlterTable
 ALTER TABLE "managed_sandbox" ADD COLUMN IF NOT EXISTS "purpose" VARCHAR(200);

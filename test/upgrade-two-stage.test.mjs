@@ -24,6 +24,7 @@ const MONITORING = [
   'deploy/monitoring/alloy/config.alloy',
   'deploy/monitoring/alloy/log-targets.sh',
   'deploy/monitoring/alloy/run.sh',
+  'deploy/monitoring/grafana/dashboards/ceph.json',
   'deploy/monitoring/grafana/dashboards/database.json',
   'deploy/monitoring/grafana/dashboards/host.json',
   'deploy/monitoring/grafana/dashboards/overview.json',
@@ -368,6 +369,19 @@ test('the deploy ships every file the target\'s Compose files read from its dire
   }
   for (const entry of shipped) {
     assert.ok(!/(^|\/)(src\/(apiserver|web)|Dockerfile)/.test(entry), `${entry} is something only a build reads`);
+  }
+});
+
+// The operator's own scrape targets (task 3580Q6mVuh2uUpupiaH3r): under ./data, which no release ships over, and made by
+// every script that brings the monitoring profile up, readable by Prometheus's own user.
+test('the operator targets are outside the release, and the install, the upgrades and the deploy make their directories', () => {
+  const shipped = readFileSync(path.join(repo, 'deploy/two-stage/release.sh'), 'utf8')
+    .match(/^RELEASE_FILES=\(([^)]*)\)$/m)[1].split(/\s+/).filter(Boolean);
+  assert.match(readFileSync(path.join(repo, 'docker-compose.yml'), 'utf8'), /^ {6}- \.\/data\/monitoring\/targets:\/etc\/prometheus\/targets:ro$/m);
+  assert.deepEqual(shipped.filter((entry) => entry === '.' || entry.split('/')[0] === 'data'), []);
+  for (const script of ['scripts/install-server.sh', ...UPGRADES, 'deploy/two-stage/deploy-stage.sh']) {
+    assert.match(readFileSync(path.join(repo, script), 'utf8'),
+      /\( umask 022 && mkdir -p data\/monitoring\/targets\/ceph data\/monitoring\/targets\/node \)/, script);
   }
 });
 

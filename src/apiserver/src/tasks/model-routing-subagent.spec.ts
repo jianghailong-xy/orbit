@@ -708,7 +708,7 @@ test('modelTierRowOf: a key model takes the lowest tier of its row of the table;
   assert.equal(tier('claude-fable-5-2'), 'L');
   assert.equal(tier('gemini-pro-orchestrator-neon'), 'L');
   assert.equal(tier('deepseek-flash'), 'S');
-  assert.equal(modelTierRowOf('["deepseek-official","deepseek-flash"]', STARTING_MODEL_TIERS)?.name, 'DeepSeek V4.1 Flash');
+  assert.equal(modelTierRowOf('["deepseek-official","deepseek-flash"]', STARTING_MODEL_TIERS)?.name, 'DeepSeek Flash');
   assert.equal(modelTierRowOf('claude-opus-5-5[context=1m]', STARTING_MODEL_TIERS)?.name, 'Claude Opus 5.5');
   assert.equal(tier('grok-4.7'), 'S');
   assert.equal(tier('gpt-5.6-sol'), 'S');
