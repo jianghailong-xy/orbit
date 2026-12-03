@@ -32,7 +32,7 @@ Docker, run another OS, or be one the owner does not want an agent to install th
 | S1 | How much power inside a sandbox | **A**: root inside a container run under **gVisor** (`runsc`). No nested Docker in v1. A microVM with nested Docker is v2. A privileged container is ruled out. |
 | S2 | Lifetime | Started by a session (or by the owner, S17). **Stops** with that session, at its TTL (default 2 h, extendable to 8 h per run), or when idle (S12). A running sandbox keeps the runner awake. What happens to its storage is S13. |
 | S3 | Getting code in | `seed: checkout` at create, and `orbit sandbox cp` both ways. No shared mount. |
-| S4 | Quota and approval | No card inside the account's quota (2 running sandboxes; per-sandbox ceilings; within the sandboxes' share, §5, which since the owner's decision of 2026-12-02 is the namespace's ResourceQuota alone). Refused in Plan and Don't Ask. Over quota is a refusal, not a queue. |
+| S4 | Quota and approval | No card inside the account's quota (2 running sandboxes; 1000 kept, running and stopped; per-sandbox ceilings; within the sandboxes' share, §5, which since the owner's decision of 2026-12-02 is the namespace's ResourceQuota alone). Refused in Plan and Don't Ask. Over quota is a refusal, not a queue, except the kept limit: since the owner's decision of 2026-12-04 (S22) a create at it is not refused, and recycles the account's oldest stopped sandbox. |
 | S5 | Images | Any public image up to a size ceiling, resolved and recorded by digest, plus a default `orbit-sandbox` image with common toolchains and services. |
 | S6 | Network | Public internet and DNS only. No private address, not the node (by any of its addresses), not Ceph, no other sandbox, no runner. |
 | S7 | Where | Sandboxes **run** only on Orbit Cloud's cluster, behind their own switch, off by default. Who may **use** them is S15 and S18. |
@@ -145,6 +145,17 @@ S1–S18 stand. The owner added three things an account's owner has in Settings,
 | S19 | The account's own switch | **Settings → Sandboxes** has a switch, **on by default**. Turning it off stops every running sandbox of the account (stop reason `TURNED_OFF_IN_SETTINGS`, storage kept the usual 30 days) and refuses creates and wakes until it is on again. Turning it on wakes nothing. It is the account's, and separate from the deployment's switch (§3). |
 | S20 | Every sandbox, with its history | The page lists **every sandbox the account has had**, a purged one included: purpose, image (short), state, the session it runs for (by title), disk, and its **history**: created, each stop with its reason, each wake, and its delete with the date. Stop and Delete are on each row as in the session panel. |
 | S21 | Usage | **Core-hours**: CPU cores requested × hours running, per sandbox and per calendar month, with the account's total for the month. Metered from recorded run intervals, not by sampling; a run still going counts up to now. |
+
+## Owner decision (2026-12-04): the kept limit
+
+S1–S21 stand, but for the number of sandboxes an account keeps. The first cap was 5 kept, and a create past it was
+refused. In practice the five places filled with the stopped sandboxes of finished sessions, each kept 30 days, and
+new creates were refused. The owner's words: "the limit for a single user should be raised to 1000, and if it exceeds
+that, automatically scroll and recycle; creation should not be restricted."
+
+| # | What | Decision |
+| --- | --- | --- |
+| S22 | The kept limit | An account keeps at most **1000** sandboxes, running and stopped. A create at the limit is **not refused**: it purges the account's **oldest stopped** sandbox (the earliest last stop; purge reason `RECYCLED`) and then creates the new one (§5, §6). A running sandbox is never recycled, and a wake recycles nothing. The 2-running cap, the per-sandbox ceilings and the namespace's quota are as they were. |
 
 ## 3. The switch
 
@@ -446,13 +457,28 @@ start:
   leaves room for.
 - **Per account and per sandbox, in Orbit,** because one namespace's quota cannot say them:
   - each sandbox's size defaults and ceilings (the profile's `sandbox.sizes`; §4.2, §4.3);
-  - at most **2 running** and **5 kept** (running plus stopped);
+  - at most **2 running** and **1000 kept** (running plus stopped; S22);
   - a create or wake beyond 2 running is refused, and the refusal lists the running ones;
-  - a create beyond 5 kept is refused, and the refusal lists the stopped ones with their purge dates;
+  - a create at 1000 kept is **not refused**. It recycles: in the create's own transaction, under the account's
+    lock, the account's **oldest stopped** sandbox (the earliest last stop; `STOPPED`, or `FAILED` after it had run)
+    becomes `PURGED` with purge reason `RECYCLED` and that line in its history, and then the new sandbox's row is
+    written. Once that has committed, the recycled sandbox's PVC is deleted, and its RBD image with it, with no Pod
+    started, exactly as `sandbox_delete` does it (§6); if Kubernetes does not delete it at once, the create has
+    still succeeded, and the manager's next pass deletes it;
+  - only a stopped sandbox is recycled, never one that holds compute (running, on its way, stopping or waking). If
+    every kept one holds compute, the create is refused `SANDBOX_KEPT_LIMIT`, which cannot happen while the running
+    cap is 2;
+  - a sandbox that failed before it first ran is not kept (§6), and neither is a purged one whose PVC is still being
+    deleted: neither counts toward the 1000;
+  - a wake takes no new volume, so it is not held to the kept limit and recycles nothing;
+  - the session a recycled sandbox ran for is told as for any other purge: the sandbox leaves `sandbox_list` and the
+    session panel, a wake of it is refused with the date it was deleted, and Settings → Sandboxes shows it with its
+    history (§9). No purge sends a notice (§6);
   - creates, wakes, stops and deletes of one account are serialized under a per-account transaction advisory lock, so
-    concurrent calls never pass either cap.
-- **Refused, not queued.** A sandbox over a cap or a ceiling is refused at once with the reason, and one the quota
-  has no room for ends as above. No runner or other sandbox is stopped to make room.
+    concurrent calls never pass the running cap or the kept limit, and never recycle one sandbox twice.
+- **Refused, not queued.** A sandbox over the running cap or a ceiling is refused at once with the reason, and one
+  the quota has no room for ends as above. No runner or running sandbox is stopped to make room; the one thing given
+  up for a create is the account's own oldest stopped sandbox, at the kept limit.
 - **A create says what the sandbox is for** (the owner's request, 2026-12-03). `purpose` is one short sentence from
   whoever creates it, saying what it will do there, for example "Run the apiserver pg specs for the canary fix". The
   owner reads it as the sandbox's title (§9), so they can see what each sandbox is doing.
@@ -479,7 +505,7 @@ start:
 ```
 create: RESOLVING → PROVISIONING (PVC) → UNPACKING → STARTING → SEEDING? → RUNNING ⇄ STOPPING → STOPPED
 wake:                                                STOPPED → WAKING → RUNNING
-STOPPED ─(30 days, or delete)─▶ PURGED
+STOPPED ─(30 days, a delete, or recycled by a create at the kept limit)─▶ PURGED
 any state before RUNNING may go to FAILED
 ```
 
@@ -502,7 +528,7 @@ Each figure is a profile value (`sandbox.deadlines`); the table gives what appli
 **Failures.**
 - **A sandbox that fails before it first ran** (`RESOLVING` to `STARTING`, until its supervisor has accepted its
   first command) has its PVC deleted at once. A half-copied
-  image is never kept, never counts toward the 5 kept, and can never be woken.
+  image is never kept, never counts toward the 1000 kept, and can never be woken.
 - **A sandbox that fails in `WAKING`** has run before, so its PVC is kept as for `STOPPED`, and it can be woken again.
 - **No room in the namespace's quota** is not a failure of the sandbox (§5): a create ends `FAILED` at once with
   `SANDBOX_NO_CAPACITY` and no PVC, and a wake goes back to `STOPPED` (`NO_CAPACITY`) with its PVC kept.
@@ -536,6 +562,7 @@ from their own terminal (S17) runs for no session.
 | 30 days after its last stop, unless woken before. The PVC is deleted without any Pod being started | `EXPIRED` |
 | A session or the owner calls `sandbox_delete`, or the owner presses Delete | `AGENT` / `OWNER` |
 | The account is deleted | `ACCOUNT_DELETED` |
+| A create finds the account at 1000 kept, and this is its oldest stopped sandbox (§5) | `RECYCLED` |
 
 - **Deleting an account** (the purge of a closed account, or an administrator's delete) deletes its sandboxes first,
   whatever their state and whether the switch is on or off: each not yet purged becomes `PURGED` with
@@ -729,6 +756,10 @@ A `guide` topic, `sandbox`, and one line in the agent instructions, for every se
 > but you must start its services again. On your own machine, its Docker is usually faster when it has one.
 > Run services as root or on high ports: file capabilities are not kept.
 
+The `sandbox` topic's rules, and one sentence of `sandbox_create`'s description, say the two limits of §5: at most 2
+running, a third refused `SANDBOX_RUNNING_LIMIT`; and at most 1000 kept, where a create is not refused and deletes the
+account's oldest stopped sandbox to make room, never a running one, and a wake deletes nothing.
+
 The `sandbox_create` and `sandbox_wake` descriptions add what a size costs: the default and ceiling, that a full
 TypeScript build of a large repository can pass 8 GiB, this repository's apiserver pg specs at `memoryGiB: 8` with the
 specs-only compile (`RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh`, peaking at about 6 GiB), and that a sandbox
@@ -855,8 +886,8 @@ secret.
 - `pvcName`, `podName`;
 - `cpu` (millicores), `memoryMiB`, `diskGiB`, and the reservation it holds: `reservedCpu`, `reservedMemoryMiB`,
   `reservedEphemeralMiB`, `reservedPods`, `reservedAttachments`, `reservedDiskGiB`;
-- `state`, `stateDeadlineAt`, `stopReason`, `purgeReason`, `failure` (in English, as Kubernetes or the supervisor
-  reported it);
+- `state`, `stateDeadlineAt`, `stopReason`, `purgeReason` (`RECYCLED` since migration 2201, §5), `failure` (in
+  English, as Kubernetes or the supervisor reported it);
 - `hasRun` (set when its supervisor first accepts a command, at the end of `STARTING`; §6's failure rule reads it);
 - `seedRequested`, `seedFailure` (the reason a seed failed, if it did);
 - `ttlMinutes` (this run's), `lastActiveAt` (what idle is counted from), `lastExecAt`, `networkBreachAt`;
@@ -973,8 +1004,11 @@ Accepted when:
    them deletes storage. A full disk gives ENOSPC and does not stop the sandbox.
 6. **Deadlines and failures.** A forced stall in each pre-running state ends in `FAILED` at its deadline, with its
    reservation released. A failure before the first run leaves no PVC; a failure in `WAKING` keeps it.
-7. **Caps.** A third running sandbox, a sixth kept one, and one over a ceiling are refused with §5's reasons. Twenty
-   concurrent creates for one account never pass the caps. A PVC or Pod the namespace's quota refuses gives
+7. **Caps.** A third running sandbox and one over a ceiling are refused with §5's reasons. A sixth kept one is
+   not: the kept limit is 1000, and a create at the limit purges the account's oldest stopped sandbox (its PVC
+   deleted, its row `PURGED` with `RECYCLED`, that line in its history) and succeeds. A running sandbox is never
+   recycled, and a wake recycles nothing. Twenty concurrent creates for one account never pass the running cap or the
+   kept limit, and never recycle one sandbox twice. A PVC or Pod the namespace's quota refuses gives
    `SANDBOX_NO_CAPACITY`: a create leaves no PVC, and a wake leaves the sandbox `STOPPED` with its PVC.
 8. **A deploy mid-job.** An apiserver handover while a `bg_run {sandbox}` job runs, and the job ends with the test's
    own exit code. With the client killed outright, the command is killed within 10 minutes, and a later reattach

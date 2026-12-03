@@ -149,6 +149,8 @@ After switching on, and after any change to the node, the policy or the profile:
   | `SANDBOX_STORAGE_MISSING` | The same for the StorageClass | Apply `storageclass.json` |
   | `SANDBOX_NETWORK_UNPROVEN` | No canary has passed since this apiserver started, the last one failed, or a running sandbox reached a probe target since the last pass | Read the reason in the refusal or the log. Check the NetworkPolicy, the policy controller, the webhook and the quota's room |
   | `SANDBOX_NO_CAPACITY` | The ResourceQuota has no room (the refusal names no figure) | `$S describe resourcequota sandbox-budget`; stop or delete a sandbox, or raise the total |
+  | `SANDBOX_RUNNING_LIMIT` (409) | The account already runs 2 sandboxes; the refusal lists them | Nothing for the operator: the agent or the owner stops one ([an account's limits](#an-accounts-limits-and-recycling)) |
+  | `SANDBOX_KEPT_LIMIT` (409) | The account keeps 1000 sandboxes and none of them is stopped, so none can be recycled. The running cap rules this out | Read the account's rows: some hold compute they should not |
   | `SANDBOXES_UNAVAILABLE` or `SANDBOXES_OFF`: "This Orbit server has no sandboxes." (404) | The switch is off, or there is no usable `sandbox` section | [Enable](#enable); the apiserver's log names a profile problem |
 
 - **A breach** logs an `error` line starting `NETWORK_UNCONFINED`, with the sandbox and the addresses it reached. The
@@ -220,6 +222,39 @@ delete, the account stays: the administrator is refused 409 `ACCOUNT_SANDBOXES_L
 logs `could not purge a closed account` and tries again every hour. With managed runners off, or the profile's
 `sandbox` section gone, put them back until the account is deleted.
 
+## An account's limits, and recycling
+
+Orbit holds two limits per account, which one namespace's quota cannot say
+([design §5](sandbox-design.md#5-resources-and-admission)). Neither is configured: they are the same on every
+deployment.
+
+- **2 running.** A third create, or a wake past two, is refused `409 SANDBOX_RUNNING_LIMIT`, listing the two running.
+- **1000 kept,** running and stopped together (owner, 2026-12-04; it was 5, and a sixth create was refused). A create
+  at the limit is not refused. It **recycles**: the account's oldest stopped sandbox, by its last stop, is purged in
+  the create's own transaction with the purge reason `RECYCLED`, its PVC and RBD image are deleted as after
+  `sandbox_delete`, with no Pod started, and the new sandbox is created. A running sandbox is never recycled, and a
+  wake recycles nothing.
+- **What a recycle leaves.** The apiserver logs `sandbox <id> was recycled: …`. The sandbox's row stays, `PURGED`, and
+  Settings → Sandboxes shows it as deleted, with the reason and the date, in its history. Its session is sent no
+  notice, as after any purge: the sandbox leaves its list, and a wake of it is refused with the date. To list them:
+
+  ```sql
+  SELECT id, account_id, purpose, stopped_at, purged_at FROM managed_sandbox
+   WHERE purge_reason = 'RECYCLED' ORDER BY purged_at DESC LIMIT 50;
+  ```
+
+- **A volume Kubernetes did not delete at once** is logged as an error (`its volume was not deleted after it was
+  recycled and is tried again`). The create has succeeded all the same, and the manager's next pass deletes the
+  volume; until then the row is `PURGED` and still holds its disk (`reserved_disk_gib > 0`).
+- **The quota is reached first.** The kept limit bounds one account. The namespace's ResourceQuota bounds every
+  account together, and a create it has no room for still ends `SANDBOX_NO_CAPACITY`, with nothing recycled to make
+  room. Stopped sandboxes hold their volumes for 30 days, so they count in the quota's `persistentvolumeclaims` and
+  `requests.storage` all that time. With `.3`'s totals (100 PVCs and 1 TiB, for all accounts) the quota is full long
+  before one account keeps 1000. When creates answer `SANDBOX_NO_CAPACITY` while `$S describe resourcequota
+  sandbox-budget` shows the PVCs or the storage used up, raise those two totals, or have stopped sandboxes deleted.
+- **Metrics.** `orbit_sandbox_account_limit{kind="kept"}` is 1000, and `orbit_sandbox_accounts_at_limit{kind="kept"}`
+  counts the accounts at it: for each of those, every create recycles one sandbox.
+
 ## An account's own switch, and its usage
 
 `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED` is the deployment's switch and the operator's. Each account also has its own,
@@ -234,7 +269,9 @@ need to.
 - **A report of "my agent cannot create a sandbox":** read the refusal's code first. `SANDBOXES_TURNED_OFF` is the
   account's own switch, and the owner turns it on in Settings. A 404 ("This Orbit server has no sandboxes") is the
   deployment's switch. `SANDBOX_RUNTIME_MISSING`, `SANDBOX_STORAGE_MISSING` and `SANDBOX_NETWORK_UNPROVEN` are the
-  readiness checks above. `SANDBOX_NO_CAPACITY` is the namespace's ResourceQuota.
+  readiness checks above. `SANDBOX_NO_CAPACITY` is the namespace's ResourceQuota. `SANDBOX_RUNNING_LIMIT` is the
+  account's two running sandboxes. The number of sandboxes an account keeps refuses no create
+  ([an account's limits](#an-accounts-limits-and-recycling)).
 - **Which accounts have it off:**
 
   ```sql
