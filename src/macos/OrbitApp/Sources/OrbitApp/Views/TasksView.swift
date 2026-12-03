@@ -1743,8 +1743,7 @@ private struct TaskDetailContent: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             // The browser's status line: one status (with how long a run has been going), who has the
-            // task, what its newest run is on, and what its runs have cost. When it was filed is on
-            // the Activity timeline.
+            // task, and what its newest run is on. When it was filed is on the Activity timeline.
             HStack(spacing: 8) {
                 TaskStatusPill(pill: TaskDetailLogic.headPill(task))
                 if let assignee = task.assignee {
@@ -1753,12 +1752,8 @@ private struct TaskDetailContent: View {
                         Text(assignee.name ?? "Unassigned").lineLimit(1)
                     }
                 }
-                // Model and cost are one item with the dot between them, as on the web, so neither
-                // stands alone behind a leading "·" (docs/mocks/task-panel-header).
-                let ranOn = (task.sessions ?? []).first(where: { $0.model != nil })?.model
-                let modelAndCost = [ranOn.map { runModelName($0, task) }, TaskDetailLogic.totalCost(task)].compactMap { $0 }
-                if !modelAndCost.isEmpty {
-                    Text(modelAndCost.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1)
+                if let ranOn = (task.sessions ?? []).first(where: { $0.model != nil })?.model {
+                    Text(runModelName(ranOn, task)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .font(.orbitSubtext)
@@ -2161,11 +2156,10 @@ private struct TaskDetailContent: View {
         }
     }
 
-    /// `Started 7m ago · Opus 5.5 · $0.84 so far`.
+    /// `Started 7m ago · Opus 5.5`.
     private func nowSubline(_ run: SessionRef, _ task: TaskItem) -> String {
         [run.createdAt.flatMap { RelativeTime.format($0) }.map { "Started \($0)" },
-         run.model.map { runModelName($0, task) },
-         TaskDetailLogic.costLabel(run.costUsd).map { "\($0) so far" }]
+         run.model.map { runModelName($0, task) }]
             .compactMap { $0 }
             .joined(separator: " · ")
     }
@@ -3220,9 +3214,6 @@ private struct TaskDetailContent: View {
                     if let route, route.applied {
                         routeTierTag(route)
                     }
-                    if let cost = TaskDetailLogic.costLabel(session.costUsd) {
-                        Text("· \(cost)").foregroundStyle(Color.secondary).lineLimit(1)
-                    }
                 }
                 .font(.orbitSubtext)
                 if let route, !route.applied {
@@ -3565,7 +3556,7 @@ extension TaskDetailContent {
                         .foregroundStyle(cardTone(landing.tone))
                         .lineLimit(1)
                 }
-                if let meta = TaskRunCardLogic.meta(task, state: state, run: here, day: cardDay) {
+                if let meta = TaskRunCardLogic.meta(state: state, run: here, day: cardDay) {
                     Text(meta).font(.orbitSubtext).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -3836,11 +3827,11 @@ extension TaskDetailContent {
         return Section {
             ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
                 let isHere = PublicID.storageKey(run.id) == PublicID.storageKey(here.id)
-                let sub = [cardDay(run.createdAt), TaskDetailLogic.costLabel(run.costUsd)].compactMap { $0 }
+                let sub = cardDay(run.createdAt)
                 let line = HStack(spacing: 8) {
                     Circle().fill(sessionColor(run)).frame(width: 8, height: 8)
                     (Text(TaskRunCardCopy.run(runs.count - index)).fontWeight(.semibold)
-                        + Text(sub.isEmpty ? "" : " · " + sub.joined(separator: " · "))
+                        + Text(sub.map { " · \($0)" } ?? "")
                         + Text(isHere ? " · \(TaskRunCardCopy.thisConversation)" : "").foregroundStyle(Color.secondary))
                         .font(.orbitSubtext)
                     Spacer(minLength: 0)

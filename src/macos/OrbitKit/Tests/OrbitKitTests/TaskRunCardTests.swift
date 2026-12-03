@@ -92,13 +92,13 @@ final class TaskRunCardTests: XCTestCase {
         XCTAssertEqual(TaskRunCardLogic.pill(failed, state: .needsYou, run: here, evidenceRevision: "1").label,
                        "Needs you · evidence r1")
         XCTAssertEqual(TaskRunCardLogic.pill(failed, state: .needsYou, run: here, evidenceRevision: nil).label, "Needs you")
-        XCTAssertEqual(TaskRunCardLogic.meta(failed, state: .failed, run: here) { $0 == nil ? nil : "Nov 25" },
-                       "Nov 25 · $1.32")
+        XCTAssertEqual(TaskRunCardLogic.meta(state: .failed, run: here) { $0 == nil ? nil : "Nov 25" },
+                       "Nov 25", "the run's date and no money, whatever the run booked")
         let running = task("""
         {"id":"T","title":"t","status":"IN_PROGRESS","sessions":[{"id":"S","status":"RUNNING","costUsd":0.84}]}
         """)
-        XCTAssertEqual(TaskRunCardLogic.meta(running, state: .running, run: running.sessions?.first) { _ in "x" },
-                       "$0.84 so far")
+        XCTAssertNil(TaskRunCardLogic.meta(state: .running, run: running.sessions?.first) { _ in "x" },
+                     "a running card's pill already carries its elapsed time")
     }
 
     func testDoneMeansIsAChecklistJudgedByTheNewestRound() {
@@ -192,7 +192,7 @@ final class TaskRunCardCopyParityTests: XCTestCase {
             XCTAssertTrue(panel.contains(">\(words)<"), "the web column draws \(words)")
         }
         for words in ["'Failed'", "`Needs you · evidence r${latestEvidence.revision}`", "'Needs you'",
-                      "`${costLabel(liveRun?.costUsd)} so far`", "`Evidence r${latestEvidence.revision} accepted · ",
+                      "`Evidence r${latestEvidence.revision} accepted · ",
                       "`Check exited ${newestRound.exitCode} · ", "`Acceptance check · exit ${round.exitCode ?? 'none'}, expected ${round.expectedExitCode} · ",
                       "'It printed nothing.'", "`Latest note (${newestComment.authorName ?? 'Unknown'}, ",
                       "'Show less' : 'Read'", "'Hide' : 'Show'", "`In ${mainBranch}`", "`${branchCommits.length} ahead`",
