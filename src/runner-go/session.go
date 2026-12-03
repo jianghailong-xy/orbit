@@ -2895,7 +2895,13 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				} else {
 					// In flight for the shutdown drain until its result is sent (watchShutdownDrain).
 					shellsInFlight.Add(1)
-					req, shellErr := runSynchronousShellTurn(procCtx, t, job, execDir, resp, emit)
+					// Off this goroutine, which goes on reading the inbox meanwhile: an interrupt stops the
+					// command (shell_turn_stop.go). Whatever else is read waits for this turn to settle.
+					var req TurnCompleteRequest
+					var shellErr error
+					inbox.readWhile(pollCtx, func() {
+						req, shellErr = runSynchronousShellTurn(procCtx, t, job, execDir, resp, emit, inbox)
+					})
 					if shellErr != nil {
 						logln("executable shell start failed for", job.SessionID+":", shellErr)
 						req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: shellErr.Error(), Subtype: "shell"}
@@ -2940,6 +2946,12 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				// hosts are its own to end. A turn without the flag leaves this untouched and
 				// is the interrupt this arm has always been.
 				stopBackgroundWorkForTurn(bg, resp)
+				// A Stop that ended a `!` shell command has stopped what it was pressed over, and that turn
+				// carries its marker (shell_turn_stop.go). The engine is still asked when it is in a turn of
+				// its own; an idle one is not, whose answer would only write a second marker.
+				if inbox.stoppedShellTurn(resp) && rt.currentPhase() != phaseWaiting && !engineOwnTurn.Load() {
+					continue
+				}
 				// Listed before the CLI is asked: its answer closes the calls the stop cuts, and on
 				// Windows it ends the process the rest of a command's tree is found by.
 				cut := listTurnCommands(cmd, shellCalls.openSince())

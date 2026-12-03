@@ -2195,7 +2195,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 						logln("shell turn-complete failed for", job.SessionID+":", err)
 					}
 				} else {
-					req, shellErr := runSynchronousShellTurn(ctx, t, job, execDir, resp, emit)
+					req, shellErr := runSynchronousShellTurn(ctx, t, job, execDir, resp, emit, inbox)
 					if shellErr != nil {
 						logln("executable shell start failed for", job.SessionID+":", shellErr)
 						req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: shellErr.Error(), Subtype: "shell"}
@@ -2217,6 +2217,16 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 				// RunInterruptRequest.stopBackgroundWork — the composer's Stop ends this
 				// session's background work with the turn; see bgTailer.stopBackgroundWork.
 				stopBackgroundWorkForTurn(bg, resp)
+				// A Stop that ended a `!` shell command wrote its marker with that turn, and Kimi, idle
+				// while the command ran, has nothing to cancel (shell_turn_stop.go).
+				if inbox.stoppedShellTurn(resp) {
+					activeMu.Lock()
+					idle := active == nil
+					activeMu.Unlock()
+					if idle {
+						continue
+					}
+				}
 				emit(evInterrupt, map[string]interface{}{})
 				// Listed before Kimi is asked, and once a turn: its answer closes the calls the stop cuts.
 				if !interruptRequested {
