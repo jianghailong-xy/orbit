@@ -155,6 +155,16 @@ struct SessionFolderPage: View {
     /// `SessionFolderDrop`).
     @State private var drag = SessionDragState()
 
+    /// The scope picked in the page's ⋯ menu, which starts as the one the page was opened from —
+    /// a folder's page switches Open / Completed / Trash in place, as web's folder head does.
+    @State private var pickedView: SessionView?
+    /// The scope the page lists now: the one last picked, else the one it was opened from.
+    private var view: SessionView { pickedView ?? address.view }
+    /// The page's address in that scope, for the loads keyed by an address.
+    private var shown: SessionFolderAddress {
+        SessionFolderAddress(folderID: address.folderID, agentID: address.agentID, view: view)
+    }
+
     private var agent: Agent? { app.agents?.agent(address.agentID) }
     private var folder: SessionFolder? { app.sessionFolders.first { $0.id == address.folderID } }
     /// What the page's grouping is computed from, read off the models each pass (see the
@@ -164,7 +174,7 @@ struct SessionFolderPage: View {
                           folderID: address.folderID, accountSessions: app.sessions,
                           allSessions: app.agents?.allSessions ?? [], folders: app.sessionFolders,
                           projects: app.projects?.sidebarProjects ?? [], watches: app.watches?.summaries ?? [:],
-                          view: address.view, searching: isSearching,
+                          view: view, searching: isSearching,
                           runnerOffline: app.agents?.runnerIsOffline(agent?.runnerId) ?? false,
                           recaps: app.user?.preferences?.showRecaps ?? true)
     }
@@ -240,8 +250,8 @@ struct SessionFolderPage: View {
                 }
             }
             ToolbarItem(placement: .principal) { title }
+            ToolbarItem(placement: actionPlacement) { folderMenu }
             if !address.isScheduledRuns {
-                ToolbarItem(placement: actionPlacement) { folderMenu }
                 ToolbarItem(placement: actionPlacement) {
                     Button {
                         app.startComposingSession(inFolder: address.folderID, of: address.agentID)
@@ -273,16 +283,16 @@ struct SessionFolderPage: View {
         // Completed keeps its poll; Open is served by the app's shared snapshot, so one read is
         // enough there. The poll follows the control stream, as the workspace's own Completed list
         // does (`ViewPoll`, docs/list-freshness-design.md §4 R6).
-        .task(id: address) {
+        .task(id: shown) {
             if address.isScheduledRuns {
-                await app.pollScheduledRuns(address)
+                await app.pollScheduledRuns(shown)
                 return
             }
-            await app.agents?.loadSessions(agentID: address.agentID, view: address.view)
+            await app.agents?.loadSessions(agentID: address.agentID, view: view)
             await app.projects?.load()
-            guard address.view != .open else { return }
+            guard view != .open else { return }
             await ViewPoll.run(app, every: 4, hints: { app.lifecycleHints }) {
-                await app.agents?.loadSessions(agentID: address.agentID, view: address.view)
+                await app.agents?.loadSessions(agentID: address.agentID, view: view)
             }
         }
         .task(id: query) { await runSearch() }
@@ -295,8 +305,8 @@ struct SessionFolderPage: View {
         // One grouping, regrouped only when its inputs change, which the list's closures and its
         // empty state share (see the workspace list's `body`).
         let grouping = address.isScheduledRuns ? nil : listingMemo.value(for: listInputs, compute: Self.grouping)
-        let sessions = grouping?.folderListing.sessions ?? app.agents?.scheduledRuns(in: address) ?? []
-        let timeSections = grouping?.timeSections ?? SessionTimeGrouping.sections(sessions, pinnedFirst: address.view == .open)
+        let sessions = grouping?.folderListing.sessions ?? app.agents?.scheduledRuns(in: shown) ?? []
+        let timeSections = grouping?.timeSections ?? SessionTimeGrouping.sections(sessions, pinnedFirst: view == .open)
         let projectRows = grouping?.projectRows ?? [:]
         let projectMarks = grouping?.projectListing.marks ?? [:]
         return List(selection: rowNavigation == .selection ? $app.selectedAgentSessionID : nil) {
@@ -318,9 +328,9 @@ struct SessionFolderPage: View {
         #endif
         .refreshable {
             if address.isScheduledRuns {
-                await app.agents?.loadScheduledRuns(address)
+                await app.agents?.loadScheduledRuns(shown)
             } else {
-                await app.agents?.loadSessions(agentID: address.agentID, view: address.view)
+                await app.agents?.loadSessions(agentID: address.agentID, view: view)
             }
         }
         .overlay {
@@ -382,24 +392,59 @@ struct SessionFolderPage: View {
         #endif
     }
 
-    /// ⋯ — Rename… and Delete Folder…, the same two the row's long-press menu offers (§3.4).
+    /// ⋯ — the list's scope (Open, Completed, Trash), then Rename… and Delete Folder…, the same two
+    /// the row's long-press menu offers (§3.4). Scheduled runs, which nobody renames, has the scope alone.
     private var folderMenu: some View {
         Menu {
-            Button {
-                renamingFolder = folder
-            } label: {
-                Label(SessionFolderCopy.rename, systemImage: "pencil")
+            #if os(iOS)
+            // Tick rows, as the workspace list's options menu draws its scope: every row keeps an
+            // image in the leading column, so iOS 27 lines them up with Rename… and Delete Folder….
+            ForEach(SessionView.pickerCases) { v in
+                Button { pickedView = v } label: {
+                    Label { Text(v.title) } icon: { tick(v == view) }
+                }
+                .accessibilityAddTraits(v == view ? .isSelected : [])
             }
-            Button(role: .destructive) {
-                deletingFolder = folder.map { SessionFolderDeletion(folder: $0) }
-            } label: {
-                Label(SessionFolderCopy.delete, systemImage: "trash")
+            #else
+            Picker("View", selection: Binding(get: { view }, set: { pickedView = $0 })) {
+                ForEach(SessionView.pickerCases) { Text($0.title).tag($0) }
             }
-            .disabled(folder == nil)
+            .pickerStyle(.inline)
+            .labelsHidden()
+            #endif
+            if !address.isScheduledRuns {
+                Divider()
+                folderActions
+            }
         } label: {
             Image(systemName: "ellipsis.circle")
         }
-        .accessibilityLabel("Folder actions")
+        .accessibilityLabel(address.isScheduledRuns ? "Session view, \(view.title)"
+                                                    : "Folder actions, \(view.title)")
+    }
+
+    #if os(iOS)
+    private func tick(_ on: Bool) -> Image {
+        on ? Image(systemName: "checkmark") : Image(uiImage: Self.clearTick)
+    }
+
+    private static let clearTick = UIImage(systemName: "checkmark")?
+        .withTintColor(.clear, renderingMode: .alwaysOriginal) ?? UIImage()
+    #endif
+
+    @ViewBuilder
+    private var folderActions: some View {
+        Button {
+            renamingFolder = folder
+        } label: {
+            Label(SessionFolderCopy.rename, systemImage: "pencil")
+        }
+        Button(role: .destructive) {
+            deletingFolder = folder.map { SessionFolderDeletion(folder: $0) }
+        } label: {
+            Label(SessionFolderCopy.delete, systemImage: "trash")
+        }
+        .disabled(folder == nil)
     }
 
     /// One recency section of the page's list. The section is the row the List's ForEach draws;
@@ -441,7 +486,7 @@ struct SessionFolderPage: View {
     @ViewBuilder private func listRow(_ s: Session, projects: [String: SessionProjectRow],
                                       marks: [String: SessionProjectMark]) -> some View {
         SessionListEntryRow(
-            session: s, projects: projects, marks: marks, view: address.view, agentID: address.agentID,
+            session: s, projects: projects, marks: marks, view: view, agentID: address.agentID,
             navigation: rowNavigation, drag: drag,
             // Somewhere to drop a row: the page's head, in the wide shell that draws a back button there.
             dropTargets: !address.isScheduledRuns && !isSearching,

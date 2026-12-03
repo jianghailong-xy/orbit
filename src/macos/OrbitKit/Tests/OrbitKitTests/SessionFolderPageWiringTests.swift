@@ -144,11 +144,13 @@ final class SessionFolderPageWiringTests: XCTestCase {
                       "the confirmation is given the folder alone — its body names no count")
         XCTAssertTrue(agents.contains(".sessionFolderManagement(renaming: $renamingFolder, deleting: $deletingFolder)"))
 
-        // The page's ⋯ is the same two, and the same modifier presents them (`SessionFolderPage`).
+        // The page's ⋯ ends in the same two, and the same modifier presents them (`SessionFolderPage`).
         let page = code(try appSource("Views/SessionFolderPage.swift"))
         let pageMenu = try slice(page, from: "private var folderMenu: some View {", to: "\n    }")
-        XCTAssertTrue(pageMenu.contains("SessionFolderCopy.rename"))
-        XCTAssertTrue(pageMenu.contains("SessionFolderCopy.delete"))
+        XCTAssertTrue(pageMenu.contains("folderActions"))
+        let pageActions = try slice(page, from: "private var folderActions: some View {", to: "\n    }")
+        XCTAssertTrue(pageActions.contains("SessionFolderCopy.rename"))
+        XCTAssertTrue(pageActions.contains("SessionFolderCopy.delete"))
         XCTAssertTrue(pageMenu.contains("app.leaveFolder") == false)
         XCTAssertTrue(page.contains(".sessionFolderManagement(renaming: $renamingFolder, deleting: $deletingFolder)"))
 
@@ -218,6 +220,27 @@ final class SessionFolderPageWiringTests: XCTestCase {
         XCTAssertTrue(page.contains("SessionFolderGrouping.sessions(inputs.sessions, inFolder: inputs.folderID ?? \"\","))
     }
 
+    /// The page's ⋯ switches its scope in place — Open, Completed or Trash, as web's folder head
+    /// does — rather than holding the page to the scope it was opened from; everything the page
+    /// lists and loads follows the picked one.
+    func testThePageSwitchesItsScopeInPlace() throws {
+        let page = code(try appSource("Views/SessionFolderPage.swift"))
+        XCTAssertTrue(page.contains("private var view: SessionView { pickedView ?? address.view }"))
+        let menu = try slice(page, from: "private var folderMenu: some View {", to: "\n    }")
+        XCTAssertTrue(menu.contains("ForEach(SessionView.pickerCases) { v in\n                Button { pickedView = v }"),
+                      "iOS: the workspace list's tick rows")
+        XCTAssertTrue(menu.contains("Picker(\"View\", selection: Binding(get: { view }, set: { pickedView = $0 }))"),
+                      "the Mac: an inline picker, as its list head's view menu")
+        XCTAssertLessThan(try XCTUnwrap(page.range(of: "ToolbarItem(placement: actionPlacement) { folderMenu }")?.lowerBound),
+                          try XCTUnwrap(page.range(of: "if !address.isScheduledRuns {\n                ToolbarItem")?.lowerBound),
+                          "Scheduled runs gets the ⋯ too, for its scope")
+        XCTAssertTrue(page.contains(".task(id: shown) {"), "a new scope reloads")
+        XCTAssertTrue(page.contains("await app.agents?.loadSessions(agentID: address.agentID, view: view)"))
+        XCTAssertTrue(page.contains("view: view, searching: isSearching,"), "the grouping reads the picked scope")
+        XCTAssertFalse(page.contains("address.view ==") || page.contains("view: address.view"),
+                       "nothing reads the opening scope but `view`")
+    }
+
     /// The page's rows are the workspace list's rows: the one entry builder draws both, and the
     /// shared shell wraps both kinds, offering the same actions — so a swipe or a long press there
     /// does what it does outside (§3.3).
@@ -232,7 +255,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
             XCTAssertTrue(agents.contains(part), "the list's rows carry `\(part)`")
         }
         for part in ["SessionListEntryRow(",
-                     "view: address.view, agentID: address.agentID",
+                     "view: view, agentID: address.agentID",
                      "onTag: { taggingSession = $0 }",
                      "onShare: { sharingSession = $0 }",
                      "onMove: { movingSession = $0 }"] {
