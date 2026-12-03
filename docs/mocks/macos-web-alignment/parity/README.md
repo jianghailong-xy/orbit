@@ -96,7 +96,10 @@ the verdict for each page and size says which client moved:
   those and added the Drive head's gear, so 47; the Following alignment task (357y9fs9) found six older Following
   differences, so 53, listed in the report under their page; later tasks added the rows they left, and the
   Following cards task (3589zuCV) added the pages `following-active`, `following-attention` and
-  `following-history` with the two differences left on them. A row the owner rejects gets
+  `following-history` with the two differences left on them; the title bar offset task (3589zy4O) marked the three
+  "about 5 pt low" rows fixed, added the five other pages it moved up to the web's first line (the project page,
+  Drive, Scheduled, Wiki, Machines) as fixed, and added the four differences it left (the tighter spacing under the
+  first line on Projects, Wiki and Machines, and the presses the title bar band takes). A row the owner rejects gets
   `"status": "rejected by the owner"`. It is then reported as a known difference still to fix. A row the owner
   accepted for now carries its ruling (`"accepted by the owner 2026-12-02, needs OrbitKit"`), and a row still waiting
   for one says so (`"open: awaiting the owner’s ruling"`).

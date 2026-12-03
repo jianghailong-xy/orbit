@@ -746,7 +746,7 @@ struct ProjectDetailView: View {
             .frame(maxWidth: 1040, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            // The window's toolbar band already holds the web's 24pt above the page.
+            // The shell starts the page at the web's 24pt above it (`MacPagePanel.webPageLift`).
             .padding(.bottom, 24)
         }
         #endif

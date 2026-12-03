@@ -364,8 +364,10 @@ private struct DriveListColumn: View {
             agentsButton
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, 4)
-        .padding(.bottom, 8)
+        // The web's head row is 34 tall from the page's top (which the shell lifts to the web's, `MacPagePanel.listLift`);
+        // this one is 32, so 1 above centres it on the web's. The 16 under it keeps the tree and the list where they were.
+        .padding(.top, 1)
+        .padding(.bottom, 16)
         // The selection's trash shortcut, without a toolbar button to carry it.
         .background {
             Button("") { Task { await model.moveToTrash(Array(model.selection)) } }

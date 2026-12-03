@@ -14,9 +14,9 @@
     "following-1100x720-mac": [
       [
         410,
-        704,
+        702,
         330,
-        12
+        14
       ]
     ],
     "*-*-mac": [
@@ -36,7 +36,7 @@
       ]
     ]
   },
-  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): what changes from run to run on its own. *-*-mac: the sidebar's progress spinner beside the project Checkout v2 (x 228 since the sidebar became 264 pt wide, 23741d522b). *-*-web: the sidebar's pulsing status dot of that project. Times need no rectangle: words that read as a time (\"2m ago\", \"8:19 AM\") are masked from the layout boxes, the web's DOM and the Mac's text lines (ocr.swift). following-1100x720-mac: the Updated row the window cuts in half at its bottom edge (\"Last change 1m ago · checked just now\"), too little of it for ocr.swift to read as a time.",
+  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): what changes from run to run on its own. *-*-mac: the sidebar's progress spinner beside the project Checkout v2 (x 228 since the sidebar became 264 pt wide, 23741d522b). *-*-web: the sidebar's pulsing status dot of that project. Times need no rectangle: words that read as a time (\"2m ago\", \"8:19 AM\") are masked from the layout boxes, the web's DOM and the Mac's text lines (ocr.swift). following-1100x720-mac: the Updated row the window cuts at its bottom edge (its ink is at y 704–711 since the page starts 5 pt higher, task 3589zy4O) (\"Last change 1m ago · checked just now\"), too little of it for ocr.swift to read as a time.",
   "accepted": [
     {
       "page": "shell",
@@ -75,8 +75,15 @@
     },
     {
       "page": "projects",
-      "text": "Title and rows sit about 5 pt low.",
-      "by": "projects/tasks 354BJRBS"
+      "text": "Title and rows sat about 5 pt low. Now the page starts where the web’s does: the title is 40 pt down the window on both.",
+      "by": "projects/tasks 354BJRBS",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "projects",
+      "text": "Under the title the Mac’s page is spaced tighter than the web’s, so its lines sit 1 to 4 pt above the web’s at the tabs and the first group, and 6 to 10 pt above at the first project’s row (before the page moved up: 4 below to 5 above).",
+      "by": "title bar offset 3589zy4O",
+      "status": "open: awaiting the owner’s ruling"
     },
     {
       "page": "projects",
@@ -87,6 +94,12 @@
       "page": "projects",
       "text": "The New project draft’s composer placeholder is “Reply…”; the web says “Send this workspace a task…”.",
       "by": "projects/tasks 354BJRBS"
+    },
+    {
+      "page": "project",
+      "text": "“← Back” and the page under it sat 4 pt low. Now within 1 pt of the web’s (37 against 38 pt down the window).",
+      "by": "title bar offset 3589zy4O",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
     },
     {
       "page": "project",
@@ -130,14 +143,27 @@
     },
     {
       "page": "tasks",
-      "text": "Title sits about 5 pt low.",
-      "by": "projects/tasks 354BJRBS"
+      "text": "Title sat about 5 pt low. No longer: measured on 2026-12-03, before the title bar fix, “All tasks” was within 1 pt of the web’s (42 against 43 pt down the window), and the fix did not move it.",
+      "by": "projects/tasks 354BJRBS",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
     },
     {
       "page": "tasks-open",
       "text": "With a task open, the Provider line reads “Runner sign-in” where the web reads “Sign-in on build-linux”. From OrbitKit: TaskRunPin.",
       "by": "third pass 357xOBtu",
       "status": "accepted by the owner 2026-12-03"
+    },
+    {
+      "page": "wiki",
+      "text": "The contents column sat 12 pt low. Now the space’s name is on the web’s line (33 pt down the window); the article beside it did not move.",
+      "by": "title bar offset 3589zy4O",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "wiki",
+      "text": "Under the space’s name the contents column is spaced tighter than the web’s: Plan sits 10 pt below the web’s and the category rows 5 to 16 pt above (before the column moved up: 22 below to 4 above).",
+      "by": "title bar offset 3589zy4O",
+      "status": "open: awaiting the owner’s ruling"
     },
     {
       "page": "wiki",
@@ -153,6 +179,12 @@
       "page": "wiki",
       "text": "Contents tree is 220 pt wide; the web’s is 180 pt.",
       "by": "wiki/Drive 354BJRC2"
+    },
+    {
+      "page": "drive",
+      "text": "The head row (title, search and buttons) sat 8 pt low. Now on the web’s line (41 pt down the window); the tree and the list did not move.",
+      "by": "title bar offset 3589zy4O",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
     },
     {
       "page": "drive",
@@ -174,6 +206,12 @@
       "page": "scheduled",
       "text": "No difference left was listed for Scheduled (row time is now 14 pt).",
       "by": "scheduled/settings/machines 354BJRCc"
+    },
+    {
+      "page": "scheduled",
+      "text": "The title sat 11 pt low. Now on the web’s line (48 pt down the window); the filter and the rows did not move.",
+      "by": "title bar offset 3589zy4O",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
     },
     {
       "page": "following",
@@ -218,9 +256,9 @@
     },
     {
       "page": "following",
-      "text": "Title and cards sit about 5 pt low: the Mac’s title bar band is 5 pt taller than the web’s page padding (the shell’s, as on Projects and Tasks).",
+      "text": "Title and cards sat about 5 pt low: the Mac’s title bar band is 5 pt taller than the web’s page padding (the shell’s, as on Projects). Now the page starts where the web’s does, and the title and the cards are within 2 pt of the web’s.",
       "by": "Following six 35827u7v",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
     },
     {
       "page": "following",
@@ -255,6 +293,18 @@
       "text": "General has no “Tasks a session files without asking” row: OrbitKit has no field for it (not approved for this pass).",
       "by": "second pass 357cgCLF",
       "status": "accepted by the owner 2026-12-02, needs OrbitKit"
+    },
+    {
+      "page": "machines",
+      "text": "The machine’s name sat 15 pt low. Now on the web’s line (58 pt down the window): the whole page moved up 15 pt.",
+      "by": "title bar offset 3589zy4O",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "machines",
+      "text": "Under its head the Mac’s form is spaced tighter than the web’s cards, so its lines sit 6 to 20 pt above the web’s (before the page moved up: 9 below to 5 above).",
+      "by": "title bar offset 3589zy4O",
+      "status": "open: awaiting the owner’s ruling"
     },
     {
       "page": "machines",
@@ -322,6 +372,12 @@
       "page": "all",
       "text": "Not shot: dark mode on any page; the iPhone (its own check task 354BJRET).",
       "by": "all tasks"
+    },
+    {
+      "page": "all",
+      "text": "The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it. The pages that now start above its foot keep working, but the top 4 to 5 pt of a control in their first row does not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher, and the top 1 pt of ← Back.",
+      "by": "title bar offset 3589zy4O",
+      "status": "open: awaiting the owner’s ruling"
     },
     {
       "page": "settings-routing",
