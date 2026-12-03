@@ -267,12 +267,12 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
                     selected = picked, progress = (activity as? DriveLogic.FolderActivity.Running)?.fraction?.toFloat(),
                     busy = activity is DriveLogic.FolderActivity.Running,
                     onClick = if (selecting) tick else opening, mark = mark, dropTarget = dropOn?.id == entry.id,
-                    end = (activity as? DriveLogic.FolderActivity.Failed)?.let { {
+                    end = if (activity is DriveLogic.FolderActivity.Failed) { {
                         IconButton(onClick = { syncDetails = pathOf(entry)?.let { p -> store.syncs.firstOrNull { it.needsHandling && DriveLogic.isIn(it.destPath, p) } } },
                             Modifier.size(36.dp).testTag("drive-activity:${entry.name}")) {
                             Icon(painterResource(R.drawable.ic_warning), DriveLogic.DETAILS, tint = Color(0xFFE8830C))
                         }
-                    } })
+                    } } else null)
                 else DriveRow(entry.name, writerLine(store, entry.lastWriter, DriveLogic.formatWhen(entry.lastWriter.at ?: entry.updatedAt), openSession),
                     rowModifier, leading = { if (selecting) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         box(); EntryThumb(store, entry) } else EntryThumb(store, entry) },
