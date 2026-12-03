@@ -254,10 +254,13 @@ private struct RunNowControl: View {
                         if failure == nil { done() }
                     }
                 } label: {
-                    if busy { ProgressView().controlSize(.small) } else { Text(QueuedCapacity.RUN_NOW) }
+                    // The words stay to hold the width while the spinner covers them, so the button
+                    // does not shrink and jump under the finger.
+                    Text(QueuedCapacity.RUN_NOW)
+                        .opacity(busy ? 0 : 1)
+                        .overlay { if busy { ProgressView().controlSize(.small).tint(.white) } }
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(RunNowButtonStyle(faded: !pressable))
                 .disabled(busy || !pressable)
                 .accessibilityIdentifier("run-now")
             }
@@ -273,6 +276,24 @@ private struct RunNowControl: View {
         } message: {
             Text(failure ?? "")
         }
+    }
+}
+
+/// Run now's button as the board draws it (docs/mocks/queued-run-now ① and ③; web `Button variant=primary
+/// size=small`): white words on the accent, and where the server refuses, the same button at 45% rather
+/// than the system's grey disabled capsule, which nearly vanished against the popover.
+private struct RunNowButtonStyle: ButtonStyle {
+    let faded: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Color.accentColor, in: Capsule())
+            .opacity(faded ? 0.45 : configuration.isPressed ? 0.75 : 1)
+            .contentShape(Capsule())
     }
 }
 
