@@ -43,7 +43,7 @@ function layoutBoxes() {
     if (!own && !CONTROLS.has(tag) && !el.getAttribute('role')) continue;
     const cs = getComputedStyle(el);
     if (cs.visibility === 'hidden' || cs.display === 'none') continue;
-    const text = (own || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || '').slice(0, 80);
+    const text = (own || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || '').slice(0, 2000);
     out.push({
       tag, text,
       x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height),
