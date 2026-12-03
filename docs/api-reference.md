@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 42 |
 | `user` | 609 |
-| `admin` | 43 |
+| `admin` | 45 |
 | `runner` | 271 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **969** |
+| **Total** | **971** |
 
 ## Public routes
 
@@ -785,6 +785,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/admin/providers` | body `CreateModelProviderDto` | `AdminProvidersController.create` |
 | `DELETE` | `/api/admin/providers/:id` | path `id` | `AdminProvidersController.remove` |
 | `PATCH` | `/api/admin/providers/:id` | body `UpdateModelProviderDto`; path `id` | `AdminProvidersController.update` |
+| `GET` | `/api/admin/sandboxes` | — | `SandboxAdminController.settings` |
+| `PUT` | `/api/admin/sandboxes` | body `SetSandboxAdminDto` | `SandboxAdminController.setLargest` |
 | `GET` | `/api/admin/sign-in/google` | — | `AdminSignInController.google` |
 | `PUT` | `/api/admin/sign-in/google` | body `UpdateGoogleSignInDto` | `AdminSignInController.updateGoogle` |
 | `GET` | `/api/admin/users` | — | `AdminController.listUsers` |

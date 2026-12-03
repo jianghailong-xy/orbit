@@ -115,6 +115,18 @@ func pollsOrbitWork(input map[string]interface{}) bool {
 		strings.Contains(strings.ToLower(command), "orbit")
 }
 
+// bgGuardShellDenyReason is bgGuardDenyReason for the shell tool that was called. bg_run hands its command
+// to bash (Git Bash on Windows), so a PowerShell call is told how to pass a PowerShell command there.
+func bgGuardShellDenyReason(tool string, watches bool) string {
+	reason := bgGuardAwaitAdvice(bgGuardDenyReason, watches)
+	if tool != "PowerShell" {
+		return reason
+	}
+	reason = strings.Replace(reason, "Bash's run_in_background", "PowerShell's run_in_background", 1)
+	return strings.Replace(reason, "it takes the same command string, and requires",
+		"it runs its command in Git Bash, so pass a PowerShell command as powershell -Command \"...\", and requires", 1)
+}
+
 // bgGuardAwaitAdvice is a refusal as a session with Watch reads it, and without its closing advice to await
 // Orbit's work in a session spawned with Watch off, which has no await tool to be pointed at.
 func bgGuardAwaitAdvice(reason string, watches bool) string {
@@ -178,16 +190,16 @@ func bgGuardDecision(in hookInput) map[string]interface{} {
 			return map[string]interface{}{}
 		}
 		decision, reason = "deny", subagentAsksNobodyReason
-	// Only Bash. run_in_background also appears on sub-agent launches, which are
-	// engine-internal work the runner cannot host — denying those would remove a
-	// working capability to no end.
-	case "Bash":
+	// Only the shell tools: Bash, and PowerShell, which Claude Code has beside it on Windows.
+	// run_in_background also appears on sub-agent launches, which are engine-internal work the
+	// runner cannot host — denying those would remove a working capability to no end.
+	case "Bash", "PowerShell":
 		switch {
 		// First: a poll of Orbit's work in the background is sent to the wait itself, not on to bg_run.
 		case watches && pollsOrbitWork(in.ToolInput):
 			decision, reason = "deny", bgGuardOrbitPollReason
 		case asBool(in.ToolInput["run_in_background"]):
-			decision, reason = "deny", bgGuardAwaitAdvice(bgGuardDenyReason, watches)
+			decision, reason = "deny", bgGuardShellDenyReason(in.ToolName, watches)
 		// The Files drive is read-only in Plan (plan_drive.go). The permission prompt refuses such a command too;
 		// said here as well so that an allow rule, which skips the prompt, does not run it.
 		case in.PermissionMode == "plan" && planDriveWrite(in.ToolName, in.ToolInput):

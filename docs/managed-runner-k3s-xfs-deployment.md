@@ -297,18 +297,23 @@ It comes out of the runners' budget, which shrinks by the same amount. The canar
 Since 2026-12-02 these figures are the namespace's ResourceQuota `sandbox-budget` in `orbit-cloud-sandboxes` and
 nowhere else: the operator sets them there (`deploy/managed-runner/sandbox/README.md`), and the managed-runner
 profile has no sandbox budget for T19 to write (docs/sandbox-design.md §5). The owner raised sandbox memory to
-24 GiB on 2026-12-02 (00:28Z), so the quota's `requests.memory` and `limits.memory` on .3 are `24Gi`. Volume
-attachments have no quota line; the quota bounds PVCs instead.
+24 GiB on 2026-12-02 (00:28Z) and to **32 GiB on 2026-12-04**, so the quota's `requests.memory` and `limits.memory`
+on .3 are `32Gi`. The second change was a `kubectl patch` of those two values alone; read back, the quota's hard
+memory is 32Gi and every other dimension is as it was (`requests.cpu` 4, 8 Pods, 100 PVCs, 1 TiB of storage, 8 GiB
+of ephemeral storage). The live object's `orbit.dev/totals` annotation still says 24Gi: it is text, and is the
+operator's to bring in line with the template. Volume attachments have no quota line; the quota bounds PVCs instead.
 
-Why 24 GiB: a full TypeScript build of this repository needs an 8 GiB sandbox, and a sandbox holds its whole memory as
-a request, so 16 GiB held two such sandboxes across all accounts. .3 has 62 GiB, with 37–46 GiB free beside the
-runners when the owner chose; 24 GiB fits three ([runbook](sandbox-operations.md#choosing-the-memory-total)).
+Why 24 GiB, then 32: a full TypeScript build of this repository needs an 8 GiB sandbox, and a sandbox holds its whole
+memory as a request, so 16 GiB held two such sandboxes across all accounts. .3 has 62 GiB, with 37–46 GiB free beside
+the runners when the owner chose 24 GiB. On 2026-12-04 the owner also decided that a sandbox's memory follows its CPU
+at 4 GiB per core (docs/sandbox-design.md S23), so the 4 CPU of requests are now reached before the memory: sandboxes
+that fill them hold 16 GiB ([runbook](sandbox-operations.md#choosing-the-totals)).
 
 | Dimension | Sandboxes | Runners, now → after |
 | --- | --- | --- |
 | Ceph bytes (all kept sandboxes) | 1 TiB | 10 TiB → 9 TiB usable |
 | CPU requests | 4 | 8 → 4 |
-| Memory requests | 24 GiB (owner, 2026-12-02) | 32 → 16 GiB |
+| Memory requests | 32 GiB (owner, 2026-12-04; 24 GiB from 2026-12-02) | 32 → 16 GiB |
 | Ephemeral storage | 8 GiB | 32 → 24 GiB |
 | Pods | 8 | 32 → 24 |
 | Volume attachments | no quota line; PVCs at most 100 (owner, 2026-12-02) | 32 → 24 |
@@ -358,7 +363,8 @@ of them sampled were not in the registry (404), so GC could remove old rollback 
   both.
 - **The manager's identity** (`manager-rbac.json`) and its long-lived token Secret `orbit-sandbox-manager-token`.
   With that token alone, it is refused every read and exec in `orbit-cloud`.
-- **ResourceQuota `sandbox-budget`:** `requests.cpu` 4, `requests.memory` and `limits.memory` 24Gi,
+- **ResourceQuota `sandbox-budget`:** `requests.cpu` 4, `requests.memory` and `limits.memory` 24Gi (32Gi since
+  2026-12-04, Q8),
   `requests.ephemeral-storage` and `limits.ephemeral-storage` 8Gi, `requests.storage` 1Ti (also for
   `sandbox-data-xfs`), `pods` 8, `persistentvolumeclaims` 100.
 - **Both sandbox webhooks** (`orbit-cloud-sandbox-pods`, `orbit-cloud-sandbox-exec`), with no `caBundle`

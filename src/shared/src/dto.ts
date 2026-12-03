@@ -2447,15 +2447,14 @@ export type ReportedEngine = LoginEngine | 'opencode' | 'dsh';
 export type AntigravityAuthSource = 'google' | 'env_key';
 
 /**
- * Whether Orbit can sign this runner's Antigravity into a Google account: `available`;
- * `needs_update`, a runner that does not declare `antigravity-google-login/v1`, or a Mac runner
- * that does not also declare `antigravity-google-login-macos/v1`; or `unsupported_platform`, one
- * that reported an operating system other than Linux and macOS, which the sign-in does not support
- * (show it as not supported, with the Gemini key as the way in). A
- * runner that has not reported its OS is `available`: it refuses a platform it cannot do itself,
- * and the relay reports that as the sign-in's failure.
+ * Whether Orbit can sign this runner's Antigravity into a Google account: `available`; or
+ * `needs_update`, a runner that does not declare `antigravity-google-login/v1`, a Mac runner that
+ * does not also declare `antigravity-google-login-macos/v1`, or a Windows runner that does not
+ * also declare `antigravity-google-login-windows/v1`. A runner that has not reported its OS is
+ * `available`. A server from before the Windows sign-in also answered `unsupported_platform`, for
+ * a runner on Windows: a client reads that as `needs_update`.
  */
-export type AntigravityGoogleLogin = 'available' | 'needs_update' | 'unsupported_platform';
+export type AntigravityGoogleLogin = 'available' | 'needs_update';
 
 /** Control-plane answer for the Gemini runtime. No credential values leave the server. */
 export interface RunnerAntigravityState {
@@ -5665,6 +5664,25 @@ export interface SandboxUsageView {
   asOf: string;
   months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[] }>;
   sandboxes: SandboxCoreHours[];
+}
+
+/** A deployment that never set "Largest sandbox (CPU cores)" has this one, in cores. */
+export const SANDBOX_LARGEST_CPU_DEFAULT = 16;
+
+/**
+ * Admin → Sandboxes (`GET` and `PUT /api/admin/sandboxes`, docs/sandbox-design.md §5), an administrator's only.
+ * `largestCpu` is the most CPU one sandbox may ask for, in cores (a whole number of half cores), read at the admission
+ * of every create and wake; null is no limit, and the cluster's own quota is then the only bound. A sandbox's memory
+ * follows its CPU at `memoryGiBPerCore`, the server's profile value.
+ */
+export interface SandboxAdminSettings {
+  largestCpu: number | null;
+  memoryGiBPerCore: number;
+}
+
+/** `PUT /api/admin/sandboxes`'s body: a number of cores in steps of 0.5, or null for no limit. */
+export interface SandboxAdminChange {
+  largestCpu: number | null;
 }
 
 /**

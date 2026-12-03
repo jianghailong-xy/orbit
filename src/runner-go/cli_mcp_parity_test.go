@@ -55,8 +55,7 @@ var cliParityParamAlias = map[string]string{
 	// One section per flag at a terminal, repeatable, as doc/key: wiki_draft's sections are { doc, section } objects.
 	"sections": "--section",
 	// A CHANGE request's one object is typed as the two flags that fill it; blocksTaskIds repeats one id per flag.
-	// A sandbox's size is typed in GiB at a terminal, as `--memory 8` and `--disk 20`.
-	"memoryGiB":     "--memory",
+	// A sandbox's disk is typed in GiB at a terminal, as `--disk 20`.
 	"diskGiB":       "--disk",
 	"change":        "--runner",
 	"blocksTaskIds": "--blocks-task-id",

@@ -43,16 +43,15 @@ class AntigravityAccountsTest {
 
     @Test fun loginEntryGatesAndUnknownAuth() {
         for (state in listOf("signed-out", "google", "env-key", "unknown")) assertTrue(state, RunnerPage.antigravityCanSignIn(fixture(state)))
-        for (state in listOf("macos", "old")) {
+        // `older-server` is a Windows runner as a server from before the Windows sign-in still describes it
+        // (`unsupported_platform`): a runner an update fixes, like `old`, on the row and under it.
+        for (state in listOf("older-server", "old")) {
             assertFalse(state, RunnerPage.antigravityCanSignIn(fixture(state)))
-            assertNotNull(state, RunnerPage.signInHint(fixture(state), "antigravity"))
+            assertEquals(state, "Update this runner to sign in with Google.", RunnerPage.signInHint(fixture(state), "antigravity"))
+            assertEquals(state, "Update runner", RunnerPage.engineStatus(agy(fixture(state)), fixture(state))?.first)
         }
-        assertEquals("Google sign-in is not supported on this runner's operating system. Use a Gemini API key.", RunnerPage.antigravityLoginHint("unsupported_platform"))
         assertNull(RunnerPage.engineStatus(agy(fixture("unknown"))))
         assertEquals("env key", RunnerPage.engineStatus(agy(fixture("env-key")))?.first)
-        // A macOS runner and an old one say so on the row instead of Signed out.
-        assertEquals("Not supported yet", RunnerPage.engineStatus(agy(fixture("macos")), fixture("macos"))?.first)
-        assertEquals("Update runner", RunnerPage.engineStatus(agy(fixture("old")), fixture("old"))?.first)
         assertEquals("Signed out", RunnerPage.engineStatus(agy(fixture("signed-out")), fixture("signed-out"))?.first)
     }
 
@@ -70,13 +69,13 @@ class AntigravityAccountsTest {
         assertEquals("Antigravity CLI", RunnerPage.engineName("antigravity"))
     }
 
-    @Test fun aMacOSRunnerWithAnEnvironmentKeyKeepsTheKeyAndTheUnsupportedHint() {
-        val runner = json("""{"id":"mac","name":"Mac runner","engines":[{"engine":"antigravity","installed":true,"auth":"yes","authSource":"env_key"}],
-            "antigravity":{"supported":true,"installed":true,"envKeyAvailable":true,"authSource":"env_key","googleLogin":"unsupported_platform"}}""")
+    @Test fun aRunnerThatNeedsAnUpdateKeepsItsEnvironmentKeyAndTheUpdateHint() {
+        val runner = json("""{"id":"windows","name":"Windows runner","engines":[{"engine":"antigravity","installed":true,"auth":"yes","authSource":"env_key"}],
+            "antigravity":{"supported":true,"installed":true,"envKeyAvailable":true,"authSource":"env_key","googleLogin":"needs_update"}}""")
         val health = RunnerPage.engines(runner).first()
         assertEquals("env key", RunnerPage.engineStatus(health, runner)?.first)
         assertFalse(RunnerPage.antigravityCanSignIn(runner))
-        assertEquals("Google sign-in is not supported on this runner's operating system. Use a Gemini API key.", RunnerPage.signInHint(runner, "antigravity"))
+        assertEquals("Update this runner to sign in with Google.", RunnerPage.signInHint(runner, "antigravity"))
         assertTrue(RunnerPage.engineWindows(runner, "antigravity").isEmpty())
     }
 
@@ -267,15 +266,17 @@ class AntigravityAccountsTest {
         val older = runner(one, capabilities = emptyList())
         assertFalse("a runner without antigravity-account-login/v1 would sign Default in again in its place", RunnerPage.canAddAccount(older, "antigravity"))
         assertTrue("Default still signs in again there", RunnerPage.canSignIn(older, "antigravity"))
-        val mac = runner(one, googleLogin = "unsupported_platform")
-        assertFalse(RunnerPage.canAddAccount(mac, "antigravity"))
-        assertFalse(RunnerPage.canSignIn(mac, "antigravity"))
-        assertEquals("Google sign-in is not supported on this runner's operating system. Use a Gemini API key.", RunnerPage.signInHint(mac, "antigravity"))
-        assertEquals("Update this runner to sign in with Google.", RunnerPage.signInHint(runner(one, googleLogin = "needs_update"), "antigravity"))
-        // Every other engine is as it was.
-        assertTrue(RunnerPage.canAddAccount(mac, "claude"))
-        assertTrue(RunnerPage.canSignIn(mac, "codex"))
-        assertNull(RunnerPage.signInHint(mac, "claude"))
+        // A runner that needs an update, and one an older server still calls `unsupported_platform`.
+        for (login in listOf("needs_update", "unsupported_platform")) {
+            val outdated = runner(one, googleLogin = login)
+            assertFalse(login, RunnerPage.canAddAccount(outdated, "antigravity"))
+            assertFalse(login, RunnerPage.canSignIn(outdated, "antigravity"))
+            assertEquals(login, "Update this runner to sign in with Google.", RunnerPage.signInHint(outdated, "antigravity"))
+            // Every other engine is as it was.
+            assertTrue(login, RunnerPage.canAddAccount(outdated, "claude"))
+            assertTrue(login, RunnerPage.canSignIn(outdated, "codex"))
+            assertNull(login, RunnerPage.signInHint(outdated, "claude"))
+        }
         assertFalse(RunnerPage.canAddAccount(hpc, "kimi"))
     }
 
@@ -347,7 +348,7 @@ class AntigravityAccountsTest {
     @Test fun machinesAndModelsCountsAntigravityOnlyWhereGoogleSignInIsOffered() {
         val now = System.currentTimeMillis()
         assertEquals("1 of 4 signed in", MachinesAndModels.summary(fixture("google"), now))
-        assertEquals("0 of 3 signed in", MachinesAndModels.summary(fixture("macos"), now))
+        assertEquals("0 of 3 signed in", MachinesAndModels.summary(fixture("older-server"), now))
         assertEquals("0 of 3 signed in", MachinesAndModels.summary(fixture("old"), now))
     }
 }

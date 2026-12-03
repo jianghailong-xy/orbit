@@ -43,13 +43,16 @@ final class AntigravityGoogleClientTests: XCTestCase {
             XCTAssertTrue(RunnerPageFormat.antigravityCanSignIn(runner), state)
             XCTAssertEqual(EngineAuth.remedy(forProvider: "antigravity", googleLogin: runner.antigravity?.googleLogin), .signIn(.antigravity))
         }
-        for state in ["macos", "old"] {
+        // `older-server` is a Windows runner as a server from before the Windows sign-in still describes it
+        // (`unsupported_platform`): a runner an update fixes, like `old`.
+        for state in ["older-server", "old"] {
             let runner = try XCTUnwrap(data[state])
+            XCTAssertEqual(runner.antigravity?.googleLogin, .needsUpdate, state)
             XCTAssertFalse(RunnerPageFormat.antigravityCanSignIn(runner), state)
             XCTAssertEqual(EngineAuth.remedy(forProvider: "antigravity", googleLogin: runner.antigravity?.googleLogin), .connectGemini)
-            XCTAssertNotNil(EngineAuth.antigravityLoginHint(runner.antigravity?.googleLogin))
+            XCTAssertEqual(EngineAuth.antigravityLoginHint(runner.antigravity?.googleLogin), "Update this runner to sign in with Google.", state)
+            XCTAssertEqual(RunnerPageFormat.engineStatus(try XCTUnwrap(runner.engines?.first), runner: runner)?.text, "Update runner", state)
         }
-        XCTAssertEqual(EngineAuth.antigravityLoginHint(.unsupportedPlatform), "Google sign-in is not supported on this runner's operating system. Use a Gemini API key.")
         XCTAssertEqual(RunnerPageFormat.engineStatus(try XCTUnwrap(data["unknown"]?.engines?.first))?.text,
                        "Couldn’t check")
         XCTAssertEqual(RunnerPageFormat.engineStatus(try XCTUnwrap(data["env-key"]?.engines?.first))?.text, "env key")
@@ -95,12 +98,12 @@ final class AntigravityGoogleClientTests: XCTestCase {
         }
     }
 
-    func testMacOSRunnerWithAnEnvironmentKeyKeepsTheKeyAndUnsupportedLoginHint() throws {
-        let runner = try JSONDecoder().decode(Runner.self, from: Data(#"{"id":"mac","name":"Mac runner","engines":[{"engine":"antigravity","installed":true,"auth":"yes","authSource":"env_key"}],"antigravity":{"supported":true,"installed":true,"envKeyAvailable":true,"authSource":"env_key","googleLogin":"unsupported_platform"}}"#.utf8))
+    func testRunnerThatNeedsAnUpdateKeepsItsEnvironmentKeyAndTheUpdateHint() throws {
+        let runner = try JSONDecoder().decode(Runner.self, from: Data(#"{"id":"windows","name":"Windows runner","engines":[{"engine":"antigravity","installed":true,"auth":"yes","authSource":"env_key"}],"antigravity":{"supported":true,"installed":true,"envKeyAvailable":true,"authSource":"env_key","googleLogin":"needs_update"}}"#.utf8))
         let health = try XCTUnwrap(RunnerPageFormat.engines(runner).first)
         XCTAssertEqual(RunnerPageFormat.engineStatus(health, runner: runner)?.text, "env key")
         XCTAssertFalse(RunnerPageFormat.antigravityCanSignIn(runner))
-        XCTAssertEqual(EngineAuth.antigravityLoginHint(runner.antigravity?.googleLogin), "Google sign-in is not supported on this runner's operating system. Use a Gemini API key.")
+        XCTAssertEqual(EngineAuth.antigravityLoginHint(runner.antigravity?.googleLogin), "Update this runner to sign in with Google.")
         XCTAssertTrue(RunnerPageFormat.engineWindows(runner, engine: "antigravity").isEmpty)
         let choice = try XCTUnwrap(SessionProviderChoices.providers(for: "antigravity", sources: ChoiceSources(configured: [], engines: runner.engines,
             antigravity: runner.antigravity)).first { $0.slug == "antigravity" })

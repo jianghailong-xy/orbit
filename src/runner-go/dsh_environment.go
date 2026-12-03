@@ -287,7 +287,8 @@ export function apply(ctx, config) {
 `
 
 // dshToolGatePlugin asks before a call acts on another system — a shell command that meets one of
-// the runner's rules, or a third-party MCP tool — in every permission mode. Its ask reaches the
+// the runner's rules, or a third-party MCP tool — in every permission mode. The shell tool is bash, and
+// pwsh where dsh gives a Windows session that in its place (dshShellTool). Its ask reaches the
 // runner as session/request_permission, which answers it for the mode (dshPermissionBridge):
 // measured on 0.2.0-rc.2, a denied or refused call never runs. An escalation is left to the
 // sandbox's own approval, which already asks once. The patterns are the runner's
@@ -320,7 +321,7 @@ export function apply(ctx, config) {
       return { kind: 'ask', reason: 'Orbit asks before the MCP tool ' + exec.name };
     }
     const args = exec.arguments ?? {};
-    if (exec.name !== 'bash' || typeof args.command !== 'string' || args.sandbox_permissions !== undefined) return decision;
+    if ((exec.name !== 'bash' && exec.name !== 'pwsh') || typeof args.command !== 'string' || args.sandbox_permissions !== undefined) return decision;
     const text = gateText(args.command);
     const rule = rules.find((candidate) => candidate.pattern.test(text));
     return rule === undefined ? decision : { kind: 'ask', reason: 'Orbit asks before ' + rule.name };
@@ -466,7 +467,7 @@ func dshAgentOverlayPatch(home string, agent DshAgentOverlay) ([]byte, error) {
 			return err
 		}
 		rows = append(rows, map[string]interface{}{"insert": []interface{}{map[string]interface{}{
-			"id": id, "name": (&url.URL{Scheme: "file", Path: entry}).String(), "config": config,
+			"id": id, "name": dshFileURL(entry), "config": config,
 		}}})
 		return nil
 	}

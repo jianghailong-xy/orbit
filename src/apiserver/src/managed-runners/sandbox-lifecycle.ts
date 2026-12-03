@@ -126,7 +126,9 @@ export interface SandboxCreateRequest {
   purpose?: string;
   /** Absent: the profile's default image, `orbit-sandbox` (§4.5, §7.1). */
   imageRef?: string;
+  /** Its CPU; its memory follows (sandbox-sizes.ts). */
   cpuMillis?: number;
+  /** An older runner's `memoryGiB`: accepted only when it is what the CPU gives (managed-sandbox-capacity.ts). */
   memoryMiB?: number;
   diskGiB?: number;
   ttlMinutes?: number;
@@ -134,7 +136,7 @@ export interface SandboxCreateRequest {
   seed?: boolean;
 }
 
-/** What sandbox_wake asks for (§7.1): any session of the account, or none (S9, S17), and a new size if it needs one. */
+/** What sandbox_wake asks for (§7.1): any session of the account, or none (S9, S17), and a new CPU if it needs one. */
 export interface SandboxWakeRequest {
   accountId: string;
   sandboxId: string;

@@ -3817,6 +3817,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // the account's oldest stopped sandbox. One ALTER TYPE: no row is rewritten, and no task, preserved relation,
       // trigger, function or DONE fence is named.
       '2201_managed_sandbox_recycled',
+      // 2202 creates `sandbox_deployment_setting`, the administrators' "Largest sandbox (CPU cores)" of at most one
+      // row (`sandbox_deployment_setting_one_row_chk`, `id` = 1; `sandbox_deployment_setting_largest_chk`, a positive
+      // whole number of half cores or NULL) with no foreign key. No existing table, row or column is touched, and no
+      // task, preserved relation, trigger, function or DONE fence is named.
+      '2202_sandbox_deployment_setting',
       // 2203 re-declares the check on session_permission_mode_change (1807, 1811) to allow the reason CONDITION_RUN.
       // No row is rewritten, and no task, preserved relation, trigger, function or DONE fence changes.
       '2203_permission_mode_change_condition_run'],

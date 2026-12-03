@@ -66,9 +66,13 @@ export class SandboxCreateDto {
   /** What the sandbox is for, in one short sentence. Required: optional here so that create refuses its absence in its own words. */
   @IsOptional() @IsString() purpose?: string | null;
   @IsOptional() @IsString() @MaxLength(512) image?: string;
-  /** Cores, fractions allowed: 0.5 is 500 millicores. */
-  @IsOptional() @IsNumber() @Min(0.001) @Max(1000) cpu?: number;
-  @IsOptional() @IsNumber() @Min(0.001) @Max(10_000) memoryGiB?: number;
+  /**
+   * Cores, in steps of 0.5: the one size a sandbox chooses. Its memory follows (sandbox-sizes.ts). What it may be is
+   * admission's to say, in its own words (managed-sandbox-capacity.ts), so no bound is set here.
+   */
+  @IsOptional() @IsNumber() cpu?: number;
+  /** No longer an input. A runner from before memory followed CPU may still send it: accepted only when it is what `cpu` gives. */
+  @IsOptional() @IsNumber() memoryGiB?: number;
   @IsOptional() @IsInt() @Min(1) @Max(10_000) diskGiB?: number;
   @IsOptional() @IsInt() @Min(1) @Max(100_000) ttlMinutes?: number;
   @IsOptional() @IsIn(['checkout', 'none']) seed?: 'checkout' | 'none';
@@ -76,8 +80,10 @@ export class SandboxCreateDto {
 
 export class SandboxWakeDto {
   @IsOptional() @IsInt() @Min(1) @Max(100_000) ttlMinutes?: number;
-  @IsOptional() @IsNumber() @Min(0.001) @Max(1000) cpu?: number;
-  @IsOptional() @IsNumber() @Min(0.001) @Max(10_000) memoryGiB?: number;
+  /** A new CPU for this run, and its memory with it; absent, both as they were. */
+  @IsOptional() @IsNumber() cpu?: number;
+  /** An older runner's, as on create. */
+  @IsOptional() @IsNumber() memoryGiB?: number;
 }
 
 export class SandboxExtendDto {
@@ -183,8 +189,9 @@ function checkedPurpose(given: string | null | undefined, fromRunner: boolean): 
   return purpose;
 }
 
-const toMillis = (cores: number | undefined) => (cores === undefined ? undefined : Math.round(cores * 1000));
-const toMiB = (gib: number | undefined) => (gib === undefined ? undefined : Math.round(gib * 1024));
+// Not rounded: a CPU that is no number of half cores is admission's to refuse, not to round into one.
+const toMillis = (cores: number | undefined) => (cores === undefined ? undefined : cores * 1000);
+const toMiB = (gib: number | undefined) => (gib === undefined ? undefined : gib * 1024);
 
 @Injectable()
 export class SandboxControl {
