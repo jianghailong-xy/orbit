@@ -134,18 +134,17 @@ abstract class SubagentsShots {
         shot("j-model-rows-open")
     }
 
-    @Test fun olderModelTiers() {
-        fixture.subagentTiers = SubagentFixtures.OLDER
+    @Test fun inheritedModelTiers() {
+        fixture.subagentTiers = SubagentFixtures.INHERITED
         val api = api()
         page { ModelRoutingPage(api, 0) }
-        compose.waitUntil(60_000) { compose.onAllNodesWithTag("model-routing-idle").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("model-routing-idle").performScrollTo().performClick()
-        await("Older · uses claude-opus-5-5")
-        compose.onAllNodesWithText("Older · uses claude-opus-5-5", substring = true, useUnmergedTree = true).onFirst().performScrollTo()
-        shot("g-older-tiers")
-        compose.onNodeWithTag("tier:cursor:claude-opus-4-8", useUnmergedTree = true).performScrollTo().performClick()
+        await("Inherits GPT-5.6 Sol")
+        compose.onAllNodesWithText("Inherits GPT-5.6 Sol", substring = true, useUnmergedTree = true).onFirst().performScrollTo()
+        assertTrue(compose.onAllNodesWithText("Older · uses", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        shot("g-inherited-tiers")
+        compose.onNodeWithTag("tier:codex:gpt-6.2-sol", useUnmergedTree = true).performScrollTo().performClick()
         compose.waitUntil(60_000) { compose.onAllNodesWithText("XL").fetchSemanticsNodes().isNotEmpty() }
-        shot("h-older-tier-menu")
+        shot("h-inherited-tier-menu")
     }
 
     @Test fun builtinModelTiers() {

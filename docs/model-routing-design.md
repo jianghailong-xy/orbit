@@ -43,7 +43,6 @@
 - **自动判断档位**：第一版不按任务结构 / 关键词推断，也不调 LLM 分类器，只认 coordinator（或人）给的建议和失败历史（§3.5）。
 - **写回任务**：路由结果不写 `task.model` / `task.provider`，那是人明确指定的值。
 - **契约的 V1 路径**：V1（`task.execution_contract`）尚未落库，路由只接在 LEGACY 链上（契约 §0.3）。
-- **其他引擎**：Kimi、OpenCode 和自带模型空间的配置 provider 不路由（§4.3）。
 
 ## 2. 现状：不路由时怎么选（基线）
 
@@ -60,7 +59,7 @@
 
 - **别名会被当成退役模型**。派发时用 `isRetiredModel(model, 目录里的 value, 运行时默认)` 判断一个 model 还有没有效。
   runner 的 Claude 目录只列精确 id（`claude-opus-5-5`、`claude-sonnet-5-5`……），写 `sonnet` 这样的别名会被判为退役，
-  悄悄换回默认模型（通常是 Opus）。路由器**只输出目录里的精确 id**（§4.4）。
+  悄悄换回默认模型（通常是 Opus）。路由器**只输出目录里的精确 id**（§4）。
 - **Auto 会被悄悄降级**。账号默认是 Auto、而所选 Claude 模型不支持 Auto 时，claim 会把这次运行降成 Default —— 无人值守的
   任务运行就会停在审批卡上没人点。路由器**不选不支持 Auto 的模型**（§5）。
   Since 2026-11-27 a task run never reaches that claim (owner rulings R1, R2; `tasks/task-run-auto.ts`). A pin to a Claude
@@ -72,12 +71,14 @@
 
 ### 3.1 档位与 coordinator 选档标准
 
-| 档 | 什么样的活 | 例子 | Claude | Codex |
-|---|---|---|---|---|
-| **S** | 机械修改、改文案、升级版本 | 改按钮文案；升级一个依赖的版本；按既定规则批量改名 | Sonnet · low | 默认模型 · low |
-| **M** | 需求清楚的功能或修复 | 加一个接口和它的 spec；修一个复现路径清楚的 bug | Sonnet · medium | 默认模型 · medium |
-| **L** | 根因不明、并发、跨模块、迁移、改派发等核心路径 | 偶发的竞态；同时改 apiserver 和 runner；数据库迁移；`tasks.service.ts` 的派发路径 | Opus · high | 默认模型 · high |
-| **XL** | 架构设计、长时间无人值守、L 档反复失败 | 新子系统的设计；要跑几个小时没人看的大改；L 档已经失败过两次 | Opus · max | 默认模型 · xhigh |
+| 档 | 什么样的活 | 例子 |
+|---|---|---|
+| **S** | 机械修改、改文案、升级版本 | 改按钮文案；升级一个依赖的版本；按既定规则批量改名 |
+| **M** | 需求清楚的功能或修复 | 加一个接口和它的 spec；修一个复现路径清楚的 bug |
+| **L** | 根因不明、并发、跨模块、迁移、改派发等核心路径 | 偶发的竞态；同时改 apiserver 和 runner；数据库迁移；`tasks.service.ts` 的派发路径 |
+| **XL** | 架构设计、长时间无人值守、L 档反复失败 | 新子系统的设计；要跑几个小时没人看的大改；L 档已经失败过两次 |
+
+每一档用哪些模型、什么 effort，来自 **Admin → Model tiers**（§4）。
 
 - coordinator 建任务时给每个任务填 `modelHint` 和一句 `modelHintReason`；看到项目里缺建议的任务也补上。理由写判断依据，
   例如 "one service plus its spec; an acceptance command decides it"，它会显示在任务详情的 Suggested 下面，也会出现在 Why 里。
@@ -94,7 +95,7 @@
 | # | 条件 | 结果 | reason 示例 |
 |---|---|---|---|
 | 1 | `task.model` 有 pin | **不路由**，用 pin | `Model pinned on the task: claude-opus-5-5` |
-| 2 | 执行引擎没有档位表（§4.3） | **不路由** | `No tier table for kimi — keeps the agent's model` |
+| 2 | （已取消：不再按引擎分档位表，见 §4） | — | — |
 | 3 | 上次运行因**非额度**原因失败，且上次档位可知（§3.3） | 档位 = min(XL, max(上次档位 + 1, `modelHint`)) | `Tier L — one above run 1 (M), because run 1 failed its acceptance command` |
 | 4 | 有 `modelHint` | 档位 = `modelHint` | `Tier M: suggested by the coordinator — one service plus its spec` |
 | 5 | 其他 | **不路由**，保持基线 | `No suggestion — keeps the agent's model, as today` |
@@ -124,8 +125,8 @@
 - **上次运行** = 该任务最近一次工作运行（`starts_task_work` 的会话，按创建时间），**跳过额度失败的运行**。额度失败与这次
   的活无关，不计入：它既不升档，也不打断此前的升档（M 失败 → L 撞额度 → 下一次仍是 L，见 §3.4）。
 - **上次档位** = 上次运行那条决策的 `level`（按 `session_id` 取）。影子决策也算：影子模式模拟的是"如果开了"，升档也按
-  "如果开了"的档位链算。没有决策或 `level` 为空时，按上次**实际用的**模型反查档位表：Opus 系 → L，Sonnet 系 → M，
-  Codex 按 effort（low / medium / high / xhigh → S / M / L / XL）；反查不出就当上次档位未知，落到 §3.2 的第 4 / 5 条。
+  "如果开了"的档位链算。没有决策或 `level` 为空时，按上次**实际用的**模型反查档位表（§4）：取它那一行的最低档；
+  Codex 上查不到行的按 effort 反查（取第一个各行要的 effort 都不低于它的档）；反查不出就当上次档位未知，落到 §3.2 的第 4 / 5 条。
 - **封顶 XL**：XL 再失败仍是 XL。之后要不要换做法、拆任务，是 coordinator 和人的判断，不是路由器的。
 - 只有**新建运行**会重新定档：自动重跑（`rearmEndedAutoRuns`）、Run Now、`task_start`、各 sweep 都带新的 request token，
   会走到这里；`AutoRetryService` 在同一会话上的重试不会。
@@ -206,38 +207,19 @@ Changing an owner's mode selection or enabled flag selects existing policy behav
 
 ## 4. 档位表
 
-### 4.1 Claude
+档位表在数据库里（`model_tier`），由管理员在 **Admin → Model tiers** 维护；代码里没有档位表。表的字段、初始内容、匹配规则和
+接口见 `model-tier-table-design.md`。
 
-| 档 | 模型系 | 前缀 | effort | 今天解析到（示例） |
-|---|---|---|---|---|
-| S | Sonnet | `claude-sonnet-` | low | `claude-sonnet-5-5` |
-| M | Sonnet | `claude-sonnet-` | medium | `claude-sonnet-5-5` |
-| L | Opus | `claude-opus-` | high | `claude-opus-5-5` |
-| XL | Opus | `claude-opus-` | max | `claude-opus-5-5` |
-
-### 4.2 Codex
-
-同一个默认模型，只换 effort：S / M / L / XL = low / medium / high / xhigh。模型取目标 runner 上报的
-`runtimeDefaultModels.codex`，没有就取 Codex 目录第一行 —— 与首次 claim 物化默认模型的顺序相同，所以 Codex 的路由不换模型。
-
-### 4.3 哪些引擎有档位表
-
-按**执行 runtime** 判断，不按 slug：
-
-- 内置 `claude`，以及 Claude 账号池 → Claude 表；
-- 内置 `codex`，以及 Codex 账号池（含共享池）这类 runtime 为 codex 的 provider → Codex 表；
-- `kimi`、`opencode`、自带模型空间的配置 provider（`ModelProvider` 行声明了自己的模型）→ **没有档位表，不路由**。
-
-### 4.4 怎么从模型系得到精确 id
-
-- runner 心跳上报的 Claude 目录（`runner.modelCatalog.claude`）是 runner 让 CLI 把 `opus` / `fable` / `sonnet` / `haiku`
-  四个别名各解析成一个精确 id 得到的（`src/runner-go/claude_models.go`），`priority` 就是这个顺序。
-- 路由器在**目标 runner** 的目录里找 `value` 以该系前缀开头的行，取 `priority` 最小的一行，输出它的 `value`。
-- 永远不输出别名（理由见 §2）；目录里没有这个系，按 §5 第 4 条换系。
-- 同系出了新一代（例如 Sonnet 6），runner 的别名会自动解析到新 id，档位表不用改；只有"哪一档用哪个系、什么 effort"变了
-  才改档位表，并把 `policyVersion` + 1。
+- 一行是一个模型：名字、它的各种 id 写法、它在 S / M / L / XL 哪些档以及每档的 effort、测评日期。行的顺序就是同一档里的优先顺序。
+- 所有引擎共用这一张表。runner 上报的模型目录里，id 命中一行就取那一行的档位；版本更高的后继沿用上一版那一行（标「未测评」）；
+  都不是的没有档位，路由不自动选它。
+- 路由器只输出目录里的精确 id（理由见 §2）；effort 夹到模型自己报的等级（`clampEffort`），Claude 目录不报等级时按行里写的下发。
+- 用户自己给某个模型定的档（Providers 页的 Tier 列）优先于这张表（`subagent-design.md` §4.2）。
+- 改表（加模型、换 effort、调顺序）不改代码，任务上存的档位不用动。
 
 ## 5. 约束
+
+> 本节写的是按模型系选模型的第一版。现在选哪个模型由 §4 的表和 SubAgent 路由器决定（§6 的说明；`subagent-design.md` §4.2）。
 
 档位表给出"想要的系 + effort"之后，依次检查：
 

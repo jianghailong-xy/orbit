@@ -1,7 +1,8 @@
 /**
  * The envelope (docs/scheduled-tasks-design.md §4): what a person agreed to on a card, in three parts and nothing
  * else — the workspace, the access level and runs per week — and, for a WHEN rule, a fourth: the probe
- * command the owner approved (docs/condition-triggers-design.md §4.1, §6.1), kept as its hash. One pure rule decides whether a change
+ * command the owner approved (docs/condition-triggers-design.md §4.1, §6.1), kept as its hash, and a fifth: the diagnostic
+ * commands its condition's runs may run (§7), kept as the commands. One pure rule decides whether a change
  * applies at once or waits for the owner's press, and what the envelope becomes after it.
  */
 import { PermissionMode } from '@orbit/shared';
@@ -18,9 +19,16 @@ export interface Envelope {
    * a timed schedule. A command whose hash differs from the envelope's is wider: any change of command waits for Allow.
    */
   commandHash?: string | null;
+  /**
+   * A WHEN rule's diagnostic commands the owner approved (docs/condition-triggers-design.md §7): the exact commands a
+   * run its condition started may run with no card. Kept as the commands themselves, which the approval door matches
+   * literally; [] (or absent, in an envelope stored before it existed) for none. A list naming a command the envelope
+   * does not have is wider: adding one waits for Allow, dropping one does not.
+   */
+  diagnosticCommands?: string[];
 }
 
-export type EnvelopePart = 'WORKSPACE' | 'ACCESS_LEVEL' | 'RUNS_PER_WEEK' | 'PROBE_COMMAND';
+export type EnvelopePart = 'WORKSPACE' | 'ACCESS_LEVEL' | 'RUNS_PER_WEEK' | 'PROBE_COMMAND' | 'DIAGNOSTIC_COMMANDS';
 
 const ACCESS_ORDER: Record<AccessLevel, number> = { CHECK_ONLY: 0, OPEN_PR: 1, LAND: 2 };
 
@@ -38,6 +46,8 @@ export function widenedParts(envelope: Envelope, asked: Envelope): EnvelopePart[
   if (ACCESS_ORDER[asked.accessLevel] > ACCESS_ORDER[envelope.accessLevel]) parts.push('ACCESS_LEVEL');
   if (asked.runsPerWeek > envelope.runsPerWeek) parts.push('RUNS_PER_WEEK');
   if (asked.commandHash && asked.commandHash !== (envelope.commandHash ?? null)) parts.push('PROBE_COMMAND');
+  const approved = envelope.diagnosticCommands ?? [];
+  if ((asked.diagnosticCommands ?? []).some((c) => !approved.includes(c))) parts.push('DIAGNOSTIC_COMMANDS');
   return parts;
 }
 
@@ -66,11 +76,16 @@ export function judgeEnvelopeChange(envelope: Envelope, before: Envelope, after:
   if (widens.includes('ACCESS_LEVEL')) next.accessLevel = after.accessLevel;
   if (widens.includes('RUNS_PER_WEEK')) next.runsPerWeek = after.runsPerWeek;
   if (widens.includes('PROBE_COMMAND')) next.commandHash = after.commandHash;
+  if (widens.includes('DIAGNOSTIC_COMMANDS')) next.diagnosticCommands = [...(after.diagnosticCommands ?? [])];
   if (changedBy !== 'RUN') {
     if (ACCESS_ORDER[after.accessLevel] < ACCESS_ORDER[before.accessLevel]) {
       next.accessLevel = ACCESS_ORDER[after.accessLevel] < ACCESS_ORDER[next.accessLevel] ? after.accessLevel : next.accessLevel;
     }
     if (after.runsPerWeek < before.runsPerWeek) next.runsPerWeek = Math.min(next.runsPerWeek, after.runsPerWeek);
+    const dropped = (before.diagnosticCommands ?? []).filter((c) => !(after.diagnosticCommands ?? []).includes(c));
+    if (dropped.length > 0 && !widens.includes('DIAGNOSTIC_COMMANDS')) {
+      next.diagnosticCommands = (next.diagnosticCommands ?? []).filter((c) => !dropped.includes(c));
+    }
   }
   return { inside: widens.length === 0, widens, next };
 }
@@ -81,5 +96,10 @@ export function sameEnvelope(a: Envelope, b: Envelope): boolean {
     && a.accessLevel === b.accessLevel
     && a.runsPerWeek === b.runsPerWeek
     && (a.commandHash ?? null) === (b.commandHash ?? null)
+    && sameCommands(a.diagnosticCommands ?? [], b.diagnosticCommands ?? [])
   );
+}
+
+function sameCommands(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((c) => b.includes(c));
 }

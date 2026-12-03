@@ -20,6 +20,7 @@ import {
   scheduleMissedText,
   scheduleRunCircle,
   scheduleRunLine,
+  scheduleRefusedText,
   scheduleRunOfText,
   scheduleTimeline,
   scheduleUsageText,
@@ -1123,6 +1124,7 @@ function ScheduleInspector({ schedule, ask, onAsked }: {
                 <span className="sched-history-what" data-tone={view.tag?.tone}>
                   {what}
                   {late ? `${C.separator}${C.inspector.late}` : ''}
+                  {scheduleRefusedText(run) ? <span className="sched-card-sub" data-run-refused="">{` ${scheduleRefusedText(run)}`}</span> : null}
                   {path ? (
                     <>
                       {C.separator}
