@@ -16,7 +16,8 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
     'orbit-apiserver-down', 'orbit-base-backup-old',
     'orbit-ceph-health-err', 'orbit-ceph-health-warn', 'orbit-ceph-osd-down', 'orbit-ceph-pool-80', 'orbit-ceph-raw-80', 'orbit-ceph-target-down',
     'orbit-disk-85', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-mirror-failing',
-    'orbit-postgres-conflicts', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
+    'orbit-postgres-conflicts', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag', 'orbit-standby-wal-receiver',
+    'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
   ]);
 });
 
@@ -47,6 +48,64 @@ test('the Ceph rules wait as long as they say, and stay quiet on a deployment wi
   }
   // The WARN alert's summary names the health check. .Labels, not $labels: provisioning would read a $ as a variable.
   assert.match(block('orbit-ceph-health-warn'), /summary: 'Ceph is in HEALTH_WARN\{\{ if \.Labels\.name \}\}: \{\{ \.Labels\.name \}\}\{\{ end \}\}'/);
+});
+
+// A hot standby of the database, scraped as job postgres-standby. Every rule selects that job, so a deployment with no
+// standby target has no data for any of them, which must never alert.
+test('the standby rules wait as long as they say, and stay quiet on a deployment without a standby', () => {
+  const rules = read(`${dir}/rules.yml`);
+  const block = (uid) => {
+    const start = rules.indexOf(`- uid: ${uid}\n`);
+    return rules.slice(start, rules.indexOf('\n  - orgId:', start));
+  };
+  const standby = 'job="postgres-standby"';
+  for (const [uid, wait, expr, op, value] of [
+    // up alone would miss a standby whose PostgreSQL died while its exporter still answers.
+    ['orbit-standby-down', '5m', `min by (instance) ({__name__=~"up|pg_up", ${standby}})`, 'lt', '1'],
+    ['orbit-standby-not-in-recovery', '1m', `pg_replication_is_replica{${standby}}`, 'lt', '1'],
+    // Not pg_replication_lag_seconds, which is 0 once everything received is replayed, so a dead receiver reads as no lag.
+    // The replay age counts only while the primary's WAL position moved, as either side reports it.
+    ['orbit-standby-replay-lag', '2m', `pg_replication_last_replay_seconds{${standby}} * on () group_left () (max(delta(pg_replication_slots_slot_current_wal_lsn{job="postgres"}[5m]) or delta(pg_stat_replication_pg_current_wal_lsn_bytes{job="postgres"}[5m]) or delta(pg_stat_wal_receiver_latest_end_lsn{${standby}}[5m])) > bool 1048576)`, 'gt', '300'],
+    ['orbit-standby-wal-receiver', '5m', `(pg_replication_is_replica{${standby}} == 1 unless on (instance) pg_stat_wal_receiver_latest_end_lsn{${standby}, status="streaming"}) or on (instance) pg_replication_is_replica{${standby}} * 0`, 'gt', '0'],
+  ]) {
+    const rule = block(uid);
+    assert.match(rule, new RegExp(`^ {8}for: ${wait}\n {8}noDataState: OK$`, 'm'), uid);
+    assert.ok(rule.includes(`expr: '${expr}', instant: true`), `${uid} does not query ${expr}`);
+    assert.ok(rule.includes(`evaluator: {type: ${op}, params: [${value}]}`), `${uid} does not compare ${op} ${value}`);
+    assert.doesNotMatch(rule, /watchdog/, uid);
+  }
+});
+
+// A standby's exporter serves the same pg_* names as the primary's, so whatever reads PostgreSQL names its job.
+test('every query of PostgreSQL series says whether it reads the primary or the standby', () => {
+  const exprs = [...read(`${dir}/rules.yml`).matchAll(/expr: '(.*)', instant/g)].map((m) => m[1]);
+  const database = JSON.parse(read('deploy/monitoring/grafana/dashboards/database.json'));
+  exprs.push(...database.panels.flatMap((panel) => panel.targets.map((target) => target.expr)));
+  for (const expr of exprs) {
+    for (const [series] of expr.replace(/__name__=~"[^"]*"/g, '').matchAll(/\bpg_\w+(\{[^}]*\})?/g)) assert.match(series, /\{.*\bjob="postgres(-standby)?"/, expr);
+  }
+  const queries = database.panels.flatMap((panel) => panel.targets.map((target) => target.expr)).join('\n');
+  for (const family of ['pg_replication_is_replica', 'pg_replication_last_replay_seconds', 'pg_stat_wal_receiver_latest_end_lsn', 'pg_stat_wal_receiver_flushed_lsn']) {
+    assert.match(queries, new RegExp(`\\b${family}\\{job="postgres-standby"`), `no panel reads ${family}`);
+  }
+});
+
+test('Prometheus reads the standby from a targets directory that install and upgrade make', () => {
+  assert.match(read('deploy/monitoring/prometheus.yml'), /- job_name: postgres-standby\n\s+file_sd_configs:\n\s+- files: \[\/etc\/prometheus\/targets\/postgres-standby\/\*\.yml\]/);
+  for (const script of ['scripts/install-server.sh', '.claude/skills/upgrade/upgrade.sh', '.agents/skills/upgrade/scripts/upgrade.sh', 'deploy/two-stage/deploy-stage.sh']) {
+    assert.match(read(script), /mkdir -p [^\n)]*data\/monitoring\/targets\/postgres-standby/, script);
+  }
+});
+
+test("wikova's standby exporter runs the pinned image, on the WireGuard address alone, with the password in a file", () => {
+  const unit = read('deploy/pg-standby-exporter/orbit-pg-standby-exporter.service');
+  const image = read('deploy/two-stage/base-images.env').match(/^ORBIT_POSTGRES_EXPORTER_IMAGE=(\S+)$/m)[1];
+  assert.ok(unit.includes(` 10.66.0.1:5000/${image} `), 'the unit does not run the image base-images.env pins');
+  assert.deepEqual([...unit.matchAll(/--publish (\S+)/g)].map((m) => m[1]), ['10.66.0.1:9187:9187']);
+  assert.doesNotMatch(unit, /--network host|DATA_SOURCE_PASS=|DATA_SOURCE_NAME/);
+  assert.match(unit, /^After=docker\.service wg-quick@wg1\.service$/m);
+  assert.match(unit, /^Restart=always$/m);
+  assert.match(unit, /--collector\.stat_wal_receiver$/m);
 });
 
 test('the Ceph dashboard sits beside the others, each linking to all five', () => {

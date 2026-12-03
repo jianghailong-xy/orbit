@@ -355,7 +355,7 @@ To turn it on by hand, add `monitoring` to `COMPOSE_PROFILES` in `.env`, then ma
 
 ```bash
 COMPOSE_PROFILES=runner-link,monitoring      # keep the profiles the line already names
-(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node)
+(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby)
 docker compose up -d --wait prometheus node-exporter postgres-exporter grafana loki alloy
 ```
 
@@ -406,6 +406,7 @@ write-ahead log before compaction, so it is an upper bound on the daily growth.
 | `prometheus` | Prometheus itself | `localhost:9090` |
 | `ceph` | A [Ceph cluster](#ceph) of yours | Files in `./data/monitoring/targets/ceph/` ([Extra targets](#extra-targets)) |
 | `node-extra` | node-exporters on other machines | Files in `./data/monitoring/targets/node/` |
+| `postgres-standby` | postgres-exporter beside a [hot standby](#a-standby) of this database | Files in `./data/monitoring/targets/postgres-standby/` |
 
 The names are looked up every 15 seconds, so an apiserver that starts or stops is scraped, or dropped, within that.
 A target that stops before the next lookup can be scraped as down once in between, and its series go stale a minute or
@@ -447,17 +448,18 @@ apiservers with `max`, never `sum`; the histogram is each apiserver's own reques
 Besides the stack's own targets, Prometheus scrapes whatever you list in files under `./data/monitoring/targets/` of the
 deployment's directory, mounted read-only into the `prometheus` service. They are yours: no upgrade or release writes or
 overwrites them (`./data` is never shipped, and `deploy/monitoring/`, which is, holds no targets). The install and the
-upgrade scripts make the two directories; if you start the profile by hand, make them first, or Prometheus logs that it
+upgrade scripts make the three directories; if you start the profile by hand, make them first, or Prometheus logs that it
 cannot watch them:
 
 ```bash
-(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node)
+(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby)
 ```
 
 | Job | Files | For |
 | --- | --- | --- |
 | `ceph` | `data/monitoring/targets/ceph/*.yml` | Ceph's manager metrics ([below](#ceph)) |
 | `node-extra` | `data/monitoring/targets/node/*.yml` | node-exporter on other machines |
+| `postgres-standby` | `data/monitoring/targets/postgres-standby/*.yml` | postgres-exporter beside a [standby](#a-standby) |
 
 Each file is a Prometheus [file service discovery](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#file_sd_config)
 list: groups of `targets` (`host:port`), each with optional `labels`. For a Ceph cluster, `data/monitoring/targets/ceph/cluster.yml`:
@@ -478,7 +480,7 @@ For node-exporter on another machine, `data/monitoring/targets/node/hosts.yml`:
     host: build-server
 ```
 
-Both jobs are scraped every 15 seconds over plain HTTP, at `/metrics`. Prometheus watches the files and applies a change
+These jobs are scraped every 15 seconds over plain HTTP, at `/metrics`. Prometheus watches the files and applies a change
 by itself, with no restart; a job with no file has no target, and nothing alerts. The files must be readable by any user
 (`chmod 644`), because Prometheus runs as `nobody`.
 
@@ -487,6 +489,30 @@ machine in detail. Reach them over a private network, such as a [WireGuard](http
 this host and the others, and never publish ports 9283 or 9100 on the internet. The `prometheus` container reaches
 whatever this host can route to. node-exporter on the other machine should listen on its private address
 (`--web.listen-address=10.66.0.7:9100`).
+
+##### A standby
+
+A hot standby of this deployment's PostgreSQL is invisible to the stack's own `postgres-exporter`, which reads the
+primary. Run a second [postgres-exporter](https://github.com/prometheus-community/postgres_exporter) beside the
+standby and list it in `data/monitoring/targets/postgres-standby/standby.yml`:
+
+```yaml
+- targets:
+    - 10.66.0.7:9187
+  labels:
+    host: standby-server
+```
+
+It signs in as `orbit_monitor`, which [`pg-monitor-role`](#monitoring) makes on the primary and which replicates to
+the standby; its password is the one in the `pg-monitor-secret` volume. Start it with `--collector.stat_wal_receiver`,
+which is off by default and which the WAL receiver alert and panels need. Publish it on a private address alone.
+[`deploy/pg-standby-exporter/`](../deploy/pg-standby-exporter/orbit-pg-standby-exporter.service) is the systemd unit
+one such standby runs ([PostgreSQL standby](postgres-standby.md#monitoring-the-standby)).
+
+It is a job of its own, not more targets of `postgres`: the standby serves the same `pg_*` series as the primary, and
+every dashboard query and rule about the primary selects `job="postgres"`, so a standby never adds to the primary's
+figures. A query of your own should name the job too. With a target listed, the `Orbit database` [dashboard](#grafana)
+shows the standby and these [alerts](#alerts) watch it. Without one they have no data, which is treated as OK.
 
 ##### Ceph
 
@@ -607,7 +633,7 @@ docker compose exec grafana grafana cli admin reset-admin-password "$GRAFANA_ADM
 | --- | --- |
 | Orbit overview | Are the targets up; requests per second, 5xx ratio and p95 latency; the slowest routes; queued work; the fullest disk. |
 | Orbit runners & sessions | Runners by state and the oldest heartbeat; sessions and tasks, queued and running; whether the gauges could be read. |
-| Orbit database | PostgreSQL's connections, transactions, rows, cache hit ratio and size; the apiservers' transaction counters and p95 time; base backup age and WAL-archive failures. |
+| Orbit database | PostgreSQL's connections, transactions, rows, cache hit ratio and size; the apiservers' transaction counters and p95 time; base backup age and WAL-archive failures; with a [standby](#a-standby) target, whether it is up, in recovery and streaming, the age of its last replayed transaction and the WAL it has not received. |
 | Orbit host | CPU, memory, load, disk space and throughput of the host, and the exporter container's network. |
 | Ceph | Health and the active health checks; OSDs up and in; raw and per-pool usage and what each pool can still take; client throughput and operations; OSD apply and commit latency. Empty without a [ceph target](#ceph). |
 
@@ -639,6 +665,10 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
 | Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |
 | Postgres conflict spike | Conflict 503s plus PostgreSQL deadlocks exceed 0.1 per second. | 5 min |
+| Postgres standby down | A configured [standby](#a-standby) exporter does not answer, or cannot reach its PostgreSQL. | 5 min |
+| Postgres standby not in recovery | `pg_is_in_recovery()` is false on the standby: it was promoted, or started as a primary. | 1 min |
+| Postgres standby replay lag | The newest replayed transaction is over 5 minutes old while the primary wrote more than 1 MiB of WAL in the last 5 minutes. A primary with no writes counts as no lag. | 2 min |
+| Postgres standby not streaming | The standby has no WAL receiver in the `streaming` state. | 5 min |
 | Ceph health ERR | The cluster reports `HEALTH_ERR`. | 5 min |
 | Ceph health WARN | The cluster reports `HEALTH_WARN`. One alert for each active health check, named in its summary. | 15 min |
 | Ceph OSD down or out | An OSD is down or out. | 5 min |
@@ -647,7 +677,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Ceph metrics unreachable | A configured [ceph target](#ceph) does not answer. | 5 min |
 | Watchdog | Always. See [the Watchdog](#the-watchdog). | |
 
-The Ceph rules treat no data as OK, so on a deployment with no ceph target none of them fires.
+The standby and Ceph rules treat no data as OK, so a deployment with no such target never raises them.
 
 A rule that cannot read Prometheus raises a "DatasourceError" alert of its own, so a broken Prometheus is not silent.
 
