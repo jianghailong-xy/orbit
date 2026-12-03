@@ -568,8 +568,8 @@ standby and list it in `data/monitoring/targets/postgres-standby/standby.yml`:
 It signs in as `orbit_monitor`, which [`pg-monitor-role`](#monitoring) makes on the primary and which replicates to
 the standby; its password is the one in the `pg-monitor-secret` volume. Start it with `--collector.stat_wal_receiver`,
 which is off by default and which the WAL receiver alert and panels need. Publish it on a private address alone.
-[`deploy/pg-standby-exporter/`](../deploy/pg-standby-exporter/orbit-pg-standby-exporter.service) is the systemd unit
-one such standby runs ([PostgreSQL standby](postgres-standby.md#monitoring-the-standby)).
+[`deploy/pg-standby/standby.yaml`](../deploy/pg-standby/standby.yaml) runs one such exporter beside a standby on
+Kubernetes ([PostgreSQL standby](postgres-standby.md#monitoring-the-standby)).
 
 It is a job of its own, not more targets of `postgres`: the standby serves the same `pg_*` series as the primary, and
 every dashboard query and rule about the primary selects `job="postgres"`, so a standby never adds to the primary's
