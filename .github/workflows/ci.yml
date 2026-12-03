@@ -101,6 +101,10 @@ jobs:
       # paths, in seconds; it fails, rather than skips, where rsync is not installed.
       - name: Test what the backup sidecar does to its off-host target
         run: npm run test:pg-backup-offhost
+      # The registry's hourly prune deletes manifests on the path every deploy and rollback pulls from. A real registry
+      # and buildx pushes, in under a minute; it fails, rather than skips, without Docker.
+      - name: Test what the registry's prune deletes and keeps
+        run: npm run test:registry-prune
       - name: Test macOS runner signing
         run: npm run test:macos-runner-signing
 
