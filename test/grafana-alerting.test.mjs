@@ -10,6 +10,10 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = 'deploy/monitoring/grafana/provisioning/alerting';
 const read = (file) => readFileSync(path.join(repo, file), 'utf8');
 
+// A target-down expression with the `address` label policies.yml groups by: the instance without its port. One $:
+// Grafana reads no variables in a provisioned query, so $$1 would label every address "$1".
+const addressed = (expr) => `label_replace(${expr}, "address", "$1", "instance", "(.*?)(:[0-9]+)?")`;
+
 test('the rules cover every alert the monitoring criterion names, and the Watchdog', () => {
   const uids = [...read(`${dir}/rules.yml`).matchAll(/^ {6}- uid: (\S+)/gm)].map((m) => m[1]);
   assert.deepEqual(uids.sort(), [
@@ -17,7 +21,8 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
     'orbit-ceph-health-err', 'orbit-ceph-health-warn', 'orbit-ceph-osd-down', 'orbit-ceph-pool-80', 'orbit-ceph-raw-80', 'orbit-ceph-target-down',
     'orbit-db-proxy-backend-down', 'orbit-disk-85', 'orbit-drive-accounts-full', 'orbit-drive-store-80', 'orbit-drive-store-95',
     'orbit-edge-target-down', 'orbit-gateway-5xx', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed',
-    'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting', 'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-mirror-failing',
+    'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting', 'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-machine-down',
+    'orbit-machine-unreachable', 'orbit-mirror-failing',
     'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-registry-5xx', 'orbit-registry-failures',
     'orbit-registry-target-down', 'orbit-registry-volume-85', 'orbit-runner-pool-80', 'orbit-runner-pool-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
     'orbit-standby-wal-receiver', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
@@ -105,7 +110,7 @@ test('the Ceph rules wait as long as they say, and stay quiet on a deployment wi
     ['orbit-ceph-osd-down', '5m', '(min by (ceph_daemon) (last_over_time(ceph_osd_up[5m])) == bool 0) + (min by (ceph_daemon) (last_over_time(ceph_osd_in[5m])) == bool 0)', 'gt', '0'],
     ['orbit-ceph-pool-80', '15m', 'max by (pool_id) (last_over_time(ceph_pool_percent_used[5m])) * on (pool_id) group_left (name) max by (pool_id, name) (last_over_time(ceph_pool_metadata[5m]))', 'gt', '0.8'],
     ['orbit-ceph-raw-80', '15m', 'max(last_over_time(ceph_cluster_total_used_bytes[5m])) / max(last_over_time(ceph_cluster_total_bytes[5m]))', 'gt', '0.8'],
-    ['orbit-ceph-target-down', '5m', 'up{job="ceph"}', 'lt', '1'],
+    ['orbit-ceph-target-down', '5m', addressed('up{job="ceph"}'), 'lt', '1'],
   ]) {
     const rule = block(uid);
     assert.match(rule, new RegExp(`^ {8}for: ${wait}\n {8}noDataState: OK$`, 'm'), uid);
@@ -129,7 +134,7 @@ test('the standby rules wait as long as they say, and stay quiet on a deployment
   const standby = 'job="postgres-standby"';
   for (const [uid, wait, expr, op, value] of [
     // up alone would miss a standby whose PostgreSQL died while its exporter still answers.
-    ['orbit-standby-down', '5m', `min by (instance) ({__name__=~"up|pg_up", ${standby}})`, 'lt', '1'],
+    ['orbit-standby-down', '5m', addressed(`min by (instance) ({__name__=~"up|pg_up", ${standby}})`), 'lt', '1'],
     ['orbit-standby-not-in-recovery', '1m', `pg_replication_is_replica{${standby}}`, 'lt', '1'],
     // Not pg_replication_lag_seconds, which is 0 once everything received is replayed, so a dead receiver reads as no lag.
     // The replay age counts only while the primary's WAL position moved, as either side reports it.
@@ -219,7 +224,7 @@ test('the Kubernetes rules wait as long as they say, and stay quiet on a deploym
     ['orbit-k8s-quota-90', '15m', 'warning', 'max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{type="used"}[5m]) / ignoring (type) (last_over_time(kube_resourcequota{type="hard"}[5m]) > 0))', 'gt', '0.9'],
     // Ready is judged on status="true" being 0, which covers both false and unknown.
     ['orbit-k8s-node-condition', '5m', 'critical', 'max by (node, condition) ((last_over_time(kube_node_status_condition{condition="Ready", status="true"}[5m]) == bool 0) or last_over_time(kube_node_status_condition{condition=~"MemoryPressure|DiskPressure", status="true"}[5m]))', 'gt', '0'],
-    ['orbit-k8s-target-down', '5m', 'critical', 'up{job=~"kube-state-metrics|kubelet|kubelet-resource"}', 'lt', '1'],
+    ['orbit-k8s-target-down', '5m', 'critical', addressed('up{job=~"kube-state-metrics|kubelet|kubelet-resource"}'), 'lt', '1'],
   ]) {
     const rule = block(uid);
     assert.match(rule, new RegExp(`^ {8}for: ${wait}\n {8}noDataState: OK$`, 'm'), uid);
@@ -340,7 +345,7 @@ test('the registry rules wait as long as they say, and stay quiet on a deploymen
   const claim = '{namespace="orbit-registry",persistentvolumeclaim="registry-data"}';
   const available = `last_over_time(kubelet_volume_stats_available_bytes${claim}[3m])`;
   for (const [uid, wait, severity, expr, op, value] of [
-    ['orbit-registry-target-down', '5m', 'critical', 'up{job="registry"}', 'lt', '1'],
+    ['orbit-registry-target-down', '5m', 'critical', addressed('up{job="registry"}'), 'lt', '1'],
     ['orbit-registry-5xx', '10m', 'critical', `(sum(rate(registry_http_requests_total{${served},code=~"5.."}[5m])) or vector(0)) / sum(rate(registry_http_requests_total{${served}}[5m]))`, 'gt', '0.05'],
     // A 404 on a read is how a client asks whether an image exists, so only 5xx counts against a pull.
     ['orbit-registry-failures', '5m', 'warning', 'label_replace(sum(increase(registry_http_requests_total{job="registry",handler=~"blob_upload|blob_upload_chunk|manifest",method=~"post|patch|put",code=~"[45].."}[15m])), "operation", "push", "", "") or label_replace(sum(increase(registry_http_requests_total{job="registry",handler=~"blob|manifest",method=~"get|head",code=~"5.."}[15m])), "operation", "pull", "", "")', 'gt', '5'],
@@ -415,7 +420,7 @@ test('the Orbit app takes every alert but the Watchdog while ORBIT_NOTIFY_TOKEN 
   const policies = read(`${dir}/policies.yml`);
   // In order: the Watchdog stops at its own route; the Orbit app matches every name or none, and continues; the
   // contact point ORBIT_ALERT_CONTACT names takes everything that reaches it.
-  assert.match(policies, /- receiver: orbit-watchdog\n[\s\S]*- receiver: orbit-app\n\s+object_matchers:\n\s+- \[alertname, "=~", "\$ORBIT_APP_ALERTS"\]\n\s+continue: true\n\s+- receiver: \$ORBIT_ALERT_CONTACT\n$/);
+  assert.match(policies, /- receiver: orbit-watchdog\n[\s\S]*\n {6}- receiver: orbit-app\n\s+object_matchers:\n\s+- \[alertname, "=~", "\$ORBIT_APP_ALERTS"\]\n\s+continue: true\n {8}routes:\n[\s\S]*\n {6}- receiver: \$ORBIT_ALERT_CONTACT\n {8}routes:\n/);
   const compose = read('docker-compose.yml');
   assert.match(compose, /^ {6}ORBIT_APP_ALERTS: \$\{ORBIT_NOTIFY_TOKEN:\+\.\+\}$/m);
   assert.match(compose, /^ {6}ORBIT_NOTIFY_TOKEN: \$\{ORBIT_NOTIFY_TOKEN:-\}$/m);
@@ -426,5 +431,72 @@ test('every variable the alerting files read is passed to Grafana', () => {
   const text = ['contact-points', 'policies', 'rules'].map((f) => read(`${dir}/${f}.yml`)).join('\n');
   for (const name of new Set([...text.matchAll(/\$(ORBIT_[A-Z_]+)/g)].map((m) => m[1]))) {
     assert.match(compose, new RegExp(`^ {6}${name}: `, 'm'), `${name} is not in the grafana service's environment`);
+  }
+});
+
+// A machine that stops answering. Both rules read `up`, which a deployment with no extra target has only for the stack's
+// own services: all answering, and each at an address of its own, so neither rule has anything to fire on.
+test('a machine that stops answering alerts after 3 minutes, one alert per instance and one per address', () => {
+  const rules = read(`${dir}/rules.yml`);
+  const block = (uid) => {
+    const start = rules.indexOf(`- uid: ${uid}\n`);
+    return rules.slice(start, rules.indexOf('\n  - orgId:', start));
+  };
+  const every = addressed('up');
+  for (const [uid, title, expr, op, value] of [
+    ['orbit-machine-down', 'Machine down', addressed('up{job=~"node|node-extra"}'), 'lt', '1'],
+    // Every target of an address down, and at least two host:port pairs there: kubelet and kubelet-resource, which
+    // share one, do not make a machine by themselves.
+    ['orbit-machine-unreachable', 'Machine unreachable from several jobs', `(max by (address) (${every}) == bool 0) and on (address) (count by (address) (count by (address, instance) (${every})) > 1)`, 'gt', '0'],
+  ]) {
+    const rule = block(uid);
+    assert.ok(rule.includes(`title: '${title}'\n`), uid);
+    assert.match(rule, /^ {8}for: 3m\n {8}noDataState: OK$/m, uid);
+    assert.match(rule, /^ {10}severity: critical$/m, uid);
+    assert.ok(rule.includes(`expr: '${expr}', instant: true`), `${uid} does not query ${expr}`);
+    assert.ok(rule.includes(`evaluator: {type: ${op}, params: [${value}]}`), `${uid} does not compare ${op} ${value}`);
+    assert.doesNotMatch(rule, /watchdog/, uid);
+  }
+  assert.match(block('orbit-machine-down'), /summary: 'Machine not answering: \{\{ \.Labels\.instance \}\}\{\{ if \.Labels\.host \}\} \(host \{\{ \.Labels\.host \}\}\)\{\{ end \}\}'/);
+  assert.match(block('orbit-machine-unreachable'), /summary: '[^']*: \{\{ \.Labels\.address \}\}'/);
+});
+
+test('alerts about targets that do not answer are grouped by address for both contact points', () => {
+  const rules = read(`${dir}/rules.yml`);
+  // Every rule that reads up of a job whose targets are machines carries the address.
+  const addressedRules = rules.split('\n  - orgId:').filter((group) => /label_replace\(.*"address"/.test(group)).map((group) => group.match(/- uid: (\S+)/)[1]);
+  assert.deepEqual(addressedRules.sort(), ['orbit-ceph-target-down', 'orbit-k8s-target-down', 'orbit-machine-down', 'orbit-machine-unreachable', 'orbit-registry-target-down', 'orbit-standby-down']);
+  const policies = read(`${dir}/policies.yml`);
+  for (const receiver of ['orbit-app', '$ORBIT_ALERT_CONTACT']) {
+    assert.ok(policies.includes(`        routes:
+          - receiver: ${receiver}
+            object_matchers:
+              - [address, "=~", ".+"]
+            group_by: [address]
+            group_wait: 3m30s
+`), receiver);
+  }
+  // A group of several rules has no common alert name: its title names the machine.
+  assert.match(read(`${dir}/templates.yml`), /\{\{ if \.CommonLabels\.alertname \}\}\{\{ \.CommonLabels\.alertname \}\}\{\{ else \}\}Machine \{\{ \.CommonLabels\.address \}\}\{\{ end \}\}/);
+});
+
+test('the Host dashboard has a Machines row: up per machine and when each was last scraped', () => {
+  const host = JSON.parse(read('deploy/monitoring/grafana/dashboards/host.json'));
+  const row = host.panels.findIndex((panel) => panel.type === 'row' && panel.title === 'Machines');
+  assert.ok(row >= 0, 'no Machines row');
+  // Everything above the row is about the machine Orbit runs on: without the job, a node-extra target would be averaged
+  // into its figures or drawn beside them unnamed.
+  for (const { expr } of host.panels.slice(0, row).flatMap((panel) => panel.targets)) {
+    for (const [selector] of expr.matchAll(/\bnode_\w+(\{[^}]*\})?/g)) assert.match(selector, /\{job="node"[,}]/, expr);
+  }
+  const panels = host.panels.slice(row + 1);
+  assert.deepEqual(panels.map((panel) => [panel.title, panel.targets[0].expr]), [
+    ['Machines up', 'up{job=~"node|node-extra"}'],
+    ['Last scrape', 'timestamp(up{job=~"node|node-extra"}) * 1000'],
+  ]);
+  for (const panel of panels) {
+    assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
+    assert.equal(panel.targets[0].legendFormat, '{{host}} {{instance}}', panel.title);
+    assert.equal(panel.targets[0].instant, true, panel.title);
   }
 });
