@@ -281,7 +281,9 @@ export function NewSessionProviderHero({
       >
         <BrandMark choice={engine} size={20} />
         <span className="np-row-name">{engine.label}</span>
-        <span className="np-row-model">{engine.provider.modelLabel}</span>
+        <span className="np-row-model" title={engine.provider.modelLabel}>
+          {engine.provider.modelLabel}
+        </span>
       </button>
     );
 

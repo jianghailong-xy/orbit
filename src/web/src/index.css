@@ -22906,7 +22906,9 @@ button.chat-jump-start:hover {
   color: var(--text-1);
   font-weight: 600;
 }
+/* The engine is what the row picks, so its name keeps its width; a long model beside it truncates instead. */
 .np-row-name {
+  flex-shrink: 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -22932,6 +22934,9 @@ button.chat-jump-start:hover {
   font-weight: 400;
   color: var(--text-4);
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .np-sep {
   height: 1px;
