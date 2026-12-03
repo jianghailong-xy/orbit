@@ -115,6 +115,7 @@ TestAntigravityGoogleSessionTokenCopyLifecycle | engines | Linux-only file: Goog
 TestAntigravitySessionRunsOnItsAccount | engines | Linux-only file: Antigravity account slots with the recorded Linux agy probe [antigravity_account_slot_linux_test.go]
 TestBothCodexSpawnsCarryTheSpawnDepth | engines | Unix-only file: Codex session environment through a shell fake [codex_session_env_test.go]
 TestClaudeFailedTurnCarriesFailureToTurnCompleteAndFinalize | engines | Unix-only file: Claude failure session with the scripted fake engine [claude_failure_session_test.go]
+TestCodexAppServerOnWindowsIsStartedWithTheUnelevatedSandbox | engines | Unix-only file: Codex app-server arguments captured by a shell fake; the Windows mode itself is tested in codex_windows_sandbox_test.go [codex_windows_sandbox_spawn_test.go]
 TestCodexAppServerSessionCacheEnv | engines | Unix-only file: fake Codex shell script that captures its environment [codex_cache_env_test.go]
 TestCodexForwardsACatalogRefreshFailureAsADiagnosticOnBothPaths | engines | Unix-only file: Codex stderr forwarding from a shell fake [codex_stderr_diagnostic_test.go]
 TestCodexForwardsTheWholeSessionContextToOrbitMCP | engines | Unix-only file: Codex session environment through a shell fake [codex_session_env_test.go]
