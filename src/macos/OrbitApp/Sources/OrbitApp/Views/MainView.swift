@@ -847,6 +847,14 @@ struct MacPagePanel: View {
     /// The window's width, for the task panel's share of it (web `52vw`).
     @State private var windowWidth: CGFloat = 1100
 
+    /// Where the pages start, from the window's top: the height of the toolbar band macOS 15 gives this window, which
+    /// placed them until owner ruling A (2026-12-03). The panel now lays its pages out from the window's top and says
+    /// the number itself, so a page can start above the band's foot and another system's band does not move the pages.
+    static let contentTop: CGFloat = 38
+    /// How far above `contentTop` the web's `.page` starts: 33 down the window (`.app-main`'s 8, the panel's 1pt edge
+    /// and the page's own 24pt padding). The pages that take that padding from the shell start this much higher.
+    static let webPageLift: CGFloat = 5
+
     var body: some View {
         Group {
             if taskBesideTable { taskSplit } else { page }
@@ -869,6 +877,7 @@ struct MacPagePanel: View {
                 SectionContent(section: section)
                     .frame(maxHeight: .infinity)
             }
+            .padding(.top, Self.contentTop)
             // The list gives way to the task panel: what no longer fits is cut at its right edge, as the web's is.
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .clipShape(Self.bottomCorners)
@@ -879,12 +888,12 @@ struct MacPagePanel: View {
                 .layoutPriority(1)
                 .clipShape(Self.bottomCorners)
                 .background { panelCard }
-                // Up to the card's top, as its card is, not under the title bar's band: the web's top bar (⋮ ✕)
-                // is the panel's first row.
-                .ignoresSafeArea(.container, edges: .top)
         }
         .padding(.trailing, OrbitTokens.Space.panelGap)
         .padding(.bottom, OrbitTokens.Space.panelGap)
+        // From the window's top, not from under the title bar's band: the list starts at `contentTop`, and the task
+        // panel at its card's top, where the web's top bar (⋮ ✕) is the panel's first row.
+        .ignoresSafeArea(.container, edges: .top)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
     }
 
@@ -924,6 +933,7 @@ struct MacPagePanel: View {
                             .frame(maxHeight: .infinity)
                     }
                 }
+                .padding(.top, -listLift)
                 .frame(width: detail && fixedDetail == nil ? width : nil)
                 .frame(maxWidth: detail && fixedDetail == nil ? nil : .infinity)
             }
@@ -940,19 +950,36 @@ struct MacPagePanel: View {
                 ZStack {
                     SectionDetail(section: section)
                         .accessibilityHidden(model.taskOverPageID != nil)
-                    if model.taskOverPageID != nil { TaskOverPagePanel() }
+                    // A task over the project page stays where it opens over every other page.
+                    if model.taskOverPageID != nil { TaskOverPagePanel().padding(.top, pageOnly ? Self.webPageLift : 0) }
                 }
                 .frame(width: fixedDetail, alignment: .leading)
                 .frame(maxWidth: fixedDetail == nil ? .infinity : nil, maxHeight: .infinity)
                 .clipped()
+                // The web's project page is a `.page` too.
+                .padding(.top, pageOnly ? -Self.webPageLift : 0)
             }
         }
+        .padding(.top, Self.contentTop)
         // The rows scroll under the panel's bottom corners, not past them.
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: OrbitTokens.Radius.panel,
                                           bottomTrailingRadius: OrbitTokens.Radius.panel, style: .continuous))
         .padding(.trailing, OrbitTokens.Space.panelGap)
         .padding(.bottom, OrbitTokens.Space.panelGap)
         .background { panel }
+        // From the window's top, not from under the title bar's band (`contentTop`).
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    /// How far the list column starts above `contentTop`: the pages whose web page is a `.page` and that have no
+    /// top padding of their own (Following, the projects index, Drive's files).
+    private var listLift: CGFloat {
+        guard settingsNav == nil else { return 0 }
+        switch section {
+        case .following, .projects: return Self.webPageLift
+        case .drive: return model.drive?.place == .drive ? Self.webPageLift : 0
+        default: return 0
+        }
     }
 
     /// Drive's page beside a flexible list, as the web lays it out: the chat is a fixed 400 column (`fixed` in

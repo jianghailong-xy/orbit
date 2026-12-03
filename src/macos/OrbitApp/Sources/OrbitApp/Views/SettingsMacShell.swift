@@ -209,7 +209,9 @@ struct SettingsMacContent: View {
     var body: some View {
         if model.selectedSection == .runners {
             if model.selectedRunnerID != nil {
-                RunnerDetailView().centered()
+                // The form's own top margin and its head's put the machine's name 15pt under the web's (58 down the
+                // window); the page starts that much higher.
+                RunnerDetailView().centered().padding(.top, -15)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     head(SettingsMacPage.machines.title, SettingsMacPage.machines.subtitle)
