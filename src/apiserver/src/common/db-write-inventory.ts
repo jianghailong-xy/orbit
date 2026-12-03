@@ -1204,6 +1204,29 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: "After commit: DriveQuotaService.forget drops this server's cached usage of the account; then a plain read of its Drive usage for the answer. Other servers use the new quota on their next Drive write, with usage cached for at most 10 seconds.",
     answer: "A conflict reaches the global boundary — a typed 503 for a transient one, a 500 otherwise — with nothing written; the administrator can simply ask again.",
   },
+  // An administrator deleting an account (DELETE /admin/users/:id), its sandboxes' rows with it (docs/sandbox-design.md §6).
+  {
+    at: 'users/admin.controller.ts#deleteUser',
+    shape: 'TX_RETRIED',
+    locks: "DELETE of the account's managed_sandbox rows that name no Pod and no volume (cascading to their managed_sandbox_exec rows), then DELETE of the `user` row by its primary key, whose ON DELETE CASCADE takes what cascades and whose restricting foreign keys refuse an account that still owns anything else. No sandbox advisory lock: such a row is one no lifecycle step takes up.",
+    identity: "The account's id. A sandbox row that came to hold a Pod or a volume since the sandboxes were deleted stays, and its foreign key refuses the `user` DELETE.",
+    isolation: '',
+    attempts: 4,
+    replay: "Both statements delete whatever matches at that moment, so a re-run after a rolled-back attempt does the same work once.",
+    effects: "None inside. Before it, outside any transaction of this method: the sandboxes' Pods and volumes are deleted (managed-runners/sandbox-account-deletion.ts#purgeAccountSandboxes), only once deletableWithoutSandboxes says the delete would not be refused.",
+    answer: "409 'user still owns runners, workspaces, or tasks', with nothing written here; the sandboxes already deleted stay PURGED, and asking again finishes.",
+  },
+  {
+    at: 'users/admin.controller.ts#deletableWithoutSandboxes',
+    shape: 'TX_RETRIED',
+    locks: "DELETE of all the account's managed_sandbox rows, then DELETE of the `user` row by its primary key with its cascades, and the closure then always throws: every lock is released by the rollback.",
+    identity: "The account's id. It asks only whether the two deletes would be accepted, and keeps nothing.",
+    isolation: '',
+    attempts: 4,
+    replay: "Nothing is ever committed, so a re-run asks the same question again.",
+    effects: "None.",
+    answer: "false, which the caller answers 409 'user still owns runners, workspaces, or tasks' before anything of the account is deleted.",
+  },
   // Disabling an account, and enabling it again (docs/google-sign-in-design.md §5.5).
   {
     at: 'users/admin.controller.ts#setDisabled',
@@ -1232,7 +1255,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'users/account-purge.ts#purge',
     shape: 'TX_RETRIED',
-    locks: "Before the transaction, an unlocked read of the sha256 the account's attachment and drive chunk rows name. Inside (`eraseRows`): the `user` row FOR UPDATE first (the owner graph mutex, rank 10, as account-closure.ts takes it), then the account's rows pre-locked FOR UPDATE in rank order, one statement each sorted by id: workspace (15), task_list (20), session_folder (25), session (30, by owner or creator), project (40), task (50). Then DELETEs children before parents — managed_runner, session (cascading to its events, turns, tool calls, approvals, guests and attachments), task, project, task_list, session_merge_receipt, task_legacy_evidence_import (by importer), attachment, drive_entry, drive_version, drive_trash_group, agent, workspace, runner (its trigger writes a runner_link_revocation), enrollment_token — each over rows already held or reachable only from them, then the `user` row, whose ON DELETE CASCADE takes every remaining row of the account. Then the rows no foreign key reaches: activity by actor or payload, open_list_epoch and project_rollup_candidate (which the deletes' triggers wrote), device_enrollment by approver, a NULL written over the account's id in PERSON_COLUMNS (other accounts' approvals and guest attachments, the server's settings, runner_link_revocation), and one `activity` INSERT. Every lock past the `user` row belongs to an account disabled for a week: a writer of another account can meet one only through a row of this account it names, which it waits out and then finds gone. The task_verification_finding guard lets its rows go because the transaction set `orbit.account_purge` (1951).",
+    locks: "Before the transaction, the account's sandboxes' Pods and volumes are deleted, each sandbox in its own account unit (managed-runners/sandbox-account-deletion.ts#purgeAccountSandboxes), then an unlocked read of the sha256 the account's attachment and drive chunk rows name. Inside (`eraseRows`): the `user` row FOR UPDATE first (the owner graph mutex, rank 10, as account-closure.ts takes it), then the account's rows pre-locked FOR UPDATE in rank order, one statement each sorted by id: workspace (15), task_list (20), session_folder (25), session (30, by owner or creator), project (40), task (50). Then DELETEs children before parents — managed_runner, the managed_sandbox rows that name no Pod and no volume (cascading to their execs), session (cascading to its events, turns, tool calls, approvals, guests and attachments), task, project, task_list, session_merge_receipt, task_legacy_evidence_import (by importer), attachment, drive_entry, drive_version, drive_trash_group, agent, workspace, runner (its trigger writes a runner_link_revocation), enrollment_token — each over rows already held or reachable only from them, then the `user` row, whose ON DELETE CASCADE takes every remaining row of the account. Then the rows no foreign key reaches: activity by actor or payload, open_list_epoch and project_rollup_candidate (which the deletes' triggers wrote), device_enrollment by approver, a NULL written over the account's id in PERSON_COLUMNS (other accounts' approvals and guest attachments, the server's settings, runner_link_revocation), and one `activity` INSERT. Every lock past the `user` row belongs to an account disabled for a week: a writer of another account can meet one only through a row of this account it names, which it waits out and then finds gone. The task_verification_finding guard lets its rows go because the transaction set `orbit.account_purge` (1951).",
     identity: "The account's id, and `closed_at` re-read under the `user` row's lock: an account not closed, closed too recently, or already gone is answered null with nothing written.",
     isolation: '',
     attempts: 4,
@@ -3708,6 +3731,7 @@ export interface TransactionParticipant {
  */
 export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'users/account-purge.ts#eraseRows', under: "users/account-purge.ts#purge, whose transaction it is: everything that unit's `locks` describe after the read of the sha256, in that order" },
+  { at: 'managed-runners/sandbox-account-deletion.ts#deleteAccountSandboxRows', under: "users/account-purge.ts#eraseRows, after its `user` row FOR UPDATE, and users/admin.controller.ts#deleteUser: one DELETE of the account's managed_sandbox rows that name no Pod and no volume, cascading to their managed_sandbox_exec rows" },
   { at: 'sessions/withdrawn-turn-attachments.ts#deleteTurnsKeepingAttachments', under: "sessions.interrupt and sessions.cancelQueuedTurn, each after its session row FOR UPDATE (rank 30), and runnerApi.turnComplete's rank-30 Session transaction through steer-withdraw.ts#settleSteerWithdrawal: a read of the turns `where` names, one attachment UPDATE detaching their files (turn_id NULL), the conversation_turn DELETE (rank 60) by that same `where`, and for a matched turn still there afterwards (a runner took it in between) one attachment UPDATE giving it its files back. No lock beyond the rows it writes, and nothing after commit" },
   { at: 'github/pull-request-door.service.ts#oweMergeAfterFixTurn', under: "sessions.createTurn's send transaction, as its participateSendTransaction hook for the D5 fix turn (docs/design/protected-branch-landing.md §4.6, `pull-request-fix:v1:`), under the Session lock createTurn holds (rank 30): one UPDATE of that session row writing merge_after_turn_at and merge_after_turn_target, so the turn and the merge it owes commit or roll back together" },
   { at: 'projects/pull-request-landing.ts#recordPullRequestResult', under: "runnerApi.integrationJobResult through runner-api/integration-job-relay.ts#applyIntegrationJobResult, after its claim fence (docs/design/protected-branch-landing.md §4.2 J-T14): the subject's OPENING or OPEN github_pull_request row taken FOR UPDATE by landing_id (rank 60), then its UPDATE with the new head or the INSERT of a new OPENING row (its owner foreign key takes `user` FOR KEY SHARE), then one UPDATE of the job row the result transaction holds (rank 60) to PULL_REQUEST with its lease cleared, and its timeline fact through appendIntegrationJobEvent" },
@@ -4781,7 +4805,6 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "tasks/tasks.service.ts#releaseRunRequest", class: "ONE_ROW_CAS", statements: 1, note: "Hands the right to evaluate back when a request was refused rather than answered, fenced on the same holder + attempt." },
   { at: "tasks/tasks.service.ts#renewRunRequest", class: "ONE_ROW_CAS", statements: 1, note: "Re-proves the lease before each item of a bulk Run. `false` means a takeover has happened and this delivery must stop, which is the one way two evaluators could both write." },
   { at: "tasks/tasks.service.ts#removeComment", class: "ONE_ROW_BY_KEY", statements: 1 },
-  { at: "users/admin.controller.ts#deleteUser", class: "ONE_ROW_BY_KEY", statements: 1 },
   { at: "users/admin.controller.ts#impersonate", class: "INSERT", statements: 1, note: "An administrator starting to view Orbit as another account (auth/impersonation.ts): one Activity row, the administrator's, naming the account and the reason, written before the token is answered so that no token goes out unrecorded. The table has no foreign key and no trigger, so the INSERT locks nothing but itself. Deliberately no transaction: nothing else is written, and the token is not a row." },
   { at: "users/admin.controller.ts#setRole", class: "ONE_ROW_BY_KEY", statements: 1 },
   { at: "users/users.controller.ts#removeAvatar", class: "ONE_ROW_BY_KEY", statements: 1, note: "Removing one's profile photo (migration 0335): one DELETE by user_avatar's primary key, the caller's own user id — at most one row, and none when there was no photo, which is the same answer." },

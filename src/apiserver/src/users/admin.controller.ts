@@ -7,6 +7,7 @@ import {
   Get,
   Inject,
   NotFoundException,
+  Logger,
   Optional,
   Param,
   Patch,
@@ -16,6 +17,7 @@ import {
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PublicIdPipe } from '../common/public-id';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { GoogleLoginService } from '../auth/google-login.service';
 import { Impersonation, USER_IMPERSONATED_ACTIVITY } from '../auth/impersonation';
@@ -72,6 +74,8 @@ export function lastActiveOf(
 @PatForbidden('ADMIN')
 @Controller('admin')
 export class AdminController {
+  private readonly log = new Logger(AdminController.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly pats: PatService,
@@ -188,10 +192,10 @@ export class AdminController {
       await purgeAccountSandboxes(this.prisma, this.sandboxes, id);
     }
     try {
-      await this.prisma.$transaction(async (tx) => {
+      await withTransactionRetry(this.prisma, async (tx) => {
         await deleteAccountSandboxRows(tx, id);
         await tx.user.delete({ where: { id } });
-      });
+      }, loggedRetry(this.log, 'users.adminDeleteUser'));
     } catch {
       throw stillOwns();
     }
@@ -205,11 +209,11 @@ export class AdminController {
   private async deletableWithoutSandboxes(id: string): Promise<boolean> {
     const rollBack = new Error('rolled back');
     try {
-      await this.prisma.$transaction(async (tx) => {
+      await withTransactionRetry(this.prisma, async (tx) => {
         await tx.managedSandbox.deleteMany({ where: { accountId: id } });
         await tx.user.delete({ where: { id } });
         throw rollBack;
-      });
+      }, loggedRetry(this.log, 'users.adminDeleteUserProbe'));
     } catch (error) {
       return error === rollBack;
     }
