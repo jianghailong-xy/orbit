@@ -156,7 +156,7 @@ struct DriveFolderPage: View {
                 .accessibilityLabel("Move…")
                 .disabled(selected.isEmpty)
                 Spacer()
-                Text(DriveLogic.selectedCount(selected.count)).font(.orbitSubtext.weight(.semibold))
+                Text(DriveLogic.selectedCount(selected.count)).font(.orbitSubtext.weight(.semibold)).fixedSize()
                 Spacer()
                 Button(role: .destructive) {
                     let picked = rows.filter { selected.contains($0.id) }
@@ -387,6 +387,9 @@ struct DriveFolderFoot: View {
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
+        // The chat button floats over the list's end, and the host's inset does not reach a List inside the stack:
+        // the lines end above it.
+        .padding(.bottom, app.driveChat == nil ? 0 : CGFloat(WikiChatLogic.Fab.footClearance))
     }
 }
 
