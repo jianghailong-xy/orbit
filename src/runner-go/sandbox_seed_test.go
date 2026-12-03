@@ -436,7 +436,7 @@ func TestSandboxCreateWithSeedCheckout(t *testing.T) {
 	}))
 	defer srv.Close()
 	tr := NewTransport(srv.URL, "runner-token")
-	if _, err := runSandboxTool(tr, "", "sandbox_create", map[string]interface{}{"seed": "checkout"}); err == nil || !strings.Contains(err.Error(), "not a session") {
+	if _, err := runSandboxTool(tr, "", "sandbox_create", map[string]interface{}{"purpose": "Seed the checkout", "seed": "checkout"}); err == nil || !strings.Contains(err.Error(), "not a session") {
 		t.Fatalf("err = %v", err)
 	}
 	if created != 0 {
@@ -444,7 +444,7 @@ func TestSandboxCreateWithSeedCheckout(t *testing.T) {
 	}
 	t.Setenv(envBgSocket, "")
 	t.Setenv(envBgToken, "")
-	data, err := runSandboxTool(tr, "sess-1", "sandbox_create", map[string]interface{}{"seed": "checkout"})
+	data, err := runSandboxTool(tr, "sess-1", "sandbox_create", map[string]interface{}{"purpose": "Seed the checkout", "seed": "checkout"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +452,7 @@ func TestSandboxCreateWithSeedCheckout(t *testing.T) {
 	if !strings.HasPrefix(seed, "not started: ") || !strings.Contains(seed, "orbit sandbox cp") {
 		t.Errorf("seed = %q", seed)
 	}
-	data, _ = runSandboxTool(tr, "sess-1", "sandbox_create", map[string]interface{}{"seed": "none"})
+	data, _ = runSandboxTool(tr, "sess-1", "sandbox_create", map[string]interface{}{"purpose": "Seed nothing", "seed": "none"})
 	if _, has := data.(map[string]interface{})["seed"]; has {
 		t.Errorf("a create with no seed says %+v", data)
 	}

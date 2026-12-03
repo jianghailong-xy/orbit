@@ -82,6 +82,9 @@ class SettingsChangeCopyParityTest {
         }
         for (key in listOf("defaultModel", "defaultModels", "defaultEffort", "subagentBlockedProviders"))
             assertSays(tiers, "settingsTiers.ts", "'${SettingsFromConversation.title(key)}'")
+        // The account's sandbox switch has a page on the web only: the card names it by the web row's title, with no place.
+        assertSays(index, "settingsIndex.ts", "'sandboxesEnabled', '/settings/sandboxes', '${SettingsFromConversation.title("sandboxesEnabled")}'")
+        assertEquals(null, SettingsFromConversation.place("sandboxesEnabled"))
         for (literal in listOf("system: 'System'", "light: 'Light'", "dark: 'Dark'", "cost: 'Cost'", "balance: 'Balance'", "intelligence: 'Intelligence'",
             "'Engine default'", "'None'", "'Default'", "'On'", "'Off'")) assertSays(web, copyFile, literal)
         val languages = read("src/shared/src/translation.ts")

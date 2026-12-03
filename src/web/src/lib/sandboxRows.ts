@@ -1,8 +1,9 @@
-import type { SandboxView } from '@orbit/shared';
+import type { AccountSandboxView, SandboxEventView, SandboxPurgeReason, SandboxView } from '@orbit/shared';
 
 /**
  * What the session panel's Sandboxes row says about one sandbox (docs/sandbox-design.md §9): the pure part of
- * SessionSandboxesStrip, so the words are held by tests over payloads a real apiserver answered.
+ * SessionSandboxesStrip, so the words are held by tests over payloads a real apiserver answered. Settings → Sandboxes
+ * (pages/settings/SandboxesPage.tsx) says a sandbox the same way and adds its history and its core-hours.
  */
 
 const GIB = 1024 ** 3;
@@ -36,6 +37,16 @@ const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> = {
   OUT_OF_MEMORY: 'it ran out of memory',
   NETWORK_UNCONFINED: 'its network was not confined',
   NO_CAPACITY: 'no room to wake it right now',
+  TURNED_OFF_IN_SETTINGS: 'turned off in Settings',
+};
+
+/** Why a sandbox's storage was deleted, in words. */
+const PURGE_WORDS: Record<SandboxPurgeReason, string> = {
+  EXPIRED: '30 days after its last stop',
+  AGENT: 'by an agent',
+  OWNER: 'by you',
+  ACCOUNT_DELETED: 'the account was deleted',
+  RECYCLED: 'recycled to make room for a new sandbox',
 };
 
 /** Running first (those still coming up with them), then stopped and the rest; each group newest first. */
@@ -59,10 +70,21 @@ export function diskLine(row: SandboxView): string {
   return `${size(Number(row.diskUsedBytes))} of ${total}`;
 }
 
-/** The image as named, and the start of its digest ("sha256:" left off). */
+/** What the sandbox is for, as its creator said: the row's headline. Null on one made before create asked for it. */
+export function purposeLine(row: SandboxView): string | null {
+  return row.purpose?.trim() || null;
+}
+
+/**
+ * The image's short name and the start of its digest ("sha256:" left off), said once: the reference's last path
+ * component with its tag, without the registry, the path before it or an `@sha256:…` the reference itself carries.
+ * `10.66.0.1:5000/orbit-sandbox@sha256:5653ad48…` reads "orbit-sandbox" and "5653ad480628".
+ */
 export function imageLine(row: SandboxView): { image: string; digest: string | null } {
-  const digest = row.imageDigest ? row.imageDigest.replace(/^sha256:/, '').slice(0, 12) : null;
-  return { image: row.imageRef, digest };
+  const [named, pinned] = row.imageRef.split('@');
+  const image = named.slice(named.lastIndexOf('/') + 1) || row.imageRef;
+  const full = row.imageDigest ?? pinned ?? null;
+  return { image, digest: full ? full.replace(/^sha256:/, '').slice(0, 12) : null };
 }
 
 export function stateLine(row: SandboxView): string {
@@ -71,7 +93,7 @@ export function stateLine(row: SandboxView): string {
   return word;
 }
 
-/** "1h 50m left" for a running one; "Deleted on Jan 3" for a stopped one; null when it has neither. */
+/** "1h 50m left" for a running one; "Disk kept until Jan 3, 2027" for a stopped one; null when it has neither. */
 export function timeLine(row: SandboxView, now: number): string | null {
   if (row.state === 'RUNNING' && row.stopsAt) {
     const minutes = Math.max(0, Math.ceil((Date.parse(row.stopsAt) - now) / 60_000));
@@ -81,16 +103,9 @@ export function timeLine(row: SandboxView, now: number): string | null {
     return `${h > 0 ? `${h}h ` : ''}${m}m left`.replace(/^0h /, '');
   }
   if (row.state === 'STOPPED' && row.purgeAt) {
-    return `Deleted on ${new Date(row.purgeAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    return `Disk kept until ${new Date(row.purgeAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
   }
   return null;
-}
-
-/** The session a sandbox runs for: "you" when the owner made or woke it from their own terminal. */
-export function runsForLine(row: SandboxView, titleOf: (sessionId: string) => string | null, openId: string | null): string {
-  if (!row.runsForSessionId) return 'you';
-  if (row.runsForSessionId === openId) return 'this session';
-  return titleOf(row.runsForSessionId) ?? 'another session';
 }
 
 /** The confirmation's words: what is deleted, and that it cannot be undone. */
@@ -100,5 +115,76 @@ export function deleteQuestion(row: SandboxView): { title: string; description: 
   return {
     title: `Delete this sandbox (${image})?`,
     description: `This deletes ${used} and everything on it now, not after 30 days. It cannot be undone.`,
+  };
+}
+
+const DAY: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' };
+
+/** "Dec 3, 2026, 3:39 AM", in the reader's own time zone. */
+export function historyTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-US', { ...DAY, hour: 'numeric', minute: '2-digit' });
+}
+
+/**
+ * What one line of a sandbox's history says happened, before the session it names (Settings → Sandboxes): "Created",
+ * "Stopped: idle for 15 minutes", "Woken", "Failed: …", "Deleted: 30 days after its last stop".
+ */
+export function historyLine(event: SandboxEventView): string {
+  switch (event.kind) {
+    case 'CREATED':
+      return 'Created';
+    case 'WOKEN':
+      return 'Woken';
+    case 'STOPPED':
+      return event.stopReason ? `Stopped: ${STOP_WORDS[event.stopReason] ?? event.stopReason}` : 'Stopped';
+    case 'FAILED':
+      return event.detail ? `Failed: ${event.detail}` : 'Failed';
+    case 'PURGED':
+      return event.purgeReason ? `Deleted: ${PURGE_WORDS[event.purgeReason] ?? event.purgeReason}` : 'Deleted';
+    default:
+      return event.kind;
+  }
+}
+
+/** A deleted sandbox's own line: "Deleted on Nov 14, 2026: 30 days after its last stop". Null while it is kept. */
+export function deletedLine(row: AccountSandboxView): string | null {
+  if (row.state !== 'PURGED') return null;
+  const on = row.purgedAt ? ` on ${new Date(row.purgedAt).toLocaleDateString('en-US', DAY)}` : '';
+  return `Deleted${on}${row.purgeReason ? `: ${PURGE_WORDS[row.purgeReason] ?? row.purgeReason}` : ''}`;
+}
+
+/** The disk as Settings → Sandboxes says it: used of its size while it is kept, its size alone once it is deleted. */
+export function accountDiskLine(row: AccountSandboxView): string {
+  return row.state === 'PURGED' ? `${row.diskGiB} GB disk` : diskLine(row);
+}
+
+/** "1.67 core-hours", "1 core-hour", "0 core-hours": at most two decimals. */
+export function coreHoursLine(coreHours: number): string {
+  const rounded = Math.round(coreHours * 100) / 100;
+  return `${rounded.toLocaleString('en-US', { maximumFractionDigits: 2 })} core-hour${rounded === 1 ? '' : 's'}`;
+}
+
+/** "December 2026" for the usage answer's "2026-12" (a calendar month of UTC). */
+export function monthLabel(month: string): string {
+  const [year, index] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, index - 1, 1)).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** The sandboxes turning the account's switch off would stop: every one that runs or is on its way to running. */
+export function stoppedByTurningOff<T extends Pick<SandboxView, 'state'>>(rows: readonly T[]): T[] {
+  return rows.filter((row) => !['STOPPING', 'STOPPED', 'FAILED', 'PURGED'].includes(row.state));
+}
+
+/** The question the switch asks before it turns sandboxes off: how many will stop, and what is kept. */
+export function turnOffQuestion(running: number): { title: string; description: string } {
+  const stops =
+    running === 0
+      ? 'No sandbox is running.'
+      : running === 1
+        ? '1 running sandbox will stop. It keeps its disk for 30 days.'
+        : `${running} running sandboxes will stop. Each keeps its disk for 30 days.`;
+  return {
+    title: 'Turn sandboxes off?',
+    description: `${stops} Agents cannot create or wake a sandbox until you turn this on again.`,
   };
 }

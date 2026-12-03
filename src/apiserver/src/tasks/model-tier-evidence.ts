@@ -44,6 +44,25 @@ export const TRIAL_FAILED_MIN_SAMPLES = 10;
 export const TRIAL_MAX_DAYS = 60;
 export const DEMOTE_MIN_SAMPLES = 15;
 export const BENCH_MIN_SAMPLES = 20;
+/** An episode that has had fewer than the second of these trial runs in its first so many days ends as not proven
+ *  (§6.3): a row no task reaches does not hold its tier's one trial for TRIAL_MAX_DAYS. */
+export const TRIAL_REACHED_WITHIN_DAYS = 14;
+export const TRIAL_REACHED_MIN_RUNS = 5;
+
+/** One engine's own samples count against a change from this effective size (§5). */
+export const ENGINE_MIN_SAMPLES = 12;
+
+/** The waits of §4.5, in days. After a promotion: before the row is tried higher again, and before it can lose the
+ *  tier it gained, which also takes DEMOTE_PROMOTED_MIN_SAMPLES own-tier samples gathered there since. */
+export const PROMOTE_AGAIN_AFTER_DAYS = 30;
+export const DEMOTE_PROMOTED_AFTER_DAYS = 7;
+export const DEMOTE_PROMOTED_MIN_SAMPLES = 15;
+/** After a demotion, before the row is demoted again. */
+export const DEMOTE_AGAIN_AFTER_DAYS = 3;
+/** After a demotion from a tier, or a trial there that failed or was not proven, before the row is tried there again. */
+export const RETRY_TIER_AFTER_DAYS = 60;
+/** After a person's change to a row, before any automatic change of it. */
+export const PERSONS_CHANGE_WAIT_DAYS = 30;
 
 /** The ratings brake (§3.5): this age-weighted mean of adjusted ratings, or lower, over this many ratings. */
 export const RATINGS_BRAKE_MEAN = -0.75;
@@ -55,6 +74,8 @@ export const CELL_MIN_SAMPLES = 20;
 export const EXPLORATION_SHARE = 0.20;
 /** Exploration runs one cell may take in a rolling 24 hours (§6.11). */
 export const EXPLORATION_RUNS_PER_CELL_PER_DAY = 3;
+/** Tier trial runs one row may take in a rolling 24 hours (§6.5). An episode ends at TRIAL_MAX_SAMPLES of them. */
+export const TRIAL_RUNS_PER_ROW_PER_DAY = 3;
 /** A tier is explored from this many eligible first runs a day (§6.7): under it the share cannot bring one cell to
  *  the minimum in 60 days. */
 export const EXPLORED_FROM_RUNS_A_DAY = 2;
@@ -194,9 +215,13 @@ export function addTally(into: Tally, from: Tally): void {
   into.passWeight += from.passWeight;
 }
 
-/** `(Σw)² / Σw²`: what weighted samples are worth as a count. Every minimum of §4.3 is one of these. */
+/**
+ * `(Σw)² / Σw²`: what weighted samples are worth as a count. Every minimum of §4.3 is one of these, so it is rounded
+ * at the ninth decimal: twenty samples of one age are 20 on paper, and the division would make them
+ * 19.999999999999996, one short of a minimum of 20.
+ */
 export function effectiveSize(tally: Tally): number {
-  return tally.weightSquared > 0 ? (tally.weight * tally.weight) / tally.weightSquared : 0;
+  return tally.weightSquared > 0 ? Math.round(((tally.weight * tally.weight) / tally.weightSquared) * 1e9) / 1e9 : 0;
 }
 
 /** A pass rate on an effective size: how weighted counts enter the formulas of §4.2. */
@@ -349,6 +374,17 @@ export function demotes(comparison: Comparison | null): boolean {
 /** Bench: the same bound for a row whose only tier is S, from BENCH_MIN_SAMPLES. */
 export function benches(comparison: Comparison | null): boolean {
   return comparison !== null && comparison.row.size >= BENCH_MIN_SAMPLES && shownWorse(comparison, Z_ONE_SIDED_95);
+}
+
+/**
+ * The engines check (§5): whether one engine's own samples contradict a change of the row. `comparison` is that
+ * engine's samples against the bar the change was judged on. A demotion (or a bench) is contradicted by an engine on
+ * which the row is shown no worse, a promotion by one on which it is shown worse, each at one-sided 90 % and from
+ * ENGINE_MIN_SAMPLES: below a dozen a contradiction would rest on a perfect handful.
+ */
+export function engineContradicts(change: 'demote' | 'promote', comparison: Comparison | null): boolean {
+  if (comparison === null || comparison.row.size < ENGINE_MIN_SAMPLES) return false;
+  return change === 'demote' ? notWorse(comparison) : shownWorse(comparison, Z_ONE_SIDED_90);
 }
 
 /**
@@ -529,6 +565,8 @@ export interface TierSample {
   engine: string;
   model: string | null;
   stratum: string;
+  /** Whole days since the run started: what a row's `evidence_since` is read against (§4.5). */
+  startedDaysAgo: number;
   /** Days since the run ended; 0 for one still running. */
   ageDays: number;
   outcome: 'pass' | 'fail' | 'pending';
@@ -555,6 +593,7 @@ export function tierSamples(
       controlOfRowId: group.trialArm === 'control' ? group.trialRowId : null,
       provider: group.provider, engine: group.engine, model: group.model,
       stratum: stratumOf(acceptanceKind(group.completionCriterion, group.hasAcceptanceCommand), group.tierSource),
+      startedDaysAgo: group.startedDaysAgo,
       ageDays: group.endedDaysAgo ?? 0,
       outcome, runs: group.runs, ownerIds: group.ownerIds,
     });

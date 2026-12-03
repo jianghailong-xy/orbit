@@ -31,7 +31,7 @@ interface Subject {
 /** One decision as its event records it, reduced to what its text reads. */
 export type ModelTierNotice =
   | (Subject & { kind: 'PROMOTE'; evidence: TierNoticeCounts })
-  | (Subject & { kind: 'DEMOTE'; tiersAfter: Tiers; evidence: TierNoticeCounts })
+  | (Subject & { kind: 'DEMOTE'; tiersBefore: Tiers; tiersAfter: Tiers; evidence: TierNoticeCounts })
   | (Subject & { kind: 'BENCH'; evidence: TierNoticeCounts })
   | (Subject & { kind: 'SKIPPED_ENGINES_DISAGREE'; evidence: { engines: Array<{ engine: string; runs: number; passes: number }> } })
   | (Subject & {
@@ -70,12 +70,17 @@ export function modelTierNoticeText(notice: ModelTierNotice): { title: string; m
           + 'Undo or lock it in Admin → Model tiers.',
       };
     }
-    case 'DEMOTE':
+    case 'DEMOTE': {
+      // A row that served this tier alone was given the one below (§4.6): it serves that now, not still.
+      const left = sizesOf(notice.tiersAfter);
+      const serves = left.every((size) => notice.tiersBefore[size] !== undefined)
+        ? `It still serves ${list(left)}.` : `It now serves tier ${list(left)} instead.`;
       return {
         title: `${rowName} no longer serves tier ${tier}`,
         message: `${againstTier(tier, notice.evidence, `first runs at tier ${tier}`)}. `
-          + `It still serves ${list(sizesOf(notice.tiersAfter))}. Undo or lock it in Admin → Model tiers.`,
+          + `${serves} Undo or lock it in Admin → Model tiers.`,
       };
+    }
     case 'BENCH':
       return {
         title: `${rowName} is no longer routed automatically`,

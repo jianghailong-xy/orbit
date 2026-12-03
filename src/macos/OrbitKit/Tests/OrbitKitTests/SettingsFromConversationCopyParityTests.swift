@@ -109,6 +109,9 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
         for key in ["defaultModel", "defaultModels", "defaultEffort", "subagentBlockedProviders"] {
             assertSays(tiers, "'\(SettingsFromConversation.title(key))'", in: Self.tiers)
         }
+        // The account's sandbox switch has a page on the web only: the card names it by the web row's title, with no place.
+        assertSays(index, "'sandboxesEnabled', '/settings/sandboxes', '\(SettingsFromConversation.title("sandboxesEnabled"))'", in: Self.index)
+        XCTAssertNil(SettingsFromConversation.place("sandboxesEnabled"))
     }
 
     func testValueNamesAreTheWebs() throws {

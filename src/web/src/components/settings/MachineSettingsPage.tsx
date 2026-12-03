@@ -45,6 +45,7 @@ import {
   useDismissEngineUpdateWarning,
   useOpenAccounts,
 } from '../RunnerEngines';
+import { EngineKeysFooter } from '../EngineKeysFooter';
 import { useRunnerTokenRotation } from '../RunnerTokenRotation';
 import type { Runner } from '../TasksSidePanel';
 import { Badge } from '../ui/Badge';
@@ -986,6 +987,7 @@ export function MachineSettingsPage() {
             machinePage
             fleet={runners.data}
           />
+          {runner.engines && <EngineKeysFooter runner={runner} />}
         </div>
         {runner.engines && (
           <div className="rd-hint">{!runner.online ? RUNNER_ENGINES_OFFLINE_FOOTER : managed ? RUNNER_ENGINES_MANAGED_FOOTER : RUNNER_ENGINES_FOOTER}</div>

@@ -20,11 +20,7 @@ import {
 } from './project-open-item';
 import { sessionHeldSql } from '../common/session-release';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
-import {
-  EVIDENCE_UNDECIDED_KIND,
-  evidenceUndecidedEnding,
-  openUndecidedEvidenceStatement,
-} from './evidence-undecided';
+import { EVIDENCE_UNDECIDED_KIND, evidenceUndecidedEnding } from './evidence-undecided';
 import { IN_FLIGHT_JOB_STATES_SQL } from './in-flight-job-states';
 
 /**
@@ -50,13 +46,6 @@ export interface EscalatedOpenItem {
 
 /** One `LANDING_LEASE_EXPIRED` item the tick opened (§4.6 X-E5), for the same reason. */
 export interface OpenedLeaseItem {
-  itemId: string;
-  projectId: string;
-  ownerId: string;
-}
-
-/** One `EVIDENCE_UNDECIDED` item the tick opened (1110), for the same reason. */
-export interface OpenedEvidenceItem {
   itemId: string;
   projectId: string;
   ownerId: string;
@@ -361,36 +350,37 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
   ) {}
 
   onModuleInit(): void {
-    this.timer = setInterval(() => {
-      // Three writes, each with its own failure: the backstop first, so what the sweep then hands
-      // over is only what somebody still owes (and a backstop that failed does not cost the sweep,
-      // which asks `openItemOwed` itself); then the sweep, a statement like the backstop; then
-      // X-E5's lease alarm, one statement in a transaction of its own under a lock timeout, which a
-      // sweep that threw must not skip — a silent runner's card is the only warning there is. An
-      // alarm that was not granted a lock in time does not throw: it opens nothing, logs that it
-      // left this tick's alarm to the next one, and returns no item.
-      void this.reconcile()
-        .catch((e) => this.logger.error(`reconcile failed: ${(e as Error).message}`))
-        .then(() => this.sweep())
-        .then((escalated) => {
-          // Told to the person it just became the problem of, and to nobody else: the sweep itself
-          // stays a write of one column, which is what makes it safe to run on every replica.
-          for (const item of escalated) void this.push?.notifyOwnerItem(item.itemId);
-        })
-        .catch((e) => this.logger.error(`sweep failed: ${(e as Error).message}`))
-        .then(() => this.openLeaseExpiredItems())
-        .then((opened) => {
-          for (const item of opened) void this.push?.notifyOwnerItem(item.itemId);
-        })
-        .catch((e) => this.logger.error(`lease-expired items failed: ${(e as Error).message}`))
-        // 1110: evidence its coordinator has not decided within the project's window.
-        .then(() => this.openUndecidedEvidenceItems())
-        .then((opened) => {
-          for (const item of opened) void this.push?.notifyOwnerItem(item.itemId);
-        })
-        .catch((e) => this.logger.error(`undecided-evidence items failed: ${(e as Error).message}`));
-    }, TICK_MS);
+    this.timer = setInterval(() => void this.tick(), TICK_MS);
     this.timer.unref();
+  }
+
+  /**
+   * One tick. Three writes, each with its own failure: the backstop first, so what the sweep then
+   * hands over is only what somebody still owes (and a backstop that failed does not cost the sweep,
+   * which asks `openItemOwed` itself); then the sweep, a statement like the backstop; then X-E5's
+   * lease alarm, one statement in a transaction of its own under a lock timeout, which a sweep that
+   * threw must not skip — a silent runner's card is the only warning there is. An alarm that was not
+   * granted a lock in time does not throw: it opens nothing, logs that it left this tick's alarm to
+   * the next one, and returns no item. Never rejects.
+   *
+   * Nothing here opens an `EVIDENCE_UNDECIDED` item (the tick's fourth write until 2026-12-03,
+   * `evidence-undecided.ts`): the backstop closes the ones that are open.
+   */
+  async tick(): Promise<void> {
+    await this.reconcile()
+      .catch((e) => this.logger.error(`reconcile failed: ${(e as Error).message}`))
+      .then(() => this.sweep())
+      .then((escalated) => {
+        // Told to the person it just became the problem of, and to nobody else: the sweep itself
+        // stays a write of one column, which is what makes it safe to run on every replica.
+        for (const item of escalated) void this.push?.notifyOwnerItem(item.itemId);
+      })
+      .catch((e) => this.logger.error(`sweep failed: ${(e as Error).message}`))
+      .then(() => this.openLeaseExpiredItems())
+      .then((opened) => {
+        for (const item of opened) void this.push?.notifyOwnerItem(item.itemId);
+      })
+      .catch((e) => this.logger.error(`lease-expired items failed: ${(e as Error).message}`));
   }
 
   onModuleDestroy(): void {
@@ -631,34 +621,6 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
   }
 
   /**
-   * 1110: open one owner item per task whose latest evidence revision has waited longer than its
-   * project's window for a decision its coordinator has not made (`evidence-undecided.ts` says the
-   * rule), and say which ones were opened. The coordinator was asked first, through the evidence
-   * delivery, and nothing about that changes. One statement, its own compare-and-set, in a transaction
-   * of its own under X-E5's lock timeout: a wait that outlives it opens nothing and is the next tick's.
-   */
-  async openUndecidedEvidenceItems(): Promise<OpenedEvidenceItem[]> {
-    const lockTimeout = `${this.leaseAlarmLockTimeoutMs}ms`;
-    let opened: OpenedEvidenceItem[];
-    try {
-      opened = await this.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT set_config('lock_timeout', ${lockTimeout}, true)`;
-        return tx.$queryRaw<OpenedEvidenceItem[]>(openUndecidedEvidenceStatement());
-      });
-    } catch (error) {
-      if (!isLockNotAvailable(error)) throw error;
-      this.logger.warn(`${EVIDENCE_UNDECIDED_KIND} items left to the next tick: a lock it waited for `
-        + `was not granted within ${this.leaseAlarmLockTimeoutMs} ms, so it opened nothing`);
-      return [];
-    }
-    for (const item of opened) {
-      this.logger.warn(`opened ${EVIDENCE_UNDECIDED_KIND} ${item.itemId} of project `
-        + `${item.projectId}: evidence waited out the window with no decision`);
-    }
-    return opened;
-  }
-
-  /**
    * The backstop (§4.2): close every OPEN item nobody owes any more, and say which ones those were.
    *
    * An item is closed by the transaction that moves what it is about, one edge per fact, and this
@@ -673,8 +635,11 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
    * `job <id>@<state>`. Revision 29's two (§10.7) are `resolveByFact`'s fourth and fifth statements:
    * a `LANDING_UNOBSERVED` whose task was replaced, cancelled, declared codeless, sent back or whose
    * work landed (`SUCCESSOR_FILED` / `TASK_CLOSED` / `CODELESS` / `RETRIED` / `LANDED`), and a
-   * `LANDED_WITHOUT_CONFIRMATION` whose task was replaced or cancelled. All by the PLATFORM, with a
-   * `resolution_note` that
+   * `LANDED_WITHOUT_CONFIRMATION` whose task was replaced or cancelled. An `EVIDENCE_UNDECIDED` item is
+   * never owed (the owner is no longer asked about undecided evidence, `evidence-undecided.ts`), so
+   * every OPEN one ends `RETIRED`, RESOLVED, on the first tick that sees it: the ones open when the
+   * change shipped, and any a replica not yet upgraded opens during a rolling deploy. All by the
+   * PLATFORM, with a `resolution_note` that
    * starts `backstop:` and names the fact as it stands — the one thing here an edge never writes — so
    * an item closed here can be told apart from one its edge closed and a missing edge is something a
    * query can count. Each one is also a warning in the log, which is where somebody learns an edge is
@@ -692,8 +657,7 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
     const closed = await this.prisma.$queryRaw<ReconciledOpenItem[]>(Prisma.sql`
       UPDATE "project_open_item" item
          SET "state" = CASE WHEN stale."kind" = ${LANDING_LEASE_EXPIRED_KIND} THEN 'RESOLVED'
-                            WHEN stale."kind" = ${EVIDENCE_UNDECIDED_KIND}
-                              THEN CASE WHEN stale."resolution" = 'REVISED' THEN 'SUPERSEDED' ELSE 'RESOLVED' END
+                            WHEN stale."kind" = ${EVIDENCE_UNDECIDED_KIND} THEN 'RESOLVED'
                             WHEN stale."promotionState" = 'SUPERSEDED' THEN 'SUPERSEDED'
                             ELSE 'RESOLVED' END,
              "resolution" = stale."resolution",
@@ -716,7 +680,7 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
                  -- item is about one claim, and every edge that moves that claim writes
                  -- JOB_MOVED_ON — the same ending here, whatever state the job is in now.
                  CASE WHEN stale_item."kind" = ${LANDING_LEASE_EXPIRED_KIND} THEN 'JOB_MOVED_ON'
-                      WHEN stale_item."kind" = ${EVIDENCE_UNDECIDED_KIND} THEN ${evidenceUndecidedEnding('stale_item')}
+                      WHEN stale_item."kind" = ${EVIDENCE_UNDECIDED_KIND} THEN ${evidenceUndecidedEnding()}
                       WHEN stale_item."kind" = ${LANDING_UNOBSERVED_KIND} THEN
                         CASE WHEN task."superseded_by_task_id" IS NOT NULL THEN 'SUCCESSOR_FILED'
                              WHEN task."status" = 'CANCELLED' THEN 'TASK_CLOSED'
@@ -746,7 +710,7 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
                  CASE WHEN stale_item."kind" = ${LANDING_LEASE_EXPIRED_KIND}
                         THEN ' is no longer the claim that stopped reporting'
                       WHEN stale_item."kind" = ${EVIDENCE_UNDECIDED_KIND}
-                        THEN ' is no longer the undecided latest revision of a waiting task'
+                        THEN ' is no longer put to the owner (undecided evidence stays with the coordinator)'
                       WHEN stale_item."kind" = ${LANDING_UNOBSERVED_KIND} THEN
                         CASE WHEN task."superseded_by_task_id" IS NOT NULL
                                THEN ' was superseded by task ' || task."superseded_by_task_id"::text

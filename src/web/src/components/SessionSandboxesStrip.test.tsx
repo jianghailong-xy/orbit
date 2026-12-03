@@ -5,12 +5,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SandboxView } from '@orbit/shared';
 import payloads from '../test/sandboxPayloads.json';
+import { imageLine, purposeLine } from '../lib/sandboxRows';
 import { SessionSandboxesStrip } from './SessionSandboxesStrip';
 
 /**
  * The Sandboxes row of the session panel, over the answers of a real apiserver: `src/test/sandboxPayloads.json` is
- * what `GET /sandboxes`, `POST /sandboxes/:id/stop` and `DELETE /sandboxes/:id` answered
- * (apiserver managed-runners/sandbox-wire.pg.spec.ts writes it and holds it to the server's shape).
+ * what `GET /sandboxes`, `GET /sandboxes?runsForSessionId=`, `POST /sandboxes/:id/stop` and `DELETE /sandboxes/:id`
+ * answered (apiserver managed-runners/sandbox-wire.pg.spec.ts writes it and holds it to the server's shape). Three of
+ * its sandboxes were created with a purpose; the stopped one has none, as a sandbox from before create asked for one.
  */
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
@@ -23,16 +25,21 @@ const { listSandboxes, stopSandbox, deleteSandbox } = await import('../api');
 
 const captured = payloads as unknown as {
   sessions: Record<string, string>;
+  accountList: SandboxView[];
   list: SandboxView[];
+  idleList: SandboxView[];
   stopReply: SandboxView;
   listAfterStop: SandboxView[];
   deleteReply: SandboxView;
   listAfterDelete: SandboxView[];
 };
-const [sessionId, sessionTitle] = Object.entries(captured.sessions)[0];
+// The open session (a sandbox running, with its purpose, and one stopped, from before purposes), another session
+// (one running) and one with none.
+const [sessionId, otherSessionId, idleSessionId] = Object.keys(captured.sessions);
 const byImageDisk = (rows: SandboxView[], diskGiB: number) => rows.find((row) => row.diskGiB === diskGiB)!;
 const running = byImageDisk(captured.list, 10);
-const terminal = byImageDisk(captured.list, 5);
+const terminal = byImageDisk(captured.accountList, 5);
+const others = byImageDisk(captured.accountList, 15);
 const stopped = byImageDisk(captured.list, 20);
 
 let container: HTMLDivElement;
@@ -41,12 +48,12 @@ let root: Root;
 const settle = async () => {
   for (let i = 0; i < 4; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 };
-const mount = async (openId: string | null = null) => {
+const mount = async (openId: string = sessionId) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <SessionSandboxesStrip sessionId={openId} sessionTitleOf={(id) => captured.sessions[id] ?? null} />
+        <SessionSandboxesStrip sessionId={openId} />
       </QueryClientProvider>,
     );
   });
@@ -83,23 +90,81 @@ afterEach(() => {
 });
 
 describe('the Sandboxes row', () => {
-  it('lists the account\'s sandboxes, running first, each with its image, digest, disk, state, session and time', async () => {
+  it('lists the session\'s sandboxes, running first, each with its disk, state and time', async () => {
     await mount();
-    expect(container.querySelector('.bg-tray-count')?.textContent).toBe('3 · 2 running');
+    expect(listSandboxes).toHaveBeenCalledWith(sessionId);
+    expect(container.querySelector('.bg-tray-count')?.textContent).toBe('2 · 1 running');
     await open();
     const shown = rows();
-    expect(shown.map((row) => row.dataset.sandboxState)).toEqual(['RUNNING', 'RUNNING', 'STOPPED']);
-    const first = shown.find((row) => row.textContent?.includes('of 10 GB'))!;
-    const last = shown[2];
-    expect(first.textContent).toContain(running.imageRef);
-    expect(first.textContent).toContain(`@${running.imageDigest!.replace('sha256:', '').slice(0, 12)}`);
+    expect(shown.map((row) => row.dataset.sandboxState)).toEqual(['RUNNING', 'STOPPED']);
+    const [first, last] = shown;
     expect(first.textContent).toContain('1.2 GB of 10 GB');
-    expect(first.textContent).toContain(`runs for ${sessionTitle}`);
     expect(first.textContent).toMatch(/Running/);
     expect(first.textContent).toMatch(/\d+h \d+m left|\d+m left/);
     expect(last.textContent).toContain('Stopped: idle for 15 minutes');
     expect(last.textContent).toContain('4 GB of 20 GB');
-    expect(last.textContent).toMatch(/Deleted on [A-Z][a-z]{2} \d+, \d{4}/);
+    expect(last.textContent).toMatch(/Disk kept until [A-Z][a-z]{2} \d+, \d{4}/);
+  });
+
+  it('heads a row with the sandbox\'s purpose, and puts the image\'s short name and its digest, once, on the line under it', async () => {
+    // As the server answered it: the purpose the create gave, and the default image by its full pinned reference.
+    expect(running.purpose).toBe('Run the apiserver pg specs for the canary fix');
+    expect(running.imageRef).toBe(`registry.invalid/orbit-sandbox@${running.imageDigest}`);
+    await mount();
+    await open();
+    const row = rows()[0];
+    const head = row.querySelector('.bg-shell-head')!;
+    expect(head.querySelector('.bg-shell-cmd')!.textContent).toBe('Run the apiserver pg specs for the canary fix');
+    expect(head.querySelector('.sandbox-purpose')!.getAttribute('title')).toBe(running.purpose);
+    expect(head.querySelector('.sandbox-image')).toBeNull();
+    expect(head.textContent).not.toContain('orbit-sandbox');
+    // Under it: `orbit-sandbox @eeeeeeeeeeee`, then the disk and the time.
+    const short = running.imageDigest!.replace('sha256:', '').slice(0, 12);
+    expect(row.querySelector('.sandbox-facts .sandbox-image')!.textContent).toBe(`orbit-sandbox @${short}`);
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(new RegExp(`^orbit-sandbox @${short} · 1\\.2 GB of 10 GB · (\\d+h )?\\d+m left$`));
+    // Not the registry, not the full reference, and the digest a single time.
+    expect(row.textContent).not.toContain('registry.invalid');
+    expect(row.textContent).not.toContain('sha256:');
+    expect(row.textContent!.split(short).length - 1).toBe(1);
+  });
+
+  it('a sandbox with no purpose, made before create asked for one, is headed by its image line', async () => {
+    expect(stopped.purpose).toBeNull();
+    expect(stopped.imageRef).toBe('postgres:17');
+    await mount();
+    await open();
+    const row = rows()[1];
+    const head = row.querySelector('.bg-shell-head')!;
+    expect(head.querySelector('.bg-shell-cmd')!.textContent).toBe('postgres:17 @e711be2c7ff6');
+    expect(head.querySelector('.sandbox-purpose')).toBeNull();
+    // The image is said once: the line under it is the disk and how long it is kept alone.
+    expect(row.querySelector('.sandbox-facts .sandbox-image')).toBeNull();
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^4 GB of 20 GB · Disk kept until [A-Z][a-z]{2} \d+, \d{4}$/);
+    expect(row.textContent!.split('postgres:17').length - 1).toBe(1);
+    // An apiserver from before the field leaves it out altogether: the same fallback.
+    const { purpose: _purpose, ...older } = stopped;
+    vi.mocked(listSandboxes).mockResolvedValue([older]);
+    act(() => root.unmount());
+    root = createRoot(container);
+    await mount();
+    await open();
+    expect(rows()[0].querySelector('.bg-shell-cmd')!.textContent).toBe('postgres:17 @e711be2c7ff6');
+  });
+
+  it('shortens every captured image to its last name and tag, with twelve digits of its digest', () => {
+    const lines = Object.fromEntries(captured.accountList.map((row) => [row.imageRef.split('@')[0], [purposeLine(row), imageLine(row)]]));
+    expect(lines).toEqual({
+      'registry.invalid/orbit-sandbox': ['Run the apiserver pg specs for the canary fix', { image: 'orbit-sandbox', digest: 'eeeeeeeeeeee' }],
+      'postgres:17': [null, { image: 'postgres:17', digest: 'e711be2c7ff6' }],
+      'ubuntu:24.04': ['Try the release build on Ubuntu 24.04', { image: 'ubuntu:24.04', digest: 'bbbbbbbbbbbb' }],
+      'ghcr.io/acme/web-builder:2': ['Build the web client', { image: 'web-builder:2', digest: 'dddddddddddd' }],
+    });
+    // Before the registry has answered there is no digest; a reference pinned by digest says its own.
+    expect(imageLine({ ...stopped, imageDigest: null })).toEqual({ image: 'postgres:17', digest: null });
+    expect(imageLine({ ...running, imageDigest: null })).toEqual({ image: 'orbit-sandbox', digest: 'eeeeeeeeeeee' });
+    // A registry with a port and no path is not taken for a tag.
+    expect(imageLine({ ...running, imageRef: `10.66.0.1:5000/orbit-sandbox@${running.imageDigest}` }).image).toBe('orbit-sandbox');
+    expect(purposeLine({ ...running, purpose: '   ' })).toBeNull();
   });
 
   it('a wake the cluster had no room for reads as stopped, with the sandbox\'s own size and no cluster figure', async () => {
@@ -119,13 +184,29 @@ describe('the Sandboxes row', () => {
     expect(row.textContent).not.toMatch(/quota|budget|pool|remaining|available|cluster/i);
   });
 
-  it('says "you" for a sandbox the owner made from their own terminal and "this session" for the open one', async () => {
-    await mount(sessionId);
+  it('renders only this session\'s rows when the answer holds another session\'s and the owner terminal\'s too', async () => {
+    // The whole account's list, as an apiserver that does not narrow it answers.
+    expect(captured.accountList.map((row) => row.runsForSessionId).sort()).toEqual([null, otherSessionId, sessionId, sessionId].sort());
+    expect([others.runsForSessionId, terminal.runsForSessionId]).toEqual([otherSessionId, null]);
+    vi.mocked(listSandboxes).mockResolvedValue(captured.accountList);
+    await mount();
+    expect(container.querySelector('.bg-tray-count')?.textContent).toBe('2 · 1 running');
     await open();
-    const text = (id: string) => rows().find((row) => row.textContent?.includes(`of ${id} GB`))!.textContent;
-    expect(text('5')).toContain('runs for you');
-    expect(text('10')).toContain('runs for this session');
-    expect(terminal.runsForSessionId).toBeNull();
+    expect(rows().map((row) => row.querySelector('.sandbox-facts')!.textContent!.match(/[\d.]+ GB of \d+ GB/)![0])).toEqual(['1.2 GB of 10 GB', '4 GB of 20 GB']);
+    expect(rows().map((row) => row.querySelector('.bg-shell-cmd')!.textContent)).toEqual([running.purpose, 'postgres:17 @e711be2c7ff6']);
+    expect(container.textContent).not.toContain(others.purpose!);
+    expect(container.textContent).not.toContain(terminal.purpose!);
+    expect(container.textContent).not.toMatch(/runs for|another session/);
+  });
+
+  it.each([
+    ['the narrowed answer, which is empty', 'idleList'],
+    ['the whole account\'s answer', 'accountList'],
+  ] as const)('draws no Sandboxes section for a session with none: %s', async (_name, key) => {
+    vi.mocked(listSandboxes).mockResolvedValue(captured[key]);
+    await mount(idleSessionId);
+    expect(listSandboxes).toHaveBeenCalledWith(idleSessionId);
+    expect(container.innerHTML).toBe('');
   });
 
   it('offers Stop only on a running sandbox, and Delete on each', async () => {
@@ -133,12 +214,11 @@ describe('the Sandboxes row', () => {
     await open();
     expect(rows().map((row) => [...row.querySelectorAll('button')].map((b) => b.textContent))).toEqual([
       ['Stop', 'Delete'],
-      ['Stop', 'Delete'],
       ['Delete'],
     ]);
   });
 
-  it('Stop asks first, calls the stop route and shows the stopped sandbox with its disk kept and a purge date', async () => {
+  it('Stop asks first, calls the stop route and shows the stopped sandbox with its disk kept and until when', async () => {
     await mount();
     await open();
     vi.mocked(listSandboxes).mockResolvedValue(captured.listAfterStop);
@@ -151,7 +231,7 @@ describe('the Sandboxes row', () => {
     expect(after.dataset.sandboxState).toBe('STOPPED');
     expect(after.textContent).toContain('Stopped: stopped by you');
     expect(after.textContent).toContain('1.2 GB of 10 GB');
-    expect(after.textContent).toMatch(/Deleted on/);
+    expect(after.textContent).toMatch(/Disk kept until/);
     expect([...after.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Delete']);
   });
 
@@ -162,21 +242,15 @@ describe('the Sandboxes row', () => {
     vi.mocked(listSandboxes).mockResolvedValue(captured.listAfterDelete);
     await act(async () => [...row.querySelectorAll('button')].find((b) => b.textContent === 'Delete')!.click());
     const popup = document.body.querySelector<HTMLElement>('.orbit-popconfirm')!;
-    expect(popup.querySelector('.orbit-popconfirm-title')?.textContent).toBe(`Delete this sandbox (${stopped.imageRef})?`);
+    expect(popup.querySelector('.orbit-popconfirm-title')?.textContent).toBe('Delete this sandbox (postgres:17)?');
     expect(popup.textContent).toContain('4 GB of 20 GB');
     expect(popup.textContent).toContain('cannot be undone');
     expect(deleteSandbox).not.toHaveBeenCalled();
     await act(async () => [...popup.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Delete')!.click());
     await settle();
     expect(deleteSandbox).toHaveBeenCalledWith(stopped.id);
-    // The one stopped in the capture before it is the one left; the deleted one is gone.
-    expect(rows().map((r) => r.dataset.sandboxState)).toEqual(['RUNNING', 'STOPPED']);
+    // The one the owner stopped before it is the one left; the deleted one is gone.
+    expect(rows().map((r) => r.dataset.sandboxState)).toEqual(['STOPPED']);
     expect(rows().some((r) => r.textContent?.includes('of 20 GB'))).toBe(false);
-  });
-
-  it('draws nothing while the account has no sandbox', async () => {
-    vi.mocked(listSandboxes).mockResolvedValue([]);
-    await mount();
-    expect(container.innerHTML).toBe('');
   });
 });

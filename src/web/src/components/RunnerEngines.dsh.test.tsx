@@ -135,7 +135,7 @@ describe('DeepSeek Harness on a machine’s card', () => {
       meta: '0.2.0-rc.2',
       status: 'Uses API keys',
       tone: 'orbit-badge-default',
-      hint: null,
+      hint: 'Runs only on a DeepSeek key — it has no sign-in of its own.',
       buttons: ['Add key'],
     });
     // No quota of the machine's to show: its sessions spend DeepSeek keys.

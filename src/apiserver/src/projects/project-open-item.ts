@@ -77,9 +77,10 @@ export interface ProjectOpenItemDelivery {
  *  (§4.6 X-E5), so that the owner can abandon an attempt whose runner stopped reporting.
  *  `LANDING_UNOBSERVED` (0453) is a finished task's work not yet seen on its line, put to the
  *  coordinator first; `LANDED_WITHOUT_CONFIRMATION` (0453) is the owner's item about work that
- *  reached main without their confirmation (§10.7). `EVIDENCE_UNDECIDED` (1110) is the owner's: the
- *  escalation clock opens it when a task's latest evidence revision has had no decision for longer
- *  than its project's window, after the coordinator was asked first (`evidence-undecided.ts`). */
+ *  reached main without their confirmation (§10.7). `EVIDENCE_UNDECIDED` (1110) was the owner's item
+ *  about a task's latest evidence revision left undecided past its project's window. It is retired:
+ *  nothing opens one, no reader counts one, and the backstop closes an OPEN one
+ *  (`evidence-undecided.ts`). The kind stays for the rows already written. */
 export const OPEN_ITEM_KINDS = [
   'INTEGRATION_CONFLICT',
   'INTEGRATION_CHECK_FAILED',
@@ -189,6 +190,8 @@ export const OPEN_ITEM_RESOLUTIONS = [
   'DECIDED',
   /** A newer evidence revision replaced the one an `EVIDENCE_UNDECIDED` item was about (1110). */
   'REVISED',
+  /** An `EVIDENCE_UNDECIDED` item closed because the owner is no longer asked about undecided evidence (2195). */
+  'RETIRED',
 ] as const;
 export type OpenItemResolution = (typeof OPEN_ITEM_RESOLUTIONS)[number];
 
@@ -951,10 +954,8 @@ export function openItemCoordinatorCanTake(alias: string): Prisma.Sql {
 /**
  * `openItemCoordinatorCanTake`'s rule for any project, named by the SQL expression `projectId`: its
  * coordinator conversation is switched on, not filed, trashed or completed, and live or released by a
- * failure with an auto-retry pending. The one definition, shared by the open-item clock and the evidence
- * clock (`evidence-undecided.ts`), so the two cannot come to disagree about whether a coordinator can still
- * take its turn. Parameter-free when `projectId` is. Live is the release column (plan step 4.3) and the
- * failure the release module's question (common/session-release.ts, design §12.3).
+ * failure with an auto-retry pending. Parameter-free when `projectId` is. Live is the release column
+ * (plan step 4.3) and the failure the release module's question (common/session-release.ts, design §12.3).
  */
 export function projectCoordinatorCanTake(projectId: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`EXISTS (
@@ -1021,8 +1022,8 @@ export function openItemVisible(alias: string): Prisma.Sql {
  *    codeless and still NOT_KNOWN (§1.4, `taskLandingSql`): the complement of the endings
  *    `resolveByFact` and the landing edge write — `SUCCESSOR_FILED`, `TASK_CLOSED`, `RETRIED`,
  *    `CODELESS`, `LANDED`;
- *  - an `EVIDENCE_UNDECIDED` (1110), while the revision it names is still its task's latest, has no
- *    decision, and its task is still OPEN or IN_PROGRESS in the same project (`evidenceUndecidedOwed`);
+ *  - an `EVIDENCE_UNDECIDED` (1110), never: the owner is no longer asked about undecided evidence
+ *    (`evidenceUndecidedOwed`), so an OPEN one is nobody's and the backstop closes it `RETIRED`;
  *  - a `LANDED_WITHOUT_CONFIRMATION` (§10.7), always — until the owner presses Accept — unless its
  *    task was cancelled or replaced, the two facts `resolveByFact` answers it with;
  *  - anything else — a question, a pause, a request — while it is open: what answers those is a
@@ -1051,7 +1052,7 @@ export function openItemOwed(alias: string): Prisma.Sql {
          WHERE owed_task."id" = ${item}."task_id"
            AND owed_task."status" <> 'CANCELLED'
            AND owed_task."superseded_by_task_id" IS NULL))
-      WHEN ${item}."kind" = 'EVIDENCE_UNDECIDED' THEN ${evidenceUndecidedOwed(alias)}
+      WHEN ${item}."kind" = 'EVIDENCE_UNDECIDED' THEN ${evidenceUndecidedOwed()}
       WHEN ${item}."kind" = 'LANDING_LEASE_EXPIRED' THEN EXISTS (
         SELECT 1 FROM "project_integration_job" owed_job
          WHERE owed_job."id" = ${item}."integration_job_id"

@@ -801,4 +801,94 @@ class SessionProjectsTest {
         assertEquals("Something else", ProjectPauseCopy.refusal(false, 500, null, "Something else"))
         assertEquals("Couldn't resume the project", ProjectPauseCopy.couldNot(true))
     }
+
+    // A coordinator that is down, retrying, or ended and paused (docs/mocks/coordinator-down-project-row): the web's cases.
+
+    private fun released() = coordinator().copy(phase = "IDLE", released = true, lastTurnOutcome = "FAILED")
+    private fun endedCoordinator() = released().copy(lastTurnOutcome = "SUCCEEDED", endReason = "completed")
+    private fun endedPause(extra: JsonObjectBuilder.() -> Unit = {}) = paused {
+        put("startedAt", ago(500)); put("pausedAt", ago(120)); put("pausedReason", "COORDINATOR_ENDED"); putJsonObject("buckets") { put("running", 0) }
+        extra()
+    }
+    private fun downRow(lead: DirectorySession, summary: JsonObject = project(), others: List<DirectorySession> = listOf(session("worker"))) =
+        listing(listOf(lead) + others, projects = listOf(summary)).projects.first()
+    private val retryAt = "2026-10-04T10:04:00Z"
+
+    @Test fun theThreeStatesAreWordedAndAHealthyRowIsLeftAlone() {
+        val failed = downRow(released())
+        assertEquals(SessionProjectRow.CoordinatorDown.FAILED, failed.coordinatorDown)
+        assertEquals(SessionLine("Coordinator failed", Tone.FAILED), failed.line)
+        assertEquals(Target.Session("coordinator"), failed.target)
+        assertNull(failed.pauseLine)
+        val retrying = downRow(released().copy(retryAt = retryAt))
+        assertEquals(SessionProjectRow.CoordinatorDown.RETRYING, retrying.coordinatorDown)
+        assertEquals(SessionLine("Coordinator retrying", Tone.PREVIEW), retrying.line)
+        assertEquals(Target.Session("coordinator"), retrying.target)
+        val ended = downRow(endedCoordinator(), endedPause())
+        assertNull(ended.coordinatorDown)
+        assertEquals(SessionLine("Coordinator ended", Tone.WARNING), ended.line)
+        assertEquals(SessionProjectRow.PauseLine.COORDINATOR_ENDED, ended.pauseLine)
+        assertTrue(ended.pause.paused)
+        assertEquals(ProjectRowAction.RESUME, ProjectRowActions.stateAction(ended, SessionView.OPEN))
+        val healthy = downRow(coordinator().copy(phase = "IDLE", released = false, lastTurnOutcome = "SUCCEEDED"))
+        assertNull(healthy.coordinatorDown)
+        assertEquals(SessionLine("Last reply", Tone.PREVIEW), healthy.line)
+    }
+
+    @Test fun failedIsReadOffRetryAtAloneAScheduledWakeUpNotwithstanding() {
+        assertEquals(SessionProjectRow.CoordinatorDown.FAILED, downRow(released().copy(phase = "PENDING", waitingOn = "WAKE")).coordinatorDown)
+    }
+
+    @Test fun nothingShortOfAReleaseByFailureIsMarkedNorAServerWithoutTheFacts() {
+        for (lead in listOf(released().copy(released = false, retryAt = retryAt), released().copy(endReason = "user"),
+            released().copy(lastTurnOutcome = "SUCCEEDED"), coordinator().copy(status = "FAILED", retryAt = retryAt))) {
+            val row = downRow(lead)
+            assertNull(row.coordinatorDown)
+            assertFalse(row.line.text.startsWith("Coordinator"))
+        }
+    }
+
+    @Test fun aDownCoordinatorGivesTheRowNoNeedsYouOfItsOwn() {
+        val row = downRow(released())
+        assertFalse(row.needsYou)
+        assertNull(row.indicator)
+    }
+
+    @Test fun aQuestionAndAPauseOutrankTheLineAndKeepTheMark() {
+        val question = downRow(released().copy(pendingApprovals = 1))
+        assertEquals(Tone.APPROVAL, question.line.tone)
+        val waiting = downRow(released(), others = listOf(session("worker", approvals = 1)))
+        assertEquals(Tone.APPROVAL, waiting.line.tone)
+        assertEquals(SessionProjectRow.CoordinatorDown.FAILED, waiting.coordinatorDown)
+        val paused = downRow(released(), ownerPaused(0))
+        assertEquals("Paused · 2h", paused.line.text)
+        assertEquals(SessionProjectRow.CoordinatorDown.FAILED, paused.coordinatorDown)
+    }
+
+    @Test fun aDownCoordinatorOutranksItsItemsAndALanding() {
+        val landing = buildJsonObject { put("activeJobCount", 2) }
+        val busy = project(held("TASK_FAILED", ago(18)), landing)
+        assertEquals("Coordinator failed", downRow(released(), busy).line.text)
+        assertEquals("Coordinator retrying", downRow(released().copy(retryAt = retryAt), busy).line.text)
+    }
+
+    @Test fun coordinatorEndedIsSaidOverRunsFinishingWithoutACoordinatorRowAndUnderTheDailyLimit() {
+        val finishing = endedPause { putJsonObject("buckets") { put("running", 2) }
+            putJsonObject("attention") { put("coordinatorItems", held("TASK_FAILED", ago(18))) } }
+        assertEquals("Coordinator ended", downRow(endedCoordinator(), finishing).line.text)
+        val alone = listing(listOf(session("worker")), projects = listOf(endedPause())).projects.first()
+        assertNull(alone.coordinator)
+        assertEquals("Coordinator ended", alone.line.text)
+        assertEquals(Target.Project("p1"), alone.target)
+        val limit = downRow(endedCoordinator(), endedPause {
+            putJsonObject("fuse") { put("paused", true); put("episodeId", "ep1"); put("observed", 6); put("limit", 6) } })
+        assertEquals("Paused at the daily limit · 6/6 today", limit.line.text)
+    }
+
+    @Test fun noMarkOnceTheOwnerResumedWithTheCoordinatorStillEnded() {
+        val resumed = downRow(endedCoordinator(), paused { put("startedAt", ago(500)); put("pausedAt", JsonNull); put("pausedReason", JsonNull) })
+        assertNull(resumed.coordinatorDown)
+        assertNull(resumed.pauseLine)
+        assertEquals("Last reply", resumed.line.text)
+    }
 }

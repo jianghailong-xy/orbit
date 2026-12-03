@@ -24,7 +24,7 @@ var settingsToolNames = map[string]bool{"settings_get": true, "settings_propose"
 // settingsTierThreeKeys are the agent-reach keys (src/shared/src/settingsTiers.ts, tier 3), named in settings_propose's
 // description because only their narrowing direction may be proposed. TestSettingsTierThreeKeysAreTheSharedTable holds
 // this list to the shared table.
-var settingsTierThreeKeys = []string{"enableOrchestration", "defaultPermissionMode", "subagentBlockedProviders", "cardFreeTaskCreates"}
+var settingsTierThreeKeys = []string{"enableOrchestration", "defaultPermissionMode", "subagentBlockedProviders", "cardFreeTaskCreates", "sandboxesEnabled"}
 
 const settingsGetDescription = "Read the account owner's own Settings that this conversation can propose a change to: " +
 	"every key with its value in force, its tier, and the title, page (path) and orbit-settings: link of its Settings " +

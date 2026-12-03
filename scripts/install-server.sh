@@ -307,7 +307,7 @@ write_link_lines() {
 # The directories Prometheus reads the operator's own targets from (docs/self-hosting.md, "Extra targets"). Readable by
 # every user, whatever this shell's umask: Prometheus runs as nobody.
 monitoring_target_dirs() {
-  ( umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet )
+  ( umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet data/monitoring/targets/registry )
 }
 write_monitoring_lines() {
   local profiles

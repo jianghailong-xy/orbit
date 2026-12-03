@@ -128,6 +128,7 @@ function mount(r: Runner, ws: ReturnType<typeof workspace>, at = `/settings/work
     if (path === '/runners') return [r];
     if (path === '/workspaces') return [ws];
     if (path === '/providers') return [];
+    if (path === '/providers/mine') return [];
     // The workspace rows' "N running" reads the sidebar's per-workspace tallies.
     if (path === '/sessions/counts') return [];
     if (path === '/users/me') return { id: 'u', email: 'u@example.invalid', name: 'u', createdAt: '', preferences: {} };

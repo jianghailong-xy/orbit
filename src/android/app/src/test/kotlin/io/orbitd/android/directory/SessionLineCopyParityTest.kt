@@ -132,9 +132,12 @@ class SessionLineCopyParityTest {
             web.split("return orbitLine(s) ?? sentLine(s.lastUserText, sentBy(s));").size - 1 == 2)
     }
 
-    /** The line's tones are the Swift's, one for one. */
+    /** The line's tones are the Swift's, one for one — and the web's `failed` last, which the Swift gains with its own down-coordinator
+     * row (docs/mocks/coordinator-down-project-row). */
     @Test fun theTonesAreTheSwiftsCases() {
         val cases = Regex("case (\\w+)\\s+//").findAll(line.substringAfter("public enum Tone").substringBefore("}")).map { it.groupValues[1] }.toList()
-        assertEquals(cases, SessionLine.Tone.entries.map { it.name.lowercase() })
+        assertEquals(if ("failed" in cases) cases else cases + "failed", SessionLine.Tone.entries.map { it.name.lowercase() })
+        assertTrue("sessionProjects.ts no longer has a 'failed' tone",
+            File(root, "src/web/src/lib/sessionProjects.ts").readText().contains("  tone: 'failed' | 'preview'"))
     }
 }
