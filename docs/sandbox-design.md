@@ -549,9 +549,6 @@ from their own terminal (S17) runs for no session.
 - **The session a call names.** A call that names a session must name a live session of the account that is assigned
   to the calling runner; otherwise it is refused. A call that names none is the owner's own terminal (S17).
 - **Gate:** `sandbox_create` and `sandbox_wake` are refused in Plan and Don't Ask, with what to do instead.
-- **The account's switch (§3, S19):** while the owner has sandboxes off, `sandbox_create` and `sandbox_wake` answer the
-  server's refusal as the tool's error: the code `SANDBOXES_TURNED_OFF`, its sentence, and the Settings row
-  (`orbit-settings:sandboxesEnabled`). The guide's sandbox topic says only the owner turns them on, and not to retry.
   - The **apiserver** checks it from the named session's modes, taking the stricter of `permissionMode` and
     `actualPermissionMode`, so `orbit sandbox create` and a direct call meet the same rule as the tool.
   - **This check is best-effort.** A process can drop the session header and arrive on the owner's path (S17), as it
@@ -560,6 +557,9 @@ from their own terminal (S17) runs for no session.
   - The calls need no card in any other mode (S4): making or waking a sandbox runs nothing. What runs in it is gated
     where it runs: `orbit sandbox exec` under the engine's shell permission rules, and `bg_run {sandbox}` under its
     gate (§7.3).
+- **The account's switch (§3, S19):** while the owner has sandboxes off, `sandbox_create` and `sandbox_wake` answer the
+  server's refusal as the tool's error: the code `SANDBOXES_TURNED_OFF`, its sentence, and the Settings row
+  (`orbit-settings:sandboxesEnabled`). The guide's sandbox topic says only the owner turns them on, and not to retry.
 - **Who can use a sandbox:** any session of the account, and the owner (S9, S17). Another account gets 404 on every
   route.
 - **`seed: checkout`** is done by the runner once the sandbox is running, as the `SEEDING` step. From a registered
