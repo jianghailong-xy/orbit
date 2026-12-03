@@ -5,6 +5,7 @@ import { uuidToBase62 } from '@orbit/shared';
 import {
   legacySwitchPauseWrite,
   ownerPauseWrite,
+  projectPauseReasonOf,
   projectPauseSessionRefusal,
   projectPauseState,
   resumeWrite,
@@ -204,6 +205,30 @@ test('the older switch\'s pause is named as what it is', async () => {
   });
 });
 
+test('a pause over an ended coordinator says so, and does not send the agent to the owner for a resume', async () => {
+  const row = project({ pausedAt: PAUSED_AT, pausedReason: 'COORDINATOR_ENDED' });
+  const { service, started } = serviceFor(row);
+  await assert.rejects(() => taskStart(service, 'trigger-1'), (error: unknown) => {
+    assert.ok(error instanceof ConflictException);
+    const body = error.getResponse() as { code: string; message: string };
+    assert.equal(body.code, 'PROJECT_PAUSED');
+    assert.match(body.message, /is paused/);
+    assert.match(body.message, /Orbit paused it/);
+    assert.match(body.message, /its coordinator conversation has ended, and evidence is waiting for that coordinator/);
+    assert.match(body.message, /lifts by itself/);
+    assert.match(body.message, /Resume project/);
+    assert.doesNotMatch(body.message, /Its owner paused it/, 'the owner did not pause this project');
+    assert.doesNotMatch(body.message, /leave resuming it to them/, 'nobody has to press anything for it to lift');
+    assert.ok(body.message.includes(PAUSED_AT.toISOString()));
+    return true;
+  });
+  assert.deepEqual(started, []);
+  assert.deepEqual(await automatic(service), { ok: false, skipped: 'project-paused' },
+    'nothing starts by itself under this pause either');
+  await ownerRun(service, 'press-1');
+  assert.deepEqual(started, [TASK], 'the owner\'s Run is not held by it');
+});
+
 test('task_start on a started, unpaused project starts it: the refusal is about the pause alone', async () => {
   const { service, started } = serviceFor(project());
   await taskStart(service, 'trigger-1');
@@ -232,6 +257,11 @@ test('the older switch: off pauses a started project, on lifts only the pause it
     'the older switch lifted the owner\'s own pause');
   assert.equal(legacySwitchPauseWrite(true, row(), NOW), null);
   assert.equal(legacySwitchPauseWrite(undefined, row(), NOW), null, 'a write without the switch touched the pause');
+  for (const coordinatorEnabled of [true, false]) {
+    assert.equal(
+      legacySwitchPauseWrite(coordinatorEnabled, row({ pausedAt: PAUSED_AT, pausedReason: 'COORDINATOR_ENDED' }), NOW),
+      null, 'the older switch rewrote or lifted the pause over an ended coordinator');
+  }
 });
 
 test('the owner\'s pause and resume', () => {
@@ -240,13 +270,29 @@ test('the owner\'s pause and resume', () => {
   assert.equal(ownerPauseWrite(row({ pausedAt: PAUSED_AT, pausedReason: 'OWNER' }), NOW), null);
   assert.deepEqual(ownerPauseWrite(row({ pausedAt: PAUSED_AT, pausedReason: 'LEGACY_AUTOMATIC_OFF' }), NOW),
     { pausedAt: PAUSED_AT, pausedReason: 'OWNER' }, 'the older switch\'s pause becomes the owner\'s, same instant');
+  assert.deepEqual(ownerPauseWrite(row({ pausedAt: PAUSED_AT, pausedReason: 'COORDINATOR_ENDED' }), NOW),
+    { pausedAt: PAUSED_AT, pausedReason: 'OWNER' },
+    'a pause over an ended coordinator becomes the owner\'s, same instant, so the coordinator coming back cannot lift it');
   assert.equal(resumeWrite(row()), null);
-  for (const reason of ['OWNER', 'LEGACY_AUTOMATIC_OFF']) {
+  for (const reason of ['OWNER', 'LEGACY_AUTOMATIC_OFF', 'COORDINATOR_ENDED']) {
     assert.deepEqual(resumeWrite(row({ pausedAt: PAUSED_AT, pausedReason: reason })), { pausedAt: null, pausedReason: null });
   }
   assert.deepEqual(projectPauseState(PROJECT, row({ pausedAt: PAUSED_AT, pausedReason: 'OWNER' })), {
     projectId: PROJECT, startedAt: STARTED_AT.toISOString(), pausedAt: PAUSED_AT.toISOString(), pausedReason: 'OWNER',
   });
+});
+
+test('every reader names the reason a paused project carries', () => {
+  for (const reason of ['OWNER', 'LEGACY_AUTOMATIC_OFF', 'COORDINATOR_ENDED'] as const) {
+    assert.equal(projectPauseReasonOf(reason), reason);
+    assert.equal(
+      projectPauseState(PROJECT, row({ pausedAt: PAUSED_AT, pausedReason: reason })).pausedReason, reason);
+  }
+  assert.equal(projectPauseReasonOf('A_REASON_A_NEWER_BUILD_WROTE'), 'OWNER',
+    'an unknown reason reads as the pause only Resume project lifts');
+  assert.equal(projectPauseReasonOf(null), 'OWNER');
+  assert.equal(projectPauseState(PROJECT, row({ pausedReason: 'COORDINATOR_ENDED' })).pausedReason, null,
+    'a project that is not paused carries no reason');
 });
 
 test('only a request with no acting session may pause or resume', () => {

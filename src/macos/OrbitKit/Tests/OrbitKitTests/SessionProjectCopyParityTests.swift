@@ -39,6 +39,9 @@ final class SessionProjectCopyParityTests: XCTestCase {
         let web = try web()
         let constants: [(String, String)] = [
             ("noCoordinator", SessionProjectCopy.noCoordinator),
+            ("coordinatorFailed", SessionProjectCopy.coordinatorFailed),
+            ("coordinatorRetrying", SessionProjectCopy.coordinatorRetrying),
+            ("pausedCoordinatorEnded", SessionProjectCopy.pausedCoordinatorEnded),
             ("openSession", SessionProjectCopy.openSession),
             ("complete", SessionProjectCopy.complete),
             ("openCoordinator", SessionProjectCopy.openCoordinator),
@@ -108,6 +111,7 @@ final class SessionProjectCopyParityTests: XCTestCase {
         "pageNotStarted", "startSuggestion",
         "pause", "resume", "pausedAtLimit", "pausedRuns", "pausedAgo", "pausedTitle", "pausedStill", "undo",
         "resumedTitle", "resumedLimitNote", "refusedTitle", "refusedReason",
+        "coordinatorFailed", "coordinatorRetrying", "pausedCoordinatorEnded",
     ]
     /// The web's words OrbitKit's table does not carry: the project page's status line before any count,
     /// its empty and failed states, and the title of a listed project the list knows no title for (the app

@@ -2316,6 +2316,7 @@ struct AgentSessionRow: View {
         case .preview, .queued, .background, .watching, .review: return .secondary
         case .running:                       return .blue
         case .approval, .warning:            return .orange
+        case .failed:                        return .red
         }
     }
 }

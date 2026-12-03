@@ -8,6 +8,7 @@ import { CompletionEvidenceProducer } from './completion-evidence.producer';
 import { completionEvidenceRevisedFact } from './completion-input';
 import {
   COORDINATOR_PAUSE_SELECT,
+  DELIVERY_COORDINATOR_ENDED,
   DELIVERY_COORDINATOR_PAUSED,
   conversationIsPaused,
 } from './coordinator-evidence-queue';
@@ -35,7 +36,11 @@ import { conversationIsOver } from './project-open-item';
  *
  * Nothing is attempted for a conversation that cannot take it now: a paused one would only refuse,
  * and every refusal is a wake row. A delivery refused as paused part-way through stops the rest,
- * which wait for the next time. Nothing here throws at its caller — each is called after somebody
+ * which wait for the next time. The same holds for a conversation that is over, which a started
+ * project's revisions wait for too (`coordinator-evidence-queue.ts`, WHEN THE COORDINATOR HAS ENDED):
+ * they are handed over here once it has been revived or replaced, at the same three moments. The
+ * project's own pause over it does not hold a delivery — that pause holds what starts and what merges,
+ * and the orphan sweep lifts it on its next pass. Nothing here throws at its caller — each is called after somebody
  * else's write has committed — and what is not delivered is still waiting on the next read.
  */
 @Injectable()
@@ -123,8 +128,10 @@ export class CoordinatorEvidenceQueueService {
         submittedAt: waiting.submittedAt,
         resend: waiting.place.resend,
       });
-      // Paused again part-way: the rest wait for the next time it is back.
-      if (outcome?.outcome === 'REFUSED' && outcome.refusalCode === DELIVERY_COORDINATOR_PAUSED) return;
+      // Paused again, or ended, part-way: the rest wait for the next time it is back.
+      if (outcome?.outcome === 'REFUSED' && (
+        outcome.refusalCode === DELIVERY_COORDINATOR_PAUSED || outcome.refusalCode === DELIVERY_COORDINATOR_ENDED
+      )) return;
     }
   }
 

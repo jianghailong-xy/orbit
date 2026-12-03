@@ -4422,8 +4422,9 @@ export class ProjectsService {
    * The owner's alone: a request carrying an acting session is refused 403 before anything is read.
    * A project nobody has started is refused 409 PROJECT_NOT_STARTED — it runs nothing by itself
    * already, and a pause left on it would still stand after the owner pressed Start. Pausing a
-   * paused project changes nothing, except that a pause the older Automatic switch wrote becomes
-   * the owner's, which that switch can then no longer lift.
+   * paused project changes nothing, except that a pause the older Automatic switch wrote, or the
+   * orphan sweep wrote over an ended coordinator, becomes the owner's, which neither that switch nor
+   * the coordinator coming back can then lift.
    */
   async pause(ownerId: string, id: string, actingSessionId?: string): Promise<ProjectPauseState> {
     ProjectsService.refusePauseFromSession(actingSessionId);

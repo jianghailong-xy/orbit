@@ -21,6 +21,16 @@ public struct SessionProjectRow: Identifiable, Equatable, Sendable {
     public let needsYou: Bool
     public let running: Bool
     public let indicator: Indicator?
+    /// The coordinator was released by a failure, drawn on the title line as a plain row draws it:
+    /// `.retrying` with a retry armed, `.failed` with none; nil otherwise
+    /// (docs/mocks/coordinator-down-project-row).
+    public var coordinatorDown: SessionRowIcon? = nil
+    /// The coordinator's title-line icons as its session row draws them, with Failed / Retrying read as the
+    /// line reads them (`coordinatorDown`).
+    public var coordinatorIcons: [SessionRowIcon] {
+        let rest = coordinator.map { SessionDisplay.rowIcons($0.displayFacts) } ?? []
+        return (coordinatorDown.map { [$0] } ?? []) + rest.filter { $0 != .failed && $0 != .retrying }
+    }
     public let line: SessionLine
     public let target: Target
     public let taskCounts: ProjectSidebarTaskCounts?
@@ -324,6 +334,13 @@ public enum SessionProjectGrouping {
             }
             let landing = SessionProjectCopy.landingLine(summary?.integration, now: now,
                                                          main: RunSettings.mainBranchName(summary?.mainBranch))
+            let coordinatorEnded = summary?.pausedAt != nil && summary?.pausedReason == "COORDINATOR_ENDED"
+            // Read off `retryAt`, never `waitingOn`: a failed coordinator with only a scheduled wake-up
+            // is failed. A server that sends no session facts marks nothing.
+            let coordinatorDown: SessionRowIcon? = coordinator.flatMap {
+                guard !coordinatorEnded, SessionDisplay.releasedByFailure($0.displayFacts) else { return nil }
+                return $0.retryAt == nil ? .failed : .retrying
+            }
             let selectedLine: SessionLine
             let target: SessionProjectRow.Target
             if let coordinator, let coordinatorLine, coordinatorLine.tone == .approval {
@@ -341,13 +358,21 @@ public enum SessionProjectGrouping {
                                                tone: .warning, pauseGlyph: true)
                 case .owner(let since):
                     let running = summary?.buckets.running ?? 0
-                    selectedLine = SessionLine(
-                        text: running > 0
-                            ? SessionProjectCopy.pausedRuns(running)
-                            : SessionProjectCopy.pausedAgo(ProjectAttention.elapsedLabel(since, now: now)),
-                        tone: .preview, pauseGlyph: true)
+                    selectedLine = coordinatorEnded
+                        ? SessionLine(text: SessionProjectCopy.pausedCoordinatorEnded,
+                                      tone: .warning, pauseGlyph: true)
+                        : SessionLine(
+                            text: running > 0
+                                ? SessionProjectCopy.pausedRuns(running)
+                                : SessionProjectCopy.pausedAgo(ProjectAttention.elapsedLabel(since, now: now)),
+                            tone: .preview, pauseGlyph: true)
                 }
                 target = coordinator.map { .session($0.id) } ?? .project(projectID)
+            } else if let coordinator, let coordinatorDown {
+                selectedLine = coordinatorDown == .failed
+                    ? SessionLine(text: SessionProjectCopy.coordinatorFailed, tone: .failed)
+                    : SessionLine(text: SessionProjectCopy.coordinatorRetrying, tone: .preview)
+                target = .session(coordinator.id)
             } else if let coordinator, let held = summary?.attention?.coordinatorItems {
                 let copy = SessionProjectCopy.coordinatorLead(held.leadKind)
                 let age = ProjectAttention.elapsedLabel(held.oldestWaitingSince, now: now)
@@ -388,6 +413,7 @@ public enum SessionProjectGrouping {
                     .max { instant($0) < instant($1) } ?? nil,
                 needsYou: needsYou, running: running,
                 indicator: needsYou ? .needsYou : running ? .running : nil,
+                coordinatorDown: coordinatorDown,
                 line: selectedLine, target: target, taskCounts: summary?.taskCounts,
                 runningCount: summary?.buckets.running ?? runningCount,
                 started: summary?.started == true, pause: SessionProjectPause(summary)))
