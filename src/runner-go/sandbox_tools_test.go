@@ -140,6 +140,48 @@ func TestSandboxCreateOnAServerWithoutSandboxes(t *testing.T) {
 	}
 }
 
+// The account's owner turned sandboxes off in Settings (docs/sandbox-design.md §3): the server refuses a create and a
+// wake 403 SANDBOXES_TURNED_OFF, and the tool says the code, the server's sentence and the Settings row, not a status.
+func TestSandboxCreateAndWakeSayTheAccountTurnedSandboxesOff(t *testing.T) {
+	const refusal = `{"code":"SANDBOXES_TURNED_OFF","message":"Sandboxes are turned off for this account in Settings (Sandboxes). No sandbox is created or woken until the account's owner turns them on there; an agent cannot turn them on.","settings":[{"key":"sandboxesEnabled","title":"Sandboxes","path":"/settings/sandboxes","link":"orbit-settings:sandboxesEnabled"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(refusal))
+	}))
+	defer srv.Close()
+	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true}
+	for name, args := range map[string]map[string]interface{}{
+		"sandbox_create": {"purpose": "Run the pg specs"},
+		"sandbox_wake":   {"id": "sb1"},
+	} {
+		result := s.callTool(name, args)
+		text := sandboxResultText(result)
+		if result["isError"] != true {
+			t.Errorf("%s: a refusal is an error: %s", name, text)
+		}
+		for _, part := range []string{
+			name + " failed:",
+			"  refused: SANDBOXES_TURNED_OFF\n",
+			"  what:    Sandboxes are turned off for this account in Settings (Sandboxes). No sandbox is created or woken until the account's owner turns them on there; an agent cannot turn them on.\n",
+			"orbit-settings:sandboxesEnabled",
+		} {
+			if !strings.Contains(text, part) {
+				t.Errorf("%s does not say %q: %s", name, part, text)
+			}
+		}
+		if strings.Contains(text, "has no sandboxes") {
+			t.Errorf("%s reads the account's switch as the server's: %s", name, text)
+		}
+	}
+	rules := strings.Join(guideTopicByID("sandbox").Rules, "\n")
+	for _, part := range []string{"SANDBOXES_TURNED_OFF", "TURNED_OFF_IN_SETTINGS", "orbit-settings:sandboxesEnabled", "do not retry"} {
+		if !strings.Contains(rules, part) {
+			t.Errorf("the sandbox topic does not say %q", part)
+		}
+	}
+}
+
 // §7.1: the tool descriptions carry the warnings the design asks for.
 func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 	text := map[string]string{}
