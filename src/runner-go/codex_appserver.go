@@ -330,6 +330,11 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	if state.Layout == codexStateLayoutLegacy {
 		initTimeout = codexStateInitTimeout
 	}
+	if state.Layout == codexStateLayoutIsolated {
+		// A home of the session's own shares the runner's Windows sandbox SIDs (codex_windows_sandbox.go).
+		seedCodexSandboxSIDs(state.CodexHome)
+		defer keepCodexSandboxSIDs(state.CodexHome)
+	}
 	app, err := startReadyCodexAppServer(ctx, state, initTimeout, func() (*codexAppServer, error) {
 		return startCodexAppServer(ctx, job, execDir, state.Dir, processEnv, emit,
 			func(approvalCtx context.Context, request codexApprovalRequest, params map[string]interface{}) bool {
