@@ -934,6 +934,18 @@ describe('rename and move', () => {
     );
   });
 
+  it('drags a tree folder the open folder does not list into another folder', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(treeRow('Datasets')).toBeTruthy());
+    // Datasets is a folder of the root, not of the open folder, so only the tree knows it.
+    await drag(treeRow('Datasets'), treeRow('screens'));
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/f-data', body: { parentId: 'f-screens' },
+      }),
+    );
+  });
+
   it('drops a row onto a folder row in the list', async () => {
     await visit('/drive?folder=f-ui');
     await until(() => expect(row('migration-notes.md')).toBeTruthy());

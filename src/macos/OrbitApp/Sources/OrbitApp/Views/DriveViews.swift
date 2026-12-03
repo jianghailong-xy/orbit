@@ -58,13 +58,15 @@ private struct DriveListColumn: View {
     @State private var sharing: DriveEntry?
     @State private var dropTargeted = false
     @State private var showTray = false
+    /// The row drag in flight: what it carries, and the folder under the pointer that would take it.
+    @State private var rowDrag = DriveDragState()
     @FocusState private var renameFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             header
             HStack(spacing: 0) {
-                DriveTreeColumn(model: model)
+                DriveTreeColumn(model: model, drag: rowDrag)
                     .frame(width: 220)
                 Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
                 VStack(spacing: 0) {
@@ -152,10 +154,32 @@ private struct DriveListColumn: View {
     /// The web's file row is 48 tall; the table adds its own padding around the cell.
     private static let rowHeight: CGFloat = 40
 
+    /// The rows a drag from this row carries: the whole pick when it is one of them, else just it.
+    private func dragIDs(_ entry: DriveEntry) -> [String] {
+        model.selection.contains(entry.id) ? Array(model.selection) : [entry.id]
+    }
+
+    private func dragTitle(_ entry: DriveEntry) -> String {
+        let count = dragIDs(entry).count
+        return count == 1 ? entry.name : DriveLogic.items(count)
+    }
+
+    /// A row a drag carries dims in place; each cell does it, as a table row has no opacity of its own.
+    private func dragDim(_ entry: DriveEntry) -> Double {
+        rowDrag.ids.contains(entry.id) ? 0.5 : 1
+    }
+
     private var table: some View {
         Table(of: DriveEntry.self, selection: $model.selection) {
+            // A TableRow is TableRowContent, not a View, so the drag lives on its cells: the name picks the
+            // row up (with the compact card), and a folder's name takes the drop.
             TableColumn("Name") { entry in
                 nameCell(entry).frame(minHeight: Self.rowHeight).modifier(MarkedCell(marked: marked(entry)))
+                    .driveDragSource(rowID: entry.id, title: dragTitle(entry), ids: dragIDs(entry),
+                                     drag: model.searching ? nil : rowDrag)
+                    .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
+                                     enabled: !model.searching && entry.isFolder,
+                                     folderName: entry.name, drag: rowDrag, model: model)
             }
             .width(min: 160, ideal: 320)
             // The web's list has Name, Size and Modified; a search adds the folder each hit is in.
@@ -168,6 +192,10 @@ private struct DriveListColumn: View {
                 .font(.orbitListTitle)
                 .frame(minHeight: Self.rowHeight)
                 .modifier(MarkedCell(marked: marked(entry)))
+                .opacity(dragDim(entry))
+                .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
+                                 enabled: !model.searching && entry.isFolder,
+                                 folderName: entry.name, drag: rowDrag, model: model)
             }
             .width(min: model.searching ? 110 : 0, ideal: model.searching ? 170 : 0, max: model.searching ? nil : 0)
             TableColumn("Size") { entry in
@@ -177,6 +205,10 @@ private struct DriveListColumn: View {
                     .monospacedDigit()
                     .frame(minHeight: Self.rowHeight)
                     .modifier(MarkedCell(marked: marked(entry)))
+                    .opacity(dragDim(entry))
+                    .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
+                                     enabled: !model.searching && entry.isFolder,
+                                     folderName: entry.name, drag: rowDrag, model: model)
             }
             .width(min: 56, ideal: 90)
             TableColumn("Modified") { entry in
@@ -185,17 +217,15 @@ private struct DriveListColumn: View {
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .frame(minHeight: Self.rowHeight)
                     .modifier(MarkedCell(marked: marked(entry)))
+                    .opacity(dragDim(entry))
+                    .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
+                                     enabled: !model.searching && entry.isFolder,
+                                     folderName: entry.name, drag: rowDrag, model: model)
             }
             .width(min: 64, ideal: 110)
         } rows: {
             ForEach(model.rows) { entry in
                 TableRow(entry)
-                    .draggable(DriveDrag.text(entry.id))
-                    .dropDestination(for: String.self) { items in
-                        let ids = items.compactMap(DriveDrag.id).filter { $0 != entry.id }
-                        guard entry.isFolder, !ids.isEmpty else { return }
-                        Task { await model.move(ids, to: entry) }
-                    }
             }
         }
         // No zebra stripes, as the web's list.
@@ -448,10 +478,11 @@ private struct DriveListColumn: View {
 /// changes something.
 private struct DriveTreeColumn: View {
     let model: DriveModel
+    let drag: DriveDragState
 
     var body: some View {
         ScrollView {
-            DriveTreeNode(model: model, id: nil, name: DriveLogic.title, depth: 0, startsOpen: true)
+            DriveTreeNode(model: model, id: nil, name: DriveLogic.title, depth: 0, startsOpen: true, drag: drag)
                 .padding(8)
         }
         .accessibilityIdentifier("drive-tree")
@@ -465,6 +496,7 @@ private struct DriveTreeNode: View {
     let name: String
     let depth: Int
     var startsOpen = false
+    let drag: DriveDragState
 
     @State private var open: Bool?
     @State private var children: [DriveEntry]?
@@ -505,9 +537,12 @@ private struct DriveTreeNode: View {
             .padding(.leading, CGFloat(depth) * 14 + 2)
             .background(lit ? OrbitTokens.Palette.brandTint : Color.clear,
                         in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
+            // The root is the drive itself and never moves; every other folder can be dragged onto another.
+            .driveDragSource(rowID: id ?? "", title: name, ids: [id].compactMap { $0 }, drag: drag)
+            .driveDropTarget(folderID: id, enabled: true, folderName: name, drag: drag, model: model)
             if isOpen, let children {
                 ForEach(children) { folder in
-                    DriveTreeNode(model: model, id: folder.id, name: folder.name, depth: depth + 1)
+                    DriveTreeNode(model: model, id: folder.id, name: folder.name, depth: depth + 1, drag: drag)
                 }
             }
         }
@@ -531,11 +566,154 @@ private struct MarkedCell: ViewModifier {
     }
 }
 
-/// A row dragged onto a folder carries its id as text, marked so a stray string is not read as one.
+extension UTType {
+    /// A Drive row in flight: the app's own type, so a text drag or a file drop never reads one.
+    static let orbitDriveRow = UTType(exportedAs: "app.orbit.drive-row", conformingTo: .data)
+}
+
+/// What a Drive row carries when dragged: the ids of the rows it moves (the selection when it is one of them).
 enum DriveDrag {
-    static let prefix = "orbit-drive-entry:"
-    static func text(_ id: String) -> String { prefix + id }
-    static func id(_ text: String) -> String? { text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : nil }
+    static func data(_ ids: [String]) -> Data { (try? JSONEncoder().encode(ids)) ?? Data() }
+    static func ids(_ data: Data) -> [String] { (try? JSONDecoder().decode([String].self, from: data)) ?? [] }
+
+    /// The ids a drop carries, read from its first provider.
+    static func ids(_ providers: [NSItemProvider]) async -> [String] {
+        guard let provider = providers.first else { return [] }
+        let data: Data? = await withCheckedContinuation { done in
+            provider.loadDataRepresentation(forTypeIdentifier: UTType.orbitDriveRow.identifier) { data, _ in
+                done.resume(returning: data)
+            }
+        }
+        return data.map(ids) ?? []
+    }
+}
+
+/// The row drag in flight: what it carries, and the folder under the pointer that would take it. A drag
+/// session tells its source nothing while it runs, so the button is polled; a drop, or the button going up
+/// anywhere, ends it and undims the rows (SessionDragState's own way of ending a drag).
+@Observable
+@MainActor
+final class DriveDragState {
+    struct Target: Equatable {
+        let folderID: String?
+    }
+
+    private(set) var ids: [String] = []
+    /// The target under the pointer, while it would take the drop — the one that lights up.
+    var hover: Target?
+
+    @ObservationIgnored private var timer: Timer?
+
+    func begin(_ ids: [String]) {
+        self.ids = ids
+        hover = nil
+        timer?.invalidate()
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard NSEvent.pressedMouseButtons & 1 != 0 else {
+                    self?.end()
+                    return
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func end() {
+        ids = []
+        hover = nil
+        timer?.invalidate()
+        timer = nil
+    }
+}
+
+/// A folder row — in the list or the tree — as a place to drop a Drive row.
+private struct DriveDropDelegate: DropDelegate {
+    let target: DriveDragState.Target
+    let folderName: String
+    let drag: DriveDragState
+    let model: DriveModel
+
+    private func takes(_ info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: [.orbitDriveRow]) && !drag.ids.isEmpty
+    }
+
+    func validateDrop(info: DropInfo) -> Bool { takes(info) }
+
+    func dropEntered(info: DropInfo) {
+        if takes(info) { drag.hover = target }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: takes(info) ? .move : .forbidden)
+    }
+
+    func dropExited(info: DropInfo) {
+        if drag.hover == target { drag.hover = nil }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard takes(info) else { return false }
+        let ids = drag.ids
+        let providers = info.itemProviders(for: [.orbitDriveRow])
+        drag.end()
+        Task { @MainActor in
+            let carried = providers.isEmpty ? ids : await DriveDrag.ids(providers)
+            await model.move(carried.isEmpty ? ids : carried, into: target.folderID, folderName: folderName)
+        }
+        return true
+    }
+}
+
+extension View {
+    /// A Drive row that can be picked up and dropped on a folder: the compact card follows the pointer and
+    /// the rows it carries dim in place, as a dragged session row does.
+    @ViewBuilder
+    func driveDragSource(rowID: String, title: String, ids: [String], drag: DriveDragState?) -> some View {
+        if let drag, !ids.isEmpty {
+            self
+                .onDrag {
+                    drag.begin(ids)
+                    let provider = NSItemProvider()
+                    provider.registerDataRepresentation(forTypeIdentifier: UTType.orbitDriveRow.identifier,
+                                                        visibility: .ownProcess) { done in
+                        done(DriveDrag.data(ids), nil)
+                        return nil
+                    }
+                    return provider
+                } preview: {
+                    SessionDragPreview(title: title)
+                }
+                .opacity(drag.ids.contains(rowID) ? 0.5 : 1)
+        } else {
+            self
+        }
+    }
+
+    /// A folder row, or the tree's Drive row, as a place to drop a Drive row.
+    @ViewBuilder
+    func driveDropTarget(folderID: String?, enabled: Bool, folderName: String, drag: DriveDragState,
+                         model: DriveModel) -> some View {
+        let target = DriveDragState.Target(folderID: folderID)
+        if enabled {
+            self
+                .background {
+                    if drag.hover == target {
+                        RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                            .fill(OrbitTokens.Palette.brandTint)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                                    .strokeBorder(OrbitTokens.Palette.brand, lineWidth: 1.5)
+                            }
+                    }
+                }
+                .onDrop(of: [.orbitDriveRow],
+                        delegate: DriveDropDelegate(target: target, folderName: folderName, drag: drag, model: model))
+        } else {
+            self
+        }
+    }
 }
 
 /// "You", "An agent on Orbit Cloud", or "Agent in <session>" as a link to that session (rule 6).

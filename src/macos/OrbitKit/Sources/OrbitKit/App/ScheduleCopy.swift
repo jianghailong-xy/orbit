@@ -25,7 +25,6 @@ public enum ScheduleCopy {
     public enum Page {
         public static let title = "Scheduled"
         public static let allWorkspaces = "All workspaces"
-        public static let showPastRuns = "Show past runs"
     }
     public static let groups: [String: String] = [
         "TODAY": "Today",
@@ -68,6 +67,8 @@ public enum ScheduleCopy {
         public static let tomorrow = "Tomorrow"
         public static let todayLower = "today"
         public static let tomorrowLower = "tomorrow"
+        public static let yesterday = "Yesterday"
+        public static let yesterdayLower = "yesterday"
         public static let at = "{day} {time}"
     }
     public enum Rules {
@@ -133,6 +134,8 @@ public enum ScheduleCopy {
         public static let notNotified = "not notified"
         public static let runningShort = "running {minutes} min"
         public static let draftShort = "draft"
+        /// A schedule row's last-run line (`ScheduleDisplay.lastRunLine`).
+        public static let lastRun = "Last run {when}"
     }
     public enum Tags {
         public static let failedInARow = "Failed {count} in a row"
@@ -145,7 +148,7 @@ public enum ScheduleCopy {
         "QUEUED": "Queued",
         "RUNNING": "Running",
         "AWAITING_APPROVAL": "Waiting for you",
-        "NO_CHANGE": "No change",
+        "NO_CHANGE": "Passed",
         "CHANGED": "Changed",
         "FAILED": "Failed",
         "SKIPPED": "Skipped",
@@ -395,7 +398,6 @@ public enum ScheduleCopy {
         "nav.scheduled": ScheduleCopy.Nav.scheduled,
         "page.title": ScheduleCopy.Page.title,
         "page.allWorkspaces": ScheduleCopy.Page.allWorkspaces,
-        "page.showPastRuns": ScheduleCopy.Page.showPastRuns,
         "groups.TODAY": ScheduleCopy.groups["TODAY"]!,
         "groups.TOMORROW": ScheduleCopy.groups["TOMORROW"]!,
         "groups.LATER": ScheduleCopy.groups["LATER"]!,
@@ -439,6 +441,8 @@ public enum ScheduleCopy {
         "dates.tomorrow": ScheduleCopy.Dates.tomorrow,
         "dates.todayLower": ScheduleCopy.Dates.todayLower,
         "dates.tomorrowLower": ScheduleCopy.Dates.tomorrowLower,
+        "dates.yesterday": ScheduleCopy.Dates.yesterday,
+        "dates.yesterdayLower": ScheduleCopy.Dates.yesterdayLower,
         "dates.at": ScheduleCopy.Dates.at,
         "rules.short.daily": ScheduleCopy.Rules.shortDaily,
         "rules.short.weekday": ScheduleCopy.Rules.shortWeekday,
@@ -481,6 +485,7 @@ public enum ScheduleCopy {
         "row.notNotified": ScheduleCopy.Row.notNotified,
         "row.runningShort": ScheduleCopy.Row.runningShort,
         "row.draftShort": ScheduleCopy.Row.draftShort,
+        "row.lastRun": ScheduleCopy.Row.lastRun,
         "tags.failedInARow": ScheduleCopy.Tags.failedInARow,
         "tags.held": ScheduleCopy.Tags.held,
         "tags.failed": ScheduleCopy.Tags.failed,

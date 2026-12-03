@@ -2,6 +2,7 @@ import { delegateLaunchReceipt, toolResultText, type SubagentRunView } from '@or
 import { useEffect, useState } from 'react';
 import { getSessionSubagents } from '../api';
 import type { RunEvent } from '../components/Transcript';
+import type { SubagentEnd } from './subagentFinished';
 import { wikiDuration } from './wikiRuns';
 
 /**
@@ -31,6 +32,46 @@ export function delegateRunsSignature(events: readonly RunEvent[]): string {
     }
   }
   return seqs.join(',');
+}
+
+/** A terminal background_task's status as the run's end (runner-go subagent.go writes completed, failed or killed). */
+const BG_END: Record<string, SubagentEnd> = { completed: 'DONE', failed: 'FAILED', killed: 'STOPPED', stopped: 'STOPPED' };
+
+/**
+ * How each background `delegate` call stands, read off the transcript alone, for a page with no runs to read (a
+ * share link): RUNNING from its launch receipt until its terminal background_task ends it, or its end turn
+ * (`ended`, by run id) does, which also tells an interrupted run from a stopped one. A foreground call is not
+ * listed: its own result is its end.
+ */
+export function delegateStatusesOf(
+  events: readonly RunEvent[],
+  ended: ReadonlyMap<string, SubagentEnd>,
+): ReadonlyMap<string, 'RUNNING' | SubagentEnd> {
+  const calls = new Set<string>();
+  const byRun = new Map<string, string>();
+  const out = new Map<string, 'RUNNING' | SubagentEnd>();
+  for (const event of events) {
+    const p = (event.payload ?? {}) as Record<string, unknown>;
+    if (event.type === 'tool_use' && p.name === DELEGATE_TOOL && !p.parentToolUseId && typeof p.id === 'string') {
+      calls.add(p.id);
+      continue;
+    }
+    const id = String(p.toolUseId);
+    if (event.type === 'tool_result' && calls.has(id) && !p.isError) {
+      const receipt = delegateLaunchReceipt(p.content);
+      if (receipt) {
+        out.set(id, 'RUNNING');
+        byRun.set(receipt.runId, id);
+      }
+    } else if (event.type === 'background_task' && out.get(id) === 'RUNNING' && BG_END[String(p.status)]) {
+      out.set(id, BG_END[String(p.status)]);
+    }
+  }
+  for (const [runId, end] of ended) {
+    const id = byRun.get(runId);
+    if (id) out.set(id, end);
+  }
+  return out;
 }
 
 interface SubagentFlight {

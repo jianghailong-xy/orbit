@@ -36,51 +36,58 @@ describe("the OpenCode picker's options", () => {
     for (const dead of DEAD) expect(option(dead)).toBeUndefined();
   });
 
-  it('offers every listed free model with its data policy in words', () => {
-    expect(OPENCODE_FREE_MODELS.map(({ id }) => [id, option(id)?.freePolicy])).toEqual([
-      ['opencode/deepseek-v4.1-flash-free', 'Keeps nothing'],
-      ['opencode/hy4-flash-free', 'Keeps nothing'],
-      ['opencode/mimo-v2.6-flash-free', 'Policy not stated'],
-      ['opencode/big-pickle', 'May train on your code'],
-      ['opencode/iceman-free', 'Kept and used for training'],
-      ['opencode/flint-40b-free', 'May train on your code'],
-      ['opencode/nemotron-3.5-lightning-free', 'Trial terms, logged'],
-      ['opencode/nemotron-3.5-super-vl-free', 'Trial terms, logged'],
+  it('offers every listed free model by its own label, with its data policy in words', () => {
+    expect(OPENCODE_FREE_MODELS.map(({ id }) => [id, option(id)?.label, option(id)?.freePolicy])).toEqual([
+      ['opencode/deepseek-v4.1-flash-free', 'DeepSeek V4.1 Flash', "Doesn't keep or train on your code"],
+      ['opencode/hy4-flash-free', 'Hy4 Flash', "Doesn't keep or train on your code"],
+      ['opencode/mimo-v2.6-flash-free', 'MiMo V2.6 Flash', 'Policy not stated'],
+      ['opencode/big-pickle', 'Big Pickle', 'May train on your code'],
+      ['opencode/iceman-free', 'Iceman', 'Kept and used for training'],
+      ['opencode/flint-40b-free', 'Flint 40B', 'May train on your code'],
+      ['opencode/nemotron-3.5-lightning-free', 'Nemotron 3.5 Lightning', 'Trial terms, logged'],
+      ['opencode/nemotron-3.5-super-vl-free', 'Nemotron 3.5 Super VL', 'Trial terms, logged'],
     ]);
   });
 
-  it('leaves every other model as it was, in the catalogue\'s order, after OpenCode\'s own choice', () => {
-    expect(options[0].value).toBe('');
-    for (const other of OTHERS) expect(option(other)).toStrictEqual(row(other));
-    expect(options.slice(1).map((o) => o.value)).toEqual([...FREE.filter((id) => !DEAD.includes(id)), ...OTHERS]);
+  it('names every model: the ones OpenCode\'s config brings first, then the free ones that keep nothing, then the rest', () => {
+    // No "OpenCode picks" row (board docs/mocks/free-model-trial/03-opencode-picker.png).
+    expect(options.some((o) => o.value === '')).toBe(false);
+    for (const other of OTHERS) expect(option(other)).toStrictEqual({ ...row(other), group: 'own' });
+    expect(options.map((o) => [o.value, o.group])).toEqual([
+      ...OTHERS.map((id) => [id, 'own']),
+      ['opencode/deepseek-v4.1-flash-free', 'safe'],
+      ['opencode/hy4-flash-free', 'safe'],
+      ['opencode/mimo-v2.6-flash-free', 'unsafe'],
+      ['opencode/big-pickle', 'unsafe'],
+      ['opencode/iceman-free', 'unsafe'],
+      ['opencode/flint-40b-free', 'unsafe'],
+      ['opencode/nemotron-3.5-lightning-free', 'unsafe'],
+      ['opencode/nemotron-3.5-super-vl-free', 'unsafe'],
+    ]);
+    expect(options.filter((o) => o.recommended).map((o) => o.value)).toEqual(['opencode/deepseek-v4.1-flash-free']);
   });
 
-  it('shows a listed free model with the Free tag beside its policy, and any other by its name alone', () => {
+  it('tags the recommended model, puts an unsafe policy in amber, and shows any other model by its name alone', () => {
     const html = (value: string) => renderToStaticMarkup(createElement(ModelOptionName, { option: option(value)! }));
-    expect(html('opencode/iceman-free')).toContain('<span class="model-free-tag">Free</span>');
-    expect(html('opencode/iceman-free')).toContain('Kept and used for training');
+    expect(html('opencode/deepseek-v4.1-flash-free')).toContain('DeepSeek V4.1 Flash<span class="model-recommended-tag">Recommended</span>');
+    expect(html('opencode/deepseek-v4.1-flash-free')).toContain('<span class="model-free-policy">Doesn&#x27;t keep or train on your code</span>');
+    expect(html('opencode/iceman-free')).toContain('<span class="model-free-policy is-unsafe">Kept and used for training</span>');
+    expect(html('opencode/iceman-free')).not.toContain('Free<');
     expect(html('opencode/claude-sonnet-5')).toBe('opencode · claude-sonnet-5');
   });
 
-  it('names the model "Managed by OpenCode" runs: one the owner\'s config brings, else the free default with its tag', () => {
-    const managed = (ids: string[]) => modelOptionsFor(AgentProvider.OPENCODE, AgentProvider.OPENCODE, { opencode: ids.map(row) })[0];
+  it('defaults a session that names no model to the one dispatch runs: the config\'s own, else a free one that keeps nothing', () => {
+    const fallback = (ids: string[] | null) =>
+      newSessionModelFor(AgentProvider.OPENCODE, AgentProvider.OPENCODE, null, ids ? { opencode: ids.map(row) } : null);
     // Orbit Cloud's keyless catalogue, beam-free first: the default, which keeps nothing, never the first row.
-    expect(managed(FREE)).toEqual({
-      value: '',
-      label: 'Managed by OpenCode · DeepSeek V4.1 Flash',
-      freePolicy: 'Keeps nothing',
-    });
-    const html = renderToStaticMarkup(createElement(ModelOptionName, { option: managed(FREE) }));
-    expect(html).toContain('Managed by OpenCode · DeepSeek V4.1 Flash<span class="model-free-tag">Free</span>');
-    expect(html).toContain('Keeps nothing');
-    // The next one that keeps nothing without it; none of those, OpenCode's own pick, unnamed.
-    expect(managed(FREE.filter((id) => !id.includes('deepseek'))).label).toBe('Managed by OpenCode · Hy4 Flash');
-    expect(managed(['opencode/beam-free', 'opencode/big-pickle', 'opencode/iceman-free'])).toEqual({ value: '', label: 'Managed by OpenCode' });
-    // A model the owner's OpenCode config brings wins, named as the catalogue names it, with no Free tag.
-    expect(managed([...FREE, 'anthropic/claude-sonnet-5'])).toEqual({ value: '', label: 'Managed by OpenCode · anthropic · claude-sonnet-5' });
-    expect(options[0]).toEqual({ value: '', label: 'Managed by OpenCode · opencode · claude-sonnet-5' });
-    // No catalogue yet: nothing to name.
-    expect(modelOptionsFor(AgentProvider.OPENCODE, AgentProvider.OPENCODE)[0]).toEqual({ value: '', label: 'Managed by OpenCode' });
+    expect(fallback(FREE)).toBe('opencode/deepseek-v4.1-flash-free');
+    expect(fallback(FREE.filter((id) => !id.includes('deepseek')))).toBe('opencode/hy4-flash-free');
+    // A model the owner's OpenCode config brings wins.
+    expect(fallback([...FREE, 'anthropic/claude-sonnet-5'])).toBe('anthropic/claude-sonnet-5');
+    // No catalogue yet, or none that keeps nothing: the trial's default, pinned, never OpenCode's own keyless pick.
+    expect(fallback(null)).toBe('opencode/deepseek-v4.1-flash-free');
+    expect(fallback(['opencode/beam-free', 'opencode/big-pickle'])).toBe('opencode/deepseek-v4.1-flash-free');
+    expect(modelOptionsFor(AgentProvider.OPENCODE, AgentProvider.OPENCODE).map((o) => o.value)).toEqual(['opencode/deepseek-v4.1-flash-free']);
   });
 
   it('does not start a new session on a free model that is no longer offered', () => {
@@ -91,7 +98,7 @@ describe("the OpenCode picker's options", () => {
         { engine: AgentProvider.OPENCODE, provider: AgentProvider.OPENCODE, model },
         catalog,
       );
-    expect(started('opencode/beam-free')).toBe('');
+    expect(started('opencode/beam-free')).toBe('opencode/claude-sonnet-5');
     expect(started('opencode/iceman-free')).toBe('opencode/iceman-free');
     expect(started('openrouter/some-model-free')).toBe('openrouter/some-model-free');
   });

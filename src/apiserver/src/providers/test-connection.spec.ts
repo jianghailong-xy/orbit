@@ -294,3 +294,122 @@ test('a Qwen key from Singapore, tried on Beijing, is named as the international
     restore();
   }
 });
+
+test("a failed probe leaves a server log line with the vendor's answer, and never the key", async () => {
+  const { restore } = stubFetch({
+    status: 503,
+    body: JSON.stringify({ error: { code: 503, message: 'This model is currently experiencing high demand.', status: 'UNAVAILABLE' } }),
+  });
+  const service = svc();
+  const lines: string[] = [];
+  (service as unknown as { log: { warn: (m: string) => void } }).log = { warn: (m) => lines.push(m) };
+  try {
+    const r = await service.testConnection(
+      {
+        baseUrl: 'https://generativelanguage.googleapis.com',
+        apiKey: 'AQ.secret-gemini-key',
+        model: 'gemini-3.8-flash',
+        runtime: 'antigravity',
+      },
+      'owner-1',
+    );
+    assert.equal(r.ok, false);
+    assert.equal(lines.length, 1);
+    assert.equal(
+      lines[0],
+      'connection test failed: owner=owner-1 runtime=antigravity host=generativelanguage.googleapis.com ' +
+        'model=gemini-3.8-flash status=503 — HTTP 503 — This model is currently experiencing high demand.',
+    );
+    assert.doesNotMatch(lines[0], /secret-gemini-key/);
+  } finally {
+    restore();
+  }
+});
+
+test('a probe that connects writes no log line', async () => {
+  const { restore } = stubFetch({ status: 200 });
+  const service = svc();
+  const lines: string[] = [];
+  (service as unknown as { log: { warn: (m: string) => void } }).log = { warn: (m) => lines.push(m) };
+  try {
+    const r = await service.testConnection({
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      apiKey: 'AQ.k',
+      model: 'gemini-3.8-flash',
+      runtime: 'antigravity',
+    });
+    assert.equal(r.ok, true);
+    assert.deepEqual(lines, []);
+  } finally {
+    restore();
+  }
+});
+
+/** Answer each request in turn from `replies`, recording what was asked. */
+function stubFetchSequence(replies: { status: number; body?: string }[]) {
+  const seen: { url: string; method?: string }[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    seen.push({ url, method: init.method });
+    const reply = replies[seen.length - 1] ?? { status: 599 };
+    return { ok: reply.status >= 200 && reply.status < 300, status: reply.status, text: async () => reply.body ?? '' };
+  }) as never;
+  return { seen, restore: () => (globalThis.fetch = original) };
+}
+
+const overloaded = '{"error":{"code":503,"message":"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.","status":"UNAVAILABLE"}}';
+
+test('a busy Gemini model does not fail a key that Google accepts', async () => {
+  for (const status of [503, 429, 500]) {
+    const { seen, restore } = stubFetchSequence([{ status, body: overloaded }, { status: 200, body: '{"models":[]}' }]);
+    try {
+      const r = await svc().testConnection({
+        baseUrl: 'https://generativelanguage.googleapis.com',
+        apiKey: 'AQ.x',
+        model: 'gemini-3.8-flash',
+        runtime: 'antigravity',
+      });
+      assert.equal(r.ok, true);
+      assert.equal(r.status, status);
+      assert.match(r.note ?? '', new RegExp(`^Your key works\\. gemini-3\\.8-flash .* right now \\(HTTP ${status}\\)`));
+      // The second request asks about the key alone, and spends nothing.
+      assert.deepEqual(seen[1], { url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', method: 'GET' });
+    } finally {
+      restore();
+    }
+  }
+});
+
+test('a busy Gemini model still fails the probe when the key check fails too', async () => {
+  const { seen, restore } = stubFetchSequence([{ status: 503, body: overloaded }, { status: 400 }]);
+  try {
+    const r = await svc().testConnection({
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      apiKey: 'AQ.x',
+      model: 'gemini-3.8-flash',
+      runtime: 'antigravity',
+    });
+    assert.equal(r.ok, false);
+    assert.equal(r.note, undefined);
+    assert.match(r.message, /^HTTP 503 — This model is currently experiencing high demand/);
+    assert.equal(seen.length, 2);
+  } finally {
+    restore();
+  }
+});
+
+test('only a Gemini probe asks again: another vendor busy is still a failed probe', async () => {
+  const { seen, restore } = stubFetchSequence([{ status: 503 }, { status: 200 }]);
+  try {
+    const r = await svc().testConnection({
+      baseUrl: 'https://api.anthropic.com',
+      apiKey: 'sk-ant-x',
+      model: 'claude-opus-5',
+      runtime: 'claude',
+    });
+    assert.equal(r.ok, false);
+    assert.equal(seen.length, 1);
+  } finally {
+    restore();
+  }
+});

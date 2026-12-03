@@ -477,6 +477,31 @@ final class DriveModel {
         await move(entries: ids.compactMap { id in rows.first { $0.id == id } }, to: folder)
     }
 
+    /// Move rows whose entries may not be in this page's listing (a folder dragged from the tree) into a
+    /// folder the tree names: `folderID` nil is the root. Only rows this page knows are checked for already
+    /// being here; the server leaves a move to the same folder alone, so an unknown row is sent as it is.
+    func move(_ ids: [String], into folderID: String?, folderName: String) async {
+        guard let target = folderID ?? rootID else { return }
+        var moved = 0
+        for id in ids where id != target {
+            let entry = rows.first { $0.id == id }
+            if let entry, !DriveLogic.canMove(entry, into: target, ancestorsOfTarget: []) { continue }
+            do {
+                _ = try await api.driveMove(id, to: target)
+                moved += 1
+            } catch {
+                failed("Couldn't move \(entry?.name ?? "that item")", error)
+            }
+        }
+        if moved > 0 {
+            let name = ids.compactMap { id in rows.first { $0.id == id }?.name }.first
+            toast(moved == 1 && name != nil ? DriveLogic.moved(name!, to: folderName)
+                                             : "Moved \(DriveLogic.items(moved)) to \(folderName)", nil)
+        }
+        changes += 1
+        await reload()
+    }
+
     /// Move these entries into a folder (nil: the root) — the phone's pages hold their own rows.
     func move(entries: [DriveEntry], to folder: DriveEntry?) async {
         guard let target = folder?.id ?? rootID else { return }

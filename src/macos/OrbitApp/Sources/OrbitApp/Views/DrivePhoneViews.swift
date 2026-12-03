@@ -5,7 +5,40 @@ import PhotosUI
 import AVKit
 import Combine
 import UniformTypeIdentifiers
+import CoreTransferable
 import OrbitKit
+
+extension UTType {
+    /// A Drive row in flight: the app's own type, so a text drag or a file drop never reads one.
+    static let orbitDriveRow = UTType(exportedAs: "app.orbit.drive-row", conformingTo: .data)
+}
+
+/// What a Drive row carries when dragged: the ids of the rows it moves.
+struct DriveRowDrag: Codable, Transferable {
+    let ids: [String]
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .orbitDriveRow)
+    }
+}
+
+/// The compact card a dragged row shows under the finger, as a dragged session row does on the Mac.
+struct DriveDragCard: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.orbitListSubtitle)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: 200, alignment: .leading)
+            .background(Color(.secondarySystemBackground), in: Capsule())
+            .overlay { Capsule().strokeBorder(Color(.separator), lineWidth: 1) }
+            .shadow(color: .black.opacity(0.18), radius: 3, x: 0, y: 1)
+    }
+}
 
 // Drive on the iPhone (board docs/mocks/drive/01-ios.png, the reference design for every client): the drive's
 // top level with Trash and Storage as its last rows, a page per folder pushed on the section's stack, a file's page
@@ -75,6 +108,7 @@ struct DriveFolderPage: View {
                         open(entry)
                     }
                     .driveRowActions(entry, model: model, actions: $actions)
+                    .driveDragAndDrop(entry: entry, model: model, enabled: !searching)
                     .listRowBackground(mark != nil ? Color.driveMarkedRow : nil)
                 }
             }
@@ -403,6 +437,26 @@ extension View {
                     Task { await model.moveToTrash(entries: [entry]) }
                 } label: { Label("Move to Trash", systemImage: "trash") }
             }
+    }
+
+    /// A row that can be dragged onto a folder row (long-press, then move): the compact card follows the
+    /// finger, and dropping it on a folder moves the row there. A search result has no fixed folder of its
+    /// own to drop onto, so search turns it off. The Move sheet stays the complete way to move.
+    @ViewBuilder
+    func driveDragAndDrop(entry: DriveEntry, model: DriveModel, enabled: Bool) -> some View {
+        if enabled {
+            self
+                .draggable(DriveRowDrag(ids: [entry.id])) { DriveDragCard(title: entry.name) }
+                .dropDestination(for: DriveRowDrag.self) { items, _ in
+                    guard entry.isFolder else { return false }
+                    let ids = items.flatMap(\.ids).filter { $0 != entry.id }
+                    guard !ids.isEmpty else { return false }
+                    Task { await model.move(ids, into: entry.id, folderName: DriveLogic.folderTitle(entry)) }
+                    return true
+                }
+        } else {
+            self
+        }
     }
 
     /// The sheets and alerts a page's row actions and + menu open. `here` is the folder new things go into.

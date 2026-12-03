@@ -575,6 +575,12 @@ public struct TranscriptReducer: Sendable, Codable {
         clearLiveToolOutputsAtBoundary()
         legacyWithheld = nil
         state.items = []
+        // The tray's steers are rows of the window too: the new one's events hold again every steer
+        // still unread, and the one from a dropped window whose read receipt the new window does not
+        // reach would otherwise say "Waiting to be read" for good (web rebuilds its tray from its events).
+        state.unreadSteers = []
+        heldAt.removeAll()
+        strayDeliveries.removeAll()
         state.agentTurnId = nil
         state.agentTurnStartedAt = nil
         state.maxSeq = 0

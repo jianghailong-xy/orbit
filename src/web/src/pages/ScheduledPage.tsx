@@ -8,6 +8,7 @@ import {
   scheduleCircle,
   scheduleDateText,
   scheduleFill,
+  scheduleLastRunLine,
   scheduleHistoryWho,
   scheduleRecordText,
   scheduleRenamedText,
@@ -29,6 +30,7 @@ import {
   type ScheduleChangeRecord,
   type ScheduleCircleView,
   type ScheduleCreateCard,
+  type ScheduleLastRunLine,
   type ScheduleDraftAnswer,
   type ScheduleListRow,
   type ScheduleRunView,
@@ -79,7 +81,6 @@ import { Button } from '../components/ui/Button';
 import { useConfirm } from '../components/ui/ConfirmDialog';
 import { RenameField } from '../components/RenameField';
 import { Menu } from '../components/ui/Menu';
-import { Switch } from '../components/ui/Switch';
 import { Tooltip } from '../components/ui/Tooltip';
 import '../components/Scheduled.css';
 
@@ -143,6 +144,18 @@ function RowLine({ repeats, text, end }: { repeats: boolean; text: string; end?:
   );
 }
 
+/** "● Last run yesterday 10:00 · Changed · Bumped claude-code to 2.1.310": the dot and the result in the run's tone. */
+function LastRunLine({ line }: { line: ScheduleLastRunLine }): JSX.Element {
+  return (
+    <div className="sched-row-line sched-row-last" data-tone={line.tone} data-last-run="">
+      <i aria-hidden="true" />
+      <span>
+        {line.when}{C.separator}<b>{line.state}</b>{line.detail ? `${C.separator}${line.detail}` : null}
+      </span>
+    </div>
+  );
+}
+
 interface RowView {
   key: string;
   circle: ScheduleCircleView;
@@ -150,6 +163,8 @@ interface RowView {
   line: string;
   /** The planned end, on its own line so it is never the part that is cut off. */
   end?: string | null;
+  /** How the schedule's last run went (docs/mocks/schedule-last-run ②); absent on a run's own row. */
+  last?: ScheduleLastRunLine | null;
   repeats: boolean;
   time: string;
   cls: string;
@@ -182,6 +197,7 @@ function Row({ row, onMenu }: { row: RowView; onMenu?: (event: ReactMouseEvent, 
         <span className="sched-row-text">
           <span className="sched-row-title">{row.title}</span>
           <RowLine repeats={row.repeats} text={row.line} end={row.end} />
+          {row.last ? <LastRunLine line={row.last} /> : null}
         </span>
         {row.circle.tag ? <span className="sched-tag" data-tone={row.circle.tag.tone}>{row.circle.tag.text}</span> : null}
         {row.reading ? (
@@ -217,7 +233,6 @@ export function ScheduledPage(): JSX.Element {
   const qc = useQueryClient();
   const timezone = viewerTimezone();
   const workspaceFilter = params.get('workspace');
-  const showPastRuns = params.get('past') === '1';
   const selection = selectionOf(params);
 
   const list = useQuery(schedulesQuery(workspaceFilter));
@@ -258,7 +273,7 @@ export function ScheduledPage(): JSX.Element {
   const now = new Date();
   const runs = list.data?.runs ?? [];
   const placed = new Map(runs.map((run) => [run.id, run]));
-  const groups = scheduleTimeline({ schedules, runs, drafts: draftCards, showPastRuns, now, timezone });
+  const groups = scheduleTimeline({ schedules, runs, drafts: draftCards, now, timezone });
 
   const select = (next: Selection) => {
     const p = new URLSearchParams(params);
@@ -350,6 +365,7 @@ export function ScheduledPage(): JSX.Element {
         timezone,
       }),
       end: endOf(schedule, now, timezone),
+      last: scheduleLastRunLine(schedule, { now, timezone }),
       repeats: scheduleRuleRepeats(schedule.rule),
       time: item.at && !inPaused ? scheduleClock(item.at, timezone) : '',
       cls: inPaused ? ' is-paused' : '',
@@ -367,6 +383,7 @@ export function ScheduledPage(): JSX.Element {
     circle: cantRead ? { circle: 'open', mark: null, tag: { tone: 'held', text: K.cantRead } } : scheduleRowCircle(schedule, runs),
     title: schedule.title,
     line: conditionScheduleLine(schedule),
+    last: scheduleLastRunLine(schedule, { now, timezone }),
     repeats: true,
     time: '',
     cls: '',
@@ -543,15 +560,6 @@ export function ScheduledPage(): JSX.Element {
                   })),
                 ]}
               />
-              <label className="sched-past-toggle">
-                <Switch
-                  size="small"
-                  checked={showPastRuns}
-                  onCheckedChange={(on) => setParam('past', on ? '1' : null)}
-                  aria-label={C.page.showPastRuns}
-                />
-                {C.page.showPastRuns}
-              </label>
             </div>
             {scheduleItems.length > 0 ? (
               <div className="sched-waiting-list" data-schedule-waiting="">
