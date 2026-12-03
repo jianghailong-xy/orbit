@@ -361,8 +361,11 @@ enum Board {
     /// the light picture, so a dark page is switched only once its tab is on.
     @MainActor
     static func openFollowing(_ page: FollowingPage, _ model: AppModel) async {
-        // A watch an earlier page opened in the detail column goes first.
+        // A watch an earlier page opened in the detail column goes first, and the page is opened afresh, as the web's
+        // shot loads it anew: a card an earlier shot unfolded, or a tab it pressed, would otherwise stay as it was.
         model.selectedWatchID = nil
+        model.selectedSection = .projects
+        try? await Task.sleep(for: .seconds(1))
         model.selectedSection = .following
         try? await Task.sleep(for: .seconds(2))
         await pressFollowingTab(page.tab)
@@ -381,7 +384,7 @@ enum Board {
     @MainActor
     static func pressInCards(_ what: String) async {
         guard let window = mainWindow else { log("following: no window"); return }
-        let pattern = what == "more" ? #"\+\d+ more"# : #"(?<![A-Za-z] )\bDetails\b"#
+        let pattern = what == "more" ? #"\+ ?\d+ ?more"# : #"(?<![A-Za-z] )\bDetails\b"#
         var targets = textRects(window, matching: pattern)
         if what == "more" { targets = Array(targets.prefix(1)) } else { targets.sort { $0.midY > $1.midY } }
         for rect in targets {
