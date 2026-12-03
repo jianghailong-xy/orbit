@@ -24,7 +24,7 @@ vi.mock('../lib/toast', () => ({ useToast: () => toast }));
 
 const { api, ApiError } = await import('../api');
 const apiMock = vi.mocked(api);
-const { ManagedRunnerNotice } = await import('./ManagedRunnerNotice');
+const { MODEL_UNAVAILABLE_COPY, ManagedRunnerNotice } = await import('./ManagedRunnerNotice');
 const { encodeId } = await import('../lib/idCodec');
 
 const fixture = JSON.parse(
@@ -94,14 +94,18 @@ describe('every server state sample, drawn', () => {
       await render(status);
       const expected = display!;
       expect(notice().dataset.kind, name).toBe(expected.kind);
-      expect(notice().querySelector('.managed-runner-notice-title')?.textContent, name).toBe(expected.title);
-      expect(notice().querySelector('.managed-runner-notice-detail')?.textContent, name).toBe(expected.detail);
+      // A runner with no model is said in the web's words (board free-model-trial/04 ②); the fixture keeps the
+      // natives' until their boards.
+      const noModel = expected.kind === 'modelUnavailable';
+      expect(notice().querySelector('.managed-runner-notice-title')?.textContent, name).toBe(noModel ? MODEL_UNAVAILABLE_COPY.title : expected.title);
+      expect(notice().querySelector('.managed-runner-notice-detail')?.textContent, name).toBe(noModel ? MODEL_UNAVAILABLE_COPY.detail : expected.detail);
       // Retry now while an automatic try is scheduled anyway; Retry otherwise.
       const retryLabel = managedRunnerNextTry(status) ? MANAGED_RUNNER_NEXT_TRY_COPY.retryNow : MANAGED_RUNNER_COPY.retry;
       expect(!!button(retryLabel), `${name}: ${retryLabel}`).toBe(expected.retry);
       expect(!!button(MANAGED_RUNNER_COPY.ensure), `${name}: Set up`).toBe(expected.ensure);
-      const signIn = [...container.querySelectorAll('a')].find((a) => a.textContent === MANAGED_RUNNER_COPY.signIn);
-      expect(!!signIn, `${name}: Open Machines & models`).toBe(expected.signIn);
+      // With no Connect a model to open here, the way is the runner's own page, by its name.
+      const signIn = [...container.querySelectorAll('a')].find((a) => a.textContent === 'Open Orbit Cloud');
+      expect(!!signIn, `${name}: Open Orbit Cloud`).toBe(expected.signIn);
       if (signIn) expect(signIn.getAttribute('href')).toBe(`/settings/machines/${encodeId(status.runnerId!)}`);
       // A state that moves by itself shows it is moving; none of them is an endless spinner on its own.
       expect(!!notice().querySelector('.orbit-spinner'), `${name}: moving`).toBe(expected.moving);

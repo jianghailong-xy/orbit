@@ -33638,3 +33638,10 @@ td > .routing-report-tier + .model-routing-flag {
 .sandbox-row .sandbox-facts {
   padding-left: 10px;
 }
+
+/* The model chip where nothing can run here (board free-model-trial/04 ②): dashed, and it opens Connect a model. */
+.composer-model-chip.is-no-model {
+  border: 1.5px dashed var(--border-strong, var(--border));
+  background: transparent;
+  color: var(--text-2);
+}
