@@ -75,7 +75,7 @@ test('every upload door streams to disk through FILE_UPLOAD_STORAGE, under the 2
     const code = source(rel);
     assert.equal(code.split('FileInterceptor(').length - 1, doors, `${rel}: the upload doors counted`);
     assert.equal(
-      code.split("FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES } })").length - 1,
+      code.split("FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES }, defParamCharset: 'utf8' })").length - 1,
       doors,
       `${rel}: every upload door's multer storage is the disk engine; without \`storage\`, multer holds the file in memory`,
     );
