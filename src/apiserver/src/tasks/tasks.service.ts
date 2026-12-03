@@ -983,9 +983,11 @@ export type TaskRunAnswer =
         | 'model-has-no-auto'
         /**
          * Nothing can run it now: every account that could has been set aside by account health
-         * (docs/routing-account-health-design.md §7.5). Automatic callers only; a person's start is
-         * refused with ACCOUNT_NEEDS_ACTION. Released, not frozen: the hold lifts when the first of those
-         * accounts' trials is due, and the same moment then starts the task.
+         * (docs/routing-account-health-design.md §7.5), or the only models that can run are more than one
+         * tier below the tier it asks (docs/model-routing-design.md §3.6). Automatic callers only; a
+         * person's start is refused with the hold's kind, ACCOUNT_NEEDS_ACTION or MODEL_TIER_UNAVAILABLE.
+         * Released, not frozen: the hold lifts when the first of those accounts' trials is due or a model
+         * in reach can run, and the same moment then starts the task.
          */
         | 'account-needs-action'
         /**
@@ -16805,8 +16807,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       )
       : null;
     // Nothing can run it (docs/routing-account-health-design.md §7.5): no run is started on an account that cannot run,
-    // and the task waits for the first trial due. An automatic start stands down, released, so the same moment starts
-    // it then; a person's start is told why and when.
+    // and the task waits for the first trial due. Nor more than one tier below the tier it asks
+    // (docs/model-routing-design.md §3.6): the task waits for a model in reach. An automatic start stands down,
+    // released, so the same moment starts it then; a person's start is told why and when.
     if (plannedRoute?.hold) {
       const hold = plannedRoute.hold;
       if (auto) {
@@ -16814,7 +16817,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       }
       throw new ConflictException({
         statusCode: 409,
-        code: 'ACCOUNT_NEEDS_ACTION',
+        code: hold.kind,
         message: hold.reason,
         taskId: task.id,
         hold,
@@ -16993,9 +16996,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * The hold a dispatch of this task would meet now (§7.5), routed as the dispatch routes it but claiming nothing.
-   * Asked only while the owner has an account health sets aside, so an owner whose accounts are all healthy pays one
-   * indexed read. A decoration: a failure reads as no hold, logged.
+   * The hold a dispatch of this task would meet now, routed as the dispatch routes it but claiming nothing: for an
+   * account health set aside (§7.5), or for a model tier out of reach (docs/model-routing-design.md §3.6), which no
+   * account's health says anything about, so the route is planned whatever health holds. One task's read pays that
+   * plan; a list asks only while an account is blocked (accountHoldsFor). A decoration: a failure reads as no hold,
+   * logged.
    */
   private async accountHold(
     ownerId: string,
@@ -17004,9 +17009,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     try {
       const reads = taskRouteReads(this.prisma, ownerId, this.now());
       const health = await reads.health();
-      if (![...health.values()].some((entries) => entries.some((entry) => entry.state !== 'suspect' && entry.state !== 'trial-due'))) {
-        return null;
-      }
       // The task's own run is an account's trial now: it is not waiting, it is taking the trial (§7.5).
       const [ownTrial] = await this.prisma.$queryRaw<Array<{ one: number }>>`
         SELECT 1 AS "one" FROM "account_health" h JOIN "session" s ON s."id" = h."trial_session_id"

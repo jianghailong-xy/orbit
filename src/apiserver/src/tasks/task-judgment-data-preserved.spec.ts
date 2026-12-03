@@ -3782,6 +3782,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2193 inserts one model_tier row, GPT-6.2 Astra, unless some row already holds that model. Only model_tier is
       // written; no task, preserved relation, ledger table, trigger or DONE fence is named.
       '2193_model_tier_gpt62_astra',
+      // 2194 adds the nullable task_route_decision.pick_level and its CHECK (added NOT VALID, then validated), the
+      // ALTER in 2 s lock tries. Catalog changes on a table this file does not preserve: no row is written, and no
+      // task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2194_task_route_decision_pick_level',
       // 2195 restates two CHECKs with one more value each: project_open_item_resolution_chk admits RETIRED and
       // project_paused_shape admits COORDINATOR_ENDED. No row is written, and no task, preserved relation, ledger
       // table, trigger or DONE fence is named.

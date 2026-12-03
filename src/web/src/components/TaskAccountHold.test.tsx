@@ -19,7 +19,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   // The day of the next try, in whatever zone this runs in: the row gives a bare clock time only for today.
   vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(new Date(hold.until).setHours(0, 0, 0, 0));
+  vi.setSystemTime(new Date(hold.until!).setHours(0, 0, 0, 0));
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -40,6 +40,18 @@ describe('a task held for an account', () => {
   it('a pinned task also links the setting that would let it run elsewhere', () => {
     act(() => root.render(<MemoryRouter><TaskAccountHoldNote hold={{ ...hold, setting: 'orbit-settings:relaxBlockedPins' }} /></MemoryRouter>));
     expect([...host.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/settings/machines', '/settings/providers/routing#relaxBlockedPins']);
+  });
+
+  it('a task waiting for a model tier lists no account: the row is Held and the whole sentence, with no next try', () => {
+    const tier: TaskAccountHold = {
+      kind: 'MODEL_TIER_UNAVAILABLE',
+      reason: 'Waiting for a model in tier L or M: the nearest that can run now is tier S (claude-haiku-5-5 on claude), more than one tier below.',
+      until: null,
+      accounts: [],
+    };
+    expect(accountHoldLineText(tier)).toBe(`Held · ${tier.reason}`);
+    act(() => root.render(<MemoryRouter><TaskAccountHoldNote hold={tier} /></MemoryRouter>));
+    expect(host.querySelector('[data-testid="task-account-hold"]')!.textContent).toContain(tier.reason);
   });
 
   it('a relaxed run reads as the server\'s sentence', () => {

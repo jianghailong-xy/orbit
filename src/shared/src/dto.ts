@@ -3178,8 +3178,11 @@ export interface SubagentDecision {
   model: string | null;
   effort: string | null;
   reasons: string[];
-  /** Candidates that were dropped, each with why. A null model: the whole provider or engine went. */
-  candidates: Array<{ provider: string; engine: string | null; model: string | null; effort: string | null; reason: string }>;
+  /** Candidates that were dropped, each with why. A null model: the whole provider or engine went. `below`: its own
+   *  tier, on one dropped only for being more than one tier below the asked tier (§4.2). */
+  candidates: Array<{
+    provider: string; engine: string | null; model: string | null; effort: string | null; reason: string; below?: SubagentSize;
+  }>;
   policyVersion: string;
   /** The rest of the tier's pool after the pick, ranked: where a run whose account hit its limit moves next
    *  (§4.3). Absent on older rows; empty when the model was named rather than routed. */
