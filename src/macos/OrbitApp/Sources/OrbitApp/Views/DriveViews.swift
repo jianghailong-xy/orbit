@@ -152,10 +152,32 @@ private struct DriveListColumn: View {
     /// The web's file row is 48 tall; the table adds its own padding around the cell.
     private static let rowHeight: CGFloat = 40
 
+    /// The rows a drag from this row carries: the whole pick when it is one of them, else just it.
+    private func dragIDs(_ entry: DriveEntry) -> [String] {
+        model.selection.contains(entry.id) ? Array(model.selection) : [entry.id]
+    }
+
+    private func dragTitle(_ entry: DriveEntry) -> String {
+        let count = dragIDs(entry).count
+        return count == 1 ? entry.name : DriveLogic.items(count)
+    }
+
+    /// A row a drag carries dims in place; each cell does it, as a table row has no opacity of its own.
+    private func dragDim(_ entry: DriveEntry) -> Double {
+        rowDrag.ids.contains(entry.id) ? 0.5 : 1
+    }
+
     private var table: some View {
         Table(of: DriveEntry.self, selection: $model.selection) {
+            // A TableRow is TableRowContent, not a View, so the drag lives on its cells: the name picks the
+            // row up (with the compact card), and a folder's name takes the drop.
             TableColumn("Name") { entry in
                 nameCell(entry).frame(minHeight: Self.rowHeight).modifier(MarkedCell(marked: marked(entry)))
+                    .driveDragSource(rowID: entry.id, title: dragTitle(entry), ids: dragIDs(entry),
+                                     drag: model.searching ? nil : rowDrag)
+                    .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
+                                     enabled: !model.searching && entry.isFolder,
+                                     folderName: entry.name, drag: rowDrag, model: model)
             }
             .width(min: 160, ideal: 320)
             // The web's list has Name, Size and Modified; a search adds the folder each hit is in.
@@ -168,6 +190,10 @@ private struct DriveListColumn: View {
                 .font(.orbitListTitle)
                 .frame(minHeight: Self.rowHeight)
                 .modifier(MarkedCell(marked: marked(entry)))
+                .opacity(dragDim(entry))
+                .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
+                                 enabled: !model.searching && entry.isFolder,
+                                 folderName: entry.name, drag: rowDrag, model: model)
             }
             .width(min: model.searching ? 110 : 0, ideal: model.searching ? 170 : 0, max: model.searching ? nil : 0)
             TableColumn("Size") { entry in
@@ -177,6 +203,10 @@ private struct DriveListColumn: View {
                     .monospacedDigit()
                     .frame(minHeight: Self.rowHeight)
                     .modifier(MarkedCell(marked: marked(entry)))
+                    .opacity(dragDim(entry))
+                    .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
+                                     enabled: !model.searching && entry.isFolder,
+                                     folderName: entry.name, drag: rowDrag, model: model)
             }
             .width(min: 56, ideal: 90)
             TableColumn("Modified") { entry in
@@ -185,17 +215,15 @@ private struct DriveListColumn: View {
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .frame(minHeight: Self.rowHeight)
                     .modifier(MarkedCell(marked: marked(entry)))
+                    .opacity(dragDim(entry))
+                    .driveDropTarget(folderID: entry.isFolder ? entry.id : nil,
+                                     enabled: !model.searching && entry.isFolder,
+                                     folderName: entry.name, drag: rowDrag, model: model)
             }
             .width(min: 64, ideal: 110)
         } rows: {
             ForEach(model.rows) { entry in
-                // Dragging one of the picked rows takes the whole pick; any other row goes alone.
-                let ids = model.selection.contains(entry.id) ? Array(model.selection) : [entry.id]
                 TableRow(entry)
-                    .driveDragSource(rowID: entry.id, title: ids.count == 1 ? entry.name : DriveLogic.items(ids.count),
-                                     ids: ids, drag: rowDrag)
-                    .driveDropTarget(folderID: entry.isFolder ? entry.id : nil, enabled: entry.isFolder,
-                                     folderName: entry.name, drag: rowDrag, model: model)
             }
         }
         // No zebra stripes, as the web's list.
