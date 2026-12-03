@@ -503,17 +503,19 @@ export class SessionGuestsService {
       await this.countGuestTurn(tx, invitation.guestRowId);
       await this.recordGuestTurn(tx, invitation.ownerId, sessionId, turn.id, guestId);
     };
+    // Settings › Translation: a guest's message goes to the agent as the owner's would — held and translated
+    // between the owner's languages — and the agent's reply to it is translated for the owner like any other.
     const ended = await this.hasEnded(sessionId);
     if (!ended) {
       try {
-        const sent = await this.sessions.createTurn(invitation.ownerId, sessionId, dto, { externalSender, onTurnWritten, listed: true });
+        const sent = await this.sessions.createTurn(invitation.ownerId, sessionId, dto, { externalSender, onTurnWritten, listed: true, translate: true });
         return { ...answerOf(sent), revived: false };
       } catch (error) {
         // It ended between the read above and the turn's own lock: resume it, as below.
         if (!(error instanceof SessionNotSendable)) throw error;
       }
     }
-    const resumed = await this.sessions.resume(invitation.ownerId, sessionId, dto, { externalSender, onTurnWritten, listed: true });
+    const resumed = await this.sessions.resume(invitation.ownerId, sessionId, dto, { externalSender, onTurnWritten, listed: true, translate: true });
     return { ...answerOf(resumed), revived: resumed.revived };
   }
 
