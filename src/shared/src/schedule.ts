@@ -285,6 +285,16 @@ export const SCHEDULE_COPY = {
     session: 'session',
     late: 'late',
     draftMeta: 'Draft · set up by the agent in {workspace} from what you typed',
+    openRun: 'Open run ›',
+  },
+  /** A run's row opens its session in the inspector's column (docs/mocks/schedule-run-session ①). */
+  runPane: {
+    schedule: 'Schedule ›',
+    openSession: 'Open ↗',
+    took: 'ran {minutes} min',
+    placeholder: 'Ask about this run…',
+    sessionGone: 'This run’s session was deleted.',
+    ended: 'This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page.',
   },
   actions: {
     runNow: 'Run now',

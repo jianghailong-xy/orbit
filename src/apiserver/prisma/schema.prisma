@@ -7344,6 +7344,9 @@ model TaskRouteDecision {
   policyVersion Int      @map("policy_version")
   // NULL means no routing; the migration checks S/M/L/XL for non-null values.
   level         String?
+  // The tier of the pick's own row, which is not `level` when nothing in the asked tier could run. NULL on a row
+  // written before 2194, for an untiered pick and for no routing; 2194 checks S/M/L/XL for non-null values.
+  pickLevel     String?  @map("pick_level")
   provider      String
   model         String?
   effort        String?

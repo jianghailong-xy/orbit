@@ -90,6 +90,20 @@ test('noProviderMessage: says what each new outcome was', () => {
     + '- p3 (claude), m3: it could not start');
 });
 
+test('noProviderMessage: names the tier asked and the nearest tier that can run when the rest is too far below', () => {
+  const message = noProviderMessage({
+    level: 'L',
+    candidates: [
+      { provider: 's-only', engine: 'claude', model: 'tiny', effort: 'low', reason: 'More than one tier below the asked tier', below: 'S' },
+      { provider: 'codex', engine: 'codex', model: null, effort: null, reason: 'codex is signed out on the parent\'s runner' },
+    ],
+  }, []);
+  assert.equal(message, 'No provider is left to run this SubAgent in tier L. Nothing in tier L or above, no untiered model and '
+    + "nothing one tier below can run: the nearest tier that can is S, more than one tier below L. Each provider's reason:\n"
+    + '- s-only (claude), tiny · low: More than one tier below the asked tier\n'
+    + "- codex (codex): codex is signed out on the parent's runner");
+});
+
 test('subjectOfKey reads every subject key back as the subject it names', () => {
   const subjects = [
     { type: 'runner' as const, runnerId: '0193a3f4-7d2e-7a10-8c55-0123456789ab', engine: 'claude', account: 'work:alt' },

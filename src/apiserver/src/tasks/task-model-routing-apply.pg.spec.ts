@@ -260,7 +260,7 @@ test('smart selection on: a fresh run is created on the routed model and effort,
       assert.equal(bound.status, 'COMPLETED');
       assert.deepEqual(dispatchedBy(bound.target), { provider: 'claude', model: SONNET, effort: 'medium' });
       // A v3 route also names the engine it chose (docs/provider-engine-contract.md §6.4).
-      assert.deepEqual(bound.target.route, { ...snapshotOf(row), engine: 'claude' });
+      assert.deepEqual(bound.target.route, { ...snapshotOf(row), engine: 'claude', pickLevel: row.pickLevel });
       assert.deepEqual(await sessionOf(services.db, sessionId), { provider: 'claude', model: SONNET, effort: 'medium' });
 
       // Never written back: the task's provider and model are what a person pinned, and nobody did.
@@ -355,7 +355,7 @@ test('a bulk run applies routing per item: a provider pin only fixes the engine,
         assert.equal(row.reasons[0], want.reason);
         const item = bound.target.items.find((i: { taskId: string }) => i.taskId === taskId);
         assert.deepEqual(dispatchedBy(item), want.dispatched, `what ${taskId} is dispatched with`);
-        assert.deepEqual(item.route, { ...snapshotOf(row), engine: 'claude' });
+        assert.deepEqual(item.route, { ...snapshotOf(row), engine: 'claude', pickLevel: row.pickLevel });
         assert.deepEqual(await sessionOf(services.db, sessionId!), want.session, `the Session of ${taskId}`);
       }
       const unpinnedRow = (await decisionsOf(services.db, unpinned))[0];
