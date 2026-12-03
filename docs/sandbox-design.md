@@ -916,7 +916,10 @@ secret.
     failure in the words recorded, and its delete (`GET /sandboxes/:id/history`, oldest first).
   - Another account's sandbox is `404 sandbox not found` on the history route, as on every sandbox route; the list
     and the usage read only the caller's own.
-- **v1:** web, the row with Stop and Delete (S11), and Settings → Sandboxes (S19–S21).
+- **Admin → Sandboxes (S24), for an administrator,** on the web, where the server has sandboxes: one field, "Largest
+  sandbox (CPU cores)", 16 until it is changed, saved with `PUT /admin/sandboxes`; an empty field is no limit. It
+  says the memory that follows the number in the field (§5).
+- **v1:** web, the row with Stop and Delete (S11), Settings → Sandboxes (S19–S21), and Admin → Sandboxes (S24).
 - **v1.1:**
   - **Open terminal** (the exec WebSocket with xterm.js) on web;
   - the row, Stop and Delete on iOS, Android and macOS, and Settings → Sandboxes there (until then a settings card
