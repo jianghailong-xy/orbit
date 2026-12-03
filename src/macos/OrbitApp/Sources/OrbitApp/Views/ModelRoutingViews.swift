@@ -525,8 +525,8 @@ struct ModelTierCell: View {
                     .overlay(alignment: .bottom) {
                         TierUnderline()
                             .stroke(style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
-                            .foregroundStyle(SubagentSettings.tierIsOlder(model) ? OrbitTokens.Palette.text3
-                                : SubagentSettings.tierIsUnset(model.levels) ? Color.orange : OrbitTokens.Palette.text1)
+                            .foregroundStyle(SubagentSettings.tierIsInherited(model) || SubagentSettings.tierIsUnset(model.levels)
+                                ? Color.orange : OrbitTokens.Palette.text1)
                             .frame(height: 1)
                     }
                     .contentShape(Rectangle())
