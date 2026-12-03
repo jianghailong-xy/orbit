@@ -1212,6 +1212,8 @@ struct DriveVideoViewer: View {
         .sheet(item: $shareFile) { file in DriveActivityView(items: [file.url]).ignoresSafeArea() }
         .task(id: "\(entry.id):\(entry.currentVersionId ?? ""):\(attempt)") { await load() }
         .onDisappear { player?.pause(); player = nil }
+        // Contain, so the close, ⓘ and card buttons keep their own identifiers under the viewer's.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("drive-video-viewer")
     }
 
