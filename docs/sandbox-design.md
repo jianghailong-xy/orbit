@@ -260,7 +260,7 @@ with `IMAGE_TOO_LARGE`.
 2. **It proves its egress before it accepts any command.** A connection to every target in `sandboxProbeTargets`
    must be refused. These are `host:port` pairs known to listen, such as the kubelet (10250) and the Kubernetes API
    (6443) on the node's private and public addresses, the Ceph monitor (10.66.0.2:3300 and :6789) and the registry
-   (10.66.0.1:5000). A refusal at an address where nothing listens would prove
+   (10.66.0.3:30500). A refusal at an address where nothing listens would prove
    nothing, since an unconfined Pod fails there too. Until they are, `ctl run` answers "the
    sandbox's network is not yet confined". If they are not refused within 60 s, the supervisor exits, and the sandbox
    fails with `NETWORK_UNCONFINED`. This closes the seconds before the policy controller programs a new Pod's rules. The spike measured that window: a

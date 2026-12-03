@@ -3538,6 +3538,10 @@ export interface ProviderModelTier {
    *  are unmeasured, so the client reads "<tiers> · Inherits <row> · Unmeasured". Absent on every other model, and on
    *  one the owner tiers. Display only. */
   inheritedFrom?: string;
+  /** What performance did to this model's tiers (docs/model-tier-adaptive-design.md §7.6): the tiers it added, or,
+   *  when it added none, the ones it took away; lowest first. Absent when performance changed nothing here, on a tier
+   *  the owner set, and from an older server. Display only. */
+  learned?: ProviderModelTierLearned[];
   /** USD per million output tokens, when known (models.dev); null for a subscription or an unpriced key. */
   outputPricePerMTok: number | null;
   /** How well this model completed work, for display only: routing never reads it (docs/subagent-design.md §7.1).
@@ -3546,6 +3550,15 @@ export interface ProviderModelTier {
   /** Which model this is on any provider or engine (apiserver model-identity.ts): rows with one `key` are one
    *  model, `name` its vendor name (null when none is known). Display only. */
   identity?: { key: string; name: string | null };
+}
+
+/** One tier of a model that performance set, which the owner's view marks: "L · learned from 32 runs". */
+export interface ProviderModelTierLearned {
+  tier: SubagentSize;
+  /** The model no longer serves it: "XL removed · learned from 16 runs". Absent on a tier it now serves. */
+  removed?: boolean;
+  /** The first runs the change rests on. */
+  runs: number;
 }
 
 /** How far back the Model tiers quality reads, in days. */
@@ -3684,6 +3697,9 @@ export interface ModelTierCellStanding {
   since: string;
   /** Its place in its tier's exploration queue, 1 first; null when it is not in it. */
   queue: number | null;
+  /** The part of the queue it stands in, counted with its open runs: owed runs (`below`), or keeping a share (§6.8).
+   *  Absent on a cell with no place. */
+  part?: 'below' | 'share';
   /** First runs that passed and first runs counted, as they were. */
   passes: number;
   samples: number;

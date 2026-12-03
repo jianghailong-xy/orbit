@@ -148,7 +148,10 @@ public enum QueuedCapacity {
         if held > 0 {
             let turns = max(0, active - held)
             let running = turns == 1 ? "1 session is running a turn" : "\(turns) sessions are running a turn"
-            return ("\(who) is using all \(limit) slots",
+            // Over the limit after a Run now the slots are no longer all there is to count (docs/mocks/queued-run-now ③).
+            let headline = active > limit ? "\(who) is running \(active) of \(limit == 1 ? "1 session" : "\(limit) sessions")"
+                : "\(who) is using all \(limit) slots"
+            return (headline,
                     "\(running) and \(held) \(held == 1 ? "holds" : "hold") a slot with a background job", "as soon as one frees up")
         }
         let sessions = limit == 1 ? "1 session" : "\(limit) sessions"

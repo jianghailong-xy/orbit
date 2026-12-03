@@ -27,6 +27,9 @@ export interface ModelTierCellStanding {
   since: string;
   /** Its place in its tier's exploration queue, 1 first; null when it is not in it. */
   queue: number | null;
+  /** The part of the queue it stands in, as the job counted it with its open runs (explorationQueue): owed runs, or
+   *  keeping a share (§6.8). Absent where the job wrote none: dispatch then reads it off the state and the counts. */
+  part?: 'below' | 'share';
   /** First runs that passed and first runs counted, as they were, and weighted by age. */
   passes: number;
   samples: number;
@@ -185,6 +188,7 @@ function standingOf(stored: unknown): ModelTierRow['standing'] {
       state: cell.state,
       since: typeof cell.since === 'string' ? cell.since : '',
       queue: typeof cell.queue === 'number' ? cell.queue : null,
+      ...(cell.part === 'below' || cell.part === 'share' ? { part: cell.part } : {}),
       passes: count(cell.passes),
       samples: count(cell.samples),
       effectivePasses: count(cell.effectivePasses),
