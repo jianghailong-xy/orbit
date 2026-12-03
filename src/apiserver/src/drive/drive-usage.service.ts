@@ -23,7 +23,7 @@ export const DRIVE_USAGE_WORKER_OPTIONS = Symbol('DRIVE_USAGE_WORKER_OPTIONS');
  * two apiservers take one row in one round and nothing waits on a long transaction. Each account's Drive and Trash
  * bytes are then computed in one statement and settled. A write that commits during the computation flags the row
  * again, and the next round counts it. A computation or settle that fails flags the row again, so it is not left
- * looking current. Nothing reads the figure yet (stage B1): GET /drive/usage, the quota and Admin → Users stay live.
+ * looking current. DriveUsageStore, below, is what reads the figure.
  *
  * The settle is a compare-and-set on the `computed_at` the claim saw. A row never computed, or due by age, is still due
  * after a claim, so a second apiserver can claim it before the first settles; whichever settles second finds
@@ -136,6 +136,71 @@ export class DriveUsageWorker implements OnModuleInit, OnModuleDestroy {
 
   /** The account's Drive share and what only its Trash holds, from one snapshot. A read. */
   private async compute(ownerId: string): Promise<{ drive: bigint; trash: bigint }> {
+    const [row] = await this.prisma.$queryRaw<Array<{ drive: bigint; trash: bigint }>>(driveAndTrashSql(ownerId));
+    return row;
+  }
+}
+
+/** An account's stored Drive usage: what its Drive keeps, the part only Trash holds, when that was computed, and whether a change may not be counted yet. */
+export interface StoredDriveUsage {
+  driveBytes: number;
+  trashBytes: number;
+  /** `computed_at`, ISO 8601. */
+  asOf: string;
+  stale: boolean;
+}
+
+/**
+ * Reads drive_usage (docs/drive-usage-snapshot-change-plan.md §B2.1): what GET /drive/usage, the Drive quota, the
+ * mount's `df` and Admin → Users show of an account's Drive, instead of computing it per request. The worker above keeps
+ * the rows current; this computes one itself only for an account that has no figure yet, and for the quota before it
+ * refuses a write (DriveQuotaService.assertRoom).
+ */
+@Injectable()
+export class DriveUsageStore {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** The account's stored figure; one with no row, or a row never computed, is computed now and stored. */
+  async stored(ownerId: string): Promise<StoredDriveUsage> {
+    const [row] = await this.prisma.$queryRaw<Array<{ drive_bytes: bigint; trash_bytes: bigint; computed_at: Date | null; stale: boolean }>>`
+      SELECT "drive_bytes", "trash_bytes", "computed_at", "stale" FROM "drive_usage" WHERE "owner_id" = ${ownerId}::uuid`;
+    if (!row?.computed_at) return this.recompute(ownerId);
+    return { driveBytes: Number(row.drive_bytes), trashBytes: Number(row.trash_bytes), asOf: row.computed_at.toISOString(), stale: row.stale };
+  }
+
+  /**
+   * The account's figure computed now, stored, and answered. The row is made first, so a write that commits during the
+   * computation has one to flag; `stale` is never written here, so that flag stands and the worker counts the write.
+   * The settle is the worker's compare-and-set on the `computed_at` read before computing: when the worker settled
+   * meanwhile, its figure stays (this one may be from an older snapshot) and the answer is still what was computed here.
+   */
+  async recompute(ownerId: string): Promise<StoredDriveUsage> {
+    await this.prisma.$executeRaw`
+      INSERT INTO "drive_usage" ("owner_id") SELECT "id" FROM "user" WHERE "id" = ${ownerId}::uuid ON CONFLICT DO NOTHING`;
+    const [before] = await this.prisma.$queryRaw<Array<{ computed_at: Date | null }>>`
+      SELECT "computed_at" FROM "drive_usage" WHERE "owner_id" = ${ownerId}::uuid`;
+    const { drive, trash } = await this.compute(ownerId);
+    const [settled] = await this.prisma.$queryRaw<Array<{ computed_at: Date; stale: boolean }>>`
+      UPDATE "drive_usage" SET "drive_bytes" = ${drive}, "trash_bytes" = ${trash}, "computed_at" = now()
+       WHERE "owner_id" = ${ownerId}::uuid AND "computed_at" IS NOT DISTINCT FROM ${before?.computed_at ?? null}::timestamptz
+      RETURNING "computed_at", "stale"`;
+    return {
+      driveBytes: Number(drive),
+      trashBytes: Number(trash),
+      asOf: (settled?.computed_at ?? new Date()).toISOString(),
+      stale: settled?.stale ?? false,
+    };
+  }
+
+  /** Every account's stored Drive bytes, by account id; an account with no figure yet is not in the map. */
+  async all(): Promise<Map<string, number>> {
+    const rows = await this.prisma.$queryRaw<Array<{ owner_id: string; drive_bytes: bigint }>>`
+      SELECT "owner_id"::text AS "owner_id", "drive_bytes" FROM "drive_usage" WHERE "computed_at" IS NOT NULL`;
+    return new Map(rows.map((row) => [row.owner_id, Number(row.drive_bytes)]));
+  }
+
+  /** The account's Drive share and what only its Trash holds, from one snapshot. A read; a spec holds a computation here. */
+  protected async compute(ownerId: string): Promise<{ drive: bigint; trash: bigint }> {
     const [row] = await this.prisma.$queryRaw<Array<{ drive: bigint; trash: bigint }>>(driveAndTrashSql(ownerId));
     return row;
   }
