@@ -1,16 +1,17 @@
 # Production's streaming standby on the k3s node 10.66.0.3, its data on a Ceph RBD volume, with its postgres-exporter.
 #
-# It replaces orbit-pg-standby and orbit-pg-standby-exporter on wikova (10.66.0.1) (docs/postgres-standby.md). The
-# primary is orbit-postgres on 10.66.0.4. Pods reach WireGuard with the node's address, so the primary sees
-# 10.66.0.3: its pg_hba.conf lets replicator replicate from there and rejects anything else, the forward on
-# 10.66.0.4 (deploy/pg-standby-forward) admits it, and the standby streams through slot standby_10_66_0_3.
+# It replaced orbit-pg-standby and orbit-pg-standby-exporter on wikova (10.66.0.1), retired 2026-12-04
+# (docs/postgres-standby.md). The primary is orbit-postgres on 10.66.0.4. Pods reach WireGuard with the node's
+# address, so the primary sees 10.66.0.3: its pg_hba.conf lets replicator replicate from there and rejects anything
+# else, the forward on 10.66.0.4 (deploy/pg-standby-forward) admits it, and the standby streams through slot
+# standby_10_66_0_3.
 #
 # Before the first apply, two Secrets, made from the files that hold them, never printed:
 #
 #   kubectl create namespace orbit-pg-standby
 #   ssh root@10.66.0.4 cat /root/orbit-pg-replication/password \
 #     | kubectl -n orbit-pg-standby create secret generic pg-standby-replication --from-file=password=/dev/stdin
-#   ssh root@10.66.0.1 cat /etc/orbit-pg-standby-exporter/password \
+#   ssh root@10.66.0.4 'cat "$(docker volume inspect -f "{{.Mountpoint}}" orbit_pg-monitor-secret)/password"' \
 #     | kubectl -n orbit-pg-standby create secret generic pg-standby-monitor --from-file=password=/dev/stdin
 #
 # Then the volume, the base backup into it (basebackup.yaml), and the rest:

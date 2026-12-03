@@ -314,7 +314,8 @@ attachments have no quota line; the quota bounds PVCs instead.
   Ceph host has a public address of its own was not checked.
 - **`sandboxProbeTargets`** (owner, 09:34Z; each measured open from `.3`): `192.168.1.11:6443`,
   `192.168.1.11:10250`, `10.66.0.3:6443`, `10.66.0.3:10250`, `192.168.1.12:3300`, `192.168.1.12:6789`,
-  `10.66.0.1:5000`, `10.43.0.1:443`. Ceph is probed at `192.168.1.12`: `10.66.0.2:3300` and `:6789`, which the design
+  `10.66.0.1:5000` (the registry until 2026-12-04, when it moved to k3s and `10.66.0.3:30500` replaced it, refused from
+  a gVisor Pod under a copy of `sandbox-egress`), `10.43.0.1:443`. Ceph is probed at `192.168.1.12`: `10.66.0.2:3300` and `:6789`, which the design
   names, are refused from `.3` even unconfined, so they would prove nothing.
 - **`sandboxResolvers`** (owner, 09:25Z): `1.1.1.1`, `8.8.8.8`. Both answered from `.3`.
 
