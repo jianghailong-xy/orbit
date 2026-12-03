@@ -459,6 +459,7 @@ import {
   withSessionReplies,
   withTaskStart,
 } from './control-plane-note';
+import { markFreeModelFailures } from './free-model-unavailable';
 import {
   accountPoolRuntime,
   adminOnlyProviderRefusal,
@@ -786,6 +787,10 @@ const INGEST_SESSION_SELECT = {
   // The line an account-pool member switch owes the transcript, taken by the first
   // engine start a batch carries (QueueService.resolvePoolMember writes it).
   poolSwitchNotice: true,
+  // What a turn's error event is read against when its runner sent no code (markFreeModelFailures).
+  engine: true,
+  provider: true,
+  model: true,
 } satisfies Prisma.SessionSelect;
 type IngestSessionRow = Prisma.SessionGetPayload<{ select: typeof INGEST_SESSION_SELECT }>;
 /** What one batch's ingest committed, and what is announced of it after the commit (announceIngest). */
@@ -10096,6 +10101,8 @@ export class RunnerApiController {
           sentTurn ? sentFromOf(sentTurn, cards?.sessionMessage, cards?.externalSender) : null,
         );
       }
+      // A free model's failure from a runner too old to say so (free-model-unavailable.ts).
+      markFreeModelFailures(durable, session);
       // A move between account-pool members is said on the first engine start after it — the first
       // event from a process holding the new member's key. It rides on the runner's own event
       // because the runner numbers this session's events: a row written here would take the seq its
