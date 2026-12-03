@@ -61,6 +61,7 @@ TestAntigravityGoogleLoginIgnoresStaleCode | engines | Unix-only file: Google si
 TestAntigravityGoogleLoginOutputAnswersTheIdentityQueryOnce | engines | Unix-only file: Google sign-in under a pty, process checked with kill(pid, 0) [antigravity_google_login_unix_test.go]
 TestAntigravityGoogleLoginReplayAnswersTheTerminalIdentityQuery | engines | Unix-only file: Google sign-in under a pty, process checked with kill(pid, 0) [antigravity_google_login_unix_test.go]
 TestAntigravityGoogleLoginReplayCancel | engines | Unix-only file: Google sign-in under a pty, process checked with kill(pid, 0) [antigravity_google_login_unix_test.go]
+TestAntigravityGoogleLoginReplayErrorPageEndsTheAttempt | engines | Unix-only file: Google sign-in under a pty, process checked with kill(pid, 0) [antigravity_google_login_unix_test.go]
 TestAntigravityGoogleLoginReplayExitSeenBeforeLastOutput | engines | Unix-only file: Google sign-in under a pty, process checked with kill(pid, 0) [antigravity_google_login_unix_test.go]
 TestAntigravityGoogleLoginReplayExitZeroIsNotSuccess | engines | Unix-only file: Google sign-in under a pty, process checked with kill(pid, 0) [antigravity_google_login_unix_test.go]
 TestAntigravityGoogleLoginReplayFailedUsageIsNotSuccess | engines | Unix-only file: Google sign-in under a pty, process checked with kill(pid, 0) [antigravity_google_login_unix_test.go]
