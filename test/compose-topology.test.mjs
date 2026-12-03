@@ -1464,12 +1464,16 @@ test('(t) Loki keeps the logs with a bounded retention, and Alloy reads them wit
 test('(t) Prometheus scrapes the apiservers by their shared name on the internal listener, and the link gateway by its own name', () => {
   const config = readFileSync(path.join(repo, 'deploy/monitoring/prometheus.yml'), 'utf8');
   const jobs = [...config.matchAll(/^ {2}- job_name: ([a-z-]+)$/gm)].map((m) => m[1]);
-  assert.deepEqual(jobs, ['apiserver', 'link-gateway', 'node', 'postgres', 'prometheus', 'ceph', 'node-extra', 'postgres-standby']);
-  // The operator's three jobs read the files under the read-only mount alone, at the global scrape interval.
-  for (const [job, sub] of [['ceph', 'ceph'], ['node-extra', 'node'], ['postgres-standby', 'postgres-standby']]) {
+  assert.deepEqual(jobs, ['apiserver', 'link-gateway', 'node', 'postgres', 'prometheus', 'ceph', 'node-extra', 'postgres-standby', 'kube-state-metrics', 'kubelet', 'kubelet-resource']);
+  // The operator's jobs read the files under the read-only mount alone, at the global scrape interval. The kubelet's
+  // two jobs share one directory: the same target, asked for two paths.
+  for (const [job, sub] of [['ceph', 'ceph'], ['node-extra', 'node'], ['postgres-standby', 'postgres-standby'], ['kube-state-metrics', 'kube-state-metrics'], ['kubelet', 'kubelet'], ['kubelet-resource', 'kubelet']]) {
     assert.ok(config.includes(`  - job_name: ${job}\n    file_sd_configs:\n      - files: [/etc/prometheus/targets/${sub}/*.yml]\n`), job);
   }
-  assert.doesNotMatch(config.slice(config.indexOf('scrape_configs:')), /scrape_interval/);
+  // One job alone has an interval of its own: the kubelet's /metrics, megabytes of which only the volume statistics are kept.
+  assert.deepEqual([...config.slice(config.indexOf('scrape_configs:')).matchAll(/^ +scrape_interval: .*$/gm)].map((m) => m[0].trim()), ['scrape_interval: 1m']);
+  assert.match(config, /job_name: kubelet\n {4}file_sd_configs:\n {6}- files: \[[^\]]+\]\n {4}scrape_interval: 1m\n {4}metric_relabel_configs:\n {6}- source_labels: \[__name__\]\n {8}regex: kubelet_volume_stats_\.\+\n {8}action: keep\n/);
+  assert.match(config, /job_name: kubelet-resource\n {4}file_sd_configs:\n {6}- files: \[[^\]]+\]\n {4}metrics_path: \/metrics\/resource\n {4}track_timestamps_staleness: true\n/);
   assert.match(config, /job_name: apiserver\n {4}dns_sd_configs:\n {6}- names: \[orbit-apiservers\]\n {8}type: A\n {8}port: 9091\n/);
   assert.match(config, /job_name: link-gateway\n {4}dns_sd_configs:\n {6}- names: \[link-gateway\]\n {8}type: A\n {8}port: 9464\n/);
   // The apiserver's listener opens on the port Prometheus scrapes.
