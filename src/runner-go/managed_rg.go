@@ -22,6 +22,7 @@ package main
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -32,6 +33,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -58,6 +60,9 @@ var managedRgBuilds = map[string]managedRgBuild{
 	"linux/arm64":  {target: "aarch64-unknown-linux-musl", sha256: "800b1e7206afe799dfb5a6901f23147cfaabe0e52210538100f61e86e1740915", size: 1982561},
 	"darwin/amd64": {target: "x86_64-apple-darwin", sha256: "af7825fcc69a2afc7a7aea55fc9af90e26421d8f20fe59df32e233c0b8a231c1", size: 1878284},
 	"darwin/arm64": {target: "aarch64-apple-darwin", sha256: "3750b2e93f37e0c692657da574d7019a101c0084da05a790c83fd335bad973e4", size: 1764284},
+	// Windows: the MSVC builds' zips, taken from the same three sources (2026-12-02).
+	"windows/amd64": {target: "x86_64-pc-windows-msvc", sha256: "71b2fef860abe467217a538ff31de02f5258807c0129f771846f87bd029aafc5", size: 1789611},
+	"windows/arm64": {target: "aarch64-pc-windows-msvc", sha256: "e4abca10c3a64ebea742667dd7009449d49403db5460dd6873e389fa2945360f", size: 1640124},
 }
 
 // managedRgOS and managedRgArch are the platform whose build this runner installs, the runtime's own. A test
@@ -68,7 +73,17 @@ var managedRgOS, managedRgArch = runtime.GOOS, runtime.GOARCH
 var managedRgDownloadBase = "https://github.com/BurntSushi/ripgrep/releases/download"
 
 // managedRgFiles are what is kept of an archive: the binary, and the licence it comes under (Unlicense or MIT).
-var managedRgFiles = []string{"rg", "COPYING", "LICENSE-MIT", "UNLICENSE"}
+func managedRgFiles() []string {
+	return []string{managedRgBinary(), "COPYING", "LICENSE-MIT", "UNLICENSE"}
+}
+
+// managedRgBinary is ripgrep's executable on this runner's platform: rg, and rg.exe on Windows.
+func managedRgBinary() string {
+	if managedRgOS == "windows" {
+		return "rg.exe"
+	}
+	return "rg"
+}
 
 var errManagedRgMissing = errors.New("Orbit's ripgrep is not installed on this runner")
 
@@ -86,7 +101,15 @@ func managedRgBuildFor() (managedRgBuild, bool) {
 func (b managedRgBuild) name() string { return "ripgrep-" + managedRgVersion + "-" + b.target }
 
 func (b managedRgBuild) url() string {
-	return managedRgDownloadBase + "/" + managedRgVersion + "/" + b.name() + ".tar.gz"
+	return managedRgDownloadBase + "/" + managedRgVersion + "/" + b.name() + b.ext()
+}
+
+// ext is the archive's extension: ripgrep ships a zip for Windows and a gzipped tarball for the others.
+func (b managedRgBuild) ext() string {
+	if strings.HasSuffix(b.target, "-windows-msvc") {
+		return ".zip"
+	}
+	return ".tar.gz"
 }
 
 // managedRgPath is Orbit's own rg by its absolute path, once Orbit has installed it on this runner: the rg of the
@@ -110,9 +133,9 @@ func managedRgPath() (string, error) {
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return "", fmt.Errorf("Orbit's ripgrep directory %s is not a directory Orbit published", dir)
 	}
-	rg := filepath.Join(dir, "rg")
-	if stat, err := os.Lstat(rg); err != nil || !stat.Mode().IsRegular() || stat.Mode()&0o111 == 0 {
-		return "", fmt.Errorf("Orbit's ripgrep directory %s has no executable rg", dir)
+	rg := filepath.Join(dir, managedRgBinary())
+	if stat, err := os.Lstat(rg); err != nil || !stat.Mode().IsRegular() || stat.Mode()&0o111 == 0 && managedRgOS != "windows" {
+		return "", fmt.Errorf("Orbit's ripgrep directory %s has no executable %s", dir, managedRgBinary())
 	}
 	return rg, nil
 }
@@ -179,7 +202,7 @@ func installManagedRg(ctx context.Context, proxyVars []envVar) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(stage)
-	archive := filepath.Join(stage, build.name()+".tar.gz")
+	archive := filepath.Join(stage, build.name()+build.ext())
 	if err := downloadManagedRg(ctx, build, archive, proxyVars); err != nil {
 		return "", err
 	}
@@ -187,7 +210,7 @@ func installManagedRg(ctx context.Context, proxyVars []envVar) (string, error) {
 	if err := unpackManagedRg(archive, build, unpacked); err != nil {
 		return "", err
 	}
-	if err := probeManagedRg(ctx, filepath.Join(unpacked, "rg")); err != nil {
+	if err := probeManagedRg(ctx, filepath.Join(unpacked, managedRgBinary())); err != nil {
 		return "", err
 	}
 	if err := os.Rename(unpacked, target); err != nil {
@@ -239,6 +262,9 @@ func downloadManagedRg(ctx context.Context, build managedRgBuild, dest string, p
 // unpackManagedRg writes managedRgFiles from the archive's one top directory into dir, and nothing else of it: the
 // names written are Orbit's, never the archive's. The archive must hold rg as a regular file there.
 func unpackManagedRg(archive string, build managedRgBuild, dir string) error {
+	if build.ext() == ".zip" {
+		return unpackManagedRgZip(archive, build, dir)
+	}
 	file, err := os.Open(archive)
 	if err != nil {
 		return err
@@ -253,7 +279,7 @@ func unpackManagedRg(archive string, build managedRgBuild, dir string) error {
 		return err
 	}
 	wanted := map[string]bool{}
-	for _, name := range managedRgFiles {
+	for _, name := range managedRgFiles() {
 		wanted[build.name()+"/"+name] = true
 	}
 	reader := tar.NewReader(gz)
@@ -292,12 +318,41 @@ func unpackManagedRg(archive string, build managedRgBuild, dir string) error {
 	return nil
 }
 
+// unpackManagedRgZip is unpackManagedRg for Windows' zip: the same files from the same one top directory.
+func unpackManagedRgZip(archive string, build managedRgBuild, dir string) error {
+	zr, err := zip.OpenReader(archive)
+	if err != nil {
+		return fmt.Errorf("the ripgrep archive is not a zip: %w", err)
+	}
+	defer zr.Close()
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		return err
+	}
+	wanted := map[string]bool{}
+	for _, name := range managedRgFiles() {
+		wanted[build.name()+"/"+name] = true
+	}
+	for _, entry := range zr.File {
+		if !wanted[entry.Name] || !entry.Mode().IsRegular() {
+			continue
+		}
+		delete(wanted, entry.Name)
+		if err := writeCursorZipEntry(entry, filepath.Join(dir, path.Base(entry.Name))); err != nil {
+			return err
+		}
+	}
+	if wanted[build.name()+"/"+managedRgBinary()] {
+		return fmt.Errorf("the ripgrep %s archive holds no %s/%s", managedRgVersion, build.name(), managedRgBinary())
+	}
+	return nil
+}
+
 // probeManagedRg runs `rg --version`: the checked bytes can still be a build this machine cannot run.
 func probeManagedRg(ctx context.Context, rg string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, rg, "--version")
-	cmd.Env = []string{}
+	cmd.Env = append([]string{}, windowsProcessEnv()...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		reason := firstLine(strings.TrimSpace(string(out)))

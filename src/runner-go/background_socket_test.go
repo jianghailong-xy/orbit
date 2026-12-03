@@ -39,7 +39,7 @@ func newTestBgJobService(t *testing.T) (*bgJobService, *bgTailer, func()) {
 func TestBgJobSocketRunsAndReadsAJob(t *testing.T) {
 	svc, _, stop := newTestBgJobService(t)
 	defer stop()
-	socket := filepath.Join(t.TempDir(), "bg.sock")
+	socket := filepath.Join(shortSocketDir(t), "bg.sock")
 	token := filepath.Join(t.TempDir(), "bg.token")
 	stopService, err := startBgJobService(context.Background(), svc, socket, token)
 	if err != nil {
@@ -141,7 +141,7 @@ func TestBgJobCarriesTheSessionTheRunnerKnowsSoGatedWritesStillAsk(t *testing.T)
 	// with itself.
 	svc.sessionID = "01a0b054-0e51-730d-8025-958b250fcf35"
 	const sessionPublicID = "34QUYxDhxmt3NInyOJmmj"
-	socket := filepath.Join(t.TempDir(), "bg.sock")
+	socket := filepath.Join(shortSocketDir(t), "bg.sock")
 	token := filepath.Join(t.TempDir(), "bg.token")
 	stopService, err := startBgJobService(context.Background(), svc, socket, token)
 	if err != nil {
@@ -201,7 +201,7 @@ func TestBgJobCarriesItsOwnIdSoItsCardsOutliveTheTurn(t *testing.T) {
 	svc, _, stop := newTestBgJobService(t)
 	defer stop()
 	svc.sessionID = "01a0b054-0e51-730d-8025-958b250fcf35"
-	socket := filepath.Join(t.TempDir(), "bg.sock")
+	socket := filepath.Join(shortSocketDir(t), "bg.sock")
 	token := filepath.Join(t.TempDir(), "bg.token")
 	stopService, err := startBgJobService(context.Background(), svc, socket, token)
 	if err != nil {
@@ -256,7 +256,7 @@ func TestBgJobCarriesItsOwnIdSoItsCardsOutliveTheTurn(t *testing.T) {
 func TestBgJobSocketRefusesAJobWithoutAKind(t *testing.T) {
 	svc, _, stop := newTestBgJobService(t)
 	defer stop()
-	socket := filepath.Join(t.TempDir(), "bg.sock")
+	socket := filepath.Join(shortSocketDir(t), "bg.sock")
 	stopService, err := startBgJobService(context.Background(), svc, socket, filepath.Join(t.TempDir(), "bg.token"))
 	if err != nil {
 		t.Fatal(err)
@@ -285,7 +285,7 @@ func TestBgJobSocketRefusesAJobWithoutAKind(t *testing.T) {
 func TestBgJobSocketRefusesAnotherSessionsToken(t *testing.T) {
 	svc, bg, stop := newTestBgJobService(t)
 	defer stop()
-	socket := filepath.Join(t.TempDir(), "bg.sock")
+	socket := filepath.Join(shortSocketDir(t), "bg.sock")
 	stopService, err := startBgJobService(context.Background(), svc, socket, filepath.Join(t.TempDir(), "bg.token"))
 	if err != nil {
 		t.Fatal(err)
@@ -562,4 +562,17 @@ func TestClaudeSpawnInstallsTheBackgroundGuardHook(t *testing.T) {
 	if filepath.Dir(found) != scratch {
 		t.Fatalf("--settings %q is not the session's own file", found)
 	}
+}
+
+// shortSocketDir is a directory for a unix socket whose path stays under bgSocketPathCap: t.TempDir() is named after
+// the test, and under a temporary directory as long as Windows CI's (C:\Users\RUNNER~1\AppData\Local\Temp) a
+// socket in it no longer fits.
+func shortSocketDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }

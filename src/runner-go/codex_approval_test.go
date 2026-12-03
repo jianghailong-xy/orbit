@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -394,6 +395,11 @@ func TestCodexAutoApprovalAllowsRoutineWorkspaceRequests(t *testing.T) {
 			},
 		},
 	} {
+		if tc.name == "temporary cleanup" && runtime.GOOS == "windows" {
+			// A bare command runs in PowerShell on Windows, where a recursive delete is asked about
+			// (TestCodexAutoReadsWindowsCommandsOnWindows).
+			continue
+		}
 		t.Run(tc.name, func(t *testing.T) {
 			allowed, decided := codexAutoApproval(tc.request, tc.params, auto)
 			if !decided || !allowed {

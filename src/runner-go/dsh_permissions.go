@@ -466,8 +466,15 @@ func dshCommandStaysInWorkspace(command, cwd, workspace string, extraRoots ...st
 		switch {
 		case strings.Contains(word, "://"):
 			continue // a URL, not a path
-		case strings.HasPrefix(word, "~"), strings.HasPrefix(word, "$") && strings.Contains(word, "/"):
+		case strings.HasPrefix(word, "~"), strings.HasPrefix(word, "$") && strings.ContainsAny(word, `/\`),
+			runtime.GOOS == "windows" && strings.Count(word, "%") >= 2: // %USERPROFILE%\x
 			return false
+		case dshWindowsPathWord(word):
+			// C:\x, C:/x, \\server\share: a Windows path, which only a Windows runner can place, and only a whole
+			// one (C:x and \x name a directory that depends on the drive's own current one).
+			if runtime.GOOS != "windows" || !filepath.IsAbs(word) || !codexPathWithinRoots(word, roots) {
+				return false
+			}
 		case strings.HasPrefix(word, "/"):
 			path := filepath.Clean(word)
 			if path == "/dev/null" || path == "/dev/stdout" || path == "/dev/stderr" || path == "/dev/stdin" ||
@@ -475,13 +482,23 @@ func dshCommandStaysInWorkspace(command, cwd, workspace string, extraRoots ...st
 				continue
 			}
 			return false
-		case word == ".." || strings.HasPrefix(word, "../") || strings.Contains(word, "/../") || strings.HasSuffix(word, "/.."):
+		case word == ".." || strings.HasPrefix(word, "../") || strings.Contains(word, "/../") || strings.HasSuffix(word, "/..") ||
+			strings.HasPrefix(word, `..\`) || strings.Contains(word, `\..\`) || strings.HasSuffix(word, `\..`):
 			if !codexPathWithinRoots(filepath.Join(cwd, word), roots) {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+// dshWindowsPathWord reports a word that names a path the Windows way from outside the working directory: a drive
+// (C:\x, C:/x, C:x), a share (\\server\x) or the current drive's root (\x).
+func dshWindowsPathWord(word string) bool {
+	if len(word) >= 2 && word[1] == ':' && (word[0] >= 'A' && word[0] <= 'Z' || word[0] >= 'a' && word[0] <= 'z') {
+		return true
+	}
+	return strings.HasPrefix(word, `\`)
 }
 
 // dshWithoutHeredocBodies drops each here-document's body, so a commit message that mentions a

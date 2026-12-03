@@ -1364,7 +1364,7 @@ func startCodexAppServer(ctx context.Context, job *ClaimedSession, execDir, stat
 		exe = ""
 	}
 	args := codexAppServerCommandArgs(job, stateDir, exe)
-	cmd := exec.CommandContext(procCtx, "codex", args...)
+	cmd := engineCommandContext(procCtx, "codex", args...)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = execDir
 	// processEnv is the caller's (envWithAgent plus CODEX_HOME), and this is where the session's
