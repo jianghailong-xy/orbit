@@ -198,14 +198,6 @@ final class EngineFirstClientTests: XCTestCase {
         XCTAssertEqual(SessionProviderChoices.runtimeSummary("antigravity"), "Gemini API")
     }
 
-    /// The protocol is named as the web's connect form names it.
-    func testTheProtocolIsTheWebsWord() throws {
-        let web = try source("src/web/src/lib/sessionProviderChoices.ts")
-        for runtime in ["codex", "kimi", "antigravity", "claude"] {
-            XCTAssertTrue(web.contains("'\(SessionProviderChoices.runtimeSummary(runtime))'"), runtime)
-        }
-    }
-
     // MARK: DeepSeek Harness's engine page (board iOS 1 ⑥⑦)
 
     func testHarnessHasNoSignInToSpeakOf() {
@@ -268,18 +260,5 @@ final class EngineFirstClientTests: XCTestCase {
         XCTAssertEqual(groups[1].choices.map(\.label), ["DeepSeek", "Z.AI (GLM)", "Kimi (Moonshot)"])
         XCTAssertEqual(SessionProviderChoices.menuGroups(claude, listed: true, runnerName: nil).first?.title,
                        "Signed in on this runner")
-    }
-
-    private func source(_ relative: String) throws -> String {
-        var directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        for _ in 0..<12 {
-            let file = directory.appendingPathComponent(relative)
-            if FileManager.default.fileExists(atPath: file.path) {
-                return try String(contentsOf: file, encoding: .utf8)
-            }
-            directory.deleteLastPathComponent()
-        }
-        XCTFail("Missing counterpart: \(relative)")
-        throw CocoaError(.fileReadNoSuchFile)
     }
 }

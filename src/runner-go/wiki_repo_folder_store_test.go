@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,21 +63,55 @@ func TestWikiFolderStoreKeepsSizesOfLargeFilesAndOddPathsWhole(t *testing.T) {
 	}
 }
 
-// A file that changed between the scan and its write is not stored as the tree it was not: the write fails, no ref is
-// made, and a read at that hash falls to the folder as before.
-func TestWikiFolderStoreRefusesAFileThatChangedAfterTheScan(t *testing.T) {
+// A busy folder (2026-12-03: 31,612 files with agents' worktrees, a Derby database and logs in it): files change while
+// the snapshot is taken, every time. The snapshot is still kept, each file as the scan read and hashed it, and a read
+// at its tree hash answers that, after the folder has moved on.
+func TestWikiFolderStoreKeepsASnapshotTakenWhileTheFolderChanges(t *testing.T) {
 	dir := newFolder(t)
-	writeFolder(t, dir, map[string]string{"a.md": "# A\n"})
-	scan, err := scanWikiFolder(dir, nil)
+	writeFolder(t, dir, map[string]string{"a.md": "# A\n\nfirst\n", "b.log": "one\n", "c.md": "# C\n", "z.log": "z\n"})
+	saved := wikiFolderScanned
+	t.Cleanup(func() { wikiFolderScanned = saved })
+	writes := 0
+	wikiFolderScanned = func(rel string) {
+		// Each file the scan has read is written again behind it, with another size, and one it has not read yet too.
+		writes++
+		writeFolder(t, dir, map[string]string{rel: fmt.Sprintf("changed %d after the scan read it\n", writes), "z.log": strings.Repeat("z", writes) + "\n"})
+	}
+	index := folderIndex(t, runWikiRepoOp(folderCommand(dir, "snapshot", nil), nil))
+	wikiFolderScanned = saved
+	answer := folderRead(t, dir, index.Sha, map[string]interface{}{"path": "a.md"}, map[string]interface{}{"path": "b.log"}, map[string]interface{}{"path": "z.log"})
+	if answer.Items[0].Text != "# A\n\nfirst\n" || answer.Items[1].Text != "one\n" {
+		t.Fatalf("read %q and %q, want what the scan read", answer.Items[0].Text, answer.Items[1].Text)
+	}
+	for _, file := range index.Files {
+		if file.Path == "z.log" && int64(len(answer.Items[2].Text)) != file.Size {
+			t.Fatalf("z.log reads %q, but the snapshot recorded %d bytes of it", answer.Items[2].Text, file.Size)
+		}
+	}
+}
+
+// A store that is not finished holds no snapshot: a scan that failed leaves no ref, and a read at that hash falls to
+// the folder as before. An empty file is kept like any other.
+func TestWikiFolderStoreAbortedKeepsNoSnapshot(t *testing.T) {
+	dir := newFolder(t)
+	writeFolder(t, dir, map[string]string{"a.md": "# A\n", "empty.md": ""})
+	store, err := beginWikiFolderStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFolder(t, dir, map[string]string{"a.md": "# B\n"})
-	if err := storeWikiFolderTree(scan); err == nil || !strings.Contains(err.Error(), "a.md changed") {
-		t.Fatalf("store = %v, want a.md changed", err)
+	scan, err := scanWikiFolder(dir, nil, store.keep)
+	if err != nil {
+		t.Fatal(err)
 	}
+	store.abort()
 	if _, stored, err := wikiFolderStoredBlob(dir, scan.tree); stored || err != nil {
-		t.Fatalf("stored %v (%v): a tree that was not written is held", stored, err)
+		t.Fatalf("stored %v (%v): a tree that was not finished is held", stored, err)
+	}
+	index := folderIndex(t, runWikiRepoOp(folderCommand(dir, "snapshot", nil), nil))
+	writeFolder(t, dir, map[string]string{"a.md": "# B\n"})
+	answer := folderRead(t, dir, index.Sha, map[string]interface{}{"path": "empty.md"}, map[string]interface{}{"path": "a.md"})
+	if answer.Items[0].Text != "" || answer.Items[1].Text != "# A\n" {
+		t.Fatalf("read %+v, want the empty file and # A", answer.Items)
 	}
 }
 

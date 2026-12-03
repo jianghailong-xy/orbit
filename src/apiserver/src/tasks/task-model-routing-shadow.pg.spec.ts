@@ -220,7 +220,7 @@ test('a fresh run records one decision, frozen in a v3 target, and runs on it',
       assert.deepEqual(
         { applied: row.applied, policyVersion: row.policyVersion, level: row.level,
           provider: row.provider, model: row.model, effort: row.effort },
-        { applied: true, policyVersion: 4, level: 'M', provider: 'claude', model: SONNET, effort: 'medium' },
+        { applied: true, policyVersion: 5, level: 'M', provider: 'claude', model: SONNET, effort: 'medium' },
       );
       assert.equal(row.reasons[0], `[coordinator] Tier M: suggested by the coordinator — ${HINT_REASON}`);
       assert.deepEqual(row.baseline, {
@@ -248,7 +248,9 @@ test('a fresh run records one decision, frozen in a v3 target, and runs on it',
         { provider: bound.target.provider, model: bound.target.model, effort: bound.target.effort },
         { provider: 'claude', model: SONNET, effort: 'medium' },
       );
-      assert.deepEqual(bound.target.route, { ...snapshotOf(row), engine: 'claude' });
+      // The frozen route carries the tier its pick runs at, as the row records it (pick_level).
+      assert.deepEqual(bound.target.route, { ...snapshotOf(row), engine: 'claude', pickLevel: 'M' });
+      assert.equal(row.pickLevel, 'M');
 
       await assertSessionIsRoute(services.db, sessionId, row, row.baseline);
 
@@ -312,7 +314,7 @@ test('a bulk run records one decision per fresh item, under that item\'s own req
         assert.equal(row.reasons[0], want.reason);
         const item = bound.target.items.find((i: { taskId: string }) => i.taskId === taskId);
         assert.equal(item.effort, row.applied ? row.effort : null);
-        assert.deepEqual(item.route, { ...snapshotOf(row), engine: 'claude' });
+        assert.deepEqual(item.route, { ...snapshotOf(row), engine: 'claude', pickLevel: row.pickLevel });
         if (row.applied) await assertSessionIsRoute(services.db, sessionId!, want.session, row.baseline);
         else await assertSessionIsBaseline(services.db, sessionId!, want.session, row.baseline);
       }
@@ -521,7 +523,7 @@ test('earlier work runs feed the decision; task and session details carry each r
 
       const summary = {
         level: 'L', provider: 'claude', model: OPUS, effort: 'high', applied: true, escalated: true,
-        reasons: row.reasons, relaxedRun: null, policyVersion: 4, decidedAt: row.createdAt,
+        reasons: row.reasons, relaxedRun: null, policyVersion: 5, decidedAt: row.createdAt,
       };
       const detail = await services.tasks.get(target.ownerId, taskId) as unknown as {
         sessions: Array<{ id: string; route: Record<string, unknown> | null }>;
@@ -559,7 +561,7 @@ test('missing hint infers a tier from current features while hint and pin keep p
         const index = target.taskIds.indexOf(taskId);
         assert.equal(row.level, index === 0 ? 'L' : index === 1 ? 'S' : null);
         assert.equal(row.applied, index !== 2, 'a decided tier is applied; the pin decides none');
-        assert.equal(row.policyVersion, 4);
+        assert.equal(row.policyVersion, 5);
         if (index === 0) {
           assert.match(row.reasons[0], /\[rule\] Rule inference/);
           assert.equal((row.features as Record<string, unknown>).isForeman, true);
