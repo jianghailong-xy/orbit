@@ -32,6 +32,28 @@ vi.mock('../components/WikiChatPanel', () => ({
   }) => (
     <div data-session-chat={sessionId} data-schedule-run={String(Boolean(scheduleRun))} data-placeholder={placeholder}>{headCard}</div>
   ),
+  // Before the change conversation exists: its lead, and a composer whose words go through `create` (the session page's
+  // composer itself is SessionChatNew's, tested in WikiChatPanel.sessionChat.test).
+  SessionChatNew: ({ placeholder, lead, create, onCreated }: {
+    placeholder: string; lead: React.ReactNode;
+    create: (body: { content: string }) => Promise<{ sessionId: string }>;
+    onCreated: (sessionId: string, message: { text: string; attachments: [] }) => void;
+  }) => (
+    <div data-session-chat-new="">
+      {lead}
+      <textarea placeholder={placeholder} />
+      <button
+        type="button"
+        onClick={async (e) => {
+          const text = (e.currentTarget.previousElementSibling as HTMLTextAreaElement).value;
+          const created = await create({ content: text });
+          onCreated(created.sessionId, { text, attachments: [] });
+        }}
+      >
+        ↑
+      </button>
+    </div>
+  ),
 }));
 const { api, ApiError } = await import('../api');
 const { ScheduledPage } = await import('./ScheduledPage');

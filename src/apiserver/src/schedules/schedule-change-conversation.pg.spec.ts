@@ -176,3 +176,31 @@ test('§8.2 the opening and each message\'s note read the schedule as it is', { 
   assert.ok(note!.includes('mcp__orbit__schedule_update'));
   assert.equal(await appendScheduleChangeNote(db, { ownerId: randomUUID(), scheduleId: s.id }, 'x'), 'x', 'not another account\'s');
 });
+
+test('02-not-started: each message\'s note carries the card: the next run, the notes and the last run', { skip }, async () => {
+  const w = await world('card');
+  const s = await w.create('Codex stable check');
+  const bare = await appendScheduleChangeNote(db, { ownerId: w.ownerId, scheduleId: s.id }, 'x');
+  assert.ok(!bare!.includes('Notes for the next run'), 'no notes, no line');
+  assert.ok(!bare!.includes('Last run:'), 'no run yet, no line');
+
+  await db.schedule.update({
+    where: { id: s.id },
+    data: { note: 'Kimi redirects; use curl -L.', nextDueAt: new Date('2026-12-05T02:00:00.000Z') },
+  });
+  await db.scheduleRun.create({
+    data: {
+      scheduleId: s.id, scheduleRevision: 1, trigger: 'SCHEDULED', state: 'CHANGED', summary: 'codex 0.172.0 → 0.173.0',
+      plannedAt: new Date('2026-12-03T02:00:00.000Z'), startedAt: new Date('2026-12-03T02:00:04.000Z'),
+    },
+  });
+  const note = (await appendScheduleChangeNote(db, { ownerId: w.ownerId, scheduleId: s.id }, 'x'))!;
+  assert.ok(note.includes('Next run: 2026-12-05 10:00 (Asia/Shanghai).'), note);
+  assert.ok(note.includes('Notes for the next run: Kimi redirects; use curl -L.'), note);
+  assert.ok(note.includes('Last run: 2026-12-03 10:00 · CHANGED · codex 0.172.0 → 0.173.0'), note);
+  assert.ok(note.trimEnd().endsWith('</orbit_schedule_change>'), 'inside the block');
+
+  await db.schedule.update({ where: { id: s.id }, data: { state: 'PAUSED' } });
+  assert.ok((await appendScheduleChangeNote(db, { ownerId: w.ownerId, scheduleId: s.id }, 'x'))!
+    .includes('Next run: none while it is paused.'));
+});
