@@ -11,18 +11,6 @@
 # `go run ./cmd/windows-tests run`, which runs every other test and fails when one it ran did not pass.
 
 # Not built on Windows: the file the test is in has a linux or darwin build constraint.
-TestSandboxCreateWithSeedCheckout | not Windows | not built on Windows: the sandbox supervisor runs in a Linux Pod, and its channel is a unix socket [sandbox_seed_test.go]
-TestSandboxJobArgvAndBgKillKillsTheCommandInTheSandboxFirst | not Windows | not built on Windows: the sandbox supervisor runs in a Linux Pod, and its channel is a unix socket [sandbox_job_test.go]
-TestSandboxJobCardShowsTheInnerCommandAndTheSandbox | not Windows | not built on Windows: the sandbox supervisor runs in a Linux Pod, and its channel is a unix socket [sandbox_job_test.go]
-TestSandboxJobKillWithNoCommandIDCallsNothing | not Windows | not built on Windows: the sandbox supervisor runs in a Linux Pod, and its channel is a unix socket [sandbox_job_test.go]
-TestSandboxJobRecordCarriesTheSandbox | not Windows | not built on Windows: the sandbox supervisor runs in a Linux Pod, and its channel is a unix socket [sandbox_job_test.go]
-TestSandboxJobRefusals | not Windows | not built on Windows: the sandbox supervisor runs in a Linux Pod, and its channel is a unix socket [sandbox_job_test.go]
-TestSandboxJobScriptKeepsTheImagePathOverAProfile | not Windows | not built on Windows: the sandbox supervisor runs in a Linux Pod, and its channel is a unix socket [sandbox_job_test.go]
-TestSandboxJobScriptRunsTheCommandVerbatimInWork | not Windows | not built on Windows: the sandbox supervisor runs in a Linux Pod, and its channel is a unix socket [sandbox_job_test.go]
-TestSandboxSeedMaterialFromASparseCheckout | not Windows | not built on Windows: the sandbox supervisor runs in a Linux Pod, and its channel is a unix socket [sandbox_seed_test.go]
-TestSandboxSeederReportsItsFailure | not Windows | not built on Windows: the sandbox supervisor runs in a Linux Pod, and its channel is a unix socket [sandbox_seed_test.go]
-TestSandboxSeederReportsProgressWhileTheBundleClones | not Windows | not built on Windows: the sandbox supervisor runs in a Linux Pod, and its channel is a unix socket [sandbox_seed_test.go]
-TestSandboxSeederSeedsTheCheckoutIntoWork | not Windows | not built on Windows: the sandbox supervisor runs in a Linux Pod, and its channel is a unix socket [sandbox_seed_test.go]
 
 # Built on Windows, and not passing there.
 TestCursorKeyCheckWithoutThePinnedCLIIsUnreachable | engines | fails on Windows: the API key was written to disk: [<path> [cursor_key_check_test.go]
