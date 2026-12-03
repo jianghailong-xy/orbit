@@ -329,14 +329,19 @@ runners are where Drive's heavy traffic comes from.
 
 ## 9. Decisions for the owner
 
-1. Run step 0 before any code (recommended), or go straight to the spike.
-2. Runner Pods and k3s nodes may reach RGW's internal address, and agent code there may send bytes to RGW with no
-   apiserver between (needed; sandboxes stay blocked).
-3. RGW, not the apiserver, becomes the hash check on the write path, proved by the hourly probe (§4.1).
-4. The direct endpoint is HTTPS (recommended), or plain HTTP inside the network.
-5. A separate RGW user signs the URLs (recommended).
-6. Offer direct transfer to self-hosted S3 stores too (the probe guards them), or Orbit Cloud only.
-7. Browsers stay on the door path this round (recommended), or RGW gets a public name now.
+The owner answered on 2026-12-04. **Decided** means the owner chose it then; **open** means it is still the
+owner's, and is asked before the step that needs it.
+
+1. **Decided:** step 0 runs before any code, and each later step starts only after the owner has seen the step
+   before it.
+2. **Decided:** runner Pods and k3s nodes may reach RGW's internal address, and agent code there may send bytes to
+   RGW with no apiserver between. Sandboxes stay blocked.
+3. **Decided:** RGW, not the apiserver, becomes the hash check on the write path, proved by the hourly probe (§4.1).
+4. **Open, before step 3:** the direct endpoint is HTTPS (recommended), or plain HTTP inside the network.
+5. **Decided:** a separate RGW user signs the URLs.
+6. **Open, before step 3:** offer direct transfer to self-hosted S3 stores too (the probe guards them), or Orbit
+   Cloud only.
+7. **Open, before step 5:** browsers stay on the door path this round (recommended), or RGW gets a public name now.
 
 ## 10. Review
 
