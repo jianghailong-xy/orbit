@@ -211,20 +211,20 @@ show: see the [backup and restore runbook](../../../docs/postgres-backup-restore
 
 With `ORBIT_REGISTRY` set, the upgrade builds on this host and deploys on another, which runs the
 deployment and builds nothing. Orbit's production builds on wikova, pushes to the WireGuard-only
-registry `10.66.0.1:5000`, and runs on `10.66.0.4`. Without `ORBIT_REGISTRY` nothing in this section
+registry `10.66.0.3:30500`, and runs on `10.66.0.4`. Without `ORBIT_REGISTRY` nothing in this section
 applies, and the script does exactly what the sections above say.
 
 ```bash
 # Build and check here, push, then deploy on the target: the usual upgrade.
-ORBIT_REGISTRY=10.66.0.1:5000 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --prune
+ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --prune
 # Build, check and push only: the release is in the registry, and nothing runs it yet.
-ORBIT_REGISTRY=10.66.0.1:5000 .claude/skills/upgrade/upgrade.sh --build-only
+ORBIT_REGISTRY=10.66.0.3:30500 .claude/skills/upgrade/upgrade.sh --build-only
 # Deploy a release that is in the registry already, building nothing. A rollback is this, with an earlier commit.
-ORBIT_REGISTRY=10.66.0.1:5000 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --deploy <40-character commit>
+ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --deploy <40-character commit>
 # What that deploy would change on the target, changing nothing there.
-ORBIT_REGISTRY=10.66.0.1:5000 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --plan <40-character commit>
+ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --plan <40-character commit>
 # A release whose migration the running release's code cannot run against: stop, then start (below).
-ORBIT_REGISTRY=10.66.0.1:5000 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --deploy <40-character commit> --stop-then-start
+ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --deploy <40-character commit> --stop-then-start
 ```
 
 `ORBIT_DEPLOY_DIR` is the deployment's directory on the target, `/root/orbit` unless it is set. The script
@@ -267,7 +267,7 @@ is. For each other image that is not there yet:
 tag; docs/release-process.md, "Orbit Cloud runner image comes from the release tag"):
 
 ```bash
-ORBIT_REGISTRY=10.66.0.1:5000 deploy/two-stage/publish-managed-runner.sh v0.1.261-beta.83
+ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh v0.1.261-beta.83
 ```
 
 It fetches the tag from origin if this checkout lacks it, checks that the tag's `package.json` names that version, and
@@ -391,11 +391,11 @@ runners' image is its own too: the profile names it again, and the runners move 
 target's `.upgrade/history` lists the releases it ran, newest last. The database keeps the migrations a later
 release applied: roll back past a migration only to code that runs on the database as that migration left it.
 
-**Requirements.** Both hosts' Docker trust the registry. One served over plain HTTP, as `10.66.0.1:5000` is,
+**Requirements.** Both hosts' Docker trust the registry. One served over plain HTTP, as `10.66.0.3:30500` is,
 is listed in each host's `/etc/docker/daemon.json` under `insecure-registries`, which
 `systemctl reload docker` applies without stopping a container; the build stage checks this host's before it
 builds. Where the target runs managed runners on Kubernetes, the node pulls the hosted runners' image from the
-registry too: k3s on `10.66.0.3` lists `10.66.0.1:5000` as a plain-HTTP mirror in
+registry too: k3s on `10.66.0.3` lists `10.66.0.3:30500`, and the registry's old address `10.66.0.1:5000`, as plain-HTTP mirrors in
 `/etc/rancher/k3s/registries.yaml` (docs/managed-runner-k3s-xfs-deployment.md, "Runner image"). Without it a woken
 runner's Pod ends in `ImagePullBackOff`. This host reaches the target as root over `ssh` with a key, and has `git`, `curl` and
 `docker manifest`; the target has Docker with Compose v2, and GNU `tar` and `tee`. `--no-cache` applies to
@@ -570,12 +570,12 @@ never on wikova. Never edit 10.66.0.4's .env. Never print a value from any .env.
    W=/dev/shm/wkdir-release-main-<c9>. `git -C /root/orbit worktree add --detach "$W" <commit>` and
    `install -m 600 "$E" "$W/.env"`.
 4. Run `bash "$CLAIM" phase <commit> build`. Build and push, as a transient unit so that neither a command timeout nor your own end cuts it short:
-   systemd-run --unit orbit-build-<c9> -p WorkingDirectory="$W" env ORBIT_REGISTRY=10.66.0.1:5000 \
+   systemd-run --unit orbit-build-<c9> -p WorkingDirectory="$W" env ORBIT_REGISTRY=10.66.0.3:30500 \
      ORBIT_DEPLOY_HOST=root@10.66.0.4 "$W/.claude/skills/upgrade/upgrade.sh" --no-pull --build-only
    It takes 10 to 15 minutes. Wait in steps shorter than 10 minutes
    (`timeout 540 bash -c 'while systemctl is-active -q orbit-build-<c9>; do sleep 10; done'`). Read its output
-   with `journalctl -u orbit-build-<c9> --no-pager`. It must end with `✓ Release <commit> is in 10.66.0.1:5000`.
-5. Plan: `cd "$W" && ORBIT_REGISTRY=10.66.0.1:5000 ORBIT_DEPLOY_HOST=root@10.66.0.4
+   with `journalctl -u orbit-build-<c9> --no-pager`. It must end with `✓ Release <commit> is in 10.66.0.3:30500`.
+5. Plan: `cd "$W" && ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4
    .claude/skills/upgrade/upgrade.sh --plan <commit>`. Stop without deploying if the plan would create, start or
    recreate postgres, db-proxy, pgbackup, nats or link-gateway, or if it renders docker-channel or
    managed-runner-firewall. Recreating apiserver, web and wiki-worker is expected, and so is a new hosted runners'
