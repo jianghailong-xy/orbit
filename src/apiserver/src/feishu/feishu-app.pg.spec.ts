@@ -76,7 +76,7 @@ const SECRETS = [APP_X.appSecret, X_ROTATED, APP_Y.appSecret, APP_L.appSecret, W
 
 /** What every answer's app is made of, the id twin the response pipeline adds (common/public-id-body.ts) included. */
 const APP_KEYS = [
-  'access', 'appId', 'approvalsInFeishu', 'botName', 'connectedReplicas', 'createdAt', 'defaultWorkspaceId', 'defaultWorkspacePublicId', 'enabled',
+  'access', 'alertsInFeishu', 'appId', 'approvalsInFeishu', 'botName', 'connectedReplicas', 'createdAt', 'defaultWorkspaceId', 'defaultWorkspacePublicId', 'enabled',
   'hasSecret', 'lastConnectedAt', 'lastError', 'lastEventAt', 'messageDetail', 'ownerName', 'ownerOpenId', 'platform',
   'secretUnreadable', 'showOrbit', 'updatedAt',
 ];
@@ -340,6 +340,7 @@ test('Feishu apps: saved only once Feishu trades the credentials, one account pe
       messageDetail: 'FULL',
       approvalsInFeishu: true,
       showOrbit: true,
+      alertsInFeishu: false,
       defaultWorkspaceId: null,
       ownerOpenId: null,
       ownerName: null,
@@ -423,11 +424,14 @@ test('Feishu apps: saved only once Feishu trades the credentials, one account pe
     const hidden = await ask('PATCH', '/api/integrations/feishu', a.bearer, { showOrbit: false });
     assertApp(hidden, { enabled: false, messageDetail: 'TITLES_ONLY', showOrbit: false }, 'Show Orbit in Feishu off');
     assert.equal((await appRows()).find((r) => r.id === row.id)?.show_orbit, false);
+    const alerting = await ask('PATCH', '/api/integrations/feishu', a.bearer, { alertsInFeishu: true });
+    assertApp(alerting, { enabled: false, messageDetail: 'TITLES_ONLY', showOrbit: false, alertsInFeishu: true }, 'Send alerts to Feishu on');
+    assert.equal((await appRows()).find((r) => r.id === row.id)?.alerts_in_feishu, true);
 
     const replaced = await ask('PUT', '/api/integrations/feishu', a.bearer, APP_Y);
     assertApp(replaced, {
       platform: 'FEISHU', appId: APP_Y.appId, ownerOpenId: null, ownerName: null, botName: null, lastError: null,
-      enabled: false, messageDetail: 'TITLES_ONLY', approvalsInFeishu: false, showOrbit: false,
+      enabled: false, messageDetail: 'TITLES_ONLY', approvalsInFeishu: false, showOrbit: false, alertsInFeishu: true,
     }, 'another app');
     const rows = await appRows();
     assert.equal(rows.length, 1);
@@ -435,7 +439,7 @@ test('Feishu apps: saved only once Feishu trades the credentials, one account pe
     assert.equal(decryptSecret(rows[0].app_secret_enc), APP_Y.appSecret);
 
     const freed = await ask('PUT', '/api/integrations/feishu', b.bearer, APP_X);
-    assertApp(freed, { appId: APP_X.appId, enabled: true, messageDetail: 'FULL', approvalsInFeishu: true, showOrbit: true }, "the old App ID, now B's");
+    assertApp(freed, { appId: APP_X.appId, enabled: true, messageDetail: 'FULL', approvalsInFeishu: true, showOrbit: true, alertsInFeishu: false }, "the old App ID, now B's");
     assert.deepEqual((await appRows()).map((r) => [r.owner_id, r.app_id]).sort(), [[a.id, APP_Y.appId], [b.id, APP_X.appId]].sort());
 
     // A's app back on, for what follows.
