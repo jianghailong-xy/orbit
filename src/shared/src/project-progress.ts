@@ -1494,8 +1494,9 @@ export interface ProjectAccountWait<Instant = string> {
   title: string;
   /** The hold's own sentence: "Waiting for an account: Cursor said "Add a payment method to continue". Next try at 21:19." */
   detailLine: string;
-  /** The earliest end among the accounts: the hold lifts then and the held task takes the trial. */
-  until: Instant;
+  /** The earliest end among the accounts: the hold lifts then and the held task takes the trial. Null when no held
+   *  task's hold has an end (each waits for a model tier, which every dispatch tries again). */
+  until: Instant | null;
 }
 
 /** The project's open exceptions, split by who is expected to act (§4.8). */

@@ -11543,6 +11543,30 @@ export function WorkspaceView({
       : pendingResumeProvider
       ? !pendingResumeAccount || pendingResumeAccount === AUTOMATIC_ACCOUNT
       : !detailForSelected?.[ACCOUNT_PINNED_FIELD[shownAccountEngine]]);
+  // The runner's other accounts of a session's engine, a line each in the Plan usage popover
+  // (docs/mocks/plan-usage-accounts): Switch there is the Provider menu's pick of that account, pinning
+  // it. Listed where the runner can't carry the conversation across too, without the Switch. A draft
+  // picks its account in the menu.
+  const planUsageOthers = ((): ComponentProps<typeof PlanUsageIndicator>['others'] => {
+    if (!selected || !shownAccountEngine) return undefined;
+    const rows = providerSwitchChoices.find((choice) => choice.slug === shownAccountEngine)?.accounts ?? [];
+    if (rows.length < 2) return undefined;
+    const current = shownAccountRow?.id ?? shownAccount;
+    const switching =
+      accountMut.isPending && accountMut.variables?.id === selected.id ? accountMut.variables.account : undefined;
+    return {
+      accounts: rows
+        .filter((row) => row.id !== current)
+        .map((row) => ({
+          id: row.id,
+          label: row.label,
+          usage: accountPlanUsage(runnerUsage, shownAccountEngine, row.id),
+          signedOut: !!row.unavailable,
+        })),
+      onSwitch: accountsMove(shownAccountEngine) && !cursorMoveBlocked ? pickAccount : undefined,
+      switching,
+    };
+  })();
   // Another built-in engine's accounts, listed under it as the engine's own are: a switch
   // onto that engine can land on any of them. For a session, on a runner that carries a conversation
   // between them.
@@ -14152,9 +14176,10 @@ export function WorkspaceView({
                 }
               : undefined
           }
+          planUsageOthers={planUsageOthers}
           // Earned reset credits belong to the runner's own Codex sign-ins, so only a session on
-          // the built-in Codex runtime is offered them: each account's, the one whose quota this is
-          // first. The create route judges the workspace.
+          // the built-in Codex runtime is offered them: the session account's alone. The create
+          // route judges the workspace.
           planUsageReset={
             shownProvider === 'codex'
               ? { runner, workspaceId: shownWorkspaceId, accountSlot: shownCodexAccount }
@@ -14395,6 +14420,7 @@ export interface SessionComposerProps {
   shownPlanUsage: ComponentProps<typeof PlanUsageIndicator>['usage'] | null;
   shownModel: string;
   planUsageAccount: ComponentProps<typeof PlanUsageIndicator>['account'];
+  planUsageOthers?: ComponentProps<typeof PlanUsageIndicator>['others'];
   planUsageReset: ComponentProps<typeof PlanUsageIndicator>['reset'];
   contextTokens: number;
   reportedContextWindow?: number;
@@ -14486,6 +14512,7 @@ export function SessionComposer({
   shownPlanUsage,
   shownModel,
   planUsageAccount,
+  planUsageOthers,
   planUsageReset,
   contextTokens,
   reportedContextWindow,
@@ -15686,6 +15713,7 @@ export function SessionComposer({
             // The pill's number is the quota the model the control names spends, not another model's.
             model={shownModel}
             account={planUsageAccount}
+            others={planUsageOthers}
             reset={planUsageReset}
           />
         )}

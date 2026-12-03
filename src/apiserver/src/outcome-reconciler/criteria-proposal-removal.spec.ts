@@ -548,9 +548,11 @@ test('the removal adds no compose service and no resident process', () => {
   // prometheus-data, pg-monitor-secret, grafana-data, loki-data and alloy-data, are the monitoring profile the account
   // owner decided on 2026-11-20 (project 350mFkGGRDovIfipePH2O), not this removal; test/compose-topology.test.mjs (t)
   // pins them.
+  // nginx-exporter and nats-exporter joined that profile on 2026-12-03 (task 3585Hs0wx8DObsWS9K0lg), pinned there too.
   assert.deepEqual(services.sort(),
     ['alloy', 'alloy-data', 'apiserver', 'docker-channel', 'gateway', 'grafana', 'grafana-data', 'link-gateway', 'loki',
-      'loki-data', 'managed-runner-firewall', 'nats', 'node-exporter', 'pg-monitor-role', 'pg-monitor-secret', 'pg-socket',
+      'loki-data', 'managed-runner-firewall', 'nats', 'nats-exporter',
+      'nginx-exporter', 'node-exporter', 'pg-monitor-role', 'pg-monitor-secret', 'pg-socket',
       'pgbackup', 'postgres', 'postgres-exporter', 'prometheus', 'prometheus-data', 'web', 'wiki-worker'],
     'the deployment is exactly the services it already had');
   const apiserver = JSON.parse(read('src/apiserver/package.json')) as

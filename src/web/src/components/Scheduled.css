@@ -267,3 +267,19 @@
 .sched-run-door { flex: 1 1 0; min-width: 0; }
 .sched-run-door.is-wide { flex-basis: 100%; }
 .sched-run-error { margin-top: 8px; color: var(--error); font-size: 13px; }
+
+/* ---- A run's session in the inspector's column (docs/mocks/schedule-run-session ①) ---- */
+.sched-inspector.sched-run-pane { display: flex; flex-direction: column; padding: 0; overflow: hidden; background: var(--bg-base); }
+.sched-run-pane-head { flex: none; padding: 16px 20px 12px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-subtle); }
+.sched-run-pane-top { display: flex; align-items: baseline; gap: 14px; }
+.sched-run-pane-top .sched-inspector-title { flex: 1; min-width: 0; font-size: 17px; line-height: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sched-run-pane-top .sched-link { flex: none; font-size: 13px; }
+.sched-run-pane-head b { font-weight: 600; }
+.sched-run-pane-head b[data-tone='new'] { color: var(--success); }
+.sched-run-pane-head b[data-tone='fail'] { color: var(--error); }
+.sched-run-pane-head b[data-tone='held'] { color: var(--warning); }
+.sched-run-pane-head b[data-tone='run'] { color: var(--brand); }
+.sched-run-pane-empty { padding: 16px 20px; font-size: 14px; line-height: 22px; color: var(--text-1); }
+@media (max-width: 900px) {
+  .sched-inspector.sched-run-pane { height: min(80vh, 720px); }
+}

@@ -37,7 +37,7 @@ export function RelaxedRunNote({ sentence }: { sentence: string }) {
 /** The hold's text for a row: `Held · Cursor said "…" · Next try 13:19`, the provider's words and the first next trial. */
 export function accountHoldLineText(hold: TaskAccountHold): string {
   const words = hold.accounts[0]?.line ?? hold.reason;
-  const next = hold.accounts[0] ? ` · Next try ${pauseResumeTime(hold.until)}` : '';
+  const next = hold.accounts[0] && hold.until ? ` · Next try ${pauseResumeTime(hold.until)}` : '';
   return `Held · ${words}${next}`;
 }
 
