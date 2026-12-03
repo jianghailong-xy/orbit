@@ -8801,8 +8801,8 @@ button.toast--pill:focus-visible {
 .orbit-menu.composer-model-menu {
   min-width: max(200px, var(--orbit-menu-anchor-width, var(--anchor-width)));
 }
-/* An OpenCode free model in a model picker (ModelOptionName): its name and Free tag, and under them
-   what happens to what is sent to it. */
+/* An OpenCode free model in a model picker (ModelOptionName): its name, the Recommended tag on the trial's default,
+   and under them what happens to what is sent to it, in amber when it may keep or train on code. */
 .model-option-free {
   display: flex;
   flex-direction: column;
@@ -8812,17 +8812,18 @@ button.toast--pill:focus-visible {
 .model-option-free-name {
   white-space: normal;
 }
-.model-free-tag {
+.model-recommended-tag {
   display: inline-block;
   margin-left: 8px;
-  padding: 0 6px;
+  padding: 0 7px;
   vertical-align: 1px;
   white-space: nowrap;
-  border: 1px solid var(--border);
+  border: 1px solid var(--success-border);
   border-radius: 999px;
-  color: var(--text-2);
+  background: var(--success-bg);
+  color: var(--success);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 16px;
 }
 .model-free-policy {
@@ -8830,6 +8831,49 @@ button.toast--pill:focus-visible {
   font-size: 12px;
   font-weight: 400;
   line-height: 16px;
+}
+.model-free-policy.is-unsafe {
+  color: var(--warning);
+}
+/* The headings over OpenCode's model groups: Your models, Keeps nothing (a green check), and May keep or train on
+   your code (amber). */
+.model-group-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.model-group-label.is-unsafe {
+  color: var(--warning);
+}
+.model-group-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0;
+  background: var(--success-solid);
+}
+.model-group-label.is-unsafe .model-group-icon {
+  background: var(--warning-solid);
+}
+.model-connect-link {
+  color: var(--brand);
+  font-size: 13px;
+}
+.composer-engine-title-note {
+  margin-left: 8px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 400;
 }
 /* The rows that open a level down — Provider, Effort and Speed here, Filter by Tag in the session list's
    scope menu — as the replaced submenu titles drew them (the account menu's Appearance row has the same
