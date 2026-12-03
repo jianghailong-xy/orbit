@@ -1,5 +1,6 @@
 package io.orbitd.android.core.drive
 
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -442,6 +443,24 @@ object DriveLogic {
         "Files ${storageSize(maxOf(0L, usage.driveBytes - usage.trashBytes))}",
         "Trash ${storageSize(usage.trashBytes)}",
         "Other ${storageSize(usage.otherBytes)}")
+
+    const val UPDATING = "Updating…"
+    const val STORAGE_UNREADABLE = "Couldn't read storage"
+    const val RETRY = "Retry"
+    private val STORAGE_FRESH_FOR: Duration = Duration.ofMinutes(10)
+
+    /**
+     * What Storage says under the total (docs/mocks/drive-usage-states): "Updating…" while the server recomputes; "as of 14:02"
+     * (the reader's time, with the day when it is not today) once the figure is over 10 minutes old, or when reading it again
+     * failed and it stays on screen; both on one line; null when there is nothing to say.
+     */
+    fun storageFreshness(usage: DriveUsage, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(),
+                         refreshFailed: Boolean = false): String? {
+        val asOf = instant(usage.asOf)
+            ?.takeIf { refreshFailed || Duration.between(it, now) > STORAGE_FRESH_FOR }
+            ?.let { "as of " + fmt(if (day(it, now, zone) == Day.TODAY) "HH:mm" else "MMM d, HH:mm", it, zone) }
+        return listOfNotNull(asOf, UPDATING.takeIf { usage.stale == true }).joinToString(" · ").ifEmpty { null }
+    }
 
     /** What the drive's store says when it is nearly full, or null. */
     fun storeWarning(usage: DriveUsage): String? {
