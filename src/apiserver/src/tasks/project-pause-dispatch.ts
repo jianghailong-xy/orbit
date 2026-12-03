@@ -1,6 +1,7 @@
 import { type ProjectPauseReason, uuidToBase62 } from '@orbit/shared';
 
 import type { PrismaService } from '../prisma/prisma.service';
+import { projectPauseReasonOf } from '../projects/project-pause';
 
 /**
  * A project's tasks start by themselves only while the project is started and not paused.
@@ -20,7 +21,8 @@ import type { PrismaService } from '../prisma/prisma.service';
  *   - and `execute()` itself for every automatic caller, where a scan that read the project before
  *     it was paused stands down instead of starting anything.
  *
- * An agent's `task_start` is refused while the project is paused (`projectPausedRefusal`), as it is
+ * An agent's `task_start` is refused while the project is paused (`projectPausedRefusal`, which says
+ * whether its owner paused it or the platform did over an ended coordinator), as it is
  * while it has not been started (`projectAwaitingStart`). The owner's own Run is not held — a
  * person pressing Run on a task is deciding to run it now — and a run that is already going is not
  * stopped. A task filed under no project is not asked about projects at all.
@@ -99,25 +101,42 @@ export async function pausedProjectOf(
     projectId,
     title: project.title,
     pausedAt: project.pausedAt,
-    reason: project.pausedReason === 'LEGACY_AUTOMATIC_OFF' ? 'LEGACY_AUTOMATIC_OFF' : 'OWNER',
+    reason: projectPauseReasonOf(project.pausedReason),
   };
 }
 
-/** The 409 an agent's `task_start` gets for a task in a paused project. */
+/**
+ * The 409 an agent's `task_start` gets for a task in a paused project: who paused it, and who lifts
+ * it. A project the platform paused over an ended coordinator (`COORDINATOR_ENDED`) is not waiting
+ * for its owner to press anything, so the agent is not sent to them for a resume.
+ */
 export function projectPausedRefusal(
   taskId: string,
   project: PausedProject,
 ): { code: 'PROJECT_PAUSED'; message: string } {
-  const how = project.reason === 'LEGACY_AUTOMATIC_OFF'
-    ? 'Its owner switched Automatic off on an app that pauses the project that way'
-    : 'Its owner paused it (Pause project)';
+  const at = project.pausedAt.toISOString();
+  const [how, wayOut] = project.reason === 'COORDINATOR_ENDED'
+    ? [
+      `Orbit paused it at ${at}: its coordinator conversation has ended, and evidence is waiting for `
+      + 'that coordinator',
+      'Do not work around this: its owner has been told, and the pause lifts by itself within a few '
+      + 'minutes once the project has a coordinator conversation that has not ended (the ended one '
+      + 'written to again, or a new one opened), or when its owner resumes it (Resume project, on the '
+      + 'project page).',
+    ]
+    : [
+      `${project.reason === 'LEGACY_AUTOMATIC_OFF'
+        ? 'Its owner switched Automatic off on an app that pauses the project that way'
+        : 'Its owner paused it (Pause project)'} at ${at}`,
+      'Do not work around this: tell the owner what is waiting and leave resuming it to them '
+      + '(Resume project, on the project page).',
+    ];
   return {
     code: 'PROJECT_PAUSED',
     message:
       `task ${uuidToBase62(taskId)}: its project “${project.title}” `
-      + `(${uuidToBase62(project.projectId)}) is paused. ${how} at ${project.pausedAt.toISOString()}, `
+      + `(${uuidToBase62(project.projectId)}) is paused. ${how}, `
       + 'and while it is paused task_start starts none of its tasks and nothing starts on its own. '
-      + 'Do not work around this: tell the owner what is waiting and leave resuming it to them '
-      + '(Resume project, on the project page). Runs already going are not stopped.',
+      + `${wayOut} Runs already going are not stopped.`,
   };
 }
