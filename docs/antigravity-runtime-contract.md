@@ -1090,7 +1090,7 @@ Windows runner 也能从 Orbit 用 Google 登录 Antigravity，凭据模型与 L
 - 没有终端时 agy 不画登录界面。在 ConPTY（`CreatePseudoConsole`）里，带非空 `SSH_CONNECTION` 启动，画出的界面与 macOS 相同：`Select login method:` / `> 1. Google OAuth`，回车（`\r`）后是带 OSC 8 链接的授权页和授权码提示。
 - 设了非空 `SSH_CONNECTION` 时日志同样是 `Using file-based token storage because SSH session detected`。在 `<gemini_dir>\antigravity-cli\antigravity-oauth-token` 放一份形状正确的过期占位凭据，agy 读到它（`keyringAuth: loaded token … expired=true`）并去刷新，Google 回 `invalid_grant`：读的就是账号目录里的 token 文件，不是 Windows 凭据管理器。
 - agy 另有一份插件密钥存储，凭据管理器不可用时落到 `%APPDATA%\antigravity\plugin-secrets.json`，所以 Windows 上的 Google 模式 agy 还要把 `USERPROFILE`、`APPDATA`、`LOCALAPPDATA` 指到本次调用的临时目录。占位凭据那次探测在这三个目录里没有留下文件。
-- 粘贴错误的授权码：界面是 `token exchange failed: oauth2: "invalid_grant" "Bad Request"`，然后 `Press any key to go back.`，不是 relay 认识的 `Malformed auth code.`。relay 这时不会报「授权码不对」，登录卡停在等待，直到 10 分钟超时或取消（Linux、macOS 上的 1.5.23 是否相同没有测）。
+- 粘贴被 Google 拒绝的授权码（格式不对的回 `"Malformed auth code."`，格式对但无效的回 `"Bad Request"`）：agy 离开授权码输入页，画出 `Got an error: token exchange failed: oauth2: "invalid_grant" "…"` 和 `Press any key to go back.`；按任意键回到登录菜单，再回车得到的是一条**新的**授权链接（`state` 和 PKCE challenge 都换了），旧链接换来的授权码不再可用。1.2.16 留在输入页等下一个授权码（§16.1），所以 relay 原来报「再试一次」；在 1.5.23 上那样只会把下一个授权码打进错误页，登录卡一直等到 10 分钟超时。relay 现在看到 `Press any key to go back.` 就结束这次登录并报 `That code wasn't accepted — start the sign-in again.`（`antigravityGoogleErrorPageMarker`，各平台同一处；VM 上真实 agy 经 relay 实测，两种授权码都在约 1 秒内报失败）。
 - 未登录时 `--print=/usage`（stdin 立即 EOF）会等 60 秒（`Waiting for authentication (timeout 60s)`）才以 `authentication failed or timed out` 退出。
 
 **runner 的做法：**
