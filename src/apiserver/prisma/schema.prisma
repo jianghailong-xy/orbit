@@ -7346,6 +7346,11 @@ model TaskRouteDecision {
   // The tier of the pick's own row, which is not `level` when nothing in the asked tier could run. NULL on a row
   // written before 2194, for an untiered pick and for no routing; 2194 checks S/M/L/XL for non-null values.
   pickLevel     String?  @map("pick_level")
+  // How the draw of docs/model-tier-adaptive-design.md §6.2 recorded the run (`trial`, `control`, `explore`; 2196
+  // checks them) and the model tier table row tried or explored. NULL on every other run. No foreign key: a decision
+  // outlives a deleted row. 2196's partial index on (trial_row_id, created_at) lives in the migration's SQL only.
+  trialArm      String?  @map("trial_arm")
+  trialRowId    String?  @map("trial_row_id") @db.Uuid
   provider      String
   model         String?
   effort        String?
