@@ -281,7 +281,7 @@ func bridgeDshPermission(ctx context.Context, t *Transport, sessionID string, as
 // person (codexAutoApproval: pushes, fetches, installs, remote shells, inline interpreters, secret
 // files, recursive deletes). Any other tool, or a command this cannot read, still asks.
 func dshAutoRoutineEscalation(ask dshPermissionAsk, workspace string, extraRoots ...string) bool {
-	if ask.Name != "bash" || !filepath.IsAbs(workspace) {
+	if !dshShellTool(ask.Name) || !filepath.IsAbs(workspace) {
 		return false
 	}
 	input := mapValue(ask.Input)
@@ -300,6 +300,13 @@ func dshAutoRoutineEscalation(ask dshPermissionAsk, workspace string, extraRoots
 		codexAutoApprovalContext{workspaceRoots: append([]string{workspace}, nonEmptyStrings(extraRoots...)...)})
 	return allowed && decided && dshToolGateMatch(command) == "" && !dshContainerCommand.MatchString(command) &&
 		dshCommandStaysInWorkspace(command, cwd, workspace, extraRoots...)
+}
+
+// dshShellTool reports dsh's shell tool by the name its calls carry: bash, and on a Windows runner pwsh, which
+// dsh 0.2.0-rc.2 gives a session there in its place (@deepseek-ai/dsh-tool-pwsh, the same arguments). A pwsh
+// command is PowerShell, which only a Windows runner's guard reads (codexCommandInPowerShellHere).
+func dshShellTool(name string) bool {
+	return name == "bash" || name == "pwsh" && runtime.GOOS == "windows"
 }
 
 // dshAutoUploadsEdit reports whether one escalated write or edit by dsh's own file tools targets a file in the
