@@ -29,6 +29,16 @@ const row = (over: Partial<ModelTierTableRow> & Pick<ModelTierTableRow, 'id' | '
   addedById: null,
   sourceUrl: null,
   updatedAt: '2026-12-01T00:00:00.000Z',
+  autoLocked: false,
+  lock: null,
+  baseTiers: null,
+  adjustedBy: null,
+  adjustment: null,
+  canUndo: false,
+  benchedAt: null,
+  evidenceSince: null,
+  trial: null,
+  standing: null,
   ...over,
 });
 
@@ -152,6 +162,7 @@ beforeEach(() => {
       { model: 'gemini-4-hydrogen', offeredBy: [{ slug: 'antigravity', label: 'Antigravity' }, { slug: 'gemini', label: 'gemini' }], row: null, inherited: false },
       { model: 'gpt-6.2-sol', offeredBy: [{ slug: 'codex', label: 'Codex' }, { slug: 'pool', label: 'codex-pool' }], row: { id: 'r4', name: 'GPT-5.6 Sol' }, inherited: true },
     ],
+    adaptive: { enabled: true, tierTrials: true, exploration: true, lastEvaluatedAt: null, ruleVersion: null, eligibleFirstRuns: null },
   };
   vi.mocked(api).mockReset();
   vi.mocked(api).mockImplementation(async (path: string, options: { method?: string; body?: unknown } = {}) => {
