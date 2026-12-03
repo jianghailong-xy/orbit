@@ -330,9 +330,14 @@ private struct DriveListColumn: View {
             }
             .padding(.horizontal, 10)
             .frame(width: 280, height: 32)
-            // The text field is one line tall in a 32pt box; the box around it takes the rest of the presses, so the
-            // whole box answers one, its top row at 38 under the title bar's band too (owner ruling E, 2026-12-03).
-            .background(Color.clear.contentShape(Rectangle()).onTapGesture { searchFocused = true })
+            // The text field is one line tall in a 32pt box; a plain button behind it takes the rest of the presses,
+            // so the whole box answers one, its top row at 38 under the title bar's band too (owner ruling E,
+            // 2026-12-03). A tap gesture there missed the box's top and bottom rows in the press probe; a button did not.
+            .background(
+                Button { searchFocused = true } label: { Color.clear.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityHidden(true)
+            )
             .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                 .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
             if model.trayShown {
