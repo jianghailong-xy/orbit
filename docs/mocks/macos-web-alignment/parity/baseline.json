@@ -81,9 +81,15 @@
     },
     {
       "page": "projects",
-      "text": "Under the title the Mac’s page is spaced tighter than the web’s, so its lines sit 1 to 4 pt above the web’s at the tabs and the first group, and 6 to 10 pt above at the first project’s row (before the page moved up: 4 below to 5 above).",
-      "by": "title bar offset 3589zy4O",
-      "status": "open: awaiting the owner’s ruling"
+      "text": "The head row (title, History, New project) sits 5 pt below the web’s, so its buttons clear the title bar band: their frames are 38–69 pt down the window, the title’s ink 45 against the web’s 40. The lines under it are on the web’s.",
+      "by": "title bar leftovers 358Op81Y",
+      "status": "accepted by the owner 2026-12-03 (ruling E: the first rows sit a few points lower than the web’s)"
+    },
+    {
+      "page": "projects",
+      "text": "Under the title the Mac’s page was spaced tighter than the web’s (its lines 1 to 10 pt above the web’s). Now every line under the head row is within 2 pt of the web’s at both sizes: the search field (+1), the tabs (0 to +1), the group head (−2 to 0) and the first project’s row (−1 to 0).",
+      "by": "title bar offset 3589zy4O, title bar leftovers 358Op81Y",
+      "status": "fixed 2026-12-04 after the owner’s ruling E+F (task 358Op81Y)"
     },
     {
       "page": "projects",
@@ -100,6 +106,12 @@
       "text": "“← Back” and the page under it sat 4 pt low. Now within 1 pt of the web’s (37 against 38 pt down the window).",
       "by": "title bar offset 3589zy4O",
       "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "project",
+      "text": "“← Back” sits 4 pt below the web’s (its ink 42 against 38 pt down the window), so the whole button lies under the title bar band; the page under it did not move.",
+      "by": "title bar leftovers 358Op81Y",
+      "status": "accepted by the owner 2026-12-03 (ruling E: the first rows sit a few points lower than the web’s)"
     },
     {
       "page": "project",
@@ -161,9 +173,15 @@
     },
     {
       "page": "wiki",
-      "text": "Under the space’s name the contents column is spaced tighter than the web’s: Plan sits 10 pt below the web’s and the category rows 5 to 16 pt above (before the column moved up: 22 below to 4 above).",
-      "by": "title bar offset 3589zy4O",
-      "status": "open: awaiting the owner’s ruling"
+      "text": "The space switcher sits 5 pt below the web’s (its frame 38–59 pt down the window, the name’s ink 38 against 33), so it clears the title bar band; the rows under it are on the web’s.",
+      "by": "title bar leftovers 358Op81Y",
+      "status": "accepted by the owner 2026-12-03 (ruling E: the first rows sit a few points lower than the web’s)"
+    },
+    {
+      "page": "wiki",
+      "text": "Under the space’s name the contents column was spaced unlike the web’s (Plan 10 pt below, the category rows 5 to 16 pt above). Now its rows are the web’s 32 pt rows and every line under the switcher is within 1 pt of the web’s at both sizes: Home −1, Browse +1, A–Z 0, Plan −1, Activity −1, Other 0, its topics +1.",
+      "by": "title bar offset 3589zy4O, title bar leftovers 358Op81Y",
+      "status": "fixed 2026-12-04 after the owner’s ruling E+F (task 358Op81Y)"
     },
     {
       "page": "wiki",
@@ -185,6 +203,12 @@
       "text": "The head row (title, search and buttons) sat 8 pt low. Now on the web’s line (41 pt down the window); the tree and the list did not move.",
       "by": "title bar offset 3589zy4O",
       "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "drive",
+      "text": "The head row sits 4 pt below the web’s (the search field’s and the buttons’ frames 38–69 pt down the window, Drive’s ink 46 against 42), so it clears the title bar band; the tree and the list did not move.",
+      "by": "title bar leftovers 358Op81Y",
+      "status": "accepted by the owner 2026-12-03 (ruling E: the first rows sit a few points lower than the web’s)"
     },
     {
       "page": "drive",
@@ -302,9 +326,9 @@
     },
     {
       "page": "machines",
-      "text": "Under its head the Mac’s form is spaced tighter than the web’s cards, so its lines sit 6 to 20 pt above the web’s (before the page moved up: 9 below to 5 above).",
-      "by": "title bar offset 3589zy4O",
-      "status": "open: awaiting the owner’s ruling"
+      "text": "Under its head the Mac’s form was spaced tighter than the web’s cards (its lines 6 to 25 pt above the web’s). Now every line in the top 330 pt is within 1 pt of the web’s at both sizes: the host line 0, Resources +1 and its note −1, the tiles’ names 0, Update runner −1, the two lines under it 0.",
+      "by": "title bar offset 3589zy4O, title bar leftovers 358Op81Y",
+      "status": "fixed 2026-12-04 after the owner’s ruling E+F (task 358Op81Y)"
     },
     {
       "page": "machines",
@@ -375,9 +399,9 @@
     },
     {
       "page": "all",
-      "text": "The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it. The pages that now start above its foot keep working, but the top 4 to 5 pt of a control in their first row does not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher, and the top 1 pt of ← Back.",
-      "by": "title bar offset 3589zy4O",
-      "status": "open: awaiting the owner’s ruling"
+      "text": "The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it, so the top 4 to 5 pt of some first-row controls did not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher and ← Back. Now each of those rows starts lower, by the least that clears the band (Projects, Wiki and ← Back 5 pt, Drive 4 pt), and every one of those controls lies wholly at or below 38 pt: a press at 38.25 pt lands on the page and one at 37.5 on the title bar.",
+      "by": "title bar offset 3589zy4O, title bar leftovers 358Op81Y",
+      "status": "fixed 2026-12-04 after the owner’s ruling E+F (task 358Op81Y)"
     },
     {
       "page": "settings-routing",

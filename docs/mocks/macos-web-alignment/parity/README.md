@@ -99,7 +99,9 @@ the verdict for each page and size says which client moved:
   `following-history` with the two differences left on them; the title bar offset task (3589zy4O) marked the three
   "about 5 pt low" rows fixed, added the five other pages it moved up to the web's first line (the project page,
   Drive, Scheduled, Wiki, Machines) as fixed, and added the four differences it left (the tighter spacing under the
-  first line on Projects, Wiki and Machines, and the presses the title bar band takes). A row the owner rejects gets
+  first line on Projects, Wiki and Machines, and the presses the title bar band takes); the title bar leftovers task
+  (358Op81Y) marked those four fixed and added the first rows it moved below the band on Projects, the project page,
+  the Wiki and Drive, accepted by the owner's ruling E. A row the owner rejects gets
   `"status": "rejected by the owner"`. It is then reported as a known difference still to fix. A row the owner
   accepted for now carries its ruling (`"accepted by the owner 2026-12-02, needs OrbitKit"`), and a row still waiting
   for one says so (`"open: awaiting the owner’s ruling"`).
