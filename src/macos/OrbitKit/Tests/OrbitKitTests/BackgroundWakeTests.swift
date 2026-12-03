@@ -580,8 +580,8 @@ final class BackgroundWakeTests: XCTestCase {
     }
 
     /// The wakeup's own row: how far out it was asked for, and when it came due. The span is the
-    /// browser's over the range the control plane clamps a delay to — a minute at the short end, an
-    /// hour at the long one.
+    /// browser's over the range the control plane clamps a delay to — a minute at the short end, a
+    /// day at the long one.
     func testTheWakeupRowSaysHowFarOutItWasAskedFor() throws {
         let today = try XCTUnwrap(BackgroundWakeText.parse(Fixture.enScheduled)?.wakeups.first)
         XCTAssertEqual(BackgroundWakeCard.wakeupMeta(today, now: now),
@@ -592,7 +592,7 @@ final class BackgroundWakeTests: XCTestCase {
             older, now: RelativeTime.parse("2026-09-15T12:33:14.911Z")!), "Asked for 1h out · came due 4m ago")
 
         // The two ends of the clamp, where this client and the browser have to agree exactly.
-        let ends = [(60, "Asked for 1m out"), (3_600, "Asked for 1h out")]
+        let ends = [(60, "Asked for 1m out"), (86_400, "Asked for 1d out")]
         for (delay, said) in ends {
             let wakeup = ScheduledWakeup(askedAt: nil, delaySeconds: delay, dueAt: nil, reason: nil,
                                          prompt: "")
