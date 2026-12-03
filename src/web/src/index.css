@@ -9648,6 +9648,66 @@ button.chat-jump-start:hover {
 .chat-older-split .decision-strip-caret {
   margin-left: 0;
 }
+/* Something waits on the reader: the capsule takes the amber of the list row's "Needs you" mark, leads with
+   that mark, and ends in a solid "Go to card" button, so it no longer reads like the grey navigation pill
+   (owner 2026-12-03, docs/mocks/needs-you-capsule-stronger). Still one capsule, no flashing. */
+.chat-older-pill.chat-older-split:has(.decision-strip-needs) {
+  border-color: var(--warning-border);
+  background: linear-gradient(var(--warning-bg), var(--warning-bg)), var(--bg-raised);
+  box-shadow: 0 3px 12px rgba(194, 113, 12, 0.22);
+}
+.chat-older-split .decision-strip-line:has(.decision-strip-needs) {
+  gap: 8px;
+  padding: 3px 4px 3px 12px;
+}
+.chat-older-split .decision-strip-line:has(.decision-strip-needs):hover {
+  background: var(--warning-border);
+}
+.chat-older-split .decision-strip-line:has(.decision-strip-needs) .decision-strip-quiet {
+  color: var(--text-2);
+}
+.decision-strip-needs {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warning);
+  font-weight: 600;
+}
+.decision-strip-pos {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:root[data-theme='dark'] .decision-strip-pos {
+  background: rgba(255, 255, 255, 0.08);
+}
+.decision-strip-go {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: var(--warning-solid);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chat-older-split .decision-strip-go .decision-strip-caret {
+  color: inherit;
+  font-weight: 600;
+}
+.chat-older-split:has(.decision-strip-needs) > button.chat-older-start {
+  border-left-color: var(--warning-border);
+  color: var(--warning);
+}
 .chat-older-split .decision-strip-unread {
   display: block;
   padding: 4px 12px;
@@ -11227,20 +11287,10 @@ button.chat-jump-start:hover {
 .decision-strip-line:hover {
   background: var(--bg-hover);
 }
-/* The one mark of attention the collapsed line carries, and only when something is being asked of
-   the reader. */
-.decision-strip-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent, #3b82f6);
-}
 .decision-strip-count {
   font-variant-numeric: tabular-nums;
 }
-.decision-strip-quiet,
-.decision-strip-sep {
+.decision-strip-quiet {
   flex: none;
   white-space: nowrap;
   color: var(--text-3);
