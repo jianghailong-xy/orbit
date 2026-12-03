@@ -73,13 +73,13 @@ export class DriveController {
   }
 
   // What Files → Storage shows: the drive's share and the rest, each content once (§2.5), and the Drive's quota when it has one.
-  // The drive's share is the account's stored figure, with when it was computed (`asOf`) and whether a change may not be
-  // counted yet (`stale`); the rest is counted now.
+  // Both are the account's stored figure, with when it was computed (`asOf`) and whether a change may not be counted yet
+  // (`stale`).
   @DRIVE_PAT()
   @Get('usage')
   async usage(@CurrentUser() user: AuthUser): Promise<DriveUsage> {
     const [stored, quotaBytes] = await Promise.all([this.usageStore.stored(user.userId), this.quota?.limitOf(user.userId) ?? null]);
-    const usage = await this.files.driveUsage(user.userId, stored);
+    const usage = await this.files.driveUsage(stored);
     return quotaBytes === null ? usage : { ...usage, quotaBytes };
   }
 

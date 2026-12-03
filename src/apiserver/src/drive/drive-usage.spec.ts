@@ -20,10 +20,9 @@ const accountUsage = { totalBytes: 30, driveBytes: 20, trashBytes: 2, otherBytes
 
 function usageRoute(quota?: string, storeBytes: number | null = null) {
   const aggregate = test.mock.fn(async (_args: unknown) => ({ _sum: { sizeBytes: storeBytes } }));
-  // The route's two reads: the account's stored row (a tagged template), then the attachments' share (a built statement).
+  // The route's one read of the account: its stored row.
   const prisma = {
-    $queryRaw: async (query: unknown) =>
-      (Array.isArray(query) ? [{ drive_bytes: 20n, trash_bytes: 2n, computed_at: computedAt, stale: false }] : [{ bytes: 10n }]),
+    $queryRaw: async () => [{ drive_bytes: 20n, trash_bytes: 2n, other_bytes: 10n, computed_at: computedAt, stale: false }],
     fileBlob: { aggregate },
   } as unknown as PrismaService;
   const files = new FilesService(prisma, filesConfigFrom({ ...s3Env, ORBIT_DRIVE_STORE_QUOTA_BYTES: quota }));

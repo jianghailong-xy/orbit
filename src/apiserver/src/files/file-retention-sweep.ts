@@ -237,12 +237,13 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
   /**
    * Step 2, a batch at a time. Locked before it is written, so that what is written is what was found due: a row evidence
    * has just come to hold is either skipped here or read with its new date. `::timestamp` drops the zone the ISO string
-   * spells, which is UTC, as every date in these columns is.
+   * spells, which is UTC, as every date in these columns is. Each batch flags the stored usage of the accounts whose
+   * files it expired (drive/drive-usage-sql.ts).
    */
   private async tombstoneDue(now: Date): Promise<number> {
     let total = 0;
     for (;;) {
-      const written = await this.prisma.$executeRaw`
+      const rows = await this.prisma.$queryRaw<Array<{ owner_id: string }>>`
         UPDATE attachment
            SET expired_at = ${now.toISOString()}::timestamp
          WHERE id IN (
@@ -254,7 +255,10 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
             ORDER BY expires_at
             LIMIT ${SWEEP_BATCH}
             FOR UPDATE SKIP LOCKED
-         )`;
+         )
+        RETURNING owner_id::text AS owner_id`;
+      const written = rows.length;
+      await flagDriveUsage(this.prisma, rows.map((row) => row.owner_id));
       total += written;
       if (written < SWEEP_BATCH) return total;
     }
