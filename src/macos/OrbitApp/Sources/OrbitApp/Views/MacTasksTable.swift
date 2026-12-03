@@ -226,7 +226,10 @@ struct MacTasksTable<Banners: View>: View {
             (Text(words.lead + " ")
                 + Text(words.count).fontWeight(.semibold).foregroundStyle(OrbitTokens.Palette.text2)
                 + Text(" " + words.tail))
-                // Not fixedSize: measured at no width it would stand a word a line, taller than the window.
+                // Every line it needs, as the web's; never measured under 100pt wide, where a word a line once made
+                // the page taller than the window.
+                .frame(minWidth: 100, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
             Button(TaskListCopy.projectsLink) {
                 model.selectedSection = .projects
