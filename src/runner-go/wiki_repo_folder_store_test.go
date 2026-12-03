@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,9 @@ func TestWikiFolderStoreKeepsSizesOfLargeFilesAndOddPathsWhole(t *testing.T) {
 	dir := newFolder(t)
 	big := strings.Repeat("x", wikiRepoOpWholeFileBytes+1)
 	odd := "docs/\"quoted\" name with spaces.md"
+	if runtime.GOOS == "windows" {
+		odd = "docs/'quoted' name with spaces.md" // Windows holds no double quote in a file name
+	}
 	writeFolder(t, dir, map[string]string{"big.txt": big, "img.bin": "PNG\x00\x01", odd: "# Odd\n"})
 	sha := folderIndex(t, runWikiRepoOp(folderCommand(dir, "snapshot", nil), nil)).Sha
 	writeFolder(t, dir, map[string]string{"big.txt": "small now\n", "img.bin": "changed", odd: "# Changed\n"})
