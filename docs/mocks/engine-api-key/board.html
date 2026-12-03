@@ -478,8 +478,68 @@
   </div>
 </section>
 
+<!-- ============ 8 · one line, owner 12-03: the entry is too big ============ -->
+<style>
+  .n-foot { display: flex; gap: 8px; align-items: baseline; margin: 10px 2px 0; font-size: 12.5px; color: #6b7280; line-height: 1.5; }
+  .n-foot .i { flex: none; width: 15px; height: 15px; border-radius: 8px; border: 1.3px solid #9aa0aa; color: #8b919c; font: 600 10px/13px Inter, sans-serif; text-align: center; transform: translateY(2px); }
+  .n-foot a { color: #2563eb; text-decoration: none; white-space: nowrap; }
+  .n-mini .w-row { grid-template-columns: 200px 96px 1fr 104px; padding: 11px 16px; }
+</style>
+<section class="b-part" id="part-8">
+  <h2><span class="b-tag new">建议 · 取代 ⑤–⑦</span>⑧ 一行字：说清是什么，链到 Connect a provider</h2>
+  <p class="b-lede">店主 12-03：「入口太大了，能连到 Provider 就好，让人明白是什么意思」。所以不画卡、不列厂商、不算缺口：Engines 卡片下面一行灰字，一个链接。各引擎行保持今天的样子。</p>
+  <div class="b-cols">
+    <div class="w-sec n-mini" id="n8">
+      <div class="w-head"><h4>Engines</h4><span>Subscriptions signed in here are spent only by sessions on this machine.</span></div>
+      <div class="w-card">
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#d97757">✳</div><div><div class="w-name">Claude Code</div><div class="w-meta">2.1.334</div></div></div>
+          <div><span class="w-badge ok">Available</span></div>
+          <div class="w-q"><div class="t"><span>Weekly · all models</span><span>85%</span></div><div class="bar"><i style="width:85%"></i></div></div>
+          <div class="w-act"><span class="w-btn bord">+ Add account</span></div>
+        </div>
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#24272e">◎</div><div><div class="w-name">Codex</div><div class="w-meta">0.173.0</div></div></div>
+          <div><span class="w-badge out">Signed out</span></div>
+          <div class="w-none">Sign in to see quota</div>
+          <div class="w-act"><span class="w-btn pri">Sign in</span></div>
+          <div class="w-hint">Sessions on this runner can’t use Codex until you sign in again.</div>
+        </div>
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#7b7f88">O</div><div><div class="w-name">OpenCode</div><div class="w-meta">1.19.6 · sign-in unknown</div></div></div>
+          <div><span class="w-badge gray">Unknown</span></div>
+          <div class="w-none">—</div>
+          <div class="w-act"></div>
+        </div>
+        <div class="w-row">
+          <div class="w-id"><div class="w-tile" style="background:#4d6bfe">🐋</div><div><div class="w-name">DeepSeek Harness</div><div class="w-meta">0.2.0-rc.2</div></div></div>
+          <div><span class="w-badge gray">Uses API keys</span></div>
+          <div class="w-none">—</div>
+          <div class="w-act"><span class="w-btn link">+ Add key</span></div>
+        </div>
+      </div>
+      <div class="n-foot" id="n8-foot"><span class="i">i</span><span><span id="n8-text">Or skip signing in: an API key is on your account, works on every machine, and is billed per token.</span> <a id="n8-link">Connect a provider ›</a></span></div>
+
+      <p class="b-cap" style="margin-top:26px">账号里已经连了 provider 时，同一行换成：</p>
+      <div class="n-foot" id="n8-foot2" style="margin-top:4px"><span class="i">i</span><span>Your 2 API keys work on this machine too, billed per token by their providers. <a>API keys ›</a></span></div>
+    </div>
+    <div class="b-notes">
+      <ol>
+        <li><span class="b-num">1</span><span><b>一行灰字，放在 Engines 卡片下面</b>，和表头那句同一种灰，前面一个 ⓘ，不加底色、不加框。这一句讲三件事：key 是登录之外的另一条路；它在账号上，每台机器都能用；按 token 计费——正好对上表头的 "spent only by sessions on this machine"。</span></li>
+        <li><span class="b-num">2</span><span><b>链接沿用现有的 "Connect a provider"</b>（Settings 侧栏同名入口），去 <code>/settings/providers/new</code>。选哪家、Get your API key ↗、Runs on… 都是那边已有的。</span></li>
+        <li><span class="b-num">3</span><span><b>已经有 key：</b>同一行换成计数 + "API keys ›"，去 Settings › API keys，不再劝人去连。</span></li>
+      </ol>
+      <div class="b-box" style="margin-top:6px">
+        <h3>不做的</h3>
+        各行不加链接，DeepSeek Harness 的 + Add key 保持今天的样子；不列厂商、不算「哪个引擎缺 key」、不改 key 表单的回程。<br><br>
+        <b>待定一件：</b>这行放卡片<b>下面</b>（建议：读完各行再看到）还是表头那句<b>后面</b>（更显眼，但表头会变成两行）。
+      </div>
+    </div>
+  </div>
+</section>
+
 <script>
-const MARKS = { 'part-2': ['a-head','a-codex-hint','a-menu','a-ag-hint','a-oc-hint'], 'part-3': ['f-back','f-small','after-toast','after-keys'], 'part-5': ['g5-hint','g5-dsh','g5-head','g5-fix','g5-grid'], 'part-6': ['g6-head','g6-list','g6-gap','g6-fold'] };
+const MARKS = { 'part-2': ['a-head','a-codex-hint','a-menu','a-ag-hint','a-oc-hint'], 'part-3': ['f-back','f-small','after-toast','after-keys'], 'part-5': ['g5-hint','g5-dsh','g5-head','g5-fix','g5-grid'], 'part-6': ['g6-head','g6-list','g6-gap','g6-fold'], 'part-8': ['n8-text','n8-link','n8-foot2'] };
 window.drawMarks = () => {
   for (const [part, ids] of Object.entries(MARKS)) {
     const host = document.getElementById(part); host.style.position = 'relative';
