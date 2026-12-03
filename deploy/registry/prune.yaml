@@ -1,0 +1,235 @@
+# The registry's hourly prune, as a CronJob beside it in orbit-registry. It replaced orbit-registry-prune.timer on
+# 10.66.0.1 and keeps its policy (owner decision 2026-11-19):
+#
+#   - keep the 3 newest tags of every repository, by push time (the tag directory's mtime);
+#   - keep every tag, and every tag of a digest, that production (10.66.0.4) pulled in the last 7 days;
+#   - delete the rest by digest through the registry's API, then garbage-collect (never with -m: it deletes buildx
+#     OCI index child manifests) and restart the registry, whose in-memory blob cache still holds what was deleted;
+#   - collect nothing while an upload is in flight, and neither collect nor restart when nothing was deleted.
+#
+# What production pulled is read from the registry Pod's log. A restart starts a new Pod and that log goes with it,
+# so every run writes what it read to a pull record on the registry's own volume (orbit-prune/prod-pulls, lines of
+# "<epoch> <repository> <tag or digest>", folded to 7 days) and protects from the record. The run reads 2 hours of
+# log, so an hourly run overlaps the last. Its own log is orbit-prune/prune.log on the same volume.
+#
+# The Service keeps clients' addresses (externalTrafficPolicy: Local in registry.yaml): without it the log would show
+# the node's address for every pull, and nothing would be protected. The run itself asks the registry from inside
+# the cluster, so its own reads never enter the record.
+#
+#   kubectl apply -f deploy/registry/prune.yaml
+#   kubectl -n orbit-registry patch cronjob registry-prune -p '{"spec":{"suspend":false}}'   # start the hourly runs
+#
+# One run that deletes nothing, for a look at what it would do:
+#
+#   kubectl -n orbit-registry create job --from=cronjob/registry-prune prune-dry --dry-run=client -o json \
+#     | jq '.spec.template.spec.containers[0].env |= map(if .name == "DRY_RUN" then .value = "1" else . end)' \
+#     | kubectl apply -f -
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: registry-prune
+  namespace: orbit-registry
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: registry-prune
+  namespace: orbit-registry
+rules:
+  # Read the registry's log, garbage-collect in its Pod, restart it and wait for the new Pod.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [registry]
+    verbs: [get, patch, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: registry-prune
+  namespace: orbit-registry
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: registry-prune
+subjects:
+  - kind: ServiceAccount
+    name: registry-prune
+    namespace: orbit-registry
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: registry-prune
+  namespace: orbit-registry
+data:
+  prune.sh: |
+    #!/bin/bash
+    set -u
+    R="http://registry.orbit-registry.svc:5000"
+    DATA=/var/lib/registry
+    BASE="$DATA/docker/registry/v2/repositories"
+    STATE="$DATA/orbit-prune"
+    RECORD="$STATE/prod-pulls"
+    PROD=10.66.0.4
+    KEEP=3
+    WINDOW=$((7 * 24 * 3600))
+    DRY=${DRY_RUN:-0}
+    ACCEPT="application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
+    K="kubectl -n orbit-registry"
+
+    mkdir -p "$STATE"
+    touch "$RECORD"
+    log() { echo "$(date -Is) $*" | tee -a "$STATE/prune.log"; }
+
+    digest_of() { # repo ref -> digest (empty on failure)
+      curl -s -I -H "Accept: $ACCEPT" "$R/v2/$1/manifests/$2" | tr -d '\r' \
+        | grep -i '^docker-content-digest:' | awk '{print $2}'
+    }
+
+    curl -sf "$R/v2/" >/dev/null || { log "registry not answering; skip"; exit 0; }
+
+    # 1. What production pulled, into the record; then the record folded to its newest line per reference, 7 days.
+    now=$(date +%s)
+    if ! pulls=$($K logs deploy/registry --since=2h 2>/dev/null); then
+      log "could not read the registry's log; skip"
+      exit 0
+    fi
+    printf '%s\n' "$pulls" \
+      | grep -oE "^${PROD//./\\.} - - \[[^]]*\] \"GET /v2/[^ ]+/manifests/[^ \"]+ " \
+      | sed -E 's#.*"GET /v2/(.+)/manifests/([^ ]+) $#\1 \2#' \
+      | grep -v ' sha256-' \
+      | awk -v now="$now" '{print now, $1, $2}' >> "$RECORD"
+    awk -v cut=$((now - WINDOW)) '$1 >= cut { k = $2 " " $3; if (!(k in t) || $1 > t[k]) t[k] = $1 }
+      END { for (k in t) print t[k], k }' "$RECORD" | sort -n > "$RECORD.new" && mv "$RECORD.new" "$RECORD"
+
+    catalog=$(curl -sf "$R/v2/_catalog?n=1000") || { log "catalog fetch failed; skip"; exit 0; }
+    repos=$(printf '%s' "$catalog" | jq -r '.repositories[]')
+
+    # 2. Delete what neither rule keeps.
+    deleted=0
+    for repo in $repos; do
+      tagsdir="$BASE/$repo/_manifests/tags"
+      [ -d "$tagsdir" ] || continue
+      # busybox find (this image's) has no -printf: names and push times come from stat.
+      all=$(cd "$tagsdir" && ls -1)
+      [ -n "$all" ] || continue
+      kept=$(cd "$tagsdir" && stat -c '%Y %n' $all | sort -rn | head -"$KEEP" | cut -d' ' -f2-)
+      if [ -z "$kept" ]; then
+        log "could not read the tags of $repo; skip it"
+        continue
+      fi
+
+      protected=""
+      for ref in $(awk -v r="$repo" '$2 == r {print $3}' "$RECORD" | sort -u); do
+        case "$ref" in
+          sha256:*) for t in $all; do
+                      [ "$(digest_of "$repo" "$t")" = "$ref" ] && protected="$protected $t"
+                    done ;;
+          *) protected="$protected $ref" ;;
+        esac
+      done
+
+      kept_digests=""
+      for t in $kept $protected; do
+        d=$(digest_of "$repo" "$t")
+        [ -n "$d" ] && kept_digests="$kept_digests $d"
+      done
+      # A digest production pulled is kept even when no tag names it.
+      kept_digests="$kept_digests $(awk -v r="$repo" '$2 == r && $3 ~ /^sha256:/ {print $3}' "$RECORD" | sort -u | tr '\n' ' ')"
+
+      for t in $all; do
+        case " $kept $protected " in *" $t "*) continue ;; esac
+        d=$(digest_of "$repo" "$t")
+        [ -n "$d" ] || continue
+        case " $kept_digests " in *" $d "*) continue ;; esac
+        if [ "$DRY" = 1 ]; then
+          log "DRY: would delete $repo/$t ($d)"
+          continue
+        fi
+        code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "$R/v2/$repo/manifests/$d")
+        if [ "$code" = 202 ]; then
+          log "deleted $repo/$t"
+          deleted=$((deleted + 1))
+        else
+          log "DELETE $repo/$t -> HTTP $code"
+        fi
+      done
+    done
+
+    # 3. Collect and restart, only when something went.
+    if [ "$deleted" -gt 0 ]; then
+      if find "$BASE" -path '*/_uploads/*' -type f 2>/dev/null | grep -q .; then
+        log "uploads in progress; deferring GC"
+      else
+        log "GC start (deleted $deleted tags)"
+        $K exec deploy/registry -- registry garbage-collect /etc/docker/registry/config.yml >> "$STATE/prune.log" 2>&1
+        $K rollout restart deploy/registry
+        $K rollout status deploy/registry --timeout=300s
+        log "GC done, registry restarted"
+      fi
+    elif [ "$DRY" = 1 ]; then
+      log "DRY run done"
+    else
+      log "no deletions this round"
+    fi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: registry-prune
+  namespace: orbit-registry
+spec:
+  schedule: "7 * * * *"
+  # Created suspended; unsuspended when the registry took over from 10.66.0.1 (see the header).
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1800
+      template:
+        spec:
+          serviceAccountName: registry-prune
+          restartPolicy: Never
+          containers:
+            - name: prune
+              image: docker.io/alpine/k8s@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa # 1.37.3
+              command: ["/bin/bash", "/scripts/prune.sh"]
+              env:
+                - name: DRY_RUN
+                  value: "0"
+              volumeMounts:
+                - name: data
+                  mountPath: /var/lib/registry
+                - name: scripts
+                  mountPath: /scripts
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 512Mi
+          volumes:
+            # The registry's own volume: the tag directories, the uploads in flight, and the pull record. Both Pods
+            # run on the one node, where a ReadWriteOnce volume may be mounted twice.
+            - name: data
+              persistentVolumeClaim:
+                claimName: registry-data
+            - name: scripts
+              configMap:
+                name: registry-prune
+                defaultMode: 0555

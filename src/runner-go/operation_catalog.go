@@ -2870,7 +2870,7 @@ func buildOperationCatalog() []*operation {
 			"inputSchema": obj(map[string]interface{}{
 				"delaySeconds": map[string]interface{}{
 					"type": "number",
-					"description": "Once: seconds from now to wake up, clamped to [60, 3600]; required unless stop or recurring is true. " +
+					"description": "Once: seconds from now to wake up, clamped to [60, 86400]; required unless stop or recurring is true. " +
 						"On a loop: when the first tick is due, clamped to [60, 86400]; everySeconds when omitted.",
 				},
 				"reason": map[string]interface{}{

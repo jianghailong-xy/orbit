@@ -294,6 +294,50 @@ describe('the SubAgent block', () => {
     expect(text(card(5).querySelector('.chat-tool-meta'))).toBe('M · Opus 5.5 · medium');
   });
 
+  describe('with no runs to read (a share link)', () => {
+    const renderBare = (extra: RunEvent[]) =>
+      act(() =>
+        root.render(
+          <MemoryRouter>
+            <Transcript events={[...events, ...extra]} />
+          </MemoryRouter>,
+        ),
+      );
+    const wake = (status: string): RunEvent => {
+      const note =
+        `<orbit-subagent-finished>\n  SubAgent Write the backoff spec (run run2) finished: ${status}\n  (no result)\n` +
+        '  The control plane opened this turn for it.\n</orbit-subagent-finished>';
+      return { seq: 9, type: 'user', turnId: 'turn-9', ts: '2026-11-11T10:00:09.000Z', payload: { text: note, controlPlaneNote: note } };
+    };
+
+    it('spins a background run from its launch receipt, never checking it off before it ends', () => {
+      renderBare([]);
+      expect(card(5).querySelector('.chat-tool-status.running')).not.toBeNull();
+      expect(card(5).querySelector('.chat-tool-status.ok')).toBeNull();
+      // A foreground call's own result is its end.
+      expect(card(1).querySelector('.chat-tool-status.ok')).not.toBeNull();
+    });
+
+    it('ends it as its terminal background_task says', () => {
+      renderBare([ev(8, 'background_task', { toolUseId: 'toolu_bg', status: 'completed' })]);
+      expect(card(5).querySelector('.chat-tool-status.running')).toBeNull();
+      expect(card(5).querySelector('.chat-tool-status.ok')).not.toBeNull();
+      renderBare([ev(8, 'background_task', { toolUseId: 'toolu_bg', status: 'failed' })]);
+      expect(card(5).querySelector('.chat-tool-status.err')?.getAttribute('aria-label')).toBe('failed');
+    });
+
+    it('ends it as its end turn says, which alone tells an interrupted run', () => {
+      renderBare([wake('INTERRUPTED')]);
+      expect(card(5).querySelector('.chat-tool-status.running')).toBeNull();
+      expect(card(5).querySelector('.chat-tool-status.err')?.getAttribute('aria-label')).toBe('interrupted');
+    });
+
+    it('defers to the run where the page has read it', () => {
+      render([FG, BG_RUNNING], false);
+      expect(card(5).querySelector('.chat-tool-status.running')).not.toBeNull();
+    });
+  });
+
   it('draws the row before its run is read, with no meta and no Why', () => {
     render([]);
     const fg = card(1);
