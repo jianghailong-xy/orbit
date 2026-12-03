@@ -72,7 +72,7 @@ import {
   FREE_MODEL_UNAVAILABLE,
   openCodeFreeModelFallback,
 } from '@orbit/shared';
-import { DELEGATE_TOOL, delegateResultText, delegateRunId, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
+import { DELEGATE_TOOL, delegateResultText, delegateRunId, delegateStatusesOf, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
 import type { LoginEngine } from '@orbit/shared';
 import { fetchSessionArtifactObjectUrl } from '../api';
 import {
@@ -140,7 +140,7 @@ import { parseBackgroundWake } from '../lib/backgroundWake';
 import { BG_RUN_TOOL, bgRunReceipt, isRunnerJobLaunch, jobWakesOf, wakeupsOnly } from '../lib/bgJobCard';
 import { deriveBackgroundShells, mergeBackgroundShells, type BgShell } from '../lib/backgroundShells';
 import { BgJobHostCtx, JobCard, JobShellsCtx, JobWakesCtx } from './JobCard';
-import { parseSubagentFinished } from '../lib/subagentFinished';
+import { parseSubagentFinished, type SubagentEnd } from '../lib/subagentFinished';
 import { parseWorkflowFinished, workflowFinishedTitle } from '../lib/orbitWorkflow';
 import { WorkflowRunsCtx } from '../lib/workflowRuns';
 import { OrbitWorkflowBlock, WorkflowFinishedStrip } from './OrbitWorkflowBlock';
@@ -1954,8 +1954,13 @@ export type TaskActivity = { live: LiveTaskProgress; running: ReadonlySet<string
 export const TaskActivityCtx = createContext<TaskActivity>({ live: EMPTY_LIVE_TASK_PROGRESS, running: new Set() });
 
 /** One call's progress — live while it runs, then what its end carried — and whether it runs. */
-type TaskLookup = { progress: (id: string) => TaskProgress | null; running: (id: string) => boolean };
-const TaskLookupCtx = createContext<TaskLookup>({ progress: () => null, running: () => false });
+type TaskLookup = {
+  progress: (id: string) => TaskProgress | null;
+  running: (id: string) => boolean;
+  /** A background SubAgent's end as the transcript tells it, for a call whose run this page has not read. */
+  subagentEnd: (id: string) => SubagentEnd | null;
+};
+const TaskLookupCtx = createContext<TaskLookup>({ progress: () => null, running: () => false, subagentEnd: () => null });
 
 /** The session's SubAgent runs by `delegate` call (lib/subagentRuns.ts). Empty where nothing reads them: a
  *  share page, an export. */
@@ -2144,15 +2149,21 @@ export const Transcript = memo(function Transcript({
   // progress frame re-renders those and nothing else.
   const activity = useContext(TaskActivityCtx);
   const ended = useMemo(() => endedTaskProgress(events), [events]);
-  // A SubAgent runs for as long as its run says so: a background one's call answered at once.
+  // A SubAgent runs for as long as its run says so: a background one's call answered at once. Where the page has no
+  // run for it (a share link), the transcript says so instead: its launch receipt, then its end.
   const subagentRuns = useContext(SubagentRunsCtx);
-  const taskLookup = useMemo<TaskLookup>(
-    () => ({
+  const delegateStatuses = useMemo(() => delegateStatusesOf(events, subagentEndsOf(nodes)), [events, nodes]);
+  const taskLookup = useMemo<TaskLookup>(() => {
+    const told = (id: string) => (subagentRuns.has(id) ? undefined : delegateStatuses.get(id));
+    return {
       progress: (id) => activity.live.get(id) ?? ended.get(id) ?? null,
-      running: (id) => activity.running.has(id) || subagentRuns.get(id)?.status === 'RUNNING',
-    }),
-    [activity, ended, subagentRuns],
-  );
+      running: (id) => activity.running.has(id) || subagentRuns.get(id)?.status === 'RUNNING' || told(id) === 'RUNNING',
+      subagentEnd: (id) => {
+        const status = told(id);
+        return status && status !== 'RUNNING' ? status : null;
+      },
+    };
+  }, [activity, ended, subagentRuns, delegateStatuses]);
   // Where each insert goes: after the last top-level card at or before its seq, keyed by that
   // card's seq. Whichever half of the split holds the card draws it, so nothing is drawn twice,
   // and an insert older than every loaded card is not drawn at all — UNLESS it says `head`, which
@@ -2240,6 +2251,16 @@ export const Transcript = memo(function Transcript({
 });
 
 /** The SubAgent end turns among `nodes`, by run id: the block the agent read and, once delivered, when. */
+/** How each SubAgent ended, by run id, as its end turn says. */
+function subagentEndsOf(nodes: Node[]): ReadonlyMap<string, SubagentEnd> {
+  const out = new Map<string, SubagentEnd>();
+  for (const node of nodes) {
+    if (node.kind !== 'user') continue;
+    for (const run of parseSubagentFinished(node.note)?.runs ?? []) out.set(run.runId, run.status);
+  }
+  return out;
+}
+
 function subagentWakesOf(nodes: Node[]): ReadonlyMap<string, SubagentWakeSeen> {
   const out = new Map<string, SubagentWakeSeen>();
   for (const node of nodes) {
@@ -5650,6 +5671,7 @@ function TaskBadgeAndStatus({
   const lookup = useContext(TaskLookupCtx);
   const progress = lookup.progress(node.id);
   const badge = (progress && progressBadge(progress)) ?? meta;
+  const toldEnd = lookup.subagentEnd(node.id);
   return (
     <>
       {badge && <span className="chat-tool-meta">{badge}</span>}
@@ -5657,7 +5679,9 @@ function TaskBadgeAndStatus({
         <LoadingOutlined className="chat-tool-status running" spin />
       ) : run && run.status !== 'RUNNING' ? (
         // ✓ for DONE; the mark and a word for every other end, grey for a stop (SubagentCardEnd).
-        <SubagentEndStatus run={run as SubagentEndedRun} />
+        <SubagentEndStatus status={(run as SubagentEndedRun).status} />
+      ) : toldEnd ? (
+        <SubagentEndStatus status={toldEnd} />
       ) : (
         <ToolStatus node={node} live={live} />
       )}
