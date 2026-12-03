@@ -27,6 +27,33 @@ scrape_configs:
         port: 9464
         refresh_interval: 15s
 
+  # The web gateway's nginx, read by nginx-exporter from its stub_status port. The gateway is in every deployment.
+  - job_name: nginx
+    static_configs:
+      - targets: ["nginx-exporter:9113"]
+
+  # The runner link's NATS, read by nats-exporter, only while the runner-link profile runs NATS: the target is found by
+  # the name nats, which resolves to nothing without it, so there is no target, rather than one that is down, and the
+  # address is then the exporter's.
+  - job_name: nats
+    dns_sd_configs:
+      - names: [nats]
+        type: A
+        port: 7777
+        refresh_interval: 15s
+    relabel_configs:
+      - target_label: __address__
+        replacement: nats-exporter:7777
+
+  # The database proxy's HAProxy, by its own exporter, only where COMPOSE_FILE lists deploy/db-proxy.yml: without it the
+  # name resolves to nothing, so there is no target.
+  - job_name: db-proxy
+    dns_sd_configs:
+      - names: [db-proxy]
+        type: A
+        port: 8404
+        refresh_interval: 15s
+
   - job_name: node
     static_configs:
       - targets: ["node-exporter:9100"]

@@ -298,7 +298,7 @@ monitoring_enable() {
 # an upgrade rebuilds, so `up` is told them by name; pg-monitor-role runs first, as a dependency. Loki refuses every write
 # once the data disk passes 90% (-ingester.wal-disk-full-threshold 0.9), so a host over that gets a warning, and Alloy
 # reads each container's log file from its start, dropping lines older than an hour.
-MONITORING_SERVICES="prometheus node-exporter postgres-exporter grafana loki alloy"
+MONITORING_SERVICES="prometheus node-exporter postgres-exporter nginx-exporter nats-exporter grafana loki alloy"
 monitoring_up() {
   monitoring_profile_on || return 0
   local used
