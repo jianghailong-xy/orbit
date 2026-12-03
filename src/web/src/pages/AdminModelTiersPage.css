@@ -11,8 +11,8 @@
 }
 .model-tiers-table[aria-label='Models'] td,
 .model-tiers-table[aria-label='Models'] th {
-  padding-left: 8px;
-  padding-right: 8px;
+  padding-left: 6px;
+  padding-right: 6px;
 }
 /* Each model is a <tbody> of its own: only the table's last line gives its border to the frame. */
 .model-tiers-table tbody:not(:last-of-type) tr:last-child > td {
@@ -431,6 +431,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+.model-tiers-ids .model-tiers-chip {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .model-tiers-chip {
   display: inline-block;

@@ -450,7 +450,7 @@ function ModelRow({
       ref={setNodeRef}
       data-id={row.id}
       className={[
-        'model-tiers-model',
+        'model-tiers-group',
         fresh && 'model-tiers-row--new',
         benched && 'model-tiers-row--benched',
         isDragging && 'model-tiers-row--dragging',
