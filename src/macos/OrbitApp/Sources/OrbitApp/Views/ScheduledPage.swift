@@ -278,9 +278,8 @@ enum ScheduleTimelineRows {
                     return ScheduleRowModel(
                         id: "\(group.id)-\(item.id)",
                         circle: circle,
-                        title: s.title, line: parts.joined(separator: SC.separator), repeats: true,
+                        title: s.title, line: parts.joined(separator: SC.separator), last: last, repeats: true,
                         time: "", draft: false, paused: inPaused, scheduleID: s.id,
-                        last: last,
                         reading: cantRead || inPaused ? nil : s.condition.flatMap { ConditionDisplay.rowReading($0, now: now) },
                         kind: .schedule(s),
                         open: { Self.select(s.id, scheduled) })
