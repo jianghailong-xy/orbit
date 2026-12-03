@@ -1,6 +1,8 @@
 #if os(macOS)
 import SwiftUI
 import AppKit
+import AVKit
+import Combine
 import UniformTypeIdentifiers
 import OrbitKit
 
@@ -711,6 +713,9 @@ private struct DrivePreviewBox: View {
     var body: some View {
         let kind = DriveLogic.preview(name: entry.name, size: entry.sizeBytes)
         Group {
+            if kind == .video {
+                DriveVideoBox(model: model, entry: entry).id("\(entry.id):\(entry.currentVersionId ?? "")")
+            } else {
             switch model.preview(for: entry) {
             case .data(let data)?:
                 content(kind, data)
@@ -720,6 +725,7 @@ private struct DrivePreviewBox: View {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 120)
             case nil:
                 if kind == .none { icon } else { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
+            }
             }
         }
         .accessibilityIdentifier("drive-preview")
@@ -760,7 +766,7 @@ private struct DrivePreviewBox: View {
             .frame(maxHeight: 320)
             .background(.background, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-        case .pdf, .none:
+        case .pdf, .video, .none:
             icon
         }
     }
@@ -775,6 +781,105 @@ private struct DrivePreviewBox: View {
 
     private func placeholder(_ text: String) -> some View {
         Text(text).font(.orbitLabel).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80)
+    }
+}
+
+/// A video where the inspector draws a picture (board drive-video-player 02 ③, Q3 A): AVKit's own player, streamed
+/// from a play URL in ranges, with its button to fill the screen. One AVPlayer can't open (an .mkv or .webm) says so,
+/// with Open in… listing the apps that open it (IINA, VLC), which stream the same URL, and Download.
+private struct DriveVideoBox: View {
+    let model: DriveModel
+    let entry: DriveEntry
+    @State private var url: URL?
+    @State private var player: AVPlayer?
+    @State private var failed = false
+    @State private var attempt = 0
+
+    var body: some View {
+        Group {
+            if !DriveLogic.playsHere(entry.name) {
+                card(DriveLogic.videoUnplayable(on: "This Mac"), DriveLogic.videoUnplayableNote(entry.name), retry: false)
+            } else if failed {
+                card(DriveLogic.videoFailed, DriveLogic.videoFailedNote, retry: true)
+            } else if let player {
+                DrivePlayerView(player: player)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.black, in: RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            } else {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+            }
+        }
+        .task(id: attempt) { await load() }
+        .onDisappear { player?.pause(); player = nil }
+        .accessibilityIdentifier("drive-video")
+    }
+
+    private func load() async {
+        failed = false
+        url = await model.playURL(entry)
+        guard DriveLogic.playsHere(entry.name) else { return }
+        guard let url else { failed = true; return }
+        let item = AVPlayerItem(url: url)
+        player = AVPlayer(playerItem: item)
+        // Nothing plays until asked; a file AVPlayer can't decode, or bytes that never came, end the item as failed.
+        for await status in item.publisher(for: \.status).values where status == .failed {
+            failed = true
+            player = nil
+            return
+        }
+    }
+
+    private func card(_ title: String, _ note: String, retry: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline)
+            Text(note).font(.orbitLabel).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                if retry { Button(DriveLogic.tryAgain) { attempt += 1 } }
+                if let url { openIn(url) }
+                Button(DriveLogic.downloadSized(entry.sizeBytes)) { Task { await model.download(entry) } }
+                    .accessibilityIdentifier("drive-video-download")
+            }
+            .controlSize(.small)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityIdentifier("drive-video-card")
+    }
+
+    /// The apps that say they open this kind of video, each handed the play URL, which it streams.
+    private func openIn(_ url: URL) -> some View {
+        let type = UTType(filenameExtension: (entry.name as NSString).pathExtension) ?? .movie
+        let apps = NSWorkspace.shared.urlsForApplications(toOpen: type)
+        return Menu(DriveLogic.openIn) {
+            ForEach(apps, id: \.self) { app in
+                Button(FileManager.default.displayName(atPath: app.path)) {
+                    NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+                }
+            }
+            if apps.isEmpty { Text("No app on this Mac opens it") }
+        }
+        .fixedSize()
+        .accessibilityIdentifier("drive-video-open-in")
+    }
+}
+
+/// AVKit's player view: play, seek, volume, and the button to fill the screen.
+private struct DrivePlayerView: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AVPlayerView()
+        view.player = player
+        view.controlsStyle = .inline
+        view.showsFullScreenToggleButton = true
+        return view
+    }
+
+    func updateNSView(_ view: AVPlayerView, context: Context) {
+        if view.player !== player { view.player = player }
     }
 }
 

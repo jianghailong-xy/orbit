@@ -2,6 +2,8 @@
 import SwiftUI
 import UIKit
 import PhotosUI
+import AVKit
+import Combine
 import UniformTypeIdentifiers
 import OrbitKit
 
@@ -767,6 +769,8 @@ struct DriveFilePage: View {
         return Group {
             if kind == .picture {
                 pictureViewer(model, entry)
+            } else if kind == .video {
+                videoViewer(model, entry)
             } else {
                 filePage(model, entry)
             }
@@ -788,26 +792,36 @@ struct DriveFilePage: View {
                            current: Binding(get: { currentID }, set: { if let id = $0 { shownID = id } }),
                            close: { dismiss() }, info: { infoShown = true })
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $infoShown) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(entry.name).font(.title3.weight(.bold)).textSelection(.enabled)
-                                Spacer(minLength: 8)
-                                moreMenu(model, entry)
-                            }
-                            Text(facts(model, entry)).font(.orbitSubtext).foregroundStyle(.secondary)
-                        }
-                        details(model, entry)
+            .sheet(isPresented: $infoShown) { infoSheet(model, entry) }
+    }
+
+    /// A video plays full screen on black, as a picture opens (board drive-video-player 02 ②): its details are behind ⓘ.
+    private func videoViewer(_ model: DriveModel, _ entry: DriveEntry) -> some View {
+        DriveVideoViewer(model: model, entry: entry, close: { dismiss() }, info: { infoShown = true })
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $infoShown) { infoSheet(model, entry) }
+    }
+
+    /// A picture's or a video's details, in the sheet ⓘ opens.
+    private func infoSheet(_ model: DriveModel, _ entry: DriveEntry) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(entry.name).font(.title3.weight(.bold)).textSelection(.enabled)
+                        Spacer(minLength: 8)
+                        moreMenu(model, entry)
                     }
-                    .padding(16)
+                    Text(facts(model, entry)).font(.orbitSubtext).foregroundStyle(.secondary)
                 }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .driveActionSheets(model: model, actions: $actions, here: nil)
-                .accessibilityIdentifier("drive-picture-info")
+                details(model, entry)
             }
+            .padding(16)
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .driveActionSheets(model: model, actions: $actions, here: nil)
+        .accessibilityIdentifier("drive-picture-info")
     }
 
     /// Any other file's page (frames 4-5): its preview, then its details.
@@ -1012,7 +1026,7 @@ struct DrivePreview: View {
             }
             .frame(maxWidth: .infinity, maxHeight: 420, alignment: .topLeading)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-        case .pdf, .none:
+        case .pdf, .video, .none:
             icon(note: nil)
         }
     }
@@ -1157,6 +1171,141 @@ struct DrivePictureViewer: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
         .padding(.top, 4)
+    }
+}
+
+/// A video full screen on black, in AVKit's own player (board drive-video-player 02 ②): streamed from a play URL in
+/// ranges, so nothing is read whole and a seek fetches from where it lands. Sound plays with the silent switch on and
+/// stops when the page goes. One AVPlayer can't open (an .mkv or .webm) says so at once, with Open in… (the share sheet
+/// hands a player app the play URL, which it streams) and Download (Q1 A).
+struct DriveVideoViewer: View {
+    let model: DriveModel
+    let entry: DriveEntry
+    let close: () -> Void
+    let info: () -> Void
+    @State private var url: URL?
+    @State private var player: AVPlayer?
+    @State private var failed = false
+    @State private var attempt = 0
+    @State private var shareFile: DriveSharedFile?
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()
+            Group {
+                if !DriveLogic.playsHere(entry.name) {
+                    card(title: DriveLogic.videoUnplayable(on: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"),
+                         note: DriveLogic.videoUnplayableNote(entry.name), retry: false)
+                } else if failed {
+                    card(title: DriveLogic.videoFailed, note: DriveLogic.videoFailedNote, retry: true)
+                } else if let player {
+                    DrivePlayerController(player: player).ignoresSafeArea()
+                } else {
+                    ProgressView().tint(.white)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            bar
+        }
+        .statusBarHidden(true)
+        .environment(\.colorScheme, .dark)
+        .sheet(item: $shareFile) { file in DriveActivityView(items: [file.url]).ignoresSafeArea() }
+        .task(id: "\(entry.id):\(entry.currentVersionId ?? ""):\(attempt)") { await load() }
+        .onDisappear { player?.pause(); player = nil }
+        .accessibilityIdentifier("drive-video-viewer")
+    }
+
+    private func load() async {
+        failed = false
+        url = await model.playURL(entry)
+        guard DriveLogic.playsHere(entry.name) else { return }
+        guard let url else { failed = true; return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        let item = AVPlayerItem(url: url)
+        let next = AVPlayer(playerItem: item)
+        player = next
+        next.play()
+        // A file AVPlayer can't decode, or bytes that never came, end the item as failed.
+        for await status in item.publisher(for: \.status).values where status == .failed {
+            failed = true
+            player = nil
+            return
+        }
+    }
+
+    private func card(title: String, note: String, retry: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.headline)
+            Text(note).font(.orbitSubtext).foregroundStyle(.secondary)
+            if retry {
+                Button(DriveLogic.tryAgain) { attempt += 1 }
+                    .buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
+            }
+            if let url {
+                ShareLink(item: url) { Text(DriveLogic.openIn).frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("drive-video-open-in")
+            }
+            Button {
+                Task { if let file = await model.downloadForSharing(entry) { shareFile = DriveSharedFile(url: file) } }
+            } label: {
+                Text(DriveLogic.downloadSized(entry.sizeBytes)).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("drive-video-download")
+        }
+        .controlSize(.large)
+        .padding(18)
+        .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 18))
+        .padding(.horizontal, 20)
+        .accessibilityIdentifier("drive-video-card")
+    }
+
+    /// ✕ at the top left, the name, and Share and ⓘ at the top right, as on a picture.
+    private var bar: some View {
+        HStack(spacing: 12) {
+            Button(action: close) {
+                Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 44, height: 44)
+            }
+            .background(.ultraThinMaterial, in: Circle())
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("drive-viewer-close")
+            Text(entry.name).font(.orbitSubtext.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: .infinity)
+            HStack(spacing: 0) {
+                Button {
+                    Task { if let file = await model.downloadForSharing(entry) { shareFile = DriveSharedFile(url: file) } }
+                } label: {
+                    Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Share")
+                Button(action: info) {
+                    Image(systemName: "info.circle").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Details")
+                .accessibilityIdentifier("drive-viewer-info")
+            }
+            .background(.ultraThinMaterial, in: Capsule())
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+    }
+}
+
+/// AVKit's own player: seek, AirPlay, picture in picture and full rotation.
+private struct DrivePlayerController: UIViewControllerRepresentable {
+    let player: AVPlayer
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.player = player
+        controller.allowsPictureInPicturePlayback = true
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        if controller.player !== player { controller.player = player }
     }
 }
 

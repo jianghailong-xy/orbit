@@ -2958,6 +2958,18 @@ public final class APIClient: @unchecked Sendable {
         return url
     }
 
+    /// A video's play URL: six hours, sent with the video's own type and answered in ranges, so AVPlayer streams it
+    /// with no login header and seeks without reading it whole (board drive-video-player 02).
+    public func drivePlayURL(_ fileID: String) async throws -> URL {
+        let link: DriveDownloadLink = try await post("drive/entries/\(fileID)/download-link",
+                                                     body: DriveDownloadBody(versionId: nil, play: true))
+        let base = baseURL.absoluteString.hasSuffix("/") ? String(baseURL.absoluteString.dropLast()) : baseURL.absoluteString
+        guard let url = URL(string: base + (link.path.hasPrefix("/") ? link.path : "/" + link.path)) else {
+            throw URLError(.badURL)
+        }
+        return url
+    }
+
     // Resumable uploads: open, send chunks of at most `chunkSize`, complete.
 
     public func driveOpenUpload(parentID: String?, name: String, size: Int, relativePath: String?,
@@ -2988,7 +3000,10 @@ public final class APIClient: @unchecked Sendable {
 
     private struct DriveFolderBody: Encodable { let parentId: String?; let name: String }
     private struct DriveEntryPatch: Encodable { let name: String?; let parentId: String? }
-    private struct DriveDownloadBody: Encodable { let versionId: String? }
+    private struct DriveDownloadBody: Encodable {
+        let versionId: String?
+        var play: Bool? = nil
+    }
     private struct DriveUploadBody: Encodable {
         let parentId: String?
         let name: String
