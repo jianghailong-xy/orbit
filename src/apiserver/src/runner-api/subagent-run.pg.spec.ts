@@ -526,7 +526,7 @@ test('SubAgent runs: the row, the cost roll-up, the refusals and runningSubagent
         engines: [{ engine: 'claude', installed: true, auth: 'yes' }, { engine: 'codex', installed: true, auth: 'no' }],
         modelCatalog: {
           claude: [{ value: 'claude-opus-5-5', label: 'Opus 5.5', priority: 0 }],
-          codex: [{ value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' }],
+          codex: [{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }],
         },
       },
     })) as Runner;
@@ -573,7 +573,7 @@ test('SubAgent runs: the row, the cost roll-up, the refusals and runningSubagent
     t.diagnostic(`decision ${JSON.stringify({ provider: opened.decision.provider, note: opened.decision.note, fallbacks: opened.decision.fallbacks })}`);
     assert.equal(opened.decision.provider, own.slug, "Cost: the pool's best account with 80% left, before the sign-in's 30%");
     assert.equal(opened.exec.provider, 'codex', "the pool's engine");
-    assert.equal(opened.exec.model, 'gpt-5.6-sol');
+    assert.equal(opened.exec.model, 'gpt-6.2-sol');
     t.diagnostic(`exec.env names ${JSON.stringify(Object.keys(opened.exec.env ?? {}))}`);
     const token = Object.values(opened.exec.env ?? {}).find((value) => value.startsWith('orbit-gwl-'));
     assert.ok(token, 'the child runs on a login-pool gateway token');

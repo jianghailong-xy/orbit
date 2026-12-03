@@ -62,7 +62,7 @@ const skip = !URL;
 const RUN = randomUUID().slice(0, 8);
 const OPUS = 'claude-opus-5-5';
 const SONNET = 'claude-sonnet-5-5';
-const CODEX = 'gpt-5.6-sol';
+const CODEX = 'gpt-6.2-sol';
 /** The Agent's own effort: what a run that is not routed gets. */
 const AGENT_EFFORT = 'max';
 const HINT_REASON = 'one service plus its spec';
@@ -178,7 +178,7 @@ async function fixture(
           { value: SONNET, label: 'Sonnet 5.5', priority: 2, permissionModes: ['default', 'auto'] },
         ],
         codex: [
-          { value: CODEX, label: 'GPT-5.6 Sol', priority: 0, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
+          { value: CODEX, label: 'GPT-6.2 Sol', priority: 0, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
         ],
       },
       runtimeDefaultModels: { claude: OPUS, codex: CODEX },
@@ -546,7 +546,7 @@ test('a verification run looks at the work with an engine the task it verifies d
         applied: true, provider: 'codex', model: CODEX, effort: 'medium',
         reasons: [TIER_M, 'Engine codex: the task it verifies last ran on claude'],
       });
-      assert.ok(checked.reasons.includes('Runs on gpt-5.6-sol · medium on codex, subscription with 90% quota left'),
+      assert.ok(checked.reasons.includes('Runs on gpt-6.2-sol · medium on codex, subscription with 90% quota left'),
         JSON.stringify(checked.reasons));
       assert.deepEqual(await sessionOf(db, check), { provider: 'codex', model: CODEX, effort: 'medium' });
       const features = (await decisionOf(db, check)).features as Record<string, unknown>;
