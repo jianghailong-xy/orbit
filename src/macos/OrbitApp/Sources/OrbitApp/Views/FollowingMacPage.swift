@@ -203,8 +203,8 @@ private struct WatchCardButtonBody: View {
     }
 }
 
-/// `.watch-targets`: the targets side by side, 10pt apart, wrapping onto further lines 2pt apart. A
-/// name wider than the row is cut to it.
+/// `.watch-targets`: the targets side by side, 10pt apart, wrapping onto further lines 2pt apart, each
+/// line as tall as a row of the card (19pt). A name wider than the row is cut to it.
 private struct WatchTargetsFlow: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(subviews, width: proposal.width ?? .infinity)
@@ -241,7 +241,7 @@ private struct WatchTargetsFlow: Layout {
             }
             let last = rows.count - 1
             rows[last].width += (rows[last].items.isEmpty ? 0 : 10) + size.width
-            rows[last].height = max(rows[last].height, size.height)
+            rows[last].height = max(rows[last].height, size.height, 19)
             rows[last].items.append((index: index, size: size))
         }
         return rows
