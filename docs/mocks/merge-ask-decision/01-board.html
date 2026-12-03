@@ -83,6 +83,7 @@ code.big{font:14.5px/1.45 "JetBrains Mono",monospace;word-break:break-all}
 /* marks */
 .mk{position:relative;outline:2.5px dashed #E8412F;outline-offset:3px;border-radius:6px}
 .mk>.b-n{left:auto;right:-14px;top:-13px;z-index:3}
+.k2{font-size:12px;color:var(--l2);font-weight:600;letter-spacing:.02em;margin-bottom:2px}
 .mini{width:420px;background:#fff;border-radius:16px;padding:14px}
 .mini .card{margin:0}
 .ab{display:grid;grid-template-columns:1fr 1fr;gap:22px;max-width:1500px}
@@ -134,52 +135,58 @@ ${mk(`<div class="kv" style="margin:0"><div class="k">Checks</div><div class="v"
 <div class="kv" style="margin-top:12px"><div class="k">main</div><div class="v">no conflicts</div></div>
 </div><div class="bar2"><div class="btn p">Merge to main</div><div class="btn w">Not now</div></div></div></div>`;
 
-// ── ② proposal ──
-const cardNew = (opts = {}) => `<div class="card">
-<div class="ch"><span class="ico">⅄</span><b>Merge into main?</b><span class="badge">Needs you</span></div>
-<div class="sub">6 tasks since the last merge · 98 files · 65 commits</div>
-${opts.mark ? mk(`<div class="why" style="margin:0"><span class="who">COORDINATOR · WHY NOW</span>Reconnect and restart are finished and only change the runner. Merging now puts them in the next release; remote install still waits on your sign-in.</div>`, 1) : `<div class="why"><span class="who">COORDINATOR · WHY NOW</span>Reconnect and restart are finished and only change the runner. Merging now puts them in the next release; remote install still waits on your sign-in.</div>`}
-<div style="height:8px"></div>
-${tasksList()}<div class="more">+3 more · 3 of them fixes</div>
-${opts.mark ? mk(`<div><div class="ok">✓ runner-go tests passed · 22m</div><div class="warn">⚠ 11 files outside runner-go not checked</div><div class="fine" style="padding-left:16px">shared · apiserver · web · Android · macOS</div></div>`, 2) : `<div class="ok">✓ runner-go tests passed · 22m</div><div class="warn">⚠ 11 files outside runner-go not checked</div><div class="fine" style="padding-left:16px">shared · apiserver · web · Android · macOS</div>`}
-<div style="height:6px"></div>
-${opts.mark ? mk(`<div class="fine">1 task still landing — not in this merge · project stays open (3 of 8 met)</div>`, 3) : `<div class="fine">1 task still landing — not in this merge · project stays open (3 of 8 met)</div>`}
-<div class="btns"><div class="btn p">Merge to main</div>${opts.mark ? mk(`<div class="btn s" style="width:100%">Not now ▾</div>`, 4, 'flex:1;border-radius:22px') : `<div class="btn s">Not now ▾</div>`}</div>
-<div class="foot"><span>asked 38s ago</span><a>Details ›</a></div></div>`;
-const coordNew = `<div class="sh">Coordinator</div>${mk(`<div class="srow" style="border:0"><div class="a"><b>Remote runner support</b><span class="m"><span class="n">◔ 18/26</span> · 1h ago</span></div>
-<div class="c"><span><span class="chip">Coordinator</span><span class="or">4 for you: Cursor sign-in…</span></span><span class="ny">✋ Needs you</span></div></div>`, 5)}`;
-const coordPlain = coordNew.replace('<span class="b-n">5</span>', '').replace('class="mk"', 'class=""');
-const p2 = `<div class="ph"><div class="scr">${status}${projNav}<div class="pad">${prog}${cardNew({ mark: true })}${coordNew}${landings}</div></div></div>`;
-
-const sheetNew = `<div class="ph"><div class="scr" style="min-height:956px">${status}<div class="grab"></div><div class="sht">
-<div class="hd"><b>Merge to main</b><div class="circ blue">✕</div></div>
-<div class="prov">FROM ORBIT</div>
-<div class="kv"><div class="k">Coordinator · why now</div><div class="v" style="font-size:14.5px">Reconnect and restart are finished and only change the runner. Merging now puts them in the next release; remote install still waits on your sign-in.</div></div>
-${mk(`<div class="kv" style="margin:0"><div class="k">Tasks · 6 since the last merge</div><div class="v"><ul style="margin-top:2px">${TASKS.map((t) => `<li>${t}</li>`).join('')}</ul><div class="k" style="margin-top:6px">Fixes</div><ul style="margin-top:2px"><li>Windows CI red again: 9 tests on the project tip</li><li>Remove a committed 40 MB binary</li><li>CI job green on the project branch tip</li></ul></div></div>`, 6)}
-<div style="height:12px"></div>
-${mk(`<div class="kv" style="margin:0"><div class="k">Checks · on the combined tree</div><div class="ar">
-<span class="ok">✓ Go tests · runner-go</span><span class="x">87 files · 22m 20s</span>
-<span class="warn">⚠ Not checked · shared, apiserver</span><span class="x">7 files</span>
-<span class="warn">⚠ Not checked · web, Android, macOS</span><span class="x">4 files</span></div>
-<div class="fold"><span>Command</span><span>›</span></div></div>`, 7)}
-<div class="kv" style="margin-top:12px"><div class="k">main</div><div class="v">no conflicts</div></div>
-<div class="kv"><div class="k">Still on the branch after this</div><div class="v" style="font-size:14.5px">1 task landing · 8 not done · 5 of 8 criteria open</div></div>
-</div><div class="bar2"><div class="btn p">Merge to main</div><div class="btn w">Not now ▾</div></div></div></div>`;
-
-// ── ③ Not now menu + check line states ──
-const p3 = `<div class="ph"><div class="scr">${status}${projNav}<div class="pad">${prog}${cardNew()}${coordPlain}</div>
-<div class="dim"></div>
-<div class="menu" style="right:30px;top:600px">
+// ── ② proposal: one card, no Details sheet ──
+const WHY = 'Reconnect and restart are finished and only change the runner. Merging now puts them in the next release; remote install still waits on your sign-in.';
+const M = (on, html, n, st) => on ? mk(html, n, st) : html;
+const menuHtml = `<div class="menu" style="right:0;bottom:54px;z-index:5">
 ${mk(`<div class="it on">Ask when the project is done<small>Default while the project is open. Its last landing makes one candidate with everything.</small></div>`, 1, 'outline-offset:-3px;border-radius:0')}
 ${mk(`<div class="it">Ask after the next landing<small>Today’s “Not now”: the next task that lands makes a new candidate.</small></div>`, 2, 'outline-offset:-3px;border-radius:0')}
-<div class="it">Tell the coordinator why…<small>Opens its conversation with this merge attached.</small></div>
+<div class="it">Tell the coordinator why…<small>Opens its conversation with this merge attached.</small></div></div>`;
+const cardNew = (o = {}) => `<div class="card">
+<div class="ch"><span class="ico">⅄</span><b>Merge into main?</b><span class="badge">Needs you</span></div>
+<div class="sub">project/remote-runner-support-3Xk9a · 65 commits · 98 files</div>
+${M(o.mark, `<div class="why" style="margin:0"><span class="who">COORDINATOR · WHY NOW</span>${WHY}</div>`, 1)}
+<div style="height:10px"></div>
+${M(o.mark, `<div><div class="k2">Tasks · 6 since the last merge</div>${tasksList()}<div class="fine" style="margin-top:2px">Fixes: CI red again · remove a 40 MB binary · CI job green</div></div>`, 2)}
+<div style="height:10px"></div>
+${M(o.mark, `<div><div class="k2">Checks · on the combined tree</div><div class="ar">
+<span class="ok">✓ Go tests · runner-go</span><span class="x">87 files · 22m</span>
+<span class="warn">⚠ Not checked · shared, apiserver</span><span class="x">7 files</span>
+<span class="warn">⚠ Not checked · web, Android, macOS</span><span class="x">4 files</span>
+<span class="ok">✓ No conflicts with main</span><span class="x"></span></div>
+${o.cmdOpen ? `<div class="fold" style="display:block"><div style="display:flex;justify-content:space-between"><span>Command</span><span>⌄</span></div><code class="big" style="font-size:11.5px;color:#444;display:block;margin-top:4px">${CMD}</code></div>` : `<div class="fold" style="background:#F3ECE4"><span>Command</span><span>›</span></div>`}</div>`, 3)}
+<div style="height:10px"></div>
+${M(o.mark, `<div><div class="k2">After this merge</div><div class="fine" style="font-size:13.5px;color:#333">1 task still landing — not in it · 8 not done · 5 of 8 criteria open · project stays open</div></div>`, 4)}
+<div class="btns" style="position:relative"><div class="btn p">Merge to main</div>${M(o.mark, `<div class="btn s" style="width:100%">Not now ▾</div>`, 5, 'flex:1;border-radius:22px')}${o.menu ? menuHtml : ''}</div>
+<div class="foot"><span>asked 38s ago</span></div></div>`;
+const coordNew = `<div class="sh">Coordinator</div>${mk(`<div class="srow" style="border:0"><div class="a"><b>Remote runner support</b><span class="m"><span class="n">◔ 18/26</span> · 1h ago</span></div>
+<div class="c"><span><span class="chip">Coordinator</span><span class="or">4 for you: Cursor sign-in…</span></span><span class="ny">✋ Needs you</span></div></div>`, 6)}`;
+const coordPlain = coordNew.replace('<span class="b-n">6</span>', '').replace('class="mk"', 'class=""');
+const p2 = `<div class="ph"><div class="scr">${status}${projNav}<div class="pad">${prog}${cardNew({ mark: true })}${coordNew}</div></div></div>`;
+
+// conversation: the strip opens the project page at the card
+const convo = `<div class="ph"><div class="scr" style="min-height:900px">${status}
+<div class="nav"><div class="circ">‹</div><div class="circ" style="width:auto;padding:0 14px;border-radius:24px">⊞ 27 &nbsp;⋯</div></div>
+<div class="pad" style="font-size:15px;line-height:1.5;color:#222">
+<p style="margin:4px 0 10px">Still open for you:</p>
+<ol style="padding-left:20px;margin:0 0 14px"><li><b>Cursor sign-in:</b> request 3xx…, which holds up the remaining engine walks.</li>
+<li><b>Workspace card:</b> confirm it if it’s still waiting.</li><li><b>Signing vendor:</b> answer request 3xx… and tell me here.</li>
+<li><b>Card 3xx…:</b> may the test report leave this machine? I suggest declining.</li></ol>
+${mk(`<div style="background:#FDEEDF;color:var(--or-ink);border-radius:20px;padding:8px 14px;text-align:center;font-size:15px">⅄ Merge into main is waiting for you · <span style="color:var(--blue);font-weight:600">Review ›</span></div>`, 7, 'border-radius:20px')}
+<div style="margin-top:16px;border:1px solid var(--sep);border-radius:16px;padding:10px 14px;font-size:14px;color:var(--l2)">☑ <b style="color:#111">Tasks</b> Engine sessions end to end on…</div>
+<div style="margin-top:10px;border:1px solid var(--sep);border-radius:22px;padding:14px 16px 46px;color:var(--l3)">Message…</div>
 </div></div></div>`;
+
+// ── ③ Not now menu + check line states ──
+const p3 = `<div class="ph"><div class="scr">${status}${projNav}<div class="pad">${prog}${cardNew({ menu: true })}${coordPlain}</div>
+<div class="dim" style="z-index:4"></div></div></div>`;
 
 const mini = (lines, title) => `<div class="mini"><div style="font-weight:700;margin-bottom:6px">${title}</div><div class="card" style="padding:10px 13px">${lines}</div></div>`;
 const states = [
   mini(`<div class="ok">✓ Checks passed · every area touched · 31m</div><div class="fine">runner-go · shared · apiserver · web</div>`, 'a · 每个改到的区域都有检查跑过'),
   mini(`<div class="ok">✓ runner-go tests passed · 22m</div><div class="warn">⚠ 11 files outside runner-go not checked</div><div class="fine" style="padding-left:16px">shared · apiserver · web · Android · macOS</div>`, 'b · 有改动的区域没检查（这次的情况）'),
   mini(`<div class="bad">✕ runner-go tests failed · 3 tests</div><div class="fine">Coordinator is fixing it · 4m — not asking you yet</div>`, 'c · 检查失败（不会走到「等你确认」，列在这里对照）'),
+  mini(`<div class="k2">Checks · on the combined tree</div><div class="ok">✓ Go tests · runner-go · 87 files · 22m</div><div class="fold" style="display:block;background:#F3ECE4"><div style="display:flex;justify-content:space-between"><span>Command</span><span>⌄</span></div><code class="big" style="font-size:11.5px;color:#444;display:block;margin-top:4px">${CMD}</code></div>`, 'd · 点 Command ›：原文就在卡片里展开'),
 ].join('');
 
 const parts = [];
@@ -201,27 +208,28 @@ parts.push(`<section class="b-part" id="part-1"><h1>① 今天：卡片回答的
 </ol></div></div>
 </div></section>`);
 
-parts.push(`<section class="b-part" id="part-2"><h1>② 建议：卡片把「现在合 / 再等等」需要的事实摆出来</h1>
-<p class="b-lede">不新造外观：还是这张橙色卡，Merge to main 还是主按钮。多一个协调会话写的「为什么现在」，检查那一行写清覆盖范围，Not now 带上它的后果。协调会话行换回它自己的事。</p>
+parts.push(`<section class="b-part" id="part-2"><h1>② 建议：只有一张卡，Details sheet 去掉</h1>
+<p class="b-lede">卡片和 Details 合成一个：今天 sheet 里的内容都搬进卡片，卡片底部不再有 Details ›。只剩那条命令原文收起来，在卡片里点开（见 ③ 左图），不再弹出第二个界面。外观沿用这张橙色卡，Merge to main 仍是主按钮。</p>
 <div class="b-row">
-<div class="b-fig"><p class="b-cap"><span class="b-tag after">建议</span>项目页 · 合入卡</p>${p2}
+<div class="b-fig"><p class="b-cap"><span class="b-tag after">建议</span>项目页 · 合入卡（完整内容）</p>${p2}
 <div class="b-notes"><ol>
 <li>${N(1)}<b>Coordinator · why now</b>：显示 <code>requestPromotion</code> 的理由（服务端已经必填，只差送到卡上）。只在提前合入时出现；验收全部满足后由平台发起的候选，没有这一块。</li>
-<li>${N(2)}<b>检查行写清覆盖了哪些区域。</b>只要有改动的区域没被任何检查跑过，就加一行琥珀色 ⚠，列出这些区域。不再出现没有限定的 “Checks passed”。</li>
-<li>${N(3)}这次合入<b>带不上什么</b>：在途的落地，以及项目仍然打开（3/8）。合并成一行灰字。</li>
-<li>${N(4)}<b>Not now ▾</b> 会展开选项，见 ③。</li>
-<li>${N(5)}协调会话行显示它自己等你的事：“4 for you: Cursor sign-in…”。合入只在这张卡上出现（对话里的提示条保留，那是另一个页面）。</li>
+<li>${N(2)}<b>Tasks · 6 since the last merge</b>：功能任务逐条列出，修补任务合成一行灰字放在后面。超过 6 条时显示 “+N more”，点开在卡片里展开。</li>
+<li>${N(3)}<b>Checks</b> 按区域列出：跑过的写名字、文件数和用时；有改动但没检查的区域用琥珀色 ⚠ 列出。冲突情况也放在这一组。命令原文收在 <b>Command ›</b> 里，点开就在原处展开。</li>
+<li>${N(4)}<b>After this merge</b>：这次带不上的东西（还在落地的任务、剩下的任务和验收），以及项目仍然打开。</li>
+<li>${N(5)}<b>Not now ▾</b> 的选项见 ③。</li>
+<li>${N(6)}协调会话行显示它自己等你的事，不再重复合入。</li>
 </ol></div></div>
-<div class="b-fig"><p class="b-cap"><span class="b-tag after">建议</span>Details sheet</p>${sheetNew}
+<div class="b-fig"><p class="b-cap"><span class="b-tag after">建议</span>协调会话 · 提示条</p>${convo}
 <div class="b-notes"><ol>
-<li>${N(6)}标题写明 “6 since the last merge”。功能和修补分成两组，修补放在后面。</li>
-<li>${N(7)}检查按区域列：跑了的写名字、文件数和用时，没跑的用琥珀色列出来。命令收进 <b>Command ›</b>，点开才看到原文。</li>
-<li>新增一行 <b>Still on the branch after this</b>：合完以后项目分支上还剩什么。</li>
+<li>${N(7)}点 <b>Review ›</b> 打开项目页，滚到这张卡并闪一下，不再弹 sheet。卡片、提示条、推送都指向同一个地方。</li>
+<li>web 和 macOS 一样：今天的 Details 弹层去掉，项目页上的这张卡就是全部内容。</li>
+<li>代价：卡片从 395pt 变高到 683pt（在 440×956pt 的 Pro Max 上量的）。按钮落在首屏底部，协调会话行被推到首屏以下。换来的好处是，按 Merge 之前要看的东西都在这一张卡上。</li>
 </ol></div></div>
 </div></section>`);
 
 parts.push(`<section class="b-part" id="part-3"><h1>③ Not now 的去向 · 检查行的三种写法</h1>
-<p class="b-lede">Not now 不再是一个「拒绝」，而是让你选什么时候再问。检查行按覆盖情况分三种写法，同一套规则用在卡片、Details 和对话的提示条上。</p>
+<p class="b-lede">Not now 不再是一个「拒绝」，而是让你选什么时候再问。检查行按覆盖情况分三种写法，卡片和对话的提示条用同一套规则。</p>
 <div class="b-row">
 <div class="b-fig"><p class="b-cap"><span class="b-tag after">建议</span>点 Not now ▾</p>${p3}
 <div class="b-notes"><ol>
@@ -239,7 +247,7 @@ parts.push(`<section class="b-part" id="part-3"><h1>③ Not now 的去向 · 检
 
 parts.push(`<section class="b-part" id="part-4"><h1>待定 · 要你拍板</h1>
 <div class="q"><h3>1 · 有改动的区域没检查时，卡片怎么做</h3><div class="ab">
-<div class="o rec"><h3>方案 A · 只写清楚，按钮不变<span class="r">推荐先做</span></h3>卡片和 Details 列出没检查的区域，Merge to main 仍然是主按钮。改动最小（只动三端的文案和服务端的一个字段），立刻能让绿勾不再说满。</div>
+<div class="o rec"><h3>方案 A · 只写清楚，按钮不变<span class="r">推荐先做</span></h3>卡片列出没检查的区域，Merge to main 仍然是主按钮。改动最小（只动三端的文案和服务端的一个字段），立刻能让绿勾不再说满。</div>
 <div class="o"><h3>方案 B · 按改动的区域自动补检查</h3>合入检查不再是项目里写死的一条命令，而是按 diff 碰到的区域加上对应的套件（web 的 vitest、apiserver 的 jest、shared 的 tsc）。卡片通常会是 a 那种写法。代价：每次合入检查多 10–30 分钟，还要为每个区域定一条命令。建议 A 先上，B 作为后续单独做。</div>
 </div></div>
 <div class="q"><h3>2 · 项目还开着时，Not now 默认选哪个</h3><div class="ab">
@@ -252,7 +260,7 @@ parts.push(`<section class="b-part" id="part-4"><h1>待定 · 要你拍板</h1>
 </div></div>
 <h2 style="margin-top:6px">落地（按代价排）</h2>
 <table class="cost"><tr><th>#</th><th>改什么</th><th>在哪</th><th>代价</th></tr>
-<tr><td>1</td><td>Details 的检查命令收进 Command ›，按区域列出</td><td>web / iOS·macOS / Android 的 sheet</td><td>小，只改界面</td></tr>
+<tr><td>1</td><td>Details sheet 并进卡片：检查按区域列，命令在卡内折叠；Review › 直接跳到卡片</td><td>web / iOS·macOS / Android 的项目页和提示条</td><td>小，只改界面</td></tr>
 <tr><td>2</td><td>协调会话行不再重复合入</td><td>三端的项目页</td><td>小</td></tr>
 <tr><td>3</td><td>“6 since the last merge”，功能和修补分组</td><td>三端 + <code>tasks[]</code> 加一个 kind</td><td>小</td></tr>
 <tr><td>4</td><td>没检查的区域：服务端按 diff 和检查命令算出 <code>uncheckedAreas</code>，三端显示 ⚠</td><td>apiserver promotion view + 三端</td><td>中</td></tr>
