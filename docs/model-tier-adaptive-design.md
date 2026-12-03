@@ -1,8 +1,9 @@
 # Adaptive model tiers: a row moves up or down by how it performs
 
-**Status**: design proposal (2026-12-03). No code yet. The owner ruled on the two open questions the same day (§2);
-four consequences of those rulings are listed for confirmation in §12 and the document follows the recommended answer
-to each.
+**Status**: design (2026-12-03), amended the same day with the owner's rulings on it. No code yet. The owner first
+ruled on the two open questions (§2 a, b). On reading the design the owner then ruled that no model may starve (§2 c:
+own-tier exploration, §6.7 to §6.12), decided the four points of §12 as recommended (§2 d), and ruled out an
+observe-only period (§2 e, §13). One point the amendment raises is open (§12).
 
 > **Words.** A **row** is one model of the model tier table (`model_tier`,
 > [`model-tier-table-design.md`](./model-tier-table-design.md)); its **tiers** are the sizes S / M / L / XL it serves,
@@ -12,6 +13,12 @@ to each.
 > kind of work at the same tier (§4.1). A **tier trial** is one run of a task of tier T+1 on a row whose top tier is
 > T; an **episode** is the series of tier trials of one row at one tier. A **promotion** adds the tier above a row's
 > top tier, a **demotion** removes its top tier, and a **benched** row is no longer routed automatically.
+>
+> A **cell** is one row at one of its tiers. A run that asked tier T and ran at T on the row is one of the row's
+> **own-tier samples** there: a **regular sample** when the router picked the row, an **exploration sample** when a
+> draw gave it the run (an **exploration run**, §6.7). A cell is **shown worse** when the demotion test of §4.3 holds
+> at that tier; otherwise it is **below the minimum** while it has fewer than 20 own-tier samples, and **in the
+> share** of its tier from 20 on (§6.7, §6.10).
 >
 > "Trial" already has two other meanings in Orbit, and neither is meant here: the one run that tests a blocked account
 > ([`routing-account-health-design.md`](./routing-account-health-design.md) §6.5) and OpenCode's free-model trial.
@@ -25,8 +32,8 @@ to each.
 - **The signal** (§3). A sample is a task's first counted work run, attributed to the tier the run ran at. It passes
   when the task is done with that one run and nothing was sent back; it fails as soon as a failure, a FAIL verdict, a
   send-back or a second run is recorded. Usage-limit, capacity, account, transport and admission failures count as
-  nothing. Regular samples are weighted with a 30-day half-life over a 90-day window. SubAgent ratings never move a
-  row; a clearly poor rating record only stops a row from being tried higher.
+  nothing. Samples at a row's own tier are weighted with a 30-day half-life over a 90-day window. SubAgent ratings
+  never move a row; a clearly poor rating record only stops a row from being tried higher.
 - **The comparison** (§4). A row is compared with what the other models did at the same tier, never with a fixed pass
   rate. The test is an interval on the difference of the two pass rates (Newcombe's, built from two Wilson intervals)
   against a margin of 10 points.
@@ -34,25 +41,45 @@ to each.
   - *Demote* when 15 or more samples at its top tier show it is more than 10 points worse (one-sided 95 %).
   - One tier per change. 30 days between promotions, 3 days between demotions, 60 days before a failed tier is tried
     again. A row that fails at S, its only tier, is benched on 20 samples.
-- **Tier trials** (§6). One eligible task in ten (a seeded draw on the task id) at tier T+1 runs on the row being
-  tried, only on first runs of tasks accepted by a command or by evidence judgment. The undrawn nine in ten are the
-  control arm, so a trial is compared with the same kind of task in the same weeks. At most 3 trial runs a day and 50
-  per episode; the expected number of failed trial runs per episode is at most 11.5, and each costs one extra run at
-  the asked tier. A trial is always exactly one tier below the asked tier, so it stays inside the one-tier floor, and
-  a failed trial is re-run at the asked tier by the normal escalation rule.
+- **Tier trials** (§6.1 to §6.6). One eligible task in ten (a seeded draw on the task id) at tier T+1 runs on the row
+  being tried, only on first runs of tasks accepted by a command or by evidence judgment. The eight in ten that no
+  draw can take are the control arm, so a trial is compared with the same kind of task in the same weeks. At most 3
+  trial runs a day and 50 per episode; the expected number of failed trial runs per episode is at most 11.5, and each
+  costs one extra run at the asked tier. A trial is always exactly one tier below the asked tier, so it stays inside
+  the one-tier floor, and a failed trial is re-run at the asked tier by the normal escalation rule.
+- **No row starves** (§6.7 to §6.12; the owner, §2 c). Within a tier the router's order is fixed and an Agent's own
+  engine keeps its runs, so most rows never ran at their own tier and were never judged (§1.5). A second tenth of the
+  same draw gives eligible first runs at tier T to the rows of T: first to the cell that has waited longest below 20
+  own-tier samples, then to the row with the least evidence among those not shown worse. The second part is how a row
+  that holds its own keeps a share of its tier. A drawn run takes the place of the Agent's own engine in the pick; it
+  runs on a subscription where one offers the model and on a metered key only while the cell is below the minimum; it
+  runs at exactly the asked tier; it goes only to an account with room. At most 3 runs a day per cell. SubAgent runs
+  are not drawn: nothing accepts their result. A row shown worse ranks last in its tier; among the others the order
+  is unchanged. At the task traffic read on 2026-12-03 the last row of tier M has the gate's 20 samples about 45 days
+  after exploration starts, and the last row of L after about 75. S measures its eight rows in turn, two or three at
+  a time, and XL, with 1.2 eligible first runs a day, is not explored (§6.11).
 - **Applying a change** (§7). A deterministic job on the leader apiserver evaluates once a day, writes the change to
-  `model_tier` with its numbers and the tiers it replaced, and notifies every admin. Admin → Model tiers undoes the
-  newest change of a row in one click, locks a row against automatic changes, and shows the history.
-- **It depends on** `task_route_decision.pick_level` (orbit task 35873TxYHHFqUfzSgBTVZ, §1.3): without the tier a run
-  ran at, performance cannot be attributed. Evidence therefore starts on the day that column is deployed.
+  `model_tier` with its numbers and the tiers it replaced, and notifies every admin. The same job writes each cell's
+  standing and each tier's exploration queue. Admin → Model tiers undoes the newest change of a row in one click,
+  locks a row against automatic changes, and shows the history.
+- **It depends on** `task_route_decision.pick_level` (orbit task 35873TxYHHFqUfzSgBTVZ, on `main` since 2026-12-03,
+  §1.3): without the tier a run ran at, performance cannot be attributed. Evidence therefore starts on the day that
+  column is deployed.
 - **Checked numbers.** Every threshold was computed exactly (binomial enumeration, §11). A row equal to its
   peers is promoted by a trial 70 % of the time and wrongly demoted 0.8 % of the time; a row 30 points worse is
-  demoted within 40 samples 88 % of the time and almost never promoted.
-- **Plan** (§14): eleven tasks after the prerequisite, rolled out observe-first (§13).
+  demoted within 40 samples 88 % of the time and almost never promoted. Bringing a cell to the minimum costs no more
+  failed runs than the normal pick would have had when the row is equal to its peers, and 15 to 17 when it fails
+  every time, at which point it is cut off.
+- **Decided and open** (§12). The owner decided the four points the first version asked about. The amendment asks
+  one: whether a row shown worse below a top tier that cannot be measured (XL today) should lose that top tier.
+- **Plan** (§14): fourteen tasks after the prerequisite, and a fifteenth that waits for the owner's answer. Each
+  piece is on from the day its code is deployed; nothing waits for an observation period (§13).
 
 ## 1. What exists today
 
-Read on `origin/main` at `0b1757fb64` (2026-12-03), plus the two task branches named below.
+Read on `origin/main` at `0b1757fb64` (2026-12-03), plus the two task branches named below. The amendment read the
+router again at `5332365ec2` (§1.5), and once more at `943cabe768`, where both of those branches have landed: the
+pick, the own-engine rule and the order within a fit are the same there.
 
 ### 1.1 The table and the three places a tier comes from
 
@@ -81,30 +108,55 @@ task that never finishes is invisible, and it attributes a run to its model with
 
 ### 1.3 The tier a run ran at (prerequisite)
 
-Orbit task 35873TxYHHFqUfzSgBTVZ (commit `1b577636fe` on its branch, not landed when this was written) adds
-`task_route_decision.pick_level` in migration 2194: the tier of the pick's own row, NULL for an untiered pick, for an
-unrouted run and for every row written before the migration. `readRunHistory` reads it back as `ranLevel`, and
-escalation starts from it: the next tier is `max(ran + 1, the tier the task asks now)`, capped at XL. The same task
-adds the one-tier floor: a row more than one tier below the asked tier is not a candidate, and a task with nothing in
-reach waits (`MODEL_TIER_UNAVAILABLE`). It sets `MODEL_ROUTING_POLICY_VERSION` to 5.
+Orbit task 35873TxYHHFqUfzSgBTVZ (not landed when this was written; it landed on `main` as `89a0e38315` while the
+amendment was being written, and the task is done) adds `task_route_decision.pick_level` in migration 2194: the tier
+of the pick's own row, NULL for an untiered pick, for an unrouted run and for every row written before the migration.
+`readRunHistory` reads it back as `ranLevel`, and escalation starts from it: the next tier is `max(ran + 1, the tier
+the task asks now)`, capped at XL. The same task adds the one-tier floor: a row more than one tier below the asked
+tier is not a candidate, and a task with nothing in reach waits (`MODEL_TIER_UNAVAILABLE`). It sets
+`MODEL_ROUTING_POLICY_VERSION` to 5.
 
-This design reads `pick_level` for attribution (§3.3) and relies on both rules for trials (§6.4). The names above are
-that branch's; if they change before it lands, this document follows them.
+This design reads `pick_level` for attribution (§3.3) and relies on both rules for trials and for exploration (§6.4,
+§6.9). The names above were checked against `main` at `943cabe768`, where they are as written here; the rules are
+described in [`model-routing-design.md`](./model-routing-design.md) §3.3 and §3.6.
 
 ### 1.4 The rules a trial has to live with
 
 - **Own engine.** An Agent's own engine and credential keep a run while they can take it at the asked tier (owner,
   2026-11-20); the router's ranking decides only when they cannot (`ownPick` in `routeTaskRun`).
 - **Subscription before key.** Every usable subscription is ranked before any metered key (`compareAccounts`). Orbit
-  task 3586xWmddWq6lOcV7g57M (commit `52e3ec4107` on its branch) extends the rule to delegate calls that name a
-  workspace whose default is a key.
+  task 3586xWmddWq6lOcV7g57M (on `main` as `7d8beef52e`) extends the rule to delegate calls that name a workspace
+  whose default is a key.
 - **Dispatch stays pure.** Model selection at dispatch is a pure function with no network call; anything learned is
   written beforehand and read as input.
 - **A pin is not routed.** A task that names a model runs as named.
 
+### 1.5 A row the router never picks
+
+Nothing about a model's results enters the order within a tier. A task run stays on the Agent's own engine and
+credential while they offer a model at the asked tier (§1.4). When they do not, `compareTogether` ranks the rest: the
+fit, a healthy account before a suspect one, every usable subscription before any metered key, among subscriptions
+the quota that goes to waste first and then the most left, among keys the cheapest, and then the owner's provider
+order, the engine, and the row's position in the table. A SubAgent in Balance or Intelligence chooses the model before
+the account: by the owner's provider order, then an owner's own tier before the table's, then the table's position
+(`modelFirstOrder`; Intelligence first takes the model whose tiers reach highest).
+
+So a row that is neither on the Agents' own engine nor first in that order gets no run at its own tier. On the main
+runner (`provider_list` for the workspace orbit-ws01, 2026-12-03) Claude Sonnet 5.5 takes S and M and Claude Fable 5.2
+takes L and XL, while the same runner can run eight other rows at S, six at M, nine at L and eight at XL. On
+production, between 05:13 UTC on 2026-12-03 and this amendment, 41 SubAgent routes and 11 task routes were made (as
+the coordinator of the "Per-model tier table" project read them), and none picked a Gemini model, although seven
+Gemini rows have tiers and the signed-in Antigravity on that runner offers six of them.
+
+Under §4 such a row has no samples at all. It never reaches the gate's 20, so it is never tried one tier up and can
+never be promoted; it is never demoted either; it is not judged. The owner: "if a model is not being used, you cannot
+judge its quality, and over the long term it will starve to death." The design as first written called a row nobody
+routes to "the right default"; §6.7 to §6.12 replace that.
+
 ## 2. The owner's decisions
 
-Both were made on 2026-12-03.
+All were made on 2026-12-03: (a) and (b) before the design was written, (c) to (e) on reading it, in the coordinator
+session of the "Per-model tier table" project.
 
 **(a) Changes are automatic, and the owner is told.** Each change moves one tier, is written to the model tier table
 marked as a performance adjustment with its numbers, and Admin → Model tiers can undo it in one click or lock a row
@@ -116,7 +168,24 @@ outranks the job (§7.4).
 automatic acceptance (an acceptance command, or evidence judgment); never verification, coordinator or foreman work,
 OWNER_CONFIRMED or deploy work; a row stops being tried at a tier once it has enough samples there; a failed trial is
 re-run by the normal escalation rule. *What follows:* promotion evidence comes from trials only, the draw makes the
-undrawn tasks a control group (§4.1), and "enough samples" is a number (§4.3).
+tasks it leaves alone a control group (§4.1), and "enough samples" is a number (§4.3).
+
+**(c) No model starves.** "If a model is not being used, you cannot judge its quality, and over the long term it will
+starve to death." A row the router's order never reaches (§1.5) has to get runs at each tier it holds, and a row that
+proves no worse than its peers has to keep getting them. *What follows:* own-tier exploration (§6.7 to §6.9); a share
+of the tier for every row not shown worse, and an order within the tier that reads the record (§6.10); their numbers,
+time and cost (§6.11); and, for the drawn runs only, an exception to the own-engine rule of 2026-11-20, stated
+exactly in §6.9.
+
+**(d) The four points of §12 are decided as recommended.** A learned change outranks a preset's shipped tier on a
+key's list; a tier trial may spend a metered key when no subscription offers the model, within the caps; a row that
+fails at S, its only tier, is benched automatically, with a notification and a one-click return; admins are who is
+notified.
+
+**(e) No observe-only period.** Tier trials, own-tier exploration and automatic changes are on as soon as their code
+is deployed; the switches stay as emergency stops. *What follows:* the job has no mode that evaluates without applying
+(§7.1), the rollout has no observation step (§13), and the page that undoes a change is deployed before the code that
+makes one (§14).
 
 ## 3. The signal
 
@@ -161,7 +230,8 @@ The tier is the one the run ran at, read from its route decision:
 
 | The decision | The run counts as |
 |---|---|
-| `level = pick_level = T`, not a tier trial | a **regular sample** of the pick's row at T |
+| `level = pick_level = T`, the router's own pick | a **regular sample** of the pick's row at T |
+| `level = pick_level = T`, an exploration run (`trial_arm = 'explore'`, §6.12) | an **exploration sample** of the row explored, at T. The rules read it with the regular samples as one set, the row's **own-tier samples** at T |
 | a tier trial at T (`trial_arm = 'trial'`, §6.6) | a **trial sample** of the row tried, at T |
 | `pick_level` above `level` (nothing in the asked tier could run, a higher row took it) | recorded, not counted: the task is easier than that tier's own work |
 | `pick_level` below `level` and not a tier trial (the one-below fallback) | recorded, not counted: a harder task taken under scarcity, at the lower tier's effort |
@@ -214,14 +284,16 @@ often than tier XL work on a busy one, and the rates move when the owner's work 
 with its peers.
 
 **For a tier trial the bar is the episode's control arm.** The draw of §6.2 splits the eligible first runs at the tier
-tried, on which the row could have run, into two groups: about one in ten is tried on the row, the rest run on the
-router's normal pick. Both arms hold the same kind of task, from the same owners, in the same weeks, and nothing but a
-hash of the task id decides which arm a task is in. That is a randomised comparison, so task difficulty needs no
-model.
+tried, on which the row could have run: about one in ten is tried on the row, and the eight in ten that no draw can
+take run on the router's normal pick and are the control arm (the remaining tenth is exploration's, and belongs to
+neither arm). Both arms hold the same kind of task, from the same owners, in the same weeks, and nothing but a hash of
+the task id decides which arm a task is in. That is a randomised comparison, so task difficulty needs no model.
 
-**For regular traffic the bar is every other model's regular samples at that tier**, in the same window with the same
-decay. Regular traffic is not randomised: the own-engine rule and the money rule decide who runs what. The bar is
-therefore standardised to the row's own mix:
+**At a row's own tier the bar is every other model's own-tier samples at that tier**, in the same window with the same
+decay. Regular traffic is not randomised: the own-engine rule and the money rule decide who runs what. Exploration
+samples are drawn at random from the tier's eligible tasks (§6.8), on the same Agents whose own engine takes the
+rest, so they compare more cleanly than regular samples do; both enter the one comparison. The bar is standardised to
+the row's own mix:
 
 - A stratum is acceptance kind (acceptance command, evidence judgment, owner confirmed, other) × where the tier came
   from (the coordinator's hint, the rule, a mode's minimum), the latter recorded as `features.tierSource` (§6.6).
@@ -259,7 +331,7 @@ Every rule needs a bar (§4.1) and reads a row that is neither locked nor benche
 
 | Rule | Reads | Fires when | Effect |
 |---|---|---|---|
-| **Gate** | regular samples at the row's top tier T, at least 20 | `lower(d)` at one-sided 90 % ≥ −10 points; no ratings brake (§3.5); T is not XL; no cooldown (§4.5) | the row may be tried at T+1 |
+| **Gate** | own-tier samples at the row's top tier T, at least 20 | `lower(d)` at one-sided 90 % ≥ −10 points; no ratings brake (§3.5); T is not XL; no cooldown (§4.5) | the row may be tried at T+1 |
 | **Promote** | the episode's trial samples, at least 30 and at most 50, against its control arm | `lower(d)` at one-sided 90 % ≥ −10 points | T+1 is added to the row |
 | **Trial failed** | the episode's trial samples, at least 10 | `upper(d)` at one-sided 90 % < −10 points | the episode ends; nothing changes |
 | **Trial not proven** | the episode | 50 trial samples, or 60 days, with neither of the two above | the episode ends; nothing changes |
@@ -270,7 +342,9 @@ Why each number:
 
 - **Gate, 20 samples.** A row is tried one tier up only after it is shown to hold its own where it is: "performs
   well" in the owner's words. At 20 samples a row 10 points better than an 80 % bar qualifies 87 % of the time, an
-  equal one 41 % (65 % by 40 samples), and one 20 points worse 2 %.
+  equal one 41 % (65 % by 40 samples), and one 20 points worse 2 %. The samples are the row's own-tier samples: a
+  row the router does not pick by itself gets them from own-tier exploration (§6.7), and goes on getting them from
+  its share of the tier (§6.10), which is what takes an equal row from 41 % to 65 %.
 - **Promote, 30 to 50 trial samples.** Without a minimum a perfect record would satisfy the bound from 4 samples,
   which a short run of easy tasks produces. From 30 samples the bound needs 25 passes of 30 against an 80 % bar.
   The cap is 50 because the chance that an equal row is promoted rises from 43 % at a cap of 30 to 59 % at 40 and
@@ -287,8 +361,8 @@ Why each number:
 - **Bench, 20 samples.** Removing a model from routing altogether is the largest step, so it needs more than a
   demotion does.
 
-"All samples" at a tier are the row's regular samples and, while they are in the window, the trial samples that
-earned it the tier, each in its stratum.
+"All samples" at a tier are the row's own-tier samples (regular and exploration) and, while they are in the window,
+the trial samples that earned it the tier, each in its stratum.
 
 ### 4.4 What the rules do
 
@@ -326,15 +400,15 @@ time within its first 120 samples; at 90 % from 15, 2.7 %; at 95 % from 15, 0.8 
 the table flap for no reason, which costs more than the day or two a bad row keeps its tier: at 95 % a row 30 points
 worse is still demoted 65 % of the time by its 20th sample.
 
-A wrong promotion is cheap to correct for the same reason: the row's regular traffic at the new tier is a much larger
-sample than the trial was.
+A wrong promotion is cheap to correct for the same reason: the row's own runs at the new tier (regular ones, and
+exploration's where the router does not pick it, §6.7) go on being tested every day.
 
 ### 4.5 Hysteresis and cooldowns
 
 | After… | The job waits | Before | Why |
 |---|---|---|---|
-| a promotion | 30 days, and the gate at the new top tier (20 regular samples there) | promoting that row again | One tier per change has to mean one tier per month, or a row would climb S → XL on the strength of trials alone, before its regular traffic had confirmed any step. |
-| a promotion | 7 days and 15 regular samples gathered at the new tier since | demoting that row from the tier it just gained | A promotion must not be undone by the trial's own unlucky tail. With this, a row promoted at a true rate of 60 % is demoted again within its next 60 samples 3.5 % of the time; at 70 % and above, practically never (table E). |
+| a promotion | 30 days, and the gate at the new top tier (20 own-tier samples there) | promoting that row again | One tier per change has to mean one tier per month, or a row would climb S → XL on the strength of trials alone, before its own runs at the new tier had confirmed any step. |
+| a promotion | 7 days and 15 own-tier samples gathered at the new tier since | demoting that row from the tier it just gained | A promotion must not be undone by the trial's own unlucky tail. With this, a row promoted at a true rate of 60 % is demoted again within its next 60 samples 3.5 % of the time; at 70 % and above, practically never (table E). |
 | a demotion | 3 days | demoting that row again | The row already has samples at the tier below, so a second demotion could fire the next day. Three days give an admin time to read the first notification and undo or lock. |
 | a demotion from T, a failed trial at T, or a trial at T not proven | 60 days, counting only samples from after it | trying that row at T again | By then the old evidence weighs a quarter. A sooner retry would repeat an episode that costs about ten failed runs to learn the same thing. |
 | a person's change to the row (an edit of its tiers, efforts or ids, or an undo) | 30 days, counting only samples from after it | any automatic change of that row | A person who sets a row has reasons the numbers do not hold. The row stays theirs for a month without needing a lock. |
@@ -349,33 +423,40 @@ sample than the trial was.
   is. A trial runs at exactly that effort, so the promotion creates the configuration that was tested.
 - **Only the top tier moves.** A row that is fine at its top but below its peers at a lower tier (possible, since
   efforts differ by tier) is flagged on the Admin page and left alone: that is a question about the tier's effort, for
-  a person.
+  a person. Own-tier exploration measures the lower tiers too, so it will show this case: the cell leaves its tier's
+  share and the row ranks last there (§6.10), the admins are told once (§7.5), and the row's tiers stay as they are.
+  The case in which the top tier itself cannot be measured is open (§12).
 - **Ceiling.** A row that serves XL is never tried. **Floor.** S.
-- **A row whose lowest tier fails is dropped from automatic routing: benched.** Decided yes. A row that fails at S,
-  and has nowhere lower to go, would otherwise keep taking S tasks, each of which then needs a second run on another
-  model. Benched means: the row stays in the table with its tiers, every candidate it would give is removed with the
-  reason "Benched: below the other tier S models (6 of 21 first runs passed)", it can still be chosen by name, and
-  only an admin puts it back. A benched row must be removed before the router's "untiered default model" rule is
-  applied, or the model would return through it as an untiered candidate (the same trap an empty tier set would
-  spring, which is why a demotion never empties a row).
+- **A row whose lowest tier fails is dropped from automatic routing: benched.** Decided by the owner (§2 d). A row
+  that fails at S, and has nowhere lower to go, would otherwise keep taking S tasks, each of which then needs a
+  second run on another model. Benched means: the row stays in the table with its tiers, every candidate it would
+  give is removed with the reason "Benched: below the other tier S models (6 of 21 first runs passed)", it can still
+  be chosen by name, and only an admin puts it back. A benched row must be removed before the router's "untiered
+  default model" rule is applied, or the model would return through it as an untiered candidate (the same trap an
+  empty tier set would spring, which is why a demotion never empties a row).
 
 ## 5. Confounders
 
 | Confounder | How it is handled |
 |---|---|
-| **Task difficulty** | Trials are drawn at random from the eligible tasks, and compared with the undrawn ones (§4.1): same tier, same kinds, same owners, same weeks. Regular comparisons are standardised over acceptance kind × tier source, and `features.tierSource` records whether the tier came from the coordinator's hint, the rule or a mode's minimum. A run whose asked tier is not the tier it ran at is never a sample (§3.3). |
+| **Task difficulty** | Trials are drawn at random from the eligible tasks, and compared with the runs no draw can take (§4.1): same tier, same kinds, same owners, same weeks. Exploration runs are drawn the same way (§6.8), so a row's exploration samples are a random part of its tier's eligible work. Own-tier comparisons are standardised over acceptance kind × tier source, and `features.tierSource` records whether the tier came from the coordinator's hint, the rule or a mode's minimum. A run whose asked tier is not the tier it ran at is never a sample (§3.3). |
 | **Escalated second runs** | Only a task's first counted run is a sample. A second run exists only as the first one's failure. |
 | **Runs that failed for reasons outside the model** | The five kinds of `runNotCounted` are neither a pass nor a fail, and do not make the next run a second run. |
 | **Engine and provider** | The unit is the row: the model, pooled over its ids, providers and engines, because that is what the table can change. The evidence keeps the split by provider × engine × id. An automatic change is **skipped** when one engine with at least 12 samples of its own contradicts it: for a demotion, an engine on which the row is shown to be no worse; for a promotion, one on which it is shown to be worse (the same bounds, on that engine's samples). Admins are told once (§7.5), since the remedy is theirs: lock the row, or change which engines the provider runs on. Against an 80 % bar an engine shows "no worse" with 11 passes of 12 and "worse" with 6 or fewer; below a dozen samples a contradiction would rest on a perfect handful (8 of 8), which is why 12 is the least that counts (§11, table H). |
 | **Several ids in one row** | Pooled: the row says they are one model. The split by id is in the evidence. |
 | **Effort per tier** | A sample belongs to a tier, and a tier has one effort per row, so a row at L · high and the same row at XL · max are different cells. A trial runs at the effort the promotion would write (§4.6). On a key's list, which has no effort, both tiers are the same configuration and the trial tested exactly that. |
-| **A model that rarely runs** | Below the minimums nothing happens: no bar, no gate, no demotion. Decay keeps a quiet row's old record from outvoting its recent runs, and an episode that gathers too little ends as not proven. A row nobody routes to stays as a person set it, which is the right default. |
+| **A model that rarely runs** | Below the minimums nothing happens: no bar, no gate, no demotion. Decay keeps a quiet row's old record from outvoting its recent runs, and an episode that gathers too little ends as not proven. A row the router's order never reaches no longer stays unjudged for that reason (the owner, §2 c): own-tier exploration brings each of its cells to the minimum and keeps it there (§6.7 to §6.11). What stays as a person set it is a cell no runner offers, and a cell of a tier too quiet to be explored (XL today); the Admin page says which (§7.6). |
 | **A row that only inherits** | A later version without a row of its own counts for no row (§3.3). |
 | **The owner's work changing** | The bar moves with it: both sides are measured in the same window. |
 | **Several owners with different work** | Evidence is pooled across the server's owners, as the table is. Owner is not a stratum, to keep strata large; the evidence records how many owners a comparison rests on (§12, limit 1). |
 | **A person's opinion of the result** | Send-backs and FAIL verdicts count as failures. Ratings only brake (§3.5). |
 
-## 6. Tier trials
+## 6. Tier trials and own-tier exploration
+
+Two things take a run away from the router's normal pick, and nothing else in this design does: a **tier trial**
+(§6.1 to §6.6), which tries a row one tier above its top, and an **exploration run** (§6.7 to §6.12), which gives a
+row a run at a tier it already holds. They are two bands of one draw (§6.2), so a run is never both, and they share
+the eligibility of §6.1, the daily cap, the recording and the reason lines.
 
 ### 6.1 Which runs are eligible
 
@@ -396,20 +477,29 @@ A run can be a tier trial only if all of these hold:
 7. The row's daily cap is not reached (§6.5).
 
 The first six define the **eligible population**; every such run is recorded as belonging to the episode, drawn or
-not (§6.6). A drawn run that the daily cap turns away runs on the normal pick and belongs to neither arm, so the
-control arm is exactly the undrawn runs.
+not (§6.6). A drawn run that the daily cap turns away runs on the normal pick and belongs to neither arm, and neither
+does a run in exploration's band of the draw (§6.2), whether or not a cell took it: the control arm is exactly the
+runs no draw can take. Tests 1 to 5 are also what makes a run eligible for exploration (§6.8).
 
 ### 6.2 The draw
 
 ```
-u = (first four bytes of sha256("tier-trial-v1:" + task id), as an unsigned integer) / 2³²
-the run is a tier trial when u < 0.10
+u = (first four bytes of sha256("tier-draw-v1:" + task id), as an unsigned integer) / 2³²
+
+u < 0.10           a tier trial, when a row is being tried at the asked tier and tests 6 and 7 of §6.1 hold
+0.10 ≤ u < 0.20    an exploration run, when a cell of the asked tier can take it (§6.8)
+u ≥ 0.20           the normal pick, always
 ```
 
-The share is the owner's 10 %. The draw is seeded by the task id for three reasons: dispatch stays a pure function
-with no state and no clock; the same task gets the same answer however often it is dispatched, so a run repeated
-after a not-counted failure stays in its arm and a trial cannot be dodged or forced by retrying; and anyone can
-recompute it from the decision record. The version in the seed changes when the share does.
+Each share is the owner's 10 %. It is one draw with two bands, and not two draws, for three reasons: a run cannot be
+both, so no rule has to say which wins; the control arm of a trial is defined by `u` alone; and at most one eligible
+first run in five ever leaves the normal pick. A band whose condition does not hold gives the run to the normal pick.
+It is not handed to the other band, so each share stays one in ten whether or not the other is in use.
+
+The draw is seeded by the task id for three reasons: dispatch stays a pure function with no state and no clock; the
+same task gets the same answer however often it is dispatched, so a run repeated after a not-counted failure stays in
+its arm and a trial cannot be dodged or forced by retrying; and anyone can recompute it from the decision record. The
+version in the seed changes when a band does.
 
 ### 6.3 Which row is tried, and on which account
 
@@ -429,14 +519,15 @@ reached does not hold the tier for 60 days.
 **The own-engine rule.** A drawn trial takes the run even when the Agent's own engine could have taken it at the
 asked tier, as a verification's "fresh pair of eyes" already does. Without that, a model the Agent's own account does
 not offer could never be tried, and that is the owner's example. The own engine keeps every undrawn run, and inside a
-trial it is still preferred.
+trial it is still preferred. §6.9 states the place of a drawn run in the pick exactly; it is the same for a tier
+trial and for an exploration run.
 
 **Subscription before key** (orbit task 3586xWmddWq6lOcV7g57M). Inside a trial the rule holds unchanged: a
-subscription that offers the row's model runs the trial, and a key is spent only when none does. That is the one case
-in which a run goes to a metered key while a subscription could have run the task: it is deliberate, it is what
-trying a key-only model means, and it is bounded by §6.5. Tier trials are task runs only. A SubAgent run has no
-acceptance, so it is never a trial and never a sample, and that task's change to remote SubAgents affects this design
-only through the ratings a row collects.
+subscription that offers the row's model runs the trial, and a key is spent only when none does. That is one of two
+cases in which a run goes to a metered key while a subscription could have run the task (§6.9 has the other): it is
+deliberate, it is what trying a key-only model means, the owner decided it (§2 d), and it is bounded by §6.5. Tier
+trials are task runs only. A SubAgent run has no acceptance, so it is never a trial and never a sample, and that
+task's change to remote SubAgents affects this design only through the ratings a row collects.
 
 ### 6.4 The one-tier floor, and a failed trial
 
@@ -478,7 +569,7 @@ only through the ratings a row collects.
 |---|---|---|
 | `level` | the asked tier, which is the tier tried | the asked tier |
 | `pick_level` | the row's own top tier, one below | the asked tier |
-| `trial_arm` | `trial` | `control` (NULL for a drawn run the daily cap turned away) |
+| `trial_arm` | `trial` | `control` when `u` ≥ 0.20. NULL for a drawn run the daily cap turned away, and for a run in exploration's band that no cell took (`explore` when one did, §6.12) |
 | `trial_row_id` | the row tried | the row tried |
 | `features.tierTrial` | `{ tier, arm, draw }`: the tier, the arm and the value of `u` | the same |
 | `features.tierSource` | `hint`, `rule`, `default` or `escalate`, on every routed decision | the same |
@@ -505,6 +596,318 @@ Not DeepSeek V4.1 Flash again: run 1 failed on it
 `TaskRouteSummary` carries `tierTrial: { model, tier }` so a client can mark the run; the web already shows the
 reasons. `MODEL_ROUTING_POLICY_VERSION` is bumped, since the pick changes.
 
+### 6.7 Own-tier exploration: what it is, and which cells and tiers
+
+A tier trial asks whether a row can do the tier above. Nothing in the design as first written asked how a row does at
+the tiers it already has when the router's order never reaches it (§1.5), and the gate, the demotion and the bench
+all read exactly that. Own-tier exploration asks it.
+
+**An exploration run** is the first run of a task that asked tier T, drawn in exploration's band, running at T on a
+row that holds T and that the normal pick did not choose. Its sample is one of the row's own-tier samples at T
+(§3.3), and every rule reads it as it reads a regular sample.
+
+**A cell's standing.** Once a day the job (§7.1) gives every cell of a row that is neither locked nor benched one of
+three states, tested in this order:
+
+| State | When | What follows |
+|---|---|---|
+| **shown worse** | the demotion test holds at that tier: at least 15 samples, and `upper(d)` at one-sided 95 % < −10 points against the tier's bar. For a row whose only tier is S it is the bench test: the same bound, from 20 samples | no exploration run, and the row ranks last at that tier (§6.10). At the row's top tier the Demote or Bench rule acts on the same samples as soon as its cooldowns allow |
+| **below the minimum** | fewer than 20 own-tier samples | the cell is owed runs: the first part of the queue (§6.8) |
+| **in the share** | 20 or more, and not shown worse | the cell keeps a share of its tier: the second part of the queue (§6.10) |
+
+The minimum is 20 because that is the gate's and the bench's minimum, the largest any rule asks of a cell's own-tier
+samples (the demotion asks 15): a cell at the minimum can be read by every rule. It is an effective size, as every
+minimum is (§3.4): 21 runs when they come within a month (§11, table I). Without a bar (§4.1) no test can be made, so
+no cell of that tier is shown worse.
+
+**Which tiers are explored.** A tier is explored when it had at least 4 eligible first runs a day: the mean of the
+last 30 days, which the job writes (of the days since migration 2194 while those are fewer, and of no fewer than 7).
+A tenth of less than that cannot bring even one cell to the minimum in 60 days, which takes 0.385 runs a day, and
+under 3 a day it never does inside the window (table I): the runs would be spent and no rule could ever read the
+result. At the traffic read on 2026-12-03 this leaves out XL, with 1.2 a day; S, M and L are explored (§6.11).
+
+**SubAgent runs are not drawn.** The owner's task allowed them if measuring them could be justified, and it cannot:
+
+1. A SubAgent run has no acceptance. Nothing says pass or fail, so it would give no sample (§3.5); a rating is one
+   model's opinion, and ratings only brake.
+2. Its answer goes straight into the parent's work. A poor answer from an explored model is neither detected nor
+   re-run, so the cost of a draw could not be bounded the way §6.11 bounds a task run's.
+3. A drawn SubAgent run would therefore spend another account's quota, and put a parent's work at risk, to learn
+   nothing a rule can read.
+
+So SubAgent routing is not changed by this amendment: its order (`modelFirstOrder`) and its policy version stay. The
+SubAgent routes of §1.5 will go on choosing by the owner's provider order. What changes for them is that the rows
+they pass over are now measured on task runs, and a row that the measurement removes from a tier, or benches, is
+removed for SubAgents too, since they read the same table.
+
+### 6.8 Which run goes to which cell
+
+**Eligible runs.** Tests 1 to 5 of §6.1, unchanged: the first run of a task that is accepted by a command or by
+evidence judgment, is not verification, foreman or OWNER_CONFIRMED work, names no model, and whose normal pick is in
+the asked tier. Two more: the asked tier is explored (§6.7), and the task has had no exploration run before. A task
+is explored at most once: if that run ended as not counted, the task's next dispatch takes the normal pick, so no
+task waits twice for the server's benefit.
+
+**The queue.** For each explored tier the job writes an order of that tier's cells, and dispatch reads it with the
+table copy:
+
+1. the cells **below the minimum**, the one that has been below it longest first (ties by table position);
+2. then the cells **in the share**, the one with the fewest own-tier samples first (ties by table position).
+
+Cells shown worse are not in it, nor are the cells of locked and benched rows. A drawn run goes to the first cell of
+the queue that can take it, which means all of:
+
+- the cell's row is not this run's normal pick (that run is a regular sample of it already);
+- a candidate of the row stands at the asked tier in this run's pool, after any provider or engine pin, and can run
+  on this Agent's runner;
+- its account is one that health neither blocks, suspects nor is itself testing, and that has room (§6.9);
+- the money rule allows it (§6.9);
+- the cell has had fewer than 3 exploration runs in the last 24 hours.
+
+When no cell can, the run takes the normal pick and nothing is recorded.
+
+**The rotation is by turns, not run by run.** The cell at the head keeps its tier's exploration runs, up to 3 a day
+(what is left over goes to the next cell), until it has its 20; then the next cell has its turn. Spreading the runs
+evenly would bring every cell to the minimum at the same late moment, and on a thin tier never: at S a tenth is 0.83
+runs a day, which over eight cells is 0.10 a day each and holds an effective size of 7 for ever, while by turns the
+first cell has its 20 after 26 days (§6.11). A cell that cannot take a run (no runner offers it, its account has no
+room) does not hold the queue up: the run goes to the next cell, and the cell keeps its place.
+
+**Runs still open.** A run that has started and has no outcome yet counts toward the 20 for the queue, so a cell is
+not sent more runs than it needs while outcomes are open. If the run is later dropped or not counted (§3.2), the cell
+is owed it again and keeps its place.
+
+**Old evidence.** A cell's count is an effective size, and there a new sample outweighs old ones: 21 samples that are
+60 days old count as 21 until a fresh run joins them, and as 17 after it (table I). So a cell in the share whose
+evidence has aged falls below the minimum when it is next drawn, moves to the first part of the queue and is topped
+up. That is intended: the share refreshes old evidence before it adds to recent evidence.
+
+**A cell no task reaches.** A cell at the head of its queue that got none of its tier's exploration runs for 14 days,
+while cells behind it did, is shown as such on the Admin page (§7.6). On that server no runner that had eligible work
+offers the model at that tier; the remedy is a person's.
+
+### 6.9 The run: the own engine, the account, money, the floor, the limits
+
+**The own-engine rule, exactly.** Today `routeTaskRun` picks
+
+```
+fresh ?? ownPick ?? the first runnable candidate of the ranking
+```
+
+that is: a verification's other engine; else the Agent's own engine and credential, when they hold a model at the
+asked tier; else the head of the ranking. With this design it picks
+
+```
+fresh ?? drawn ?? ownPick ?? the first runnable candidate of the ranking
+```
+
+where `drawn` is the candidate of a tier trial (§6.3) or of an exploration run, and exists only for a run that passed
+the eligibility tests and whose `u` fell in that band. This is the whole exception to the owner's ruling of
+2026-11-20: for a drawn run, and for no other, the draw outranks the Agent's own engine. Every other run (at least
+eight eligible first runs in ten, and every run that is not eligible) computes and applies `ownPick` exactly as
+today. `fresh` and `drawn` never meet, because a verification task is not eligible. The exception is needed for the
+reason §1.5 gives: on most Agents the own engine holds a model at every tier, so without it no row outside that
+engine would ever be explored.
+
+**The account.** Among the candidates of the drawn row at the asked tier that can run: the Agent's own engine and
+credential when it offers that model (an exploration of Claude Opus 5.5 on a Claude Agent stays on the Agent's own
+account, and only the model differs); otherwise the router's own order of accounts (`compareAccounts`): a healthy
+account before a suspect one, every usable subscription before any metered key, then quota, expiry, price and the
+owner's provider order.
+
+**Subscription before key.** The rule holds inside the draw as it does inside a trial: where a subscription offers
+the row's model at the asked tier, the exploration run uses it and no key is considered. A row that only a metered
+key offers is explored **only while its cell is below the minimum**. Money buys the measurement, about 21 runs, and
+buys it again when that evidence has left the window; it does not buy a standing share. This is the second case in
+which a metered key runs a task that a subscription could have taken. It follows the owner's decision for tier trials
+(§2 d, point 2) and is narrower than it. The queue does not put cells on a subscription ahead of key-only cells: that
+would leave a key-only row last in every tier (at S, about seven months), and the owner's own example, DeepSeek V4.1
+Flash, is a key-only row.
+
+**The one-tier floor.** An exploration run is at exactly the asked tier: `pick_level` = `level` = T, at the row's
+effort for T. It is never a step down, so the floor of orbit task 35873TxYHHFqUfzSgBTVZ is not touched. And it never
+fills a gap: when nothing at the asked tier can run, the fit order applies as it does today, and a task that waits
+for a tier (`MODEL_TIER_UNAVAILABLE`) is not released onto an exploration run.
+
+**Usage limits.** An exploration run goes only to an account with room. The pool has already removed an account at
+the routing limit (`ENGINE_QUOTA_LIMIT`, 90 %) and a model whose own window is at it; exploration also passes over an
+account the router marks as near its limit (`nearLimit`), which a normal pick would still use, last. Exploration is
+optional work, so it stops before that account's regular work is squeezed: the cell keeps its place, and the run goes
+to the next cell or to the normal pick. A run that ends on a usage limit all the same is not counted (§3.1): it is no
+sample, the account's health deals with the account, and the task returns to the normal pick.
+
+**A failed exploration run** is a failed run like any other. The task is raised a tier by the normal rule (`max(ran +
+1, the tier asked now)`, which is T+1 since the run ran at T), and the re-run does not go to the row that just failed
+(§6.4). It costs one extra run, as a failure of the normal pick would have.
+
+### 6.10 A row that holds its own keeps a share
+
+**The share.** Exploration does not end at the minimum. Every cell in the share stays in the queue, in its second
+part, and whatever the cells below the minimum do not need of the tier's tenth goes to it, the cell with the least
+evidence first. That is the share a measured row keeps. At the traffic of §6.11 each of tier M's six cells gets about
+one run every two days for as long as it is not shown worse (0.51 a day, 1.7 % of the tier's eligible first runs),
+which holds about 34 effective samples; each of tier L's nine gets 0.30 a day (1.1 %), which holds about 20. So a row
+that is no worse than its peers keeps being used and keeps being measured, wherever it stands in the table, and each
+new sample is read by the gate and by the demotion test.
+
+**Least evidence first** divides the share evenly without a counter: the cell that was drawn gains a sample and is no
+longer the least. It also sends the runs where they tell the most: an equal row passes the gate 41 % of the time at
+20 samples and 65 % by 40 (table D).
+
+**A key-only row** has no standing share (§6.9). Its share is the re-measurement: about 21 runs each time its
+evidence has left the window. Its regular runs, where it has them, count as always (DeepSeek V4.1 Flash on its own
+Agents, §9.1).
+
+**Shown worse.** A cell leaves the share when the demotion test holds at its tier. What follows depends on the tier:
+
+- **The row's top tier.** The Demote rule (§4.3) reads the same samples and removes the tier; a row whose only tier
+  is S is benched. Until a cooldown (§4.5) or the engines check (§5) lets the rule act, the cell is simply out of the
+  share.
+- **A lower tier.** Only the top tier moves (§4.6), so the row's tiers stay. The cell gets no exploration run, the
+  row ranks last at that tier, and the admins are told once (§7.5). Its samples leave the window after 90 days; the
+  cell is then below the minimum again and takes a turn at the end of the queue. A model that was changed behind its
+  id is found again that way, at a cost of at most 15 to 17 failed runs per cell and quarter (§6.11).
+
+**The order within a tier reads the record.** For a task run, a candidate whose cell is shown worse ranks after every
+candidate of the same fit whose cell is not. The key sits in the ranking of `compareTogether` directly after the two
+that outrank it:
+
+```
+fit → a healthy account before a suspect one → a subscription before a metered key
+    → not shown worse before shown worse
+    → quota, expiry and price → the owner's provider order → the engine → the table position
+```
+
+- It comes before quota and the provider order because those say which account is cheaper to use, not which model
+  does the work. It comes after the money rule because that rule is the owner's. In Intelligence mode, which ranks
+  the model that reaches highest where the other modes have the money rule, it sits directly after health.
+- **The own-engine rule is unchanged.** `ownPick` is the first candidate of the Agent's own engine and credential at
+  the asked tier in that ranking, so among that engine's models the one not shown worse is the one kept (on a Claude
+  Agent, Opus in place of Fable at L, should Fable ever be shown worse there).
+- **A cell shown worse at T counts as shown worse at each higher tier the row holds**, until the row has 15 samples
+  of its own there. A row that fails tier L work is not put ahead of others for XL work on the strength of no
+  evidence, and XL is where evidence is scarcest (§6.11). This is a presumption about order only; it removes no tier
+  (§12).
+- **Among candidates not shown worse the order stays what it is**, down to the table position. Ranking them by pass
+  rate was considered and rejected: by definition their differences lie inside the margin, so the order would follow
+  noise, and "best first" gives the whole tier to one row again, which is the starvation this amendment removes. What
+  the table position no longer decides is whether a row is used at all: the share does.
+- SubAgent routing is not changed (§6.7).
+
+### 6.11 The numbers, the time and the cost
+
+**The numbers, and why each.**
+
+| | Value | Why |
+|---|---|---|
+| Share | 10 % of an explored tier's eligible first runs: the band 0.10 ≤ `u` < 0.20 | The owner's number for trials, for the same purpose: what a tier's traffic may spend on learning. One number is also easier to hold than a schedule per tier. With a trial open, one eligible first run in five at most leaves the normal pick. It is enough where the work is: measuring every cell of M once per window takes 4.6 % of M's eligible first runs, and of L 7.8 %. S would take 22 %, and XL more than it has (below). |
+| Minimum per cell | 20 own-tier samples (an effective size); 21 runs when they come within a month | The gate's and the bench's minimum: a cell at it can be read by every rule (§6.7). |
+| Cut-off | shown worse: from 15 samples (20 for a row whose only tier is S) | The demotion's own test and level, so the design has one meaning of "worse". |
+| Per cell, per rolling 24 hours | 3 exploration runs | The trial cap, for its reason (§6.5): outcomes should be known before more runs are spent. It still fills a cell in 7 days. Counted and read as the trial cap is. |
+| Per task | 1 exploration run | §6.8: no task waits twice. |
+| Rotation | by turns: the cell longest below the minimum first, then the least evidence first; the order is rewritten daily | §6.8 and §6.10. |
+| A tier is explored from | 4 eligible first runs a day | §6.7: under that a tenth settles nothing. |
+| A key-only cell | only while below the minimum | §6.9: money buys the measurement, not a share. |
+
+**Time, at the traffic read on 2026-12-03.** The traffic is the owner's tasks created in the 21 days from 2026-11-12
+to 2026-12-02 that are accepted by evidence judgment or by an acceptance command, name no model, provider or engine,
+and are not verification tasks, by the tier their coordinator suggested (§10 says what this stands in for and what it
+misses). The cells are those the main runner can run besides the router's own pick (§1.5). The days come from running
+the queue of §6.8 day by day over those 21 days, repeated (the script of §11, part L): every cell needs its full 21
+runs, every drawn run finds its cell, and an outcome is known by the next daily look. Day 0 is the first evaluation
+after exploration is deployed; a range is the 5th to the 95th percentile.
+
+| Tier | Eligible first runs a day | Exploration runs a day | Cells owed runs | The first cell has its 20 | **The last cell has its 20** | In the long run |
+|---|---|---|---|---|---|---|
+| S | 8.3 | 0.83 | 8 | day 26 (18 to 34): Gemini 3.8 Flash | **day 206 (182 to 234): Gemini 4 Hydrogen.** Claude Haiku 5.5, second: day 52 (41 to 64) | 2 or 3 of the 8 hold 20 at a time; each is measured afresh about every 200 days |
+| M | 30.8 | 3.08 | 6 | day 10 (8 to 13): Kimi K3 | **day 45 (39 to 51): Gemini 4 Hydrogen** | all 6 hold 20; 0.51 runs a day each |
+| L | 26.9 | 2.69 | 9 | day 11 (8 to 13): Claude Opus 5.5 | **day 75 (67 to 84): GPT-6.2 Astra.** Gemini 4 Neon, second: day 19 (15 to 22). Gemini 4 Carbon, sixth: day 51 (44 to 58) | 7 to 9 of the 9 hold 20 at a time; 0.30 runs a day each |
+| XL | 1.2 | none | 8 | not explored | | judged only where the router picks a row by itself |
+
+At a perfectly even flow the last cells are a few days earlier (day 42 at M, 72 at L, 202 at S): a busy day is capped
+at 3 runs a cell, and a quiet day gives none. For other traffic, a cell's day is about 21 × its place in the queue ÷
+(0.10 × the tier's eligible first runs a day), plus up to a tenth for uneven days.
+
+So **the row ranked last in its tier has the gate's minimum about 45 days after exploration starts at M, 75 at L and
+206 at S.** Every row the main runner can run has been measured at one of its tiers within 75 days. The rows the gate
+can send higher are those whose top tier is M (and Claude Haiku 5.5 at S), and M is the tier that fills first. XL is
+the exception: it is not explored, so its last row never has 20 samples there. No gate is read at XL, which has no
+tier above it; what goes unread is the demotion of a row whose top tier is XL (§12).
+
+**What a tenth does not reach.** S has eight cells and 0.83 exploration runs a day: its rows are measured in turn,
+about 25 days each, and two or three hold their 20 at any time. Measuring all eight once per window would take 1.87
+runs a day, 22 % of the tier's eligible first runs. XL has 1.2 eligible first runs a day: a tenth of it holds an
+effective size of 8 for a single cell, so no rule could ever read the result, and measuring its eight cells once per
+window would take more runs than the tier has (1.87 a day against 1.2). By turns, a larger share of XL alone could do
+it: with a third of XL's eligible first runs the first cell has its 20 about day 57 (41 to 88) and the last of the
+eight about day 481 (419 to 568), sixteen months, with one cell or none holding 20 at a time; with a half, day 36 and
+day 297 (270 to 325), with one or two. The design does not spend that: XL is the hardest work, a run that fails there
+is re-run at XL again because no tier is above it, and one or two measured rows of eight would not order the tier.
+XL is therefore not explored; what that leaves open is in §12. The share is the lever in both cases, and it is one
+number in the draw.
+
+**The cost bound.**
+
+| What | Bound | Why |
+|---|---|---|
+| Runs taken from the normal pick | 10 % of the eligible first runs of an explored tier. At today's traffic 6.6 a day (0.83 at S, 3.08 at M, 2.69 at L) of 66 | the share |
+| Failed runs while one cell is brought to the minimum | For a row equal to its peers, none beyond what the normal pick would have failed (4 of 20 at 80 %). Beyond that: 2.0 for a row 10 points worse, 3.8 at 20 points, 5.2 for one that passes half the time, 7.6 at 30 %, 12 for one that fails every time | Table K. A row that fails is cut off at 15 samples, the first moment the demotion test can hold. |
+| The most one cell can cost | 15 failed runs with the rule read after every sample; 17 with a daily look and outcomes known by the next one; never more than the 23 runs a turn can start | A cell gets at most 3 runs a day, and started runs count toward its 20 (§6.8). |
+| What a failed exploration run costs | one extra run at the next tier, and its delay | §6.9: the same as a failure of the normal pick. |
+| A row in the share | no failures beyond the normal pick's while it is no worse. One that is bad is shown worse as a demotion is found: on 20 samples 31 % of the time at 20 points worse and 65 % at 30 points; on 40, 50 % and 88 %. Earlier, better samples delay that until they have decayed | Table C: the demotion test, every day. |
+| A cell shown worse at a lower tier | measured again once its samples have left the window: 15 to 17 failed runs per cell and quarter at most | §6.10 |
+| Money on a metered key | at most 3 runs a day and 23 a turn per cell, a turn no sooner than every 90 days. Today three cells: Gemini 3.8 Flash at S, DeepSeek V4.1 Flash at S, Kimi K3.1 Pro at L | §6.9. Query Q5 gives the cost of a run. |
+| Quota of a subscription | an exploration run spends another subscription's quota in place of the Agent's own, and never an account near its limit | §6.9 |
+| The whole server, if every explored row failed every time | 6.6 extra runs a day at today's traffic, each cell ending after its 15 to 17 | the share and the cut-off together |
+
+### 6.12 How an exploration run is recorded and shown
+
+**On the decision**, in the columns and keys of §6.6:
+
+| Field | Exploration run |
+|---|---|
+| `level` | the asked tier T |
+| `pick_level` | T, the tier of the pick's own row, as on any decision |
+| `trial_arm` | `explore` |
+| `trial_row_id` | the row explored |
+| `features.tierExplore` | `{ tier, draw, part }`: the tier, the value of `u`, and `below` or `share` for the part of the queue that gave the run |
+| `features.tierSource` | as on every routed decision |
+
+`level` = `pick_level` makes the run an own-tier sample with no special case in §3.3. `trial_arm` tells it from a
+regular one, and `trial_row_id` gives the job a cell's exploration runs, and dispatch the cell's count for the daily
+cap, by row. A run in exploration's band that no cell took is an ordinary decision with nothing added: `u` can be
+recomputed from the task id. Exploration has no control arm: a cell is compared with its tier's bar (§4.1).
+
+**In the route reasons**, with a new tag. For a cell below the minimum:
+
+```
+[coordinator] Tier L: suggested by the coordinator — …
+[explore] Own-tier exploration: Gemini 4 Neon, a tier L model with 7 of the 20 first runs it needs at tier L, takes this task (1 eligible task in 10). If it fails, the task is raised a tier, as after any failed run.
+Runs on gemini-4-neon · high on antigravity
+```
+
+For a cell in the share:
+
+```
+[explore] Own-tier share: Gemini 4 Neon holds its own at tier L (19 of 21 first runs passed) and has the fewest first runs there; it takes this task (1 eligible task in 10). If it fails, the task is raised a tier, as after any failed run.
+```
+
+On a metered key the account line says why: "Runs on kimi-k3.1-pro on moonshot, a metered key: no subscription on
+this runner offers it, and it is short of its 20 first runs at tier L". When an exploration run fails, the next run's
+lines name it:
+
+```
+[escalate] Tier XL — raised after run 1 (tier L, own-tier exploration of Gemini 4 Carbon) failed
+Not Gemini 4 Carbon again: run 1 failed on it
+```
+
+A row that ranks last for being shown worse is named where the router says why its pick came first: "Gemini 4 Carbon
+is below the other tier L models (7 of 16 first runs passed)".
+
+`TaskRouteSummary` carries `tierExplore: { model, tier }` beside `tierTrial`, so a client can mark the run; the web
+already shows the reasons. `MODEL_ROUTING_POLICY_VERSION` is bumped for the draw and for the order of §6.10, since
+both change the pick.
+
 ## 7. Applying a change
 
 ### 7.1 The job
@@ -512,7 +915,8 @@ reasons. `MODEL_ROUTING_POLICY_VERSION` is bumped, since the pick changes.
 One job on the leader apiserver (`ControlPlaneLeader.leads()`, as the other singleton sweeps run). It wakes hourly and
 evaluates when the last evaluation is 24 hours old, so a restart or a change of leader neither skips a day nor runs
 one twice. Daily is enough: every wait in §4.5 is counted in days, a daily look keeps the repeated-look error below
-the worst case of §4.4, and between two looks at most 3 further trial runs can start (§6.5).
+the worst case of §4.4, and between two looks at most 3 further trial runs, and 3 exploration runs per cell, can
+start (§6.5, §6.11).
 
 It is a server job and not an agent schedule (as the daily new-model schedule is) because the work is arithmetic over
 the database with fixed rules: an agent would add cost and variation, and it would need a read across all owners that
@@ -521,19 +925,22 @@ no owner's agent has.
 Each evaluation, inside one transaction holding the advisory lock Admin's writes hold (`pg_advisory_xact_lock(4002143,
 0)`, so an admin's edit and the job never interleave):
 
-1. reads the evidence with one aggregate query (counts only, across owners);
+1. reads the evidence with one aggregate query (counts only, across owners), and each tier's eligible first runs a
+   day;
 2. for each row that is not locked: closes or continues its episode, then tests bench, demote, promote and gate in
    that order, and applies **at most one change per row**;
 3. opens an episode at each tier that has none and a row past the gate;
-4. writes one event per decision (§7.2), and for an applied change the row itself;
-5. refreshes the table copy; other apiserver processes see the change within 30 seconds.
+4. writes each cell's standing as the tiers now are, and for each explored tier the queue (§6.7, §6.8);
+5. writes one event per decision (§7.2), and for an applied change the row itself;
+6. refreshes the table copy; other apiserver processes see the change within 30 seconds.
 
-It has three modes, set on Admin → Model tiers and kept in a one-row table (as the server's mail settings are, in
-`EmailSettings`): **Off**, **Observe** (every promotion, demotion and bench is evaluated and written as an event
-marked not applied; no tier changes, no notification) and **On**. Tier trials have their own switch, which decides
-whether episodes open and trial runs start; the mode decides whether their result is applied. Observe is how the
-rules are checked against real traffic before they act (§13), following the routing convention that a new policy runs
-in shadow first.
+There are three switches, set on Admin → Model tiers and kept in a one-row table (as the server's mail settings are,
+in `EmailSettings`). **Adaptive tiers** is the main one. Off, the job does not evaluate, dispatch draws nothing and
+reads no standing, and routing is what it was before this design, with the table as it stands. **Tier trials** and
+**Own-tier exploration** each stop their own draw and nothing else: with one of them off the job still measures, and
+still applies what the evidence it already has supports. All three are on from the moment their code is deployed
+(the owner, §2 e). They are emergency stops, not stages: the job has no mode that evaluates without applying, and it
+writes no event for a change it did not make.
 
 ### 7.2 What the row and the history record
 
@@ -547,6 +954,7 @@ in shadow first.
 | `benched_at` | Set while the row is benched. |
 | `evidence_since` | Only samples after this count for the row: set by a person's change (§4.5). |
 | `trial_tier`, `trial_started_at` | The open episode, if any. |
+| `standing` | Per tier of the row, what the job last found (§6.7): the state (`below`, `share` or `worse`), since when, the cell's place in its tier's queue when it has one, and the counts behind it (passes and samples, raw and effective; runs still open). NULL until the first evaluation. Dispatch reads the queue and the order of §6.10 from it; the page reads the counts. |
 
 `added_by` keeps saying who added the row. Who adjusted it is the event `adjustment_event_id` points at, and the wire
 shape gives it as `adjustedBy: 'performance'` with that event.
@@ -556,9 +964,8 @@ shape gives it as `adjustedBy: 'performance'` with that event.
 | Column | Meaning |
 |---|---|
 | `row_id`, `row_name` | The row, and its name when written (the history outlives a deleted row). |
-| `kind` | `PROMOTE`, `DEMOTE`, `BENCH`, `TRIAL_OPENED`, `TRIAL_FAILED`, `TRIAL_NOT_PROVEN`, `SKIPPED_ENGINES_DISAGREE`, and a person's `UNDO`, `LOCK`, `UNLOCK`, `PUT_BACK`. |
-| `applied` | False for what Observe mode would have done. |
-| `tier` | The tier added, removed or tried. |
+| `kind` | `PROMOTE`, `DEMOTE`, `BENCH`, `TRIAL_OPENED`, `TRIAL_FAILED`, `TRIAL_NOT_PROVEN`, `SKIPPED_ENGINES_DISAGREE`, `SHOWN_WORSE` (a cell left its tier's share and ranks last there, §6.10; written once, when the state begins), and a person's `UNDO`, `LOCK`, `UNLOCK`, `PUT_BACK`. |
+| `tier` | The tier added, removed, tried or shown worse. |
 | `tiers_before`, `tiers_after` | The row's tier → effort map on each side: **the previous tiers Undo restores**. |
 | `evidence` | The numbers: passes and samples (raw and effective) of the row and of the bar, both bounds, the margin and levels, the window, the strata used and left out, the number of owners, the split by provider × engine × id, and the rule version. |
 | `actor_id` | NULL for the job, else the admin. |
@@ -600,25 +1007,28 @@ the learned tier, then the family rule"):
 - **A learned change outranks a preset's shipped tier.** Today a preset's tier is final on a key's list
   (`editable: !preset?.tier`). A preset is a shipped guess of the same kind as a seeded row; a measurement on this
   server outranks it. Without this the owner's own example could not work: in production DeepSeek V4.1 Flash runs on
-  a key whose preset fixes it at M. To be confirmed (§12).
+  a key whose preset fixes it at M. Decided by the owner (§2 d).
 
 ### 7.4 Undo, lock, put back
 
 - **Undo**, one click, on a row whose tiers still equal the `tiers_after` of its newest applied change: restores
   `tiers_before` (or lifts the bench), marks the event undone, clears `base_tiers` if nothing automatic remains, and
   starts the 30-day wait of §4.5 with fresh evidence. Earlier changes are undone by editing the row's tiers, as today.
-- **Lock** sets `auto_locked`: any open episode ends, and the job leaves the row alone until it is unlocked. Its runs
-  still count in other rows' bars. **Unlock** resumes with the evidence gathered meanwhile.
+- **Lock** sets `auto_locked`: any open episode ends, the row's cells leave the exploration queues, and the job
+  leaves the row alone until it is unlocked. Its runs still count in other rows' bars. **Unlock** resumes with the
+  evidence gathered meanwhile.
 - **Put back** is the undo of a bench.
 - **Any edit of a row's tiers, efforts or ids by an admin** makes those values the base: `base_tiers` is cleared, an
   open episode ends, and the 30-day wait starts. The job never contests a person's edit.
 
 ### 7.5 Notifications
 
-The table is server-wide, so the people told are the server's admins (on the owner's server, the owner). Each applied
-change sends one notification through the existing owner notification (`notifyOwner`, the `notify` kind every client
-already shows), linking to Admin → Model tiers. No new push kind is needed, which matters because the Android client
-drops kinds it does not know. Trials opening and ending are history, not notifications. Texts:
+The table is server-wide, so the people told are the server's admins (on the owner's server, the owner; decided by
+the owner, §2 d). Each applied change sends one notification through the existing owner notification (`notifyOwner`,
+the `notify` kind every client already shows), linking to Admin → Model tiers. No new push kind is needed, which
+matters because the Android client drops kinds it does not know. Trials opening and ending are history, not
+notifications, and so is every exploration run: a cell's standing is on the page. One standing is announced, because
+only a person can act on it: a cell shown worse at a tier the rules cannot remove (§6.10). Texts:
 
 | Event | Title | Body |
 |---|---|---|
@@ -626,24 +1036,29 @@ drops kinds it does not know. Trials opening and ending are history, not notific
 | Demote | Kimi K3 no longer serves tier XL | 8 of 16 first runs at tier XL passed (50 %), against 82 % for the other tier XL models (90 of 110). It still serves S, M and L. Undo or lock it in Admin → Model tiers. |
 | Bench | Claude Haiku 5.5 is no longer routed automatically | At tier S, its only tier, 6 of 21 first runs passed (29 %), against 83 % for the other tier S models (250 of 300). It can still be chosen by name. Put it back in Admin → Model tiers. |
 | Skipped | DeepSeek V4.1 Flash was not moved: its results differ by engine | At tier M, 4 of 14 first runs passed on opencode and 31 of 36 on claude. Lock the row, or change which engines its provider runs on. |
+| Shown worse | Gemini 4 Carbon is below the other tier L models | 7 of 16 first runs at tier L passed (44 %), against 83 % for the other tier L models (400 of 480). It keeps tiers L and XL: only a model's top tier is changed automatically, and tier XL has too few runs to judge it there. It now ranks last at both and gets no more exploration runs at L. Change its tiers or lock it in Admin → Model tiers. |
 
 The numbers in a notification are raw counts over the window, which a person can check against the task list; the
-decision itself uses the weighted ones, and the history shows both. "Skipped" is sent once per row and state, not
-daily.
+decision itself uses the weighted ones, and the history shows both. "Skipped" and "Shown worse" are sent once per row
+and state, not daily.
 
 ### 7.6 Admin → Model tiers
 
-A visible change, so a design board comes before the build (§14, task 7). The page gains:
+A visible change, so a design board comes before the build (§14, task 9). The page gains:
 
 - on a tier the job added, a mark that tells it from a hand-set one ("L · by performance, 27 of 32"), and a struck
   mark for a tier it removed;
 - per row: **Undo** (when §7.4 allows it), **Lock** / **Unlock**, **History** (the events of §7.2 with their numbers);
 - a row's state when it has one: "Tried at tier L: 12 runs, 30 to 50 needed", "Locked", "Not routed: below the other
   tier S models" with **Put back**;
-- for the page: the mode (Off, Observe, On) and the tier trials switch.
+- per cell, its standing (§6.7) with the counts behind it: "7 of the 20 first runs it needs", "Holds its own: 19 of
+  21 first runs passed", "Below the other tier L models: 7 of 16 first runs passed", and for a cell no task reaches
+  (§6.8) "No eligible task could run on it in 14 days";
+- per tier, whether it is explored: "Tier XL: 1.2 eligible first runs a day; not explored below 4";
+- for the page: the three switches of §7.1 (Adaptive tiers, Tier trials, Own-tier exploration).
 
 All copy English. The API is the existing admin controller's (`AdminRoleGuard`), with routes for undo, lock, unlock,
-put back, history and the mode.
+put back, history and the switches.
 
 The owner's own Model tiers view (in Settings, on the web, macOS, iOS and Android) already says where each tier comes
 from. A tier that performance set is marked there too, as the ruling of 2026-11-19 asks ("M · learned from 12
@@ -653,9 +1068,11 @@ before the change keeps decoding the list.
 ### 7.7 Audit
 
 `model_tier_event` is the audit trail: every automatic decision with the numbers it rests on and the rule version,
-every admin action with its actor, nothing deleted. It holds counts, never a task or an owner. Each trial run is
-traceable in both directions: from a task's route reasons to the episode (`trial_row_id`), and from an event to the
-decisions it counted (that row id within the event's window).
+every admin action with its actor, nothing deleted. It holds counts, never a task or an owner. Each trial run and
+each exploration run is traceable in both directions: from a task's route reasons to the row (`trial_row_id`, with
+`trial_arm` saying which of the two it was), and from an event to the decisions it counted (that row id within the
+event's window). A cell's standing is not history: the row holds the newest one (§7.2), and the event `SHOWN_WORSE`
+records the one standing that changes the order.
 
 ## 8. Schema changes
 
@@ -664,21 +1081,23 @@ taken by `pick_level`). An older server neither reads nor writes any of it.
 
 | Change | Shape |
 |---|---|
-| `task_route_decision.trial_arm`, `trial_row_id` | Nullable, no default. A CHECK on `trial_arm` added NOT VALID, then validated, as 2194 does. A partial index on `(trial_row_id, created_at) WHERE trial_row_id IS NOT NULL`. No foreign key: a decision outlives a deleted row. |
+| `task_route_decision.trial_arm`, `trial_row_id` | Nullable, no default. A CHECK on `trial_arm` (`trial`, `control`, `explore`) added NOT VALID, then validated, as 2194 does. A partial index on `(trial_row_id, created_at) WHERE trial_row_id IS NOT NULL`, which also serves the daily cap's count. No foreign key: a decision outlives a deleted row. |
 | `model_tier.auto_locked` | `BOOLEAN NOT NULL DEFAULT false` (a constant default rewrites nothing). |
 | `model_tier.base_tiers`, `adjustment_event_id`, `benched_at`, `evidence_since`, `trial_tier`, `trial_started_at` | Nullable, no default. |
+| `model_tier.standing` | Nullable JSONB, no default (§7.2). Written by the job only. |
 | `model_tier_event` | New table (§7.2), indexed on `(row_id, created_at)`. |
-| `model_tier_adaptive_state` | New one-row table: mode, the tier trials switch, the last evaluation, the rule version. |
+| `model_tier_adaptive_state` | New one-row table: the three switches (each `BOOLEAN NOT NULL DEFAULT true`), the last evaluation, the rule version, and each tier's eligible first runs a day as last counted. |
 
-`features.tierSource` and `features.tierTrial` are keys of an existing JSON column. A new table and a server-wide
-periodic writer each trip the repository's censuses (the migration ledger, the database write inventory, public-id
-coverage, the tenant-isolation write trap); the tasks of §14 that add them carry that work.
+`features.tierSource`, `features.tierTrial` and `features.tierExplore` are keys of an existing JSON column. A new
+table and a server-wide periodic writer each trip the repository's censuses (the migration ledger, the database write
+inventory, public-id coverage, the tenant-isolation write trap); the tasks of §14 that add them carry that work.
 
 ## 9. Worked examples
 
 The production picture is as read on 2026-12-03: the table from its migrations and design document, the Agents and
-providers through `agent_list` and `provider_list`. **The counts below are invented to show the arithmetic.** No
-production run was counted for this document; §10 gives the queries that would.
+providers through `agent_list` and `provider_list`, and for the amendment the owner's task list (§10). **The counts
+of passes and samples below are invented to show the arithmetic.** No production run was counted for this document;
+§10 gives the queries that would. The days are those of §6.11, counted from the start of exploration.
 
 ### 9.1 DeepSeek V4.1 Flash (row 10: S low, M medium; three ids)
 
@@ -686,6 +1105,12 @@ production run was counted for this document; §10 gives the queries that would.
   `deepseek-flash` at M there, beside one other tier M model and `deepseek-v4-pro` at L. Eleven of the 21 Agents are
   on that key (their last provider, as `agent_list` shows it), and the own-engine rule keeps their tier M tasks on it:
   the row's M cell is where its samples will be.
+- **Own-tier exploration.** At M the row is owed nothing: its own Agents' regular runs are its samples there, and its
+  cell stays above the minimum without a draw (should they stop, it is second in M's queue). At S it is owed runs.
+  On the key the preset holds the model at M, so its S cell exists only where an engine's own catalogue lists one of
+  its ids (OpenCode, DeepSeek Harness), and the router bills both as keys. A key-only cell is explored only while it
+  is below the minimum (§6.9): fourth in S's queue, it gets its 21 runs between about day 77 and day 103, and no
+  standing share after that.
 - **Gate.** Suppose 43 of its 50 regular samples at M passed, against a standardised bar of 300 of 360. The
   difference is +2.7 points and its lower bound at 90 % is −5.1, above −10: the row may be tried at L.
 - **Trial.** One eligible tier L task in ten, on any Agent whose pool holds the key, runs on `deepseek-flash` at the
@@ -704,31 +1129,92 @@ production run was counted for this document; §10 gives the queries that would.
 
 ### 9.2 Kimi K3 (row 8: S low, M high, L high, XL max)
 
-The widest row, so it shows the ceiling and the downward path. It already serves XL: it is never tried. Suppose 8 of
-its 16 first runs at XL passed, against 90 of 110 for the other tier XL models: −31.8 points, upper bound at 95 %
-−11.6, below −10. XL is removed and the row becomes S, M, L. If L then fails too, the next demotion is at least 3
-days later, on its own evidence at L. On a Moonshot key `kimi-k3` stands at the row's lowest tier, S, and neither
-step touches it: the row's XL evidence came from the Kimi engine at max effort and says nothing about the key's
-default effort at S. M and L share one effort in this row, so the rule that an escalated run avoids the row that just
-failed (§6.4) matters here today, before any promotion.
+The widest row, so it shows the ceiling and the downward path. It already serves XL: it is never tried.
+
+- **Own-tier exploration** gives it runs at S, M and L, on its Kimi subscription: it is first in M's queue (its 20 by
+  about day 10), fourth in L's (day 35) and third in S's (day 77). At XL it gets none, since XL is not explored
+  (§6.11).
+- **The downward path, as the rules read.** Suppose 8 of its 16 first runs at XL passed, against 90 of 110 for the
+  other tier XL models: −31.8 points, upper bound at 95 % −11.6, below −10. XL is removed and the row becomes S, M,
+  L. If L then fails too, the next demotion is at least 3 days later, on its own evidence at L. At the traffic read
+  for §6.11 the row would not have those 16 runs at XL: this path needs a server with more XL work than ours, or the
+  answer to the open point of §12.
+- **What exploration will show instead.** Suppose 8 of its 16 first runs at L passed, against 400 of 480: −33.3
+  points, upper bound at 95 % −14.1. The cell is shown worse at L, which is not the row's top tier. The tiers stay S,
+  M, L, XL; the row gets no more exploration runs at L and ranks last at L and, by the presumption of §6.10, at XL;
+  the admins get the Shown worse text of §7.5. With the recommendation of §12 the job would instead remove XL, and
+  three days later L.
+- **On a key.** On a Moonshot key `kimi-k3` stands at the row's lowest tier, S, and none of these steps touches it:
+  the row's evidence at L and XL came from the Kimi engine at its efforts there and says nothing about the key's
+  default effort at S. M and L share one effort in this row, so the rule that an escalated run avoids the row that
+  just failed (§6.4) matters here today, before any promotion.
 
 ### 9.3 The Gemini rows
 
-- **Gemini 3.8 Flash and Gemini 4 Hydrogen** (S, M) can be tried at L once they pass the gate at M. Hydrogen is
-  unmeasured (`measured_on` is NULL); this design treats measured and unmeasured rows alike, since what moves a row is
-  its record here. Suppose Hydrogen's first runs at M were 12 of 18 against 250 of 300: −16.7 points, yet the upper
-  bound at 95 % is −1.2, not below −10. Nothing happens: sixteen points on eighteen samples is not proof. It does not
-  pass the gate either (18 samples are fewer than 20, and its lower bound at 90 % is −32.0), so it is not tried at L.
-- **Gemini 4 Neon, Gemini 4 Carbon and the three Orchestrator rows** (L, XL) can only be demoted.
-- **Rarity.** These models run on Antigravity, whose quotas are per model, so some of these rows may run too rarely to
-  reach the minimums. Then nothing moves, and the Admin page says why ("11 of the 20 samples the gate needs").
-  Antigravity ids carry a level suffix; `modelTierRowOf` drops it when given the engine, which is why the job passes
-  the run's engine.
+Seven rows, and none of them was picked by any of the routes of §1.5. On the main runner the signed-in Antigravity, a
+subscription, offers six of them, so their exploration runs spend no key.
+
+- **Gemini 4 Hydrogen** (row 16: S, M; `measured_on` is NULL, and this design treats measured and unmeasured rows
+  alike, since what moves a row is its record here). It is the last row of the table at M, so it is the last of M's
+  six cells: its turn ends about day 45 (39 to 51). Three outcomes of the 21 runs of that turn, against 250 of 300:
+  - *19 of 21 passed.* +7.1 points, lower bound at 90 % −4.5, above −10. It holds its own and passes the gate: it may
+    be tried at L when L's trial is free, and meanwhile it keeps its share at M.
+  - *18 of 21.* +2.4 points, lower bound −10.2: just short of the gate, and not shown worse. It stays in the share at
+    about a run every two days, and with 30 of 36 a month later (0.0 points, lower bound −9.7) it passes.
+  - *10 of 21.* −35.7 points, upper bound at 95 % −18.1: shown worse at its top tier. M is removed, the row serves S,
+    and the admins get the Demote text.
+
+  Part-way through the turn the earlier example still holds: 12 of 18 is −16.7 points with an upper bound of −1.2, so
+  nothing happens yet, and exploration goes on to 20. At S the row is the last of eight: day 206.
+- **Gemini 3.8 Flash** (row 4: S, M). Antigravity does not list it. On this runner only the `gemini` key on OpenCode
+  does, and a key's list gives a model its row's lowest tier, S (§1.1). So it is explored at S, on the key, and only
+  while below the minimum: first in S's queue, its 21 runs by about day 26. Its M cell has no candidate anywhere on
+  this runner: no task can reach it, the gate, which reads the top tier, never opens, and the page says so (§7.6).
+  The lever is a person's: an engine that lists the model, or the owner's own tier M for it on the key.
+- **Gemini 4 Neon** (row 5: L, XL). Second in L's queue, behind Claude Opus 5.5: its 20 by about day 19. Suppose 19
+  of 21 passed, against 400 of 480: +7.1 points, lower bound −4.4. It holds its own at L and keeps a share there,
+  0.30 runs a day. It already serves XL, so it is not tried higher.
+- **Gemini 4 Carbon** (row 15: L, XL). Sixth in L's queue: its turn ends about day 51. Suppose that at a daily look 7
+  of its 16 runs have passed: −39.6 points, upper bound at 95 % −19.6. It is shown worse at L: no more exploration
+  runs, last at L and by presumption at XL, nine tasks were re-run at XL, and the admins get the Shown worse text.
+  Its tiers stay L and XL, because the rule moves only the top tier and XL has no samples. This is the open point of
+  §12.
+- **The three Orchestrator rows** (L, XL) are fifth, seventh and eighth in L's queue: days 43, 59 and 67.
+- **At XL** none of the six is explored (§6.11).
+- **Quota.** Antigravity's quotas are per model. An exploration run never goes to a model or an account near its
+  limit (§6.9), so a cell whose model is out of quota waits while the run goes to the next cell: its day is then
+  later than the one above, and the others' sooner. Antigravity ids carry a level suffix; `modelTierRowOf` drops it
+  when given the engine, which is why the job passes the run's engine.
 
 ## 10. Production numbers this design needs
 
-None was read for this document. Each query below is read-only and runs against the production database; `failed(s)`
-stands for `releaseWasFailureSql('s')` and `not_counted(s)` for the SQL form of `runNotCounted`, both next to
+The production database was not read for this document, in either version. The amendment read two things in its
+place.
+
+**The task traffic, from the owner's task list** (`orbit task list --json --all` for the owner's account, on
+2026-12-03): the 1,669 tasks created in the 21 days from 2026-11-12 to 2026-12-02. Of them 1,608 have the shape a
+draw needs (1,543 accepted by evidence judgment and 93 by an acceptance command, less those that name a model or
+verify another task), and 1,428 of those pin neither a provider nor an engine:
+
+| Tier the coordinator suggested | S | M | L | XL | none |
+|---|---|---|---|---|---|
+| Tasks in the 21 days | 175 | 646 | 564 | 25 | 18 |
+| A day | 8.3 | 30.8 | 26.9 | 1.2 | 0.9 |
+| Median day; quietest; busiest | 7; 2; 18 | 31; 5; 62 | 26; 5; 54 | 1; 0; 5 | |
+
+§6.11 uses these as each tier's eligible first runs a day. They stand in for it, and differ from it in known ways:
+they count tasks created, not first runs started (237 of the 1,608 were still open when read); the tier is the
+coordinator's hint, which a mode's minimum can raise at dispatch; whether the normal pick was in the asked tier (test
+5 of §6.1) cannot be read from a task; they leave out the 180 tasks with a provider or engine pin, which a draw can
+still take for a row inside the pin; and they are one owner's tasks, about nine in ten of them on Agents of the main
+runner. Q2 below gives the real figure once `pick_level` is recorded.
+
+**The routes since 05:13 UTC on 2026-12-03** (41 SubAgent routes and 11 task routes, none on a Gemini model) are as
+the coordinator of the "Per-model tier table" project read them and stated them in this amendment's task; they were
+not read again here.
+
+Each query below is read-only and runs against the production database; `failed(s)` stands for
+`releaseWasFailureSql('s')` and `not_counted(s)` for the SQL form of `runNotCounted`, both next to
 `taskFirstPassByModel`.
 
 **Q1. How much traffic each tier and model has, and how it does** (works today; it attributes by the asked tier, which
@@ -758,9 +1244,12 @@ SELECT d.level AS asked_tier, c.provider, c.engine, c.model, t.completion_criter
 The FAIL-verdict and send-back clauses of `taskFirstPassByModel` are added to `failed` in the real module; they are
 left out here to keep the query readable.
 
-**Q2. How long a trial would take.** The same `counted` set, restricted to `t.completion_criterion = 'EVIDENCE_JUDGMENT'
-OR (t.completion_criterion = 'EXECUTABLE' AND t.acceptance_command IS NOT NULL)`, counted per `d.level` and day. A
-tier with N such first runs a day gives `min(0.10 × N, 3)` trial runs a day; 30 samples take `30 /` that many days.
+**Q2. How long a trial and a turn of exploration would take.** The same `counted` set, restricted to
+`t.completion_criterion = 'EVIDENCE_JUDGMENT' OR (t.completion_criterion = 'EXECUTABLE' AND t.acceptance_command IS
+NOT NULL)`, counted per `d.level` and day. A tier with N such first runs a day gives `min(0.10 × N, 3)` trial runs a
+day; 30 samples take `30 /` that many days. It gives `0.10 × N` exploration runs a day, of which one cell takes at
+most 3: the figure §6.11 took from the task list, which says whether a tier is explored (N of 4 or more) and how long
+its queue is.
 
 **Q3. The evidence itself, once 2194 is deployed:** Q1 with `d.pick_level = d.level` added and grouped by
 `d.pick_level`. Comparing Q1 and Q3 over the same days shows how many runs the asked tier would have attributed to the
@@ -770,8 +1259,15 @@ wrong tier.
 NULL` and `rated_at` is in the window, the mean and standard deviation of `rating_score` per rater model (the rater's
 engine, provider and model are stored beside the rating) and per rated model after subtracting the rater's mean.
 
-**Q5. What a trial run costs on a key:** `avg(s.cost_usd)` and its 90th percentile over counted first runs of the
-last 30 days where `s.provider = 'deepseek'`, per `d.level`.
+**Q5. What a trial run or an exploration run costs on a key:** `avg(s.cost_usd)` and its 90th percentile over counted
+first runs of the last 30 days where `s.provider = 'deepseek'`, per `d.level`; the same for the providers `moonshot`
+and `gemini`, which hold today's other key-only cells (§6.11).
+
+**Q6. Which cells starve, once 2194 is deployed:** Q3 grouped by `d.pick_level`, provider, engine and model, with
+`count(*)` as the cell's own-tier first runs in the window, `count(*) FILTER (WHERE d.trial_arm = 'explore')` of
+them, and `max(c.created_at)`, ordered by the count, fewest first. A row × tier of the table that is absent from the
+result has had no own-tier run at all. Before exploration starts that is every cell of §1.5; afterwards it is a cell
+no eligible task could reach (§6.8).
 
 ## 11. The numbers behind the thresholds
 
@@ -779,8 +1275,15 @@ Every probability in this document was computed by exact enumeration of the bino
 with the rule checked after each sample. The script (`tier-adaptive-numbers.py`, standard-library Python) is attached
 to this design's task evidence (orbit task 35879NGZJUpUroM6JJ3UR); task 2 of §14 turns its functions into the evidence
 module and its tables into that module's spec fixtures. The bar is measured on 120 samples unless said; a control arm
-nine times the size of a trial arm (270) gives slightly better figures (an equal row promoted 71.5 % of the time in
-place of 69.7 %).
+eight times the size of a trial arm (240, the eight in ten of §6.2) gives slightly better figures (an equal row
+promoted 71.5 % of the time in place of 69.7 %).
+
+The amendment's figures come from a second script (`tier-explore-numbers.py`, standard-library Python, attached to
+the evidence of orbit task 3589Yj69IuCKwW6kVg7Vq). It first rebuilds the rules from their definitions here and
+re-derives rows of tables A to D, the figures of §3.4 and the control-arm figure above, so that what it adds is known
+to come from the same rules. Then it computes tables I to K below, the days of §6.11 (its part L: the queue of §6.8
+run day by day, once at an even flow and 400 times over the 21 measured days, seeded) and the bounds quoted in §9
+(its part M). Task 2 of §14 takes its functions and fixtures as well.
 
 **A. The rules in observed passes.**
 
@@ -826,7 +1329,7 @@ The worst mean number of failed trial runs over every true rate from 5 % to 99 %
 | 70 % | 10.7 % | 19.1 % | 23.1 % |
 | 60 % | 1.6 % | 2.6 % | 2.8 % |
 
-**E. Flapping: promoted, then demoted within the next 60 regular samples** (a reversal needs 15 new samples).
+**E. Flapping: promoted, then demoted within the next 60 own-tier samples** (a reversal needs 15 new samples).
 
 | True rate | Promoted | Demoted afterwards, given promoted |
 |---|---|---|
@@ -865,72 +1368,163 @@ Also from the script: without a minimum, a perfect record would satisfy the prom
 24 of 30 has one-sided 90 % bounds of 69.2 % and 87.7 %; under the decay of §3.4 one sample a day gives a weight of
 38.3 and an effective size of 67.3.
 
-## 12. To confirm, and known limits
+**I. Runs a cell needs for 20 effective samples, by how fast they come** (the decay of §3.4).
 
-**To confirm with the owner.** The document follows the recommendation in each case.
+| Runs a day to one cell | 3 | 1 | 0.83 | 0.5 | 0.385 | 0.30 | 0.25 |
+|---|---|---|---|---|---|---|---|
+| Runs needed | 21 | 21 | 21 | 22 | 24 | 27 | never |
+| Days they take | 7 | 20 | 24 | 42 | 60 | 87 | |
 
-1. **A learned change outranks a preset's shipped tier on a key's list** (§7.3). Recommended yes: it follows the
-   ruling of 2026-11-19, and DeepSeek V4.1 Flash, which runs on a key whose preset fixes its tier, cannot be moved
-   otherwise. The alternative is to drop the preset tiers of models that have a row, which changes today's routing at
-   once (`deepseek-flash` would fall to S on the key, its row's lowest tier).
-2. **A tier trial may spend a metered key when no subscription offers the model** (§6.3, §6.5). Recommended yes, within
-   the caps: it is what trying a key-only model means.
-3. **A row that fails at S, its only tier, is benched automatically** (§4.6). Recommended yes, on 20 samples, with a
-   notification and a one-click return.
+A steady flow holds 67.3 effective samples per run a day: 0.297 runs a day hold 20, 0.223 hold 15, 0.51 hold 34, and
+0.10 hold 7. A new sample outweighs old ones: 21 samples that are 60 days old have an effective size of 21.0, with
+one fresh sample beside them 16.9, with three 15.8, with ten 20.6.
+
+**J. What a cell shows at one look, at its 20th sample, bar 80 %.**
+
+| True rate | Not worse (passes the gate) | Neither | Shown worse |
+|---|---|---|---|
+| 90 % | 86.7 % | 13.3 % | 0.0 % |
+| 85 % | 64.8 % | 35.2 % | 0.0 % |
+| 80 % | 41.1 % | 58.6 % | 0.3 % |
+| 70 % | 10.7 % | 84.5 % | 4.8 % |
+| 60 % | 1.6 % | 73.9 % | 24.5 % |
+| 50 % | 0.1 % | 41.1 % | 58.8 % |
+| 30 % | 0.0 % | 1.7 % | 98.3 % |
+
+At 20 samples a cell is not worse from 17 passes and shown worse up to 10; at 15 samples it is shown worse up to 7.
+Most cells are "neither" at the minimum, which is why the share (§6.10) goes on adding samples.
+
+**K. Bringing one cell to the minimum: 20 samples, unless it is shown worse first (from 15), bar 80 %.**
+
+| True rate | Cut off before 20 | Mean runs | Mean failed runs | Failed beyond a pick that passes 80 % |
+|---|---|---|---|---|
+| 90 % | 0.0 % | 20.0 | 2.0 | −2.0 |
+| 80 % | 0.6 % | 20.0 | 4.0 | 0.0 |
+| 70 % | 7.8 % | 19.7 | 5.9 | 2.0 |
+| 60 % | 31.2 % | 18.8 | 7.5 | 3.8 |
+| 50 % | 65.3 % | 17.2 | 8.6 | 5.2 |
+| 30 % | 98.7 % | 15.2 | 10.6 | 7.6 |
+| 0 % | 100.0 % | 15.0 | 15.0 | 12.0 |
+
+A row whose only tier is S is cut off from 20 samples, not 15 (§6.7), so it always runs its 20. With the rule read
+once a day and 3 runs a day at most, a cell that fails every time ends after 15 to 17 runs.
+
+## 12. Decided, open, and known limits
+
+**Decided by the owner** (2026-12-03, on reading this design, §2 d). The document followed the recommendation in each
+case, so nothing in it changed with the decision.
+
+1. **A learned change outranks a preset's shipped tier on a key's list** (§7.3). It follows the ruling of 2026-11-19,
+   and DeepSeek V4.1 Flash, which runs on a key whose preset fixes its tier, could not be moved otherwise. The
+   alternative, dropping the preset tiers of models that have a row, would have changed today's routing at once
+   (`deepseek-flash` would fall to S on the key, its row's lowest tier).
+2. **A tier trial may spend a metered key when no subscription offers the model** (§6.3, §6.5), within the caps: it is
+   what trying a key-only model means. The amendment applies the same decision to own-tier exploration, more
+   narrowly: only while the cell is below the minimum (§6.9).
+3. **A row that fails at S, its only tier, is benched automatically** (§4.6), on 20 samples, with a notification and a
+   one-click return.
 4. **Admins are who is notified** (§7.5), since the table is the server's.
+
+**Open: one point the amendment raises.** The document does not build it in; it is task 15 of §14 if the owner says
+yes.
+
+- **A row whose top tier cannot be measured.** Ten of the nineteen rows have XL as their top tier, XL is not explored
+  at today's traffic (§6.11), and the Demote rule reads a row's top tier only. So a row that own-tier exploration
+  shows worse at L keeps L and XL: it leaves L's share and ranks last at L and XL (§6.10), the admins are told, and
+  that is all. It is never moved down to M, which is what the owner's first request asks for ("when it performs
+  poorly, give it lower-level tasks afterwards"). **Recommended:** when a row's top tier has fewer than 15 samples,
+  the Demote rule reads the highest tier at which it has 15, and a row shown worse there loses its top tier, one tier
+  per change as always (Gemini 4 Carbon: L, XL → L, then three days later → M, where it is measured again). The
+  reasoning is the presumption of §6.10: a model that fails a tier's work is not better at the tier above. The
+  alternatives are to leave it to a person, as the design does now, or to measure XL itself, which at today's
+  traffic takes a third to a half of XL's eligible first runs and ten to sixteen months for its eight rows (§6.11).
+  It is a change to a rule of §4.3 that the owner has read, so it is asked and not assumed.
 
 **Known limits.**
 
 1. **Several owners.** Evidence is pooled across the server's owners. If two owners' work differs a lot and each
    favours different models, a row is compared with peers on other work; the evidence shows the owner count, and
-   adding owner to the strata of §4.1 is a change to one function. Likewise a trial on a key spends the key of the
-   account whose task it is; a server whose owners pay for their own keys would want an account-level opt-out, which
-   this version does not have.
+   adding owner to the strata of §4.1 is a change to one function. Likewise a trial or an exploration run on a key
+   spends the key of the account whose task it is; a server whose owners pay for their own keys would want an
+   account-level opt-out, which this version does not have.
 2. **Deploy work not declared as such.** A deploy task filed with an acceptance command instead of OWNER_CONFIRMED
    cannot be told from any other task and can be drawn.
 3. **Low traffic.** A tier with fewer than about five eligible first runs a day cannot finish a trial at a 10 % share
-   (§4.3). Nothing breaks: the row is simply never promoted.
-4. **A model changed behind its id.** The row keeps its old evidence at falling weight; a real change of quality shows
+   (§4.3), and one with fewer than four is not explored (§6.7). At the traffic read on 2026-12-03 that is XL, with
+   1.2 a day: its rows are judged only where the router picks them by itself, 30 trial samples there would take about
+   250 days, so no row is promoted to XL, and the open point above follows from it. Nothing breaks.
+4. **A thin tier is measured in turn.** At S a tenth measures two or three of eight rows at a time, and each row
+   again about every 200 days (§6.11). The lever is the share; holding all eight would take 22 %.
+5. **A cell no runner offers** cannot be explored: on the main runner Gemini 3.8 Flash at M, Kimi K3.1 Pro at XL, and
+   Grok 4.7 anywhere. The page says so (§7.6); what an owner signs in to, and which keys they hold, is theirs to
+   change.
+6. **A model changed behind its id.** The row keeps its old evidence at falling weight; a real change of quality shows
    within one to two half-lives.
-5. **One row on trial per tier** means a queue: with several rows past the gate for tier L, the last waits for the
+7. **One row on trial per tier** means a queue: with several rows past the gate for tier L, the last waits for the
    others' episodes.
-6. **The first weeks.** Evidence starts with migration 2194; until the minimums are met the job does nothing.
+8. **The first weeks.** Evidence starts with migration 2194; until the minimums are met the job changes nothing
+   (§13).
+9. **The traffic behind §6.11 is a stand-in** (§10): tasks created, by the coordinator's hint, for one owner. Q2
+   replaces it after deployment (§14, task 14), and the days of §6.11 move in proportion.
 
 ## 13. Rollout
 
-Each step is a switch, and each is reversible by setting it back. The table is never left in a state the previous
-step cannot read.
+The owner ruled out an observe-only period (§2 e): each piece acts from the day its code is deployed. The routing
+convention is that a new policy runs in shadow first, and this design departs from it on the owner's word. Three
+things stand in for the shadow period: no rule can act before its minimum of samples exists; the page that undoes a
+change is deployed before the code that makes one, and the notification with it; and three switches stop things at
+once.
 
-1. **Record.** `pick_level` lands (35873). Task 1 adds the trial columns and `tierSource`. Nothing behaves
-   differently.
-2. **Observe.** The evidence module and the job run in Observe mode: the history fills with what the job would have
-   done to rows on regular traffic (gate, demote, bench), nothing changes and nobody is notified. Two weeks at least,
-   since no rule can fire before 15 samples exist. Q1 and Q3 are run and compared with the job's events (task 11).
-3. **Tier trials on.** The 10 % draw starts; changes still only observed. The first episode needs at least 10 days.
-4. **On.** The owner turns changes on after reading the observed history. From here promotions, demotions and benches
-   apply and notify.
+1. **Record.** `pick_level` is on `main` (35873) and records from the day it is deployed. Task 1 adds the draw's
+   columns and `tierSource`. Nothing behaves differently, and evidence starts here.
+2. **The order within a tier and the re-run rule** (tasks 3 and 4). The re-run rule acts at once. The order has
+   nothing to read until a standing is written.
+3. **Own-tier exploration** (tasks 5 and 8). From the first evaluation after both are deployed, one eligible first
+   run in ten at each explored tier goes to that tier's queue: at today's traffic 6.6 runs a day, at S, M and L. The
+   last cell of M has its 20 about 45 days later, the last of L after about 75 (§6.11). A cell shown worse ranks last
+   from the evaluation that finds it.
+4. **Tier trials and automatic changes** (tasks 6 and 11, after 7 and 10). From the first evaluation, the rules act.
+   A row that already has 15 samples at its top tier and is shown worse there is demoted that day, and the admins are
+   told with the numbers and the way to undo it. The first tier trial needs a row past the gate (20 own-tier
+   samples), and the first promotion 30 trial samples after that: 10 days at least.
 
-Backing out: mode Off stops everything and leaves the table as it stands; each row's automatic change can be undone on
-the page; all migrations are additive.
+**The switches** (§7.1) are Adaptive tiers, Tier trials and Own-tier exploration, all on when deployed. They are for
+stopping, not for staging.
+
+**Backing out.** Adaptive tiers off stops the job, both draws and the reading of standings, and leaves the table as
+it stands; each row's automatic change can be undone on the page; all migrations are additive. The table is never
+left in a state the code before it cannot read.
+
+**Afterwards.** Task 14 reads production (Q1 to Q6) two weeks after exploration starts and again when the first
+episode has ended, and reports to the owner. Nothing waits for it.
 
 ## 14. Implementation plan
 
-Sizes are the routing tiers. Prerequisite, already running: **orbit task 35873TxYHHFqUfzSgBTVZ** (`pick_level`, the
-one-tier floor). Orbit task 3586xWmddWq6lOcV7g57M is independent of this plan.
+Sizes are the routing tiers. The prerequisite, **orbit task 35873TxYHHFqUfzSgBTVZ** (`pick_level`, the one-tier
+floor), was in flight when this amendment began and finished during it: the task is done and its work is on `main`
+(`89a0e38315` and the four commits after it; migration 2194; `MODEL_ROUTING_POLICY_VERSION` 5). So task 1 can start
+now, on the names of §1.3 as they landed. Deploying 35873 was not part of that task: evidence starts on the day
+migration 2194 reaches production. Orbit task 3586xWmddWq6lOcV7g57M has landed too (`7d8beef52e`), and nothing here
+depends on it.
 
 | # | Task | Depends on | Size | Why this size |
 |---|---|---|---|---|
-| 1 | **Record what attribution needs.** `features.tierSource` on every routed decision; the columns `trial_arm` and `trial_row_id` with their migration; `readRunHistory` and `TaskRouteSummary` carry them. No behaviour change. | 35873 | M | One additive migration with its census specs and a recording change in one module, but in the dispatch path, where a mistake breaks every task start. |
-| 2 | **The evidence module.** Pure functions for §3 and §4 (pass / fail / pending, decay, strata, Wilson and Newcombe, every rule) with unit specs pinned to the tables of §11; the aggregate query with a pg spec; the Quality view moved to the same not-counted set. | 1 | L | The statistical core: an error here moves tiers silently, and the query joins sessions, tasks, verdicts and decisions across owners. |
-| 3 | **Adjustment state and the Admin API.** The `model_tier` columns, `model_tier_event`, the state table; undo, lock, unlock, put back, history and mode in the admin service and controller; routing honours `benched_at`; the key-list rule of §7.3 in `keyModelRow`. | 1 | L | A migration with three censuses, and two changes to what routing reads from the table (bench, key lists), each needing pg and routing specs. |
-| 4 | **Tier trials in the router.** Eligibility, the draw, the candidate and its effort, the daily cap (read with the dispatch inputs, counted within a batch), the reason lines, the policy version; the rule that an escalated run avoids the row that just failed. | 1, 3 | L | It changes the core pick of `routeTaskRun`, against the own-engine and money rules, with a daily count read at dispatch and shared within a batch. |
-| 5 | **The daily job.** Leader-only evaluation in Observe and On: episodes, the rules in order, cooldowns, one change per row, events, the table refresh; pg specs over seeded histories; the tenant-isolation exemption for a server-wide writer. | 2, 3, 4 | L | It joins the three pieces above under one lock with Admin's writes, and has to be idempotent across restarts and leader changes. |
-| 6 | **Notifications.** The four texts of §7.5 to every admin through `notifyOwner`, once per applied change. | 5 | S | One call per event with fixed copy and its specs; no new push kind, so no client change. |
-| 7 | **Design board for Admin → Model tiers.** The row states, marks, actions, history and switches of §7.6, and the mark in the owner's own view, drawn from the real console, for the owner to approve. | this document | M | A visible change to an admin page with several new states; a board, not code. |
-| 8 | **Admin → Model tiers, web.** Build the approved board on the API of task 3. | 3, 7 | M | One page: new row states, three actions and a history drawer, with their tests. |
-| 9 | **The owner's Model tiers view marks a tier that performance set**, on the web, macOS, iOS and Android, from an optional wire field beside `source` (§7.6). | 3, 7 | M | Small on each client, but four of them, each with its own tests and copy check, and a wire shape older clients must keep reading. |
-| 10 | **Documents and help.** `model-tier-table-design.md`, `model-routing-design.md` and `subagent-design.md` point here where they describe tiers, fits and reasons; the help center's pages on models and tiers (`docs/help/models-keys-and-accounts/`), English source and translated copy. | 4, 5, 8 | S | Text only, across known files. |
-| 11 | **Observe, then go live.** Run Q1 to Q5 on production, compare them with the observed events, report to the owner, and turn on tier trials and then changes on the owner's word. | 5, 6, 8 | M | Production reads and a judgment call, with the owner's confirmation at each switch; no new code. |
+| 1 | **Record what attribution and the draw need.** `features.tierSource` on every routed decision; the columns `trial_arm` (`trial`, `control`, `explore`) and `trial_row_id` with their migration; `readRunHistory` and `TaskRouteSummary` carry them. No behaviour change. | 35873 (landed) | M | One additive migration with its census specs and a recording change in one module, but in the dispatch path, where a mistake breaks every task start. |
+| 2 | **The evidence module.** Pure functions for §3, §4 and a cell's standing (§6.7): pass / fail / pending, decay, strata, Wilson and Newcombe, every rule, the three states, the order of a queue, a tier's eligible first runs a day; unit specs pinned to the tables of §11 and to the queue runs of its second script; the aggregate query with a pg spec; the Quality view moved to the same not-counted set. | 1 | L | The statistical core: an error here moves a tier or starves a row silently, and the query joins sessions, tasks, verdicts and decisions across owners. |
+| 3 | **Adjustment state and the Admin API.** The `model_tier` columns, `standing` among them, `model_tier_event`, the state table with its three switches; undo, lock, unlock, put back, history and the switches in the admin service and controller; routing honours `benched_at`; the key-list rule of §7.3 in `keyModelRow`. | 1 | L | A migration with three censuses, and two changes to what routing reads from the table (bench, key lists), each needing pg and routing specs. |
+| 4 | **The order within a tier, and the re-run rule.** `compareTogether` ranks a candidate whose cell is shown worse after the others, with the presumption for higher tiers and its reason line (§6.10); an escalated run avoids the row that just failed (§6.4); the policy version. | 3 | M | Two small rules, but in the ranking every task run passes through, each to be proven against the own-engine rule and the money rule. |
+| 5 | **Own-tier exploration in the router.** The draw and its bands (§6.2); eligibility; the queue read from the table copy; which cell can take a run; the account and the money rule; the daily cap (read with the dispatch inputs, counted within a batch); `drawn` before `ownPick` (§6.9); the recording and the reason lines (§6.12). | 1, 3, 4 | L | It changes the core pick of `routeTaskRun` against the owner's own-engine ruling, with five conditions per cell and a count shared within a batch. |
+| 6 | **Tier trials on the same draw.** The trial band; the candidate one tier below, at the effort the promotion would write; the episode's caps; both arms recorded; the reason lines of §6.6. | 5 | M | It reuses task 5's draw, eligibility, cap and place in the pick; what is new is the candidate one tier below and the two arms. |
+| 7 | **Notifications.** The five texts of §7.5 to every admin through `notifyOwner`: once per applied change, and once per standing that is announced. | 3 | S | One call per event with fixed copy and its specs; no new push kind, so no client change. |
+| 8 | **The daily job, measuring.** Leader-only evaluation under the advisory lock: the evidence, each tier's eligible first runs, every cell's standing, the queues, the `SHOWN_WORSE` event with its notification, the table refresh; pg specs over seeded histories; the tenant-isolation exemption for a server-wide writer. **Own-tier exploration starts when this task and task 5 are deployed.** | 2, 3, 7 | L | The design's first server-wide periodic writer: one lock with Admin's writes, idempotent across restarts and leader changes, and what it writes steers one eligible run in ten. |
+| 9 | **Design board for Admin → Model tiers.** The row states, the cell standings, the marks, actions, history and switches of §7.6, and the mark in the owner's own view, drawn from the real console, for the owner to approve. | this document | M | A visible change to an admin page with several new states; a board, not code. |
+| 10 | **Admin → Model tiers, web.** Build the approved board on the API of task 3. | 3, 9 | M | One page: new row and cell states, three actions, three switches and a history drawer, with their tests. |
+| 11 | **The daily job, deciding.** Episodes, the rules in order, cooldowns, the engines check, one change per row, events, applied changes with their notifications; pg specs over seeded histories. **Tier trials and automatic changes start when this task is deployed**, so it lands after the page that undoes them. | 6, 7, 8, 10 | L | It joins every piece above and writes the table unattended from its first evaluation. There is no observe step to catch a mistake, so its specs carry that weight. |
+| 12 | **The owner's Model tiers view marks a tier that performance set**, on the web, macOS, iOS and Android, from an optional wire field beside `source` (§7.6). | 3, 9 | M | Small on each client, but four of them, each with its own tests and copy check, and a wire shape older clients must keep reading. |
+| 13 | **Documents and help.** `model-tier-table-design.md`, `model-routing-design.md` and `subagent-design.md` point here where they describe tiers, fits, the own-engine rule and reasons; the help center's pages on models and tiers (`docs/help/models-keys-and-accounts/`), English source and translated copy. | 5, 6, 11 | S | Text only, across known files. |
+| 14 | **Production numbers, after deployment.** Run Q1 to Q6 two weeks after exploration starts, and again when the first episode has ended; compare them with §6.11 and with the job's events; report to the owner, with any number that should move (the share at S, the brake of §3.5). Nothing waits for it. | 8, 11 | M | Production reads and a judgment on them; no new code, and no switch to throw. |
+| 15 | **Only if the owner says yes to the open point of §12:** the Demote rule reads the highest tier with 15 samples when the top tier has fewer; its specs, its notification text, and this document. | 2, 11 | S | One condition in one pure function, and its fixtures. |
 
-Tasks 2 and 3 can run side by side after 1; 7 can start now; 9 can follow the go-live. Tasks 1 to 5 ship behind mode
-Off.
+Tasks 2 and 3 can run side by side after 1, and 4 follows 3. Task 9 can start now. Task 12 is not on the way to
+task 11 and can land after it. Nothing ships behind a switch that is off: a task's code acts from its deployment
+(§13), which is why 10 comes before 11 and 7 before 8.
