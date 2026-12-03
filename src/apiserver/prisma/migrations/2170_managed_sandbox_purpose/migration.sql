@@ -1,4 +1,4 @@
--- 2160 — what a sandbox is for (docs/sandbox-design.md §5, §9, §10; the owner's request of 2026-12-03).
+-- 2170 — what a sandbox is for (docs/sandbox-design.md §5, §9, §10; the owner's request of 2026-12-03).
 --
 --   * `managed_sandbox.purpose`: one short sentence the creator gives with `sandbox_create`, `orbit sandbox create
 --     --purpose` or the create route, saying what it will do in the sandbox. The route refuses a create without one
@@ -6,8 +6,8 @@
 --     sandbox's headline. NULL for every sandbox made before this migration: the panel falls back to its image.
 --
 -- One nullable column; no row is rewritten and no other table, constraint or trigger is touched. The statement can
--- run twice. 2160: main's newest was 2153 (open_list_schedule_cards) when it was written, and no branch on the host
--- used 2154-2199.
+-- run twice. Written as 2160 and renumbered to 2170 when main reached 2167 (drop_executable_runtime_heartbeat); no
+-- branch on the host used 2168-2199 then.
 
 -- AlterTable
 ALTER TABLE "managed_sandbox" ADD COLUMN IF NOT EXISTS "purpose" VARCHAR(200);

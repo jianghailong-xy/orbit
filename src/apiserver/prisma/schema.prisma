@@ -11697,7 +11697,7 @@ model ManagedSandbox {
   /// The deployment whose sweep owns this row's objects (matched by label on PVCs and Pods).
   deploymentId          String                     @map("deployment_id")
   /// What it is for, in one short sentence from whoever created it (§5): trimmed, never blank. Null on a sandbox made
-  /// before the create route asked for one (migration 2160).
+  /// before the create route asked for one (migration 2170).
   purpose               String?                    @db.VarChar(200)
   imageRef              String                     @map("image_ref")
   imageDigest           String?                    @map("image_digest")

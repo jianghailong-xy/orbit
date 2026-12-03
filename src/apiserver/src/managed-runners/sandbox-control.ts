@@ -44,7 +44,7 @@ export { SANDBOX_NOT_RUNNING, SANDBOX_TTL_OVER_MAX } from './sandbox-lifecycle';
 export const SANDBOXES_UNAVAILABLE = 'SANDBOXES_UNAVAILABLE';
 export const SANDBOX_PURPOSE_REQUIRED = 'SANDBOX_PURPOSE_REQUIRED';
 export const SANDBOX_PURPOSE_TOO_LONG = 'SANDBOX_PURPOSE_TOO_LONG';
-/** The longest purpose a sandbox keeps, in characters (`managed_sandbox.purpose`, migration 2160). */
+/** The longest purpose a sandbox keeps, in characters (`managed_sandbox.purpose`, migration 2170). */
 export const SANDBOX_PURPOSE_MAX = 200;
 
 /** The modes a session cannot make or wake a sandbox in: what runs in one is not reviewable there (S4). */
@@ -85,7 +85,7 @@ export interface SandboxCaller {
 export interface SandboxView {
   id: string;
   state: ManagedSandbox['state'];
-  /** What it is for, as its creator said; null on one made before create asked (migration 2160). */
+  /** What it is for, as its creator said; null on one made before create asked (migration 2170). */
   purpose: string | null;
   imageRef: string;
   imageDigest: string | null;
