@@ -328,9 +328,12 @@ struct SessionFolderPage: View {
             if isSearching {
                 searchResults
             } else if groupByTag {
+                // Group by Tag is the phone's and iPad's menu entry; the Mac's list has none.
+                #if os(iOS)
                 ForEach(SessionTagGrouping.sections(sessions)) { section in
                     tagGroupSection(section)
                 }
+                #endif
             } else {
                 ForEach(Array(timeSections.enumerated()), id: \.element.id) { index, section in
                     folderSection(index: index, section: section, projects: projectRows, marks: projectMarks)

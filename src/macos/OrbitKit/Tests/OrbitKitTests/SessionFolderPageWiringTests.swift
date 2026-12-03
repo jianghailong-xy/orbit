@@ -217,7 +217,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
 
         // The page's list is the list outside: Pinned then the recency sections, the same rows.
         XCTAssertTrue(page.contains("SessionTimeGrouping.sections(sessions, pinnedFirst: inputs.view == .open && inputs.tagFilter == nil,"))
-        XCTAssertTrue(page.contains("SessionFolderGrouping.sessions(inputs.sessions, inFolder: inputs.folderID ?? \"\","))
+        XCTAssertTrue(page.contains("SessionFolderGrouping.sessions(inputs.shownSessions, inFolder: inputs.folderID ?? \"\","))
     }
 
     /// The folder page's ⋯ is the workspace list's ≡ menu (docs/mocks/ios-folder-page-scope, option A,
