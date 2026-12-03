@@ -92,6 +92,26 @@ show the same pages. The narrated walkthrough is the [90-second demo](docs/90-se
   </tr>
 </table>
 
+## How Orbit works
+
+<p align="center">
+  <img alt="Clients talk to the Orbit server over REST and SSE; runners on your machines and in Orbit Cloud dial out to its runner link and drive a harness such as Claude Code or Codex, which calls Orbit's tools through orbit mcp and calls the model APIs" src="docs/readme/10-architecture.jpg" width="900">
+</p>
+
+1. **You describe the work** from the web app, the Mac, your phone or Android: a session to chat with an agent, a
+   task, or a project with acceptance criteria and a task graph. The server stores it before anything runs.
+2. **A runner picks it up.** Runners keep one WebSocket open to the server, so the server needs no way in to them.
+   A runner on your own machine sees what that machine sees: its repositories, CLIs, VPN and credentials. With
+   Orbit Cloud switched on, a managed runner can take the work instead.
+3. **The runner starts a harness** (Claude Code, Codex, OpenCode, Kimi and others), optionally in a git worktree of
+   its own. The harness calls its model directly, and uses Orbit's tools through `orbit mcp` to file tasks, update
+   the wiki, read and write Drive, and ask you for a decision.
+4. **You watch and decide.** The transcript streams to every screen as it happens. A command the permission mode
+   holds back waits as an approval card until you allow or deny it, and you can interrupt or redirect a run.
+5. **The record stays.** Sessions, task results and comments stay on the server, so the next session, on any
+   runner, carries on from the plan instead of from a lost context window. You review the changes and choose what
+   to merge.
+
 ## Quick Start
 
 From a fresh Linux host to an online runner and a first task. Keep the server and runner on a private network
@@ -189,9 +209,7 @@ approval, or a human merge decision.
 
 ## Architecture and security
 
-<p align="center">
-  <img alt="Clients talk to the Orbit server over REST and SSE; runners on your machines and in Orbit Cloud dial out to its runner link and drive a harness such as Claude Code or Codex, which calls Orbit's tools through orbit mcp and calls the model APIs" src="docs/readme/10-architecture.jpg" width="900">
-</p>
+The diagram is under [How Orbit works](#how-orbit-works).
 
 - **Control plane:** NestJS, Prisma, and PostgreSQL own users, workspaces, sessions, projects, tasks, approvals,
   runners, attachments, and usage.
