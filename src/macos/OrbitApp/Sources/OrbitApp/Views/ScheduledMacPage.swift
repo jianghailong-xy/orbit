@@ -128,7 +128,7 @@ struct ScheduledMacPage: View {
         }
     }
 
-    /// The workspace filter on the left, Show past runs on the right (web board ① ④).
+    /// The workspace filter (web board ① ④).
     private func tools(_ scheduled: ScheduledModel) -> some View {
         @Bindable var scheduled = scheduled
         let label = scheduled.workspaceFilter.flatMap { id in scheduled.workspaces.first { $0.id == id }?.name }
@@ -149,12 +149,6 @@ struct ScheduledMacPage: View {
             .overlay(Capsule().strokeBorder(OrbitTokens.Palette.border))
             .accessibilityIdentifier("scheduled-filter")
             Spacer()
-            Toggle(SC.Page.showPastRuns, isOn: $scheduled.showPastRuns)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("scheduled-show-past-runs")
         }
         .padding(.top, 6)
     }
@@ -228,6 +222,7 @@ struct ScheduledMacPage: View {
                     if let end = row.end {
                         Text(end).font(.orbitLabel).foregroundStyle(.secondary).accessibilityIdentifier("schedule-row-end")
                     }
+                    if let last = row.last { ScheduleLastRunText(line: last) }
                 }
             }
             .padding(.vertical, 7).padding(.horizontal, 8)

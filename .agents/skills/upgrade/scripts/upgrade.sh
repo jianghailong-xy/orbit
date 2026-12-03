@@ -306,6 +306,9 @@ monitoring_up() {
   if [ -n "$used" ] && [ "$used" -gt 90 ] 2>/dev/null; then
     echo "!!  warning: the disk this deployment is on is ${used}% full. Loki refuses every write once it passes 90%, so no logs are kept until space is freed." >&2
   fi
+  # The operator's own targets (docs/self-hosting.md, "Extra targets"), readable by Prometheus, which runs as nobody.
+  ( umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node ) \
+    || echo "!!  warning: could not create data/monitoring/targets/{ceph,node}; Prometheus reads your own targets from there" >&2
   echo "==> Starting the monitoring services"
   $DC up -d --wait --wait-timeout 300 $MONITORING_SERVICES
 }

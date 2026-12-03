@@ -1843,12 +1843,14 @@ export type SharedRoot =
   | { kind: 'DRIVE_FILE'; include: ShareInclude; sharedAt: string; root: SharedDriveFile };
 
 /** A Drive file a link shares, pinned to the version shared: its bytes are at `sharedDriveFileUrl`.
- *  `preview` says the browser can show it as it is (a PDF or a picture). */
+ *  `preview` says the browser can show it as it is (a PDF or a picture); `video`, that it is a video the page plays.
+ *  A server from before videos played leaves `video` out. */
 export interface SharedDriveFile {
   name: string;
   sizeBytes: number;
   mimeType: string;
   preview: boolean;
+  video?: boolean;
 }
 
 /** Where a file link's bytes are served (with `Range`), no login needed. */

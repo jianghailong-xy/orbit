@@ -290,12 +290,11 @@ public enum SessionProviderChoices {
 
     /// An engine's own sign-in has no configured row, so it has no preset to inherit a look from.
     /// Borrow the vendor preset carrying the same mark: the engine and the key are the same company,
-    /// and a user who sees both should see one logo. Antigravity's vendor ships no preset carrying its
-    /// mark — Google's (Gemini) runs on it, but is named for the models a Gemini key buys while the
-    /// engine is the CLI that drives them — so it names its own mark (web's `ENGINE_BRAND`); DeepSeek
-    /// Harness wears DeepSeek's whale, the keys it runs on.
+    /// and a user who sees both should see one logo. The Antigravity CLI wears Google Gemini's, whose
+    /// quota it spends (the owner's choice D2, 2026-12-03); DeepSeek Harness wears DeepSeek's whale, the
+    /// keys it runs on.
     public static let enginePreset: [String: String] = [
-        "claude": "anthropic", "codex": "openai", "kimi": "moonshot", "antigravity": "antigravity",
+        "claude": "anthropic", "codex": "openai", "kimi": "moonshot", "antigravity": "gemini",
         "dsh": "deepseek",
         // Cursor CLI wears the mark of a Cursor key, Cursor's cube (the owner's choice D3).
         CursorRuntime.engine: CursorRuntime.keyPreset,

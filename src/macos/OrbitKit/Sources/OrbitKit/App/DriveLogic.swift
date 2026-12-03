@@ -195,6 +195,8 @@ public enum DriveLogic {
         case markdown
         case text
         case pdf
+        /// A video, streamed from a play link (board drive-video-player 02); one Apple's player can't open says so.
+        case video
         /// Nothing to draw: the inspector shows the file's icon.
         case none
     }
@@ -218,6 +220,24 @@ public enum DriveLogic {
     }
 
     private static let pictures: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tif", "tiff", "bmp", "ico"]
+    private static let videos: Set<String> = ["mp4", "m4v", "mov", "webm", "mkv"]
+    /// The videos AVPlayer opens. It reads no WebM or Matroska, so those show the card at once rather than fail mid-load
+    /// (board drive-video-player 02, Q1 A).
+    private static let applePlays: Set<String> = ["mp4", "m4v", "mov"]
+
+    /// Whether Apple's player opens this video at all; one that can't shows "can't play this video" with Open in….
+    public static func playsHere(_ name: String) -> Bool { applePlays.contains(ext(name)) }
+
+    /// The "can't play" card's words, for "iPhone", "iPad" or "This Mac".
+    public static func videoUnplayable(on device: String) -> String { "\(device) can't play this video" }
+    public static func videoUnplayableNote(_ name: String) -> String {
+        "It's \(ext(name) == "webm" ? "a WebM" : "an .\(ext(name))") file. Open it in a player app such as VLC or Infuse, or download it."
+    }
+    public static let videoFailed = "Couldn't load the video"
+    public static let videoFailedNote = "Try again, or open it in a player app such as VLC."
+    public static let openIn = "Open in…"
+    public static let tryAgain = "Try again"
+    public static func downloadSized(_ size: Int) -> String { "Download (\(formatSize(size)))" }
     private static let texts: Set<String> = Set(
         ("txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh ps1 " +
          "py rb go rs ts tsx js jsx mjs cjs css scss less swift kt kts java c h cc cpp hpp cs php lua r pl " +
@@ -227,6 +247,7 @@ public enum DriveLogic {
     public static func preview(name: String, size: Int) -> Preview {
         let e = ext(name)
         if pictures.contains(e) { return size <= picturePreviewBytes ? .picture : .none }
+        if videos.contains(e) { return .video }
         if e == "pdf" { return size <= picturePreviewBytes ? .pdf : .none }
         if e == "md" || e == "markdown" { return .markdown }
         if texts.contains(e) || texts.contains(name.lowercased()) { return .text }
@@ -248,6 +269,7 @@ public enum DriveLogic {
         case .picture: return "photo"
         case .markdown, .text: return "doc.text"
         case .pdf: return "doc.richtext"
+        case .video: return "film"
         case .none:
             let e = ext(entry.name)
             if ["zip", "gz", "tgz", "tar", "7z", "rar"].contains(e) { return "doc.zipper" }

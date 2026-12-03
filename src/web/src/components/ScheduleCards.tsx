@@ -188,7 +188,12 @@ export function ScheduleCreateCardView({ card, layout = 'chat', onOpenConversati
     ? { lines: card.when.condition, text: card.when.rule.condition.text }
     : null;
   return (
-    <section className="sched-card" data-schedule-card="create" data-state={card.state}>
+    <section
+      className="sched-card"
+      data-schedule-card="create"
+      data-state={card.state}
+      id={layout === 'chat' ? scheduleCardElementId(card.id) : undefined}
+    >
       <div className="sched-card-head">{condition ? <GaugeIcon /> : <CalendarIcon />}{C.createCard.title}</div>
       {layout === 'chat' ? <div className="sched-card-title">{card.title}</div> : null}
       <div className="sched-card-readback">{card.readBack}</div>
@@ -288,7 +293,7 @@ export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard 
     ? <code className="sched-command">{s.text}</code>
     : <SideText {...s} bold={bold} />);
   return (
-    <section className="sched-card is-widen" data-schedule-card="envelope" data-state={card.state}>
+    <section className="sched-card is-widen" data-schedule-card="envelope" data-state={card.state} id={scheduleCardElementId(card.id)}>
       <div className="sched-card-head"><WarnIcon />{scheduleEnvelopeTitle(title, widens, askedName, asked.accessLevel)}</div>
       <dl className="sched-card-facts">
         {sides.now ? (
@@ -379,6 +384,45 @@ export interface ScheduleRunOfSession {
   status?: ScheduleRunSessionStatus | null;
   /** The card this session shows in place of the run's report and the composer, if any (board scheduled-run-not-started). */
   card?: ScheduleRunStatusKind | null;
+}
+
+/** Where a schedule card drawn in a conversation is found, for the pinned strip's press to go to. */
+export function scheduleCardElementId(requestId: string): string {
+  return `schedule-card-${requestId}`;
+}
+
+/** What the pinned strip says for a create card, then which schedule it is (`Create scheduled task · <title>`). */
+export const SCHEDULE_CREATE_POINTER = 'Create scheduled task';
+/** And for a card asking to let a schedule do more. */
+export const SCHEDULE_CHANGE_POINTER = 'Allow a scheduled task change';
+
+/** One of this conversation's schedule cards still waiting on its press, for the pinned strip. */
+export interface ScheduleCardPointer {
+  id: string;
+  label: string;
+  ageSeconds: number | null;
+}
+
+/**
+ * The schedule cards this conversation draws that still wait on Create or Allow, oldest first: what lights its row in
+ * Needs you (the server's SCHEDULE_CARD), so the strip can take the reader to the card as it does to a question.
+ */
+export function scheduleCardPointers(
+  cards: SessionScheduleCardsResponse | undefined,
+  now: number = Date.now(),
+): ScheduleCardPointer[] {
+  return (cards?.cards ?? [])
+    .filter((card) => card.state === 'PENDING' && Number.isFinite(Date.parse(card.createdAt)))
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+    .map((card) => {
+      const title = card.title ?? '';
+      const lead = card.kind === 'CREATE' ? SCHEDULE_CREATE_POINTER : SCHEDULE_CHANGE_POINTER;
+      return {
+        id: card.id,
+        label: title ? `${lead} · ${title}` : lead,
+        ageSeconds: Math.max(0, Math.floor((now - Date.parse(card.createdAt)) / 1000)),
+      };
+    });
 }
 
 /**

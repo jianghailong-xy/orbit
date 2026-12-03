@@ -89,7 +89,7 @@ internal object CursorCopy {
     const val REJECTED_FOOTER = "Cursor said “The provided API key is invalid.” Paste a new key on the web, then check again."
     /** The server's own words for a check that never reached Cursor (UNREACHABLE): the network, never the key. */
     const val UNREACHABLE_FOOTER = "Couldn’t reach Cursor from the runner that checks keys. The key itself may be fine."
-    /** A Cursor key's protocol (web `runtimeSummary`). */
+    /** A Cursor key's protocol. */
     const val PROTOCOL = "Cursor API"
     /** Where Cursor's API lives, as a key's page names it when the key's own address says no host (iOS `CursorRuntime.keyEndpoint`). */
     const val ENDPOINT = "api2.cursor.sh"

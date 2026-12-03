@@ -350,10 +350,12 @@ recorded. A two-stage release (`ORBIT_REGISTRY`) leaves `.env` alone, as it does
 The upgrade also warns when the disk is over 90% full, since Loki refuses every write past that, and Alloy reads each
 container's log file from its start the first time it runs, dropping lines older than an hour.
 
-To turn it on by hand, add `monitoring` to `COMPOSE_PROFILES` in `.env`, then start it:
+To turn it on by hand, add `monitoring` to `COMPOSE_PROFILES` in `.env`, then make the directories of
+[your own targets](#extra-targets) and start it:
 
 ```bash
 COMPOSE_PROFILES=runner-link,monitoring      # keep the profiles the line already names
+(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node)
 docker compose up -d --wait prometheus node-exporter postgres-exporter grafana loki alloy
 ```
 
@@ -402,6 +404,8 @@ write-ahead log before compaction, so it is an upper bound on the daily growth.
 | `node` | `node-exporter:9100` | Its name |
 | `postgres` | `postgres-exporter:9187` | Its name |
 | `prometheus` | Prometheus itself | `localhost:9090` |
+| `ceph` | A [Ceph cluster](#ceph) of yours | Files in `./data/monitoring/targets/ceph/` ([Extra targets](#extra-targets)) |
+| `node-extra` | node-exporters on other machines | Files in `./data/monitoring/targets/node/` |
 
 The names are looked up every 15 seconds, so an apiserver that starts or stops is scraped, or dropped, within that.
 A target that stops before the next lookup can be scraped as down once in between, and its series go stale a minute or
@@ -437,6 +441,87 @@ Cursor key check. They are counted under their own routes, so they move only tho
 The runner, session and task gauges are read from the database at most once every 30 seconds by each apiserver, and
 scrapes in between are answered from that read. Every apiserver reads the same rows, so combine them across
 apiservers with `max`, never `sum`; the histogram is each apiserver's own requests, so `sum` it.
+
+<a id="capacity-metrics"></a>**The capacity gauges.** Orbit enforces several limits, and each apiserver reports every
+one as a limit beside what is taken of it. They are read from the database the same way, at most once every 30 seconds
+by each apiserver, so combine them with `max` too. A deployment without a limit does not serve its gauges: the pool
+and storage ones need [managed runners](#managed-runners) on, the sandbox ones `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED`,
+and the store ones `ORBIT_DRIVE_STORE_QUOTA_BYTES`. No label names an account, a runner or a pool.
+
+| Metric | What it is |
+| --- | --- |
+| `orbit_managed_runner_pool_limit{resource}`, `orbit_managed_runner_pool_reserved{resource}` | The managed runners' compute budget (`capacity` in the managed runner profile) and what admission has reserved of it. `resource` is `cpu` (cores), `memory` and `ephemeral_storage` (bytes), `pods`, `attachments` and `active_users` (counts; `active_users` is the profile's `maxActiveUsers`). With several Docker channel hosts each host is a pool of its own and these are their sums. |
+| `orbit_managed_runner_pool_fullest_ratio{resource}` | Reserved over limit in the fullest single pool, for the six resources above and `storage`. With one pool it is the ratio of the two gauges; with several it is the fullest host's, which the sums would hide. The alerts read this one. |
+| `orbit_managed_runner_pools` | How many pools were read: one, or one for each Docker channel host that has admitted a runner. |
+| `orbit_managed_runner_storage_usable_bytes`, `orbit_managed_runner_storage_headroom_bytes`, `orbit_managed_runner_storage_reserved_bytes` | The runners' storage pool: its usable bytes, the headroom kept free, and the bytes reserved for data volumes. New volumes are refused once reserved would pass usable less headroom. |
+| `orbit_managed_runner_storage_volumes` | Managed runner data volumes holding a share of the storage pool, whether their runner is awake or asleep. |
+| `orbit_sandboxes{state}` | Orbit Cloud sandboxes by state (`resolving` to `purged`; `other` is a state this version does not know). |
+| `orbit_sandbox_reserved{resource}` | What all sandboxes hold together: `cpu` (cores), `memory`, `ephemeral_storage` and `disk` (bytes), `pods` and `attachments`. Orbit keeps no total for them: that is the sandbox namespace's ResourceQuota, which Orbit does not read, so compare this with the quota you set. |
+| `orbit_sandbox_account_limit{kind}`, `orbit_sandbox_accounts_at_limit{kind}` | The limits Orbit does know: the most sandboxes one account may have `running` at once and `kept` (running and stopped together), and how many accounts are at each. |
+| `orbit_drive_store_quota_bytes`, `orbit_drive_store_used_bytes` | The S3 store's configured capacity (`ORBIT_DRIVE_STORE_QUOTA_BYTES`, or its older `ORBIT_DOCUMENTS_` and `ORBIT_FILES_` names) and the bytes Orbit keeps in it: the two figures Drive → Storage warns on at 80%. |
+| `orbit_drive_accounts_at_quota{percent}` | How many accounts' Drives are at or above `80` and `100` percent of the quota that applies to them: their own, or `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES`. The 80 count includes the 100 one. Accounts with no limit, and closed accounts, are not counted. Read from the Drive usage Orbit stores for each account, which follows a write within seconds. |
+| `orbit_drive_account_max_usage_ratio` | The highest Drive usage over quota of any account, 0 when no account is under a quota. |
+| `orbit_capacity_gauges_up` | 1 when the gauges above could be read from the database, 0 when they could not; they are then absent. |
+
+#### Extra targets
+
+Besides the stack's own targets, Prometheus scrapes whatever you list in files under `./data/monitoring/targets/` of the
+deployment's directory, mounted read-only into the `prometheus` service. They are yours: no upgrade or release writes or
+overwrites them (`./data` is never shipped, and `deploy/monitoring/`, which is, holds no targets). The install and the
+upgrade scripts make the two directories; if you start the profile by hand, make them first, or Prometheus logs that it
+cannot watch them:
+
+```bash
+(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node)
+```
+
+| Job | Files | For |
+| --- | --- | --- |
+| `ceph` | `data/monitoring/targets/ceph/*.yml` | Ceph's manager metrics ([below](#ceph)) |
+| `node-extra` | `data/monitoring/targets/node/*.yml` | node-exporter on other machines |
+
+Each file is a Prometheus [file service discovery](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#file_sd_config)
+list: groups of `targets` (`host:port`), each with optional `labels`. For a Ceph cluster, `data/monitoring/targets/ceph/cluster.yml`:
+
+```yaml
+# Every manager of the cluster: the standby ones answer with no series, so whichever is active is scraped.
+- targets:
+    - 10.66.0.2:9283
+    - 10.66.0.3:9283
+```
+
+For node-exporter on another machine, `data/monitoring/targets/node/hosts.yml`:
+
+```yaml
+- targets:
+    - 10.66.0.7:9100
+  labels:
+    host: build-server
+```
+
+Both jobs are scraped every 15 seconds over plain HTTP, at `/metrics`. Prometheus watches the files and applies a change
+by itself, with no restart; a job with no file has no target, and nothing alerts. The files must be readable by any user
+(`chmod 644`), because Prometheus runs as `nobody`.
+
+**Keep the path private.** These endpoints have no password and no TLS, and node-exporter and Ceph's metrics describe the
+machine in detail. Reach them over a private network, such as a [WireGuard](https://www.wireguard.com/) tunnel between
+this host and the others, and never publish ports 9283 or 9100 on the internet. The `prometheus` container reaches
+whatever this host can route to. node-exporter on the other machine should listen on its private address
+(`--web.listen-address=10.66.0.7:9100`).
+
+##### Ceph
+
+Ceph's manager serves the metrics once its module is on, on port 9283 of the active manager:
+
+```bash
+ceph mgr module enable prometheus
+```
+
+With a target listed, the `Ceph` [dashboard](#grafana) shows the cluster and these [alerts](#alerts) watch it. Without one,
+all of them have no data, which is treated as OK, so a deployment without Ceph never alerts. A busy cluster's manager can
+miss a scrape, so the rules about the cluster read its last value of the past 5 minutes: a single miss does not restart
+their wait, and an endpoint that stays away raises "Ceph metrics unreachable". Both are written for one
+cluster: with several, the dashboard and the rules combine them.
 
 #### The backup metrics
 
@@ -506,7 +591,7 @@ runs as `nobody`, with every capability dropped, and the socket belongs to root 
 
 #### Grafana
 
-Grafana shows what Prometheus collects, in four dashboards that ship in the repository
+Grafana shows what Prometheus collects, in six dashboards that ship in the repository
 (`deploy/monitoring/grafana/dashboards/`) and load by themselves. Prometheus and [Loki](#logs) are its data sources,
 provisioned (`deploy/monitoring/grafana/provisioning/`); none of these can be changed or deleted from Grafana's UI. To change a dashboard,
 edit its file: Grafana picks the change up within a minute.
@@ -545,8 +630,10 @@ docker compose exec grafana grafana cli admin reset-admin-password "$GRAFANA_ADM
 | Orbit runners & sessions | Runners by state and the oldest heartbeat; sessions and tasks, queued and running; whether the gauges could be read. |
 | Orbit database | PostgreSQL's connections, transactions, rows, cache hit ratio and size; the apiservers' transaction counters and p95 time; base backup age and WAL-archive failures. |
 | Orbit host | CPU, memory, load, disk space and throughput of the host, and the exporter container's network. |
+| Ceph | Health and the active health checks; OSDs up and in; raw and per-pool usage and what each pool can still take; client throughput and operations; OSD apply and commit latency. Empty without a [ceph target](#ceph). |
+| Orbit capacity | How full each limit is ([the capacity gauges](#capacity-metrics)): the managed runner pool by resource, the runners' storage pool and volumes, sandboxes by state and what they hold, the files and Drive store against its quota, and the Drive accounts near or at their quota. A panel is empty where the deployment has no such limit. |
 
-The runner, session and task gauges are read from the database by every apiserver, so their panels combine them with
+The runner, session, task and capacity gauges are read from the database by every apiserver, so their panels combine them with
 `max`; counters and histograms that each apiserver keeps for its own requests are combined with `sum`. Query the
 same way when you build a panel of your own.
 
@@ -569,12 +656,28 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | High HTTP 5xx rate | More than 5% of the answers of the last 5 minutes were 5xx. | 5 min |
 | High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes and provider key checks, which can hold for minutes on request, are left out. | 10 min |
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
-| Disk over 85% | Any filesystem the host mounts (tmpfs, overlay and the like left out) is over 85% full. | 5 min |
+| Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
 | Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
 | WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
 | Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |
 | Postgres conflict spike | Conflict 503s plus PostgreSQL deadlocks exceed 0.1 per second. | 5 min |
+| Managed runner pool over 80% | More than 80% of a resource of a managed runner pool is reserved: CPU, memory, temporary storage, runner slots, attachments, active users, or the storage pool (against usable less headroom). One alert for each resource, named in its summary. | 15 min |
+| Managed runner pool over 95% | The same, over 95%. Critical: the next runners will wait for room. | 15 min |
+| Files and Drive store over 80% | The S3 store holds more than 80% of `ORBIT_DRIVE_STORE_QUOTA_BYTES`. | 15 min |
+| Files and Drive store over 95% | The same, over 95%. Critical. | 15 min |
+| Drive accounts at their quota | At least one account's Drive is at or over its quota, so its writes are refused. | 15 min |
+| Ceph health ERR | The cluster reports `HEALTH_ERR`. | 5 min |
+| Ceph health WARN | The cluster reports `HEALTH_WARN`. One alert for each active health check, named in its summary. | 15 min |
+| Ceph OSD down or out | An OSD is down or out. | 5 min |
+| Ceph pool over 80% | A pool is over 80% used. | 15 min |
+| Ceph raw use over 80% | More than 80% of the cluster's raw capacity is used. | 15 min |
+| Ceph metrics unreachable | A configured [ceph target](#ceph) does not answer. | 5 min |
 | Watchdog | Always. See [the Watchdog](#the-watchdog). | |
+
+The Ceph rules treat no data as OK, so on a deployment with no ceph target none of them fires. The capacity rules do
+the same: with managed runners off, or no store quota set, their gauges are not served and the rule stays quiet. No
+rule watches the sandboxes' total, because Orbit does not know it: watch `orbit_sandbox_reserved` against your
+ResourceQuota on the Orbit capacity dashboard.
 
 A rule that cannot read Prometheus raises a "DatasourceError" alert of its own, so a broken Prometheus is not silent.
 

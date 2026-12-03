@@ -129,6 +129,27 @@ extension ScheduleDisplay.TagTone {
     }
 }
 
+/// A schedule row's last run (docs/mocks/schedule-last-run ②④): a dot and the result in the run's tone, then why.
+/// "● Last run yesterday 10:00 · Changed · Bumped claude-code to 2.1.310"; one line, the tail gives way.
+struct ScheduleLastRunText: View {
+    let line: ScheduleDisplay.LastRunLine
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 5) {
+            Circle().fill(line.tone == .mute ? Color.secondary.opacity(0.5) : line.tone.color)
+                .frame(width: 6, height: 6)
+            (Text(line.when + SC.separator)
+             + Text(line.state).fontWeight(.semibold).foregroundColor(line.tone.color)
+             + Text(line.detail.map { SC.separator + $0 } ?? ""))
+                .truncationMode(.tail)
+        }
+        .font(.orbitLabel)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .accessibilityIdentifier("schedule-row-last-run")
+    }
+}
+
 /// "02:00": a row's time column, 24-hour, in the viewer's zone.
 func scheduleClock(_ iso: String?) -> String {
     guard let iso, let at = ScheduleDisplay.parse(iso) else { return "" }
@@ -143,6 +164,8 @@ struct ScheduleRowModel: Identifiable {
     let line: String
     /// The planned end, on its own line so the row's line never cuts it off.
     var end: String? = nil
+    /// How the schedule's last run went; nil on a run's own row, a draft's, or one that never ran.
+    var last: ScheduleDisplay.LastRunLine? = nil
     let repeats: Bool
     let time: String
     let draft: Bool
@@ -244,6 +267,7 @@ enum ScheduleTimelineRows {
                 let circle = ScheduleDisplay.scheduleCircle(s, runs: runs)
                 let time = inPaused ? "" : scheduleClock(at)
                 let pausedAt = s.pausedAt.flatMap(ScheduleDisplay.parse) ?? Self.pausedAt(scheduled.detail(s.id))
+                let last = ScheduleDisplay.lastRunLine(s, now: now, timezone: scheduled.timezone, phone: !wide)
                 if case .when = s.rule {
                     // A WHEN rule (condition-triggers board ④): "↻ When raw used above 90% · HPC", a gauge, and the
                     // newest reading with its age where a timed row has its time; "Can't read" at the head of its group.
@@ -256,6 +280,7 @@ enum ScheduleTimelineRows {
                         circle: circle,
                         title: s.title, line: parts.joined(separator: SC.separator), repeats: true,
                         time: "", draft: false, paused: inPaused, scheduleID: s.id,
+                        last: last,
                         reading: cantRead || inPaused ? nil : s.condition.flatMap { ConditionDisplay.rowReading($0, now: now) },
                         kind: .schedule(s),
                         open: { Self.select(s.id, scheduled) })
@@ -273,6 +298,7 @@ enum ScheduleTimelineRows {
                                                        heldReason: s.heldReason, pausedAt: pausedAt,
                                                        timezone: scheduled.timezone),
                     end: ScheduleDisplay.endText(s, now: now, timezone: scheduled.timezone),
+                    last: last,
                     repeats: ScheduleDisplay.ruleRepeats(s.rule), time: time, draft: false, paused: inPaused,
                     scheduleID: s.id,
                     kind: .schedule(s),
@@ -382,16 +408,6 @@ struct ScheduledPage: View {
             Text(SC.StopConfirm.body)
         }
         .scheduleRenameAlert($renaming, draft: $renameDraft)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Toggle(SC.Page.showPastRuns, isOn: $scheduled.showPastRuns)
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .accessibilityLabel("More")
-            }
-        }
         .task {
             await scheduled.load()
             // A server that sends the window's runs with the list needs no other read to draw the page.
@@ -567,6 +583,7 @@ struct ScheduledPage: View {
                     if let end = row.end {
                         Text(end).font(.orbitLabel).foregroundStyle(.secondary).accessibilityIdentifier("schedule-row-end")
                     }
+                    if let last = row.last { ScheduleLastRunText(line: last) }
                 }
             }
             .padding(.vertical, 4)

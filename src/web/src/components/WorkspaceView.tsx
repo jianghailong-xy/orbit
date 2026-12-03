@@ -462,7 +462,7 @@ import {
 } from './CriteriaDecisionCard';
 import { AnsweredQuestionCard, CoordinatorQuestions, closedQuestionRows, coordinatorQuestions } from './CoordinatorQuestionCard';
 import { useSessionOwnerRequestInserts, useSessionOwnerRequestPointers } from './OwnerRequestCard';
-import { useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleInserts } from './ScheduleCards';
+import { scheduleCardPointers, useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleInserts } from './ScheduleCards';
 import {
   OWNER_REQUEST_CHAT_PLACEHOLDER,
   OWNER_REQUEST_CHAT_PREFIX,
@@ -607,7 +607,13 @@ import { Spinner } from './ui/Spinner';
 import { Textarea } from './ui/Textarea';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { modeChangeInserts } from './PermissionModeLine';
-import { ModelOptionName } from './ModelOptionName';
+import {
+  CONNECT_OWN_MODEL_HREF,
+  CONNECT_OWN_MODEL_LABEL,
+  FREE_MODELS_NOTE,
+  ModelGroupLabel,
+  ModelOptionName,
+} from './ModelOptionName';
 import { ModeCapsuleValue, ModeOptionLabel, ModeReason, useModeCapsule } from './ModeCapsule';
 import {
   autoMenuNote,
@@ -3772,8 +3778,8 @@ export function WorkspaceView({
     swipeRef.current = null;
     setSwipeDrag(null);
   };
-  // The exception cards scrolled wholly above the viewport, by item id, and the owner request cards,
-  // by their element id (`owner-request-<id>`), space-joined so an unchanged answer is no re-render:
+  // The exception cards scrolled wholly above the viewport, by item id, and the owner request and schedule
+  // cards, by their element id (`owner-request-<id>`, `schedule-card-<id>`), space-joined so an unchanged answer is no re-render:
   // which way the pinned line's press goes to reach one.
   const [openItemsAbove, setOpenItemsAbove] = useState('');
   // Smart auto-scroll: only keep pinned to the bottom when the user is already there, so
@@ -6172,7 +6178,7 @@ export function WorkspaceView({
     if (top < LOAD_OLDER_AT) loadOlder();
     const topY = el.getBoundingClientRect().top;
     setOpenItemsAbove(
-      Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card'))
+      Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card, .sched-card[id]'))
         .filter((card) => card.getBoundingClientRect().bottom <= topY + 1)
         .map((card) => card.getAttribute('data-open-item') ?? card.id)
         .join(' '),
@@ -12437,6 +12443,11 @@ export function WorkspaceView({
         ...request,
         above: openItemsAbove.split(' ').includes(`owner-request-${request.id}`),
       }))}
+      // The schedule cards this conversation put up and nobody has pressed: what puts its row in Needs you.
+      scheduleCards={scheduleCardPointers(scheduleCards).map((card) => ({
+        ...card,
+        above: openItemsAbove.split(' ').includes(`schedule-card-${card.id}`),
+      }))}
     />
   ) : null;
 
@@ -15726,6 +15737,41 @@ export function composerSlashItems(
  * task run's smart-selection note. Every pick is the caller's: the session page's moves a draft, a live session or an
  * ended one (`pickModel`, `pickEffort`, …); the wiki chat panel's a new chat, or the chat's session.
  */
+/** Whether a model menu offers only OpenCode's free models: its heading then says so, and a link to connect a model
+ *  of one's own ends them. */
+const freeModelsOnly = (options: ReadonlyArray<ModelOption>): boolean =>
+  options.some((option) => option.group) && options.every((option) => option.group === 'safe' || option.group === 'unsafe');
+
+/** A model menu's model rows. OpenCode's own models come grouped (board
+ *  docs/mocks/free-model-trial/03-opencode-picker.png): the free ones that keep nothing, then, in amber, those that
+ *  may keep or train on code, then a link to connect a model of one's own; where its config brings models of its
+ *  own, those lead and the free ones fold behind one row. Every other engine's rows come as they are. */
+function modelRows(options: ReadonlyArray<ModelOption>, row: (option: ModelOption) => MenuItem): MenuItem[] {
+  if (!options.some((option) => option.group)) return options.map(row);
+  const of = (group: 'own' | 'safe' | 'unsafe') => options.filter((option) => (option.group ?? 'own') === group);
+  const own = of('own');
+  const free: MenuItem[] = (['safe', 'unsafe'] as const)
+    .filter((group) => of(group).length > 0)
+    .map((group) => ({ key: `models-${group}`, type: 'group' as const, label: <ModelGroupLabel group={group} />, children: of(group).map(row) }));
+  if (own.length > 0) {
+    const freeCount = of('safe').length + of('unsafe').length;
+    return [
+      { key: 'models-own', type: 'group' as const, label: <ModelGroupLabel group="own" />, children: own.map(row) },
+      ...(freeCount > 0
+        ? [{ key: 'models-free', label: <span className="scope-menu-row">Free models{menuValue(String(freeCount))}</span>, children: free }]
+        : []),
+    ];
+  }
+  return [
+    ...free,
+    {
+      key: 'connect-own-model',
+      label: <span className="model-connect-link">{CONNECT_OWN_MODEL_LABEL}</span>,
+      onSelect: () => window.open(CONNECT_OWN_MODEL_HREF, '_blank', 'noopener'),
+    },
+  ];
+}
+
 export function composerModelMenuItems({
   shownEngine,
   engineTitle,
@@ -15810,6 +15856,7 @@ export function composerModelMenuItems({
             )}
           </span>
           <span className="composer-engine-title-name">{engineTitle.name}</span>
+          {freeModelsOnly(shownModelOptions) && <span className="composer-engine-title-note">{FREE_MODELS_NOTE}</span>}
         </span>
       ),
     },
@@ -15863,7 +15910,7 @@ export function composerModelMenuItems({
           { key: 'provider-divider', type: 'separator' as const },
         ]
       : []),
-    ...shownModelOptions.map((option) => ({
+    ...modelRows(shownModelOptions, (option) => ({
       key: `model:${option.value}`,
       disabled: !shownProviderCapabilitiesResolved,
       label: (

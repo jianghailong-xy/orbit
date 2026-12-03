@@ -337,7 +337,7 @@ test('SubAgent quota fallback: moves, attempts, the reason, the bound and the re
         engines: [{ engine: 'claude', installed: true, auth: 'yes' }, { engine: 'codex', installed: true, auth: 'no' }],
         modelCatalog: {
           claude: [{ value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', priority: 2 }],
-          codex: [{ value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' }],
+          codex: [{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }],
         },
       },
     })) as Runner;
@@ -381,7 +381,7 @@ test('SubAgent quota fallback: moves, attempts, the reason, the bound and the re
     t.diagnostic(`moved to the Codex pool: ${moved.reason}; env names ${JSON.stringify(Object.keys(moved.exec.env ?? {}))}`);
     assert.equal(moved.attempt, 2);
     assert.equal(moved.exec.provider, 'codex');
-    assert.equal(moved.exec.model, 'gpt-5.6-sol');
+    assert.equal(moved.exec.model, 'gpt-6.2-sol');
     const token = Object.values(moved.exec.env ?? {}).find((value) => value.startsWith('orbit-gwl-'));
     assert.ok(token, 'the child runs on a login-pool gateway token');
     const tokenRow = await prisma.poolLoginToken.findUniqueOrThrow({ where: { tokenHash: sha256(token!) } });
@@ -395,7 +395,7 @@ test('SubAgent quota fallback: moves, attempts, the reason, the bound and the re
     const row = await rowOf(opened.runId);
     assert.deepEqual(row.attempts.map(brief), [
       [1, 'claude', 'claude', 'claude-sonnet-5-5', 'USAGE_LIMIT'],
-      [2, pool.slug, 'codex', 'gpt-5.6-sol', 'RUNNING'],
+      [2, pool.slug, 'codex', 'gpt-6.2-sol', 'RUNNING'],
     ]);
     assert.deepEqual((row.attempts[1] as SubagentAttempt).poolMember, { accountId: `acct-hal-${ctag}`, label: 'hal@crew.invalid' });
     assert.deepEqual(await prisma.session.findUniqueOrThrow({ where: { id: sessionId }, select: poolFields }), before,
