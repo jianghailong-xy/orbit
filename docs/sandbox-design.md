@@ -680,8 +680,10 @@ secret.
 
 ## 9. Owner surfaces
 
-- **The session panel** has a **Sandboxes** row per sandbox of the account (running first, then stopped). Each shows:
-  - its image and digest, its disk used of its size, its state, and the session it runs for, or "you";
+- **The session panel** has a **Sandboxes** row per sandbox that runs for the open session (running first, then
+  stopped), and no Sandboxes section when it has none. The owner decided this on 2026-12-03; until then the panel
+  listed every sandbox of the account. Each row shows:
+  - its image and digest, its disk used of its size, and its state;
   - the time left (running) or the purge date (stopped);
   - **Stop** (running);
   - **Delete**, with a confirmation that names what is deleted.
