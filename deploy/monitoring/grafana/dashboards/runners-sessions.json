@@ -50,6 +50,16 @@
       "title": "Capacity",
       "type": "link",
       "url": "/d/orbit-capacity"
+    },
+    {
+      "title": "Kubernetes",
+      "type": "link",
+      "url": "/d/orbit-kubernetes"
+    },
+    {
+      "title": "Edge",
+      "type": "link",
+      "url": "/d/orbit-edge"
     }
   ],
   "panels": [

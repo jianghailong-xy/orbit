@@ -309,7 +309,6 @@ export function ScheduledPage(): JSX.Element {
         cls: ' is-past',
         selected: selection?.kind === 'schedule' && selection.run === first.id,
         onSelect: () => select({ kind: 'schedule', id: item.schedule.id, run: first.id }),
-        noCursor: true,
       };
     }
     if (item.kind === 'DRAFT') {
@@ -353,7 +352,6 @@ export function ScheduledPage(): JSX.Element {
         cls: underWay ? '' : ' is-past',
         selected: selection?.kind === 'schedule' && selection.run === run.id,
         onSelect: () => select({ kind: 'schedule', id: schedule.id, run: run.id }),
-        noCursor: true,
       };
     }
     const inPaused = group.key === 'PAUSED';
@@ -449,11 +447,12 @@ export function ScheduledPage(): JSX.Element {
   // while typing, while a menu or dialog is open, and when something else already took the key.
   const cursorRef = useRef(cursorRows);
   cursorRef.current = cursorRows;
-  // A selected past run is not a stop: Up/Down step on from its schedule's row.
+  // A selected run whose row is no longer drawn: Up/Down step on from its schedule's row.
   const cursorAtRef = useRef(-1);
-  cursorAtRef.current = selection?.kind === 'schedule' && selection.run
+  const selectedAt = cursorRows.findIndex((row) => row.selected);
+  cursorAtRef.current = selectedAt === -1 && selection?.kind === 'schedule' && selection.run
     ? cursorRows.findIndex((row) => !!row.schedule && sameResourceId(row.schedule.id, selection.id))
-    : cursorRows.findIndex((row) => row.selected);
+    : selectedAt;
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;

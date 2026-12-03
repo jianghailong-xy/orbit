@@ -1,6 +1,7 @@
 # What the prometheus service in docker-compose.yml scrapes (docs/self-hosting.md, "Monitoring"). The stack's own targets
 # are reached by name over the Compose project's network; none of them publishes a port on the host. The operator's
-# targets (Ceph, other machines) are read from files under ./data/monitoring/targets, which no release writes.
+# targets (Ceph, other machines, a Kubernetes cluster) are read from files under ./data/monitoring/targets, which no
+# release writes.
 global:
   scrape_interval: 15s
   scrape_timeout: 10s
@@ -24,6 +25,33 @@ scrape_configs:
       - names: [link-gateway]
         type: A
         port: 9464
+        refresh_interval: 15s
+
+  # The web gateway's nginx, read by nginx-exporter from its stub_status port. The gateway is in every deployment.
+  - job_name: nginx
+    static_configs:
+      - targets: ["nginx-exporter:9113"]
+
+  # The runner link's NATS, read by nats-exporter, only while the runner-link profile runs NATS: the target is found by
+  # the name nats, which resolves to nothing without it, so there is no target, rather than one that is down, and the
+  # address is then the exporter's.
+  - job_name: nats
+    dns_sd_configs:
+      - names: [nats]
+        type: A
+        port: 7777
+        refresh_interval: 15s
+    relabel_configs:
+      - target_label: __address__
+        replacement: nats-exporter:7777
+
+  # The database proxy's HAProxy, by its own exporter, only where COMPOSE_FILE lists deploy/db-proxy.yml: without it the
+  # name resolves to nothing, so there is no target.
+  - job_name: db-proxy
+    dns_sd_configs:
+      - names: [db-proxy]
+        type: A
+        port: 8404
         refresh_interval: 15s
 
   - job_name: node
@@ -53,3 +81,29 @@ scrape_configs:
   - job_name: postgres-standby
     file_sd_configs:
       - files: [/etc/prometheus/targets/postgres-standby/*.yml]
+
+  # A Kubernetes cluster (docs/self-hosting.md, "Kubernetes"): kube-state-metrics, and the kubelet's metrics behind the
+  # proxy of deploy/monitoring/k8s, each on a private address in plain HTTP.
+  - job_name: kube-state-metrics
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/kube-state-metrics/*.yml]
+
+  # The kubelet's /metrics is megabytes of its own internals. Only the volume statistics are kept, and they move
+  # slowly, so it is read once a minute, with longer than the global 10 seconds to come.
+  - job_name: kubelet
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/kubelet/*.yml]
+    scrape_interval: 1m
+    scrape_timeout: 30s
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: kubelet_volume_stats_.+
+        action: keep
+
+  # CPU and memory of each container, Pod and the node, from the same targets. The kubelet stamps each sample with
+  # the time it measured it, so a Pod that is gone goes stale at once rather than five minutes later.
+  - job_name: kubelet-resource
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/kubelet/*.yml]
+    metrics_path: /metrics/resource
+    track_timestamps_staleness: true
