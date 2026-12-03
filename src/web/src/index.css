@@ -22168,6 +22168,41 @@ button.chat-jump-start:hover {
 .provider-step .provider-plan-signin b {
   color: var(--text-1);
 }
+.provider-step .provider-plan-machines {
+  margin-top: 8px;
+}
+.provider-step .provider-plan-machine {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.provider-step .provider-plan-machine:first-child {
+  border-top: 0;
+}
+.provider-step .provider-plan-machine-name {
+  color: var(--text-1);
+}
+.provider-step .provider-plan-machine-state {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--text-2);
+}
+.provider-step .provider-plan-machine-state.signed-in {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.provider-step .provider-plan-machine a {
+  margin-left: auto;
+}
+.provider-step .provider-plan-terms {
+  margin-top: 8px;
+  color: var(--warning);
+}
 .provider-step .provider-region-label {
   /* One width for both rows (Key type, Your account is on), so their switches line up. */
   flex: 0 0 104px;

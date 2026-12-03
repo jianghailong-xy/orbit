@@ -171,14 +171,18 @@ export function ProviderGallery() {
   const runners = useQuery(runnersQuery());
   const machineNameOf = useMachineName();
   const connected = connectedCounts(providers.data ?? []);
-  // Three of these vendors are also engines the user may already be signed into on a machine of
+  // Four of these vendors are also engines the user may already be signed into on a machine of
   // their own. Say so on the card: buying a key for a subscription you already pay for is the one
   // mistake this gallery can lead someone into. It stays a link — a key alongside a sign-in is a
   // supported thing to want — it just no longer looks like the only way in.
   const signedInOn = new Map<string, string>();
   for (const runner of (runners.data ?? []) as SignedInRunner[]) {
     for (const engine of runner.engines ?? []) {
-      const preset = ENGINE_PRESET[engine.engine];
+      // A Google sign-in on the Antigravity CLI spends the same Gemini quota a Gemini key buys; a runner
+      // running agy on its own GEMINI_API_KEY answers signed in too, but that is no sign-in.
+      const preset =
+        ENGINE_PRESET[engine.engine] ??
+        (engine.engine === AgentProvider.ANTIGRAVITY && engine.authSource === 'google' ? 'gemini' : undefined);
       if (!preset || signedInOn.has(preset)) continue;
       if (engine.installed && engine.auth === 'yes') {
         signedInOn.set(preset, machineNameOf(runner));
