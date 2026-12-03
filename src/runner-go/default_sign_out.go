@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -168,7 +167,7 @@ func signOutKimiDefault(ctx context.Context) error {
 // out is done whatever logout's own exit said — a CLI already signed out may refuse to log out — and still
 // signed in is a failure, however cleanly logout exited.
 func runEngineLogout(ctx context.Context, name, bin string, env []string, status func() authState) error {
-	cmd := exec.CommandContext(ctx, bin, "logout")
+	cmd := engineCommandContext(ctx, bin, "logout")
 	cmd.Env = env
 	out, runErr := cmd.CombinedOutput()
 	switch status() {

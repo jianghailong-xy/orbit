@@ -1,11 +1,9 @@
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { api } from '../api';
-import { presetModelsQuery, providersQuery, runnersQuery, type PresetCatalogEntry } from '../lib/queries';
-import { encodeId } from '../lib/idCodec';
-import { useMachineName } from '../lib/managedRunner';
+import { presetModelsQuery, providersQuery, type PresetCatalogEntry } from '../lib/queries';
 import {
   AgentProvider,
   ENGINE_CLI_NAMES,
@@ -15,7 +13,6 @@ import {
   type CursorKeyCheckAnswer,
   type ProviderKeyUsage,
   type ProviderPreset,
-  type RunnerEngineHealth,
 } from '@orbit/shared';
 import {
   PROVIDERS_BASE,
@@ -301,8 +298,6 @@ function ProviderForm({
   const plan = preset?.codingPlan ?? (preset?.planOf ? providerPreset(preset.planOf)?.codingPlan : undefined);
   const [signInPlan, setSignInPlan] = useState(false);
   const onPlan = !!preset?.planOf || signInPlan;
-  // Gemini's other way in is a Google account, signed in to the Antigravity CLI on a machine.
-  const googleAccount = !!plan && 'signIn' in plan && plan.signIn === 'antigravity';
   const chooseKeyType = (wantPlan: boolean) => {
     if (!preset || !plan || wantPlan === onPlan) return;
     if ('signIn' in plan) return setSignInPlan(wantPlan);
@@ -353,9 +348,11 @@ function ProviderForm({
   // The vendor's other platform, when the key this one refused works there: offered as the fix.
   const [probeRegion, setProbeRegion] = useState<{ id: string; label: string; baseUrl: string } | null>(null);
   const [probing, setProbing] = useState(false);
-  // What the probe said about a key it passed even so — a Gemini model too busy to answer — told once it is saved.
-  // A ref, not state: the save that follows the probe runs before the page draws again.
-  const probeNote = useRef<string | undefined>(undefined);
+  // The probe passed the key but its model could not answer (a busy Gemini model): `probeError` then holds
+  // the server's note, shown as "Key accepted" with Save key in place of Connect, and nothing is saved until
+  // the owner says so. Any edit that clears `probeError` clears this with it.
+  const [probeAccepted, setProbeAccepted] = useState(false);
+  const keyAccepted = probeAccepted && probeError !== null;
   // Why the server refused the save — a key in use on an engine its new endpoint can't serve among the
   // reasons (PROVIDER_DIALECT_IN_USE) — shown above the buttons, as the server worded it.
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -444,10 +441,7 @@ function ProviderForm({
           .catch(() => undefined)
           .finally(() => void qc.invalidateQueries({ queryKey: PROVIDERS_LIST_KEY }));
       }
-      // A key saved while its model could not answer is saved as asked, but the reader should take in why
-      // sessions may fail for now: a warning keeps the whole line, where a success's one line is cut short.
-      if (probeNote.current) message.warning(editing ? 'Provider updated' : 'Provider created', probeNote.current);
-      else message.success(editing ? 'Provider updated' : 'Provider created');
+      message.success(editing ? 'Provider updated' : 'Provider created');
       navigate(vendorPage);
     },
     onError: (e: Error) => setSaveError(e.message),
@@ -492,7 +486,7 @@ function ProviderForm({
    * probe with, so it saves directly.
    */
   const connect = async () => {
-    probeNote.current = undefined;
+    setProbeAccepted(false);
     setProbeError(null);
     setProbeRefused(false);
     setProbeRegion(null);
@@ -532,7 +526,11 @@ function ProviderForm({
           setProbeRegion(r.region ?? null);
           return;
         }
-        probeNote.current = r.note;
+        if (r.note) {
+          setProbeError(r.note);
+          setProbeAccepted(true);
+          return;
+        }
       } catch (e) {
         setProbeError((e as Error).message || 'Could not reach the endpoint');
         return;
@@ -686,15 +684,7 @@ function ProviderForm({
 
       <Step
         num={isCustom ? 3 : 1}
-        title={
-          signInPlan
-            ? googleAccount
-              ? 'Use your Google account'
-              : `Use your ${plan?.label} plan`
-            : preset
-              ? `Paste your ${vendor} API key`
-              : 'API key'
-        }
+        title={signInPlan ? `Use your ${plan?.label} plan` : preset ? `Paste your ${vendor} API key` : 'API key'}
         link={
           !signInPlan &&
           (region?.keyUrl ?? preset?.keyUrl) && (
@@ -716,15 +706,13 @@ function ProviderForm({
               value={onPlan ? 'plan' : 'payg'}
               onValueChange={(v) => chooseKeyType(v === 'plan')}
               options={[
-                { value: 'payg', label: ('keyLabel' in plan && plan.keyLabel) || 'Pay as you go' },
+                { value: 'payg', label: 'Pay as you go' },
                 { value: 'plan', label: plan.label },
               ]}
             />
           </div>
         )}
-        {signInPlan && googleAccount ? (
-          <GoogleAccountSignIn />
-        ) : signInPlan ? (
+        {signInPlan ? (
           <div className="provider-plan-signin">
             <b>{plan?.label} signs in on a machine, not with a key.</b> Sign in to Kimi Code with Kimi CLI on one of
             your machines, on kimi.com or kimi.ai, and its sessions use your plan.{' '}
@@ -787,7 +775,7 @@ function ProviderForm({
         )}
         {/* What agy does with the key, which the owner should know before handing it over
             (docs/antigravity-runtime-contract.md §3.2 and §7; docs/provider-engine-contract.md §4.6). */}
-        {runtime === 'antigravity' && !signInPlan && (
+        {runtime === 'antigravity' && (
           <div className="ps-hint">
             Sessions on the Antigravity CLI and OpenCode hand this key to the CLI in its environment, where
             commands the agent runs can read it. agy also sends usage statistics (not your conversations)
@@ -1079,7 +1067,16 @@ function ProviderForm({
             </Button>
           )}
           <span style={{ color: 'var(--error)', fontSize: 12, lineHeight: 1.4 }}>
-            {probing ? <span style={{ color: 'var(--text-3)' }}>Testing the connection…</span> : probeError}
+            {probing ? (
+              <span style={{ color: 'var(--text-3)' }}>Testing the connection…</span>
+            ) : keyAccepted ? (
+              <>
+                <b style={{ color: 'var(--success)' }}>✓ Key accepted.</b>{' '}
+                <span style={{ color: 'var(--text-3)' }}>{probeError}</span>
+              </>
+            ) : (
+              probeError
+            )}
             {/* A plan's key is refused on the pay-as-you-go endpoint with the same 401 as a wrong one. */}
             {!probing && probeError && !probeRegion && plan && !onPlan && (
               <span style={{ color: 'var(--text-3)' }}> · A {plan.label} key needs Key type: {plan.label}.</span>
@@ -1099,7 +1096,8 @@ function ProviderForm({
             </Button>
           ) : (
             probeError &&
-            !probeRefused && (
+            !probeRefused &&
+            !keyAccepted && (
               <Button loading={saveMut.isPending} onClick={() => saveMut.mutate()}>
                 Save anyway
               </Button>
@@ -1111,71 +1109,15 @@ function ProviderForm({
               variant="primary"
               disabled={!canSave}
               loading={probing || saveMut.isPending}
-              onClick={() => canSave && void save()}
+              // The key has been checked already: saving it needs no second probe.
+              onClick={() => canSave && (keyAccepted ? saveMut.mutate() : void save())}
             >
-              {editing ? 'Save' : 'Connect'}
+              {keyAccepted ? 'Save key' : editing ? 'Save' : 'Connect'}
             </Button>
           )}
         </span>
       </div>
       {confirmHolder}
-    </div>
-  );
-}
-
-/** Just the part of a runner the Google account panel reads. */
-interface GoogleSignInRunner {
-  id: string;
-  name: string;
-  displayName?: string | null;
-  engines?: RunnerEngineHealth[] | null;
-}
-
-/**
- * Gemini's second key type: a Google account, which signs in to the Antigravity CLI on a machine and is
- * never a key stored here. Lists the machines that have the CLI and whether each is signed in with Google,
- * each linking to its sign-in (docs/mocks/gemini-antigravity, board 2).
- */
-function GoogleAccountSignIn() {
-  const runners = useQuery(runnersQuery());
-  const machineNameOf = useMachineName();
-  const machines = ((runners.data ?? []) as GoogleSignInRunner[]).flatMap((runner) => {
-    const health = runner.engines?.find((e) => e.engine === 'antigravity');
-    if (!health?.installed) return [];
-    // A runner on its own GEMINI_API_KEY also answers signed in; only a Google sign-in is this.
-    return [{ id: runner.id, name: machineNameOf(runner), signedIn: health.auth === 'yes' && health.authSource === 'google' }];
-  });
-  return (
-    <div className="provider-plan-signin">
-      <b>A Google account signs in on a machine, not with a key.</b> Sign in to the Antigravity CLI on one of your
-      machines, and sessions there use your account's quota.
-      {machines.length > 0 ? (
-        <div className="provider-plan-machines">
-          {machines.map((m) => (
-            <div key={m.id} className="provider-plan-machine">
-              <span className="provider-plan-machine-name">{m.name}</span>
-              <span className={`provider-plan-machine-state${m.signedIn ? ' signed-in' : ''}`}>
-                {m.signedIn ? 'Signed in' : 'Not signed in'}
-              </span>
-              <Link to={`/settings/machines/${encodeId(m.id)}?engine=antigravity`}>
-                {m.signedIn ? 'Manage' : 'Sign in with Google'}
-              </Link>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <>
-          {' '}
-          None of your machines has the Antigravity CLI yet. <Link to="/settings/machines">Open Machines</Link>
-        </>
-      )}
-      <div className="provider-plan-terms">
-        <a href="https://antigravity.google/terms" target="_blank" rel="noreferrer">
-          Google's terms
-        </a>{' '}
-        restrict personal-account sign-in through third-party tools; your account may be suspended. An API key
-        avoids this.
-      </div>
     </div>
   );
 }

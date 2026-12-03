@@ -2911,6 +2911,10 @@ export interface RunnerEngineUpdate {
    *  pass for being busy, or exits 0 while writing to a copy nothing execs. */
   behindSince?: string;
   message?: string;
+  /** The last update left this engine unable to start, and the runner could not reinstall it or put
+   *  the previous version back (src/runner-go/engine_repair.go). Every session on it fails until it
+   *  is reinstalled; the runner stops sending it once the engine starts again. */
+  broken?: boolean;
 }
 
 /**

@@ -395,6 +395,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == sessionScopeCommand {
 		os.Exit(runSessionScope(os.Args[2:]))
 	}
+	// A background job's keeper on Windows (background_job_keeper_windows.go), as early and for the same reason.
+	if len(os.Args) > 1 && os.Args[1] == bgJobKeeperCommand {
+		os.Exit(runBgJobKeeper(os.Args[2:]))
+	}
 	// The browser tool's stdio proxy (browser_mcp.go), a child of the engine like `orbit mcp`.
 	if len(os.Args) > 1 && os.Args[1] == browserMCPCommand {
 		cmdBrowserMCP()
@@ -1276,7 +1280,7 @@ func resumeCommand(sessionID, sessionDir string, meta *sessionMeta) (*exec.Cmd, 
 			args = append(args, "-C", expandTilde(meta.WorkDir))
 		}
 		args = append(args, "resume", "--include-non-interactive", sessionID)
-		cmd = exec.Command("codex", args...)
+		cmd = engineCommand("codex", args...)
 		if state.CodexHome != "" {
 			cmd.Env = envWithValue(os.Environ(), "CODEX_HOME", state.CodexHome)
 		}
@@ -1284,7 +1288,7 @@ func resumeCommand(sessionID, sessionDir string, meta *sessionMeta) (*exec.Cmd, 
 		if meta.RuntimeSessionID == "" {
 			return nil, fmt.Errorf("this Kimi session has no runtime session id yet")
 		}
-		cmd = exec.Command(providerKimi, "--resume", meta.RuntimeSessionID)
+		cmd = engineCommand(providerKimi, "--resume", meta.RuntimeSessionID)
 		// kimi finds the conversation in its KIMI_CODE_HOME: the account's the session ran on, or —
 		// with none recorded — Default's, which this terminal's own environment selects.
 		if meta.KimiCodeHome != "" {
@@ -1294,7 +1298,7 @@ func resumeCommand(sessionID, sessionDir string, meta *sessionMeta) (*exec.Cmd, 
 		if meta.RuntimeSessionID == "" {
 			return nil, fmt.Errorf("this OpenCode session has not been initialized yet")
 		}
-		cmd = exec.Command(providerOpenCode, "--session", meta.RuntimeSessionID)
+		cmd = engineCommand(providerOpenCode, "--session", meta.RuntimeSessionID)
 	case providerAntigravity:
 		if meta.RuntimeSessionID == "" {
 			return nil, fmt.Errorf("this Antigravity session has no conversation yet")
@@ -1324,7 +1328,7 @@ func resumeCommand(sessionID, sessionDir string, meta *sessionMeta) (*exec.Cmd, 
 			"Orbit drives Cursor CLI over ACP, and the session's credential reaches it only with each run Orbit "+
 			"dispatches. Continue it in Orbit, or from here with `orbit session send %s --message TEXT --resume-if-ended`", publicID(sessionID))
 	default:
-		cmd = exec.Command("claude", "--resume", meta.SessionUUID)
+		cmd = engineCommand("claude", "--resume", meta.SessionUUID)
 	}
 	if meta.WorkDir != "" {
 		cmd.Dir = expandTilde(meta.WorkDir)

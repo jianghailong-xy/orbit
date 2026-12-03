@@ -239,7 +239,7 @@ groups:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: '(sum(rate(orbit_db_conflict_responses_total[5m])) or vector(0)) + (sum(rate(pg_stat_database_deadlocks{datname="orbit"}[5m])) or vector(0))', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: '(sum(rate(orbit_db_conflict_responses_total[5m])) or vector(0)) + (sum(rate(pg_stat_database_deadlocks{job="postgres",datname="orbit"}[5m])) or vector(0))', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
@@ -549,6 +549,116 @@ groups:
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  # A hot standby of this database (docs/self-hosting.md, "A standby"), scraped as job postgres-standby. With no standby
+  # target every one of these has no data, which is OK.
+  - orgId: 1
+    name: orbit-standby-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-standby-down
+        title: 'Postgres standby down'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The Postgres standby cannot be read: {{ .Labels.instance }}'
+          description: 'For 5 minutes the standby exporter has not answered, or it cannot reach its PostgreSQL. The other standby alerts are blind meanwhile. Check the standby, its exporter and the network path.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'min by (instance) ({__name__=~"up|pg_up", job="postgres-standby"})', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
+    name: orbit-standby-not-in-recovery
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-standby-not-in-recovery
+        title: 'Postgres standby not in recovery'
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The Postgres standby is not in recovery: {{ .Labels.instance }}'
+          description: 'pg_is_in_recovery() has been false on the standby for 1 minute: it was promoted, or started without standby.signal. It no longer follows the primary, and anything writing to it forks the data.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'pg_replication_is_replica{job="postgres-standby"}', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
+    name: orbit-standby-replay-lag
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-standby-replay-lag
+        title: 'Postgres standby replay lag'
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The Postgres standby is more than 5 minutes behind: {{ .Labels.instance }}'
+          description: 'The newest transaction the standby replayed is more than 5 minutes old, while the primary wrote more than 1 MiB of WAL in those 5 minutes, as its own exporter or the standby''s WAL receiver reports it. A primary with no writes counts as no lag.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'pg_replication_last_replay_seconds{job="postgres-standby"} * on () group_left () (max(delta(pg_replication_slots_slot_current_wal_lsn{job="postgres"}[5m]) or delta(pg_stat_replication_pg_current_wal_lsn_bytes{job="postgres"}[5m]) or delta(pg_stat_wal_receiver_latest_end_lsn{job="postgres-standby"}[5m])) > bool 1048576)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [300]}}]}
+  - orgId: 1
+    name: orbit-standby-wal-receiver
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-standby-wal-receiver
+        title: 'Postgres standby not streaming'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The Postgres standby is not receiving WAL: {{ .Labels.instance }}'
+          description: 'For 5 minutes the standby has had no WAL receiver in the streaming state, so it gets nothing new from the primary. Read its log and check the primary, the replication slot and the network path.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: '(pg_replication_is_replica{job="postgres-standby"} == 1 unless on (instance) pg_stat_wal_receiver_latest_end_lsn{job="postgres-standby", status="streaming"}) or on (instance) pg_replication_is_replica{job="postgres-standby"} * 0', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
   - orgId: 1
     name: orbit-watchdog
     folder: Orbit

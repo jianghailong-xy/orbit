@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -783,7 +782,7 @@ func readEngineOutput(root, rel string) (string, int64) {
 // control plane. Nothing else stands in for it: a link is not followed, and a named pipe fails at once rather than holding
 // the caller, and with it the session's stop, until a writer comes.
 func openRegularFile(path string) (*os.File, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|oNoFollow|syscall.O_NONBLOCK, 0)
+	f, err := openReadNoFollow(path)
 	if err != nil {
 		return nil, err
 	}
@@ -1030,7 +1029,6 @@ func stopBackgroundWorkForTurn(bg *bgTailer, resp *RunInboxResponse) {
 	}
 	bg.stopBackgroundWork()
 }
-
 
 // stopAll ends and joins every tail, transcript watcher, and runner-owned
 // background shell. Returning is the supervisor handoff barrier: no old epoch

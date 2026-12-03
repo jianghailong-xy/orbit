@@ -26,6 +26,10 @@
  *  13. Resume: a finished remote run is continued on the workspace and runner that ran it, whose claim names it in
  *      `resumeOf`; refused while it runs, with a placement, for a run that did not run elsewhere, for a runner that
  *      does not declare SUBAGENT_REMOTE_RESUME_V1, and once the workspace has moved to another runner.
+ *  14. Subscription first, then API key (owner, 2026-12-03): a workspace whose default is an API key runs an unnamed
+ *      delegate on a subscription of its runner when one can run it, the reason in the decision; with none (signed
+ *      out, over quota) or with Route by tier off the key default runs, not refused; a subscription default and a
+ *      named model, a resume's included, are as before.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/runner-api/subagent-remote.pg.spec.ts
  *
@@ -595,7 +599,7 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     const fine = await estateWithMac({ engines: CODEX_SIGNED_IN, catalog: CODEX_CATALOG });
     const plain = await subagents.openSubagentRun(fine.hpc, fine.sessionId, create({ toolUseId: 'toolu_01Default', workspace: 'orbit-macos' }));
     assert.deepEqual([plain.decision.tierSource, plain.decision.engine, plain.decision.model], ['not-routed', 'claude', 'claude-sonnet-5-5']);
-    assert.equal(plain.decision.policyVersion, 'subagent-remote-v2');
+    assert.equal(plain.decision.policyVersion, 'subagent-remote-v3');
   });
 
   await t.test('nothing usable on the target: NO_SUBAGENT_PROVIDER with each provider\'s reason, never the parent\'s model', async () => {
@@ -647,6 +651,146 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
         `${provider} is removed for the region`);
     }
     assert.deepEqual([opened.decision.provider, opened.decision.engine], [deepseek.slug, 'claude'], 'the DeepSeek key on Claude Code runs it');
+  });
+
+  /**
+   * The estate, with a DeepSeek key of the account that the Mac workspace's last person-opened session ran on: that
+   * key, on Claude Code, is the workspace's default (workspace-provider.ts).
+   */
+  async function estateOnKey(mac: Parameters<typeof machine>[2]) {
+    const e = await estateWithMac(mac);
+    const key = await prisma.modelProvider.create({
+      data: {
+        runtime: 'claude', apiKeyEnc: encryptSecret(`sk-${randomUUID()}`), ownerId: e.ownerId, position: 0,
+        slug: `deepseek-${e.macos.slice(0, 8)}`, label: 'DeepSeek', presetSlug: 'deepseek', followsPreset: true,
+        baseUrl: 'https://api.deepseek.com/anthropic',
+      },
+    });
+    await prisma.session.create({
+      data: {
+        id: randomUUID(), ownerId: e.ownerId, creatorId: e.ownerId, workspaceId: e.macos, assignedRunnerId: e.mac.id,
+        title: 'a person on the key', prompt: 'a person on the key', provider: key.slug, providerBuiltin: false, engine: 'claude',
+        model: 'deepseek-flash', turnState: null, numTurns: 1,
+        dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: false, costUsd: 0,
+      },
+    });
+    const keyIsDefault = `orbit-macos's default ${key.slug} (claude) is an API key`;
+    return { ...e, key, keyIsDefault };
+  }
+  const CLAUDE_SIGNED_OUT = [{ engine: 'claude', installed: true, auth: 'no' }];
+
+  await t.test('a default on an API key gives way to a subscription of the target runner, and the decision says why', async () => {
+    const e = await estateOnKey({});
+    const opened = await subagents.openSubagentRun(e.hpc, e.sessionId, create({
+      toolUseId: 'toolu_01KeyDefault', workspace: 'orbit-macos',
+    })) as SubagentRemoteRunCreateResponse;
+    t.diagnostic(`reasons ${JSON.stringify(opened.decision.reasons)}`);
+    assert.deepEqual([opened.decision.provider, opened.decision.engine], ['claude', 'claude'], "the Mac's Claude subscription, not its key");
+    assert.match(String(opened.decision.model), /^claude-/);
+    assert.equal(opened.decision.tierSource, 'type-default', 'routed on the target runner');
+    assert.equal(opened.decision.reasons[0], 'Named by the delegate call: orbit-macos');
+    assert.equal(opened.decision.reasons[1], `${e.keyIsDefault}: routed, subscriptions first`);
+    const row = await prisma.subagentRun.findUniqueOrThrow({ where: { id: opened.runId } });
+    assert.deepEqual((row.attempts as Array<{ provider: string; model: string }>).map((a) => [a.provider, a.model]),
+      [['claude', opened.decision.model]]);
+    const claim = await subagents.claimRemoteSubagentRun(e.mac, opened.runId);
+    t.diagnostic(`claim exec ${claim.exec.provider}/${claim.exec.model}`);
+    assert.deepEqual([claim.exec.provider, claim.exec.model], ['claude', opened.decision.model], 'the claim runs what the decision names');
+    assert.equal(claim.exec.env?.ANTHROPIC_BASE_URL, undefined, "on the runner's own sign-in, with no key's endpoint");
+
+    // A size the call gives is the tier it is routed at.
+    const sized = await subagents.openSubagentRun(e.hpc, e.sessionId, create({
+      toolUseId: 'toolu_01KeyDefaultSized', workspace: 'orbit-macos', size: 'L',
+    })) as SubagentRemoteRunCreateResponse;
+    assert.deepEqual([sized.decision.provider, sized.decision.tierSource, sized.decision.level], ['claude', 'size', 'L']);
+  });
+
+  await t.test('a default on an API key with no usable subscription there still runs, on the key default', async () => {
+    const without = ", and no subscription on orbit-macos's runner can run this SubAgent";
+    for (const [why, mac, removed] of [
+      ['signed out', { engines: CLAUDE_SIGNED_OUT }, "claude is signed out on orbit-macos's runner"],
+      ['over its quota', { claudeUsed: 95 }, /^The account is at 95% of its .* quota$/],
+    ] as const) {
+      const e = await estateOnKey(mac);
+      const opened = await subagents.openSubagentRun(e.hpc, e.sessionId, create({
+        toolUseId: 'toolu_01KeyOnly', workspace: 'orbit-macos',
+      })) as SubagentRemoteRunCreateResponse;
+      t.diagnostic(`${why}: reasons ${JSON.stringify(opened.decision.reasons)} candidates ${JSON.stringify(opened.decision.candidates)}`);
+      assert.deepEqual(
+        [opened.decision.tierSource, opened.decision.provider, opened.decision.engine, opened.decision.model],
+        ['not-routed', e.key.slug, 'claude', 'deepseek-flash'], `Claude ${why}: the key default runs`);
+      assert.equal(opened.decision.policyVersion, 'subagent-remote-v3');
+      assert.deepEqual(opened.decision.reasons, [
+        'Named by the delegate call: orbit-macos',
+        "Runs on orbit-macos's own default engine and model, deepseek-flash",
+        `${e.keyIsDefault}${without}`,
+      ]);
+      const claude = opened.decision.candidates.find((c) => c.provider === 'claude' && c.engine === 'claude');
+      assert.ok(claude && (typeof removed === 'string' ? claude.reason === removed : removed.test(claude.reason)),
+        'why the subscription did not take it is in the decision');
+      const claim = await subagents.claimRemoteSubagentRun(e.mac, opened.runId);
+      assert.equal(claim.exec.model, 'deepseek-flash');
+      assert.equal(claim.exec.env?.ANTHROPIC_BASE_URL, 'https://api.deepseek.com/anthropic', "on the key's endpoint");
+    }
+
+    // Route by tier off routes nothing: the default runs as it did, a usable subscription or not.
+    const off = await estateOnKey({});
+    await prisma.user.update({ where: { id: off.ownerId }, data: { preferences: { modelRouting: false } } });
+    const plain = await subagents.openSubagentRun(off.hpc, off.sessionId, create({ toolUseId: 'toolu_01RoutingOff', workspace: 'orbit-macos' }));
+    assert.deepEqual([plain.decision.tierSource, plain.decision.provider, plain.decision.model], ['not-routed', off.key.slug, 'deepseek-flash']);
+    assert.deepEqual(plain.decision.reasons, [
+      'Named by the delegate call: orbit-macos', "Runs on orbit-macos's own default engine and model, deepseek-flash",
+    ]);
+  });
+
+  await t.test('a default on a subscription is as before, whatever keys the account has', async () => {
+    const e = await estateOnKey({});
+    // A person's newer session on the Mac's Claude sign-in: the workspace's default is the subscription again.
+    await prisma.session.create({
+      data: {
+        id: randomUUID(), ownerId: e.ownerId, creatorId: e.ownerId, workspaceId: e.macos, assignedRunnerId: e.mac.id,
+        title: 'a person on the sign-in', prompt: 'a person on the sign-in', provider: 'claude', providerBuiltin: true, engine: 'claude',
+        model: 'claude-opus-5-5', turnState: null, numTurns: 1, createdAt: new Date(Date.now() + 60_000),
+        dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: false, costUsd: 0,
+      },
+    });
+    const opened = await subagents.openSubagentRun(e.hpc, e.sessionId, create({ toolUseId: 'toolu_01SubDefault', workspace: 'orbit-macos' }));
+    assert.deepEqual(
+      [opened.decision.tierSource, opened.decision.provider, opened.decision.engine, opened.decision.model],
+      ['not-routed', 'claude', 'claude', 'claude-sonnet-5-5'], "the workspace's own default engine and its runner's default model");
+    assert.deepEqual(opened.decision.reasons, [
+      'Named by the delegate call: orbit-macos', "Runs on orbit-macos's own default engine and model, claude-sonnet-5-5",
+    ]);
+    assert.deepEqual(opened.decision.candidates, []);
+    const claim = await subagents.claimRemoteSubagentRun(e.mac, opened.runId);
+    assert.deepEqual([claim.exec.provider, claim.exec.model], ['claude', 'claude-sonnet-5-5']);
+  });
+
+  await t.test('a named model on a workspace whose default is an API key runs as named, a resume on its key included', async () => {
+    const e = await estateOnKey({ capabilities: ['os:darwin', SUBAGENT_REMOTE_RESUME_V1] });
+    const named = async (toolUseId: string, model: string) => (await subagents.openSubagentRun(e.hpc, e.sessionId, create({
+      toolUseId, workspace: 'orbit-macos', model,
+    })) as SubagentRemoteRunCreateResponse).decision;
+    // The key's own model stays on the key, with a subscription usable there; a subscription's model runs on it.
+    for (const [model, provider] of [['deepseek-flash', e.key.slug], ['claude-opus-5-5', 'claude']] as const) {
+      const decision = await named(`toolu_01Named-${model}`, model);
+      assert.deepEqual([decision.tierSource, decision.provider, decision.engine, decision.model], ['named-model', provider, 'claude', model]);
+      assert.deepEqual(decision.reasons, ['Named by the delegate call: orbit-macos', `Model named by the caller: ${model}`]);
+    }
+
+    // A run that went to the key default while Claude was signed out is continued on that key once Claude is back:
+    // the resume names the model it last ran on.
+    await prisma.runner.update({ where: { id: e.mac.id }, data: { engines: CLAUDE_SIGNED_OUT } });
+    const first = await subagents.openSubagentRun(e.hpc, e.sessionId, create({ toolUseId: 'toolu_01KeyFirst', workspace: 'orbit-macos' }));
+    assert.deepEqual([first.decision.tierSource, first.decision.provider], ['not-routed', e.key.slug]);
+    await subagents.claimRemoteSubagentRun(e.mac, first.runId);
+    await subagents.endRemoteSubagentRun(e.mac, first.runId, update({ status: 'DONE', resultSummary: 'Built.' }));
+    await prisma.runner.update({ where: { id: e.mac.id }, data: { engines: [{ engine: 'claude', installed: true, auth: 'yes' }] } });
+    const resumed = await subagents.openSubagentRun(e.hpc, e.sessionId, create({
+      toolUseId: 'toolu_01KeyAgain', resumeOf: first.runId, prompt: 'Now run the tests.',
+    }));
+    assert.deepEqual([resumed.decision.tierSource, resumed.decision.provider, resumed.decision.model],
+      ['named-model', e.key.slug, 'deepseek-flash'], 'on the key its conversation is on, not routed onto the subscription');
   });
 
   await t.test('resume: back to the workspace and runner that ran it, with the run it continues in the claim', async () => {

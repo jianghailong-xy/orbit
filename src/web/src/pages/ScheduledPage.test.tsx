@@ -515,6 +515,25 @@ describe('the keyboard', () => {
     expect(selectedTitle()).toBe(titles[titles.length - 1]);
   });
 
+  it('a click on a past run selects that run’s row, not its schedule’s, opens the schedule, and Down steps on from the schedule', async () => {
+    serve();
+    await open();
+    const pastRun = () => rows(group('TODAY')).find((r) => r.classList.contains('is-past')
+      && r.querySelector('.sched-row-title')!.textContent === 'Codex stable check')!;
+    await click(pastRun());
+    expect(pastRun().classList).toContain('is-selected');
+    expect(host.querySelectorAll('.sched-row.is-selected')).toHaveLength(1);
+    expect(row(group('TOMORROW'), 'Codex stable check').classList).not.toContain('is-selected');
+    expect(inspector().querySelector('.sched-inspector-title')!.textContent).toBe('Codex stable check');
+    const titles = all().map((r) => r.dataset.row);
+    const at = titles.findIndex((key) => key === row(group('TOMORROW'), 'Codex stable check').dataset.row);
+    await press('ArrowDown');
+    expect(host.querySelector<HTMLElement>('.sched-row.is-selected')!.dataset.row).toBe(titles[at + 1]);
+    await click(row(group('TOMORROW'), 'Codex stable check'));
+    expect(row(group('TOMORROW'), 'Codex stable check').classList).toContain('is-selected');
+    expect(pastRun().classList).not.toContain('is-selected');
+  });
+
   it('leaves the keys alone while typing in the line at the end', async () => {
     serve();
     await open();
