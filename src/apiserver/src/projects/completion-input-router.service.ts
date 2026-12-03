@@ -253,7 +253,7 @@ export class CompletionInputRouter {
    * 09-29 the owner pressed 96 of the 100 evidence cards in Automatic projects. So when the project
    * is Automatic, `CompletionEvidenceProducer` queues the revision on the standing conversation for
    * the coordinator itself to decide with `task_evidence_decide` — not to relay — and the owner's
-   * read holds that revision back for the project's `exceptionEscalationSeconds` after delivery.
+   * read holds that revision back while the coordinator holds it (`coordinatorHolds`, no deadline).
    * A revision it cannot deliver (switch, fuse, no conversation or an ended one) or one that
    * conversation cannot decide is the owner's card at once, exactly as before;
    * `automatic-evidence-to-coordinator.pg.spec.ts` holds both halves.

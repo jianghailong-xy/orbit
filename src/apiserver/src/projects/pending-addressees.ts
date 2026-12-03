@@ -208,6 +208,12 @@ export interface PendingEvidence {
   item: PendingItem;
   /** The decision door's reason it would refuse every answer (`criterionStandingRefusal`), or null when decidable. */
   undecidableReason: string | null;
+  /**
+   * For a decidable revision a coordinator conversation holds and has read (`coordinatorHolds`, HELD
+   * with its turn taken up): that conversation, the revision's number, and when the turn was taken
+   * up — what the orphan sweep's reminders count from. Null for every other revision.
+   */
+  held: { sessionId: string; revision: string; takenAt: Date } | null;
 }
 
 export interface PendingReadWithEvidence {
@@ -287,7 +293,7 @@ export async function readPendingWithEvidence(
       ? [{ task, latest }]
       : [];
   });
-  const places = await coordinatorHolds(tx, ownerId, unanswered, readAt);
+  const places = await coordinatorHolds(tx, ownerId, unanswered);
   const standing = new Map<string, string>();
   for (const { task, latest } of unanswered) {
     const refusal = await criterionStandingRefusal(tx, task, latest.evidence);
@@ -625,7 +631,12 @@ export async function readPendingWithEvidence(
     if (!own) return [];
     const item: PendingItem = { taskId: task.id, title: task.title, status: task.status, waitsOnTaskId: null, ...own, orphan: false };
     item.orphan = isOrphan(item, readAt);
-    return [{ item, undecidableReason: standing.get(task.id) ?? null }];
+    const undecidableReason = standing.get(task.id) ?? null;
+    const place = places.get(task.id);
+    const held = undecidableReason === null && place?.place === 'HELD' && place.takenAt !== null
+      ? { sessionId: place.sessionId, revision: task.completionEvidence[0]!.revision.toString(), takenAt: place.takenAt }
+      : null;
+    return [{ item, undecidableReason, held }];
   });
   return { read, evidence };
 }

@@ -43,13 +43,20 @@ import {
  *    removed from the queue). Nobody else is asked about it; the coordinator gets it when it is back
  *    (`CoordinatorEvidenceQueueService`).
  *  - HELD: the coordinator holds the delivery — `coordinatorHolds` as it always read, with an ended
- *    conversation in place of a stopped one: while the conversation that was handed it is paused,
- *    with no clock; while it is live, until the project's `exceptionEscalationSeconds` have passed
- *    since the turn was taken up. Unread queued turns have no deadline. A delivery that WAITED first
- *    says so (`WakeDeliveryRecord.waited`), which is what the owner's "Sent to the coordinator" line is drawn from.
+ *    conversation in place of a stopped one — for as long as the conversation that was handed it is
+ *    not over, with NO DEADLINE: paused, live with the turn still queued, or live and read. Until
+ *    2026-12-03 a live coordinator that had read it held it only for the project's
+ *    `exceptionEscalationSeconds` after the turn was taken up, and the revision then fell to the
+ *    owner's card by that timer alone; the owner's decision D2 of that day
+ *    (`docs/evidence-undecided-to-coordinator-design.md` §3, §4 item 4) removed the timer. What the
+ *    window does now is pace reminders: the orphan sweep writes the holder a plain-text turn once the
+ *    revision has waited the window, twice it, four times it and so on since the turn was taken up
+ *    (`HELD.takenAt`; `project-orphan-sweep.service.ts`, REMINDERS), never to a paused conversation
+ *    and never once the revision is decided or replaced. A delivery that WAITED first says so
+ *    (`WakeDeliveryRecord.waited`), which is what the owner's "Sent to the coordinator" line is drawn from.
  *  - otherwise: the owner's card, as it is today — a project that is not Automatic, a fuse, a
- *    coordinator that ended, was trashed or did the work, a revision only recorded, a delivery
- *    refused for any reason but a pause, or a hold whose window ran out.
+ *    coordinator that ended, was trashed or did the work, a revision only recorded, or a delivery
+ *    refused for any reason but a pause.
  *
  * A pure read over a transaction client and nothing else: the pending read and the "Needs you" count
  * (`tasks/pending-evidence-judgments.ts`), which `sessions.service.ts` reaches, ask it, so it may not
@@ -150,8 +157,13 @@ export type CoordinatorEvidencePlace =
       coordinatorSessionId: string | null;
       /** The conversation the delivery was made to. */
       sessionId: string;
-      /** When the delivery was recorded, for the receipt; not the hold window start. */
+      /** When the delivery was recorded, for the receipt; not when it was read. */
       deliveredAt: Date;
+      /**
+       * When that conversation took the delivery's turn up (its `deliveredAt`): what the sweep's
+       * reminders count from. Null while the turn is still queued unread.
+       */
+      takenAt: Date | null;
       /** It was made after the revision had waited for its coordinator. */
       waited: boolean;
     };
@@ -188,10 +200,10 @@ const ATTEMPT_SELECT = {
  *   * the conversation it was delivered to has not ended (`conversationIsOver`): a conversation that
  *     is over will not decide anything, and one that is only paused will once it is back (until
  *     2026-10-09 a FAILED run counted as over, `sessionHasEnded`);
- *   * the turn that carried it was not taken off the queue unread: such a delivery reached nobody;
- *   * and, while that conversation is live, the project's `exceptionEscalationSeconds` have not run
- *     out since the delivery turn was taken up (`deliveredAt`). Unread queued turns and paused
- *     conversations have no running clock. The wake timestamp remains the delivery receipt.
+ *   * and the turn that carried it was not taken off the queue unread: such a delivery reached nobody.
+ *
+ * No clock ends a hold (the header, HELD): a live coordinator that read the delivery keeps it until
+ * it is decided or replaced, however long that takes. The wake timestamp remains the delivery receipt.
  *
  * It WAITS for the coordinator under the rule the header states.
  */
@@ -199,7 +211,6 @@ export async function coordinatorHolds(
   tx: Prisma.TransactionClient,
   ownerId: string,
   rows: ReadonlyArray<UnansweredEvidenceRevision>,
-  readAt: Date,
 ): Promise<Map<string, CoordinatorEvidencePlace>> {
   const places = new Map<string, CoordinatorEvidencePlace>();
   const inProjects = rows.filter((row) => row.task.projectId !== null);
@@ -211,7 +222,6 @@ export async function coordinatorHolds(
     select: {
       id: true,
       coordinatorEnabled: true,
-      exceptionEscalationSeconds: true,
       coordinatorSession: { select: { id: true, taskId: true, ...COORDINATOR_PAUSE_SELECT } },
     },
   })).map((project) => [project.id, project]));
@@ -278,20 +288,18 @@ export async function coordinatorHolds(
     const record = delivery ? deliveryRecordOf(delivery.delivery) : null;
     const coordinator = project.coordinatorSession;
 
-    // The hold, as `coordinatorHolds` has read it since 2026-09-29, with two changes: a conversation
-    // that is only paused still holds what it was handed, with no clock running, and a delivery whose
-    // turn was taken off the queue unread holds nothing — it was never read.
+    // The hold, as `coordinatorHolds` has read it since 2026-09-29, with three changes: a conversation
+    // that is only paused still holds what it was handed, a delivery whose turn was taken off the
+    // queue unread holds nothing — it was never read — and no clock ends it (2026-12-03).
     const held = (): CoordinatorEvidencePlace | null => {
       if (!delivery || !record || !delivery.session || !project.coordinatorEnabled) return null;
       if (conversationIsOver(delivery.session) || unread(delivery.sessionId!, record)) return null;
-      const takenAt = turnOf(delivery.sessionId!, record.clientTurnId)!.deliveredAt;
-      if (takenAt !== null && !conversationIsPaused(delivery.session)
-        && readAt.getTime() >= takenAt.getTime() + project.exceptionEscalationSeconds * 1_000) return null;
       return {
         place: 'HELD',
         coordinatorSessionId: coordinator?.id ?? null,
         sessionId: delivery.sessionId!,
         deliveredAt: delivery.updatedAt,
+        takenAt: turnOf(delivery.sessionId!, record.clientTurnId)!.deliveredAt,
         waited: record.waited === true,
       };
     };
@@ -319,8 +327,8 @@ export async function coordinatorHolds(
       movedFromProjectId: movedFrom(forThisRevision, keys, projectId),
     });
 
-    // Delivered to the live coordinator and read: held or not by its clock, whoever else could have
-    // been asked — so the questions that cost a query are not asked.
+    // Delivered to the live coordinator and read: held, whoever else could have been asked — so the
+    // questions that cost a query are not asked.
     const readByLiveCoordinator = reachable && !conversationIsPaused(coordinator!)
       && delivery !== undefined && record !== null && delivery.sessionId === coordinator!.id
       && !unread(coordinator!.id, record);
