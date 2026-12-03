@@ -39,8 +39,13 @@ internal object DriveFake {
     val groups = mutableMapOf<String, List<String>>()
     var made = 0
     @Volatile var linked: String? = null
+    /** `GET /drive/usage`'s answer; null refuses the read. */
+    @Volatile var usage: String? = null
+    private const val USAGE = """{"totalBytes":19756849561,"driveBytes":13110000000,"trashBytes":1395864371,"otherBytes":6646849561}"""
+    fun staleUsage() = USAGE.dropLast(1) + ""","asOf":"${java.time.Instant.now()}","stale":true}"""
 
     fun reset() {
+        usage = USAGE
         enabled = "true"; calls.clear(); groups.clear(); made = 0; linked = null
         nodes.clear()
         nodes += Node("root", null, "FOLDER", "")
@@ -116,7 +121,7 @@ internal object DriveFake {
                 groups[rest[2]]!!.forEach { id -> nodes.first { it.id == id }.trashed = null }
                 ok("""{"entryIds":${groups[rest[2]]!!.joinToString(",", "[", "]") { "\"$it\"" }}}""")
             }
-            rest == listOf("usage") -> ok("""{"totalBytes":19756849561,"driveBytes":13110000000,"trashBytes":1395864371,"otherBytes":6646849561}""")
+            rest == listOf("usage") -> usage?.let(::ok) ?: ApiResponse(500, """{"message":"Internal server error"}""".encodeToByteArray())
             rest == listOf("syncs") -> ok("""{"syncs":[{"id":"s1","status":"DONE","sourceName":"data","destPath":"/Datasets","destEntryId":"f-data",
                 "session":{"id":"${NavShell.SESSION}","title":"Clean survey data"},"filesDone":30,"failedCount":1,
                 "failed":[{"path":"survey-2026/raw/export.zip","error":"Changed while uploading. It was being written to."}],
@@ -285,6 +290,35 @@ class DriveShellTest {
         compose.onNodeWithText("18.4 GiB").assertExists()
         compose.onNodeWithText("Files 10.9 GiB").assertExists()
         compose.onNodeWithText("Week of Nov 16").assertExists()
+    }
+
+    @Test fun aFailedFirstReadOfStorageSaysSoAndRetryReadsAgain() {
+        openDrive()
+        DriveFake.usage = null
+        compose.onNodeWithTag("drive-storage-row").performClick()
+        await { compose.onAllNodesWithText("Couldn't read storage").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithTag("drive-storage-total").assertCountEquals(0)
+        DriveFake.usage = DriveFake.staleUsage()
+        compose.onNodeWithText("Retry").performClick()
+        await { exists("drive-storage-total") }
+        compose.onAllNodesWithText("Couldn't read storage").assertCountEquals(0)
+        compose.onNodeWithTag("drive-storage-freshness").assertTextEquals("Updating…")
+    }
+
+    @Test fun aStaleFigureIsReadAgainAndStaysWhenThatReadFails() {
+        openDrive()
+        DriveFake.usage = DriveFake.staleUsage()
+        compose.onNodeWithTag("drive-storage-row").performClick()
+        await { exists("drive-storage-freshness") }
+        compose.onNodeWithTag("drive-storage-freshness").assertTextEquals("Updating…")
+        // The next read, 15 s on, fails: the figure stays and says when it was computed.
+        DriveFake.usage = null
+        await { compose.onAllNodesWithText("as of ", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("18.4 GiB").assertExists()
+        compose.onAllNodesWithText("Couldn't read storage").assertCountEquals(0)
+        // The one after answers a fresh figure: the note goes.
+        DriveFake.usage = """{"totalBytes":19756849561,"asOf":"${java.time.Instant.now()}","stale":false}"""
+        await { !exists("drive-storage-freshness") }
     }
 
     @Test fun aMarkdownFileOpensRenderedWithItsWriter() {

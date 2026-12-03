@@ -115,6 +115,7 @@ import { EvidenceReviewService } from './evidence-review.service';
 import { OwnerConfirmationReviewService } from './owner-confirmation-review.service';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { FilesService } from '../files/files.service';
 import { QueueService } from '../queue/queue.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -4781,6 +4782,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         this.transientWriteRetry('tasks.create'),
       );
       task = committed;
+      // The input files copied onto it are rows of the account's stored usage (drive/drive-usage-sql.ts).
+      if (dto.attachmentIds?.length) await flagDriveUsage(this.prisma, [ownerId]);
     } catch (e) {
       {
         // §13.1 AG6's activation guard, FIRST, because it is the one refusal here that is not about
@@ -6120,6 +6123,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // here on an attempt that has another one coming.
       throw await this.translateProjectFk(e, ownerId, items.map((item) => item.projectId));
     });
+    // As create: the input files copied onto the new tasks are rows of the account's stored usage.
+    if (items.some((item) => item.attachmentIds?.length)) await flagDriveUsage(this.prisma, [ownerId]);
     // Same as create: rows arriving under a parent, or pointed at one, are a change to what that
     // parent's status is allowed to claim. Seeded from the links rather than from the new rows —
     // the parents and subjects are what get recomputed, and half of them are in this batch.
@@ -14518,6 +14523,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         }),
       ),
     );
+    // The tasks' input files went with them (`Attachment.task`, ON DELETE CASCADE).
+    if (deleted > 0) await flagDriveUsage(this.prisma, [ownerId]);
     for (const sessionId of runs) {
       // Each end is its own transaction, and one that fails must not take the delete with it:
       // the task is already gone either way, and an end nobody honors is force-finalized by
@@ -14769,7 +14776,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // of them these bytes were adopted by nothing, and the session that WAS returned already has
       // its own copies from the request that made it — so leaving them would add a set of the
       // task's design mocks per losing delivery, attached to nothing and deleted by nothing.
-      if (!landed) await this.discardTaskAttachmentCopies(copies);
+      if (!landed) await this.discardTaskAttachmentCopies(ownerId, copies);
     }
   }
 
@@ -14860,15 +14867,17 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       });
       copies.push(copy.id);
     }
+    await flagDriveUsage(this.prisma, [...new Set(inputs.map((a) => a.ownerId))]);
     return copies;
   }
 
   /** Drop copies made for a dispatch that did not happen. `turnId: null` is the whole guard: one
    *  that did reach a turn is that turn's image now, not this dispatch's to delete. */
-  private async discardTaskAttachmentCopies(ids: string[]): Promise<void> {
+  private async discardTaskAttachmentCopies(ownerId: string, ids: string[]): Promise<void> {
     if (ids.length === 0) return;
     try {
       await this.prisma.attachment.deleteMany({ where: { id: { in: ids }, turnId: null } });
+      await flagDriveUsage(this.prisma, [ownerId]);
     } catch {
       // Bytes nobody will ever see, in the failure path of a dispatch that has its own answer to
       // give. Losing the cleanup must not replace that answer; the session's deletion collects
@@ -16208,7 +16217,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // The turn never landed, so these are not a message's pictures — just bytes. Dropped on
         // every way out of here (this path both rethrows and is retried by callers), which is what
         // keeps a refused dispatch from leaving a copy of every design mock behind each time.
-        await this.discardTaskAttachmentCopies(resumeAttachments);
+        await this.discardTaskAttachmentCopies(ownerId, resumeAttachments);
         throw error;
       }
       await this.clearStaleDispatchRefusal(task.id, plan.sessionId);

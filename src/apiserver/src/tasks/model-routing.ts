@@ -54,6 +54,42 @@ export function lowestTier(row: ModelTierRow | null): ModelRoutingLevel | null {
   return row ? MODEL_ROUTING_LEVELS.find((level) => row.tiers[level]) ?? null : null;
 }
 
+/** The highest tier a tier → effort map serves; null for none. */
+function highestTier(tiers: ModelTierRow['tiers']): ModelRoutingLevel | null {
+  return [...MODEL_ROUTING_LEVELS].reverse().find((level) => tiers[level]) ?? null;
+}
+
+/**
+ * The tiers a key's own model list gives a model whose row performance has moved
+ * (docs/model-tier-adaptive-design.md §7.3). `listed` is the one tier the list gives it otherwise (its preset's, else
+ * the row's lowest) and `base` the top of the tiers a person last set (`baseTiers`). Where the model stands at `base`
+ * and the row was promoted above it, it serves every tier from there up to the row's top: that list took part in the
+ * trial. Where it stands above the row's new top, it moves down to that top. Otherwise, and for a row no automatic
+ * change is in effect on, `listed` alone, as before. Never asked for a tier the owner set by hand, which is not moved.
+ */
+export function keyListTiers(listed: ModelRoutingLevel, row: ModelTierRow | null): ModelRoutingLevel[] {
+  const top = row?.baseTiers ? highestTier(row.tiers) : null;
+  const base = row?.baseTiers ? highestTier(row.baseTiers) : null;
+  if (!top || !base) return [listed];
+  const at = (level: ModelRoutingLevel) => MODEL_ROUTING_LEVELS.indexOf(level);
+  if (at(top) > at(base) && listed === base) return MODEL_ROUTING_LEVELS.slice(at(listed), at(top) + 1);
+  if (at(top) < at(listed)) return [top];
+  return [listed];
+}
+
+/**
+ * Why routing removes every candidate a benched row would give (docs/model-tier-adaptive-design.md §4.6), with the
+ * first runs the daily job last counted at the row's lowest tier when it left them; null for a row that is not benched.
+ * A benched model can still be chosen by name.
+ */
+export function benchedReason(row: ModelTierRow | null): string | null {
+  if (!row?.benchedAt) return null;
+  const tier = lowestTier(row);
+  const cell = tier ? row.standing?.[tier] : undefined;
+  const counts = cell && cell.samples > 0 ? ` (${cell.passes} of ${cell.samples} first runs passed)` : '';
+  return `Benched: below the other ${tier ? `tier ${tier} ` : ''}models${counts}`;
+}
+
 /** A rule key split at its version, the first run of digits joined by `-`: `gpt-6-2-sol` is `gpt-{v}-sol` at [6, 2].
  *  Null for a key with no digits. */
 function versionSplit(key: string): { template: string; version: number[] } | null {
@@ -114,7 +150,7 @@ export function matchCatalogue(models: readonly string[], table: readonly ModelT
  *  order, each with the first model of the catalogue that inherits it and then the first it matches (matchCatalogue),
  *  at the row's effort for that tier, clamped to the model's own levels; then every other model untiered (reachable
  *  by name). Claude Code's catalogue reports no levels, so a model of it that lists none takes the row's effort as
- *  written. */
+ *  written. A benched row's rows say so (`benched`): the router removes them. */
 function modelTierRows(engine: string, catalog: readonly RunnerModelInfo[], table: readonly ModelTierRow[]): SubagentModelRow[] {
   const ordered = [...table].sort((a, b) => a.position - b.position);
   const matches = matchCatalogue(catalog.map((model) => model.value), ordered, engine);
@@ -124,6 +160,7 @@ function modelTierRows(engine: string, catalog: readonly RunnerModelInfo[], tabl
     for (const entry of ordered) {
       const wanted = entry.tiers[level];
       if (!wanted) continue;
+      const benched = benchedReason(entry);
       // The later version first: it is placed just before its predecessor (design §7, A2).
       for (const inheritedFrom of [entry.name, null]) {
         const model = catalog[matches.findIndex((match) => match.row === entry && match.inheritedFrom === inheritedFrom)];
@@ -132,6 +169,7 @@ function modelTierRows(engine: string, catalog: readonly RunnerModelInfo[], tabl
         rows.push({
           model: model.value, effort: unlisted ? wanted : clampEffort(wanted, model.reasoningLevels), level,
           ...(inheritedFrom ? { inheritedFrom } : {}),
+          ...(benched ? { benched } : {}),
         });
         tiered.add(model.value);
       }
@@ -297,6 +335,13 @@ export type ModelRoutingOutcome =
  */
 export type ModelRoutingNotCounted = 'usage-limit' | 'capacity' | 'account' | 'transport' | 'admission';
 
+/** The arm a run of the draw is recorded in (task_route_decision.trial_arm). */
+export type ModelRoutingTrialArm = 'trial' | 'control' | 'explore';
+
+/** Where a routed run's tier came from (docs/model-tier-adaptive-design.md §6.6): the task's suggestion, the
+ *  structural rule, the Optimize For minimum, or an earlier run's failure. */
+export type ModelRoutingTierSource = 'hint' | 'rule' | 'default' | 'escalate';
+
 export interface ModelRoutingRun {
   ordinal: number;
   status: string;
@@ -309,6 +354,10 @@ export interface ModelRoutingRun {
   /** The tier the run ran at: its pick's own tier row, which is not `level` when nothing in the asked tier could run.
    *  Null or absent for a run recorded before decisions kept it, and for an untiered pick: `level` counts then. */
   ranLevel?: ModelRoutingLevel | null;
+  /** How the draw recorded the run (docs/model-tier-adaptive-design.md §6.6, §6.12), and the model tier table row it
+   *  tried or explored. Absent for a run no draw recorded. */
+  trialArm?: ModelRoutingTrialArm;
+  trialRowId?: string;
   model?: string | null;
   effort?: string | null;
   runtime?: string;
@@ -469,16 +518,28 @@ export function startingTier(
   modelHint: ModelRoutingLevel | null | undefined,
   features: ModelRoutingFeatures | undefined,
   mode: ModelRoutingOptimizeFor,
-): { level: ModelRoutingLevel | null; reasons: string[] } {
+): { level: ModelRoutingLevel | null; source: Exclude<ModelRoutingTierSource, 'escalate'> | null; reasons: string[] } {
   const rule = modelHint ? null : inferRuleTier(features);
   let level = modelHint ?? rule?.level ?? null;
+  let source: Exclude<ModelRoutingTierSource, 'escalate'> | null = modelHint ? 'hint' : rule?.level ? 'rule' : null;
   const reasons: string[] = rule?.level ? [...rule.reasons] : [];
   const floor = mode === 'balance' ? 'M' : mode === 'intelligence' ? 'L' : null;
   if (!modelHint && floor && (!level || MODEL_ROUTING_LEVELS.indexOf(level) < MODEL_ROUTING_LEVELS.indexOf(floor))) {
     level = floor;
+    source = 'default';
     reasons.push(`[default] Tier ${floor}: ${mode === 'balance' ? 'Balance' : 'Intelligence'} minimum for a task without a suggestion`);
   }
-  return { level, reasons };
+  return { level, source, reasons };
+}
+
+/** Where the tier `routeTaskRun` decided for `input` came from, read off the same values: `escalate` after a counted run
+ *  that failed, else what the starting tier came from. Null when `level`, the decision's, is none. */
+export function routedTierSource(input: ModelRoutingInput, level: ModelRoutingLevel | null): ModelRoutingTierSource | null {
+  if (!level) return null;
+  const last = input.history.find((run) => !run.notCounted);
+  if (last?.outcome && last.outcome !== 'OK'
+    && priorLevel(last, input.environment.runtime, input.pool?.modelTiers ?? [])) return 'escalate';
+  return startingTier(input.task.modelHint, input.features, input.optimizeFor ?? 'cost').source;
 }
 
 /** No I/O or writes to the task: every decision depends only on these value snapshots. */
@@ -967,6 +1028,9 @@ export interface SubagentModelRow {
   /** The model tier table row this model takes its tier from as a later version (matchCatalogue), by name: the
    *  tier is unmeasured for this model. Absent on every other row. */
   inheritedFrom?: string;
+  /** The model tier table row this model takes its tier from is benched (benchedReason): the router removes the row
+   *  with this reason, and the model is reachable by name only. Absent on every other row. */
+  benched?: string;
 }
 
 /** One engine a provider runs on, as the parent's runner sees it. */
@@ -1798,7 +1862,11 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       const fableOut = (row: SubagentModelRow) => engine === AgentProvider.CLAUDE && row.model.startsWith('claude-fable-')
         && fableUtilization !== null && fableUtilization >= ENGINE_QUOTA_LIMIT;
       const fableReason = `Fable's weekly quota is at ${fableUtilization}% on this account`;
-      const rows = subagentEngineRows(spec, input);
+      // A benched row gives no candidate (docs/model-tier-adaptive-design.md §4.6). Its rows go first, so that the
+      // model does not come back as the untiered default of an engine it was the only tiered model of.
+      const every = subagentEngineRows(spec, input);
+      for (const row of every) if (row.benched) drop(slug, engine, row.model, row.effort, row.benched);
+      const rows = every.filter((row) => !row.benched);
       // Where a row's tier came from (step 1, §4.2): the owner's, or a rule's or a preset's.
       const origin = (row: SubagentModelRow): SubagentTierOrigin => {
         if (spec.models) return row.source === 'owner' ? 'owner' : 'rule';
@@ -1815,9 +1883,13 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       if (!rows.some((row) => row.level)) {
         // No tiers at all: its default model runs, untiered; the rest of what it lists is reachable by name.
         // A list of the provider's own is its model space, even empty; only an engine on its catalogue reads the runner's.
-        const listed = rows.length > 0 || spec.models ? rows : (input.modelCatalog?.[engine as AgentProvider] ?? [])
+        const listed = every.length > 0 || spec.models ? rows : (input.modelCatalog?.[engine as AgentProvider] ?? [])
           .map((row) => ({ model: row.value, effort: null, level: null, outputPricePerMTok: spec.prices?.[row.value] ?? null }));
-        if (listed.length === 0) return drop(slug, engine, null, null, `No models listed for ${engine}`);
+        if (listed.length === 0) {
+          // Nothing listed at all; when every listed model is benched, each has its own line already.
+          if (every.length === 0) drop(slug, engine, null, null, `No models listed for ${engine}`);
+          return;
+        }
         // The runner's default for the engine, else the provider's own, each only if it is listed; else the first listed.
         const listedAs = (model: string | null | undefined) => (model ? listed.find((row) => row.model === model) : undefined);
         const chosen = listedAs(input.runtimeDefaultModels?.[engine as AgentProvider]) ?? listedAs(spec.defaultModel) ?? listed[0];
