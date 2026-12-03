@@ -147,7 +147,7 @@ class SessionCreatedTasksTest {
         assertEquals(1, marks.fetchSemanticsNodes().size)
         marks[0].assertContentDescriptionEquals("0 of 2 tasks done · 2 running")
         marks[0].assert(hasAnyDescendant(hasText("0/2")))
-        compose.onNodeWithTag("project-row:p1").assert(hasAnyDescendant(hasTestTag("session-created-tasks")))
+        compose.onNodeWithTag("project-row:p1", useUnmergedTree = true).assert(hasAnyDescendant(hasTestTag("session-created-tasks")))
     }
 
     @Test fun withAnimationsRemovedNothingMoves() {
