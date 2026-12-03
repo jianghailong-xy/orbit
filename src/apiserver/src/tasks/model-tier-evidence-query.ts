@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { notCountedSql } from '../common/run-not-counted';
 import { releaseWasFailureSql } from '../common/session-release';
+import { ranOn, type QualityRunRow } from '../runner-api/model-quality';
 import { EVIDENCE_WINDOW_DAYS, type FirstRunGroup } from './model-tier-evidence';
 
 const DAY_MS = 86_400_000;
@@ -89,4 +90,43 @@ export async function readTierEvidence(db: Prisma.TransactionClient, now = new D
     SELECT min(created_at) AS at FROM task_route_decision WHERE pick_level IS NOT NULL
   `);
   return { groups, evidenceDays: first?.at ? (now.getTime() - first.at.getTime()) / DAY_MS : null };
+}
+
+/** One SubAgent rating of the window: the model the rated run's result came from, the rater's model, the score. */
+export interface TierRating {
+  engine: string;
+  model: string;
+  rater: string;
+  score: number;
+  ageDays: number;
+}
+
+/**
+ * The SubAgent ratings of the window, across owners, for the brake on the gate (§3.5): every rated run with the model
+ * its result came from, as the Model tiers view reads it (ranOn). A rating never moves a row; the evidence module
+ * says which rows these stop from being tried higher. No owner and no run is read out; reads only.
+ */
+export async function readTierRatings(db: Prisma.TransactionClient, now = new Date()): Promise<TierRating[]> {
+  const since = new Date(now.getTime() - EVIDENCE_WINDOW_DAYS * DAY_MS);
+  const rated = await db.$queryRaw<QualityRunRow[]>(Prisma.sql`
+    SELECT r.attempts->-1->>'engine' AS "attemptEngine", r.attempts->-1->>'provider' AS "attemptProvider",
+           r.attempts->-1->>'model' AS "attemptModel",
+           r.decision->>'applied' AS applied, r.decision->>'engine' AS "decisionEngine",
+           r.decision->>'provider' AS "decisionProvider", r.decision->>'model' AS "decisionModel",
+           r.decision->>'runModel' AS "runModel",
+           s.engine AS "parentEngine", s.provider AS "parentProvider", s.model AS "parentModel",
+           r.rating_score AS "ratingScore", r.rated_at AS "ratedAt",
+           r.rater_engine AS "raterEngine", r.rater_provider AS "raterProvider", r.rater_model AS "raterModel"
+      FROM subagent_run r
+      JOIN session s ON s.id = r.session_id
+     WHERE r.rating_score IS NOT NULL AND r.rated_at >= ${since}
+  `);
+  return rated.flatMap((row) => {
+    const ran = ranOn(row);
+    if (!ran || row.ratingScore === null || !row.ratedAt) return [];
+    return [{
+      engine: ran.engine, model: ran.model, rater: row.raterModel ?? '', score: row.ratingScore,
+      ageDays: (now.getTime() - row.ratedAt.getTime()) / DAY_MS,
+    }];
+  });
 }
