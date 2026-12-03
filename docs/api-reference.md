@@ -485,7 +485,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runners/enrollment-tokens` | — | `RunnersController.listTokens` |
 | `POST` | `/api/runners/enrollment-tokens` | body `CreateEnrollmentTokenDto` | `RunnersController.createToken` |
 | `POST` | `/api/runners/reorder` | body `ReorderRunnersDto` | `RunnersController.reorder` |
-| `GET` | `/api/sandboxes` | — | `OwnerSandboxController.list` |
+| `GET` | `/api/sandboxes` | query `runsForSessionId` | `OwnerSandboxController.list` |
 | `POST` | `/api/sandboxes` | body `SandboxCreateDto` | `OwnerSandboxController.create` |
 | `DELETE` | `/api/sandboxes/:id` | path `id` | `OwnerSandboxController.delete` |
 | `POST` | `/api/sandboxes/:id/extend` | body `SandboxExtendDto`; path `id` | `OwnerSandboxController.extend` |

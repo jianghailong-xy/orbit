@@ -336,10 +336,14 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     await running(target);
     const snapshot = JSON.stringify(await rows('id = $4', [target]));
     const lists = [await rcall(on, rb, 'GET', '', sB), await ocall(on, ownerB, 'GET', '')];
+    // Narrowing by A's session is no way in: B's answer is the one for an id that names nothing.
+    lists.push(await ocall(on, ownerB, 'GET', `?runsForSessionId=${spelled(sAuto2)}`), await ocall(on, ownerB, 'GET', `?runsForSessionId=${spelled(randomUUID())}`));
     for (const list of lists) {
       assert.equal(list.status, 200, list.text);
       assert.deepEqual(list.json, [], 'B lists none of A\'s sandboxes');
     }
+    const narrowed = await ocall(on, ownerA, 'GET', `?runsForSessionId=${spelled(sAuto2)}`);
+    assert.equal(narrowed.json.some((s: { id: string }) => toUuid(s.id) === target), true, 'A narrows to its session\'s own');
     const asked = [
       await rcall(on, rb, 'POST', `/${spelled(target)}/wake`, undefined, {}),
       await rcall(on, rb, 'POST', `/${spelled(target)}/extend`, sB, { minutes: 5 }),

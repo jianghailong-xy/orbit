@@ -86,13 +86,6 @@ export function timeLine(row: SandboxView, now: number): string | null {
   return null;
 }
 
-/** The session a sandbox runs for: "you" when the owner made or woke it from their own terminal. */
-export function runsForLine(row: SandboxView, titleOf: (sessionId: string) => string | null, openId: string | null): string {
-  if (!row.runsForSessionId) return 'you';
-  if (row.runsForSessionId === openId) return 'this session';
-  return titleOf(row.runsForSessionId) ?? 'another session';
-}
-
 /** The confirmation's words: what is deleted, and that it cannot be undone. */
 export function deleteQuestion(row: SandboxView): { title: string; description: string } {
   const { image } = imageLine(row);
