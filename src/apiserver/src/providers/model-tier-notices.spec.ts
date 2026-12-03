@@ -134,3 +134,13 @@ test('a demotion of a row that served one tier says which tier it serves now', (
   assert.equal(message, '7 of 16 first runs at tier L passed (44 %), against 83 % for the other tier L models (400 of 480). '
     + 'It now serves tier M instead. Undo or lock it in Admin → Model tiers.');
 });
+
+test('a demotion read at a lower tier says so', () => {
+  const { title, message } = modelTierNoticeText({
+    kind: 'DEMOTE', rowName: 'Gemini 4 Carbon', tier: 'XL', tiersBefore: { L: 'high', XL: 'max' }, tiersAfter: { L: 'high' },
+    evidence: { rowRuns: 16, rowPasses: 7, barRuns: 480, barPasses: 400, readTier: 'L' },
+  });
+  assert.equal(title, 'Gemini 4 Carbon no longer serves tier XL');
+  assert.equal(message, 'Tier XL has too few runs of its own, so the row was read at tier L: 7 of 16 first runs at tier L passed (44 %), '
+    + 'against 83 % for the other tier L models (400 of 480). It still serves L. Undo or lock it in Admin → Model tiers.');
+});

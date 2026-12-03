@@ -18,6 +18,7 @@ import {
   Z_ONE_SIDED_95,
   cellState,
   compareArms,
+  demoteReadsTier,
   differenceBounds,
   effectiveSize,
   eligibleFirstRunsADay,
@@ -415,20 +416,28 @@ export function evaluateTiers(input: {
       }
     }
 
-    // Bench and Demote read all the row's samples at its top tier: the test that shows the cell worse (§6.7).
+    // Bench and Demote read all the row's samples at its top tier: the test that shows the cell worse (§6.7). When
+    // the top tier has too few for the Demote test, they read the highest tier at which the row has enough (§12): a
+    // row shown worse there loses its top tier all the same.
     const cell = measure(row, top);
+    const readTier = held.length === 1 ? top : demoteReadsTier(held, (tier) => (tier === top ? cell : measure(row, tier)).comparison?.row.size ?? 0) ?? top;
+    const read = readTier === top ? cell : measure(row, readTier);
     const promoted = lastOf(row.id, ['PROMOTE'], top);
     const gathered = promoted && effectiveSize(totalOf(tallyByStratum(
       cell.all.filter((sample) => sample.kind !== 'trial' && startedSince(sample, promoted)))));
     const waits = personsWait
       || within(lastOf(row.id, ['DEMOTE']), DEMOTE_AGAIN_AFTER_DAYS)
-      || (promoted !== null && (within(promoted, DEMOTE_PROMOTED_AFTER_DAYS) || gathered! < DEMOTE_PROMOTED_MIN_SAMPLES));
+      // The own-tier samples a promotion must gather are the top tier's, which only a read there waits for.
+      || (promoted !== null && (within(promoted, DEMOTE_PROMOTED_AFTER_DAYS) || (readTier === top && gathered! < DEMOTE_PROMOTED_MIN_SAMPLES)));
     let changed = false;
-    if (cell.state === 'worse' && !waits) {
-      const evidence = againstTier(cell.comparison!, cell.all, cell.peers, Z_ONE_SIDED_95);
-      const { disagree, engines } = enginesOf('demote', cell.all.filter((sample) => cell.comparison!.strataUsed.includes(sample.stratum)),
-        (ofEngine) => standardise(tallyByStratum(ofEngine), cell.peerStrata));
-      if (disagree) skip(row, top, evidence, engines);
+    if (read.state === 'worse' && !waits) {
+      const evidence = {
+        ...againstTier(read.comparison!, read.all, read.peers, Z_ONE_SIDED_95),
+        ...(readTier === top ? {} : { readTier }),
+      };
+      const { disagree, engines } = enginesOf('demote', read.all.filter((sample) => read.comparison!.strataUsed.includes(sample.stratum)),
+        (ofEngine) => standardise(tallyByStratum(ofEngine), read.peerStrata));
+      if (disagree) skip(row, readTier, evidence, engines);
       else {
         const ended = episode ? { endedTrial: { tier: episode.tier, startedAt: episode.startedAt.toISOString() } } : {};
         if (held.length === 1 && top === 'S') {
