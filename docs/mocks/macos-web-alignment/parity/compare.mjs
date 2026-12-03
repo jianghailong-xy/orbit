@@ -49,8 +49,9 @@ const file = (page, size, side) => `${page}-${size}-${side}.png`;
 const boxesFile = (page, size) => `${page}-${size}-web.boxes.json`;
 const macBoxesFile = (page, size) => `${page}-${size}-mac.boxes.json`;
 // Words that read differently from run to run: relative times, clock times. Loose on purpose, since OCR may read
-// "1m ago" as "Im ago".
-const TIME = /\bago\b|\bjust now\b|\b\d{1,2}:\d{2}\b|\bin \d+\s?[a-z]+\b/i;
+// "1m ago" as "Im ago". On a 1x Mac picture it also misreads the word itself ("57s ado", "13m agd", "48s add",
+// "sent 13m agol"), so those readings of "ago" count, and so does any short word after a number of s, m, h or d.
+const TIME = /\bago\b|\ba(?:go|do|oo|ao|ac|ad|gd|ga|d0|qo)l?\b|\b\d+\s?[smhd] a\w\w\b|\bjust now\b|\b\d{1,2}:\d{2}\b|\bin \d+\s?[a-z]+\b/i;
 const inPoints = (b, scale) => ({ ...b, x: Math.round(b.x / scale), y: Math.round(b.y / scale), w: Math.round(b.w / scale), h: Math.round(b.h / scale) });
 
 if (flag('--accept')) {
