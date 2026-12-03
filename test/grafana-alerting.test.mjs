@@ -16,7 +16,8 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
     'orbit-apiserver-down', 'orbit-base-backup-old',
     'orbit-ceph-health-err', 'orbit-ceph-health-warn', 'orbit-ceph-osd-down', 'orbit-ceph-pool-80', 'orbit-ceph-raw-80', 'orbit-ceph-target-down',
     'orbit-disk-85', 'orbit-drive-accounts-full', 'orbit-drive-store-80', 'orbit-drive-store-95', 'orbit-http-5xx',
-    'orbit-http-p95', 'orbit-mirror-failing', 'orbit-postgres-conflicts', 'orbit-runner-pool-80',
+    'orbit-http-p95', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed', 'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting',
+    'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-mirror-failing', 'orbit-postgres-conflicts', 'orbit-runner-pool-80',
     'orbit-runner-pool-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
     'orbit-standby-wal-receiver', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
   ]);
@@ -174,10 +175,10 @@ test("wikova's standby exporter runs the pinned image, on the WireGuard address 
   assert.match(unit, /--collector\.stat_wal_receiver$/m);
 });
 
-test('the Ceph and Capacity dashboards sit beside the others, each linking to all six', () => {
+test('the Ceph, Capacity and Kubernetes dashboards sit beside the others, each linking to all seven', () => {
   const dashboards = 'deploy/monitoring/grafana/dashboards';
   const all = Object.fromEntries(readdirSync(path.join(repo, dashboards)).map((file) => [file, JSON.parse(read(`${dashboards}/${file}`))]));
-  assert.deepEqual(Object.keys(all).sort(), ['capacity.json', 'ceph.json', 'database.json', 'host.json', 'overview.json', 'runners-sessions.json']);
+  assert.deepEqual(Object.keys(all).sort(), ['capacity.json', 'ceph.json', 'database.json', 'host.json', 'kubernetes.json', 'overview.json', 'runners-sessions.json']);
   const uids = Object.values(all).map((dashboard) => dashboard.uid).sort();
   for (const [file, dashboard] of Object.entries(all)) {
     assert.deepEqual(dashboard.links.map((link) => link.url.replace('/d/', '')).sort(), uids, file);
@@ -191,6 +192,97 @@ test('the Ceph and Capacity dashboards sit beside the others, each linking to al
     'ceph_osd_apply_latency_ms', 'ceph_osd_commit_latency_ms',
   ]) assert.match(queries, new RegExp(`\\b${family}\\b`), `no panel reads ${family}`);
   for (const panel of ceph.panels) assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
+});
+
+// A Kubernetes cluster, scraped as jobs kube-state-metrics, kubelet and kubelet-resource. A deployment with no such
+// target has no data for any of these rules, which must never alert; the target rule reads up for those jobs alone.
+test('the Kubernetes rules wait as long as they say, and stay quiet on a deployment without a cluster', () => {
+  const rules = read(`${dir}/rules.yml`);
+  const block = (uid) => {
+    const start = rules.indexOf(`- uid: ${uid}\n`);
+    return rules.slice(start, rules.indexOf('\n  - orgId:', start));
+  };
+  const orbit = 'namespace=~"orbit-.*"';
+  for (const [uid, wait, severity, expr, op, value] of [
+    // More than 3 restarts in 15 minutes, counted exactly (a container's counter never goes back), or crash-looping at
+    // any scrape of the last 2 minutes, which a single crash does not keep up for the rule's 5: waiting in
+    // CrashLoopBackOff, or, as the kubelet of k3s 1.37 reports the same wait, terminated in error after a restart.
+    ['orbit-k8s-pod-restarting', '5m', 'warning', `max by (namespace, pod) (((kube_pod_container_status_restarts_total{${orbit}} - kube_pod_container_status_restarts_total{${orbit}} offset 15m) > bool 3) or max_over_time(kube_pod_container_status_waiting_reason{${orbit}, reason="CrashLoopBackOff"}[2m]) or (max_over_time(kube_pod_container_status_terminated_reason{${orbit}, reason!="Completed"}[2m]) and on (namespace, pod, container) kube_pod_container_status_restarts_total{${orbit}} > 0))`, 'gt', '0'],
+    ['orbit-k8s-pod-pending', '10m', 'warning', 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Pending"}[5m]))', 'gt', '0'],
+    ['orbit-k8s-pod-failed', '5m', 'warning', 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Failed"}[5m]))', 'gt', '0'],
+    // Over 85% only with less than 10 GiB free, as the disk rule: a large volume with room to spare does not alert.
+    ['orbit-k8s-pvc-85', '5m', 'warning', 'max by (namespace, persistentvolumeclaim) ((1 - last_over_time(kubelet_volume_stats_available_bytes[5m]) / last_over_time(kubelet_volume_stats_capacity_bytes[5m])) and last_over_time(kubelet_volume_stats_available_bytes[5m]) < 10 * 1024 * 1024 * 1024)', 'gt', '0.85'],
+    // A resource whose hard limit is 0 has no ratio.
+    ['orbit-k8s-quota-90', '15m', 'warning', 'max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{type="used"}[5m]) / ignoring (type) (last_over_time(kube_resourcequota{type="hard"}[5m]) > 0))', 'gt', '0.9'],
+    // Ready is judged on status="true" being 0, which covers both false and unknown.
+    ['orbit-k8s-node-condition', '5m', 'critical', 'max by (node, condition) ((last_over_time(kube_node_status_condition{condition="Ready", status="true"}[5m]) == bool 0) or last_over_time(kube_node_status_condition{condition=~"MemoryPressure|DiskPressure", status="true"}[5m]))', 'gt', '0'],
+    ['orbit-k8s-target-down', '5m', 'critical', 'up{job=~"kube-state-metrics|kubelet|kubelet-resource"}', 'lt', '1'],
+  ]) {
+    const rule = block(uid);
+    assert.match(rule, new RegExp(`^ {8}for: ${wait}\n {8}noDataState: OK$`, 'm'), uid);
+    assert.match(rule, new RegExp(`^ {10}severity: ${severity}$`, 'm'), uid);
+    assert.ok(rule.includes(`expr: '${expr}', instant: true`), `${uid} does not query ${expr}`);
+    assert.ok(rule.includes(`evaluator: {type: ${op}, params: [${value}]}`), `${uid} does not compare ${op} ${value}`);
+    assert.doesNotMatch(rule, /watchdog/, uid);
+  }
+  // Each alert names what it is about. .Labels, not $labels: provisioning would read a $ as a variable.
+  assert.match(block('orbit-k8s-pod-restarting'), /summary: 'A Pod keeps restarting: \{\{ \.Labels\.namespace \}\}\/\{\{ \.Labels\.pod \}\}'/);
+  assert.match(block('orbit-k8s-target-down'), /summary: 'Prometheus cannot scrape \{\{ \.Labels\.job \}\}: \{\{ \.Labels\.instance \}\}'/);
+});
+
+test('Prometheus reads a Kubernetes cluster from targets directories that install and upgrade make', () => {
+  const config = read('deploy/monitoring/prometheus.yml');
+  for (const [job, sub] of [['kube-state-metrics', 'kube-state-metrics'], ['kubelet', 'kubelet'], ['kubelet-resource', 'kubelet']]) {
+    assert.ok(config.includes(`  - job_name: ${job}\n    file_sd_configs:\n      - files: [/etc/prometheus/targets/${sub}/*.yml]\n`), job);
+  }
+  for (const script of ['scripts/install-server.sh', '.claude/skills/upgrade/upgrade.sh', '.agents/skills/upgrade/scripts/upgrade.sh', 'deploy/two-stage/deploy-stage.sh']) {
+    assert.match(read(script), /mkdir -p [^\n)]*data\/monitoring\/targets\/kube-state-metrics data\/monitoring\/targets\/kubelet \)/, script);
+  }
+});
+
+test('the Kubernetes dashboard reads what the rules read, and CPU and memory by namespace', () => {
+  const dashboard = JSON.parse(read('deploy/monitoring/grafana/dashboards/kubernetes.json'));
+  assert.equal(dashboard.title, 'Kubernetes');
+  assert.equal(dashboard.uid, 'orbit-kubernetes');
+  const queries = dashboard.panels.flatMap((panel) => panel.targets.map((target) => target.expr)).join('\n');
+  for (const family of [
+    'kube_pod_status_phase', 'kube_pod_container_status_restarts_total', 'kube_node_status_condition', 'kube_resourcequota',
+    'kubelet_volume_stats_available_bytes', 'kubelet_volume_stats_capacity_bytes', 'pod_cpu_usage_seconds_total', 'pod_memory_working_set_bytes',
+  ]) assert.match(queries, new RegExp(`\\b${family}\\b`), `no panel reads ${family}`);
+  assert.match(queries, /sum by \(namespace, phase\) \(kube_pod_status_phase\)/);
+  for (const panel of dashboard.panels) {
+    assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
+    assert.ok(panel.targets.length > 0, panel.title);
+  }
+  // Of the kubelet's /metrics, Prometheus keeps the volume statistics alone: a panel or a rule reads no other family of it.
+  const exprs = queries + [...read(`${dir}/rules.yml`).matchAll(/expr: '(.*)', instant/g)].map((m) => m[1]).join('\n');
+  assert.deepEqual([...new Set([...exprs.matchAll(/\bkubelet_\w+/g)].map((m) => m[0]))].filter((name) => !name.startsWith('kubelet_volume_stats_')), []);
+});
+
+// deploy/monitoring/k8s: what a cluster runs for these jobs. Read-only, pinned by digest, and no credential leaves the cluster.
+test('the cluster manifests are read-only, pinned by digest and published as NodePorts', () => {
+  const ksm = read('deploy/monitoring/k8s/kube-state-metrics.yaml');
+  const kubelet = read('deploy/monitoring/k8s/kubelet-metrics.yaml');
+  const images = [...`${ksm}\n${kubelet}`.matchAll(/^ +image: (\S+)/gm)].map((m) => m[1]);
+  assert.equal(images.length, 2);
+  for (const image of images) assert.match(image, /^[a-z0-9./-]+@sha256:[0-9a-f]{64}$/, image);
+  // kube-state-metrics may list and watch exactly the kinds --resources names: no Secret, no ConfigMap.
+  const resources = ksm.match(/^ +- --resources=(\S+)$/m)[1].split(',');
+  assert.deepEqual(resources, ['nodes', 'persistentvolumeclaims', 'pods', 'resourcequotas']);
+  assert.ok(ksm.includes(`rules:\n  - apiGroups: [""]\n    resources: [${resources.join(', ')}]\n    verbs: [list, watch]\n---`));
+  // The proxy's own token may read the kubelet's metrics and nothing else, and it forwards two paths, GET only.
+  assert.ok(kubelet.includes('rules:\n  - apiGroups: [""]\n    resources: [nodes/metrics]\n    verbs: [get]\n---'));
+  assert.match(kubelet, /@metrics \{\n\s+method GET\n\s+path \/metrics \/metrics\/resource\n\s+\}/);
+  assert.match(kubelet, /header_up Authorization "Bearer \{file\.\/var\/run\/secrets\/kubernetes\.io\/serviceaccount\/token\}"/);
+  assert.match(kubelet, /tls_trust_pool file \/var\/run\/secrets\/kubernetes\.io\/serviceaccount\/ca\.crt/);
+  assert.doesNotMatch(`${ksm}\n${kubelet}`, /kind: Secret|tls_insecure_skip_verify\n|hostNetwork|hostPort|privileged: true/);
+  for (const text of [ksm, kubelet]) {
+    assert.equal([...text.matchAll(/^kind: (Cluster)?Role$/gm)].length, 1);
+    assert.match(text, /readOnlyRootFilesystem: true\n\s+capabilities:\n\s+drop: \[ALL\]/);
+    assert.match(text, /runAsNonRoot: true/);
+  }
+  assert.deepEqual([...`${ksm}\n${kubelet}`.matchAll(/^ +nodePort: (\d+)$/gm)].map((m) => m[1]), ['30808', '30910']);
+  assert.equal([...`${ksm}\n${kubelet}`.matchAll(/^ {2}namespace: (\S+)$/gm)].every((m) => m[1] === 'orbit-monitoring'), true);
 });
 
 test('apiserver down is judged across every target, so a two-stage handover does not fire it', () => {
