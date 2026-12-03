@@ -15,9 +15,76 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
   assert.deepEqual(uids.sort(), [
     'orbit-apiserver-down', 'orbit-base-backup-old',
     'orbit-ceph-health-err', 'orbit-ceph-health-warn', 'orbit-ceph-osd-down', 'orbit-ceph-pool-80', 'orbit-ceph-raw-80', 'orbit-ceph-target-down',
-    'orbit-disk-85', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-mirror-failing',
-    'orbit-postgres-conflicts', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
+    'orbit-disk-85', 'orbit-drive-accounts-full', 'orbit-drive-store-80', 'orbit-drive-store-95', 'orbit-http-5xx',
+    'orbit-http-p95', 'orbit-mirror-failing', 'orbit-postgres-conflicts', 'orbit-runner-pool-80',
+    'orbit-runner-pool-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
+    'orbit-standby-wal-receiver', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
   ]);
+});
+
+// The capacity gauges (src/apiserver/src/metrics/capacity-metrics.ts): the families the apiserver serves, by its source.
+const capacityFamilies = () => [...read('src/apiserver/src/metrics/capacity-metrics.ts').matchAll(/^\s+'(orbit_[a-z_]+)',?$/gm)]
+  .map((m) => m[1]).concat([...read('src/apiserver/src/metrics/capacity-metrics.ts').matchAll(/gauge\(lines, '(orbit_[a-z_]+)'/g)].map((m) => m[1]));
+
+// Every apiserver reads the capacity gauges from the same rows, so two apiservers serve each series twice: an
+// expression that read one outside max() would double it (sum) or fail to match one side to the other (a ratio).
+const outsideMax = (expr) => {
+  let rest = expr;
+  // Drop every max(...) and max by (...) (...) with what it wraps, innermost first; a capacity gauge left over is bare.
+  for (let previous = ''; previous !== rest;) {
+    previous = rest;
+    rest = rest.replace(/\b(?:max|min)(?: by \([a-z_, ]*\))? ?\((?:[^()]|\{[^}]*\})*\)/g, '1');
+  }
+  return [...rest.matchAll(/\borbit_(?:managed_runner|sandbox|sandboxes|drive|capacity)[a-z_]*/g)].map((m) => m[0]);
+};
+
+test('each pool alerts at 80% and 95% for 15 minutes, Drive accounts at their quota, and none without its series', () => {
+  const rules = read(`${dir}/rules.yml`);
+  const block = (uid) => {
+    const start = rules.indexOf(`- uid: ${uid}\n`);
+    return rules.slice(start, rules.indexOf('\n  - orgId:', start));
+  };
+  const pool = 'max by (resource) (orbit_managed_runner_pool_fullest_ratio)';
+  const store = 'max(orbit_drive_store_used_bytes) / max(orbit_drive_store_quota_bytes)';
+  for (const [uid, severity, expr, value] of [
+    ['orbit-runner-pool-80', 'warning', pool, '0.8'],
+    ['orbit-runner-pool-95', 'critical', pool, '0.95'],
+    ['orbit-drive-store-80', 'warning', store, '0.8'],
+    ['orbit-drive-store-95', 'critical', store, '0.95'],
+    ['orbit-drive-accounts-full', 'warning', 'max(orbit_drive_accounts_at_quota{percent="100"})', '0'],
+  ]) {
+    const rule = block(uid);
+    // No data is OK: a deployment with managed runners off, or no store quota, serves no series for its rule.
+    assert.match(rule, /^ {8}for: 15m\n {8}noDataState: OK$/m, uid);
+    assert.match(rule, new RegExp(`^ {10}severity: ${severity}$`, 'm'), uid);
+    assert.ok(rule.includes(`expr: '${expr}', instant: true`), `${uid} does not query ${expr}`);
+    assert.ok(rule.includes(`evaluator: {type: gt, params: [${value}]}`), `${uid} does not compare gt ${value}`);
+    assert.deepEqual(outsideMax(expr), [], `${uid} reads a capacity gauge outside max()`);
+    assert.doesNotMatch(rule, /watchdog/, uid);
+  }
+  // One alert for each resource of the pool, named in its summary. .Labels, not $labels, as the Ceph rules.
+  assert.match(block('orbit-runner-pool-80'), /summary: 'The managed runner pool is over 80% reserved: \{\{ \.Labels\.resource \}\}'/);
+  // Every rule that reads a capacity gauge, these five or a later one, combines the apiservers with max.
+  for (const [, expr] of rules.matchAll(/expr: '([^']*)', instant: true/g)) assert.deepEqual(outsideMax(expr), [], expr);
+  // The check itself tells the two apart.
+  assert.deepEqual(outsideMax('sum(orbit_drive_store_used_bytes) / max(orbit_drive_store_quota_bytes)'), ['orbit_drive_store_used_bytes']);
+  assert.deepEqual(outsideMax('orbit_sandboxes{state="running"}'), ['orbit_sandboxes']);
+  assert.deepEqual(outsideMax('max by (state) (orbit_sandboxes{state!="purged"})'), []);
+});
+
+test('the Capacity dashboard reads every capacity family, each combined across apiservers with max', () => {
+  const capacity = JSON.parse(read('deploy/monitoring/grafana/dashboards/capacity.json'));
+  assert.equal(capacity.title, 'Orbit capacity');
+  assert.equal(capacity.uid, 'orbit-capacity');
+  const exprs = capacity.panels.flatMap((panel) => panel.targets.map((target) => target.expr));
+  const families = [...new Set(capacityFamilies())];
+  assert.equal(families.length, 17, families.join(', '));
+  for (const family of families) assert.ok(exprs.some((expr) => new RegExp(`\\b${family}\\b`).test(expr)), `no panel reads ${family}`);
+  for (const expr of exprs) assert.deepEqual(outsideMax(expr), [], expr);
+  for (const panel of capacity.panels) {
+    assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
+    assert.ok(panel.targets.length > 0, panel.title);
+  }
 });
 
 // Each Ceph rule by its uid: how long it waits, what it queries and the threshold. A deployment with no ceph target has no
@@ -49,10 +116,68 @@ test('the Ceph rules wait as long as they say, and stay quiet on a deployment wi
   assert.match(block('orbit-ceph-health-warn'), /summary: 'Ceph is in HEALTH_WARN\{\{ if \.Labels\.name \}\}: \{\{ \.Labels\.name \}\}\{\{ end \}\}'/);
 });
 
-test('the Ceph dashboard sits beside the others, each linking to all five', () => {
+// A hot standby of the database, scraped as job postgres-standby. Every rule selects that job, so a deployment with no
+// standby target has no data for any of them, which must never alert.
+test('the standby rules wait as long as they say, and stay quiet on a deployment without a standby', () => {
+  const rules = read(`${dir}/rules.yml`);
+  const block = (uid) => {
+    const start = rules.indexOf(`- uid: ${uid}\n`);
+    return rules.slice(start, rules.indexOf('\n  - orgId:', start));
+  };
+  const standby = 'job="postgres-standby"';
+  for (const [uid, wait, expr, op, value] of [
+    // up alone would miss a standby whose PostgreSQL died while its exporter still answers.
+    ['orbit-standby-down', '5m', `min by (instance) ({__name__=~"up|pg_up", ${standby}})`, 'lt', '1'],
+    ['orbit-standby-not-in-recovery', '1m', `pg_replication_is_replica{${standby}}`, 'lt', '1'],
+    // Not pg_replication_lag_seconds, which is 0 once everything received is replayed, so a dead receiver reads as no lag.
+    // The replay age counts only while the primary's WAL position moved, as either side reports it.
+    ['orbit-standby-replay-lag', '2m', `pg_replication_last_replay_seconds{${standby}} * on () group_left () (max(delta(pg_replication_slots_slot_current_wal_lsn{job="postgres"}[5m]) or delta(pg_stat_replication_pg_current_wal_lsn_bytes{job="postgres"}[5m]) or delta(pg_stat_wal_receiver_latest_end_lsn{${standby}}[5m])) > bool 1048576)`, 'gt', '300'],
+    ['orbit-standby-wal-receiver', '5m', `(pg_replication_is_replica{${standby}} == 1 unless on (instance) pg_stat_wal_receiver_latest_end_lsn{${standby}, status="streaming"}) or on (instance) pg_replication_is_replica{${standby}} * 0`, 'gt', '0'],
+  ]) {
+    const rule = block(uid);
+    assert.match(rule, new RegExp(`^ {8}for: ${wait}\n {8}noDataState: OK$`, 'm'), uid);
+    assert.ok(rule.includes(`expr: '${expr}', instant: true`), `${uid} does not query ${expr}`);
+    assert.ok(rule.includes(`evaluator: {type: ${op}, params: [${value}]}`), `${uid} does not compare ${op} ${value}`);
+    assert.doesNotMatch(rule, /watchdog/, uid);
+  }
+});
+
+// A standby's exporter serves the same pg_* names as the primary's, so whatever reads PostgreSQL names its job.
+test('every query of PostgreSQL series says whether it reads the primary or the standby', () => {
+  const exprs = [...read(`${dir}/rules.yml`).matchAll(/expr: '(.*)', instant/g)].map((m) => m[1]);
+  const database = JSON.parse(read('deploy/monitoring/grafana/dashboards/database.json'));
+  exprs.push(...database.panels.flatMap((panel) => panel.targets.map((target) => target.expr)));
+  for (const expr of exprs) {
+    for (const [series] of expr.replace(/__name__=~"[^"]*"/g, '').matchAll(/\bpg_\w+(\{[^}]*\})?/g)) assert.match(series, /\{.*\bjob="postgres(-standby)?"/, expr);
+  }
+  const queries = database.panels.flatMap((panel) => panel.targets.map((target) => target.expr)).join('\n');
+  for (const family of ['pg_replication_is_replica', 'pg_replication_last_replay_seconds', 'pg_stat_wal_receiver_latest_end_lsn', 'pg_stat_wal_receiver_flushed_lsn']) {
+    assert.match(queries, new RegExp(`\\b${family}\\{job="postgres-standby"`), `no panel reads ${family}`);
+  }
+});
+
+test('Prometheus reads the standby from a targets directory that install and upgrade make', () => {
+  assert.match(read('deploy/monitoring/prometheus.yml'), /- job_name: postgres-standby\n\s+file_sd_configs:\n\s+- files: \[\/etc\/prometheus\/targets\/postgres-standby\/\*\.yml\]/);
+  for (const script of ['scripts/install-server.sh', '.claude/skills/upgrade/upgrade.sh', '.agents/skills/upgrade/scripts/upgrade.sh', 'deploy/two-stage/deploy-stage.sh']) {
+    assert.match(read(script), /mkdir -p [^\n)]*data\/monitoring\/targets\/postgres-standby/, script);
+  }
+});
+
+test("wikova's standby exporter runs the pinned image, on the WireGuard address alone, with the password in a file", () => {
+  const unit = read('deploy/pg-standby-exporter/orbit-pg-standby-exporter.service');
+  const image = read('deploy/two-stage/base-images.env').match(/^ORBIT_POSTGRES_EXPORTER_IMAGE=(\S+)$/m)[1];
+  assert.ok(unit.includes(` 10.66.0.1:5000/${image} `), 'the unit does not run the image base-images.env pins');
+  assert.deepEqual([...unit.matchAll(/--publish (\S+)/g)].map((m) => m[1]), ['10.66.0.1:9187:9187']);
+  assert.doesNotMatch(unit, /--network host|DATA_SOURCE_PASS=|DATA_SOURCE_NAME/);
+  assert.match(unit, /^After=docker\.service wg-quick@wg1\.service$/m);
+  assert.match(unit, /^Restart=always$/m);
+  assert.match(unit, /--collector\.stat_wal_receiver$/m);
+});
+
+test('the Ceph and Capacity dashboards sit beside the others, each linking to all six', () => {
   const dashboards = 'deploy/monitoring/grafana/dashboards';
   const all = Object.fromEntries(readdirSync(path.join(repo, dashboards)).map((file) => [file, JSON.parse(read(`${dashboards}/${file}`))]));
-  assert.deepEqual(Object.keys(all).sort(), ['ceph.json', 'database.json', 'host.json', 'overview.json', 'runners-sessions.json']);
+  assert.deepEqual(Object.keys(all).sort(), ['capacity.json', 'ceph.json', 'database.json', 'host.json', 'overview.json', 'runners-sessions.json']);
   const uids = Object.values(all).map((dashboard) => dashboard.uid).sort();
   for (const [file, dashboard] of Object.entries(all)) {
     assert.deepEqual(dashboard.links.map((link) => link.url.replace('/d/', '')).sort(), uids, file);

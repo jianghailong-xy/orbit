@@ -1,6 +1,7 @@
 export * from './enums';
 export * from './events';
 export * from './background';
+export * from './shareRedaction';
 export * from './backgroundRow';
 export * from './dto';
 export * from './engineUpdateReport';

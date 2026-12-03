@@ -3775,7 +3775,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2167_drop_executable_runtime_heartbeat',
       // 2181 updates model_tier's seeded DeepSeek row: its name, ids and rule keys become DeepSeek V4.1 Flash's. Only
       // that row of model_tier is written; no task, preserved relation, ledger table, trigger or DONE fence is named.
-      '2181_model_tier_deepseek_v41_flash'],
+      '2181_model_tier_deepseek_v41_flash',
+      // 2191 updates model_tier's three seeded GPT rows (name, ids, rule keys, measured date) and inserts four Gemini
+      // rows. Only model_tier is written; no task, preserved relation, ledger table, trigger or DONE fence is named.
+      '2191_model_tier_gpt6_gemini4',
+      // 2193 inserts one model_tier row, GPT-6.2 Astra, unless some row already holds that model. Only model_tier is
+      // written; no task, preserved relation, ledger table, trigger or DONE fence is named.
+      '2193_model_tier_gpt62_astra'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

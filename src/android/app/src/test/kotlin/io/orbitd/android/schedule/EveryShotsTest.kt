@@ -88,7 +88,6 @@ class EveryShotsTest {
                 ScheduledPage(store, listOf("a1" to "HPC"), "a1", null, {}, {}, {})
             }
         } } }
-        store.showPastRuns(true)
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Poll queue", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }

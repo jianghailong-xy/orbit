@@ -74,6 +74,10 @@ class DriveLogicTest {
         assertEquals(DriveLogic.Preview.MARKDOWN, DriveLogic.preview("notes.md", 10))
         assertEquals(DriveLogic.Preview.TEXT, DriveLogic.preview("route-inventory.csv", 10))
         assertEquals(DriveLogic.Preview.NONE, DriveLogic.preview("eval.zip", 10))
+        // A video plays however large it is: it streams (board drive-video-player 02).
+        assertEquals(DriveLogic.Preview.VIDEO, DriveLogic.preview("Episode 01.MKV", 900L * 1024 * 1024))
+        assertEquals(DriveLogic.Preview.VIDEO, DriveLogic.preview("clip.webm", 10))
+        assertEquals(DriveLogic.Preview.NONE, DriveLogic.preview("old.avi", 10))
         assertEquals(DriveLogic.TEXT_PREVIEW_BYTES, DriveLogic.previewBytes(DriveLogic.Preview.MARKDOWN, 5L * 1024 * 1024))
         assertNull(DriveLogic.previewBytes(DriveLogic.Preview.PICTURE, 5L * 1024 * 1024))
         assertEquals("PNG · 1.2 MB · 1179 × 2556 · Orbit UI migration",

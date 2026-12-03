@@ -61,9 +61,10 @@ test('model_tier_list reads and model_tier_add adds one row for an admin-owned s
         id: runnerId, ownerId, name: role, tokenHash: sha256(token), lastHeartbeatAt: new Date(),
         modelCatalog: {
           claude: [{ value: 'claude-opus-5-5', label: 'Opus 5.5' }],
-          // gpt-6.2-sol has no row of its own and inherits GPT-5.6 Sol's; newthing-9 gets none.
+          // fixture-2-sol has no row of its own and inherits the row this spec adds for fixture-1-sol; newthing-9
+          // gets none.
           codex: [
-            { value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' }, { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
+            { value: 'fixture-1-sol', label: 'Fixture 1 Sol' }, { value: 'fixture-2-sol', label: 'Fixture 2 Sol' },
             { value: 'newthing-9', label: 'Newthing 9' },
           ],
         },
@@ -147,6 +148,11 @@ test('model_tier_list reads and model_tier_add adds one row for an admin-owned s
   // Every row version in the table: a rewrite of a row with the same values still changes its xmin.
   const versions = async () => (await sql.query('SELECT id::text, xmin::text FROM model_tier ORDER BY position')).rows;
 
+  // This spec's own row, so that what inherits does not turn on what the migrations seed.
+  await sql.query(
+    `INSERT INTO model_tier (id, position, name, ids, rule_keys, tiers, added_by)
+     VALUES (gen_random_uuid(), 100, 'Fixture 1 Sol', ARRAY['fixture-1-sol'], ARRAY['fixture-1-sol'], '{"S":"low"}', 'admin')`,
+  );
   const before = await stored();
 
   // ── the read: the rows in order and what is offered now, for an admin-owned session only, writing nothing ──
@@ -167,7 +173,7 @@ test('model_tier_list reads and model_tier_add adds one row for an admin-owned s
       return [entry.offeredBy.map((by: Json) => by.slug), entry.row?.name ?? null, entry.inherited];
     };
     assert.deepEqual(uses('claude-opus-5-5'), [['claude'], 'Claude Opus 5.5', false]);
-    assert.deepEqual(uses('gpt-6.2-sol'), [['codex'], 'GPT-5.6 Sol', true]);
+    assert.deepEqual(uses('fixture-2-sol'), [['codex'], 'Fixture 1 Sol', true]);
     assert.deepEqual(uses('newthing-9'), [['codex'], null, false]);
   }
   const membersList = await list(member, members);

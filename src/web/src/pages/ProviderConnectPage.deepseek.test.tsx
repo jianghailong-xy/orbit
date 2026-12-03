@@ -198,9 +198,9 @@ describe('a DeepSeek key’s pages', { timeout: 30_000 }, () => {
     expect(container.querySelector('h1')?.textContent).toBe('Connect DeepSeek');
   });
 
-  it('says on Connect DeepSeek the protocol, the engines the key works with and who gets it — never a single engine', async () => {
+  it('says on Connect DeepSeek every engine the key works with and who gets it — never a single engine', async () => {
     await mount('/settings/providers/new/deepseek');
-    expect(text(container.querySelector('.provider-idbar'))).toBe('DeepSeekAnthropic-compatible · 3 models included');
+    expect(text(container.querySelector('.provider-idbar'))).toBe('DeepSeekRuns on Claude Code · OpenCode · DeepSeek Harness');
     expect(text(container.querySelector('.provider-works-head'))).toBe(
       'Works with— pick the engine when you start a session; this key is one of its providers',
     );
@@ -216,7 +216,7 @@ describe('a DeepSeek key’s pages', { timeout: 30_000 }, () => {
       "DeepSeek Harness keeps it out of the commands it runs, but any program running as the runner's user can still read it from the Harness process.",
       "Orbit's server uses it to test it when you connect and to read this DeepSeek account's balance.",
     ]);
-    expect(text()).not.toMatch(/Runs on|not the DeepSeek provider|DeepSeek Harness (API )?key|Harness key/);
+    expect(text()).not.toMatch(/not the DeepSeek provider|DeepSeek Harness (API )?key|Harness key/);
 
     await click(container.querySelector('.provider-adv-head'));
     expect(text(container.querySelector('.provider-adv-body'))).toContain(
@@ -259,7 +259,7 @@ describe('a DeepSeek key’s pages', { timeout: 30_000 }, () => {
     // Its way back is its vendor's page: a Harness key is DeepSeek's.
     const back = container.querySelector<HTMLAnchorElement>('a.provider-back');
     expect([back?.textContent, back?.getAttribute('href')]).toEqual(['‹ DeepSeek', '/settings/providers/deepseek']);
-    expect(text(container.querySelector('.provider-idbar'))).toContain('Anthropic-compatible');
+    expect(text(container.querySelector('.provider-idbar'))).toContain('Runs on DeepSeek Harness');
     await type(container.querySelector<HTMLInputElement>('input[type="password"]'), 'sk-new-key');
     await click(button('Save'));
     // Probed on Anthropic's protocol like any DeepSeek key, though it runs on DeepSeek Harness by default.

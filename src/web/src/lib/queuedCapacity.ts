@@ -78,6 +78,23 @@ export const BATCH_FULL_TAG = 'batch full';
  */
 export const CAPACITY_HELD_LINE = 'Waiting for a free slot';
 
+/**
+ * Held by a full runner, the one gate a workspace row and a folder row show (board docs/mocks/queue-on-folder-and-workspace,
+ * owner took every recommendation 2026-12-03): a run or batch limit is the project's to show, not the machine's.
+ */
+export const heldByFullRunner = (gate?: QueuedGate | null): boolean => gate?.queuedReason === 'runner_at_capacity';
+
+/** The waiting clock's words: `2 sessions waiting for a free slot · orbit-ws01 is full`. */
+export function waitingMarkHint(count: number, machine?: string | null): string {
+  const who = machine?.trim();
+  const sessions = `${count} ${count === 1 ? 'session' : 'sessions'} waiting for a free slot`;
+  return who ? `${sessions} · ${who} is full` : sessions;
+}
+
+/** The list header's chip: `2 waiting`. The board's `Full · ` came off so the workspace's name keeps its room in a
+ *  narrow column; the popover's title says Runner full. */
+export const waitingChipText = (count: number): string => `${count} waiting`;
+
 /** A claimed session as the runner keeps it waiting for its slot (enginePhase `waiting_for_slot`). */
 export interface SlotWaitSource extends SessionStateSource {
   enginePhase?: string | null;

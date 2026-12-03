@@ -127,8 +127,7 @@ describe('the Scheduled page: a timeline by date (board 1/2 ①)', () => {
     expect(LIST_ROWS).toHaveLength(9);
     const reads = () => calls.filter((c) => c.method === 'GET' && c.path.startsWith('/schedules')).map((c) => c.path);
     expect(reads().filter((p) => p !== '/schedules/drafts')).toEqual(['/schedules']);
-    // The past runs and findings the timeline draws came with that one read.
-    await click(host.querySelector('.sched-past-toggle [role="switch"]')!);
+    // Today's ended runs and findings the timeline draws came with that one read.
     expect(rows(group('TODAY')).filter((r) => r.classList.contains('is-past'))).toHaveLength(3);
     expect(reads().filter((p) => p !== '/schedules/drafts')).toEqual(['/schedules']);
     await click(row(group('TOMORROW'), 'Codex stable check'));
@@ -141,7 +140,9 @@ describe('the Scheduled page: a timeline by date (board 1/2 ①)', () => {
     expect(host.querySelector('.sched-head h1')!.textContent).toBe('Scheduled');
     expect(host.querySelector('[data-schedule-total]')!.textContent).toBe(String(LIST_ROWS.length));
     expect(host.querySelector('[data-schedule-filter]')!.textContent).toBe('All workspaces ▾');
-    expect(host.querySelector('.sched-past-toggle')!.textContent).toBe('Show past runs');
+    // No Show past runs switch: today's ended runs are always listed (docs/mocks/schedule-last-run D4).
+    expect(host.querySelector('.sched-tools [role="switch"]')).toBeNull();
+    expect(host.querySelector('.sched-tools')!.textContent).toBe('All workspaces ▾');
   });
 
   it('groups Today, Tomorrow, the days of the week, then Paused, in the viewer’s zone: no group of errors', async () => {
@@ -175,7 +176,7 @@ describe('the Scheduled page: a timeline by date (board 1/2 ①)', () => {
     };
     serve({ list: { ...list, runs: [...(list.runs ?? []), retry] } });
     await open();
-    const retryRow = rows(group('TODAY')).find((r) => r.querySelector('.sched-row-title')!.textContent === 'Nightly pg spec sweep')!;
+    const retryRow = rows(group('TODAY')).find((r) => !r.classList.contains('is-past') && r.querySelector('.sched-row-title')!.textContent === 'Nightly pg spec sweep')!;
     expect(describeRow(retryRow)).toMatchObject({ circle: 'running', tag: null, time: '12:27' });
     expect(describeRow(row(group('TOMORROW'), 'Nightly pg spec sweep'))).toMatchObject({ circle: 'open', tag: null, time: '02:00' });
   });
@@ -190,7 +191,7 @@ describe('the Scheduled page: a timeline by date (board 1/2 ①)', () => {
   it('puts one-off and repeating schedules in the same column, by time', async () => {
     serve();
     await open();
-    expect(rows(group('TODAY')).map(describeRow)).toEqual([
+    expect(rows(group('TODAY')).filter((r) => !r.classList.contains('is-past')).map(describeRow)).toEqual([
       { circle: 'running', title: 'Docs link check', line: '↻Every day at 12:00 · web · Check only · running for 21 min', tag: null, time: '12:00' },
       { circle: 'open', title: 'Release notes draft', line: '↻Every Friday at 17:00 · Orbit baseline · Open a PR', tag: null, time: '17:00' },
       { circle: 'open', title: 'Deploy health check', line: 'Once · apiserver · Check only', tag: null, time: '18:00' },
@@ -222,16 +223,14 @@ describe('the Scheduled page: a timeline by date (board 1/2 ①)', () => {
   });
 });
 
-describe('Show past runs (board 1/2 ②)', () => {
-  it('is off by default, and on adds today’s ended runs with their circles', async () => {
+describe('today’s ended runs and each schedule’s last run (docs/mocks/schedule-last-run)', () => {
+  it('lists today’s ended runs under Today, ticked off, with no switch', async () => {
     serve();
     await open();
     const past = () => rows(group('TODAY')).filter((r) => r.classList.contains('is-past')).map(describeRow);
-    expect(past()).toEqual([]);
-    await click(host.querySelector('.sched-past-toggle [role="switch"]')!);
     expect(past()).toEqual([
       { circle: 'failed', title: 'Nightly pg spec sweep', line: 'Ended without a report', tag: 'Failed', time: '02:00' },
-      { circle: 'done', title: 'Codex stable check', line: 'Known 0.49.0, linked PR #831 · not notified', tag: 'Known', time: '10:00' },
+      { circle: 'new', title: 'Codex stable check', line: 'Known 0.49.0, linked PR #831 · not notified', tag: 'Known', time: '10:00' },
       { circle: 'new', title: 'Claude CLI version check', line: '2.1.310 is out · you were notified', tag: 'New', time: '10:30' },
     ]);
   });
@@ -247,10 +246,27 @@ describe('Show past runs (board 1/2 ②)', () => {
       },
     });
     await open();
-    await click(host.querySelector('.sched-past-toggle [role="switch"]')!);
     expect(describeRow(rows(group('TODAY')).find((r) => r.classList.contains('is-past'))!)).toEqual({
       circle: 'failed', title: 'Nightly pg spec sweep', line: 'Reported a failure: psql could not reach 127.0.0.1:55490', tag: 'Failed', time: '02:00',
     });
+  });
+
+  it('gives a schedule’s row its last run, unless Today already lists it or it never ran', async () => {
+    const codex = LIST_ROWS.find((s) => s.title === 'Codex stable check')!;
+    const yesterday = {
+      ...codex.lastRun!, id: 'run-codex-nov13', plannedAt: '2025-11-13T02:00:00.000Z', state: 'NO_CHANGE' as const,
+      summary: 'Still 0.48.0', endedAt: '2025-11-13T02:03:00.000Z',
+    };
+    serve({ schedules: LIST_ROWS.map((s) => (s.id === codex.id ? { ...s, lastRun: yesterday } : s)) });
+    await open();
+    const last = (title: string) => row(group('TOMORROW'), title).querySelector<HTMLElement>('[data-last-run]');
+    expect(last('Codex stable check')!.dataset.tone).toBe('new');
+    expect(last('Codex stable check')!.textContent).toBe('Last run yesterday 10:00 · Passed · Still 0.48.0');
+    expect(last('Codex stable check')!.querySelector('b')!.textContent).toBe('Passed');
+    // The pg sweep's last run is today's, listed under Today, so its row does not repeat it (D6).
+    expect(last('Nightly pg spec sweep')).toBeNull();
+    // Never run: no line (D3).
+    expect(row(group('TODAY'), 'Release notes draft').querySelector('[data-last-run]')).toBeNull();
   });
 });
 
@@ -372,7 +388,7 @@ describe('the inspector (board 1/2 ②)', () => {
       { kind: 'run', when: 'Today 10:00', what: 'Known 0.49.0 · session', who: null, undo: false },
       { kind: 'run', when: 'Nov 13 10:01', what: 'New 0.49.0 · session', who: null, undo: false },
       { kind: 'revision', when: 'Nov 12 13:50', what: 'Prompt: check the releases page, not the changelog', who: 'Run', undo: true },
-      { kind: 'run', when: 'Nov 12 13:47', what: 'No change · late · session', who: null, undo: false },
+      { kind: 'run', when: 'Nov 12 13:47', what: 'Passed · late · session', who: null, undo: false },
       { kind: 'revision', when: 'Nov 3 10:12', what: 'Created · Check only · up to 7 runs a week', who: 'You', undo: false },
     ]);
     await click(button(block('history'), 'Undo'));
@@ -497,6 +513,25 @@ describe('the keyboard', () => {
     expect(selectedTitle()).toBe(titles[0]);
     for (let i = 0; i < titles.length + 2; i += 1) await press('ArrowDown');
     expect(selectedTitle()).toBe(titles[titles.length - 1]);
+  });
+
+  it('a click on a past run selects that run’s row, not its schedule’s, opens the schedule, and Down steps on from the schedule', async () => {
+    serve();
+    await open();
+    const pastRun = () => rows(group('TODAY')).find((r) => r.classList.contains('is-past')
+      && r.querySelector('.sched-row-title')!.textContent === 'Codex stable check')!;
+    await click(pastRun());
+    expect(pastRun().classList).toContain('is-selected');
+    expect(host.querySelectorAll('.sched-row.is-selected')).toHaveLength(1);
+    expect(row(group('TOMORROW'), 'Codex stable check').classList).not.toContain('is-selected');
+    expect(inspector().querySelector('.sched-inspector-title')!.textContent).toBe('Codex stable check');
+    const titles = all().map((r) => r.dataset.row);
+    const at = titles.findIndex((key) => key === row(group('TOMORROW'), 'Codex stable check').dataset.row);
+    await press('ArrowDown');
+    expect(host.querySelector<HTMLElement>('.sched-row.is-selected')!.dataset.row).toBe(titles[at + 1]);
+    await click(row(group('TOMORROW'), 'Codex stable check'));
+    expect(row(group('TOMORROW'), 'Codex stable check').classList).toContain('is-selected');
+    expect(pastRun().classList).not.toContain('is-selected');
   });
 
   it('leaves the keys alone while typing in the line at the end', async () => {

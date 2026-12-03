@@ -19,7 +19,6 @@ object ScheduleCopy {
     object Page {
         const val title = "Scheduled"
         const val allWorkspaces = "All workspaces"
-        const val showPastRuns = "Show past runs"
     }
     val groups: Map<String, String> = mapOf(
         "TODAY" to "Today",
@@ -62,6 +61,8 @@ object ScheduleCopy {
         const val tomorrow = "Tomorrow"
         const val todayLower = "today"
         const val tomorrowLower = "tomorrow"
+        const val yesterday = "Yesterday"
+        const val yesterdayLower = "yesterday"
         const val at = "{day} {time}"
     }
     object Rules {
@@ -98,6 +99,8 @@ object ScheduleCopy {
         const val notNotified = "not notified"
         const val runningShort = "running {minutes} min"
         const val draftShort = "draft"
+        /** A schedule row's last-run line ([ScheduleDisplay.lastRunLine]). */
+        const val lastRun = "Last run {when}"
     }
     object Tags {
         const val failedInARow = "Failed {count} in a row"
@@ -110,7 +113,7 @@ object ScheduleCopy {
         "QUEUED" to "Queued",
         "RUNNING" to "Running",
         "AWAITING_APPROVAL" to "Waiting for you",
-        "NO_CHANGE" to "No change",
+        "NO_CHANGE" to "Passed",
         "CHANGED" to "Changed",
         "FAILED" to "Failed",
         "SKIPPED" to "Skipped",
@@ -388,7 +391,6 @@ object ScheduleCopy {
         "nav.scheduled" to Nav.scheduled,
         "page.title" to Page.title,
         "page.allWorkspaces" to Page.allWorkspaces,
-        "page.showPastRuns" to Page.showPastRuns,
         "groups.TODAY" to groups.getValue("TODAY"),
         "groups.TOMORROW" to groups.getValue("TOMORROW"),
         "groups.LATER" to groups.getValue("LATER"),
@@ -432,6 +434,8 @@ object ScheduleCopy {
         "dates.tomorrow" to Dates.tomorrow,
         "dates.todayLower" to Dates.todayLower,
         "dates.tomorrowLower" to Dates.tomorrowLower,
+        "dates.yesterday" to Dates.yesterday,
+        "dates.yesterdayLower" to Dates.yesterdayLower,
         "dates.at" to Dates.at,
         "rules.short.daily" to Rules.shortDaily,
         "rules.short.weekday" to Rules.shortWeekday,
@@ -466,6 +470,7 @@ object ScheduleCopy {
         "row.notNotified" to Row.notNotified,
         "row.runningShort" to Row.runningShort,
         "row.draftShort" to Row.draftShort,
+        "row.lastRun" to Row.lastRun,
         "tags.failedInARow" to Tags.failedInARow,
         "tags.held" to Tags.held,
         "tags.failed" to Tags.failed,

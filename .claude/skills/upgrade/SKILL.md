@@ -480,7 +480,12 @@ Orbit's production spans two workspaces, each with its own git checkout of this 
 - **orbit-ws04** is wikova, the build host. Other sessions share its `/root/orbit`, so a release is never built there
   and nothing is checked out or merged in it. Each release is built and driven from a fresh detached worktree of it,
   `/dev/shm/wkdir-release-main-<first 9 characters of the commit>`. That worktree gets the small build-only `.env`
-  (`PUBLIC_ORIGIN`, `JWT_SECRET`, `PROVIDER_SECRET_KEY`, `RUNNER_LINK_SIGNING_KEY`), copied from the newest earlier one.
+  (`PUBLIC_ORIGIN`, `JWT_SECRET`, `PROVIDER_SECRET_KEY`, `RUNNER_LINK_SIGNING_KEY`), copied from
+  `/root/.config/orbit/release-build.env`. It is kept there, not in a release worktree, because each release removes
+  its worktree when it ends, `.env` and all, and `/dev/shm` empties on a reboot. Only `PUBLIC_ORIGIN` reaches an image
+  (`src/web/Dockerfile`), and it must be production's. The three secrets only have to be set for
+  `docker-compose.yml` to render (`${…:?}`), and `scripts/image-boot-check.sh` boots with secrets of its own. So
+  the file holds placeholders for them, and the brief makes it again when it is missing.
 - **orbit-prod** is `10.66.0.4`, where the release runs. Its `/root/orbit` is the deploy directory. It is also a git
   checkout, detached at the commit production runs, so that a SubAgent can run there. The deploy stage does not read
   it as a checkout: it ships the release's files from orbit-ws04, and nothing is built on `10.66.0.4`. Its
@@ -533,25 +538,38 @@ Hard rules: other sessions share /root/orbit. Never build in it, never run a com
 out, merge, reset or stash anything there; read it and add a worktree to it only. Deploy only to root@10.66.0.4,
 never on wikova. Never edit 10.66.0.4's .env. Never print a value from any .env.
 
-1. Nothing else is releasing. First claim the commit, before anything else is created:
-   `git -C /root/orbit show <commit>:.claude/skills/upgrade/release-claim.sh | bash -s -- claim <commit> <session>`.
+1. Nothing else is releasing. First claim the commit, before anything else is created. Fetch it, then write the claim
+   script to a file and run that file, never `git show … | bash`: a pipe hides a commit that is not here yet, since
+   `bash` reads an empty script and exits 0, which reads as a claim made.
+   `git -C /root/orbit fetch origin`, then
+   CLAIM=/tmp/orbit-release-claim-<c9>.sh, `git -C /root/orbit show <commit>:.claude/skills/upgrade/release-claim.sh
+   > "$CLAIM"` (if it fails, stop), then `bash "$CLAIM" claim <commit> <session>`.
    If it exits 3, another session is already deploying this commit: stop, create nothing, and hand back its message
-   word for word. On any later stop, run the script with `release <commit>` first, unless a unit you started is
+   word for word. Any other non-zero exit is a stop too. On any later stop, run `bash "$CLAIM" release <commit>`
+   first, unless a unit you started is
    still running. Then `cat /tmp/orbit-upgrade.lock/pid` here and `ssh root@10.66.0.4 cat
    /tmp/orbit-upgrade.lock/pid` there must name no live process, and `systemctl list-units 'orbit-build-*'
    'orbit-deploy-*' --no-legend` must list none running. `df -h / /dev/shm`: at least 1.5G free on /dev/shm.
    Note / as it is, but do not stop for it: the build in step 4 makes its own room on / (earlier release images,
    then build cache) and stops by itself if that is not enough.
-2. `git -C /root/orbit fetch origin` and `git -C /root/orbit cat-file -e "<commit>^{commit}"`. The commit production
+2. `git -C /root/orbit cat-file -e "<commit>^{commit}"`. The commit production
    runs, R, is the second field of `ssh root@10.66.0.4 tail -1 /root/orbit/.upgrade/history`. R must be an ancestor
    of <commit> (`git -C /root/orbit merge-base --is-ancestor R <commit>`): otherwise this would roll production
    back, so stop. Run `git -C /root/orbit diff --stat R <commit> -- src/apiserver/prisma/migrations/`. If it lists a
    migration that drops or renames a table or column, adds a NOT NULL column without a default, or adds a constraint
    or trigger, stop and report it: this deploy hands over without a gap only for additive migrations.
-3. W=/dev/shm/wkdir-release-main-<c9>. `git -C /root/orbit worktree add --detach "$W" <commit>`. Copy the build-only
-   .env from the newest other /dev/shm/wkdir-release-*/.env (141 bytes, names PUBLIC_ORIGIN, JWT_SECRET,
-   PROVIDER_SECRET_KEY, RUNNER_LINK_SIGNING_KEY): `install -m 600 <that file> "$W/.env"`. If there is none, stop.
-4. Run the same script with `phase <commit> build`. Build and push, as a transient unit so that neither a command timeout nor your own end cuts it short:
+3. The build-only .env is E=/root/.config/orbit/release-build.env. Its secrets are placeholders on purpose: the build
+   bakes only PUBLIC_ORIGIN into an image, and the boot check uses secrets of its own. If E is missing, make it,
+   printing no value:
+     install -d -m 700 /root/.config/orbit && umask 077 && {
+       ssh root@10.66.0.4 "grep -m1 '^PUBLIC_ORIGIN=' /root/orbit/.env"
+       for k in JWT_SECRET PROVIDER_SECRET_KEY RUNNER_LINK_SIGNING_KEY; do echo "$k=$(openssl rand -base64 32)"; done
+     } > "$E.tmp" && mv "$E.tmp" "$E"
+   Then check E: it has exactly these four keys, each with a non-empty value, and its PUBLIC_ORIGIN equals
+   production's (compare `grep -m1 '^PUBLIC_ORIGIN=' <file> | sha256sum` here and on 10.66.0.4). If not, stop.
+   W=/dev/shm/wkdir-release-main-<c9>. `git -C /root/orbit worktree add --detach "$W" <commit>` and
+   `install -m 600 "$E" "$W/.env"`.
+4. Run `bash "$CLAIM" phase <commit> build`. Build and push, as a transient unit so that neither a command timeout nor your own end cuts it short:
    systemd-run --unit orbit-build-<c9> -p WorkingDirectory="$W" env ORBIT_REGISTRY=10.66.0.1:5000 \
      ORBIT_DEPLOY_HOST=root@10.66.0.4 "$W/.claude/skills/upgrade/upgrade.sh" --no-pull --build-only
    It takes 10 to 15 minutes. Wait in steps shorter than 10 minutes
@@ -562,12 +580,12 @@ never on wikova. Never edit 10.66.0.4's .env. Never print a value from any .env.
    recreate postgres, db-proxy, pgbackup, nats or link-gateway, or if it renders docker-channel or
    managed-runner-firewall. Recreating apiserver, web and wiki-worker is expected, and so is a new hosted runners'
    image under "The hosted runners' image". Note the "Replacing the apiserver and web" line, and that image line.
-6. Run the script with `phase <commit> deploy`. Deploy, the same way as step 4, as unit orbit-deploy-<c9> running
+6. Run `bash "$CLAIM" phase <commit> deploy`. Deploy, the same way as step 4, as unit orbit-deploy-<c9> running
    `"$W/.claude/skills/upgrade/upgrade.sh" --deploy <commit>` with the same env. It takes 1 to 2 minutes. Its
    output must end with `✓ Release <commit> runs on root@10.66.0.4`.
 7. `curl -fsS https://orbitd.io/api/health`.
-8. Remove your worktree, and only yours: `git -C /root/orbit worktree remove --force "$W"`. Run the script with
-   `release <commit>`.
+8. Remove your worktree, and only yours: `git -C /root/orbit worktree remove --force "$W"`. Run
+   `bash "$CLAIM" release <commit>`, then `rm -f "$CLAIM"`.
 9. Hand back: the commit, R (the rollback target), the plan table and its "Replacing the apiserver and web" line,
    the health answer, and the deploy unit's last 15 lines. On a failure, also hand back the step it failed at, the
    failing unit's last 40 lines, and whether $W is still there.
