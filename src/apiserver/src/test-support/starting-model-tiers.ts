@@ -1,5 +1,5 @@
 /**
- * The model tier table as migrations 2143, 2181 and 2191 seed it (docs/model-tier-table-design.md §4): the 18 starting
+ * The model tier table as migrations 2143, 2181, 2191 and 2193 seed it (docs/model-tier-table-design.md §4): the 19 starting
  * rows, in order, as ModelTierTable reads them, for routing specs that hold no database. model-tier-table.pg.spec.ts
  * checks the migrations write these same rows.
  */
@@ -31,6 +31,7 @@ const SECTION_4: Array<[string, Tiers, string[], string | null]> = [
   ['Gemini 4 Hydrogen', LM, ['gemini-4-hydrogen'], null],
   ['Gemini Pro Orchestrator', LH, ['gemini-pro-orchestrator'], null],
   ['Gemini Pro Orchestrator Argon', LH, ['gemini-pro-orchestrator-argon'], null],
+  ['GPT-6.2 Astra', LH, ['gpt-6.2-astra'], null],
 ];
 
 /** One row as the table holds it; `position` is its place in the table's one order. */

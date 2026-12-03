@@ -275,27 +275,21 @@ const rowsOf = (engine: string, modelCatalog: RunnerModelCatalog, modelTiers = S
   subagentEngineRows({ engine }, { modelCatalog, modelTiers })
     .filter((row) => row.level).map((row) => [row.level, row.model, row.effort]);
 
-test('a Codex catalogue is tiered by the table: the GPT rows serve S and M, no Codex model L or XL', () => {
+test('a Codex catalogue is tiered by the table: the GPT rows serve S and M, and only GPT-6.2 Astra L and XL', () => {
   assert.deepEqual(rowsOf('codex', CODEX_ONLY), [
     ['S', 'gpt-6.2-sol', 'low'], ['S', 'gpt-6.1-terra', 'low'], ['S', 'gpt-6-luna', 'low'],
     ['M', 'gpt-6.2-sol', 'medium'], ['M', 'gpt-6.1-terra', 'medium'], ['M', 'gpt-6-luna', 'medium'],
+    // XL asks for max; these levels stop at xhigh.
+    ['L', 'gpt-6.2-astra', 'high'], ['XL', 'gpt-6.2-astra', 'xhigh'],
   ], "table order, whatever the runner lists first or names as its default");
-  const at = (size: 'S' | 'M' | 'L' | 'XL', providers: SubagentProvider[]) => route(input({
-    caller: { size }, providers, modelCatalog: { ...CATALOG, ...CODEX_ONLY }, runtimeDefaultModels: { codex: 'gpt-6.2-astra' },
+  const at = (size: 'S' | 'M' | 'L' | 'XL') => route(input({
+    caller: { size }, providers: [codex()], modelCatalog: { ...CATALOG, ...CODEX_ONLY }, runtimeDefaultModels: { codex: 'gpt-6.2-astra' },
   }));
-  for (const [size, effort] of [['S', 'low'], ['M', 'medium']] as const) {
-    const d = at(size, [codex()]);
-    assert.deepEqual([d.model, d.effort, d.pickLevel], ['gpt-6.2-sol', effort, size]);
-  }
-  for (const size of ['L', 'XL'] as const) {
-    // Beside an engine that serves the tier, Codex is not picked, however much more quota it has left.
-    const d = at(size, [codex(), claude({ account: { quota: { utilization: 80, window: '5-hour' } } })]);
-    assert.equal(d.provider, 'claude', size);
-    assert.ok(d.fallbacks.filter((f) => f.provider === 'codex').every((f) => f.level === 'S' || f.level === 'M'), size);
-    // Alone, it is the router's lower-tier fallback, as for any engine, and the reasons say so.
-    const alone = at(size, [codex()]);
-    assert.deepEqual([alone.model, alone.effort, alone.pickLevel], ['gpt-6.2-sol', 'medium', 'M']);
-    assert.ok(alone.reasons.some((r) => r.endsWith('the nearest tier below is M')), alone.reasons.join(' | '));
+  for (const [size, model, effort] of [
+    ['S', 'gpt-6.2-sol', 'low'], ['M', 'gpt-6.2-sol', 'medium'], ['L', 'gpt-6.2-astra', 'high'], ['XL', 'gpt-6.2-astra', 'xhigh'],
+  ] as const) {
+    const d = at(size);
+    assert.deepEqual([d.model, d.effort, d.pickLevel], [model, effort, size]);
   }
 });
 
