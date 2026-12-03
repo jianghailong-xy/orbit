@@ -95,7 +95,7 @@ show the same pages. The narrated walkthrough is the [90-second demo](docs/90-se
 ## How Orbit works
 
 <p align="center">
-  <img alt="Clients talk to the Orbit server over REST and SSE; runners on your machines and in Orbit Cloud dial out to its runner link and drive a harness such as Claude Code or Codex, which calls the model APIs and reaches Orbit's tasks, Wiki and Drive through orbit mcp" src="docs/readme/10-architecture.jpg" width="900">
+  <img alt="Clients talk to the Orbit server over REST and SSE; runners on your machines and in Orbit Cloud dial out to its runner link and drive a harness such as Claude Code or Codex, which calls Orbit's tools through orbit mcp and calls the model APIs; a managed runner also sees the account's Drive as a local folder" src="docs/readme/10-architecture.jpg" width="900">
 </p>
 
 1. **You describe the work** from the web app, the Mac, your phone or Android: a session to chat with an agent, a
@@ -105,18 +105,14 @@ show the same pages. The narrated walkthrough is the [90-second demo](docs/90-se
    Orbit Cloud switched on, a managed runner can take the work instead.
 3. **The runner starts a harness** (Claude Code, Codex, OpenCode, Kimi and others), optionally in a git worktree of
    its own. The harness calls its model directly, and uses Orbit's tools through `orbit mcp` to file tasks, update
-   the wiki, read and write Drive, and ask you for a decision.
+   the wiki, read and write Drive, and ask you for a decision. On an Orbit Cloud runner, with Drive turned on, the
+   Drive is also mounted as a local folder, `~/Drive`: the agent reads and writes your files there as it would any
+   other file, with no upload or download step.
 4. **You watch and decide.** The transcript streams to every screen as it happens. A command the permission mode
    holds back waits as an approval card until you allow or deny it, and you can interrupt or redirect a run.
-5. **What the team learns goes into the Wiki.** Agents propose entries (conventions, decisions, pitfalls, how-tos)
-   and you review them; the server's `wiki-worker` keeps them current with a System model you configure. Every new
-   session gets the relevant entries, and agents search the rest.
-6. **What the work produces goes into Drive**, once you turn it on: specs, reports and assets in folders you and your
-   agents share. Agents read and write it through `orbit mcp`; on Orbit Cloud it is mounted at `~/Drive`. You open
-   the same files on every screen.
-7. **The record stays.** Sessions, task results, comments, the Wiki and Drive stay on the server, so the next
-   session, on any runner, carries on from the plan instead of from a lost context window. You review the changes
-   and choose what to merge.
+5. **The record stays.** Sessions, task results and comments stay on the server, so the next session, on any
+   runner, carries on from the plan instead of from a lost context window. You review the changes and choose what
+   to merge.
 
 ## Quick Start
 
@@ -227,8 +223,6 @@ The diagram is under [How Orbit works](#how-orbit-works).
 - **Orbit Cloud:** optional [managed runners](docs/self-hosting.md#managed-runners), off by default: a container
   per account (Docker on the server's host, or Kubernetes) that sleeps when idle and reaches the server like any
   other runner.
-- **Wiki and Drive:** the Wiki is kept on the server, and the [`wiki-worker`](docs/self-hosting.md#wiki-system-model)
-  service maintains it with a System model; [Drive](docs/self-hosting.md#drive) is off until `.env` turns it on.
 - **Clients and gateway:** Vite/React web plus shared SwiftUI clients; nginx serves the web and `/api` from one
   origin in the Compose deployment.
 
