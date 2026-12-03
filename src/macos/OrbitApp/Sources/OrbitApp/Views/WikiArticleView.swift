@@ -77,8 +77,9 @@ struct WikiContentsRows: View {
     var docGroups: [WikiDocLogic.DirectoryGroup] = []
     /// What of the plan waits on the owner (`WikiPlanLogic.pending`).
     var planPending = 0
-    /// The Mac's column, drawn as the web's contents column (36 pt rows, grey line icons, the brand tint on the row on
-    /// show) with its Activity row — red dot and count — after the Plan. The phone's sheet and the iPad's column keep theirs.
+    /// The Mac's column, drawn as the web's contents column (32 pt rows, grey line icons, the brand tint on the row on
+    /// show) with its Activity row — red dot and count — after the Plan, and the categories' heads and rows on the web's
+    /// lines (`MacContentsColumnRow`). The phone's sheet and the iPad's column keep theirs.
     var macColumn = false
     var activityWaiting = 0
     var openActivity: () -> Void = {}
@@ -106,6 +107,7 @@ struct WikiContentsRows: View {
                     .font(.orbitSubtext.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
+                    .modifier(MacContentsColumnRow(on: macColumn, head: true))
                 ForEach(group.topics) { topic in
                     topicRow(topic)
                 }
@@ -181,6 +183,7 @@ struct WikiContentsRows: View {
         }
         .buttonStyle(.plain)
         .listRowBackground(open == 0 ? Color.accentColor.opacity(0.10) : Color.clear)
+        .modifier(MacContentsColumnRow(on: macColumn, head: false))
         if let open {
             ForEach(topic.parts) { part in
                 Button { pick(.article(topic: topic.slug, part: part.part)) } label: {
@@ -211,7 +214,7 @@ struct WikiContentsRows: View {
                dot: activityWaiting > 0, openActivity)
     }
 
-    /// A row of the web's contents column (`.wk-contents` item): 36 pt tall, 14 pt, a 16 pt grey line icon, the brand
+    /// A row of the web's contents column (`.wk-toc-item`): 32 pt tall, 14 pt, a 16 pt grey line icon, the brand
     /// tint and the brand colour while lit, an amber count pill on the right and a red dot before it for Activity.
     private func webRow(_ title: String, glyph: String, lit: Bool, count: Int, dot: Bool,
                         _ action: @escaping () -> Void) -> some View {
@@ -238,7 +241,7 @@ struct WikiContentsRows: View {
                 }
             }
             .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
-            .frame(height: OrbitTokens.Sidebar.rowHeight)
+            .frame(height: MacContentsColumnRow.rowHeight)
             .background(lit ? OrbitTokens.Palette.brandTint : Color.clear,
                         in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
             .contentShape(Rectangle())
@@ -267,6 +270,37 @@ struct WikiContentsRows: View {
         .listRowBackground(lit ? Color.accentColor.opacity(0.10) : Color.clear)
     }
 }
+
+#if os(macOS)
+/// The Mac column's category heads and topic rows on the web's lines (`.wk-toc-cat` and `.wk-toc-item`, owner ruling F,
+/// 2026-12-03): a row is 32 pt, as the column's other rows, and a head stands 24 pt under the row before it and 5 pt
+/// over its first topic, so "Other" is 254 down the window and its topics 282 and 314, as on the web. Only the
+/// vertical changes: the rows keep the column's leading and trailing edges they had.
+struct MacContentsColumnRow: ViewModifier {
+    static let rowHeight: CGFloat = 32
+    let on: Bool
+    let head: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content
+                .padding(.top, head ? 24 : 0)
+                .padding(.bottom, head ? 5 : 0)
+                .frame(minHeight: head ? nil : Self.rowHeight)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+        } else {
+            content
+        }
+    }
+}
+#else
+/// The phone's sheet and the iPad's column keep the system's rows.
+struct MacContentsColumnRow: ViewModifier {
+    let on: Bool
+    let head: Bool
+    func body(content: Content) -> some View { content }
+}
+#endif
 
 // MARK: - one article
 

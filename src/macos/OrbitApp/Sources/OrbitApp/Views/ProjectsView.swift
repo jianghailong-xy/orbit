@@ -800,7 +800,10 @@ struct ProjectDetailView: View {
                     .foregroundStyle(OrbitTokens.Palette.brand)
                     .contentShape(Rectangle())
             }
-            .padding(.bottom, 14)
+            // 5pt under the page's top, so the whole button sits under the title bar's band, which takes every press
+            // above 38 (owner ruling E, 2026-12-03); 5pt less under it keeps the title on its line.
+            .padding(.top, 5)
+            .padding(.bottom, 9)
             Text(document.title)
                 .font(.orbitProjectTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)

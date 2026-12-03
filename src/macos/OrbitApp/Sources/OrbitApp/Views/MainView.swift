@@ -986,9 +986,10 @@ struct MacPagePanel: View {
         // The pages whose web page is a `.page` and that have no top padding of their own.
         case .following, .projects: return Self.webPageLift
         case .drive: return model.drive?.place == .drive ? Self.webPageLift : 0
-        // The web's contents column starts 12pt further up than the list's own first row does: the space's name is
-        // 33 down the window there.
-        case .wiki: return 12
+        // The web's contents column starts 12pt further up than the list's own first row does, but the space switcher
+        // has to sit wholly under the title bar's band, which takes every press above 38 (owner ruling E, 2026-12-03):
+        // 5pt less, so the switcher's frame starts at 38 and the column's rows (32pt, `MacContentsColumnRow`) on the web's.
+        case .wiki: return 7
         default: return 0
         }
     }
