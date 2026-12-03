@@ -513,13 +513,33 @@ struct ModelTierCell: View {
             // "<tiers> · Inherits <row> · Unmeasured" is longer than a phone's Tier column: it wraps there.
             .multilineTextAlignment(.leading)
         if let path = SubagentSettings.tierPath(provider, model) {
+            #if os(macOS)
+            // The web's words (`.model-tiers-set`): the tier underlined with a dashed rule in its own colour, a click
+            // opening the tier menu.
             Menu {
-                ForEach(SubagentSettings.tiers, id: \.self) { tier in
-                    Button(tier) { write(path, tier) }
-                }
-                if SubagentSettings.menuOffersClear(provider, model) {
-                    Button(SubagentSettings.clear, role: .destructive) { write(path, nil) }
-                }
+                tierChoices(path)
+            } label: {
+                text
+                    .lineLimit(2)
+                    .padding(.bottom, 1)
+                    .overlay(alignment: .bottom) {
+                        TierUnderline()
+                            .stroke(style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                            .foregroundStyle(SubagentSettings.tierIsOlder(model) ? OrbitTokens.Palette.text3
+                                : SubagentSettings.tierIsUnset(model.levels) ? Color.orange : OrbitTokens.Palette.text1)
+                            .frame(height: 1)
+                    }
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Tier of \(model.model)")
+            .accessibilityIdentifier("tier.\(provider.slug).\(model.model)")
+            #else
+            Menu {
+                tierChoices(path)
             } label: {
                 HStack(spacing: 3) {
                     text
@@ -532,8 +552,18 @@ struct ModelTierCell: View {
             .buttonStyle(.borderless)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("tier.\(provider.slug).\(model.model)")
+            #endif
         } else {
             text
+        }
+    }
+
+    @ViewBuilder private func tierChoices(_ path: String) -> some View {
+        ForEach(SubagentSettings.tiers, id: \.self) { tier in
+            Button(tier) { write(path, tier) }
+        }
+        if SubagentSettings.menuOffersClear(provider, model) {
+            Button(SubagentSettings.clear, role: .destructive) { write(path, nil) }
         }
     }
 
@@ -545,6 +575,18 @@ struct ModelTierCell: View {
         }
     }
 }
+
+#if os(macOS)
+/// The dashed rule under a tier the owner may set (web `border-bottom: 1px dashed currentColor`).
+private struct TierUnderline: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return path
+    }
+}
+#endif
 
 private extension View {
     /// A setting's hint under its row, on the left as on the web: a grouped Form on macOS sets a footer flush
@@ -823,7 +865,7 @@ struct SettingsMacRoutingPage: View {
                     .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
                 RoutingMacTable(columns: RoutingMacColumns.workflows) {
                     ForEach(groups) { group in
-                        HStack(alignment: .top, spacing: 12) {
+                        HStack(alignment: .top, spacing: RoutingMacColumns.gap) {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Text(group.name).font(.orbitTableCell.weight(.medium)).foregroundStyle(OrbitTokens.Palette.text1)
@@ -879,7 +921,7 @@ private struct RoutingMacTable<Rows: View>: View {
     @ViewBuilder let rows: Rows
 
     private var minimumWidth: CGFloat {
-        columns.reduce(24 + CGFloat(columns.count - 1) * 12) { $0 + ($1.width ?? 160) }
+        columns.reduce(24 + CGFloat(columns.count - 1) * RoutingMacColumns.gap) { $0 + ($1.width ?? 160) }
     }
 
     var body: some View {
@@ -893,7 +935,7 @@ private struct RoutingMacTable<Rows: View>: View {
 
     private var table: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: RoutingMacColumns.gap) {
                 ForEach(Array(columns.enumerated()), id: \.offset) { _, column in
                     Text(column.title)
                         .font(.orbitLabel.weight(.medium))
@@ -919,12 +961,16 @@ private struct RoutingMacColumn {
 }
 
 private enum RoutingMacColumns {
-    // Narrow enough that the table fits the 1100 window's column unscrolled, as the web's auto layout does.
-    static let tier: CGFloat = 130
-    static let quality: CGFloat = 96
-    static let price: CGFloat = 92
-    static let ranAt: CGFloat = 72
+    // Narrow enough that the table fits the 1100 window's column unscrolled, as the web's auto layout does, with room
+    // left for a model's name and its provider whole ("Claude Sonnet 5.5  Claude Code").
+    static let tier: CGFloat = 104
+    static let quality: CGFloat = 84
+    /// ModelPriceCell's own width: it sets its words at its right edge, so a narrower column pushes them into Ran at.
+    static let price: CGFloat = 96
+    static let ranAt: CGFloat = 58
     static let num: CGFloat = 40
+    /// The room between two columns.
+    static let gap: CGFloat = 10
 
     static var models: [RoutingMacColumn] {
         [RoutingMacColumn(title: SubagentSettings.columnModel, width: nil),
@@ -953,7 +999,7 @@ private struct RoutingMacModelRow: View {
     let toggle: () -> Void
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: RoutingMacColumns.gap) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     // The model's name keeps its room; the provider beside it gives way first.
@@ -1018,7 +1064,7 @@ private struct RoutingMacAccountRow: View {
     let kind: ModelRoutingBlockRow.Kind
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: RoutingMacColumns.gap) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.providerLabel ?? "—").foregroundStyle(OrbitTokens.Palette.text2)
                 if kind == .tiers, let flag = ModelRouting.flag(account) {

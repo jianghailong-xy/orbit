@@ -261,12 +261,20 @@ enum Board {
     @MainActor
     static func open(_ page: String, _ model: AppModel, _ seed: Seed, out: String) async -> Bool {
         log("open \(page)")
+        // A workspace drawer the last page opened goes before the next page is opened.
+        model.workspaceDrawer = nil
         if let row = settingsRows[page] {
             // A machine the board's Machines page opened would stay selected under Settings' own rows.
             model.selectedRunnerID = nil
             if model.selectedSection != .settings && model.selectedSection != .runners { model.selectedSection = .settings }
             try? await Task.sleep(for: .seconds(1.5))
-            return await pressSidebarRow(row, dumpTo: "\(out)/\(page)-no-row-mac.png")
+            let found = await pressSidebarRow(row, dumpTo: "\(out)/\(page)-no-row-mac.png")
+            // The workspace page with a drawer open, as its Edit opens it (task 357xOBtua4T5wbmoYku54).
+            if found, let id = seed.id("workspaces.web") {
+                if page == "settings-workspace-env" { model.workspaceDrawer = .environment(id) }
+                if page == "settings-workspace-instructions" { model.workspaceDrawer = .instructions(id) }
+            }
+            return found
         }
         switch page {
         case "shell":

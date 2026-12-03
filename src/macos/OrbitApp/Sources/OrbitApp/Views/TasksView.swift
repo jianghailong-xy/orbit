@@ -1166,7 +1166,12 @@ struct TaskDetailView: View {
 
     var body: some View {
         if let tasks = model.tasks, let id = model.selectedTaskID {
+            #if os(macOS)
+            // The Mac's Tasks page opens it beside the table, as the web's panel (`MacPagePanel`).
+            TaskDetailContent(tasks: tasks, taskID: id, besideTable: true).id(id)
+            #else
             TaskDetailContent(tasks: tasks, taskID: id).id(id)
+            #endif
         } else {
             ContentUnavailableView("Select a task", systemImage: "checklist",
                                    description: Text("Task details appear here."))
@@ -1201,6 +1206,9 @@ private struct TaskDetailContent: View {
     let taskID: String
     /// Shown over another page (see `TaskDetailPage.overPage`).
     var overPage = false
+    /// The Mac's Tasks page, beside the table: the web's panel, with its top bar (the presses, ⋮ and ✕) and Runs with
+    /// as chips (`macPanel`).
+    var besideTable = false
 
     @State private var newComment = ""
     @State private var confirmingDelete = false
@@ -1289,98 +1297,10 @@ private struct TaskDetailContent: View {
                 ToolbarItem(placement: .principal) { TaskNavTitle(task: task) }
             }
             #endif
-            if tasks.detail?.id == taskID {
+            // On the Mac's Tasks page the panel's own top bar holds ⋮ (`panelTopBar`), as the web's does.
+            if tasks.detail?.id == taskID && !macPanel {
                 ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        // The presses a stopped task's header no longer draws, and the two that used to
-                        // be blocks of their own (docs/mocks/task-detail-agent-first, board 05).
-                        if let task = tasks.detail {
-                            if TaskReopen.isOffered(task) {
-                                Button { confirmingReopen = true } label: {
-                                    Label(TaskReopenCopy.actionLabel, systemImage: "arrow.uturn.backward")
-                                }
-                                .disabled(tasks.isMutating(taskID))
-                            }
-                            if (task.status == .done || task.status == .cancelled) && !TaskJudgment.isGateRow(task) {
-                                Button { Task { _ = await tasks.execute(task.id) } } label: {
-                                    Label(TaskDetailCopy.runAgain, systemImage: "arrow.clockwise")
-                                }
-                                .disabled(!canStart(task) || tasks.isMutating(taskID))
-                            }
-                            Button { following = true } label: {
-                                Label(TaskDetailCopy.followTask, systemImage: "eye")
-                            }
-                            .disabled(model.watches == nil)
-                            if !TaskDetailLogic.hasDependencies(task) {
-                                Button { showingDependencyPicker = true } label: {
-                                    Label(TaskDetailCopy.addPrerequisite, systemImage: "plus.circle")
-                                }
-                                .disabled(tasks.isMutating(taskID))
-                            }
-                            Divider()
-                        }
-                        // Two words for two links (docs/share-links-design.md §8). Copy Link is the
-                        // signed-in address, for yourself; Share… is the public read-only link, and
-                        // says under itself whether one is open. Copy as Markdown needs neither.
-                        if let url = model.taskWebURL(taskID) {
-                            Button {
-                                PlatformPasteboard.copyString(url.absoluteString)
-                                PlatformHaptics.success()
-                                model.showToast(SharePanelCopy.linkCopied)
-                            } label: {
-                                Label(SharePanelCopy.copyLink, systemImage: "link")
-                            }
-                        }
-                        Button { sharing = true } label: {
-                            Label(SharePanelCopy.share, systemImage: "globe")
-                            if let status = SharePanel.menuStatus(shareRead) { Text(status) }
-                        }
-                        if let task = tasks.detail, let url = model.taskWebURL(taskID) {
-                            Button {
-                                PlatformPasteboard.copyString(ShareMarkdown.task(task, link: url.absoluteString))
-                                PlatformHaptics.success()
-                                model.showToast(SharePanelCopy.markdownCopied)
-                            } label: {
-                                Label(SharePanelCopy.copyAsMarkdown, systemImage: "doc.plaintext")
-                            }
-                        }
-                        // Setting the status by hand starts nothing and confirms nothing, so it is held
-                        // here rather than beside the presses under the title — where, on a task its
-                        // owner confirms, it read as a second `Confirm done`.
-                        if let task = tasks.detail, task.status != .done {
-                            Divider()
-                            Button {
-                                Task { await tasks.setStatus(task.id, .done) }
-                            } label: {
-                                Label("Mark done", systemImage: "checkmark")
-                            }
-                            .disabled(tasks.isMutating(taskID))
-                        }
-                        Divider()
-                        Button(role: .destructive) { confirmingDelete = true } label: {
-                            Label("Delete task", systemImage: "trash")
-                        }
-                        .disabled(tasks.isMutating(taskID))
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                    .accessibilityLabel("Task actions")
-                    // Raised by this menu, so it hangs off the ⋯ that was pressed rather than off the
-                    // page.
-                    .orbitConfirmation("Delete this task?", isPresented: $confirmingDelete) {
-                        Button("Delete task", role: .destructive) {
-                            Task {
-                                if await tasks.deleteTask(taskID) {
-                                    if overPage { model.closeTaskOverPage() }
-                                    else if model.selectedTaskID == taskID { model.selectedTaskID = nil }
-                                }
-                            }
-                        }
-                        .disabled(tasks.isMutating(taskID))
-                        Button("Cancel", role: .cancel) { }
-                    } message: {
-                        Text("This can't be undone. Finished run sessions are kept; a run still in flight is stopped.")
-                    }
+                    taskMenu { Image(systemName: "ellipsis.circle") }
                 }
             }
         }
@@ -1447,6 +1367,118 @@ private struct TaskDetailContent: View {
         .fileImporter(isPresented: $importingInput, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             Task { await addInputs(urls) }
+        }
+    }
+
+    /// Drawn as the web's panel beside the Mac's task table (`besideTable`); never on the iPhone.
+    private var macPanel: Bool {
+        #if os(macOS)
+        besideTable
+        #else
+        false
+        #endif
+    }
+
+    /// The title: the web panel's 16 semibold (`.tdp-title`) beside the Mac's table, the page's own size elsewhere.
+    private var titleFont: Font {
+        #if os(macOS)
+        macPanel ? .orbitProjectCardTitle : .title2.weight(.bold)
+        #else
+        .title2.weight(.bold)
+        #endif
+    }
+
+    /// The task's ⋮ menu: the window toolbar's ⋯, or on the Mac's Tasks page the panel's top bar's ⋮.
+    private func taskMenu<MenuLabel: View>(@ViewBuilder label: () -> MenuLabel) -> some View {
+        Menu {
+            // The presses a stopped task's header no longer draws, and the two that used to
+            // be blocks of their own (docs/mocks/task-detail-agent-first, board 05).
+            if let task = tasks.detail {
+                if TaskReopen.isOffered(task) {
+                    Button { confirmingReopen = true } label: {
+                        Label(TaskReopenCopy.actionLabel, systemImage: "arrow.uturn.backward")
+                    }
+                    .disabled(tasks.isMutating(taskID))
+                }
+                if (task.status == .done || task.status == .cancelled) && !TaskJudgment.isGateRow(task) {
+                    Button { Task { _ = await tasks.execute(task.id) } } label: {
+                        Label(TaskDetailCopy.runAgain, systemImage: "arrow.clockwise")
+                    }
+                    .disabled(!canStart(task) || tasks.isMutating(taskID))
+                }
+                Button { following = true } label: {
+                    Label(TaskDetailCopy.followTask, systemImage: "eye")
+                }
+                .disabled(model.watches == nil)
+                if !TaskDetailLogic.hasDependencies(task) {
+                    Button { showingDependencyPicker = true } label: {
+                        Label(TaskDetailCopy.addPrerequisite, systemImage: "plus.circle")
+                    }
+                    .disabled(tasks.isMutating(taskID))
+                }
+                Divider()
+            }
+            // Two words for two links (docs/share-links-design.md §8). Copy Link is the
+            // signed-in address, for yourself; Share… is the public read-only link, and
+            // says under itself whether one is open. Copy as Markdown needs neither.
+            if let url = model.taskWebURL(taskID) {
+                Button {
+                    PlatformPasteboard.copyString(url.absoluteString)
+                    PlatformHaptics.success()
+                    model.showToast(SharePanelCopy.linkCopied)
+                } label: {
+                    Label(SharePanelCopy.copyLink, systemImage: "link")
+                }
+            }
+            Button { sharing = true } label: {
+                Label(SharePanelCopy.share, systemImage: "globe")
+                if let status = SharePanel.menuStatus(shareRead) { Text(status) }
+            }
+            if let task = tasks.detail, let url = model.taskWebURL(taskID) {
+                Button {
+                    PlatformPasteboard.copyString(ShareMarkdown.task(task, link: url.absoluteString))
+                    PlatformHaptics.success()
+                    model.showToast(SharePanelCopy.markdownCopied)
+                } label: {
+                    Label(SharePanelCopy.copyAsMarkdown, systemImage: "doc.plaintext")
+                }
+            }
+            // Setting the status by hand starts nothing and confirms nothing, so it is held
+            // here rather than beside the presses under the title — where, on a task its
+            // owner confirms, it read as a second `Confirm done`.
+            if let task = tasks.detail, task.status != .done {
+                Divider()
+                Button {
+                    Task { await tasks.setStatus(task.id, .done) }
+                } label: {
+                    Label("Mark done", systemImage: "checkmark")
+                }
+                .disabled(tasks.isMutating(taskID))
+            }
+            Divider()
+            Button(role: .destructive) { confirmingDelete = true } label: {
+                Label("Delete task", systemImage: "trash")
+            }
+            .disabled(tasks.isMutating(taskID))
+        } label: {
+            label()
+        }
+        .accessibilityLabel("Task actions")
+        // Raised by this menu, so it hangs off the ⋯ that was pressed rather than off the
+        // page.
+        .orbitConfirmation("Delete this task?", isPresented: $confirmingDelete) {
+            Button("Delete task", role: .destructive) {
+                Task {
+                    if await tasks.deleteTask(taskID) {
+                        if overPage { model.closeTaskOverPage() }
+                        else if model.selectedTaskID == taskID { model.selectedTaskID = nil }
+                    }
+                }
+            }
+            .disabled(tasks.isMutating(taskID))
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("This can't be undone. Finished run sessions are kept; a run still in flight is stopped.")
         }
     }
 
@@ -1552,9 +1584,97 @@ private struct TaskDetailContent: View {
             }
         }
         .taskPageListStyle()
+        #if os(macOS)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if macPanel { panelTopBar(task) }
+        }
+        #endif
         .safeAreaInset(edge: .bottom) { composer(task) }
         .refreshable { await reload() }
     }
+
+    #if os(macOS)
+    /// The web panel's first row (`.tdp-toolbar`): the project on the left; on the right the presses — the owner's,
+    /// then Run now (or the way into the run going) as the web's primary button, its reason on hover — then ⋮ and ✕.
+    private func panelTopBar(_ task: TaskItem) -> some View {
+        let row = actionRow(task)
+        return HStack(spacing: 4) {
+            if let project = task.project { projectLine(project) }
+            Spacer(minLength: 8)
+            if let leading = row.leading { panelLeading(leading, task) }
+            if let trailing = row.trailing { panelTrailing(trailing, task) }
+            taskMenu {
+                Image(systemName: "ellipsis")
+                    .rotationEffect(.degrees(90))
+                    .font(.orbitGlyph)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("More actions")
+            Button { model.selectedTaskID = nil } label: {
+                Image(systemName: "xmark")
+                    .font(.orbitGlyph)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+            .help("Close")
+        }
+        .frame(minHeight: 32)
+        // The panel reaches the window's top (MacPagePanel.taskSplit), so the card's own gap comes first.
+        .padding(.top, OrbitTokens.Space.panelGap + 12)
+        .padding(.leading, 20)
+        .padding(.trailing, 12)
+        .padding(.bottom, 2)
+        .background(OrbitTokens.Palette.bgBase)
+    }
+
+    @ViewBuilder
+    private func panelLeading(_ leading: TaskDetailActionRow.Leading, _ task: TaskItem) -> some View {
+        switch leading {
+        case .waitingForConfirmation(let sessionID):
+            Button(OwnerConfirmations.waitingForConfirmation) { openRoute(.session(sessionID)) }
+                .buttonStyle(MacWebButtonStyle(kind: .link))
+        case .underReview(let sessionID):
+            Button(OwnerConfirmations.underReview) { openRoute(.session(sessionID)) }
+                .buttonStyle(MacWebButtonStyle(kind: .link))
+        case .confirmDone:
+            Button(OwnerConfirmations.confirmAction) { Task { _ = await tasks.confirmOwner(task.id) } }
+                .buttonStyle(MacWebButtonStyle())
+                .disabled(tasks.isMutating(task.id))
+        }
+    }
+
+    @ViewBuilder
+    private func panelTrailing(_ trailing: TaskDetailActionRow.Trailing, _ task: TaskItem) -> some View {
+        let hint = canStart(task) ? TaskDetailLogic.runNowHint(task) : runDisabledHint(task)
+        switch trailing {
+        case .openRun(let sessionID):
+            Button { if let sessionID { openRoute(.session(sessionID)) } } label: {
+                Label(TaskRunHandoff.openTheRun, systemImage: "arrow.right")
+            }
+            .buttonStyle(MacWebButtonStyle(kind: .primary))
+            .disabled(sessionID == nil)
+        case .runNow, .retry, .gate:
+            Button { Task { _ = await tasks.execute(task.id) } } label: {
+                Label(trailing == .gate ? TaskJudgmentCopy.gateActionLabel
+                      : trailing == .retry ? TaskRunHandoff.retryEntryLabel : TaskDetailCopy.runNow,
+                      systemImage: trailing == .gate ? "checkmark.shield"
+                      : trailing == .retry ? "arrow.clockwise" : "play.circle")
+            }
+            .buttonStyle(MacWebButtonStyle(kind: .primary))
+            .disabled(!canStart(task) || tasks.isMutating(task.id))
+            .help(hint ?? "")
+        }
+    }
+    #endif
 
     /// One block of the task page. Which blocks are in the array is the logic's; this draws the one
     /// it was handed, so the List's ForEach closure holds no branch of its own.
@@ -1610,7 +1730,7 @@ private struct TaskDetailContent: View {
             // are not listed on Tasks, so a task opened from a link names its project, and says so
             // when that project was cancelled — and that, then, no door starts this task.
             if let project = task.project {
-                projectLine(project)
+                if !macPanel { projectLine(project) }
                 if project.status == ProjectStatus.cancelled.rawValue {
                     Text(TaskDetailCopy.projectCancelledNote)
                         .font(.orbitLabel)
@@ -1619,7 +1739,7 @@ private struct TaskDetailContent: View {
                 }
             }
             Text(task.title)
-                .font(.title2.weight(.bold))
+                .font(titleFont)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             // The browser's status line: one status (with how long a run has been going), who has the
@@ -1830,7 +1950,8 @@ private struct TaskDetailContent: View {
     /// too long to share the row, so in that one state the two stack.
     @ViewBuilder
     private func actions(_ task: TaskItem) -> some View {
-        let row = actionRow(task)
+        // Beside the Mac's table the presses are the top bar's (`panelTopBar`), as the web's are.
+        let row = macPanel ? TaskDetailActionRow(leading: nil, trailing: nil) : actionRow(task)
         // A task that starts when its condition holds says so where a task says why it has not started
         // (docs/condition-triggers-design.md §6.2): "Waiting for: 3 or more OSDs are in", and the newest reading.
         if let waiting = ConditionDisplay.taskWaiting(task.startWhen, now: Date()) {
@@ -2136,7 +2257,51 @@ private struct TaskDetailContent: View {
 
     /// Who runs the task and on what, as one line at rest: tapping it opens the fields in a sheet
     /// (board 05 D), where the schedule and the inputs are too.
+    @ViewBuilder
     private func runsWithSection(_ task: TaskItem) -> some View {
+        #if os(macOS)
+        if macPanel { runsWithChips(task) } else { runsWithLine(task) }
+        #else
+        runsWithLine(task)
+        #endif
+    }
+
+    #if os(macOS)
+    /// The web panel's Runs with (`.tdp-envelope`): the title with Edit at its right, one chip per field — its label in
+    /// grey, its value — wrapping, and the list and inputs under them.
+    private func runsWithChips(_ task: TaskItem) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                FlowLayout(spacing: 6) {
+                    // The web capitalises the provider at rest ("Sign-in on build-linux"); a name stays as it is.
+                    ForEach(envelopePairs(task).map {
+                        ($0.0, $0.0 == TaskDetailCopy.providerLabel ? $0.1.prefix(1).uppercased() + $0.1.dropFirst() : $0.1)
+                    }, id: \.0) { pair in
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(pair.0).fontWeight(.medium).foregroundStyle(OrbitTokens.Palette.text3)
+                            Text(pair.1).foregroundStyle(OrbitTokens.Palette.text1)
+                        }
+                        .font(.orbitNote)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(OrbitTokens.Palette.fillMuted,
+                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                }
+                Text(envelopeNote(task))
+                    .font(.orbitLabel)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+            }
+        } header: {
+            sectionHeader(TaskDetailCopy.runsWithHeading) {
+                Button("Edit") { editingEnvelope = true }
+                    .buttonStyle(MacWebButtonStyle(kind: .link))
+            }
+        }
+    }
+    #endif
+
+    private func runsWithLine(_ task: TaskItem) -> some View {
         Section {
             Button { editingEnvelope = true } label: {
                 HStack(spacing: 8) {
@@ -2158,9 +2323,9 @@ private struct TaskDetailContent: View {
         }
     }
 
-    /// `Agent orbit-develop · Engine Claude Code · Provider … · Model …`, labels in grey.
-    private func envelopeLine(_ task: TaskItem) -> Text {
-        let pairs: [(String, String)] = [
+    /// Runs with's fields at rest: Agent, Engine, Provider, Model.
+    private func envelopePairs(_ task: TaskItem) -> [(String, String)] {
+        [
             ("Agent", task.assignee?.name ?? "Unassigned"),
             (TaskDetailCopy.engineLabel, ProviderEngines.cliName(runPin(task).runEngine)),
             (TaskDetailCopy.providerLabel, providerSummary(task)),
@@ -2168,6 +2333,11 @@ private struct TaskDetailContent: View {
                 ?? (smartSelection
                     ? TaskDetailCopy.smartSelectionPlaceholder : "Provider default")),
         ]
+    }
+
+    /// `Agent orbit-develop · Engine Claude Code · Provider … · Model …`, labels in grey.
+    private func envelopeLine(_ task: TaskItem) -> Text {
+        let pairs = envelopePairs(task)
         return pairs.enumerated().reduce(Text("")) { line, entry in
             let (index, pair) = entry
             let label = Text("\(pair.0) ").foregroundStyle(Color.secondary)

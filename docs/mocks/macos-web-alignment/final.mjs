@@ -2,7 +2,7 @@
 // project branch tip fe0588e8ee: runs 46836971049 board pages, 46831187571 Settings pages) and the remaining
 // differences, one line each, grouped by page, for the owner to accept or reject row by row.
 //   node final.mjs
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -10,8 +10,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const { PAGES, SETTINGS_PAGES, SIZES } = await import(pathToFileURL(join(HERE, 'harness/pages.mjs')).href);
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-// [page key, difference, task that listed it]
-const T = { found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4' };
+// [page key, difference, task that listed it, the owner's ruling when one was given after sign-off]
+const T = { found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9' };
+// The owner's ruling of 2026-12-02 on the second pass's leftovers: items 1–4 fixed by the third pass, items 5–8 accepted.
+const NEEDS_ORBITKIT = 'accepted by the owner 2026-12-02, needs OrbitKit';
+const AWAITING = 'open: awaiting the owner’s ruling';
 const DIFFS = [
   ['shell', 'The + on Workspaces stays on the Mac.', T.found],
   ['shell', 'Projects has no ⌘P hint; the Mac has no such shortcut.', T.found],
@@ -40,11 +43,19 @@ const DIFFS = [
   ['drive', 'The gear is tinted.', T.wd],
   ['drive', 'Folders show “N items” where the web shows “—”.', T.wd],
   ['drive', 'The “Last written by” column is dropped.', T.wd],
+  ['drive', 'The Drive head has a gear that opens Settings › Storage; the web’s Drive head has none (the web moved Storage under Settings, web 403012acf8).', T.tp, AWAITING],
   ['scheduled', 'No difference left was listed for Scheduled (row time is now 14 pt).', T.sfm],
   ['following', 'No difference left was listed for Following (progress bar fixed).', T.sfm],
+  ['following', 'Progress reads “0 met”; the web names what the condition counts (finished, done, completed or trashed). From OrbitKit: WatchProjection.progress/metWord.', T.fol, AWAITING],
+  ['following', 'A session watch’s title differs from the web’s. From OrbitKit: WatchProjection.condition’s sentence; the Mac view only puts “When” before it.', T.fol, AWAITING],
+  ['following', 'Expires says only how long is left; the web adds the date after it. From OrbitKit: WatchProjection.expiresIn gives only the span.', T.fol, AWAITING],
+  ['following', 'The Watching badge has no dot before its word, as the web’s has. Mac view (FollowingMacPage’s header).', T.fol, AWAITING],
+  ['following', 'Stop is a plain bordered button, not the web’s red one. Mac view (FollowingMacPage’s footer).', T.fol, AWAITING],
+  ['following', 'At 1100 the card head wraps differently from the web’s. Mac view (FollowingMacPage’s header).', T.fol, AWAITING],
   ['settings', 'General: section titles and card grouping differ (“New sessions” and “Translation” cards vs one “Preferences” list).', T.sfm],
   ['settings', 'The Mac caps the content column at 860 pt; the web’s is wider at 1600.', T.set],
   ['settings', 'The ⌘, window keeps one column.', T.sfm],
+  ['settings', 'General has no “Tasks a session files without asking” row: OrbitKit has no field for it.', T.sp, NEEDS_ORBITKIT],
   ['machines', 'The Resources tiles lack the web’s card borders.', T.sfm],
   ['machines', 'Engines rows for engines the harness machine lacks (Kimi, DeepSeek Harness, Install) were not compared.', T.sfm],
   ['settings-notifications', 'No “This browser” card (web push).', T.set],
@@ -52,13 +63,17 @@ const DIFFS = [
   ['settings-feishu', 'No Mac page: OrbitKit has no Feishu calls (coordinator ruled it out).', T.set],
   ['settings-api-keys', 'API keys is the Mac’s List sections, not the web’s cards.', T.set],
   ['settings-api-keys', 'Connect a provider and the empty “Add a provider” grid have no Mac page: OrbitKit has no create-provider call.', T.set],
+  ['settings-api-keys', 'With keys, there is no Add key button: OrbitKit has no create-key call.', T.sp, NEEDS_ORBITKIT],
   ['settings-pools', 'Account pools is the Mac’s List sections, not the web’s cards.', T.set],
-  ['settings-pools', 'New pool has no Mac page: OrbitKit has no create-pool call.', T.set],
+  ['settings-pools', 'New pool has no Mac page: OrbitKit has no create-pool call.', T.set, NEEDS_ORBITKIT],
   ['settings-routing', 'Model routing is the shared grouped Form: no “Run pinned tasks elsewhere” row.', T.set],
   ['settings-routing', 'The models table has no SubAgents/Workflows tabs or All agents filter.', T.set],
   ['settings-workspace', 'Lacks the Landing card, Compact Claude Code, SubAgents and Always-allowed rows.', T.set],
   ['settings-workspace', 'The head lacks session count and last used, and the ⋯ menu; Repository URL is read-only.', T.set],
   ['settings-workspace', 'Workspaces are not ordered by recent use.', T.set],
+  ['settings-workspace', 'The ⋮ menu has no Duplicate: OrbitKit’s create call cannot carry a workspace’s accounts or its worktree setting.', T.sp, NEEDS_ORBITKIT],
+  ['settings-workspace', 'No per-engine account pickers.', T.sp, NEEDS_ORBITKIT],
+  ['settings-workspace', 'No Import Claude Code history / Imported conversations rows.', T.sp, NEEDS_ORBITKIT],
   ['tokens', 'Session time: Mac 12 pt, web 12.5 (TypeSize.meta).', T.tok],
   ['tokens', 'Session column header: Mac 17 pt, web 15 (TypeSize.header).', T.tok],
   ['tokens', 'Status pill radius: Mac 10, web 999 px (Radius.pill).', T.tok],
@@ -71,18 +86,20 @@ const ROWS = [
   ...SETTINGS_PAGES.map((p) => ({ key: p.key, title: p.title, macOnly: !p.web, webOnly: false })),
   { key: 'tokens', title: 'Design-token disagreements (web rule vs Mac value)', noShots: true },
   { key: 'all', title: 'Across all pages', noShots: true },
-];
+// The signed-off board's pages: a page added to the harness later (no shots/final picture) is not on it.
+].filter((r) => r.noShots || ['mac', 'web'].some((side) => existsSync(join(HERE, 'shots/final', `${r.key}-${SIZES[0].key}-${side}.png`))));
 const img = (f) => `<a href="shots/final/${f}"><img src="shots/final/${f}" loading="lazy" alt="${esc(f)}"></a>`;
 const section = (r) => {
   const rows = DIFFS.filter((d) => d[0] === r.key);
   const shots = r.noShots ? '' : SIZES.map((s) => `<div class="pair"><div><h3>Web · ${s.key}</h3>${r.macOnly ? '<div class="none">no web page</div>' : img(`${r.key}-${s.key}-web.png`)}</div><div><h3>Mac · ${s.key}</h3>${img(`${r.key}-${s.key}-mac.png`)}</div></div>`).join('');
   return `<section id="${r.key}"><h2>${esc(r.title)} <span class="k">${r.key}</span></h2>${shots}
-<table><thead><tr><th>#</th><th>Remaining difference</th><th>Listed by</th><th>Owner</th></tr></thead><tbody>${rows.length ? rows.map((d, i) => `<tr><td>${i + 1}</td><td>${esc(d[1])}</td><td>${esc(d[2])}</td><td class="acc">accept ☐ · reject ☐</td></tr>`).join('') : '<tr><td colspan="4">None listed.</td></tr>'}</tbody></table></section>`;
+<table><thead><tr><th>#</th><th>Remaining difference</th><th>Listed by</th><th>Owner</th></tr></thead><tbody>${rows.length ? rows.map((d, i) => `<tr><td>${i + 1}</td><td>${esc(d[1])}</td><td>${esc(d[2])}</td><td class="acc">${d[3] ? esc(d[3]) : 'accept ☐ · reject ☐'}</td></tr>`).join('') : '<tr><td colspan="4">None listed.</td></tr>'}</tbody></table></section>`;
 };
 writeFileSync(join(HERE, 'final.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>macOS vs web: final sign-off</title>
 <style>body{font:14px/1.45 -apple-system,system-ui,sans-serif;margin:24px auto;max-width:1500px;padding:0 20px;color:#1c1f24}h1{font-size:24px}h2{margin-top:44px;border-top:1px solid #ddd;padding-top:16px}h3{font-size:12px;color:#666;margin:8px 0 4px}.k{font:12px monospace;color:#888}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:8px}img{width:100%;border:1px solid #ddd;border-radius:6px}.none{padding:40px;color:#888;border:1px dashed #ccc;text-align:center}table{border-collapse:collapse;width:100%;margin-top:12px}td,th{border:1px solid #e3e3e3;padding:5px 8px;text-align:left;vertical-align:top}th{background:#f6f6f6}.acc{white-space:nowrap;color:#666}</style></head><body>
 <h1>macOS client matches the web: final sign-off</h1>
 <p>Final web and Mac shots of every page, at 1100×720 and 1600×1000, from one harness run on the project branch tip <code>fe0588e8ee</code> (macos-15, one real apiserver, the board's seeded data). Board pages: run 46836971049. Settings pages: run 46831187571. Each remaining difference is one row, grouped by page, for the owner to accept or reject.</p>
 <p>Earlier first-and-after columns: <a href="index.html">index.html</a>.</p>
+<p>Owner rulings after sign-off are in each row's Owner cell. On 2026-12-02 the owner accepted, for now, the second pass's leftovers that need new OrbitKit calls (Duplicate in the workspace ⋮ menu; per-engine account pickers and Import Claude Code history; Add key and New pool; the “Tasks a session files without asking” setting): “${esc(NEEDS_ORBITKIT)}”. The rows the third pass fixed (the open task's panel, the Tasks list's wrapping, the routing Tier cells, the workspace page's bold model and drawers) are in the parity baseline (<code>parity/baseline.json</code>), no longer as differences.</p>
 ${ROWS.map(section).join('\n')}</body></html>`);
 console.log(DIFFS.length, 'rows');

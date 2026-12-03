@@ -121,7 +121,8 @@ final class TaskDetailWiringTests: XCTestCase {
         XCTAssertFalse(presses.contains("TaskReopenCopy.actionLabel"), "Reopen is in ⋯")
         XCTAssertTrue(presses.contains("TaskDetailCopy.runNow"), "the detail's first run says what the browser's does")
 
-        let menu = try section(view, from: "ToolbarItem(placement: .primaryAction) {\n                    Menu {",
+        // The one task menu (`taskMenu`): the window toolbar's ⋯, and the Mac Tasks panel's ⋮.
+        let menu = try section(view, from: "private func taskMenu<MenuLabel: View>(",
                                to: ".accessibilityLabel(\"Task actions\")")
         let order = try positions(["Label(TaskReopenCopy.actionLabel,", "Label(TaskDetailCopy.runAgain,",
                                    "Label(TaskDetailCopy.followTask,", "Label(TaskDetailCopy.addPrerequisite,",

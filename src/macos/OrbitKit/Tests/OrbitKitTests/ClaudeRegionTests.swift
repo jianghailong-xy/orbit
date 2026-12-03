@@ -131,7 +131,7 @@ final class ClaudeRegionTests: XCTestCase {
         let earlier = RunnerRegionView(verdict: "blocked", country: "CN", name: "mainland China", viaProxy: false,
                                        checkedAt: "2026-10-30T03:58:00Z")
         XCTAssertEqual(try XCTUnwrap(card(session(error: refusal()), region: earlier)).lines.last,
-                       "Checked Fri 11:58 · Claude’s connection: mainland China (no proxy)")
+                       "Checked Fri, Oct 30 at 11:58 AM · Claude’s connection: mainland China (no proxy)")
     }
 
     func testAnExcludedRegionOfAListedCountryIsNamedByItsOwnCode() throws {

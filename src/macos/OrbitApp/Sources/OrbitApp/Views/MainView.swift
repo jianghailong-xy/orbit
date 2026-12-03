@@ -89,6 +89,8 @@ struct MainView: View {
                 let was = old == .settings || old == .runners
                 if (now == .settings || now == .runners) && !was { settingsNav.back = old }
             }
+            // A workspace's Environment variables and Instructions drawers, over the whole window as the web's.
+            .overlay { WorkspaceDrawerHost() }
             .orbitWebWindowChrome()
             // The web's brand blue, not the reader's system accent, for links, controls and the selection.
             .tint(OrbitTokens.Palette.brand)
@@ -877,6 +879,9 @@ struct MacPagePanel: View {
                 .layoutPriority(1)
                 .clipShape(Self.bottomCorners)
                 .background { panelCard }
+                // Up to the card's top, as its card is, not under the title bar's band: the web's top bar (⋮ ✕)
+                // is the panel's first row.
+                .ignoresSafeArea(.container, edges: .top)
         }
         .padding(.trailing, OrbitTokens.Space.panelGap)
         .padding(.bottom, OrbitTokens.Space.panelGap)
