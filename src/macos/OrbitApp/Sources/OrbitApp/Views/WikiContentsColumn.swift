@@ -40,6 +40,9 @@ struct WikiContentsColumn: View {
             // The web's column: no system row separators or striping, a foot of Settings and Share under it.
             .scrollContentBackground(.hidden)
             .safeAreaInset(edge: .bottom, spacing: 0) { macFoot }
+            // The web's column starts 12pt further up than the list's own first row does: the space's name is 33
+            // down the window there. The column's foot stays.
+            .padding(.top, -12)
             .sheet(isPresented: $sharing) {
                 if let baseURL = model.baseURL, let space = wiki.currentSpace {
                     ShareSheet(kind: .wiki, rootID: space.id, baseURL: baseURL, tokenStore: model.tokenStore) { _ in }
