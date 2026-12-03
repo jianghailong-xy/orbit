@@ -82,7 +82,8 @@ struct ScheduledMacPage: View {
                 }
             }
             .padding(.horizontal, 44)
-            .padding(.top, 14)
+            // The title's ink is 48 down the window, as the web's (its `h1` starts at 35, in a 47pt line).
+            .padding(.top, 3)
             .padding(.bottom, 28)
         }
         .task {
@@ -128,6 +129,8 @@ struct ScheduledMacPage: View {
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .accessibilityIdentifier("scheduled-count")
         }
+        // The rest of the web's taller title line, so the filter under it keeps the web's place.
+        .padding(.bottom, 11)
     }
 
     /// The workspace filter (web board ① ④).
