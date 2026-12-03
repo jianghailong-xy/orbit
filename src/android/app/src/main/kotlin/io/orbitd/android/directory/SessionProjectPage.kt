@@ -101,8 +101,14 @@ internal fun SessionProjectRowView(row: SessionProjectRow, onOpen: () -> Unit, o
         verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(row.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            row.coordinatorDown?.let {
-                SessionRowIcons(listOf(if (it == SessionProjectRow.CoordinatorDown.FAILED) SessionRowIcon.FAILED else SessionRowIcon.RETRYING))
+            // The coordinator's title-line icons, with Failed / Retrying read as the line reads them, and the tasks it started outside
+            // the project, where a session row draws them; the project's own tasks are its progress chip (owner 2026-12-03,
+            // docs/mocks/project-row-created-tasks, option A).
+            row.coordinator?.let { coordinator ->
+                val down = row.coordinatorDown?.let { if (it == SessionProjectRow.CoordinatorDown.FAILED) SessionRowIcon.FAILED else SessionRowIcon.RETRYING }
+                SessionRowIcons(listOfNotNull(down) + remember(coordinator) { SessionDisplay.rowIcons(coordinator.displayFacts) }
+                    .filter { it != SessionRowIcon.FAILED && it != SessionRowIcon.RETRYING })
+                coordinator.createdTasksActive?.let { SessionCreatedTasksMark(it) }
             }
             ProjectIndicator(row.indicator)
             // An instant this clock cannot read draws no time at all.

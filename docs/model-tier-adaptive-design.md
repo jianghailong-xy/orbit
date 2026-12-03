@@ -970,7 +970,7 @@ writes no event for a change it did not make.
 | `benched_at` | Set while the row is benched. |
 | `evidence_since` | Only samples after this count for the row: set by a person's change (§4.5). |
 | `trial_tier`, `trial_started_at` | The open episode, if any. |
-| `standing` | Per tier of the row, what the job last found (§6.7): the state (`below`, `share` or `worse`), since when, the cell's place in its tier's queue when it has one, and the counts behind it (passes and samples, raw and effective; runs still open). NULL until the first evaluation. Dispatch reads the queue and the order of §6.10 from it; the page reads the counts. |
+| `standing` | Per tier of the row, what the job last found (§6.7): the state (`below`, `share` or `worse`), since when, the cell's place in its tier's queue when it has one with the part of the queue it stands in (`part`: `below` or `share`, counted with its open runs, §6.8), and the counts behind it (passes and samples, raw and effective; runs still open). NULL until the first evaluation. Dispatch reads the queue and the order of §6.10 from it; the page reads the counts. |
 
 What Admin → Model tiers reads beyond these columns is in the shared wire types (`src/shared/src/dto.ts`), and the job
 writes it there: in a `standing` cell, `bar` (the other models' raw passes and samples) and `unreached` (§6.8); while a

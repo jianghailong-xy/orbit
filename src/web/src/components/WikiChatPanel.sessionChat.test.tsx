@@ -13,7 +13,7 @@ vi.mock('../lib/useSessionStream', () => ({
 }));
 vi.mock('./SessionConversation', () => ({ SessionConversation: () => <div className="conversation" /> }));
 
-const { SessionChat } = await import('./WikiChatPanel');
+const { SessionChat, SessionChatNew } = await import('./WikiChatPanel');
 
 /**
  * A session shown on its own in a column (a scheduled run on the Scheduled page, docs/mocks/schedule-run-session ①): the
@@ -112,4 +112,47 @@ it('an ended session that cannot be resumed says so, without New chat', async ()
   expect(field()).toBeNull();
   expect(container.querySelector('.wk-chat-ended .t')!.textContent).toContain('This chat has ended');
   expect(container.querySelector('.wk-chat-ended-new')).toBeNull();
+});
+
+it('before the conversation exists: the lead over the session page\'s own composer, whose first words go to create', async () => {
+  const create = vi.fn(async () => ({ sessionId: 'S-new' }));
+  const onCreated = vi.fn();
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <SessionChatNew
+            workspace={{ id: 'w1', name: 'orbit-ws01', runner: null, online: true }}
+            placeholder="Say what to change…"
+            lead={<div data-lead="">the card</div>}
+            create={create}
+            onCreated={onCreated}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  });
+  await settle();
+  expect(container.querySelector('[data-lead]')!.textContent).toBe('the card');
+  // The column's head names where it runs: no Runs in line of the panel's.
+  expect(container.querySelector('.wk-chat-run')).toBeNull();
+  expect(container.querySelector('.composer-box')).not.toBeNull();
+  expect(field()!.placeholder).toBe('Say what to change…');
+  const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+  await act(async () => {
+    setValue.call(field(), 'Run it at 07:00');
+    field()!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => byLabel('Send')!.click());
+  await settle();
+  expect(create).toHaveBeenCalledTimes(1);
+  const body = (create.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
+  expect(body).toMatchObject({ content: 'Run it at 07:00' });
+  expect(body).not.toHaveProperty('workspaceId');
+  expect(onCreated).toHaveBeenCalledWith('S-new', { text: 'Run it at 07:00', attachments: [] });
+  expect(writes).toEqual([]);
 });

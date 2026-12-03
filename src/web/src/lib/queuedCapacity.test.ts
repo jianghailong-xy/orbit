@@ -47,6 +47,10 @@ describe('a queued message a full runner, run or batch holds', () => {
     expect(capacityHeldMessageText({ ...hpc, queuedActive: 2, queuedLimit: 2, queuedHeldByJobs: 1 }, 'HPC')).toBe(
       'HPC is using all 2 slots: 1 session is running a turn and 1 holds a slot with a background job. This message is sent as soon as one frees up.',
     );
+    // Over the limit after a Run now, the headline counts the sessions (docs/mocks/queued-run-now ③).
+    expect(capacityHeldMessageText({ ...hpc, queuedActive: 18 }, 'HPC')).toBe(
+      'HPC is running 18 of 16 sessions: 12 sessions are running a turn and 6 hold a slot with a background job. This message is sent as soon as one frees up.',
+    );
   });
 
   it('counts turns alone where no job holds a slot, or from a runner too old to say (board ⑤)', () => {
@@ -97,6 +101,13 @@ describe('a queued message a full runner, run or batch holds', () => {
       meter: { turns: 17, jobs: 0, limit: 16 },
       legend: [],
       when: 'Sent as soon as one finishes.',
+    });
+    // Over the limit while jobs hold slots: the count leads, the legend still splits turns from jobs.
+    expect(capacityHeldPop({ ...hpc, queuedActive: 18 }, 'HPC')).toEqual({
+      headline: 'HPC is running 18 of 16 sessions',
+      meter: { turns: 12, jobs: 6, limit: 16 },
+      legend: ['12 running a turn', '6 background jobs'],
+      when: 'Sent as soon as one frees up.',
     });
     // No counts from the server: no meter.
     expect(capacityHeldPop({ queuedReason: 'runner_at_capacity' }, 'HPC')).toEqual({

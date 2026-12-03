@@ -284,11 +284,9 @@
   .sched-inspector.sched-run-pane { height: min(80vh, 720px); }
 }
 /* A schedule's column before a run (docs/mocks/schedule-run-session/02-not-started): its card, and before the change
-   conversation exists, what can change and a composer. */
-.sched-not-started-body { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 8px; }
+   conversation exists, what can change, over the session page's composer. */
+.sched-not-started-body { padding: 0 0 8px; }
 .sched-not-started-tail { margin: 10px 4px 0; color: var(--text-2); font-size: 13.5px; line-height: 21px; }
-.sched-not-started-foot { padding: 6px 14px 14px; }
-.sched-not-started-foot .sched-change-composer { margin-top: 0; }
 .sched-not-started-card { max-width: none; }
 .sched-not-started-rows {
   display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; margin: 10px 0 0; font-size: 13.5px; line-height: 20px;

@@ -446,6 +446,29 @@ describe('project entries in the session list', { timeout: 60_000 }, () => {
     expect(projectRow().querySelector('.session-project-progress-bar')).toBeNull();
   });
 
+  // The tasks the coordinator started outside its project, and its waiting on a watch, sit on the project's title
+  // line as on a session row (owner 2026-12-03, docs/mocks/project-row-created-tasks, option A).
+  it('draws the coordinator\'s eye and created-tasks ring on the project row, and nothing when it has neither', async () => {
+    rows = rows.map((s) => s.id === COORDINATOR.id ? {
+      ...s, phase: 'RUNNING', released: false, waitingOn: 'WAKE',
+      createdTasksActive: { running: 2, queued: 0, done: 0, failed: 0, total: 2 },
+    } : s);
+    await mount();
+    const title = projectRow().querySelector('.session-title-row')!;
+    const ring = title.querySelector('[data-icon="CREATED_TASKS"]');
+    expect(ring?.textContent).toBe('0/2');
+    expect(ring?.getAttribute('aria-label')).toBe('0 of 2 tasks done · 2 running');
+    expect(title.querySelector('[data-icon="WILL_RESUME"]')).not.toBeNull();
+    // Both before the time, where a session row draws them.
+    expect(title.lastElementChild?.classList.contains('session-time')).toBe(true);
+  });
+
+  it('draws no ring on a project row whose coordinator started nothing outside the project', async () => {
+    await mount();
+    expect(projectRow().querySelector('[data-icon="CREATED_TASKS"]')).toBeNull();
+    expect(projectRow().querySelector('[data-icon="WILL_RESUME"]')).toBeNull();
+  });
+
   it('opens the coordinator with the project sessions column when the project entry is clicked', async () => {
     await mount();
     await click(projectRow(), 'the project entry');

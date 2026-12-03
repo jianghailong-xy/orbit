@@ -89,7 +89,7 @@ function assertDecision(
   // The pick's own tier is checked by the cases that are about it.
   const { reasons, engine, pickLevel: _pickLevel, ...selection } = actual;
   const { engine: expectedEngine, ...rest } = expected;
-  assert.deepEqual(selection, { policyVersion: 6, ...rest });
+  assert.deepEqual(selection, { policyVersion: 7, ...rest });
   if (expectedEngine !== undefined) assert.equal(engine, expectedEngine);
   assert.ok(reasons.some((reason) => /^\[(coordinator|rule|escalate|not-routed)\]/.test(reason)));
   assert.ok(reasons.every((reason) => typeof reason === 'string' && reason.length > 0));
@@ -108,8 +108,8 @@ for (const [level, model, effort] of claudeTiers) {
   });
 }
 
-test('policy version is six: the order within a tier reads the record, and an escalated run avoids the row that failed', () => {
-  assert.equal(MODEL_ROUTING_POLICY_VERSION, 6);
+test('policy version is seven: one eligible first run in five at an explored tier goes to its exploration queue', () => {
+  assert.equal(MODEL_ROUTING_POLICY_VERSION, 7);
 });
 
 test('no suggestion preserves the full baseline for new and nonfailed runs', () => {

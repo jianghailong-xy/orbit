@@ -179,6 +179,28 @@ final class ScheduleDisplayTests: XCTestCase {
         XCTAssertEqual(r.state, "CHANGED")
     }
 
+    /// The shared "shows one run per schedule" cases (schedule.spec.ts).
+    func testOneRunPerScheduleItsMostRecentAndNoSkippedOrCancelledOne() {
+        let s = schedule(title: "Ceph guard")
+        func shown(_ rs: [ScheduleRunView]) -> [String] {
+            ScheduleDisplay.timeline(schedules: [s], runs: rs, now: Self.now, timezone: Self.tz).flatMap(\.items).compactMap {
+                if case .run(_, let r, _) = $0 { return r.state }
+                return nil
+            }
+        }
+        XCTAssertEqual(shown([run(s, "NO_CHANGE", sh("2025-11-14T08:00")), run(s, "RUNNING", sh("2025-11-14T10:00")),
+                              run(s, "SKIPPED", sh("2025-11-14T10:05")), run(s, "SKIPPED", sh("2025-11-14T10:06")),
+                              run(s, "QUEUED", sh("2025-11-14T10:07"))]), ["RUNNING"])
+        XCTAssertEqual(shown([run(s, "SKIPPED", sh("2025-11-14T10:05")), run(s, "QUEUED", sh("2025-11-14T10:07"))]), ["QUEUED"])
+        XCTAssertEqual(shown([run(s, "FAILED", sh("2025-11-14T08:00")), run(s, "CHANGED", sh("2025-11-14T09:00")),
+                              run(s, "SKIPPED", sh("2025-11-14T10:00")), run(s, "CANCELLED", sh("2025-11-14T11:00"))]),
+                       ["CHANGED"])
+        XCTAssertEqual(shown([run(s, "SKIPPED", sh("2025-11-14T10:00"))]), [])
+        XCTAssertEqual(shown([run(s, "MISSED", sh("2025-11-14T07:00")), run(s, "NO_CHANGE", sh("2025-11-14T08:00")),
+                              run(s, "MISSED", sh("2025-11-14T09:00")), run(s, "MISSED", sh("2025-11-14T10:00"))]),
+                       ["MISSED", "MISSED"])
+    }
+
     func testADraftOnTheDayOfItsFirstRun() {
         let card = ScheduleCard(id: "c1", kind: "CREATE", title: "Weekday issue summary",
                                 when: ScheduleCardWhen(rule: .weekly(time: "09:00", weekdays: ["MON", "TUE", "WED", "THU", "FRI"]),

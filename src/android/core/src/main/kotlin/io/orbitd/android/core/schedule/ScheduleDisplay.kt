@@ -503,13 +503,33 @@ object ScheduleDisplay {
 
     internal val inProgress = setOf("QUEUED", "RUNNING", "AWAITING_APPROVAL")
 
+    /** A run that gave its place to another one or was called off: it did no work, so it has no row of its own. */
+    internal val noRow = setOf("SKIPPED", "CANCELLED")
+
+    /**
+     * The runs the timeline shows (schedule.ts timelineRuns): one per schedule (owner 2026-12-04), its most recent. That is the one
+     * under way when there is one (a started run before a queued one behind it), else the latest of today's ended runs; when that one
+     * is MISSED, the streak of MISSED runs it ends, which [timeline] draws as one row. Skipped and cancelled runs are never shown.
+     */
+    internal fun timelineRuns(runs: List<ScheduleRunView>, isToday: (ScheduleRunView) -> Boolean): List<ScheduleRunView> =
+        runs.filter { it.state !in noRow && (it.state in inProgress || isToday(it)) }.groupBy { it.scheduleId }.values.flatMap { group ->
+            val list = group.sortedByDescending { parse(it.plannedAt) ?: Instant.EPOCH }
+            val live = list.firstOrNull { it.state != "QUEUED" && it.state in inProgress } ?: list.firstOrNull { it.state == "QUEUED" }
+            when {
+                live != null -> listOf(live)
+                list.first().state != "MISSED" -> listOf(list.first())
+                else -> list.takeWhile { it.state == "MISSED" }
+            }
+        }
+
     /**
      * The Scheduled page's groups (§9.2), in the viewer's zone: Waiting for a condition (the WHEN schedules and the tasks waiting on
      * their startWhen, the ones that cannot be read first: a condition has no day, so it is a group of its own above Today,
      * condition-triggers §9), Today, Tomorrow, each day of the coming week by its name, Later, Paused (held before paused: a held
      * schedule has no next run to be placed on). A schedule appears on the day of its next run, a draft on the day of its first; a
      * run under way on its planned day, an ended one on today's when it was planned today (docs/mocks/schedule-last-run D4; earlier
-     * ones are its schedule's [lastRunLine]). Ended schedules appear nowhere; empty groups are left out; a day is in time order.
+     * ones are its schedule's [lastRunLine]); a schedule shows one run, its most recent, never a skipped or cancelled one
+     * ([timelineRuns]). Ended schedules appear nowhere; empty groups are left out; a day is in time order.
      *
      * There is no Needs you group (owner 2026-11-19): the page lists the schedules, and a failing one is tagged on its own row on
      * the day of its next run ([rowCircle]); a failing WHEN schedule stays in Waiting for a condition.
@@ -541,27 +561,22 @@ object ScheduleDisplay {
 
         for (s in schedules) if (s.state == "ACTIVE") s.nextDueAt?.let { place(TimelineItem.Schedule(s, it), it) }
         for (card in drafts) card.`when`?.firstRunAt?.let { place(TimelineItem.Draft(card, it), it) }
+        val isToday = { run: ScheduleRunView -> parse(run.plannedAt)?.let { localParts(it, timezone).dayNumber == today } == true }
+        val shown = timelineRuns(runs, isToday)
         // A streak of MISSED runs of one schedule (two or more, with no other run of it between) shows as one item at its last slot.
         val streakOf = mutableMapOf<String, List<ScheduleRunView>>()
-        for (list in runs.groupBy { it.scheduleId }.values) {
+        for (list in shown.groupBy { it.scheduleId }.values) {
             var streak = mutableListOf<ScheduleRunView>()
             fun close() { if (streak.size > 1) streak.forEach { streakOf[it.id] = streak }; streak = mutableListOf() }
             for (run in list.sortedBy { parse(it.plannedAt) ?: Instant.EPOCH }) if (run.state == "MISSED") streak += run else close()
             close()
         }
         val collapsed = mutableSetOf<List<ScheduleRunView>>()
-        for (run in runs) {
+        for (run in shown) {
             val schedule = byId[run.scheduleId] ?: continue
-            if (run.state in inProgress) {
-                place(TimelineItem.Run(schedule, run, run.plannedAt), run.plannedAt)
-            } else {
-                val planned = parse(run.plannedAt)
-                if (planned != null && localParts(planned, timezone).dayNumber == today) {
-                    val streak = streakOf[run.id]
-                    if (streak == null) place(TimelineItem.Run(schedule, run, run.plannedAt), run.plannedAt)
-                    else if (collapsed.add(streak)) place(TimelineItem.Missed(schedule, streak, streak.last().plannedAt), streak.last().plannedAt)
-                }
-            }
+            val streak = streakOf[run.id]
+            if (streak == null) place(TimelineItem.Run(schedule, run, run.plannedAt), run.plannedAt)
+            else if (collapsed.add(streak)) place(TimelineItem.Missed(schedule, streak, streak.last().plannedAt), streak.last().plannedAt)
         }
 
         val byTime = compareBy<Pair<Int, TimelineItem>> { it.second.at?.let(::parse)?.toEpochMilli() ?: 0L }.thenBy { it.first }

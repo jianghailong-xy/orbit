@@ -192,6 +192,27 @@ class ScheduleDisplayTest {
         assertEquals("Yesterday 09:00 · Passed", line(ran("NO_CHANGE", "2025-11-13T09:00"), phone = true)?.text)
     }
 
+    /** The shared "shows one run per schedule" cases (schedule.spec.ts). */
+    @Test fun oneRunPerScheduleItsMostRecentAndNoSkippedOrCancelledOne() {
+        val s = schedule(title = "Ceph guard")
+        fun shown(rs: List<ScheduleRunView>): List<String> =
+            ScheduleDisplay.timeline(listOf(s), rs, now = now, timezone = tz).flatMap { it.items }.mapNotNull {
+                when (it) {
+                    is TimelineItem.Run -> it.run.state
+                    is TimelineItem.Missed -> "MISSED x${it.runs.size}"
+                    else -> null
+                }
+            }
+        assertEquals(listOf("RUNNING"), shown(listOf(run(s, "NO_CHANGE", sh("2025-11-14T08:00")), run(s, "RUNNING", sh("2025-11-14T10:00")),
+            run(s, "SKIPPED", sh("2025-11-14T10:05")), run(s, "SKIPPED", sh("2025-11-14T10:06")), run(s, "QUEUED", sh("2025-11-14T10:07")))))
+        assertEquals(listOf("QUEUED"), shown(listOf(run(s, "SKIPPED", sh("2025-11-14T10:05")), run(s, "QUEUED", sh("2025-11-14T10:07")))))
+        assertEquals(listOf("CHANGED"), shown(listOf(run(s, "FAILED", sh("2025-11-14T08:00")), run(s, "CHANGED", sh("2025-11-14T09:00")),
+            run(s, "SKIPPED", sh("2025-11-14T10:00")), run(s, "CANCELLED", sh("2025-11-14T11:00")))))
+        assertEquals(emptyList<String>(), shown(listOf(run(s, "SKIPPED", sh("2025-11-14T10:00")))))
+        assertEquals(listOf("MISSED x2"), shown(listOf(run(s, "MISSED", sh("2025-11-14T07:00")), run(s, "NO_CHANGE", sh("2025-11-14T08:00")),
+            run(s, "MISSED", sh("2025-11-14T09:00")), run(s, "MISSED", sh("2025-11-14T10:00")))))
+    }
+
     @Test fun aDraftOnTheDayOfItsFirstRun() {
         val card = ScheduleCard(id = "c1", kind = "CREATE", title = "Weekday issue summary",
             `when` = ScheduleCardWhen(ScheduleRule.Weekly("09:00", listOf("MON", "TUE", "WED", "THU", "FRI")), tz, sh("2025-11-17T09:00")))
@@ -460,12 +481,13 @@ class ScheduleDisplayTest {
         assertEquals("3 slots missed, 01:00–08:30", ScheduleDisplay.missedText(runs, "UTC"))
         assertEquals("2 slots missed, Nov 19, 22:00–Nov 20, 06:30",
             ScheduleDisplay.missedText(listOf(missed("x1", "2026-11-19T22:00:00Z"), missed("x2", "2026-11-20T06:30:00Z")), "UTC"))
-        val groups = ScheduleDisplay.timeline(listOf(view()), runs + missed("r4", "2026-11-20T09:00:00Z").copy(state = "CHANGED"),
+        // The streak is the schedule's most recent run, so it is its one row; the earlier CHANGED run is not shown.
+        val groups = ScheduleDisplay.timeline(listOf(view()), runs + missed("r0", "2026-11-20T00:30:00Z").copy(state = "CHANGED"),
             now = now, timezone = "UTC")
         val items = groups.flatMap { it.items }
         val collapsed = items.filterIsInstance<ScheduleDisplay.TimelineItem.Missed>().single()
         assertEquals(3, collapsed.runs.size)
-        assertEquals(1, items.filterIsInstance<ScheduleDisplay.TimelineItem.Run>().size)
+        assertEquals(0, items.filterIsInstance<ScheduleDisplay.TimelineItem.Run>().size)
     }
 
     // Rename (§8.4)

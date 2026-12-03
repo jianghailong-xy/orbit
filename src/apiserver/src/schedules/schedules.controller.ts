@@ -156,7 +156,8 @@ export class SchedulesController {
         message: 'A session changes a schedule with schedule_update; Change… is the person\'s door.',
       });
     }
-    return this.changes.open(user, id, dto.text);
+    const { text, ...picks } = dto;
+    return this.changes.open(user, id, text, picks);
   }
 
   @Get('schedules/:id')

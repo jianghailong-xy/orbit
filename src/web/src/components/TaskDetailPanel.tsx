@@ -1783,7 +1783,7 @@ export function TaskDetailPanel({
             <div className="tdp-route-why-title">Why {routePick(route)}</div>
             <ul>
               {route.reasons.map((reason, i) => {
-                const source = reason.match(/^\[(coordinator|rule|default|escalate|not-routed|classifier)\]\s*/);
+                const source = reason.match(/^\[(coordinator|rule|default|escalate|explore|not-routed|classifier)\]\s*/);
                 return (
                   <li key={i}>
                     {source ? <><span className="tdp-route-source">[{source[1]}]</span>{' '}{reason.slice(source[0].length)}</> : reason}

@@ -81,6 +81,8 @@ final class SessionProjectCoordinatorDownTests: XCTestCase {
 
     func testFailedIsReadOffRetryAtAloneAScheduledWakeUpNotwithstanding() throws {
         XCTAssertEqual(try row(released(waitingOn: .wake)).coordinatorDown, .failed)
+        XCTAssertEqual(try row(released(waitingOn: .wake)).coordinatorIcons, [.failed])
+        XCTAssertEqual(try row(released(retryAt: retryAt)).coordinatorIcons, [.retrying])
     }
 
     func testNothingShortOfAReleaseByFailureMarksNorAnOlderServer() throws {

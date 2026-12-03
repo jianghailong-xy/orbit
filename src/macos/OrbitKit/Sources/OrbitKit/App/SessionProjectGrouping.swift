@@ -25,6 +25,12 @@ public struct SessionProjectRow: Identifiable, Equatable, Sendable {
     /// `.retrying` with a retry armed, `.failed` with none; nil otherwise
     /// (docs/mocks/coordinator-down-project-row).
     public var coordinatorDown: SessionRowIcon? = nil
+    /// The coordinator's title-line icons as its session row draws them, with Failed / Retrying read as the
+    /// line reads them (`coordinatorDown`).
+    public var coordinatorIcons: [SessionRowIcon] {
+        let rest = coordinator.map { SessionDisplay.rowIcons($0.displayFacts) } ?? []
+        return (coordinatorDown.map { [$0] } ?? []) + rest.filter { $0 != .failed && $0 != .retrying }
+    }
     public let line: SessionLine
     public let target: Target
     public let taskCounts: ProjectSidebarTaskCounts?

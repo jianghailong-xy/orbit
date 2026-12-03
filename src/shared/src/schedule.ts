@@ -1774,6 +1774,44 @@ export interface ScheduleTimelineGroup {
 }
 
 const IN_PROGRESS: readonly ScheduleRunState[] = ['QUEUED', 'RUNNING', 'AWAITING_APPROVAL'];
+/** A run that gave its place to another one or was called off: it did no work, so it has no row of its own. */
+const NO_ROW: readonly ScheduleRunState[] = ['SKIPPED', 'CANCELLED'];
+
+/**
+ * The runs the timeline shows: one per schedule (owner 2026-12-04), its most recent. That is the one under way when
+ * there is one (a started run before a queued one behind it), else the latest of today's ended runs; when that one is
+ * MISSED, the streak of MISSED runs it ends, which scheduleCollapseMissed draws as one row. Skipped and cancelled
+ * runs are never shown.
+ */
+function timelineRuns(runs: readonly ScheduleRunView[], isToday: (run: ScheduleRunView) => boolean): ScheduleRunView[] {
+  const bySchedule = new Map<string, ScheduleRunView[]>();
+  for (const run of runs) {
+    if (NO_ROW.includes(run.state)) continue;
+    if (!IN_PROGRESS.includes(run.state) && !isToday(run)) continue;
+    bySchedule.set(run.scheduleId, [...(bySchedule.get(run.scheduleId) ?? []), run]);
+  }
+  const planned = (r: ScheduleRunView) => Date.parse(r.plannedAt);
+  const out: ScheduleRunView[] = [];
+  for (const list of bySchedule.values()) {
+    list.sort((a, b) => planned(b) - planned(a));
+    const live = list.find((r) => r.state !== 'QUEUED' && IN_PROGRESS.includes(r.state))
+      ?? list.find((r) => r.state === 'QUEUED');
+    if (live) {
+      out.push(live);
+      continue;
+    }
+    const latest = list[0]!;
+    if (latest.state !== 'MISSED') {
+      out.push(latest);
+      continue;
+    }
+    for (const r of list) {
+      if (r.state !== 'MISSED') break;
+      out.push(r);
+    }
+  }
+  return out;
+}
 
 /**
  * The Scheduled page's groups (§9.2), in the viewer's zone:
@@ -1782,6 +1820,7 @@ const IN_PROGRESS: readonly ScheduleRunState[] = ['QUEUED', 'RUNNING', 'AWAITING
  *     the day of its next run, a draft on the day of its first. A run under way (queued, running or waiting for an
  *     approval) appears on its planned day; a run that has ended appears on today's list when it was planned today
  *     (docs/mocks/schedule-last-run D4); earlier ones are told by their schedule's last-run line (scheduleLastRunLine).
+ *     A schedule shows one run, its most recent, and never a skipped or cancelled one (timelineRuns).
  *   * Paused: the schedules that do not run, held before paused; a held one has no next run to be placed on.
  *
  * There is no group of errors (owner 2026-11-19): the page lists the schedules, and a failing one is tagged on its own
@@ -1816,14 +1855,10 @@ export function scheduleTimeline(input: {
   for (const card of input.drafts ?? []) {
     if (card.when.firstRunAt) place({ kind: 'DRAFT', card, at: card.when.firstRunAt });
   }
-  for (const run of input.runs ?? []) {
+  const isToday = (run: ScheduleRunView) => localParts(new Date(run.plannedAt), timezone).dayNumber === today;
+  for (const run of timelineRuns(input.runs ?? [], isToday)) {
     const schedule = byId.get(run.scheduleId);
-    if (!schedule) continue;
-    if (IN_PROGRESS.includes(run.state)) {
-      place({ kind: 'RUN', schedule, run, at: run.plannedAt });
-    } else if (localParts(new Date(run.plannedAt), timezone).dayNumber === today) {
-      place({ kind: 'RUN', schedule, run, at: run.plannedAt });
-    }
+    if (schedule) place({ kind: 'RUN', schedule, run, at: run.plannedAt });
   }
 
   const byTime = (a: ScheduleTimelineItem, b: ScheduleTimelineItem) =>

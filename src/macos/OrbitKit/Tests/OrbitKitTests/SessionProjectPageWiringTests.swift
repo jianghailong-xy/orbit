@@ -328,14 +328,14 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("row.listedAt"), "time follows the group's newest listing, where the row sits")
         // The down coordinator's icon: before the spinner or amber dot on iOS, before the time on both.
         let mac = try slice(row, from: "private var macRow: some View {", to: "\n    }")
-        for line in [firstLine, mac] {
-            let mark = try XCTUnwrap(line.range(of: "coordinatorMark"))
+        for (line, marks) in [(firstLine, "coordinatorIcons"), (mac, "coordinatorMarks")] {
+            let mark = try XCTUnwrap(line.range(of: marks))
             let time = try XCTUnwrap(line.range(of: "Text(relative)"))
             XCTAssertLessThan(mark.lowerBound, time.lowerBound)
         }
-        XCTAssertLessThan(try XCTUnwrap(firstLine.range(of: "coordinatorMark")).lowerBound,
+        XCTAssertLessThan(try XCTUnwrap(firstLine.range(of: "coordinatorIcons")).lowerBound,
                           try XCTUnwrap(firstLine.range(of: "liveIndicator")).lowerBound)
-        XCTAssertTrue(row.contains("SessionRowIconsView(icons: row.coordinatorDown.map { [$0] } ?? [])"))
+        XCTAssertTrue(row.contains("SessionRowIconsView(icons: row.coordinatorIcons)"))
         XCTAssertTrue(row.contains("case .failed: return .red"))
     }
 

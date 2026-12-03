@@ -285,7 +285,7 @@ test('an escalated run avoids the row that just failed, and the Agent\'s own eng
     'Not Claude Fable 5.2 again: run 1 failed on it',
   ]);
   assert.ok(d.reasons.includes("Engine claude: this agent's own engine, which can take the run at tier XL"));
-  assert.equal(d.policyVersion, 6);
+  assert.equal(d.policyVersion, 7);
 });
 
 test('at the highest tier too, and after every kind of failure', () => {
