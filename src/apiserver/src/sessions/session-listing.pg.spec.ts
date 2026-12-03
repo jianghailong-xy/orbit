@@ -45,7 +45,7 @@ interface FixtureSession {
   activity?: string; pinnedAt?: string; listedAt?: string; createdAt?: string; lastTurnAt?: string;
   completedAt?: string; archivedAt?: string;
 }
-interface ExpectedFolder { folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean }
+interface ExpectedFolder { folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean }
 interface Read {
   view: 'open' | 'completed';
   folderId: string | null;
@@ -235,7 +235,7 @@ async function seed(c: Case): Promise<Seeded> {
 }
 
 interface Page {
-  folders?: Array<{ folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean }>;
+  folders?: Array<{ folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean }>;
   entries: Array<
     | { kind: 'session'; session: { id: string } }
     | { kind: 'project'; projectId: string; placedAt: string; spokeAt: string; memberCount: number; running: boolean; jobs: boolean;
@@ -261,7 +261,7 @@ function named(s: Seeded, page: Page) {
   return {
     // The fields the contract names; the response also carries `folderPublicId`, the twin every id gets.
     folders: page.folders?.map((f) => ({
-      folderId: name(f.folderId), rowCount: f.rowCount, needsYou: f.needsYou, running: f.running, jobs: f.jobs,
+      folderId: name(f.folderId), rowCount: f.rowCount, needsYou: f.needsYou, running: f.running, jobs: f.jobs, waiting: f.waiting,
     })),
     entries: page.entries.map((entry) => entry.kind === 'session'
       ? { kind: 'session', id: name(entry.session.id) }
