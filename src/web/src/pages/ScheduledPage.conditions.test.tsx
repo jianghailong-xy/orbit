@@ -145,7 +145,7 @@ describe('the Scheduled page: a group of its own for conditions (board ④)', ()
 
   it('opens the task, not an inspector, from its row', async () => {
     await mount(<ScheduledPage />, '/scheduled');
-    const task = [...group('CONDITION').querySelectorAll('.sched-row')].find((r) => r.textContent!.includes('kubernetes'))!;
+    const task = [...group('CONDITION').querySelectorAll('.sched-row')].find((r) => r.querySelector('.sched-row-title')!.textContent!.includes('kubernetes'))!;
     await click(task);
     expect(text(host.querySelector('[data-where]'))).toBe(`/tasks/${IDS.osdTask}`);
   });
