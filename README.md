@@ -189,16 +189,20 @@ approval, or a human merge decision.
 
 ## Architecture and security
 
-```text
-Web / macOS / iOS ── REST + SSE ──▶ Control plane + PostgreSQL ◀── outbound poll ── Runner
-   tasks · history · approvals          queue · audit · usage                local agent runtime
-                                                                              optional git worktree
-```
+<p align="center">
+  <img alt="Clients talk to the Orbit server over REST and SSE; runners on your machines and in Orbit Cloud dial out to its runner link and drive a harness such as Claude Code or Codex, which calls Orbit's tools through orbit mcp and calls the model APIs" src="docs/readme/10-architecture.jpg" width="900">
+</p>
 
 - **Control plane:** NestJS, Prisma, and PostgreSQL own users, workspaces, sessions, projects, tasks, approvals,
   runners, attachments, and usage.
 - **Runner:** a small static Go CLI registers a machine, claims work, drives the selected local runtime, and
   reports heartbeats, transcripts, approvals, and outcomes.
+- **Harness:** the coding agent a runner starts for each session (Claude Code, Codex, OpenCode, Kimi and others).
+  It calls its model directly from the runner, and reaches Orbit's tools (tasks, wiki, Drive, approvals) through
+  `orbit mcp`, which the runner gives it over stdio.
+- **Orbit Cloud:** optional [managed runners](docs/self-hosting.md#managed-runners), off by default: a container
+  per account (Docker on the server's host, or Kubernetes) that sleeps when idle and reaches the server like any
+  other runner.
 - **Clients and gateway:** Vite/React web plus shared SwiftUI clients; nginx serves the web and `/api` from one
   origin in the Compose deployment.
 
