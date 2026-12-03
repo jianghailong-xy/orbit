@@ -10,6 +10,7 @@ import {
   keyDialect,
   openCodeFreeModel,
   openCodeKeyOf,
+  openCodeManagedModel,
   runnerCatalogRow,
   type OpenCodeFreeModelDataPolicy,
   type PlanUsageSnapshot,
@@ -216,6 +217,18 @@ const openCodeCatalogOptions = (modelCatalog?: RunnerModelCatalog | null): Model
       return free ? { ...option, freePolicy: FREE_MODEL_POLICY_LABEL[free.dataPolicy] } : option;
     });
 
+/** "Managed by OpenCode", naming the model a session that names none runs: what dispatch resolves it to from the
+ *  same catalogue (openCodeManagedModel) — a free one with its Free tag and policy. Unnamed with no catalogue, or
+ *  when OpenCode picks for itself. */
+const openCodeManagedOption = (modelCatalog: RunnerModelCatalog | null | undefined, offered: ModelOption[]): ModelOption => {
+  const [managed] = OPENCODE_MODEL_OPTIONS;
+  const model = openCodeManagedModel(modelCatalog?.[AgentProvider.OPENCODE]?.map((row) => row.value.trim()));
+  const free = openCodeFreeModel(model);
+  if (free) return { ...managed, label: `${managed.label} · ${free.label}`, freePolicy: FREE_MODEL_POLICY_LABEL[free.dataPolicy] };
+  const own = offered.find((option) => option.value === model);
+  return own ? { ...managed, label: `${managed.label} · ${own.label}` } : managed;
+};
+
 // Antigravity's models ship inside the agy binary and come from the runner (`agy models`, one row
 // per model with its thinking levels). Until a runner reports them, the one choice that is true on
 // every agy is passing no `--model` and letting agy pick its own. Only a fallback, unlike OpenCode's
@@ -344,7 +357,8 @@ export const modelOptionsFor = (
   const row = configuredRow(provider, configured);
   if (row) return rowModelOptions(row, modelCatalog);
   if (engine === AgentProvider.OPENCODE) {
-    return [...OPENCODE_MODEL_OPTIONS, ...openCodeCatalogOptions(modelCatalog)];
+    const offered = openCodeCatalogOptions(modelCatalog);
+    return [openCodeManagedOption(modelCatalog, offered), ...offered];
   }
   // The engine's own sign-in — and a provider since removed, whose own table went with it.
   return (
