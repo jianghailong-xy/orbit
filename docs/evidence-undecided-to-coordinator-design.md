@@ -1,6 +1,6 @@
 # Undecided evidence stays the coordinator's: retiring the owner's `EVIDENCE_UNDECIDED` card
 
-Status: decided, revision 4, 2026-12-03. D1, D2 and D3 answered by the owner (§3). Owner's ask: remove the "Escalated to you · Now yours — the coordinator
+Status: decided, revision 5 (task breakdown, §6), 2026-12-03. D1, D2 and D3 answered by the owner (§3). Owner's ask: remove the "Escalated to you · Now yours — the coordinator
 didn't get to it · Evidence waiting for a decision" card. In an Automatic project, an evidence
 exception is the coordinator's to handle, not the owner's.
 
@@ -58,19 +58,33 @@ ordinary evidence card; a platform-opened new coordinator) was taken. So:
 - The sweep, finding an unanswered revision in an Automatic, started, unpaused project whose
   coordinator conversation is over, pauses the project with a new reason `COORDINATOR_ENDED` and sends
   one push ("<project>: paused — its coordinator has ended and evidence is waiting for it"). Once per
-  coordinator conversation: the ledger is `project_orphan_notice` key `COORDINATOR_ENDED:<sessionId>`.
-- While so paused, the revision is WAITING for the project's coordinator, not the owner's card.
-- The pause lifts by itself when the project's coordinator is reachable again: the owner revived the
+  coordinator conversation: the ledger is `project_orphan_notice` key `COORDINATOR_ENDED:<sessionId>`,
+  written with the triggering revision's task, kind `EVIDENCE`, recipient `OWNER` (0585 requires a
+  task and holds `kind` to a closed set, so no migration is needed for it).
+- Only a started project pauses (0334's CHECK holds a pause to a started one). In an Automatic project
+  that has not started, the revision stays the owner's ordinary evidence card.
+- Where the revision is, for an over coordinator (`coordinatorHolds`), read from the ledger so the
+  5-minute gap before the sweep pauses does not flash the owner's card: no ledger row yet → WAITING;
+  ledger row and the project paused `COORDINATOR_ENDED` → WAITING; ledger row and not so paused (the
+  owner resumed) → the owner's card.
+- The pause lifts by itself, on the sweep's next pass (up to 5 minutes), when the project's
+  coordinator is no longer over (`!conversationIsOver`): the owner revived the
   ended conversation by writing to it, or a new coordinator was opened (trash, Replace, an agent's
   `ensureCoordinator`). Only a `COORDINATOR_ENDED` pause lifts this way, never the owner's own. The
   evidence queue then delivers as it does for a coordinator back from a pause.
 - The owner may press Resume without bringing a coordinator back. Then the revision is the owner's
   ordinary evidence card (the owner chose to go on without one), and the same coordinator conversation
-  does not pause the project again (the ledger key above).
+  does not pause the project again (the ledger key above). Any owner pause write turns the reason into
+  `OWNER` (`ownerPauseWrite`), so an owner's pause is never lifted by the coordinator coming back.
+- `projectPauseState` (`project-pause.ts`) and the dispatch refusal (`tasks/project-pause-dispatch.ts`)
+  fold an unknown reason into `OWNER`; both learn `COORDINATOR_ENDED`, so an agent refused a start is
+  told the coordinator ended, not that the owner paused.
 
 **D2. A live coordinator that read it and did not decide (C5). Owner's answer (2026-12-03): (a).** no deadline,
 and reminder turns to the coordinator. One reminder and then silence would recreate the 8-day case,
-so they repeat with a doubling gap (window, 2× window, 4× window, …), and none is written to a paused
+so they repeat with a doubling gap (window, 2× window, 4× window, …: with the 2 h default, seven in
+the first week, then rarer), they stop once the revision is decided or replaced, they are plain text
+turns (no client change), and none is written to a paused
 conversation (a turn written there disarms its retry, `coordinator-evidence-queue.ts` header).
 Alternative (b): keep today's hold expiry to the owner's evidence card.
 
@@ -109,7 +123,8 @@ Server
    draw any pause as Paused, and the owner's Resume already clears `paused_at` and `paused_reason`.
    Copy for the pause reason on the project page is a later, board-first change if the owner wants it.
 6. Kept: the kind, the decision and revision edges, `evidenceUndecidedDetailLine` (historical rows).
-7. Clients: no change. Only web and shared name the kind; no client decodes `resolution`.
+7. Clients: no change for items 1-6 (only web and shared name the kind; no client decodes
+   `resolution`). D3 does change clients: see §6, T5-T8.
 
 Tests and censuses
 - `evidence-undecided.pg.spec.ts`, `undecidable-evidence-escalation.pg.spec.ts`: opening cases become
@@ -131,6 +146,47 @@ Docs
   get no evidence-level prompt; the owner sees the coordinator's failure push and its state, and the
   pending read. A coordinator that keeps getting reminders and never decides is visible only in its
   own conversation.
-- Reminders cost tokens on the coordinator; the doubling gap bounds them to a handful per revision.
+- Reminders cost tokens on the coordinator; the doubling gap keeps them logarithmic in the wait (seven in the first week at the 2 h default).
 - Other exception kinds still escalate to the owner when their coordinator cannot take a turn
   (`6d6eeaf894`). This proposal is evidence-only.
+
+## 6. Task breakdown
+
+Broken down by Fable 5.2 (Orbit SubAgent run 3588BeTIUYInnM1Po8190); its doc fixes are folded into §3
+and §4 above.
+
+**D3, what is missing.** The server already sends what the marker needs on every session row:
+`released`, `lastTurnOutcome`, `endReason`, `waitingOn`, `retryAt` and
+`projectMembership.role = 'COORDINATOR'` (`src/shared/src/realtime.ts`). A plain session row already
+draws Failed (no retry) or Retrying on all three clients (`src/web/src/lib/sessionDisplay.ts`,
+OrbitKit `App/SessionDisplay.swift`, Android `directory/SessionDisplay.kt`). But in the session list a
+project's coordinator row is folded into the project row, and that row draws none of it: its
+indicator is only needs-you or running (`src/web/src/lib/sessionProjects.ts`, `indicator:`), and the
+coordinator's own line is the last branch, behind waiting members, the pause, items and landing. So
+D3 is a client-only marker on the project row, derived from `row.coordinator`'s existing facts, on
+three clients, board first. It keys on `retryAt`, not `waitingOn`: a failed coordinator with a
+scheduled wake-up reads `waitingOn = WAKE` and would otherwise draw Retrying.
+
+| # | Task | Depends on | Size | Acceptance (short) |
+|---|---|---|---|---|
+| T1 | One migration widens `project_open_item_resolution_chk` with `RETIRED` and 0334's `paused_reason` CHECK with `COORDINATOR_ENDED`; `OPEN_ITEM_RESOLUTIONS` and shared `ProjectPauseReason` learn them. No writer | none | S | PG spec inserts both new values and the old ones; migration runs twice; ledger list in `task-judgment-data-preserved.spec.ts` |
+| T2 | Stop opening the owner card (W1, W2) and their pushes; `evidenceUndecidedOwed` false, ending `RETIRED`; headers; addendum §10 marked superseded | T1 | L | `evidence-undecided.pg.spec.ts`, `undecidable-evidence-escalation.pg.spec.ts`: no item opens, a seeded OPEN row is retired by `reconcile` and the badge recounts; doors, inventory, push-site and SC7 censuses green; web historical-row test still green |
+| T3 | Read evidence stays HELD with no deadline; reminder turns at window × 2^n, paused skip, ledger `EVIDENCE_REMIND:<evidenceId>:<n>` (kind `EVIDENCE`, recipient `COORDINATOR`) | after T2 | L | queue specs: hold no longer expires; PG: 1×/2×/4× gaps, paused skip, replay after a cut-off, none after a decision or newer revision; inventory |
+| T4 | Pause on an ended coordinator (§3 D1): sweep pause + push + lift query, `coordinatorHolds` three-way read, pause-reason handling | T1, after T3 | XL | new `coordinator-ended-pause.pg.spec.ts`: once per conversation with one push; WAITING before and during; lift on revive, replace and `ensureCoordinator`, then delivery; owner Resume → owner's card, no re-pause; owner pause never lifted; unstarted project untouched; pause unit specs, push-site census, inventory |
+| T5 | Board: project row whose coordinator is down (no retry), retrying, or ended and paused; web, iOS/macOS, Android, light and dark (`docs/mocks/`, sparse: `git sparse-checkout add docs/mocks`) | none | S | owner approves the board |
+| T6 | Web project-row marker (`sessionProjects.ts`, project row content, `SESSION_PROJECT_COPY`) | T5 | M | `sessionProjects` tests and a row render test |
+| T7 | Apple project-row marker (`SessionProjectGrouping.swift`, `SessionProjectPage.swift`) | T5, T6 | M | OrbitKit tests, copy parity |
+| T8 | Android project-row marker (`SessionProjects.kt`, `SessionProjectPage.kt`) | T5, T6 | M | unit + Robolectric row tests, copy parity |
+
+Order and conflicts:
+- T1 and T5 start at once. T2 → T3 → T4 run in series: all three edit `project-orphan-sweep.service.ts`,
+  `db-write-inventory.ts` and `evidence-undecided.pg.spec.ts`, and T3/T4 both edit
+  `coordinator-evidence-queue.ts`. T6-T8 use only existing server fields, so they run alongside
+  T2-T4; T7 and T8 in parallel after T6 (copy parity reads the web constants).
+- One migration (T1) on purpose: one ledger-list edit, one number. Rescan main for the next free
+  number when building it.
+- Deploy: T1 ships in the same or an earlier release than T2 and T4 (migrations apply at boot).
+  Old replicas mid-roll are harmless: their W1 may open a card and push, which the new `reconcile`
+  retires; they fold `COORDINATOR_ENDED` into `OWNER` and skip paused projects. Each step is safe on
+  its own in this order: after T2 alone, C4 and C5 fall to the ordinary evidence card as today,
+  without the duplicate.
