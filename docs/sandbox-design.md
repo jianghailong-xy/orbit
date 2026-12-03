@@ -57,7 +57,8 @@ Docker, run another OS, or be one the owner does not want an agent to install th
   - Ceph Tentacle with two HDD OSDs, pool `kubernetes` at size 2. The OSDs run on **10.66.0.2** (LAN 192.168.1.12),
     not on .3. Since 2026-12-02 there are three monitors: on 192.168.1.12, on .3 itself (192.168.1.11:3300 and :6789)
     and on 10.66.0.4, the apiserver's host. .3's Pods reach the first over the LAN and the last over WireGuard;
-  - no NetworkPolicy in any namespace, although kube-router's policy chains are loaded. From a runner Pod the probe
+  - no NetworkPolicy for the runners, although kube-router's policy chains are loaded (the sandboxes' own,
+    `sandbox-egress`, is the only one). From a runner Pod the probe
     reached the Ceph monitor, the Kubernetes API, the kubelet, the registry at 10.66.0.1:5000, SSH on other hosts and
     the LAN router. Runner egress is outside this design (Q9), but it is why §4.4 must hold from a sandbox's first
     second;
@@ -833,18 +834,8 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
 
 ## 13. Open questions
 
-- **Q2.** Whether .3 can run the gVisor containerd shim under its k3s (T19 installs it from the release tarball with
-  its `gvisor-bin/` sidecars and the spike's containerd template), and whether k3s's network policy controller is
-  on there. These are for the operator to settle before v1 goes to .3.
 - **Q3.** Whether the operator wants a narrower egress allowance for sandboxes (for example, package mirrors only).
   S6 says all public addresses until asked otherwise.
-- **Q5.** Whether production's public path (which registered machines use) has a CDN or proxy that limits
-  WebSocket upgrades, duration or idle time.
-- **Q8.** The sandboxes' totals on .3, which the operator sets in the namespace's ResourceQuota `sandbox-budget` and
-  Orbit neither copies nor reads (§5): how much of the 10 TiB usable goes to sandboxes, and the CPU, memory, Pods and
-  PVCs all sandboxes may hold. The node has 8 CPU and 62 GiB and runs up to 32 runners. Memory is 24 GiB (owner,
-  2026-12-02). A starting point for the rest, for the owner and operator to correct: 1 TiB of Ceph, 4 CPU of
-  requests, 8 Pods and 8 PVCs. The canary (§3) counts in the quota.
 - **Q10.** Whether the default per-sandbox memory (4 GiB) fits the repo's suites, given that gVisor charges file
   cache to the Pod. T1b answers it.
 - **Q9.** Runner Pods on .3 have no NetworkPolicy in this repository (§1). That is outside this design. If the spike
@@ -853,8 +844,16 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
 Closed questions:
 - Q1, Q4 and Q6 of earlier drafts were closed by S14: storage is the PVC, Kubernetes is the backend, and the Docker
   channel topology no longer applies.
-- Q7 was answered by the spike: a WebSocket `pods/exec` needs both get and create on `pods/exec` (k3s v1.36.5; T19
-  rechecks on v1.37). §4.1's Role lists both.
+- Q7 was answered by the spike: a WebSocket `pods/exec` needs both get and create on `pods/exec` (k3s v1.36.5). T19
+  found the same on .3's v1.37.2: 403 with `get` alone, 403 with `create` alone, 101 with both. §4.1's Role lists
+  both.
+- Q2: .3 runs gVisor's shim under its k3s (installed by T1b, adopted by T19), and k3s's network policy controller is
+  on there ([deployment record](managed-runner-k3s-xfs-deployment.md#sandboxes)).
+- Q5: production's public path is Cloudflare's proxy on a non-Enterprise plan, with no WebSocket limit of its own; an
+  idle connection is closed after a while, so the exec relay pings (deployment record, Q5).
+- Q8: on .3 the ResourceQuota `sandbox-budget` holds 4 CPU of requests, 24 GiB of memory, 8 GiB of ephemeral
+  storage, 1 TiB of volumes, 8 Pods and 100 PVCs, and the runners' budget shrank by the same share (deployment
+  record, Q8). The canary (§3) counts in the quota.
 - The `subPath` questions of the Kubernetes draft were closed by S16.
 
 ## 14. Build plan (v1)
