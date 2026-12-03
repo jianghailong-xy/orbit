@@ -836,8 +836,6 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
 
 - **Q3.** Whether the operator wants a narrower egress allowance for sandboxes (for example, package mirrors only).
   S6 says all public addresses until asked otherwise.
-- **Q10.** Whether the default per-sandbox memory (4 GiB) fits the repo's suites, given that gVisor charges file
-  cache to the Pod. T1b answers it.
 - **Q9.** Runner Pods on .3 have no NetworkPolicy in this repository (§1). That is outside this design. If the spike
   finds that their egress is not limited some other way, it is reported as its own task.
 
@@ -854,6 +852,10 @@ Closed questions:
 - Q8: on .3 the ResourceQuota `sandbox-budget` holds 4 CPU of requests, 24 GiB of memory, 8 GiB of ephemeral
   storage, 1 TiB of volumes, 8 Pods and 100 PVCs, and the runners' budget shrank by the same share (deployment
   record, Q8). The canary (§3) counts in the quota.
+- Q10: on .3 (T19), a default 4 GiB sandbox ran `npm ci` at about 3.1 GiB, and web vitest and runner-go's
+  `go test ./...` to their ends at the 4 GiB limit, where the kernel reclaims gVisor's file-backed memory: no OOM
+  kill. The default holds, and 8 GiB gives those suites room. The apiserver pg specs need 8 GiB and the specs-only
+  compile (the `sandbox_create` guidance).
 - The `subPath` questions of the Kubernetes draft were closed by S16.
 
 ## 14. Build plan (v1)
