@@ -127,23 +127,6 @@ function unrefreshedSpendSettledAt(
 }
 
 /**
- * The Codex accounts a Plan usage popover draws a reset card for, by slot: the session's own first, then
- * every other the runner reports, in the runner's order. One ChatGPT account signed in to two slots has
- * one set of credits (contract §12.1), so it is listed once, where it comes first.
- */
-export function codexResetAccountSlots(runner: CodexResetRunner, sessionSlot: string): string[] {
-  const reported = runner.engines?.find((entry) => entry.engine === 'codex')?.accounts ?? [];
-  const seen = new Set<string>();
-  return [...new Set([sessionSlot, ...reported.map((account) => account.id)])].filter((slot) => {
-    const fingerprint = codexRateLimitResetOf(runner.planUsage, slot)?.accountFingerprint;
-    if (!fingerprint) return true;
-    if (seen.has(fingerprint)) return false;
-    seen.add(fingerprint);
-    return true;
-  });
-}
-
-/**
  * The reset card for one account of a runner, or null when there is nothing to show: no block (an older runner),
  * a block that fails the contract, or a support answer the contract hides. The button's state is
  * `codexResetRefusal` over the same inputs the create route reads — the account override is the
