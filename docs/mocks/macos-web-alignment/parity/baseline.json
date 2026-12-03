@@ -168,38 +168,50 @@
     },
     {
       "page": "following",
-      "text": "Progress reads “0 met”; the web names what the condition counts (finished, done, completed or trashed). From OrbitKit: WatchProjection.progress/metWord.",
+      "text": "Progress read “0 finished”, “0 done” or “0 completed or trashed”; the web reads “0 met”. Now the web’s words (a new OrbitKit reading, WatchProjection.cardProgress).",
       "by": "Following alignment 357y9fs9",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
+    },
+    {
+      "page": "following",
+      "text": "A session watch’s title read “When the session is completed or trashed”; the web says “is moved to Completed or Trash”. Now the web’s sentence (a new OrbitKit reading, WatchProjection.cardCondition).",
+      "by": "Following alignment 357y9fs9",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
+    },
+    {
+      "page": "following",
+      "text": "Expires said only how long is left; the web adds the date after it. Now “in 6d · Dec 9, 08:19 AM” (a new OrbitKit reading, WatchProjection.cardExpiry).",
+      "by": "Following alignment 357y9fs9",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
+    },
+    {
+      "page": "following",
+      "text": "The Watching badge had no dot before its word, as the web’s has. Now the web’s pill: dot, frame and tone.",
+      "by": "Following alignment 357y9fs9",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
+    },
+    {
+      "page": "following",
+      "text": "Stop was a plain bordered button, not the web’s red one. Now red words in a red frame, at the web’s size.",
+      "by": "Following alignment 357y9fs9",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
+    },
+    {
+      "page": "following",
+      "text": "At 1100 the header sentence stayed on one line where the web’s wraps to two. Now the page heads itself at the web’s 32 pt side padding and 14 pt type, and the sentence wraps where the web’s does.",
+      "by": "Following alignment 357y9fs9",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
+    },
+    {
+      "page": "following",
+      "text": "Title and cards sit about 5 pt low: the Mac’s title bar band is 5 pt taller than the web’s page padding (the shell’s, as on Projects and Tasks).",
+      "by": "Following six 35827u7v",
       "status": "open: awaiting the owner’s ruling"
     },
     {
       "page": "following",
-      "text": "A session watch’s title differs from the web’s. From OrbitKit: WatchProjection.condition’s sentence; the Mac view only puts “When” before it.",
-      "by": "Following alignment 357y9fs9",
-      "status": "open: awaiting the owner’s ruling"
-    },
-    {
-      "page": "following",
-      "text": "Expires says only how long is left; the web adds the date after it. From OrbitKit: WatchProjection.expiresIn gives only the span.",
-      "by": "Following alignment 357y9fs9",
-      "status": "open: awaiting the owner’s ruling"
-    },
-    {
-      "page": "following",
-      "text": "The Watching badge has no dot before its word, as the web’s has. Mac view (FollowingMacPage’s header).",
-      "by": "Following alignment 357y9fs9",
-      "status": "open: awaiting the owner’s ruling"
-    },
-    {
-      "page": "following",
-      "text": "Stop is a plain bordered button, not the web’s red one. Mac view (FollowingMacPage’s footer).",
-      "by": "Following alignment 357y9fs9",
-      "status": "open: awaiting the owner’s ruling"
-    },
-    {
-      "page": "following",
-      "text": "At 1100 the card head wraps differently from the web’s. Mac view (FollowingMacPage’s header).",
-      "by": "Following alignment 357y9fs9",
+      "text": "Not compared by any shot: the Needs attention and Triggered history cards (the web’s Result row and problem banner), a watch over more than three targets (the web folds them into “+N more”), and a condition newer than OrbitKit’s grammar, which the Mac calls “a condition this version of Orbit can’t show” (reading it needs an OrbitKit decoding change the iPhone shares).",
+      "by": "Following six 35827u7v",
       "status": "open: awaiting the owner’s ruling"
     },
     {
