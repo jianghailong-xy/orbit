@@ -65,7 +65,7 @@
 </section>
 
 <section class="b-part" id="part-2">
-  <h2>待定 · 要你拍板　<span class="b-tag">12-04 已拍板：Q1 选 A，Q2 选 B</span></h2>
+  <h2>待定 · 要你拍板　<span class="b-tag">12-04 已拍板：Q1 选 A；Q2 改为“不显示”</span></h2>
 
   <p class="b-q">Q1　已经连好的应用，上线后怎么办？</p>
   <div class="b-opts">
@@ -96,14 +96,21 @@
 </section>
 
 <section class="b-part" id="part-3">
-  <h2>④ 拍板后 · 提醒关着（真实页面）</h2>
-  <p class="b-sub">Q1 = A：迁移不变，现有应用一起静音。Q2 = B：已做（第 1、2 条落地项）。</p>
+  <h2>④ 拍板后（真实页面）</h2>
+  <p class="b-sub">Q1 = A：迁移不变，现有应用一起静音。Q2：先选了置灰，12-04 改为<b>提醒关时这两行不显示</b>。</p>
   <div class="b-row">
     <div class="b-col">
+      <p class="b-cap">提醒关着</p>
+      <p class="b-capnote">“Include details in alerts”“Answer approvals in Feishu” 两行不出现；Show Orbit 紧跟在提醒开关下面。</p>
       <div class="b-shot" data-shot="04-decided-off"><img src="shots/04-decided-off.png" alt=""></div>
     </div>
-    <div class="b-col" style="width:900px">
-      <div class="b-note" style="margin-bottom:14px"><b class="b-n">2</b>两行置灰、开关禁用，值保留（仍是开）；打开 Send alerts to Feishu 后恢复可点。Show Orbit 还管机器人回复里的链接，保持可用。</div>
+    <div class="b-col">
+      <p class="b-cap">提醒打开</p>
+      <p class="b-capnote">两行回来，值是关之前存的（这里都是开）。</p>
+      <div class="b-shot" data-shot="05-decided-on"><img src="shots/05-decided-on.png" alt=""></div>
+    </div>
+    <div class="b-col">
+      <div class="b-note" style="margin-bottom:14px"><b class="b-n">2</b>只是不显示，值不动：关掉提醒再打开，两个开关保持原样。Show Orbit 还管机器人回复里的链接，所以一直显示。</div>
       <div class="b-note"><b class="b-n">3</b>Show Orbit 的说明改为 “Alert cards, when sent, can still be answered there; …”，不再说提醒照常到达。</div>
     </div>
   </div>
@@ -119,10 +126,10 @@ const MARKS = {
     { label: 'Show Orbit in Feishu', n: 3, dim: true },
   ],
   '03-after-on': [{ label: 'Send alerts to Feishu', n: 1 }],
-  '04-decided-off': [
+  '04-decided-off': [{ label: 'Show Orbit in Feishu', n: 3, dim: true }],
+  '05-decided-on': [
     { label: 'Include details in alerts', n: 2, dim: true },
     { label: 'Answer approvals in Feishu', n: 2, dim: true },
-    { label: 'Show Orbit in Feishu', n: 3, dim: true },
   ],
 };
 window.drawMarks = async () => {

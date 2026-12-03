@@ -42,7 +42,7 @@ await page.route('**/api/**', async (route) => {
   return route.fallback();
 });
 await page.goto('/settings/integrations/feishu');
-await page.getByText('Answer approvals in Feishu').waitFor();
+await page.getByText('Show Orbit in Feishu').waitFor();
 await page.locator('#boot').waitFor({ state: 'detached' }).catch(() => {});
 await page.waitForTimeout(600);
 // The "Your app" card: the ancestor of the switch rows.

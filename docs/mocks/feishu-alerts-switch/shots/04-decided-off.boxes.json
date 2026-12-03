@@ -1,6 +1,6 @@
 {
   "w": 752,
-  "h": 768.125,
+  "h": 589.90625,
   "rows": [
     {
       "label": "Use this app",
@@ -17,30 +17,16 @@
       "h": 59.6875
     },
     {
-      "label": "Include details in alerts",
-      "x": 33,
-      "y": 365.53125,
-      "w": 686,
-      "h": 78.53125
-    },
-    {
-      "label": "Answer approvals in Feishu",
-      "x": 33,
-      "y": 464.0625,
-      "w": 686,
-      "h": 59.6875
-    },
-    {
       "label": "Show Orbit in Feishu",
       "x": 33,
-      "y": 543.75,
+      "y": 365.53125,
       "w": 686,
       "h": 59.6875
     },
     {
       "label": "Default workspace",
       "x": 33,
-      "y": 623.4375,
+      "y": 445.21875,
       "w": 686,
       "h": 59.6875
     }
