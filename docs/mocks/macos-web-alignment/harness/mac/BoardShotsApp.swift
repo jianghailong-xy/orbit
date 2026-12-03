@@ -263,6 +263,11 @@ enum Board {
         log("open \(page)")
         // A workspace drawer the last page opened goes before the next page is opened.
         model.workspaceDrawer = nil
+        // A drawer page opens its workspace page afresh, scrolled to the top, as the web's shot loads it anew.
+        if page.hasPrefix("settings-workspace-") {
+            model.selectedSection = .agents
+            try? await Task.sleep(for: .seconds(1))
+        }
         if let row = settingsRows[page] {
             // A machine the board's Machines page opened would stay selected under Settings' own rows.
             model.selectedRunnerID = nil
@@ -271,6 +276,8 @@ enum Board {
             let found = await pressSidebarRow(row, dumpTo: "\(out)/\(page)-no-row-mac.png")
             // The workspace page with a drawer open, as its Edit opens it (task 357xOBtua4T5wbmoYku54).
             if found, let id = seed.id("workspaces.web") {
+                // The page's own reads (its Landing section) settle first, as the web's shot waits for them.
+                try? await Task.sleep(for: .seconds(2))
                 if page == "settings-workspace-env" { model.workspaceDrawer = .environment(id) }
                 if page == "settings-workspace-instructions" { model.workspaceDrawer = .instructions(id) }
             }

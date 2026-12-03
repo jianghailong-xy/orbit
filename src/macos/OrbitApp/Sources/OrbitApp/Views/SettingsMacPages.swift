@@ -13,17 +13,22 @@ import OrbitKit
 
 /// A page's body under `SettingsMacContent`'s title: its sections 28pt apart, scrolled, at the title's inset.
 struct SettingsMacPageBody<Content: View>: View {
+    /// A head that scrolls away with the sections, as the web's does; nil where `SettingsMacContent` holds it above.
+    var head: AnyView? = nil
     @ViewBuilder let content: Content
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                content
+            VStack(alignment: .leading, spacing: 0) {
+                head
+                VStack(alignment: .leading, spacing: 28) {
+                    content
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
+                .padding(.top, 16)
+                .padding(.bottom, 48)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
-            .padding(.top, 16)
-            .padding(.bottom, 48)
         }
     }
 }
@@ -1122,15 +1127,19 @@ struct SettingsMacWorkspacePage: View {
     @State private var rules: [WorkspacePermissionRule]?
     @State private var landingSaving = false
     @State private var landingError: String?
+    /// Which drawers' rows are on screen, so an opening drawer knows whether the page has to move to its row.
+    @State private var rowsInView: Set<WorkspaceDrawer> = []
 
     var body: some View {
         if let agents = model.agents, let workspace = agents.agent(workspaceID) {
-            VStack(alignment: .leading, spacing: 0) {
-                SettingsMacHead(title: workspace.name,
-                                subtitle: Self.headline(workspace, detail: detail, runners: model.runners?.runners ?? [])) {
-                    actionsMenu(workspace)
-                }
+            ScrollViewReader { proxy in
                 page(workspace, agents)
+                    // A drawer's row that is out of view comes to the middle of the page behind it; one the reader
+                    // can see (as when they pressed its Edit) stays where it is, as on the web.
+                    .onChange(of: model.workspaceDrawer) { _, drawer in
+                        guard let drawer, drawer.workspaceID == workspace.id, !rowsInView.contains(drawer) else { return }
+                        proxy.scrollTo(drawer, anchor: .center)
+                    }
             }
             .onAppear { seed(workspace) }
             .onChange(of: workspaceID) { _, _ in seed(workspace) }
@@ -1200,7 +1209,11 @@ struct SettingsMacWorkspacePage: View {
 
     private func page(_ workspace: Agent, _ agents: AgentsModel) -> some View {
         let machine = workspace.runnerId.flatMap { id in model.runners?.runners.first { $0.id == id } }
-        return SettingsMacPageBody {
+        let head = SettingsMacHead(title: workspace.name,
+                                   subtitle: Self.headline(workspace, detail: detail, runners: model.runners?.runners ?? [])) {
+            actionsMenu(workspace)
+        }
+        return SettingsMacPageBody(head: AnyView(head)) {
             location(workspace, agents, machine: machine)
             if let landing = detail?.landing {
                 landingSection(workspace, landing)
@@ -1409,12 +1422,14 @@ struct SettingsMacWorkspacePage: View {
                                first: true) {
                     Button("Edit") { model.workspaceDrawer = .environment(workspace.id) }.buttonStyle(MacWebButtonStyle())
                 }
+                .modifier(drawerRow(.environment(workspace.id)))
                 SettingsMacRow(title: "Instructions",
                                description: instructions.isEmpty
                                    ? "Added to every run's runtime instructions · none yet"
                                    : "Added to every run's runtime instructions · \(instructions.count) characters") {
                     Button("Edit") { model.workspaceDrawer = .instructions(workspace.id) }.buttonStyle(MacWebButtonStyle())
                 }
+                .modifier(drawerRow(.instructions(workspace.id)))
                 SettingsMacRow(title: "Agent tools", description: AgentToolsCopy.workspaceRow) {
                     Button("View") { viewingTools = true }.buttonStyle(MacWebButtonStyle())
                 }
@@ -1423,6 +1438,10 @@ struct SettingsMacWorkspacePage: View {
                 }
             }
         }
+    }
+
+    private func drawerRow(_ drawer: WorkspaceDrawer) -> WorkspaceDrawerRow {
+        WorkspaceDrawerRow(drawer: drawer, rowsInView: $rowsInView)
     }
 
     private func danger(_ workspace: Agent, _ agents: AgentsModel) -> some View {
@@ -1633,7 +1652,7 @@ private struct SettingsMacAlwaysAllowedSheet: View {
 // MARK: - A workspace's drawers
 
 /// Which of a workspace's drawers is open (`AppModel.workspaceDrawer`), and for which workspace.
-enum WorkspaceDrawer: Equatable {
+enum WorkspaceDrawer: Hashable {
     case environment(String)
     case instructions(String)
 
@@ -1641,6 +1660,22 @@ enum WorkspaceDrawer: Equatable {
         switch self {
         case .environment(let id), .instructions(let id): return id
         }
+    }
+}
+
+/// The row a drawer edits, on the workspace page: where that page scrolls to, and whether any of it is on screen.
+private struct WorkspaceDrawerRow: ViewModifier {
+    let drawer: WorkspaceDrawer
+    @Binding var rowsInView: Set<WorkspaceDrawer>
+
+    func body(content: Content) -> some View {
+        content
+            .id(drawer)
+            .onGeometryChange(for: Bool.self) { row in
+                row.bounds(of: .scrollView)?.intersects(CGRect(origin: .zero, size: row.size)) ?? false
+            } action: { inView in
+                if inView { rowsInView.insert(drawer) } else { rowsInView.remove(drawer) }
+            }
     }
 }
 
@@ -1721,7 +1756,9 @@ struct MacSideDrawer<Content: View, Footer: View>: View {
                 UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, style: .continuous)
                     .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
             }
+            // The web's two shadows (`-12px 0 32px` at .08, `-2px 0 6px` at .04).
             .shadow(color: .black.opacity(0.08), radius: 16, x: -12)
+            .shadow(color: .black.opacity(0.04), radius: 3, x: -2)
             .ignoresSafeArea()
         }
     }
