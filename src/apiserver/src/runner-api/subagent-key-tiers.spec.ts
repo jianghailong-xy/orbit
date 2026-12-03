@@ -7,11 +7,11 @@ import { test } from 'node:test';
 
 import type { ProviderPresetModel } from '@orbit/shared';
 
-import { STARTING_MODEL_TIERS } from '../test-support/starting-model-tiers';
+import { GPT_5_6_MODEL_TIERS } from '../test-support/starting-model-tiers';
 import { keyModelRows } from './subagent-route';
 
 const models = (...ids: string[]) => ids.map((value) => ({ value, label: value }) as ProviderPresetModel);
-const read = (ids: string[], ownerTiers: unknown = null) => keyModelRows(models(...ids), [], ownerTiers, STARTING_MODEL_TIERS)
+const read = (ids: string[], ownerTiers: unknown = null) => keyModelRows(models(...ids), [], ownerTiers, GPT_5_6_MODEL_TIERS)
   .map((row) => [row.model, row.level, row.source, row.inheritedFrom ?? null]);
 
 test('a key\'s later version takes its predecessor\'s tier, marked, and is listed just before it', () => {

@@ -22,6 +22,14 @@ vi.mock('../api', async (importOriginal) => ({
 }));
 const apiMock = vi.mocked(api);
 
+// What the page says once a key is saved: the toast's words, not its drawing.
+const toastSuccess = vi.fn();
+const toastWarning = vi.fn();
+vi.mock('../lib/toast', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/toast')>();
+  return { ...actual, useToast: () => ({ ...actual.useToast(), success: toastSuccess, warning: toastWarning }) };
+});
+
 interface Sent {
   method: string;
   path: string;
@@ -50,6 +58,8 @@ describe('connecting a Gemini key', { timeout: 30_000 }, () => {
   let client: QueryClient;
   let rows: ProviderRow[] = [];
   let sent: Sent[] = [];
+  let runners: unknown[] = [];
+  let probe: Record<string, unknown> = { ok: true, status: 200, message: 'Connected' };
 
   const settle = async () => {
     for (let i = 0; i < 3; i++) {
@@ -85,6 +95,8 @@ describe('connecting a Gemini key', { timeout: 30_000 }, () => {
     Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
       (el) => el.textContent?.trim() === words,
     ) ?? null;
+  const option = (words: string) =>
+    Array.from(container.querySelectorAll<HTMLElement>('[role="radio"]')).find((el) => el.textContent?.trim() === words) ?? null;
   const click = async (el: Element | null | undefined) => {
     if (!el) throw new Error('nothing to click');
     await act(async () => {
@@ -106,6 +118,10 @@ describe('connecting a Gemini key', { timeout: 30_000 }, () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     rows = [];
     sent = [];
+    runners = [];
+    probe = { ok: true, status: 200, message: 'Connected' };
+    toastSuccess.mockReset();
+    toastWarning.mockReset();
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     vi.stubGlobal('matchMedia', (query: string) => ({
@@ -123,12 +139,13 @@ describe('connecting a Gemini key', { timeout: 30_000 }, () => {
       const method = init?.method ?? 'GET';
       if (method === 'GET') {
         if (p === PROVIDERS_BASE) return rows;
+        if (p === '/runners') return runners;
         // No server refresh for this vendor: the form falls back to the shipped preset.
         if (p === '/providers/presets') return {};
         return [];
       }
       sent.push({ method, path: p, body: init?.body });
-      if (p === '/providers/test') return { ok: true, status: 200, message: 'Connected' };
+      if (p === '/providers/test') return probe;
       return {};
     }) as typeof api);
   });
@@ -195,5 +212,57 @@ describe('connecting a Gemini key', { timeout: 30_000 }, () => {
     expect(sent[0].path).toBe(`${PROVIDERS_BASE}/p-gemini`);
     expect((sent[0].body as { runtime?: string }).runtime).toBe('antigravity');
     expect((sent[0].body as { label?: string }).label).toBe('Gemini');
+  });
+
+  it('saves a key Google accepted while its model was busy, and says so once saved', async () => {
+    probe = {
+      ok: true,
+      status: 503,
+      message: 'Connected',
+      note: 'Your key works. gemini-3.8-flash is busy right now (HTTP 503), so sessions on it may need to retry or use another model.',
+    };
+    await mount('/settings/providers/new/gemini');
+    await type(container.querySelector<HTMLInputElement>('input[type="password"]'), 'AQ.test');
+    await click(button('Connect'));
+
+    expect(sent.map((s) => s.path)).toEqual(['/providers/test', PROVIDERS_BASE]);
+    expect(button('Save anyway')).toBeNull();
+    expect(toastWarning).toHaveBeenCalledWith('Provider created', probe.note);
+    expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('offers a Google account beside the key, signed in on a machine rather than pasted here', async () => {
+    runners = [
+      { id: '11111111-1111-4111-8111-111111111111', name: 'workstation', engines: [{ engine: 'antigravity', installed: true, auth: 'yes', authSource: 'google' }] },
+      // agy on the machine's own GEMINI_API_KEY answers signed in too, but no Google account is.
+      { id: '22222222-2222-4222-8222-222222222222', name: 'mac-mini', engines: [{ engine: 'antigravity', installed: true, auth: 'yes', authSource: 'env_key' }] },
+      { id: '33333333-3333-4333-8333-333333333333', name: 'no-agy', engines: [{ engine: 'antigravity', installed: false, auth: 'no' }] },
+    ];
+    await mount('/settings/providers/new/gemini');
+    // The key comes first, as it always has.
+    expect(option('API key')?.getAttribute('aria-checked')).toBe('true');
+    expect(container.querySelector('input[type="password"]')).not.toBeNull();
+
+    await click(option('Google account'));
+    expect(text()).toContain('Use your Google account');
+    expect(text()).toContain('A Google account signs in on a machine, not with a key.');
+    expect(container.querySelector('input[type="password"]')).toBeNull();
+    expect(button('Connect')).toBeNull();
+    const rowsText = Array.from(container.querySelectorAll('.provider-plan-machine')).map((el) => el.textContent);
+    expect(rowsText).toEqual(['workstationSigned inManage', 'mac-miniNot signed inSign in with Google']);
+    expect(container.querySelector<HTMLAnchorElement>('a[href^="/settings/machines/"][href$="?engine=antigravity"]')).not.toBeNull();
+    expect(text()).toContain('restrict personal-account sign-in through third-party tools');
+    // What agy does with a key is no concern of a sign-in.
+    expect(text()).not.toContain('hand this key to the CLI');
+
+    await click(option('API key'));
+    expect(container.querySelector('input[type="password"]')).not.toBeNull();
+  });
+
+  it('sends someone with no Antigravity CLI anywhere to Machines', async () => {
+    await mount('/settings/providers/new/gemini');
+    await click(option('Google account'));
+    expect(text()).toContain('None of your machines has the Antigravity CLI yet.');
+    expect(container.querySelector<HTMLAnchorElement>('a[href="/settings/machines"]')).not.toBeNull();
   });
 });

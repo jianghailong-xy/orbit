@@ -43,7 +43,7 @@ function codexInput(provider = 'codex'): ModelRoutingInput {
   value.environment = {
     runtime: 'codex',
     modelCatalog: {
-      codex: ['gpt-default', 'gpt-5.6-terra', 'gpt-5.6-sol']
+      codex: ['gpt-default', 'gpt-6.1-terra', 'gpt-6.2-sol']
         .map((model) => ({ value: model, label: model, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] })),
     },
     runtimeDefaultModels: { codex: 'gpt-default' },
@@ -200,7 +200,7 @@ for (const provider of ['codex', 'codex-pool']) {
       const value = codexInput(provider);
       value.task = { provider, modelHint: level };
       value.environment.defaultPermissionMode = 'auto';
-      assertDecision(route(value), { level, provider, model: 'gpt-5.6-sol', effort });
+      assertDecision(route(value), { level, provider, model: 'gpt-6.2-sol', effort });
     });
   }
 }
@@ -218,7 +218,7 @@ for (const [level, effort] of [['L', 'high'], ['XL', 'max']] as const) {
     const value = codexInput();
     value.task = { modelHint: level };
     const result = route(value);
-    assertDecision(result, { level, provider: 'codex', model: 'gpt-5.6-sol', effort: 'medium' });
+    assertDecision(result, { level, provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium' });
     assert.ok(result.reasons.some((reason) => reason.endsWith('the nearest tier below is M')), result.reasons.join(' | '));
   });
 }

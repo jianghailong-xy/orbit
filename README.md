@@ -92,6 +92,46 @@ show the same pages. The narrated walkthrough is the [90-second demo](docs/90-se
   </tr>
 </table>
 
+## How Orbit works
+
+<p align="center">
+  <img alt="Clients talk to the Orbit server over REST and SSE; runners on your machines and in Orbit Cloud dial out to its runner link and drive a harness such as Claude Code or Codex, which calls Orbit's tools through orbit mcp and calls the model APIs; a managed runner also sees the account's Drive as a local folder" src="docs/readme/10-architecture.jpg" width="900">
+</p>
+
+1. **You describe the work** from the web app, the Mac, your phone or Android: a session to chat with an agent, a
+   task, or a project with acceptance criteria and a task graph. The server stores it before anything runs.
+2. **A runner picks it up.** Runners keep one WebSocket open to the server, so the server needs no way in to them.
+   A runner on your own machine sees what that machine sees: its repositories, CLIs, VPN and credentials. With
+   Orbit Cloud switched on, a managed runner can take the work instead.
+3. **The runner starts a harness** (Claude Code, Codex, OpenCode, Kimi and others), optionally in a git worktree of
+   its own. The harness calls its model directly, and uses Orbit's tools through `orbit mcp` to file tasks, update
+   the wiki, read and write Drive, and ask you for a decision. On an Orbit Cloud runner, with Drive turned on, the
+   Drive is also mounted as a local folder, `~/Drive`: the agent reads and writes your files there as it would any
+   other file, with no upload or download step.
+4. **You watch and decide.** The transcript streams to every screen as it happens. A command the permission mode
+   holds back waits as an approval card until you allow or deny it, and you can interrupt or redirect a run.
+5. **The record stays.** Sessions, task results and comments stay on the server, so the next session, on any
+   runner, carries on from the plan instead of from a lost context window. You review the changes and choose what
+   to merge.
+
+### Many machines on one piece of work
+
+<p align="center">
+  <img alt="A project's coordinator files tasks through the Orbit server to a Linux build server and an Orbit Cloud runner; the iOS task's session on the Linux server calls a subagent on a Mac to build and test, and gets the result back, relayed by the server" src="docs/readme/11-many-machines.jpg" width="900">
+</p>
+
+Agents on different machines work together through the server, never directly:
+
+- **Projects.** A project's coordinator conversation splits the goal into tasks with dependencies. Each task runs
+  on the agent it is given, so the iOS app can be written on a Linux server while the docs are written on Orbit
+  Cloud, and a task waits until the ones it depends on are done. Each finished task reports what it proved against the project's
+  acceptance criteria, and the coordinator reviews it.
+- **Subagents.** Any session can call on another machine for one piece of its work. The iOS task's session on the
+  Linux server has no Xcode, so it delegates the build and tests to a subagent with `needs: ["os:darwin"]`, which
+  picks a Mac; it can also name the agent to use. The session carries on, and is woken with the subagent's result
+  when it finishes.
+- **Messages.** A session can ask another session, or a project's coordinator, a question and wait for the reply.
+
 ## Quick Start
 
 From a fresh Linux host to an online runner and a first task. Keep the server and runner on a private network
@@ -189,16 +229,18 @@ approval, or a human merge decision.
 
 ## Architecture and security
 
-```text
-Web / macOS / iOS ── REST + SSE ──▶ Control plane + PostgreSQL ◀── outbound poll ── Runner
-   tasks · history · approvals          queue · audit · usage                local agent runtime
-                                                                              optional git worktree
-```
+The diagram is under [How Orbit works](#how-orbit-works).
 
 - **Control plane:** NestJS, Prisma, and PostgreSQL own users, workspaces, sessions, projects, tasks, approvals,
   runners, attachments, and usage.
 - **Runner:** a small static Go CLI registers a machine, claims work, drives the selected local runtime, and
   reports heartbeats, transcripts, approvals, and outcomes.
+- **Harness:** the coding agent a runner starts for each session (Claude Code, Codex, OpenCode, Kimi and others).
+  It calls its model directly from the runner, and reaches Orbit's tools (tasks, wiki, Drive, approvals) through
+  `orbit mcp`, which the runner gives it over stdio.
+- **Orbit Cloud:** optional [managed runners](docs/self-hosting.md#managed-runners), off by default: a container
+  per account (Docker on the server's host, or Kubernetes) that sleeps when idle and reaches the server like any
+  other runner.
 - **Clients and gateway:** Vite/React web plus shared SwiftUI clients; nginx serves the web and `/api` from one
   origin in the Compose deployment.
 

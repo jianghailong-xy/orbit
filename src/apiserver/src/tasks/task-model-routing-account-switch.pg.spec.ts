@@ -58,7 +58,7 @@ const skip = !URL;
 const RUN = randomUUID().slice(0, 8);
 const OPUS = 'claude-opus-5-5';
 const SONNET = 'claude-sonnet-5-5';
-const CODEX = 'gpt-5.6-sol';
+const CODEX = 'gpt-6.2-sol';
 /** The Agent's own effort, which no tier below XL picks: what a run that is not routed gets. */
 const AGENT_EFFORT = 'max';
 const HINT_REASON = 'one service plus its spec';
@@ -188,7 +188,7 @@ async function fixture(
           { value: SONNET, label: 'Sonnet 5.5', priority: 2, permissionModes: ['default', 'auto'] },
         ],
         codex: [
-          { value: CODEX, label: 'GPT-5.6 Sol', priority: 0, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
+          { value: CODEX, label: 'GPT-6.2 Sol', priority: 0, reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
         ],
       },
       runtimeDefaultModels: { claude: OPUS, codex: CODEX },
