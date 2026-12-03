@@ -734,7 +734,7 @@ import {
   STOP_NOT_ANSWERED,
   withPendingSend,
 } from '../lib/pendingSend';
-import { STOP_ANSWER_CEILING_MS, stopAnswered } from '../lib/stopAnswer';
+import { STOP_ANSWER_CEILING_MS, STOP_SETTLE_GRACE_MS, stopAnswer } from '../lib/stopAnswer';
 import { compatibleUuid } from '../lib/uuid';
 import {
   TASK_RUN_RESEND_AFTER_MS,
@@ -9756,20 +9756,23 @@ export function WorkspaceView({
   // turn instead of into this one — which ⌥Enter does from a keyboard (decided 2026-10-16,
   // docs/mocks/steer-tray). A phone has no ⌥.
   const queueOffered = defaultSendIntent === 'CURRENT_WORK' && !showStop && runtimeTakesMidTurnSteer(selectedEngine);
-  // Stop stays "Stopping…" from the press until the engine answers it, the turn ends, Stop is no longer offered, or the
-  // ceiling passes: a second press before then would only be a second interrupt of the same turn.
-  const stopAnsweredNow = !!stopAwaiting && eventsSessionId === stopAwaiting.sessionId &&
-    stopAnswered(events, stopAwaiting.afterSeq);
-  const awaitingStop = !!stopAwaiting && stopAwaiting.sessionId === selectedId && showStop && !stopAnsweredNow;
+  // Stop stays "Stopping…" from the press until the turn it stopped is over, the stop fails, Stop is no longer offered,
+  // or the ceiling passes: a second press before then would only be a second interrupt of the same turn. Once the
+  // engine has confirmed the stop, it waits only a short grace for the turn's end (lib/stopAnswer).
+  const stopProgress = stopAwaiting && eventsSessionId === stopAwaiting.sessionId
+    ? stopAnswer(events, stopAwaiting.afterSeq)
+    : null;
+  const awaitingStop = !!stopAwaiting && stopAwaiting.sessionId === selectedId && showStop && stopProgress !== 'settled';
   useEffect(() => {
     if (!stopAwaiting) return;
     if (!awaitingStop) {
       setStopAwaiting(null);
       return;
     }
-    const timer = setTimeout(() => setStopAwaiting(null), STOP_ANSWER_CEILING_MS);
+    const wait = stopProgress === 'answered' ? STOP_SETTLE_GRACE_MS : STOP_ANSWER_CEILING_MS;
+    const timer = setTimeout(() => setStopAwaiting(null), wait);
     return () => clearTimeout(timer);
-  }, [stopAwaiting, awaitingStop]);
+  }, [stopAwaiting, awaitingStop, stopProgress]);
 
   const taRef = useRef<HTMLTextAreaElement>(null);
   // Drag-and-drop files anywhere onto the session pane (transcript + composer) — a far bigger
