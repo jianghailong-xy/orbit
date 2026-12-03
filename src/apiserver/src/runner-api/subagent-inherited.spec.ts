@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { ModelQuality, RunnerModelInfo } from '@orbit/shared';
 
 import type { BuiltinModelTiers } from '../tasks/model-routing';
-import { STARTING_MODEL_TIERS } from '../test-support/starting-model-tiers';
+import { GPT_5_6_MODEL_TIERS } from '../test-support/starting-model-tiers';
 import { providerTierModels } from './subagent-route';
 
 const NO_QUALITY: ModelQuality = {
@@ -24,7 +24,7 @@ const CATALOG = info('gpt-6.1-sol', 'gpt-5.6-sol', 'gpt-6.2-sol', 'gpt-6.2-astra
 
 const view = (owned: BuiltinModelTiers = {}) => providerTierModels(
   [{ engine: 'opencode' }], true, null,
-  { modelCatalog: { opencode: CATALOG } as never, builtinModelTiers: owned, modelTiers: STARTING_MODEL_TIERS },
+  { modelCatalog: { opencode: CATALOG } as never, builtinModelTiers: owned, modelTiers: GPT_5_6_MODEL_TIERS },
   owned, () => NO_QUALITY,
 );
 
@@ -49,7 +49,7 @@ test('an owner tier on the later version is the owner\'s: it inherits nothing', 
 test('a key on the catalogue lists only its tiered models, the inherited one with its row', () => {
   const models = providerTierModels(
     [{ engine: 'opencode' }], false, 'key-1',
-    { modelCatalog: { opencode: CATALOG } as never, builtinModelTiers: {}, modelTiers: STARTING_MODEL_TIERS },
+    { modelCatalog: { opencode: CATALOG } as never, builtinModelTiers: {}, modelTiers: GPT_5_6_MODEL_TIERS },
     {}, () => NO_QUALITY,
   );
   assert.deepEqual(models.map((model) => [model.model, model.inheritedFrom ?? null]),

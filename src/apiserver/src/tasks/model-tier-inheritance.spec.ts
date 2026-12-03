@@ -1,11 +1,12 @@
 /**
  * A later version inherits its predecessor row's tiers (matchCatalogue, docs/model-tier-table-design.md §3 step 3 and
- * §7 A2), over the ids that design lists from the HPC runner's catalogue of 2026-12-02 and the 14 starting rows.
+ * §7 A2), over the ids that design lists from the HPC runner's catalogue of 2026-12-02 and its own table, which has the
+ * GPT-5.6 rows and no successor of them (GPT_5_6_MODEL_TIERS).
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { STARTING_MODEL_TIERS, modelTierRow } from '../test-support/starting-model-tiers';
+import { GPT_5_6_MODEL_TIERS, modelTierRow } from '../test-support/starting-model-tiers';
 import { matchCatalogue, subagentEngineRows, type SubagentRoutingInput } from './model-routing';
 
 /** The ids the table names itself. */
@@ -30,15 +31,15 @@ const rowsOf = (ids: string[], over: Partial<SubagentRoutingInput> = {}, engine 
   { engine },
   {
     modelCatalog: { [engine]: ids.map((value) => ({ value, label: value, reasoningLevels: ['low', 'medium', 'high'] })) },
-    modelTiers: STARTING_MODEL_TIERS,
+    modelTiers: GPT_5_6_MODEL_TIERS,
     ...over,
   },
 );
-const matched = (ids: string[], table = STARTING_MODEL_TIERS, engine?: string) =>
+const matched = (ids: string[], table = GPT_5_6_MODEL_TIERS, engine?: string) =>
   matchCatalogue(ids, table, engine).map((match) => [match.row?.name ?? null, match.inheritedFrom]);
 
 test('HPC catalogue 2026-12-02: the newest GPT-6 Sol, Terra and Luna inherit the GPT-5.6 rows; nothing else does', () => {
-  const matches = matchCatalogue(HPC, STARTING_MODEL_TIERS);
+  const matches = matchCatalogue(HPC, GPT_5_6_MODEL_TIERS);
   assert.equal(matches.length, HPC.length);
   assert.deepEqual(
     Object.fromEntries(HPC.flatMap((id, i) => (matches[i].inheritedFrom ? [[id, matches[i].inheritedFrom]] : []))),
@@ -78,7 +79,7 @@ test('an inherited model takes every tier of its row, with the row\'s predecesso
 });
 
 test('predecessor: the nearest lower version of the template; a row\'s own id never inherits', () => {
-  const table = [...STARTING_MODEL_TIERS, modelTierRow(15, 'GPT-6.1 Sol', { L: 'high' }, ['gpt-6.1-sol'])];
+  const table = [...GPT_5_6_MODEL_TIERS, modelTierRow(15, 'GPT-6.1 Sol', { L: 'high' }, ['gpt-6.1-sol'])];
   assert.deepEqual(matched(['gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6.0.1-sol', 'gpt-5.5-sol'], table), [
     ['GPT-6.1 Sol', 'GPT-6.1 Sol'],
     ['GPT-6.1 Sol', null],
@@ -96,7 +97,7 @@ test('every spelling of the one version that inherits does; the tier rows take t
   ]);
   assert.deepEqual(rowsOf(ids).filter((row) => row.level === 'S').map((row) => row.model), ['openai/gpt-6.2-sol']);
   // Antigravity's level suffix is dropped before the version is read.
-  assert.deepEqual(matched(['gpt-6.2-sol-high'], STARTING_MODEL_TIERS, 'antigravity'), [['GPT-5.6 Sol', 'GPT-5.6 Sol']]);
+  assert.deepEqual(matched(['gpt-6.2-sol-high'], GPT_5_6_MODEL_TIERS, 'antigravity'), [['GPT-5.6 Sol', 'GPT-5.6 Sol']]);
 });
 
 test('the owner\'s tier replaces an inherited one, and is not marked inherited', () => {

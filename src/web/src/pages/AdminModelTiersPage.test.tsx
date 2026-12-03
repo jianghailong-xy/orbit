@@ -148,7 +148,7 @@ beforeEach(() => {
       }),
     ],
     onServer: [
-      { model: 'deepseek-flash', offeredBy: [{ slug: 'deepseek', label: 'DeepSeek Harness' }], row: { id: 'r9', name: 'DeepSeek Flash' }, inherited: false },
+      { model: 'deepseek-flash', offeredBy: [{ slug: 'deepseek', label: 'DeepSeek Harness' }], row: { id: 'r9', name: 'DeepSeek V4.1 Flash' }, inherited: false },
       { model: 'gemini-4-hydrogen', offeredBy: [{ slug: 'antigravity', label: 'Antigravity' }, { slug: 'gemini', label: 'gemini' }], row: null, inherited: false },
       { model: 'gpt-6.2-sol', offeredBy: [{ slug: 'codex', label: 'Codex' }, { slug: 'pool', label: 'codex-pool' }], row: { id: 'r4', name: 'GPT-5.6 Sol' }, inherited: true },
     ],
@@ -224,7 +224,7 @@ describe('Admin → Model tiers', { timeout: 60_000 }, () => {
     expect(tableRows('On this server now')).toEqual([
       ['gpt-6.2-sol', 'Codex, codex-pool', 'Inherits GPT-5.6 Sol · Not measured', 'Add as model'],
       ['gemini-4-hydrogen', 'Antigravity, gemini', 'No tier', 'Add as model'],
-      ['deepseek-flash', 'DeepSeek Harness', 'DeepSeek Flash', ''],
+      ['deepseek-flash', 'DeepSeek Harness', 'DeepSeek V4.1 Flash', ''],
     ]);
   });
 

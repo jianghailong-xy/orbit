@@ -40,6 +40,16 @@
       "title": "Host",
       "type": "link",
       "url": "/d/orbit-host"
+    },
+    {
+      "title": "Ceph",
+      "type": "link",
+      "url": "/d/orbit-ceph"
+    },
+    {
+      "title": "Capacity",
+      "type": "link",
+      "url": "/d/orbit-capacity"
     }
   ],
   "panels": [

@@ -661,14 +661,14 @@ test('custom-provider', async (t) => {
   await t.test('a catalog-merged model window also reaches the CLI', () => {
     setModelCatalog(
       new Map([
-        ['deepseek', [{ value: 'deepseek-flash', label: 'DeepSeek V4.1 Flash', contextWindow: 1_000_000 }]],
+        ['deepseek', [{ value: 'deepseek-v5-pro', label: 'DeepSeek V5 Pro', contextWindow: 1_000_000 }]],
       ]),
     );
     try {
       const exec = resolveProviderExec({
         declaredProvider: 'deepseek',
         customRow: row({ presetSlug: 'deepseek', followsPreset: true }),
-        sessionModel: 'deepseek-flash',
+        sessionModel: 'deepseek-v5-pro',
         workspaceModel: null,
         workspaceEnv: null,
       });

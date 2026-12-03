@@ -124,7 +124,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
           { value: 'claude-opus-5-5', label: 'Opus 5.5', priority: 0 },
           { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', priority: 2 },
         ],
-        codex: [{ value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' }],
+        codex: [{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }],
       },
     },
   });
@@ -312,7 +312,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
     ], "a built-in engine's tiers are the owner's to override");
     assert.equal(claude?.billing, 'subscription');
     assert.deepEqual(view.providers.find((entry) => entry.slug === 'codex')?.models, [
-      { model: 'gpt-5.6-sol', levels: ['S', 'M'], source: 'catalogue', editable: true, outputPricePerMTok: null, identity: { key: 'gpt-5-6-sol', name: 'GPT-5.6 Sol' } },
+      { model: 'gpt-6.2-sol', levels: ['S', 'M'], source: 'catalogue', editable: true, outputPricePerMTok: null, identity: { key: 'gpt-6-2-sol', name: 'GPT-6.2 Sol' } },
     ]);
     assert.deepEqual(view.providers.find((entry) => entry.slug === 'cursor')?.models, [],
       'an engine its runner reports no catalogue for lists no models');
@@ -347,7 +347,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
             { value: 'claude-opus-5-5', label: 'Opus 5.5', priority: 0 },
             { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', priority: 2 },
           ],
-          codex: [{ value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' }],
+          codex: [{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }],
           cursor: [
             { value: 'default', label: 'Auto' },
             { value: 'muse-spark-1.3', label: 'Muse Spark 1.3', reasoningLevels: ['low', 'medium', 'high'] },

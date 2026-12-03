@@ -134,6 +134,9 @@ dependencies {
     implementation(libs.androidx.browser)
     // A wiki document's diagram: Mermaid, bundled as an asset, drawn in a locked-down WebView (wiki/WikiDiagram.kt).
     implementation(libs.androidx.webkit)
+    // Drive's video player (board drive-video-player 02, Q2 A): streams a play link, reads .mkv itself.
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.ui)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     // Parse CommonMark/GFM into native selectable Compose content; no HTML/WebView runtime.

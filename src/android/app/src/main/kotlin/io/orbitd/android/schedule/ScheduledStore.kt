@@ -80,8 +80,6 @@ class ScheduledStore internal constructor(private val auth: AuthSession, val han
         val loaded: Boolean = false,
         /** The list answered 404: a server before scheduled tasks. The drawer row stays away. */
         val unsupported: Boolean = false,
-        /** The ⋯ menu's Show past runs. */
-        val showPastRuns: Boolean = false,
         /** All workspaces (null), or one. */
         val workspaceFilter: String? = null,
         /** The schedule whose detail sheet is up. */
@@ -127,7 +125,7 @@ class ScheduledStore internal constructor(private val auth: AuthSession, val han
             val ids = shown.map { key(it.id) }.toSet()
             val runs = pageRuns.filter { key(it.scheduleId) in ids }
             val drafts = if (workspaceFilter == null) drafts else drafts.filter { ObjectId.same(it.runsIn?.workspaceId, workspaceFilter) }
-            return ScheduleDisplay.timeline(shown, runs, drafts, showPastRuns, now, timezone, shownWaitingTasks)
+            return ScheduleDisplay.timeline(shown, runs, drafts, now, timezone, shownWaitingTasks)
         }
     }
 
@@ -141,7 +139,6 @@ class ScheduledStore internal constructor(private val auth: AuthSession, val han
 
     // MARK: page state
 
-    fun showPastRuns(on: Boolean) = mutable.update { it.copy(showPastRuns = on) }
     fun filter(workspaceId: String?) = mutable.update { it.copy(workspaceFilter = workspaceId) }
     fun inspect(id: String?) = mutable.update { it.copy(inspectedId = id, errorText = null) }
     fun closeDraftPanel() = mutable.update { it.copy(draftPanel = null) }

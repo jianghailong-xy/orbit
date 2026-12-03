@@ -151,8 +151,7 @@
     },
     "page": {
       "title": "Scheduled",
-      "allWorkspaces": "All workspaces",
-      "showPastRuns": "Show past runs"
+      "allWorkspaces": "All workspaces"
     },
     "groups": {
       "TODAY": "Today",
@@ -208,6 +207,8 @@
       "tomorrow": "Tomorrow",
       "todayLower": "today",
       "tomorrowLower": "tomorrow",
+      "yesterday": "Yesterday",
+      "yesterdayLower": "yesterday",
       "at": "{day} {time}"
     },
     "rules": {
@@ -261,7 +262,8 @@
       "notified": "you were notified",
       "notNotified": "not notified",
       "runningShort": "running {minutes} min",
-      "draftShort": "draft"
+      "draftShort": "draft",
+      "lastRun": "Last run {when}"
     },
     "tags": {
       "failedInARow": "Failed {count} in a row",
@@ -274,7 +276,7 @@
       "QUEUED": "Queued",
       "RUNNING": "Running",
       "AWAITING_APPROVAL": "Waiting for you",
-      "NO_CHANGE": "No change",
+      "NO_CHANGE": "Passed",
       "CHANGED": "Changed",
       "FAILED": "Failed",
       "SKIPPED": "Skipped",

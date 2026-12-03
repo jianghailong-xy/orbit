@@ -215,6 +215,10 @@
 // Ceph S3 was available: the bucket and prefix the archive's off-host copy goes to instead of ORBIT_BACKUP_SYNC_TARGET, and
 // that bucket's endpoint, region and key pair, each empty unless the host's .env sets it (docs/postgres-backup-restore.md).
 // No service, mount or port is added, and a deployment whose .env sets none of them mirrors over rsync as before.
+//
+// On 2026-12-03 the owner asked to monitor Ceph and, next, other machines (task 3580Q6mVuh2uUpupiaH3r): the prometheus
+// service gains one read-only mount, ./data/monitoring/targets, the operator's own file_sd target files, which no
+// release writes. No service, port or volume is added; (t) pins the mount.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -1276,6 +1280,7 @@ test('(t) the monitoring services are exactly the ones the monitoring project ad
     '      - --storage.tsdb.retention.size=${ORBIT_PROMETHEUS_RETENTION_SIZE:-4GB}',
     '    volumes:',
     '      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro',
+    '      - ./data/monitoring/targets:/etc/prometheus/targets:ro',
     '      - prometheus-data:/prometheus',
     '    expose:',
     '      - \"9090\"',
@@ -1459,7 +1464,12 @@ test('(t) Loki keeps the logs with a bounded retention, and Alloy reads them wit
 test('(t) Prometheus scrapes the apiservers by their shared name on the internal listener, and the link gateway by its own name', () => {
   const config = readFileSync(path.join(repo, 'deploy/monitoring/prometheus.yml'), 'utf8');
   const jobs = [...config.matchAll(/^ {2}- job_name: ([a-z-]+)$/gm)].map((m) => m[1]);
-  assert.deepEqual(jobs, ['apiserver', 'link-gateway', 'node', 'postgres', 'prometheus']);
+  assert.deepEqual(jobs, ['apiserver', 'link-gateway', 'node', 'postgres', 'prometheus', 'ceph', 'node-extra']);
+  // The operator's two jobs read the files under the read-only mount alone, at the global scrape interval.
+  for (const [job, sub] of [['ceph', 'ceph'], ['node-extra', 'node']]) {
+    assert.ok(config.includes(`  - job_name: ${job}\n    file_sd_configs:\n      - files: [/etc/prometheus/targets/${sub}/*.yml]\n`), job);
+  }
+  assert.doesNotMatch(config.slice(config.indexOf('scrape_configs:')), /scrape_interval/);
   assert.match(config, /job_name: apiserver\n {4}dns_sd_configs:\n {6}- names: \[orbit-apiservers\]\n {8}type: A\n {8}port: 9091\n/);
   assert.match(config, /job_name: link-gateway\n {4}dns_sd_configs:\n {6}- names: \[link-gateway\]\n {8}type: A\n {8}port: 9464\n/);
   // The apiserver's listener opens on the port Prometheus scrapes.
