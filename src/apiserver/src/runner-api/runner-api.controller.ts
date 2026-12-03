@@ -6065,7 +6065,7 @@ export class RunnerApiController {
   @Post('sessions/:id/attachments')
   @UseInterceptors(
     FileUploadCleanupInterceptor,
-    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES } }),
+    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES }, defParamCharset: 'utf8' }),
   )
   async uploadAttachment(
     @CurrentRunner() runner: { id: string },
@@ -6090,7 +6090,7 @@ export class RunnerApiController {
   @KeepsPublicIdTwin()
   @UseInterceptors(
     FileUploadCleanupInterceptor,
-    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES } }),
+    FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES }, defParamCharset: 'utf8' }),
   )
   async uploadFile(
     @CurrentRunner() runner: { id: string },

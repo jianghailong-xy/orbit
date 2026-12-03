@@ -220,12 +220,14 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     slug: 'deepseek',
     label: 'DeepSeek',
     baseUrl: 'https://api.deepseek.com/anthropic',
+    // DeepSeek V4.1 Flash is the one DeepSeek model Orbit recommends (owner, 2026-12-03), so it is the
+    // only one offered: `deepseek-flash` is DeepSeek's id for it, and the catalogue refresh is held to
+    // that id so V4 Pro and V4 Flash do not come back with it.
     models: [
-      { value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', contextWindow: 1_000_000, tier: 'L', outputPricePerMTok: 1.98 },
-      { value: 'deepseek-v4-flash', label: 'DeepSeek V4 Flash', contextWindow: 1_000_000, tier: 'M', outputPricePerMTok: 0.6 },
+      { value: 'deepseek-flash', label: 'DeepSeek V4.1 Flash', contextWindow: 1_000_000, tier: 'M', outputPricePerMTok: 0.6 },
     ],
-    defaultModel: 'deepseek-v4-pro',
-    catalog: { source: 'deepseek', match: /^deepseek-/ },
+    defaultModel: 'deepseek-flash',
+    catalog: { source: 'deepseek', match: /^deepseek-flash$/ },
     brand: { mono: 'D', from: '#5b7cff', to: '#3a57e8' },
     keyUrl: 'https://platform.deepseek.com',
   },

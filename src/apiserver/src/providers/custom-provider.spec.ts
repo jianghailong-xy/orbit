@@ -649,7 +649,7 @@ test('custom-provider', async (t) => {
     const exec = resolveProviderExec({
       declaredProvider: 'deepseek',
       customRow: row({ presetSlug: 'deepseek', followsPreset: true }),
-      sessionModel: 'deepseek-v4-pro',
+      sessionModel: 'deepseek-flash',
       workspaceModel: null,
       workspaceEnv: null,
     });

@@ -38,11 +38,8 @@ describe('P1a dsh shared routing', () => {
   it('P1a keeps the legacy DeepSeek preset on Claude and adds an explicit Harness API Key preset', () => {
     const legacy = providerPreset('deepseek')!;
     expect(legacy.runtime ?? AgentProvider.CLAUDE).toBe(AgentProvider.CLAUDE);
-    expect(legacy.defaultModel).toBe('deepseek-v4-pro');
-    expect(legacy.models.map((model) => model.value)).toEqual([
-      'deepseek-v4-pro',
-      'deepseek-v4-flash',
-    ]);
+    expect(legacy.defaultModel).toBe('deepseek-flash');
+    expect(legacy.models.map((model) => model.value)).toEqual(['deepseek-flash']);
     expect(legacy.modelsFromRuntime).toBeUndefined();
     expect(legacy.catalog?.source).toBe('deepseek');
 
