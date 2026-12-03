@@ -1,5 +1,12 @@
 import { makeTrialDue } from './account-health.service';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   AgentProvider,
@@ -372,6 +379,8 @@ export type PoolMemberState =
 
 @Injectable()
 export class ProvidersService {
+  private readonly log = new Logger('Providers');
+
   constructor(
     private readonly prisma: PrismaService,
     // @Global RealtimeModule. Providers back every client's model picker, so a change pushes to
@@ -1224,11 +1233,20 @@ export class ProvidersService {
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(8000),
       });
+    // The probe's answer otherwise reaches only the form, so a failure an owner reports (Google's
+    // 503 "high demand") left nothing on the server to look up. Never the key.
+    const failed = <T extends { ok: false; status?: number; message: string }>(r: T): T => {
+      this.log.warn(
+        `connection test failed: owner=${ownerId ?? '-'} runtime=${dto.runtime ?? '-'} host=${new URL(base).host} ` +
+          `model=${model} status=${r.status ?? '-'} — ${r.message}`,
+      );
+      return r;
+    };
     try {
       const resp = await send(base);
       if (resp.ok) return { ok: true, status: resp.status, message: 'Connected' };
       if (resp.status === 401 || resp.status === 403) {
-        return { ok: false, status: resp.status, ...(await this.refusedKeyElsewhere(base, send)) };
+        return failed({ ok: false, status: resp.status, ...(await this.refusedKeyElsewhere(base, send)) });
       }
       if (resp.status === 404) {
         // For codex a 404 on /responses is usually not a typo in the URL: it is an OpenAI-compatible
@@ -1237,7 +1255,7 @@ export class ProvidersService {
         // model, so a 404 that comes back as Google's own error is about the model, and says which;
         // only a bare one is a path that doesn't exist.
         const detail = isGemini ? this.extractErr(await resp.text().catch(() => '')) : '';
-        return {
+        return failed({
           ok: false,
           status: resp.status,
           message: isResponses
@@ -1245,19 +1263,19 @@ export class ProvidersService {
             : detail
               ? `HTTP ${resp.status} — ${detail}`
               : 'Endpoint not found — check the Base URL',
-        };
+        });
       }
       // Keep the status next to the vendor's own words: a body can carry a message as unhelpful as
       // "Error", and alone it reads like the form itself broke rather than the endpoint answering.
       const detail = this.extractErr(await resp.text().catch(() => ''));
-      return {
+      return failed({
         ok: false,
         status: resp.status,
         message: detail ? `HTTP ${resp.status} — ${detail}` : `Endpoint returned HTTP ${resp.status}`,
-      };
+      });
     } catch (e) {
       const timedOut = e instanceof Error && e.name === 'TimeoutError';
-      return { ok: false, message: timedOut ? 'Timed out reaching the endpoint' : 'Could not reach the endpoint' };
+      return failed({ ok: false, message: timedOut ? 'Timed out reaching the endpoint' : 'Could not reach the endpoint' });
     }
   }
 
