@@ -1,168 +1,220 @@
-# Sandboxes: a live read-only view of the caller's worktree (FUSE mount) — plan
+# Sandboxes: reading the caller's worktree without hand copies — plan
 
-**Status:** draft for review (2026-12-04). Not decided. It would replace part of owner decision **S3** ("`seed:
-checkout` at create, and `orbit sandbox cp` both ways. **No shared mount.**") with a new decision, S22 below.
-Everything else in `docs/sandbox-design.md` (on `project/orbit-cloud-sandboxes-v1-3571fkZ2`) stands; section numbers
-below are that document's.
+**Status:** draft v2 for the owner (2026-12-04), after a review by Fable 5.2 (verdict on v1: rework; its findings are
+folded in below and listed in §9). Not decided. Section numbers like §8 refer to `docs/sandbox-design.md` on
+`project/orbit-cloud-sandboxes-v1-3571fkZ2`; code citations are at that ref.
 
-## 0. What the owner asked for, and what this plan proposes
+## 0. Goal and the recommendation
 
-The owner wants a FUSE mode, so a sandbox can read the worktree of the session that started it directly, instead of
-seeding a copy once and `cp`-ing later changes by hand.
+The owner wants a sandbox to read the worktree of the session that started it directly, instead of seeding once
+and `cp`-ing later changes by hand. Today (S3) there is `seed: checkout` at create and `orbit sandbox cp` both ways,
+and **no shared mount**.
 
-Proposed: **`sandbox_mount`**, a read-only, live view of the calling session's worktree inside a running sandbox, at
-`/mnt/worktree` by default. It lasts while the session's runner holds it, survives an apiserver deploy, and ends with
-the run (a stop or the session's end). The seeded `/work` copy stays the place to build and run test suites; the
-mount is for seeing the current state of the worktree without a copy.
+Two ways to get there, in this order:
 
-Gate: nothing below phase 1 is built until the spike (§6, F1) shows gVisor's FUSE works in the run Pod on .3 and gives
-the measured round-trip cost.
+1. **Stage A — sync (build first).** `orbit sandbox sync <id>` and `sandbox_sync`, plus an **auto-sync** option that
+   brings `/work` up to date before each `orbit sandbox exec` and `bg_run {sandbox}` from the session. It reuses the
+   seed's change list and `tar-in`, adds no kernel surface and no privileged path, and keeps builds at local volume
+   speed with a working `.git`. It meets most of the goal: the sandbox always sees the worktree as it was when the
+   command started. S3 is unchanged.
+2. **Stage B — a live read-only FUSE mount (only if earned).** Two spikes run beside stage A. The mount is built only
+   if both pass and the owner, having used sync, still wants sub-second liveness. Then it needs owner decision S22
+   (§5), and findings 1–3 of the review are preconditions.
 
-## 1. Why the obvious shapes do not work
+## 1. Stage A: sync
 
-- **The sandbox cannot dial the worktree.** S6 and the NetworkPolicy (§4.4) refuse every private address, the runners
-  and Orbit itself. That policy is one of the two locks between a hostile image and Ceph (§11); it gets no exception.
-  So no NFS, 9P over TCP, or sshfs to the runner.
-- **The only channel into a sandbox is `pods/exec`**, relayed by the apiserver over the exec WebSocket (§8):
-  runner → gateway → apiserver → Kubernetes API → kubelet → gVisor → supervisor. A mount must ride it, as `cp` and the
-  seed do.
-- **The image cannot be trusted to carry a FUSE client.** The run Pod's image is `orbit-sandbox-base` (`scratch` plus
-  `orbit-sandbox-init`); the user's image is only a filesystem on the PVC (§4.3). An `sshfs` in the image would be
-  image code holding the mount. So the FUSE daemon is part of `orbit-sandbox-init` (static Go), run by PID 1.
-- **Only PID 1 can mount.** The run container has `CAP_SYS_ADMIN` inside gVisor (S16), and the supervisor drops it
-  from every command it runs (`src/sandbox-init/ctl.go`). The agent's own commands therefore cannot mount anything,
-  and should not be able to. Mounting becomes a supervisor operation.
+- **What moves:** the same set as the seed's second step (`src/runner-go/sandbox_seed.go:28-34`, `:389-393`): tracked
+  changes and untracked files that are not ignored, and deletions, now **relative to what the sandbox last got**,
+  not to `HEAD`. If `HEAD` moved since the seed or the last sync, the new commits go first as an incremental bundle
+  (`git bundle create … <last-synced-sha>..HEAD`) fetched in `/work`, then a checkout of the new `HEAD`, then the
+  working-tree delta. If `/work`'s `HEAD` is no longer the sha Orbit last wrote there (the agent committed or checked
+  out inside the sandbox), sync refuses with that reason and suggests `cp` or `--force`, which resets `/work` to the
+  runner's state.
+- **Record of the last sync:** a file in the sandbox, `/work/.git/orbit-synced` (sha and a digest per path sent),
+  read back with `tar-out` at the start of the next sync. Nothing on the runner has to survive a restart, and any
+  session of the account (S9) can sync.
+- **Auto-sync:** `sandbox_create … autoSync: true` (default off), or `orbit sandbox exec --sync`. Recorded on the row
+  for the session it runs for, and only that session's runner syncs. It runs before the command starts and is
+  skipped (with a line on stderr) when nothing changed. A failed sync fails the exec with exit 255 and the reason,
+  never runs on stale code silently.
+- **Caps:** the seed's 2 GiB per transfer; sparse-excluded paths, submodules and nested repositories left out as the
+  seed leaves them (`:339-354`, `:415`).
+- **Exposure:** the same as the seed, at moments the agent chose (an explicit sync, or each command with auto-sync
+  on). The tool description says auto-sync copies whatever new unignored file appears, at every command.
 
-## 2. Shape
+## 2. Stage B spikes (parallel with stage A, decide whether B happens)
+
+**B1a — latency on .3 (S).** No new code in the sandbox: a ping-pong program run by `orbit sandbox exec` in a v1
+sandbox, echoing small frames over stdin and stdout through the real relay, from a Cloud session and from a
+registered Mac. Report median and p95 per round trip, and across an apiserver restart. This is the floor for every
+FUSE operation.
+
+**B1b — FUSE under gVisor (M, lab only).** Same gVisor release as .3 (release-20261123.2), same run Pod shape, in the
+k3s lab (the webhook on .3 admits only the released base image, design §4.1, so a prototype cannot run there). It
+answers each item yes or no, with evidence:
+1. `/dev/fuse` exists in the run container (the supervisor binds the container's `/dev`, `mounts.go:35`) and a
+   mount works with no runtime flag change;
+2. which opcodes work: `INIT`, `LOOKUP`, `GETATTR`, `OPEN`, `READ`, `READDIR`/`READDIRPLUS`, `READLINK`, `STATFS`,
+   `INTERRUPT`, and `mmap` of a FUSE file (executing a binary from the mount, `git`-style mmap readers);
+3. a reader blocked on an unanswered request is killable by `SIGKILL`, and a stop does not hang on it;
+4. reading twice the Pod's memory limit through the mount sheds cache and does not end `OOMKilled` (§4.3);
+5. a mount made after commands start is visible to them (commands chroot without a new mount namespace,
+   `exec.go:91-101`);
+6. **independently of stage B:** whether a command in a v1 sandbox can `unshare` a user and mount namespace under
+   gVisor and mount there. If it can, gVisor's FUSE surface is already reachable today, and that is reported to the
+   owner as a finding about v1, not a reason for B.
+
+**Go / no-go for stage B:** items 1–4 pass; B1a's median round trip from a Cloud session is under 10 ms and p95
+under 50 ms; and a stated workload on a prototype in the lab (open and read 100 named files; `grep -r` over one
+package of this repository, with the file list taken from `/work` at a pinned commit) finishes within 5× its time on
+the volume. A pass goes to the owner as a question, with stage A's experience beside it; a fail closes stage B.
+
+## 3. Stage B design (only after a pass)
+
+### 3.1 Shape
 
 ```
-session on its runner (managed, or registered: Linux, macOS, Windows)
+session on its runner
   └─ sandbox_mount {id} / orbit sandbox mount <id>
-       runner-go: worktree file server (read-only, confined to the worktree root)
-         ⇅ exec WebSocket, op=mount  (Orbit frames, §8)
-       apiserver ─▶ pods/exec: /.orbit/init ctl mount --at /mnt/worktree --id <mountId>
-         ⇅ stdin/stdout of that exec
-       supervisor (PID 1): /dev/fuse in gVisor's kernel, mounted read-only on rootfs/mnt/worktree
-         ◀─ any command in the sandbox reads /mnt/worktree/...
+       runner job service: worktree file server (read-only, allowlist), per-mount secret
+         ⇅ exec WebSocket, op=mount (Orbit frames, §8)
+       apiserver ─▶ pods/exec: /.orbit/init ctl mount   (this ctl process holds CAP_SYS_ADMIN)
+       ctl mount: chroot into rootfs, check /mnt/worktree is an empty real directory, open /dev/fuse, mount(2) it
+                  read-only, nosuid, nodev; hand the fd to a FUSE daemon child; relay its frames to stdin/stdout
+       FUSE daemon (child, not PID 1) ◀─ commands read /mnt/worktree
 ```
 
-### 2.1 Wire protocol (supervisor ⇄ runner)
+### 3.2 Who may mount, and where (review findings 1, 2)
 
-Orbit's own small request/response protocol, not FUSE's raw wire format and not SFTP, so the runner side can be
-written once for three OSes and the operation set stays closed:
+- **A mount is made only by the `ctl` process `pods/exec` started**, never on a request over the control socket. The
+  socket is abstract (`@orbit-sandbox-init`, `serve.go:28`) and checks no peer, so any command can dial it; it gains
+  no mount operation. Commands cannot mount: `CAP_SYS_ADMIN` is dropped from them (`exec.go:103-121`).
+- **The target is fixed** at `/mnt/worktree` in v1. The mount helper chroots into `rootfs` first, keeping the
+  capability, so a link anywhere in the path resolves inside the sandbox's own root and can never land the mount
+  over `/.orbit`. It refuses a target that is not an empty real directory (by `lstat`, after the chroot).
+- **Reattach is authenticated.** The runner holds a 32-byte secret per mount, sent in the first frame of `mount` and
+  of every `mount-attach`; the daemon compares it in constant time. A stream that fails it is closed. Since only
+  `pods/exec` from the apiserver can start `ctl`, this binds the runner end; the secret binds the reattach.
 
-- requests: `lookup(parent, name)`, `getattr(node)`, `readdir(node, cookie)`, `read(node, offset, size)`,
-  `readlink(node)`, `statfs`; each with a request id; at most 16 outstanding per mount;
-- replies: the attributes (mode, size, mtime, a stable inode from the path), data, or an errno;
-- **every operation is read-only and idempotent**, which §2.3 relies on;
-- nothing the sandbox sends can name a path: it names nodes the runner handed out, and a name within one directory.
+### 3.3 Protocol (one task fixes it before the others start)
 
-### 2.2 The runner's file server
+- Orbit's own frames inside the exec stream; each frame at most 256 KiB, so a read is at most 192 KiB
+  (`maxFrame`, `protocol.go:37`, `sandbox-exec-protocol.ts:60`).
+- Operations: `lookup` (returns attributes, so a cold open is one round trip), `getattr`, `opendir` (returns the
+  whole directory as a snapshot, in chunks; offsets are then served by the daemon, never by the runner), `read`,
+  `readlink`, `statfs`. All read-only.
+- **Every attribute carries a generation** (file id, size, mtime ns, ctime ns). `read` names the generation it was
+  opened with; a mismatch answers `ESTALE`. Page cache is kept only while the generation matches.
+- **Attach epoch.** Each `mount-attach` gets an increasing epoch; the daemon takes the newest stream and drops replies
+  from older ones.
+- **Resend.** Requests are idempotent given the generation, so the daemon resends what has no answer after a
+  reattach. An interrupted request (`FUSE_INTERRUPT`, or its reader killed) is answered `EINTR` at once by the daemon.
+- **Node ids** are the daemon's: it keeps node → path and generation. A runner that restarts (self-update, crash)
+  comes back with no state; on attach the daemon re-sends `lookup` for each live node by path and answers `ESTALE`
+  for one that is gone or changed generation.
 
-- **Root:** the session's worktree, resolved once at mount time. Not configurable by the agent in v1; the owner's
-  own shell (S17, no session) names a directory explicitly.
-- **Never follows a link.** Lookups use `lstat` semantics. A symlink is returned as a symlink (its target text is
-  data; the sandbox's own kernel resolves it inside the sandbox). On Linux lookups go through `openat2` with
-  `RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS`; on macOS and Windows by walking from a held root handle, refusing reparse
-  points and `..`.
-- **What is visible is what `seed: checkout` would copy** (§7.1): tracked files and untracked files that are not
-  ignored. The set comes from `git ls-files -co --exclude-standard -z`, taken at mount time and refreshed at most every
-  5 s on a lookup miss or a `readdir`. So `node_modules`, build output and an ignored `.env` are not served, and
-  neither is `.git` (a worktree's `.git` is a pointer file that would dangle, §7.1). A directory outside git falls back
-  to "everything under the root, no special files".
-- **Special files** (devices, FIFOs, sockets) are not served. Windows names that cannot exist on Linux are skipped.
-- **Caps:** bytes served per mount (default 20 GiB per run), outstanding requests (16), a read size of at most 1 MiB.
-  A capped mount answers `EIO` and records why.
+### 3.4 The runner's file server (findings 5, 6, 8)
 
-### 2.3 Losing the connection
+- **Lives in the runner's job service**, beside the seed, so it outlives a CLI process and is reattached after a
+  runner restart.
+- **Allowlist, exact match.** The visible set is the entries of `git ls-files -co --exclude-standard -z` that `lstat`
+  as a regular file or symlink, plus their parent directories. Gitlinks, nested repositories, sparse-excluded paths
+  and `.git` are left out. Every `lookup` is answered from this list by exact byte match before the filesystem is
+  touched, which closes case folding, NTFS streams, 8.3 names, trailing dots and spaces, DOS device names and Unicode
+  normalisation. Every operation re-checks that its node is still listed.
+- **Opening** uses Go's `os.Root` (Go 1.26, `src/runner-go/go.mod:3`), race-safe beneath the worktree on all three
+  OSes, followed by an `lstat` type check. Symlinks are returned as links, never followed.
+- **No checkout, no mount.** A directory outside git is refused, as the seed refuses (§7.1). The owner's own shell
+  (S17) cannot mount in v1: an agent can drop its session header and arrive on that path (§7.1), which would make
+  the mount a read channel to any directory it can read.
+- **Bounds:** 16 outstanding requests; 200 operations per second; 20 MB/s; 20 GiB per run, counted by the apiserver
+  relay (the runner's own count is not trusted for a cap). The list is refreshed on a miss or `opendir` at most every
+  5 s, with a negative cache for names that missed. The daemon holds at most 16 × 192 KiB of data, inside the Pod's
+  memory.
+- **What the mount is not:** it serves working-tree bytes, not what the seed sends (`HEAD`'s blobs through git's
+  filters), so on Windows a file may differ by line endings and an LFS pointer shows as its smudged content. There is
+  no `.git` on it: `git status` and `git diff` run on the runner, not on the mount.
 
-The exec WebSocket closes on every apiserver deploy (1012) and on a lost Kubernetes stream (1011) (§8, T13).
+### 3.5 Lifetime, idle and records (finding 4)
 
-- The supervisor keeps the mount and **holds** requests that have no answer. The runner reattaches with
-  `op=mount-attach&id=<mountId>` with the same 1 s → 15 s backoff as `exec`, for up to 10 minutes.
-- Because every request is idempotent, the supervisor simply **resends every unanswered request** on reattach. No
-  offsets, no replay log.
-- After 10 minutes without a runner the supervisor answers held and new requests `EIO` and unmounts lazily. A process
-  in the sandbox reading the mount sees a stall during a deploy, then either its data or `EIO`, never wrong data.
+- At most one mount per (sandbox, session) and two per sandbox. It counts as an attached client toward the 8 of §8
+  while its stream is attached, leaving six for `exec`, `cp` and `bg_run`.
+- It ends at `sandbox_unmount`, the run's stop, the session's end (the apiserver ends the exec even if the runner is
+  gone), or 10 minutes without its runner, the same constant as commands (`defaultUnattachedLimit`,
+  `commands.go:29`). A wake does not restore it.
+- **Idle:** the supervisor's `status` (read by the sweep, `sandbox-sweep.ts:184`) lists mounts separately, and
+  neither the mount's `ctl` process nor the daemon counts in `commandsRunning` (today `len(s.running)`,
+  `serve.go:415`). Commands that read the mount count as commands.
+- **Records:** `ManagedSandboxExec` rows of kind `MOUNT`. The settle pass (`sandbox-exec-records.ts:198-203`) takes
+  mounts from `status` and does not mark a held mount `LOST` across a deploy.
+- **Old base image:** a sandbox whose run Pod predates `ctl mount` refuses with "stop and wake this sandbox to use
+  mounts".
 
-### 2.4 Lifetime and accounting
+## 4. Security (finding 7)
 
-- **One mount per (sandbox, session)**, at most 2 per sandbox. It takes one of the 8 exec slots (§8) while attached.
-- It ends at `sandbox_unmount`, the sandbox's stop (any reason; processes and mounts do not survive a stop, §6),
-  the session's end, or 10 minutes without its runner. **A wake does not restore it.**
-- **Idle (S12):** an attached mount is not an attached client. Otherwise a forgotten mount would keep a sandbox up to
-  its TTL. Commands reading the mount count as commands, as now.
-- **Records:** a `ManagedSandboxExec` row of kind `MOUNT` with the session, start, end and end reason, and bytes served.
-  No path or byte of content is recorded.
-- **Kernel caching:** entry and attribute timeout 1 s, page cache kept while mtime and size are unchanged. So the view
-  lags the worktree by at most about 1 s plus the 5 s list refresh for new files.
+- The two locks are untouched: no Pod, webhook or egress change, if B1b item 1 passes with no runtime flag. If gVisor
+  needs a flag for FUSE, that is a change to .3's runtime configuration and goes to the owner first.
+- **A mount is not a seed made continuous.** A seed is one act at a moment the agent chose. With a mount, any
+  unignored file that appears later (a credentials file, an editor's dump) is readable by untrusted code at once, and
+  by S9 any session of the account that can exec into the sandbox can read the mounting session's worktree. The
+  owner's decision (§5) says so in its own words.
+- The runner treats every request as hostile (bounds above, allowlist, closed operation set; a malformed frame ends
+  the mount).
+- What the sandbox reaches that it does not today is gVisor's FUSE implementation; B1b item 6 says whether it already
+  does.
 
-## 3. Owner decision this needs
+## 5. The owner decision stage B would need
 
 | | Question | Proposed |
 | --- | --- | --- |
-| S22 | Getting code in (replaces S3's "No shared mount") | `seed: checkout` and `orbit sandbox cp` as before, **plus a read-only live mount of the calling session's worktree** that rides the exec connection, shows what a seed would copy, and ends with the run. A writable mount stays ruled out: it would let root in an untrusted sandbox write into the user's real machine (for example a `.git/hooks` script on their Mac). |
+| S22 | Getting code in (amends S3's "No shared mount") | As S3, plus a read-only live mount of the calling session's worktree, riding the exec connection and ending with the run. It shows tracked and unignored untracked files as they are on the runner. Any new unignored file is readable at once, by untrusted code in the sandbox and by every session of the account that can use the sandbox. A writable mount, and a mount of any directory from the owner's shell, stay ruled out. |
 
-## 4. Security
-
-- **Direction.** Data still moves only from runner to sandbox, and only on the sandbox's request for a node it was
-  given. The sandbox cannot write, cannot name an arbitrary path, and cannot reach anything but the worktree's
-  visible set. This is the same exposure as `seed: checkout`, made continuous for the life of the mount.
-- **Untrusted requester.** The runner treats every request as hostile: bounded sizes, counts and rates, no link
-  following, node ids that are random and per mount, and a closed operation set. A malformed frame ends the mount.
-- **gVisor and the NetworkPolicy are untouched.** FUSE is served by gVisor's own kernel; the Pod shape, the webhook
-  (§4.1) and egress stay as they are. If the spike finds gVisor needs a runtime flag for FUSE, that is a change to the
-  `gvisor` runtime configuration on .3 and goes to the owner first (project instructions: nothing weakens the two locks
-  without the owner). FUSE in gVisor is gVisor kernel surface the sandbox can now reach; that is the residual risk and
-  the spike records gVisor's own stated support level for it.
-- **The tool description warns** as the seed's does: whatever the worktree shows (an untracked, unignored secret
-  included) is readable in the sandbox for as long as the mount lasts.
-
-## 5. Performance: what to expect, and how it is judged
-
-Every cold `lookup`/`getattr` is one round trip over the whole exec chain. T1b measured `pods/exec` throughput on .3
-(15–39 MB/s into gVisor), not latency; the spike measures latency. Expected: a few ms from a Cloud session on .3,
-tens of ms from a registered machine over the internet. A cold `tsc` or `go build` makes tens of thousands of such
-calls, so builds on the mount will be much slower than on `/work`. The guidance says so: **build and test in `/work`;
-read the mount; to bring `/work` up to date, use `orbit sandbox sync`** (F6, optional).
-
-Go / no-go after the spike: build F2–F5 only if, on .3 from a Cloud session, median `getattr` round trip is under 20 ms
-and `git ls-files | xargs cat > /dev/null` over this repository on the mount finishes within 10× its time on `/work`.
-Otherwise stop, report, and propose `sync` alone.
+Stage A needs no new decision: `sync` is `cp` done for the agent.
 
 ## 6. Tasks
 
-Each lands on the project line like the v1 tasks; evidence rules as in the project instructions.
-
-| | Task | Depends on | Size | Proves |
+| | Task | Depends on | Size | Proves (from its own work) |
 | --- | --- | --- | --- | --- |
-| F1 | **Spike.** In the lab first, then in `orbit-cloud-sandboxes` on .3 with the owner's OK: does `/dev/fuse` work in a run Pod under gVisor release-20261123.2 with no runtime change; a prototype `ctl mount` (go-fuse) fed over a real exec relay from a Cloud session and from a registered Mac; median and p95 latency per op; the §5 read benchmark; behaviour across an apiserver restart. Written into this plan as measured. | — | L | §5's numbers and the go/no-go. |
-| F2 | **Supervisor:** `ctl mount` / `mount-attach` / `unmount`, the FUSE daemon in `orbit-sandbox-init`, held-and-resent requests, `EIO` after 10 minutes, read-only `nosuid,nodev` mount. Unit tests with a fake runner. | F1 | L | Reattach resend, `EIO` timeout, no write op reachable. |
-| F3 | **apiserver:** protocol ops `mount` and `mount-attach` in `sandbox-exec-protocol.ts`, `MOUNT` exec rows (migration), the per-sandbox and per-session caps, idle exclusion, stop and session-end ending the mount, records. pg specs. | F1 | L | Caps, idle, ends, records; another account 404. |
-| F4 | **runner-go:** the file server (Linux `openat2`, macOS and Windows walkers), the `ls-files` visible set, caps, reattach client, `sandbox_mount` / `sandbox_unmount` tools and `orbit sandbox mount` / `unmount`, Plan-mode gate as for `sandbox_create`. Unit tests per OS for every escape: `..`, absolute names, symlink out, symlink loop, hard link to outside, a path swapped for a link between lookups, devices, ignored files, `.git`. | F1 | L | No escape on any OS. |
-| F5 | **Docs and guidance:** `docs/sandbox-design.md` (S22, §2, §7, §8, §11), the operator runbook, the agent guide's sandbox topic, tool descriptions and the generated catalog. | F2–F4 | S | — |
-| F6 | *(optional, recommended either way)* **`orbit sandbox sync <id>`**: send to `/work` only what changed since the last seed or sync, using the seed's change list. | — | M | A changed, a new and a deleted file arrive; nothing else moves. |
-| F7 | **Acceptance** in the lab and on .3: mount from a Cloud session, a Mac and a Windows machine; a test reading the mount through an apiserver deploy; hostile probes from inside the sandbox against the runner's server; caps; idle; stop and session end. | F2–F5 | L | The criterion below. |
+| A1 | **Sync:** `orbit sandbox sync`, `sandbox_sync`, auto-sync on `exec`/`bg_run`, the `orbit-synced` record, refusal when `/work` moved, `--force`; tool text, guide and design §7 | — | M | Specs and a lab run: a changed, a new and a deleted file arrive; a new commit arrives as history; a moved `/work` is refused; auto-sync runs before a command and is skipped when nothing changed |
+| B1a | **Latency spike on .3** with a ping-pong over the existing relay | — | S | Median and p95 per round trip from a Cloud session and a Mac, and across an apiserver restart |
+| B1b | **FUSE-under-gVisor spike in the lab**, items 1–6 of §2 | — | M | Yes/no per item with evidence; the workload timing |
+| — | *Owner question: go on to stage B?* (with A1 in use, and B1a/B1b's numbers) | A1, B1a, B1b | — | — |
+| B2 | **Protocol:** frames, operations, generation, epoch, secret, `status` shape, as a spec both sides test against | owner yes | M | Protocol tests |
+| B3 | **Supervisor:** `ctl mount` (chrooted mount, fixed target, fd hand-off), the daemon child, resend, `EINTR`, `ESTALE`, mounts in `status` and out of `commandsRunning`; a hostile-command test in a real gVisor Pod in the lab (dial the socket, swap the target for a link, attach without the secret) | B2 | L | Unit tests and the lab test |
+| B4 | **apiserver:** `mount`/`mount-attach` ops, `MOUNT` rows and settle, the caps and byte count, ending a mount at session end and stop, the old-supervisor refusal | B2 | L | pg specs |
+| B5 | **runner-go (Linux, macOS):** the file server in the job service (allowlist, `os.Root`, bounds), reattach after a runner restart, tools and CLI, the Plan gate | B2 | L | Unit tests plus CI on Linux and macOS for every escape case |
+| B6 | **runner-go on Windows**, the same proofs | B5, the Windows runner project | M | CI on Windows |
+| B7 | **Base image release and docs** (design S22, §2, §7, §8, §11; runbook; guide; catalog) | B3–B5 | S | — |
+| B8 | **Acceptance** in the lab and on .3 | B3–B5, B7 (B6 for Windows) | L | The criterion below |
 
-## 7. Acceptance criterion (new, if it joins this project)
+## 7. Acceptance criteria
 
-"A session's read-only worktree mount works on .3 from a Cloud session, a registered Mac and a registered Windows
-machine: it shows exactly what `seed: checkout` would copy and nothing outside it, refuses every write, follows no link
-out of the worktree on the runner, survives an apiserver deploy without wrong data, ends with the run and the session,
-does not keep a sandbox from going idle, and meets §5's latency bar; or the spike's numbers show it does not and the
-owner chose `sync` instead."
+- **Stage A:** "A session brings a sandbox's `/work` up to date with its worktree by `sync` or auto-sync: changed,
+  new and deleted files and new commits arrive; nothing ignored or sparse-excluded moves; a `/work` changed inside the
+  sandbox is refused unless forced; with auto-sync on, a command never starts on an older copy than the worktree at
+  its start."
+- **Stage B (if it happens):** "From a Cloud session and a registered Mac (and Windows once B6 lands), a read-only
+  mount shows exactly the allowlisted set of §3.4 and nothing else; every write is refused; no link is followed on the
+  runner; a file set read across an apiserver deploy, with one file changed on the runner mid-read, checksums to
+  either the old or the new content of each file, never a mix; the mount ends with the run and the session; it does
+  not keep the sandbox from idling; a command dialling the control socket can neither mount nor attach."
 
-Where it lives is the owner's call: this project (v1 is otherwise nearly done, and adding a criterion would hold its
-DONE until F7), or a follow-up project "Sandboxes v1.1" that also takes the terminal and other clients S11 left for
-v1.1. Recommended: a follow-up project, so v1 can close.
+Where they live is the owner's call. Recommended: a follow-up project, "Sandboxes v1.1", so v1 can close; it can also
+take the terminal and the other clients S11 left for v1.1.
 
-## 8. Open questions for review
+## 8. Open questions
 
-1. Is gVisor's FUSE support on by default in release-20261123.2, and how complete is it (readdirplus, `FOPEN_KEEP_CACHE`,
-   interrupts)? F1 answers it.
-2. Serving only the seed's visible set hides `node_modules` and build output, which is what keeps reads cheap, but an
-   agent that wanted to inspect generated files will not see them. Is a `--all` flag (still no `.git`, no special
-   files) worth it in the first version?
-3. Should the owner's own shell (S17) be able to mount an arbitrary local directory, or only sessions their worktree?
-4. Is 10 minutes the right hold for a lost runner, given a laptop that sleeps (§8 already kills commands after 10
-   minutes without a client)?
+1. Auto-sync default: off (proposed) or on for sandboxes created with `seed: checkout`?
+2. Should sync also send ignored paths on request (`--include-ignored`, never `.git`), for generated files an agent
+   wants to inspect?
+
+## 9. Review record (Fable 5.2, on v1 of this plan)
+
+Verdict: rework. Accepted and folded in: control-socket mount and target-link blockers (§3.2); interrupts, node ids,
+generations, readdir snapshots and attach epochs (§3.3); idle and settle at the right layer (§3.5); "exactly what
+the seed copies" corrected (§3.4); allowlist and `os.Root` instead of walkers, no fallback outside git, no owner-shell
+mount (§3.4); exposure stated in S22 (§4, §5); runner DoS bounds and frame size (§3.4); spike items and an achievable
+bar (§2); task split with a protocol task, a Windows task and the missing tasks (§6); sync first (§0). Checked in the
+code by the coordinator: `serve.go:28` (abstract socket, no peer check), `mounts.go` (start mounts safe only because
+nothing runs yet), `serve.go:415` (`commandsRunning` counts every tracked child), `sandbox-exec-records.ts:198-203`
+(an unheld row with no command id goes `LOST`), `go.mod` Go 1.26, `sandbox_cli.go:574` (15 s backoff cap).
