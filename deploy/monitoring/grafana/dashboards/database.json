@@ -1124,7 +1124,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "clamp_min(scalar(max(pg_replication_slots_slot_current_wal_lsn{job=\"postgres\"})) - pg_stat_wal_receiver_flushed_lsn{job=\"postgres-standby\"}, 0)",
+          "expr": "clamp_min(max(pg_replication_slots_slot_current_wal_lsn{job=\"postgres\"}) - on () group_right () pg_stat_wal_receiver_flushed_lsn{job=\"postgres-standby\"}, 0)",
           "legendFormat": "{{instance}}",
           "refId": "A",
           "range": true
