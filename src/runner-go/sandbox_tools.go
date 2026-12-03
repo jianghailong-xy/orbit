@@ -74,6 +74,16 @@ const sandboxInstructionLine = "When a check needs root, another OS, or a servic
 	"but you must start its services again. On your own machine, its Docker is usually faster when it has one. " +
 	"Run services as root or on high ports: file capabilities are not kept."
 
+// sandboxLimitsAdvice is the two limits an account's sandboxes are held to (docs/sandbox-design.md §5): the running
+// cap refuses, and the kept limit recycles instead (the owner's decision of 2026-12-04).
+const sandboxLimitsAdvice = "An account runs at most 2 sandboxes at once: a third sandbox_create or sandbox_wake is refused SANDBOX_RUNNING_LIMIT " +
+	"with the running ones listed, so stop one first. It keeps at most 1000, running and stopped, and no create is refused for that: " +
+	"at 1000 kept, sandbox_create deletes the account's oldest stopped sandbox (by its last stop) with its files to make room, " +
+	"never a running one, and sandbox_wake deletes nothing. So a stopped sandbox is kept for its 30 days only while the account stays under 1000."
+
+// sandboxKeptLimitNote is the same, in one sentence, in sandbox_create's description.
+const sandboxKeptLimitNote = "An account keeps at most 1000 sandboxes: at that limit a create deletes the account's oldest stopped one to make room, never a running one."
+
 // sandboxPurposeAdvice is what sandbox_create's required purpose is, in the tool's description, its input's and the
 // CLI's refusal: the owner reads it as the sandbox's title (docs/sandbox-design.md §5, §9).
 const sandboxPurposeAdvice = "say what you will do in the sandbox, in one short sentence, for example \"Run the apiserver pg specs for the canary fix\""
@@ -118,7 +128,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"title, so write what tells this sandbox from another. seed 'checkout' copies this session's checkout (HEAD as one commit on its branch, without " +
 				"its history, then the uncommitted changes and untracked files, at most 2 GiB) into /work once it runs. WARNING: whatever the checkout holds, a .env included, " +
 				"goes into the sandbox and stays there for up to 30 days after it stops. seed 'none' (the default) copies nothing. " +
-				"Stop it when you are done. " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes.",
+				"Stop it when you are done. " + sandboxKeptLimitNote + " " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes.",
 			"inputSchema": obj(map[string]interface{}{
 				"purpose": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": sandboxPurposeMax,
 					"description": "Required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's title. At most 200 characters."},
