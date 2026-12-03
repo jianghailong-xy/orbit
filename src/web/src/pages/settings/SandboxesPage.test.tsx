@@ -136,7 +136,8 @@ describe('Settings → Sandboxes: every sandbox of the account', () => {
     expect(text(rowOf(other).querySelector('.sandbox-account-image'))).toMatch(/^web-builder:2 @[0-9a-f]{12}$/);
     expect(text(rowOf(kept).querySelector('.sandbox-account-state'))).toBe('Stopped: its time ran out');
     expect(text(rowOf(kept).querySelector('.sandbox-account-image'))).toMatch(/^ubuntu:24\.04 @/);
-    expect(text(rowOf(kept).querySelector('.sandbox-account-facts'))).toContain(' · 50 MB of 5 GB · 1.5 core-hours · Deleted on ');
+    expect(text(rowOf(kept).querySelector('.sandbox-account-facts'))).toContain(' · 50 MB of 5 GB · 1.5 core-hours · Disk kept until ');
+    expect(text(rowOf(kept).querySelector('.sandbox-account-facts'))).not.toContain('Deleted on');
     expect(text(rowOf(failed).querySelector('.sandbox-account-state'))).toBe('Failed');
     expect(text(rowOf(failed).querySelector('.sandbox-account-facts'))).toContain(' · 0 core-hours');
   });
@@ -291,7 +292,7 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     for (const sandbox of [live, other]) {
       expect(text(rowOf(sandbox).querySelector('.sandbox-account-state'))).toBe('Stopped: turned off in Settings');
       expect([...rowOf(sandbox).querySelectorAll('button')].map(text)).toEqual(['History', 'Delete']);
-      expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toContain(' · Deleted on ');
+      expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toContain(' · Disk kept until ');
     }
     // One stopped earlier keeps its own reason.
     expect(text(rowOf(kept).querySelector('.sandbox-account-state'))).toBe('Stopped: its time ran out');

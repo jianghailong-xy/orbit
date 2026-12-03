@@ -92,7 +92,7 @@ export function stateLine(row: SandboxView): string {
   return word;
 }
 
-/** "1h 50m left" for a running one; "Deleted on Jan 3" for a stopped one; null when it has neither. */
+/** "1h 50m left" for a running one; "Disk kept until Jan 3, 2027" for a stopped one; null when it has neither. */
 export function timeLine(row: SandboxView, now: number): string | null {
   if (row.state === 'RUNNING' && row.stopsAt) {
     const minutes = Math.max(0, Math.ceil((Date.parse(row.stopsAt) - now) / 60_000));
@@ -102,7 +102,7 @@ export function timeLine(row: SandboxView, now: number): string | null {
     return `${h > 0 ? `${h}h ` : ''}${m}m left`.replace(/^0h /, '');
   }
   if (row.state === 'STOPPED' && row.purgeAt) {
-    return `Deleted on ${new Date(row.purgeAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    return `Disk kept until ${new Date(row.purgeAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
   }
   return null;
 }

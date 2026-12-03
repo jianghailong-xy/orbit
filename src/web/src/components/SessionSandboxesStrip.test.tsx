@@ -103,7 +103,7 @@ describe('the Sandboxes row', () => {
     expect(first.textContent).toMatch(/\d+h \d+m left|\d+m left/);
     expect(last.textContent).toContain('Stopped: idle for 15 minutes');
     expect(last.textContent).toContain('4 GB of 20 GB');
-    expect(last.textContent).toMatch(/Deleted on [A-Z][a-z]{2} \d+, \d{4}/);
+    expect(last.textContent).toMatch(/Disk kept until [A-Z][a-z]{2} \d+, \d{4}/);
   });
 
   it('heads a row with the sandbox\'s purpose, and puts the image\'s short name and its digest, once, on the line under it', async () => {
@@ -137,9 +137,9 @@ describe('the Sandboxes row', () => {
     const head = row.querySelector('.bg-shell-head')!;
     expect(head.querySelector('.bg-shell-cmd')!.textContent).toBe('postgres:17 @e711be2c7ff6');
     expect(head.querySelector('.sandbox-purpose')).toBeNull();
-    // The image is said once: the line under it is the disk and the purge date alone.
+    // The image is said once: the line under it is the disk and how long it is kept alone.
     expect(row.querySelector('.sandbox-facts .sandbox-image')).toBeNull();
-    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^4 GB of 20 GB · Deleted on [A-Z][a-z]{2} \d+, \d{4}$/);
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^4 GB of 20 GB · Disk kept until [A-Z][a-z]{2} \d+, \d{4}$/);
     expect(row.textContent!.split('postgres:17').length - 1).toBe(1);
     // An apiserver from before the field leaves it out altogether: the same fallback.
     const { purpose: _purpose, ...older } = stopped;
@@ -218,7 +218,7 @@ describe('the Sandboxes row', () => {
     ]);
   });
 
-  it('Stop asks first, calls the stop route and shows the stopped sandbox with its disk kept and a purge date', async () => {
+  it('Stop asks first, calls the stop route and shows the stopped sandbox with its disk kept and until when', async () => {
     await mount();
     await open();
     vi.mocked(listSandboxes).mockResolvedValue(captured.listAfterStop);
@@ -231,7 +231,7 @@ describe('the Sandboxes row', () => {
     expect(after.dataset.sandboxState).toBe('STOPPED');
     expect(after.textContent).toContain('Stopped: stopped by you');
     expect(after.textContent).toContain('1.2 GB of 10 GB');
-    expect(after.textContent).toMatch(/Deleted on/);
+    expect(after.textContent).toMatch(/Disk kept until/);
     expect([...after.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Delete']);
   });
 
