@@ -58,6 +58,7 @@ class DriveVideoDeviceTest {
             await { exists("drive-video-player") }
             val played = stats().contains("/api/drive/entries/ep2/download-link")
             assertTrue("the page asked for a play link", played)
+            assertFalse("the chat's round button stays off a video (owner 12-03)", exists("chat-fab"))
 
             compose.onNodeWithTag("drive-video-details").performClick()
             await { exists("drive-video-sheet") }
@@ -68,6 +69,7 @@ class DriveVideoDeviceTest {
 
             compose.onNodeWithContentDescription("Back").performClick()
             await { exists("drive-entry:Episode 01.mkv") }
+            assertTrue("the folder has the chat's round button again", exists("chat-fab"))
             compose.onNodeWithTag("drive-entry:Episode 01.mkv").performClick()
             opened()
             // The player gives up on the .mkv's bytes a few seconds after it starts reading them; wait for its card to photograph.

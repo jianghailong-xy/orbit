@@ -82,6 +82,7 @@ internal fun DriveFilePage(store: DriveStore, route: OrbitRoute, open: (OrbitRou
     // A video's details, behind ⓘ (board drive-video-player 02): the player has the whole page.
     var details by remember { mutableStateOf(false) }
     val video = shown != null && DriveLogic.preview(shown.name, shown.sizeBytes) == DriveLogic.Preview.VIDEO
+    DisposableEffect(video) { store.videoOpen = video; onDispose { store.videoOpen = false } }
     // The chat's scope line: the file's folder and the file (board ① note: a file's page adds it).
     LaunchedEffect(shown?.id, shown?.path) {
         shown?.let { file ->
@@ -107,8 +108,8 @@ internal fun DriveFilePage(store: DriveStore, route: OrbitRoute, open: (OrbitRou
         if (shown == null) {
             error?.let { ErrorBlock(it) { error = null; store.changed() } } ?: LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp))
         } else if (video) {
-            // 80 under the player, so the chat's round button never covers its controls.
-            Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = 80.dp)) {
+            // The chat's round button stays off a video (owner 12-03), so the player runs to the foot.
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
                 DriveVideo(store, shown, download = { actions.download(shown) }, modifier = Modifier.fillMaxSize())
             }
             if (details) VideoDetails(store, shown, earlier, openSession, { open(OrbitRoute(Destination.DRIVE_TRASH)) }, actions,
