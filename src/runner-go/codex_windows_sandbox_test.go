@@ -173,3 +173,31 @@ func TestCodexSandboxSIDsAreLeftAloneOffWindows(t *testing.T) {
 		t.Error("SIDs were kept off Windows")
 	}
 }
+
+// A turn whose commands run in the Windows sandbox is told that Git writes need escalated permissions; a turn
+// with no sandbox to run in, in another mode or on another OS is told nothing.
+func TestCodexTurnInTheWindowsSandboxIsToldHowToRunGitWrites(t *testing.T) {
+	note := func(sandbox codexWindowsSandbox, mode string) interface{} {
+		job := &ClaimedSession{SessionID: "session-git-note", Agent: AgentExecConfig{PermissionMode: mode}}
+		turn := codexTurnParams("thread-1", job, "/repo", "/up", "turn-1", "work", nil,
+			codexTurnContextOptions{Mode: codexInstructionsAdditionalContext, Generation: 3, WindowsSandbox: sandbox})
+		additional, _ := turn["additionalContext"].(map[string]interface{})
+		entry, _ := additional["orbit_00000003_windows_sandbox_git"].(map[string]interface{})
+		return entry["value"]
+	}
+	if got := note(codexWindowsSandbox{Mode: "unelevated"}, "auto"); got != codexWindowsSandboxGitNote {
+		t.Errorf("an Auto turn in the unelevated sandbox is told %v, want the Git note", got)
+	}
+	if got := note(codexWindowsSandbox{Mode: "elevated", FromConfig: true}, "auto"); got != codexWindowsSandboxGitNote {
+		t.Errorf("an Auto turn in the elevated sandbox is told %v, want the Git note", got)
+	}
+	for name, got := range map[string]interface{}{
+		"sandbox off":   note(codexWindowsSandbox{Mode: "off"}, "auto"),
+		"another OS":    note(codexWindowsSandbox{}, "auto"),
+		"no sandbox in": note(codexWindowsSandbox{Mode: "unelevated"}, "dontAsk"),
+	} {
+		if got != nil {
+			t.Errorf("%s: the turn is told %v, want nothing about Git", name, got)
+		}
+	}
+}
