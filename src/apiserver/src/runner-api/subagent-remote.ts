@@ -24,7 +24,9 @@ import { normalizeEffortForRuntimeModel } from '../common/runtime-provider';
 import { claimPermissionMode } from '../queue/claim-permission-mode';
 import { isBuiltinProvider, resolveProviderExec } from '../providers/custom-provider';
 import { dispatchKeyRow } from '../providers/engine-provider';
-import { runAccessLevel, scheduleRunDisallowedTools } from '../schedules/schedule-access';
+import {
+  conditionRunAllowedTools, runAccessLevel, runTrigger, scheduleRunAgentFields, scheduleRunDisallowedTools,
+} from '../schedules/schedule-access';
 import type { PrismaService } from '../prisma/prisma.service';
 import { RUNNER_PRESENCE, runnerIsOnline, runnerOfflineSql } from '../runners/runner-presence';
 import {
@@ -360,7 +362,7 @@ export async function remoteSubagentExec(
     where: { id: args.parentSessionId },
     select: {
       engine: true, provider: true, permissionMode: true, actualPermissionMode: true, owner: { select: { preferences: true } },
-      scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } },
+      scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
     },
   });
   if (!parent) return { refusal: 'the parent session is gone' };
@@ -422,20 +424,25 @@ export async function remoteSubagentExec(
     provider, (target ? target.effort : null) ?? workspace.effort ?? undefined, runnerModel, catalog, resolved.reasoningLevels,
   );
   // A scheduled run's SubAgent is held to the run's level, as the run is: Auto on Claude Code, the level's denials on
-  // every engine (schedule-access.ts). It never waits on a card nobody is there to answer.
+  // every engine (schedule-access.ts). It never waits on a card nobody is there to answer. A condition run's is held
+  // as that run is: Default on Claude Code, none of the workspace's Always-allow rules, no settings files.
   const level = runAccessLevel(parent.scheduleRun);
+  const trigger = runTrigger(parent.scheduleRun);
   // The child's mode as a claim hands a session's (claim-permission-mode.ts): Auto stays Auto on a model whose catalogue
   // row lists none; only a scheduled run, Bypass on a root runner and DeepSeek Harness's and Cursor's refusals remain.
-  const handed = claimPermissionMode(provider, childMode, level, workspace.runner.runsAsRoot);
+  const handed = claimPermissionMode(provider, childMode, level, workspace.runner.runsAsRoot, trigger);
   return {
     exec: {
       provider,
       model: runnerModel,
-      allowedTools: dispatchAllowedTools(provider, ALWAYS_ALLOWED_TOOLS, workspace.permissionRules ?? []),
+      allowedTools: conditionRunAllowedTools(
+        dispatchAllowedTools(provider, ALWAYS_ALLOWED_TOOLS, workspace.permissionRules ?? []), trigger, provider,
+      ),
       disallowedTools: scheduleRunDisallowedTools((workspace.disallowedTools as string[] | null) ?? [], level, provider),
       permissionMode: handed.mode,
       effort,
       env: resolved.env,
+      ...(scheduleRunAgentFields(null, trigger)),
     },
     engine: seed.engine,
     provider: seed.provider,

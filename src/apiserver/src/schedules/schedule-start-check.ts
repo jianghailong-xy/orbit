@@ -67,7 +67,7 @@ async function engineOf(db: Db, schedule: Schedule): Promise<{ engine: string | 
   return { engine: null, provider: null, judged: seed.engine ?? null };
 }
 
-export async function scheduleStartCheck(db: Db, schedule: Schedule): Promise<StartCheck> {
+export async function scheduleStartCheck(db: Db, schedule: Schedule, trigger?: string | null): Promise<StartCheck> {
   const workspace = await db.workspace.findUnique({
     where: { id: schedule.workspaceId },
     select: { ownerId: true, deletedAt: true, enabled: true, repoUrl: true, workDirIsGit: true, enableWorktree: true },
@@ -118,7 +118,8 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule): Promise<St
   if (schedule.accessLevel === 'LAND' && !workspace.enableWorktree) {
     return { ok: false, reason: 'WORKTREE_DISABLED' };
   }
-  const runMode = scheduleRunPermissionMode(mode, schedule.accessLevel as AccessLevel, judged);
+  // The mode the run's session is created with: the one its claim hands the runner (a condition's run Default).
+  const runMode = scheduleRunPermissionMode(mode, schedule.accessLevel as AccessLevel, judged, trigger);
   return { ok: true, plan: { mode: runMode, engine, provider } };
 }
 
