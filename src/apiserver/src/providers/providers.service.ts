@@ -1172,6 +1172,8 @@ export class ProvidersService {
     status?: number;
     message: string;
     keyCheck?: CursorKeyCheckOutcome;
+    /** Set when the key works but the model could not answer: what to tell the owner once it is saved. */
+    note?: string;
     /** The vendor's other platform, when the key this one refused works there. */
     region?: { id: string; label: string; baseUrl: string };
   }> {
@@ -1245,6 +1247,28 @@ export class ProvidersService {
     try {
       const resp = await send(base);
       if (resp.ok) return { ok: true, status: resp.status, message: 'Connected' };
+      // Google answers 503 when a model is overloaded and 429 when its requests run out, and both say
+      // nothing about the key — a refused key is a 400 (API_KEY_INVALID). Ask about the key alone:
+      // listing models spends nothing, and works even on an account whose credits are used up.
+      if (isGemini && (resp.status === 429 || resp.status >= 500)) {
+        const keyOk = await fetch(`${base}/v1beta/models?pageSize=1`, {
+          method: 'GET',
+          redirect: 'manual',
+          headers: { 'x-goog-api-key': dto.apiKey },
+          signal: AbortSignal.timeout(8000),
+        })
+          .then((r) => r.ok)
+          .catch(() => false);
+        if (keyOk) {
+          const why = resp.status === 503 ? 'is busy' : resp.status === 429 ? 'has no requests left' : "isn't answering";
+          return {
+            ok: true,
+            status: resp.status,
+            message: 'Connected',
+            note: `Your key works. ${model} ${why} right now (HTTP ${resp.status}), so sessions on it may need to retry or use another model.`,
+          };
+        }
+      }
       if (resp.status === 401 || resp.status === 403) {
         return failed({ ok: false, status: resp.status, ...(await this.refusedKeyElsewhere(base, send)) });
       }
