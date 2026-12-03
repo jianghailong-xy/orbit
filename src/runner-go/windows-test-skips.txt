@@ -489,7 +489,7 @@ TestCursorAPIKeyOnlyWhenDispatchedOne | engines | fails on Windows: CURSOR_INSTA
 TestCursorAPIKeyRefusedByCursorStartsNothing | engines | fails on Windows: a refused key = CURSOR_INSTALL_FAILED: <path> is not an executable file, want CURSOR_API_KEY_INVALID [cursor_api_key_test.go]
 TestCursorAPIKeyUnreachableOrUnreadIsNoRefusal | engines | fails on Windows: "offline": CURSOR_INSTALL_FAILED: <path> is not an executable file, want the session to start [cursor_api_key_test.go]
 TestCursorAccountRemovalRefusedWhileASessionUsesIt | engines | fails on Windows: CURSOR_INSTALL_FAILED: <path> is not an executable file [cursor_account_slot_test.go]
-TestCursorAccountsAreKeptOnLinuxAndMacOS | engines | fails on Windows: CURSOR_INSTALL_FAILED: <path> is not an executable file [cursor_account_slot_test.go]
+TestCursorAccountsAreKeptOnLinuxMacOSAndWindows | engines | fails on Windows: CURSOR_INSTALL_FAILED: <path> is not an executable file [cursor_account_slot_test.go]
 TestCursorAddAccountRelaysTheSignInLink | engines | fails on Windows: CURSOR_INSTALL_FAILED: <path> is not an executable file [cursor_account_slot_test.go]
 TestCursorAgentInstructions | engines | fails on Windows: open <path> The system cannot find the file specified. [cursor_permissions_test.go]
 TestCursorAllowAlways | engines | fails on Windows: open <path> The system cannot find the file specified. [cursor_permissions_test.go]
