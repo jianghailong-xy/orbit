@@ -59,10 +59,21 @@ export function diskLine(row: SandboxView): string {
   return `${size(Number(row.diskUsedBytes))} of ${total}`;
 }
 
-/** The image as named, and the start of its digest ("sha256:" left off). */
+/** What the sandbox is for, as its creator said: the row's headline. Null on one made before create asked for it. */
+export function purposeLine(row: SandboxView): string | null {
+  return row.purpose?.trim() || null;
+}
+
+/**
+ * The image's short name and the start of its digest ("sha256:" left off), said once: the reference's last path
+ * component with its tag, without the registry, the path before it or an `@sha256:…` the reference itself carries.
+ * `10.66.0.1:5000/orbit-sandbox@sha256:5653ad48…` reads "orbit-sandbox" and "5653ad480628".
+ */
 export function imageLine(row: SandboxView): { image: string; digest: string | null } {
-  const digest = row.imageDigest ? row.imageDigest.replace(/^sha256:/, '').slice(0, 12) : null;
-  return { image: row.imageRef, digest };
+  const [named, pinned] = row.imageRef.split('@');
+  const image = named.slice(named.lastIndexOf('/') + 1) || row.imageRef;
+  const full = row.imageDigest ?? pinned ?? null;
+  return { image, digest: full ? full.replace(/^sha256:/, '').slice(0, 12) : null };
 }
 
 export function stateLine(row: SandboxView): string {

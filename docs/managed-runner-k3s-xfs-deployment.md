@@ -269,7 +269,8 @@ Collecting the inputs changed nothing on `.3`.
 
 ### Q2: gVisor and the network policy controller (owner, 09:35Z)
 
-- **gVisor may be installed at T19.** It is not installed: measured, there is no `runsc`, no
+- **gVisor may be installed at T19.** (Since installed: see [Applied by T19](#applied-by-t19-2026-12-02-with-the-owners-approval).)
+  At collection it was not: measured, there was no `runsc`, no
   `containerd-shim-runsc-v1` and no gVisor RuntimeClass. The host has Debian 12, kernel 6.1.0-52, k3s v1.37.2+k3s1,
   containerd 2.3.7-k3s1, cgroup v2, user namespaces and seccomp. That `.3` **can run** the shim is therefore not yet
   proven; the lab spike (T1) and the install at T19 have to show it.
@@ -293,6 +294,10 @@ nowhere else: the operator sets them there (`deploy/managed-runner/sandbox/READM
 profile has no sandbox budget for T19 to write (docs/sandbox-design.md §5). The owner raised sandbox memory to
 24 GiB on 2026-12-02 (00:28Z), so the quota's `requests.memory` and `limits.memory` on .3 are `24Gi`. Volume
 attachments have no quota line; the quota bounds PVCs instead.
+
+Why 24 GiB: a full TypeScript build of this repository needs an 8 GiB sandbox, and a sandbox holds its whole memory as
+a request, so 16 GiB held two such sandboxes across all accounts. .3 has 62 GiB, with 37–46 GiB free beside the
+runners when the owner chose; 24 GiB fits three ([runbook](sandbox-operations.md#choosing-the-memory-total)).
 
 | Dimension | Sandboxes | Runners, now → after |
 | --- | --- | --- |
@@ -399,6 +404,28 @@ of them sampled were not in the registry (404), so GC could remove old rollback 
   - Stopped sandboxes woke in another session with their files, packages and Postgres data.
   - A Cloud session ran the apiserver's sandbox pg specs in a sandbox of 8 GiB, peaking under 3.3 GiB, and its
     runner was held awake only while the sandbox ran.
+
+### Read back (2026-12-03, read-only, with the owner's approval)
+
+On `.3`, against this section:
+- gVisor `release-20261123.2`; `runsc` and the shim in `/usr/local/bin` with `gvisor-bin/` beside them; the k3s
+  containerd template and `/etc/containerd/runsc.toml` as the [runbook](sandbox-operations.md#before-switching-on)
+  gives them. k3s v1.37.2+k3s1; node `workstation`, pinned; network policy not disabled, four `KUBE-NWPLCY` chains.
+- ResourceQuota `sandbox-budget`: every total as listed above.
+- NetworkPolicy `sandbox-egress`: no ingress, one egress rule, 19 `except` entries, four of them the public `/32`s.
+- RuntimeClass `gvisor`, StorageClass `sandbox-data-xfs`, the manager's Role and RoleBinding, and both sandbox
+  webhooks (`failurePolicy: Fail`, at `orbitd.io`, no `caBundle`).
+- Kubelet image GC 85/80, minimum age 2m, hard eviction below 5% free. 62 GiB of memory, 36 GiB available with one
+  8 GiB sandbox running.
+
+On the apiserver's host:
+- The switch reads `true` in the container and in `docker compose config apiserver`.
+- The profile's `sandbox` section and the runners' `capacity` are as listed above (four blocked `/32`s, the thirteen
+  probe targets, both resolvers, the two image digests; no `sizes`, `deadlines`, `clusterDns` or `budget`), and the
+  apiserver's own parser accepts it. `maxActiveUsers` is 32 and storage `headroom` 1Ti.
+- The release had moved on from `f8a4a2c8fb`: a deploy of main was under way (`26bf753f62` to `4f31252623`). The
+  apiserver's log, read during it, began at about 02:38Z and showed the sandbox runtime, storage and network ready
+  within 11 seconds of sandboxes starting.
 
 ## Incident 2026-12-02: a k3s restart under a new host name
 

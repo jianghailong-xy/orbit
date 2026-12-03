@@ -117,6 +117,8 @@ export interface SandboxCreateRequest {
   /** Null: the owner's own terminal (S17). */
   runsForSessionId: string | null;
   createdByRunnerId: string | null;
+  /** What it is for, checked by the route (sandbox-control.ts): one trimmed line of at most 200 characters. */
+  purpose?: string;
   /** Absent: the profile's default image, `orbit-sandbox` (§4.5, §7.1). */
   imageRef?: string;
   cpuMillis?: number;
@@ -231,6 +233,7 @@ export class SandboxLifecycle {
       runsForSessionId: request.runsForSessionId,
       createdByRunnerId: request.createdByRunnerId,
       deploymentId: this.deploymentId,
+      purpose: request.purpose,
       imageRef,
       pvcName: sandboxPvcName(id),
       stateDeadlineAt: deadlineOf(this.deadlines, 'RESOLVING', this.now()),
