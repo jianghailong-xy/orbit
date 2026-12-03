@@ -314,5 +314,7 @@ test('Settings → Sandboxes on the wire: the list, history, usage and the switc
   }
   const committed = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, unknown>;
   assert.deepEqual(Object.keys(committed).sort(), Object.keys(captured).sort());
-  for (const key of Object.keys(captured)) assert.deepEqual(shape(committed[key]), shape(captured[key]), key);
+  // The histories are keyed by sandbox ids, which are each run's own: what is held is the lines.
+  const held = (key: string, value: unknown) => (key === 'history' || key === 'historyOff' ? Object.values(value as object) : value);
+  for (const key of Object.keys(captured)) assert.deepEqual(shape(held(key, committed[key])), shape(held(key, captured[key])), key);
 });
