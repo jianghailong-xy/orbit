@@ -2082,7 +2082,20 @@ struct NewSessionView: View {
     private func pick(_ workspaceID: String, folder: String?) {
         guard workspaceID != agent.id || folder != folderID else { return }
         carryDraftText(to: workspaceID)
+        carryDraftAttachments(to: workspaceID)
         app.composeInFolder(folder, of: workspaceID)
+    }
+
+    /// The files staged here go with the words: the new draft takes them as it appears, through the
+    /// same hand-off a share uses (`pendingDraftStaging`).
+    private func carryDraftAttachments(to agentID: String) {
+        guard !draft.pendingAttachments.isEmpty, let registry = app.consoleRegistry else { return }
+        let left = draft
+        let earlier = registry.pendingDraftStaging[agentID]
+        registry.pendingDraftStaging[agentID] = { next in
+            earlier?(next)
+            next.adoptStagedAttachments(from: left)
+        }
     }
 
     /// The draft the pick opens is a new one (its identity names the workspace and the folder), so
