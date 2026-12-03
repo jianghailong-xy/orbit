@@ -355,7 +355,8 @@ To turn it on by hand, add `monitoring` to `COMPOSE_PROFILES` in `.env`, then ma
 
 ```bash
 COMPOSE_PROFILES=runner-link,monitoring      # keep the profiles the line already names
-(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby)
+(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby \
+  data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet)
 docker compose up -d --wait prometheus node-exporter postgres-exporter grafana loki alloy
 ```
 
@@ -407,6 +408,8 @@ write-ahead log before compaction, so it is an upper bound on the daily growth.
 | `ceph` | A [Ceph cluster](#ceph) of yours | Files in `./data/monitoring/targets/ceph/` ([Extra targets](#extra-targets)) |
 | `node-extra` | node-exporters on other machines | Files in `./data/monitoring/targets/node/` |
 | `postgres-standby` | postgres-exporter beside a [hot standby](#a-standby) of this database | Files in `./data/monitoring/targets/postgres-standby/` |
+| `kube-state-metrics` | kube-state-metrics in a [Kubernetes cluster](#kubernetes) of yours | Files in `./data/monitoring/targets/kube-state-metrics/` |
+| `kubelet`, `kubelet-resource` | That cluster's kubelet, behind its metrics proxy: `/metrics` and `/metrics/resource` of the same target | Files in `./data/monitoring/targets/kubelet/` |
 
 The names are looked up every 15 seconds, so an apiserver that starts or stops is scraped, or dropped, within that.
 A target that stops before the next lookup can be scraped as down once in between, and its series go stale a minute or
@@ -469,11 +472,12 @@ and the store ones `ORBIT_DRIVE_STORE_QUOTA_BYTES`. No label names an account, a
 Besides the stack's own targets, Prometheus scrapes whatever you list in files under `./data/monitoring/targets/` of the
 deployment's directory, mounted read-only into the `prometheus` service. They are yours: no upgrade or release writes or
 overwrites them (`./data` is never shipped, and `deploy/monitoring/`, which is, holds no targets). The install and the
-upgrade scripts make the three directories; if you start the profile by hand, make them first, or Prometheus logs that it
+upgrade scripts make the five directories; if you start the profile by hand, make them first, or Prometheus logs that it
 cannot watch them:
 
 ```bash
-(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby)
+(umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby \
+  data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet)
 ```
 
 | Job | Files | For |
@@ -481,6 +485,8 @@ cannot watch them:
 | `ceph` | `data/monitoring/targets/ceph/*.yml` | Ceph's manager metrics ([below](#ceph)) |
 | `node-extra` | `data/monitoring/targets/node/*.yml` | node-exporter on other machines |
 | `postgres-standby` | `data/monitoring/targets/postgres-standby/*.yml` | postgres-exporter beside a [standby](#a-standby) |
+| `kube-state-metrics` | `data/monitoring/targets/kube-state-metrics/*.yml` | kube-state-metrics in a [Kubernetes cluster](#kubernetes) |
+| `kubelet`, `kubelet-resource` | `data/monitoring/targets/kubelet/*.yml` | The kubelet metrics proxy of that cluster, read by both jobs |
 
 Each file is a Prometheus [file service discovery](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#file_sd_config)
 list: groups of `targets` (`host:port`), each with optional `labels`. For a Ceph cluster, `data/monitoring/targets/ceph/cluster.yml`:
@@ -501,13 +507,13 @@ For node-exporter on another machine, `data/monitoring/targets/node/hosts.yml`:
     host: build-server
 ```
 
-These jobs are scraped every 15 seconds over plain HTTP, at `/metrics`. Prometheus watches the files and applies a change
+These jobs are scraped every 15 seconds over plain HTTP, at `/metrics` (the two `kubelet` jobs [differ](#kubernetes)). Prometheus watches the files and applies a change
 by itself, with no restart; a job with no file has no target, and nothing alerts. The files must be readable by any user
 (`chmod 644`), because Prometheus runs as `nobody`.
 
 **Keep the path private.** These endpoints have no password and no TLS, and node-exporter and Ceph's metrics describe the
 machine in detail. Reach them over a private network, such as a [WireGuard](https://www.wireguard.com/) tunnel between
-this host and the others, and never publish ports 9283 or 9100 on the internet. The `prometheus` container reaches
+this host and the others, and never publish ports 9283 or 9100, or a cluster's metrics NodePorts, on the internet. The `prometheus` container reaches
 whatever this host can route to. node-exporter on the other machine should listen on its private address
 (`--web.listen-address=10.66.0.7:9100`).
 
@@ -548,6 +554,64 @@ all of them have no data, which is treated as OK, so a deployment without Ceph n
 miss a scrape, so the rules about the cluster read its last value of the past 5 minutes: a single miss does not restart
 their wait, and an endpoint that stays away raises "Ceph metrics unreachable". Both are written for one
 cluster: with several, the dashboard and the rules combine them.
+
+##### Kubernetes
+
+A Kubernetes cluster that runs this deployment's [managed runners](#managed-runners) and sandboxes is watched through
+two small components that run in it, in a namespace of their own, `orbit-monitoring`
+([`deploy/monitoring/k8s/`](../deploy/monitoring/k8s/kube-state-metrics.yaml)):
+
+```bash
+kubectl apply -f deploy/monitoring/k8s/
+```
+
+| Component | Serves | NodePort |
+| --- | --- | --- |
+| [kube-state-metrics](https://github.com/kubernetes/kube-state-metrics) | What the API server knows of Pods, nodes, volume claims and ResourceQuotas: phases, restarts, conditions, quota used and hard. | 30808 |
+| The kubelet metrics proxy | The kubelet's own figures: how full each mounted volume is (`kubelet_volume_stats_*`), and the CPU and memory of every container, Pod and the node. | 30910 |
+
+Both are read-only. kube-state-metrics may list and watch those four kinds of object and nothing else: not Secrets or
+ConfigMaps, which it reads by default. The kubelet answers its metrics only to a token allowed to get `nodes/metrics`;
+rather than keep one on this host, the proxy adds its own, the ServiceAccount token the kubelet mounts into its Pod and
+renews. It forwards `GET /metrics` and `GET /metrics/resource` to the kubelet of the node it runs on and answers 404
+to everything else. So no Kubernetes credential is stored outside the cluster, and Prometheus needs none. The manifest
+is written for one node and for a cluster whose CA signs the kubelet's certificate, as k3s does. Both images are
+pinned by digest.
+
+List the two NodePorts, at an address of the node this host can reach, in `data/monitoring/targets/kube-state-metrics/cluster.yml`:
+
+```yaml
+- targets:
+    - 10.66.0.3:30808
+  labels:
+    cluster: runners
+```
+
+and `data/monitoring/targets/kubelet/cluster.yml`:
+
+```yaml
+- targets:
+    - 10.66.0.3:30910
+  labels:
+    cluster: runners
+```
+
+Three jobs read them. `kube-state-metrics` is scraped like the other extra targets. `kubelet` asks the proxy for
+`/metrics` once a minute and keeps the `kubelet_volume_stats_*` series alone: the kubelet's answer is megabytes of its
+own internals, and how full a volume is moves slowly. `kubelet-resource` asks the same target for `/metrics/resource`
+every 15 seconds.
+
+**Keep the NodePorts private.** They have no password and no TLS, and they name every Pod and volume of the cluster.
+A NodePort listens on every address of a node unless kube-proxy is told otherwise: start it with
+`--nodeport-addresses=<the node's private address>/32` (k3s: `kube-proxy-arg: ["nodeport-addresses=10.66.0.3/32"]` in
+`/etc/rancher/k3s/config.yaml`), or close the two ports to everything but this host in the node's firewall.
+
+With targets listed, the `Kubernetes` [dashboard](#grafana) shows the cluster and these [alerts](#alerts) watch it.
+Without them, all of them have no data, which is treated as OK, so a deployment without Kubernetes never alerts. The
+rules about state read the last value of the past 5 minutes, so one missed scrape does not restart their wait. "Pod restarting
+repeatedly" looks only at namespaces whose name starts with `orbit-`, which Orbit's own are; the other rules look at
+the whole cluster. The kubelet reports a volume only while a Pod mounts it, so the volume of a sleeping runner has no
+figure and cannot alert.
 
 #### The backup metrics
 
@@ -617,7 +681,7 @@ runs as `nobody`, with every capability dropped, and the socket belongs to root 
 
 #### Grafana
 
-Grafana shows what Prometheus collects, in six dashboards that ship in the repository
+Grafana shows what Prometheus collects, in seven dashboards that ship in the repository
 (`deploy/monitoring/grafana/dashboards/`) and load by themselves. Prometheus and [Loki](#logs) are its data sources,
 provisioned (`deploy/monitoring/grafana/provisioning/`); none of these can be changed or deleted from Grafana's UI. To change a dashboard,
 edit its file: Grafana picks the change up within a minute.
@@ -657,6 +721,7 @@ docker compose exec grafana grafana cli admin reset-admin-password "$GRAFANA_ADM
 | Orbit database | PostgreSQL's connections, transactions, rows, cache hit ratio and size; the apiservers' transaction counters and p95 time; base backup age and WAL-archive failures; with a [standby](#a-standby) target, whether it is up, in recovery and streaming, the age of its last replayed transaction and the WAL it has not received. |
 | Orbit host | CPU, memory, load, disk space and throughput of the host, and the exporter container's network. |
 | Ceph | Health and the active health checks; OSDs up and in; raw and per-pool usage and what each pool can still take; client throughput and operations; OSD apply and commit latency. Empty without a [ceph target](#ceph). |
+| Kubernetes | Are the cluster's metrics targets up and its nodes Ready; Pods by phase and namespace; container restarts; how full each mounted volume claim is; each ResourceQuota against its limit; node conditions; CPU and memory by namespace. Empty without [Kubernetes targets](#kubernetes). |
 | Orbit capacity | How full each limit is ([the capacity gauges](#capacity-metrics)): the managed runner pool by resource, the runners' storage pool and volumes, sandboxes by state and what they hold, the files and Drive store against its quota, and the Drive accounts near or at their quota. A panel is empty where the deployment has no such limit. |
 
 The runner, session, task and capacity gauges are read from the database by every apiserver, so their panels combine them with
@@ -702,6 +767,13 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Ceph pool over 80% | A pool is over 80% used. | 15 min |
 | Ceph raw use over 80% | More than 80% of the cluster's raw capacity is used. | 15 min |
 | Ceph metrics unreachable | A configured [ceph target](#ceph) does not answer. | 5 min |
+| Pod restarting repeatedly | In a [Kubernetes](#kubernetes) namespace whose name starts with `orbit-`, a container restarted more than 3 times in 15 minutes, or is crash-looping: waiting in `CrashLoopBackOff`, or ended in error after a restart and not running again. One alert for each Pod. | 5 min |
+| Pod stuck Pending | A Pod has not left `Pending`: it cannot be scheduled, pull its image or attach its volume. | 10 min |
+| Pod failed | A Pod is in the `Failed` phase. It fires until the Pod is deleted. | 5 min |
+| Volume claim over 85% | A mounted PersistentVolumeClaim is over 85% full and has less than 10 GiB free. | 5 min |
+| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. | 15 min |
+| Kubernetes node not ready or under pressure | A node is not `Ready`, or reports `MemoryPressure` or `DiskPressure`. | 5 min |
+| Kubernetes metrics unreachable | A configured kube-state-metrics or kubelet target does not answer. | 5 min |
 | Watchdog | Always. See [the Watchdog](#the-watchdog). | |
 
 The standby, Ceph and capacity rules treat no data as OK, so a deployment with no such target never raises them: with no
