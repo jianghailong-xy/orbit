@@ -61,6 +61,8 @@ private struct DriveListColumn: View {
     /// The row drag in flight: what it carries, and the folder under the pointer that would take it.
     @State private var rowDrag = DriveDragState()
     @FocusState private var renameFocused: Bool
+    /// The head's search field: a press anywhere in its box puts the caret in it, as the web's input does.
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -324,9 +326,13 @@ private struct DriveListColumn: View {
                 TextField("Search Drive", text: $model.searchText)
                     .textFieldStyle(.plain)
                     .font(.orbitListTitle)
+                    .focused($searchFocused)
             }
             .padding(.horizontal, 10)
             .frame(width: 280, height: 32)
+            // The text field is one line tall in a 32pt box; the box around it takes the rest of the presses, so the
+            // whole box answers one, its top row at 38 under the title bar's band too (owner ruling E, 2026-12-03).
+            .background(Color.clear.contentShape(Rectangle()).onTapGesture { searchFocused = true })
             .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                 .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
             if model.trayShown {
