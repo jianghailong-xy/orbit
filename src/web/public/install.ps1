@@ -36,7 +36,7 @@
   function Get-OrbitArch {
     $native = $null
     try {
-      $native = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name PROCESSOR_ARCHITECTURE).PROCESSOR_ARCHITECTURE
+      $native = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name PROCESSOR_ARCHITECTURE -ErrorAction SilentlyContinue).PROCESSOR_ARCHITECTURE
     } catch { }
     if (-not $native) { $native = $env:PROCESSOR_ARCHITEW6432 }
     if (-not $native) { $native = $env:PROCESSOR_ARCHITECTURE }
@@ -69,7 +69,7 @@
   # Smart App Control's state: 0 off, 1 on, 2 evaluation (it watches, then turns itself on or off).
   function Get-SmartAppControlState {
     try {
-      return [int](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -Name VerifiedAndReputablePolicyState).VerifiedAndReputablePolicyState
+      return [int](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -Name VerifiedAndReputablePolicyState -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState
     } catch {
       return 0
     }
@@ -149,25 +149,30 @@
   }
 
   # Puts $staged at $target. A running orbit.exe or launcher cannot be overwritten or deleted, but it can
-  # be renamed: it is moved aside as <name>.old-<n>.exe, as the runner's self-update does, and removed at a
-  # later install or runner start. A scanner holding a new file makes the move fail for a moment; it is
-  # tried again.
+  # be renamed: the old file is moved aside as <name>.old-<n>.exe, as the runner's self-update does, and
+  # removed now unless it runs, else at a later install or runner start. A scanner holding a new file
+  # makes the move fail for a moment; it is tried again.
   function Install-OrbitFile([string]$staged, [string]$target) {
     $dir = Split-Path -Parent $target
     $stem = [System.IO.Path]::GetFileNameWithoutExtension($target)
+    $aside = $null
     for ($try = 1; ; $try++) {
       try {
         if (Test-Path -LiteralPath $target) {
-          try {
-            Remove-Item -LiteralPath $target -Force
-          } catch {
-            Move-Item -LiteralPath $target -Destination (Join-Path $dir ('{0}.old-{1}.exe' -f $stem, [DateTime]::UtcNow.Ticks))
-          }
+          $aside = Join-Path $dir ('{0}.old-{1}.exe' -f $stem, [DateTime]::UtcNow.Ticks)
+          Move-Item -LiteralPath $target -Destination $aside
         }
         Move-Item -LiteralPath $staged -Destination $target
+        if ($aside) { Remove-Item -LiteralPath $aside -Force -ErrorAction SilentlyContinue }
         return
       } catch {
-        if ($try -ge 10) { Stop-Install "Could not put $(Split-Path -Leaf $target) in place in ${dir}: $($_.Exception.Message)" }
+        if ($try -ge 10) {
+          # The old file goes back, so a failed install leaves what was there.
+          if ($aside -and (Test-Path -LiteralPath $aside) -and -not (Test-Path -LiteralPath $target)) {
+            Move-Item -LiteralPath $aside -Destination $target -ErrorAction SilentlyContinue
+          }
+          Stop-Install "Could not put $(Split-Path -Leaf $target) in place in ${dir}: $($_.Exception.Message)"
+        }
         Start-Sleep -Milliseconds 500
       }
     }
@@ -207,7 +212,7 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wP
     $candidates = @()
     foreach ($root in 'HKLM:\SOFTWARE\GitForWindows', 'HKCU:\SOFTWARE\GitForWindows') {
       try {
-        $dir = (Get-ItemProperty -LiteralPath $root -Name InstallPath).InstallPath
+        $dir = (Get-ItemProperty -LiteralPath $root -Name InstallPath -ErrorAction SilentlyContinue).InstallPath
         if ($dir) { $candidates += $dir }
       } catch { }
     }
@@ -271,6 +276,9 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wP
         try {
           Invoke-WebRequest -Uri $url -OutFile $gz -UseBasicParsing
         } catch {
+          # Defender can refuse the download itself as it is written.
+          $code = Get-NativeError $_.Exception
+          if ($code -eq 225 -or $code -eq 226) { Stop-Install (Get-BlockedReason $file.Name $code '') }
           Stop-Install "Download failed ($url): $($_.Exception.Message)"
         }
         # The digest is of the .gz as served, checked before anything is unpacked.
