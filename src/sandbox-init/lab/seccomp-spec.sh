@@ -33,6 +33,7 @@ setup() {
   printf 'FROM docker.io/library/b1b-base:1\nCOPY init /.orbit/init\nCOPY b1bfs b1bprobe sandbox-init.test /.orbit/b1b/\n' |
     docker build -q -t "$IMAGE" -f - "$KIT/bin"
   docker save "$IMAGE" | vm "sudo k3s ctr -n k8s.io images import -"
+  K delete pod sbx loader --ignore-not-found --wait=true # an earlier, interrupted setup's
   K apply -f "$KIT/k8s/base.yaml"
   K apply -f "$KIT/k8s/loader.yaml"
   K wait --for=condition=Ready pod/loader --timeout=300s
