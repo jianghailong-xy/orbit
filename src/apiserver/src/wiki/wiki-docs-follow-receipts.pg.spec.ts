@@ -25,7 +25,7 @@ import { seedPromotionRequest } from '../test-support/promotion-request';
  * Not destructive: every case owns freshly generated ids and asserts over its own space.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin, TaskStatus } from '@prisma/client';
@@ -551,8 +551,12 @@ test('(d) a two-repository project\'s receipt from a session in A\'s workspace r
       const projectId = await bareProject(stack, w);
       await codebase(stack, w, projectId, 'primary', w.repoUrl);
       await codebase(stack, w, projectId, 'second', b.repoUrl);
-      await stack.db.wikiRepoSnapshot.create({ data: { ownerId: w.ownerId, spaceId: w.spaceId, sha: MAIN_CHECKED,
-        digest: '0'.repeat(64), sizeBytes: 0n, fragmentCount: 0, defaultBranch: 'trunk' } });
+      const index = JSON.stringify({ sha: MAIN_CHECKED, defaultBranch: 'trunk' });
+      await stack.db.wikiRepoSnapshot.create({ data: {
+        ownerId: w.ownerId, spaceId: w.spaceId, sha: MAIN_CHECKED, defaultBranch: 'trunk',
+        digest: createHash('sha256').update(index).digest('hex'), sizeBytes: Buffer.byteLength(index),
+        fragmentCount: 1, fragments: { create: { ordinal: 0, content: index } },
+      } });
       await mergedTaskSession(stack, w, projectId, 'A change on main');
       assert.deepEqual(await follows(stack, w.spaceId), []);
       await mergedTaskSession(stack, w, projectId, 'A change of repository A', {}, 'trunk');
