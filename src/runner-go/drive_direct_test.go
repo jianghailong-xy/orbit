@@ -25,8 +25,11 @@ import (
 const fakeSignature = "X-Amz-Signature=5ecre7"
 
 // fakeDirectDrive is a door with direct transfer and the bucket behind it. The door grants each chunk of 1 MiB and more a
-// presigned PUT to incoming/<grant>, keeps a confirmed chunk only when the bucket holds the granted bytes, and redirects a
-// read that asks for it to the bucket. The bucket refuses a body that does not match its signed checksum, as RGW does.
+// presigned PUT to the chunk's own name, files/<sha256>, that can only create it and carries the grant as metadata; a
+// chunk asked about again after the bucket refused that PUT gets a PUT to incoming/<grant>. The door keeps a confirmed
+// chunk only when the bucket holds the granted bytes under that grant, and redirects a read that asks for it to the
+// bucket. The bucket refuses a body that does not match its signed checksum, and then a PUT to a name it holds, as RGW
+// does.
 type fakeDirectDrive struct {
 	t      *testing.T
 	door   *httptest.Server
@@ -35,16 +38,20 @@ type fakeDirectDrive struct {
 	// What the door answers.
 	noGrants    bool                 // the grant route is not there
 	grantStatus func(idx int) string // "" for DIRECT
+	again       map[int]string       // what a chunk asked about again is answered, "" for DIRECT
 	resend      map[int]bool         // confirms answered RESEND
 	doorFails   int                  // the status every chunk PUT through the door answers, or 0
 	chunks      map[string][]byte    // what reads serve, by sha256
 	bucketBytes map[string][]byte    // what the bucket serves instead for a sha256
+	taken       map[string]bool      // the names the bucket holds an object at
+	encoding    string               // the Content-Encoding the bucket serves a chunk with, as a writer may have set
 	// What the bucket answers instead of taking a request, or 0; with it the request's whole URL, as a careless server might.
 	bucketFails int
 	badDigest   bool
 
 	mu         sync.Mutex
 	grantCalls int
+	askedAgain []int          // the chunks asked about again, naming the grant the bucket refused
 	confirmed  map[int]string // idx → the grant its confirm named
 	doorPuts   []int
 	bucketPuts map[string][]byte // grant → bytes
@@ -56,7 +63,7 @@ type fakeDirectDrive struct {
 }
 
 func newFakeDirectDrive(t *testing.T) *fakeDirectDrive {
-	d := &fakeDirectDrive{t: t, confirmed: map[int]string{}, bucketPuts: map[string][]byte{}, chunks: map[string][]byte{}}
+	d := &fakeDirectDrive{t: t, confirmed: map[int]string{}, bucketPuts: map[string][]byte{}, chunks: map[string][]byte{}, taken: map[string]bool{}}
 	d.bucket = httptest.NewServer(http.HandlerFunc(d.serveBucket))
 	d.door = httptest.NewServer(http.HandlerFunc(d.serveDoor))
 	t.Cleanup(d.bucket.Close)
@@ -75,6 +82,9 @@ func (d *fakeDirectDrive) serveBucket(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(name) != "" {
 			d.t.Errorf("the bucket was sent the runner's %s header", name)
 		}
+	}
+	if asked := r.Header.Get("Accept-Encoding"); asked != "" {
+		d.t.Errorf("the bucket was asked for an encoding of a chunk: %s", asked)
 	}
 	if !strings.Contains(r.URL.RawQuery, fakeSignature) {
 		d.t.Errorf("a bucket request without the granted signature: %s", r.URL.Path)
@@ -106,9 +116,22 @@ func (d *fakeDirectDrive) serveBucket(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, "<?xml version=\"1.0\"?><Error><Code>BadDigest</Code></Error>")
 			return
 		}
+		grant := strings.TrimPrefix(r.URL.Path, "/bucket/incoming/")
 		d.mu.Lock()
-		d.bucketPuts[strings.TrimPrefix(r.URL.Path, "/bucket/incoming/")] = body
-		d.mu.Unlock()
+		defer d.mu.Unlock()
+		if name, own := strings.CutPrefix(r.URL.Path, "/bucket/files/"); own {
+			grant = r.Header.Get("x-amz-meta-orbit-grant")
+			if grant == "" || r.Header.Get("If-None-Match") != "*" {
+				d.t.Errorf("a PUT to a chunk's own name without the condition and the grant its URL signed")
+			}
+			if d.taken[name] {
+				w.WriteHeader(http.StatusPreconditionFailed)
+				fmt.Fprint(w, "<?xml version=\"1.0\"?><Error><Code>PreconditionFailed</Code></Error>")
+				return
+			}
+			d.taken[name] = true
+		}
+		d.bucketPuts[grant] = body
 	case http.MethodGet:
 		d.mu.Lock()
 		d.bucketGets++
@@ -121,6 +144,9 @@ func (d *fakeDirectDrive) serveBucket(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			http.NotFound(w, r)
 			return
+		}
+		if d.encoding != "" {
+			w.Header().Set("Content-Encoding", d.encoding)
 		}
 		_, _ = w.Write(data)
 	}
@@ -147,7 +173,10 @@ func (d *fakeDirectDrive) serveDoor(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var body struct {
-			Chunks []driveChunk `json:"chunks"`
+			Chunks []struct {
+				driveChunk
+				Refused string `json:"refused"`
+			} `json:"chunks"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		answers := []map[string]interface{}{}
@@ -159,16 +188,32 @@ func (d *fakeDirectDrive) serveDoor(w http.ResponseWriter, r *http.Request) {
 			if d.grantStatus != nil {
 				status = d.grantStatus(c.Index)
 			}
+			raw, _ := hex.DecodeString(c.SHA256)
+			headers := map[string]string{"x-amz-checksum-sha256": base64.StdEncoding.EncodeToString(raw), "x-amz-sdk-checksum-algorithm": "SHA256"}
+			grant := fmt.Sprintf("grant-%d", c.Index)
+			key := "files/" + c.SHA256
+			if c.Refused != "" {
+				// Asked again: the grant the bucket refused is named, and the chunk gets a key of its own.
+				if c.Refused != grant {
+					d.t.Errorf("chunk %d was asked about again naming grant %q, want %q", c.Index, c.Refused, grant)
+				}
+				d.mu.Lock()
+				d.askedAgain = append(d.askedAgain, c.Index)
+				d.mu.Unlock()
+				status = d.again[c.Index]
+				grant = fmt.Sprintf("again-%d", c.Index)
+				key = "incoming/" + grant
+			} else {
+				headers["if-none-match"] = "*"
+				headers["x-amz-meta-orbit-grant"] = grant
+			}
 			if status != "" {
 				answers = append(answers, map[string]interface{}{"idx": c.Index, "status": status})
 				continue
 			}
-			raw, _ := hex.DecodeString(c.SHA256)
-			grant := fmt.Sprintf("grant-%d", c.Index)
 			answers = append(answers, map[string]interface{}{
-				"idx": c.Index, "status": "DIRECT", "grant": grant,
-				"url":     d.bucket.URL + "/bucket/incoming/" + grant + "?X-Amz-Algorithm=AWS4-HMAC-SHA256&" + fakeSignature,
-				"headers": map[string]string{"x-amz-checksum-sha256": base64.StdEncoding.EncodeToString(raw), "x-amz-sdk-checksum-algorithm": "SHA256"},
+				"idx": c.Index, "status": "DIRECT", "grant": grant, "headers": headers,
+				"url": d.bucket.URL + "/bucket/" + key + "?X-Amz-Algorithm=AWS4-HMAC-SHA256&" + fakeSignature,
 			})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"chunks": answers})
@@ -419,6 +464,90 @@ func TestDrivePutFollowsTheGrantOfEachChunk(t *testing.T) {
 	}
 }
 
+// The bucket holds an object at a chunk's name already (another writer's, or bytes the store keeps): the PUT is
+// refused with 412, and the chunk is asked about again.
+func TestDrivePutAsksAgainAboutAChunkWhoseNameTheBucketHolds(t *testing.T) {
+	data, chunks := drivePutTestFile("abcd", "")
+	for name, again := range map[string]map[int]string{
+		"a key of its own": {},
+		"held by now":      {1: "HELD", 2: "HELD"},
+		"the door":         {1: "DOOR", 2: "DOOR"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			drive := newFakeDirectDrive(t)
+			drive.taken[chunks[1].SHA256], drive.taken[chunks[2].SHA256] = true, true
+			drive.again = again
+			transport := drive.transport()
+			progress := &driveProgress{}
+			if _, _, err := sendDriveFile(context.Background(), transport, bytes.NewReader(data), "/f.bin", driveWriter{}, progress); err != nil {
+				t.Fatal(err)
+			}
+			sort.Ints(drive.askedAgain)
+			if !reflect.DeepEqual(drive.askedAgain, []int{1, 2}) {
+				t.Errorf("chunks asked about again = %v, want [1 2]", drive.askedAgain)
+			}
+			// Chunks 0 and 3 went to their names; 1 and 2 as the second answer said.
+			wantConfirmed := map[int]string{0: "grant-0", 3: "grant-3"}
+			var wantDoor []int
+			switch name {
+			case "a key of its own":
+				wantConfirmed[1], wantConfirmed[2] = "again-1", "again-2"
+				for _, idx := range []int{1, 2} {
+					if sent := drive.bucketPuts[fmt.Sprintf("again-%d", idx)]; sha256Hex(sent) != chunks[idx].SHA256 {
+						t.Errorf("the bucket holds %d bytes under chunk %d's second grant, not the chunk", len(sent), idx)
+					}
+				}
+			case "the door":
+				wantDoor = []int{1, 2}
+			}
+			if !reflect.DeepEqual(drive.confirmed, wantConfirmed) {
+				t.Errorf("confirmed = %v, want %v", drive.confirmed, wantConfirmed)
+			}
+			if sent := drive.sentThroughTheDoor(); !reflect.DeepEqual(sent, append([]int{}, wantDoor...)) {
+				t.Errorf("chunks sent through the door = %v, want %v", sent, wantDoor)
+			}
+			if len(drive.commits) != 1 || !reflect.DeepEqual(drive.commits[0], chunks) {
+				t.Errorf("commits = %v, want one naming all 4 chunks", drive.commits)
+			}
+			if progress.sent != int64(len(data)) {
+				t.Errorf("progress counted %d bytes of %d: a refused PUT's bytes must not count", progress.sent, len(data))
+			}
+			// A bucket that refuses a name it holds is working: nothing counts toward the breaker.
+			if !transport.direct.usable() || len(transport.direct.failures) != 0 {
+				t.Errorf("a 412 counted toward the breaker: %d failures", len(transport.direct.failures))
+			}
+		})
+	}
+}
+
+func TestDriveSyncAsksAgainAboutAChunkWhoseNameTheBucketHolds(t *testing.T) {
+	data, chunks := drivePutTestFile("a", "")
+	for name, again := range map[string]string{"a key of its own": "", "held by now": "HELD", "the door": "DOOR"} {
+		t.Run(name, func(t *testing.T) {
+			drive := newFakeDirectDrive(t)
+			drive.taken[chunks[0].SHA256] = true
+			drive.again = map[int]string{0: again}
+			counter := &driveProgress{}
+			if err := drive.transport().stageDriveChunk(context.Background(), "s1", chunks[0], data, counter); err != nil {
+				t.Fatal(err)
+			}
+			wantConfirmed, wantDoor := map[int]string{}, []int{}
+			switch name {
+			case "a key of its own":
+				wantConfirmed[0] = "again-0"
+			case "the door":
+				wantDoor = []int{0}
+			}
+			if !reflect.DeepEqual(drive.confirmed, wantConfirmed) || !reflect.DeepEqual(drive.sentThroughTheDoor(), wantDoor) {
+				t.Errorf("confirmed %v and door PUTs %v, want %v and %v", drive.confirmed, drive.doorPuts, wantConfirmed, wantDoor)
+			}
+			if !reflect.DeepEqual(drive.askedAgain, []int{0}) || counter.sent != int64(len(data)) {
+				t.Errorf("asked again %v, %d bytes counted of %d", drive.askedAgain, counter.sent, len(data))
+			}
+		})
+	}
+}
+
 func TestDriveSyncStagesAChunkStraightToTheBucket(t *testing.T) {
 	data, chunks := drivePutTestFile("a", "")
 	drive := newFakeDirectDrive(t)
@@ -532,6 +661,12 @@ func TestDriveGetReadsFromTheBucketAndFromTheDoorWhenThatFails(t *testing.T) {
 	if got := read(); got != string(content) || drive.bucketGets != 1 || drive.doorReads != 0 {
 		t.Fatalf("read %q with %d bucket reads and %d door reads", got, drive.bucketGets, drive.doorReads)
 	}
+	// A chunk is its bytes as stored, whatever encoding its writer told the bucket they are in.
+	drive.encoding = "gzip"
+	if got := read(); got != string(content) || drive.bucketGets != 2 || drive.doorReads != 0 {
+		t.Fatalf("read %q with %d bucket reads and %d door reads of a chunk served as gzip", got, drive.bucketGets, drive.doorReads)
+	}
+	drive.encoding = ""
 	// The bucket failing: the same bytes through the door, and a failure counted.
 	drive.bucketFails = http.StatusForbidden
 	if got := read(); got != string(content) || drive.doorReads != 1 {

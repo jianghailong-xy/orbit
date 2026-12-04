@@ -405,10 +405,12 @@ func putDriveChunks(parent context.Context, t *Transport, file io.ReaderAt, stag
 				}
 				data, err := read(buf, job.chunk)
 				if err == nil && job.grant.Status == "DIRECT" {
-					if _, err := t.direct.do(ctx, http.MethodPut, job.grant.URL, job.grant.Headers, data, 0, progress); err == nil {
-						select {
-						case sent <- job:
-						case <-ctx.Done():
+					if took, err := t.putDriveChunkDirect(ctx, stagingID, job, data, progress); err == nil {
+						if took.Status == "DIRECT" {
+							select {
+							case sent <- driveGranted{job.chunk, took}:
+							case <-ctx.Done():
+							}
 						}
 						continue
 					}
