@@ -55,7 +55,7 @@ const DIFFS = [
   ['tasks', 'Title sat about 5 pt low. No longer: measured on 2026-12-03, before the title bar fix, “All tasks” was within 1 pt of the web’s (42 against 43 pt down the window), and the fix did not move it.', T.pt, TOP_FIXED],
   ['tasks', 'With a task open, the Provider line reads “Runner sign-in” where the web reads “Sign-in on build-linux”. From OrbitKit: TaskRunPin.', T.tp, ACCEPTED_1203],
   ['wiki', 'The contents column sat 12 pt low. Now the space’s name is on the web’s line (33 pt down the window); the article beside it did not move.', T.tb, TOP_FIXED],
-  ['wiki', 'The space switcher sits 5 pt below the web’s (its frame 38–59 pt down the window, the name’s ink 38 against 33), so it clears the title bar band; the rows under it are on the web’s.', T.tbl, FIRST_ROW_ACCEPTED],
+  ['wiki', 'The space switcher sits 5 pt below the web’s (its box drawn 38–59 pt down the window, the name’s ink 38 against 33), so it clears the title bar band; the rows under it are on the web’s. It is AppKit’s pull-down, which opens on a press anywhere inside its box’s 1 pt edge lines (39 to 58.5 pt) but not on the lines themselves (38 and 59), as every pull-down does anywhere in a window.', T.tbl, FIRST_ROW_ACCEPTED],
   ['wiki', 'Under the space’s name the contents column was spaced unlike the web’s (Plan 10 pt below, the category rows 5 to 16 pt above). Now its rows are the web’s 32 pt rows and every line under the switcher is within 1 pt of the web’s at both sizes: Home −1, Browse +1, A–Z 0, Plan −1, Activity −1, Other 0, its topics +1.', `${T.tb}, ${T.tbl}`, LEFTOVERS_FIXED],
   ['wiki', 'Wiki category rows below Plan keep system chevrons.', T.wd],
   ['wiki', 'The space switcher is a capsule.', T.wd],
@@ -109,7 +109,7 @@ const DIFFS = [
   ['tokens', 'Status pill radius: Mac 10, web 999 px (Radius.pill).', T.tok],
   ['tokens', 'Sidebar width: Mac 280, web 264 (Sidebar.width).', T.tok],
   ['all', 'Not shot: dark mode on any page; the iPhone (its own check task 354BJRET).', 'all tasks'],
-  ['all', 'The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it, so the top 4 to 5 pt of some first-row controls did not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher and ← Back. Now each of those rows starts lower, by the least that clears the band (Projects, Wiki and ← Back 5 pt, Drive 4 pt), and every one of those controls lies wholly at or below 38 pt: a press at 38.25 pt lands on the page and one at 37.5 on the title bar.', `${T.tb}, ${T.tbl}`, LEFTOVERS_FIXED],
+  ['all', 'The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it, so the top 4 to 5 pt of some first-row controls did not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher and ← Back. Now each of those rows starts lower, by the least that clears the band (Projects, Wiki and ← Back 5 pt, Drive 4 pt), and every one of those controls lies wholly at or below 38 pt: a press at 38.25 pt lands on the page and one at 37.5 on the title bar. A press probe pressed each control at 38.25 pt, and each one answered: History, New project, ← Back, and Drive’s search field, New folder, Upload, the gear and Agents. The Wiki’s switcher answers from 39 pt (see its row).', `${T.tb}, ${T.tbl}`, LEFTOVERS_FIXED],
 ];
 
 const ROWS = [
