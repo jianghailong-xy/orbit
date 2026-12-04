@@ -3831,7 +3831,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2204_feishu_alerts_in_feishu',
       // 2209 raises runner.max_concurrent from 2 to 4 on the runners that are an account's managed runner. Only those
       // runner rows are written; no task, preserved relation, ledger table, trigger, function or DONE fence is named.
-      '2209_managed_runner_max_concurrent_four'],
+      '2209_managed_runner_max_concurrent_four',
+      // 2220 adds the worktree mount to managed_sandbox_exec: the managed_sandbox_mount_mode enum, six nullable or
+      // defaulted mount_* columns and a partial unique index on (sandbox_id). No task, preserved relation, ledger
+      // table, trigger, function or DONE fence is named.
+      '2220_managed_sandbox_mount'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
