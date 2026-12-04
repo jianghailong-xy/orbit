@@ -14,6 +14,7 @@ import { inSandboxAccount } from './managed-sandbox-capacity';
  *   - `managed_sandbox.last_exec_at` moves with every start, attach, beat and detach.
  *   - The command line is never stored: a row says who (`session_id`, null for the owner), which sandbox, whether it
  *     had a terminal, when, and how it ended.
+ *   - A worktree mount is a row too (`mount_mode` set), under rules of its own: sandbox-mount-records.ts.
  */
 
 /** How many clients may be attached to one sandbox's commands and copies at once, across every apiserver (§8). */
@@ -31,6 +32,8 @@ export class ExecAttachRefused extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** What the refusal's body says beside its code and message. */
+    readonly more: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -68,21 +71,8 @@ async function takeAttachment(
   now: Date,
 ): Promise<ExecAttachment> {
   const fresh = new Date(now.getTime() - EXEC_STALE_MS);
-  const sandbox = await tx.managedSandbox.findFirst({ where: { id: input.sandboxId, accountId: input.accountId }, select: { state: true } });
-  if (!sandbox || !(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state)) {
-    throw new ExecAttachRefused(409, SANDBOX_NOT_RUNNING, `The sandbox is ${sandbox?.state ?? 'gone'}: only a running sandbox takes commands.`);
-  }
-  const attached = await tx.managedSandboxExec.aggregate({
-    _sum: { attachedCount: true },
-    where: { sandboxId: input.sandboxId, attachedCount: { gt: 0 }, heartbeatAt: { gt: fresh } },
-  });
-  if ((attached._sum.attachedCount ?? 0) >= SANDBOX_EXEC_MAX_ATTACHED) {
-    throw new ExecAttachRefused(
-      429,
-      SANDBOX_EXEC_TOO_MANY,
-      `This sandbox already has ${SANDBOX_EXEC_MAX_ATTACHED} clients attached, the most it takes. Wait for one to end, or detach one.`,
-    );
-  }
+  await requireExecSandbox(tx, input);
+  await requireAttachRoom(tx, input.sandboxId, now);
   let execId: string;
   if (input.commandId === undefined) {
     execId = (
@@ -93,7 +83,8 @@ async function takeAttachment(
     ).id;
   } else {
     const row = await tx.managedSandboxExec.findFirst({
-      where: { sandboxId: input.sandboxId, commandId: input.commandId },
+      // A mount's row is not a command's: it is reattached with op=mount-attach, under its own rules.
+      where: { sandboxId: input.sandboxId, commandId: input.commandId, mountMode: null },
       select: { id: true, attachedCount: true, heartbeatAt: true },
     });
     if (!row) throw new ExecAttachRefused(404, SANDBOX_EXEC_UNKNOWN_COMMAND, `This sandbox has no command ${input.commandId}.`);
@@ -104,6 +95,33 @@ async function takeAttachment(
   }
   await tx.managedSandbox.update({ where: { id: input.sandboxId }, data: { lastExecAt: now } });
   return { execId, sandboxId: input.sandboxId };
+}
+
+/** Refused 409 unless the account's sandbox takes commands now. */
+export async function requireExecSandbox(tx: Prisma.TransactionClient, input: { accountId: string; sandboxId: string }): Promise<void> {
+  const sandbox = await tx.managedSandbox.findFirst({ where: { id: input.sandboxId, accountId: input.accountId }, select: { state: true } });
+  if (!sandbox || !(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state)) {
+    throw new ExecAttachRefused(409, SANDBOX_NOT_RUNNING, `The sandbox is ${sandbox?.state ?? 'gone'}: only a running sandbox takes commands.`);
+  }
+}
+
+/**
+ * Refused 429 when the sandbox's live attachments are already SANDBOX_EXEC_MAX_ATTACHED. `except` is a row whose own
+ * attachment is not counted: the mount's, at its reattach (sandbox-mount-records.ts).
+ */
+export async function requireAttachRoom(tx: Prisma.TransactionClient, sandboxId: string, now: Date, except?: string): Promise<void> {
+  const fresh = new Date(now.getTime() - EXEC_STALE_MS);
+  const attached = await tx.managedSandboxExec.aggregate({
+    _sum: { attachedCount: true },
+    where: { sandboxId, attachedCount: { gt: 0 }, heartbeatAt: { gt: fresh }, ...(except === undefined ? {} : { id: { not: except } }) },
+  });
+  if ((attached._sum.attachedCount ?? 0) >= SANDBOX_EXEC_MAX_ATTACHED) {
+    throw new ExecAttachRefused(
+      429,
+      SANDBOX_EXEC_TOO_MANY,
+      `This sandbox already has ${SANDBOX_EXEC_MAX_ATTACHED} clients attached, the most it takes. Wait for one to end, or detach one.`,
+    );
+  }
 }
 
 /** The supervisor named the command: its id, by which a client reattaches. */
@@ -165,7 +183,7 @@ export async function unheldExecs(prisma: Db, deploymentId: string, now: Date, l
       sandbox: { deploymentId, state: { in: [...EXEC_SANDBOX_STATES] }, podName: { not: null } },
       NOT: { attachedCount: { gt: 0 }, heartbeatAt: { gt: fresh } },
     },
-    select: { id: true, sandboxId: true, commandId: true, attachedCount: true, heartbeatAt: true, sandbox: { select: { podName: true } } },
+    select: { id: true, sandboxId: true, commandId: true, attachedCount: true, heartbeatAt: true, mountMode: true, sandbox: { select: { podName: true } } },
     orderBy: { startedAt: 'asc' },
     take: limit,
   });

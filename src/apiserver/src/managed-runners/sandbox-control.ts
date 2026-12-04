@@ -20,7 +20,9 @@ import {
   type ManagedRunnerEligibility,
 } from './managed-runner-eligibility';
 import { inSandboxAccount } from './managed-sandbox-capacity';
+import { EXEC_SANDBOX_STATES } from './sandbox-exec-records';
 import { SANDBOX_PURPOSE_RELEASE } from './sandbox-exec-protocol';
+import { sandboxMountViews, type SandboxMountView } from './sandbox-mount-records';
 import { sandboxUsage, type SandboxUsage } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
@@ -121,6 +123,11 @@ export interface SandboxView {
   failure: string | null;
   seedFailure: string | null;
   createdAt: string;
+  /**
+   * Its worktree mount, on the lists only, and only when there is one to show (docs/sandbox-worktree-mount-plan.md
+   * §6.2.3): the live one, or the newest when it ended by itself, with why.
+   */
+  mount?: SandboxMountView;
 }
 
 export function sandboxView(row: ManagedSandbox): SandboxView {
@@ -305,8 +312,8 @@ export class SandboxControl {
   }
 
   /**
-   * The account's kept sandboxes, the calling session's first. The owner's scoped read includes deleted
-   * sandboxes belonging to that session.
+   * The account's kept sandboxes, the calling session's first, each with its worktree mount when it has one. The
+   * owner's scoped read includes deleted sandboxes belonging to that session.
    */
   async list(caller: SandboxCaller, runsForSessionId?: string): Promise<SandboxView[]> {
     const lifecycle = this.lifecycle();
@@ -322,9 +329,12 @@ export class SandboxControl {
       orderBy: { createdAt: 'desc' },
     });
     const mine = (row: ManagedSandbox) => (session && row.runsForSessionId === session.id ? 0 : 1);
+    // Only a sandbox that takes commands has a mount: a stop ends it.
+    const mounts = await sandboxMountViews(this.prisma, rows.filter((row) => (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)).map((row) => row.id), new Date());
     return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row }) => ({
       ...sandboxView(row),
       ...(scoped && row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
+      ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
     }));
   }
 
