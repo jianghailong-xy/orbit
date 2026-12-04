@@ -117,6 +117,7 @@ public enum EngineErrors {
         "hit your session limit",   // Claude Code, rolling 5-hour window
         "hit your 5-hour limit",    // Claude Code 2.1.312+, the same window renamed
         "hit your weekly limit",    // Claude Code, 7-day window
+        "limit · resets",           // Claude Code, one model's own limit ("hit your Fable limit · resets …")
     ]
 
     /// How far in the quota sentence may begin. Every phrasing leads with "You've " and nothing
@@ -124,6 +125,19 @@ public enum EngineErrors {
     /// is the model *quoting* a quota error, and rendering that reply as the provider refusing to
     /// answer replaces it with a card saying the opposite of what it says.
     static let usageLimitMaxOffset = 40
+
+    /// The model a usage limit is about ("Fable"), or nil when it is about the account as a whole —
+    /// web's `quotaLimitModel` (`@orbit/shared` events.ts). Another model still runs, so the card
+    /// says so and arms nothing for the reset.
+    public static func quotaLimitModel(_ text: String?) -> String? {
+        guard let text, isUsageLimitErrorText(text) else { return nil }
+        guard let m = text.range(of: "hit your (.{1,30}?) limit · resets", options: [.regularExpression, .caseInsensitive])
+        else { return nil }
+        let name = text[m].dropFirst("hit your ".count).dropLast(" limit · resets".count)
+            .trimmingCharacters(in: .whitespaces)
+        if name.isEmpty || ["usage", "session", "5-hour", "weekly"].contains(name.lowercased()) { return nil }
+        return name
+    }
 
     /// Was this run killed by the account's quota running out? The reply must *open* with the
     /// provider's sentence, not merely contain it.

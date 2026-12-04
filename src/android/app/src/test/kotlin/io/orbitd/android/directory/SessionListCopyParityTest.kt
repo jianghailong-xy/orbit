@@ -27,6 +27,8 @@ class SessionListCopyParityTest {
             SessionListCopy.SESSION_EXPIRED to app("AgentsModel.swift"),
             SessionListCopy.UNREACHABLE to shell, SessionListCopy.UNREACHABLE_DETAIL to shell,
             SessionListCopy.FOLDER_EMPTY to folder,
+            SessionListCopy.FOLDER_RENAME to kit("SessionFolderCopy.swift"), SessionListCopy.FOLDER_DELETE to kit("SessionFolderCopy.swift"),
+            SessionListCopy.FOLDER_TRASH_LEAVES to kit("SessionFolderCopy.swift"),
             SessionListCopy.FOLDER_RUNNING to folder,
             SessionListCopy.COORDINATOR to views("SessionCoordinatorBadge.swift"), SessionListCopy.COORDINATOR_LABEL to views("SessionCoordinatorBadge.swift"),
             SessionListCopy.NEW_FOLDER to kit("SessionMove.swift"), SessionListCopy.SEARCH to views("SessionListSearch.swift"),
@@ -49,6 +51,17 @@ class SessionListCopyParityTest {
         assertTrue(folder.contains("\"Start a new session in \\(titleText)\""))
         assertEquals("No completed sessions", SessionListCopy.noSessions(SessionView.COMPLETED))
         assertTrue(agents.contains("\"No \\(view.title.lowercased()) sessions\""))
+        assertEquals("Folder view, filters and actions, Completed", SessionListCopy.folderMenu(SessionView.COMPLETED))
+        assertTrue(folder.contains("\"Folder view, filters and actions, \\(view.title)\""))
+        assertEquals("Session view, Open", SessionListCopy.scheduledMenu(SessionView.OPEN))
+        assertTrue(folder.contains("\"Session view, \\(view.title)\""))
+        assertEquals("Nothing in this folder", SessionListCopy.folderEmpty(SessionView.OPEN, null))
+        assertEquals("No completed sessions in this folder", SessionListCopy.folderEmpty(SessionView.COMPLETED, null))
+        assertTrue(folder.contains("\"No \\(kind)sessions in this folder\""))
+        assertEquals("No completed sessions tagged \u201CBug\u201D in this folder", SessionListCopy.folderEmpty(SessionView.COMPLETED, "Bug"))
+        assertEquals("No sessions tagged \u201CBug\u201D in this folder", SessionListCopy.folderEmpty(SessionView.OPEN, "Bug"))
+        assertTrue(folder.contains("\"No \\(kind)sessions tagged \\u{201C}\\(tag.name)\\u{201D} in this folder\""))
+        assertTrue(folder.contains("\"\\(view.title.lowercased()) \""))
         assertEquals("3 sessions", SessionListCopy.folderSessions(3))
         assertTrue(folder.replace("\\(row.sessionCount)", "\\(sessionCount)").contains("\"\\(sessionCount) sessions\""))
     }

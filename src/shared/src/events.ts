@@ -272,7 +272,30 @@ export const USAGE_LIMIT_ERROR_MARKERS = [
   // Claude Code, 7-day window: "You've hit your weekly limit · resets 1pm (Europe/Berlin)".
   // The date is present only when the reset is not today ("resets Aug 3, 1pm (…)").
   'hit your weekly limit',
+  // Claude Code, one model's own allowance: "You've hit your Fable limit · resets Dec 9, 6am
+  // (Asia/Shanghai). Switch to another model, or manage usage credits at …". The name in it is the
+  // model's and changes with every model, so the marker is the part that doesn't: the limit and its
+  // reset. It covers the session, 5-hour and weekly sentences too, which keep their own entries for
+  // runtimes that word those differently.
+  'limit · resets',
 ];
+
+/** The windows Claude Code names by length rather than by model (quotaLimitModel). */
+const QUOTA_WINDOW_NAMES = ['usage', 'session', '5-hour', 'weekly'];
+
+/**
+ * The model a usage limit is about, in the runtime's own spelling ("Fable"), or null when it is about
+ * the account as a whole (session, 5-hour, weekly, Codex's usage limit) or not a usage limit at all.
+ * A model's own limit leaves every other model of the account running, so it is answered by switching
+ * model rather than by waiting: nothing is armed for its reset (retryPlanFor), and the quota card
+ * offers the switch.
+ */
+export function quotaLimitModel(text: string | null | undefined): string | null {
+  if (!isUsageLimitErrorText(text)) return null;
+  const name = /hit your (.{1,30}?) limit · resets/i.exec(text!)?.[1]?.trim();
+  if (!name || QUOTA_WINDOW_NAMES.includes(name.toLowerCase())) return null;
+  return name;
+}
 
 /**
  * How far into a reply the quota sentence may begin. Every phrasing above leads with

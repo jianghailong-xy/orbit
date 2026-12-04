@@ -49,6 +49,7 @@ import {
   isBenignEngineStderr,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
+  quotaLimitModel,
   MAX_API_ERROR_RETRIES,
   parseQuotaResetAt,
   isAsyncAgentLaunchAck,
@@ -3423,6 +3424,15 @@ export interface AutoRetryHelp {
    * at the reset through the switch, which is the arm that owns the sentence.
    */
   nothingToResend?: boolean;
+  /**
+   * A model's own limit (`quotaLimitModel`) leaves the account's other models running, so the card
+   * offers one (docs/mocks/quota-model-limit): given the spent model's name, the model to carry on with
+   * and the press that sends the same words as Retry on it, which the session then stays on. Null when
+   * the composer lists nothing after the spent model.
+   */
+  retryOnModel?: (limited: string) => { label: string; run: () => void } | null;
+  /** Open the composer's model menu, for a model other than the one `retryOnModel` names. */
+  onOtherModel?: () => void;
   /** Turn the pending auto-retry off. */
   onCancelAuto?: () => void;
   /** Put it back, at the instant the card re-derived from the failing reply. */
@@ -3455,7 +3465,10 @@ const MAX_ATTEMPTS: Record<AutoRetryVariant, number> = {
  *  The runtime calls its 5-hour window a "session limit", but here that reads as a limit on the
  *  Orbit session the card is sitting in — the one noun this product uses for something else
  *  entirely. Titled by its length instead; the runtime's own phrasing survives in the body. */
-function quotaWindow(message: string): { title: string; what: string } {
+function quotaWindow(message: string): { title: string; what: string; model?: string } {
+  // A model's own limit ("You've hit your Fable limit") leaves the account's other models running.
+  const model = quotaLimitModel(message);
+  if (model) return { title: `${model} limit reached`, what: `The ${model} quota`, model };
   const kind = quotaWindowKind(message);
   if (kind === 'FIVE_HOUR')
     return { title: '5-hour limit reached', what: 'The 5-hour quota' };
@@ -3562,6 +3575,7 @@ function AutoRetryCard({
   // Off, but flippable: the row stays so the click has a visible result, and so the state the
   // user just chose is legible instead of vanishing with the control that set it.
   const canArm = live && !armed && !firing && !gaveUp && !!help?.onArmAuto && !!rearmAt();
+  const onModel = quota && window.model ? (help?.retryOnModel?.(window.model) ?? null) : null;
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
@@ -3587,9 +3601,9 @@ function AutoRetryCard({
           : quota
             ? `${window.what} for ${cursor ? `${cursor.account} (${ENGINE_CLI_NAMES[AgentProvider.CURSOR]})` : (help?.provider ?? 'this provider')}${
                 help?.runnerName ? ` on “${help.runnerName}”` : ''
-              } is used up.${continues
+              } is used up.${window.model ? ' Other models still have quota.' : ''}${continues
                 ? ` Nothing to re-send — the limit landed on a turn that wasn’t yours.`
-                : needsYou ? ' Auto-retry is off.' : ''}`
+                : needsYou && !window.model ? ' Auto-retry is off.' : ''}`
             : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your
                message caused it.${continues
                  ? ` Nothing to re-send — the failure landed on a turn that wasn’t yours.`
@@ -3617,6 +3631,12 @@ function AutoRetryCard({
       {/* The error verbatim. Which one it was is the only actionable detail if it keeps
           recurring, and unlike a quota's sentence it is not restated by anything above. */}
       {!quota && <div className="chat-quota-err">{message}</div>}
+      {!armed && !firing && !gaveUp && live && window.model && rearmAt() && (
+        <div className="chat-quota-when">
+          Resets <b>{formatClock(rearmAt()!)}</b>{' '}
+          <span className="chat-quota-in">· {formatCountdown(rearmAt()!.getTime() - Date.now())}</span>
+        </div>
+      )}
       {armed && (
         <div className="chat-quota-when">
           {quota ? (
@@ -3635,9 +3655,11 @@ function AutoRetryCard({
         <div className="chat-quota-auto">
           <div className="chat-quota-auto-txt">
             <div className="chat-quota-auto-l">
-              {continues
-                ? quota ? 'Continue when the quota resets' : 'Continue — this usually clears'
-                : quota ? 'Auto-retry when the quota resets' : 'Auto-retry — this usually clears'}
+              {window.model && quota
+                ? `Or wait: ${continues ? 'continue' : 'retry'} on ${window.model} when it resets`
+                : continues
+                  ? quota ? 'Continue when the quota resets' : 'Continue — this usually clears'
+                  : quota ? 'Auto-retry when the quota resets' : 'Auto-retry — this usually clears'}
             </div>
             <div className="chat-quota-auto-d">
               {armed
@@ -3691,6 +3713,28 @@ function AutoRetryCard({
               <div className="chat-quota-last">{help.retryText}</div>
             </>
           )}
+          {window.model && quota && (onModel || help.onOtherModel) ? (
+            // A model's own limit: the account's other models still run, so the press is one of them
+            // (docs/mocks/quota-model-limit). The same words go out; the session stays on that model.
+            <div className="chat-quota-actions">
+              {onModel && (
+                <button
+                  className="chat-quota-retry"
+                  data-primary="true"
+                  onClick={onModel.run}
+                  disabled={help.retryDisabled}
+                  type="button"
+                >
+                  {continues ? 'Continue' : 'Retry'} on {onModel.label}
+                </button>
+              )}
+              {help.onOtherModel && (
+                <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
+                  Other model…
+                </button>
+              )}
+            </div>
+          ) : (
           <div className="chat-quota-actions">
             <button
               className="chat-quota-retry"
@@ -3715,6 +3759,7 @@ function AutoRetryCard({
               <span className="chat-quota-note">Sends “{CONTINUE_MESSAGE}”</span>
             ) : null}
           </div>
+          )}
         </>
       )}
     </div>

@@ -68,10 +68,19 @@ internal object EngineErrors {
         return retryableMarkers.any { lower.contains(it) }
     }
 
-    internal val usageLimitMarkers = listOf("hit your usage limit", "hit your session limit", "hit your 5-hour limit", "hit your weekly limit")
+    internal val usageLimitMarkers = listOf("hit your usage limit", "hit your session limit", "hit your 5-hour limit", "hit your weekly limit", "limit · resets")
 
     /** How far in the quota sentence may begin; past it the reply is quoting one, not being one. */
     internal const val USAGE_LIMIT_MAX_OFFSET = 40
+
+    private val quotaLimitModelPattern = Regex("hit your (.{1,30}?) limit · resets", RegexOption.IGNORE_CASE)
+
+    /** The model a usage limit is about ("Fable"), or null when it is about the account as a whole (web `quotaLimitModel`). */
+    fun quotaLimitModel(text: String?): String? {
+        if (!isUsageLimitErrorText(text)) return null
+        val name = quotaLimitModelPattern.find(text!!)?.groupValues?.get(1)?.trim() ?: return null
+        return name.takeUnless { it.isEmpty() || it.lowercase() in listOf("usage", "session", "5-hour", "weekly") }
+    }
 
     /** A run killed by the account's quota running out: the reply must open with the provider's sentence. */
     fun isUsageLimitErrorText(text: String?): Boolean {
@@ -129,6 +138,7 @@ internal object EngineErrors {
 
     /** Which quota window a usage-limit message says ran out (web `quotaWindow`): the runtime's "session limit" is its 5-hour one. */
     fun quotaWindow(message: String): String {
+        quotaLimitModel(message)?.let { return "$it limit" }
         val m = message.lowercase()
         return when {
             m.contains("hit your session limit") || m.contains("hit your 5-hour limit") -> "5-hour limit"

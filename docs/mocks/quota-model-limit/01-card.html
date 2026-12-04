@@ -1,0 +1,210 @@
+<!doctype html>
+<!-- Design mock: Claude Code's per-model limit ("You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai).
+     Switch to another model, or manage usage credits at …") read as a quota stop. Today no marker in
+     USAGE_LIMIT_ERROR_MARKERS (src/shared/src/events.ts) matches it, so it renders as an ordinary reply.
+     Web card = AutoRetryCard in src/web/src/components/Transcript.tsx, drawn with the shipped index.css;
+     iPhone = OrbitApp Views/Console/AutoRetryCard.swift. Sample data. Not shipped code. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quota card · per-model limit</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../project-progress/mock.css">
+<style>
+  .m-sheet { width: 1490px; }
+  .row3 { display: grid; grid-template-columns: repeat(3, 433px); gap: 34px; align-items: start; }
+  .row2 { display: grid; grid-template-columns: 900px 433px; gap: 34px; align-items: start; }
+  .q-l { display: flex; align-items: center; gap: 8px; margin: 0 0 4px 4px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+  .q-cap { font-size: 12.5px; line-height: 1.7; color: var(--text-2); margin: 6px 4px 0; }
+  .q-cap b { color: var(--text-1); }
+  .q-cap code, .m-notes code, .m-sub code, .tbl code { font-size: 11.5px; padding: 0 4px; border-radius: 4px; background: #eef0f3; }
+
+  /* today: the reply as the transcript draws it (translation above, original below) */
+  .t-reply { padding: 14px 18px; border: 1px dashed var(--border-subtle); border-radius: 12px; background: #fff; }
+  .t-tool { font-size: 13px; color: var(--text-3); margin-bottom: 10px; }
+  .t-zh { font-size: 15px; line-height: 1.75; color: var(--text-1); }
+  .t-en { margin-top: 6px; font-size: 13px; line-height: 1.7; color: var(--text-3); }
+  .t-reply a { color: #1677ff; text-decoration: none; }
+  .t-meta { margin-top: 10px; font-size: 12px; color: var(--text-3); }
+
+  /* iPhone dark (colours from the quota-retry-any-account board) */
+  .q-ph { width: 393px; box-sizing: border-box; padding: 18px 16px 20px; margin: 10px; border-radius: 30px; background: #000;
+          color: #fff; font-family: Inter, "Noto Sans SC", sans-serif; letter-spacing: -.01em; -webkit-font-smoothing: antialiased;
+          box-shadow: 0 0 0 9px #1d1d1f, 0 0 0 10px #4a4a4e; }
+  .q-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; background: #0b0b0b; }
+  .q-title { display: flex; align-items: center; gap: 8px; font-size: 17px; line-height: 22px; font-weight: 600; color: #919197; }
+  .q-title svg { flex: none; width: 20px; height: 20px; }
+  .q-body { font-size: 13px; line-height: 18px; color: #858586; }
+  .q-when { font-size: 13px; line-height: 18px; color: #fff; }
+  .q-auto { display: flex; align-items: center; gap: 8px; }
+  .q-auto-t { flex: 1; min-width: 0; }
+  .q-auto-l { font-size: 13px; line-height: 18px; color: #fff; }
+  .q-auto-d { margin-top: 2px; font-size: 11px; line-height: 13px; color: #858586; }
+  .q-sw { position: relative; flex: none; width: 51px; height: 31px; border-radius: 16px; background: #67ce67; }
+  .q-sw::after { content: ''; position: absolute; top: 2px; right: 2px; width: 27px; height: 27px; border-radius: 50%;
+                 background: #fff; box-shadow: 0 2px 4px rgba(0, 0, 0, .25); }
+  .q-sw.off { background: #39393d; }
+  .q-sw.off::after { right: auto; left: 2px; }
+  .q-btns { display: flex; gap: 8px; align-items: center; }
+  .q-btn { padding: 7px 14px; border-radius: 99px; background: #2e2e30; color: #3e69f6; font-size: 17px; line-height: 22px; }
+  .q-btn.p { background: #3e69f6; color: #fff; }
+
+  .m-mark { display: block; }
+  span.m-mark { display: inline; }
+  .m-mark.prob { outline-color: #8a8f99; }
+  .m-mark.prob > .m-n { background: #5b6270; }
+  .q-ph .m-mark > .m-n { box-shadow: 0 0 0 2px #000; }
+  .q-card .m-mark, .chat-quota .m-mark { outline-offset: 2px; }
+
+  .w-frame { border: 1px dashed var(--border-subtle); border-radius: 12px; padding: 14px 16px; background: var(--bg-subtle); }
+  .w-frame .chat-quota { margin: 0; }
+  .w-sys { margin-top: 10px; font: 12px/1.6 "JetBrains Mono", monospace; color: var(--text-3); }
+
+  .notes2 { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; align-items: start; margin-top: 22px; }
+  .notes2 .m-notes { margin-top: 0; }
+  .notes2 .m-notes + .m-notes { margin-top: 14px; }
+  .m-notes h4 { margin: 0 0 6px; font-size: 13px; color: var(--text-1); }
+  .ask { background: #fff7e6; }
+  .ask .m-n { background: #fa8c16; }
+  .tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; line-height: 1.6; color: #3f4652; }
+  .tbl th { text-align: left; font-weight: 600; color: var(--text-1); padding: 4px 8px; border-bottom: 1px solid #dde0e6; }
+  .tbl td { vertical-align: top; padding: 5px 8px; border-bottom: 1px solid #eceef1; font-family: Inter, "Noto Sans SC", sans-serif; }
+  .tbl td.old { color: #8a8f99; }
+  .tbl td.new b { color: var(--text-1); }
+  .tbl tr:last-child td { border-bottom: 0; }
+</style>
+</head>
+<body class="m">
+<section class="board m-sheet">
+  <h1 class="m-h1 zh">配额撞限卡片 · 认出 Claude Code 的「单模型上限」（web / iOS / macOS）</h1>
+  <p class="m-sub zh">Claude Code 新出了一种按模型算的上限：<code>You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, or manage usage credits at …</code>。
+    Orbit 只认 usage / session / 5-hour / weekly 四句（<code>USAGE_LIMIT_ERROR_MARKERS</code>），这句一个都对不上，于是被当成普通回复：翻译、终端链接、没有卡片、没有自动重试，runner 也不记成配额失败。
+    和别的上限不同，这次<b>别的模型还能用</b>，所以卡片的主动作是换模型，而不只是等。灰色字母标现在的问题，橙色数字标改动。</p>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k">现在</span> web，亮色，和你的截图同一条回复</div>
+    <div class="row2">
+      <div>
+        <div class="t-reply">
+          <div class="t-tool">Ran 1 shell command</div>
+          <div class="m-mark prob"><div class="t-zh">你已达到 Fable 使用上限 · 将于 12 月 9 日上午 6 点（Asia/Shanghai）重置。请切换到其他模型，或在 <a>https://claude.ai/settings/usage?from=cc_cli_limit_message</a> 管理使用额度以继续。</div>
+            <div class="t-en">You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, or manage usage credits at <span class="m-mark prob"><a>https://claude.ai/settings/usage?from=cc_cli_limit_message</a><span class="m-n">B</span></span>, to continue.</div><span class="m-n">A</span></div>
+          <div class="t-meta">9:27 AM</div>
+          <div class="t-meta m-mark prob" style="margin-top:14px">Recap · 9:27 AM  Both egress policies applied and canaries passed; …<span class="m-n">C</span></div>
+        </div>
+      </div>
+      <div>
+        <p class="q-cap zh" style="margin-top:0"><b>A</b> 当成一条普通助手回复：被翻译成中文、整段铺开；“Switch to another model” 只是一句话，界面上没有能点的地方。</p>
+        <p class="q-cap zh"><b>B</b> 链接是给终端用户的（<code>from=cc_cli_limit_message</code>），在 Orbit 里管不了这个账号的额度。</p>
+        <p class="q-cap zh"><b>C</b> 这一轮被当作正常结束：没有配额卡、没有 “Resets … · in 5 days”、没有自动重试；runner 的 <code>claudeFailureRules</code> 也不记 <code>failureUsageLimit</code>，调度会把它算在任务头上。</p>
+        <p class="q-cap zh">重置时刻其实已经能读：<code>parseQuotaResetAt</code> 认得 “resets Dec 9, 6am (Asia/Shanghai)”。缺的只是「这是一句配额」这一步。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k new">改后</span> 同一张配额卡，多一种窗口：模型上限。标题、正文、按钮按「换模型」排</div>
+    <div class="row3">
+      <div>
+        <div class="q-l zh">②a web · 刚撞限（亮色，现在发布的 index.css）</div>
+        <div class="w-frame">
+          <div class="chat-quota" data-needs-you="false">
+            <div class="chat-quota-head">
+              <svg class="chat-quota-icon" width="15" height="15" viewBox="0 0 1024 1024" fill="currentColor"><path d="M512 64C264.6 64 64 264.6 64 512s200.6 448 448 448 448-200.6 448-448S759.4 64 512 64zm176.5 585.7l-28.6 39a7.99 7.99 0 01-11.2 1.7L483.3 569.8a7.92 7.92 0 01-3.3-6.5V288c0-4.4 3.6-8 8-8h48.1c4.4 0 8 3.6 8 8v247.5l142.6 103.1c3.6 2.5 4.4 7.5 1.8 11.1z"/></svg>
+              <div class="chat-quota-title"><span class="m-mark">Fable limit reached<span class="m-n">1</span></span></div>
+            </div>
+            <div class="chat-quota-msg"><span class="m-mark">The Fable quota for claude on “HPC” is used up. Other models still have quota.<span class="m-n">2</span></span></div>
+            <div class="chat-quota-when">Resets <b>Wed, Dec 9, 6:00 AM</b> <span class="chat-quota-in">· in 5 days</span></div>
+            <div class="chat-quota-actions">
+              <span class="m-mark"><button class="chat-quota-retry" data-primary="true">Retry on Opus 5.5</button><span class="m-n">3</span></span>
+              <span class="m-mark"><button class="chat-quota-link">Other model…</button><span class="m-n">4</span></span>
+            </div>
+            <div class="chat-quota-auto">
+              <div class="chat-quota-auto-txt">
+                <div class="chat-quota-auto-l"><span class="m-mark">Or wait: retry on Fable when it resets<span class="m-n">5</span></span></div>
+                <div class="chat-quota-auto-d">Off — nothing will re-send until you do.</div>
+              </div>
+              <button class="sw" data-on="false" role="switch" aria-checked="false" type="button"></button>
+            </div>
+          </div>
+        </div>
+        <p class="q-cap zh"><b>1</b> 标题用回复里的模型名（“Fable”），不是 Weekly / 5-hour。<b>2</b> 正文多一句 “Other models still have quota.”，说清楚这次能换。
+          <b>3</b> 主按钮：用同一引擎目录里下一档模型重发上一条消息，会话的模型跟着换（和免费模型那条 Try 同一条路）。<b>4</b> 打开输入框的模型菜单自己选。
+          <b>5</b> 5 天后才重置，默认<b>不</b>自动重试（见待定 1）；打开就排在 Dec 9 6:00 用 Fable 重发。</p>
+      </div>
+      <div>
+        <div class="q-l zh">②b web · 点了 Retry on Opus 5.5 之后</div>
+        <div class="w-frame">
+          <div class="chat-quota" data-needs-you="false">
+            <div class="chat-quota-head">
+              <svg class="chat-quota-icon" width="15" height="15" viewBox="0 0 1024 1024" fill="currentColor"><path d="M512 64C264.6 64 64 264.6 64 512s200.6 448 448 448 448-200.6 448-448S759.4 64 512 64zm176.5 585.7l-28.6 39a7.99 7.99 0 01-11.2 1.7L483.3 569.8a7.92 7.92 0 01-3.3-6.5V288c0-4.4 3.6-8 8-8h48.1c4.4 0 8 3.6 8 8v247.5l142.6 103.1c3.6 2.5 4.4 7.5 1.8 11.1z"/></svg>
+              <div class="chat-quota-title">Fable limit reached</div>
+            </div>
+            <div class="chat-quota-msg">The Fable quota for claude on “HPC” is used up. Other models still have quota.</div>
+            <div class="chat-quota-run"><span class="m-mark"><span class="spin"></span> Retrying on Opus 5.5 — re-sending your message…<span class="m-n">6</span></span></div>
+          </div>
+          <div class="w-sys"><span class="m-mark">Model changed to Opus 5.5<span class="m-n">7</span></span></div>
+        </div>
+        <p class="q-cap zh"><b>6</b> 跑起来那一行点名换到的模型。<b>7</b> transcript 里留一行模型切换（现有的 config 变更行），之后的轮次都在 Opus 5.5 上；Fable 恢复后<b>不</b>自动切回（见待定 2）。</p>
+        <p class="q-cap zh">Continue 版（撞限的不是你发的那轮，<code>nothingToResend</code>）：按钮变成 <b>Continue on Opus 5.5</b>，其余同上。</p>
+      </div>
+      <div>
+        <div class="q-l zh">②c iPhone · 暗色，同一套文字</div>
+        <div class="q-ph">
+          <div class="q-card">
+            <div class="q-title"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="9.5" fill="#919197"/><path d="M10 4.6V10.4l3.4 2.1" fill="none" stroke="#0b0b0b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>Fable limit reached</div>
+            <div class="q-body">The Fable quota for claude on “HPC” is used up. Other models still have quota.</div>
+            <div class="q-when">Resets <b>Wed, Dec 9, 6:00 AM</b> · in 5 days</div>
+            <div class="q-btns"><div class="q-btn p">Retry on Opus 5.5</div><div class="q-btn">Other model…</div></div>
+            <div class="q-auto">
+              <div class="q-auto-t">
+                <div class="q-auto-l">Or wait: retry on Fable when it resets</div>
+                <div class="q-auto-d">Off — nothing will re-send until you do.</div>
+              </div>
+              <div class="q-sw off"></div>
+            </div>
+          </div>
+        </div>
+        <p class="q-cap zh">macOS 是同一张 SwiftUI 卡。Android 没有这张卡，只改识别（<code>EngineErrors.kt</code> 的错误行标题变成 “Fable limit”，<code>AutoRetryLogic.kt</code> 同步）。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes2">
+    <div>
+      <div class="m-notes zh">
+        <h4>文案对照（web / iOS / macOS 同一套）</h4>
+        <table class="tbl">
+          <tr><th></th><th>现在</th><th>改后（模型上限）</th></tr>
+          <tr><td>识别</td><td class="old">不认，当普通回复</td><td class="new">回复开头是 <b>You've hit your &lt;名字&gt; limit</b>，名字不是 session / 5-hour / weekly / usage → 模型上限</td></tr>
+          <tr><td>① 标题</td><td class="old">—</td><td class="new"><b>&lt;模型&gt; limit reached</b></td></tr>
+          <tr><td>② 正文</td><td class="old">—</td><td class="new"><b>The &lt;模型&gt; quota for &lt;引擎&gt; on “&lt;runner&gt;” is used up. Other models still have quota.</b></td></tr>
+          <tr><td>③④ 按钮</td><td class="old">—</td><td class="new"><b>Retry on &lt;下一档&gt;</b>（主）· <b>Other model…</b>；Continue 版：<b>Continue on &lt;下一档&gt;</b></td></tr>
+          <tr><td>⑤ 开关</td><td class="old">—</td><td class="new"><b>Or wait: retry on &lt;模型&gt; when it resets</b>，默认关</td></tr>
+          <tr><td>不变</td><td colspan="2">时间行 “Resets … · in …”、放弃 / 重试中的样式、其它四种上限的卡</td></tr>
+        </table>
+      </div>
+      <ul class="m-notes zh">
+        <li><span class="m-n">⌁</span><span><b>识别用一条规则，不加第五个字面串</b>：模型名会一直变（Fable、Opus…），按「<code>hit your </code> + 词 + <code> limit</code>，且在开头 40 字符内」认，已知的四种窗口先匹配。
+          Go 的 <code>claudeFailureRules</code> 和 <code>subagentUsageLimitMarkers</code> 要和 TS 保持同一条。</span></li>
+        <li><span class="m-n">⌁</span><span><b>下一档模型</b>：同一引擎目录按档位往下取第一个本账号可用的（Fable → Opus 5.5 → Sonnet 5.5）；取不到就只显示 Other model…。</span></li>
+      </ul>
+    </div>
+    <div>
+      <ul class="m-notes zh">
+        <li><span class="m-n">⌁</span><span><b>落地（按代价排）</b>：
+          ① 识别：<code>src/shared/src/events.ts</code>、<code>runner-go/claude.go</code> + <code>subagent_fallback.go</code>、Swift <code>EngineErrors.swift</code>、Kotlin <code>EngineErrors.kt</code>，各加你截图那句当样本 —— 单独上线就已经有卡（标题 “Usage limit reached”）、有重置时间、runner 记成配额失败。
+          ② 窗口种类 <code>MODEL</code> + 文案：<code>quotaWindow.ts</code> / <code>Transcript.tsx</code>、<code>AutoRetryLogic.swift</code>、<code>AutoRetryLogic.kt</code>。
+          ③ 换模型按钮：web 复用 <code>freeModelHelp.onTry</code> 那条「换模型 + 重发」，Apple 端接同一个接口；开关默认关要服务端对模型上限不自动排 <code>retryAt</code>。</span></li>
+      </ul>
+      <ul class="m-notes ask zh">
+        <li><span class="m-n">?</span><span><b>待你定 1 · 自动重试默认开还是关</b>：周额度现在默认排在重置时刻（5 天后照样发）。模型上限能立刻换模型，5 天后再用 Fable 重发一条旧消息多半已经没意义。
+          建议<b>默认关</b>，开关留着。</span></li>
+        <li><span class="m-n">?</span><span><b>待你定 2 · Fable 恢复后切回去吗</b>：建议不切回 —— 会话就停在你换到的模型上，和手动换模型一样；要回 Fable 自己在菜单里换。</span></li>
+        <li><span class="m-n">?</span><span><b>待你定 3 · 主按钮点名还是只开菜单</b>：建议点名下一档（一下就能继续），菜单作为次按钮；只开菜单多一步，但不替你挑。</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+</body>
+</html>

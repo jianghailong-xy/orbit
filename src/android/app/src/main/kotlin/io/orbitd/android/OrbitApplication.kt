@@ -23,6 +23,7 @@ import io.orbitd.android.composer.ComposerModel
 import io.orbitd.android.composer.DraftTarget
 import io.orbitd.android.attachments.clearAttachmentHandoffs
 import io.orbitd.android.attachments.clearAttachmentImports
+import io.orbitd.android.directory.SessionListViews
 import io.orbitd.android.directory.TrashingSessions
 import io.orbitd.android.reader.LandingJobSnapshots
 import io.orbitd.android.navigation.ObjectId
@@ -42,6 +43,8 @@ open class OrbitApplication : Application() {
         private set
     /** The sessions on their way to Trash from this device, kept out of every list until their move has settled (A05-9). */
     internal val trashing = TrashingSessions()
+    /** Open / Completed / Trash for each workspace's list, which its folders' pages share (iOS `AppModel.sessionListView`). */
+    internal val sessionListViews = SessionListViews()
     /** Each landing job as the last integration read described it: a landing opened while the server cannot be read draws it as a
      *  card in its project's Landings window, frozen (A11-20 e, iOS `landingInFlightCache`). */
     internal val landingJobs = LandingJobSnapshots()
