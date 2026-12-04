@@ -1270,7 +1270,11 @@ export async function readWikiRepoFiles(
     if (settled.state !== 'succeeded') {
       const reason = wikiRepoFailureReason(settled.result?.reason, settled.error);
       const what = `a read of ${one.length === 1 ? one[0] : `${one.length} files`} ${settled.state}: ${settled.error ?? 'no reason given'}`;
-      throw reason === 'folder_moved' ? new WikiRepoFolderMoved(request.sha, what) : new WikiRepoReadFailed(reason, what);
+      // A runner that could not keep the snapshot in its folder's store says why beside folder_moved (`storeError`,
+      // contract repoOps.folder.read); an older one does not, and an older server keeps the field and reads none of it.
+      const storeError = typeof settled.result?.storeError === 'string' && settled.result.storeError.trim() !== ''
+        ? settled.result.storeError.trim() : null;
+      throw reason === 'folder_moved' ? new WikiRepoFolderMoved(request.sha, what, storeError) : new WikiRepoReadFailed(reason, what);
     }
   }
 
@@ -1299,10 +1303,11 @@ export class WikiRepoReadFailed extends WikiRepoOpRefused {
 /**
  * A read at a folder's tree hash the folder is no longer at, which the runner's store does not hold either: that tree
  * cannot be read again, by this run or any later one, so the read is never asked again at that sha. What a caller does
- * instead is take a new snapshot and read there — or say it could not.
+ * instead is take a new snapshot and read there — or say it could not. storeError is why the runner's store did not
+ * keep that snapshot, when the runner knows: then the folder changing is not the cause the person should be told.
  */
 export class WikiRepoFolderMoved extends WikiRepoReadFailed {
-  constructor(readonly sha: string, message: string) {
+  constructor(readonly sha: string, message: string, readonly storeError: string | null = null) {
     super('folder_moved', message);
     this.name = 'WikiRepoFolderMoved';
   }

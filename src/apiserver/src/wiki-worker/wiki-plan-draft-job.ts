@@ -571,8 +571,9 @@ class WikiPlanDraftRun implements WikiPlanRunState {
     const frame = this.kept;
     if (frame && frame.sha === sha) {
       if ((frame.restarts ?? 0) >= WIKI_PLAN_FOLDER_RESTARTS_MAX) {
-        this.say(`the folder changed under the draft again, at ${shortWikiHash(sha)}: ${error.message}`);
-        throw new WikiPlanStop(WIKI_PLAN_NO_DRAFT.folderMoved);
+        this.say(`the folder changed under the draft again, at ${shortWikiHash(sha)}: ${error.message}`
+          + (error.storeError ? `; the runner's store did not keep that snapshot: ${error.storeError}` : ''));
+        throw new WikiPlanStop(error.storeError ? WIKI_PLAN_NO_DRAFT.folderNotKept : WIKI_PLAN_NO_DRAFT.folderMoved);
       }
       const { job } = this.context;
       await saveWikiPlanJobMaterials(this.deps.prisma, {
@@ -581,7 +582,8 @@ class WikiPlanDraftRun implements WikiPlanRunState {
         materials: { ...frame, moved: true } as unknown as Record<string, unknown>,
       });
     }
-    throw new WikiJobInfraError(`the folder changed after the draft's snapshot at ${shortWikiHash(sha)}, so the draft starts over at a new one: ${error.message}`);
+    throw new WikiJobInfraError(`the folder changed after the draft's snapshot at ${shortWikiHash(sha)}, so the draft starts over at a new one: ${error.message}`
+      + (error.storeError ? `; the runner's store did not keep that snapshot: ${error.storeError}` : ''));
   }
 
   /** The texts the gate reads to settle a symbol the index does not name: read at the sha before a round is gated. */
