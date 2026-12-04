@@ -138,7 +138,7 @@ describe('the bill\'s words', () => {
   });
 });
 
-describe('Troubleshooting\'s order and failures', () => {
+describe('All sandboxes\' order and failures', () => {
   it('puts running ones first, then stopped, then failed, deleted last, keeping the list\'s order within each', () => {
     const ordered = captured.sandboxes
       .map((row, index) => ({ row, index }))

@@ -192,7 +192,7 @@ export function turnOffQuestion(running: number): { title: string; description: 
   };
 }
 
-/** Settings → Sandboxes' Troubleshooting order: running and on their way first, then stopped, then failed, deleted
+/** Settings → Sandboxes' All sandboxes order: running and on their way first, then stopped, then failed, deleted
  *  last; the list's own order (newest first) within each. */
 export function groupRank(row: Pick<SandboxView, 'state'>): number {
   if (row.state === 'PURGED') return 3;

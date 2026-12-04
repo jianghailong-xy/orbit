@@ -696,6 +696,9 @@ var antigravityFailureRules = []failureRule{
 	{Prefix: "agent executor error: generating and executing: Error 400, Message: API key not valid.", Kind: failureCredentialRefused},
 	{Prefix: "agent executor error: generating and executing: Error 402, Message: ", Kind: failureAccountAction},
 	{Prefix: "agent executor error: generating and executing: Error 429, Message: You exceeded your current quota", Kind: failureUsageLimit},
+	// The connection to Google broke before any answer (production 2026-12-04: "… request failed: Post \"https://…\":
+	// write tcp …: write: broken pipe"): says nothing of the account. DROPPED_CONNECTION_ERROR_PREFIX in @orbit/shared.
+	{Prefix: "agent executor error: generating and executing: request failed: ", Kind: failureTransport},
 }
 
 // agyRetryDelay is the wait Google's RetryInfo names in agy's error ("retryDelay:40s").

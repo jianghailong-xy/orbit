@@ -15,7 +15,7 @@ Tiers are task sizes: **S**, **M**, **L** and **XL**. With **Route by tier** on,
 
 ## Which model takes a run
 
-A task stays on its agent's own engine and account while they offer a model at the asked tier. Otherwise Orbit ranks others, subscriptions before keys. Runs go at most one tier below the asked one; otherwise a task waits.
+A task stays on its agent's own engine and account while they offer a model at the asked tier. Otherwise Orbit ranks others, subscriptions before keys. One exception: a task's first run goes to another subscription whose weekly or monthly quota is at least 20 points behind an even pace to 90% across its whole window, so that quota is spent before it resets unused (one such account takes at most every other first run an hour). Runs go at most one tier below the asked one; otherwise a task waits.
 
 ## Trying models
 
