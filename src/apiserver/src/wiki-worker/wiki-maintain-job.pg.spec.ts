@@ -1715,6 +1715,14 @@ test('the documents step reads the confirmed plan through its read, and a sectio
   );
   const projectId = randomUUID();
   await h.sql.query(`INSERT INTO "project"("id","title","owner_id","coordinator_session_id","updated_at") VALUES ($1,'Fixture 端口',$2,$3,now())`, [projectId, h.ownerId, coordinator]);
+  const spaceRow = await h.prisma.wikiSpace.findUniqueOrThrow({ where: { id: fx.spaceId }, select: { repoUrlNorm: true } });
+  if (spaceRow.repoUrlNorm) {
+    await h.sql.query(
+      `INSERT INTO "project_codebase"("id","project_id","owner_id","canonical_repo_url","upstream_ref","integration_ref","ref_authority","updated_at")
+       VALUES ($1,$2,$3,$4,'refs/heads/main','refs/heads/main','REMOTE',now())`,
+      [randomUUID(), projectId, h.ownerId, `https://${spaceRow.repoUrlNorm}`],
+    );
+  }
   const WORDS = '以后 fixture 里不要写死端口，一律从 fixture 的返回值里取，别的测试也照这样做。';
   await h.sql.query(
     `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","content","status","kind","send_intent","created_at")
@@ -4369,6 +4377,14 @@ async function handBackPlan(h: Harness, fx: Fixture): Promise<void> {
   );
   const projectId = randomUUID();
   await h.sql.query(`INSERT INTO "project"("id","title","owner_id","coordinator_session_id","updated_at") VALUES ($1,'Fixture 端口',$2,$3,now())`, [projectId, h.ownerId, coordinator]);
+  const spaceRow = await h.prisma.wikiSpace.findUniqueOrThrow({ where: { id: fx.spaceId }, select: { repoUrlNorm: true } });
+  if (spaceRow.repoUrlNorm) {
+    await h.sql.query(
+      `INSERT INTO "project_codebase"("id","project_id","owner_id","canonical_repo_url","upstream_ref","integration_ref","ref_authority","updated_at")
+       VALUES ($1,$2,$3,$4,'refs/heads/main','refs/heads/main','REMOTE',now())`,
+      [randomUUID(), projectId, h.ownerId, `https://${spaceRow.repoUrlNorm}`],
+    );
+  }
   await h.sql.query(
     `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","content","status","kind","send_intent","created_at")
      VALUES ($1,$2,1,$3,$4,'ANSWERED','message','NEXT_TURN',now())`,
