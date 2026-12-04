@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -116,5 +120,74 @@ printf '%s\n' 'provider/model' '{"id":"model","providerID":"provider","name":"Mo
 	}
 	if got, want := string(xdg), neutralDir+"\n"+dataHome+"\n"; got != want {
 		t.Fatalf("OpenCode XDG_CONFIG_HOME and XDG_DATA_HOME = %q, want %q", got, want)
+	}
+}
+
+// GET /api/model as OpenCode 2.4.4 answers it, trimmed.
+func TestOpenCode2ModelsReadsNamesContextAndVariants(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if user, pass, ok := r.BasicAuth(); !ok || user != "opencode" || pass != "pw" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"location":{"directory":"/w"},"data":[
+			{"id":"big-pickle","modelID":"big-pickle","providerID":"opencode","name":"Big Pickle","enabled":true,"variants":[],"limit":{"context":200000,"output":32000}},
+			{"id":"flash","providerID":"opencode","name":"DeepSeek V4.1 Flash Free","enabled":true,"variants":[{"id":"max"},{"id":"low"},{"id":"high"}],"limit":{"context":200000,"output":1}},
+			{"id":"off","providerID":"opencode","name":"Off","enabled":false,"variants":[],"limit":{"context":1,"output":1}}]}`))
+	}))
+	defer srv.Close()
+	if _, err := openCode2Models(context.Background(), srv.Client(), srv.URL+"/api/model", "wrong"); err == nil {
+		t.Fatal("a refused password read as an empty catalog")
+	}
+	models, err := openCode2Models(context.Background(), srv.Client(), srv.URL+"/api/model", "pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 2 {
+		t.Fatalf("models = %#v, want the two enabled ones", models)
+	}
+	if m := models[0]; m.Value != "opencode/big-pickle" || m.Label != "opencode · Big Pickle" || m.ContextWindow != 200000 || m.ReasoningLevels != nil {
+		t.Fatalf("first model = %#v", m)
+	}
+	if m := models[1]; m.Value != "opencode/flash" || !reflect.DeepEqual(m.ReasoningLevels, []string{"low", "high", "max"}) || *m.Priority != 1 {
+		t.Fatalf("second model = %#v", m)
+	}
+}
+
+// The catalog from the opencode on PATH, whichever generation it is; on OpenCode 2 it must come
+// with metadata and leave no server behind.
+func TestInstalledOpenCodeModelCatalog(t *testing.T) {
+	bin, err := exec.LookPath(providerOpenCode)
+	if err != nil {
+		t.Skip("OpenCode is not installed")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	dir := filepath.Join(home, "probe")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	models, err := fetchOpenCodeModelCatalog(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) == 0 || models[0].ContextWindow == 0 {
+		t.Fatalf("models = %#v", models)
+	}
+	if openCodeMajorVersion(context.Background(), bin) >= 2 {
+		t.Cleanup(func() { rememberOpenCode2Catalog(nil, "") })
+		openCode2Catalog.Lock()
+		defaultModel := openCode2Catalog.defaultModel
+		openCode2Catalog.Unlock()
+		if defaultModel == "" {
+			t.Fatal("the probe did not record OpenCode's default model")
+		}
+		out, _ := exec.Command("pgrep", "-f", bin+" serve").Output()
+		if len(bytes.TrimSpace(out)) > 0 {
+			t.Fatalf("opencode serve left running: %s", out)
+		}
 	}
 }

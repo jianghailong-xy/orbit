@@ -1393,7 +1393,7 @@ struct AgentPanes: View {
     @ViewBuilder private func listRow(_ s: Session, projects: [String: SessionProjectRow],
                                       marks: [String: SessionProjectMark]) -> some View {
         SessionListEntryRow(
-            session: s, projects: projects, marks: marks, view: view, agentID: agent.id,
+            session: s, project: projects[s.id], mark: marks[s.id], view: view, agentID: agent.id,
             navigation: rowNavigation, drag: drag, dropTargets: folderDropTargets,
             onTag: { taggingSession = $0 }, onShare: { sharingSession = $0 }, onMove: { movingSession = $0 })
     }
@@ -1432,7 +1432,7 @@ struct AgentPanes: View {
         TitledListSection {
             ForEach(section.sessions) { s in
                 SessionListEntryRow(
-                    session: s, projects: [:], marks: [:], view: view, agentID: agent.id,
+                    session: s, project: nil, mark: nil, view: view, agentID: agent.id,
                     navigation: rowNavigation, drag: drag, dropTargets: folderDropTargets,
                     onTag: { taggingSession = $0 }, onShare: { sharingSession = $0 }, onMove: { movingSession = $0 })
             }

@@ -2165,7 +2165,7 @@ runner reclaims checkouts before that:
   nothing in them would be lost; each comes back at its session's next message.
 - **A checkout is never refused,** and a session at work, or whose engine is still warm (up to four hours after
   its turn), keeps its checkout. So the volume has to hold the workspace and its runner's Max Concurrent + 1
-  session checkouts, with what they install and build. The default profile (20 GiB, Max Concurrent 2) holds that
+  session checkouts, with what they install and build. The default profile (20 GiB, Max Concurrent 4) holds that
   for a repository the size of Orbit's, whose checkout is about 1.75 GiB, or 0.93 GiB with the paths it leaves out.
 - **Clones count at full size.** Docker sizes a volume by adding up its files' apparent sizes, so the channel's
   limit counts a cloned file as much as a copy. Putting Docker's data root on XFS (`reflink=1`) or btrfs saves this
@@ -2448,7 +2448,7 @@ Copy the channel host's `data/channel-host/token` into the server's `data/manage
   "runner": {
     "image": "channel",
     "serverUrl": "https://orbit.example.com",
-    "maxConcurrent": 2,
+    "maxConcurrent": 4,
     "tmpSizeLimit": "1Gi",
     "resources": { "cpu": "2", "memory": "4Gi", "pids": 4096 }
   },

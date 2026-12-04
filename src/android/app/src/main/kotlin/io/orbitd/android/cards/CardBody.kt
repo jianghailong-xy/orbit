@@ -25,7 +25,7 @@ import kotlinx.serialization.json.*
 /** [recorded]: drawn in a review as the record this window's press made of it — what the press made past is left out. */
 @Composable
 internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: OwnerForm? = null, reopen: (() -> Unit)? = null,
-    recorded: Boolean = false) {
+    recorded: Boolean = false, asked: InteractionCard = card) {
     val row = card.source
     // The owner-confirmation card draws its question, its receipt and a reviewer's return itself (A08-1).
     if (card.family == CardFamily.OWNER_CONFIRMATION && card.context.text("ownerCard") != null) { OwnerCardBody(card, open, owner, reopen, recorded); return }
@@ -158,7 +158,12 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
         }
         CardFamily.START -> Unit // Drawn whole by the start card (projects/StartProjectCard.kt `CoordinatorStartCard`).
         CardFamily.OWNER_QUESTION -> {
-            Field("Question", row.obj("question")?.get("question"), open)
+            // A linked file is a link first (the web card's `linkQuestionFiles`): a bare id, or one a translation flattened
+            // into prose, draws as the file it names — tappable — rather than as an id nobody can open.
+            row.obj("question")?.text("question")?.let { text ->
+                val original = asked.source.obj("question")?.text("question") ?: text
+                Field("Question", JsonPrimitive(CoordinatorQuestions.linkFiles(original, text)), open)
+            }
             CardFields(row, listOf("detailLine", "waitingSince"), open)
             row.obj("question")?.let { CardFields(it, listOf("blocksTaskIds", "ifUnanswered"), open) }
         }

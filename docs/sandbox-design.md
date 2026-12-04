@@ -184,6 +184,10 @@ usage and billing; tracking history is only needed when troubleshooting." The bo
 | S26 | Usage first | The page opens with **this month's core-hours** as its one large figure, what is adding to it now (the sandboxes running, their cores, the core-hours they add an hour), and last month beside it. Then **this month by sandbox**: each sandbox's share of this month, running ones first, then the largest; five, then "N more" with their sum, then a Total the column adds up to. **Stop** is the one action there. Earlier months follow, each opening to its shares. The switch (S19) comes after, under Access. |
 | S27 | History is troubleshooting | S20's list of every sandbox, with its state and reason, disk, image and history, is folded under **All sandboxes** (renamed from "Troubleshooting" the same day: the owner found that name wrong for a list of every sandbox), its fold row "State, disk and history". It is ordered running, stopped, failed, deleted; a failure says why on its row; **Delete** is behind ⋯ and still asks first. Core-hours are not repeated there. |
 | S28 | Core-hours, not money | Until there is a price, the page shows core-hours only; it names no amount. Only CPU-hours of runs are metered: a stopped sandbox's kept disk adds nothing, and the page says so. |
+| S29 | Usage as charts | Board 03, the owner's choice of its recommendations (2026-12-04). The figure stays a number; three charts answer what it cannot: **when** (this month's core-hours by UTC day, a column per day of the month, today the lighter step), **which sandbox** (a bar beside each share, against the largest), and **compared with other months** (a column per month from the first with any usage, six to twelve, this month the lighter step, a press opening that month's row; the section is "By month"). The bill keeps running sandboxes first (Stop stays in reach); phones get the same charts; days are UTC days, like the months. One series in the accent, no chart library. |
+| S30 | Only what is live is listed | The owner, 2026-12-04: the by-sandbox list shows only Running and pending sandboxes. Stopped ones (most of a month's rows) leave it, with its "N more" and its Total: what they used is in the figure and the charts, and the sandboxes themselves under All sandboxes. The section is "Running and pending". Its mark: filled green for a sandbox adding core-hours (running, copying its checkout), a green ring for one starting, waking or stopping (board 04). |
+| S31 | Enable sandboxes first | The owner, 2026-12-04: the switch is an **Enable** toggle at the very top. It leads the page as "Enable sandboxes", in its own card under the heading, with no Access section: whether agents may use sandboxes at all comes before what they used. Search and the other clients' settings cards still call the setting Sandboxes (PERSONAL_SETTINGS), so only the page's row is renamed. Board 05. |
+| S32 | The fold is History | The owner, 2026-12-05: the list of every sandbox reads as history. Its section is **History**, and its fold row "All sandboxes" with their count (it was the section "All sandboxes" with the fold row "State, disk and history"). The rows in it are as S27 says. |
 
 ## 3. The switch
 
@@ -908,28 +912,36 @@ secret.
 
   A purged sandbox leaves this list. Its row is kept with the session it ran for and its reasons, and Settings →
   Sandboxes, below, shows it with its history.
-- **Settings → Sandboxes** (S19–S21, S26–S28, web; `/settings/sandboxes`, a page only where the deployment has
+- **Settings → Sandboxes** (S19–S21, S26–S32, web; `/settings/sandboxes`, a page only where the deployment has
   sandboxes: `GET /users/me` answers `sandboxesAvailable`). It reads as a statement of what the account uses, history
-  last (board `docs/mocks/sandboxes-page-rethink/02`):
+  last (boards `docs/mocks/sandboxes-page-rethink/02` to `05`):
+  - **Enable sandboxes** (S31), first, in a card of its own under the page's heading: the switch (§3), with the line a
+    setting changed from a conversation gets. Turning it off asks first and names how many running sandboxes will stop;
+    turning it on saves at once.
   - **This month's figure**, in **core-hours**: the CPU cores a sandbox asked for, times the hours it ran, for the
     calendar month (UTC) so far. Under it, what is adding to it now: "2 running now · 3 cores · adds 3 core-hours an
     hour" (the sandboxes in `RUNNING` or `SEEDING`, and their `cpuMillis`), or "Nothing running now"; last month's
-    total beside it. A footnote says what a core-hour is and that a stopped sandbox adds nothing. `GET /sandboxes/usage`.
+    total beside it. Then **by day**: a column for each UTC day of the month, the days to come empty, today the lighter
+    step; only the busiest day and today print a value, and every day names its core-hours and how many sandboxes ran
+    on hover, on focus and to a screen reader (the answer's `days`, this month only). A footnote says what a core-hour
+    is, that a stopped sandbox adds nothing, and that days and months are UTC's. `GET /sandboxes/usage`.
     - It is **metered from recorded runs, not sampled**: a run is recorded when the sandbox becomes `RUNNING` (or
       `SEEDING`), with the cores of that run, and ended when its stop is recorded (or it is deleted while running).
       A stop and a wake are two runs; the time stopped counts for nothing; a wake at another size counts at that size.
-    - A run still going counts up to the moment of the read. A run across a month's end is split there.
+    - A run still going counts up to the moment of the read. A run across a month's end is split there, and this
+      month's runs at each midnight (UTC) for `days`.
     - The figure is what was asked for, not what was used, and is a usage figure, not a bill (S28).
-  - **This month by sandbox**: each sandbox's share of the current month (the answer's `months[0].sandboxes`), the
-    ones still adding first, then the largest. A row names the sandbox by its purpose (one from before purposes by its
-    image and the day it was made, "orbit-sandbox, made Dec 3"), says what it is doing ("Running · 1h 50m left",
-    "Stopped", "Deleted") and the session it works for, linked by title, and has **Stop** while it runs. Five show,
-    then "N more" with their sum; a Total closes the column, which always adds up to the month. A share whose sandbox
-    the list has not read yet is still shown, as "A sandbox", so the column never drops one.
-  - **Earlier months**: one row per earlier month with any usage, its total; opened, its sandboxes and their shares.
-  - **Access**: the switch (§3), with the line a setting changed from a conversation gets. Turning it off asks first
-    and names how many running sandboxes will stop; turning it on saves at once.
-  - **All sandboxes**, folded behind "State, disk and history": every sandbox the account has had on this deployment, a purged one included
+  - **Running and pending** (S30): only the sandboxes running or on their way to it (starting, copying the checkout,
+    waking, stopping), the running ones first, then the largest share. A row names the sandbox by its purpose (one from
+    before purposes by its image and the day it was made, "orbit-sandbox, made Dec 3"), says what it is doing
+    ("Running · 1h 50m left", "Starting") and the session it works for, linked by title, its share of the current month
+    (the answer's `months[0].sandboxes`, 0 for one that has not run yet), with a thin bar against the largest, and
+    **Stop** while it runs. A stopped, failed or deleted sandbox is not listed: it is under All sandboxes, and the
+    month's total is the figure above.
+  - **By month**: a column per month from the first with any usage (at least six, at most twelve), this month last and
+    the lighter step, each printing its total; then one row per earlier month with any usage, its total; opened (by
+    the row or its column), its sandboxes and their shares.
+  - **History** (S32), folded behind "All sandboxes" with their count: every sandbox the account has had on this deployment, a purged one included
     (`GET /sandboxes/account`), ordered running (and on their way), stopped, failed, deleted, newest first within
     each. Each row has its purpose, its state with its reason (a failed one its failure, without the state or code it
     starts with; a deleted one the date and reason its storage went), the time left or the purge date, its disk and

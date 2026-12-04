@@ -3828,7 +3828,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2204 adds feishu_app.alerts_in_feishu (BOOLEAN NOT NULL DEFAULT false), the "Send alerts to Feishu" switch.
       // One ADD COLUMN with a constant default, catalog-only on a table this file does not preserve: no row is written,
       // and no task, preserved relation, ledger table, constraint, trigger, function, type or DONE fence is named.
-      '2204_feishu_alerts_in_feishu'],
+      '2204_feishu_alerts_in_feishu',
+      // 2209 raises runner.max_concurrent from 2 to 4 on the runners that are an account's managed runner. Only those
+      // runner rows are written; no task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2209_managed_runner_max_concurrent_four'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
