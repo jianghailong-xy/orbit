@@ -68,3 +68,30 @@ func TestCodexConditionRunRulesRefusalNamesTheRulesCodexWouldApply(t *testing.T)
 		t.Fatalf("the refusal does not name both rules files: %q", got)
 	}
 }
+
+// A read-only SubAgent of a condition run keeps the server's Default on Codex, Antigravity and DeepSeek Harness, where
+// every command it runs reaches the approval door; elsewhere, and outside a condition run, it is in its engine's
+// read-only setup (plan) as before. Its edits are refused either way.
+func TestConditionRunReadonlySubagentKeepsDefaultOnTheHeldEngines(t *testing.T) {
+	parent := &ClaimedSession{SessionID: "s1", Agent: AgentExecConfig{PermissionMode: "default", ConditionRun: true}}
+	def := subagentDefinition{Name: "explore", Readonly: true}
+	for _, tc := range []struct {
+		provider     string
+		conditionRun bool
+		want         string
+	}{
+		{providerCodex, true, "default"}, {providerAntigravity, true, "default"}, {providerDsh, true, "default"},
+		{providerKimi, true, "plan"}, {providerOpenCode, true, "plan"}, {providerCursor, true, "plan"},
+		{providerCodex, false, "plan"}, {providerAntigravity, false, "plan"}, {providerDsh, false, "plan"},
+	} {
+		exec := AgentExecConfig{Provider: tc.provider, PermissionMode: "default", ConditionRun: tc.conditionRun}
+		child := subagentChildJob(parent, exec, def, "run-1", tc.provider, "")
+		if child.Agent.PermissionMode != tc.want || !child.readonlySubagent {
+			t.Errorf("%s (condition run %v): mode %q, read-only %v; want %q, read-only",
+				tc.provider, tc.conditionRun, child.Agent.PermissionMode, child.readonlySubagent, tc.want)
+		}
+		if !readonlySubagentRefusesEdit(child, "Edit") {
+			t.Errorf("%s (condition run %v): a read-only SubAgent's edit is not refused", tc.provider, tc.conditionRun)
+		}
+	}
+}

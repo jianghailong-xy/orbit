@@ -38,12 +38,14 @@ import (
 //     allows, which runs with no ask at all: a `.rules` file under the Codex home's rules/ (the account's own, where
 //     Codex's "always allow" writes), or under .codex/rules/ in the checkout or a folder above it, which Codex reads
 //     because it marks every session's folder trusted (measured on 0.173). App-server has no switch to leave them
-//     out, so such a run does not start while one is there (codexConditionRunRulesRefusal), and says which. A
-//     read-only SubAgent of it keeps Default rather than Codex's read-only sandbox, which runs every command unasked
-//     (and on Orbit Cloud with no sandbox at all).
+//     out, so such a run does not start while one is there (codexConditionRunRulesRefusal), and says which.
 //   - Antigravity: nothing; in Default every command asks through Orbit's hook, which allows only what its policy's
 //     allow list names, and the claim names no workspace rule there. A hook or setting in the checkout stops the
 //     session before it starts (verifyAntigravityApprovalGate).
+//
+// On all three a read-only SubAgent of such a run keeps Default rather than its engine's read-only setup
+// (conditionRunHoldsChild): Codex's read-only sandbox runs every command unasked, and on Orbit Cloud with no sandbox at
+// all, and agy's Plan has no Orbit hook.
 //
 // The runner advertises conditionRunHeldCapabilityV1, and the control plane starts a condition run on Codex or
 // DeepSeek Harness only on a runner that does (schedule-start-check.ts): an older one would leave the commands above
@@ -102,4 +104,19 @@ func codexConditionRunCommand(command string) string {
 		return wrapped[2]
 	}
 	return strings.TrimSpace(strings.ReplaceAll(wrapped[1], `'\''`, "'"))
+}
+
+// conditionRunHoldsChild reports whether a read-only SubAgent launched from exec on provider serves a condition run on
+// an engine that holds one to the approval door (Codex, Antigravity, DeepSeek Harness): it then keeps the server's
+// mode, Default, instead of its engine's read-only setup, in which Codex runs every command unasked and agy's Plan has
+// no Orbit hook. Claude Code keeps the server's mode anyway; Kimi, OpenCode and Cursor CLI are not held.
+func conditionRunHoldsChild(exec AgentExecConfig, provider string) bool {
+	if !exec.ConditionRun {
+		return false
+	}
+	switch provider {
+	case providerCodex, providerAntigravity, providerDsh:
+		return true
+	}
+	return false
 }

@@ -315,14 +315,17 @@ diagnose") and 2026-11-19 (built here, on `WHEN` schedules only; exact commands,
     home's `rules/` (where Codex's own "always allow" writes) or in `.codex/rules/` of the checkout or a folder above
     it, which Codex reads because it trusts the session's folder. App-server has no switch to leave them out, so a
     condition run does not start while one is there, and says which file (fail closed: the owner moves the file, or
-    runs the guard on another engine). A read-only SubAgent of such a run keeps Default rather than Codex's
-    read-only sandbox. The runner hands the door the command Codex's shell wrapper runs (`/bin/bash -lc 'ceph df'`
+    runs the guard on another engine). The runner hands the door the command Codex's shell wrapper runs (`/bin/bash -lc 'ceph df'`
     is asked as `ceph df`), so a listed command matches as written.
   - **DeepSeek Harness**: Orbit's tool gate asks before every shell command of such a run (`everyCommand`), and the
     bridge hands each ask to the door. Default's file sandbox is read-only, so a listed command that writes a file
     fails there; a listed command that reads another system runs.
   - **Antigravity** needs nothing of the runner: in Default every `run_command` asks through Orbit's hook, whose
     allow list is now the claim's, and a hook or setting in the checkout stops the session before it starts.
+
+  On all three a read-only SubAgent of such a run keeps Default instead of its engine's read-only setup (Codex's
+  read-only sandbox runs every command unasked; agy's Plan has no Orbit hook): its commands reach the door, and its
+  edits are refused as before.
 
   A runner advertises `condition-run-held/v1` when it does the above. A condition run on Codex or DeepSeek Harness
   whose workspace's runner does not is held, `ACCESS_NOT_ENFORCEABLE`, and a SubAgent of a condition run on either
