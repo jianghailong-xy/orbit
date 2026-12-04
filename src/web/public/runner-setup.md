@@ -30,8 +30,9 @@ curl -fsSL https://orbitd.io/install.sh | ORBIT_NO_REGISTER=1 bash
 `ORBIT_NO_REGISTER=1` matters: without it the installer attaches `orbit register` to a terminal,
 where it would stop at a prompt you cannot answer.
 
-The installer ends with `✓ Orbit <version> installed to <path>`. If `orbit` is not on your `PATH`
-afterwards, use that `<path>` in the commands below.
+On macOS and Linux the installer ends with `✓ Orbit <version> installed to <path>`; on Windows it prints
+`Orbit <version> installed to <path>` (no `✓`) and then `Next:  orbit register`. If `orbit` is not on your
+`PATH` afterwards, use that `<path>` in the commands below.
 
 Windows (PowerShell, as the person's normal user; no administrator needed):
 
@@ -70,7 +71,8 @@ Set-Location ~; cmd /c "orbit register < NUL"
 ```
 
 Start it **in the background** (or with a timeout of at least 12 minutes) and read its output as it
-arrives: it waits up to 10 minutes for the person's approval, longer than most command timeouts.
+arrives (on Windows over SSH, a background child is killed when the SSH command returns: keep the one
+command running for the whole wait instead, with a timeout of at least 12 minutes): it waits up to 10 minutes for the person's approval, longer than most command timeouts.
 
 - If `https_proxy` or `http_proxy` is set in your environment, add `--proxy`, so the coding CLIs on
   the runner can reach their APIs.
