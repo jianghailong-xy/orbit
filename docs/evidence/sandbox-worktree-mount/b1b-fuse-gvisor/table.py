@@ -18,7 +18,8 @@ for level, w, secs, status, *note in rows:
         levels.append(level)
     runs[level][w] = (secs, status, note[0] if note else "")
 
-names = {"grep": "grep -r over one package", "build": "go build writing outputs", "files": "create 5,000 small files",
+names = {"grep": "grep -r over one package", "build": "go build writing outputs",
+         "buildnoidx": "go build writing outputs, GODEBUG=goindex=0", "files": "create 5,000 small files",
          "write": "one 500 MB sequential write"}
 print("| Workload | Sandbox volume (median of %s) | " % "/".join(str(len(native[w])) for w in names) +
       " | ".join(f"{lv} injected" for lv in levels) + " |")

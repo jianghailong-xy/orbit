@@ -13,7 +13,7 @@ M=/.orbit/vol/rootfs/mnt/worktree
 B=/.orbit/vol/b1b/backend
 V=/.orbit/vol/b1b
 R=results.tsv
-WORKLOADS="grep build files write"
+WORKLOADS="${WORKLOADS:-grep build buildnoidx files write}"
 
 timed() { # level workload dir cap: one timed run as a v1 command
   local level=$1 w=$2 dir=$3 cap=$4 out rc
