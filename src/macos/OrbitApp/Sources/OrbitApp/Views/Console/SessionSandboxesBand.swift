@@ -92,15 +92,15 @@ struct SandboxListCard: View {
             ForEach(rows) { row in
                 Divider()
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(row.purposeLine ?? row.imageLine).font(.orbitLabel.weight(.semibold))
                         Spacer(minLength: 0)
                         if let detail = row.deletionDetail {
-                            Text(row.stateLine(now: now)).foregroundStyle(Color.secondary).help(detail)
+                            Text(row.stateLine(now: now)).foregroundStyle(Color.secondary).layoutPriority(1).help(detail)
                         } else {
-                            Text(row.stateLine(now: now)).foregroundStyle(Color.secondary)
+                            Text(row.stateLine(now: now)).foregroundStyle(Color.secondary).layoutPriority(1)
                         }
-                        if row.state == "RUNNING" { stopButton(row) }
+                        if row.state == "RUNNING" { stopButton(row).layoutPriority(1) }
                     }
                     Text([row.purposeLine == nil ? nil : row.imageLine, row.diskLine, row.timeLine(now: now)]
                         .compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)

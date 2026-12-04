@@ -117,7 +117,7 @@ final class SessionSandboxTests: XCTestCase {
         let band = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/SessionSandboxesBand.swift"), encoding: .utf8)
         XCTAssertFalse(band.contains("Delete"))
         XCTAssertFalse(band.contains("deleteSandbox"))
-        XCTAssertTrue(band.contains("row.state == \"RUNNING\" { stopButton(row) }"))
+        XCTAssertTrue(band.contains("row.state == \"RUNNING\" { stopButton(row).layoutPriority(1) }"))
         XCTAssertTrue(band.contains("row.deleted ? Color.secondary : Color.primary"))
     }
     func testMissingRouteDisablesPolling() async throws {
