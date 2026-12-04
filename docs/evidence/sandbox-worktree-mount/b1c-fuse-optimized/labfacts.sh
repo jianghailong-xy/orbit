@@ -16,7 +16,7 @@ echo "== node"
 echo "== FUSE INIT as the daemon saw it (the runner stand-in's log)"
 vm "sudo grep -h 'kernel INIT' $RUN/runner.log | tail -1"
 echo "== kit binaries"
-(cd "$B1C" && sha256sum bin/*)
+(cd "$B1C" && sha256sum bin/b1c*)
 echo "== the lab VM's service on its host (shared with other work)"
 systemctl show orbit-mr-lab.service -p MemoryLow -p CPUWeight -p MemoryMax -p CPUQuotaPerSecUSec | cat
 uptime

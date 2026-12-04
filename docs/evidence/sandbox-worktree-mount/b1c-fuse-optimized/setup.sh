@@ -36,7 +36,7 @@ bins)
   for b in b1crunner b1cprobe; do
     vm "sudo mkdir -p $RUN/bin && sudo sh -c 'cat > $RUN/bin/$b.new && chmod 755 $RUN/bin/$b.new && mv $RUN/bin/$b.new $RUN/bin/$b'" < bin/$b
   done
-  sha256sum bin/*
+  sha256sum bin/b1c*
   ;;
 down)
   K delete pod sbx --ignore-not-found --wait=true
