@@ -10709,6 +10709,19 @@ button.chat-jump-start:focus-visible {
 .chat-image-btn:focus-visible .chat-image-mask {
   opacity: 1;
 }
+/* A video the user sent, played in the bubble. Wider than a picture's thumbnail: its controls need the room. */
+.chat-video {
+  display: block;
+  max-width: min(100%, 360px);
+  max-height: 260px;
+  border-radius: 8px;
+  background: #000;
+}
+.chat-video.chat-image-loading {
+  width: 240px;
+  height: 135px;
+  background: rgba(0, 0, 0, 0.06);
+}
 /* Placeholder box while a durable attachment blob is being fetched (post-reload). */
 .chat-image-loading {
   width: 120px;
