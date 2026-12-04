@@ -23,6 +23,7 @@ import {
   StreamingDraftsCtx,
   TaskActivityCtx,
   Transcript,
+  type TurnImage,
 } from '../components/Transcript';
 import { Image } from '../components/ui/Image';
 import { Tooltip } from '../components/ui/Tooltip';
@@ -74,6 +75,9 @@ interface SentTurn {
   turnId?: string;
   text: string;
   ts: string;
+  /** The local previews of the images sent with it, drawn in its bubble at once and kept, under its turn id, for the
+   *  echo too: the echo would otherwise fetch them back through the guest door, and the pictures would blink. */
+  images: TurnImage[];
 }
 
 /** What the guest door answers for every session the caller cannot reply in (§4): removed, left, Trash or deleted. */
@@ -197,6 +201,18 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
       })),
     ];
   }, [older, data, newer, myName, sent]);
+  // A sent turn's previews, by the turn id its bubble is drawn under: the key until the send is accepted, then the id.
+  const turnImages = useMemo(
+    () => Object.fromEntries(sent.flatMap((turn) => (turn.images.length ? [[turn.turnId ?? turn.key, turn.images]] : []))),
+    [sent],
+  );
+  // The previews are this page's object URLs, freed with it.
+  const sentRef = useRef(sent);
+  sentRef.current = sent;
+  useEffect(
+    () => () => sentRef.current.forEach((turn) => turn.images.forEach((im) => URL.revokeObjectURL(im.url))),
+    [],
+  );
   const head = now ?? data;
   // A background Agent's call answers at its launch: whether it still runs is read off the transcript, as the
   // owner's page reads it.
@@ -458,7 +474,10 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
     // Drawn the moment it is sent, not when the runner's echo is next read: the composer empties and the words sit
     // in the conversation while the send is on its way.
     const key = newRunRequestToken();
-    if (content) setSent((prev) => [...prev, { key, text: content, ts: new Date().toISOString() }]);
+    const previews = sentImages.flatMap((im) => (im.previewUrl ? [{ url: im.previewUrl, mime: im.mime }] : []));
+    if (content || previews.length) {
+      setSent((prev) => [...prev, { key, text: content, ts: new Date().toISOString(), images: previews }]);
+    }
     setDraft('');
     followRef.current = true;
     sendGuestTurn(sessionId, {
@@ -469,8 +488,7 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
       .then(({ turnId }) => {
         awaitingEchoRef.current.set(turnId, Date.now() + ECHO_POLL_FOR_MS);
         setSent((prev) => prev.map((turn) => (turn.key === key ? { ...turn, turnId } : turn)));
-        // The transcript draws the sent images from the guest door now; the local previews are done with.
-        sentImages.forEach((im) => im.previewUrl && URL.revokeObjectURL(im.previewUrl));
+        // The chips leave the composer; their previews now belong to the sent turn's bubble.
         setImages((prev) => prev.filter((im) => !sentImages.includes(im)));
         setKick((k) => k + 1);
       })
@@ -657,7 +675,7 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
               <EventFullCtx.Provider value={fetchFull}>
                 <StreamingDraftsCtx.Provider value={drafts}>
                   <TaskActivityCtx.Provider value={taskActivity}>
-                    <Transcript events={events} streamingAfterSeq={draftsAfter} />
+                    <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
                   </TaskActivityCtx.Provider>
                 </StreamingDraftsCtx.Provider>
               </EventFullCtx.Provider>
