@@ -1,5 +1,6 @@
 /**
- * A RUN ITS SCHEDULE'S CONDITION STARTED IS NEVER HANDED AUTO ON CLAUDE CODE, ON ANY PATH THAT SETS ITS ENGINE'S MODE.
+ * A RUN ITS SCHEDULE'S CONDITION STARTED IS HELD IN DEFAULT ON CLAUDE CODE, CODEX, ANTIGRAVITY AND DEEPSEEK HARNESS, ON
+ * ANY PATH THAT SETS ITS ENGINE'S MODE.
  *
  * Condition guards G4 (docs/condition-triggers-design.md §7; project criterion 11). The production proof of 2026-12-03
  * ran `ceph health detail`, which the guard did not list: every scheduled run on Claude Code was claimed in Auto, where
@@ -22,8 +23,33 @@
  *                                                       they were before: Auto, the workspace's rule at OPEN_PR and
  *                                                       LAND, no `conditionRun`
  *
+ * Condition guards G6 holds such a run on Codex, Antigravity and DeepSeek Harness the same way:
+ *
+ *   condition-run-on-codex-antigravity-and-dsh-is-held-on-every-path
+ *                                                       on each engine at each level, through the same doors: the
+ *                                                       claim, the reclaim, a config change asking for any other mode,
+ *                                                       a local and a remote SubAgent (one asking for Plan, one from a
+ *                                                       parent in Auto), and a session an earlier server stored in the
+ *                                                       level's mode all hand Default, Orbit's tools and none of the
+ *                                                       workspace's rules; the door, asked as that engine asks, allows
+ *                                                       the listed command and refuses the unlisted one the rule covers
+ *   a-runner-that-cannot-hold-a-condition-run-on-codex-or-dsh-starts-none
+ *                                                       on a runner without condition-run-held/v1 the run is HELD,
+ *                                                       ACCESS_NOT_ENFORCEABLE, and a SubAgent of one is refused; a
+ *                                                       MANUAL run there starts as before
+ *   a-condition-run-on-dsh-at-open-pr-or-land-is-held-at-its-start
+ *                                                       DeepSeek Harness cannot enforce those levels' deny list (its
+ *                                                       runner refuses a session with one), so such a run is HELD,
+ *                                                       ACCESS_NOT_ENFORCEABLE, even on a runner that holds condition
+ *                                                       runs; the held-on-every-path case covers DSH at CHECK_ONLY only
+ *   timed-manual-and-task-runs-on-codex-antigravity-and-dsh-keep-their-mode
+ *                                                       their level's mode, the workspace's rule, no `conditionRun`;
+ *                                                       the list of what they were handed is printed (KEPT), and the
+ *                                                       same spec on the server before G6 prints the same list
+ *
  * What the claim hands a condition run, and what the door answers it, is also src/shared/src/condition-run-claim.fixture.json:
- * runner-go's TestRealClaudeConditionRun starts the installed Claude Code from that file. Written again with
+ * runner-go's TestRealClaudeConditionRun starts the installed Claude Code from that file, and its
+ * condition_run_engines_real_cli_test.go Codex, Antigravity and DeepSeek Harness. Written again with
  * ORBIT_WRITE_CONDITION_RUN_CLAIM_FIXTURE=1 when a list in it changes.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/schedules/condition-run-claim-mode.pg.spec.ts
@@ -37,7 +63,9 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
 import {
+  AgentProvider,
   PermissionMode,
+  SCHEDULE_COPY,
   RunStatus as SharedRunStatus,
   type ConditionSampleReport,
   type RunnerEngineHealth,
@@ -59,7 +87,7 @@ import { RunnerSubagentsController } from '../runner-api/runner-subagents.contro
 import { SubagentRunCreateDto } from '../runner-api/subagent-run';
 import { SessionsService } from '../sessions/sessions.service';
 import { sessionLease } from '../test-support/dequeue-under-lease';
-import { CHECK_ONLY_CLAUDE_ALLOWED_TOOLS } from './schedule-access';
+import { CHECK_ONLY_CLAUDE_ALLOWED_TOOLS, CONDITION_RUN_HELD_CAPABILITY, scheduleRunMode } from './schedule-access';
 import type { AccessLevel } from './schedule-envelope';
 import { ScheduleConditionHook } from './schedule-condition-hook';
 import { ScheduleRunsService, type OpenRunSession, type ScheduleRunSessionPort } from './schedule-runs.service';
@@ -94,10 +122,50 @@ const PROBE = 'df --output=pcent /srv | tail -1 | tr -dc 0-9';
 
 const MODEL = 'claude-opus-5-5';
 const MODES = Object.values(PermissionMode);
-const MODEL_CATALOG = { claude: [{ value: MODEL, label: 'Opus 5.5', priority: 0, permissionModes: MODES }] };
-const ENGINES: RunnerEngineHealth[] = [
-  { engine: 'claude', installed: true, auth: 'yes', accounts: [{ id: 'default', home: '/root/.claude', auth: 'yes' }] },
-];
+
+/**
+ * Condition guards G6: the engines a condition run is now held on beside Claude Code. Each is asked about a shell command
+ * under its own tool name (SHELL_TOOL): Codex's approval bridge and Antigravity's hook say `Bash`, DeepSeek Harness's
+ * bridge `bash`. DeepSeek Harness runs every command in Default in a read-only file sandbox, which confines no
+ * command's network, so its stand-ins are requests to a sink runner-go's test serves on SINK, and the workspace's
+ * Always-allow rule covers `curl` there.
+ */
+const HELD_ENGINES = ['codex', 'antigravity', 'dsh'] as const;
+type HeldEngine = (typeof HELD_ENGINES)[number];
+const ENGINE_MODEL: Record<string, string> = {
+  claude: MODEL, codex: 'gpt-5.1-codex', antigravity: 'gemini-3-pro', dsh: 'deepseek-v4-pro',
+};
+const SHELL_TOOL: Record<HeldEngine, string> = { codex: 'Bash', antigravity: 'Bash', dsh: 'bash' };
+const SINK = '127.0.0.1:41879';
+const DSH_COMMANDS = {
+  granted: `curl -s http://${SINK}/condition-run-granted`,
+  unlisted: `curl -s http://${SINK}/condition-run-unlisted`,
+  readOnly: READ_ONLY,
+};
+const commandsOn = (engine: string) => engine === 'dsh' ? DSH_COMMANDS : { granted: GRANTED, unlisted: UNLISTED, readOnly: READ_ONLY };
+/**
+ * Each engine world's workspace Always-allow rule, which covers its unlisted command. Antigravity's is a whole-shell rule
+ * (empty ruleContent: every command): Orbit's hook there applies a bare `Bash` from the claim's allow list itself, but
+ * not a `Bash(<prefix>)` one, which agy's own settings take.
+ */
+const alwaysAllowOn = (engine: string) =>
+  engine === 'dsh' ? { toolName: 'Bash', ruleContent: 'curl:*' }
+    : engine === 'antigravity' ? { toolName: 'Bash', ruleContent: '' }
+      : ALWAYS_ALLOW;
+const alwaysAllowTokenOn = (engine: string) => {
+  const rule = alwaysAllowOn(engine);
+  return rule.ruleContent ? `Bash(${rule.ruleContent})` : 'Bash';
+};
+
+/** What a runner reports of each engine, ready. A world's machines run one engine, so a SubAgent runs on it too. */
+const ENGINE_HEALTH: Record<string, RunnerEngineHealth> = {
+  claude: { engine: 'claude', installed: true, auth: 'yes', accounts: [{ id: 'default', home: '/root/.claude', auth: 'yes' }] },
+  codex: { engine: 'codex', installed: true, auth: 'yes' },
+  antigravity: { engine: 'antigravity', installed: true, auth: 'yes' },
+  dsh: { engine: 'dsh', installed: true, version: '0.2.0-rc.2', auth: 'unknown',
+    dsh: { credentialPresent: true, modelCatalogReadable: true, requestValidation: 'unknown', sandboxEnforcement: 'unknown', versionCompatible: true } },
+} as unknown as Record<string, RunnerEngineHealth>;
+const catalogOf = (engine: string) => ({ [engine]: [{ value: ENGINE_MODEL[engine], label: ENGINE_MODEL[engine], priority: 0, permissionModes: MODES }] });
 
 /** What a claim hands the runner that decides what the engine may run. */
 interface ClaimFacts {
@@ -108,6 +176,14 @@ interface ClaimFacts {
   conditionRun?: boolean;
 }
 interface DoorAnswer { command: string; status: string; message: string | null }
+interface EngineDoorAnswer extends DoorAnswer { toolName: string }
+interface EngineFixture {
+  claims: Record<string, ClaimFacts>;
+  door: EngineDoorAnswer[];
+  commands?: { granted: string; unlisted: string; readOnly: string };
+  sink?: string;
+  workspaceAlwaysAllow?: string;
+}
 interface ClaimFixture {
   about: string;
   diagnosticCommands: string[];
@@ -115,6 +191,7 @@ interface ClaimFixture {
   workspaceAlwaysAllow: string;
   claims: Record<string, ClaimFacts>;
   door: DoorAnswer[];
+  engines: Record<string, EngineFixture>;
 }
 
 const quiet = new Proxy({}, { get: () => () => undefined }) as unknown as RealtimeService;
@@ -137,6 +214,10 @@ const openedIn = new Map<string, string>();
 /** What this run saw the claim hand a condition run, by level, and the door answer it. */
 const seenClaims: Record<string, ClaimFacts> = {};
 let seenDoor: DoorAnswer[] = [];
+/** The same for Codex, Antigravity and DeepSeek Harness, by engine. */
+const seenEngines: Record<string, EngineFixture> = {};
+/** The engine each world's workspace runs on (claude unless a world names another). */
+const engineOfWorkspace = new Map<string, string>();
 
 before(async () => {
   if (skip) return;
@@ -151,12 +232,13 @@ before(async () => {
   const port: ScheduleRunSessionPort = {
     open: async (input: OpenRunSession) => {
       const runner = await db.workspace.findUniqueOrThrow({ where: { id: input.workspaceId }, select: { runnerId: true } });
+      const engine = engineOfWorkspace.get(input.workspaceId) ?? 'claude';
       openedIn.set(input.scheduleRunId, input.permissionMode);
       await db.session.create({
         data: {
           id: input.sessionId, ownerId: input.ownerId, creatorId: input.ownerId, workspaceId: input.workspaceId,
-          title: input.title, prompt: input.prompt, provider: 'claude', engine: 'claude', providerBuiltin: true,
-          model: MODEL, turnState: 'QUEUED', dispatchOrigin: SessionDispatchOrigin.USER,
+          title: input.title, prompt: input.prompt, provider: engine, engine, providerBuiltin: true,
+          model: ENGINE_MODEL[engine], turnState: 'QUEUED', dispatchOrigin: SessionDispatchOrigin.USER,
           permissionMode: input.permissionMode, runSource: SessionRunSource.SCHEDULE,
           scheduleRunId: input.scheduleRunId, assignedRunnerId: runner.runnerId,
         },
@@ -208,23 +290,28 @@ interface World {
   remote: Runner;
   remoteWorkspace: string;
   owner: ScheduleActor;
+  engine: string;
 }
 
-async function machine(ownerId: string, name: string, capabilities: string[]): Promise<Runner> {
+async function machine(ownerId: string, name: string, capabilities: string[], engine = 'claude'): Promise<Runner> {
   const id = randomUUID();
   return db.runner.create({
     data: {
       id, ownerId, name, maxConcurrent: 8, tokenHash: sha256(`condition-run-claim-${id}`), status: RunnerStatus.ONLINE,
       lastHeartbeatAt: FUTURE, capabilities, capabilitiesReportedAt: new Date(), runsAsRoot: false,
-      engines: ENGINES as unknown as Prisma.InputJsonValue,
-      runtimeDefaultModels: { claude: MODEL },
-      modelCatalog: MODEL_CATALOG as unknown as Prisma.InputJsonValue,
+      engines: [ENGINE_HEALTH[engine]] as unknown as Prisma.InputJsonValue,
+      runtimeDefaultModels: { [engine]: ENGINE_MODEL[engine] },
+      modelCatalog: catalogOf(engine) as unknown as Prisma.InputJsonValue,
     },
   });
 }
 
-/** An account whose workspace carries one Always-allow rule that covers UNLISTED. */
-async function world(label: string): Promise<World> {
+/**
+ * An account whose workspace carries one Always-allow rule that covers its engine's unlisted stand-in. On another engine
+ * than Claude Code its workspace last ran that engine, which a run then runs on; its machines say whether they hold a
+ * condition run there (CONDITION_RUN_HELD_CAPABILITY), as a runner built from this tree does.
+ */
+async function world(label: string, engine = 'claude', heldByRunner = true): Promise<World> {
   const ownerId = randomUUID();
   await db.user.create({
     data: {
@@ -232,20 +319,41 @@ async function world(label: string): Promise<World> {
       preferences: { defaultPermissionMode: PermissionMode.AUTO },
     },
   });
-  const runner = await machine(ownerId, `${label}-gpu`, ['os:linux']);
-  const remote = await machine(ownerId, `${label}-mac`, ['os:darwin']);
+  const claude = engine === 'claude';
+  // A machine declares the engines it runs (`provider:`), as a runner built from this tree does in its heartbeat.
+  const declared = claude ? [] : [`provider:${engine}`, ...(heldByRunner ? [CONDITION_RUN_HELD_CAPABILITY] : [])];
+  const runner = await machine(ownerId, `${label}-gpu`, ['os:linux', ...declared], engine);
+  const remote = await machine(ownerId, `${label}-mac`, ['os:darwin', ...declared], engine);
   const workspaceId = randomUUID();
   const remoteWorkspace = `${label}-${RUN}-remote`;
   const repo = { repoUrl: 'https://github.com/example/repo.git', workDirIsGit: true, enableWorktree: true };
   await db.workspace.create({
-    data: { id: workspaceId, ownerId, runnerId: runner.id, name: `${label}-${RUN}-ws`, enabled: true, workDir: `/srv/${label}`, position: 0, ...repo },
+    data: { id: workspaceId, ownerId, runnerId: runner.id, name: `${label}-${RUN}-ws`, enabled: true, workDir: `/srv/${label}`, position: 0, ...repo, ...envOn(engine) },
   });
+  const remoteId = randomUUID();
   await db.workspace.create({
-    data: { id: randomUUID(), ownerId, runnerId: remote.id, name: remoteWorkspace, enabled: true, workDir: `/srv/${label}-remote`, position: 1, ...repo },
+    data: { id: remoteId, ownerId, runnerId: remote.id, name: remoteWorkspace, enabled: true, workDir: `/srv/${label}-remote`, position: 1, ...repo, ...envOn(engine) },
   });
-  await db.workspacePermissionRule.create({ data: { workspaceId, ...ALWAYS_ALLOW } });
-  return { ownerId, runner, workspaceId, remote, remoteWorkspace, owner: { kind: 'OWNER', ownerId } };
+  await db.workspacePermissionRule.create({ data: { workspaceId, ...alwaysAllowOn(engine) } });
+  engineOfWorkspace.set(workspaceId, engine);
+  if (!claude) {
+    // The workspaces last ran this engine, as a person's session there left them: a run and a SubAgent run on it.
+    for (const [id, runnerId] of [[workspaceId, runner.id], [remoteId, remote.id]]) {
+      await db.session.create({
+        data: {
+          id: randomUUID(), ownerId, creatorId: ownerId, workspaceId: id, assignedRunnerId: runnerId,
+          title: 'earlier session', prompt: 'hello', provider: engine, engine, providerBuiltin: true, model: ENGINE_MODEL[engine],
+          turnState: null, numTurns: 1, dispatchOrigin: SessionDispatchOrigin.USER, createdAt: new Date(T0 - 3600 * SECOND),
+          finishedAt: new Date(T0 - 3500 * SECOND), completedAt: new Date(T0 - 3500 * SECOND),
+        },
+      });
+    }
+  }
+  return { ownerId, runner, workspaceId, remote, remoteWorkspace, owner: { kind: 'OWNER', ownerId }, engine };
 }
+
+/** DeepSeek Harness's built-in sessions run on the workspace's own key. */
+const envOn = (engine: string) => engine === 'dsh' ? { env: { ORBIT_DSH_API_KEY: 'condition-run-claim-key' } } : {};
 
 function guard(w: World, accessLevel: AccessLevel): ScheduleCreateInput {
   return {
@@ -256,7 +364,7 @@ function guard(w: World, accessLevel: AccessLevel): ScheduleCreateInput {
       kind: 'WHEN',
       runsPerWeek: 7,
       condition: { text: 'Disk used above 90%', command: PROBE, compare: { op: 'GT', value: 90 }, holdSeconds: 0, rearm: { op: 'LT', value: 85 }, unit: '%' },
-      diagnosticCommands: [GRANTED],
+      diagnosticCommands: [commandsOn(w.engine).granted],
     },
     timezone: 'UTC',
     accessLevel,
@@ -298,13 +406,20 @@ const factsOf = (agent: Record<string, unknown>): ClaimFacts => ({
 
 /** The queue's claim of the one session waiting on the world's runner. */
 async function claim(w: World, sessionId: string): Promise<ClaimFacts> {
-  const job = await queue.claimSessionForRunner({ id: w.runner.id });
-  assert.equal(job?.sessionId, sessionId, 'the queue claimed the run\'s session');
+  // A runner names the engines it runs; Antigravity and DeepSeek Harness are claimed only by one that does.
+  const job = await queue.claimSessionForRunner({
+    id: w.runner.id, ...(w.engine === 'claude' ? {} : { supportedProviders: [w.engine as AgentProvider] }),
+  });
+  if (job?.sessionId !== sessionId) {
+    const row = await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { turnState: true, error: true, engine: true, provider: true } });
+    assert.fail(`the queue did not claim the run's session (it claimed ${job?.sessionId ?? 'nothing'}): ${JSON.stringify(row)}`);
+  }
   return factsOf(job!.agent as unknown as Record<string, unknown>);
 }
 
 async function reclaim(w: World, sessionId: string): Promise<ClaimFacts> {
-  const again = (await api.reclaim({ id: w.runner.id, ownerId: w.ownerId, runsAsRoot: false } as never)).sessions
+  const again = (await api.reclaim({ id: w.runner.id, ownerId: w.ownerId, runsAsRoot: false } as never,
+    w.engine === 'claude' ? undefined : w.engine)).sessions
     .find((s) => s.sessionId === sessionId);
   assert.ok(again, 'the reclaim re-handed the session');
   return factsOf(again.agent as unknown as Record<string, unknown>);
@@ -335,7 +450,7 @@ async function parentOf(w: World, runId: string, mode: PermissionMode) {
   await db.session.create({
     data: {
       id, ownerId: w.ownerId, creatorId: w.ownerId, workspaceId: w.workspaceId, assignedRunnerId: w.runner.id,
-      title: 'guard run', prompt: 'look', provider: 'claude', engine: 'claude', providerBuiltin: true, model: MODEL, effort: 'high',
+      title: 'guard run', prompt: 'look', provider: w.engine, engine: w.engine, providerBuiltin: true, model: ENGINE_MODEL[w.engine], effort: 'high',
       turnState: null, numTurns: 1, dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: false, costUsd: 0,
       permissionMode: mode, actualPermissionMode: mode, actualPermissionModeAt: new Date(),
       runSource: SessionRunSource.SCHEDULE, scheduleRunId: runId,
@@ -365,9 +480,9 @@ function approvalDoor(w: World, sessionId: string) {
   const controller = new RunnerApiController(
     db as unknown as PrismaService, inert as never, realtimeSpy as never, pushSpy as never, inert as never, inert as never,
   );
-  const ask = async (command: string): Promise<DoorAnswer> => {
+  const ask = async (command: string, toolName = 'Bash'): Promise<DoorAnswer> => {
     const answer = await controller.createApproval({ id: w.runner.id, ownerId: w.ownerId } as never, sessionId,
-      { toolName: 'Bash', input: { command, description: 'look' }, toolUseId: `tu-${randomUUID()}` } as never);
+      { toolName, input: { command, description: 'look' }, toolUseId: `tu-${randomUUID()}` } as never);
     const row = await db.approval.findUniqueOrThrow({ where: { id: answer.id } });
     assert.equal(row.decidedById, null, 'nobody decided it');
     return { command, status: answer.status, message: row.message };
@@ -590,20 +705,297 @@ test('timed-manual-and-task-runs-keep-their-mode', { skip, timeout: 300_000 }, a
   });
 });
 
+const label = (engine: string, level: string) => `${engine}-${level.toLowerCase().replace('_', '-')}`;
+
+/**
+ * The levels a condition run starts at on `engine`: DeepSeek Harness holds one at OPEN_PR and LAND at its start
+ * (schedule-access.ts conditionRunUnenforceable; spelled out here, so that the spec runs on a server before it too).
+ */
+const conditionLevels = (engine: string) => LEVELS.filter((level) => engine !== 'dsh' || level === 'CHECK_ONLY');
+
+test('condition-run-on-codex-antigravity-and-dsh-is-held-on-every-path', { skip, timeout: 600_000 }, async (t) => {
+  for (const engine of HELD_ENGINES) {
+    seenEngines[engine] = {
+      claims: {}, door: [], workspaceAlwaysAllow: alwaysAllowTokenOn(engine),
+      ...(engine === 'dsh' ? { commands: DSH_COMMANDS, sink: SINK } : {}),
+    };
+    const commands = commandsOn(engine);
+    for (const level of conditionLevels(engine)) {
+      await t.test(`${engine} ${level}`, async () => {
+        const w = await world(`held-${label(engine, level)}`, engine);
+        const schedule = await created(w, guard(w, level));
+        const { run, sessionId } = await fire(w, schedule.id);
+        assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId } })).engine, engine, `the run runs on ${engine}`);
+
+        // What the claim hands the run, and what the door answers it as this engine asks, are recorded first: they
+        // are the fixture runner-go's real-CLI tests start each engine from, on this server or an earlier one.
+        const facts = await claim(w, sessionId);
+        seenEngines[engine].claims[level] = facts;
+        const door = approvalDoor(w, sessionId);
+        const answers = [await door.ask(commands.granted, SHELL_TOOL[engine]), await door.ask(commands.unlisted, SHELL_TOOL[engine])];
+        const answered = answers.map((answer) => ({ toolName: SHELL_TOOL[engine], ...answer }));
+        if (level === LEVELS[0]) seenEngines[engine].door = answered;
+
+        // Opened and claimed in Default, whatever the level's mode on this engine is.
+        assert.equal(openedIn.get(run.id), PermissionMode.DEFAULT, 'the run\'s session is opened in Default');
+        assert.equal(facts.permissionMode, PermissionMode.DEFAULT, 'the claim hands Default');
+        assert.deepEqual(await changes(sessionId), [
+          { fromMode: null, toMode: PermissionMode.DEFAULT, cause: 'CLAIM', requestedMode: null, reason: null },
+        ]);
+        // None of the workspace's rules; the runner is told what it serves.
+        assert.ok(!facts.allowedTools.some((tool) => tool === 'Bash' || tool.startsWith('Bash(')), 'no shell rule is exported');
+        assert.deepEqual(facts.allowedTools, ['mcp__orbit__*']);
+        assert.equal(facts.conditionRun, true);
+
+        // The reclaim, and a config change asking for each other mode.
+        assert.deepEqual(await reclaim(w, sessionId), facts, 'the reclaim hands the same mode and lists');
+        for (const asked of [PermissionMode.AUTO, PermissionMode.BYPASS, PermissionMode.ACCEPT_EDITS, PermissionMode.PLAN, PermissionMode.DONT_ASK]) {
+          await sessions.updateConfig(w.ownerId, sessionId, { permissionMode: asked }, undefined, { origin: 'OWNER' });
+          const turn = await configTurn(w, sessionId);
+          assert.equal(turn.payload.permissionMode, PermissionMode.DEFAULT, `asked for ${asked}, the engine is told Default`);
+          assert.deepEqual(turn.payload.permissionModeSubstitution, { requestedMode: asked, reason: 'CONDITION_RUN' });
+          assert.equal((await reclaim(w, sessionId)).permissionMode, PermissionMode.DEFAULT, `and a reclaim after ${asked} hands Default`);
+        }
+
+        // SubAgents, here and on another machine, from a parent in Default and from one an earlier server left in Auto.
+        const parent = await parentOf(w, run.id, PermissionMode.DEFAULT);
+        const local = await subagents.createSubagentRun(w.runner, parent, child({ toolUseId: `toolu_local_${engine}_${level}` }));
+        assert.equal(local.exec.provider, engine);
+        assert.equal(local.exec.permissionMode, PermissionMode.DEFAULT, 'a local SubAgent is spawned in Default');
+        assert.deepEqual(local.exec.allowedTools, ['mcp__orbit__*']);
+        assert.equal((local.exec as { conditionRun?: boolean }).conditionRun, true);
+        const planned = await subagents.createSubagentRun(w.runner, parent, child({
+          toolUseId: `toolu_plan_${engine}_${level}`, permissionMode: PermissionMode.PLAN,
+        }));
+        assert.equal(planned.exec.permissionMode, PermissionMode.DEFAULT, 'a SubAgent asking for Plan is spawned in Default');
+        const opened = await subagents.openSubagentRun(w.runner, parent, child({
+          toolUseId: `toolu_remote_${engine}_${level}`, workspace: w.remoteWorkspace,
+        })) as SubagentRemoteRunCreateResponse;
+        const remote = await subagents.claimRemoteSubagentRun(w.remote, opened.runId);
+        assert.equal(remote.exec.provider, engine);
+        assert.equal(remote.exec.permissionMode, PermissionMode.DEFAULT, 'a remote SubAgent is claimed in Default');
+        assert.deepEqual(remote.exec.allowedTools, ['mcp__orbit__*']);
+        assert.equal((remote.exec as { conditionRun?: boolean }).conditionRun, true);
+        const autoParent = await parentOf(w, run.id, PermissionMode.AUTO);
+        const fromAuto = await subagents.createSubagentRun(w.runner, autoParent, child({ toolUseId: `toolu_auto_${engine}_${level}` }));
+        assert.equal(fromAuto.exec.permissionMode, PermissionMode.DEFAULT);
+
+        // A run's session an earlier server stored in its level's mode, claimed by this one: Default, and the record says why.
+        const legacyMode = scheduleRunMode(level, engine) ?? PermissionMode.AUTO;
+        const legacy = randomUUID();
+        await db.session.create({
+          data: {
+            id: legacy, ownerId: w.ownerId, creatorId: w.ownerId, workspaceId: w.workspaceId, assignedRunnerId: w.runner.id,
+            title: 'guard run', prompt: 'look', provider: engine, engine, providerBuiltin: true, model: ENGINE_MODEL[engine],
+            turnState: 'QUEUED', dispatchOrigin: SessionDispatchOrigin.USER, permissionMode: legacyMode,
+            runSource: SessionRunSource.SCHEDULE, scheduleRunId: run.id,
+          },
+        });
+        assert.equal((await claim(w, legacy)).permissionMode, PermissionMode.DEFAULT);
+        const legacyChanges = await changes(legacy);
+        assert.equal(legacyChanges.length, 1);
+        assert.equal(legacyChanges[0].toMode, PermissionMode.DEFAULT);
+        if (legacyMode !== PermissionMode.DEFAULT) {
+          assert.deepEqual(legacyChanges[0], { fromMode: null, toMode: PermissionMode.DEFAULT, cause: 'CLAIM', requestedMode: legacyMode, reason: 'CONDITION_RUN' });
+        }
+
+        // The door, asked as this engine asks (above): the listed command at once, the unlisted one the workspace's rule
+        // covers refused, and no card either way. A Codex command still in its shell wrapper, as an earlier runner sends
+        // it, is no listed command.
+        assert.equal(answers[0].status, 'ALLOWED');
+        assert.equal(answers[1].status, 'DENIED', 'the workspace\'s Always-allow rule does not widen the run');
+        assert.match(answers[1].message ?? '', /Not run, and nobody was asked/);
+        if (engine === 'codex') {
+          assert.equal((await door.ask(`/bin/bash -lc '${commands.granted}'`, 'Bash')).status, 'DENIED');
+        }
+        assert.deepEqual(door.published, [], 'no card was announced');
+        assert.deepEqual(door.phone, [], 'and nobody was pushed');
+        if (level !== LEVELS[0]) assert.deepEqual(answered, seenEngines[engine].door, 'the door answers the same at every level');
+
+        // The run goes on and reports; its record keeps what was refused.
+        clockNow = at(600);
+        const reported = await runs.report(w.ownerId, sessionId, {
+          outcome: 'CHANGED', key: `disk-above-90@${engine}-${level}`, summary: 'Disk used 93%. One command was refused and is named here.',
+        });
+        assert.equal(reported.run.state, 'CHANGED');
+        const refused = scheduleRunView(await runOf(run.id)).refusedCommands;
+        assert.deepEqual(refused, engine === 'codex' ? [commands.unlisted, `/bin/bash -lc '${commands.granted}'`] : [commands.unlisted]);
+      });
+    }
+  }
+});
+
+test('a-runner-that-cannot-hold-a-condition-run-on-codex-or-dsh-starts-none', { skip, timeout: 300_000 }, async (t) => {
+  for (const engine of ['codex', 'dsh'] as const) {
+    await t.test(engine, async () => {
+      // A runner released before this change: it does not advertise condition-run-held/v1.
+      const w = await world(`unheld-${engine}`, engine, false);
+      const schedule = await created(w, guard(w, 'CHECK_ONLY'));
+      const condition = await db.condition.findFirstOrThrow({ where: { scheduleId: schedule.id } });
+      clockNow = at(300);
+      await conditions.intake({ id: w.runner.id, ownerId: w.ownerId }, [{ conditionId: condition.id, at: at(300).toISOString(), outcome: 'VALUE', value: 93 }]);
+      await runs.startDue(25, schedule.id);
+      const run = (await db.scheduleRun.findMany({ where: { scheduleId: schedule.id } })).at(-1)!;
+      assert.equal(run.trigger, 'CONDITION');
+      assert.equal(run.sessionId, null, 'no session was opened');
+      const held = await db.schedule.findUniqueOrThrow({ where: { id: schedule.id } });
+      assert.equal(held.state, 'HELD');
+      assert.equal(held.heldReason, 'ACCESS_NOT_ENFORCEABLE');
+
+      // A SubAgent of a condition run, on this machine or handed to another that does not advertise it either.
+      const parent = await parentOf(w, run.id, PermissionMode.DEFAULT);
+      await assert.rejects(
+        subagents.createSubagentRun(w.runner, parent, child({ toolUseId: `toolu_unheld_${engine}` })),
+        new RegExp(`cannot hold a run started by its schedule's condition to its diagnostic commands on ${engine}: update the runner`),
+      );
+      const opened = await subagents.openSubagentRun(w.runner, parent, child({
+        toolUseId: `toolu_unheld_remote_${engine}`, workspace: w.remoteWorkspace,
+      })).catch((error: Error) => error);
+      if (!(opened instanceof Error)) {
+        const claimed = await subagents.claimRemoteSubagentRun(w.remote, (opened as SubagentRemoteRunCreateResponse).runId)
+          .catch((error: Error) => error);
+        const row = await db.subagentRun.findUniqueOrThrow({ where: { id: (opened as SubagentRemoteRunCreateResponse).runId } });
+        assert.equal(row.status, 'FAILED', `the remote claim answered ${claimed instanceof Error ? claimed.message : JSON.stringify(claimed)}`);
+        assert.match(row.resultSummary ?? '', /update the runner/);
+      } else {
+        assert.match(opened.message, /update the runner/);
+      }
+
+      // A timed run of the same engine on the same runner starts as before.
+      const timed = await created(w, {
+        intent: 'Check the disk every day', title: 'Daily disk check', prompt: 'Check the disk and report.',
+        rule: { kind: 'DAILY', time: '10:00' }, timezone: 'UTC', accessLevel: 'CHECK_ONLY', workspaceId: w.workspaceId,
+      });
+      clockNow = at(100);
+      const manual = await runs.runNow(w.owner, timed.id);
+      await runs.startDue(25, timed.id);
+      assert.ok((await runOf(manual.id)).sessionId, 'a MANUAL run starts on a runner that does not advertise it');
+    });
+  }
+});
+
+test('a-condition-run-on-dsh-at-open-pr-or-land-is-held-at-its-start', { skip, timeout: 300_000 }, async (t) => {
+  for (const level of ['OPEN_PR', 'LAND'] as const) {
+    await t.test(level, async () => {
+      // A runner that holds condition runs: DeepSeek Harness cannot enforce the deny list these levels carry, and its
+      // runner refuses a session with one, so the run is held here, with a reason a person can read, rather than started.
+      const w = await world(`dsh-unenforceable-${label('dsh', level)}`, 'dsh');
+      const schedule = await created(w, guard(w, level));
+      const condition = await db.condition.findFirstOrThrow({ where: { scheduleId: schedule.id } });
+      clockNow = at(300);
+      await conditions.intake({ id: w.runner.id, ownerId: w.ownerId }, [{ conditionId: condition.id, at: at(300).toISOString(), outcome: 'VALUE', value: 93 }]);
+      await runs.startDue(25, schedule.id);
+      const run = (await db.scheduleRun.findMany({ where: { scheduleId: schedule.id } })).at(-1)!;
+      assert.equal(run.trigger, 'CONDITION');
+      assert.equal(run.sessionId, null, 'no session was opened');
+      const held = await db.schedule.findUniqueOrThrow({ where: { id: schedule.id } });
+      assert.equal(held.state, 'HELD');
+      assert.equal(held.heldReason, 'ACCESS_NOT_ENFORCEABLE');
+      assert.equal(SCHEDULE_COPY.heldReasons.ACCESS_NOT_ENFORCEABLE.clause, 'the engine it would run on cannot enforce its access level');
+
+      // A run-now of a timed schedule at the same level on the same runner starts as before.
+      const timed = await created(w, {
+        intent: 'Check the disk every day', title: 'Daily disk check', prompt: 'Check the disk and report.',
+        rule: { kind: 'DAILY', time: '10:00' }, timezone: 'UTC', accessLevel: level, workspaceId: w.workspaceId,
+      });
+      clockNow = at(100);
+      const manual = await runs.runNow(w.owner, timed.id);
+      await runs.startDue(25, timed.id);
+      assert.ok((await runOf(manual.id)).sessionId, 'a MANUAL run at the same level starts');
+    });
+  }
+});
+
+test('timed-manual-and-task-runs-on-codex-antigravity-and-dsh-keep-their-mode', { skip, timeout: 300_000 }, async (t) => {
+  for (const engine of HELD_ENGINES) {
+    for (const level of LEVELS) {
+      await t.test(`${engine} ${level}`, async () => {
+        const w = await world(`kept-${label(engine, level)}`, engine);
+        const levelMode = scheduleRunMode(level, engine);
+        assert.ok(levelMode, `${engine} has a mode for ${level}`);
+        const timed = await created(w, {
+          intent: 'Check the disk every day', title: `Daily disk check ${level}`, prompt: 'Check the disk and report.',
+          rule: { kind: 'DAILY', time: '10:00' }, timezone: 'UTC', accessLevel: level, workspaceId: w.workspaceId,
+        });
+        clockNow = at(100);
+        const manual = await runs.runNow(w.owner, timed.id);
+        await runs.startDue(25, timed.id);
+        const manualSession = (await runOf(manual.id)).sessionId!;
+        assert.equal(openedIn.get(manual.id), levelMode, 'a MANUAL run\'s session is opened in its level\'s mode, as before');
+        const manualFacts = await claim(w, manualSession);
+        assert.equal(manualFacts.permissionMode, levelMode);
+        assert.equal(manualFacts.conditionRun, undefined);
+        assert.equal((await reclaim(w, manualSession)).permissionMode, levelMode);
+        keptClaims.push({ run: `MANUAL ${level}`, engine, ...manualFacts });
+        await runs.report(w.ownerId, manualSession, { outcome: 'CHANGED', key: `disk@${engine}-${level}`, summary: 'Disk used 40%.' });
+
+        const slot = await db.scheduleRun.create({
+          data: { scheduleId: timed.id, scheduleRevision: 1, plannedAt: at(200), trigger: 'SCHEDULED', state: 'RUNNING', startedAt: at(200), accessLevel: level },
+        });
+        const timedChild = await subagents.createSubagentRun(w.runner, await parentOf(w, slot.id, levelMode!),
+          child({ toolUseId: `toolu_timed_${engine}_${level}` }));
+        assert.equal(timedChild.exec.permissionMode, levelMode);
+        assert.equal((timedChild.exec as { conditionRun?: boolean }).conditionRun, undefined);
+        keptClaims.push({ run: `timed SubAgent ${level}`, engine, ...factsOf(timedChild.exec as unknown as Record<string, unknown>) });
+      });
+    }
+    await t.test(`${engine} task run`, async () => {
+      const w = await world(`kept-task-${engine}`, engine);
+      // DeepSeek Harness admits no Accept Edits session at all (DSH_PERMISSION_MODES): Don't Ask in its place.
+      const third = engine === 'dsh' ? PermissionMode.DONT_ASK : PermissionMode.ACCEPT_EDITS;
+      for (const mode of [PermissionMode.AUTO, PermissionMode.DEFAULT, third]) {
+        const task = await db.task.create({ data: {
+          ownerId: w.ownerId, title: `Fix the login flow (${engine} ${mode})`, creatorType: 'USER', creatorId: w.ownerId,
+          completionCriterion: 'EVIDENCE_JUDGMENT',
+        } });
+        const id = randomUUID();
+        await db.session.create({
+          data: {
+            id, ownerId: w.ownerId, creatorId: w.ownerId, workspaceId: w.workspaceId, assignedRunnerId: w.runner.id,
+            title: 'task run', prompt: 'fix', provider: engine, engine, providerBuiltin: true, model: ENGINE_MODEL[engine],
+            turnState: 'QUEUED', dispatchOrigin: SessionDispatchOrigin.USER, permissionMode: mode, taskId: task.id,
+          },
+        });
+        const facts = await claim(w, id);
+        assert.equal(facts.conditionRun, undefined);
+        const recorded = await changes(id);
+        assert.equal(recorded.length, 1);
+        assert.notEqual(recorded[0].reason, 'CONDITION_RUN');
+        keptClaims.push({ run: `task ${mode}`, engine, ...facts });
+      }
+    });
+  }
+});
+
+/**
+ * What MANUAL runs, timed runs' SubAgents and task runs on Codex, Antigravity and DeepSeek Harness were handed, printed
+ * by the last case: the same spec run on the server before this change prints the same list.
+ */
+const keptClaims: Array<{ run: string; engine: string } & ClaimFacts> = [];
+
 test('the claim and the door are what runner-go\'s real-CLI test starts Claude Code with', { skip }, () => {
   const produced: ClaimFixture = {
     about: 'What the server hands a run its schedule\'s condition started, on Claude Code, and what its approval door '
       + 'answers it: written and held by src/apiserver/src/schedules/condition-run-claim-mode.pg.spec.ts from a real '
       + 'claim (ORBIT_WRITE_CONDITION_RUN_CLAIM_FIXTURE=1 writes it again), read by src/runner-go '
-      + 'claude_condition_run_real_cli_test.go. The workspace carries the Always-allow rule workspaceAlwaysAllow.',
+      + 'claude_condition_run_real_cli_test.go. The workspace carries the Always-allow rule workspaceAlwaysAllow. '
+      + '`engines` is the same for Codex, Antigravity and DeepSeek Harness (condition guards G6), read by '
+      + 'condition_run_engines_real_cli_test.go: each door answer as that engine asks it, and DeepSeek Harness\'s own '
+      + 'stand-ins, requests to a sink on `sink`, since its read-only file sandbox confines no command\'s network.',
     diagnosticCommands: [GRANTED],
     commands: { granted: GRANTED, unlisted: UNLISTED, readOnly: READ_ONLY },
     workspaceAlwaysAllow: ALWAYS_ALLOW_TOKEN,
     claims: seenClaims,
     door: seenDoor,
+    engines: seenEngines,
   };
-  assert.deepEqual(Object.keys(produced.claims), [...LEVELS], 'every level was claimed above');
+  // Written before it is checked, so that the same spec on an earlier server writes what that server hands.
   if (WRITE_FIXTURE) writeFileSync(FIXTURE, `${JSON.stringify(produced, null, 2)}\n`);
+  console.log(`KEPT ${JSON.stringify(keptClaims)}`);
+  assert.deepEqual(Object.keys(produced.claims), [...LEVELS], 'every level was claimed above');
+  for (const engine of HELD_ENGINES) {
+    assert.deepEqual(Object.keys(produced.engines[engine]?.claims ?? {}), conditionLevels(engine), `every level was claimed on ${engine}`);
+  }
   const kept = JSON.parse(readFileSync(FIXTURE, 'utf8')) as ClaimFixture;
   assert.deepEqual(kept, produced, 'condition-run-claim.fixture.json is what the claim and the door produce: '
     + 'run this spec with ORBIT_WRITE_CONDITION_RUN_CLAIM_FIXTURE=1 to write it again, and runner-go\'s '

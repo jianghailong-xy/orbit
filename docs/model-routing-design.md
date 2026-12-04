@@ -229,6 +229,8 @@ Future store/read contract, requiring a separate approved implementation:
 
 The current implementation is policy v1; this docs-only task does not change the runtime constant. Introducing rule inference uses the next version (v2 if v1 is still current). Introducing optimize-mode semantics uses another version (v3 if sequential); ship each policy's shadow and applied records under the same version. Every added source, rule/threshold change, source precedence change, mode floor or escalation change, tier mapping or selection-constraint change requires a monotonic bump. Assign concrete versions against the implementation at landing time; never reuse a number for different semantics.
 
+Policy v9 (2026-12-04): a task's first run that would stay on the Agent's own engine goes instead to a subscription whose weekly or monthly quota is at least 20 points behind pace against the 90% ceiling, capped per account at one in two of the hour's eligible first runs (§6.1). The SubAgent router's version does not move: a SubAgent's pick is unchanged.
+
 Policy v6–v8 are the adaptive tiers (`model-tier-adaptive-design.md`): v6, within a tier a task run ranks a cell shown worse after the others, and an escalated run does not go back to the row that just failed (§6.4, §6.10); v7, own-tier exploration (§6.7–§6.9); v8, tier trials on the same draw (§6.1–§6.6).
 
 Policy v5 (2026-12-03): escalation counts the tier the failed run ran at (§3.3), and a run goes at most one tier below the tier asked, else the task waits (§3.6). The SubAgent router's version moved with it (`p9-one-tier-below-1`).
@@ -329,6 +331,76 @@ Changing an owner's mode selection or enabled flag selects existing policy behav
 > **「Agent 自己的引擎优先」的唯一例外（[`model-tier-adaptive-design.md`](./model-tier-adaptive-design.md) §6.9）。** 挑选顺序是 `fresh ?? drawn ?? ownPick ?? 排序第一`：`drawn` 只在
 > 一次合格的首次运行（命令或证据验收、不是验证或 foreman 工作）的抽签落进 tier trial（1/10）或 own-tier exploration（1/5）
 > 的区间时存在。其余运行照旧。有订阅提供该模型时不用 key；探索只在格子不足 20 个样本时花 key，且不用快到上限的账号。
+
+### 6.1 A subscription behind pace takes the run first (owner, 2026-12-04, policy version 9)
+
+**The owner's decisions of 2026-12-04.** (1) A task run spends subscription quota that would otherwise reset unused
+before the Agent's own engine: a second exception to the own-engine rule of 2026-11-20, after the draw's (§6 note
+above, `model-tier-adaptive-design.md` §6.9). (2) The rule is read on **pace across the whole window**, not on the
+last 24 hours: a last-day rule comes too late to spend a week's quota, so a quota already well behind an even spend
+early in its week is spent from then on. Raised after a GPT-6.2 Sol review of the first plan (task 358awHayBsLzNQcszDGvg,
+cancelled), which found the quota data unfit for the rule; the plumbing below is what that review asked for. And on
+the same day: a run sent this way **counts as an adaptive-tier sample like any normal first run**, carrying a marker
+so it can be told apart later (`model-tier-adaptive-design.md` §3.1).
+
+**The reading.** Each candidate of a task run carries the reading of the one weekly or monthly quota its model spends
+on its account (`SubagentFallback.pace`, read with `SubagentRoutingInput.readPace`, which only `taskRunPool` sets):
+its id, the share used, its reset, its length and when the runner read it (`fetchedAt`). It is not the account's
+fullest window (`fullestWindow`), which mixes a 5-hour window's share with a week's reset: a 60%-used 5-hour window
+beside a 4%-used week reads 60%, while the pace reads the week at 4%. `engineState` gives every sign-in its weekly and
+monthly quotas (`longBuckets`, planUsage.ts) of the very account `sessions.create` would spend, named as account
+health names it (`runner:<id>:<engine>:<account>`); `modelLongBuckets` keeps the ones a model spends: on Claude the
+week and a family's own week (Opus, Sonnet, Fable); on Antigravity its Gemini week for a `gemini-` model, the
+third-party week for any other, a model's own group first; on Codex the primary or secondary window when it says it
+is a week or longer; on Kimi Code the week and both months; on Cursor CLI its included usage. Of those, the one least
+behind pace is the reading. `fullestWindow`, `nearLimit` and every gate stay what they were.
+
+**Behind pace.** A candidate is behind pace when it is a subscription on a sign-in (no pool, whose dispatch may spend a
+member other than the one read; no subscription token, which task dispatch does not read), its reading names the
+account dispatch spends, was read within 30 minutes (`PACE_READING_MAX_AGE_MS`), is of a weekly or monthly window
+with a reset ahead, the account is not near its limit and below `ENGINE_QUOTA_LIMIT`, and
+
+```
+deficit = (90 − used) − (time left / window length × 90)  ≥  PACE_MARGIN_POINTS = 20
+```
+
+Pace is measured against the 90% ceiling (`ENGINE_QUOTA_LIMIT`), where routing stops sending runs to an account, not
+against 100. The Agent's own credential is scored the same way; with no readable score it counts 0.
+
+**The diversion** (`paceDiversion` in `routeTaskRun`). `fresh` and the draw are worked out first, exactly as before,
+from the normal pick: a drawn run (trial, control or explore) is never diverted, so a trial's control arm is
+untouched. Then, only where the run would go to `ownPick`, and only on a task's first run (no work run before it: not
+a retry, a reopen, a follow-up turn or a resume, none of which is a CREATE with no history), the run goes to the
+candidate that serves the asked tier exactly, whose row is neither benched nor shown worse there, that is not suspect
+or due its trial, that is behind pace, and whose deficit exceeds the own credential's. Never for a pinned task
+(engine, provider or model), a verification, or a route no dispatch makes (the Suggested picker). Effort is the chosen
+row's at that tier. Among several: the furthest behind, then the soonest reset, then the router's order.
+
+**The cap.** An account takes at most one in two of the owner's **eligible first runs** in a rolling hour, counting
+the run being decided. An eligible first run is one that could have been sent this way, whether it was or stayed on
+the Agent's own engine: a dispatch's first run of a task, not pinned, not a verification, in neither arm of a draw
+(trial, control or explore); its decision carries `features.quotaPaceEligible`. An account may take the run while
+2 × the runs it was sent in the hour ≤ the eligible runs before this one: with one account behind pace the first
+eligible run goes to it, the second stays, the third goes, and so on; with two they take turns, and every eligible run
+leaves. Pinned runs, verifications and drawn runs count neither for nor against. Counted from `task_route_decision`,
+whose row is written when the run is assigned, so a run still running counts as much as one that ended; and, within
+one batch, from the runs the batch's reads have routed, kept or sent (`taskRouteReads().paceRuns`). No state is held
+in memory between dispatches. (Owner's reviewer, 2026-12-04: the share is of the runs that could be sent, not of the
+runs that were; a share of the runs that were would let a lone account take one run an hour.)
+
+**What it records and says.** `task_route_decision.features.quotaPace`: the account, provider, engine and model, the
+quota and its reading (share used, share of the window left, length, reset, when read), the deficit and the own
+credential's; and on every eligible first run, sent or kept, `features.quotaPaceEligible`, which the cap counts. No
+migration. The reason line: `Quota: antigravity Gemini is 25 points behind pace for its week (4% used,
+68% of the week left), so gemini-4-hydrogen runs before claude, this agent's own engine`. Settings → Model routing
+says how many task runs went this way in the period (`quotaPaceRuns` of `GET /tasks/model-routing/report`).
+
+**How it differs from the SubAgents' `wastesSoon`** (`docs/subagent-design.md` §4.2, owner 2026-11-19). `wastesSoon`
+lets another model of a tier take a SubAgent in Balance only when a weekly or monthly quota resets **within the last
+24 hours** (`SUBAGENT_WASTE_WINDOW_MS`) with room left, whatever its share; it reads the account's longest window's
+reset beside its fullest window's share. The pace rule reads one quota's own share and reset across the **whole**
+window, acts on a task's first run only, needs a fresh reading of the one account dispatch spends, and is capped per
+account. The SubAgent router is unchanged.
 
 契约 §7.4 R1–R4 定边界，这里定做法：
 

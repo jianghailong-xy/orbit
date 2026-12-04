@@ -1216,6 +1216,137 @@
         "x": 16,
         "y": 36
       }
+    },
+    {
+      "type": "bargauge",
+      "title": "Sandbox quota used",
+      "description": "Used quota as a percentage of the hard limit for each resource. The operator sets the ResourceQuota with kubectl edit resourcequota sandbox-budget -n orbit-cloud-sandboxes. A sandbox create that would exceed the quota fails with SANDBOX_NO_CAPACITY.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=~\"requests[.]cpu|requests[.]memory|pods|requests[.]storage|persistentvolumeclaims\"}) / max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=~\"requests[.]cpu|requests[.]memory|pods|requests[.]storage|persistentvolumeclaims\"})",
+          "legendFormat": "{{resource}}",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.9
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true
+      },
+      "id": 20,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 44
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Sandbox quota: CPU and memory",
+      "description": "CPU cores and memory bytes used and their hard limits over time. The operator sets the ResourceQuota with kubectl edit resourcequota sandbox-budget -n orbit-cloud-sandboxes. A sandbox create that would exceed the quota fails with SANDBOX_NO_CAPACITY.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "max by (resource, type) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=~\"used|hard\",resource=~\"requests[.]cpu|requests[.]memory\"})",
+          "legendFormat": "{{resource}} {{type}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cores",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^requests[.]memory /"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 21,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 44
+      }
     }
   ]
 }

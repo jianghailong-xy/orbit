@@ -42,7 +42,7 @@ test('a scheduled run on Claude Code is claimed in Auto whatever it asked for, a
   });
 });
 
-test('a run its schedule\'s condition started is claimed in Default on Claude Code whatever it asked for, and says why', () => {
+test('a run its schedule\'s condition started is claimed in Default on Claude Code, Codex, Antigravity and DeepSeek Harness whatever it asked for, and says why', () => {
   for (const level of ['CHECK_ONLY', 'OPEN_PR', 'LAND'] as const) {
     for (const runsAsRoot of [true, false, null]) {
       for (const asked of Object.values(PermissionMode)) {
@@ -64,10 +64,21 @@ test('a run its schedule\'s condition started is claimed in Default on Claude Co
   assert.deepEqual(claimPermissionMode(AgentProvider.CLAUDE, PermissionMode.AUTO, null, false, null), {
     mode: PermissionMode.AUTO, substitution: null,
   });
-  // Claude Code only: another engine's condition run keeps the session's mode.
-  assert.deepEqual(claimPermissionMode(AgentProvider.CODEX, PermissionMode.ACCEPT_EDITS, 'OPEN_PR', false, 'CONDITION'), {
-    mode: PermissionMode.ACCEPT_EDITS, substitution: null,
-  });
+  // Codex, Antigravity and DeepSeek Harness too (condition guards G6); Kimi and OpenCode keep the session's mode.
+  for (const [provider, asked] of [
+    [AgentProvider.CODEX, PermissionMode.ACCEPT_EDITS],
+    [AgentProvider.ANTIGRAVITY, PermissionMode.PLAN],
+    [AgentProvider.DSH, PermissionMode.DONT_ASK],
+  ] as const) {
+    assert.deepEqual(claimPermissionMode(provider, asked, 'OPEN_PR', false, 'CONDITION'), {
+      mode: PermissionMode.DEFAULT, substitution: { requestedMode: asked, reason: 'CONDITION_RUN' },
+    }, provider);
+  }
+  for (const provider of [AgentProvider.KIMI, AgentProvider.OPENCODE]) {
+    assert.deepEqual(claimPermissionMode(provider, PermissionMode.ACCEPT_EDITS, 'OPEN_PR', false, 'CONDITION'), {
+      mode: PermissionMode.ACCEPT_EDITS, substitution: null,
+    }, provider);
+  }
   assert.equal(
     claimPermissionModeLogLine({
       sessionId: '0d3a1c2e-7b4f-4a65-9c8d-1e2f3a4b5c6d', provider: 'claude', model: 'claude-opus-5-5',

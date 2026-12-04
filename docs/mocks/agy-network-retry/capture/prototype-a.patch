@@ -1,0 +1,16 @@
+diff --git a/src/shared/src/events.ts b/src/shared/src/events.ts
+index 4e385bc..206ad83 100644
+--- a/src/shared/src/events.ts
++++ b/src/shared/src/events.ts
+@@ -188,6 +188,11 @@ export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
+   // the pool gateway's own wait reaches codex as this. Spelled out rather than referenced, for the
+   // reason RATE_LIMIT_ENGINE_ERROR_PREFIX above gives.
+   'exceeded retry limit, last status: 429 too many requests',
++  // Antigravity's (agy's) own wrapper around a request its Go HTTP client could not complete: the
++  // connection broke before Google answered ("… request failed: Post \"https://daily-cloudcode-pa…\":
++  // write tcp …: write: broken pipe", seen 2026-12-04 behind a fake-IP proxy). Google's own refusals
++  // come back with a status instead ("… generating and executing: Error 429, Message: …").
++  'agent executor error: generating and executing: request failed: ',
+ ];
+ 
+ /**

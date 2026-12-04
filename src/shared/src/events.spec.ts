@@ -7,8 +7,11 @@ import {
   isBenignEngineStderr,
   isConnectionFailureText,
   isRateLimitApiErrorText,
+  DROPPED_CONNECTION_ERROR_PREFIX,
+  isDroppedConnectionErrorText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
+  quotaLimitModel,
   RATE_LIMIT_ENGINE_ERROR_PREFIX,
   RETRYABLE_ENGINE_ERROR_PREFIXES,
   toolResultText,
@@ -191,6 +194,24 @@ describe('isRetryableApiErrorText', () => {
     expect(isRetryableApiErrorText('exceeded retry limit, last status: 401 Unauthorized')).toBe(false);
   });
 
+  it('retries an Antigravity request whose connection dropped before Google answered', () => {
+    // Production, 2026-12-04: a runner behind a fake-IP proxy lost the upload of a 387k-token turn.
+    const error =
+      'agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe';
+    expect(isRetryableApiErrorText(error)).toBe(true);
+    expect(isRetryableApiErrorText(`  ${error}`)).toBe(true);
+    expect(isDroppedConnectionErrorText(error)).toBe(true);
+    // Google answered these, with a status: a refusal a re-send reproduces, or a quota with its own card.
+    expect(isRetryableApiErrorText('agent executor error: generating and executing: Error 400, Message: API key not valid.')).toBe(false);
+    expect(isDroppedConnectionErrorText('agent executor error: generating and executing: Error 429, Message: You exceeded your current quota')).toBe(false);
+    // A reply that only mentions the sentence is not one.
+    expect(isRetryableApiErrorText(`The run failed with "${error}".`)).toBe(false);
+    expect(isDroppedConnectionErrorText(`The run failed with "${error}".`)).toBe(false);
+    expect(isDroppedConnectionErrorText(null)).toBe(false);
+    // Spelled twice for the parity checks (see the rate-limit case below): the two must stay equal.
+    expect(RETRYABLE_ENGINE_ERROR_PREFIXES).toContain(DROPPED_CONNECTION_ERROR_PREFIX);
+  });
+
   it('tells a rate limit apart from the rest of the transient list — the one a pool can answer', () => {
     const error = 'exceeded retry limit, last status: 429 Too Many Requests';
     expect(isRateLimitApiErrorText(`${error}, request id: 95e00d6c-68cc-4d64-b4da-01a6252260c2`)).toBe(true);
@@ -346,6 +367,31 @@ describe('isUsageLimitErrorText', () => {
     expect(isUsageLimitErrorText('You have hit your weekly limit · resets 1pm (Europe/Berlin)')).toBe(
       true,
     );
+  });
+});
+
+// Verbatim from a Claude Code session on 2026-12-04: a limit on one model, not on the account.
+const fableLimit =
+  "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, or " +
+  'manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.';
+
+describe('quotaLimitModel', () => {
+  // Matched by none of the window markers, it rendered as an ordinary reply: no quota card, no reset.
+  it('reads a model’s own limit as a spent quota and names the model', () => {
+    expect(isUsageLimitErrorText(fableLimit)).toBe(true);
+    expect(quotaLimitModel(fableLimit)).toBe('Fable');
+    expect(quotaLimitModel("You've hit your Opus 5.5 limit · resets 1pm (Europe/Berlin)")).toBe('Opus 5.5');
+  });
+  it('names no model for the account’s own windows', () => {
+    expect(quotaLimitModel("You've hit your weekly limit · resets 1pm (Europe/Berlin)")).toBeNull();
+    expect(quotaLimitModel("You've hit your 5-hour limit · resets 1:30pm (America/Los_Angeles)")).toBeNull();
+    expect(quotaLimitModel("You've hit your session limit · resets 6:20pm (Europe/Berlin)")).toBeNull();
+    expect(quotaLimitModel("You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage")).toBeNull();
+  });
+  it('names none in a reply that only quotes one', () => {
+    expect(quotaLimitModel(`The run stopped with this: "${fableLimit}"`)).toBeNull();
+    expect(quotaLimitModel('API Error: 500')).toBeNull();
+    expect(quotaLimitModel(null)).toBeNull();
   });
 });
 

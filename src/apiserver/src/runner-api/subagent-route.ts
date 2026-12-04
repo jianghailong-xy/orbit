@@ -55,8 +55,9 @@ import {
 import { subjectKey } from '../providers/account-health';
 import { modelTierTableOf, type ModelTierDb, type ModelTierRow } from '../tasks/model-tier-table';
 import { engineState, fullestWindow, quotaTiming, taskRouteReads } from '../tasks/task-route-decision';
-import { readModelIdentities, type ModelSighting } from './model-identity';
+import { readModelIdentities, modelRuleKey, type ModelSighting } from './model-identity';
 import { addTally, emptyTally, qualityOf, readModelQuality, type QualityTally } from './model-quality';
+import { RUNNER_BEATS, runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
 import { modelLabels } from './subagent-run';
 
 /** The account-level preference listing the providers SubAgents may not run on (docs/subagent-design.md §6.2). */
@@ -267,6 +268,8 @@ export async function subagentRouteInput(
         opusUtilization: states[slug].opusUtilization ?? null,
         fableUtilization: states[slug].fableUtilization ?? null,
         ...(states[slug].health ? { health: states[slug].health } : {}),
+        // The account's weekly and monthly quotas and who it is, for a task run's pace (docs/model-routing-design.md §6.1).
+        ...(states[slug].paceBuckets ? { paceBuckets: states[slug].paceBuckets, subject: states[slug].paceSubject } : {}),
       },
     } : {}),
   }));
@@ -595,12 +598,56 @@ function newestCatalogRunner(db: Prisma.TransactionClient, ownerId: string) {
   });
 }
 
+/** A runner row the catalogue union is merged from: its beats and the catalogue its heartbeat reported. */
+export interface RunnerCatalogueRow extends RunnerBeats {
+  status: string;
+  modelCatalog: unknown;
+}
+
+/** The owner's runners that reported a model catalogue, newest first. */
+function catalogRunners(db: Prisma.TransactionClient, ownerId: string) {
+  return db.runner.findMany({
+    where: { ownerId, modelCatalog: { not: Prisma.DbNull } },
+    orderBy: [{ lastHeartbeatAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+    select: { status: true, ...RUNNER_BEATS, modelCatalog: true },
+  });
+}
+
+/**
+ * The union of the model catalogues of every runner heard from within the dispatch window (runnerIsOnline:
+ * present within RUNNER_OFFLINE_AFTER_MS — the window the router considers a runner in), per engine, each id once
+ * de-duplicated by its rule key (modelRuleKey, as the router matches them), the newest runner's rows first. A
+ * runner outside the window contributes nothing, and so does one that never reported a catalogue. Null when no
+ * recent runner has.
+ */
+export function recentRunnerCatalogue(runners: readonly RunnerCatalogueRow[], now: Date): RunnerModelCatalog | null {
+  const merged: RunnerModelCatalog = {};
+  const seen = new Map<AgentProvider, Set<string>>();
+  let any = false;
+  for (const runner of runners) {
+    if (!runnerIsOnline(runner, now.getTime())) continue;
+    const catalog = runner.modelCatalog as RunnerModelCatalog | null;
+    for (const engine of Object.values(AgentProvider)) {
+      const keys = seen.get(engine) ?? seen.set(engine, new Set()).get(engine)!;
+      for (const model of catalog?.[engine] ?? []) {
+        const key = modelRuleKey(model.value);
+        if (keys.has(key)) continue;
+        keys.add(key);
+        (merged[engine] ??= []).push(model);
+        any = true;
+      }
+    }
+  }
+  return any ? merged : null;
+}
+
 /**
  * The Providers page's Tier column and the SubAgents settings' provider list (docs/subagent-design.md §7): every
- * provider routeSubagent considers, in its order, each with the tiers the router reads for its models. The
- * runner catalogue is the owner's most recently heard-from runner's that reported one, so the built-in table's
- * rows name the models a SubAgent would get there. A built-in engine lists every model of that catalogue, each
- * the owner's to tier (PATCH /providers/builtin/:engine/model-tier); a key lists its own models. Reads only.
+ * provider routeSubagent considers, in its order, each with the tiers the router reads for its models. The runner
+ * catalogue is the union (recentRunnerCatalogue) of every runner of the owner's heard from within the dispatch
+ * window, so the built-in table's rows name the models a SubAgent would get on any of them. A built-in engine
+ * lists every model of that catalogue, each the owner's to tier (PATCH /providers/builtin/:engine/model-tier);
+ * a key lists its own models. Reads only.
  *
  * A model's Quality is pooled over every provider and engine it ran on, by its identity (model-identity.ts), so
  * `claude-sonnet-5-5` reads the same on Claude Code and on Antigravity. `learn` is handed every model id the view
@@ -612,11 +659,10 @@ export async function subagentTierView(
   now = new Date(),
   learn?: (sightings: ModelSighting[]) => void,
 ): Promise<SubagentTiersResponse> {
-  const runner = await newestCatalogRunner(db, ownerId);
   const owner = await db.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
   const ownerTiers = builtinModelTiers(owner?.preferences);
   const catalogInput = {
-    modelCatalog: (runner?.modelCatalog ?? null) as RunnerModelCatalog | null,
+    modelCatalog: recentRunnerCatalogue(await catalogRunners(db, ownerId), now),
     builtinModelTiers: ownerTiers,
     modelTiers: await modelTierTableOf(db as unknown as ModelTierDb).rows(),
   };

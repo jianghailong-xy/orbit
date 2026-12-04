@@ -49,9 +49,12 @@ const PURGE_WORDS: Record<SandboxPurgeReason, string> = {
   RECYCLED: 'recycled to make room for a new sandbox',
 };
 
-/** Running first (those still coming up with them), then stopped and the rest; each group newest first. */
+/** Running first (those still coming up with them), then stopped and failed, then deleted; each group newest first. */
 export function orderSandboxes(rows: readonly SandboxView[]): SandboxView[] {
-  const rank = (row: SandboxView) => (row.state === 'STOPPED' || row.state === 'FAILED' ? 1 : 0);
+  const rank = (row: SandboxView) => {
+    if (row.state === 'PURGED') return 2;
+    return row.state === 'STOPPED' || row.state === 'FAILED' ? 1 : 0;
+  };
   return rows
     .map((row, index) => ({ row, index }))
     .sort((a, b) => rank(a.row) - rank(b.row) || b.row.createdAt.localeCompare(a.row.createdAt) || a.index - b.index)
@@ -154,7 +157,7 @@ export function deletedLine(row: AccountSandboxView): string | null {
 }
 
 /** The disk as Settings → Sandboxes says it: used of its size while it is kept, its size alone once it is deleted. */
-export function accountDiskLine(row: AccountSandboxView): string {
+export function accountDiskLine(row: SandboxView): string {
   return row.state === 'PURGED' ? `${row.diskGiB} GB disk` : diskLine(row);
 }
 
@@ -187,4 +190,39 @@ export function turnOffQuestion(running: number): { title: string; description: 
     title: 'Turn sandboxes off?',
     description: `${stops} Agents cannot create or wake a sandbox until you turn this on again.`,
   };
+}
+
+/** Settings → Sandboxes' All sandboxes order: running and on their way first, then stopped, then failed, deleted
+ *  last; the list's own order (newest first) within each. */
+export function groupRank(row: Pick<SandboxView, 'state'>): number {
+  if (row.state === 'PURGED') return 3;
+  if (row.state === 'FAILED') return 2;
+  if (row.state === 'STOPPED') return 1;
+  return 0;
+}
+
+/** A failed sandbox's own line: "Failed: <its failure, without the state it failed in>". */
+export function failureLine(row: SandboxView): string {
+  const why = (row.failure ?? row.seedFailure ?? '').replace(/^[A-Z_]+: /, '').trim();
+  return why ? `Failed: ${why.replace(/\.$/, '')}` : 'Failed';
+}
+
+/** A sandbox's name on the bill: its purpose, or, for one made before create asked for a purpose, its image and the
+ *  day it was made, so several of them read apart ("orbit-sandbox, made Dec 3"). */
+export function billName(row: SandboxView): string {
+  const purpose = purposeLine(row);
+  if (purpose) return purpose;
+  const day = new Date(row.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return `${imageLine(row).image}, made ${day}`;
+}
+
+/** What is adding to this month's figure: "2 running now · 3 cores · adds 3 core-hours an hour". */
+export function runningNowLine(count: number, cores: number): string {
+  const n = cores.toLocaleString('en-US', { maximumFractionDigits: 1 });
+  return `${count} running now · ${n} ${cores === 1 ? 'core' : 'cores'} · adds ${n} ${cores === 1 ? 'core-hour' : 'core-hours'} an hour`;
+}
+
+/** The large figure's number, "7.23": coreHoursLine's number without its unit. */
+export function coreHoursNumber(coreHours: number): string {
+  return (Math.round(coreHours * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
 }

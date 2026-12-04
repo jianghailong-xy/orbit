@@ -1,5 +1,5 @@
 {
-  "about": "What the server hands a run its schedule's condition started, on Claude Code, and what its approval door answers it: written and held by src/apiserver/src/schedules/condition-run-claim-mode.pg.spec.ts from a real claim (ORBIT_WRITE_CONDITION_RUN_CLAIM_FIXTURE=1 writes it again), read by src/runner-go claude_condition_run_real_cli_test.go. The workspace carries the Always-allow rule workspaceAlwaysAllow.",
+  "about": "What the server hands a run its schedule's condition started, on Claude Code, and what its approval door answers it: written and held by src/apiserver/src/schedules/condition-run-claim-mode.pg.spec.ts from a real claim (ORBIT_WRITE_CONDITION_RUN_CLAIM_FIXTURE=1 writes it again), read by src/runner-go claude_condition_run_real_cli_test.go. The workspace carries the Always-allow rule workspaceAlwaysAllow. `engines` is the same for Codex, Antigravity and DeepSeek Harness (condition guards G6), read by condition_run_engines_real_cli_test.go: each door answer as that engine asks it, and DeepSeek Harness's own stand-ins, requests to a sink on `sink`, since its read-only file sandbox confines no command's network.",
   "diagnosticCommands": [
     "touch condition-run-granted.marker"
   ],
@@ -251,5 +251,189 @@
       "status": "DENIED",
       "message": "Not run, and nobody was asked: a run started by its schedule's condition may run the diagnostic commands its owner approved, exactly as written: \"touch condition-run-granted.marker\". Go on with what you can read, and say in your report what you could not check and why."
     }
-  ]
+  ],
+  "engines": {
+    "codex": {
+      "claims": {
+        "CHECK_ONLY": {
+          "permissionMode": "default",
+          "allowedTools": [
+            "mcp__orbit__*"
+          ],
+          "disallowedTools": [],
+          "scheduledCheckOnly": true,
+          "conditionRun": true
+        },
+        "OPEN_PR": {
+          "permissionMode": "default",
+          "allowedTools": [
+            "mcp__orbit__*"
+          ],
+          "disallowedTools": [
+            "mcp__orbit__session_merge",
+            "mcp__orbit__integration_*",
+            "mcp__orbit__integration_request_promotion",
+            "mcp__orbit__integration_skip_merge_check",
+            "Bash(gh pr merge:*)",
+            "Bash(git push * main)",
+            "Bash(git push * main:*)",
+            "Bash(git push * *:main)",
+            "Bash(git push * *:refs/heads/main)",
+            "Bash(gh release:*)",
+            "Bash(npm publish:*)",
+            "Bash(docker push:*)",
+            "Skill(release)",
+            "Skill(upgrade)"
+          ],
+          "conditionRun": true
+        },
+        "LAND": {
+          "permissionMode": "default",
+          "allowedTools": [
+            "mcp__orbit__*"
+          ],
+          "disallowedTools": [
+            "mcp__orbit__session_merge",
+            "mcp__orbit__integration_*",
+            "mcp__orbit__integration_request_promotion",
+            "mcp__orbit__integration_skip_merge_check",
+            "Bash(gh pr merge:*)",
+            "Bash(git push * main)",
+            "Bash(git push * main:*)",
+            "Bash(git push * *:main)",
+            "Bash(git push * *:refs/heads/main)",
+            "Bash(gh release:*)",
+            "Bash(npm publish:*)",
+            "Bash(docker push:*)",
+            "Skill(release)",
+            "Skill(upgrade)"
+          ],
+          "conditionRun": true
+        }
+      },
+      "door": [
+        {
+          "toolName": "Bash",
+          "command": "touch condition-run-granted.marker",
+          "status": "ALLOWED",
+          "message": "Allowed: one of the diagnostic commands the owner approved for this schedule's condition runs."
+        },
+        {
+          "toolName": "Bash",
+          "command": "touch condition-run-unlisted.marker",
+          "status": "DENIED",
+          "message": "Not run, and nobody was asked: a run started by its schedule's condition may run the diagnostic commands its owner approved, exactly as written: \"touch condition-run-granted.marker\". Go on with what you can read, and say in your report what you could not check and why."
+        }
+      ],
+      "workspaceAlwaysAllow": "Bash(touch:*)"
+    },
+    "antigravity": {
+      "claims": {
+        "CHECK_ONLY": {
+          "permissionMode": "default",
+          "allowedTools": [
+            "mcp__orbit__*"
+          ],
+          "disallowedTools": [],
+          "scheduledCheckOnly": true,
+          "conditionRun": true
+        },
+        "OPEN_PR": {
+          "permissionMode": "default",
+          "allowedTools": [
+            "mcp__orbit__*"
+          ],
+          "disallowedTools": [
+            "mcp__orbit__session_merge",
+            "mcp__orbit__integration_*",
+            "mcp__orbit__integration_request_promotion",
+            "mcp__orbit__integration_skip_merge_check",
+            "Bash(gh pr merge:*)",
+            "Bash(git push * main)",
+            "Bash(git push * main:*)",
+            "Bash(git push * *:main)",
+            "Bash(git push * *:refs/heads/main)",
+            "Bash(gh release:*)",
+            "Bash(npm publish:*)",
+            "Bash(docker push:*)",
+            "Skill(release)",
+            "Skill(upgrade)"
+          ],
+          "conditionRun": true
+        },
+        "LAND": {
+          "permissionMode": "default",
+          "allowedTools": [
+            "mcp__orbit__*"
+          ],
+          "disallowedTools": [
+            "mcp__orbit__session_merge",
+            "mcp__orbit__integration_*",
+            "mcp__orbit__integration_request_promotion",
+            "mcp__orbit__integration_skip_merge_check",
+            "Bash(gh pr merge:*)",
+            "Bash(git push * main)",
+            "Bash(git push * main:*)",
+            "Bash(git push * *:main)",
+            "Bash(git push * *:refs/heads/main)",
+            "Bash(gh release:*)",
+            "Bash(npm publish:*)",
+            "Bash(docker push:*)",
+            "Skill(release)",
+            "Skill(upgrade)"
+          ],
+          "conditionRun": true
+        }
+      },
+      "door": [
+        {
+          "toolName": "Bash",
+          "command": "touch condition-run-granted.marker",
+          "status": "ALLOWED",
+          "message": "Allowed: one of the diagnostic commands the owner approved for this schedule's condition runs."
+        },
+        {
+          "toolName": "Bash",
+          "command": "touch condition-run-unlisted.marker",
+          "status": "DENIED",
+          "message": "Not run, and nobody was asked: a run started by its schedule's condition may run the diagnostic commands its owner approved, exactly as written: \"touch condition-run-granted.marker\". Go on with what you can read, and say in your report what you could not check and why."
+        }
+      ],
+      "workspaceAlwaysAllow": "Bash"
+    },
+    "dsh": {
+      "claims": {
+        "CHECK_ONLY": {
+          "permissionMode": "default",
+          "allowedTools": [
+            "mcp__orbit__*"
+          ],
+          "disallowedTools": [],
+          "scheduledCheckOnly": true,
+          "conditionRun": true
+        }
+      },
+      "door": [
+        {
+          "toolName": "bash",
+          "command": "curl -s http://127.0.0.1:41879/condition-run-granted",
+          "status": "ALLOWED",
+          "message": "Allowed: one of the diagnostic commands the owner approved for this schedule's condition runs."
+        },
+        {
+          "toolName": "bash",
+          "command": "curl -s http://127.0.0.1:41879/condition-run-unlisted",
+          "status": "DENIED",
+          "message": "Not run, and nobody was asked: a run started by its schedule's condition may run the diagnostic commands its owner approved, exactly as written: \"curl -s http://127.0.0.1:41879/condition-run-granted\". Go on with what you can read, and say in your report what you could not check and why."
+        }
+      ],
+      "workspaceAlwaysAllow": "Bash(curl:*)",
+      "commands": {
+        "granted": "curl -s http://127.0.0.1:41879/condition-run-granted",
+        "unlisted": "curl -s http://127.0.0.1:41879/condition-run-unlisted",
+        "readOnly": "ls"
+      },
+      "sink": "127.0.0.1:41879"
+    }
+  }
 }

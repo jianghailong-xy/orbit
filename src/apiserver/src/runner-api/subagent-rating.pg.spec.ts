@@ -82,7 +82,7 @@ test('subagent_rate: the parent rates its own run, and the Model tiers view read
     const runnerId = randomUUID();
     const runner = (await prisma.runner.create({
       data: { id: runnerId, name: 'the machine', ownerId, tokenHash: sha256(`rating-${runnerId}`), modelCatalog: catalog,
-        lastHeartbeatAt: new Date() },
+        status: 'ONLINE', lastHeartbeatAt: new Date() },
     })) as Runner;
     const workspace = await prisma.workspace.create({
       data: { ownerId, runnerId, name: `rating-${runnerId.slice(-8)}`, enabled: true },

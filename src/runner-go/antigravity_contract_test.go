@@ -14,9 +14,11 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -68,6 +70,8 @@ type agyContract struct {
 	approvals []agyContractApproval
 	decisions map[string]ApprovalDecisionResponse
 	asked     chan agyContractApproval
+	// front, when set, answers a request before the control plane does; it returns false for one it leaves to it.
+	front func(http.ResponseWriter, *http.Request, map[string]interface{}) bool
 }
 
 // agyContractApproval is one card a session filed: its id and the body it was filed with.
@@ -161,6 +165,15 @@ func (c *agyContract) startMockGemini() {
 func (c *agyContract) startControlPlane() {
 	c.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if c.front != nil && !strings.HasSuffix(r.URL.Path, "/inbox") {
+			raw, _ := io.ReadAll(r.Body)
+			var body map[string]interface{}
+			_ = json.Unmarshal(raw, &body)
+			if c.front(w, r, body) {
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+		}
 		switch {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/approvals"):
 			var body map[string]interface{}
