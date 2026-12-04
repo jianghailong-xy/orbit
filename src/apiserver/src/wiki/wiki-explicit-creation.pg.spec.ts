@@ -4,7 +4,8 @@
  *
  *   - from a workspace on a repository with no wiki, search, get, propose, note and draft make no wiki_space, no
  *     wiki_plan_job and no binding: search answers hits [] with unavailable no_wiki, get a 404 and the writes a 409, all
- *     WIKI_SPACE_UNBOUND with the design's sentences; a workspace with no repository searches the same way;
+ *     WIKI_SPACE_UNBOUND with the design's sentences; a workspace with no repository searches the same way, and
+ *     naming another wiki's spaceId in a proposal changes none of it;
  *   - with the repository's wiki in Trash, the same five calls make nothing either, and say unavailable wiki_in_trash and
  *     the Trash sentence, for a workspace whose row named it and for one that never had a row;
  *   - a workspace whose repository has a wiki in use still binds to it on first use, and asks for no plan draft.
@@ -276,6 +277,25 @@ test('from a workspace with no repository and no wiki, search answers no_wiki ra
 
   await fiveDoorsAnswerNoWiki(h, { runner: machine.token, session: talk }, 'no_wiki', NO_WIKI_WRITE);
   assert.deepEqual(await made(h, owner.id), { spaces: 0, planJobs: 0, bindings: 0, exposures: 0, changesets: 0 }, 'nothing is made');
+});
+
+test('from a workspace with no wiki, a proposal naming another wiki\'s spaceId is refused and writes nothing', { skip }, async () => {
+  const h = await boot();
+  const owner = await account(h);
+  const machine = await runner(h, owner.id);
+  const created = await call(h, { bearer: owner.bearer }, 'POST', '/wiki/spaces', { title: 'elsewhere', repoUrl: repository() });
+  expectStatus(created, 201, 'the owner has a wiki for another repository');
+  const home = await workspace(h, owner.id, repository(), machine.id);
+  const notes = await workspace(h, owner.id, null, machine.id);
+  const before = await made(h, owner.id);
+
+  for (const ws of [home, notes]) {
+    const talk = await session(h, owner.id, ws, machine.id);
+    const refused = await call(h, { runner: machine.token, session: talk }, 'POST', '/runner/wiki/changesets', { ...proposal, spaceId: created.body.id });
+    expectStatus(refused, 409, 'wiki_propose naming another wiki');
+    assert.deepEqual([refused.body.code, refused.body.message], ['WIKI_SPACE_UNBOUND', NO_WIKI_WRITE]);
+  }
+  assert.deepEqual(await made(h, owner.id), before, 'no changeset, binding or exposure');
 });
 
 // ── a wiki in Trash ──────────────────────────────────────────────────────────────────────────────
