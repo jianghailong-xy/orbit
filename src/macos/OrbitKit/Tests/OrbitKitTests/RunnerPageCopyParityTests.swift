@@ -352,6 +352,7 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("runnerDeviceNameTaken", RunnerPageCopy.runnerDeviceNameTaken(name: "${name}")),
         ("runnerDeviceLastOnline", RunnerPageCopy.runnerDeviceLastOnline(when: "${when}")),
         ("runnerInstallCommandUnix", RunnerPageCopy.runnerInstallCommandUnix(origin: "${origin}")),
+        ("runnerInstallCommandWindows", RunnerPageCopy.runnerInstallCommandWindows(origin: "${origin}")),
         ("runnerNamesTwo", RunnerPageCopy.runnerNamesTwo(first: "${first}", second: "${second}")),
         ("runnerNamesMore", put(RunnerPageCopy.runnerNamesMore(first: "${first}", others: 90_001),
                                 [90_001: "others"])),
