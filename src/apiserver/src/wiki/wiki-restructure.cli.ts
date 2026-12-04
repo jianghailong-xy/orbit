@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { ORBIT_RELEASE_REPOSITORY_DEFAULT, toUuid } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
@@ -60,10 +61,11 @@ async function restructure(
   const seededIds = new Set(seeded.map((topic) => topic.id));
   const keptTopics = topics.filter((topic) => !seededIds.has(topic.id));
   const known = new Set(topics.map((topic) => topic.slug));
+  const keptSlugs = new Set(keptTopics.map((topic) => topic.slug));
   const entries = await tx.wikiEntry.findMany({
     where: { spaceId, status: 'active' },
     orderBy: { id: 'asc' },
-    select: { id: true, title: true, kind: true, currentRevision: true, trust: true, topics: true },
+    select: { id: true, currentRevision: true, trust: true, topics: true },
   });
 
   const removed = new Map<string, number>();
@@ -71,26 +73,21 @@ async function restructure(
   const entriesWithNone: string[] = [];
   const affectedEntries = [];
   const entryUpdates = [];
-  const assigned = new Set<string>();
-  const existingSlugs = new Set(entries.flatMap((entry) => entry.topics));
+  const unmatched = new Map<string, number>();
   for (const entry of entries) {
-    const removedSlugs = [...new Set(entry.topics.filter((slug) => DEFAULT_TOPICS.has(slug) || !known.has(slug)))];
+    const slugs = [...new Set(entry.topics)];
+    const removedSlugs = slugs.filter((slug) => DEFAULT_TOPICS.has(slug) && !keptSlugs.has(slug));
     const remainingSlugs = entry.topics.filter((slug) => !removedSlugs.includes(slug));
-    for (const slug of removedSlugs) removed.set(slug, (removed.get(slug) ?? 0) + 1);
-    if (removedSlugs.length) affectedEntries.push({ id: entry.id, removedSlugs, remainingSlugs });
-    for (const slug of remainingSlugs) remaining.add(slug);
-    let next = remainingSlugs;
-    if (next.length === 0) {
-      entriesWithNone.push(entry.id);
-      // Group entries with the same opening title words, using their kind for titles without ASCII words.
-      const words = entry.title.toLowerCase().match(/[a-z0-9]+/g)?.slice(0, 2).join('-') ?? entry.kind;
-      const base = `entry-${words.slice(0, 48).replace(/-+$/, '')}`;
-      let slug = base;
-      for (let suffix = 2; existingSlugs.has(slug); suffix += 1) slug = `${base}-${suffix}`;
-      assigned.add(slug);
-      next = [slug];
+    for (const slug of slugs) {
+      if (!known.has(slug)) unmatched.set(slug, (unmatched.get(slug) ?? 0) + 1);
     }
-    if (removedSlugs.length || entry.topics.length === 0) entryUpdates.push({ ...entry, topics: next });
+    for (const slug of removedSlugs) removed.set(slug, (removed.get(slug) ?? 0) + 1);
+    if (removedSlugs.length) {
+      affectedEntries.push({ id: entry.id, removedSlugs, remainingSlugs });
+      entryUpdates.push({ ...entry, topics: remainingSlugs });
+    }
+    for (const slug of remainingSlugs) remaining.add(slug);
+    if (remainingSlugs.length === 0) entriesWithNone.push(entry.id);
   }
   const alreadyApplied = !orbit && seeded.length === 0 && keptTopics.every((topic) => topic.derived)
     && (await tx.activity.findFirst({
@@ -109,11 +106,11 @@ async function restructure(
     keptTopics: orbit ? topics : keptTopics,
     affectedEntries,
     countsBySlug: Object.fromEntries([...removed.entries()].sort(([a], [b]) => a.localeCompare(b))),
+    unmatchedCountsBySlug: Object.fromEntries([...unmatched.entries()].sort(([a], [b]) => a.localeCompare(b))),
     derivation: {
       remainingSlugs: [...remaining].sort(),
       entriesWithNone,
-      assignment: 'Entries left without a slug get one from their first two title words, or their entry kind as a fallback. The articles job derives topics from the resulting slugs.',
-      inputSlugs: [...new Set([...remaining, ...assigned])].sort(),
+      assignment: 'The articles job asks the System model to group unassigned entries under shared slugs. Entries with no suitable topic stay unassigned.',
     },
   };
   if (orbit) {
@@ -126,25 +123,19 @@ async function restructure(
   await wiki.refileEntriesForRestructure(tx, space, entryUpdates, reason);
   // The foreign key cascades to all article parts of these exact topics.
   await tx.wikiTopic.deleteMany({ where: { spaceId, id: { in: [...seededIds] } } });
-  // If a queued job covers this apply, it must claim or replay its plan after commit.
-  await tx.$queryRaw`
-    SELECT "id" FROM "wiki_job"
-    WHERE "space_id" = ${spaceId}::uuid AND "kind" = 'articles' AND "state" IN ('queued', 'waiting')
-    FOR UPDATE`;
-  const queuedArticles = await enqueueWikiArticlesJob(tx, { ownerId: space.ownerId, spaceId });
-  const job = await tx.wikiJob.findFirstOrThrow({
-    where: { spaceId, kind: 'articles', state: { in: ['queued', 'waiting'] } },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { id: true },
+  // A regular articles job does not name unassigned entries. Queue a separate job with this scope.
+  const jobId = randomUUID();
+  const queuedArticles = await enqueueWikiArticlesJob(tx, {
+    ownerId: space.ownerId, spaceId, restructure: { jobId, excludedSlugs: [...DEFAULT_TOPICS.keys()] },
   });
   await tx.activity.create({
     data: {
       type: RESTRUCTURE_ACTIVITY,
-      payload: { userId: space.ownerId, spaceId, jobId: job.id,
+      payload: { userId: space.ownerId, spaceId, jobId,
         reason: redactSecrets(reason, { literals: await wiki.envLiterals(tx, space.ownerId) }).text },
     },
   });
-  return { ...report, applied: true, queuedArticles, jobId: job.id };
+  return { ...report, applied: true, queuedArticles, jobId };
 }
 
 async function main(): Promise<void> {

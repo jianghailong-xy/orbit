@@ -1,6 +1,7 @@
 /** The operator CLI and the queued articles runner against an isolated PostgreSQL. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -44,7 +45,7 @@ test('restructure previews, applies and regenerates within one seeded space', { 
   const principal = { origin: 'owner', ownerId, userId: ownerId, sessionId: null } as const;
   await prisma.user.create({ data: { id: ownerId, email: `restructure-${ownerId}@example.test`, name: 'Restructure spec', passwordHash: 'x' } });
   try {
-    async function fixture(slug: string, topics: 'seeded' | 'mixed' | 'none') {
+    async function fixture(slug: string, topics: 'seeded' | 'mixed' | 'none', large = false) {
       const space = await prisma.wikiSpace.create({ data: {
         ownerId, slug, title: slug,
         repoUrlNorm: slug === 'orbit' ? `github.com/${ORBIT_RELEASE_REPOSITORY_DEFAULT}` : null,
@@ -60,6 +61,17 @@ test('restructure previews, applies and regenerates within one seeded space', { 
           body: [], citations: [], entrySetSha256: 'a'.repeat(64),
         } });
       }
+      const extra = large ? [
+        ...Array.from({ length: 11 }, (_, i) => ({ title: `Cache input ${i + 1}`, topics: ['sessions'] })),
+        ...Array.from({ length: 12 }, (_, i) => ({ title: `Release check ${i + 1}`, topics: ['tasks'] })),
+        ...Array.from({ length: 3 }, (_, i) => ({ title: `Deployment validation ${i + 1}`, topics: ['deployment-checks'] })),
+        { title: 'Miscellaneous note', topics: [] },
+      ].map((entry) => ({ op: 'add', entry: {
+        ...entry, kind: 'pitfall', summary: `Record the conditions for ${entry.title.toLowerCase()}.`,
+        fields: { trigger: { paths: ['build/check.ts'], commands: [] }, symptom: 'A check is missed.',
+          cause: 'Inputs were not recorded.', fix: 'Run the documented check.' },
+        anchors: [{ type: 'path', path: 'build/check.ts' }],
+      } })) : [];
       const result = await wiki.submitChangeset(principal, space.id, {
         rationale: 'Fixture entries',
         ops: [
@@ -68,7 +80,7 @@ test('restructure previews, applies and regenerates within one seeded space', { 
             summary: 'A cache hit with different inputs can reuse the wrong artifact.',
             fields: { trigger: { paths: ['build/cache.ts'], commands: [] }, symptom: 'Wrong artifact.',
               cause: 'Different inputs share a key.', fix: 'Include the build inputs in the cache key.' },
-            anchors: [{ type: 'path', path: 'build/cache.ts' }], topics: ['sessions', 'obsolete'],
+            anchors: [{ type: 'path', path: 'build/cache.ts' }], topics: large ? ['sessions'] : ['sessions', 'obsolete'],
           } },
           { op: 'add', entry: {
             kind: 'decision', title: 'Cache keys include the build flags', summary: 'Build flags change the artifact.',
@@ -77,13 +89,15 @@ test('restructure previews, applies and regenerates within one seeded space', { 
               consequences: 'A change in flags invalidates the cache.', decidedAt: '2026-11-01' },
             topics: [],
           } },
+          ...extra,
         ],
       });
       const ops = result.ops as Array<{ status: string; entryId: string }>;
-      assert.deepEqual(ops.map((op) => op.status), ['applied', 'applied'], JSON.stringify(ops));
+      assert.equal(ops.length, extra.length + 2);
+      assert.ok(ops.every((op) => op.status === 'applied'), JSON.stringify(ops));
       return { id: space.id, entries: ops.map((op) => op.entryId) };
     }
-    const seeded = await fixture('seeded', 'seeded');
+    const seeded = await fixture('seeded', 'seeded', true);
     const orbit = await fixture('orbit', 'seeded');
     const own = await fixture('own-topics', 'mixed');
     async function snapshot(spaceId: string) {
@@ -102,12 +116,31 @@ test('restructure previews, applies and regenerates within one seeded space', { 
     const dry = cli('report', seeded.id, 0);
     assert.equal(dry.seededTopics.length, 22);
     assert.equal(dry.seededTopics.flatMap((topic: { summaries: unknown[] }) => topic.summaries).length, 1);
-    assert.deepEqual(dry.countsBySlug, { obsolete: 1, sessions: 1 });
-    assert.deepEqual(dry.affectedEntries, [{ id: seeded.entries[0], removedSlugs: ['sessions', 'obsolete'], remainingSlugs: [] }]);
-    assert.deepEqual(dry.derivation.remainingSlugs, []);
-    assert.deepEqual(new Set(dry.derivation.entriesWithNone), new Set(seeded.entries));
-    assert.deepEqual(dry.derivation.inputSlugs, ['entry-cache-keys']);
-    assert.deepEqual(await snapshot(seeded.id), before);
+    assert.deepEqual(dry.countsBySlug, { sessions: 12, tasks: 12 });
+    assert.deepEqual(dry.unmatchedCountsBySlug, { 'deployment-checks': 3 });
+    assert.equal(dry.affectedEntries.length, 24);
+    assert.deepEqual(dry.derivation.remainingSlugs, ['deployment-checks']);
+    assert.equal(dry.derivation.entriesWithNone.length, 26);
+    const afterReport = await snapshot(seeded.id);
+    assert.deepEqual(afterReport, before);
+    const audit = (image: typeof before) => ({
+      updated_at: image.space?.updatedAt,
+      rowCounts: {
+        wiki_space: Number(image.space !== null),
+        wiki_topic: image.topics.length,
+        wiki_topic_summary: image.topics.flatMap((topic) => topic.summaries).length,
+        wiki_entry: image.entries.length,
+        wiki_entry_revision: image.entries.flatMap((entry) => entry.revisions).length,
+        wiki_changeset: image.changesets.length,
+        wiki_changeset_op: image.changesets.flatMap((changeset) => changeset.ops).length,
+        wiki_job: image.jobs.length,
+        activity: image.activity.length,
+      },
+    });
+    const reportFile = process.env.WIKI_RESTRUCTURE_REPORT_FILE;
+    if (reportFile) {
+      await writeFile(reportFile, JSON.stringify({ report: dry, before: audit(before), after: audit(afterReport), identicalRows: true }, null, 2) + '\n');
+    }
 
     const reason = ['--reason', 'Replace inherited wiki structure'];
     assert.ok(cli('apply', orbit.id, 1, ...reason).refusal);
@@ -122,11 +155,12 @@ test('restructure previews, applies and regenerates within one seeded space', { 
     const applied = await snapshot(seeded.id);
     assert.deepEqual(applied.topics, []);
     assert.equal(await prisma.wikiTopicSummary.count({ where: { id: before.topics.flatMap((topic) => topic.summaries)[0]!.id } }), 0);
-    assert.deepEqual(applied.entries.map((entry) => entry.topics), [['entry-cache-keys'], ['entry-cache-keys']]);
+    assert.equal(applied.entries.filter((entry) => entry.topics.length === 0).length, 26);
+    assert.deepEqual(applied.entries.flatMap((entry) => entry.topics), Array(3).fill('deployment-checks'));
     assert.deepEqual(applied.entries.map((entry) => [entry.title, entry.summary, entry.fields, entry.trust]),
       before.entries.map((entry) => [entry.title, entry.summary, entry.fields, entry.trust]));
     const amend = applied.changesets.find((row) => row.rationale === reason[1]);
-    assert.deepEqual(amend?.ops.map((op) => [op.op, op.resultRevision]), [['amend', 2], ['amend', 2]]);
+    assert.deepEqual(amend?.ops.map((op) => [op.op, op.resultRevision]), Array.from({ length: 24 }, () => ['amend', 2]));
     assert.deepEqual(applied.jobs.map((job) => [job.id, job.kind, job.state]), [[apply.jobId, 'articles', 'queued']]);
     assert.equal(cli('apply', seeded.id, 0, ...reason).applied, false);
     assert.deepEqual(await snapshot(seeded.id), applied);
@@ -142,28 +176,47 @@ test('restructure previews, applies and regenerates within one seeded space', { 
     const result = await run({
       job: job!,
       signal: new AbortController().signal,
-      ask: async (_step, unit) => ({
-        answer: unit.startsWith('topics@')
-          ? JSON.stringify([{ slug: 'entry-cache-keys', title: 'Cache keys', description: 'Inputs in build cache keys.',
-            category: 'build', categoryTitle: 'Build' }])
-          : [
-            '# Cache keys', '',
-            'Cache keys include the compiler version so a cache hit never reuses an artifact made by a different toolchain[1].',
-            'Build flags also change the generated artifact and belong in the key for that reason[2].',
-            'Include the input values in the key before looking up a cached artifact, since later checks cannot fix a wrong hit[1][2].',
-            'If either input changes, use a fresh key to keep old artifacts available only to builds with the original inputs[1][2].',
-          ].join('\n'),
-      }) as Awaited<ReturnType<WikiJobContext['ask']>>,
+      ask: async (_step, unit, call) => {
+        let answer: string;
+        if (unit.startsWith('restructure-topics@')) {
+          const prompt = JSON.parse(call.prompt) as { knownSlugs: string[]; entries: Array<{ id: string; title: string }> };
+          assert.deepEqual(prompt.knownSlugs, ['deployment-checks']);
+          assert.equal(prompt.entries.length, 26);
+          answer = JSON.stringify(Object.fromEntries(prompt.entries.map((entry) => [
+            entry.id, entry.title === 'Miscellaneous note' ? 'miscellaneous'
+              : entry.title.startsWith('Release') ? 'release-workflow' : 'cache-inputs',
+          ])));
+        } else if (unit.startsWith('topics@')) {
+          answer = JSON.stringify(['cache-inputs', 'deployment-checks', 'release-workflow'].map((slug) => ({
+            slug, title: slug.replaceAll('-', ' '), description: `Knowledge about ${slug}.`, category: 'build', categoryTitle: 'Build',
+          })));
+        } else {
+          answer = [
+            '# Repository checks', '',
+            'Build and release checks capture their relevant inputs so a run can be reproduced with the same settings[1].',
+            'Record the inputs near the check to help others understand which configuration determines the resulting behavior[2].',
+            'When inputs change, use the current settings and verify the result before relying on the previous run[1][2].',
+            'Keep the check and its expected result together so failures can be traced to the relevant configuration change[1][2].',
+          ].join('\n');
+        }
+        return { answer } as Awaited<ReturnType<WikiJobContext['ask']>>;
+      },
       log: () => undefined,
     });
     assert.ok(result);
-    assert.equal(result.written, 1, JSON.stringify(result));
+    assert.equal(result.written, 3, JSON.stringify(result));
     assert.ok(await succeedWikiJob(prisma, { id: job!.id, generation: job!.leaseGeneration, report: result }));
     const derived = await snapshot(seeded.id);
-    assert.deepEqual(derived.topics.map((topic) => [topic.slug, topic.derived]), [['entry-cache-keys', true]]);
+    const grouping = derived.topics.map((topic) => [
+      topic.slug, derived.entries.filter((entry) => entry.topics.includes(topic.slug)).length,
+    ]).sort();
+    assert.deepEqual(grouping, [['cache-inputs', 13], ['deployment-checks', 3], ['release-workflow', 12]]);
+    assert.ok(derived.topics.every((topic) => topic.derived && topic.summaries.length === 1));
     assert.ok(derived.entries.every((entry) => entry.topics.every((slug) => derived.topics.some((topic) => topic.slug === slug))));
-    assert.equal(derived.topics[0]!.summaries.length, 1);
-    assert.ok(derived.topics[0]!.summaries[0]!.generatedAt > applied.activity[0]!.createdAt);
+    assert.deepEqual(derived.entries.filter((entry) => !entry.topics.length).map((entry) => entry.title), ['Miscellaneous note']);
+    const articles = derived.topics.flatMap((topic) => topic.summaries);
+    assert.ok(articles.every((article) => article.generatedAt > applied.activity[0]!.createdAt));
+    console.log('Fixture result: 29 entries, 3 derived topics (cache-inputs 13, deployment-checks 3, release-workflow 12), 1 intentionally unassigned, and 3 articles generated after apply.');
     assert.equal(cli('apply', seeded.id, 0, ...reason).applied, false);
     assert.deepEqual(await snapshot(seeded.id), derived);
     assert.deepEqual(await snapshot(orbit.id), orbitBefore);
@@ -172,7 +225,8 @@ test('restructure previews, applies and regenerates within one seeded space', { 
     const legacy = await fixture('legacy-slugs-only', 'none');
     const legacyReport = cli('report', legacy.id, 0);
     assert.deepEqual(legacyReport.seededTopics, []);
-    assert.deepEqual(legacyReport.countsBySlug, { obsolete: 1, sessions: 1 });
+    assert.deepEqual(legacyReport.countsBySlug, { sessions: 1 });
+    assert.deepEqual(legacyReport.derivation.remainingSlugs, ['obsolete']);
     assert.equal(cli('apply', legacy.id, 0, ...reason).queuedArticles, true);
     assert.equal(cli('apply', legacy.id, 0, ...reason).applied, false);
   } finally {
