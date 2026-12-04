@@ -191,3 +191,38 @@ export function turnOffQuestion(running: number): { title: string; description: 
     description: `${stops} Agents cannot create or wake a sandbox until you turn this on again.`,
   };
 }
+
+/** Settings → Sandboxes' Troubleshooting order: running and on their way first, then stopped, then failed, deleted
+ *  last; the list's own order (newest first) within each. */
+export function groupRank(row: Pick<SandboxView, 'state'>): number {
+  if (row.state === 'PURGED') return 3;
+  if (row.state === 'FAILED') return 2;
+  if (row.state === 'STOPPED') return 1;
+  return 0;
+}
+
+/** A failed sandbox's own line: "Failed: <its failure, without the state it failed in>". */
+export function failureLine(row: SandboxView): string {
+  const why = (row.failure ?? row.seedFailure ?? '').replace(/^[A-Z_]+: /, '').trim();
+  return why ? `Failed: ${why.replace(/\.$/, '')}` : 'Failed';
+}
+
+/** A sandbox's name on the bill: its purpose, or, for one made before create asked for a purpose, its image and the
+ *  day it was made, so several of them read apart ("orbit-sandbox, made Dec 3"). */
+export function billName(row: SandboxView): string {
+  const purpose = purposeLine(row);
+  if (purpose) return purpose;
+  const day = new Date(row.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return `${imageLine(row).image}, made ${day}`;
+}
+
+/** What is adding to this month's figure: "2 running now · 3 cores · adds 3 core-hours an hour". */
+export function runningNowLine(count: number, cores: number): string {
+  const n = cores.toLocaleString('en-US', { maximumFractionDigits: 1 });
+  return `${count} running now · ${n} ${cores === 1 ? 'core' : 'cores'} · adds ${n} ${cores === 1 ? 'core-hour' : 'core-hours'} an hour`;
+}
+
+/** The large figure's number, "7.23": coreHoursLine's number without its unit. */
+export function coreHoursNumber(coreHours: number): string {
+  return (Math.round(coreHours * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
