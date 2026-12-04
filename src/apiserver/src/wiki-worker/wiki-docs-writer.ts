@@ -544,8 +544,24 @@ interface SymbolShape {
   receiver?: (owner: string, name: string) => string;
 }
 
-/** A block comment that closes on the line it opens on, which the runner reads a declaration without: Java's package-private note before a method. */
-const INLINE_COMMENT = /\/\*.*?\*\//gu;
+/**
+ * A line less the block comments that close on it, which the runner reads a declaration without: Java's
+ * package-private note before a method. Read by hand and not by a pattern, which asks every opening of a line for
+ * its end: a file may be one line of 2 MB (`WIKI_REPO_OPS.wholeFileBytes`), and one that opens comments it never
+ * closes would be read from each of them to its end.
+ */
+function withoutInlineComments(line: string): string {
+  let out = '';
+  let at = 0;
+  for (let open = line.indexOf('/*'); open >= 0; open = line.indexOf('/*', at)) {
+    const close = line.indexOf('*/', open + 2);
+    if (close < 0) break;
+    out += `${line.slice(at, open)} `;
+    at = close + 2;
+  }
+  return at === 0 ? line : out + line.slice(at);
+}
+
 const ANNOTATION = '@[\\w.:]+(?:\\([^)]*\\))?';
 const TYPE_ARGS = '(?:<[^()=;]*>)?';
 
@@ -610,7 +626,7 @@ function firstLine(lines: readonly string[], pattern: string, from = 0, flags = 
  */
 function shapedSymbolLine(shape: SymbolShape): (lines: readonly string[], parts: readonly string[], called: boolean) => number {
   return (raw, parts, called) => {
-    const lines = raw.map((line) => line.replace(INLINE_COMMENT, ' '));
+    const lines = raw.map(withoutInlineComments);
     const name = parts[parts.length - 1];
     const type = shape.type(name);
     const patterns = called ? [...shape.member(name), type] : [type, ...shape.member(name)];

@@ -291,6 +291,16 @@ test('Java: a method under its own type, past a comment and an annotation; what 
   assert.deepEqual([wikiDocSymbolLine(maker, 'Maker.java', 'Maker.make'), wikiDocSymbolLine(maker, 'Maker.java', 'Maker.count')], [4, 8]);
 });
 
+test('a line that opens comments it never closes is read once, and a comment that closes on its line is still read past', () => {
+  // A file may be one line of 2 MB (`WIKI_REPO_OPS.wholeFileBytes`). A pattern that asks every opening for its end
+  // read these 200,000 in about 16 s, and would read a 2 MB line of them in minutes, with the worker waiting.
+  const text = `${'/* '.repeat(200_000)}\nclass Maker {\n    /* package */ void make() {}\n}\n`;
+  const started = performance.now();
+  assert.equal(wikiDocSymbolLine(text, 'Maker.java', 'Maker.make'), 2);
+  const took = performance.now() - started;
+  assert.ok(took < 5_000, `it took ${Math.round(took)} ms`);
+});
+
 test('Kotlin: a companion\'s member under its class, one name in two types, an extension on its receiver', () => {
   assert.equal(declared(KOTLIN, 'Greeter'), 'class Greeter @Inject constructor(');
   assert.equal(declared(KOTLIN, 'Greeter.TAG'), 'const val TAG = "Greeter"');
