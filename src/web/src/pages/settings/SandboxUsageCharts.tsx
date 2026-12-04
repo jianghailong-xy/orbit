@@ -158,7 +158,7 @@ export function MonthChart({
 export function ShareBar({ coreHours, largest }: { coreHours: number; largest: number }) {
   return (
     <span className="sandbox-share" aria-hidden>
-      <span style={{ width: `${largest > 0 ? Math.max(2, (coreHours / largest) * 100) : 0}%` }} />
+      <span style={{ width: `${coreHours > 0 && largest > 0 ? Math.max(2, (coreHours / largest) * 100) : 0}%` }} />
     </span>
   );
 }
