@@ -82,6 +82,7 @@ struct SandboxListCard: View {
                         ScrollView { list }.frame(maxHeight: 320)
                     }
                     .frame(maxHeight: 320, alignment: .top)
+                    .fixedSize(horizontal: false, vertical: true)
                 } else {
                     FoldedBandRowHeader(row: folded, icon: "server.rack", paused: paused, showSettledMark: false,
                                         open: $open, turn: $turn)
