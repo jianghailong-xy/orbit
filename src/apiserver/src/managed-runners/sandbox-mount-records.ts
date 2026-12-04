@@ -304,7 +304,8 @@ export async function settleMount(
 
 /** A sandbox's mount as the list shows it (plan §6.2.3). */
 export interface SandboxMountView {
-  id: string;
+  /** The mount's own id, as op=mount-attach and op=unmount take it. Not a public id: the runner chose it. */
+  mountId: string;
   /** The session that mounted; null once that session is deleted. */
   sessionId: string | null;
   mode: MountModeWord;
@@ -333,7 +334,7 @@ export async function sandboxMountViews(prisma: Pick<PrismaClient, 'managedSandb
     const row = await prisma.managedSandboxExec.findFirst({ where: { sandboxId, mountMode: { not: null } }, orderBy: { startedAt: 'desc' } });
     if (!row || row.commandId === null || (row.state !== 'RUNNING' && row.mountEndReason === null)) return;
     views.set(sandboxId, {
-      id: row.commandId,
+      mountId: row.commandId,
       sessionId: row.sessionId,
       mode: mountModeWord(row.mountMode!),
       since: row.startedAt.toISOString(),
