@@ -22,6 +22,8 @@ const STATE_WORDS: Record<SandboxView['state'], string> = {
   WAKING: 'Waking',
   FAILED: 'Failed',
   PURGED: 'Deleted',
+  // Waiting for room (§16.8). The row's own queue line and actions are the clients' task; this is the word the type asks for.
+  QUEUED: 'Queued',
 };
 
 const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> = {
