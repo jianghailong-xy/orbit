@@ -70,6 +70,7 @@
     "src/web/main.tsx": "export function App() {\n  return null;\n}\n"
   },
   "index": {
+    "defaultBranch": "main",
     "sha": "0e4f04c24a75d43cb1a059a107f7a7cfab788076",
     "date": "2026-10-01T00:00:00Z",
     "files": [
