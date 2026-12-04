@@ -173,6 +173,7 @@ beforeEach(() => {
     if (path === '/workspaces') return reply([{ id: WORKSPACE_ID, name: 'orbit', runnerId: RUNNER_ID, lastProvider: 'claude' }]);
     if (path.startsWith('/sessions?')) {
       const scope = new URLSearchParams(path.split('?')[1]).get('view') ?? 'open';
+      if (scope === 'all') return reply(rows.filter((s) => s.lifecycleState !== 'TRASH'));
       return reply(rows.filter((s) => s.lifecycleState === (scope === 'trash' ? 'TRASH' : scope.toUpperCase())));
     }
     if (path.startsWith('/sessions/')) {
@@ -353,5 +354,84 @@ describe('Empty Trash', () => {
   it('is not offered outside Trash', async () => {
     await mount('completed');
     expect(emptyLink()).toBeNull();
+  });
+});
+
+describe('All in the scope menu (docs/mocks/session-scope-all)', () => {
+  const stored = new Map<string, string>();
+  const completedMark = (id: string) => row(id).querySelector('.session-completed-mark')?.textContent ?? null;
+  async function showAll(): Promise<void> {
+    await click(container!.querySelector('.session-scope-menu'));
+    await until(() => expect(openMenuItems().length).toBeGreaterThan(0));
+    // All leads the menu, above Open, Completed and Trash.
+    expect(openMenuItems().slice(0, 4).map((el) => el.textContent?.trim())).toEqual(['All', 'Open', 'Completed', 'Trash']);
+    await click(openMenuItems().find((el) => el.textContent?.trim() === 'All'));
+    await until(() => expect(container!.querySelector('.session-scope-menu')?.textContent).toBe('All'));
+  }
+  beforeEach(() => {
+    stored.clear();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => { stored.set(key, value); },
+      removeItem: (key: string) => { stored.delete(key); },
+    });
+    rows[2].lifecycleState = 'COMPLETED';
+  });
+
+  it('lists Open and Completed together, marks the Completed rows, and is remembered', async () => {
+    await mount();
+    expect(() => row(THIRD_ID)).toThrow();
+    await showAll();
+    await until(() => expect(completedMark(THIRD_ID)).toBe('Completed'));
+    expect(row(THIRD_ID).querySelector('.session-title')?.classList.contains('is-completed')).toBe(true);
+    expect(completedMark(TARGET_ID)).toBeNull();
+    expect(vi.mocked(apiModule.api).mock.calls.some(([path]) => String(path).startsWith('/sessions?') && String(path).includes('view=all'))).toBe(true);
+    // The open conversation stays open: All lists it.
+    expect(location).toBe(`/sessions/${OPEN_ID}`);
+    expect(stored.get('orbit.sessionListView')).toBe('all');
+
+    // Open again forgets it.
+    await click(container!.querySelector('.session-scope-menu'));
+    await until(() => expect(openMenuItems().length).toBeGreaterThan(0));
+    await click(openMenuItems().find((el) => el.textContent?.trim() === 'Open'));
+    await until(() => expect(() => row(THIRD_ID)).toThrow());
+    expect(stored.has('orbit.sessionListView')).toBe(false);
+  });
+
+  it('opens in All when it was chosen last', async () => {
+    stored.set('orbit.sessionListView', 'all');
+    await mount();
+    await until(() => expect(completedMark(THIRD_ID)).toBe('Completed'));
+    expect(container!.querySelector('.session-scope-menu')?.textContent).toBe('All');
+  });
+
+  it('picked rows of both lifecycles: Complete takes the Open ones and Move to Open the Completed ones, and every row stays', async () => {
+    vi.mocked(apiModule.completeSession).mockImplementation(async (id) => {
+      rows = rows.map((s) => (s.id === id ? { ...s, lifecycleState: 'COMPLETED' } : s));
+      return {};
+    });
+    await mount();
+    await showAll();
+    await until(() => expect(completedMark(THIRD_ID)).toBe('Completed'));
+    await pick(TARGET_ID, 'metaKey');
+    await pick(THIRD_ID, 'metaKey');
+    await until(() => expect(pickedTitles()).toEqual(['Menu target', 'Third']));
+    expect(barButton('Complete')).toBeTruthy();
+    expect(barButton('Move to Open')).toBeTruthy();
+    await click(barButton('Complete'));
+    await until(() => expect(apiModule.completeSession).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiModule.completeSession).mock.calls[0][0]).toBe(TARGET_ID);
+    await until(() => expect(bar()).toBeNull());
+    await until(() => expect(completedMark(TARGET_ID)).toBe('Completed'));
+    expect(row(THIRD_ID)).toBeTruthy();
+    expect(location).toBe(`/sessions/${OPEN_ID}`);
+
+    await pick(THIRD_ID, 'metaKey');
+    await pick(OPEN_ID, 'metaKey');
+    await until(() => expect(bar()).not.toBeNull());
+    await click(barButton('Move to Open'));
+    await until(() => expect(apiModule.restoreSession).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiModule.restoreSession).mock.calls[0][0]).toBe(THIRD_ID);
+    expect(container!.querySelector('.session-scope-menu')?.textContent).toBe('All');
   });
 });

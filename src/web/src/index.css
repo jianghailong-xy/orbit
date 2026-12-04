@@ -3723,6 +3723,27 @@ button.toast--pill:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.session-title.is-completed {
+  color: var(--text-2);
+}
+/* A Completed session's mark in All, which lists Open and Completed together (docs/mocks/session-scope-all). */
+.session-completed-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--success-bg);
+  color: var(--success);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.session-completed-mark .anticon {
+  font-size: 9px;
+}
 .coordinator-badge {
   display: inline-flex;
   align-items: center;

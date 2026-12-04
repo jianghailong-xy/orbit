@@ -732,6 +732,14 @@ describe('project row Pause / Resume (design §4.2 2a/2b, §4.3)', () => {
     expect(projectStateAction(rowOf({ startedAt: started, status: 'DONE' }), 'completed')).toBeNull();
   });
 
+  it('in All, completes a finished project while its coordinator is still Open', () => {
+    const done = { startedAt: started, status: 'DONE' as const };
+    expect(projectStateAction(rowOf(done), 'all')).toBe('complete');
+    const closed = coordinator({ completedAt: ago(60), lifecycleState: 'COMPLETED' } as Partial<Row>);
+    expect(projectStateAction({ ...rowOf(done), coordinator: closed }, 'all')).toBeNull();
+    expect(projectStateAction(rowOf({ startedAt: started }), 'all')).toBe('pause');
+  });
+
   it('resumes the daily limit first when both pauses hold', () => {
     expect(rowOf({ startedAt: started, pausedAt: ago(5), fuse: fuse(true) }).pause).toEqual({ kind: 'fuse', episodeId: 'ep1' });
     expect(rowOf({ startedAt: started, pausedAt: ago(5) }).pause).toEqual({ kind: 'owner' });
