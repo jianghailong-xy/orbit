@@ -629,12 +629,16 @@ daemon keeps a cache that a change stream from the runner keeps fresh (§6.3.7, 
 So every hop carries at most 1 MiB per frame. v2's 256 KiB frame rested on a misreading: `MAX_FRAME` is 1 MiB (F4).
 
 - **Fragments.** Every kind-4 payload starts with a flags byte, MORE while more of the same message follows. A message
-  is at most 2 MiB + 64 KiB, so a 1 MiB WRITE with its header and path (§6.3.6) travels as two fragments. A sender
-  writes one message's fragments back to back; the runner, and `ctl` for the daemon, put them together.
+  is at most 1 MiB + 64 KiB (a reply of more comes as chunks, each a message of its own; §6.3.5), so a 1 MiB WRITE
+  with its header and path (§6.3.6) travels as two fragments. A sender writes one message's fragments back to back;
+  the runner, and `ctl` for the daemon, put them together.
 - **One ordered stream** carries everything of a mount, so a 1 MiB transfer delays the small requests behind it: beside
   bulk transfers, B1a.2's p95 round trip rose from 22.08 to 173.76 ms on Cloud and from 36.06 to 85.07 ms on the Mac.
-  **Settled by B1c.9. Fallback:** a second exec attachment for READ and WRITE data, so that a mount holds two of the
-  sandbox's 8 (§6.6.3).
+  **Settled by B1c.9. Fallback:** a second exec attachment for READ, BULKREAD and WRITE data, so that a mount holds
+  two of the sandbox's 8 (§6.6.3). Generations keep cached contents right whichever stream arrives first (§6.3.7).
+  The id table's rules 1 and 5 (§6.4.2) rest on one ordered stream, so they then change: a lower id that arrives late
+  on the other stream is new (rule 5), and a non-mutating request that arrives below the floor is ignored (rule 1),
+  since only a request the daemon gave up can do that; a mutating one below the floor stays a protocol error.
 
 #### 6.3.2 Messages
 
@@ -666,7 +670,7 @@ read: they are separate Go modules, so the vectors keep them in step.
 | BARRIER | runner → daemon, and back with the same id | §6.3.8 |
 | CANCEL | daemon → runner | §6.4.4 |
 | HELLO, PROVE, ACCEPT, REFUSE | both | the reattach handshake (§6.5) |
-| PING, PONG | both | liveness (§6.5) |
+| PING, PONG | daemon → runner, and back | freshness and liveness: PING carries the daemon's clock, and PONG returns it once the runner's watcher is drained (§6.3.8, §6.5) |
 | END | both | the mount is over, with a reason |
 
 A message the runner cannot parse, a field out of range, a path that breaks §3.3's lexical rules, an unknown type or
@@ -743,7 +747,7 @@ changes anything.
 | LISTDIR | no | path | every entry with its attributes, in chunks of at most 1 MiB (MORE) |
 | OPEN | only with `O_TRUNC` | path, `O_TRUNC` | attributes, generation |
 | READ | no | path, offset, size (at most 1 MiB) | bytes, generation |
-| BULKREAD | no | a directory, and up to 256 of its files, each with the file id and generation the daemon expects | each file's bytes and generation, at most 4 MiB in all, in chunks (MORE); a file that changed, vanished or is over 256 KiB is left out and named |
+| BULKREAD | no | a directory, and up to 256 of its files, each with the file id and generation the daemon expects | each file's bytes and generation, at most 4 MiB in all, in chunks of at most 1 MiB (MORE); a file that changed, vanished or is over 256 KiB is left out and named |
 | WRITE | yes | path, offset, data (at most max_write), append | count, generation before and after |
 | CREATE | yes | parent, name, mode, exclusive | attributes, generation |
 | MKDIR | yes | parent, name, mode | attributes |
@@ -760,6 +764,9 @@ changes anything.
 - **`O_APPEND`.** gVisor writes an append at the size it has cached (B1b.2), which a runner-side change can have made
   stale. So the daemon marks each WRITE on a handle opened with `O_APPEND`, and the runner writes it at the end of its
   file (`O_APPEND` on the runner's open), whatever the offset says.
+- **RENAME's flags** are §5.5's. This gVisor passes neither `RENAME_NOREPLACE` nor `RENAME_EXCHANGE` on (§6.3.4), so
+  the daemon sends 0; the runner serves the flags as §5.5 maps them per OS, and its specs check them there (§6.4.6,
+  WIN in §6.11), so the protocol does not depend on that gVisor behaviour.
 - **Listings** hold at most **100,000 entries**; LISTDIR or TREE of a larger directory answers `EFBIG` for it (a row
   of §4), and that directory is then refused at OPENDIR. The tree's budget (§6.3.7) bounds the daemon's memory.
 - TREE and BULKREAD read more than one object per request; §4's "Files read per request" row bounds them.
@@ -811,7 +818,11 @@ changes anything.
   limit and 512 MiB (256 MiB at v1's default 4 GiB). The least recently used goes first. **Settled by B1c.8.
   Fallback:** half of each, with B1c.8's hit rates.
 - **Prefetch makes way for processes.** TREE, LISTDIR loads, BULKREAD and read-ahead hold at most 16 of the 32
-  requests in the runner's hands (§6.4.3), so a process's own request never queues behind more than 16 of them.
+  requests in the runner's hands (§6.4.3), and BULKREAD and read-ahead at most **8 MiB** of replies still to come, so
+  a process's own request never queues behind more than 16 of them, nor behind more than about 250 ms of their bytes
+  from a Cloud session (180 ms from the Mac, at B1a.3's rates). 8 MiB is well over what the link holds in flight (at
+  B1a.2's loaded p95, about 6 MB from a Cloud session), so the cap does not slow prefetch. **Settled by B1c.9.
+  Fallback:** 4 MiB.
 - **Mutations are never answered from the cache.** They go to the runner (§6.3.6), and their replies update it. A
   reply of `ESTALE` (the runner replaced the object before its change arrived) refreshes that node from the reply and
   is passed on.
@@ -834,10 +845,17 @@ changes anything.
   asked for a rescan or dropped events; Windows' buffer overflowed), it sends TRUST {subtree, off}. The daemon then
   sends every request under that subtree to the runner (LOOKUP, GETATTR, LISTDIR, READ), as a per-request design
   would, until the runner has walked it again, sent the differences and TRUST {subtree, on}. Slower, never staler.
+- **Freshness.** Every 250 ms the daemon sends PING with its own clock. The runner drains its watcher (as for the
+  barrier, below), sends the CHANGE that yields, then PONG with the same clock, all on the ordered stream. So when the
+  PONG of a PING sent at time P arrives, every change that finished on the runner before P is in the daemon's tree.
+  The daemon answers from its tree and contents only within **750 ms** of the newest P it holds a PONG for. Past that
+  (a stream stalled, slow or lost), each such request waits until a PONG brings the view back within 750 ms, or the
+  reattach (§6.5), or `EIO` at L (§6.4.5). On a working stream the newest answered P is at most the 250 ms between
+  PINGs plus a round trip old: about 610 ms at B1a.2's loaded p99 from a Cloud session (360.67 ms), so nothing waits.
+  No clock is compared across the link: P and the 750 ms are both read on the daemon's clock.
 - **Across a reattach** (§6.5): the runner keeps the last 100,000 changes or 16 MiB, whichever is less, and resends
-  those after the daemon's seq; if they are gone, it sends TRUST {root, off} and walks again. While the stream is down,
-  the daemon answers from its cache for 1 s after the loss and then holds every request until the reattach, or `EIO`
-  at L (§6.4.5).
+  those after the daemon's seq; if they are gone, it sends TRUST {root, off} and walks again. Until then, freshness
+  holds the daemon's answers as above.
 - **MODE** tells the daemon when the runner's gate (§6.7.4) starts or stops refusing writes, so an open for writing
   fails at the open. The runner still refuses each mutation itself.
 
@@ -845,15 +863,16 @@ changes anything.
 
 > A change that finished on the runner is seen by every process in the sandbox within **2 s**: by a lookup, a
 > listing, a `stat`, an open, and a read of a file it already has open. While part of the tree is being walked again,
-> that part is answered by round trips and the bound holds; while the relay is down, requests wait rather than being
-> answered stale. A command the mounting session starts sees every change that finished before it started.
+> that part is answered by round trips and the bound holds; while the relay is down or stalled, requests wait rather
+> than being answered stale. A command the mounting session starts sees every change that finished before it started.
 
-- **Where 2 s comes from.** gVisor may serve an entry or attributes for t_k (1 s) after the daemon gave them. The
-  daemon learns of a change after the watcher's delay, the batching (10 ms) and half a round trip (at B1a.1's p95, 11
-  ms from a Cloud session and 18 ms from the Mac; about 87 and 43 ms beside bulk transfers, B1a.2). A process sees the
-  change once both have passed: after the larger of t_k and the stream's delay, which is well under 1 s (inotify
-  reports at once; the FSEvents stream is made with a 50 ms latency). So 1 s, stated as 2 s for margin. **Settled by
-  B1c.7** (the worst case in the lab, with inotify, at both profiles) **and RUN-MAC's spec** of FSEvents' delay on a Mac
+- **Where 2 s comes from.** The daemon answers from a view at most 750 ms old (freshness, above), and gVisor may serve
+  an entry or attributes for t_k (1 s) after the daemon gave them: 1.75 s in all, once the runner's watcher has
+  reported the change. inotify reports at once, and the drain before each PONG flushes FSEvents' 50 ms latency
+  (`FSEventStreamFlushSync`). So 1.75 s, stated as 2 s. On a working stream the view lags much less, by the batching
+  (10 ms) and half a round trip (at B1a.1's p95, 11 ms from a Cloud session and 18 ms from the Mac; about 87 and 43 ms
+  beside bulk transfers, B1a.2), so a change usually shows within t_k and a tenth of a second. **Settled by B1c.7**
+  (the worst case in the lab, with inotify, at both profiles) **and RUN-MAC's spec** of FSEvents' delay on a Mac
   (§6.11). **Fallback:** the bound becomes the worst case measured, rounded up to the next second.
 - **The barrier.** Before the runner starts a command in that sandbox for the mounting session (`bg_run {sandbox}`, or
   `orbit sandbox exec`, which asks the job service), it drains its watcher (Linux reads the inotify queue until it is
@@ -1012,7 +1031,7 @@ runner's REPLY, that waiting requests are resent in id order after a reattach, a
   and with K it could talk to the runner as the daemon, which gives it nothing the mount does not (§2.3). A command
   that dials the rendezvous cannot attach without K (a supervisor spec, §6.11).
 - **Retries, at once.** The runner's mount client reattaches when the WebSocket closes with 1011 or 1012 or
-  abnormally, or when nothing, not even a PONG, has arrived for 60 s: at once, then after 100 ms, doubling to 1 s, with
+  abnormally, or when nothing, not even a PING, has arrived for 10 s: at once, then after 100 ms, doubling to 1 s, with
   ±20 % jitter, until L has passed since the loss. It stops early on 404 (the sandbox is gone), 409 (the mount's row
   has ended, or the sandbox is not running), 403, and after 3 refused proofs. The CLI's backoff (1 s doubling to 15 s,
   `sandbox_cli.go:568-572`) suits a person watching output; a mount blocks every file operation in the sandbox until it
@@ -1023,8 +1042,9 @@ runner's REPLY, that waiting requests are resent in id order after a reattach, a
   from either side), at most 10 minutes (the commands' unattached limit, `commands.go:29`). B1a.4 has not run yet: it
   waits for the next scheduled deploy (task `358howE6d2O965E0VC2RY`). **Fallback** without its figure: 120 s. A writer
   waits at most L for an unreachable runner before `EIO`.
-- **Liveness.** The runner sends PING every 20 s, and the daemon answers PONG. The WebSocket carries the client's ping
-  as the CLI's does, so the relay beats the row every 30 s (§6.6.3).
+- **Liveness.** The daemon's PING every 250 ms (§6.3.8) is also the runner's sign of life: 10 s without one, and the
+  runner reattaches (above). The WebSocket carries the client's ping as the CLI's does, so the relay beats the row
+  every 30 s (§6.6.3).
 - **A dead daemon** (killed, crashed): `ctl mount-attach` finds no listener and ends with "the mount is gone"; the
   apiserver closes the relay with 1000, the row ends `LOST`, and the runner stops. A standing mount is not made again
   by itself here: the session sees it in `sandbox_list` and mounts again, and `ctl mount` detaches the dead mount first
@@ -1381,11 +1401,12 @@ nothing on .3 and no runtime setting. Its code is spike code, outside `src/`, be
 **The prototype.** Only what decides the figures, built on B1b's kit:
 
 - the daemon of §6.3.4–§6.3.8, started from `pods/exec` as B1b's was: the tree and the contents cache with §6.3.7's
-  budgets, TREE at mount, BULKREAD and read-ahead, the change-stream client and the barrier, the local answers, and
-  F6's write path with max_write 1 MiB in two fragments;
+  budgets, TREE at mount, BULKREAD and read-ahead, the change-stream client, freshness and the barrier, the local
+  answers, and F6's write path with max_write 1 MiB in two fragments;
 - a stand-in for the runner, **outside gVisor** on the lab VM, serving a directory there: TREE and the operations of
-  §6.3.5, an inotify watcher feeding CHANGE and TRUST, and one `openat2` walk per request (`RESOLVE_NO_SYMLINKS`,
-  `RESOLVE_BENEATH`, `RESOLVE_NO_XDEV`), so that the runner's own work per request is in the times;
+  §6.3.5, an inotify watcher feeding CHANGE and TRUST and drained before each PONG, and one `openat2` walk per request
+  (`RESOLVE_NO_SYMLINKS`, `RESOLVE_BENEATH`, `RESOLVE_NO_XDEV`), so that the runner's own work per request is in the
+  times;
 - between them, the `pods/exec` stream (`kubectl exec` stdin and stdout; the product's relay ends in `pods/exec` too)
   through a **link model** on the lab VM: one ordered stream each way, a fixed one-way delay of half the profile's
   round trip, and the profile's throughput each way as a token bucket. Unlike B1b's fixed wait per request, this lets
@@ -1431,9 +1452,9 @@ never presented as the design.
 | B1c.4 | D at the Mac profile: the four workloads against 20×, in a table of their own | The Mac threshold |
 | B1c.5 | `grep -r` and `go build` cold with BULKREAD and without it, and warm | Directory read-ahead; the background prefetch fallback (§6.3.7) |
 | B1c.6 | The 500 MB write at max_write 128 KiB, 512 KiB and 1 MiB, at both profiles | max_write and the fragments (§6.3.6) |
-| B1c.7 | Staleness: a writer on the runner's side changes, creates and deletes files, once each and in a burst of 10,000, while a process in the sandbox watches them by `stat`, listing and reading; the time from each change to the sandbox seeing it (p50, p95, maximum) at each profile; the barrier's wait; a forced inotify overflow and its rescan | The bound (2 s) and t_k (§6.3.8) |
+| B1c.7 | Staleness: a writer on the runner's side changes, creates and deletes files, once each and in a burst of 10,000, while a process in the sandbox watches them by `stat`, listing and reading; the time from each change to the sandbox seeing it (p50, p95, maximum) at each profile; the barrier's wait; a forced inotify overflow and its rescan; a link stalled for 5 s with no bytes either way, during which no answer from the cache may be older than the freshness rule allows | The bound (2 s), t_k and the freshness rule (§6.3.8) |
 | B1c.8 | The time to load the tree at each profile; the daemon's memory (tree, contents, requests) after each workload; the Pod's peak; the contents' hit rate at the default budgets and at half | The tree's cap and the budgets (§6.3.7) |
-| B1c.9 | `grep -r` beside a running 500 MB write, at both profiles | One stream or two (§6.3.1) |
+| B1c.9 | `grep -r` beside a running 500 MB write, and a loop of `touch` beside a cold `grep -r`, at both profiles, with prefetch's cap at 8 MiB and at 4 MiB: each request's wait behind the other's bytes, and how long freshness held answers (§6.3.8) | One stream or two (§6.3.1); prefetch's cap (§6.3.7) |
 | B1c.10 | W1 and W2 on the two workloads, labelled; for each variant, how many requests were answered but not applied when the link is cut once mid-run | The owner's figures (§6.8.4, §7 C6); nothing in the design |
 | B1c.11 | What gVisor does that this plan assumes: whether requests from two processes overlap at the daemon; a bind mount over a directory inside the FUSE mount, running a binary and mapping a file there, and detached with the mount; whether a `#!/bin/sh` script on the mount runs; whether `FOPEN_KEEP_CACHE` on OPEN makes gVisor cache data; whether answering ACCESS with `ENOSYS` stops gVisor sending it | Local directories (§6.8.5); the guide; the inputs of §6.8.3 |
 
@@ -1471,13 +1492,13 @@ Still open, each with its default and its fallback:
 | Directory read-ahead for cold reads (§6.3.7) | BULKREAD per directory | B1c.5 | Also a background prefetch of small files after the tree |
 | The tree's cap and the cache budgets (§6.3.7, §6.6.6) | 500,000 entries; 1/16 and 1/16 of the Pod's memory | B1c.8 | Half of each, directories loaded on use |
 | max_write (§6.3.6) | 1 MiB, in two fragments | B1c.6 | 512 KiB, in one frame |
-| The staleness bound (§6.3.8) | 2 s | B1c.7; FSEvents' delay by RUN-MAC's spec | The worst case measured, rounded up to the next second |
-| One stream for bulk and small requests (§6.3.1) | one | B1c.9 | A second exec attachment for READ and WRITE data, so that a mount holds two of the sandbox's 8 |
+| The staleness bound and the freshness rule (§6.3.8) | 2 s; PING every 250 ms, answers from a view at most 750 ms old | B1c.7; FSEvents' delay by RUN-MAC's spec | The worst case measured, rounded up to the next second |
+| One stream for bulk and small requests (§6.3.1); prefetch's cap (§6.3.7) | one; 8 MiB | B1c.9 | A second exec attachment for READ, BULKREAD and WRITE data, so that a mount holds two of the sandbox's 8; prefetch's cap at 4 MiB |
 | Local directories (§6.8.5) | offered | B1c.11 | Not offered: tool settings and the exclude list only |
-| The Cloud threshold: 5× at 22.08 ms | — | B1c.3 | Predicted misses (§6.8.3): 5,000 small files and the 500 MB write. A miss goes to the owner before build tasks are filed, with write-behind (§6.8.4, B1c.10) as the option beside it |
-| The Mac threshold: 20× at 36.06 ms | — | B1c.4 | Predicted miss: 5,000 small files; as above |
-| Write-behind (§6.8.4) | not adopted: F6 holds | The owner, with B1c.10's figures (§7 C6) | — |
-| The reattach limit L (§6.5) | 120 s | B1a.4 (task `358howE6d2O965E0VC2RY`) | 120 s |
+| The Cloud threshold: 5× at 22.08 ms | the design under F6 (§6.8.3's predictions) | B1c.3 | Predicted misses (§6.8.3): 5,000 small files and the 500 MB write. A miss goes to the owner before build tasks are filed, with write-behind (§6.8.4, B1c.10) as the option beside it |
+| The Mac threshold: 20× at 36.06 ms | the design under F6 (§6.8.3's predictions) | B1c.4 | Predicted miss: 5,000 small files; as above |
+| Write-behind (§6.8.4) | not adopted: F6 holds | The owner, with B1c.10's figures (§7 C6) | F6 stands, and the misses of §6.8.3 are stated to the owner as limits |
+| The reattach limit L (§6.5) | max(60 s, 4 × B1a.4's longest stall), at most 10 minutes | B1a.4 (task `358howE6d2O965E0VC2RY`) | 120 s while B1a.4 has no figure |
 
 ### 6.11 Build tasks for criteria 3–5 (task section 7)
 
@@ -1492,9 +1513,9 @@ owner has answered (project instructions).
 | Task | Scope | Specs | Criterion | After |
 | --- | --- | --- | --- | --- |
 | **P. Protocol** | §6.3.1–§6.3.5, §6.3.8's messages and §6.5's handshake as a byte-level contract: fragments, the 40-byte header, every layout (CHANGE, TRUST, MODE, BARRIER, TREE and BULKREAD chunks included), the errnos, the MAC inputs; golden vectors in `contracts/sandbox-mount/v1/` | `TestMountProtocolVectors` in `sandbox-init` and in runner-go's `mountfs`: every vector decodes and re-encodes byte for byte; a 1 MiB WRITE as two fragments; one vector per protocol error | 3 | — |
-| **SUP. Supervisor and base image** (`src/sandbox-init`) | `ctl mount`, `ctl mount-attach`, `ctl unmount` and `__mountd` (§6.2.2, §6.3.4, §6.4.3, §6.4.4, §6.5, §6.6.5); the daemon's cache and budgets (§6.3.7); the change-stream client and the barrier (§6.3.8); BULKREAD and read-ahead; local directories (§6.2.2 step 9, §6.8.5); records and `status.mounts` (§6.6.2); the detach before `sync`; a new base image, released and admitted through the .3 webhook the normal way (not a webhook exception) | On `go-sandbox-init` (`-race`), the daemon against a fake `/dev/fuse` and a fake runner: no kernel reply to a mutation before the runner's REPLY; the requests §6.3.7 lists answered with no round trip (counted); a CHANGE drops cached contents and the next read, in an open file too, has the new bytes; TRUST off sends requests to the runner until TRUST on; after a reattach, the changes after seq are applied, or the tree is walked again; the barrier waits only for nodes gVisor may still hold, at most t_k; budgets evict the least recently used; prefetch never holds more than 16 slots; resend in id order after a reattach; the handshake both ways, wrong MACs, a stale epoch; a command dialling the rendezvous without K cannot attach; the SIGTERM drain; `EIO` and exit at L; `ctl` re-frames and passes no other kind; the target checks (symlink, file, non-empty, swapped); the `/dev/fuse` device check; local directories bound, never sent to the runner, detached before the FUSE mount; the control socket refuses `mount`, `mount-attach` and `unmount`; a live mount leaves `commandsRunning` at 0; `live` and `dead` in `status`. In the k3s lab (gVisor release-20261123.2): a mount; `TestMountStalenessBound` (a change on the runner's side seen within 2 s by `stat`, listing and read); a binary run from a local directory; a reattach after the exec stream ends; a stop with a stalled backend within stopGrace | 3 | P |
+| **SUP. Supervisor and base image** (`src/sandbox-init`) | `ctl mount`, `ctl mount-attach`, `ctl unmount` and `__mountd` (§6.2.2, §6.3.4, §6.4.3, §6.4.4, §6.5, §6.6.5); the daemon's cache and budgets (§6.3.7); the change-stream client, freshness and the barrier (§6.3.8); BULKREAD and read-ahead; local directories (§6.2.2 step 9, §6.8.5); records and `status.mounts` (§6.6.2); the detach before `sync`; a new base image, released and admitted through the .3 webhook the normal way (not a webhook exception) | On `go-sandbox-init` (`-race`), the daemon against a fake `/dev/fuse` and a fake runner: no kernel reply to a mutation before the runner's REPLY; the requests §6.3.7 lists answered with no round trip (counted); a CHANGE drops cached contents and the next read, in an open file too, has the new bytes; TRUST off sends requests to the runner until TRUST on; with no PONG for 750 ms, answers from the cache wait, and the next PONG releases them; after a reattach, the changes after seq are applied, or the tree is walked again; the barrier waits only for nodes gVisor may still hold, at most t_k; budgets evict the least recently used; prefetch never holds more than 16 slots or 8 MiB of replies; resend in id order after a reattach; the handshake both ways, wrong MACs, a stale epoch; a command dialling the rendezvous without K cannot attach; the SIGTERM drain; `EIO` and exit at L; `ctl` re-frames and passes no other kind; the target checks (symlink, file, non-empty, swapped); the `/dev/fuse` device check; local directories bound, never sent to the runner, detached before the FUSE mount; the control socket refuses `mount`, `mount-attach` and `unmount`; a live mount leaves `commandsRunning` at 0; `live` and `dead` in `status`. In the k3s lab (gVisor release-20261123.2): a mount; `TestMountStalenessBound` (a change on the runner's side seen within 2 s by `stat`, listing and read); a binary run from a local directory; a reattach after the exec stream ends; a stop with a stalled backend within stopGrace | 3 | P |
 | **API. Apiserver** | The three ops and their checks (§6.2.3, §6.6.3); kind 4 relayed and counted; `mount_mode` and the partial unique index (one migration); settle and idle; the sweep's unmount for ended sessions; the older image's refusal; the 1000, 1011 and 1012 closes | pg specs: one live mount per sandbox (another session's → 409 naming it; the same session's in the other mode → 409); attach only by the mounting session, refused to another session and to the owner's path; unmount by another session and by the owner; the owner's path cannot mount; a mount counts toward the 8; settle keeps a `live` mount across a simulated deploy, and ends `dead` (with `ctl unmount`) and absent ones `LOST`; idle ignores a live mount; the sweep unmounts an ended session's mount; a stop ends the mount's row with the stop's state; exit 2 gives the refusal's words. Unit: kind 4 passes both ways byte for byte; a message over `MAX_FRAME + 1` is refused | 3 | P |
-| **RUN. Runner-go: the file server on Linux, the mount client, the tools** | §6.7 on Linux, the inotify watcher (§6.7.9) included; TREE, BULKREAD, the change log, TRUST, MODE and the barrier's drain (§6.3.8); §6.4 and §6.5 on the runner's side; the mode gate; the remount after a restart; clock skew; §6.2.3's inputs and tools (`sandbox_create`, `sandbox_wake`, `sandbox_mount`, `sandbox_unmount`, `sandbox_list`, `bg_run {mount}`, `orbit sandbox mount`, `unmount` and `exec --mount`, with excludes and local directories), the new tools in the operation catalog; the Windows refusal; each description carrying S22's "What this exposes" paragraph word for word (§1.1) | On `go-runner` (Linux): `TestMountEscapeTable` (every row); `TestMountAtMostOnce` (§6.4.6); `TestMountChangeStream` (each kind of change arrives with its attributes; hidden, excluded and local paths never; a burst coalesced; `IN_Q_OVERFLOW` and the watch limit send TRUST off, then the differences and TRUST on; the log resent after a reattach, and past the log a walk); BULKREAD's and TREE's bounds (256 files, 4 MiB, 500,000 entries, each file counted against the rate); the staleness bound against a fake daemon; bounds (`ENOSPC` at the floor, `EDQUOT` at each cap, rates that delay and never refuse, 32 parallel requests that cannot pass a cap); the handshake (K never sent after OPEN, a bad MAC refused, the epoch moving only on a proof, 3 bad proofs ending the mount); retries (the first at once, the 1 s cap, stopping at L and on 404, 409 and 403); the mode gate (each mode, both sources, the stricter winning, an unknown mode `EROFS`, a switch applying at the next request, MODE sent on each change); git's configuration (an include or `core.hooksPath` changed between two writes governs the second); excludes and local directories (hidden, uncreatable, canonical form, `!` refused); the barrier against a fake daemon; a restart (records without K, unmount, remount); the tools' inputs and the descriptions pinned to §1.1's paragraph; the existing catalog specs (`agent_primer_test.go`, `agent_guide_test.go`) with the new tools | 3 | P |
+| **RUN. Runner-go: the file server on Linux, the mount client, the tools** | §6.7 on Linux, the inotify watcher (§6.7.9) included; TREE, BULKREAD, the change log, TRUST, MODE, PONG and the barrier's drain (§6.3.8); §6.4 and §6.5 on the runner's side; the mode gate; the remount after a restart; clock skew; §6.2.3's inputs and tools (`sandbox_create`, `sandbox_wake`, `sandbox_mount`, `sandbox_unmount`, `sandbox_list`, `bg_run {mount}`, `orbit sandbox mount`, `unmount` and `exec --mount`, with excludes and local directories), the new tools in the operation catalog; the Windows refusal; each description carrying S22's "What this exposes" paragraph word for word (§1.1) | On `go-runner` (Linux): `TestMountEscapeTable` (every row); `TestMountAtMostOnce` (§6.4.6); `TestMountChangeStream` (each kind of change arrives with its attributes; hidden, excluded and local paths never; a burst coalesced; `IN_Q_OVERFLOW` and the watch limit send TRUST off, then the differences and TRUST on; the log resent after a reattach, and past the log a walk); BULKREAD's and TREE's bounds (256 files, 4 MiB, 500,000 entries, each file counted against the rate); the staleness bound against a fake daemon; bounds (`ENOSPC` at the floor, `EDQUOT` at each cap, rates that delay and never refuse, 32 parallel requests that cannot pass a cap); the handshake (K never sent after OPEN, a bad MAC refused, the epoch moving only on a proof, 3 bad proofs ending the mount); retries (the first at once, the 1 s cap, stopping at L and on 404, 409 and 403); the mode gate (each mode, both sources, the stricter winning, an unknown mode `EROFS`, a switch applying at the next request, MODE sent on each change); git's configuration (an include or `core.hooksPath` changed between two writes governs the second); excludes and local directories (hidden, uncreatable, canonical form, `!` refused); the barrier against a fake daemon; PONG sent only after the watcher's drain and the CHANGE it yields; a restart (records without K, unmount, remount); the tools' inputs and the descriptions pinned to §1.1's paragraph; the existing catalog specs (`agent_primer_test.go`, `agent_guide_test.go`) with the new tools | 3 | P |
 | **CI-MAC. runner-go on macOS** (F11) | A `go-runner-macos` job on `macos-latest` in `ci.yml` that runs `mountfs` and the mount specs by name; not the whole module, which is not green on macOS today (no CI has run it there) | The job itself, green, running RUN-MAC's specs | 3 | RUN |
 | **RUN-MAC. Runner-go on macOS** | `walk_darwin.go` and the FSEvents watcher (§6.7.9); the macOS column of §3.5, and §5 on macOS (APFS only, the stored-name check, dataless files E24, `F_FULLFSYNC`, `renameatx_np`) | On `go-runner-macos`: `TestMountEscapeTable` (every row), `TestMountAtMostOnce`, `TestMountChangeStream` with FSEvents (its delay at p99 on the CI runner, which sets the stream's term of the bound, §6.3.8; a forced rescan sends TRUST off), the §5 specs (modes, times, xattrs refused, create and rename on case-insensitive APFS) | 3 | RUN, CI-MAC |
 | **WIN. Runner-go on Windows** (narrows `358aN3n66BomLAf2gdxJS`) | `walk_windows.go` and the `ReadDirectoryChangesW` watcher; the Windows column; the refusal until the release; a walk task filed for after it | On `go-runner-windows` (`ci.yml:339`): `TestMountEscapeTable` (every row), `TestMountAtMostOnce`, `TestMountChangeStream` (an overflow sends TRUST off for the tree), the §5.2 and §5.5 specs (modes and the exec bit, a sharing violation `EBUSY` after 3 tries, POSIX delete and rename, `RENAME_EXCHANGE` `EINVAL`); a spec that a Windows runner refuses with the stated reason; the filed walk task's link | 4 | RUN |
