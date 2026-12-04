@@ -36,11 +36,15 @@ func cursorLoginHint() string { return cursorLoginHintFor(cursorDefaultAccountDi
 // cursorStoredLoginPath is where `agent login`, run in the account at accountDir with its credentials in a
 // file (cursorLoginEnv), saves the login: on Linux under the XDG_CONFIG_HOME it is given,
 // xdg-config/cursor/auth.json (§8.2); on macOS always under its HOME, home/.cursor/auth.json, whatever
-// XDG_CONFIG_HOME and CURSOR_CONFIG_DIR say (§18.3). Every read of a login — its status, a session borrowing
+// XDG_CONFIG_HOME and CURSOR_CONFIG_DIR say (§18.3); on Windows under its APPDATA, Cursor\auth.json, which
+// cursorLoginEnv points at home\AppData\Roaming. Every read of a login — its status, a session borrowing
 // it, its expiry, its account's usage — goes through here.
 func cursorStoredLoginPath(accountDir string) string {
-	if cursorOS == "darwin" {
+	switch cursorOS {
+	case "darwin":
 		return filepath.Join(accountDir, "home", ".cursor", "auth.json")
+	case "windows":
+		return filepath.Join(accountDir, "home", "AppData", "Roaming", "Cursor", "auth.json")
 	}
 	return filepath.Join(accountDir, "xdg-config", "cursor", "auth.json")
 }

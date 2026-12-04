@@ -82,9 +82,12 @@ describe('Antigravity Google login across client surfaces', () => {
     expect(machineRow(fixtures.google).textContent).toBe(rendered.textContent);
   });
 
-  it.each([['macos', 'operating system. Use a Gemini API key.'], ['old', 'Update this runner']])('gates %s runners without offering Google sign-in', (state, hint) => {
+  // `older-server` is a Windows runner as a server from before the Windows sign-in still describes it
+  // (`unsupported_platform`): a runner an update fixes, like `old`, and never "not supported".
+  it.each(['older-server', 'old'])('gates %s runners without offering Google sign-in', (state) => {
     const rendered = row(state);
-    expect(rendered.textContent).toContain(hint);
+    expect(rendered.textContent).toContain('Update this runner to sign in with Google.');
+    expect(rendered.textContent).not.toContain('not supported');
     expect(rendered.textContent).not.toContain('Sign in with Google');
     expect(rendered.querySelector('[aria-label="More actions"]')).toBeNull();
   });
@@ -104,13 +107,13 @@ describe('Antigravity Google login across client surfaces', () => {
     expect(rendered.querySelector('button')).toBeNull();
   });
 
-  it.each([['macos', 'operating system. Use a Gemini API key.'], ['old', 'Update this runner']])('preserves the env-key identity and %s Google-login guidance on the runner page', (state, hint) => {
+  it.each(['older-server', 'old'])('preserves the env-key identity and %s Google-login guidance on the runner page', (state) => {
     const runner = structuredClone(fixtures['env-key']);
     runner.antigravity!.googleLogin = fixtures[state].antigravity!.googleLogin;
     for (const view of [machinePage(runner), <EngineRows />]) {
       const html = renderToStaticMarkup(wrap(view, runner));
       expect(html).toContain('env key');
-      expect(html).toContain(hint);
+      expect(html).toContain('Update this runner to sign in with Google.');
       expect(html).not.toContain('remaining');
       expect(html).not.toContain('Sign in with Google');
       expect(html).not.toContain('aria-label="More actions"');

@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { BadRequestException } from '@nestjs/common';
 import {
   ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1,
-  ANTIGRAVITY_GOOGLE_LOGIN_UNSUPPORTED_PLATFORM,
   ANTIGRAVITY_GOOGLE_LOGIN_V1,
+  ANTIGRAVITY_GOOGLE_LOGIN_WINDOWS_V1,
 } from '../common/antigravity-readiness';
 import { RunnersService } from './runners.service';
 
@@ -19,9 +19,14 @@ test('the runners response carries Antigravity readiness for old, missing and re
       engines: [{ engine: 'antigravity', installed: true, version: '1.2.16', auth: 'yes', authSource: 'google' }],
     },
     {
-      id: 'windows',
-      capabilities: ['provider:antigravity', ANTIGRAVITY_GOOGLE_LOGIN_V1, 'os:windows'],
+      id: 'old-windows',
+      capabilities: ['provider:antigravity', ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1, 'os:windows'],
       engines: [{ engine: 'antigravity', installed: true, version: '1.2.16', auth: 'yes', authSource: 'env_key' }],
+    },
+    {
+      id: 'windows',
+      capabilities: ['provider:antigravity', ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_WINDOWS_V1, 'os:windows'],
+      engines: [{ engine: 'antigravity', installed: true, version: '1.5.23', auth: 'yes', authSource: 'google' }],
     },
     {
       id: 'old-mac',
@@ -41,7 +46,8 @@ test('the runners response carries Antigravity readiness for old, missing and re
     { supported: true, installed: false, version: null, envKeyAvailable: false, authSource: null, googleLogin: 'needs_update' },
     { supported: true, installed: true, version: '1.2.3', envKeyAvailable: true, authSource: 'env_key', googleLogin: 'needs_update' },
     { supported: true, installed: true, version: '1.2.16', envKeyAvailable: true, authSource: 'google', googleLogin: 'available' },
-    { supported: true, installed: true, version: '1.2.16', envKeyAvailable: true, authSource: 'env_key', googleLogin: 'unsupported_platform' },
+    { supported: true, installed: true, version: '1.2.16', envKeyAvailable: true, authSource: 'env_key', googleLogin: 'needs_update' },
+    { supported: true, installed: true, version: '1.5.23', envKeyAvailable: true, authSource: 'google', googleLogin: 'available' },
     { supported: true, installed: true, version: '1.2.16', envKeyAvailable: true, authSource: 'env_key', googleLogin: 'needs_update' },
     { supported: true, installed: true, version: '1.2.16', envKeyAvailable: true, authSource: 'google', googleLogin: 'available' },
   ]);
@@ -109,11 +115,12 @@ test('Antigravity sign-in is started only on a runner that relays it, for Defaul
       (error: unknown) => error instanceof BadRequestException && /too old to sign Antigravity in with Google — update it/.test(error.message),
     );
   }
-  // A Windows runner declares it too — it is the same source — but the sign-in is Linux and macOS only.
+  // A Windows runner from before the Windows relay refuses it on the machine: one an update fixes. It
+  // declares the macOS relay too — it is the same source — which says nothing about Windows.
   runner.capabilities = [ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1, 'os:windows'];
   await assert.rejects(
     service.startLogin('owner-1', 'runner-1', { engine: 'antigravity' }),
-    (error: unknown) => error instanceof BadRequestException && error.message === ANTIGRAVITY_GOOGLE_LOGIN_UNSUPPORTED_PLATFORM,
+    (error: unknown) => error instanceof BadRequestException && /too old to sign Antigravity in with Google — update it/.test(error.message),
   );
   // A Mac runner from before the macOS relay refuses it on the machine: one an update fixes.
   runner.capabilities = [ANTIGRAVITY_GOOGLE_LOGIN_V1, 'os:darwin'];
@@ -122,8 +129,10 @@ test('Antigravity sign-in is started only on a runner that relays it, for Defaul
     (error: unknown) => error instanceof BadRequestException && /too old to sign Antigravity in with Google — update it/.test(error.message),
   );
   assert.equal(writes.length, 1, 'a refused start writes nothing');
-  // A Mac runner with the macOS relay starts it.
+  // A Mac runner with the macOS relay starts it, and a Windows runner with the Windows one.
   runner.capabilities = [ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1, 'os:darwin'];
+  assert.equal((await service.startLogin('owner-1', 'runner-1', { engine: 'antigravity' })).status, 'pending');
+  runner.capabilities = [ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1, ANTIGRAVITY_GOOGLE_LOGIN_WINDOWS_V1, 'os:windows'];
   assert.equal((await service.startLogin('owner-1', 'runner-1', { engine: 'antigravity' })).status, 'pending');
   // A Linux runner that says so starts it — for its own sign-in, one of its accounts, or a new one,
   // each in a Gemini directory of its own as Claude's and Codex's accounts are.

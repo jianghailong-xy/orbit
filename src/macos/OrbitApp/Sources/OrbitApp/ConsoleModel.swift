@@ -5062,6 +5062,27 @@ final class ConsoleModel {
         pendingAttachments.removeAll { $0.id == att.id }
     }
 
+    /// A draft refiled from its place pill is a new draft: the chips staged in the one left (`other`)
+    /// come along. A draft uploads session-less, so an uploaded chip's id is good here as it is; one
+    /// still going up waits for that upload and takes its answer — its id, or its drop and reason.
+    func adoptStagedAttachments(from other: ConsoleModel) {
+        for chip in other.pendingAttachments where !pendingAttachments.contains(where: { $0.id == chip.id }) {
+            pendingAttachments.append(chip)
+            guard chip.remoteID == nil, let upload = other.uploadTasks[chip.id] else { continue }
+            uploadTasks[chip.id] = Task {
+                defer { uploadTasks[chip.id] = nil }
+                await upload.value
+                guard let idx = pendingAttachments.firstIndex(where: { $0.id == chip.id }) else { return }
+                if let id = other.pendingAttachments.first(where: { $0.id == chip.id })?.remoteID {
+                    pendingAttachments[idx].remoteID = id
+                } else {
+                    pendingAttachments.remove(at: idx)
+                    statusMessage = other.statusMessage
+                }
+            }
+        }
+    }
+
     // MARK: approvals
 
     /// Begin a "Chat about this" reply to a pending question: the next composer send resolves it

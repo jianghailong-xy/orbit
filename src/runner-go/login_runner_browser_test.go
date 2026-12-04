@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -239,7 +240,12 @@ func TestLoginOpensTheLinkInTheRunnersBrowserAndTakesTheCode(t *testing.T) {
 	}()
 	select {
 	case got := <-typed:
-		if got != "CODE-9#STATE-1\n" {
+		// Ended as a paste is (loginCodeEnter): a line's end, or on Windows the terminal's Enter key.
+		want := "CODE-9#STATE-1\n"
+		if runtime.GOOS == "windows" {
+			want = "CODE-9#STATE-1\r"
+		}
+		if got != want {
 			t.Fatalf("the CLI was handed %q", got)
 		}
 	case <-time.After(5 * time.Second):

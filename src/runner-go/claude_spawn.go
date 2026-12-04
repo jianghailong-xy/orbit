@@ -128,8 +128,8 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 	// background shells working exactly as before.
 	if path, err := writeClaudeSettings(scratchDir, orbitExe, a.FastMode); err == nil && path != "" {
 		// A scheduled CHECK_ONLY run keeps the user settings' env and credential helpers through this file, since it
-		// loads no settings file of its own below (schedule_check_only.go).
-		if a.ScheduledCheckOnly {
+		// loads no settings file of its own below (schedule_check_only.go); so does a condition's run (condition_run.go).
+		if a.ScheduledCheckOnly || a.ConditionRun {
 			_ = mergeIntoSettingsFile(path, checkOnlyUserSettings(a.Env))
 		}
 		args = append(args, "--settings", path)
@@ -140,6 +140,9 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 		args = append(args, "--setting-sources", "")
 		// And only the built-in tools a check uses (schedule_check_only.go checkOnlyBuiltinTools).
 		args = append(args, "--tools", strings.Join(checkOnlyBuiltinTools, ","))
+	} else if a.ConditionRun {
+		// A run its schedule's condition started, at any other level, loads none either (condition_run.go).
+		args = append(args, "--setting-sources", "")
 	} else if isDriveChat(job) {
 		// A Drive chat's working directory is the owner's drive (drive_chat_cwd.go, S7c): a .claude/settings.json,
 		// CLAUDE.md, rule, skill, hook or .mcp.json anything put there would be this engine's own configuration. The
@@ -214,6 +217,8 @@ func writeClaudeSettings(scratchDir, orbitExe string, fastMode bool) (string, er
 		settings["hooks"] = map[string]interface{}{
 			"PreToolUse": []map[string]interface{}{
 				{"matcher": "Bash", "hooks": guard},
+				// Claude Code's second shell tool on Windows, with the same run_in_background.
+				{"matcher": "PowerShell", "hooks": guard},
 				{"matcher": "BashOutput|KillShell|TaskOutput|TaskStop", "hooks": guard},
 				{"matcher": "ScheduleWakeup|CronCreate", "hooks": guard},
 				// Claude's own alert, which reaches the engine's sign-in rather than the person (bgGuardPushNotificationReason).

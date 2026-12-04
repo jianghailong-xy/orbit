@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -194,6 +195,9 @@ func TestDshAgentOverlay(t *testing.T) {
 			t.Fatalf("plugin row = %+v", insert)
 		}
 		plugin := strings.TrimPrefix(insert["name"].(string), "file://")
+		if runtime.GOOS == "windows" {
+			plugin = filepath.FromSlash(strings.TrimPrefix(plugin, "/")) // file:///C:/… names C:\…
+		}
 		var manifest map[string]interface{}
 		raw, _ := os.ReadFile(filepath.Join(filepath.Dir(plugin), "package.json"))
 		if json.Unmarshal(raw, &manifest) != nil || manifest["name"] == "" || manifest["version"] != "1.0.0" {

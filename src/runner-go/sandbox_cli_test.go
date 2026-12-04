@@ -349,6 +349,9 @@ func TestSandboxExecReportsACommandKilledAfterTenMinutesWithoutAClient(t *testin
 			c := relayAccept(t, w, r)
 			relayControl(c, map[string]interface{}{"type": "started", "id": "cmd-9", "offset": 0})
 			relaySend(c, sandboxKindStdout, "running\n")
+			// Take the client's end of stdin first: closing over unread bytes resets the connection, and on
+			// Windows a reset discards the output the client has not read yet.
+			_, _, _ = c.Read(r.Context())
 			_ = c.CloseNow()
 			return
 		}
