@@ -183,7 +183,7 @@ test('a drawn eligible first run goes to the head of its tier\'s queue, ahead of
   assert.equal(d.reasons[0], '[coordinator] Tier L: suggested by the coordinator');
   assert.equal(d.reasons.includes(OWN_ENGINE_LINE), false);
   assert.equal(d.reasons.some((r) => r.startsWith('Picked ')), false, 'the router\'s own first candidate is not named as the pick');
-  assert.equal(d.policyVersion, 8);
+  assert.equal(d.policyVersion, 9);
 });
 
 test('a run outside exploration\'s band keeps the Agent\'s own engine, and nothing is recorded: the trial band is not handed to exploration', () => {

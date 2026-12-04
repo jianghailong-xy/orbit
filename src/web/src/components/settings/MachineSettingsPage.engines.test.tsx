@@ -368,14 +368,15 @@ describe('the machine’s own controls over its engines', () => {
       'opencode',
       'dsh',
     ]);
-    // OpenCode has its card's row here too, with nothing to press: it signs in per provider, on the machine.
+    // OpenCode has its card's row here too. It signs in per provider, on the machine, so its one action is
+    // Add key, which opens Providers.
     expect([text($('.re-name', row('opencode'))), text($('.re-meta', row('opencode')))]).toEqual([
       'OpenCode',
       '1.18.33 · sign-in unknown',
     ]);
     expect(text($('.re-login-note', row('opencode')))).toMatch(/^Run opencode auth login on that machine/);
     expect([text($('.re-name', row('dsh'))), text($('.re-status', row('dsh')))]).toEqual(['DeepSeek Harness', 'Uses API keys']);
-    expect(actions(row('opencode'))).toEqual([]);
+    expect(actions(row('opencode'))).toEqual(['Add key']);
   });
 
   it('says under DeepSeek Harness why it uses keys, and ends the card with keys as the other way to run every engine', async () => {

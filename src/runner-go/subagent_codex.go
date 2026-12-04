@@ -36,6 +36,11 @@ func runCodexChild(ctx context.Context, c subagentChild) (ExecResult, string, er
 	if state.CodexHome != "" {
 		processEnv = envWithValue(processEnv, "CODEX_HOME", state.CodexHome)
 	}
+	if child.Agent.ConditionRun {
+		if refusal := codexConditionRunRulesRefusalFor(processEnv, c.cwd); refusal != "" {
+			return ExecResult{Status: stFailed}, "", errors.New(refusal)
+		}
+	}
 	// The layout is recorded in the run's own dir, so a resume of this conversation finds the same state.
 	writeSessionMetaWithCodexState(stateHome, child, c.cwd, state.Layout, state.Partition, state.CodexHome)
 	if state.Shared {

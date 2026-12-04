@@ -114,7 +114,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
   const runner = await prisma.runner.create({
     data: {
       id: runnerId, name: 'the machine the parent runs on', ownerId, tokenHash: sha256(`subagent-settings-${runnerId}`),
-      lastHeartbeatAt: new Date(),
+      status: 'ONLINE', lastHeartbeatAt: new Date(),
       engines: [
         { engine: 'claude', installed: true, auth: 'yes' },
         { engine: 'codex', installed: true, auth: 'yes' },

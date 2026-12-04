@@ -177,6 +177,22 @@ export const RETRYABLE_API_ERROR_MARKERS = [
 export const RATE_LIMIT_ENGINE_ERROR_PREFIX =
   'exceeded retry limit, last status: 429 too many requests';
 
+/**
+ * Antigravity's (agy's) wrapper around a model request its HTTP client could not complete: the connection
+ * to Google broke before any answer came back. Seen on production on 2026-12-04, from a runner behind a
+ * fake-IP proxy, after six minutes of uploading a 387k-token conversation:
+ *
+ *   agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa
+ *   .googleapis.com/v1internal:streamGenerateContent?alt=sse": write tcp …: write: broken pipe
+ *
+ * The request never reached the model, so nothing ran and a re-send is safe. Google's own refusals come
+ * back with a status instead ("… generating and executing: Error 429, Message: …") and are not this.
+ * The card words it as the dropped connection it is (`isDroppedConnectionErrorText`). Spelled out again in
+ * the list below for the reason RATE_LIMIT_ENGINE_ERROR_PREFIX gives.
+ */
+export const DROPPED_CONNECTION_ERROR_PREFIX =
+  'agent executor error: generating and executing: request failed: ';
+
 export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
   // Codex's `serverOverloaded`: "Selected model is at capacity. Please try a different model."
   // OpenAI shedding load on one model. Codex does not retry it, but the same model answers again
@@ -188,7 +204,18 @@ export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
   // the pool gateway's own wait reaches codex as this. Spelled out rather than referenced, for the
   // reason RATE_LIMIT_ENGINE_ERROR_PREFIX above gives.
   'exceeded retry limit, last status: 429 too many requests',
+  // Antigravity losing the connection to Google before the model answered: DROPPED_CONNECTION_ERROR_PREFIX.
+  'agent executor error: generating and executing: request failed: ',
 ];
+
+/**
+ * Is this a request the runner's own connection dropped before the provider answered? Retryable like the
+ * rest of the list; the auto-retry card says so in those words rather than blaming the provider's API.
+ */
+export function isDroppedConnectionErrorText(text: string | null | undefined): boolean {
+  if (!text) return false;
+  return text.trimStart().toLowerCase().startsWith(DROPPED_CONNECTION_ERROR_PREFIX);
+}
 
 /**
  * Is this the rate-limit kind of transient failure? Such a failure is the one kind a pool can be asked
@@ -272,7 +299,30 @@ export const USAGE_LIMIT_ERROR_MARKERS = [
   // Claude Code, 7-day window: "You've hit your weekly limit · resets 1pm (Europe/Berlin)".
   // The date is present only when the reset is not today ("resets Aug 3, 1pm (…)").
   'hit your weekly limit',
+  // Claude Code, one model's own allowance: "You've hit your Fable limit · resets Dec 9, 6am
+  // (Asia/Shanghai). Switch to another model, or manage usage credits at …". The name in it is the
+  // model's and changes with every model, so the marker is the part that doesn't: the limit and its
+  // reset. It covers the session, 5-hour and weekly sentences too, which keep their own entries for
+  // runtimes that word those differently.
+  'limit · resets',
 ];
+
+/** The windows Claude Code names by length rather than by model (quotaLimitModel). */
+const QUOTA_WINDOW_NAMES = ['usage', 'session', '5-hour', 'weekly'];
+
+/**
+ * The model a usage limit is about, in the runtime's own spelling ("Fable"), or null when it is about
+ * the account as a whole (session, 5-hour, weekly, Codex's usage limit) or not a usage limit at all.
+ * A model's own limit leaves every other model of the account running, so it is answered by switching
+ * model rather than by waiting: nothing is armed for its reset (retryPlanFor), and the quota card
+ * offers the switch.
+ */
+export function quotaLimitModel(text: string | null | undefined): string | null {
+  if (!isUsageLimitErrorText(text)) return null;
+  const name = /hit your (.{1,30}?) limit · resets/i.exec(text!)?.[1]?.trim();
+  if (!name || QUOTA_WINDOW_NAMES.includes(name.toLowerCase())) return null;
+  return name;
+}
 
 /**
  * How far into a reply the quota sentence may begin. Every phrasing above leads with

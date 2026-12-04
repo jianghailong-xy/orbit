@@ -560,6 +560,17 @@ export const getSubagentRoutingReport = (opts: { since?: string; agentId?: strin
   return api<SubagentRoutingReport>(`/tasks/model-routing/report/subagents${query ? `?${query}` : ''}`);
 };
 
+/** The task runs' routing report (`GET /tasks/model-routing/report`), of which Settings → Model routing reads how many
+ *  first runs went to a subscription behind pace (docs/model-routing-design.md §6.1): runs since `since`, of one Agent
+ *  or of all of them. */
+export const getTaskRoutingReport = (opts: { since?: string; agentId?: string }): Promise<{ quotaPaceRuns: number }> => {
+  const qs = new URLSearchParams();
+  if (opts.since) qs.set('since', opts.since);
+  if (opts.agentId) qs.set('agentId', opts.agentId);
+  const query = qs.toString();
+  return api<{ quotaPaceRuns: number }>(`/tasks/model-routing/report${query ? `?${query}` : ''}`);
+};
+
 // ── Interactive sessions (Route B) ──
 
 /** Start a long-lived interactive session. Pick a workspace (its machine + project dir

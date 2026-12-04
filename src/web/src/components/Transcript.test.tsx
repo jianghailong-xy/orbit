@@ -250,6 +250,48 @@ describe('transient provider error card', () => {
     expect(html).toContain('sec');
   });
 
+  // Production, 2026-12-04: a runner's proxy cut the upload of an Antigravity turn and the owner got a bare red line.
+  it("turns Antigravity's dropped connection into the retry card, worded as the runner's connection", () => {
+    const DROPPED =
+      'agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe';
+    const armed = renderToStaticMarkup(
+      <AutoRetryCtx.Provider
+        value={{
+          provider: 'Antigravity CLI',
+          runnerName: 'studio-mac',
+          retryAt: new Date(Date.now() + 30_000).toISOString(),
+          attempts: 0,
+          onRetry: () => {},
+          retryText: 'Zip them for me.',
+        }}
+      >
+        <Transcript events={[errorEvent(1, DROPPED)]} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(armed).not.toContain('chat-error');
+    expect(armed).toContain('Connection dropped');
+    expect(armed).toContain('The connection from “studio-mac” to Google broke before the model answered');
+    expect(armed).toContain('nothing ran');
+    expect(armed).toContain('check that machine’s proxy or VPN');
+    expect(armed).toContain('Retrying');
+    expect(armed).toContain('The connection may still drop — this could fail again.');
+    expect(armed).not.toContain('Provider unavailable');
+    expect(armed).not.toContain('could not answer');
+
+    const gaveUp = renderToStaticMarkup(
+      <AutoRetryCtx.Provider value={{ provider: 'Antigravity CLI', runnerName: 'studio-mac', retryAt: null, attempts: 3 }}>
+        <Transcript events={[errorEvent(1, DROPPED)]} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(gaveUp).toContain('Auto-retry gave up');
+    expect(gaveUp).toContain('Tried 3 times — the connection to Google still drops. Check “studio-mac”’s network, then retry.');
+
+    // Without a runner name it still reads as a sentence; a Google refusal with a status keeps the plain error line.
+    expect(render(DROPPED)).toContain('The connection from this runner to Google');
+    const refused = render('agent executor error: generating and executing: Error 400, Message: API key not valid.');
+    expect(refused).not.toContain('Connection dropped');
+  });
+
   it('says so once the attempts are spent, rather than showing a dead countdown', () => {
     const html = render(OVERLOADED, { provider: 'claude', retryAt: null, attempts: 3 });
 
@@ -303,6 +345,46 @@ describe('spent quota card', () => {
     expect(html).toContain('5-hour limit reached');
     expect(html).toContain('The 5-hour quota');
     expect(html).not.toContain('chat-error');
+  });
+
+  // A limit on one model, verbatim from a Claude Code session on 2026-12-04. Matched by no window
+  // marker, it rendered as an ordinary (and translated) reply (docs/mocks/quota-model-limit).
+  const FABLE_LIMIT =
+    "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, or " +
+    'manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.';
+
+  it('names a model’s own limit, and says the other models still run', () => {
+    const html = render(FABLE_LIMIT);
+
+    expect(html).toContain('chat-quota');
+    expect(html).toContain('Fable limit reached');
+    expect(html).toContain('The Fable quota for claude on “wikova” is used up. Other models still have quota.');
+    expect(html).not.toContain('Auto-retry is off');
+  });
+
+  it('offers the next model and the model menu for a model’s own limit, in place of Retry now', () => {
+    const asked: string[] = [];
+    const html = renderToStaticMarkup(
+      <AutoRetryCtx.Provider
+        value={{
+          provider: 'claude',
+          onRetry: () => {},
+          retryText: 'ship it',
+          retryOnModel: (limited) => (asked.push(limited), { label: 'Opus 5.5', run: () => {} }),
+          onOtherModel: () => {},
+          onArmAuto: () => {},
+        }}
+      >
+        <Transcript events={[{ seq: 1, type: 'assistant', payload: { text: FABLE_LIMIT } }]} />
+      </AutoRetryCtx.Provider>,
+    );
+
+    expect(asked).toContain('Fable');
+    expect(html).toContain('Retry on Opus 5.5');
+    expect(html).toContain('Other model…');
+    expect(html).not.toContain('Retry now');
+    expect(html).toContain('Or wait: retry on Fable when it resets');
+    expect(html).toContain('Resets');
   });
 
   it('names the weekly window only when the runtime does', () => {

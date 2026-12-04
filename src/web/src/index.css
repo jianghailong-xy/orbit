@@ -20867,6 +20867,11 @@ button.chat-jump-start:hover {
 .re-menu-anchor {
   display: inline-flex;
 }
+/* A row with no More draws its anchor empty, and an empty flex child still takes the row's gap: its
+   Install sat 6px left of DeepSeek Harness's, which has no anchor at all. */
+.re-menu-anchor:empty {
+  display: none;
+}
 .re-account-menu.orbit-menu {
   min-width: 176px;
 }
@@ -33708,6 +33713,15 @@ td > .routing-report-tier + .model-routing-flag {
 }
 .sandbox-row .sandbox-facts {
   padding-left: 10px;
+}
+.sandbox-purged .bg-shell-cmd {
+  color: var(--text-3);
+}
+.sandbox-purged .bg-shell-head {
+  cursor: default;
+}
+.sandbox-purged .bg-shell-head:hover {
+  background: transparent;
 }
 
 /* The model chip where nothing can run here (board free-model-trial/04 ②): dashed, and it opens Connect a model. */
