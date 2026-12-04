@@ -128,9 +128,10 @@ export interface WikiDirectoryGroup {
 }
 
 /**
- * The directory's groups: the categories in the contract's order, each with its topics in the order
- * the server keeps them, and the topics no category was given last, under `Other`. A category with no
- * topic is left out rather than drawn as a heading over nothing.
+ * The directory's groups: the server's categories in its order, under its titles, each with its topics
+ * in the order the server keeps them, and the topics no category was given last, under `Other` — keyed
+ * with the empty string, which no category of the server's is. A category with no topic is left out
+ * rather than drawn as a heading over nothing.
  */
 export function wikiDirectoryGroups(directory: WikiArticleDirectory): WikiDirectoryGroup[] {
   const row = (topic: WikiArticleDirectoryTopic): WikiDirectoryTopic => ({
@@ -143,7 +144,7 @@ export function wikiDirectoryGroups(directory: WikiArticleDirectory): WikiDirect
     .filter((category) => category.topics.length > 0)
     .map((category) => ({ key: category.key, title: category.title, topics: category.topics.map(row) }));
   if (directory.uncategorized.length > 0) {
-    groups.push({ key: 'other', title: WIKI_OTHER_TOPICS, topics: directory.uncategorized.map(row) });
+    groups.push({ key: '', title: WIKI_OTHER_TOPICS, topics: directory.uncategorized.map(row) });
   }
   return groups;
 }
