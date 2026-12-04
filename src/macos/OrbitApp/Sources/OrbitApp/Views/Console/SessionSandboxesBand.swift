@@ -13,12 +13,9 @@ struct SessionSandboxesBand: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SandboxListCard(rows: rows, now: now, paused: paused) { row, action in
+            SandboxListCard(rows: rows, now: now, paused: paused) { row in
                 do {
-                    switch action {
-                    case .stop: try await api.stopSandbox(row.id)
-                    case .delete: try await api.deleteSandbox(row.id)
-                    }
+                    try await api.stopSandbox(row.id)
                     refresh += 1
                 } catch { errorMessage = error.localizedDescription }
             }
@@ -44,22 +41,14 @@ struct SessionSandboxesBand: View {
     }
 }
 
-enum SandboxAction: String { case stop = "Stop", delete = "Delete" }
-
 struct SandboxListCard: View {
     let rows: [SessionSandbox]
     let now: Date
     let paused: Bool
-    var action: (SessionSandbox, SandboxAction) async -> Void
+    var stop: (SessionSandbox) async -> Void
     @State var open = false
     @State private var turn = 0
-    @State private var question: Question?
-
-    private struct Question: Identifiable {
-        let row: SessionSandbox
-        let action: SandboxAction
-        var id: String { row.id + action.rawValue }
-    }
+    @State private var question: SessionSandbox?
 
     var body: some View {
         if let folded = SessionSandbox.fold(rows) {
@@ -89,10 +78,10 @@ struct SandboxListCard: View {
                 }
             }
             .composerBandCard().padding(.bottom, .composerBandGap)
-            .alert(item: $question) { q in
-                Alert(title: Text(q.action == .stop ? "Stop this sandbox?" : q.row.deleteTitle),
-                      message: Text(q.action == .stop ? "Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was." : q.row.deleteDescription),
-                      primaryButton: .destructive(Text(q.action.rawValue)) { Task { await action(q.row, q.action) } },
+            .alert(item: $question) { row in
+                Alert(title: Text("Stop this sandbox?"),
+                      message: Text("Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."),
+                      primaryButton: .destructive(Text("Stop")) { Task { await stop(row) } },
                       secondaryButton: .cancel())
             }
         }
@@ -103,16 +92,15 @@ struct SandboxListCard: View {
             ForEach(rows) { row in
                 Divider()
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(row.purposeLine ?? row.imageLine).font(.orbitLabel.weight(.semibold))
                         Spacer(minLength: 0)
                         if let detail = row.deletionDetail {
-                            Text(row.stateLine(now: now)).foregroundStyle(Color.secondary).help(detail)
+                            Text(row.stateLine(now: now)).foregroundStyle(Color.secondary).layoutPriority(1).help(detail)
                         } else {
-                            Text(row.stateLine(now: now)).foregroundStyle(Color.secondary)
+                            Text(row.stateLine(now: now)).foregroundStyle(Color.secondary).layoutPriority(1)
                         }
-                        if row.state == "RUNNING" { actionButton(row, .stop) }
-                        if !row.deleted { actionButton(row, .delete) }
+                        if row.state == "RUNNING" { stopButton(row).layoutPriority(1) }
                     }
                     Text([row.purposeLine == nil ? nil : row.imageLine, row.diskLine, row.timeLine(now: now)]
                         .compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
@@ -123,8 +111,8 @@ struct SandboxListCard: View {
         }
     }
 
-    private func actionButton(_ row: SessionSandbox, _ action: SandboxAction) -> some View {
-        Button(action.rawValue) { question = Question(row: row, action: action) }
+    private func stopButton(_ row: SessionSandbox) -> some View {
+        Button("Stop") { question = row }
             .buttonStyle(.borderless).foregroundStyle(.tint).fixedSize()
     }
 }
