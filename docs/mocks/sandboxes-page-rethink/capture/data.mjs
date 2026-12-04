@@ -30,6 +30,8 @@ export const SANDBOXES = [
   row({ state: 'PURGED', imageRef: 'postgres:17', imageDigest: null, runsForSessionId: S3, runsForSessionTitle: 'Add notification settings to the Lark integration', createdAt: at(50), purgeReason: 'AGENT', purgedAt: at(49) }),
   row({ state: 'PURGED', runsForSessionId: S2, runsForSessionTitle: 'Clearer error messages', createdAt: at(60), purgeReason: 'RECYCLED', purgedAt: at(52) }),
   row({ state: 'PURGED', runsForSessionId: S2, runsForSessionTitle: 'Clearer error messages', createdAt: at(70), purgeReason: 'AGENT', purgedAt: at(66) }),
+  row({ state: 'PURGED', purpose: 'Run the web suite for the drive move', runsForSessionId: S3, runsForSessionTitle: 'Add notification settings to the Lark integration', createdAt: at(24 * 12), purgeReason: 'EXPIRED', purgedAt: at(30) }),
+  row({ state: 'PURGED', purpose: 'Load-test the gateway with 200 sessions', runsForSessionId: S1, runsForSessionTitle: 'Task: Condition guards: hold a condition-started run to its diagnostic commands', createdAt: at(24 * 16), purgeReason: 'OWNER', purgedAt: at(24 * 9) }),
 ];
 const HOURS = [0.68, 0, 1.22, 0.08, 2.56, 0.01, 1.25, 0.54, 0.33, 0.26, 0.01, 0.24, 0.04];
 const shares = SANDBOXES.map((s, i) => ({ sandboxId: s.id, coreHours: HOURS[i] })).filter((s) => s.coreHours > 0).sort((a, b) => b.coreHours - a.coreHours);
@@ -37,13 +39,14 @@ export const USAGE = {
   asOf: NOW,
   months: [
     { month: '2026-12', coreHours: 7.23, sandboxes: shares },
-    { month: '2026-11', coreHours: 5.8, sandboxes: [] },
+    { month: '2026-11', coreHours: 5.8, sandboxes: [{ sandboxId: SANDBOXES[14].id, coreHours: 4.1 }, { sandboxId: SANDBOXES[13].id, coreHours: 1.7 }] },
   ],
-  sandboxes: shares,
+  sandboxes: [...shares, { sandboxId: SANDBOXES[14].id, coreHours: 4.1 }, { sandboxId: SANDBOXES[13].id, coreHours: 1.7 }],
 };
 export const HISTORY = (sid) => {
   const s = SANDBOXES.find((r) => r.id === sid);
   const ev = [{ id: 'e1', kind: 'CREATED', at: s.createdAt, stopReason: null, purgeReason: null, sessionId: s.runsForSessionId, sessionTitle: s.runsForSessionTitle, detail: null }];
+  if (s.state === 'FAILED') ev.push({ id: 'e2', kind: 'FAILED', at: s.createdAt, stopReason: null, purgeReason: null, sessionId: null, sessionTitle: null, detail: s.failure });
   if (s.state === 'STOPPED') ev.push({ id: 'e2', kind: 'STOPPED', at: at(19), stopReason: s.stopReason, purgeReason: null, sessionId: null, sessionTitle: null, detail: null });
   return ev;
 };

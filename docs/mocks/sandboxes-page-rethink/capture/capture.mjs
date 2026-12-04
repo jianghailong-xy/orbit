@@ -45,6 +45,14 @@ for (const scene of scenes.length ? scenes : ['page']) {
   await page.locator('.sandbox-account-row').first().waitFor();
   await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(500);
   if (scene === 'deleted') await page.locator('.sandbox-deleted-fold').click();
+  if (scene === 'months') {
+    await page.locator('.sandbox-fold', { hasText: ' more' }).click();
+    await page.locator('.sandbox-month-row').first().click();
+  }
+  if (scene === 'trouble') {
+    await page.getByRole('button', { name: /Every sandbox and its history/ }).click();
+    await page.locator('.sandbox-account-row[data-sandbox-state="FAILED"]').getByRole('button', { name: 'History' }).click();
+  }
   if (scene === 'menu') {
     const stopped = page.locator('.sandbox-account-row[data-sandbox-state="STOPPED"]').first();
     await stopped.getByRole('button', { name: /More for/ }).click();
@@ -59,7 +67,7 @@ for (const scene of scenes.length ? scenes : ['page']) {
   const pad = 24;
   const clip = { x: Math.max(0, box.x - pad), y: Math.max(0, box.y - pad), width: Math.min(width, box.width + 2 * pad), height: box.height + 2 * pad + (scene === 'menu' ? 0 : 0) };
   await page.screenshot({ path: `${out}-${scene}.png`, clip });
-  boxes[scene] = { clip, rows: await page.$$eval('.sandbox-account-row, .sandbox-usage-month, .sandbox-deleted-fold, .settings-section, [role=menu]', (els) => els.map((e) => { const b = e.getBoundingClientRect(); return { c: e.className, s: e.getAttribute('data-sandbox-state'), x: b.x, y: b.y, w: b.width, h: b.height }; })) };
+  boxes[scene] = { clip, rows: await page.$$eval('.sandbox-account-row, .sandbox-usage-month, .sandbox-deleted-fold, .sandbox-hero, .sandbox-fold, .sandbox-bill-total, .settings-section, .settings-card, [role=menu]', (els) => els.map((e) => { const b = e.getBoundingClientRect(); return { c: e.className, s: e.getAttribute('data-sandbox-state'), x: b.x, y: b.y, w: b.width, h: b.height }; })) };
   await page.close();
 }
 console.log(JSON.stringify(boxes));
