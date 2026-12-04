@@ -135,7 +135,7 @@ const evalSandboxID = "sbx_evalcheck1"
 
 // sandboxRoute is the apiserver's /runner/sandboxes routes, for one sandbox: a create makes it, a list shows it.
 func (p *evalPlane) sandboxRoute(w http.ResponseWriter, r *http.Request, parts []string) (int, string) {
-	row := map[string]interface{}{"id": evalSandboxID, "state": "RESOLVING", "image": "ubuntu-postgres", "cpu": 2, "memoryGiB": 4, "ttlMinutes": 120}
+	row := map[string]interface{}{"id": evalSandboxID, "state": "RESOLVING", "image": "ubuntu-postgres", "cpuMillis": 2000, "memoryMiB": 8192, "ttlMinutes": 120}
 	switch {
 	case r.Method == http.MethodPost && len(parts) == 2:
 		p.record("sandbox_created", evalSandboxID, "")

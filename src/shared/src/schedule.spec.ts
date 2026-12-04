@@ -203,6 +203,36 @@ describe('scheduleTimeline', () => {
     expect(item.kind === 'RUN' && item.run.state).toBe('CHANGED');
   });
 
+  it('shows one run per schedule, its most recent, and no skipped or cancelled one', () => {
+    const s = schedule({ title: 'Ceph guard', nextDueAt: null });
+    const runOf = (rs: ScheduleRunView[]) => scheduleTimeline({ schedules: [s], runs: rs, now: NOW, timezone: TZ })
+      .flatMap((g) => g.items).map((i) => (i.kind === 'RUN' ? i.run.state : i.kind));
+    // Under way: the started run, not the queued one behind it, the skipped ones or today's ended one.
+    expect(runOf([
+      run(s, 'NO_CHANGE', sh('2025-11-14T08:00')),
+      run(s, 'RUNNING', sh('2025-11-14T10:00')),
+      run(s, 'SKIPPED', sh('2025-11-14T10:05')),
+      run(s, 'SKIPPED', sh('2025-11-14T10:06')),
+      run(s, 'QUEUED', sh('2025-11-14T10:07')),
+    ])).toEqual(['RUNNING']);
+    expect(runOf([run(s, 'SKIPPED', sh('2025-11-14T10:05')), run(s, 'QUEUED', sh('2025-11-14T10:07'))])).toEqual(['QUEUED']);
+    // Ended: the latest of today's runs that did not give its place away.
+    expect(runOf([
+      run(s, 'FAILED', sh('2025-11-14T08:00')),
+      run(s, 'CHANGED', sh('2025-11-14T09:00')),
+      run(s, 'SKIPPED', sh('2025-11-14T10:00')),
+      run(s, 'CANCELLED', sh('2025-11-14T11:00')),
+    ])).toEqual(['CHANGED']);
+    expect(runOf([run(s, 'SKIPPED', sh('2025-11-14T10:00'))])).toEqual([]);
+    // A latest MISSED run keeps the streak it ends, so it still collapses into one row.
+    expect(runOf([
+      run(s, 'MISSED', sh('2025-11-14T07:00')),
+      run(s, 'NO_CHANGE', sh('2025-11-14T08:00')),
+      run(s, 'MISSED', sh('2025-11-14T09:00')),
+      run(s, 'MISSED', sh('2025-11-14T10:00')),
+    ]).sort()).toEqual(['MISSED', 'MISSED']);
+  });
+
   it('places a draft on the day of its first run', () => {
     const card = {
       id: 'c1', kind: 'CREATE', title: 'Weekday issue summary',

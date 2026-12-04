@@ -1,5 +1,7 @@
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import type { ModuleRef } from '@nestjs/core';
+import type { Server } from 'node:http';
+
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import { HttpAdapterHost, type ModuleRef } from '@nestjs/core';
 import type { PrismaClient } from '@prisma/client';
 
 import type { SandboxKubeClient } from './kube-client';
@@ -193,13 +195,26 @@ export function sandboxSessionNotifier(moduleRef: Pick<ModuleRef, 'get'>): Sandb
   };
 }
 
-/** Starts the sandbox worker with the module and stops it with the module. */
+/**
+ * Starts the sandbox worker once this process's HTTP server listens, and stops it with the module. Not sooner: the
+ * first pass runs the readiness canary and may make sandbox Pods, and for each of them the cluster calls the admission
+ * webhook this same server serves (docs/sandbox-design.md §4.3), which with one apiserver nothing else answers. A
+ * process with no HTTP server (an application context) starts it at bootstrap.
+ */
 @Injectable()
-export class SandboxWorkerHost implements OnModuleInit, OnModuleDestroy {
-  constructor(@Optional() @Inject(SANDBOX_RUNTIME) private readonly runtime: SandboxRuntime | null) {}
+export class SandboxWorkerHost implements OnApplicationBootstrap, OnModuleDestroy {
+  constructor(
+    @Optional() @Inject(SANDBOX_RUNTIME) private readonly runtime: SandboxRuntime | null,
+    @Optional() private readonly adapterHost?: HttpAdapterHost,
+  ) {}
 
-  onModuleInit(): void {
-    this.runtime?.worker.start();
+  onApplicationBootstrap(): void {
+    const worker = this.runtime?.worker;
+    if (!worker) return;
+    // `app.listen` runs this hook before it listens, so waiting here would hold the listen back: the event starts it.
+    const server = this.adapterHost?.httpAdapter?.getHttpServer() as Server | undefined;
+    if (!server || server.listening) worker.start();
+    else server.once('listening', () => worker.start());
   }
 
   async onModuleDestroy(): Promise<void> {

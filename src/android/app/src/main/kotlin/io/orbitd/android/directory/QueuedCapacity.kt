@@ -122,7 +122,9 @@ internal object QueuedCapacity {
         if (held > 0) {
             val turns = maxOf(0, active - held)
             val running = if (turns == 1) "1 session is running a turn" else "$turns sessions are running a turn"
-            return Words("$who is using all $limit slots",
+            // Over the limit after a Run now the slots are no longer all there is to count (docs/mocks/queued-run-now ③).
+            val headline = if (active > limit) "$who is running $active of ${if (limit == 1) "1 session" else "$limit sessions"}" else "$who is using all $limit slots"
+            return Words(headline,
                 "$running and $held ${if (held == 1) "holds" else "hold"} a slot with a background job", "as soon as one frees up")
         }
         val sessions = if (limit == 1) "1 session" else "$limit sessions"

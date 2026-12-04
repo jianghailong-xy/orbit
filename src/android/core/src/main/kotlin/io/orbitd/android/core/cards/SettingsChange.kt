@@ -72,6 +72,8 @@ object SettingsFromConversation {
         "defaultModel" to "Default model", "defaultModels" to "Default model per provider",
         "defaultEffort" to "Default effort", "subagentBlockedProviders" to "SubAgent providers",
         "relaxBlockedPins" to "Run pinned tasks elsewhere when their account can't run",
+        // Settings › Sandboxes is a page of the web's; here the card names the switch and no place.
+        "sandboxesEnabled" to "Sandboxes",
     )
 
     /** Settings' route ids for the pages that hold rows (`SettingsScreen`). */

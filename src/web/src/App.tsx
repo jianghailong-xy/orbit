@@ -7,7 +7,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useManagedRunner } from './lib/managedRunner';
 import { useDriveEnabled } from './lib/driveSwitch';
 import { resyncWebPush } from './lib/webPush';
-import { workspacesQuery, runnersQuery } from './lib/queries';
+import { meQuery, workspacesQuery, runnersQuery } from './lib/queries';
 import { machineDraftPath } from './lib/machineSetup';
 import { firstOpenableWorkspace } from './lib/workspaceOrder';
 import { AppShell, DocView, FlushView } from './components/AppShell';
@@ -27,6 +27,7 @@ import { ProfilePage } from './pages/ProfilePage';
 import { RunnerBrowserPage } from './pages/RunnerBrowserPage';
 import { GeneralSettingsPage } from './pages/settings/GeneralPage';
 import { NotificationsSettingsPage } from './pages/settings/NotificationsPage';
+import { SandboxesSettingsPage } from './pages/settings/SandboxesPage';
 import { AppearanceSettingsPage } from './pages/settings/AppearancePage';
 import { StorageSettingsPage } from './pages/drive/StoragePage';
 import { ModelRoutingPage } from './pages/settings/ModelRoutingPage';
@@ -38,6 +39,7 @@ import { AdminGithubPage } from './pages/AdminGithubPage';
 import { AdminIntegrationsPage } from './pages/AdminIntegrationsPage';
 import { AdminHelpFeedbackPage } from './pages/AdminHelpFeedbackPage';
 import { AdminModelTiersPage } from './pages/AdminModelTiersPage';
+import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
 import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPage';
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
 import { CliLoginPage } from './pages/CliLoginPage';
@@ -100,6 +102,22 @@ function FilesRedirect() {
 }
 
 /** Drive's routes: the page once the server has Drive, the not-found page without it, a spinner while that is read. */
+/**
+ * Settings → Sandboxes and Admin → Sandboxes: the page once the account read says the server has sandboxes
+ * (`sandboxesAvailable`), the not-found page without them, a spinner while that is read.
+ */
+function SandboxesGate({ children, notFound }: { children: ReactNode; notFound: ReactNode }) {
+  const me = useQuery(meQuery());
+  if (!me.isFetched) {
+    return (
+      <div className="settings-page" style={{ padding: 48, textAlign: 'center' }}>
+        <Spinner aria-busy="true" />
+      </div>
+    );
+  }
+  return me.data?.sandboxesAvailable === true ? <>{children}</> : <>{notFound}</>;
+}
+
 function DriveGate({ children, notFound }: { children: ReactNode; notFound: ReactNode }) {
   const drive = useDriveEnabled();
   if (!drive.settled) {
@@ -339,6 +357,8 @@ export function App() {
             <Route path="sign-in" element={<AdminSignInPage />} />
             <Route path="email" element={<AdminEmailPage />} />
             <Route path="model-tiers" element={<AdminModelTiersPage />} />
+            {/* The largest sandbox (docs/sandbox-design.md §5): not found on a server without sandboxes. */}
+            <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><AdminSandboxesPage /></SandboxesGate>} />
             <Route path="integrations" element={<AdminIntegrationsPage />} />
             <Route path="help-feedback" element={<AdminHelpFeedbackPage />} />
             <Route path="integrations/github" element={<AdminGithubPage />} />
@@ -354,6 +374,8 @@ export function App() {
             {/* What this account keeps, Drive's quota included (docs/mocks/drive-settings-to-settings): not found while Drive is off. */}
             <Route path="storage" element={<DriveGate notFound={notFound}><StorageSettingsPage /></DriveGate>} />
             <Route path="storage/:kind/:id" element={<DriveGate notFound={notFound}><StorageFilesPage /></DriveGate>} />
+            {/* The account's Orbit Cloud sandboxes (docs/sandbox-design.md §9): not found on a server without them. */}
+            <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><SandboxesSettingsPage /></SandboxesGate>} />
             <Route path="profile" element={<ProfilePage />} />
             {/* Old account-settings link, now Profile. Keep the redirect so existing
                 bookmarks/deep links don't 404. */}

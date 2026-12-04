@@ -1,0 +1,38 @@
+{
+  "settings": {
+    "largestCpu": 16,
+    "memoryGiBPerCore": 4
+  },
+  "lowered": {
+    "largestCpu": 4,
+    "memoryGiBPerCore": 4
+  },
+  "cleared": {
+    "largestCpu": null,
+    "memoryGiBPerCore": 4
+  },
+  "invalid": {
+    "status": 400,
+    "body": {
+      "message": "The largest sandbox is a positive number of CPU cores in steps of 0.5, or empty for no limit.",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "forbidden": {
+    "status": 403,
+    "body": {
+      "message": "admin only",
+      "error": "Forbidden",
+      "statusCode": 403
+    }
+  },
+  "overLargest": {
+    "status": 400,
+    "body": {
+      "code": "SANDBOX_OVER_LARGEST",
+      "message": "The largest sandbox here is 16 cores (set by an administrator).",
+      "largestCpu": 16
+    }
+  }
+}

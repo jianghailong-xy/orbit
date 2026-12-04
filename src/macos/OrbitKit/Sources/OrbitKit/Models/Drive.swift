@@ -319,7 +319,7 @@ public struct DriveShareAnswer: Decodable, Equatable, Sendable {
 }
 
 /// `GET /drive/usage`: the drive's share of the account and the rest, each content once (§2.5).
-public struct DriveUsage: Codable, Equatable, Sendable {
+public struct DriveUsage: Decodable, Equatable, Sendable {
     public let totalBytes: Int
     public let driveBytes: Int
     public let trashBytes: Int
@@ -329,9 +329,14 @@ public struct DriveUsage: Codable, Equatable, Sendable {
     public let nearQuota: Bool?
     /// The account's Drive quota, which `driveBytes` counts against; nil when it has none (docs/mocks/drive-account-quota).
     public let quotaBytes: Int?
+    /// When the drive's and Trash's figures were computed, and whether a change since may not be counted yet. Both nil
+    /// from a server that adds them up on every read.
+    public let asOf: Date?
+    public let stale: Bool?
 
     public init(totalBytes: Int, driveBytes: Int, trashBytes: Int, otherBytes: Int, storeUsedBytes: Int? = nil,
-                storeQuotaBytes: Int? = nil, nearQuota: Bool? = nil, quotaBytes: Int? = nil) {
+                storeQuotaBytes: Int? = nil, nearQuota: Bool? = nil, quotaBytes: Int? = nil, asOf: Date? = nil,
+                stale: Bool? = nil) {
         self.totalBytes = totalBytes
         self.driveBytes = driveBytes
         self.trashBytes = trashBytes
@@ -340,6 +345,27 @@ public struct DriveUsage: Codable, Equatable, Sendable {
         self.storeQuotaBytes = storeQuotaBytes
         self.nearQuota = nearQuota
         self.quotaBytes = quotaBytes
+        self.asOf = asOf
+        self.stale = stale
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case totalBytes, driveBytes, trashBytes, otherBytes, storeUsedBytes, storeQuotaBytes, nearQuota, quotaBytes
+        case asOf, stale
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        totalBytes = try c.decode(Int.self, forKey: .totalBytes)
+        driveBytes = try c.decode(Int.self, forKey: .driveBytes)
+        trashBytes = try c.decode(Int.self, forKey: .trashBytes)
+        otherBytes = try c.decode(Int.self, forKey: .otherBytes)
+        storeUsedBytes = try c.decodeIfPresent(Int.self, forKey: .storeUsedBytes)
+        storeQuotaBytes = try c.decodeIfPresent(Int.self, forKey: .storeQuotaBytes)
+        nearQuota = try c.decodeIfPresent(Bool.self, forKey: .nearQuota)
+        quotaBytes = try c.decodeIfPresent(Int.self, forKey: .quotaBytes)
+        asOf = try c.decodeIfPresent(String.self, forKey: .asOf).flatMap(DriveLogic.date)
+        stale = try c.decodeIfPresent(Bool.self, forKey: .stale)
     }
 }
 

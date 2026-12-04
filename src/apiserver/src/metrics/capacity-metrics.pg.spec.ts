@@ -33,7 +33,7 @@ import {
   SANDBOX_EPHEMERAL_MIB,
   SANDBOX_KEPT_CAP,
   SANDBOX_RUNNING_CAP,
-  SANDBOX_SIZE_DEFAULTS,
+  sandboxSizes,
 } from '../managed-runners/managed-sandbox-capacity';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -133,18 +133,26 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     const create = async (accountId: string) => (await createSandbox(prisma, {
       accountId, deploymentId: 'capacity-metrics', imageRef: 'orbit-sandbox:latest', pvcName: `sandbox-${randomUUID()}`,
       stateDeadlineAt: new Date(Date.now() + 60_000),
-    })).id;
+    })).created.id;
     const settle = (id: string, state: 'RUNNING' | 'STOPPED') => prisma.managedSandbox.update({ where: { id }, data: { state, hasRun: true } });
     const stop = (accountId: string, id: string) => inSandboxAccount(prisma, accountId, async (tx) => {
       await tx.managedSandbox.update({ where: { id }, data: { state: 'STOPPED', hasRun: true } });
       await releaseSandboxCompute(tx, id);
     });
 
-    // A: two running, which is the running cap. B: five kept (four stopped, one still resolving), the kept cap.
+    const { cpuMillis, memoryMiB, diskGiB } = sandboxSizes(undefined).defaults;
+    // A: two running, which is the running cap. B: a thousand kept, the kept limit: one stopped as a stop leaves it,
+    // 998 more written as such rows are, and one still resolving.
     const a = await account();
     for (let i = 0; i < SANDBOX_RUNNING_CAP; i += 1) await settle(await create(a), 'RUNNING');
     const b = await account();
-    for (let i = 0; i < SANDBOX_KEPT_CAP - 1; i += 1) await stop(b, await create(b));
+    await stop(b, await create(b));
+    await prisma.managedSandbox.createMany({
+      data: Array.from({ length: SANDBOX_KEPT_CAP - 2 }, () => ({
+        accountId: b, deploymentId: 'capacity-metrics', imageRef: 'orbit-sandbox:latest', pvcName: `sandbox-${randomUUID()}`,
+        cpu: cpuMillis, memoryMiB, diskGiB, reservedDiskGiB: diskGiB, state: 'STOPPED' as const, hasRun: true,
+      })),
+    });
     await create(b);
     // C: one running, under both caps.
     await settle(await create(await account()), 'RUNNING');
@@ -152,14 +160,21 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     const after = (await readCapacityGauges(prisma, sources)).sandboxes!;
     const delta = <K extends string>(now: Record<K, number>, then: Record<K, number>) =>
       Object.fromEntries(Object.keys(now).map((key) => [key, now[key as K] - then[key as K]]).filter(([, value]) => value !== 0));
-    assert.deepEqual(delta(after.states, before.states), { running: 3, stopped: 4, resolving: 1 });
-    // Compute is held by the four that have not stopped; disk by all eight.
-    const { cpuMillis, memoryMiB, diskGiB } = SANDBOX_SIZE_DEFAULTS;
+    assert.deepEqual(delta(after.states, before.states), { running: 3, stopped: SANDBOX_KEPT_CAP - 1, resolving: 1 });
+    // Compute is held by the four that have not stopped; disk by all of them.
     assert.deepEqual(delta(after.reserved, before.reserved), {
       cpu: (4 * cpuMillis) / 1000, memory: 4 * memoryMiB * MIB, ephemeral_storage: 4 * SANDBOX_EPHEMERAL_MIB * MIB,
-      pods: 4, attachments: 4, disk: 8 * diskGiB * GIB,
+      pods: 4, attachments: 4, disk: (SANDBOX_RUNNING_CAP + SANDBOX_KEPT_CAP + 1) * diskGiB * GIB,
     });
     assert.deepEqual(delta(after.accountsAtLimit, before.accountsAtLimit), { running: 1, kept: 1 });
+
+    // A create at the limit recycles (docs/sandbox-design.md §5): the purged sandbox is not kept, even while its
+    // volume is still to delete, so the account is at the limit and not over it.
+    await settle(await create(b), 'RUNNING');
+    assert.equal(await prisma.managedSandbox.count({ where: { accountId: b, state: 'PURGED', purgeReason: 'RECYCLED', reservedDiskGiB: { gt: 0 } } }), 1);
+    assert.equal(await prisma.managedSandbox.count({ where: { accountId: b, reservedDiskGiB: { gt: 0 }, NOT: { state: 'PURGED' } } }), SANDBOX_KEPT_CAP);
+    const recycled = (await readCapacityGauges(prisma, sources)).sandboxes!;
+    assert.deepEqual(delta(recycled.accountsAtLimit, before.accountsAtLimit), { running: 2, kept: 1 });
   });
 
   await t.test('the store: the bytes of s3 blobs still kept, and no local one', async () => {

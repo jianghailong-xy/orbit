@@ -20,9 +20,12 @@ What that gives each account, and what the environment admits together:
 
 | | Per runner | Environment budget |
 | --- | --- | --- |
-| Data volume | 100 GiB, thin XFS PVC | 10 TiB usable, 1 TiB headroom |
-| Waking compute | requests 250m CPU / 1 GiB, limits 2 CPU / 4 GiB; 1 GiB `/tmp` | 8 CPU / 32 GiB / 32 GiB ephemeral, 32 Pods, 32 attachments |
+| Data volume | 100 GiB, thin XFS PVC | 9 TiB usable, 1 TiB headroom |
+| Waking compute | requests 250m CPU / 1 GiB, limits 2 CPU / 4 GiB; 1 GiB `/tmp` | 4 CPU / 16 GiB / 24 GiB ephemeral, 24 Pods, 24 attachments |
 | Users awake at once | 1 | `maxActiveUsers` 32 |
+
+The environment budget was 10 TiB, 8 CPU / 32 GiB / 32 GiB ephemeral, 32 Pods and 32 attachments until 2026-12-02,
+when sandboxes took their share of it ([Sandboxes](#sandboxes), Q8).
 
 Raised on 2026-11-16 by the owner from 3 awake runners (2 CPU / 4 GiB requests = limits) to 32, by overcommitting:
 each runner reserves 250m CPU / 1 GiB and may burst to its 2 CPU / 4 GiB limits. The node has 8 CPU / 62 GiB and
@@ -97,7 +100,7 @@ archive at `/root/orbit-cloud-runner-main-dcb75cb6e.tar.gz` on the node.
 ### From the registry, with each release
 
 From then on the image comes with the release tag (docs/release-process.md, "Orbit Cloud runner image"). When /release
-creates a tag, the build host builds `10.66.0.1:5000/orbit-cloud-runner:<version>` from the tag's commit and pushes it
+creates a tag, the build host builds `10.66.0.3:30500/orbit-cloud-runner:<version>` from the tag's commit and pushes it
 (`deploy/two-stage/publish-managed-runner.sh`); its runner reports that version. A two-stage deploy builds no runner
 image: it takes the one of the newest release tag at or behind the commit it deploys, and stops before changing anything
 when that image is not in the registry. The deploy on `10.66.0.4` sets the profile's `runner.image` to it by digest,
@@ -115,9 +118,14 @@ starts, from `/etc/rancher/k3s/registries.yaml`:
 
 ```yaml
 mirrors:
+  "10.66.0.3:30500":
+    endpoint:
+      - "http://10.66.0.3:30500"
+  # The registry's address before it moved to k3s (deploy/registry, 2026-12-03): references that still name it
+  # (a hosted runners' image written into the profile before the move) are pulled from the new one.
   "10.66.0.1:5000":
     endpoint:
-      - "http://10.66.0.1:5000"
+      - "http://10.66.0.3:30500"
 ```
 
 then `systemctl restart k3s`. Without it, a runner woken on a release's image ends in `ImagePullBackOff`, and its
@@ -258,15 +266,16 @@ configuration rollout.
 
 ## Sandboxes
 
-The inputs for [Orbit Cloud sandboxes](sandbox-design.md) on `.3` (its §14 T2). **Nothing here is applied yet**, and
-collecting it changed nothing on `.3`; the rollout is T19.
+The inputs for [Orbit Cloud sandboxes](sandbox-design.md) on `.3` (its §14 T2), and what T19 applied (below).
+Collecting the inputs changed nothing on `.3`.
 
 **Who decided:** the account owner, who answered each item on an Orbit request card on 2026-12-01 (times in UTC).
 "Measured" means a read-only check of `.3` the owner allowed the same day (09:25Z), run from workspace `orbit-ws03`.
 
 ### Q2: gVisor and the network policy controller (owner, 09:35Z)
 
-- **gVisor may be installed at T19.** It is not installed: measured, there is no `runsc`, no
+- **gVisor may be installed at T19.** (Since installed: see [Applied by T19](#applied-by-t19-2026-12-02-with-the-owners-approval).)
+  At collection it was not: measured, there was no `runsc`, no
   `containerd-shim-runsc-v1` and no gVisor RuntimeClass. The host has Debian 12, kernel 6.1.0-52, k3s v1.37.2+k3s1,
   containerd 2.3.7-k3s1, cgroup v2, user namespaces and seccomp. That `.3` **can run** the shim is therefore not yet
   proven; the lab spike (T1) and the install at T19 have to show it.
@@ -288,29 +297,45 @@ It comes out of the runners' budget, which shrinks by the same amount. The canar
 Since 2026-12-02 these figures are the namespace's ResourceQuota `sandbox-budget` in `orbit-cloud-sandboxes` and
 nowhere else: the operator sets them there (`deploy/managed-runner/sandbox/README.md`), and the managed-runner
 profile has no sandbox budget for T19 to write (docs/sandbox-design.md §5). The owner raised sandbox memory to
-24 GiB on 2026-12-02 (00:28Z), so the quota's `requests.memory` and `limits.memory` on .3 are `24Gi`. Volume
-attachments have no quota line; the quota bounds PVCs instead.
+24 GiB on 2026-12-02 (00:28Z) and to **32 GiB on 2026-12-04**, so the quota's `requests.memory` and `limits.memory`
+on .3 are `32Gi`. The second change was a `kubectl patch` of those two values alone; read back, the quota's hard
+memory is 32Gi and every other dimension is as it was (`requests.cpu` 4, 8 Pods, 100 PVCs, 1 TiB of storage, 8 GiB
+of ephemeral storage). The live object's `orbit.dev/totals` annotation still says 24Gi: it is text, and is the
+operator's to bring in line with the template. Volume attachments have no quota line; the quota bounds PVCs instead.
+
+Why 24 GiB, then 32: a full TypeScript build of this repository needs an 8 GiB sandbox, and a sandbox holds its whole
+memory as a request, so 16 GiB held two such sandboxes across all accounts. .3 has 62 GiB, with 37–46 GiB free beside
+the runners when the owner chose 24 GiB. On 2026-12-04 the owner also decided that a sandbox's memory follows its CPU
+at 4 GiB per core (docs/sandbox-design.md S23), so the 4 CPU of requests are now reached before the memory: sandboxes
+that fill them hold 16 GiB ([runbook](sandbox-operations.md#choosing-the-totals)).
 
 | Dimension | Sandboxes | Runners, now → after |
 | --- | --- | --- |
 | Ceph bytes (all kept sandboxes) | 1 TiB | 10 TiB → 9 TiB usable |
 | CPU requests | 4 | 8 → 4 |
-| Memory requests | 16 GiB | 32 → 16 GiB |
+| Memory requests | 32 GiB (owner, 2026-12-04; 24 GiB from 2026-12-02) | 32 → 16 GiB |
 | Ephemeral storage | 8 GiB | 32 → 24 GiB |
 | Pods | 8 | 32 → 24 |
-| Volume attachments | 8 | 32 → 24 |
+| Volume attachments | no quota line; PVCs at most 100 (owner, 2026-12-02) | 32 → 24 |
 
 ### Network lists
 
 - **`sandboxBlockedCidrs`** (owner, 09:34Z): three IPv4 `/32`s, beyond the private and reserved ranges the design
   already refuses. This repository is public, so the owner decided (09:36Z) to keep the addresses out of it: they are
   in the comment of 2026-12-01 on Orbit task "T2 Collect the operator and owner inputs for .3", and T19 writes them
-  into the profile. One of them is `.3`'s own public egress address; if it changes, the list must follow. Whether the
-  Ceph host has a public address of its own was not checked.
+  into the profile. One of them is `.3`'s own public egress address; if it changes, the list must follow.
+  T19 (2026-12-02) checked every cluster host for a public address of its own and added a **fourth** `/32`, kept
+  out of the repository the same way: 10.66.0.4, the apiserver's host, which also runs a Ceph monitor, has one. The
+  Ceph OSD host (10.66.0.2 / 192.168.1.12) has none: it leaves through the same address as `.3`. The registry host
+  10.66.0.1's public address was already one of the three.
 - **`sandboxProbeTargets`** (owner, 09:34Z; each measured open from `.3`): `192.168.1.11:6443`,
   `192.168.1.11:10250`, `10.66.0.3:6443`, `10.66.0.3:10250`, `192.168.1.12:3300`, `192.168.1.12:6789`,
-  `10.66.0.1:5000`, `10.43.0.1:443`. Ceph is probed at `192.168.1.12`: `10.66.0.2:3300` and `:6789`, which the design
-  names, are refused from `.3` even unconfined, so they would prove nothing.
+  `10.66.0.1:5000` (the registry until 2026-12-04, when it moved to k3s and `10.66.0.3:30500` replaced it, refused from
+  a gVisor Pod under a copy of `sandbox-egress`), `10.43.0.1:443`. Ceph is probed at `192.168.1.12`: `10.66.0.2:3300` and `:6789`, which the design
+  once named, are refused from `.3` even unconfined, so they would prove nothing.
+  T19 added the Ceph daemons that appeared since, each measured open from `.3` unconfined on 2026-12-02: the monitor
+  on `.3` itself (`192.168.1.11:3300`, `:6789`), the monitor on 10.66.0.4 (`10.66.0.4:3300`, `:6789`) and an OSD on
+  `192.168.1.12:6800`.
 - **`sandboxResolvers`** (owner, 09:25Z): `1.1.1.1`, `8.8.8.8`. Both answered from `.3`.
 
 ### Kubelet image GC (owner, 09:34Z)
@@ -321,6 +346,136 @@ used, 255 GB free).
 
 When GC does run, it can remove unused images. 27 `orbit-cloud-runner` digests on the node were unused, and the three
 of them sampled were not in the registry (404), so GC could remove old rollback images for good.
+
+### Applied by T19 (2026-12-02, with the owner's approval)
+
+- **Adopted from T1b, not recreated:** gVisor `release-20261123.2` with its shim and `gvisor-bin/` sidecars, the
+  `gvisor` RuntimeClass, StorageClass `sandbox-data-xfs`, namespace `orbit-cloud-sandboxes` and its NetworkPolicy
+  `sandbox-egress`. Each now carries T8's label `app.kubernetes.io/name: orbit-sandbox`.
+  - `sandbox-data-xfs` differs from T8's template as `runner-data-xfs` does on .3: it has the node-publish secret
+    parameters and no explicit `tryOtherMounters`, which defaults to false.
+- **The policy** gained the fourth public `/32`. A gVisor probe Pod under it was refused, at once, at every private
+  target: both node addresses' API and kubelet, every Ceph monitor and an OSD, the registry, the API service, cluster
+  DNS over TCP and UDP, and a runner Pod. It was also refused at the public `/32`s and at a temporary listener on
+  .3's own public address. It still resolved through `1.1.1.1` and `8.8.8.8` and reached
+  `https://one.one.one.one`. The same Pod without the policy reached every one of them.
+- **Q7 on k3s v1.37.2:** a WebSocket `pods/exec` gets 403 with `get` alone and 403 with `create` alone, and 101 with
+  both.
+- **The manager's identity** (`manager-rbac.json`) and its long-lived token Secret `orbit-sandbox-manager-token`.
+  With that token alone, it is refused every read and exec in `orbit-cloud`.
+- **ResourceQuota `sandbox-budget`:** `requests.cpu` 4, `requests.memory` and `limits.memory` 24Gi (32Gi since
+  2026-12-04, Q8),
+  `requests.ephemeral-storage` and `limits.ephemeral-storage` 8Gi, `requests.storage` 1Ti (also for
+  `sandbox-data-xfs`), `pods` 8, `persistentvolumeclaims` 100.
+- **Both sandbox webhooks** (`orbit-cloud-sandbox-pods`, `orbit-cloud-sandbox-exec`), with no `caBundle`
+  (`orbitd.io`'s certificate is publicly trusted).
+  - While the switch is off, they refuse every sandbox Pod and every manager exec (`NO_SANDBOXES`).
+  - With `orbitd.io` unreachable from k3s, the manager's exec is refused, and an operator's `kubectl exec` into a
+    runner Pod still works.
+- **k3s `node-name: workstation`**, after the incident below.
+- **The policy across a k3s restart** (owner-approved, 15:55:42Z, with node-name pinned).
+  - The sandbox webhook admits no hand-made Pod in `orbit-cloud-sandboxes`. So the confined probe ran in a scratch
+    namespace, under a copy of `sandbox-egress` whose spec was checked identical. Before the restart, the copy gave
+    the same full matrix as the original.
+  - The probe checked once a second from 15:55:27Z to 15:59:46Z, the restart included: 209 checks, the API at
+    `192.168.1.11:6443` never reached, `1.1.1.1:443` always reached.
+  - An unconfined probe reached that API in 205 of its 207 checks over the same window.
+  - The node stayed `workstation`. The four runners kept running (0 restarts), every volume stayed attached, and
+    csi-attacher kept its lease.
+
+### Switched on by T19 (2026-12-02, with the owner's approval)
+
+- **Release:** production runs `f8a4a2c8fb` (apiserver started 23:16:15Z), on main after `d3762088b4`, with the
+  sandbox images of `v0.1.261-beta.136`: `10.66.0.1:5000/orbit-sandbox-base@sha256:bdd2cc4d…79dbdd` and
+  `10.66.0.1:5000/orbit-sandbox@sha256:5653ad48…1cc1d8`.
+- **The profile's `sandbox` section:** `context` with kubeconfig `kubeconfig-orbit-ws03-sandbox.json` (mode 0600,
+  `/var/lib/orbit-cloud-runners/` in the container), context `orbit-ws03-sandbox-manager`, server
+  `https://10.66.0.3:6443`, namespace `orbit-cloud-sandboxes`, username
+  `system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager`; `runtimeClass` `gvisor`; `storageClass`
+  `sandbox-data-xfs`; `baseImage` and `defaultImage` as printed by `publish-sandbox-images.sh`; the four `/32`s;
+  the thirteen probe targets above; resolvers `1.1.1.1` and `8.8.8.8`. No `clusterDns`: `kube-dns` is
+  `10.43.0.10`, the default. No `budget`.
+- **The runners' `capacity`** cut by the sandboxes' share in the same write: `cpu` 4, `memory` 16Gi,
+  `ephemeralStorage` 24Gi, `pods` 24, `attachments` 24, storage `usable` 9Ti. The profile before it is
+  `profile.json.bak-20261202T231533Z-before-t19-sandbox`.
+- **The switch:** `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true` in `.env` (the one before it is
+  `.env.bak-20261202T231551Z-before-t19-sandbox-switch`), read inside the container with `docker exec … env`.
+- **Readiness:** the RuntimeClass and the StorageClass were ready at 23:16:24Z. The first canary failed on the
+  startup race ([the runbook](sandbox-operations.md#enable)), and the next passed: `the sandbox network is ready` at
+  23:17:36Z.
+- **Checked from sandboxes Orbit made** (T19's evidence report has each output):
+  - Every private probe target, cluster DNS, the router, the apiserver's host and the public `/32`s were refused.
+    A listener on `.3`'s own public address, and one in a scratch Pod on the Pod network, were refused too. The
+    scratch Pod stood in for a runner Pod, which listens on nothing. The node reached each of them.
+  - The webhook refused nine shape changes of a sandbox's run Pod at its wake (`NOT_THE_SANDBOX_SHAPE`).
+  - The manager's exec into `orbit-cloud` was refused (403).
+  - A create the quota could not fit failed `SANDBOX_NO_CAPACITY` and left no PVC.
+  - With the RuntimeClass, and then the StorageClass, deleted for a minute, a create was refused
+    `SANDBOX_RUNTIME_MISSING`, then `SANDBOX_STORAGE_MISSING`. Each was put back from its saved copy and read ready
+    again within a minute.
+  - Stopped sandboxes woke in another session with their files, packages and Postgres data.
+  - A Cloud session ran the apiserver's sandbox pg specs in a sandbox of 8 GiB, peaking under 3.3 GiB, and its
+    runner was held awake only while the sandbox ran.
+
+### Read back (2026-12-03, read-only, with the owner's approval)
+
+On `.3`, against this section:
+- gVisor `release-20261123.2`; `runsc` and the shim in `/usr/local/bin` with `gvisor-bin/` beside them; the k3s
+  containerd template and `/etc/containerd/runsc.toml` as the [runbook](sandbox-operations.md#before-switching-on)
+  gives them. k3s v1.37.2+k3s1; node `workstation`, pinned; network policy not disabled, four `KUBE-NWPLCY` chains.
+- ResourceQuota `sandbox-budget`: every total as listed above.
+- NetworkPolicy `sandbox-egress`: no ingress, one egress rule, 19 `except` entries, four of them the public `/32`s.
+- RuntimeClass `gvisor`, StorageClass `sandbox-data-xfs`, the manager's Role and RoleBinding, and both sandbox
+  webhooks (`failurePolicy: Fail`, at `orbitd.io`, no `caBundle`).
+- Kubelet image GC 85/80, minimum age 2m, hard eviction below 5% free. 62 GiB of memory, 36 GiB available with one
+  8 GiB sandbox running.
+
+On the apiserver's host:
+- The switch reads `true` in the container and in `docker compose config apiserver`.
+- The profile's `sandbox` section and the runners' `capacity` are as listed above (four blocked `/32`s, the thirteen
+  probe targets, both resolvers, the two image digests; no `sizes`, `deadlines`, `clusterDns` or `budget`), and the
+  apiserver's own parser accepts it. `maxActiveUsers` is 32 and storage `headroom` 1Ti.
+- The release had moved on from `f8a4a2c8fb`: a deploy of main was under way (`26bf753f62` to `4f31252623`). The
+  apiserver's log, read during it, began at about 02:38Z and showed the sandbox runtime, storage and network ready
+  within 11 seconds of sandboxes starting.
+
+## Incident 2026-12-02: a k3s restart under a new host name
+
+At 09:38Z .3's host name was changed from `workstation` to `gateway`, because it clashed with the Ceph host's when
+.3 got its Ceph monitor. k3s had no `node-name`, so the next restart, T19's at 15:22:37Z, registered a second node,
+`gateway`.
+- Its kubelet stopped every container of node `workstation`: the four Orbit Cloud runners (all READY, killed with
+  exit 137) and the CSI node plugins.
+- The manager started the runners' next generations, and the scheduler put them on `gateway`.
+- `node-name: workstation`, pinned at 15:26:38Z in `/etc/rancher/k3s/config.yaml.d/90-node-name.yaml`, brought the
+  node back at 15:26:46Z, before any eviction.
+- Deleting node `gateway` (15:30:40Z) left those four Pods `Failed` by the taint manager without having started.
+  That is no proof of a stop, so each runner waited in `FENCING` (`PREDECESSOR_STOP_UNPROVEN`).
+- No session was lost. The one session on those runners was idle between turns; the reaper settled no work.
+
+**Recovery, with the owner's approval (15:36Z):** a storage fence per runner, following [Failover](managed-runner-kubernetes-operations.md#failover).
+- The only Ceph client of each runner image was an idle, unmounted `rbd-nbd` re-attach on .3. It was unmapped
+  through the Ceph-CSI node plugin, and its client blocklisted by address and nonce.
+- A `STORAGE_FENCE` receipt was written as ConfigMap `mr-fence-<runner uuid>`, and the stop-report finalizer was
+  removed with the UID-tested patch.
+- The runners were READY on `workstation` again at about 15:42Z.
+
+**Ceph blocklist entries this left** (OSD map epoch 441). Each names one dead `rbd-nbd` instance by its random nonce,
+so it matches no other client. They run to Ceph's maximum, 2106-02-07, because a receipt accepts no expiring fence:
+
+| Entry | Runner image (pool `kubernetes`) |
+| --- | --- |
+| `192.168.1.11:0/4089012878` | `csi-vol-d858346b-0440-40a1-acfc-4ec3d63f44fb` |
+| `192.168.1.11:0/3292658088` | `csi-vol-e03b2341-4ec0-44a3-82e7-6819a19d7c87` |
+| `192.168.1.11:0/3802907078` | `csi-vol-0b6f84c1-d86e-4bf1-9fcf-1ad5fda8623c` |
+| `192.168.1.11:0/3038498112` | `csi-vol-33853311-d881-4a98-a0e3-4598fce1af7c` |
+
+`ceph osd blocklist ls` lists them. Leave them: removing one (`ceph osd blocklist rm <entry>`) gains nothing. The
+four `mr-fence-*` ConfigMaps in `orbit-cloud` are the receipts; the manager has recorded them.
+
+**Before any k3s restart on .3,** check that `node-name` is still pinned and that `kubectl get nodes` lists only
+`workstation`. Also check the conditions of [the kubelet change's step 3](managed-runner-kubernetes-operations.md#out-of-memory-kills-one-process-the-kubelets-singleprocessoomkill):
+no runner mid-turn, and no volume attaching.
 
 ## Monitoring (2026-12-03)
 
@@ -365,9 +520,8 @@ standby and `orbit-monitoring` itself. The others watch the whole cluster, qBitt
 sleeping runner's volume is not mounted, so the kubelet has no figure for it and "Volume claim over 85%" cannot see
 it until the runner wakes. A sandbox volume is 10 GiB, always under the 10 GiB floor, so it alerts at 85% full.
 
-The node's `registries.yaml` names `10.66.0.1:5000` only. To have the node pull these two images from a WireGuard
-registry instead of upstream, use that address in the manifests' `image:` lines; `10.66.0.3:30500` would need an entry
-there and a k3s restart first.
+To have the node pull these two images from the WireGuard registry instead of upstream, use `10.66.0.3:30500` in the
+manifests' `image:` lines: the node's `registries.yaml` lists it.
 
 To remove it: `kubectl delete -f deploy/monitoring/k8s/`, and delete the two targets files on `10.66.0.4`.
 

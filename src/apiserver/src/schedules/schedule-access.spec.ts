@@ -20,6 +20,9 @@ import {
   checkOnlyRuleCoversApproval,
   CHECK_ONLY_CLAUDE_DENIED_BUILTINS,
   OPEN_PR_DISALLOWED_TOOLS,
+  conditionRunAllowedTools,
+  conditionRunOnClaude,
+  runTrigger,
   scheduleRunAllowedTools,
   scheduleRunDisallowedTools,
   checkOnlyRefusesApproval,
@@ -248,11 +251,11 @@ test('both claim paths hand the runner the run\'s allow and deny lists, by the s
     );
     const level = `runAccessLevel(${session}.scheduleRun),`;
     assert.ok(
-      source.includes(`allowedTools: scheduleRunAllowedTools(\n          dispatchAllowedTools(provider, ALWAYS_ALLOWED_TOOLS, workspace?.permissionRules ?? []),\n          ${level}\n          provider,\n          workspace?.permissionRules ?? [],\n          ${caps},\n        ),`),
+      source.includes(`allowedTools: scheduleRunAllowedTools(\n          dispatchAllowedTools(provider, ALWAYS_ALLOWED_TOOLS, workspace?.permissionRules ?? []),\n          ${level}\n          provider,\n          workspace?.permissionRules ?? [],\n          ${caps},\n          runTrigger(${session}.scheduleRun),\n        ),`),
       `${file}: allowedTools`,
     );
     assert.ok(
-      source.includes('scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } }'),
+      source.includes('scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } }'),
       `${file}: reads the run's own level`,
     );
     assert.ok(
@@ -307,7 +310,48 @@ test('a scheduled run\'s SubAgents, local and remote, get the run\'s mode and de
     // As a claim takes it (claimPermissionMode applies scheduleRunPermissionMode, and records the substitution).
     assert.ok(source.includes('claimPermissionMode(provider, childMode, level, '), `${file}: the run's mode`);
     assert.ok(source.includes('disallowedTools: scheduleRunDisallowedTools((workspace'), `${file}: the run's denials`);
+    // A condition run's SubAgent is held as that run is: by its trigger too.
+    assert.ok(source.includes(`const trigger = runTrigger(${parent}.scheduleRun);`), `${file}: reads the run's trigger`);
+    assert.ok(source.includes(', level, ') && source.includes('runsAsRoot, trigger);'), `${file}: the mode by the trigger`);
+    assert.ok(source.includes('allowedTools: conditionRunAllowedTools(\n'), `${file}: no Always-allow rule for a condition run`);
+    assert.ok(source.includes('...(scheduleRunAgentFields(null, trigger)),'), `${file}: conditionRun on the child's exec`);
+    assert.ok(source.includes('scheduleRun: { select: { accessLevel: true, trigger: true, '), `${file}: selects the trigger`);
   }
+});
+
+test('a run its condition started, on Claude Code, is never in Auto and carries none of the workspace\'s rules', () => {
+  const base = ['mcp__orbit__*', 'Bash(touch:*)', 'Bash(ceph:*)'];
+  for (const level of ['CHECK_ONLY', 'OPEN_PR', 'LAND'] as const) {
+    for (const mode of Object.values(PermissionMode)) {
+      assert.equal(scheduleRunPermissionMode(mode, level, 'claude', 'CONDITION'), PermissionMode.DEFAULT, `${level} ${mode}`);
+      assert.equal(scheduleRunPermissionMode(mode, level, null, 'CONDITION'), PermissionMode.DEFAULT, `${level} ${mode}, no engine named`);
+    }
+    // Every other trigger is as before: Auto.
+    for (const trigger of ['SCHEDULED', 'CATCH_UP', 'MANUAL', null, undefined]) {
+      assert.equal(scheduleRunPermissionMode(PermissionMode.DEFAULT, level, 'claude', trigger), PermissionMode.AUTO, `${level} ${String(trigger)}`);
+    }
+  }
+  // Even with no level on record (a run older than 0860 whose schedule is gone), a condition's run is not in Auto.
+  assert.equal(scheduleRunPermissionMode(PermissionMode.AUTO, null, 'claude', 'CONDITION'), PermissionMode.DEFAULT);
+  // The allow list: Orbit's own tools; a check keeps its own list.
+  assert.deepEqual(scheduleRunAllowedTools(base, 'OPEN_PR', 'claude', [], [], 'CONDITION'), ['mcp__orbit__*']);
+  assert.deepEqual(scheduleRunAllowedTools(base, 'LAND', null, [], [], 'CONDITION'), ['mcp__orbit__*']);
+  assert.deepEqual(scheduleRunAllowedTools(base, 'CHECK_ONLY', 'claude', [], [], 'CONDITION'), [...CHECK_ONLY_CLAUDE_ALLOWED_TOOLS]);
+  assert.deepEqual(conditionRunAllowedTools(base, 'CONDITION', 'claude'), ['mcp__orbit__*']);
+  for (const trigger of ['SCHEDULED', 'CATCH_UP', 'MANUAL', null, undefined]) {
+    assert.deepEqual(scheduleRunAllowedTools(base, 'OPEN_PR', 'claude', [], [], trigger), base, String(trigger));
+    assert.deepEqual(conditionRunAllowedTools(base, trigger, 'claude'), base, String(trigger));
+  }
+  // Claude Code only: every other engine keeps the session's mode and the lists it had (reported, not changed here).
+  for (const engine of ['codex', 'cursor', 'kimi', 'opencode', 'antigravity', 'dsh']) {
+    assert.equal(scheduleRunPermissionMode(PermissionMode.ACCEPT_EDITS, 'OPEN_PR', engine, 'CONDITION'), PermissionMode.ACCEPT_EDITS, engine);
+    assert.equal(scheduleRunPermissionMode(PermissionMode.PLAN, 'CHECK_ONLY', engine, 'CONDITION'), PermissionMode.PLAN, engine);
+    assert.deepEqual(conditionRunAllowedTools(base, 'CONDITION', engine), base, engine);
+    assert.equal(conditionRunOnClaude('CONDITION', engine), false, engine);
+  }
+  assert.equal(runTrigger({ trigger: 'CONDITION' }), 'CONDITION');
+  assert.equal(runTrigger(null), null);
+  assert.equal(runTrigger(undefined), null);
 });
 
 test('migration 0860 marks no existing rule: only a CHECK_ONLY card\'s server-computed rules are ever carried', () => {

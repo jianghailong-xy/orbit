@@ -826,15 +826,15 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /runner/sandboxes/:id/wake':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/managed-sandbox-capacity.ts:282 (wakeSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
   'POST /runner/sandboxes/:id/extend':
-    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:244 (extend)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:284 (extend)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
   'POST /runner/sandboxes/:id/stop':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:226 (stop)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
   'DELETE /runner/sandboxes/:id':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:579 (purge)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
   'POST /runner/sandboxes/:id/seed/progress':
-    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:279 (seedingSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:319 (seedingSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
   'POST /runner/sandboxes/:id/seed/end':
-    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:279 (seedingSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:319 (seedingSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
   // Revision 42 (§12.7): a task's own work session reading its task's landing. The census's runner fixture has no
   // landing subject with a work session of its task, so A's own request could not be answered by the route here.
   'GET /runner/landings/:id':

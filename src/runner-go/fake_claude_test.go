@@ -84,6 +84,11 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == bgJobKeeperCommand {
 		os.Exit(runBgJobKeeper(os.Args[2:]))
 	}
+	// This binary as the host of a sign-in's terminal on Windows, which the runner starts as its own executable
+	// (pty_host_windows.go).
+	if len(os.Args) > 1 && os.Args[1] == ptyHostCommand {
+		os.Exit(runPTYHost(os.Args[2:]))
+	}
 	// This binary as the read-only credential helper every network git command names by the runner's own
 	// executable (network_git.go), which under test is this one.
 	if len(os.Args) > 1 && os.Args[1] == gitCredentialReadOnlyCommand {

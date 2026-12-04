@@ -74,13 +74,38 @@ const sandboxInstructionLine = "When a check needs root, another OS, or a servic
 	"but you must start its services again. On your own machine, its Docker is usually faster when it has one. " +
 	"Run services as root or on high ports: file capabilities are not kept."
 
-// sandboxMemoryAdvice is what a sandbox's size costs, measured on the cluster: the default is 4 GiB, and the
-// apiserver's whole test tree does not fit even the 8 GiB ceiling; the specs-only compile does.
-const sandboxMemoryAdvice = "The default memory is 4 GiB and the ceiling is 8 GiB. A full TypeScript build of a large repository can exceed " +
-	"even 8 GiB, so compile only what you run. For this repository's apiserver pg specs, ask for memoryGiB 8 and run them with " +
-	"the specs-only compile, `RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh` (it peaks at about 6 GiB); the whole apiserver " +
+// sandboxLimitsAdvice is the two limits an account's sandboxes are held to (docs/sandbox-design.md §5): the running
+// cap refuses, and the kept limit recycles instead (the owner's decision of 2026-12-04).
+const sandboxLimitsAdvice = "An account runs at most 2 sandboxes at once: a third sandbox_create or sandbox_wake is refused SANDBOX_RUNNING_LIMIT " +
+	"with the running ones listed, so stop one first. It keeps at most 1000, running and stopped, and no create is refused for that: " +
+	"at 1000 kept, sandbox_create deletes the account's oldest stopped sandbox (by its last stop) with its files to make room, " +
+	"never a running one, and sandbox_wake deletes nothing. So a stopped sandbox is kept for its 30 days only while the account stays under 1000."
+
+// sandboxKeptLimitNote is the same, in one sentence, in sandbox_create's description.
+const sandboxKeptLimitNote = "An account keeps at most 1000 sandboxes: at that limit a create deletes the account's oldest stopped one to make room, never a running one."
+
+// sandboxPurposeAdvice is what sandbox_create's required purpose is, in the tool's description, its input's and the
+// CLI's refusal: the owner reads it as the sandbox's title (docs/sandbox-design.md §5, §9).
+const sandboxPurposeAdvice = "say what you will do in the sandbox, in one short sentence, for example \"Run the apiserver pg specs for the canary fix\""
+
+// sandboxPurposeMax is the longest purpose the server keeps, in characters.
+const sandboxPurposeMax = 200
+
+// sandboxMemoryAdvice is how a sandbox is sized and what a size costs (docs/sandbox-design.md §4.3, §5; the owner's
+// decision of 2026-12-04): cpu is the one size chosen, memory follows it, and the largest sandbox is the
+// administrators' setting. The figures for this repository were measured on the cluster: the apiserver's whole test
+// tree does not fit 8 GiB; the specs-only compile does.
+const sandboxMemoryAdvice = "A sandbox's size is its cpu, in cores in steps of 0.5; memory is not chosen: it follows cpu at 4 GiB per core, " +
+	"so the default cpu 1 has 4 GiB, cpu 2 has 8 GiB and cpu 4 has 16 GiB. The largest sandbox is set by this server's administrator " +
+	"in Admin (16 cores unless they changed it): a larger cpu is refused, and says the largest. A full TypeScript build of a large " +
+	"repository can exceed 8 GiB, so compile only what you run. For this repository's apiserver pg specs, ask for cpu 2 and run them " +
+	"with the specs-only compile, `RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh` (it peaks at about 6 GiB); the whole apiserver " +
 	"test tree's tsc does not fit 8 GiB. A sandbox over its memory limit stops whole (every process and service; its files are " +
-	"kept) and can be woken with more memory, up to the ceiling."
+	"kept) and can be woken with more cpu, which brings more memory."
+
+// sandboxMemoryNotAnInput answers a call that still names memoryGiB, an input until memory followed cpu, as the server
+// answers an older runner that sends one that is not what its cpu gives (SANDBOX_MEMORY_FOLLOWS_CPU).
+const sandboxMemoryNotAnInput = "memoryGiB is not an input: memory follows cpu at 4 GiB per core; set cpu instead"
 
 func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[string]interface{}) []map[string]interface{} {
 	str := map[string]interface{}{"type": "string"}
@@ -93,6 +118,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	}
 	view := map[string]interface{}{
 		"id":          str,
+		"purpose":     map[string]interface{}{"type": []string{"string", "null"}, "description": "What the sandbox is for, as whoever created it said; null on one made before create asked."},
 		"state":       map[string]interface{}{"type": "string", "description": "RESOLVING, STARTING, SEEDING, RUNNING, STOPPING, STOPPED, WAKING, FAILED, LOST or DELETING."},
 		"stopsAt":     map[string]interface{}{"type": []string{"string", "null"}, "description": "When this run stops by its TTL."},
 		"purgeAt":     map[string]interface{}{"type": []string{"string", "null"}, "description": "When a stopped sandbox's storage is deleted."},
@@ -106,18 +132,20 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"description": "Create an Orbit Cloud sandbox: a Linux machine with root, Docker-free services such as Postgres, and its own " +
 				"disk, for a check that needs root, another OS or a service. Returns at once with state RESOLVING and its id; this " +
 				"session is woken when it is RUNNING (or FAILED). Then run commands in it with bg_run {sandbox: id}, which records " +
-				"the job you cite as evidence. seed 'checkout' copies this session's checkout (HEAD as one commit on its branch, without " +
+				"the job you cite as evidence. purpose is required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's " +
+				"title, so write what tells this sandbox from another. seed 'checkout' copies this session's checkout (HEAD as one commit on its branch, without " +
 				"its history, then the uncommitted changes and untracked files, at most 2 GiB) into /work once it runs. WARNING: whatever the checkout holds, a .env included, " +
 				"goes into the sandbox and stays there for up to 30 days after it stops. seed 'none' (the default) copies nothing. " +
-				"Stop it when you are done. " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes.",
+				"Stop it when you are done. " + sandboxKeptLimitNote + " " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes.",
 			"inputSchema": obj(map[string]interface{}{
+				"purpose": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": sandboxPurposeMax,
+					"description": "Required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's title. At most 200 characters."},
 				"image":      map[string]interface{}{"type": "string", "description": "The image to start from. Default orbit-sandbox."},
-				"cpu":        num("Cores; fractions allowed (0.5 is half a core)."),
-				"memoryGiB":  num("Memory in GiB. Default 4. Ask for 8 for the apiserver pg specs (specs-only compile)."),
+				"cpu":        num("Cores, in steps of 0.5. Default 1. Memory follows at 4 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
 				"diskGiB":    integer("Disk in GiB."),
 				"ttlMinutes": integer("Minutes before this run stops by itself. Default 120; sandbox_extend adds time up to 8 hours per run."),
 				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work (read the warning above); none, the default, copies nothing."},
-			}),
+			}, "purpose"),
 			"outputSchema": sandboxOut,
 		},
 		{
@@ -125,19 +153,18 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"description": "Wake a stopped sandbox: its storage is kept for 30 days after it stops, and a wake brings it back as it was. " +
 				"Returns at once with state WAKING; this session is woken when it is RUNNING. A wake does NOT reseed: /work is as the " +
 				"sandbox left it, so copy newer changes in with `orbit sandbox cp`. Its services are not running: start them again. " +
-				"The sandbox then runs for this session. memoryGiB and cpu change its size for this run; " + sandboxMemoryAdvice +
+				"The sandbox then runs for this session. cpu changes its size for this run, and its memory with it; " + sandboxMemoryAdvice +
 				" Refused in Plan and Don't Ask modes.",
 			"inputSchema": obj(map[string]interface{}{
 				"id":         idProp,
 				"ttlMinutes": integer("Minutes before this run stops by itself."),
-				"cpu":        num("Cores for this run."),
-				"memoryGiB":  num("Memory in GiB for this run. Ask for 8 for the apiserver pg specs (specs-only compile)."),
+				"cpu":        num("Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core. Absent, as it was. A sandbox that ran out of memory is woken with more."),
 			}, "id"),
 			"outputSchema": sandboxOut,
 		},
 		{
 			"name": "sandbox_list",
-			"description": "List this account's sandboxes, running and stopped, this session's first: each with its state, disk used, " +
+			"description": "List this account's sandboxes, running and stopped, this session's first: each with its purpose, state, disk used, " +
 				"the date its storage is purged and the session it runs for. Read-only.",
 			"inputSchema": obj(map[string]interface{}{}),
 			"outputSchema": obj(map[string]interface{}{
@@ -203,12 +230,25 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 	if name != "sandbox_create" && name != "sandbox_list" && id == "" {
 		return "", "", nil, fmt.Errorf("%s needs the sandbox's id", name)
 	}
+	if _, named := args["memoryGiB"]; named && (name == "sandbox_create" || name == "sandbox_wake") {
+		return "", "", nil, errors.New(name + ": " + sandboxMemoryNotAnInput)
+	}
 	base := "/runner/sandboxes"
 	switch name {
 	case "sandbox_create":
-		return "POST", base, pick("image", "cpu", "memoryGiB", "diskGiB", "ttlMinutes", "seed"), nil
+		// Refused here, before anything is sent, as the server refuses it (SANDBOX_PURPOSE_REQUIRED, sandbox-control.ts).
+		purpose := strings.Join(strings.Fields(getString(args, "purpose")), " ")
+		if purpose == "" {
+			return "", "", nil, errors.New("sandbox_create needs purpose: " + sandboxPurposeAdvice)
+		}
+		if n := len([]rune(purpose)); n > sandboxPurposeMax {
+			return "", "", nil, fmt.Errorf("sandbox_create's purpose is one short sentence of at most %d characters; this one has %d", sandboxPurposeMax, n)
+		}
+		body := pick("image", "cpu", "diskGiB", "ttlMinutes", "seed")
+		body["purpose"] = purpose
+		return "POST", base, body, nil
 	case "sandbox_wake":
-		return "POST", base + "/" + url.PathEscape(id) + "/wake", pick("ttlMinutes", "cpu", "memoryGiB"), nil
+		return "POST", base + "/" + url.PathEscape(id) + "/wake", pick("ttlMinutes", "cpu"), nil
 	case "sandbox_list":
 		return "GET", base, nil, nil
 	case "sandbox_extend":

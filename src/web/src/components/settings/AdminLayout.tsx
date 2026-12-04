@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ApiOutlined, GithubOutlined, LeftOutlined, LoginOutlined, MailOutlined, OrderedListOutlined, QuestionCircleOutlined, TeamOutlined } from '@ant-design/icons';
+import { ApiOutlined, CloudServerOutlined, GithubOutlined, LeftOutlined, LoginOutlined, MailOutlined, OrderedListOutlined, QuestionCircleOutlined, TeamOutlined } from '@ant-design/icons';
 import { api } from '../../api';
 import { settingsReturnPath } from '../../lib/settingsReturn';
+import { meQuery } from '../../lib/queries';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import { sidebarWidthStyle } from '../../lib/sidebarWidth';
 import { feishuAdminQuery } from '../../pages/AdminIntegrationsPage';
@@ -90,6 +91,8 @@ function AdminNav() {
   const feishu = useQuery(feishuAdminQuery());
   const github = useQuery(githubAppQuery());
   const modelTiers = useQuery(modelTiersQuery());
+  // Sandboxes is a page only where the server has them (GET /users/me `sandboxesAvailable`).
+  const sandboxes = useQuery(meQuery()).data?.sandboxesAvailable === true;
   const googleOn = google.data
     ? google.data.enabled && google.data.clientId !== '' && google.data.hasSecret && !google.data.secretUnreadable
     : undefined;
@@ -119,6 +122,7 @@ function AdminNav() {
             label="Model tiers"
             trailing={modelTiers.data ? <span className="settings-nav-meta">{modelTiers.data.rows.length}</span> : undefined}
           />
+          {sandboxes && <NavRow to="/admin/sandboxes" icon={<CloudServerOutlined />} label="Sandboxes" />}
           <NavRow to="/admin/help-feedback" icon={<QuestionCircleOutlined />} label="Help feedback" />
         </NavGroup>
         <NavGroup title="Integrations">

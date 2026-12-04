@@ -1,9 +1,9 @@
 #!/bin/sh
 # Forward 10.66.0.4:5432 on wg1, for the streaming standbys' addresses only, to the orbit-postgres container: each
 # standby replicates through it. Set up for task 34wyYvEa8eSNTYoO3aGuk (2026-11-13), reversed at the cutover (task
-# 34wyYvYfA2qOuaaPYUaDI, 2026-11-14): 10.66.0.4 is the primary. The standby on wikova (10.66.0.1) is moving to the
-# k3s node (10.66.0.3, deploy/pg-standby/standby.yaml), whose Pods reach WireGuard with the node's address; both are
-# listed while the two run side by side.
+# 34wyYvYfA2qOuaaPYUaDI, 2026-11-14): 10.66.0.4 is the primary. The standby is on the k3s node (10.66.0.3,
+# deploy/pg-standby/standby.yaml), whose Pods reach WireGuard with the node's address. It replaced the one on wikova
+# (10.66.0.1), retired 2026-12-04.
 #
 # The production postgres container publishes no port, and publishing one means recreating it. This
 # does what Docker's own port publishing would: a DNAT in nat/PREROUTING and an accept in DOCKER-USER
@@ -17,7 +17,7 @@ set -eu
 CHAIN=ORBIT-PG-STANDBY
 WG_IF=wg1
 WG_ADDR=10.66.0.4
-STANDBYS="10.66.0.1 10.66.0.3"
+STANDBYS="10.66.0.3"
 PORT=5432
 CONTAINER=orbit-postgres
 NETWORK=orbit_default

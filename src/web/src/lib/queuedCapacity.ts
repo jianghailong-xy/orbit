@@ -191,7 +191,8 @@ function capacityHeldWords(gate: CapacityGate, machine?: string | null): { headl
     const turns = Math.max(0, active - held);
     const running = turns === 1 ? '1 session is running a turn' : `${turns} sessions are running a turn`;
     return {
-      headline: `${who} is using all ${limit} slots`,
+      // Over the limit after a Run now the slots are no longer all there is to count (docs/mocks/queued-run-now ③).
+      headline: active > limit ? `${who} is running ${active} of ${sessions(limit)}` : `${who} is using all ${limit} slots`,
       split: `${running} and ${held} ${held === 1 ? 'holds' : 'hold'} a slot with a background job`,
       when: 'as soon as one frees up',
     };

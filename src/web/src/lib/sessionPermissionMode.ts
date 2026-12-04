@@ -63,7 +63,8 @@ export interface ModeFacts {
   modelHasAuto: boolean;
   modelLabel: string;
   runsAsRoot?: boolean | null;
-  /** A scheduled task's run, which Claude Code always runs in Auto (schedule-access.ts). */
+  /** A scheduled task's run, which Claude Code runs in Auto unless its schedule's condition started it
+   *  (schedule-access.ts). */
   scheduled?: boolean;
 }
 
@@ -179,8 +180,13 @@ export interface ModeCapsuleInput extends ModeFacts {
 
 const CLAUDE = 'claude';
 
-/** What the intent is for display: a scheduled run on Claude Code runs in Auto whatever was stored. */
-const intentOf = (facts: ModeFacts): string => (facts.scheduled && facts.engine === CLAUDE ? 'auto' : facts.intent);
+/**
+ * What the intent is for display: a scheduled run on Claude Code that runs in Auto does so whatever was stored. A
+ * run its schedule's condition started runs in Default instead, which is the mode stored for it, so it is not
+ * read as short of Auto.
+ */
+const intentOf = (facts: ModeFacts & { actual?: string | null }): string =>
+  facts.scheduled && facts.engine === CLAUDE && facts.actual === 'auto' ? 'auto' : facts.intent;
 
 /**
  * The mode the server hands the engine for `intent` (normalizeBuiltinPermissionMode): Default for Auto
@@ -236,6 +242,13 @@ export function modeCapsule(input: ModeCapsuleInput): ModeCapsule {
     return starting === intent ? plain(intent) : lasting(starting, substitutionReason(intent, starting, input, false));
   }
   if (actual === intent) return plain(actual);
+  // The rule for a run its schedule's condition started, not a mode the engine is still on its way to.
+  if (input.latest?.reason === 'CONDITION_RUN' && input.latest.toMode === actual) {
+    return lasting(actual, {
+      lead: `Running in ${permissionModeLabel(actual)}.`,
+      rest: `Runs started by a condition always use ${permissionModeLabel(actual)}.`,
+    });
+  }
   // The runner asked Claude for Auto and Claude said no: nothing is under way, and the CLI's words say why.
   if (refusalStands(input.refusal, input.latest, actual)) return lasting(actual, refusalReason(input.refusal));
   if (starting !== intent) {
@@ -365,6 +378,9 @@ export function modeChangeLines(
         if (change.reason === 'SCHEDULED_RUN') {
           // The rule, not a gap.
           line(change.fromMode ? 'Resumed in ' : 'Started in ', ' — scheduled runs always use Auto', false);
+        } else if (change.reason === 'CONDITION_RUN') {
+          // The rule for a run its schedule's condition started, not a gap.
+          line(change.fromMode ? 'Resumed in ' : 'Started in ', ' — runs started by a condition always use Default', false);
         } else if (change.reason === 'ROOT_RUNNER') {
           const asked = permissionModeLabel(change.requestedMode ?? 'bypassPermissions');
           line(change.fromMode ? 'Resumed in ' : 'Started in ', `, not ${asked} — ${asked} can’t run on a root runner`);

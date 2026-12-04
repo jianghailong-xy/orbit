@@ -138,7 +138,7 @@ test('sandboxes: every state of the schema, what they hold in base units, and th
   assert.match(body, /^orbit_sandbox_reserved\{resource="attachments"\} 3$/m);
   assert.ok(body.includes(`\norbit_sandbox_reserved{resource="disk"} ${70 * GIB}\n`));
   assert.match(body, /^orbit_sandbox_account_limit\{kind="running"\} 2$/m);
-  assert.match(body, /^orbit_sandbox_account_limit\{kind="kept"\} 5$/m);
+  assert.match(body, /^orbit_sandbox_account_limit\{kind="kept"\} 1000$/m);
   assert.match(body, /^orbit_sandbox_accounts_at_limit\{kind="running"\} 1$/m);
   assert.match(body, /^orbit_sandbox_accounts_at_limit\{kind="kept"\} 2$/m);
 });

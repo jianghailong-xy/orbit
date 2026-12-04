@@ -460,10 +460,10 @@ private fun SelectionActions(enabled: Boolean, move: () -> Unit, trash: () -> Un
 }
 
 @Composable
-internal fun ErrorBlock(message: String, retry: () -> Unit) {
+internal fun ErrorBlock(message: String, retryLabel: String = DriveLogic.TRY_AGAIN, retry: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(message, color = MaterialTheme.colorScheme.error)
-        OutlinedButton(onClick = retry) { Text(DriveLogic.TRY_AGAIN) }
+        OutlinedButton(onClick = retry) { Text(retryLabel) }
     }
 }
 

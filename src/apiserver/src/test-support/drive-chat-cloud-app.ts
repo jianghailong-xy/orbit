@@ -20,6 +20,9 @@ import {
   MANAGED_RUNNER_RUNTIME,
   type ManagedRunnerRuntime,
 } from '../managed-runners/managed-runner-runtime';
+import type { SandboxKubeClient } from '../managed-runners/kube-client';
+import type { ManagedRunnerProfile } from '../managed-runners/managed-runner-profile';
+import { SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
 import type { PrismaService } from '../prisma/prisma.service';
 import { outsideThePoolGateway } from '../providers/pool-gateway.controller';
 import { FakeKubeCluster } from './fake-kube-client';
@@ -58,6 +61,11 @@ export async function bootDriveChatApp(options: {
   cloud: 'on' | 'off' | 'unusable';
   prisma: PrismaService;
   env?: Record<string, string>;
+  /**
+   * With `cloud: 'on'`, Orbit Cloud sandboxes switched on over a world a spec already made (test-support/sandbox-world.ts):
+   * its profile and its sandbox client. The sandbox worker is stopped once the app is up, as the reconcile worker is.
+   */
+  sandbox?: { profile: ManagedRunnerProfile; kube: SandboxKubeClient };
 }): Promise<DriveChatApp> {
   // main.ts installs this before it creates the app; session rows carry BIGINT columns.
   BigInt.prototype.toJSON = function toJSON(this: bigint): string {
@@ -66,7 +74,7 @@ export async function bootDriveChatApp(options: {
   const dir = path.join(options.scratch, options.label);
   const home = path.join(dir, 'home');
   mkdirSync(home, { recursive: true });
-  const profile = testManagedRunnerProfile({ clusterKey: `drive-chat-${options.label}` });
+  const profile = options.sandbox?.profile ?? testManagedRunnerProfile({ clusterKey: `drive-chat-${options.label}` });
   const profilePath = path.join(dir, 'profile.json');
   writeFileSync(profilePath, JSON.stringify(profile));
   const JWT_SECRET = randomBytes(32).toString('hex');
@@ -88,6 +96,7 @@ export async function bootDriveChatApp(options: {
     DEEPSEEK_API_KEY: '',
     ...(options.cloud === 'on' ? { ORBIT_MANAGED_RUNNERS_ENABLED: 'true', ORBIT_MANAGED_RUNNERS_PROFILE: profilePath } : {}),
     ...(options.cloud === 'unusable' ? { ORBIT_MANAGED_RUNNERS_ENABLED: 'true' } : {}),
+    ...(options.sandbox ? { ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED: 'true' } : {}),
     ...options.env,
   };
   let app: INestApplication | undefined;
@@ -104,8 +113,9 @@ export async function bootDriveChatApp(options: {
             throw new Error('tripwire: the Docker channel was asked for');
           },
         },
+        ...(options.sandbox ? [{ provide: SANDBOX_KUBE_CLIENT_FACTORY, useValue: () => options.sandbox!.kube }] : []),
       ],
-      exports: [MANAGED_RUNNER_KUBE_CLIENT_FACTORY, MANAGED_RUNNER_DOCKER_CHANNEL_FACTORY],
+      exports: [MANAGED_RUNNER_KUBE_CLIENT_FACTORY, MANAGED_RUNNER_DOCKER_CHANNEL_FACTORY, ...(options.sandbox ? [SANDBOX_KUBE_CLIENT_FACTORY] : [])],
     })
     class FakeEnvironment {}
     @Module({ imports: [FakeEnvironment, AppModule] })
@@ -125,6 +135,11 @@ export async function bootDriveChatApp(options: {
     if (options.cloud === 'on') {
       assert.equal(runtime?.available, true, `${options.label}: the managed runtime is up`);
       await runtime!.worker.stop();
+      if (options.sandbox) {
+        const sandboxes = app.get<SandboxRuntime | null>(SANDBOX_RUNTIME, { strict: false });
+        assert.equal(sandboxes?.enabled, true, `${options.label}: sandboxes are on`);
+        await sandboxes!.worker.stop();
+      }
     } else if (options.cloud === 'unusable') {
       assert.notEqual(runtime?.available, true, `${options.label}: the managed runtime is not usable`);
     }

@@ -338,6 +338,14 @@ final class SettingsStackWiringTests: XCTestCase {
             XCTAssertTrue(row.contains(cell), "a model's row lost \(cell)")
         }
         XCTAssertTrue(row.contains(".foregroundStyle(tier.outside ? Color.orange : Color.primary)"))
+        // A tier performance set is marked (docs/model-tier-adaptive-design.md §7.6): on a phone on a line of its own under
+        // the model's row and an account's, on a Mac beside the Tier cell.
+        XCTAssertTrue(row.contains("if let model = block.single?.model {\n                    ModelLearnedMarks(model: model)"))
+        XCTAssertTrue(row.contains("if let model = account.model {\n                ModelLearnedMarks(model: model)"))
+        let cell = code(try slice(try appSource("Views/ModelRoutingViews.swift"),
+                                  from: "struct ModelTierCell: View {", to: "struct ModelLearnedMarks: View {"))
+        XCTAssertTrue(cell.contains("#if !os(iOS)\n            ModelLearnedMarks(model: model)\n            #endif"))
+        XCTAssertTrue(code(try appSource("Views/ModelRoutingViews.swift")).contains("let texts = SubagentSettings.learnedTexts(model)"))
 
         let pages = code(try slice(try appSource("Views/SettingsSheet.swift"),
                                    from: "private struct SettingsPageView: View {", to: "// MARK: - The list"))

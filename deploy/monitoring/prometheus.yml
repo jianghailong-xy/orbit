@@ -107,3 +107,9 @@ scrape_configs:
       - files: [/etc/prometheus/targets/kubelet/*.yml]
     metrics_path: /metrics/resource
     track_timestamps_staleness: true
+
+  # The image registry's own metrics: registry:2's debug server, where a deployment releases through a registry of its
+  # own (docs/self-hosting.md, "The image registry"; deploy/registry/registry.yaml publishes it on NodePort 30501).
+  - job_name: registry
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/registry/*.yml]

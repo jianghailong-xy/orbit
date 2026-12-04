@@ -291,6 +291,9 @@ tarball 183.9 MB，解包 586 MB。每个账号或会话目录都不需要再拷
 ### 3.3 取消【实测 `cancel-mid-tool`】
 
 - 在 `sleep 47` 运行中发 `session/cancel`，4 ms 后得到 `{"stopReason":"cancelled"}`，sleep 进程被杀，文件没写出。
+- **Windows 上命令不会被杀**【实测，Windows 测试 runner，2026.10.14-941492e，2026-12-03】：命令以 `pwsh.exe -File %TEMP%\ps-script-*.ps1` 作为 CLI 的直接子进程运行，
+  `session/cancel` 照样回 `cancelled`，但 pwsh 和它下面的进程（实测 `ping -n 120`）一直跑到结束。
+  **Orbit 停止的一轮结算时，runner 结束这一轮里 CLI 起的 pwsh/powershell 及其子树**（`endCursorTurnCommands`），CLI 本身、`orbit mcp` 和更早的轮留下的进程不动。
 - **被取消的工具卡停在 `pending → in_progress`，之后再没有 `tool_call_update`**。ACP 这里根本没有 `failed` 状态【源码 A@77469】。
   **P5b：取消、断开、崩溃后，Orbit 自己结算所有未终态的工具卡。**
 - **审批进行中（权限请求未答）时停止**【实测 `p5c/accept-edits-stop`，经 Orbit 的 runner】：Orbit 先发 `session/cancel`，再对未答的请求回 `cancelled`，

@@ -127,6 +127,7 @@ func init() {
 		codexAccountLoginCapabilityV1,
 		antigravityGoogleLoginCapabilityV1,
 		antigravityGoogleLoginMacOSCapabilityV1,
+		antigravityGoogleLoginWindowsCapabilityV1,
 		codexAccountRemoveCapabilityV1,
 		codexAccountMoveCapabilityV1,
 		claudeAccountLoginCapabilityV1,

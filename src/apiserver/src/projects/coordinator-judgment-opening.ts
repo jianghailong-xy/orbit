@@ -767,8 +767,9 @@ export function buildCoordinatorDeliveryMessage(
       + 'it is not, decide SEND_BACK, and say in the note what the next revision of the evidence has to prove — '
       + 'the note is delivered as a platform message straight to the run session that submitted this revision, '
       + 'which fixes it and submits the next one; the task stays OPEN.\n\n'
-      + `If you do not decide it, then once this project’s exceptionEscalationSeconds${escalation} have passed `
-      + 'since delivery, this revision goes to the account owner to decide in the app; the account owner can '
+      + 'If you do not decide it, it stays yours: no timer hands it to the account owner. Orbit reminds you once '
+      + `this project’s exceptionEscalationSeconds${escalation} have passed since you took this message up, and `
+      + 'again each time that wait doubles, until the revision is decided or replaced; the account owner can '
       + 'also decide it directly at any time. A question that really needs the account owner’s call is asked '
       + 'separately with ask_owner (each one with a recommended default); “I’d like the account owner to take a '
       + 'look” is not a reason to leave it undecided.\n\n'

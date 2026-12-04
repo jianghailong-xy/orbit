@@ -58,6 +58,9 @@ export const DSH_STATE_LABEL: Record<Exclude<DshRunnerState, 'ready'>, string> =
 };
 
 /** One sentence on what to do about it. */
+/** Under a ready row: why it says Uses API keys (docs/mocks/engine-api-key board 10). */
+export const DSH_KEY_ONLY_HINT = 'Runs only on a DeepSeek key — it has no sign-in of its own.';
+
 export const DSH_STATE_HINT: Record<Exclude<DshRunnerState, 'ready'>, string> = {
   updateRunner: 'This runner predates DeepSeek Harness. It updates itself when no session is running on it.',
   unsupportedPlatform: 'DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only.',

@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 import type { FileUpload } from '../files/file-upload-storage';
 import { FilesService, type FileView, type OpenedFile, type StorageUsage, type StoredFilesPage, type StoredFilesScope } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -94,6 +95,7 @@ export class AttachmentsService {
       where: { id, ownerId, taskId: { not: null } },
     });
     if (deleted.count === 0) throw new NotFoundException('attachment not found');
+    await flagDriveUsage(this.prisma, [ownerId]);
   }
 
   /**

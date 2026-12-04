@@ -226,7 +226,7 @@ async function readSandboxes(db: GaugeReader): Promise<NonNullable<CapacityGauge
               SELECT 1 FROM managed_sandbox WHERE reserved_pods > 0
                GROUP BY account_id HAVING count(*) >= ${SANDBOX_RUNNING_CAP}) a)::int AS accounts_running,
            (SELECT count(*) FROM (
-              SELECT 1 FROM managed_sandbox WHERE reserved_disk_gib > 0 AND NOT ("state" = 'FAILED' AND NOT has_run)
+              SELECT 1 FROM managed_sandbox WHERE reserved_disk_gib > 0 AND NOT ("state" = 'FAILED' AND NOT has_run) AND "state" <> 'PURGED'
                GROUP BY account_id HAVING count(*) >= ${SANDBOX_KEPT_CAP}) a)::int AS accounts_kept
       FROM managed_sandbox`);
   const n = (value: unknown) => Number(value ?? 0);

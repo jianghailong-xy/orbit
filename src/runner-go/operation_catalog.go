@@ -5666,8 +5666,8 @@ var catalogMetadata = map[string]operationMeta{
 	"sandbox_create": {
 		Object:          objectSandbox,
 		Intent:          "Create an Orbit Cloud sandbox to run a check that needs root, another OS or a service such as Postgres.",
-		SuccessEvidence: "A receipt with the sandbox's id and state RESOLVING; the session is woken when it is RUNNING or FAILED.",
-		Returns:         "The sandbox (JSON): id, state, stopsAt, purgeAt, failure, seedFailure.",
+		SuccessEvidence: "A receipt with the sandbox's id, its purpose and state RESOLVING; the session is woken when it is RUNNING or FAILED.",
+		Returns:         "The sandbox (JSON): id, purpose, state, stopsAt, purgeAt, failure, seedFailure.",
 	},
 	"sandbox_wake": {
 		Object:          objectSandbox,
@@ -5678,8 +5678,8 @@ var catalogMetadata = map[string]operationMeta{
 	"sandbox_list": {
 		Object:          objectSandbox,
 		Intent:          "List the account's sandboxes, running and stopped.",
-		SuccessEvidence: "Each sandbox with its state, disk used, purge date and the session it runs for.",
-		Returns:         "The sandboxes (JSON): sandboxes[] of id, state, stopsAt, purgeAt, failure, seedFailure.",
+		SuccessEvidence: "Each sandbox with its purpose, state, disk used, purge date and the session it runs for.",
+		Returns:         "The sandboxes (JSON): sandboxes[] of id, purpose, state, stopsAt, purgeAt, failure, seedFailure.",
 	},
 	"sandbox_extend": {
 		Object:          objectSandbox,

@@ -2223,17 +2223,24 @@ struct DriveStoragePage: View {
     private func page(_ model: DriveModel) -> some View {
         List {
             if let usage = model.usage {
-                Section { total(usage) }
+                Section { total(usage, refreshFailed: model.usageError != nil) }
                 if let quota = DriveLogic.driveQuota(usage) {
                     Section { DriveQuotaBlock(quota: quota).padding(.vertical, 6) }
+                }
+            } else if model.usageError != nil {
+                Section {
+                    DriveStorageReadFailed()
+                    Button(DriveLogic.retry) { Task { await model.loadStorage() } }
                 }
             }
             // Trash opens from here, as on the web: Drive's own list has no Trash row (docs/mocks/drive-ios-files-native ⑥).
             Section { trashRow(model) }
             if let storage = model.storage {
                 Section {
-                    valueRow(DriveLogic.everythingElse, detail: DriveLogic.everythingElseDetail(model.usage),
-                             value: model.usage.map { DriveLogic.storageSize($0.otherBytes) } ?? "")
+                    if model.usage != nil || model.usageError == nil {
+                        valueRow(DriveLogic.everythingElse, detail: DriveLogic.everythingElseDetail(model.usage),
+                                 value: model.usage.map { DriveLogic.storageSize($0.otherBytes) } ?? "")
+                    }
                     valueRow(DriveLogic.storedFiles, detail: nil, value: DriveLogic.storedValue(storage))
                 } header: {
                     Text(DriveLogic.otherStorage)
@@ -2252,13 +2259,14 @@ struct DriveStoragePage: View {
             }
         }
         .listStyle(.insetGrouped)
-        .overlay { if model.usage == nil && model.storageError == nil { ProgressView() } }
+        .overlay { if model.usage == nil && model.usageError == nil && model.storageError == nil { ProgressView() } }
         .navigationTitle(DriveLogic.storage)
         .navigationBarTitleDisplayMode(.large)
         .task(id: model.changes) {
             await model.loadStorage()
             await model.loadTrash()
         }
+        .task(id: model.usage?.stale) { await model.refreshStaleUsage() }
         .refreshable { await model.loadStorage() }
     }
 
@@ -2279,15 +2287,25 @@ struct DriveStoragePage: View {
         .accessibilityIdentifier("drive-trash")
     }
 
-    private func total(_ usage: DriveUsage) -> some View {
+    private func total(_ usage: DriveUsage, refreshFailed: Bool) -> some View {
         let bar = DriveLogic.storageBar(usage)
         let legend = DriveLogic.storageLegend(usage)
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(DriveLogic.storageSize(usage.totalBytes)).font(.orbitFigure)
-                Spacer(minLength: 8)
-                Text(DriveLogic.inThisAccount).font(.orbitSubtext).foregroundStyle(.secondary)
+            // The freshness note takes the label's place, beside the figure; redrawn by the minute, as a figure turns
+            // 10 minutes old while the page is open.
+            TimelineView(.everyMinute) { _ in
+                HStack(alignment: .firstTextBaseline) {
+                    Text(DriveLogic.storageSize(usage.totalBytes)).font(.orbitFigure)
+                    if let note = DriveLogic.storageFreshness(usage, now: Date(), refreshFailed: refreshFailed) {
+                        DriveStorageFreshness(note: note, updating: usage.stale == true)
+                        Spacer(minLength: 0)
+                    } else {
+                        Spacer(minLength: 8)
+                        Text(DriveLogic.inThisAccount).font(.orbitSubtext).foregroundStyle(.secondary)
+                    }
+                }
             }
+            .fixedSize(horizontal: false, vertical: true)
             GeometryReader { proxy in
                 HStack(spacing: 0) {
                     Rectangle().fill(Color.accentColor).frame(width: proxy.size.width * bar.drive)

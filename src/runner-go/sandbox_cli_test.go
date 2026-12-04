@@ -349,6 +349,9 @@ func TestSandboxExecReportsACommandKilledAfterTenMinutesWithoutAClient(t *testin
 			c := relayAccept(t, w, r)
 			relayControl(c, map[string]interface{}{"type": "started", "id": "cmd-9", "offset": 0})
 			relaySend(c, sandboxKindStdout, "running\n")
+			// Take the client's end of stdin first: closing over unread bytes resets the connection, and on
+			// Windows a reset discards the output the client has not read yet.
+			_, _, _ = c.Read(r.Context())
 			_ = c.CloseNow()
 			return
 		}
@@ -455,7 +458,7 @@ func TestSandboxExecSaysTheSandboxRanOutOfMemory(t *testing.T) {
 		if code := runTestExec(t, c, "tsc"); code != 255 {
 			t.Fatalf("exit %d", code)
 		}
-		if !strings.Contains(errb.String(), "the sandbox ran out of memory and stopped; wake it with more memory") {
+		if !strings.Contains(errb.String(), "the sandbox ran out of memory and stopped; wake it with more cpu (memory follows cpu)") {
 			t.Errorf("stderr = %q", errb.String())
 		}
 	})
@@ -683,9 +686,9 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 		args               []string
 		method, path, body string
 	}{
-		{[]string{"create", "--image", "postgres:17", "--cpu", "2", "--memory", "8", "--disk", "20", "--ttl-minutes", "60", "--seed", "checkout", "--json"},
-			"POST", "/api/runner/sandboxes", `{"cpu":2,"diskGiB":20,"image":"postgres:17","memoryGiB":8,"seed":"checkout","ttlMinutes":60}`},
-		{[]string{"wake", "sbx-1", "--memory", "16", "--cpu", "4"}, "POST", "/api/runner/sandboxes/sbx-1/wake", `{"cpu":4,"memoryGiB":16}`},
+		{[]string{"create", "--purpose", "Load the fixture database", "--image", "postgres:17", "--cpu", "2", "--disk", "20", "--ttl-minutes", "60", "--seed", "checkout", "--json"},
+			"POST", "/api/runner/sandboxes", `{"cpu":2,"diskGiB":20,"image":"postgres:17","purpose":"Load the fixture database","seed":"checkout","ttlMinutes":60}`},
+		{[]string{"wake", "sbx-1", "--ttl-minutes", "30", "--cpu", "4"}, "POST", "/api/runner/sandboxes/sbx-1/wake", `{"cpu":4,"ttlMinutes":30}`},
 		{[]string{"extend", "sbx-1", "--minutes", "30"}, "POST", "/api/runner/sandboxes/sbx-1/extend", `{"minutes":30}`},
 		{[]string{"stop", "sbx-1"}, "POST", "/api/runner/sandboxes/sbx-1/stop", `{}`},
 		{[]string{"delete", "sbx-1"}, "DELETE", "/api/runner/sandboxes/sbx-1", ``},
@@ -699,17 +702,96 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 			t.Errorf("%v sent %+v, want %s %s %s", tc.args, got, tc.method, tc.path, tc.body)
 		}
 	}
-	for _, args := range [][]string{{"wake"}, {"extend", "sbx-1", "--image", "x"}, {"create", "--seed", "everything"}, {"list", "sbx-1"}} {
+	for _, args := range [][]string{{"wake"}, {"extend", "sbx-1", "--image", "x"}, {"create", "--purpose", "Try a seed", "--seed", "everything"}, {"list", "sbx-1"},
+		{"wake", "sbx-1", "--purpose", "Another purpose"},
+		// Memory follows cpu: --memory is no flag of create or wake.
+		{"create", "--purpose", "Run the pg specs", "--memory", "8"}, {"wake", "sbx-1", "--memory", "16"}} {
 		got = nil
 		if err := run(args...); err == nil || len(got) != 0 {
 			t.Errorf("%v: err %v after %d requests, want a refusal before any", args, err, len(got))
 		}
 	}
+	for _, text := range []string{sandboxHelp, sandboxActionHelp["create"], sandboxActionHelp["wake"], sandboxCLICapabilities[0].Usage,
+		strings.Join(sandboxCLICapabilities[0].Arguments, " "), sandboxCLICapabilities[1].Usage, strings.Join(sandboxCLICapabilities[1].Arguments, " ")} {
+		if strings.Contains(text, "--memory") {
+			t.Errorf("the CLI still offers --memory: %s", text)
+		}
+	}
+	for _, action := range []string{"create", "wake"} {
+		if help := sandboxActionHelp[action]; !strings.Contains(help, "--cpu N") || !strings.Contains(help, "4 GiB per core") {
+			t.Errorf("orbit sandbox %s --help does not say memory follows --cpu: %s", action, help)
+		}
+	}
 	off = true
 	var errb bytes.Buffer
-	err := runOrbitCLI([]string{"sandbox", "create"}, strings.NewReader(""), io.Discard, &errb)
+	err := runOrbitCLI([]string{"sandbox", "create", "--purpose", "Run the pg specs"}, strings.NewReader(""), io.Discard, &errb)
 	if err == nil || !strings.Contains(err.Error()+errb.String(), "This Orbit server has no sandboxes.") {
 		t.Errorf("create on a server without sandboxes: %v %q", err, errb.String())
+	}
+}
+
+// `orbit sandbox create` needs --purpose: without it, or with a blank one, it is refused in English before anything
+// is sent; with it, the purpose goes to the route. The help and the catalogue say the flag is required, and
+// `orbit sandbox list` prints each sandbox's purpose.
+func TestSandboxCreateCLIRequiresPurpose(t *testing.T) {
+	for _, session := range []string{"sess-1", ""} {
+		t.Setenv("ORBIT_SESSION_ID", session)
+		var bodies []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			bodies = append(bodies, string(b))
+			if r.Method == http.MethodGet {
+				_, _ = io.WriteString(w, `[{"id":"sbx-1","state":"RUNNING","purpose":"Run the pg specs for the canary fix"},{"id":"sbx-0","state":"STOPPED","purpose":null}]`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"id":"sbx-1","state":"RESOLVING","purpose":"Run the pg specs for the canary fix"}`)
+		}))
+		configureCLITestRunner(t, srv.URL)
+		run := func(args ...string) (string, error) {
+			var out bytes.Buffer
+			err := runOrbitCLI(append([]string{"sandbox"}, args...), strings.NewReader(""), &out, io.Discard)
+			return out.String(), err
+		}
+		want := `orbit sandbox: orbit sandbox create needs --purpose: say what you will do in the sandbox, in one short sentence, for example "Run the apiserver pg specs for the canary fix"`
+		for _, args := range [][]string{{"create"}, {"create", "--cpu", "2", "--json"}, {"create", "--purpose", ""}, {"create", "--purpose", " \t "}} {
+			if _, err := run(args...); err == nil || err.Error() != want {
+				t.Errorf("session %q, %v: %v", session, args, err)
+			}
+		}
+		if _, err := run("create", "--purpose", strings.Repeat("x", 201)); err == nil || !strings.Contains(err.Error(), "at most 200 characters; this one has 201") {
+			t.Errorf("session %q, 201 characters: %v", session, err)
+		}
+		if len(bodies) != 0 {
+			t.Fatalf("session %q: a refused create reached the server: %v", session, bodies)
+		}
+		out, err := run("create", "--purpose", " Run the pg specs for the canary fix ", "--cpu", "2", "--json")
+		if err != nil {
+			t.Fatalf("session %q, with --purpose: %v", session, err)
+		}
+		if len(bodies) != 1 || bodies[0] != `{"cpu":2,"purpose":"Run the pg specs for the canary fix"}` {
+			t.Errorf("session %q sent %v", session, bodies)
+		}
+		if !strings.Contains(out, `"purpose":"Run the pg specs for the canary fix"`) {
+			t.Errorf("session %q: the receipt does not print the purpose: %s", session, out)
+		}
+		for _, args := range [][]string{{"list"}, {"list", "--json"}} {
+			out, err := run(args...)
+			if err != nil || !strings.Contains(strings.ReplaceAll(out, `": "`, `":"`), `"purpose":"Run the pg specs for the canary fix"`) || !strings.Contains(strings.ReplaceAll(out, `": `, `":`), `"purpose":null`) {
+				t.Errorf("session %q, %v: %v %s", session, args, err, out)
+			}
+		}
+		srv.Close()
+	}
+	for where, text := range map[string]string{"orbit sandbox --help": sandboxHelp, "orbit sandbox create --help": sandboxActionHelp["create"], "the catalogue's usage": sandboxCLICapabilities[0].Usage} {
+		if !strings.Contains(text, "orbit sandbox create --purpose TEXT [--image REF]") {
+			t.Errorf("%s does not show --purpose as required: %s", where, text)
+		}
+	}
+	if !strings.Contains(sandboxActionHelp["create"], "--purpose TEXT       Required.") || !strings.Contains(sandboxActionHelp["create"], "one short sentence") {
+		t.Errorf("create's help does not describe --purpose: %s", sandboxActionHelp["create"])
+	}
+	if got := sandboxCLICapabilities[0].Arguments[0]; got != "--purpose <text> (required)" {
+		t.Errorf("the catalogue's first create argument is %q", got)
 	}
 }
 

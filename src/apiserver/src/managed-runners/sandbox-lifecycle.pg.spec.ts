@@ -25,7 +25,11 @@
  *       reference to a private registry, the default's own included, is refused before any connection;
  *   (9) the namespace's ResourceQuota refusing the volume, the unpack Pod or the run Pod (403, "exceeded quota") is
  *       SANDBOX_NO_CAPACITY at once, never a stall or LOST, with no figure: a create FAILED with no PVC left, a wake
- *       STOPPED again with its volume kept; once the quota has room, the same create and wake run.
+ *       STOPPED again with its volume kept; once the quota has room, the same create and wake run;
+ *  (10) memory follows CPU into the Pods: a create of 4 cores gets Pods requesting 4 CPU and 16 GiB (memory request =
+ *       limit) with a CPU limit of cpuLimitFactor x 4, the default create 1 CPU and 4 GiB; a profile's
+ *       memoryGiBPerCore changes the memory; a wake with a new cpu runs a Pod of the new size; with the
+ *       administrators' largest cleared, a create Orbit no longer refuses is the quota's to refuse.
  *
  * Each case has an environment of its own (deployment and namespace), and accounts of its own.
  */
@@ -47,7 +51,7 @@ import { testManagedRunnerProfile } from '../test-support/managed-runner-profile
 import type { PersistentVolumeClaim, Pod, SandboxKubeClient } from './kube-client';
 import type { PodAdmissionRequest } from './managed-runner-admission';
 import { reviewSandboxPodAdmission } from './managed-runner-admission.controller';
-import { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_SIZE_DEFAULTS } from './managed-sandbox-capacity';
+import { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, sandboxSizes } from './managed-sandbox-capacity';
 import { canonicalCpu, canonicalMiB, SANDBOX_SERVE_COMMAND, SANDBOX_UNPACK_COMMAND, sandboxRunPodName, sandboxUnpackPodName } from './managed-sandbox-pods';
 import { SANDBOX_KEEP_DAYS, SANDBOX_NO_CAPACITY_FAILURE, SandboxLifecycle, type SandboxEvent } from './sandbox-lifecycle';
 import { RegistryImageResolver, RegistryUnavailable, SandboxImageRefused, type ResolvedSandboxImage, type SandboxImageResolver } from './sandbox-registry';
@@ -255,7 +259,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
     assert.equal(made.pvcName, `sandbox-${made.id}`);
     assert.equal(made.deploymentId, w.profile.environmentId);
     assert.deepEqual([made.reservedCpu, made.reservedMemoryMiB, made.reservedEphemeralMiB, made.reservedPods, made.reservedAttachments, made.reservedDiskGiB],
-      [SANDBOX_SIZE_DEFAULTS.cpuMillis, SANDBOX_SIZE_DEFAULTS.memoryMiB, SANDBOX_EPHEMERAL_MIB, 1, 1, SANDBOX_SIZE_DEFAULTS.diskGiB], 'the reservation is held from the first moment');
+      [1000, 4096, SANDBOX_EPHEMERAL_MIB, 1, 1, 10], 'the reservation is held from the first moment: the default sandbox is 1 core and the 4 GiB that follow it');
     assert.equal(made.stateDeadlineAt?.toISOString(), new Date(w.clock.now.getTime() + 60 * SECOND).toISOString(), 'RESOLVING: 1 min');
     assert.equal(w.cluster.calls.length, 0, 'nothing exists in Kubernetes when the row is written');
 
@@ -352,10 +356,10 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
     const ended = await db.managedSandboxExec.findUniqueOrThrow({ where: { id: command.id } });
     assert.deepEqual([ended.state, ended.attachedCount, ended.endedAt?.toISOString()], ['KILLED', 0, w.clock.now.toISOString()], 'its commands end with it');
 
-    // A wake from the other session, with twice the memory: compute reserved at the new size before any Pod.
+    // A wake from the other session, with twice the cpu and so twice the memory: compute reserved at the new size before any Pod.
     w.later(DAY);
-    const waking = await w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: second, memoryMiB: 8192 });
-    assert.deepEqual([waking.state, waking.runsForSessionId, waking.memoryMiB, waking.reservedMemoryMiB, waking.purgeAt], ['WAKING', second, 8192, 8192, null]);
+    const waking = await w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: second, cpuMillis: 2000 });
+    assert.deepEqual([waking.state, waking.runsForSessionId, waking.cpu, waking.memoryMiB, waking.reservedMemoryMiB, waking.purgeAt], ['WAKING', second, 2000, 8192, 8192, null]);
     assert.equal(waking.stateDeadlineAt?.toISOString(), new Date(w.clock.now.getTime() + 600 * SECOND).toISOString(), 'WAKING: 10 min');
     await w.lifecycle.advance(live.id);
     await w.lifecycle.advance(live.id);
@@ -387,7 +391,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
     assert.ok(w.pvcOf(oom.id), 'storage is kept as for any stop');
     assert.equal((await db.managedSandboxExec.findUniqueOrThrow({ where: { id: command.id } })).state, 'OUT_OF_MEMORY', 'its commands end with that reason');
     // It comes back larger, with its volume.
-    await w.lifecycle.wake({ accountId, sandboxId: oom.id, runsForSessionId: null, memoryMiB: 8192, cpuMillis: 2000 });
+    await w.lifecycle.wake({ accountId, sandboxId: oom.id, runsForSessionId: null, cpuMillis: 2000 });
     const larger = await w.drive(oom.id, 'RUNNING');
     assert.deepEqual([larger.reservedMemoryMiB, larger.reservedCpu, larger.stopReason], [8192, 2000, null]);
 
@@ -875,7 +879,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       await w.drive(live.id, 'STOPPED');
       w.later(DAY);
       w.cluster.resourceQuota = { name: QUOTA, hard: { pods: 0 } };
-      const waking = await w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: null, memoryMiB: 8192 });
+      const waking = await w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: null, cpuMillis: 2000 });
       assert.equal(waking.state, 'WAKING');
       await w.lifecycle.advance(live.id);
       const stopped = await w.row(live.id);
@@ -897,11 +901,94 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
 
       // Room again: the same sandbox wakes on its volume, as it was.
       w.cluster.resourceQuota = { name: QUOTA, hard: { pods: 1 } };
-      await w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: null, memoryMiB: 8192 });
+      await w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: null, cpuMillis: 2000 });
       const woken = await w.drive(live.id, 'RUNNING');
       assert.deepEqual([woken.stopReason, woken.failure, woken.reservedMemoryMiB, woken.reservedDiskGiB], [null, null, 8192, 10]);
       assert.equal(w.cluster.count('create', 'persistentvolumeclaims'), 1, 'the same volume');
       assert.equal((await w.ledger()).poolRows, 0);
+    });
+  });
+
+  await t.test('(10) memory follows CPU into the Pods: 4 cores get 4 CPU and 16 GiB, the default 1 CPU and 4 GiB', async (s) => {
+    type Resources = { requests: Record<string, string>; limits: Record<string, string> };
+    /** A sandbox made with `over` and run: the resources of its unpack Pod's containers and of its run Pod. */
+    const made = async (w: Awaited<ReturnType<typeof environment>>, over: { cpuMillis?: number } = {}) => {
+      const accountId = await w.account();
+      const row = await w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17', ...over });
+      await w.drive(row.id, 'UNPACKING');
+      await w.lifecycle.advance(row.id);
+      const unpack = resourcesOf(w.cluster.object<Pod>('pods', sandboxUnpackPodName(row.id))!) as Resources[];
+      w.cluster.stopPod(sandboxUnpackPodName(row.id), 0);
+      const live = await w.drive(row.id, 'RUNNING');
+      const run = resourcesOf(w.cluster.object<Pod>('pods', sandboxRunPodName(row.id))!) as Resources[];
+      return { accountId, live, pods: [...unpack, ...run] };
+    };
+    const sizedAs = (cpu: string, memory: string, cpuLimit: string): Resources => ({
+      requests: { cpu, memory, 'ephemeral-storage': '1Gi' },
+      limits: { cpu: cpuLimit, memory, 'ephemeral-storage': '1Gi' },
+    });
+
+    await s.test('a create of 4 cores: every Pod requests 4 CPU and 16 GiB, memory request = limit, CPU limit = cpuLimitFactor x 4', async () => {
+      const w = await environment();
+      assert.equal(sandboxSizes(w.sandbox).cpuLimitFactor, 2);
+      const four = await made(w, { cpuMillis: 4000 });
+      assert.deepEqual([four.live.cpu, four.live.memoryMiB, four.live.reservedCpu, four.live.reservedMemoryMiB], [4000, 16_384, 4000, 16_384]);
+      assert.deepEqual(four.pods, [sizedAs('4', '16Gi', '8'), sizedAs('4', '16Gi', '8'), sizedAs('4', '16Gi', '8')], 'the init container, the copier and the run Pod');
+      // The default create is 1 core and 4 GiB.
+      const one = await made(w);
+      assert.deepEqual([one.live.cpu, one.live.memoryMiB], [1000, 4096]);
+      assert.deepEqual(one.pods, [sizedAs('1', '4Gi', '2'), sizedAs('1', '4Gi', '2'), sizedAs('1', '4Gi', '2')]);
+      // Half cores too.
+      assert.deepEqual((await made(w, { cpuMillis: 2500 })).pods[2], sizedAs('2500m', '10Gi', '5'));
+    });
+
+    await s.test('the profile\'s memoryGiBPerCore and cpuLimitFactor are what the Pods get', async () => {
+      const w = await environment();
+      w.sandbox.sizes = { ...w.sandbox.sizes, memoryGiBPerCore: 2, cpuLimitFactor: 3 };
+      const four = await made(w, { cpuMillis: 4000 });
+      assert.deepEqual([four.live.cpu, four.live.memoryMiB], [4000, 8192]);
+      assert.deepEqual(four.pods, [sizedAs('4', '8Gi', '12'), sizedAs('4', '8Gi', '12'), sizedAs('4', '8Gi', '12')]);
+      assert.deepEqual((await made(w)).pods[2], sizedAs('1', '2Gi', '3'), 'and the default sandbox follows it');
+    });
+
+    await s.test('a wake with a new cpu runs a Pod of the new size, its memory with it', async () => {
+      const w = await environment();
+      const { accountId, live } = await made(w);
+      const runPod = () => (resourcesOf(w.cluster.object<Pod>('pods', sandboxRunPodName(live.id))!) as Resources[])[0];
+      for (const [cpuMillis, memoryMiB, sized] of [[4000, 16_384, sizedAs('4', '16Gi', '8')], [500, 2048, sizedAs('500m', '2Gi', '1')]] as const) {
+        await w.lifecycle.stop(accountId, live.id, 'AGENT');
+        await w.drive(live.id, 'STOPPED');
+        const waking = await w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: null, cpuMillis });
+        assert.deepEqual([waking.cpu, waking.memoryMiB, waking.reservedCpu, waking.reservedMemoryMiB], [cpuMillis, memoryMiB, cpuMillis, memoryMiB], 'reserved at the new size before any Pod');
+        await w.drive(live.id, 'RUNNING');
+        assert.deepEqual(runPod(), sized);
+      }
+      // With no new size it runs as it was.
+      await w.lifecycle.stop(accountId, live.id, 'AGENT');
+      await w.drive(live.id, 'STOPPED');
+      await w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: null });
+      await w.drive(live.id, 'RUNNING');
+      assert.deepEqual(runPod(), sizedAs('500m', '2Gi', '1'));
+    });
+
+    await s.test('with the largest cleared, a create Orbit does not refuse is the quota\'s to refuse: SANDBOX_NO_CAPACITY', async () => {
+      const w = await environment();
+      const accountId = await w.account();
+      const create = () => w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17', cpuMillis: 64_000 });
+      await assert.rejects(create(), (error: { getStatus?: () => number; getResponse?: () => { message?: string } }) =>
+        error.getStatus?.() === 400 && error.getResponse?.().message === 'The largest sandbox here is 16 cores (set by an administrator).');
+      await db.sandboxDeploymentSetting.create({ data: { id: 1, largestCpuMillis: null } });
+      try {
+        w.cluster.resourceQuota = { name: 'sandbox-budget', hard: { pods: 0 } };
+        const large = await create();
+        assert.deepEqual([large.state, large.reservedCpu, large.reservedMemoryMiB], ['RESOLVING', 64_000, 262_144], 'admitted by Orbit, at 64 cores and 256 GiB');
+        await w.drive(large.id, 'UNPACKING');
+        await w.lifecycle.advance(large.id);
+        const failed = await w.row(large.id);
+        assert.deepEqual([failed.state, failed.failure, failed.reservedCpu], ['FAILED', SANDBOX_NO_CAPACITY_FAILURE, 0]);
+      } finally {
+        await db.sandboxDeploymentSetting.deleteMany({});
+      }
     });
   });
 });

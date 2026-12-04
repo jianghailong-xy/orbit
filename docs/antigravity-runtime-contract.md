@@ -1079,7 +1079,26 @@ macOS runner 也能用 Google 登录 Antigravity，凭据模型和 Linux 相同�
 - 登录 PTY 在 macOS 上用 `/dev/ptmx` + `TIOCPTYGRANT`/`TIOCPTYUNLK`/`TIOCPTYGNAME` 打开（`antigravity_google_pty_darwin.go`），其余（agy 做会话首进程、4096 列、取消时杀进程组）与 Linux 共用（`antigravity_google_pty_unix.go`）。
 - macOS 上每个 Google 模式的 agy——登录、`/usage` 探测、模型目录、审批闸门检查和会话本身——都带 `SSH_CONNECTION=127.0.0.1 1 127.0.0.1 2`（`antigravityTokenFileOnlyEnv`），只用自己 Gemini 目录里的 token 文件。否则 Mac 用户自己手动登录过的 agy（钥匙串条目 `gemini`/`antigravity`，整台机器一份）会顶替会话所在账号，刷新也会写回钥匙串。代价和 Linux 的不可达 D-Bus 一样：agent 在 Google 模式会话里跑的命令也继承这个变量。Linux 不加，行为不变。
 - 所以 Default 和「+ Account」加的账号在 macOS 上的做法与 Linux 完全相同，没有只能用一个账号的限制。
-- 能力：`antigravity-google-login-macos/v1`。macOS runner 不声明它（旧 runner），控制面报 `needs_update`（「Update this runner to sign in with Google.」），不再说 macOS 不支持；`unsupported_platform` 只剩 Linux、macOS 以外的系统。
+- 能力：`antigravity-google-login-macos/v1`。macOS runner 不声明它（旧 runner），控制面报 `needs_update`（「Update this runner to sign in with Google.」），不再说 macOS 不支持。（`unsupported_platform` 这个状态在 §16.13 之后已经取消。）
+
+### 16.13 Windows runner（agy 1.5.23，2026-12-03）
+
+Windows runner 也能从 Orbit 用 Google 登录 Antigravity，凭据模型与 Linux、macOS 相同：每个账号一个 Gemini 目录里的 token 文件（§16.2、§16.10、§16.11）。
+
+**实测（Windows Server 2025，amd64，官方安装的 agy 1.5.23，`%LOCALAPPDATA%\agy\bin\agy.exe`，没有登录任何 Google 账号）：**
+
+- 没有终端时 agy 不画登录界面。在 ConPTY（`CreatePseudoConsole`）里，带非空 `SSH_CONNECTION` 启动，画出的界面与 macOS 相同：`Select login method:` / `> 1. Google OAuth`，回车（`\r`）后是带 OSC 8 链接的授权页和授权码提示。
+- 设了非空 `SSH_CONNECTION` 时日志同样是 `Using file-based token storage because SSH session detected`。在 `<gemini_dir>\antigravity-cli\antigravity-oauth-token` 放一份形状正确的过期占位凭据，agy 读到它（`keyringAuth: loaded token … expired=true`）并去刷新，Google 回 `invalid_grant`：读的就是账号目录里的 token 文件，不是 Windows 凭据管理器。
+- agy 另有一份插件密钥存储，凭据管理器不可用时落到 `%APPDATA%\antigravity\plugin-secrets.json`，所以 Windows 上的 Google 模式 agy 还要把 `USERPROFILE`、`APPDATA`、`LOCALAPPDATA` 指到本次调用的临时目录。占位凭据那次探测在这三个目录里没有留下文件。
+- 粘贴被 Google 拒绝的授权码（格式不对的回 `"Malformed auth code."`，格式对但无效的回 `"Bad Request"`）：agy 离开授权码输入页，画出 `Got an error: token exchange failed: oauth2: "invalid_grant" "…"` 和 `Press any key to go back.`；按任意键回到登录菜单，再回车得到的是一条**新的**授权链接（`state` 和 PKCE challenge 都换了），旧链接换来的授权码不再可用。1.2.16 留在输入页等下一个授权码（§16.1），所以 relay 原来报「再试一次」；在 1.5.23 上那样只会把下一个授权码打进错误页，登录卡一直等到 10 分钟超时。relay 现在看到 `Press any key to go back.` 就结束这次登录并报 `That code wasn't accepted — start the sign-in again.`（`antigravityGoogleErrorPageMarker`，各平台同一处；VM 上真实 agy 经 relay 实测，两种授权码都在约 1 秒内报失败）。
+- 未登录时 `--print=/usage`（stdin 立即 EOF）会等 60 秒（`Waiting for authentication (timeout 60s)`）才以 `authentication failed or timed out` 退出。
+
+**runner 的做法：**
+
+- Windows 没有 `script`，也没有 Unix PTY。runner 自己做终端宿主：`orbit pty-host <columns> <rows> -- <program> <arguments…>`（`pty_host_windows.go`）建一个 ConPTY，把 CLI 挂上去，标准输入抄到终端键盘，终端画面抄到标准输出，以 CLI 的退出码退出。CLI 放在一个 `KILL_ON_JOB_CLOSE` 的 job object 里，宿主结束（取消、超时、runner 停止）时 CLI 和它启动的进程一起结束。
+- agy 的 Google 登录（`antigravity_google_pty_windows.go`）和 Claude Code 的订阅登录（`login.go` 里 `loginFlow.pty` 的 Windows 分支）都经这个宿主，4096 列，授权链接不换行。授权码后面跟的是 `\r`（ConPTY 里的回车），不是 `\n`。
+- Windows 上每个 Google 模式的 agy 都带 `SSH_CONNECTION`（`antigravityTokenFileOnlyEnv`，与 macOS 同一处），并带上面三个指向临时目录的变量（`antigravityGoogleCommand`）。
+- 能力：`antigravity-google-login-windows/v1`。Windows runner 不声明它（旧 runner），控制面报 `needs_update`（「Update this runner to sign in with Google.」）。runner 只为 Linux、macOS、Windows 构建，三者都能登录，所以 `googleLogin` 只剩 `available` 和 `needs_update` 两个值；客户端把 `available` 以外的任何值都当作 `needs_update`，旧服务器对 Windows runner 回的 `unsupported_platform` 也是这样显示。
 
 ## 17. agy 1.4.3（2026-10-20）
 

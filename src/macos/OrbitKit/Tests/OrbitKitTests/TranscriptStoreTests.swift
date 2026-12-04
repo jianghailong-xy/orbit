@@ -222,11 +222,68 @@ final class TranscriptStoreTests: XCTestCase {
         // Rewind the stored envelope to the previous schema version.
         let url = dir.appendingPathComponent("sess-A.json")
         let text = try String(contentsOf: url, encoding: .utf8)
-        let downgraded = text.replacingOccurrences(of: #""version":11"#, with: #""version":10"#)
-        XCTAssertNotEqual(downgraded, text, "expected a v11 envelope to rewrite")
+        let downgraded = text.replacingOccurrences(of: #""version":12"#, with: #""version":11"#)
+        XCTAssertNotEqual(downgraded, text, "expected a v12 envelope to rewrite")
         try downgraded.write(to: url, atomically: true, encoding: .utf8)
 
         XCTAssertNil(store.load(sessionID: "sess-A"))
+    }
+
+    /// v12 heals the steer row already stuck on a phone (production session 356t2FIZQrHDM4Z6G4HW7,
+    /// steer seq 2128, read at 2133): before 304b9a5b01 a window re-seeded from its tail kept the tray
+    /// of the window it dropped, and the snapshot saved that. A warm reopen only pages forward, so
+    /// nothing it reads settles the steer; dropping the snapshot makes the reopen cold, and a tail
+    /// page rebuilds the tray from its events, as web's does.
+    func testV12DropsASnapshotWhoseTrayHoldsASteerAlreadyRead() throws {
+        let steer = RunEvent(seq: 2128, type: .user, ts: "2026-12-01T08:49:00Z", turnId: "t1",
+                             payload: .object(["text": .string("set the version to 0.1.261"), "steer": .bool(true),
+                                               "delivery": .string("enqueued"), "withdrawable": .bool(true)]))
+        let written = RunEvent(seq: 2129, type: .userDelivery,
+                               payload: .object(["turnId": .string("t1"), "delivery": .string("written")]))
+        func said(_ seq: Int, _ text: String) -> RunEvent {
+            RunEvent(seq: seq, type: .assistant, payload: .object(["text": .string(text)]))
+        }
+        // The window opened at an older record: it ends before the steer's read receipt.
+        var record = TranscriptReducer()
+        record.applyRecordPage(EventPage(events: [said(2127, "pushing round 3"), steer, written],
+                                         hasMore: true, before: 2127, after: 2129))
+        XCTAssertEqual(record.state.unreadSteers.map(\.turnId), ["t1"])
+        // The tail window that replaced it, past the receipt, with the old tray carried over: what
+        // the pre-fix reset left on disk.
+        var tail = TranscriptReducer()
+        tail.applyTailPage(EventPage(events: [said(3000, "the README now opens with a tour")], hasMore: true))
+        XCTAssertTrue(tail.state.unreadSteers.isEmpty)
+        let encoder = JSONEncoder()
+        var tailJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(tail)) as? [String: Any])
+        let recordJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(record)) as? [String: Any])
+        var tailState = try XCTUnwrap(tailJSON["state"] as? [String: Any])
+        tailState["unreadSteers"] = try XCTUnwrap(recordJSON["state"] as? [String: Any])["unreadSteers"]
+        tailJSON["state"] = tailState
+        let damaged = try JSONSerialization.data(withJSONObject: tailJSON)
+
+        // Control: rehydrated as v11 did, a warm reopen pages forward and the row never clears.
+        var warm = try JSONDecoder().decode(TranscriptReducer.self, from: damaged)
+        XCTAssertEqual(warm.state.maxSeq, 3000)
+        warm.appendNewer(EventPage(events: [said(3001, "done")], hasMore: false))
+        XCTAssertEqual(warm.state.unreadSteers.map(\.turnId), ["t1"], "the stuck row the phone showed")
+
+        // The v11 file on disk: the store drops it.
+        let dir = tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
+        let store = FileTranscriptStore(directory: dir)
+        store.save(sessionID: "sess-A", reducer: TranscriptReducer())
+        let url = dir.appendingPathComponent("sess-A.json")
+        let envelope = try JSONSerialization.data(withJSONObject: [
+            "version": 11, "reducer": try JSONSerialization.jsonObject(with: damaged),
+        ])
+        try envelope.write(to: url)
+        XCTAssertNil(store.load(sessionID: "sess-A"))
+
+        // So the reopen is cold: a tail page, and nothing in the tray.
+        var cold = TranscriptReducer()
+        cold.applyTailPage(EventPage(events: [said(3000, "the README now opens with a tour"), said(3001, "done")],
+                                     hasMore: true))
+        XCTAssertTrue(cold.state.unreadSteers.isEmpty)
+        XCTAssertTrue(PendingTray.rows(state: cold.state, withdrawing: [], steering: [], steerOffered: false).isEmpty)
     }
 
     /// The cap is enforced as new sessions arrive, dropping the least-recently-written snapshot.

@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import type { ModelRoutingLevel } from './model-routing';
+import type { ModelRoutingLevel, ModelRoutingTrialArm } from './model-routing';
 
 /**
  * The doors a legacy run request can arrive at. One token used at two doors is two requests, so the
@@ -89,6 +89,10 @@ export interface TaskRunRoute extends Omit<TaskRunRouteV2, 'provider'> {
    *  decision, and what the next run is escalated from (docs/model-routing-design.md §3.3). Null for an untiered
    *  pick or no tier; absent on a route bound before it was kept. */
   pickLevel?: ModelRoutingLevel | null;
+  /** How the draw recorded the run and the model tier table row it tried or explored
+   *  (docs/model-tier-adaptive-design.md §6.6, §6.12): absent on a run no draw recorded, and on a route bound before. */
+  trialArm?: ModelRoutingTrialArm;
+  trialRowId?: string;
 }
 
 /**
