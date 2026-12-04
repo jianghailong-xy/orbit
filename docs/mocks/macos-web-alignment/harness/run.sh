@@ -82,7 +82,7 @@ node --input-type=module -e "import { SETTINGS_PAGES } from '$HERE/pages.mjs'; c
 node --input-type=module -e "import { FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES } from '$HERE/pages.mjs'; console.log(JSON.stringify(Object.fromEntries([...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES].map((p) => [p.key, { tab: p.tab, press: p.press ?? '', dark: p.dark === true }]))))" > "$OUT/following-pages.json" \
   && MAC_ARGS+=(-board.followingPages "$OUT/following-pages.json")
 # Every page's sizes: key → the size keys it is shot at (pages.mjs `sizes`, else the board's two).
-node --input-type=module -e "import * as P from '$HERE/pages.mjs'; const all = [...P.PAGES, ...P.SETTINGS_PAGES, ...P.FOLLOWING_CARD_PAGES, ...P.FOLLOWING_STATE_PAGES, ...P.TASK_PANEL_PAGES]; console.log(JSON.stringify(Object.fromEntries(all.filter((p) => p.sizes).map((p) => [p.key, p.sizes]))))" > "$OUT/page-sizes.json" \
+node --input-type=module -e "import * as P from '$HERE/pages.mjs'; const all = [...P.PAGES, ...P.SETTINGS_PAGES, ...P.FOLLOWING_CARD_PAGES, ...P.FOLLOWING_STATE_PAGES, ...P.TASK_PANEL_PAGES]; console.log(JSON.stringify(Object.fromEntries(all.map((p) => [p.key, p.sizes ?? P.DEFAULT_SIZE_KEYS]))))" > "$OUT/page-sizes.json" \
   && MAC_ARGS+=(-board.pageSizes "$OUT/page-sizes.json")
 
 # One launch of the Mac app: mac_shots <log> <a picture it must leave> [more arguments…].

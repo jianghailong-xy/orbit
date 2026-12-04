@@ -149,7 +149,9 @@ const live = await makeSession(webWs, studio, {
   }],
 });
 // Run 1 ended a day ago, Run 2 started minutes ago — the shots read "Run 2 · Dec 2 · this conversation".
-await db.session.update({ where: { id: older.id }, data: { createdAt: ago(DAY) } });
+// Run 1's `finished_at` releases the task's one execution claim (session_task_execution_claim_idx_finished_at):
+// without it Run 2's INSERT meets the unique index, since turnComplete ends a turn, not the run.
+await db.session.update({ where: { id: older.id }, data: { createdAt: ago(DAY), finishedAt: ago(23 * 3600_000) } });
 await db.runEvent.updateMany({ where: { sessionId: older.id }, data: { ts: ago(DAY) } });
 
 // ── a failed task with one run and its disagreeing acceptance round ──────────────────────────────
@@ -184,7 +186,7 @@ await db.taskAcceptanceRound.create({
   },
 });
 await db.task.update({ where: { id: failedId }, data: { status: 'FAILED', createdAt: ago(3 * DAY) } });
-await db.session.update({ where: { id: failedRun.id }, data: { createdAt: ago(40 * 60_000) } });
+await db.session.update({ where: { id: failedRun.id }, data: { createdAt: ago(40 * 60_000), finishedAt: ago(38 * 60_000) } });
 await http('POST', `/tasks/${failed.id}/comments`, {
   body: 'The batch writer drops every record after the first — fix that before re-running the check.',
 });
