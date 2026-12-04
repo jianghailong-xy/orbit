@@ -362,17 +362,24 @@ enum Board {
         return true
     }
 
-    /// Settings → Storage's "Open Trash", found by its words on the window's picture (Vision) and clicked.
+    /// Settings → Storage's "Open Trash", found on the window's picture and clicked: the only brand-blue ink in the
+    /// panel between 300 and 380 pt down, at either size. Not by its words: Vision passes over the link in the 1600
+    /// wide window (runs 47321643035, 47332176337, 47341162295).
     @MainActor
     static func pressOpenTrash() async {
-        guard let window = mainWindow else { log("storage: no window"); return }
-        // Read in the part of the panel that holds the Drive's card: in the whole of a 1600 wide window Vision passes
-        // over a link this small.
-        let card = CGRect(x: OrbitTokens.Sidebar.width, y: 150, width: window.frame.width - OrbitTokens.Sidebar.width, height: 300)
-        guard let rect = textRects(window, matching: #"Open Trash"#, within: card).first else { log("storage: no Open Trash on the page"); return }
-        trackedClick(window, x: rect.midX, yFromTop: rect.midY)
+        guard let window = mainWindow, let (rep, scale) = windowPixels(window) else { log("storage: no window"); return }
+        var ink = CGRect.null
+        for y in stride(from: CGFloat(300), to: 380, by: 1) {
+            for x in stride(from: CGFloat(300), to: window.frame.width, by: 1) {
+                guard let c = rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB),
+                      c.blueComponent > 0.85, c.redComponent < 0.6, c.greenComponent < 0.75 else { continue }
+                ink = ink.union(CGRect(x: x, y: y, width: 1, height: 1))
+            }
+        }
+        guard !ink.isNull else { log("storage: no Open Trash on the page"); return }
+        trackedClick(window, x: ink.midX, yFromTop: ink.midY)
         try? await Task.sleep(for: .seconds(1))
-        log("storage: pressed Open Trash at (\(Int(rect.midX)), \(Int(rect.midY)))")
+        log("storage: pressed Open Trash at (\(Int(ink.midX)), \(Int(ink.midY))), ink \(ink)")
     }
 
     /// A Following page (../pages.mjs FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES): the page, its tab pressed as a person
@@ -417,20 +424,17 @@ enum Board {
     /// The window's words that match `pattern`, each as the rectangle (points from the window's top left) of the
     /// match within its line.
     @MainActor
-    static func textRects(_ window: NSWindow, matching pattern: String, within part: CGRect? = nil) -> [CGRect] {
-        guard let whole = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
+    static func textRects(_ window: NSWindow, matching pattern: String) -> [CGRect] {
+        guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
                                                   [.boundsIgnoreFraming, .bestResolution]),
               let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
         request.recognitionLanguages = ["en-US"]
-        let scale = CGFloat(whole.width) / max(window.frame.width, 1)
-        let origin = part?.origin ?? .zero
-        guard let image = part.map({ whole.cropping(to: $0.applying(CGAffineTransform(scaleX: scale, y: scale))) }) ?? whole
-        else { return [] }
         try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
         let width = CGFloat(image.width), height = CGFloat(image.height)
+        let scale = width / max(window.frame.width, 1)
         var rects: [CGRect] = []
         for line in request.results ?? [] {
             guard let text = line.topCandidates(1).first else { continue }
@@ -438,7 +442,7 @@ enum Board {
             for match in regex.matches(in: string, range: NSRange(string.startIndex..., in: string)) {
                 guard let range = Range(match.range, in: string),
                       let box = try? text.boundingBox(for: range)?.boundingBox else { continue }
-                rects.append(CGRect(x: origin.x + box.minX * width / scale, y: origin.y + (1 - box.maxY) * height / scale,
+                rects.append(CGRect(x: box.minX * width / scale, y: (1 - box.maxY) * height / scale,
                                     width: box.width * width / scale, height: box.height * height / scale))
             }
         }
