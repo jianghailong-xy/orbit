@@ -252,18 +252,22 @@ public struct GuestEventPage: Decodable, Equatable, Sendable {
     public let hasMore: Bool
 }
 
-/// What a guest's message answers: its turn, and whether it restarted an ended session.
+/// What a guest's message answers: its turn, whether it restarted an ended session, and where the
+/// server put it — `queued` behind the running turn, `steer` into it, or `accepted` to start one (nil
+/// from a server that does not say).
 public struct GuestTurnAccepted: Decodable, Equatable, Sendable {
     public let turnId: String?
     public let revived: Bool
+    public let placement: String?
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         turnId = (try? c.decodeIfPresent(String.self, forKey: .turnId)) ?? nil
         revived = ((try? c.decodeIfPresent(Bool.self, forKey: .revived)) ?? nil) ?? false
+        placement = (try? c.decodeIfPresent(String.self, forKey: .placement)) ?? nil
     }
 
-    private enum CodingKeys: String, CodingKey { case turnId, revived }
+    private enum CodingKeys: String, CodingKey { case turnId, revived, placement }
 }
 
 /// A guest's message: text and images — no mode, model or effort can ride it (§5). `attachmentIds`

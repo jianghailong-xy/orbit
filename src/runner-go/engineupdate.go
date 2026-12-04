@@ -404,6 +404,15 @@ func sameVersion(installed, latest string) bool {
 	return a != "" && a == b
 }
 
+// currentVersion is sameVersion that also counts an install ahead of the feed as current. OpenCode
+// is the case: its feed is npm's `latest` (1.19.6), while OpenCode 2 ships only as GitHub releases,
+// so a machine on 2.4.4 compared for equality is "behind" forever and runs `opencode upgrade` on
+// every pass.
+func currentVersion(installed, latest string) bool {
+	a, b := versionNumber(installed), versionNumber(latest)
+	return a != "" && b != "" && (a == b || isNewer(a, b))
+}
+
 // engineOutput is where an updater's output goes while it runs, replacing a plain buffer so that
 // a command which gets stopped still leaves behind evidence of what it was doing.
 //
@@ -588,7 +597,7 @@ func updateEngine(ctx context.Context, spec engineSpec, servicePath string, prox
 	// lock, and without spending any of the pass budget the engines behind this one need.
 	latest := latestEngineVersion(ctx, spec)
 	facts := engineUpdateFacts{installed: before, latest: latest}
-	if latest != "" && sameVersion(before, latest) {
+	if latest != "" && currentVersion(before, latest) {
 		logln("engine-update:", spec.name, "already current ("+before+" at "+binPath+")")
 		return recordEngineUpdate(spec.bin, updateChecked, "", facts), upToDatePhrase(spec.name, before)
 	}
@@ -1027,7 +1036,7 @@ func driftSince(since, installed, latest, now string) string {
 	if installed == "" || latest == "" {
 		return since
 	}
-	if sameVersion(installed, latest) {
+	if currentVersion(installed, latest) {
 		return ""
 	}
 	if since == "" {

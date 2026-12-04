@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -396,19 +398,101 @@ func prepareOpenCodeTurn(ctx context.Context, t *Transport, job *ClaimedSession,
 	return prepared
 }
 
-func openCodeCommandArgs(job *ClaimedSession, execDir string, filePaths []string, agentName string) []string {
-	// --pure prevents repository plugins from executing outside Orbit's tool policy.
-	args := []string{"--pure", "run", "--format=json", "--thinking", "--agent=" + agentName, "--dir=" + execDir}
+// openCodeVersionCache remembers the major version of the opencode binary last asked about, keyed
+// by its path, size and mtime: `--version` costs a cold start of a 214 MB binary (seconds on a
+// loaded box), and the answer only changes when the binary does.
+var openCodeVersionCache struct {
+	sync.Mutex
+	key   string
+	major int
+}
+
+// openCodeMajorVersion reports which OpenCode CLI generation binPath is. OpenCode 2 (GitHub
+// releases from v2.3.0, 2026-11) rewrote the CLI: `--pure`, `--dir`, `--variant` and
+// `models --verbose` are gone, and every command talks to a shared background service unless
+// told `--standalone`. An unreadable version answers 1, the CLI this runner was written against,
+// and is not remembered, so the next turn asks again. That fails closed: 1.x flags on a 2.x binary
+// stop at "Unrecognized flag: --pure" before any repository code loads.
+//
+// ctx bounds the probe (with engineVersionTimeout), so an interrupted turn stops waiting for it;
+// the probe runs outside the lock, so one slow answer does not queue every other caller behind it.
+func openCodeMajorVersion(ctx context.Context, binPath string) int {
+	info, err := os.Stat(binPath)
+	if err != nil {
+		return 1
+	}
+	key := fmt.Sprintf("%s|%d|%d", binPath, info.Size(), info.ModTime().UnixNano())
+	openCodeVersionCache.Lock()
+	if openCodeVersionCache.key == key {
+		major := openCodeVersionCache.major
+		openCodeVersionCache.Unlock()
+		return major
+	}
+	openCodeVersionCache.Unlock()
+	pctx, cancel := context.WithTimeout(ctx, engineVersionTimeout)
+	defer cancel()
+	out, err := engineCommandContext(pctx, binPath, "--version").Output()
+	if err != nil {
+		return 1
+	}
+	major, ok := openCodeMajorFromVersion(firstLine(string(out)))
+	if !ok {
+		return 1
+	}
+	openCodeVersionCache.Lock()
+	openCodeVersionCache.key, openCodeVersionCache.major = key, major
+	openCodeVersionCache.Unlock()
+	return major
+}
+
+// openCodeMajorFromVersion reads the major number out of `opencode --version`: "1.19.6" from
+// OpenCode 1, "opencode v2.4.4" from OpenCode 2.
+func openCodeMajorFromVersion(version string) (int, bool) {
+	number := versionNumber(version)
+	if number == "" {
+		return 0, false
+	}
+	major, err := strconv.Atoi(strings.SplitN(number, ".", 2)[0])
+	if err != nil || major < 1 {
+		return 0, false
+	}
+	return major, true
+}
+
+func openCodeCommandArgs(job *ClaimedSession, execDir string, filePaths []string, agentName string, major int) []string {
+	var args []string
+	if major >= 2 {
+		// OpenCode 2 has no --pure: repository plugins are kept out by OPENCODE_DISABLE_PROJECT_CONFIG
+		// (openCodeProjectConfigFlag). --standalone gives the turn a private server that reads this
+		// process's environment and dies with it; without it the turn runs inside a background
+		// service shared by every caller, which outlives the session's process tree and never sees
+		// the session's own XDG_CONFIG_HOME or OPENCODE_CONFIG_CONTENT. There is no --dir either:
+		// the working directory, which the caller sets to execDir, is the directory it runs in.
+		args = []string{"run", "--standalone", "--format=json", "--thinking", "--agent=" + agentName}
+	} else {
+		// --pure prevents repository plugins from executing outside Orbit's tool policy.
+		args = []string{"--pure", "run", "--format=json", "--thinking", "--agent=" + agentName, "--dir=" + execDir}
+	}
 	if job.RuntimeSessionID != "" {
 		args = append(args, "--session="+job.RuntimeSessionID)
 	} else if strings.TrimSpace(job.Title) != "" {
 		args = append(args, "--title="+job.Title)
 	}
-	if strings.TrimSpace(job.Agent.Model) != "" {
-		args = append(args, "--model="+job.Agent.Model)
-	}
-	if strings.TrimSpace(job.Agent.Effort) != "" {
-		args = append(args, "--variant="+job.Agent.Effort)
+	model, effort := strings.TrimSpace(job.Agent.Model), strings.TrimSpace(job.Agent.Effort)
+	if major >= 2 {
+		if model == "" && effort != "" {
+			model = openCodeBaseConfigModel(job)
+		}
+		if value := openCode2ModelValue(model, effort); value != "" {
+			args = append(args, "--model="+value)
+		}
+	} else {
+		if model != "" {
+			args = append(args, "--model="+job.Agent.Model)
+		}
+		if effort != "" {
+			args = append(args, "--variant="+job.Agent.Effort)
+		}
 	}
 	permissionMode := strings.TrimSpace(job.Agent.PermissionMode)
 	if permissionMode == "auto" || permissionMode == "bypassPermissions" {
@@ -421,6 +505,76 @@ func openCodeCommandArgs(job *ClaimedSession, execDir string, filePaths []string
 		args = append(args, "--file="+path)
 	}
 	return args
+}
+
+// openCode2Catalog is what the last OpenCode 2 model probe (fetchOpenCode2ModelCatalog) found:
+// each model's variants, and the model OpenCode runs when it is given none.
+var openCode2Catalog struct {
+	sync.Mutex
+	levels       map[string][]string
+	defaultModel string
+}
+
+func rememberOpenCode2Catalog(models []ModelInfo, defaultModel string) {
+	levels := make(map[string][]string, len(models))
+	for _, m := range models {
+		levels[m.Value] = m.ReasoningLevels
+	}
+	openCode2Catalog.Lock()
+	openCode2Catalog.levels, openCode2Catalog.defaultModel = levels, defaultModel
+	openCode2Catalog.Unlock()
+}
+
+// openCode2ModelValue is the --model an OpenCode 2 turn runs with. OpenCode 2 names the variant
+// inside the model (provider/model#variant; there is no --variant), and fails the turn outright on
+// a variant the model lacks ("Variant unavailable for opencode/big-pickle: high", 2.4.4), where
+// OpenCode 1 ran the model at its default. So:
+//   - an effort with no model goes on the model OpenCode would run anyway, the probe's default,
+//     when that model has it; otherwise no --model, and the default runs at its default;
+//   - an effort a catalogued model lacks is dropped, so the model runs at its default;
+//   - a model the catalog does not list (one only this session's config defines) keeps its effort.
+func openCode2ModelValue(model, effort string) string {
+	openCode2Catalog.Lock()
+	defer openCode2Catalog.Unlock()
+	fromDefault := false
+	if model == "" {
+		if effort == "" {
+			return ""
+		}
+		model, fromDefault = openCode2Catalog.defaultModel, true
+		if model == "" {
+			return ""
+		}
+	}
+	if effort == "" || strings.Contains(model, "#") {
+		// A model that already names its variant keeps it.
+		return model
+	}
+	levels, known := openCode2Catalog.levels[model]
+	if known && !slices.Contains(levels, effort) {
+		if fromDefault {
+			return ""
+		}
+		return model
+	}
+	return model + "#" + effort
+}
+
+// openCodeBaseConfigModel is the "model" of the configuration a turn starts from (the agent's
+// OPENCODE_CONFIG_CONTENT, else the runner's: the same base openCodeConfigContent builds on). It
+// outranks the probe's default, which never saw that configuration.
+func openCodeBaseConfigModel(job *ClaimedSession) string {
+	base := strings.TrimSpace(job.Agent.Env["OPENCODE_CONFIG_CONTENT"])
+	if base == "" {
+		base = strings.TrimSpace(os.Getenv("OPENCODE_CONFIG_CONTENT"))
+	}
+	var config struct {
+		Model string `json:"model"`
+	}
+	if base == "" || json.Unmarshal([]byte(base), &config) != nil {
+		return ""
+	}
+	return strings.TrimSpace(config.Model)
 }
 
 func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchDir, prompt string, filePaths []string, emit emitFn) openCodeTurnResult {
@@ -447,6 +601,12 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 			})
 		}
 	}
+	// The turn runs the binary whose version was read, not whatever PATH names a moment later.
+	binPath, err := exec.LookPath(providerOpenCode)
+	if err != nil {
+		binPath = providerOpenCode
+	}
+	major := openCodeMajorVersion(ctx, binPath)
 	agentName, err := newOpenCodeAgentName()
 	if err != nil {
 		message := "create isolated OpenCode agent name: " + err.Error()
@@ -455,12 +615,15 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 		return result
 	}
 	configContent, err := openCodeConfigContent(job, scratchDir, agentName, escaping)
+	if err == nil && major >= 2 && !openCodeGuardedMode(job.Agent.PermissionMode) {
+		configContent, err = openCodeWithProjectInstructions(configContent, execDir)
+	}
 	if err != nil {
 		result.Status, result.Subtype, result.Error, result.Result = stFailed, "config_error", err.Error(), err.Error()
 		emit(evError, map[string]interface{}{"message": err.Error()})
 		return result
 	}
-	cmd := engineCommandContext(ctx, providerOpenCode, openCodeCommandArgs(job, execDir, filePaths, agentName)...)
+	cmd := engineCommandContext(ctx, binPath, openCodeCommandArgs(job, execDir, filePaths, agentName, major)...)
 	cmd.Dir = execDir
 	// A session's configuration directory is its own. OpenCode always merges the machine's global
 	// configuration (~/.config/opencode/opencode.json…), which can carry mcp servers, plugins
@@ -480,13 +643,15 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 		// Orbit conversations must never be published through OpenCode's sharing
 		// service. The disable flag also stops an already-shared resumed session
 		// from syncing new messages; the auto flag is cleared for older releases.
+		// OpenCode 2 reads neither variable: there only the inline config's
+		// "share": "disabled" (openCodeConfigContent) applies.
 		"OPENCODE_DISABLE_SHARE": "1",
 		"OPENCODE_AUTO_SHARE":    "0",
 		// Project MCP servers start before OpenCode asks agent permissions. Disable
 		// all repository config in guarded modes so an untrusted checkout cannot
 		// execute a local MCP process outside Orbit's policy. Inline, agent-owned
 		// config above remains enabled and supplies Orbit's authorized MCP servers.
-		"OPENCODE_DISABLE_PROJECT_CONFIG": openCodeProjectConfigFlag(job.Agent.PermissionMode),
+		"OPENCODE_DISABLE_PROJECT_CONFIG": openCodeProjectConfigFlag(job.Agent.PermissionMode, major),
 		"ORBIT_SESSION_ID":                publicID(job.SessionID),
 		"ORBIT_AGENT_ID":                  publicID(job.AgentID),
 		"ORBIT_TASK_ID":                   publicID(job.TaskID),
@@ -1152,11 +1317,70 @@ func openCodeGuardedMode(mode string) bool {
 	return mode != "auto" && mode != "bypassPermissions"
 }
 
-func openCodeProjectConfigFlag(mode string) string {
-	if openCodeGuardedMode(mode) {
+// openCodeProjectConfigFlag is OPENCODE_DISABLE_PROJECT_CONFIG for a turn. OpenCode 2 has no --pure,
+// and with project config on it runs the JavaScript in a checkout's .opencode/plugin(s)/ — and in
+// any .opencode/ above it up to the home directory — the moment it starts (measured on 2.4.4). This
+// flag is the only thing that keeps those out, so on OpenCode 2 it is on in every mode.
+func openCodeProjectConfigFlag(mode string, major int) string {
+	if major >= 2 || openCodeGuardedMode(mode) {
 		return "1"
 	}
 	return "0"
+}
+
+// openCodeWithProjectInstructions gives an Auto or Bypass turn on OpenCode 2 back the checkout's own
+// instruction files, which it loads only with project config on (openCodeProjectConfigFlag turns
+// that off there). It picks them as OpenCode 1 does in those modes: AGENTS.md files from the working
+// directory up to the checkout root, or CLAUDE.md where there is none (1.19.6 found a root AGENTS.md
+// from a subdirectory, and read CLAUDE.md in a checkout without AGENTS.md).
+func openCodeWithProjectInstructions(configContent, execDir string) (string, error) {
+	files := openCodeProjectInstructionFiles(execDir)
+	if len(files) == 0 {
+		return configContent, nil
+	}
+	config := map[string]interface{}{}
+	if err := json.Unmarshal([]byte(configContent), &config); err != nil {
+		return "", fmt.Errorf("add project instructions to OpenCode config: %w", err)
+	}
+	for _, file := range files {
+		config["instructions"] = appendConfigString(config["instructions"], file)
+	}
+	out, err := json.Marshal(config)
+	if err != nil {
+		return "", fmt.Errorf("add project instructions to OpenCode config: %w", err)
+	}
+	return string(out), nil
+}
+
+// openCodeProjectInstructionFiles walks from execDir up to the checkout root (the first directory
+// holding .git); with no checkout above it, execDir alone is searched.
+func openCodeProjectInstructionFiles(execDir string) []string {
+	var dirs []string
+	for dir := filepath.Clean(execDir); ; {
+		dirs = append(dirs, dir)
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			dirs = dirs[:1]
+			break
+		}
+		dir = parent
+	}
+	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
+		var found []string
+		for _, dir := range dirs {
+			path := filepath.Join(dir, name)
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				found = append(found, path)
+			}
+		}
+		if len(found) > 0 {
+			return found
+		}
+	}
+	return nil
 }
 
 // openCodeEscapingWorkspacePaths closes a gap in OpenCode's lexical external-directory check:
