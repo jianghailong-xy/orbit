@@ -342,7 +342,13 @@ The 500 MB write with the daemon offering gVisor a max_write of 128 KiB, 512 KiB
 
 {{maxwrite}}
 
-@@MW@@
+- **gVisor honours each value and sends exactly that size**, so a smaller max_write only multiplies the round trips:
+  1 MiB costs one round trip at 1 MiB, two at 512 KiB and eight at 128 KiB, and gVisor sends them one after another.
+  At the Cloud profile a MiB costs 47 ms, 73 ms and 217 ms; at the Mac profile 75 ms, 115 ms and 342 ms.
+- **1 MiB stands.** The fallback of §6.10 (512 KiB in one frame) would make the large write half as slow again.
+- The first 512 KiB run at the Cloud profile met a stalling host (WRITEs of up to 1.8 s against a median of
+  36.5 ms), so its total says less than its median; job **bgj_6efe1c4bf0ca** ran both smaller sizes again and both
+  runs are in the table.
 
 ### 9.4 The tree's load, memory and the contents budget (B1c.8)
 
@@ -360,7 +366,16 @@ evict: `grep -rc import` over `src/apiserver/src`, cold and again, at the Cloud 
 
 {{budget}}
 
-@@BUD@@
+- **At the default and at half, nothing is evicted**: the cold run fetches 53 MiB in 60 BULKREADs and 8 READs, and
+  the second run makes no round trip (0.6 s against 3.9 to 4.4 s). On the cold run 98% of gVisor's READs were
+  already answered from contents a BULKREAD had brought ahead of them.
+- **At 8 MiB the cache is too small for the workload and the second run is the first again**: 60 BULKREADs, 3.9 s,
+  thousands of evictions. The budget decides nothing until the files a command reads twice no longer fit.
+- So half the default budget is enough for these workloads, and the default is not shown to be needed. This Pod's
+  1/16 is 128 MiB; v1's 4 GiB Pod would have 256 MiB.
+- **The tree at its cap is the open point.** This prototype's tree costs about 0.5 to 0.9 KiB of heap an entry
+  (first table). At §6.3.7's cap of 500,000 entries that is 250 to 450 MiB, at or over 1/16 of a 4 GiB Pod. The
+  product's tree needs a tighter representation than the prototype's, or the cap follows the budget.
 
 ### 9.5 One stream for bulk and small requests (B1c.9)
 
@@ -369,7 +384,17 @@ both profiles, with prefetch's cap at 8 MiB and at 4 MiB (job **bgj_08495ff678b0
 
 {{interfere}}
 
-@@INT@@
+- **A cold `grep -r` beside a running write** takes 0.54 to 0.68 s at the Cloud profile, against 0.41 s alone, and
+  0.37 to 0.48 s at the Mac profile, against 0.38 s: its BULKREADs wait behind at most one 1 MiB WRITE, and the
+  WRITEs' p95 rises from 54 ms to 67–117 ms (Cloud) while the package crosses.
+- **A `touch` beside a cold `grep -r` over 1,502 files** costs 58 ms instead of 52 to 54 ms (Cloud) and 86 to 91 ms
+  instead of 81 ms (Mac): two round trips, each occasionally behind one part of a BULKREAD's reply. The slowest
+  CREATE took 45 to 151 ms.
+- **Freshness held nothing.** PING's p95 rose to 46–91 ms beside the bulk transfers and never passed 155 ms; the
+  oldest view any answer came from was 291 ms, against the rule's 750 ms.
+- **Prefetch's cap at 4 MiB buys nothing over 8 MiB** in either pair; the differences are within the noise.
+- **One stream is enough at these throughputs**, and the second exec attachment of §6.10 is not needed. What does
+  hold small requests for seconds is not the stream but the runner's operation bound (§7, §10).
 
 ### 9.6 What gVisor does that the plan assumes (B1c.11)
 
@@ -411,10 +436,10 @@ Each open fork of §6.10, with what was measured:
 | --- | --- | --- |
 | The local cost per request, and t_k | t_k = 1 s | c is about 30 µs, nearly all gVisor's (§9.1). t_k at 5 s removes no requests: **t_k stays 1 s**. ACCESS answered `ENOSYS` does stop ACCESS and takes a quarter of `grep -r`'s requests and two thirds of `go build`'s; it is worth having and does not bring the cold `grep -r` within 5× (§9.6). |
 | Directory read-ahead for cold reads | BULKREAD per directory | **As designed** (§9.2). No background prefetch. |
-| The tree's cap and the cache budgets | 500,000 entries; 1/16 and 1/16 of the Pod | @@FORKBUD@@ |
-| max_write | 1 MiB, in two fragments | @@FORKMW@@ |
+| The tree's cap and the cache budgets | 500,000 entries; 1/16 and 1/16 of the Pod | Contents: half the default evicts nothing in these workloads (§9.4), so **the default stands with room**. Tree: 107,510 entries load in 0.2 to 3.6 s and cost 0.5 to 0.9 KiB each in this prototype, so 500,000 would be 250 to 450 MiB, at or over 1/16 of a 4 GiB Pod: **the cap or the representation needs a second look**. |
+| max_write | 1 MiB, in two fragments | **1 MiB stands** (§9.3): 512 KiB costs 1.5× as much per MiB and 128 KiB 4.5×. |
 | The staleness bound and the freshness rule | 2 s; PING every 250 ms, a view at most 750 ms old | **Holds.** The largest staleness measured is @@STALEMAX@@ (§7); FSEvents' delay is not in it. |
-| One stream for bulk and small requests; prefetch's cap | one; 8 MiB | @@FORKINT@@ |
+| One stream for bulk and small requests; prefetch's cap | one; 8 MiB | **One stream, 8 MiB, as designed** (§9.5): beside bulk transfers a small request waits tens of milliseconds, and freshness held nothing. The second attachment is not needed. |
 | Local directories | offered | **Offered**: the bind mount works and detaches with the mount (§9.6). |
 | The Cloud threshold: 5× at 22.08 ms | the design under F6 | `go build` within. **Three misses**: `grep -r` cold (0.41 s; predicted 0.37 s, and within 5× only against B1b's baseline, not this lab's), 5,000 small files (364 s), the 500 MB write (25.3 s). §3. |
 | The Mac threshold: 20× at 36.06 ms | the design under F6 | `grep -r`, `go build` and the write within. **One miss**: 5,000 small files (570 s). §4. |

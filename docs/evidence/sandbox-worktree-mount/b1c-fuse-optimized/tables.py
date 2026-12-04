@@ -389,10 +389,15 @@ def t_interfere():
     for r in rows(section="interfere"):
         d = r.get("daemon") or {}
         fr = d.get("freshness") or {}
-        body.append([PROFILE_NAMES[r["profile"]], r["workload"], r["phase"], cell(r) if r.get("secs") is not None else r.get("note", ""),
+        rt = d.get("runnerRoundTrips") or {}
+        three = lambda k: f"{k} {rt[k]['p50Ms']:.0f} / {rt[k]['p95Ms']:.0f} / {rt[k]['maxMs']:.0f}" if k in rt else ""
+        body.append([PROFILE_NAMES[r["profile"]], r["workload"], r["phase"].replace("prefetch cap ", ""),
+                     f"grep {cell(r, False)}" if r.get("secs") is not None else r.get("note", "").replace("; 1502\n", "; ").replace("\n", "; "),
+                     "; ".join(x for x in (three("WRITE"), three("CREATE"), three("BULKREAD")) if x),
                      f"{(d.get('ping') or {}).get('p50Ms', 0):.0f} / {(d.get('ping') or {}).get('p95Ms', 0):.0f} / {(d.get('ping') or {}).get('maxMs', 0):.0f}",
-                     f"{fr.get('waits', 0)} waits, {fr.get('waitTotalMs', 0):.0f} ms in all, longest {fr.get('waitMaxMs', 0):.0f} ms"])
-    return table(["Profile", "What ran", "Prefetch cap", "Result", "PING round trip: p50 / p95 / max ms", "Requests held by freshness"], body)
+                     f"{fr.get('waits', 0)} waits; oldest view answered from {fr.get('maxViewAgeMs', 0):.0f} ms"])
+    return table(["Profile", "What ran", "Prefetch cap", "Result", "Round trips beside each other: p50 / p95 / max ms",
+                  "PING: p50 / p95 / max ms", "Requests held by freshness"], body)
 
 
 def t_probes():
