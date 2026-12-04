@@ -327,6 +327,17 @@ test('still arms a spent quota for its own reset, counting nothing against it', 
   assert.equal(plan.retryAttempts, undefined);
 });
 
+// A limit on one model leaves the account's other models running: the card offers another model, and nothing
+// re-sends on its own five days later (docs/mocks/quota-model-limit).
+test('arms nothing for a model’s own limit, and clears what was armed', async () => {
+  const plan = await planFor(
+    { retryAttempts: 1 },
+    "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.",
+  );
+
+  assert.deepEqual(plan, { retryAt: null, retryAttempts: 0 });
+});
+
 // An account pool's slug is in no runner's snapshot, and the limit the text names is one member's.
 test('an account pool re-sends now while another member has room, not at the reset its spent member named', async () => {
   const before = Date.now();

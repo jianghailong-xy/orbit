@@ -229,6 +229,17 @@ final class AutoRetryLogicTests: XCTestCase {
                        "Usage limit reached")
     }
 
+    /// A limit on one model, verbatim from a Claude Code session on 2026-12-04 (web `quotaLimitModel`).
+    func testAModelsOwnLimitIsNamedByTheModel() {
+        let fable = "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, "
+            + "or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue."
+        XCTAssertTrue(EngineErrors.isUsageLimitErrorText(fable))
+        XCTAssertEqual(EngineErrors.quotaLimitModel(fable), "Fable")
+        XCTAssertNil(EngineErrors.quotaLimitModel("You've hit your weekly limit · resets 1pm (UTC)"))
+        XCTAssertEqual(AutoRetryLogic.quotaWindow(fable).title, "Fable limit reached")
+        XCTAssertEqual(AutoRetryLogic.quotaWindow(fable).what, "The Fable quota")
+    }
+
     /// The card stops offering a re-send once somebody else is already doing the work.
     ///
     /// This is why the refusal belongs to the CARD and not to a status line that flashes past:

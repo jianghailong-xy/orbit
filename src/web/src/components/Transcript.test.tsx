@@ -305,6 +305,46 @@ describe('spent quota card', () => {
     expect(html).not.toContain('chat-error');
   });
 
+  // A limit on one model, verbatim from a Claude Code session on 2026-12-04. Matched by no window
+  // marker, it rendered as an ordinary (and translated) reply (docs/mocks/quota-model-limit).
+  const FABLE_LIMIT =
+    "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, or " +
+    'manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.';
+
+  it('names a model’s own limit, and says the other models still run', () => {
+    const html = render(FABLE_LIMIT);
+
+    expect(html).toContain('chat-quota');
+    expect(html).toContain('Fable limit reached');
+    expect(html).toContain('The Fable quota for claude on “wikova” is used up. Other models still have quota.');
+    expect(html).not.toContain('Auto-retry is off');
+  });
+
+  it('offers the next model and the model menu for a model’s own limit, in place of Retry now', () => {
+    const asked: string[] = [];
+    const html = renderToStaticMarkup(
+      <AutoRetryCtx.Provider
+        value={{
+          provider: 'claude',
+          onRetry: () => {},
+          retryText: 'ship it',
+          retryOnModel: (limited) => (asked.push(limited), { label: 'Opus 5.5', run: () => {} }),
+          onOtherModel: () => {},
+          onArmAuto: () => {},
+        }}
+      >
+        <Transcript events={[{ seq: 1, type: 'assistant', payload: { text: FABLE_LIMIT } }]} />
+      </AutoRetryCtx.Provider>,
+    );
+
+    expect(asked).toContain('Fable');
+    expect(html).toContain('Retry on Opus 5.5');
+    expect(html).toContain('Other model…');
+    expect(html).not.toContain('Retry now');
+    expect(html).toContain('Or wait: retry on Fable when it resets');
+    expect(html).toContain('Resets');
+  });
+
   it('names the weekly window only when the runtime does', () => {
     const html = render("You've hit your weekly limit · resets Aug 3, 1pm (Europe/Berlin)");
 

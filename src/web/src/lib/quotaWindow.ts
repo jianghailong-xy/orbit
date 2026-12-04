@@ -18,3 +18,22 @@ export function quotaWindowKind(message: string): QuotaWindowKind {
   if (m.includes('hit your weekly limit')) return 'WEEKLY';
   return 'OTHER';
 }
+
+/**
+ * The model a model's own limit ("You've hit your Fable limit") offers to carry on with: the first of
+ * the composer's own options listed after the spent one that is not that model again, so the card's
+ * button names something the model menu would offer too. Null when the spent model is not in the list
+ * or nothing follows it: the card then offers the menu alone. The runtime names the model by its family
+ * ("Fable"), the list by label and version ("Fable 5.2"), so either may carry the name.
+ */
+export function modelAfterLimit<T extends { value: string; label: string }>(
+  limited: string,
+  options: readonly T[],
+): T | null {
+  const name = limited.toLowerCase();
+  const isLimited = (option: T): boolean =>
+    option.label.toLowerCase().split(/\s+/)[0] === name || option.value.toLowerCase().includes(name);
+  const at = options.findIndex(isLimited);
+  if (at < 0) return null;
+  return options.slice(at + 1).find((option) => !isLimited(option) && option.value !== 'default') ?? null;
+}
