@@ -167,7 +167,7 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
     PageBar.Bind(route, title = folderTitle, subtitle = workspaceName.takeIf { folderTitle != null }, actions = {
         if (isFolder) {
             if (!onScheduledRuns && folder != null) IconButton(onClick = { action = DirectoryDialog.EditFolder(folder) }) {
-                Icon(painterResource(R.drawable.ic_more), SessionListCopy.FOLDER_ACTIONS)
+                Icon(painterResource(R.drawable.ic_more), FolderPageCopy.ACTIONS)
             }
         } else SessionOptionsMenu(view, data.tags, tag, grouping == Grouping.TAG, onView = { next -> view = next; coroutines.launch { list.scrollToItem(0) } },
             onTag = { tag = it }, onByTag = { grouping = if (it) Grouping.TAG else Grouping.RECENCY },

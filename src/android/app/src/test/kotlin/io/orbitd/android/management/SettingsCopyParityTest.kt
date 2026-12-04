@@ -61,7 +61,7 @@ class SettingsCopyParityTest {
         assertTrue("iOS heads Machines, not Providers", source.contains("case .machines:  return MachinesAndModels.machines") && source.contains("case .providers: return nil"))
         assertTrue("iOS lists the machines themselves in the Machines group", source.contains("case .machines:  return []"))
         // No Terminals row: each machine's page lists its own terminals (docs/mocks/terminals-on-machine-page).
-        assertTrue("iOS's Personal rows", source.contains("case .personal:  return [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens]"))
+        assertTrue("iOS's Personal rows", source.contains("case .personal:  return [.general, .notifications, .appearance, .storage, .profile, .sharedLinks, .accessTokens]"))
         listOf(GENERAL, SETTINGS_PROFILE, SETTINGS_PROVIDERS, "1 needs you", DEFAULT_PERMISSION_HINT, SESSION_ORCHESTRATION_HINT,
             SUGGESTED_REPLIES, SUGGESTED_REPLIES_HINT).forEach {
             assertTrue("\"$it\" is not in SettingsHome.swift", source.contains("\"$it\""))

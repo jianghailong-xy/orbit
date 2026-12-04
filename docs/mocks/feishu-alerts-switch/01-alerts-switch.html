@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>飞书（Lark）提醒开关 · 默认不发</title>
+<style>
+  body { margin: 0; background: #0f1115; color: #e6e7ea; }
+  .b-part { font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; padding: 32px 40px 40px; width: 1760px; box-sizing: border-box; }
+  .b-part h1 { font-size: 26px; margin: 0 0 6px; }
+  .b-part h2 { font-size: 20px; margin: 0 0 14px; }
+  .b-sub { color: #9aa0aa; margin: 0 0 24px; }
+  .b-row { display: flex; gap: 44px; padding-left: 28px; align-items: flex-start; }
+  .b-col { width: 520px; }
+  .b-cap { font-weight: 600; margin: 0 0 4px; }
+  .b-capnote { color: #9aa0aa; font-size: 13px; margin: 0 0 10px; min-height: 42px; }
+  .b-shot { position: relative; width: 520px; }
+  .b-shot img { width: 520px; display: block; border-radius: 10px; }
+  .b-ring { position: absolute; border: 2px dashed #f5a524; border-radius: 8px; box-sizing: border-box; }
+  .b-ring.b-dim { border-color: #9aa0aa; }
+  .b-pin { position: absolute; width: 24px; height: 24px; border-radius: 12px; background: #f5a524; color: #111;
+           font: 700 13px/24px Inter, sans-serif; text-align: center; }
+  .b-notes { margin-top: 26px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; }
+  .b-note { background: #1a1d23; border-radius: 10px; padding: 14px 16px; }
+  .b-note b.b-n { display: inline-block; width: 22px; height: 22px; border-radius: 11px; background: #f5a524; color: #111;
+                  text-align: center; font: 700 12px/22px Inter, sans-serif; margin-right: 6px; }
+  .b-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 10px 0 26px; }
+  .b-opt { background: #1a1d23; border-radius: 10px; padding: 14px 16px; border: 1px solid #2a2e36; }
+  .b-opt.b-rec { border-color: #3d7bfd; }
+  .b-tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; background: #3d7bfd; color: #fff; margin-left: 8px; }
+  .b-q { font-weight: 600; margin: 0 0 4px; }
+  code { font: 13px "JetBrains Mono", monospace; background: #22262e; padding: 1px 5px; border-radius: 4px; }
+  ol.b-cost { margin: 6px 0 0; padding-left: 22px; }
+  ol.b-cost li { margin-bottom: 6px; }
+  .b-muted { color: #9aa0aa; }
+</style>
+</head>
+<body>
+
+<section class="b-part" id="part-1">
+  <h1>飞书（Lark）提醒开关 · 默认不发</h1>
+  <p class="b-sub">设置 → 集成 → 飞书 · “你的应用”卡片。三张都是真实页面截图（同一套 UI 夹具，深色），不是手绘。
+    分支 <code>orbit/lark-settings-55e0a1</code>，示例数据。</p>
+  <div class="b-row">
+    <div class="b-col">
+      <p class="b-cap">① 今天</p>
+      <p class="b-capnote">没有单独的提醒开关：只要应用开着，审批、完成/失败、负责人事项等提醒都会发到飞书（就是截图里那一串 “Allowed in Orbit” 卡片）。</p>
+      <div class="b-shot" data-shot="01-today"><img src="shots/01-today.png" alt=""></div>
+    </div>
+    <div class="b-col">
+      <p class="b-cap">② 本分支 · 默认态（关）</p>
+      <p class="b-capnote">新行 <b>Send alerts to Feishu</b> 紧跟在 Use this app 下面，默认关：飞书里不再收到任何提醒卡片，和机器人聊天照常。</p>
+      <div class="b-shot" data-shot="02-after-off"><img src="shots/02-after-off.png" alt=""></div>
+    </div>
+    <div class="b-col">
+      <p class="b-cap">③ 打开后</p>
+      <p class="b-capnote">打开就回到今天的行为；下面三个开关照旧决定卡片长什么样。</p>
+      <div class="b-shot" data-shot="03-after-on"><img src="shots/03-after-on.png" alt=""></div>
+    </div>
+  </div>
+  <div class="b-notes">
+    <div class="b-note"><b class="b-n">1</b><b>新开关。</b>关时 PushService 不把飞书算作通道：卡片一张都不发，也不算“已送达”。已发出的旧卡片照样会在事情了结后被改成结果（Allowed / Denied …）。</div>
+    <div class="b-note"><b class="b-n">2</b><b>关时这两行其实不起作用。</b>“Include details in alerts” 和 “Answer approvals in Feishu” 只影响提醒卡片；提醒关了它们还亮着，容易让人以为还在发。见下页 Q2。</div>
+    <div class="b-note"><b class="b-n">3</b><b>文案过时。</b>Show Orbit 的说明写着 “Your alerts still arrive”，默认关以后这句不成立了。它还管机器人回复里的链接，所以这一行不能整行置灰，只改说明。</div>
+  </div>
+</section>
+
+<section class="b-part" id="part-2">
+  <h2>待定 · 要你拍板　<span class="b-tag">12-04 已拍板：Q1 选 A；Q2 改为“不显示”</span></h2>
+
+  <p class="b-q">Q1　已经连好的应用，上线后怎么办？</p>
+  <div class="b-opts">
+    <div class="b-opt b-rec"><b>方案 A：一起关</b><span class="b-tag">推荐 · 已实现</span><br>
+      迁移 2204 新列默认 <code>false</code>，所有现有应用上线即静音，要的人自己打开。<br>
+      <span class="b-muted">理由：你截图里的问题正是现有应用在刷屏；“默认不发”对现有用户也成立。代价：依赖飞书审批的人会突然收不到，需要去打开一次。</span></div>
+    <div class="b-opt"><b>方案 B：现有的保持开，只有新连接默认关</b><br>
+      迁移里把现有行设为 <code>true</code>，列默认仍为 <code>false</code>。<br>
+      <span class="b-muted">没人被意外静音，但你自己的应用还会继续刷，得手动关。改动：迁移多一条 UPDATE。</span></div>
+  </div>
+
+  <p class="b-q">Q2　提醒关着时，只管卡片的两个开关怎么显示？（图 ② 的 2）</p>
+  <div class="b-opts">
+    <div class="b-opt"><b>方案 A：照旧显示</b>（当前实现）<br>
+      <span class="b-muted">最省事，但关着时三行看起来都“开着”，读不出“现在其实什么都不发”。</span></div>
+    <div class="b-opt b-rec"><b>方案 B：置灰并禁用</b><span class="b-tag">推荐</span><br>
+      “Include details in alerts” 和 “Answer approvals in Feishu” 在提醒关时置灰、不可点，保留各自的值，打开提醒后恢复；
+      同时把 Show Orbit 的说明改成不提“提醒照常到达”。复用现有 Switch 的 disabled 态，不新造外观。</div>
+  </div>
+
+  <h2 style="margin-top:8px">落地（按代价排）</h2>
+  <ol class="b-cost">
+    <li><b>改 Show Orbit 说明（图 ② 的 3）</b>：一句文案 + 网页测试里那条逐字断言。几分钟。</li>
+    <li><b>Q2 选 B</b>：只动网页 <code>FeishuIntegrationPage.tsx</code>，两个 Switch 加 <code>disabled={!app.alertsInFeishu}</code>，加一条网页测试。服务端不变。</li>
+    <li><b>Q1 选 B</b>：迁移 2204 加 <code>UPDATE feishu_app SET alerts_in_feishu = true</code>，pg 规格里把列默认和现有行分开断言。</li>
+    <li><b>其他客户端</b>：macOS / iOS / Android 都还没有飞书设置页（SettingsHome 明确略过），无需改动。</li>
+  </ol>
+</section>
+
+<section class="b-part" id="part-3">
+  <h2>④ 拍板后（真实页面）</h2>
+  <p class="b-sub">Q1 = A：迁移不变，现有应用一起静音。Q2：先选了置灰，12-04 改为<b>提醒关时这两行不显示</b>。</p>
+  <div class="b-row">
+    <div class="b-col">
+      <p class="b-cap">提醒关着</p>
+      <p class="b-capnote">“Include details in alerts”“Answer approvals in Feishu” 两行不出现；Show Orbit 紧跟在提醒开关下面。</p>
+      <div class="b-shot" data-shot="04-decided-off"><img src="shots/04-decided-off.png" alt=""></div>
+    </div>
+    <div class="b-col">
+      <p class="b-cap">提醒打开</p>
+      <p class="b-capnote">两行回来，值是关之前存的（这里都是开）。</p>
+      <div class="b-shot" data-shot="05-decided-on"><img src="shots/05-decided-on.png" alt=""></div>
+    </div>
+    <div class="b-col">
+      <div class="b-note" style="margin-bottom:14px"><b class="b-n">2</b>只是不显示，值不动：关掉提醒再打开，两个开关保持原样。Show Orbit 还管机器人回复里的链接，所以一直显示。</div>
+      <div class="b-note"><b class="b-n">3</b>Show Orbit 的说明改为 “Alert cards, when sent, can still be answered there; …”，不再说提醒照常到达。</div>
+    </div>
+  </div>
+</section>
+
+<script>
+// Rings and pins from each shot's boxes.json (row boxes relative to the card; the shot adds 16 px around it).
+const MARKS = {
+  '02-after-off': [
+    { label: 'Send alerts to Feishu', n: 1 },
+    { label: 'Include details in alerts', n: 2, dim: true },
+    { label: 'Answer approvals in Feishu', n: 2, dim: true },
+    { label: 'Show Orbit in Feishu', n: 3, dim: true },
+  ],
+  '03-after-on': [{ label: 'Send alerts to Feishu', n: 1 }],
+  '04-decided-off': [{ label: 'Show Orbit in Feishu', n: 3, dim: true }],
+  '05-decided-on': [
+    { label: 'Include details in alerts', n: 2, dim: true },
+    { label: 'Answer approvals in Feishu', n: 2, dim: true },
+  ],
+};
+window.drawMarks = async () => {
+  for (const el of document.querySelectorAll('.b-shot')) {
+    const name = el.dataset.shot;
+    const boxes = await (await fetch(`shots/${name}.boxes.json`)).json();
+    const scale = 520 / (boxes.w + 32);
+    for (const m of MARKS[name] ?? []) {
+      const r = boxes.rows.find((row) => row.label === m.label);
+      if (!r) continue;
+      const ring = document.createElement('div');
+      ring.className = 'b-ring' + (m.dim ? ' b-dim' : '');
+      Object.assign(ring.style, { left: `${(r.x + 16 - 4) * scale}px`, top: `${(r.y + 16 - 2) * scale}px`,
+        width: `${(r.w + 8) * scale}px`, height: `${(r.h + 4) * scale}px` });
+      el.appendChild(ring);
+      const pin = document.createElement('div');
+      pin.className = 'b-pin';
+      pin.textContent = m.n;
+      Object.assign(pin.style, { left: '-32px', top: `${(r.y + 16 + r.h / 2) * scale - 12}px` });
+      el.appendChild(pin);
+    }
+  }
+};
+</script>
+</body>
+</html>

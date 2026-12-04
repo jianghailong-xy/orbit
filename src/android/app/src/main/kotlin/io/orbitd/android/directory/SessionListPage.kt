@@ -74,7 +74,6 @@ internal object SessionListCopy {
     const val PINNED_HIDES = "Hides the pinned sessions"
     const val NEEDS_YOU_SHOWS = "Shows the sessions waiting for you"
     const val NEEDS_YOU_HIDES = "Hides the sessions waiting for you"
-    const val FOLDER_ACTIONS = "Folder actions"
     const val FOLDER_EMPTY = "Nothing in this folder"
     const val FOLDER_RUNNING = "Session running"
     const val WORKSPACES_FAILED = "Workspaces couldn't be loaded"
@@ -88,6 +87,12 @@ internal object SessionListCopy {
     fun startSessionIn(folder: String) = "Start a new session in $folder"
     fun noSessions(view: SessionView) = "No ${view.label.lowercase()} sessions"
     fun folderSessions(count: Int) = "$count sessions"
+}
+
+/** The folder page's ⋯, which on Android only edits the folder. Since 2026-12-04 iOS's also picks the view and is labelled
+ * "Folder view, filters and actions, …", so this one has no Swift counterpart to be held to (the owner's pick, 2026-12-04). */
+internal object FolderPageCopy {
+    const val ACTIONS = "Folder actions"
 }
 
 internal object ScheduledRunsFolderCopy {

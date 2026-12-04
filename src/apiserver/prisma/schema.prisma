@@ -10642,6 +10642,8 @@ model FeishuApp {
   /// "Show Orbit in Feishu" (migration 1150, §15.2): off, the owner's cards and replies carry no Open in Orbit button
   /// and no Orbit link.
   showOrbit          Boolean    @default(true) @map("show_orbit")
+  /// "Send alerts to Feishu" (migration 2204): off, the default, no alert card is sent to the owner in Feishu.
+  alertsInFeishu     Boolean    @default(false) @map("alerts_in_feishu")
   createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   inboundEvents      FeishuInboundEvent[]
