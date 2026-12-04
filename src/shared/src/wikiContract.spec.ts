@@ -445,7 +445,8 @@ describe('wiki contract', () => {
     expect(readFileSync(path.join(ROOT, 'src/runner-go/wiki_plan_repo_lang_test.go'), 'utf8')).toContain('func TestWikiPlanLanguagesAreTheContracts(');
     expect(CONTRACT.repoOps.kindRuns.snapshot).toMatch(/repoOps\.source/u);
     expect(source.skew).toMatch(/as a word of the file's text/u);
-    // The fixture the runner's test writes has a line for every symbol of its index: where the documents' writer finds it.
+    // Where the documents' writer finds a symbol of the five is held by the lines the runner's test writes.
+    expect(source.writer).toMatch(/wiki-plan-languages\.fixture\.json \(lines\)/u);
     const languages = JSON.parse(readFileSync(path.join(ROOT, 'src/shared/src/wiki-plan-languages.fixture.json'), 'utf8'));
     for (const [file, symbols] of Object.entries<string[]>(languages.index.symbols)) {
       expect(Object.keys(languages.lines[file]).sort(), file).toEqual([...symbols].sort());

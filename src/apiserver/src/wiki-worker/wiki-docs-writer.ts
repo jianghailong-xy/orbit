@@ -20,6 +20,13 @@ import { collapseWhitespace, cutRunes, goTrimSpace } from './wiki-import-extract
  * sha256 of Go's json.Marshal (struct fields in their order, map keys sorted, `<`, `>`, `&` and U+2028/9 escaped).
  * src/shared/src/wiki-docs-build.fixture.json, which the runner's Go test wrote and which is frozen since P11, holds
  * the server to the runner's answers.
+ *
+ * WHAT THE RUNNER'S WRITER NEVER READ. Java, Kotlin, Scala, Python and SQL came to the index after P11 (contract
+ * `repoOps.source`), so no Go writer ever cut a symbol of theirs out of a file and the frozen fixture has none: it is
+ * unchanged, and the Go, Swift and TypeScript it holds are read as before. Where a symbol of those five is declared
+ * (`wikiDocSymbolLine`) is the server's own reading, and the runner holds it another way: the Go test that writes
+ * src/shared/src/wiki-plan-languages.fixture.json records the line each symbol of the runner's index is declared
+ * on, and wiki-docs-writer.spec.ts finds every one of them on that line.
  */
 
 // ── The contract's numbers and words ────────────────────────────────────────────────────────────
@@ -522,17 +529,145 @@ const COMMENT_LINE = new RegExp(`^${S}*(//|/\\*|\\*|///|#)`, 'u');
 const SYMBOL_TAIL = new RegExp(`${S}*\\[[^\\n]*?\\]${S}*$`, 'u');
 const SYMBOL_ARGS = /\([^\n]*\)$/u;
 
+// ── A symbol's line in Java, Kotlin, Scala, Python and SQL ──────────────────────────────────────
+//
+// The index spells what a file of these declares as the runner's table reads it (contract `repoOps.source`;
+// src/runner-go/wiki_plan_repo.go, whose patterns the ones below follow, each keyed by the name looked for). The
+// runner had no writer left when they came, so nothing here ports one: the runner holds it by the line each symbol
+// of its index is declared on (src/shared/src/wiki-plan-languages.fixture.json `lines`).
+
+/** How a language's declarations read: a type's line, and a member's or a name of no type's — its function before its value. */
+interface SymbolShape {
+  type: (name: string) => string;
+  member: (name: string) => string[];
+  /** Kotlin's extension, which the index spells Receiver.name. */
+  receiver?: (owner: string, name: string) => string;
+}
+
+/** A block comment that closes on the line it opens on, which the runner reads a declaration without: Java's package-private note before a method. */
+const INLINE_COMMENT = /\/\*.*?\*\//gu;
+const ANNOTATION = '@[\\w.:]+(?:\\([^)]*\\))?';
+const TYPE_ARGS = '(?:<[^()=;]*>)?';
+
+/** The modifiers a declaration starts with, annotations among them (`wikiPlanJavaMods` and its like). */
+function modifiers(words: string): string {
+  return `(?:(?:${ANNOTATION}|(?:${words})\\b)${S}*)*`;
+}
+
+const JAVA_MODS = modifiers('public|protected|private|abstract|static|final|sealed|non-sealed|strictfp|default|synchronized|native|transient|volatile');
+/** A Java declaration up to its name; the words are what stands where a type would in a line that declares nothing (`wikiPlanJavaKeywords`). */
+const JAVA_TYPED = `^${S}*${JAVA_MODS}(?:<[^()=;]*>${S}*)?`
+  + '(?!(?:return|new|throw|else|case|assert|public|protected|private|abstract|static|final|default|synchronized|native|if|for|while|switch|catch|try|do|super|this)\\b)'
+  + `[\\w.$]+${TYPE_ARGS}(?:\\[\\])*${S}+`;
+const JAVA: SymbolShape = {
+  type: (name) => `^${S}*${JAVA_MODS}(?:class|interface|enum|record|@interface)${S}+${name}\\b`,
+  member: (name) => [`${JAVA_TYPED}${name}${S}*\\(`, `${JAVA_TYPED}${name}${S}*[=;]`],
+};
+
+const KOTLIN_MODS = modifiers('public|internal|private|protected|open|abstract|final|sealed|data|enum|annotation|inner|value|inline|expect|actual|external|override|suspend|operator|infix|tailrec|const|lateinit');
+/** A Kotlin function or property up to its name, on the receiver given (`wikiPlanKotlinReceiver`: List<Foo>?, kotlin.String). */
+function kotlinNamed(keyword: string, receiver: string): string {
+  return `^${S}*${KOTLIN_MODS}${keyword}${S}+(?:<[^()=;]*>${S}*)?${receiver}`;
+}
+const KOTLIN_RECEIVER = `(?:[\\w.]+${TYPE_ARGS}\\??\\.)?`;
+const KOTLIN: SymbolShape = {
+  type: (name) => `^${S}*${KOTLIN_MODS}(?:class|(?:fun${S}+)?interface|object|typealias)${S}+${name}\\b`,
+  member: (name) => [`${kotlinNamed('fun', KOTLIN_RECEIVER)}${name}${S}*\\(`, `${kotlinNamed('va[lr]', KOTLIN_RECEIVER)}${name}\\b`],
+  receiver: (owner, name) => `${kotlinNamed('(?:fun|va[lr])', `(?:[\\w.]+\\.)?${owner}${TYPE_ARGS}\\??\\.`)}${name}\\b`,
+};
+
+const SCALA_MODS = `(?:(?:${ANNOTATION}|(?:private|protected)(?:\\[\\w+\\])?|(?:final|sealed|abstract|implicit|lazy|case|open|opaque|transparent|inline|override|package)\\b)${S}*)*`;
+const SCALA: SymbolShape = {
+  type: (name) => `^${S}*${SCALA_MODS}(?:class|trait|object|enum|type)${S}+${name}\\b`,
+  member: (name) => [`^${S}*${SCALA_MODS}def${S}+${name}(?:${S}|[(\\[:=]|$)`, `^${S}*${SCALA_MODS}va[lr]${S}+${name}${S}*[:=]`],
+};
+
+const PYTHON: SymbolShape = {
+  type: (name) => `^${S}*class${S}+${name}${S}*[:(]`,
+  member: (name) => [`^${S}*(?:async${S}+)?def${S}+${name}${S}*\\(`, `^${S}*${name}${S}*(?::[^=]*)?=(?:[^=]|$)`],
+};
+
+/** A SQL name, quoted any of the ways a dialect quotes one (`wikiPlanSQLName`). */
+const SQL_NAME = '(?:"[^"\\n]+"|`[^`\\n]+`|\\[[^\\]\\n]+\\]|[\\w$#@]+)';
+/** A CREATE statement up to the name of what it creates (`wikiPlanSQLCreate`). */
+const SQL_CREATE = '^[ \\t]*CREATE[ \\t]+(?:(?:OR[ \\t]+REPLACE|OR[ \\t]+ALTER|GLOBAL|LOCAL|TEMP|TEMPORARY|UNLOGGED|EXTERNAL|MATERIALIZED|UNIQUE|VIRTUAL|FULLTEXT|SPATIAL|CLUSTERED|NONCLUSTERED)[ \\t]+)*'
+  + '(?:TABLE|VIEW|INDEX|FUNCTION|PROCEDURE)[ \\t]+(?:CONCURRENTLY[ \\t]+)?(?:IF[ \\t]+NOT[ \\t]+EXISTS[ \\t]+)?';
+
+/** The first line from `from` on that the pattern reads, or -1. */
+function firstLine(lines: readonly string[], pattern: string, from = 0, flags = 'u'): number {
+  const re = new RegExp(pattern, flags);
+  for (let i = from; i < lines.length; i += 1) {
+    if (re.test(lines[i])) return i;
+  }
+  return -1;
+}
+
+/**
+ * A symbol's line in a language of types and members. Type.member is looked for from the line that declares the
+ * type: on that line itself — a record's component, a case class's parameter, a data class's property — then
+ * below it; failing that, as an extension on that receiver; and a name alone wherever it is declared, a function
+ * first when the symbol is spelled as one, `name()`.
+ */
+function shapedSymbolLine(shape: SymbolShape): (lines: readonly string[], parts: readonly string[], called: boolean) => number {
+  return (raw, parts, called) => {
+    const lines = raw.map((line) => line.replace(INLINE_COMMENT, ' '));
+    const name = parts[parts.length - 1];
+    const type = shape.type(name);
+    const patterns = called ? [...shape.member(name), type] : [type, ...shape.member(name)];
+    if (parts.length >= 2) {
+      const owner = parts[parts.length - 2];
+      const from = firstLine(lines, shape.type(owner));
+      if (from >= 0) {
+        if (new RegExp(`\\b${name}\\b`, 'u').test(lines[from])) return from;
+        for (const pattern of [...shape.member(name), type]) {
+          const at = firstLine(lines, pattern, from + 1);
+          if (at >= 0) return at;
+        }
+      }
+      if (shape.receiver) patterns.unshift(shape.receiver(owner, name));
+    }
+    for (const pattern of patterns) {
+      const at = firstLine(lines, pattern);
+      if (at >= 0) return at;
+    }
+    return -1;
+  };
+}
+
+/**
+ * The CREATE statement that names a table, a view, an index, a function or a procedure: by the name as the symbol
+ * spells it, then by its last part alone — the index keeps a schema where the file writes one, and a plan may not.
+ */
+function sqlSymbolLine(lines: readonly string[], parts: readonly string[]): number {
+  for (const named of parts.length > 1 ? [parts, parts.slice(-1)] : [parts]) {
+    const name = named.map((part) => `["\`\\[]?${part}["\`\\]]?`).join('\\.');
+    const at = firstLine(lines, `${SQL_CREATE}(?:${SQL_NAME}\\.)*${name}(?![\\w$#@.])`, 0, 'iu');
+    if (at >= 0) return at;
+  }
+  return -1;
+}
+
+/** The languages the runner's table added, by the extension it keys them on (contract `repoOps.source.languages`). */
+const SYMBOL_LINES = new Map<string, (lines: readonly string[], parts: readonly string[], called: boolean) => number>([
+  ['.java', shapedSymbolLine(JAVA)], ['.kt', shapedSymbolLine(KOTLIN)], ['.kts', shapedSymbolLine(KOTLIN)],
+  ['.scala', shapedSymbolLine(SCALA)], ['.py', shapedSymbolLine(PYTHON)], ['.sql', sqlSymbolLine],
+]);
+
 /**
  * The line (0-based) a symbol is defined on, or -1 (`wikiDocSymbolLine`): a Go method on its receiver type, a
- * TypeScript method in its class, a function, type, class, interface, const or var.
+ * TypeScript method in its class, a function, type, class, interface, const or var — and in Java, Kotlin, Scala,
+ * Python and SQL, what the index lists of a file as the index spells it (`SYMBOL_LINES`).
  */
 export function wikiDocSymbolLine(content: string, path: string, symbol: string): number {
   let s = trimBackticks(goTrimSpace(symbol)).replace(SYMBOL_TAIL, '');
+  const called = SYMBOL_ARGS.test(s);
   s = goTrimSpace(s.replace(SYMBOL_ARGS, ''));
   if (s === '') return -1;
   const parts = s.split('.');
   const name = quoteMeta(parts[parts.length - 1]);
   const lines = content.split('\n');
+  const listed = SYMBOL_LINES.get(path.slice(path.lastIndexOf('.')));
+  if (listed) return listed(lines, parts.map(quoteMeta), called);
   const patterns: string[] = [];
   if (parts.length >= 2) {
     const owner = quoteMeta(parts[parts.length - 2]);

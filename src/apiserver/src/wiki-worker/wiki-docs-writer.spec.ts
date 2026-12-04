@@ -19,6 +19,7 @@ import {
   wikiDocPiece,
   wikiDocRepoPieces,
   wikiDocSelect,
+  wikiDocSymbolLine,
   type WikiDocPiece,
   type WikiDocRepo,
   type WikiDocShown,
@@ -223,6 +224,183 @@ test('a read cut short keeps the file\'s whole lines before the cut, and an empt
   assert.equal(wikiDocsShownOf(file('docs/gone.md', 'missing', '', 12), 12), null);
   // A file over the cap is missing with its reason, not a cut text: nothing of it is worth writing from.
   assert.equal(wikiDocsShownOf(file('docs/huge.md', 'too_large', '', 3_000_000), 3_000_000), null);
+});
+
+// ── A symbol's line, in each language the index reads ───────────────────────────────────────────
+
+/**
+ * One tree in the eight languages the index reads and what the runner made of it (contract `repoOps.source`): the
+ * Go test that holds the runner to `index` writes `lines` too — the line of its file (the first is 1) each symbol
+ * is declared on (src/runner-go/wiki_plan_fixture_test.go, `wikiPlanDeclaringLines`).
+ */
+const LANGUAGES = JSON.parse(readFileSync(path.resolve(__dirname, '../../../shared/src/wiki-plan-languages.fixture.json'), 'utf8')) as {
+  files: Record<string, string>;
+  index: { symbols: Record<string, string[]> };
+  lines: Record<string, Record<string, number>>;
+};
+
+const JAVA = 'billing/src/main/java/com/example/billing/InvoiceService.java';
+const KOTLIN = 'android/app/src/main/kotlin/com/example/app/Greeter.kt';
+const SCALA = 'analytics/src/main/scala/com/example/analytics/Pipeline.scala';
+const PYTHON = 'reports/reports/summary.py';
+const SQL = 'db/schema.sql';
+
+/** The line a symbol is found on, as its file writes it, or null. */
+function declared(file: string, symbol: string): string | null {
+  const at = wikiDocSymbolLine(LANGUAGES.files[file], file, symbol);
+  return at < 0 ? null : LANGUAGES.files[file].split('\n')[at].trim();
+}
+
+test('a symbol the runner\'s index lists is found on the line the runner read it on, in each language the index reads', () => {
+  const extensions = new Set<string>();
+  for (const [file, symbols] of Object.entries(LANGUAGES.index.symbols)) {
+    assert.deepEqual(Object.keys(LANGUAGES.lines[file]).sort(), [...symbols].sort(), `${file}: a line for each symbol of the index`);
+    for (const symbol of symbols) {
+      // A Swift extension is in the index as `ext Type`, a spelling the writer never looked for (unchanged here).
+      if (symbol.startsWith('ext ')) continue;
+      assert.equal(wikiDocSymbolLine(LANGUAGES.files[file], file, symbol) + 1, LANGUAGES.lines[file][symbol], `${file} :: ${symbol}`);
+    }
+    extensions.add(path.extname(file));
+  }
+  assert.deepEqual([...extensions].sort(), ['.go', '.java', '.kt', '.kts', '.py', '.scala', '.sql', '.swift', '.ts']);
+});
+
+test('Java: a method under its own type, past a comment and an annotation; what the index leaves out is found where a plan cites it', () => {
+  assert.equal(declared(JAVA, 'InvoiceService.issue'), 'public Invoice issue(Order order) {');
+  assert.equal(declared(JAVA, '`InvoiceService.issue(order)`'), 'public Invoice issue(Order order) {');
+  assert.equal(declared(JAVA, 'InvoiceService.find'), '@Transactional(readOnly = true) public Optional<Invoice> find(String id) { return repository.find(id); }');
+  assert.equal(declared(JAVA, 'InvoiceService.number'), '/* package */ static String number(long seq) {');
+  assert.equal(declared(JAVA, 'InvoiceService.RATES'), 'static final Map<String, Integer> RATES = Map.of("eu", 20);');
+  // The method the index lists, not the private field of the same name above it.
+  assert.equal(declared(JAVA, 'Status.code'), 'public String code() {');
+  assert.equal(declared(JAVA, 'Audited.value'), 'String value() default "";');
+  // Not in the index — private, a field, a nested type under its outer one, a record's component, a name without
+  // its type — and cited by a plan the gate let through on the file's words.
+  assert.equal(declared(JAVA, 'InvoiceService.audit'), 'private void audit(Invoice invoice) {');
+  assert.equal(declared(JAVA, 'InvoiceService.repository'), 'private final InvoiceRepository repository;');
+  assert.equal(declared(JAVA, 'InvoiceService.Status'), 'public enum Status {');
+  assert.equal(declared(JAVA, 'Line.sku'), 'public record Line(String sku, int quantity) {');
+  assert.equal(declared(JAVA, 'issue'), 'public Invoice issue(Order order) {');
+  // A call is no declaration, and a name nothing declares is on no line.
+  assert.equal(declared(JAVA, 'InvoiceService.save'), null);
+  assert.equal(declared(JAVA, 'InvoiceService.refund'), null);
+  assert.equal(declared(JAVA, 'Refund'), null);
+  // Nor is a statement that reads as `Type name`: what stands where the type would is a keyword.
+  const maker = 'class Maker {\n    Maker copy() {\n        return make(this);\n    }\n    static Maker make(Maker from) { return from; }\n'
+    + '    int next() {\n        return count;\n    }\n    private int count;\n}\n';
+  assert.deepEqual([wikiDocSymbolLine(maker, 'Maker.java', 'Maker.make'), wikiDocSymbolLine(maker, 'Maker.java', 'Maker.count')], [4, 8]);
+});
+
+test('Kotlin: a companion\'s member under its class, one name in two types, an extension on its receiver', () => {
+  assert.equal(declared(KOTLIN, 'Greeter'), 'class Greeter @Inject constructor(');
+  assert.equal(declared(KOTLIN, 'Greeter.TAG'), 'const val TAG = "Greeter"');
+  assert.equal(declared(KOTLIN, 'Greeter.create'), 'fun create(): Greeter = Greeter(Clock.system())');
+  assert.equal(declared(KOTLIN, 'Greeting.greet'), 'fun greet(name: String): String');
+  assert.equal(declared(KOTLIN, 'Greeter.greet'), 'override fun greet(name: String): String {');
+  assert.equal(declared(KOTLIN, 'Greeter.load'), 'suspend fun <T : Any> load(key: String): T? = null');
+  assert.equal(declared(KOTLIN, 'String.shout'), 'fun String.shout(): String = uppercase()');
+  assert.equal(declared(KOTLIN, 'List.first'), 'val List<Greeting>.first: Greeting? get() = firstOrNull()');
+  assert.equal(declared(KOTLIN, 'GreeterScreen()'), 'fun GreeterScreen(greeter: Greeter) {');
+  assert.equal(declared(KOTLIN, 'Closed'), 'data object Closed : Event');
+  assert.equal(declared(KOTLIN, 'Listener'), 'typealias Listener = (String) -> Unit');
+  // Not in the index: a property that is no constant, a private function, and what a type's own line declares.
+  assert.equal(declared(KOTLIN, 'Greeter.greetings'), 'val greetings: StateFlow<Int> = MutableStateFlow(0)');
+  assert.equal(declared(KOTLIN, 'Greeter.clock'), 'private val clock: Clock,');
+  assert.equal(declared(KOTLIN, 'Greeter.audit'), 'private fun audit() {');
+  assert.equal(declared(KOTLIN, 'Greeted.name'), 'data class Greeted(val name: String) : Event');
+  assert.equal(declared(KOTLIN, 'Greeter.wave'), null);
+  assert.equal(declared('android/build.gradle.kts', 'minSdk'), 'val minSdk by extra(26)');
+
+  // A function and a type of one name: the index lists both, `Job()` and `Job`.
+  const job = 'interface Job\n\nfun Job(parent: Job? = null): Job = JobImpl(parent)\n';
+  assert.deepEqual([wikiDocSymbolLine(job, 'Job.kt', 'Job'), wikiDocSymbolLine(job, 'Job.kt', 'Job()')], [0, 2]);
+  // One name on two receivers, and a property each of two types declares on its own line or under it.
+  const shout = 'fun Int.shout(): String = toString()\nfun kotlin.String.shout(): String = uppercase()\n';
+  assert.deepEqual([wikiDocSymbolLine(shout, 'Shout.kt', 'Int.shout'), wikiDocSymbolLine(shout, 'Shout.kt', 'String.shout')], [0, 1]);
+  const models = 'data class A(val id: Long)\ndata class B(\n    val id: Long,\n)\n';
+  assert.deepEqual([wikiDocSymbolLine(models, 'Models.kt', 'A.id'), wikiDocSymbolLine(models, 'Models.kt', 'B.id')], [0, 2]);
+});
+
+test('Scala: one method name in a trait and in the objects that extend it, a package-private method, a case class\'s parameter', () => {
+  assert.equal(declared(SCALA, 'Stage.name'), 'def name: String');
+  assert.equal(declared(SCALA, 'Extract.name'), 'override def name: String = "extract"');
+  assert.equal(declared(SCALA, 'Load.name'), 'def name = "load"');
+  assert.equal(declared(SCALA, 'Stage.apply'), 'def apply[A](input: A): A = input');
+  assert.equal(declared(SCALA, 'Pipeline.DefaultBatch'), 'val DefaultBatch = 500');
+  assert.equal(declared(SCALA, 'Pipeline.replay'), 'private[analytics] def replay(from: Long): Unit = ()');
+  assert.equal(declared(SCALA, 'Extract'), 'case object Extract extends Stage {');
+  assert.equal(declared(SCALA, 'Sink.write'), 'def write(value: A): Unit');
+  assert.equal(declared(SCALA, 'Batch'), 'type Batch = Seq[Event]');
+  assert.equal(declared(SCALA, 'topLevel()'), 'def topLevel(events: Batch): Int = events.size');
+  assert.equal(declared(SCALA, 'Version'), 'val Version = "1.0"');
+  // Not in the index: a private method, a case class's parameter; and a setter is not the name before its `_=`.
+  assert.equal(declared(SCALA, 'Pipeline.audit'), 'private def audit(): Unit = ()');
+  assert.equal(declared(SCALA, 'Event.kind'), 'final case class Event(id: Long, kind: String)');
+  assert.equal(declared(SCALA, 'Pipeline.missing'), null);
+  assert.equal(wikiDocSymbolLine('class Meter {\n  def size_=(value: Int): Unit = ()\n}\n', 'Meter.scala', 'Meter.size'), -1);
+});
+
+test('Python: a method under its class, past a decorator and a wrapped signature; a constant with a type; nothing a string spells', () => {
+  assert.equal(declared(PYTHON, 'Summary'), 'class Summary:');
+  assert.equal(declared(PYTHON, 'Summary.KIND'), 'KIND = "summary"');
+  assert.equal(declared(PYTHON, 'Summary.total'), 'def total(self) -> int:');
+  assert.equal(declared(PYTHON, 'Summary.publish'), 'async def publish(');
+  assert.equal(declared(PYTHON, 'Meta.describe'), 'def describe(self):');
+  assert.equal(declared(PYTHON, 'MAX_AGE'), 'MAX_AGE: int = 3600');
+  assert.equal(declared(PYTHON, 'build()'), 'def build(rows, limit=DEFAULT_LIMIT):');
+  assert.equal(declared(PYTHON, 'refresh()'), 'async def refresh() -> None:');
+  // Not in the index: a name that starts with an underscore.
+  assert.equal(declared(PYTHON, 'Summary._private'), 'def _private(self):');
+  assert.equal(declared(PYTHON, 'Summary.missing'), null);
+  // A comparison is no assignment.
+  assert.equal(wikiDocSymbolLine('LIMIT == 3 or fail()\nLIMIT = 3\n', 'limits.py', 'LIMIT'), 1);
+});
+
+test('SQL: what a CREATE statement names, whatever its case, its quotes and the schema a plan writes or leaves out', () => {
+  assert.equal(declared(SQL, 'public.orders'), 'CREATE TABLE IF NOT EXISTS public.orders (');
+  assert.equal(declared(SQL, 'orders'), 'CREATE TABLE IF NOT EXISTS public.orders (');
+  assert.equal(declared(SQL, 'OrderLine'), 'CREATE TABLE "OrderLine" (');
+  assert.equal(declared(SQL, 'ORDERS_CUSTOMER_IDX'), 'create unique index concurrently if not exists orders_customer_idx on public.orders (customer_id);');
+  assert.equal(declared(SQL, 'order_totals'), 'CREATE OR REPLACE VIEW order_totals AS');
+  assert.equal(declared(SQL, 'reporting.daily_totals'), 'CREATE MATERIALIZED VIEW IF NOT EXISTS daily_totals AS');
+  assert.equal(declared(SQL, 'public.refresh_totals()'), 'CREATE OR REPLACE FUNCTION public.refresh_totals() RETURNS void AS $$');
+  assert.equal(declared(SQL, 'scratch'), 'CREATE TEMP TABLE scratch AS SELECT 1;');
+  assert.equal(declared(SQL, 'archive_orders()'), 'CREATE PROCEDURE archive_orders(before date)');
+  // A statement in a comment, a kind the index does not list, a column, and a name that only starts another.
+  assert.equal(declared(SQL, 'commented_out'), null);
+  assert.equal(declared(SQL, 'order_status'), null);
+  assert.equal(declared(SQL, 'customer_id'), null);
+  assert.equal(declared(SQL, 'order'), null);
+  // One table name in two schemas is the one the symbol names.
+  const schemas = 'CREATE TABLE public.orders (id int);\nCREATE TABLE [archive].[orders] (id int);\n';
+  assert.deepEqual([wikiDocSymbolLine(schemas, 'a.sql', 'archive.orders'), wikiDocSymbolLine(schemas, 'a.sql', 'orders')], [1, 0]);
+});
+
+test('a section\'s code in the five languages is cut out of its file at the symbol, and a symbol no line declares is missing', () => {
+  const section: WikiDocsPlanSection = {
+    key: 's1', title: 'Flow', kind: 'flow', covers: '', length: 300,
+    sources: {
+      docs: [],
+      code: [
+        { path: JAVA, symbols: ['InvoiceService.issue', 'InvoiceService.refund'] },
+        { path: KOTLIN, symbols: ['Greeter.greet'] },
+        { path: SCALA, symbols: ['Pipeline.run'] },
+        { path: PYTHON, symbols: ['build()'] },
+        { path: SQL, symbols: ['public.orders'] },
+      ],
+      contracts: [],
+      sessions: null,
+    },
+  };
+  const { pieces, missing } = wikiDocRepoPieces(repoOf(LANGUAGES.files), section);
+  assert.deepEqual(pieces.map((p) => [p.id, p.kind, p.path, p.symbol, p.lines, p.text.split('\n')[0]]), [
+    ['C1', 'code', JAVA, 'InvoiceService.issue', { start: 23, end: 25 }, '    public Invoice issue(Order order) {'],
+    ['C2', 'code', KOTLIN, 'Greeter.greet', { start: 28, end: 31 }, '    override fun greet(name: String): String {'],
+    ['C3', 'code', SCALA, 'Pipeline.run', { start: 11, end: 14 }, '  def run(args: Array[String]): Unit = {'],
+    ['C4', 'code', PYTHON, 'build()', { start: 54, end: 56 }, 'def build(rows, limit=DEFAULT_LIMIT):'],
+    ['C5', 'code', SQL, 'public.orders', { start: 4, end: 8 }, 'CREATE TABLE IF NOT EXISTS public.orders ('],
+  ]);
+  assert.deepEqual(missing, [`${JAVA} :: InvoiceService.refund`]);
 });
 
 // ── A directory, as git shows a tree ────────────────────────────────────────────────────────────
