@@ -94,13 +94,14 @@ type FS struct {
 	cfg   config
 	start time.Time
 
-	mu       sync.Mutex
-	wbCond   *sync.Cond
-	nodes    []*node
-	nextNode uint64
-	root     *node
-	handles  map[uint64]*handle
-	nextFh   uint64
+	mu           sync.Mutex
+	wbCond       *sync.Cond
+	nodes        []*node
+	nextNode     uint64
+	root         *node
+	handles      map[uint64]*handle
+	bulkInFlight int // BULKREAD requests not yet answered in full
+	nextFh       uint64
 
 	lru        *list.List
 	cacheBytes int64
@@ -1043,6 +1044,7 @@ func (f *FS) fetchSmall(cancel <-chan struct{}, n *node, bulk bool) {
 		}
 		ch := make(chan struct{})
 		nodes := batch
+		f.bulkInFlight++
 		e := wire.Enc{B: make([]byte, 0, 64*len(nodes))}
 		e.Path(dirPath)
 		e.Uv(uint64(len(nodes)))
@@ -1073,6 +1075,7 @@ func (f *FS) fetchSmall(cancel <-chan struct{}, n *node, bulk bool) {
 						x.fetch = nil
 					}
 				}
+				f.bulkInFlight--
 				close(ch)
 			}
 		})
@@ -1087,6 +1090,11 @@ func (f *FS) fetchSmall(cancel <-chan struct{}, n *node, bulk bool) {
 		sz := int(x.a.Size)
 		if len(batch) > 0 && (len(batch) >= 256 || batchBytes+sz > 4<<20) {
 			flush()
+		}
+		// Prefetch holds at most 16 requests in the runner's hands (section 6.3.7); the batch with the file asked
+		// for always goes.
+		if len(batch) == 0 && mine != nil && f.bulkInFlight >= 16 {
+			break
 		}
 		if total+sz > f.cfg.prefetchCap && total > 0 {
 			break

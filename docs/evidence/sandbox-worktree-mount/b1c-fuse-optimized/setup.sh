@@ -26,7 +26,7 @@ pod)
   K get pod sbx -o jsonpath='{.spec.runtimeClassName} {.spec.containers[0].resources}{"\n"}'
   ;;
 bins)
-  for b in b1cfs b1cprobe b1crunner; do CGO_ENABLED=0 go build -o bin/$b ./$b; done
+  for b in b1cfs b1cprobe b1crunner; do CGO_ENABLED=0 go build -buildvcs=false -trimpath -o bin/$b ./$b; done
   for b in b1cfs b1cprobe; do
     K exec -i sbx -- sh -c "mkdir -p $FSV/bin /.orbit/vol/rootfs/opt/b1c/w && cat > $FSV/bin/$b.new && chmod 755 $FSV/bin/$b.new && mv $FSV/bin/$b.new $FSV/bin/$b && cp $FSV/bin/$b /.orbit/vol/rootfs/opt/b1c/$b" < bin/$b
   done

@@ -44,8 +44,9 @@ func main() {
 	}
 }
 
-// content of version k: its length is unique to k, so a size alone tells versions apart.
-func content(k int) string { return fmt.Sprintf("v%06d", k) + strings.Repeat("x", k%200) + "\n" }
+// content of version k: its length differs between any two versions of one file that are under 211 changes apart
+// (211 is prime, and a file is rewritten every 60 or 200 changes), so a size alone tells versions apart.
+func content(k int) string { return fmt.Sprintf("v%06d", k) + strings.Repeat("x", k%211) + "\n" }
 
 // mutate changes files on the runner's side and prints "name<TAB>state<TAB>ns" when each change has finished.
 func mutate(args []string) {
@@ -60,8 +61,8 @@ func mutate(args []string) {
 	out := bufio.NewWriterSize(os.Stdout, 1<<20)
 	defer out.Flush()
 	ver := int(time.Now().Unix() % 100000)
-	do := func(kind string, i int) {
-		name := fmt.Sprintf("%s%d", *prefix, i)
+	do1 := func(kind, pre string, i int) {
+		name := fmt.Sprintf("%s%d", pre, i)
 		p := filepath.Join(*dir, name)
 		var state string
 		var err error
@@ -89,6 +90,13 @@ func mutate(args []string) {
 			time.Sleep(*every)
 		}
 	}
+	// Several prefixes (comma-separated) are changed in turn at each index, so that separate watchers, one per way of
+	// looking, each get their own files.
+	do := func(kind string, i int) {
+		for _, pre := range strings.Split(*prefix, ",") {
+			do1(kind, pre, i)
+		}
+	}
 	for r := 0; r < *rounds; r++ {
 		for i := 0; i < *n; i++ {
 			if *op == "cycle" {
@@ -102,7 +110,8 @@ func mutate(args []string) {
 	}
 }
 
-// watch polls files in the sandbox and prints "view<TAB>name<TAB>state<TAB>ns" each time a view of a file changes:
+// watch polls files in the sandbox and prints "view<TAB>name<TAB>state<TAB>ns<TAB>previous ns" each time a view of a
+// file changes:
 // stat (lstat by name), list (the directory's listing), read (pread on a descriptor held open), open (open, read,
 // close each round).
 func watch(args []string) {
@@ -125,13 +134,26 @@ func watch(args []string) {
 		names[i] = fmt.Sprintf("%s%d", *prefix, i)
 		paths[i] = filepath.Join(*dir, names[i])
 	}
-	last := map[string]string{}
+	// On each transition the line also carries when the previous state was last observed: after a change on the
+	// runner, that is the last moment the sandbox was still given the old answer.
+	type seen struct {
+		state string
+		t     int64
+	}
+	last := map[string]*seen{}
 	note := func(view, name, state string, t int64) {
 		k := view + "\x00" + name
-		if last[k] != state {
-			last[k] = state
-			fmt.Fprintf(out, "%s\t%s\t%s\t%d\n", view, name, state, t)
+		l := last[k]
+		if l == nil {
+			last[k] = &seen{state, t}
+			fmt.Fprintf(out, "%s\t%s\t%s\t%d\t0\n", view, name, state, t)
+			return
 		}
+		if l.state != state {
+			fmt.Fprintf(out, "%s\t%s\t%s\t%d\t%d\n", view, name, state, t, l.t)
+			l.state = state
+		}
+		l.t = t
 	}
 	version := func(b []byte) string {
 		s := string(b)
@@ -218,7 +240,8 @@ func watch(args []string) {
 		}
 		time.Sleep(*interval)
 	}
-	fmt.Fprintf(os.Stderr, "watch: %d rounds, longest %.1f ms\n", rounds, float64(maxRound)/1e6)
+	out.Flush()
+	fmt.Printf("watch: %d rounds, longest %.1f ms\n", rounds, float64(maxRound)/1e6)
 }
 
 // statloop times one lstat, and one open+read+close, per file under a directory.

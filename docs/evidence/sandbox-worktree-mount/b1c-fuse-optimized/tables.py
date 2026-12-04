@@ -43,8 +43,33 @@ def last(**m):
 
 
 def base(w):
-    v = sorted(r["secs"] for r in rows(section="baseline", workload=w) if r["status"] == "OK")
+    """The workload on the sandbox's own volume: every run made just before a run through the mount (median, least,
+    most, count). Before any such run exists, the three runs of the baseline job."""
+    v = sorted(r["volSecs"] for r in ROWS if r.get("workload") == w and r.get("volSecs") and r.get("phase") in ("cold", None))
+    if not v:
+        v = sorted(r["secs"] for r in rows(section="baseline", workload=w) if r["status"] == "OK")
     return (statistics.median(v), v[0], v[-1], len(v)) if v else None
+
+
+def runs(**m):
+    """Every run matching, as (rows, median of the finished ones, least, most, how many were capped or failed)."""
+    rs = rows(**m)
+    ok = sorted(r["secs"] for r in rs if r["status"] == "OK")
+    return rs, (statistics.median(ok) if ok else None), (ok[0] if ok else None), (ok[-1] if ok else None), len(rs) - len(ok)
+
+
+def multi(w, rs, med, lo, hi, bad, with_ratio=True):
+    """Several runs as "median (least to most; ratio)"."""
+    if not rs:
+        return "not run"
+    if len(rs) == 1:
+        return cell(rs[0], with_ratio)
+    if med is None:
+        return cell(rs[-1], with_ratio) + f" in each of {len(rs)} runs"
+    out = f"{fmt_s(med)} ({fmt_s(lo)} to {fmt_s(hi)}, {len(rs) - bad} runs)"
+    if bad:
+        out += f"; {bad} more capped or failed"
+    return out
 
 
 def fmt_s(x):
@@ -98,34 +123,39 @@ def t_baseline():
     for w in ("grep", "buildvol", "buildmnt", "files", "write"):
         b = base(w)
         bb = B1B_BASE.get(w)
+        first = sorted(r["secs"] for r in rows(section="baseline", workload=w) if r["status"] == "OK")
         body.append([NAMES[w].replace("on the mount", "in the same directory").replace("to the mount", "beside the sources") if w.startswith("build") else NAMES[w],
                      b[3], fmt_s(b[0]), f"{fmt_s(b[1])} to {fmt_s(b[2])}",
+                     f"{fmt_s(statistics.median(first))} ({fmt_s(first[0])} to {fmt_s(first[-1])})" if first else "-",
                      f"{fmt_s(bb[0])} ({fmt_s(bb[1])} to {fmt_s(bb[2])})" if bb else "-"])
-    return table(["Workload on the sandbox's own volume", "Runs", "Median", "Range", "B1b's median (range)"], body)
+    return table(["Workload on the sandbox's own volume", "Runs beside a mount run", "Median (the baseline used)", "Range",
+                  "The first 3 runs, before the lab VM was protected from the host's swap", "B1b's median (range)"], body)
 
 
 def threshold_table(profile, limit):
     body = []
     for w, phase, judged in (("grep", "cold", True), ("buildvol", "cold", True), ("files", "cold", True), ("write", "cold", True),
                              ("grep", "warm", False), ("buildvol", "warm", False), ("buildmnt", "cold", False)):
-        r = last(section="d", profile=profile, workload=w, phase=phase)
+        rs, med, lo, hi, bad = runs(section="d", profile=profile, workload=w, phase=phase)
+        r = rs[-1] if rs else None
         u = last(section="uncapped", profile=profile, workload=w)
         b = base(w)
         name = NAMES[w] + (", cold" if w in ("grep", "buildvol") and phase == "cold" else ", warm" if phase == "warm" else "")
         if r is None:
             body.append([name, fmt_s(b[0]), "not run", "-", "-", "-", "-"])
             continue
-        x = ratio(r["secs"], w) if r["status"] == "OK" else None
+        finished = med is not None and not bad
+        x = ratio(med, w) if finished else None
         if not judged:
             verdict = "reported, not judged"
-        elif r["status"] == "OK":
+        elif finished:
             verdict = "**within**" if x <= limit else "**MISS**"
         else:
             verdict = "**MISS**"
         full = ""
-        if u is not None and r["status"] != "OK":
+        if u is not None and not finished:
             full = f"; to completion: {cell(u)}"
-        body.append([name, f"{fmt_s(b[0])} ({fmt_s(b[1])} to {fmt_s(b[2])})", cell(r, False) + full,
+        body.append([name, f"{fmt_s(b[0])} ({fmt_s(b[1])} to {fmt_s(b[2])}, {b[3]} runs)", multi(w, rs, med, lo, hi, bad, False) + full,
                      fmt_x(x) if x is not None else (f"> {fmt_x(ratio(r['cap'], w))}" + (f"; {fmt_x(ratio(u['secs'], w))} to completion" if u and u["status"] == "OK" else "")),
                      f"{limit}× = {fmt_s(limit * b[0])}" if judged else "-", verdict, rt_text(r)])
     return table(["Workload", "Volume: median (range)", f"Through the mount at the {PROFILE_NAMES[profile]}", "Ratio",
@@ -202,32 +232,35 @@ def t_stale():
         lags = r.get("lags") or {}
         flat = {}
         for k, v in lags.items():
-            if isinstance(v, dict) and v and all(isinstance(x, dict) for x in v.values()) and "n" not in v:
+            if isinstance(v, dict) and "n" not in v:
                 for k2, v2 in v.items():
                     flat[f"{k}: {k2}"] = v2
             else:
                 flat[k] = v
         if not flat:
-            body.append([PROFILE_NAMES[r["profile"]], r["workload"], "-", "-", "-", "-", "-", r["status"] + ": " + r.get("note", "")])
+            body.append([PROFILE_NAMES[r["profile"]], r["workload"], "-", "-", "-", "-", r["status"] + ": " + r.get("note", "")])
         for k, v in flat.items():
-            body.append([PROFILE_NAMES[r["profile"]], r["workload"], k, v.get("n", 0), v.get("p50Ms", "-"), v.get("p95Ms", "-"),
-                         v.get("maxMs", "-"), (f"{v['missed']} never seen" if v.get("missed") else "")])
-    return table(["Profile", "What the runner's side did", "Change / how the sandbox looked", "Changes seen", "p50 ms", "p95 ms", "max ms", "Note"], body)
+            three = lambda pre: " / ".join(str(v.get(pre + x, "-")) for x in (("p50Ms", "p95Ms", "maxMs") if not pre else ("P50Ms", "P95Ms", "MaxMs")))
+            body.append([PROFILE_NAMES[r["profile"]], r["workload"], k, v.get("n", 0), three("stale"), three(""),
+                         (f"{v['missed']} never seen" if v.get("missed") else "")])
+    return table(["Profile", "What the runner's side did", "Change / how the sandbox looked", "Changes seen",
+                  "Last old answer after the change: p50 / p95 / max ms", "First new answer after the change: p50 / p95 / max ms", "Note"], body)
 
 
-def stale_max():
+def stale_max(key="staleMaxMs", skip=("stall",)):
     """The largest lag over every staleness row except the stalled link (where requests wait, by design)."""
     worst = (0, None)
-    def walk(v, r, key):
+    def walk(v, r, name):
         nonlocal worst
         if isinstance(v, dict):
-            if "maxMs" in v and v["maxMs"] > worst[0]:
-                worst = (v["maxMs"], f"{PROFILE_NAMES[r['profile']]}, {r['phase']}, {key}")
+            if key in v and v[key] > worst[0]:
+                worst = (v[key], f"{PROFILE_NAMES[r['profile']]}, {r['phase']}, {name}")
             for k, x in v.items():
                 if isinstance(x, dict):
                     walk(x, r, k)
     for r in rows(section="stale"):
-        walk(r.get("lags") or {}, r, "")
+        if r["phase"] not in skip:
+            walk(r.get("lags") or {}, r, "")
     return worst
 
 
