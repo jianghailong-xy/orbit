@@ -887,7 +887,13 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 					logln("shell turn-complete failed for", job.SessionID+":", err)
 				}
 			} else {
-				req, shellErr := runSynchronousShellTurn(ctx, t, job, execDir, resp, emit)
+				// Off this goroutine, which goes on reading the inbox meanwhile: an interrupt stops the
+				// command (shell_turn_stop.go). Whatever else is read waits for this turn to settle.
+				var req TurnCompleteRequest
+				var shellErr error
+				inbox.readWhile(pollCtx, func() {
+					req, shellErr = runSynchronousShellTurn(ctx, t, job, execDir, resp, emit, inbox)
+				})
 				if shellErr != nil {
 					logln("executable shell start failed for", job.SessionID+":", shellErr)
 					req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: shellErr.Error(), Subtype: "shell"}
@@ -915,6 +921,8 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			// take says so instead.
 			plan := planCodexStop(&activeMu, &active, &stop)
 			switch {
+			case plan.idle && inbox.stoppedShellTurn(resp):
+				// The Stop ended a `!` shell command, and that turn carries its marker (shell_turn_stop.go).
 			case plan.idle:
 				// Nothing was stopped, which is not the Interrupted marker's to say — but the
 				// person who pressed Stop still gets an answer.

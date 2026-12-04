@@ -51,6 +51,11 @@ import (
 // the session loop all the same. An interrupt hands the held turn back unrun, as INTERRUPTED (handBackHeldTurn), before
 // the loop acts on it as it acts on any interrupt. A turn whose permit is there at once is handed on at once, as before.
 //
+// An interrupt also stops the `!` shell command the session loop is running, when it is running one
+// (shell_turn_stop.go): the poller is what reads the interrupt, so the poller ends the command, and the loop that ran it
+// settles the turn. A loop that reads its inbox on the goroutine it runs the command on reads it through readWhile
+// meanwhile.
+//
 // A fetch refused for the lease (isLeaseOwnershipError: 409, 403, 404) ends the poller: the generation never owns the
 // inbox again. Nor does a poller whose context has ended, or that has been closed, ever fetch again: the engine it
 // fetched for is gone, and a control turn handed to it would have no receiver (retirePendingGeneration in
@@ -96,6 +101,15 @@ type inboxPoller struct {
 	handBack func(*RunInboxResponse)
 	// held is the message or shell turn fetched whose permit has not come yet. Under mu, so that close can end its wait.
 	held *heldTurn
+
+	// stopShell ends the `!` shell command the session loop is running, nil while it runs none, and shellStops are the
+	// interrupt turns that ended one, by id (shell_turn_stop.go). Under mu.
+	stopShell  context.CancelCauseFunc
+	shellStops map[string]bool
+	// ahead is a fetch readWhile left out, and aside what it read while its command ran: next hands those on first, in
+	// order. Touched only by the goroutine that calls next.
+	ahead chan inboxAnswer
+	aside []inboxAnswer
 }
 
 // heldTurn is a message or shell turn waiting for its permit (holdTurns).
@@ -121,6 +135,26 @@ func newInboxPoller(t *Transport, sessionID, leaseGeneration string) *inboxPolle
 // only when ctx ends (ctx's error), when the poller is closed (errInboxPollerClosed), or when a fetch is refused for the
 // lease (isLeaseOwnershipError), which ends the generation's hold on the inbox.
 func (p *inboxPoller) next(ctx context.Context) (*RunInboxResponse, error) {
+	// What readWhile read while a shell command ran, and the fetch it left out, come first (shell_turn_stop.go).
+	if len(p.aside) > 0 {
+		a := p.aside[0]
+		p.aside = p.aside[1:]
+		return a.resp, a.err
+	}
+	if p.ahead != nil {
+		select {
+		case a := <-p.ahead:
+			p.ahead = nil
+			return a.resp, a.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return p.fetch(ctx)
+}
+
+// fetch is next's own wait for a turn from the control plane.
+func (p *inboxPoller) fetch(ctx context.Context) (*RunInboxResponse, error) {
 	for {
 		if err := p.stopped(ctx); err != nil {
 			return nil, err
@@ -206,6 +240,7 @@ func (p *inboxPoller) next(ctx context.Context) (*RunInboxResponse, error) {
 			continue
 		}
 		if resp.Kind == "interrupt" {
+			p.stopShellTurn(resp)
 			p.handBackHeld()
 			// Stopped while its queued message waits for the update, the session holds a slot nothing runs under:
 			// it is given back, and the control plane, which the Stop left idle, says so (§7.4).

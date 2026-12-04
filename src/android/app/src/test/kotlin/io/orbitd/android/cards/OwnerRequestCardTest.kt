@@ -76,12 +76,16 @@ class OwnerRequestCardTest {
     /** The conversation that asked: its requests in the order they were filed, each whole, folded or as its line. */
     @Composable private fun Conversation(only: String? = null, session: String? = null) {
         val state by store.state.collectAsState()
+        androidx.compose.runtime.CompositionLocalProvider(LocalResolutionTurns provides resolution) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             OwnerRequests.forSession(OwnerRequestFixture.SESSION, state.list(OwnerRequestStore.ALL), state.open)
                 .filter { only == null || it.id == only }
                 .forEach { OwnerRequestInConversation(it, store, { "mac-mini" }, {}, session) }
         }
+        }
     }
+    /** Where each request's ending turn stands, as the session page provides it (SessionReader `resolutionProgress`). */
+    private var resolution by mutableStateOf<Map<String, ResolutionProgress>>(emptyMap())
     private var only by mutableStateOf<String?>(null)
     private var drawn = false
     private fun show(id: String) {
@@ -149,6 +153,29 @@ class OwnerRequestCardTest {
         tag(id, "outcome").assertTextEquals("Marked done")
         assertTrue(tag(id, "by").fetchSemanticsNode().config[SemanticsProperties.Text].first().text.startsWith("by you · "))
         compose.onAllNodesWithTag("owner-request:$id:primary", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun theResolvedLineSaysWhereTheAgentsTurnStandsAndSendNowSendsIt() {
+        // docs/mocks/owner-request-ended-turn, option A with Send now: the turn telling the agent waits on this card, not in the tray.
+        val id = OwnerRequestFixture.STEPS_ID
+        var sent = 0
+        resolution = mapOf(key(id) to ResolutionProgress.Queued(sendNow = { sent++ }))
+        show(id)
+        tag(id, "primary").performClick()
+        posted("/api/owner-requests/$id/done")
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("owner-request:$id:progress", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        tag(id, "progress").assertTextEquals("Agent reads it next turn")
+        assertFalse("the device leaves the line", tag(id, "by").fetchSemanticsNode().config[SemanticsProperties.Text].first().text.contains("via"))
+        tag(id, "send-now").assertTextEquals("Send now").performClick()
+        assertEquals(1, sent)
+
+        resolution = mapOf(key(id) to ResolutionProgress.Steered)
+        compose.waitForIdle()
+        tag(id, "progress").assertTextEquals("Sent into this turn")
+        compose.onAllNodesWithTag("owner-request:$id:send-now", useUnmergedTree = true).assertCountEquals(0)
+        resolution = mapOf(key(id) to ResolutionProgress.Read(null))
+        compose.waitForIdle()
+        tag(id, "progress").assertTextEquals("Agent has it")
     }
 
     @Test fun anAnswerSendsTheOptionAndTheWords() {

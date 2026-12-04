@@ -127,6 +127,11 @@ Optimize For 只在第 5 条（没人给档位）时抬档：Balance 至少 M，
 preset 自带的档位（价格取自 models.dev，preset 列表本来就从那里刷新，`providerPresets.ts`），否则 owner 在 key 上定的，
 否则取表里那一行的最低档。
 
+**表里的档位会按表现变**（[`model-tier-adaptive-design.md`](./model-tier-adaptive-design.md)，下称「自适应设计」）：每天一次的任务可能给一行加一档、去一档或 bench 它；benched 的行
+对 SubAgent 和任务都不自动选（点名照样能用）。引擎目录跟着行走，key 自己的列表按自适应设计 §7.3，owner 自己定的档不动。
+**SubAgent 运行不抽签**（没有东西验收它的结果，§6.7），同档排序里「shown worse 排后」只对任务 run 生效（§6.10），
+「Agent 自己的引擎优先」的抽签例外也只在任务 run（§6.9）。
+
 **owner 给内置引擎的模型定档**（owner，2026-11-20：表总会漏，漏了应该点一下就能补，而不是等发版）：任何内置引擎目录里的
 任何模型，owner 都可以在 Providers 页的 Tier 列设一个档位或清除，存在账号偏好 `builtinModelTiers`（引擎 → 模型 → 档位），
 只经 `PATCH /providers/builtin/:engine/model-tier` 写（`tier: null` 清除）。设了档位的模型在该引擎上**只**占 owner 定的那一档，
@@ -349,7 +354,8 @@ Opus、Fable 各自的周窗口不算进账号的「快用完」和过期时刻�
   Running at once。
 - **Providers 页**：每个模型多一列 Tier；preset 的档位和价格跟目录走，自定义 endpoint 显示 `Not set`，点开可以标。
   内置引擎（Claude Code、Codex、Cursor、Antigravity……）列出 runner 目录里的**每个**模型：模型档位表给了档位的显示该档位，
-  其余显示 `Not set`；每一行都可以点开设档位（覆盖目录的档位）或清除（`builtinModelTiers`，§4.2）。
+  其余显示 `Not set`；每一行都可以点开设档位（覆盖目录的档位）或清除（`builtinModelTiers`，§4.2）。按表现改过的档位在下面
+  标一行 `L · learned from 32 runs`（`model-tier-adaptive-design.md` §7.6）。
 - **报告**：沿用 model routing 报告页，加一个 SubAgents 视图：按档位、模型统计次数、成功率、花费、额度换候选次数、
   没给 `size` 的比例。
   已做（2026-11-20，owner 批准的效果图 [`mocks/subagent-workflow/08-report.html`](./mocks/subagent-workflow/08-report.html)）：
@@ -367,7 +373,8 @@ Opus、Fable 各自的周窗口不算进账号的「快用完」和过期时刻�
 ### 7.1 完成质量（只显示，不参与路由）
 
 owner（2026-11-21）：Model tiers 表每个模型一行多一列 **Quality**，同一格里放两个来源；**只显示，`routeSubagent` 和
-`routeTaskRun` 都不读它**（`model-quality.spec.ts` 守着这一点）。效果图 `docs/mocks/model-quality/01-board.png`。
+`routeTaskRun` 都不读它**（`model-quality.spec.ts` 守着这一点）。按表现调档用的是另一套样本和比较，不读这一列
+（`model-tier-adaptive-design.md` §1.2、§3、§4）。效果图 `docs/mocks/model-quality/01-board.png`。
 
 - **父模型给 SubAgent 打分**：MCP 工具 `subagent_rate`（CLI `orbit subagent rate RUN_ID --score N [--note TEXT]`），
   参数 `runId`、`score` 1–5、可选 `note`（≤ 500 字符）。分数按父会话拿结果做了什么来定：1 = 丢掉或自己重做，3 = 改过才能用，

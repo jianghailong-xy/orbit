@@ -3071,7 +3071,7 @@ JSON 里是 `repoOps` 一节；设计见 `docs/wiki-server-execution-design.md` 
 ### 26.8 文件夹快照（`repoOps.folder`，设计 §2.3、§4、§5）
 
 - **走目录**：从工作目录往下走，不跟随符号链接（指向文件的、指向目录的、目录里的、目录外的都不跟），不出工作目录；只记普通文件和目录。
-- **排除**：先用内置排除表 `exclude`（`.git/`、`.env`、`.env.*`、`*.pem`、`*.key`、`*.p12`、`id_rsa*`、`id_ed25519*`、`.ssh/`、`.aws/`、`.npmrc`、
+- **排除**：先用内置排除表 `exclude`（`.git`、`.env`、`.env.*`、`*.pem`、`*.key`、`*.p12`、`id_rsa*`、`id_ed25519*`、`.ssh/`、`.aws/`、`.npmrc`、
   `.netrc`、`node_modules/`、`.venv/`、`venv/`、`__pycache__/`、`target/`、`dist/`、`build/`、`.next/`、`.gradle/`、`DerivedData/`），按名字在任意深度匹配，
   以 `/` 结尾的只匹配目录；它在任何 `.gitignore` 之前生效，`.gitignore` 不能把它排除的东西加回来。再按 git 的规则读目录里每一层的 `.gitignore`（没有 `.git` 也读）。
 - **文件**：前 8 KB 里有 NUL 的是二进制：只记路径、大小和 hash，不读文本。单个文件的文本仍以 `repoOps.read.wholeFileBytes`（2 MB）为上限。

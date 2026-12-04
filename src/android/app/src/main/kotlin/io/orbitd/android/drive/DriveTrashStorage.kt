@@ -25,6 +25,7 @@ import io.orbitd.android.core.drive.DriveLogic
 import io.orbitd.android.core.drive.DriveTrashGroup
 import io.orbitd.android.core.drive.DriveUsage
 import io.orbitd.android.core.drive.StorageUsage
+import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.wiki.PageBar
@@ -141,8 +142,9 @@ private fun TrashRow(store: DriveStore, entry: DriveEntry, line: AnnotatedString
  * account keeps besides — with the largest projects and tasks and what each week added. Android had no Settings → Storage; this is it.
  */
 @Composable
-internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute) {
+internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (OrbitRoute) -> Unit) {
     var usage by remember { mutableStateOf<DriveUsage?>(null) }
+    var trashCount by remember { mutableStateOf<Int?>(null) }
     var other by remember { mutableStateOf<StorageUsage?>(null) }
     var failed by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(Instant.now()) }
@@ -156,6 +158,7 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute) {
         }
         read()
         other = runCatching { store.api.storageUsage() }.getOrNull()
+        runCatching { store.api.trash() }.getOrNull()?.let { groups -> trashCount = groups.sumOf { it.itemCount } }
         while (true) {
             withContext(Dispatchers.Default) { delay(15_000L) }
             if (usage?.stale == true) read() else now = Instant.now()
@@ -202,6 +205,13 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute) {
             }
         }
         shown?.let(DriveLogic::driveQuota)?.let { quota -> item { DriveQuotaCard(quota) } }
+        // Trash, a step in from Storage as on the web and the iPhone (docs/mocks/drive-mac-android-files-native ⑱): emptying it makes room.
+        if (shown != null) item {
+            DriveRow(DriveLogic.TRASH, null, Modifier.testTag("drive-trash-row"), leading = { SmallIcon(R.drawable.ic_trash) },
+                trailing = trashCount?.let(DriveLogic::items), onClick = { open(OrbitRoute(Destination.DRIVE_TRASH)) },
+                end = { Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.padding(end = 12.dp).size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant) })
+        }
         val rest = other
         if (rest != null) {
             item { SectionHeading(DriveLogic.OTHER_STORAGE) }

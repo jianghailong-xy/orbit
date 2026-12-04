@@ -25,6 +25,10 @@
 - 路由器是**纯函数**，派发路径上不发网络请求；结果冻结在 run target 里，接管重放不重算。
 - 分六期 P0–P5（§11）：先影子两周，再在以 EXECUTABLE 为主的 Agent 上开启、对比（§10.2）。
 
+> **自适应档位（[`model-tier-adaptive-design.md`](./model-tier-adaptive-design.md)，下称「自适应设计」）改了本文的几处：** 一行的档位会按表现升降（§4）；同档内排序会读记录；
+> 一部分首次运行由抽签交给别的行（own-tier exploration、tier trial），是「Agent 自己的引擎优先」唯一的例外（§6）；
+> 决策多了对应的列和理由（§7.3）。
+
 ## 1. 目标与非目标
 
 **目标**
@@ -144,6 +148,9 @@
   会走到这里；`AutoRetryService` 在同一会话上的重试不会。
 - 不依赖 `TaskAttempt`、`convergenceCounters`、`TaskVerificationFailure`：前两者没有生产写入方，后者自迁移 0272 起不再写入。
 
+- **失败升档的重跑不回到刚失败的那一行**，只要够得着的还有别的候选；理由多一行 `Not <模型> again: run N failed on it`
+  （自适应设计 §6.4）。抽签运行失败时照常升档（tier trial 失败按要的档重跑），升档理由写明它是哪种抽签运行（§6.6、§6.12）。
+
 ### 3.4 例子
 
 `modelHint = M`，Agent 已开启：
@@ -222,6 +229,8 @@ Future store/read contract, requiring a separate approved implementation:
 
 The current implementation is policy v1; this docs-only task does not change the runtime constant. Introducing rule inference uses the next version (v2 if v1 is still current). Introducing optimize-mode semantics uses another version (v3 if sequential); ship each policy's shadow and applied records under the same version. Every added source, rule/threshold change, source precedence change, mode floor or escalation change, tier mapping or selection-constraint change requires a monotonic bump. Assign concrete versions against the implementation at landing time; never reuse a number for different semantics.
 
+Policy v6–v8 are the adaptive tiers (`model-tier-adaptive-design.md`): v6, within a tier a task run ranks a cell shown worse after the others, and an escalated run does not go back to the row that just failed (§6.4, §6.10); v7, own-tier exploration (§6.7–§6.9); v8, tier trials on the same draw (§6.1–§6.6).
+
 Policy v5 (2026-12-03): escalation counts the tier the failed run ran at (§3.3), and a run goes at most one tier below the tier asked, else the task waits (§3.6). The SubAgent router's version moved with it (`p9-one-tier-below-1`).
 
 Changing an owner's mode selection or enabled flag selects existing policy behavior and does not bump policyVersion; snapshot the resolved settings for audit. Pure wording or layout edits do not require a bump unless the source-tag contract changes. Never relabel historical rows. Classifier activation, if later approved, gets a fresh version even if storage was introduced earlier.
@@ -272,6 +281,8 @@ Changing an owner's mode selection or enabled flag selects existing policy behav
 - 路由器只输出目录里的精确 id（理由见 §2）；effort 夹到模型自己报的等级（`clampEffort`），Claude 目录不报等级时按行里写的下发。
 - 用户自己给某个模型定的档（Providers 页的 Tier 列）优先于这张表（`subagent-design.md` §4.2）。
 - 改表（加模型、换 effort、调顺序）不改代码，任务上存的档位不用动。
+- 表也会自己改：每天一次的任务按表现给行升降档或 bench，benched 的行路由不自动选（仍可按名字固定）；同一贴合度里，
+  被证明较差（shown worse）的格子对任务 run 排在后面（自适应设计 §4、§6.10、§7）。
 
 ## 5. 约束
 
@@ -314,6 +325,10 @@ Changing an owner's mode selection or enabled flag selects existing policy behav
 > but never reads them. While the account switch is on, every task run on every Agent is routed and the
 > decision is applied whenever it set a tier; there is no shadow mode any more. The text below describes the
 > P5 design as it was.
+
+> **「Agent 自己的引擎优先」的唯一例外（[`model-tier-adaptive-design.md`](./model-tier-adaptive-design.md) §6.9）。** 挑选顺序是 `fresh ?? drawn ?? ownPick ?? 排序第一`：`drawn` 只在
+> 一次合格的首次运行（命令或证据验收、不是验证或 foreman 工作）的抽签落进 tier trial（1/10）或 own-tier exploration（1/5）
+> 的区间时存在。其余运行照旧。有订阅提供该模型时不用 key；探索只在格子不足 20 个样本时花 key，且不用快到上限的账号。
 
 契约 §7.4 R1–R4 定边界，这里定做法：
 
@@ -435,6 +450,10 @@ agent 不能给自己打开（契约 §8.2）。
 - `lastRun.outcome` 取 `FAILED` / `ACCEPTANCE_FAILED` / `VERIFICATION_FAILED` / `SENT_BACK` / `OK` 之一（额度失败的运行被
   跳过，不会出现在这里，只计入 `quotaFailuresSkipped`）。
 - `escalatedFrom` 非空 = 这次因上次失败比上次高了一档（界面上的 ↑），不另设列；XL 封顶、档位没变时为空。
+
+**抽签运行的记录**（[`model-tier-adaptive-design.md`](./model-tier-adaptive-design.md) §6.6、§6.12）：决策另有 `trial_arm`（`trial` / `control` / `explore`）与 `trial_row_id` 两列，
+`features` 里有 `tierSource`（探索运行另有 `tierExplore`）。`reasons` 里抽中的运行带 `[trial]` 或 `[explore]` 开头的一行；
+对照组不多写。因被证明较差而排后的行，在说明选中者为何排第一处点名（`… is below the other tier L models (…)`）。
 
 **`reasons` 的写法**：英文短句，按"档位从哪来 → 升档时上次的档位从哪来 → 引擎 → 约束"的顺序，一条一句；模型用目录里的
 `label`（Opus 5.5）称呼。页脚 "Policy v1 · decided Oct 3, 10:24 · a failure from a usage limit would not have moved the tier"

@@ -462,7 +462,7 @@ import {
   type CriteriaDecisionReply,
 } from './CriteriaDecisionCard';
 import { AnsweredQuestionCard, CoordinatorQuestions, closedQuestionRows, coordinatorQuestions } from './CoordinatorQuestionCard';
-import { useSessionOwnerRequestInserts, useSessionOwnerRequestPointers } from './OwnerRequestCard';
+import { ResolutionTurnsCtx, useSessionOwnerRequestInserts, useSessionOwnerRequestPointers } from './OwnerRequestCard';
 import { scheduleCardPointers, useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleInserts } from './ScheduleCards';
 import {
   OWNER_REQUEST_CHAT_PLACEHOLDER,
@@ -470,7 +470,9 @@ import {
   ownerRequestChatContext,
   COMPLETE_WITH_QUESTIONS_COPY,
   questionsCompleteEnds,
+  resolutionTurnRequestId,
   type OwnerRequest,
+  type ResolutionTurnProgress,
 } from '../lib/ownerRequests';
 import { taskMoveSignal, useCrossingDecisionCards } from './CrossingDecisionCard';
 import { AnsweredQuestionsCtx } from './OwnerAnswerLine';
@@ -732,6 +734,7 @@ import {
   STOP_NOT_ANSWERED,
   withPendingSend,
 } from '../lib/pendingSend';
+import { STOP_ANSWER_CEILING_MS, STOP_SETTLE_GRACE_MS, stopAnswer } from '../lib/stopAnswer';
 import { compatibleUuid } from '../lib/uuid';
 import {
   TASK_RUN_RESEND_AFTER_MS,
@@ -6320,6 +6323,8 @@ export function WorkspaceView({
         .filter(
           (turn) =>
             !inPendingTray(turn) &&
+            // An owner request's ending waits on the request's card (`resolutionTurns`), unless it settled undelivered.
+            !(turn.delivery == null && resolutionTurnRequestId(turn.content)) &&
             !queuedSubagentWake(turn)?.alone &&
             !(!turn.sessionMessage && queuedJobWake(turn.content)?.alone),
         )
@@ -8117,6 +8122,9 @@ export function WorkspaceView({
       sendMutateForConflict({ ...vars, stopSessionId });
     }
   };
+  // A Stop the server took and the engine has not answered yet (lib/stopAnswer): the newest event when it
+  // was pressed, so the answer is the first settling event past it.
+  const [stopAwaiting, setStopAwaiting] = useState<{ sessionId: string; afterSeq: number } | null>(null);
   const control = useMutation({
     // The composer's Stop. It ends the session's background work along with the turn — the dev
     // server or build the stopped turn left running is what the person pointing at Stop can still
@@ -8135,7 +8143,9 @@ export function WorkspaceView({
         deadline.done();
       }
     },
-    onSuccess: () => {
+    onSuccess: (_d, id) => {
+      const seen = eventsSessionId === id ? events : [];
+      setStopAwaiting({ sessionId: id, afterSeq: seen.length > 0 ? seen[seen.length - 1].seq : -1 });
       // Interrupt drops queued follow-ups server-side. Rather than silently lose what the
       // user typed, fold their queued text back into the composer so it can be edited and
       // resent — the composer is guaranteed empty here (showStop only offers Stop with an
@@ -9746,6 +9756,23 @@ export function WorkspaceView({
   // turn instead of into this one — which ⌥Enter does from a keyboard (decided 2026-10-16,
   // docs/mocks/steer-tray). A phone has no ⌥.
   const queueOffered = defaultSendIntent === 'CURRENT_WORK' && !showStop && runtimeTakesMidTurnSteer(selectedEngine);
+  // Stop stays "Stopping…" from the press until the turn it stopped is over, the stop fails, Stop is no longer offered,
+  // or the ceiling passes: a second press before then would only be a second interrupt of the same turn. Once the
+  // engine has confirmed the stop, it waits only a short grace for the turn's end (lib/stopAnswer).
+  const stopProgress = stopAwaiting && eventsSessionId === stopAwaiting.sessionId
+    ? stopAnswer(events, stopAwaiting.afterSeq)
+    : null;
+  const awaitingStop = !!stopAwaiting && stopAwaiting.sessionId === selectedId && showStop && stopProgress !== 'settled';
+  useEffect(() => {
+    if (!stopAwaiting) return;
+    if (!awaitingStop) {
+      setStopAwaiting(null);
+      return;
+    }
+    const wait = stopProgress === 'answered' ? STOP_SETTLE_GRACE_MS : STOP_ANSWER_CEILING_MS;
+    const timer = setTimeout(() => setStopAwaiting(null), wait);
+    return () => clearTimeout(timer);
+  }, [stopAwaiting, awaitingStop, stopProgress]);
 
   const taRef = useRef<HTMLTextAreaElement>(null);
   // Drag-and-drop files anywhere onto the session pane (transcript + composer) — a far bigger
@@ -10412,7 +10439,7 @@ export function WorkspaceView({
   // Steer is offered while a turn runs on an engine that can take a message into one (the server
   // still asks the runner, and refuses one too old).
   const steerOffered = !!live && selectedRunStatus === 'RUNNING' && runtimeTakesMidTurnSteer(selectedEngine);
-  const { cancelQueued, steerWithdrawal, pendingTrayRows } = usePendingTray({
+  const { cancelQueued, steerWithdrawal, pendingTrayRows, steerQueued, steeringTurns } = usePendingTray({
     selectedId: selectedId ?? null,
     selectedTrashed,
     selectedMissing,
@@ -10426,6 +10453,33 @@ export function WorkspaceView({
     steerOffered,
     queuedHeldTag,
   });
+  // The turn telling this session one of its owner requests ended, by request id: nobody typed it, so it waits on the
+  // request's own card rather than in the tray or the queued tail, and the card says where it stands — queued (with
+  // Send now while a turn runs that can take it), sent into the running turn, or read (docs/mocks/owner-request-ended-turn, A).
+  const resolutionTurns = useMemo(() => {
+    const progress = new Map<string, ResolutionTurnProgress>();
+    for (const event of transcriptEvents) {
+      if (event.type !== 'user') continue;
+      const text = (event.payload as { text?: unknown } | undefined)?.text;
+      const requestId = typeof text === 'string' ? resolutionTurnRequestId(text) : null;
+      if (requestId) progress.set(requestId, { stage: 'read', at: event.ts });
+    }
+    if (selectedTrashed) return progress;
+    for (const turn of visibleQueuedTurns) {
+      const requestId = turn.delivery == null ? resolutionTurnRequestId(turn.content) : null;
+      if (!requestId || progress.has(requestId)) continue;
+      const sending = steeringTurns.has(turn.turnId);
+      progress.set(
+        requestId,
+        turn.placement === 'steer'
+          ? { stage: 'steered' }
+          : { stage: 'queued', sending, ...(steerOffered && !sending ? { sendNow: () => void steerQueued(turn.turnId) } : {}) },
+      );
+    }
+    return progress;
+    // steerQueued is rebuilt every render and reads only state it is handed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transcriptEvents, visibleQueuedTurns, selectedTrashed, steeringTurns, steerOffered]);
   // A SubAgent's end turn still on the queue, by run id: its card says the agent has not read it yet, and its
   // `Don't send` does what the tail's Cancel did (SubagentCardEnd).
   const subagentQueuedWakes = useMemo(() => {
@@ -13413,6 +13467,7 @@ export function WorkspaceView({
               {/* The transcript, in the contexts its cards read (SessionConversation). */}
               <MainCheckoutCtx.Provider value={mainCheckout.host}>
               <TurnStatusFootCtx.Provider value={turnFoot}>
+              <ResolutionTurnsCtx.Provider value={resolutionTurns}>
               <SessionConversation
                 sessionId={selectedId}
                 stream={stream}
@@ -13439,6 +13494,7 @@ export function WorkspaceView({
                 jobQueuedWakes={jobQueuedWakes}
                 jobWhere={shownWorkspaceName ?? null}
               />
+              </ResolutionTurnsCtx.Provider>
               </TurnStatusFootCtx.Provider>
               </MainCheckoutCtx.Provider>
               {/* The conversation's last row while it is at rest: its recap whole, the line its list
@@ -14196,8 +14252,8 @@ export function WorkspaceView({
           shownProvider={shownProvider}
           configuredProviders={configuredProviders}
           showStop={showStop}
-          onStop={() => selected && !control.isPending && control.mutate(selected.id)}
-          stopping={control.isPending}
+          onStop={() => selected && !control.isPending && !awaitingStop && control.mutate(selected.id)}
+          stopping={control.isPending || awaitingStop}
           canSend={canSend && !handingOver}
           // A send waiting as a bubble says Sending… there; the button need not say it too.
           sending={send.isPending && !send.variables?.pendingKey}
@@ -16407,7 +16463,7 @@ export function usePendingTray({
       .sort((a, b) => (a.at ?? '\uffff').localeCompare(b.at ?? '\uffff'))
       .map(({ row }) => row);
   })();
-  return { cancelQueued, steerWithdrawal, pendingTrayRows };
+  return { cancelQueued, steerWithdrawal, pendingTrayRows, steerQueued, steeringTurns };
 }
 
 /**

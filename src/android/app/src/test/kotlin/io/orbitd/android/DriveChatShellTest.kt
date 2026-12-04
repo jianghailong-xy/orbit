@@ -416,8 +416,13 @@ class DriveChatShellTest {
     }
 
     @Test fun trashAndStorageHaveNoChat() {
+        DriveFake.usage = DriveFake.NEAR_FULL
         openDrive()
         await { exists("chat-fab") }
+        await { exists("drive-storage-alert") }
+        compose.onNodeWithTag("drive-storage-alert").performClick()
+        await { exists("drive-storage-total") }
+        compose.onAllNodesWithTag("chat-fab").assertCountEquals(0)
         compose.onNodeWithTag("drive-trash-row").performClick()
         await { exists("drive-trash-row:old-run.zip") }
         compose.onAllNodesWithTag("chat-fab").assertCountEquals(0)

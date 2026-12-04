@@ -56,8 +56,11 @@ const wikiRepoFolderBinaryProbe = 8 << 10
 
 // wikiRepoFolderExclude is `repoOps.folder.exclude`, in .gitignore's spelling: a pattern ending in / names a directory,
 // and every one of them is matched against a name at any depth.
+// `.git` is a file as well as a directory: a git worktree's or submodule's `.git` is a file naming its git directory,
+// and git's fast-import refuses a path with a `.git` in it from 2.49.1 (2.47.3 accepts one; 2.48 untested), so a store
+// holding one is never written (wiki_repo_folder_store.go).
 var wikiRepoFolderExclude = []string{
-	".git/", ".env", ".env.*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_ed25519*", ".ssh/", ".aws/", ".npmrc", ".netrc",
+	".git", ".env", ".env.*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_ed25519*", ".ssh/", ".aws/", ".npmrc", ".netrc",
 	"node_modules/", ".venv/", "venv/", "__pycache__/", "target/", "dist/", "build/", ".next/", ".gradle/", "DerivedData/",
 }
 
@@ -434,8 +437,18 @@ func runWikiRepoOpFolder(cmd WikiRepoOpCommand, root string, input wikiRepoOpInp
 			return wikiRepoOpFailedWith(err)
 		}
 		if sha != scan.tree {
-			return wikiRepoOpFailedWith(wikiRepoOpReasonf(wikiRepoReasonFolderMoved,
+			outcome := wikiRepoOpFailedWith(wikiRepoOpReasonf(wikiRepoReasonFolderMoved,
 				"the folder %s is at tree %s now, not %s the read was asked at: it changed since its snapshot", root, shortWikiHash(scan.tree), shortWikiHash(sha)))
+			// Why the store could not answer instead, when it knows: the reason stays folder_moved, which every job
+			// already takes a new snapshot on, and the person is told the cause rather than "the folder kept changing".
+			cause := wikiFolderStoreUnstoredReason(root, sha)
+			if storeErr != nil {
+				cause = storeErr.Error()
+			}
+			if cause != "" {
+				outcome.result = map[string]interface{}{"storeError": cause}
+			}
+			return outcome
 		}
 		return wikiRepoOpReadAt(sha, input, func(rel string) (string, bool, error) { return scan.content(rel) })
 	case "anchors":
@@ -468,6 +481,7 @@ func wikiRepoOpFolderSnapshot(root string, input wikiRepoOpInput) wikiRepoOpOutc
 	}
 	if storeErr != nil {
 		logln("wiki folder store", root, "did not keep the snapshot", shortWikiHash(scan.tree)+":", storeErr)
+		wikiFolderStoreMarkUnstored(root, scan.tree, storeErr)
 	}
 	if skip := strings.ToLower(strings.TrimSpace(input.SkipSha)); skip != "" && skip == scan.tree {
 		return wikiRepoOpSucceeded(map[string]interface{}{"sha": scan.tree, "skipped": true})
