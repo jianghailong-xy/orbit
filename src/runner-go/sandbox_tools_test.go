@@ -97,8 +97,8 @@ func TestSandboxToolsCallTheRoutes(t *testing.T) {
 		path   string
 		body   string
 	}{
-		{"sandbox_create", map[string]interface{}{"purpose": "Run the pg specs", "memoryGiB": 8, "seed": "checkout"}, "POST", "/api/runner/sandboxes", `{"memoryGiB":8,"purpose":"Run the pg specs","seed":"checkout"}`},
-		{"sandbox_wake", map[string]interface{}{"id": "sb1", "memoryGiB": 8, "ttlMinutes": 60}, "POST", "/api/runner/sandboxes/sb1/wake", `{"memoryGiB":8,"ttlMinutes":60}`},
+		{"sandbox_create", map[string]interface{}{"purpose": "Run the pg specs", "cpu": 2, "seed": "checkout"}, "POST", "/api/runner/sandboxes", `{"cpu":2,"purpose":"Run the pg specs","seed":"checkout"}`},
+		{"sandbox_wake", map[string]interface{}{"id": "sb1", "cpu": 2.5, "ttlMinutes": 60}, "POST", "/api/runner/sandboxes/sb1/wake", `{"cpu":2.5,"ttlMinutes":60}`},
 		{"sandbox_list", map[string]interface{}{}, "GET", "/api/runner/sandboxes", ""},
 		{"sandbox_extend", map[string]interface{}{"id": "sb1", "minutes": 30}, "POST", "/api/runner/sandboxes/sb1/extend", `{"minutes":30}`},
 		{"sandbox_stop", map[string]interface{}{"id": "sb1"}, "POST", "/api/runner/sandboxes/sb1/stop", `{}`},
@@ -192,8 +192,8 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 		}
 	}
 	for tool, parts := range map[string][]string{
-		"sandbox_create": {"a .env included", "30 days", "8 GiB", "4 GiB"},
-		"sandbox_wake":   {"does NOT reseed", "orbit sandbox cp", "30 days", "memoryGiB", "8 GiB"},
+		"sandbox_create": {"a .env included", "30 days", "8 GiB", "follows cpu at 4 GiB per core", "ask for cpu 2", "set by this server's administrator in Admin (16 cores unless they changed it)"},
+		"sandbox_wake":   {"does NOT reseed", "orbit sandbox cp", "30 days", "follows cpu at 4 GiB per core", "woken with more cpu"},
 		"sandbox_stop":   {"30 days"},
 	} {
 		for _, part := range parts {
@@ -207,10 +207,54 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 		t.Fatal("no guide topic sandbox")
 	}
 	rules := strings.Join(topic.Rules, "\n")
-	for _, part := range []string{"30 days", "does not reseed", "8 GiB", "4 GiB", "memory limit"} {
+	for _, part := range []string{"30 days", "does not reseed", "8 GiB", "follows cpu at 4 GiB per core", "memory limit", "woken with more cpu", "16 cores unless they changed it"} {
 		if !strings.Contains(rules, part) {
 			t.Errorf("the sandbox topic does not say %q", part)
 		}
+	}
+	// Memory is not an input, and no fixed ceiling is told: neither the tools nor the topic name memoryGiB or a ceiling.
+	for name, said := range map[string]string{"sandbox_create": text["sandbox_create"], "sandbox_wake": text["sandbox_wake"], "the sandbox topic": rules} {
+		for _, gone := range []string{"memoryGiB", "ceiling", "more memory, up to"} {
+			if strings.Contains(said, gone) {
+				t.Errorf("%s still says %q", name, gone)
+			}
+		}
+	}
+}
+
+// §7.1: cpu is the one size sandbox_create and sandbox_wake take. memoryGiB is in neither schema, and a call that
+// still names it is refused before anything is sent, with what to set instead.
+func TestSandboxToolsTakeCpuAndNoMemory(t *testing.T) {
+	for _, tool := range toolDescriptors(true, true) {
+		name := tool["name"].(string)
+		if name != "sandbox_create" && name != "sandbox_wake" {
+			continue
+		}
+		props := tool["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
+		if _, ok := props["memoryGiB"]; ok {
+			t.Errorf("%s still offers memoryGiB", name)
+		}
+		cpu, ok := props["cpu"].(map[string]interface{})
+		if !ok || cpu["type"] != "number" || !strings.Contains(cpu["description"].(string), "steps of 0.5") || !strings.Contains(cpu["description"].(string), "4 GiB per core") {
+			t.Errorf("%s's cpu: %#v", name, props["cpu"])
+		}
+	}
+	sent := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { sent++ }))
+	defer srv.Close()
+	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true}
+	for tool, args := range map[string]map[string]interface{}{
+		"sandbox_create": {"purpose": "Run the pg specs", "memoryGiB": 8},
+		"sandbox_wake":   {"id": "sb1", "memoryGiB": 8, "cpu": 2},
+	} {
+		result := s.callTool(tool, args)
+		want := tool + ": memoryGiB is not an input: memory follows cpu at 4 GiB per core; set cpu instead"
+		if result["isError"] != true || sandboxResultText(result) != want {
+			t.Errorf("%s with memoryGiB: %#v", tool, result)
+		}
+	}
+	if sent != 0 {
+		t.Errorf("a call naming memoryGiB reached the server %d times", sent)
 	}
 }
 
@@ -298,7 +342,7 @@ func TestSandboxCreateToolRefusesWithoutAPurpose(t *testing.T) {
 	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true}
 	want := `sandbox_create needs purpose: say what you will do in the sandbox, in one short sentence, for example "Run the apiserver pg specs for the canary fix"`
 	for name, args := range map[string]map[string]interface{}{
-		"none":         {"memoryGiB": 8},
+		"none":         {"cpu": 2},
 		"empty":        {"purpose": ""},
 		"blank":        {"purpose": " \t\n "},
 		"not a string": {"purpose": 42},
@@ -316,11 +360,11 @@ func TestSandboxCreateToolRefusesWithoutAPurpose(t *testing.T) {
 	if len(bodies) != 0 {
 		t.Fatalf("a refused create reached the server: %v", bodies)
 	}
-	result := s.callTool("sandbox_create", map[string]interface{}{"purpose": "  Run the pg specs\n for the canary fix ", "memoryGiB": 8})
+	result := s.callTool("sandbox_create", map[string]interface{}{"purpose": "  Run the pg specs\n for the canary fix ", "cpu": 2})
 	if result["isError"] == true {
 		t.Fatalf("with a purpose: %s", sandboxResultText(result))
 	}
-	if len(bodies) != 1 || strings.TrimSpace(bodies[0]) != `{"memoryGiB":8,"purpose":"Run the pg specs for the canary fix"}` {
+	if len(bodies) != 1 || strings.TrimSpace(bodies[0]) != `{"cpu":2,"purpose":"Run the pg specs for the canary fix"}` {
 		t.Errorf("sent %v", bodies)
 	}
 	if !strings.Contains(sandboxResultText(result), `"purpose": "Run the pg specs for the canary fix"`) {

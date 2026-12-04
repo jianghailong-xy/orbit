@@ -11,26 +11,21 @@ final class TaskDetailAgentFirstTests: XCTestCase {
 
     private let now = RelativeTime.parse("2026-11-12T10:54:00.000Z")!
 
-    func testItSaysHowLongAndHowMuch() {
+    func testItSaysHowLong() {
         XCTAssertEqual(TaskDetailLogic.elapsedLabel("2026-11-12T10:53:30.000Z", now: now), "<1m")
         XCTAssertEqual(TaskDetailLogic.elapsedLabel("2026-11-12T10:47:00.000Z", now: now), "7m")
         XCTAssertEqual(TaskDetailLogic.elapsedLabel("2026-11-12T09:42:00.000Z", now: now), "1h 12m")
         XCTAssertEqual(TaskDetailLogic.elapsedLabel("2026-11-12T08:54:00.000Z", now: now), "2h")
         XCTAssertNil(TaskDetailLogic.elapsedLabel(nil, now: now))
-        XCTAssertNil(TaskDetailLogic.costLabel(0))
-        XCTAssertNil(TaskDetailLogic.costLabel(nil))
-        XCTAssertEqual(TaskDetailLogic.costLabel(0.004), "<$0.01")
-        XCTAssertEqual(TaskDetailLogic.costLabel(3.125), "$3.13")
     }
 
-    func testOneStatusReadsRunningWithItsTimeAndTheRunsCost() {
+    func testOneStatusReadsRunningWithItsTime() {
         let running = task("""
         {"id":"T","title":"t","status":"OPEN","sessions":[
-          {"id":"S","status":"RUNNING","createdAt":"2026-11-12T09:42:00.000Z","costUsd":0.84,"model":"claude-opus-5-5"},
-          {"id":"R","status":"SUCCEEDED","createdAt":"2026-11-11T09:42:00.000Z","costUsd":2.16}]}
+          {"id":"S","status":"RUNNING","createdAt":"2026-11-12T09:42:00.000Z","model":"claude-opus-5-5"},
+          {"id":"R","status":"SUCCEEDED","createdAt":"2026-11-11T09:42:00.000Z"}]}
         """)
         XCTAssertEqual(TaskDetailLogic.headPill(running, now: now), TaskPill(kind: .running, label: "Running · 1h 12m"))
-        XCTAssertEqual(TaskDetailLogic.totalCost(running), "$3.00")
         XCTAssertEqual(TaskDetailLogic.liveRun(running)?.id, "S")
         XCTAssertEqual(TaskDetailLogic.runRecipient(task("""
         {"id":"T","title":"t","status":"OPEN","assignee":{"id":"W"},"sessions":[{"id":"S","status":"RUNNING"}]}
@@ -39,7 +34,6 @@ final class TaskDetailAgentFirstTests: XCTestCase {
         XCTAssertEqual(TaskDetailLogic.headPill(idle, now: now).label, "Done")
         XCTAssertNil(TaskDetailLogic.liveRun(idle))
         XCTAssertNil(TaskDetailLogic.runRecipient(idle), "no run going: an ordinary comment")
-        XCTAssertNil(TaskDetailLogic.totalCost(idle), "a server without costUsd prints none")
     }
 
     func testTheCommentToTheRunMentionsItsWorkspaceOnce() {

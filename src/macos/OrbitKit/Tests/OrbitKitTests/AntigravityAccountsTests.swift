@@ -217,17 +217,18 @@ final class AntigravityAccountsTests: XCTestCase {
         XCTAssertFalse(RunnerPageFormat.canAddAccount(older, engine: "antigravity"),
                        "a runner without antigravity-account-login/v1 would sign Default in again in its place")
         XCTAssertTrue(RunnerPageFormat.canSignIn(older, engine: "antigravity"), "Default still signs in again there")
-        let mac = try runner(one, googleLogin: "unsupported_platform")
-        XCTAssertFalse(RunnerPageFormat.canAddAccount(mac, engine: "antigravity"))
-        XCTAssertFalse(RunnerPageFormat.canSignIn(mac, engine: "antigravity"))
-        XCTAssertEqual(RunnerPageFormat.signInHint(mac, engine: "antigravity"),
-                       "Google sign-in is not supported on this runner's operating system. Use a Gemini API key.")
-        XCTAssertEqual(RunnerPageFormat.signInHint(try runner(one, googleLogin: "needs_update"), engine: "antigravity"),
-                       "Update this runner to sign in with Google.")
-        // Every other engine is as it was.
-        XCTAssertTrue(RunnerPageFormat.canAddAccount(mac, engine: "claude"))
-        XCTAssertTrue(RunnerPageFormat.canSignIn(mac, engine: "codex"))
-        XCTAssertNil(RunnerPageFormat.signInHint(mac, engine: "claude"))
+        // A runner that needs an update, and one an older server still calls `unsupported_platform`.
+        for login in ["needs_update", "unsupported_platform"] {
+            let outdated = try runner(one, googleLogin: login)
+            XCTAssertFalse(RunnerPageFormat.canAddAccount(outdated, engine: "antigravity"), login)
+            XCTAssertFalse(RunnerPageFormat.canSignIn(outdated, engine: "antigravity"), login)
+            XCTAssertEqual(RunnerPageFormat.signInHint(outdated, engine: "antigravity"),
+                           "Update this runner to sign in with Google.", login)
+            // Every other engine is as it was.
+            XCTAssertTrue(RunnerPageFormat.canAddAccount(outdated, engine: "claude"), login)
+            XCTAssertTrue(RunnerPageFormat.canSignIn(outdated, engine: "codex"), login)
+            XCTAssertNil(RunnerPageFormat.signInHint(outdated, engine: "claude"), login)
+        }
         XCTAssertFalse(RunnerPageFormat.canAddAccount(hpc, engine: "kimi"))
     }
 

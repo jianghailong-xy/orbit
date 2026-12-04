@@ -69,8 +69,11 @@ Each of these must hold on every node that may run a sandbox. None is written by
    `baseImage`, `defaultImage`, `sandboxBlockedCidrs`, `sandboxProbeTargets`, `sandboxResolvers`, and
    `clusterDns` only where the cluster DNS service is not `10.43.0.10:53`
    (`$K -n kube-system get svc kube-dns -o jsonpath='{.spec.clusterIP}'`). `sizes` and `deadlines` are optional, and
-   `.3` names neither: a sandbox then gets 4 GiB of memory (at most 8), 1 core (at most 2) and 10 GiB of disk (at most
-   20), with the deadlines of [the design §6](sandbox-design.md). The section has **no budget**: the totals are the
+   `.3` names neither: a sandbox then gets 1 core unless it asks for more, 4 GiB of memory per core
+   (`sizes.memoryGiBPerCore`) and 10 GiB of disk (at most 20), with the deadlines of
+   [the design §6](sandbox-design.md). `sizes` holds no CPU or memory ceiling: the largest sandbox is set in Admin
+   ([the largest sandbox](#the-largest-sandbox)), and a profile that still names `sizes.cpuMillis.ceiling` or
+   `sizes.memoryMiB` is refused ([upgrading](#upgrading-to-memory-follows-cpu)). The section has **no budget**: the totals are the
    ResourceQuota's, and a profile with `sandbox.budget` is refused. `manager-profile-sandbox.example.json` in
    `deploy/managed-runner` shows the section's shape.
    - `sandboxBlockedCidrs` are the public addresses the policy must refuse beyond the private ranges it always
@@ -90,19 +93,30 @@ docker exec -i orbit-apiserver node -e '
   console.log(r.ok ? "ok" : r.problems);' < data/managed-runners/profile.json
 ```
 
-## Choosing the memory total
+## Choosing the totals
 
-A sandbox holds its whole memory as a request, running or idle, so the quota's memory is what all running sandboxes,
-of every account, may hold at once. `.3`'s is **24 GiB** (owner, 2026-12-02; the runners keep 16 GiB). The default
-sandbox is 4 GiB and the ceiling 8 GiB. A full TypeScript build of this repository needs 8 GiB; at the earlier 16 GiB
-two such sandboxes filled the pool. `.3` has 62 GiB, with 37–46 GiB free beside its runners when this was chosen, and
-24 GiB fits three 8 GiB sandboxes. Before raising it, count the node's free memory, and the 45–75 MiB per running
-sandbox that its `rbd-nbd` and shim take outside the request.
+A sandbox holds its whole CPU and memory as requests, running or idle, so the quota's `requests.cpu` and memory are
+what all running sandboxes, of every account, may hold at once. A sandbox's memory follows its CPU at 4 GiB per core
+(owner, 2026-12-04), so the two totals fill together when they are in that ratio, and otherwise the smaller one binds.
 
-The readiness canary counts in the same quota (0.1 CPU, 128 MiB, 64 MiB ephemeral, one Pod). Where sandboxes can fill a
-total exactly, as three of 8 GiB fill 24 GiB, the next canary is refused: creates and wakes then answer
-`SANDBOX_NETWORK_UNPROVEN` rather than `SANDBOX_NO_CAPACITY`, until a canary passes after room appears. Running
-sandboxes are not affected. (Read from the code; not observed on `.3`.)
+`.3`'s memory is **32 GiB** (owner, 2026-12-04; 24 GiB from 2026-12-02; the runners keep 16 GiB), and its CPU is
+**4 cores of requests**, which the owner left as it is. A full TypeScript build of this repository needs 8 GiB, which
+is a 2-core sandbox. `.3` has 62 GiB, with 37–46 GiB free beside its runners when 24 GiB was chosen. Before raising
+the memory, count the node's free memory, and the 45–75 MiB per running sandbox that its `rbd-nbd` and shim take
+outside the request.
+
+**With `.3`'s 4 CPU of requests, a 4-core sandbox fits only when nothing else runs.** It takes the whole CPU total, so
+it is refused `SANDBOX_NO_CAPACITY` while any other sandbox of any account runs, or at the moment a readiness canary
+(0.1 CPU) does, and while it runs every other create and wake is refused the same way. Two 2-core sandboxes fill it
+too. Sandboxes that fill the 4 cores hold 16 GiB, so the 32 GiB is not reached by sandboxes sized this way: only a
+sandbox made before 2026-12-04 that kept 8 GiB on 1 core, woken with no new `cpu`, holds more than 4 GiB per core.
+The administrator's limit (16 cores by default) does not help here: a sandbox of 5 cores or more passes it and is
+refused by the quota. To let larger sandboxes run, raise `requests.cpu`, and the memory with it at 4 GiB per core.
+
+The readiness canary counts in the same quota (0.1 CPU, 128 MiB, 64 MiB ephemeral, one Pod). Where sandboxes can fill
+a total exactly, as one of 4 cores or two of 2 fill `.3`'s 4 CPU, the next canary is refused: creates and wakes then
+answer `SANDBOX_NETWORK_UNPROVEN` rather than `SANDBOX_NO_CAPACITY`, until a canary passes after room appears.
+Running sandboxes are not affected. (Read from the code; not observed on `.3`.)
 
 ## Enable
 
@@ -149,6 +163,9 @@ After switching on, and after any change to the node, the policy or the profile:
   | `SANDBOX_STORAGE_MISSING` | The same for the StorageClass | Apply `storageclass.json` |
   | `SANDBOX_NETWORK_UNPROVEN` | No canary has passed since this apiserver started, the last one failed, or a running sandbox reached a probe target since the last pass | Read the reason in the refusal or the log. Check the NetworkPolicy, the policy controller, the webhook and the quota's room |
   | `SANDBOX_NO_CAPACITY` | The ResourceQuota has no room (the refusal names no figure) | `$S describe resourcequota sandbox-budget`; stop or delete a sandbox, or raise the total |
+  | `SANDBOX_OVER_LARGEST` (400): "The largest sandbox here is 16 cores (set by an administrator)." | The `cpu` asked for is above Admin → Sandboxes' "Largest sandbox (CPU cores)" | An administrator raises or clears it ([the largest sandbox](#the-largest-sandbox)), or the agent asks for less |
+  | `SANDBOX_CPU_INVALID` (400) | `cpu` is not a positive number of cores in steps of 0.5 | Nothing for the operator |
+  | `SANDBOX_MEMORY_FOLLOWS_CPU` (400): "Memory follows CPU at 4 GiB per core; set cpu instead." | A runner from before 2026-12-04 sent a `memoryGiB` that is not what its `cpu` gives | The agent sets `cpu`; upgrading the runner removes the input |
   | `SANDBOX_RUNNING_LIMIT` (409) | The account already runs 2 sandboxes; the refusal lists them | Nothing for the operator: the agent or the owner stops one ([an account's limits](#an-accounts-limits-and-recycling)) |
   | `SANDBOX_KEPT_LIMIT` (409) | The account keeps 1000 sandboxes and none of them is stopped, so none can be recycled. The running cap rules this out | Read the account's rows: some hold compute they should not |
   | `SANDBOXES_UNAVAILABLE` or `SANDBOXES_OFF`: "This Orbit server has no sandboxes." (404) | The switch is off, or there is no usable `sandbox` section | [Enable](#enable); the apiserver's log names a profile problem |
@@ -255,6 +272,47 @@ deployment.
 - **Metrics.** `orbit_sandbox_account_limit{kind="kept"}` is 1000, and `orbit_sandbox_accounts_at_limit{kind="kept"}`
   counts the accounts at it: for each of those, every create recycles one sandbox.
 
+## The largest sandbox
+
+A sandbox's size is its CPU, a positive number of cores in steps of 0.5 (1 by default), and its memory follows at
+`sizes.memoryGiBPerCore`, 4 GiB per core unless the profile says otherwise: 1 core has 4 GiB, 4 cores have 16 GiB.
+Its Pod requests exactly that, with a memory limit equal to the request and a CPU limit of `cpuLimitFactor` (2) times
+it. Neither the profile nor the code holds a CPU or memory ceiling (owner, 2026-12-04;
+[design S23, S24](sandbox-design.md#owner-decisions-2026-12-04-a-sandboxs-size)).
+
+- **The limit is an administrator's setting,** not the operator's file: **Admin → Sandboxes, "Largest sandbox (CPU
+  cores)"**, on the web, **16** by default. An administrator raises it, lowers it, or empties the field for no limit.
+  The page is there only where sandboxes are available.
+- **It holds from the next create and the next wake,** with no restart: admission reads it each time. A `cpu` above it
+  is refused `400 SANDBOX_OVER_LARGEST`, saying the limit, and so is a wake of a sandbox that is already larger than a
+  lowered limit. Lowering it stops nothing that runs.
+- **With no limit, the quota is the only bound:** a sandbox the namespace has no room for ends
+  `SANDBOX_NO_CAPACITY`, as any other ([choosing the totals](#choosing-the-totals)).
+- **Where it is kept.** `sandbox_deployment_setting`, one row (migration 2202); no row is the default.
+  `largest_cpu_millis` is NULL for no limit:
+
+  ```sql
+  SELECT largest_cpu_millis, updated_at, updated_by_id FROM sandbox_deployment_setting;
+  ```
+
+  Each change is logged: `largest sandbox set to 8 cores by administrator <id>`. Only an administrator reads or
+  writes it (`GET` and `PUT /admin/sandboxes`); other accounts see it only in the refusal.
+- **Disk** is as it was: 10 GiB by default, at most 20 (`sizes.diskGiB`), and one over its ceiling is refused
+  `409 SANDBOX_SIZE_OVER_CEILING`.
+
+### Upgrading to memory-follows-CPU
+
+- **The profile.** `sandbox.sizes` now takes `cpuMillis.default`, `memoryGiBPerCore`, `diskGiB`, `ephemeralMiB` and
+  `cpuLimitFactor`. A profile that names `sizes.memoryMiB` or `sizes.cpuMillis.ceiling` is **refused** by the
+  parser, with what replaced each, as one that names `sandbox.budget` is. Remove them before deploying the release,
+  and check the file with the parser command under [Before switching on](#before-switching-on). `.3`'s profile names
+  no `sizes`, so it needs no change.
+- **Sandboxes made before it** keep the CPU and memory their rows hold, and wake with them when the wake names no
+  size. A wake with a `cpu` gives the memory that CPU has.
+- **Runners.** A current runner offers `cpu` alone: `sandbox_create` and `sandbox_wake` have no `memoryGiB`, and
+  `orbit sandbox create` and `wake` have no `--memory`. An older runner's `memoryGiB` is accepted only when it is what
+  its `cpu` gives, and refused `400 SANDBOX_MEMORY_FOLLOWS_CPU` otherwise.
+
 ## An account's own switch, and its usage
 
 `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED` is the deployment's switch and the operator's. Each account also has its own,
@@ -300,6 +358,7 @@ stop, and its last run. A run started by the previous apiserver while 2200 was b
 ## Not verified here
 
 The gVisor install of step 1 under [Before switching on](#before-switching-on) was not repeated from these words: the
-files are `.3`'s as read. The effect of a full quota on the canary is read from the code, not tried.
+files are `.3`'s as read. The effect of a full quota on the canary is read from the code, not tried. That a 4-core
+sandbox fits `.3`'s 4 CPU of requests only when nothing else runs is the quota's arithmetic, not a run on `.3`.
 
 What `.3` proved, and how, is in T19's evidence report on Orbit task "T19 Roll sandboxes out on .3".

@@ -91,13 +91,21 @@ const sandboxPurposeAdvice = "say what you will do in the sandbox, in one short 
 // sandboxPurposeMax is the longest purpose the server keeps, in characters.
 const sandboxPurposeMax = 200
 
-// sandboxMemoryAdvice is what a sandbox's size costs, measured on the cluster: the default is 4 GiB, and the
-// apiserver's whole test tree does not fit even the 8 GiB ceiling; the specs-only compile does.
-const sandboxMemoryAdvice = "The default memory is 4 GiB and the ceiling is 8 GiB. A full TypeScript build of a large repository can exceed " +
-	"even 8 GiB, so compile only what you run. For this repository's apiserver pg specs, ask for memoryGiB 8 and run them with " +
-	"the specs-only compile, `RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh` (it peaks at about 6 GiB); the whole apiserver " +
+// sandboxMemoryAdvice is how a sandbox is sized and what a size costs (docs/sandbox-design.md §4.3, §5; the owner's
+// decision of 2026-12-04): cpu is the one size chosen, memory follows it, and the largest sandbox is the
+// administrators' setting. The figures for this repository were measured on the cluster: the apiserver's whole test
+// tree does not fit 8 GiB; the specs-only compile does.
+const sandboxMemoryAdvice = "A sandbox's size is its cpu, in cores in steps of 0.5; memory is not chosen: it follows cpu at 4 GiB per core, " +
+	"so the default cpu 1 has 4 GiB, cpu 2 has 8 GiB and cpu 4 has 16 GiB. The largest sandbox is set by this server's administrator " +
+	"in Admin (16 cores unless they changed it): a larger cpu is refused, and says the largest. A full TypeScript build of a large " +
+	"repository can exceed 8 GiB, so compile only what you run. For this repository's apiserver pg specs, ask for cpu 2 and run them " +
+	"with the specs-only compile, `RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh` (it peaks at about 6 GiB); the whole apiserver " +
 	"test tree's tsc does not fit 8 GiB. A sandbox over its memory limit stops whole (every process and service; its files are " +
-	"kept) and can be woken with more memory, up to the ceiling."
+	"kept) and can be woken with more cpu, which brings more memory."
+
+// sandboxMemoryNotAnInput answers a call that still names memoryGiB, an input until memory followed cpu, as the server
+// answers an older runner that sends one that is not what its cpu gives (SANDBOX_MEMORY_FOLLOWS_CPU).
+const sandboxMemoryNotAnInput = "memoryGiB is not an input: memory follows cpu at 4 GiB per core; set cpu instead"
 
 func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[string]interface{}) []map[string]interface{} {
 	str := map[string]interface{}{"type": "string"}
@@ -133,8 +141,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"purpose": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": sandboxPurposeMax,
 					"description": "Required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's title. At most 200 characters."},
 				"image":      map[string]interface{}{"type": "string", "description": "The image to start from. Default orbit-sandbox."},
-				"cpu":        num("Cores; fractions allowed (0.5 is half a core)."),
-				"memoryGiB":  num("Memory in GiB. Default 4. Ask for 8 for the apiserver pg specs (specs-only compile)."),
+				"cpu":        num("Cores, in steps of 0.5. Default 1. Memory follows at 4 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
 				"diskGiB":    integer("Disk in GiB."),
 				"ttlMinutes": integer("Minutes before this run stops by itself. Default 120; sandbox_extend adds time up to 8 hours per run."),
 				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work (read the warning above); none, the default, copies nothing."},
@@ -146,13 +153,12 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"description": "Wake a stopped sandbox: its storage is kept for 30 days after it stops, and a wake brings it back as it was. " +
 				"Returns at once with state WAKING; this session is woken when it is RUNNING. A wake does NOT reseed: /work is as the " +
 				"sandbox left it, so copy newer changes in with `orbit sandbox cp`. Its services are not running: start them again. " +
-				"The sandbox then runs for this session. memoryGiB and cpu change its size for this run; " + sandboxMemoryAdvice +
+				"The sandbox then runs for this session. cpu changes its size for this run, and its memory with it; " + sandboxMemoryAdvice +
 				" Refused in Plan and Don't Ask modes.",
 			"inputSchema": obj(map[string]interface{}{
 				"id":         idProp,
 				"ttlMinutes": integer("Minutes before this run stops by itself."),
-				"cpu":        num("Cores for this run."),
-				"memoryGiB":  num("Memory in GiB for this run. Ask for 8 for the apiserver pg specs (specs-only compile)."),
+				"cpu":        num("Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core. Absent, as it was. A sandbox that ran out of memory is woken with more."),
 			}, "id"),
 			"outputSchema": sandboxOut,
 		},
@@ -224,6 +230,9 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 	if name != "sandbox_create" && name != "sandbox_list" && id == "" {
 		return "", "", nil, fmt.Errorf("%s needs the sandbox's id", name)
 	}
+	if _, named := args["memoryGiB"]; named && (name == "sandbox_create" || name == "sandbox_wake") {
+		return "", "", nil, errors.New(name + ": " + sandboxMemoryNotAnInput)
+	}
 	base := "/runner/sandboxes"
 	switch name {
 	case "sandbox_create":
@@ -235,11 +244,11 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 		if n := len([]rune(purpose)); n > sandboxPurposeMax {
 			return "", "", nil, fmt.Errorf("sandbox_create's purpose is one short sentence of at most %d characters; this one has %d", sandboxPurposeMax, n)
 		}
-		body := pick("image", "cpu", "memoryGiB", "diskGiB", "ttlMinutes", "seed")
+		body := pick("image", "cpu", "diskGiB", "ttlMinutes", "seed")
 		body["purpose"] = purpose
 		return "POST", base, body, nil
 	case "sandbox_wake":
-		return "POST", base + "/" + url.PathEscape(id) + "/wake", pick("ttlMinutes", "cpu", "memoryGiB"), nil
+		return "POST", base + "/" + url.PathEscape(id) + "/wake", pick("ttlMinutes", "cpu"), nil
 	case "sandbox_list":
 		return "GET", base, nil, nil
 	case "sandbox_extend":

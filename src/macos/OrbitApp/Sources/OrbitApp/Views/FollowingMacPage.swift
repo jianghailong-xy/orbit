@@ -5,8 +5,8 @@ import OrbitKit
 /// The Mac's Following page as the web draws it (`FollowingPage.tsx`, board row "Following"): the
 /// title and an explanatory line, Active / Needs attention / Triggered history tabs with counts, then
 /// a card per watch — what it waits for, anything that went wrong, the targets as links, progress or
-/// the result, updated, then, expires — with Pause, Stop and Details. Details opens the watch's record
-/// in the detail column. A card is filed under the tab the web files it under
+/// the result, updated, then, expires — with Pause, Stop and Details. Details and "+N more" unfold the
+/// card's details in place, under its footer, as the web's do. A card is filed under the tab the web files it under
 /// (`WatchProjection.cardGroups`). The page heads itself at the web's 32pt side padding, as Projects
 /// and Tasks do. iPhone keeps `FollowingListView`'s rows.
 struct FollowingMacPage: View {
@@ -250,6 +250,13 @@ private struct WatchTargetsFlow: Layout {
 
 /// One watch as the web's `WatchCard`: a header (state badge, what it waits for, created), what went
 /// wrong when something did, a table of labelled rows, and a footer with the controls.
+private extension View {
+    /// One line of the details at the web's 12pt on its 1.45 line: 17.5pt, wrapping 3pt apart.
+    func detailsLine() -> some View {
+        lineSpacing(3).fixedSize(horizontal: false, vertical: true).frame(minHeight: 17.5, alignment: .leading)
+    }
+}
+
 private struct WatchCardMac: View {
     @Environment(AppModel.self) private var model
     let store: WatchesModel
@@ -258,12 +265,13 @@ private struct WatchCardMac: View {
     @State private var busy = false
     @State private var errorText: String?
     @State private var confirmingStop = false
-    /// "+N more" was pressed: the Watching row names every target.
-    @State private var showsEveryTarget = false
+    /// The web's `open`: "+N more" or Details unfolded the card. The Watching row then names every target, and
+    /// the details are drawn under the footer, whose toggle reads "Hide details".
+    @State private var open = false
 
     var body: some View {
         let problem = WatchProjection.cardProblem(for: watch)
-        let shown = showsEveryTarget ? watch.targets.count : min(watch.targets.count, WatchProjection.shownTargets)
+        let shown = open ? watch.targets.count : min(watch.targets.count, WatchProjection.shownTargets)
         return VStack(alignment: .leading, spacing: 0) {
             header
             if let problem { banner(problem) }
@@ -272,7 +280,7 @@ private struct WatchCardMac: View {
                     WatchTargetsFlow {
                         ForEach(0..<shown, id: \.self) { index in target(watch.targets[index]) }
                         if shown < watch.targets.count {
-                            Button(WatchProjection.moreTargets(watch.targets.count - shown)) { showsEveryTarget = true }
+                            Button(WatchProjection.moreTargets(watch.targets.count - shown)) { open = true }
                                 .buttonStyle(.plain)
                                 .font(.orbitLabel)
                                 .foregroundStyle(OrbitTokens.Palette.text2)
@@ -299,9 +307,7 @@ private struct WatchCardMac: View {
                         + Text(" · \(WatchProjection.cardChecked(for: watch, now: now))")
                             .foregroundStyle(OrbitTokens.Palette.text3)
                 }
-                row("Then") {
-                    Text(WatchProjection.action(for: watch, observerTitle: observerTitle)) + delivery
-                }
+                row("Then") { thenLine }
                 if let expiry = WatchProjection.cardExpiry(for: watch, now: now) {
                     row(expiry.label) {
                         Text(expiry.text)
@@ -318,6 +324,7 @@ private struct WatchCardMac: View {
             .padding(.bottom, 10)
             Divider().overlay(OrbitTokens.Palette.borderSubtle)
             footer
+            if open { details }
         }
         .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card))
         .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card)
@@ -420,7 +427,7 @@ private struct WatchCardMac: View {
                     .disabled(busy)
             }
             Spacer()
-            Button("Details") { model.selectedWatchID = watch.id }
+            Button(open ? "Hide details" : "Details") { open.toggle() }
                 .buttonStyle(.plain)
                 .font(.orbitLabel)
                 .foregroundStyle(OrbitTokens.Palette.text2)
@@ -517,9 +524,208 @@ private struct WatchCardMac: View {
         }
     }
 
-    private var observerTitle: String? {
-        guard let id = watch.observerSessionId else { return nil }
-        return model.session(id: id)?.title
+    /// The web's `ThenLine`: "Notify you", or "Resume" and the session it resumes, its name a link to it, then how
+    /// the latest delivery went. The name is the session's own row's (`ObserverLink`), so a session moved to
+    /// Completed is still named; "a deleted session" once it is gone, "the waiting session" until it is read.
+    @ViewBuilder private var thenLine: some View {
+        if watch.action == .notifyUser {
+            Text(WatchProjection.action(for: watch, observerTitle: nil)) + delivery
+        } else if let id = watch.observerSessionId {
+            let row = store.targetRow(id)
+            let name = row?.name ?? model.session(id: id)?.title
+                ?? (row?.missing == true ? "a deleted session" : "the waiting session")
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text("Resume ")
+                Button { model.route(to: .session(id)) } label: {
+                    Text(name).foregroundStyle(OrbitTokens.Palette.brand).lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                delivery
+            }
+            .task(id: id) { await store.loadTargetRow(.session, id) }
+        } else {
+            Text("Resume the waiting session") + delivery
+        }
+    }
+
+    /// `.watch-details`, the web's `WatchDetails`: every target with what its own row says now, each trigger with
+    /// what it recorded per target, each delivery, and the watch's id line, at 12pt on the web's 17.5pt line,
+    /// sections 10pt apart under a hairline.
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            detailsSection("Targets") {
+                ForEach(Array(watch.targets.enumerated()), id: \.offset) { _, item in
+                    HStack(spacing: 0) {
+                        target(item)
+                        if let status = store.targetRow(item.targetResourceId)?.status {
+                            Text(" · now \(status.lowercased().replacingOccurrences(of: "_", with: " "))")
+                                .foregroundStyle(OrbitTokens.Palette.text3)
+                                .fixedSize()
+                        }
+                        Text(" · changed \(WatchProjection.cardAgo(item.lastEvaluatedAt, now: now))")
+                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            .fixedSize()
+                    }
+                    .frame(minHeight: 17.5)
+                    .task { await store.loadTargetRow(item.targetKind, item.targetResourceId) }
+                }
+            }
+            ForEach(watch.matches) { match in
+                detailsSection("Triggered \(moment(match.matchedAt)) · generation \(match.generation)") {
+                    Text(WatchWakeCard.describeReason(match.reason)).detailsLine()
+                } list: {
+                    ForEach(Array((match.perTargetSnapshot?.targets ?? []).enumerated()), id: \.offset) { _, seen in
+                        HStack(spacing: 0) {
+                            snapshotTarget(seen)
+                            Text(" · \(observedWords(seen))")
+                                .foregroundStyle(OrbitTokens.Palette.text3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(minHeight: 17.5)
+                    }
+                }
+            }
+            let deliveries = detailsDeliveries
+            if !deliveries.isEmpty {
+                detailsSection("Deliveries") {
+                    ForEach(deliveries) { item in
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(deliveryLine(item.label, item.delivery)).detailsLine()
+                            if let error = item.delivery.lastError {
+                                if withdrawn(item.delivery) {
+                                    Text(error).foregroundStyle(OrbitTokens.Palette.text3).detailsLine()
+                                } else {
+                                    Text(error)
+                                        .font(.orbitDiffLine)
+                                        .foregroundStyle(WatchCardInk.error)
+                                        .lineSpacing(2.5)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .padding(.top, 2)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Text(idLine)
+                .font(.orbitDiffLine)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .frame(minHeight: 17.5)
+        }
+        .font(.orbitLabel)
+        .foregroundStyle(OrbitTokens.Palette.text1)
+        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .top) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
+    }
+
+    /// `.watch-details-section`: the heading (`h4`, 12pt semibold in the second ink, 4pt over what follows), then
+    /// its list, rows 3pt apart.
+    private func detailsSection<List: View>(_ title: String, @ViewBuilder list: () -> List) -> some View {
+        detailsSection(title, lead: { EmptyView() }, list: list)
+    }
+
+    private func detailsSection<Lead: View, List: View>(_ title: String, @ViewBuilder lead: () -> Lead,
+                                                        @ViewBuilder list: () -> List) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .fontWeight(.semibold)
+                .foregroundStyle(OrbitTokens.Palette.text2)
+                .detailsLine()
+                .padding(.bottom, 4)
+            lead()
+            VStack(alignment: .leading, spacing: 3) { list() }
+        }
+    }
+
+    /// The web's `END_DELIVERY`: what a watch that ended unmatched tells the session waiting on it.
+    private static let endDelivery: [WatchEndDelivery.Kind: String] = [
+        .expiry: "Tell the session the watch expired",
+        .revoked: "Tell the session the watch lost access",
+        .unresolvable: "Tell the session every target is gone",
+    ]
+
+    private struct DetailsDelivery: Identifiable {
+        let label: String
+        let delivery: WatchDelivery
+        var id: String { delivery.id }
+    }
+
+    /// The web's `deliveriesOf`, each with what it was for: its Matches' deliveries, then its end's.
+    private var detailsDeliveries: [DetailsDelivery] {
+        let matched = watch.matches.flatMap(\.deliveries).map {
+            DetailsDelivery(label: $0.action == .notifyUser ? "Notify you" : "Resume the session", delivery: $0)
+        }
+        let ended = watch.expiryDeliveries.map {
+            DetailsDelivery(label: Self.endDelivery[$0.kind] ?? $0.kind.rawValue, delivery: $0.delivery)
+        }
+        return matched + ended
+    }
+
+    /// A wake taken back on purpose before it ran (the web's `wakeWithdrawn`).
+    private func withdrawn(_ delivery: WatchDelivery) -> Bool {
+        delivery.state == .deadLetter && !WatchDeadLetter.needsAttention(delivery)
+    }
+
+    /// "Resume the session · dead letter · 1 failed attempt", "Notify you · delivered · Dec 3, 09:12 PM".
+    private func deliveryLine(_ label: String, _ delivery: WatchDelivery) -> String {
+        let state = withdrawn(delivery)
+            ? "withdrawn"
+            : delivery.state.rawValue.replacingOccurrences(of: "_", with: " ", options: [], range: delivery.state.rawValue.range(of: "_")).lowercased()
+        var line = "\(label) · \(state)"
+        if delivery.attempts > 0 { line += " · \(delivery.attempts) failed attempt\(delivery.attempts == 1 ? "" : "s")" }
+        if let at = delivery.deliveredAt { line += " · \(moment(at))" }
+        return line
+    }
+
+    /// `.watch-details-id`: "watch 358… · one-shot · generation 1", and the next check while the watch is live.
+    private var idLine: String {
+        var line = "watch \(watch.id) · \(watch.mode == .oneShot ? "one-shot" : "continuous") · generation \(watch.generation)"
+        if WatchStateMachine.isLive(watch.state), let next = watch.nextEvaluateAt { line += " · next check \(moment(next))" }
+        return line
+    }
+
+    /// The web's `absTime`.
+    private func moment(_ iso: String) -> String {
+        RelativeTime.parse(iso).map { WatchProjection.cardMoment($0, locale: .current, timeZone: .current) } ?? iso
+    }
+
+    /// The web's `observedWords` after the target's recorded state: "satisfied · status DONE", and for a session
+    /// "· run IDLE · filed OPEN", "· approval pending".
+    private func observedWords(_ seen: WatchTargetObservation) -> String {
+        var words = [seen.state.rawValue.lowercased()]
+        if let observed = seen.observed {
+            words.append("status \(observed.status)")
+            if let run = observed.runState {
+                words.append("run \(run)")
+                words.append("filed \(observed.lifecycleState ?? "null")")
+                if observed.pendingApproval == true { words.append("approval pending") }
+            }
+        }
+        return words.joined(separator: " · ")
+    }
+
+    /// A target a trigger recorded, as the web's `SnapshotList` draws it: the kind and the name as a link, with no
+    /// word of the watch's after it. The name is the target's own row's; its id's first eight letters until then.
+    private func snapshotTarget(_ seen: WatchTargetObservation) -> some View {
+        let name = store.targetRow(seen.id)?.name
+            ?? watch.targets.first { PublicID.storageKey($0.targetResourceId) == PublicID.storageKey(seen.id) }?.targetTitle
+            ?? "\(seen.id.prefix(8))…"
+        return HStack(spacing: 5) {
+            Text(seen.kind == .session ? "Session" : "Task")
+                .font(.orbitTargetKind)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .padding(.horizontal, 5)
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+            Button {
+                model.route(to: seen.kind == .session ? .session(seen.id) : .task(seen.id))
+            } label: {
+                Text(name).foregroundStyle(OrbitTokens.Palette.brand).lineLimit(1)
+            }
+            .buttonStyle(.plain)
+        }
+        .fixedSize()
+        .task { await store.loadTargetRow(seen.kind, seen.id) }
     }
 
     private func run(_ control: WatchControl) {

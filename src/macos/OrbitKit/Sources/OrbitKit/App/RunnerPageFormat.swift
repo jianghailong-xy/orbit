@@ -369,10 +369,8 @@ public enum RunnerPageFormat {
             return Status(text: label, tone: .warn)
         }
         if health.engine == "antigravity", let runner, health.installed != false, health.auth != "yes" {
-            switch runner.antigravity?.googleLogin {
-            case .unsupportedPlatform: return Status(text: "Not supported yet", tone: .muted)
-            case .available: break
-            default: return Status(text: "Update runner", tone: .muted)
+            if runner.antigravity?.googleLogin != .available {
+                return Status(text: "Update runner", tone: .muted)
             }
         }
         guard health.installed == true else {

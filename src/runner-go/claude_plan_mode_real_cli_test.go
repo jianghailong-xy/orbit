@@ -127,6 +127,36 @@ func toolUseReply(id, name string, input map[string]interface{}) []map[string]in
 // scripted calls, and returns what each came back with and what reached the control plane.
 func driveRealClaudeOrbitCalls(t *testing.T, mode string, calls func(exe string) []realClaudeOrbitCall) ([]realClaudeToolResult, []string) {
 	t.Helper()
+	plane := newPlanGateControlPlane(t)
+	results := driveRealClaude(t, realClaudeDrive{
+		planeURL: plane.srv.URL,
+		agent:    AgentExecConfig{PermissionMode: mode, AllowedTools: []string{"mcp__orbit__*"}},
+		calls:    calls,
+	})
+	seen := plane.seen()
+	t.Logf("%s: the control plane saw %v", mode, seen)
+	return results, seen
+}
+
+// realClaudeDrive is one session of the installed Claude Code to drive: the agent config a claim would hand the
+// runner (its mode, lists and flags; the provider, model and environment are the driver's), the control plane the
+// session talks to, and the scripted calls.
+type realClaudeDrive struct {
+	planeURL string
+	agent    AgentExecConfig
+	// scheduleRun is the claim's scheduleRun: the session serves a scheduled run, so schedule_run_report is served.
+	scheduleRun bool
+	// prepare runs before the spawn, with the session's working directory and the engine's own config directory
+	// (CLAUDE_CONFIG_DIR), both empty temporary directories.
+	prepare func(work, claudeConfigDir string)
+	calls   func(exe string) []realClaudeOrbitCall
+}
+
+// driveRealClaude runs one turn of the installed Claude Code as the runner spawns a session (claudeCommandArgs, the
+// session's job socket, this test binary as `orbit mcp` and the `orbit` CLI), against a scripted Anthropic API that
+// makes the calls, and returns what each call came back with.
+func driveRealClaude(t *testing.T, drive realClaudeDrive) []realClaudeToolResult {
+	t.Helper()
 	requireRealClaude(t)
 	exe := orbitCLIPermissionExecutable(orbitCLIExecutable())
 	if exe == "" || !shellWordSafe(exe) {
@@ -143,8 +173,7 @@ func driveRealClaudeOrbitCalls(t *testing.T, mode string, calls func(exe string)
 	if err := os.Chmod(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	plane := newPlanGateControlPlane(t)
-	config, _ := json.Marshal(RunnerConfig{ServerURL: plane.srv.URL, RunnerID: "r", RunnerToken: "tok"})
+	config, _ := json.Marshal(RunnerConfig{ServerURL: drive.planeURL, RunnerID: "r", RunnerToken: "tok"})
 	if err := os.WriteFile(filepath.Join(home, "config.json"), config, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -154,33 +183,37 @@ func driveRealClaudeOrbitCalls(t *testing.T, mode string, calls func(exe string)
 		t.Fatal(err)
 	}
 
-	script := &realClaudeScript{calls: calls(exe), done: make(chan struct{})}
+	script := &realClaudeScript{calls: drive.calls(exe), done: make(chan struct{})}
 	api := httptest.NewServer(script)
 	t.Cleanup(api.Close)
 
-	work, scratch := t.TempDir(), t.TempDir()
+	work, scratch, claudeConfigDir := t.TempDir(), t.TempDir(), t.TempDir()
+	if drive.prepare != nil {
+		drive.prepare(work, claudeConfigDir)
+	}
+	agent := drive.agent
+	agent.Provider = providerClaude
+	agent.Model = effortProbeModel
+	agent.AllowedTools = append([]string(nil), agent.AllowedTools...)
+	agent.Env = map[string]string{
+		"HOME":                 userHomeDir,
+		"CLAUDE_CONFIG_DIR":    claudeConfigDir,
+		"ANTHROPIC_BASE_URL":   api.URL,
+		"ANTHROPIC_AUTH_TOKEN": "orbit-plan-probe",
+	}
 	job := &ClaimedSession{
 		SessionID:   "7c1f3a52-5d1e-4c2a-9b8e-2f0a6d4e1b37",
 		SessionUUID: newContractSessionUUID(t),
 		Provider:    providerClaude,
-		Agent: AgentExecConfig{
-			Provider:       providerClaude,
-			Model:          effortProbeModel,
-			PermissionMode: mode,
-			AllowedTools:   append([]string(nil), "mcp__orbit__*"),
-			Env: map[string]string{
-				"HOME":                 userHomeDir,
-				"CLAUDE_CONFIG_DIR":    t.TempDir(),
-				"ANTHROPIC_BASE_URL":   api.URL,
-				"ANTHROPIC_AUTH_TOKEN": "orbit-plan-probe",
-			},
-		},
+		ScheduleRun: drive.scheduleRun,
+		Agent:       agent,
 	}
+	mode := agent.PermissionMode
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	bg := newBgTailer(ctx, func(string, map[string]interface{}) {}, nil)
 	defer bg.stopAll()
-	stopJobs, err := startSessionBgJobService(ctx, NewTransport(plane.srv.URL, "tok"), bg, job, work, scratch)
+	stopJobs, err := startSessionBgJobService(ctx, NewTransport(drive.planeURL, "tok"), bg, job, work, scratch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +254,7 @@ func driveRealClaudeOrbitCalls(t *testing.T, mode string, calls func(exe string)
 		defer stderrMu.Unlock()
 		t.Fatalf("the turn did not end; results %#v\nclaude stderr:\n%s", script.snapshot(), stderr.String())
 	}
-	results, seen := script.snapshot(), plane.seen()
+	results := script.snapshot()
 	for i, result := range results {
 		content := result.Content
 		if len(content) > 160 {
@@ -229,8 +262,7 @@ func driveRealClaudeOrbitCalls(t *testing.T, mode string, calls func(exe string)
 		}
 		t.Logf("%s, call %d (%s): is_error=%v %q", mode, i+1, script.calls[i].Name, result.IsError, content)
 	}
-	t.Logf("%s: the control plane saw %v", mode, seen)
-	return results, seen
+	return results
 }
 
 func realClaudeOrbitCallsInOrder(exe string) []realClaudeOrbitCall {
