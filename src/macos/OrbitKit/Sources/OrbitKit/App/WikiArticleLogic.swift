@@ -135,8 +135,9 @@ public enum WikiArticleLogic {
         public var id: String { key }
     }
 
-    /// The directory's groups (`wikiDirectoryGroups`): the categories in the contract's order with
-    /// their topics, a category with no topic left out, and the uncategorized last under `Other`.
+    /// The directory's groups (`wikiDirectoryGroups`): the server's categories in its order, under its
+    /// titles, with their topics, a category with no topic left out, and the uncategorized last under
+    /// `Other` — keyed with the empty string, which no category of the server's is.
     public static func directoryGroups(_ directory: WikiArticleDirectory) -> [DirectoryGroup] {
         func row(_ topic: WikiArticleDirectory.Topic) -> DirectoryTopic {
             let title = topic.title.flatMap { $0.isEmpty ? nil : $0 } ?? topic.slug
@@ -146,11 +147,12 @@ public enum WikiArticleLogic {
         var groups = (directory.categories ?? []).compactMap { category -> DirectoryGroup? in
             let topics = category.topics ?? []
             guard !topics.isEmpty else { return nil }
-            return DirectoryGroup(key: category.key.rawValue, title: category.title ?? category.key.title, topics: topics.map(row))
+            let title = category.title.flatMap { $0.isEmpty ? nil : $0 } ?? category.key
+            return DirectoryGroup(key: category.key, title: title, topics: topics.map(row))
         }
         let other = directory.uncategorized ?? []
         if !other.isEmpty {
-            groups.append(DirectoryGroup(key: "other", title: WikiArticleCopy.other, topics: other.map(row)))
+            groups.append(DirectoryGroup(key: "", title: WikiArticleCopy.other, topics: other.map(row)))
         }
         return groups
     }

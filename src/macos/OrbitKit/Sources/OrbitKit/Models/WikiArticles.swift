@@ -2,7 +2,7 @@ import Foundation
 
 // Orbit Wiki's articles — the Swift mirror of `@orbit/shared`'s `wikiArticles.ts`, which transcribes
 // `contracts/wiki.contract.json` `articles` (criterion 9). `WikiArticlesContractTests` holds the closed
-// sets and the category titles below to that file.
+// sets to that file. A topic's category is not one: it is the server's key, drawn under the server's title.
 //
 // An article is the view a person reads: a topic's text, written by the local model from the topic's
 // entries, every sentence footnoted to one of them. As in `Wiki.swift`, a closed set decodes a value it
@@ -10,30 +10,6 @@ import Foundation
 // apart fills fewer rows instead of failing the read.
 
 // MARK: - closed sets
-
-/// The six categories a topic is filed under, in the directory's order (contract `articles.categories`).
-public enum WikiArticleCategory: String, Codable, Sendable, CaseIterable {
-    case platform, runner, clients, data, engineering, collaboration
-    case unknown
-
-    public init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        self = WikiArticleCategory(rawValue: raw) ?? .unknown
-    }
-
-    /// The category's name as every client shows it (the contract's `title`).
-    public var title: String {
-        switch self {
-        case .platform: return "Platform core"
-        case .runner: return "Runner & engines"
-        case .clients: return "Clients & UI"
-        case .data: return "Data & backend"
-        case .engineering: return "Engineering workflow"
-        case .collaboration: return "Collaboration"
-        case .unknown: return "Other"
-        }
-    }
-}
 
 /// `article` is a topic's one article; a split topic has an `overview` (part 0) and `subtopic` parts.
 public enum WikiArticleKind: String, Codable, Sendable, CaseIterable {
@@ -66,14 +42,14 @@ public struct WikiArticleDirectory: Codable, Equatable, Sendable {
         /// The topic's display name.
         public let title: String?
         public let description: String?
-        public let category: WikiArticleCategory?
+        public let category: String?
         /// Part 0, when the topic has articles.
         public let article: WikiArticlePartRef?
         public let parts: [WikiArticlePartRef]?
     }
 
     public struct Category: Codable, Equatable, Sendable {
-        public let key: WikiArticleCategory
+        public let key: String
         public let title: String?
         public let topics: [Topic]?
     }
@@ -120,7 +96,7 @@ public struct WikiArticle: Codable, Equatable, Sendable {
     public struct Topic: Codable, Equatable, Sendable {
         public let slug: String
         public let title: String?
-        public let category: WikiArticleCategory?
+        public let category: String?
         public let categoryTitle: String?
     }
 

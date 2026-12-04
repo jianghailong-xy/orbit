@@ -3,9 +3,9 @@ import XCTest
 @testable import OrbitKit
 
 /// Holds OrbitKit's article vocabulary to `contracts/wiki.contract.json` `articles` (criterion 9): the
-/// six categories in the directory's order and in the words every client shows, the three kinds, the
-/// user door's routes the reads are on — and that what the server answers decodes, with a value this
-/// build has never heard of read as `.unknown` rather than failing the page.
+/// three kinds, the user door's routes the reads are on — and that what the server answers decodes, with
+/// a kind this build has never heard of read as `.unknown` rather than failing the page. A category is
+/// not a closed set: the directory is drawn with the server's keys and titles, in its order.
 final class WikiArticlesContractTests: XCTestCase {
     private struct ContractMissing: Error, CustomStringConvertible {
         let searchedFrom: String
@@ -45,15 +45,38 @@ final class WikiArticlesContractTests: XCTestCase {
         throw ContractMissing(searchedFrom: #filePath)
     }
 
-    /// The six categories, in order, named as the contract names them.
-    func testCategoriesAreTheContractsInItsOrderAndWords() throws {
+    /// The contract's six categories, sent as the server sends them, keep their titles and order.
+    func testTheContractsCategoriesAreDrawnInTheirOrderAndWords() throws {
         let categories = try XCTUnwrap(articles()["categories"] as? [[String: String]])
-        let known = WikiArticleCategory.allCases.filter { $0 != .unknown }
-        XCTAssertEqual(categories.map { $0["key"] ?? "" }, known.map(\.rawValue))
-        for category in known {
-            let declared = categories.first { $0["key"] == category.rawValue }
-            XCTAssertEqual(declared?["title"], category.title, category.rawValue)
-        }
+        XCTAssertEqual(categories.count, 6)
+        let payload: [String: Any] = ["categories": categories.map { category -> [String: Any] in
+            ["key": category["key"] ?? "", "title": category["title"] ?? "", "topics": [["slug": category["key"] ?? ""]]]
+        }]
+        let directory = try JSONDecoder().decode(WikiArticleDirectory.self, from: JSONSerialization.data(withJSONObject: payload))
+        let groups = WikiArticleLogic.directoryGroups(directory)
+        XCTAssertEqual(groups.map(\.key), categories.map { $0["key"] ?? "" })
+        XCTAssertEqual(groups.map(\.title), categories.map { $0["title"] ?? "" })
+    }
+
+    /// A category outside those six is the server's too: its title, at its place in the payload. `Other`
+    /// is only the topics with no category, even beside a category the server keys `other`.
+    func testACategoryOfTheServersOwnIsDrawnUnderItsTitleInItsPlace() throws {
+        let json = #"""
+        {"categories":[
+          {"key":"clients","title":"Clients & UI","topics":[{"slug":"web","category":"clients"}]},
+          {"key":"pipelines","title":"Data pipelines","topics":[{"slug":"ingest","category":"pipelines"}]},
+          {"key":"other","title":"Odds and ends","topics":[{"slug":"misc","category":"other"}]},
+          {"key":"platform","title":"Platform core","topics":[{"slug":"wiki","category":"platform"}]},
+          {"key":"untitled","topics":[{"slug":"draft","category":"untitled"}]}],
+         "uncategorized":[{"slug":"loose","category":null}]}
+        """#
+        let directory = try JSONDecoder().decode(WikiArticleDirectory.self, from: Data(json.utf8))
+        XCTAssertEqual(directory.categories?[1].topics?.first?.category, "pipelines")
+        let groups = WikiArticleLogic.directoryGroups(directory)
+        XCTAssertEqual(groups.map(\.title), ["Clients & UI", "Data pipelines", "Odds and ends", "Platform core", "untitled", "Other"])
+        XCTAssertEqual(groups.map(\.key), ["clients", "pipelines", "other", "platform", "untitled", ""])
+        XCTAssertEqual(groups[1].topics.map(\.slug), ["ingest"])
+        XCTAssertEqual(groups.last?.topics.map(\.slug), ["loose"])
     }
 
     func testKindsAreTheContracts() throws {
@@ -87,19 +110,19 @@ final class WikiArticlesContractTests: XCTestCase {
         """#
         let article = try JSONDecoder().decode(WikiArticle.self, from: Data(json.utf8))
         XCTAssertEqual(article.kind, .article)
-        XCTAssertEqual(article.topic.category, .data)
+        XCTAssertEqual(article.topic.category, "data")
         XCTAssertEqual(article.blocks.count, 2)
         XCTAssertEqual(article.blocks[0].sentences[1].notes, [1, 2])
         XCTAssertEqual(article.blocks[1].heading, "迁移")
         XCTAssertEqual(article.footnotes.map(\.n), [1, 2])
         XCTAssertEqual(article.footnotes[0].entry?.kind, .pitfall)
         XCTAssertNil(article.footnotes[1].entry, "an entry that no longer exists is a footnote with no entry")
-        // A kind and a category a later server adds read as `.unknown`, and the page still decodes.
+        // A kind a later server adds reads as `.unknown`, a category of its own keeps its key, and the page still decodes.
         let later = json.replacingOccurrences(of: #""kind":"article""#, with: #""kind":"digest""#)
             .replacingOccurrences(of: #""category":"data""#, with: #""category":"economics""#)
         let decoded = try JSONDecoder().decode(WikiArticle.self, from: Data(later.utf8))
         XCTAssertEqual(decoded.kind, .unknown)
-        XCTAssertEqual(decoded.topic.category, .unknown)
+        XCTAssertEqual(decoded.topic.category, "economics")
     }
 
     /// The article read names the entries it was written from (`entryIds`) and carries them as they stand
@@ -139,7 +162,7 @@ final class WikiArticlesContractTests: XCTestCase {
         """#
         let decoded = try JSONDecoder().decode(WikiArticleDirectory.self, from: Data(directory.utf8))
         let platform = try XCTUnwrap(decoded.categories?.first)
-        XCTAssertEqual(platform.key, .platform)
+        XCTAssertEqual(platform.key, "platform")
         XCTAssertEqual(platform.topics?.first?.article?.kind, .overview)
         XCTAssertEqual(platform.topics?.first?.parts?.first?.part, 1)
         XCTAssertNil(platform.topics?.last?.article)
