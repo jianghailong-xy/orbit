@@ -159,6 +159,19 @@ test('a direct PUT signs the host of the direct endpoint, the length, the checks
     path: '/orbit-files/incoming/abc',
     headers: { host: '10.66.0.2:7480', 'content-length': String(body.length), ...put.headers },
   }, { ...AWS_EXAMPLE, region: 'default' }, '20261204T010203Z', 300));
+  // A PUT that may only create its key signs the condition and the grant its object will carry as well (design §3.1).
+  const grant = 'ab'.repeat(48);
+  const create = signer.presignPut('files/ab/abcd', body.length, sha256(body), 300, grant);
+  assert.equal(
+    new URL(create.url).searchParams.get('X-Amz-SignedHeaders'),
+    'content-length;host;if-none-match;x-amz-checksum-sha256;x-amz-meta-orbit-grant;x-amz-sdk-checksum-algorithm',
+  );
+  assert.deepEqual(create.headers, { ...put.headers, 'if-none-match': '*', 'x-amz-meta-orbit-grant': grant });
+  assert.equal(new URL(create.url).search.slice(1), sigV4PresignedQuery({
+    method: 'PUT',
+    path: '/orbit-files/files/ab/abcd',
+    headers: { host: '10.66.0.2:7480', 'content-length': String(body.length), ...create.headers },
+  }, { ...AWS_EXAMPLE, region: 'default' }, '20261204T010203Z', 300));
   // A GET signs the host alone, so a reader's Range is its own.
   assert.equal(new URL(signer.presignGet('files/ab/abcd', 300)).searchParams.get('X-Amz-SignedHeaders'), 'host');
 });

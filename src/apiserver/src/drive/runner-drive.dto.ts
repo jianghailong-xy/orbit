@@ -84,13 +84,22 @@ export class RunnerDriveChunkGrantDto {
 }
 
 /**
+ * A chunk a grant is asked for. `refused` is the grant whose PUT the bucket answered 412, because an object is at the
+ * chunk's name already: the chunk is then granted a key of its own.
+ */
+export class RunnerDriveChunkAskDto extends RunnerDriveChunkGrantDto {
+  @IsOptional() @Matches(/^[0-9a-f]{96}$/, { message: 'refused is the grant a grant answered' }) refused?: string;
+}
+
+/**
  * `POST /runner/drive/stagings/:id/chunk-grants` (docs/drive-direct-s3-transfer-design.md §3.1): what each chunk does next.
  * `HELD`: the account holds the bytes and the staging names them now. `DOOR`: send it with `PUT …/chunks/:idx`. `DIRECT`:
- * PUT exactly these bytes to `url` with `headers`, then confirm with `grant`.
+ * PUT exactly these bytes to `url` with `headers`, then confirm with `grant`; when the bucket answers that PUT 412, ask
+ * again with the grant as the chunk's `refused`.
  */
 export class RunnerDriveChunkGrantsDto {
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(64) @ValidateNested({ each: true }) @Type(() => RunnerDriveChunkGrantDto)
-  chunks!: RunnerDriveChunkGrantDto[];
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(64) @ValidateNested({ each: true }) @Type(() => RunnerDriveChunkAskDto)
+  chunks!: RunnerDriveChunkAskDto[];
 }
 
 /** A chunk whose direct PUT finished: the chunk as it was granted, and the grant. */

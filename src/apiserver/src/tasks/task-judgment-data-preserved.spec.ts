@@ -3828,7 +3828,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2204 adds feishu_app.alerts_in_feishu (BOOLEAN NOT NULL DEFAULT false), the "Send alerts to Feishu" switch.
       // One ADD COLUMN with a constant default, catalog-only on a table this file does not preserve: no row is written,
       // and no task, preserved relation, ledger table, constraint, trigger, function, type or DONE fence is named.
-      '2204_feishu_alerts_in_feishu'],
+      '2204_feishu_alerts_in_feishu',
+      // 2214 creates `drive_direct_grant` (direct chunk transfer: one row per grant to PUT a chunk to its own name in
+      // the bucket) with two indexes and no foreign key. No existing table, row or column is touched, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2214_drive_direct_grant'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

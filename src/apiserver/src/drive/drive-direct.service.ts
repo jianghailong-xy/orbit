@@ -23,6 +23,8 @@ export const DRIVE_CHUNK_GRANT_INVALID = 'DRIVE_CHUNK_GRANT_INVALID';
 
 /** The signing domain: a key of its own derived from JWT_SECRET, as the download links have theirs. */
 const KEY_DERIVATION_DOMAIN = 'orbit-drive-chunk-grant-v1';
+/** The hex characters of a grant's random part, which is also its drive_direct_grant row's key. */
+const GRANT_NONCE_HEX = 32;
 const PROBE_BYTES = 1024;
 const PROBE_REQUEST_TIMEOUT_MS = 30_000;
 
@@ -31,6 +33,9 @@ export interface DriveChunkRef {
   sha256: string;
   size: number;
 }
+
+/** Where a grant's PUT goes: the chunk's own name, or a key of the grant's under `incoming/`. */
+type GrantKind = 'files' | 'incoming';
 
 export type DriveChunkGrant =
   | { idx: number; status: 'HELD' }
@@ -47,11 +52,15 @@ export interface DriveChunkConfirmation {
  * this keeps every decision about them.
  *
  *   - A grant answers each chunk HELD (the account holds the bytes; the staging names them now), DOOR (send it through the
- *     chunk door) or DIRECT, with a presigned PUT to a key of the grant's own, `incoming/<grantId>`. Never to the content's
- *     name: objects under `files/` are shared by every account with the same bytes, so a staging row is written only for
- *     an account that showed it had them.
- *   - A confirm looks at `incoming/<grantId>` and keeps it only when the bucket itself says it holds the granted length
- *     and sha256, then copies it to its name inside the bucket, in `FilesService.store`'s order.
+ *     chunk door) or DIRECT, with a presigned PUT. The PUT goes to the chunk's own name, `files/<xx>/<sha256>`, and can
+ *     only create it: the bucket refuses it, 412, when an object is there, and the object it creates carries the grant as
+ *     its metadata. A writer the bucket refused asks again, naming that grant, and gets a PUT to a key of the new grant's
+ *     own, `incoming/<grantId>`. Which of the two a grant gives never depends on what the deployment keeps: objects under
+ *     `files/` are shared by every account with the same bytes, and a grant tells no account what another holds.
+ *   - A confirm keeps a chunk only for the grant whose holder sent its bytes: at the chunk's name, an object of the
+ *     granted length whose sha256 the bucket computed and whose metadata is this grant; under `incoming/`, an object of
+ *     the granted length and sha256, which it copies to its name inside the bucket. Both in `FilesService.store`'s order.
+ *     A staging row is so written only for an account that showed it had the bytes.
  *   - A read is redirected to a presigned GET.
  *
  * All of it is off, every grant DOOR and every read streamed, without ORBIT_DRIVE_S3_DIRECT_ENDPOINT, and while this
@@ -96,61 +105,98 @@ export class DriveDirectService implements OnApplicationBootstrap, OnModuleDestr
     return this.files.directSigner !== null && this.probePassed;
   }
 
-  /** What each of `chunks` of the staging does next (design §3.1). The caller has checked the staging. */
-  async grant(ownerId: string, stagingId: string, chunks: DriveChunkRef[]): Promise<{ chunks: DriveChunkGrant[] }> {
+  /**
+   * What each of `chunks` of the staging does next (design §3.1). The caller has checked the staging. `refused` on a
+   * chunk is the grant whose PUT to the chunk's name the bucket answered 412: this time the chunk gets a key of its own.
+   */
+  async grant(
+    ownerId: string,
+    stagingId: string,
+    chunks: Array<DriveChunkRef & { refused?: string }>,
+  ): Promise<{ chunks: DriveChunkGrant[] }> {
+    for (const chunk of chunks) {
+      if (chunk.refused !== undefined && this.grantKind(chunk.refused, ownerId, stagingId, chunk) !== 'files') {
+        throw this.grantInvalid(chunk.idx);
+      }
+    }
     const held = new Set(await this.drive.heldChunks(ownerId, chunks));
     const toSend = chunks.filter((chunk) => !held.has(chunk.sha256));
-    // One check for the batch's sum, not one per chunk against the same cached figure. Nothing is stamped on file_blob
-    // here: naming a sha256 without sending its bytes holds nothing from deletion.
-    await this.quota?.assertRoom(ownerId, toSend.reduce((sum, chunk) => sum + chunk.size, 0));
+    const bucket = this.files.bucket;
     const signer = this.on ? this.files.directSigner : null;
-    const expiresAt = new Date(Date.now() + DRIVE_DIRECT_URL_TTL_SECONDS * 1000).toISOString();
+    // One check for the batch's sum, not one per chunk against the same cached figure, with what the account's open
+    // grants may still write (design §4.3). A grant the bucket refused counts until its URL closes, like any other: to
+    // let it go sooner the bucket would have to be asked what is at the name, and the room the account then had would
+    // tell it. Nothing is stamped on file_blob here: naming a sha256 without sending its bytes holds nothing from
+    // deletion.
+    const sendBytes = toSend.reduce((sum, chunk) => sum + chunk.size, 0);
+    if (this.quota && sendBytes > 0) await this.quota.assertRoom(ownerId, sendBytes, undefined, await this.openGrantBytes(ownerId));
+    const expires = new Date(Date.now() + DRIVE_DIRECT_URL_TTL_SECONDS * 1000);
+    const expiresAt = expires.toISOString();
     const answers: DriveChunkGrant[] = [];
+    const opened: Array<{ grant: string; ownerId: string; sha256: string; sizeBytes: number; expiresAt: Date }> = [];
     for (const chunk of chunks) {
       if (held.has(chunk.sha256)) {
         await this.chunks.holdChunk(ownerId, stagingId, chunk.idx, chunk.sha256, chunk.size, false);
         answers.push({ idx: chunk.idx, status: 'HELD' });
-      } else if (!signer || chunk.size < DRIVE_DIRECT_MIN_BYTES) {
+      } else if (!signer || !bucket || chunk.size < DRIVE_DIRECT_MIN_BYTES) {
         answers.push({ idx: chunk.idx, status: 'DOOR' });
-      } else {
-        const grantId = this.newGrantId(ownerId, stagingId, chunk);
+      } else if (chunk.refused !== undefined) {
+        const grantId = this.newGrantId('incoming', ownerId, stagingId, chunk);
         const put = signer.presignPut(INCOMING_PREFIX + grantId, chunk.size, chunk.sha256, DRIVE_DIRECT_URL_TTL_SECONDS);
+        answers.push({ idx: chunk.idx, status: 'DIRECT', grant: grantId, url: put.url, headers: put.headers, expiresAt });
+      } else {
+        // To the chunk's own name, whatever is or is not there: the answer says nothing of what the deployment keeps.
+        const grantId = this.newGrantId('files', ownerId, stagingId, chunk);
+        const put = signer.presignPut(bucket.keyOf(chunk.sha256), chunk.size, chunk.sha256, DRIVE_DIRECT_URL_TTL_SECONDS, grantId);
+        opened.push({ grant: grantId.slice(0, GRANT_NONCE_HEX), ownerId, sha256: chunk.sha256, sizeBytes: chunk.size, expiresAt: expires });
         answers.push({ idx: chunk.idx, status: 'DIRECT', grant: grantId, url: put.url, headers: put.headers, expiresAt });
       }
     }
+    // Before any of the URLs is answered: an object one of them leaves unconfirmed is found again by this row alone.
+    if (opened.length > 0) await this.prisma.driveDirectGrant.createMany({ data: opened });
     // A long batch is not idle to the sleep hold (technical design §8.1).
     await this.prisma.driveStaging.updateMany({ where: { id: stagingId, ownerId }, data: { touchedAt: new Date() } });
     return { chunks: answers };
   }
 
+  /** What the account's open grants to chunk names may still write: granted, not confirmed, their URL not closed yet. */
+  private async openGrantBytes(ownerId: string): Promise<number> {
+    const open = await this.prisma.driveDirectGrant.aggregate({ _sum: { sizeBytes: true }, where: { ownerId, expiresAt: { gt: new Date() } } });
+    return open._sum.sizeBytes ?? 0;
+  }
+
   /**
    * Keep each chunk whose grant's PUT the bucket accepted (design §3.1). KEPT: the staging names the chunk. RESEND:
-   * nothing the bucket vouches for is at the grant's key, so the writer sends the chunk again, by a new grant or through
-   * the door. A grant this server did not sign for exactly this chunk of this staging is refused. Repeating a confirm
-   * answers KEPT again.
+   * nothing the bucket vouches for as this grant's is there, so the writer sends the chunk again, by a new grant or
+   * through the door. A grant this server did not sign for exactly this chunk of this staging is refused. Repeating a
+   * confirm answers KEPT again.
    */
   async confirm(
     ownerId: string,
     stagingId: string,
     chunks: Array<DriveChunkRef & { grant: string }>,
   ): Promise<{ chunks: DriveChunkConfirmation[] }> {
-    for (const chunk of chunks) {
-      if (!this.grantIsFor(chunk.grant, ownerId, stagingId, chunk)) {
-        throw new HttpException(
-          { code: DRIVE_CHUNK_GRANT_INVALID, message: `Chunk ${chunk.idx} names a grant that was not given for it.`, idx: chunk.idx },
-          HttpStatus.BAD_REQUEST,
-        );
-      }
-    }
+    const kinds = chunks.map((chunk) => {
+      const kind = this.grantKind(chunk.grant, ownerId, stagingId, chunk);
+      if (!kind) throw this.grantInvalid(chunk.idx);
+      return kind;
+    });
     const answers: DriveChunkConfirmation[] = [];
-    for (const chunk of chunks) {
-      answers.push({ idx: chunk.idx, status: (await this.confirmOne(ownerId, stagingId, chunk)) ? 'KEPT' : 'RESEND' });
+    for (const [i, chunk] of chunks.entries()) {
+      answers.push({ idx: chunk.idx, status: (await this.confirmOne(ownerId, stagingId, chunk, kinds[i]!)) ? 'KEPT' : 'RESEND' });
     }
     return { chunks: answers };
   }
 
-  private async confirmOne(ownerId: string, stagingId: string, chunk: DriveChunkRef & { grant: string }): Promise<boolean> {
-    // Confirmed before: the row a first confirm wrote for this grant's chunk is there, and its incoming object is gone.
+  private grantInvalid(idx: number): HttpException {
+    return new HttpException(
+      { code: DRIVE_CHUNK_GRANT_INVALID, message: `Chunk ${idx} names a grant that was not given for it.`, idx },
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+
+  private async confirmOne(ownerId: string, stagingId: string, chunk: DriveChunkRef & { grant: string }, kind: GrantKind): Promise<boolean> {
+    // Confirmed before: the row a first confirm wrote for this grant's chunk is there.
     const kept = async () => {
       const row = await this.prisma.driveStagingChunk.findUnique({ where: { stagingId_idx: { stagingId, idx: chunk.idx } } });
       return row !== null && row.ownerId === ownerId && row.sha256 === chunk.sha256 && row.sizeBytes === chunk.size;
@@ -160,6 +206,20 @@ export class DriveDirectService implements OnApplicationBootstrap, OnModuleDestr
     // A probe that failed since the grant: what the bucket says of this object is not relied on either.
     if (!bucket || !this.on) return false;
     await this.quota?.assertRoom(ownerId, chunk.size, chunk.sha256);
+    if (kind === 'files') {
+      // At the chunk's own name the bytes are this grant's only when the object carries it: the bucket hashed what that
+      // PUT sent, and no other PUT can have put the grant there. Another writer's object, the door's, or none: RESEND,
+      // and nothing is deleted, because what is at a content's name may be what a row names.
+      const vouched = async () => {
+        const found = await bucket.headFile(chunk.sha256);
+        return found !== null && found.sizeBytes === chunk.size && found.checksumSha256 === chunk.sha256 && found.grant === chunk.grant;
+      };
+      // Looked at before anything is stamped (a confirm without bytes holds nothing from deletion), and again after.
+      if (!(await vouched()) || !(await this.files.storeAtName(chunk.sha256, chunk.size, vouched))) return kept();
+      await this.chunks.holdChunk(ownerId, stagingId, chunk.idx, chunk.sha256, chunk.size);
+      await this.prisma.driveDirectGrant.deleteMany({ where: { grant: chunk.grant.slice(0, GRANT_NONCE_HEX) } });
+      return true;
+    }
     const key = INCOMING_PREFIX + chunk.grant;
     const incoming = await bucket.headIncoming(key);
     // Nothing there: nothing was sent, or the same confirm, running beside this one, has just kept and removed it.
@@ -184,10 +244,13 @@ export class DriveDirectService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   /**
-   * The integrity probe (design §4.1), through the direct endpoint with presigned URLs as a writer has them: a body with
-   * one byte changed, a checksum other than the signed one and no checksum at all must each be refused and leave nothing;
-   * the right body must be accepted, come back on HEAD with the checksum the bucket computed, and read back through a
-   * presigned GET. Direct transfer is on exactly while the last run passed. It never throws.
+   * The integrity probe (design §4.1), through the direct endpoint with presigned URLs as a writer has them, signed as a
+   * grant to a chunk's name is. A body with one byte changed, a checksum other than the signed one and no checksum at all
+   * must each be refused and leave nothing; the right body must be accepted, come back on HEAD with the checksum the
+   * bucket computed and the grant the PUT signed, and read back through a presigned GET. With the key there, another
+   * grant's PUT must be refused and leave the object as it was, a body that does not match must be answered as it was
+   * before the key existed, and a copy source outside the signature must copy nothing. Direct transfer is on exactly
+   * while the last run passed. It never throws.
    */
   async probe(): Promise<boolean> {
     try {
@@ -207,16 +270,17 @@ export class DriveDirectService implements OnApplicationBootstrap, OnModuleDestr
     const signer = this.files.directSigner;
     if (!bucket || !signer) throw new Error('no direct endpoint is set');
     const key = `${INCOMING_PREFIX}probe-${randomBytes(16).toString('hex')}`;
+    const copyKey = `${key}-copy`;
     const body = randomBytes(PROBE_BYTES);
     const sha256 = createHash('sha256').update(body).digest('hex');
     const changed = Buffer.from(body);
     changed[PROBE_BYTES / 2] ^= 1;
-    const put = signer.presignPut(key, body.length, sha256, 60);
+    const mark = randomBytes(48).toString('hex');
+    const put = signer.presignPut(key, body.length, sha256, 60, mark);
     const accepted = (status: number) => status >= 200 && status < 300;
     try {
-      if (accepted((await probeRequest('PUT', key, put.url, put.headers, changed)).status)) {
-        throw new Error('the bucket accepted a body with one byte changed');
-      }
+      const whileAbsent = await probeRequest('PUT', key, put.url, put.headers, changed);
+      if (accepted(whileAbsent.status)) throw new Error('the bucket accepted a body with one byte changed');
       const ownChecksum = { ...put.headers, 'x-amz-checksum-sha256': createHash('sha256').update(changed).digest('base64') };
       if (accepted((await probeRequest('PUT', key, put.url, ownChecksum, changed)).status)) {
         throw new Error('the bucket accepted a checksum other than the signed one');
@@ -231,10 +295,31 @@ export class DriveDirectService implements OnApplicationBootstrap, OnModuleDestr
       if (incoming?.sizeBytes !== body.length || incoming.checksumSha256 !== sha256) {
         throw new Error('the bucket returned no checksum, or another one, for the body it accepted');
       }
+      if (incoming.grant !== mark) throw new Error('the bucket did not return the metadata the PUT signed');
       const read = await probeRequest('GET', key, signer.presignGet(key, 60), {});
       if (read.status !== 200 || !read.body.equals(body)) throw new Error(`a presigned GET did not return the body (${read.status})`);
+
+      // The key is there now, and a grant to a chunk's name must find it closed (design §3.1).
+      const other = signer.presignPut(key, body.length, sha256, 60, randomBytes(48).toString('hex'));
+      const whilePresent = await probeRequest('PUT', key, other.url, other.headers, changed);
+      if (whilePresent.status !== whileAbsent.status || errorCodeOf(whilePresent.body) !== errorCodeOf(whileAbsent.body)) {
+        // It would tell whoever holds a URL, and not the bytes, that the deployment keeps this content.
+        throw new Error('the bucket answers a body that does not match its checksum differently once the key exists');
+      }
+      if (accepted((await probeRequest('PUT', key, other.url, other.headers, body)).status)) {
+        throw new Error('the bucket replaced an object through a PUT signed If-None-Match: *');
+      }
+      const after = await bucket.headIncoming(key);
+      if (after?.grant !== mark || after.checksumSha256 !== sha256 || after.etag !== incoming.etag) {
+        throw new Error('a PUT the bucket refused changed the object that was there');
+      }
+      // A copy needs no bytes: one made for a URL that signed no copy source would hand its holder another's chunk.
+      const copy = signer.presignPut(copyKey, body.length, sha256, 60);
+      await probeRequest('PUT', copyKey, copy.url, { ...copy.headers, 'x-amz-copy-source': bucket.copySourceOf(key) }, changed);
+      if (await bucket.headIncoming(copyKey)) throw new Error('the bucket copied an object for a PUT that signed no copy source');
     } finally {
       await this.removeIncoming(key);
+      await this.removeIncoming(copyKey);
     }
   }
 
@@ -247,22 +332,35 @@ export class DriveDirectService implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
-  /** 128 random bits and an HMAC binding them to this chunk of this staging of this owner: not forged, not used for another. */
-  private newGrantId(ownerId: string, stagingId: string, chunk: DriveChunkRef): string {
-    const nonce = randomBytes(16).toString('hex');
-    return nonce + this.grantMac(nonce, ownerId, stagingId, chunk).toString('hex');
+  /**
+   * 128 random bits and an HMAC binding them to this chunk of this staging of this owner, and to where its PUT goes: not
+   * forged, not used for another chunk, and a grant to an `incoming/` key is not one to a chunk's name.
+   */
+  private newGrantId(kind: GrantKind, ownerId: string, stagingId: string, chunk: DriveChunkRef): string {
+    const nonce = randomBytes(GRANT_NONCE_HEX / 2).toString('hex');
+    return nonce + this.grantMac(kind, nonce, ownerId, stagingId, chunk).toString('hex');
   }
 
-  private grantIsFor(grantId: string, ownerId: string, stagingId: string, chunk: DriveChunkRef): boolean {
-    if (!/^[0-9a-f]{96}$/.test(grantId)) return false;
-    return timingSafeEqual(Buffer.from(grantId.slice(32), 'hex'), this.grantMac(grantId.slice(0, 32), ownerId, stagingId, chunk));
+  /** Where the grant's PUT goes, when this server signed it for exactly this chunk of this staging of this owner. */
+  private grantKind(grantId: string, ownerId: string, stagingId: string, chunk: DriveChunkRef): GrantKind | null {
+    if (!/^[0-9a-f]{96}$/.test(grantId)) return null;
+    const mac = Buffer.from(grantId.slice(GRANT_NONCE_HEX), 'hex');
+    for (const kind of ['files', 'incoming'] as const) {
+      if (timingSafeEqual(mac, this.grantMac(kind, grantId.slice(0, GRANT_NONCE_HEX), ownerId, stagingId, chunk))) return kind;
+    }
+    return null;
   }
 
-  private grantMac(nonce: string, ownerId: string, stagingId: string, chunk: DriveChunkRef): Buffer {
+  private grantMac(kind: GrantKind, nonce: string, ownerId: string, stagingId: string, chunk: DriveChunkRef): Buffer {
     return createHmac('sha256', this.grantKey)
-      .update([nonce, ownerId, stagingId, chunk.idx, chunk.sha256, chunk.size].join('\n'))
+      .update([kind, nonce, ownerId, stagingId, chunk.idx, chunk.sha256, chunk.size].join('\n'))
       .digest();
   }
+}
+
+/** The `<Code>` of an S3 error body; empty when it has none. */
+function errorCodeOf(body: Buffer): string {
+  return /<Code>([^<]*)<\/Code>/.exec(body.subarray(0, 4096).toString('utf8'))?.[1] ?? '';
 }
 
 /**

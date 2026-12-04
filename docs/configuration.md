@@ -196,18 +196,27 @@ goes through the API. Set, on any S3 store, Orbit Cloud's or a self-hosted one:
 
 - Runners and mount daemons must reach the endpoint on the network. It can be plain HTTP on an internal network; chunk
   bytes and the signed URLs then cross that network in clear. Browsers do not use it.
-- With direct writes the bucket, not the API, checks that a chunk's bytes hash to its name. So the API probes the
-  endpoint at start and every hour: a body with one byte changed, a checksum other than the signed one and a missing
-  checksum must each be refused, and an accepted body must come back on `HEAD` with the SHA-256 the bucket computed.
-  While the last probe has not passed, chunks go through the API as if the setting were unset. The result is a log
-  line (`direct chunk transfer is on` / `is off … the integrity probe failed: <why>`) and the metric
-  `orbit_drive_direct_probe_passed`. A store that does not check `x-amz-checksum-sha256` on a presigned PUT therefore
-  never gets direct transfer; Ceph RGW 20.2 and VersityGW 1.10 pass.
-- Writers PUT each chunk to a key of its own under `incoming/`; the API copies it under `files/` inside the bucket and
-  deletes it. Add a lifecycle rule to the bucket that expires `incoming/` objects after 1 day, for PUTs that are never
-  confirmed.
-- The signing user needs `PutObject` and `GetObject` on `incoming/*` and `GetObject` on `files/*`. The store's own key
-  pair still does every `HEAD`, copy and delete.
+- With direct writes the bucket, not the API, checks that a chunk's bytes hash to its name, and that a PUT signed
+  `If-None-Match: *` only ever creates its key. So the API probes the endpoint at start and every hour, under
+  `incoming/`: a body with one byte changed, a checksum other than the signed one and a missing checksum must each be
+  refused; an accepted body must come back on `HEAD` with the SHA-256 the bucket computed and the metadata the URL
+  signed; a second PUT to that key must be refused and leave the object as it is, and a changed body must be answered
+  exactly as it was before the key existed; a copy source the URL did not sign must copy nothing. While the last probe
+  has not passed, chunks go through the API as if the setting were unset. The result is a log line
+  (`direct chunk transfer is on` / `is off … the integrity probe failed: <why>`) and the metric
+  `orbit_drive_direct_probe_passed`. A store that fails any of these never gets direct transfer. Ceph RGW 20.2 passes.
+  VersityGW 1.10 does not: it says that a key exists before it has checked the body, which would tell a caller that
+  has no bytes what the bucket keeps.
+- Writers PUT each chunk straight to its name under `files/`, and nothing is copied. A chunk whose name is already
+  taken goes to a key of its own under `incoming/`, which the API copies under `files/` inside the bucket when the
+  bytes are not kept yet, and deletes. Add a lifecycle rule to the bucket that expires `incoming/` objects after
+  1 day, for PUTs that are never confirmed, and **none on `files/`**: an unconfirmed PUT there is found by the API's
+  hourly sweep and deleted with the bytes nothing holds, after the grace period of
+  [file retention](self-hosting.md#file-retention-and-quota).
+- What an account's direct PUTs may still write counts against its Drive quota from the grant until the chunk is
+  confirmed or its URL closes.
+- The signing user needs `PutObject` and `GetObject` on `incoming/*` and on `files/*`. The store's own key pair still
+  does every `HEAD`, copy and delete.
 
 ### Wiki worker and System model
 
