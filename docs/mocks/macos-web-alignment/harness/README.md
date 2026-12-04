@@ -48,6 +48,12 @@ build of the harness app, then about two minutes of shots).
    lands on, some with every on-screen Details pressed, and the three tabs in dark mode (`dark`: the web's browser
    prefers dark; the Mac harness draws its window dark). The Mac harness finds "+N more" and Details by their words
    on the window's own picture (Vision) and clicks them, the lowest first.
+8. The task panel states (`pages.mjs` `TASK_PANEL_PAGES`), after every other page. `seed-task-panel.mjs` adds a
+   running task of the Checkout v2 project with two runs (an older finished one and a live one that never
+   completes), a failed task with one run and its disagreeing acceptance round, and a live watch on the running
+   task. The pages: the live run's conversation with the task open beside it (shot at the 1800×1000 size the page
+   adds, so the web's 1640 px dock breakpoint is covered), the panel over the Tasks list, a task's own address, and
+   the failed task's panel.
 
 ## The dataset (`seed.mjs`)
 

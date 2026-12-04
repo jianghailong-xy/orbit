@@ -154,9 +154,12 @@ enum Board {
         let groups = [pages.filter { settingsRows[$0] == nil }, pages.filter { settingsRows[$0] != nil }]
         for group in groups where !group.isEmpty {
             for (sizeKey, width, height) in sizes {
+                // A page's own sizes (pages.mjs `sizes`, in the file run.sh writes): the rest take every size.
+                let groupHere = group.filter { pageSizes[$0].map { $0.contains(sizeKey) } ?? true }
+                guard !groupHere.isEmpty else { continue }
                 resize(width, height)
                 try? await Task.sleep(for: .seconds(2))
-                for page in group {
+                for page in groupHere {
                     guard await open(page, model, seed, out: out) else { continue }
                     try? await Task.sleep(for: .seconds(settle))
                     shoot(to: "\(out)/\(page)-\(sizeKey)-mac.png")
@@ -280,6 +283,14 @@ enum Board {
         return pages
     }()
 
+    /// Pages whose `sizes` in ../pages.mjs name their own sizes, from the file run.sh writes: key → the size keys
+    /// the page is shot at. A page it does not list takes every size asked.
+    static let pageSizes: [String: [String]] = {
+        guard let path = arg("-board.pageSizes"), let data = FileManager.default.contents(atPath: path),
+              let sizes = try? JSONSerialization.jsonObject(with: data) as? [String: [String]] else { return [:] }
+        return sizes
+    }()
+
     /// Opens the page; false when the Mac has no such page (a Settings row it does not list), so nothing is shot.
     @MainActor
     static func open(_ page: String, _ model: AppModel, _ seed: Seed, out: String) async -> Bool {
@@ -357,6 +368,44 @@ enum Board {
         case "machines":
             model.selectedSection = .runners
             model.selectedRunnerID = seed.id("runners.studio")
+        // The task panel states (../pages.mjs TASK_PANEL_PAGES, task 358ZIbjt7KJ6egGjeboqt). A task an earlier
+        // page left over the page goes before the next one opens.
+        case "task-panel-run-card":
+            // The live run's conversation with the task open beside it (G): at 1640 pt and wider the web docks the
+            // compact run card here; below, and before the fix, the full panel lies over the page.
+            guard let taskID = seed.id("taskPanel.running"), let sessionID = seed.id("taskPanel.runs.live") else { return false }
+            model.closeTaskOverPage()
+            model.selectedTaskID = nil
+            model.selectedSection = .agents
+            model.selectedAgentID = seed.id("workspaces.web")
+            model.route(to: .session(sessionID))
+            try? await Task.sleep(for: .seconds(2))
+            model.openTaskOverPage(taskID)
+        case "task-panel-over":
+            // The running task's panel over the Wiki page (H, I), as a link on it opens it (`?task=`).
+            guard let taskID = seed.id("taskPanel.running") else { return false }
+            model.closeTaskOverPage()
+            model.selectedTaskID = nil
+            model.selectedSection = .wiki
+            try? await Task.sleep(for: .seconds(1))
+            model.openTaskOverPage(taskID)
+        case "task-panel-project":
+            // A task's own address (J): the web redirects to the task's project page with the panel over it.
+            guard let taskID = seed.id("taskPanel.running") else { return false }
+            model.closeTaskOverPage()
+            model.selectedTaskID = nil
+            try? await Task.sleep(for: .milliseconds(500))
+            model.route(to: .task(taskID))
+            // The route lands beside the Tasks list at once; the rehome to the project's page follows the row read.
+            try? await Task.sleep(for: .seconds(3))
+        case "task-panel-failed":
+            // The failed task's panel over the Wiki page (H, I): Retry the task in the top bar, no Now block.
+            guard let taskID = seed.id("taskPanel.failed") else { return false }
+            model.closeTaskOverPage()
+            model.selectedTaskID = nil
+            model.selectedSection = .wiki
+            try? await Task.sleep(for: .seconds(1))
+            model.openTaskOverPage(taskID)
         default: log("unknown page \(page)"); return false
         }
         return true

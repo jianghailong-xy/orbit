@@ -30,8 +30,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ACCEPTED_DIR = join(HERE, 'baseline');
 const config = JSON.parse(readFileSync(join(HERE, 'baseline.json'), 'utf8'));
 const SIGNED_DIR = resolve(HERE, config.shots);
-const { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, STORAGE_PAGES, SIZES } = await import(pathToFileURL(join(HERE, '../harness/pages.mjs')).href);
-const ALL_PAGES = [...PAGES, ...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES, ...STORAGE_PAGES];
+const { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, STORAGE_PAGES, SIZES, TASK_PANEL_PAGES } = await import(pathToFileURL(join(HERE, '../harness/pages.mjs')).href);
+const ALL_PAGES = [...PAGES, ...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES, ...STORAGE_PAGES, ...TASK_PANEL_PAGES];
 const SIDES = ['web', 'mac'];
 const SIDE_NAME = { web: 'web', mac: 'Mac' };
 
@@ -52,7 +52,11 @@ const macBoxesFile = (page, size) => `${page}-${size}-mac.boxes.json`;
 // "1m ago" as "Im ago". On a 1x Mac picture it also misreads the word itself ("57s ado", "13m agd", "48s add",
 // "sent 13m agol", "sent oos aco"), so those readings of "ago" count, and so does any short word after a number of
 // s, m, h or d.
-const TIME = /\bago\b|\ba(?:go|do|oo|ao|ac|ad|gd|ga|d0|qo|co)l?\b|\b\d+\s?[smhd] a\w\w\b|\bjust now\b|\b\d{1,2}:\d{2}\b|\bin \d+\s?[a-z]+\b/i;
+// Words that read differently from run to run: relative times, clock times. Loose on purpose, since OCR may read
+// "1m ago" as "Im ago". On a 1x Mac picture it also misreads the word itself ("57s ado", "13m agd", "48s add",
+// "sent 13m agol", "sent oos aco"), so those readings of "ago" count, and so does any short word after a number of
+// s, m, h or d. A live run's elapsed time ("Running · 8m", "1h 12m", "<1m") is never the same twice either.
+const TIME = /\bago\b|\ba(?:go|do|oo|ao|ac|ad|gd|ga|d0|qo|co)l?\b|\b\d+\s?[smhd] a\w\w\b|\bjust now\b|\b\d{1,2}:\d{2}\b|\bin \d+\s?[a-z]+\b|<1m|\b\d+\s?m\b|\b\d+\s?h\s?(\d+\s?m)?\b/i;
 // A Following card's id line ("watch 357bo… · one-shot · generation 1", task 358Gy5Qk): each run's seed makes new
 // watches, so their ids differ every run. Loose, since OCR may run "watch" into the id on a 1x Mac picture.
 const RUN_ID = /^\s*watch\s*[0-9A-Za-z]{16,}/i;

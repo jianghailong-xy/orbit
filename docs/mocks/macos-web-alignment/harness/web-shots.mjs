@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, PAGES, SETTINGS_PAGES, SIZES, STORAGE_PAGES } from './pages.mjs';
+import { FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, PAGES, SETTINGS_PAGES, SIZES, DEFAULT_SIZE_KEYS, STORAGE_PAGES, TASK_PANEL_PAGES } from './pages.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(join(HERE, '../../../../src/web/package.json'));
@@ -31,7 +31,9 @@ if (!login.accessToken) throw new Error(`login failed: ${JSON.stringify(login)}`
 // viewport's top left), the colours and type it is drawn with, and whether its words are a time that changes from
 // run to run ("2m ago", "8:19 AM"), which the parity check masks.
 function layoutBoxes() {
-  const TIME = /\b(just now|\d+\s?(s|m|h|d|w|mo|y)\s+ago|\d+\s+(second|minute|hour|day|week|month|year)s?\s+ago|in\s+\d+\s?(s|m|h|d|min|mins|minutes?|hours?|days?)\b|\d{1,2}:\d{2}(:\d{2})?(\s?[AP]M)?)/i;
+  // "2m ago" and "8:19 AM" change from run to run; so does the elapsed time of a run going now ("Running · 8m",
+  // "1h 12m", "<1m") — a live run's age is never the same twice.
+  const TIME = /\b(just now|(<)?\d+\s?(s|m|h|d|w|mo|y)\s+ago|\d+\s+(second|minute|hour|day|week|month|year)s?\s+ago|in\s+\d+\s?(s|m|h|d|min|mins|minutes?|hours?|days?)\b|\d{1,2}:\d{2}(:\d{2})?(\s?[AP]M)?|<1m|\d+\s?m\b|\d+\s?h\s?(\d+\s?m)?\b)/i;
   const CONTROLS = new Set(['button', 'a', 'input', 'textarea', 'select', 'svg', 'img']);
   const out = [];
   for (const el of document.body.querySelectorAll('*')) {
@@ -58,13 +60,16 @@ function layoutBoxes() {
 }
 
 const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
-// Settings' own pages and the Following pages only when named; a Mac-only page has no web address. A page marked
-// `dark` is shot in a browser that prefers dark (the owner's theme is the system's), the rest in a light one.
-const named = [...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES, ...STORAGE_PAGES].filter((s) => s.web && only.includes(s.key));
+// Settings' own pages, the Following pages and the task-panel pages only when named; a Mac-only page has no web
+// address. A page marked `dark` is shot in a browser that prefers dark (the owner's theme is the system's), the
+// rest in a light one.
+const named = [...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES, ...STORAGE_PAGES, ...TASK_PANEL_PAGES].filter((s) => s.web && only.includes(s.key));
 const shot = [...PAGES, ...named].filter((p) => !only.length || only.includes(p.key));
+// A page's `sizes` names the size keys it is shot at (pages.mjs); the rest take the board's two.
+const pageSizes = (p) => p.sizes ?? DEFAULT_SIZE_KEYS;
 for (const [size, scheme] of SIZES.filter((s) => !process.env.SIZES || process.env.SIZES.split(',').includes(s.key))
   .flatMap((s) => [[s, 'light'], [s, 'dark']])) {
-  const pages = shot.filter((p) => (p.dark ? 'dark' : 'light') === scheme);
+  const pages = shot.filter((p) => (p.dark ? 'dark' : 'light') === scheme && pageSizes(p).includes(size.key));
   if (!pages.length) continue;
   const context = await browser.newContext({
     viewport: { width: size.width, height: size.height },
