@@ -114,7 +114,7 @@ import {
   type WikiDocsWriteRequest,
 } from './wiki-docs-build';
 import { WikiDocsSnapshotRepo } from './wiki-docs-build-job';
-import { wikiDocCleanPath, wikiDocRepoPieces, type WikiDocShown, type WikiDocPiece, type WikiDocsPlanDoc } from './wiki-docs-writer';
+import { wikiPlanDocPaths, wikiDocCleanPath, wikiDocRepoPieces, type WikiDocShown, type WikiDocPiece, type WikiDocsPlanDoc } from './wiki-docs-writer';
 import { verifyWikiOps } from './wiki-verify-job';
 
 /**
@@ -2231,8 +2231,8 @@ class WikiMaintainRun {
   }
 
   /** `git diff --name-status -M` between two commits, as the space's runner answers it. */
-  private async diffOf(from: string, to: string): Promise<{ files: Array<{ status: string; path: string; from: string | null }>; docs: string[] }> {
-    const settled = await this.operation('diff', { from, to }, `the diff ${from.slice(0, 12)}..${to.slice(0, 12)}`);
+  private async diffOf(from: string, to: string, docPaths?: string[]): Promise<{ files: Array<{ status: string; path: string; from: string | null }>; docs: string[] }> {
+    const settled = await this.operation('diff', { from, to, docPaths }, `the diff ${from.slice(0, 12)}..${to.slice(0, 12)}`);
     if (settled.state !== 'succeeded') {
       throw new WikiJobInfraError(`REPO_OP_FAILED: the diff ${from.slice(0, 12)}..${to.slice(0, 12)} ${settled.state}: ${settled.error ?? ''}`);
     }
@@ -2252,7 +2252,7 @@ class WikiMaintainRun {
         + 'no design document is taken as new');
       return [];
     }
-    const diff = await this.diffOf(base, head);
+    const diff = await this.diffOf(base, head, wikiPlanDocPaths(this.plan?.docs ?? []));
     const renames = new Map(diff.files.filter((file) => file.status.startsWith('R')).map((file) => [file.path, file.from ?? '']));
     const docs: WikiNewDesignDoc[] = [];
     for (const path of diff.docs) {

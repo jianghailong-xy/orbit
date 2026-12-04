@@ -385,6 +385,11 @@ export interface WikiDocRepo {
   under(dir: string): string[];
 }
 
+export function wikiPlanDocPaths(docs: ReadonlyArray<{ sections: ReadonlyArray<{ sources: { docs: ReadonlyArray<{ path: string }> | null } }> }>): string[] {
+  return [...new Set(docs.flatMap((doc) => doc.sections.flatMap((section) =>
+    (section.sources.docs ?? []).map((source) => wikiDocCleanPath(source.path)).filter(Boolean))))];
+}
+
 /** A path as the plan writes it, the way the writer reads it: no space, no backticks, no leading ./. */
 export function wikiDocCleanPath(path: string): string {
   return trimBackticks(goTrimSpace(path)).replace(/^\.\//u, '');

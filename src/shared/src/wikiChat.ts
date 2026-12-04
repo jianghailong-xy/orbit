@@ -1004,6 +1004,7 @@ export interface WikiDocsFollowReportSection {
 
 /** A follow job's report (contract `docs.follow.report`), on the job's row once it ends. */
 export interface WikiDocsFollowReport {
+  newDocuments?: string[];
   kind: 'docs_follow';
   /** The origin/main commit it wrote from; '' when it read none. */
   sha: string;

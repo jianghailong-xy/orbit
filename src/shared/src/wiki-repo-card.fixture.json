@@ -14,6 +14,10 @@
     "probeChecking": "Checking the folder…",
     "probeFailed": "Could not check the folder"
   },
+  "gitProbeBranches": [
+    { "runner": { "tier": "git", "defaultBranch": "trunk" }, "expected": "trunk" },
+    { "runner": { "tier": "git" }, "expected": "main" }
+  ],
   "cases": [
     {
       "name": "git, the last run succeeded: nothing to set right",

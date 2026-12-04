@@ -76,7 +76,7 @@ function material(n: number, label: string, body: string): string {
 }
 
 function materialsHead(r: WikiPlanRunState): string {
-  return `# Materials (read-only from origin/main ${shortWikiHash(r.repo.sha)} and the space's records, ${r.date}; space «${r.spaceTitle}»)\n\n`;
+  return `# Materials (read-only from origin/${r.repo.defaultBranch} ${shortWikiHash(r.repo.sha)} and the space's records, ${r.date}; space «${r.spaceTitle}»)\n\n`;
 }
 
 /** `1 document`, `3 documents`: the runner's `wikiCount`. */

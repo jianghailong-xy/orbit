@@ -10519,6 +10519,7 @@ model WikiRepoOpFragment {
 /// hold it. ONE ROW PER SPACE: a newer snapshot replaces the last one whole, which is what "only the
 /// most recent one is kept" means (design §7, §9), and the rows are deleted with the space.
 model WikiRepoSnapshot {
+  defaultBranch String @default("main") @map("default_branch")
   spaceId String    @id @map("space_id") @db.Uuid
   ownerId String    @map("owner_id") @db.Uuid
   space   WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_repo_snapshot_space_fkey")

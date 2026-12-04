@@ -244,9 +244,10 @@ interface ReceiptRow {
   createdAt: Date;
 }
 
-/** Whether a receipt's target is the repository's main, which the wiki reads (`origin/main`). */
-function targetsMain(branch: string): boolean {
-  return branch.trim().replace(/^refs\/heads\//u, '').replace(/^origin\//u, '') === 'main';
+/** Whether the receipt names the snapshot's branch, bare or qualified. */
+function targetsBranch(branch: string, target: string): boolean {
+  const ref = branch.trim();
+  return ref === target || ref === `refs/heads/${target}` || ref === `origin/${target}`;
 }
 
 /**
@@ -299,7 +300,6 @@ async function receiptRepo(
  */
 async function receiptFact(prisma: PrismaService, receipt: ReceiptRow): Promise<{ ownerId: string; fact: WikiDocsFollowFact; spaceIds: string[] } | null> {
   if (receipt.result !== 'MERGED' && receipt.result !== 'ALREADY_MERGED') return null;
-  if (!targetsMain(receipt.targetBranch)) return null;
   const range = rangeOf(receipt);
   if (!range) return null;
   const session = await prisma.session.findUnique({
@@ -334,10 +334,11 @@ async function receiptFact(prisma: PrismaService, receipt: ReceiptRow): Promise<
   // A space with no confirmed plan writes no document, and none is made for it.
   const spaces = await prisma.wikiSpace.findMany({
     where: { ownerId, repoUrlNorm: repo, plans: { some: { status: 'confirmed' } } },
-    select: { id: true },
+    select: { id: true, repoSnapshot: { select: { defaultBranch: true } } },
     orderBy: { id: 'asc' },
   });
-  if (spaces.length === 0) return null;
+  const matching = spaces.filter((space) => targetsBranch(receipt.targetBranch, space.repoSnapshot?.defaultBranch ?? 'main'));
+  if (matching.length === 0) return null;
   const fact: WikiDocsFollowFact = {
     kind: landing ? 'landing' : 'merge',
     receiptId: receipt.id,
@@ -347,7 +348,7 @@ async function receiptFact(prisma: PrismaService, receipt: ReceiptRow): Promise<
     chat: !landing && await sessionIsChat(prisma, receipt.sessionId),
     at: receipt.createdAt.toISOString(),
   };
-  return { ownerId, fact, spaceIds: spaces.map((space) => space.id) };
+  return { ownerId, fact, spaceIds: matching.map((space) => space.id) };
 }
 
 /** Whether a session is a wiki chat (`session.wiki_chat_space_id`, contract `chat.binding`): its merge is the owner's work. */

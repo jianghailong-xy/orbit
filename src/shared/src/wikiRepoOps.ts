@@ -442,6 +442,7 @@ export const WIKI_REPO_PROBE_COPY = {
  * git checkout is a clone of, and the words the form draws. `canTurnOn` is false only for another repository's checkout.
  */
 export interface WikiRepoProbeAnswer {
+  defaultBranch?: string;
   workspaceId: string;
   tier: WikiRepoTier | null;
   reason: WikiRepoTierReason | null;
@@ -460,7 +461,7 @@ export interface WikiRepoProbeAnswer {
  */
 export function wikiRepoProbeAnswer(
   workspaceId: string,
-  found: { tier: 'git' | 'folder'; origin?: string | null } | { reason: WikiRepoTierReason; said?: string | null },
+  found: { tier: 'git' | 'folder'; origin?: string | null; defaultBranch?: string | null } | { reason: WikiRepoTierReason; said?: string | null },
   where: { dir?: string | null; runner?: string | null },
   checkedAt: Date,
 ): WikiRepoProbeAnswer {
@@ -471,7 +472,7 @@ export function wikiRepoProbeAnswer(
     }
     const origin = (found.origin ?? '').trim() || null;
     return {
-      ...base, tier: 'git', reason: null, origin, tone: 'ok',
+      ...base, tier: 'git', reason: null, origin, defaultBranch: found.defaultBranch || 'main', tone: 'ok',
       title: origin ? `Git checkout of ${origin}` : 'Git checkout with no remote', note: null, canTurnOn: true,
     };
   }

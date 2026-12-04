@@ -167,3 +167,12 @@ func TestWikiFetchInAnotherProcessAndTheRunnersOperationsAllAnswerWhileMainMoves
 		t.Fatalf("origin/main is %s after the fetches, want %s", got, moved)
 	}
 }
+
+func TestWikiSnapshotWithoutOriginHEAD(t *testing.T) {
+	f := newWikiRepoOpFixtureOn(t, "trunk")
+	mustGit(t, f.checkout, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+	out := runWikiRepoOp(f.command(t, "snapshot", map[string]interface{}{"skipSha": f.first}), nil)
+	if out.result["defaultBranch"] != "trunk" || out.result["skipped"] != true {
+		t.Fatalf("snapshot: %+v", out)
+	}
+}

@@ -81,17 +81,21 @@ func (f *wikiRepoOpFixture) push(t *testing.T, message string, change func()) st
 
 // A repository whose default branch is not main is read at that branch: the wiki follows the
 // repository's own answer, not a branch name guessed for it.
-func TestWikiRepoOpSnapshotReadsOriginMasterWhenItIsTheDefaultBranch(t *testing.T) {
-	f := newWikiRepoOpFixtureOn(t, "master")
+func TestWikiRepoOpSnapshotReadsOriginTrunkWhenItIsTheDefaultBranch(t *testing.T) {
+	f := newWikiRepoOpFixtureOn(t, "trunk")
 	outcome := runWikiRepoOp(f.command(t, "snapshot", map[string]interface{}{}), nil)
 	if outcome.state != "succeeded" {
-		t.Fatalf("snapshot on origin/master failed: %s", outcome.err)
+		t.Fatalf("snapshot on origin/trunk failed: %s", outcome.err)
+	}
+	var index wikiRepoOpIndex
+	if err := json.Unmarshal([]byte(outcome.result["index"].(string)), &index); err != nil || index.DefaultBranch != "trunk" {
+		t.Fatalf("branch = %q: %v", index.DefaultBranch, err)
 	}
 	if outcome.result["sha"] != f.first {
-		t.Fatalf("snapshot sha = %v, want master at %s", outcome.result["sha"], f.first)
+		t.Fatalf("snapshot sha = %v, want trunk at %s", outcome.result["sha"], f.first)
 	}
-	if got := mustGit(t, f.checkout, "symbolic-ref", "refs/remotes/origin/HEAD"); got != "refs/remotes/origin/master" {
-		t.Fatalf("origin/HEAD = %s, want origin/master", got)
+	if got := mustGit(t, f.checkout, "symbolic-ref", "refs/remotes/origin/HEAD"); got != "refs/remotes/origin/trunk" {
+		t.Fatalf("origin/HEAD = %s, want origin/trunk", got)
 	}
 }
 
@@ -684,4 +688,17 @@ func findDoc(index wikiRepoOpIndex, path string) *wikiRepoOpIndexDoc {
 		}
 	}
 	return nil
+}
+
+func TestWikiRepoDiffScopedDesignPaths(t *testing.T) {
+	f := newWikiRepoOpFixture(t)
+	head := f.push(t, "design documents", func() {
+		for _, path := range []string{"design/new.md", "top.md", "docs/mocks/m.md", "docs/evidence/e.md", "design-old/no.md", "other.md"} {
+			f.write(t, path, "# New")
+		}
+	})
+	answer := decodeResult[wikiRepoOpDiffAnswer](t, runWikiRepoOp(f.command(t, "diff", map[string]interface{}{"from": f.first, "to": head, "docPaths": []string{"design/", "top.md", "docs"}}), nil), "diff")
+	if strings.Join(answer.Docs, ",") != "design/new.md,top.md" {
+		t.Fatalf("documents = %v", answer.Docs)
+	}
 }

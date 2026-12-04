@@ -35,6 +35,7 @@ import { goCompare, goFieldsFunc, goTrim } from './wiki-plan-format';
 
 /** The snapshot index (`repoOps` snapshot, wiki_repo_ops.go `wikiRepoOpIndex`): the fields the plan reads. */
 export interface WikiPlanSnapshotIndex {
+  defaultBranch?: string;
   sha: string;
   date: string;
   files: Array<{ path: string; size: number }>;
@@ -201,6 +202,7 @@ const PRISMA_MODEL = /^model (\w+) \{/gmu;
 
 /** origin/main of the space's repository, as its snapshot indexes it. */
 export class WikiPlanRepo {
+  readonly defaultBranch: string;
   readonly sha: string;
   readonly date: string;
   /** Every blob of the tree, in Go's byte order. */
@@ -216,6 +218,7 @@ export class WikiPlanRepo {
   private readonly texts = new Map<string, string>();
 
   constructor(index: WikiPlanSnapshotIndex) {
+    this.defaultBranch = index.defaultBranch ?? 'main';
     this.sha = index.sha;
     this.date = index.date ?? '';
     this.files = (index.files ?? []).map((file) => file.path).sort(goCompare);
@@ -292,7 +295,7 @@ export class WikiPlanRepo {
    * line — a cap far below the plan's, or packages by the hundred — is the text cut where it ends.
    */
   layoutText(maxChars: number): string {
-    let b = `# Repository structure (origin/main ${shortWikiHash(this.sha)}, committed ${this.date})\n\nSource files only (tests and fixtures `
+    let b = `# Repository structure (origin/${this.defaultBranch} ${shortWikiHash(this.sha)}, committed ${this.date})\n\nSource files only (tests and fixtures `
       + 'left out); paths are relative to the repository root.\n\n## Top level\n\n';
     const top = new Map<string, number>();
     const topFiles: string[] = [];
@@ -388,7 +391,7 @@ export class WikiPlanRepo {
 
   /** Every document with its title and its second- and third-level headings (docs-tree.md). */
   docsTreeText(maxChars: number): string {
-    let b = `# Document heading tree (origin/main ${shortWikiHash(this.sha)})\n\nScope: the design, contract and operations documents under docs/ `
+    let b = `# Document heading tree (origin/${this.defaultBranch} ${shortWikiHash(this.sha)})\n\nScope: the design, contract and operations documents under docs/ `
       + "(not docs/mocks or docs/evidence), and the repository's other Markdown files. Each document lists its H1 title and its second- "
       + 'and third-level headings; [size] is in bytes.\n\n';
     for (const file of this.docFiles()) b += this.docBlock(file, 3);
@@ -423,7 +426,7 @@ export class WikiPlanRepo {
    * JSON at all.
    */
   contractsText(): string {
-    let b = `# contracts/ inventory (origin/main ${shortWikiHash(this.sha)})\n\n`;
+    let b = `# contracts/ inventory (origin/${this.defaultBranch} ${shortWikiHash(this.sha)})\n\n`;
     let n = 0;
     for (const file of this.files) {
       if (!file.startsWith('contracts/')) continue;

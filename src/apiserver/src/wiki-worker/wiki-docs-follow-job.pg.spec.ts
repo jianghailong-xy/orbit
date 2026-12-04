@@ -344,7 +344,7 @@ function readOne(files: Record<string, string>, item: { path: string }): Record<
 }
 
 /** `git diff --name-status` between two commits of the history, as the runner's wikiRepoOpDiff answers it. */
-function diffOf(history: History, from: string, to: string): Record<string, unknown> {
+function diffOf(history: History, from: string, to: string, paths: string[] = ['docs/']): Record<string, unknown> {
   const a = history.trees.get(from) ?? {};
   const b = history.trees.get(to) ?? {};
   const files: Array<{ status: string; path: string }> = [];
@@ -353,7 +353,7 @@ function diffOf(history: History, from: string, to: string): Record<string, unkn
     else if (!(path in b)) files.push({ status: 'D', path });
     else if (a[path] !== b[path]) files.push({ status: 'M', path });
   }
-  const docs = files.filter((file) => file.status === 'A' && file.path.startsWith('docs/')).map((file) => file.path);
+  const docs = files.filter((file) => file.status === 'A' && paths.some((path) => file.path === path || file.path.startsWith(path.replace(/\/$/u, '') + '/'))).map((file) => file.path);
   return { diff: { from, to, files, docs } };
 }
 
@@ -382,7 +382,7 @@ function playRunner(h: Harness, runnerId: string, history: History): { ops: Arra
             ? { sha: head, skipped: true }
             : { sha: head, index: JSON.stringify({ sha: head, files: Object.entries(files).map(([path, text]) => ({ path, size: Buffer.byteLength(text) })), commits: [...history.commits].reverse() }) };
         } else if (op.kind === 'diff') {
-          result = diffOf(history, String(op.input.from), String(op.input.to));
+          result = diffOf(history, String(op.input.from), String(op.input.to), op.input.docPaths as string[] | undefined);
         } else {
           const files = history.trees.get(String(op.input.sha)) ?? {};
           const items = ((op.input.items as Array<{ path: string }>) ?? []).map((item) => readOne(files, item));
@@ -509,7 +509,7 @@ function planFor(): Record<string, unknown> {
       length: { min: 800, max: 4000 },
       sections: [
         { title: 'Overview', kind: 'overview', covers: 'This document says how a session runs.', length: 300, sources: {} },
-        { title: 'The run loop', kind: 'flow', covers: 'How `runLoop` claims work.', length: 400, sources: { code: [{ path: 'src/runloop.go', symbols: ['runLoop'] }] } },
+        { title: 'The run loop', kind: 'flow', covers: 'How `runLoop` claims work.', length: 400, sources: { docs: [{ path: 'design' }], code: [{ path: 'src/runloop.go', symbols: ['runLoop'] }] } },
         { title: 'Delivery', kind: 'concepts', covers: 'How a turn is delivered.', length: 400, sources: { docs: [{ path: 'docs/design.md', section: '2. Delivery' }] } },
         { title: 'The session contract', kind: 'interface', covers: 'What the session contract says.', length: 400, sources: { contracts: [{ path: 'contracts/session.contract.json' }] } },
       ],
@@ -738,7 +738,7 @@ test('a merge has only the sections citing a file it changed written, while the 
 
   // The merge changes the run loop inside `runLoop` and a README nothing cites. Its session settled three days ago,
   // so the space is behind: a maintenance run made now would skip its documents step (maintenance.job.catchUp).
-  const B = commit(commits, { 'src/runloop.go': RUNLOOP_CHANGED, 'README.md': 'An app that runs sessions.\n' });
+  const B = commit(commits, { 'src/runloop.go': RUNLOOP_CHANGED, 'README.md': 'An app that runs sessions.\n', 'design/new.md': '# New design' });
   const session = await mergingSession(h, s, 'Beat while claiming', new Date(Date.now() - 3 * 24 * 3600 * 1000));
   const backlog = await countBacklog(h.prisma as never, await spaceScope(h.prisma as unknown as PrismaService, s.owner.id, s.spaceId), null);
   assert.equal((await wikiMaintenanceCatchUpOf(h.prisma as never, s.owner.id, s.spaceId, backlog.oldestPendingAt, new Date())).state, 'active',
@@ -750,6 +750,7 @@ test('a merge has only the sections citing a file it changed written, while the 
   assert.equal(ended.state, 'succeeded', JSON.stringify(ended).slice(0, 1200));
   const report = ended.report!;
   assert.equal(report.sha, B);
+  assert.deepEqual(report.newDocuments, ['design/new.md']);
   // The flow section, which reads the run loop, is written; the overview over it as its fingerprint decides; the two
   // sections that read the design and the contract are not taken up at all.
   const taken = new Map(report.sections.map((section) => [section.key, section]));

@@ -509,7 +509,7 @@ async function codebase(stack: Stack, w: World, projectId: string, slot: string,
 }
 
 /** A session of a task of the project, in the world's workspace, merged into main by its runner. */
-async function mergedTaskSession(stack: Stack, w: World, projectId: string, title: string, over: Record<string, unknown> = {}): Promise<void> {
+async function mergedTaskSession(stack: Stack, w: World, projectId: string, title: string, over: Record<string, unknown> = {}, targetBranch = 'main'): Promise<void> {
   const task = await stack.tasks.create(w.ownerId, { title, assigneeId: w.workspaceId, projectId });
   const sessionId = randomUUID();
   await stack.db.session.create({
@@ -519,13 +519,13 @@ async function mergedTaskSession(stack: Stack, w: World, projectId: string, titl
       isolationStatus: 'worktree', ...over,
     },
   });
-  await stack.sessions.mergeToMain(w.ownerId, sessionId, 'main');
+  await stack.sessions.mergeToMain(w.ownerId, sessionId, targetBranch);
   const lease = randomUUID();
   const [operation] = await stack.realtime.drainMergeRequests(w.runnerId, lease);
   assert.ok(operation, 'the runner was handed the merge');
   await stack.api.mergeResult({ id: w.runnerId }, sessionId, {
     status: 'merged', operationId: operation.operationId, leaseOwner: lease,
-    sourceSha: TASK_BRANCH_TIP, targetBranch: 'main', targetShaBefore: MAIN_CHECKED, mergedSha: MERGE_COMMIT,
+    sourceSha: TASK_BRANCH_TIP, targetBranch, targetShaBefore: MAIN_CHECKED, mergedSha: MERGE_COMMIT,
   });
   const receipts = await stack.db.sessionMergeReceipt.findMany({ where: { sessionId }, select: { result: true, projectId: true } });
   assert.deepEqual(receipts, [{ result: 'MERGED', projectId }], 'the merge wrote the project\'s receipt on main');
@@ -551,7 +551,11 @@ test('(d) a two-repository project\'s receipt from a session in A\'s workspace r
       const projectId = await bareProject(stack, w);
       await codebase(stack, w, projectId, 'primary', w.repoUrl);
       await codebase(stack, w, projectId, 'second', b.repoUrl);
-      await mergedTaskSession(stack, w, projectId, 'A change of repository A');
+      await stack.db.wikiRepoSnapshot.create({ data: { ownerId: w.ownerId, spaceId: w.spaceId, sha: MAIN_CHECKED,
+        digest: '0'.repeat(64), sizeBytes: 0n, fragmentCount: 0, defaultBranch: 'trunk' } });
+      await mergedTaskSession(stack, w, projectId, 'A change on main');
+      assert.deepEqual(await follows(stack, w.spaceId), []);
+      await mergedTaskSession(stack, w, projectId, 'A change of repository A', {}, 'trunk');
       assert.deepEqual((await follows(stack, b.spaceId)).map((job) => job.facts.map(factOf)), [], 'nothing of A reaches B\'s space');
       assert.deepEqual((await follows(stack, w.spaceId)).map((job) => job.facts.map(factOf)),
         [[{ kind: 'merge', from: MAIN_CHECKED, sha: MERGE_COMMIT, title: 'A change of repository A', chat: false }]]);

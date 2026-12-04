@@ -34,6 +34,7 @@ import {
   wikiDocRepoPieces,
   wikiDocSectionWords,
   type WikiDocPiece,
+  wikiPlanDocPaths,
   type WikiDocsPlanDoc,
   type WikiDocsPlanSection,
 } from './wiki-docs-writer';
@@ -54,7 +55,7 @@ import { readWikiRepoReadiness, readWikiRepoSnapshot, wikiRepoStepsCanRun } from
  * press marked them stale, and the job marks again one a writer cleared since (a maintenance run that wrote the section
  * before this job could), so a press is never answered by a section it did not write. For the merges and landings it
  * carries, each written section of the confirmed plan that cites a file one of their ranges of commits changed, whose
- * own material changed on origin/main since the commit it was written at — the comparison a maintenance run makes
+ * own material changed on the default branch since the commit it was written at — the comparison a maintenance run makes
  * (`maintenance.job.docs.byRepo`), narrowed to the files those commits changed; a cited file one of them deleted or
  * renamed away, and still gone, is withdrawn first (`docs.withdrawalPaths`). A section whose material did not change
  * asks no model and writes nothing, by its fingerprint (`docs.regeneration`). A document some of whose sections are
@@ -71,7 +72,7 @@ import { readWikiRepoReadiness, readWikiRepoSnapshot, wikiRepoStepsCanRun } from
  * read at the job's snapshot, after the section's own. Neither is part of the fingerprint: the next maintenance run
  * finds the section's own material unchanged and leaves what was written with them.
  *
- * HOW IT RUNS (`docs.follow.run`): as a build does (wiki-docs-build-job.ts) — the repository at one origin/main commit
+ * HOW IT RUNS (`docs.follow.run`): as a build does (wiki-docs-build-job.ts) — the repository at one commit on the default branch
  * read through the runner of the space's maintenance workspace, every call through the queue at the job's priority
  * under the build's steps and units of its own, each section written through `WikiDocs.write` as soon as it is done,
  * and keeping the version it replaced with the reason of the fact that asked for it: `chat` for a press, `merge` or
@@ -153,7 +154,7 @@ export async function runWikiDocsFollowJob(context: WikiJobContext, deps: WikiDo
       });
     }
   }
-  const report: WikiDocsFollowReport = { kind: 'docs_follow', sha: '', sections: [], left: 0, usage: { inputTokens: 0, outputTokens: 0, calls: 0 } };
+  const report: WikiDocsFollowReport = { kind: 'docs_follow', sha: '', sections: [], newDocuments: [], left: 0, usage: { inputTokens: 0, outputTokens: 0, calls: 0 } };
   const sectionOf = (doc: string, key: string): WikiDocsFollowReportSection => ({
     doc, key, outcome: 'gone', changed: null, versionId: null, forced: forced.has(at(doc, key)), draftIds: forced.get(at(doc, key))?.draftIds ?? [],
   });
@@ -192,15 +193,20 @@ export async function runWikiDocsFollowJob(context: WikiJobContext, deps: WikiDo
 
   // The merges: the files each range of commits changed, on the commits the snapshot reaches.
   const ranges: Array<{ fact: Extract<WikiDocsFollowFact, { kind: 'merge' | 'landing' }>; files: Array<{ status: string; path: string; from: string | null }> }> = [];
+  const docPaths = wikiPlanDocPaths(plan.docs);
+  const newDocuments = new Set<string>();
   for (const fact of merges) {
     if (ranges.some((range) => range.fact.from === fact.from && range.fact.sha === fact.sha)) continue;
     if (!reaches(fact.from) || !reaches(fact.sha)) {
-      context.log(`${fact.kind} ${fact.sha.slice(0, 12)} is not on origin/main as the snapshot reads it: nothing of it is followed`);
+      context.log(`${fact.kind} ${fact.sha.slice(0, 12)} is not on origin/${snapshot.defaultBranch} as the snapshot reads it: nothing of it is followed`);
       continue;
     }
-    ranges.push({ fact, files: (await diff(context, deps, fact.from, fact.sha)).files });
+    const changes = await diff(context, deps, fact.from, fact.sha, docPaths);
+    ranges.push({ fact, files: changes.files });
+    for (const path of changes.docs) newDocuments.add(path);
   }
 
+  report.newDocuments = [...newDocuments].sort();
   const state = await deps.docs.writerState(principal, job.spaceId);
   const stored = new Map<string, Map<string, WikiDocsStoredSection>>();
   const shaOf = new Map<string, string>();
@@ -251,7 +257,7 @@ export async function runWikiDocsFollowJob(context: WikiJobContext, deps: WikiDo
       const fact = goneFiles.find((one) => pathNamed(one.path, touched.get(id)?.paths ?? []))?.fact ?? goneFiles[0].fact;
       if (!factOf.has(id)) factOf.set(id, fact);
     }
-    context.log(`withdrew ${answer.withdrawn} sentence(s) citing ${goneFiles.length} file(s) the merges took off origin/main`);
+    context.log(`withdrew ${answer.withdrawn} sentence(s) citing ${goneFiles.length} file(s) the merges took off origin/${snapshot.defaultBranch}`);
   }
 
   // The day's budget, in the plan's order: what the merges and landings ask for past it is left for maintenance.
@@ -412,7 +418,7 @@ export async function runWikiDocsFollowJob(context: WikiJobContext, deps: WikiDo
   const spentCalls = await wikiJobModelCalls(prisma, { jobId: job.id, failed: true });
   report.usage = { inputTokens: spentCalls.inputTokens, outputTokens: spentCalls.outputTokens, calls: spentCalls.calls };
   const failed = report.sections.filter((section) => section.outcome === 'failed').length;
-  context.log(`followed ${facts.length} fact(s) at origin/main ${head.slice(0, 12)}: `
+  context.log(`followed ${facts.length} fact(s) at origin/${snapshot.defaultBranch} ${head.slice(0, 12)}: `
     + `${report.sections.filter((section) => section.outcome === 'written').length} section(s) written, `
     + `${report.sections.filter((section) => section.outcome === 'unchanged').length} unchanged, ${failed} failed, ${report.left} left`
     + (startedAt ? `, in ${Math.round((Date.now() - startedAt.getTime()) / 1000)} s` : ''));
@@ -430,14 +436,15 @@ function newestOf<T extends { at: string }>(list: readonly T[]): T | null {
 // ── The repository ─────────────────────────────────────────────────────────────────────────────
 
 interface FollowSnapshot {
+  defaultBranch: string;
   repo: WikiDocsSnapshotRepo;
   files: string[];
   sizes: Map<string, number>;
-  /** The commits origin/main reaches, as the snapshot lists them. */
+  /** The commits reachable from the default branch, as the snapshot lists them. */
   commits: Set<string>;
 }
 
-/** origin/main as the space's runner reads it now: the snapshot's commit, its files and the commits it reaches. */
+/** the default branch as the space's runner reads it now: the snapshot's commit, its files and the commits it reaches. */
 async function followSnapshot(context: WikiJobContext, deps: WikiDocsFollowJobDeps, wholeFile: boolean): Promise<FollowSnapshot> {
   const { job } = context;
   const held = await deps.prisma.wikiRepoSnapshot.findFirst({ where: { spaceId: job.spaceId, ownerId: job.ownerId }, select: { sha: true } });
@@ -460,19 +467,19 @@ async function followSnapshot(context: WikiJobContext, deps: WikiDocsFollowJobDe
   commits.add(sha.toLowerCase());
   context.log(`the repository at ${sha.slice(0, 12)} (${files.length} files)`);
   const repo = new WikiDocsSnapshotRepo(sha, sizes, files, (paths) => readFiles(context, deps, sha, paths, sizes, wholeFile));
-  return { repo, files, sizes, commits };
+  return { defaultBranch: snapshot.defaultBranch, repo, files, sizes, commits };
 }
 
 /** `git diff --name-status -M` between two commits, as the space's runner answers it. */
-async function diff(context: WikiJobContext, deps: WikiDocsFollowJobDeps, from: string, to: string): Promise<ReturnType<typeof diffAnswerOf>> {
+async function diff(context: WikiJobContext, deps: WikiDocsFollowJobDeps, from: string, to: string, docPaths?: string[]): Promise<ReturnType<typeof diffAnswerOf>> {
   const what = `the diff ${from.slice(0, 12)}..${to.slice(0, 12)}`;
-  const settled = await operation(context, deps, 'diff', { from, to }, what);
+  const settled = await operation(context, deps, 'diff', { from, to, docPaths }, what);
   if (settled.state !== 'succeeded') throw new WikiJobInfraError(`REPO_OP_FAILED: ${what} ${settled.state}: ${settled.error ?? ''}`);
   return diffAnswerOf(settled);
 }
 
 /**
- * Of the sections the facts touched, the ones whose repository material changed on origin/main since the commit each
+ * Of the sections the facts touched, the ones whose repository material changed on the default branch since the commit each
  * was written at (`maintenance.job.docs.byRepo`): by commit, one diff to the head, and each section's pieces read at
  * both and compared. A section written at the head has nothing to follow; one written at a commit the snapshot does
  * not reach is taken as changed.
