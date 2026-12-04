@@ -192,6 +192,23 @@ test('CLI report is read-only and apply clears all three C3 findings for only th
     const draft = await seedPlan(db, ownerId, a.space.id, [b.project.id], 'draft');
     const fromA = await seedDoc(db, aPlan, leakedText, refs);
     const fromB = await seedDoc(db, bPlan, 'Beta owns these citations.', refs);
+    // Either a bound task workspace or a project of the space is enough to keep a citation.
+    const allowedSentences = [];
+    for (const [position, projectId, assigneeId] of [
+      [1, b.project.id, a.workspace.id],
+      [2, a.project.id, b.workspace.id],
+    ] as const) {
+      const text = `In-scope sentence ${position}.`;
+      const task = await db.task.create({ data: { title: text, ownerId, creatorType: 'USER', creatorId: ownerId, projectId, assigneeId } });
+      const allowedComment = await db.taskComment.create({ data: { taskId: task.id, body: text, authorType: 'USER', authorId: ownerId } });
+      allowedSentences.push(await db.wikiDocSentence.create({
+        data: {
+          ownerId, sectionId: fromA.section.id, position, block: 0, status: 'sourced', text,
+          footnotes: { create: { ownerId, position: 0, kind: 'task_comment', ref: allowedComment.id, verdict: 'verified', checkedBy: 'server', quote: text } },
+        },
+        include: { footnotes: true },
+      }));
+    }
     const keptB = await db.wikiDocSectionVersion.findMany({ where: { spaceId: b.space.id } });
     const queued = await db.wikiPlanJob.create({
       data: { ownerId, spaceId: a.space.id, kind: 'build', state: 'queued', trigger: 'owner', version: 1 },
@@ -236,6 +253,11 @@ test('CLI report is read-only and apply clears all three C3 findings for only th
     assert.ok(sentence.withdrawnAt);
     assert.notEqual(sentence.text, leakedText);
     assert.deepEqual(sentence.footnotes, []);
+    assert.deepEqual(await db.wikiDocSentence.findMany({
+      where: { id: { in: allowedSentences.map(({ id }) => id) } },
+      orderBy: { position: 'asc' },
+      include: { footnotes: true },
+    }), allowedSentences);
     assert.ok((await db.wikiDocSection.findUniqueOrThrow({ where: { id: fromA.section.id } })).staleAt);
     assert.equal(await db.wikiDocSentence.count({ where: { ownerId, text: { contains: leakedText } } }), 0);
     assert.equal((await sql.query(
