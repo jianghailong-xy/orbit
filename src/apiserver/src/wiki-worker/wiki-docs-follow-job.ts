@@ -99,8 +99,12 @@ export function wikiDocsFollowJobRunner(deps: WikiDocsFollowJobDeps): WikiJobRun
  */
 const CHANGED_FILES_PER_SECTION = 8;
 
-/** A file a document can be written from: text a cut reads, outside the directories no document cites. */
-const TEXT_FILE = /\.(md|markdown|txt|ts|tsx|js|jsx|mjs|cjs|go|swift|kt|kts|java|py|rb|rs|c|h|cc|cpp|hpp|cs|sql|sh|bash|ya?ml|toml|json|proto|css|scss|html|gradle)$/iu;
+/**
+ * A file a document can be written from: text a cut reads, outside the directories no document cites. A file of
+ * any language the index reads as source is one (`repoOps.source`; wiki-docs-follow-job.spec.ts holds the two
+ * together): the list was written before the index read Scala, and left `.scala` out.
+ */
+export const WIKI_DOCS_FOLLOW_TEXT_FILE = /\.(md|markdown|txt|ts|tsx|js|jsx|mjs|cjs|go|swift|kt|kts|java|scala|py|rb|rs|c|h|cc|cpp|hpp|cs|sql|sh|bash|ya?ml|toml|json|proto|css|scss|html|gradle)$/iu;
 
 const logger = new Logger('WikiDocsFollowJob');
 
@@ -531,7 +535,7 @@ async function changedFilePieces(
   for (const range of ranges) {
     for (const file of range.files) {
       if (file.status.startsWith('D') || paths.includes(file.path)) continue;
-      if (!snapshot.sizes.has(file.path) || !TEXT_FILE.test(file.path)) continue;
+      if (!snapshot.sizes.has(file.path) || !WIKI_DOCS_FOLLOW_TEXT_FILE.test(file.path)) continue;
       if (WIKI_MAINTAIN_JOB.docsExcluded.some((dir) => file.path.startsWith(dir))) continue;
       if (pathNamed(file.path, own)) continue;
       paths.push(file.path);
