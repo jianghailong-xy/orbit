@@ -1,7 +1,7 @@
 # Spike B1b: FUSE under gVisor in the lab, with a latency-injected prototype
 
 Task 358aLr6V6rvVxCZHotGPI, project "Sandboxes v1.1: read-write FUSE mount" (358PU8RxnXDoPhasViBLG).
-Run on 2026-12-04 between 05:14Z and __END__ in the k3s lab (managed-runner lab VM `orbit-mr-lab` on the HPC
+Run on 2026-12-04 between 05:14Z and 06:32Z in the k3s lab (managed-runner lab VM `orbit-mr-lab` on the HPC
 host), never on .3. Every job id below is an Orbit `bg_run` job of this task's session; its output is stored with it.
 
 ## Summary
@@ -16,15 +16,15 @@ host), never on .3. Every job id below is an Orbit `bg_run` job of this task's s
 | Shared writable mmap with msync, with direct_io | **No**: ENOSYS, the same |
 | gVisor honours max_write | **Yes**: WRITE requests arrive at min(max_write, the application's write), from 4 KiB to 1 MiB |
 | Writeback cache | **No**: gVisor's INIT never offers FUSE_WRITEBACK_CACHE; 100-byte writes arrive one request each, WRITE_CACHE never set |
-| Stalled backend writing 2x the Pod memory limit | __STALL__ |
-| Writer dies on SIGKILL | __KILL__ |
-| A sandbox stop finishes within stopGrace (20 s) | **Yes**: 3.2 s and 3.3 s with the backend stalled and a writer blocked |
+| Stalled backend writing 2x the Pod memory limit | **Blocks, not OOM-killed**: Pod memory flat at 326–328 MiB of 512 MiB for 60 s, `oom_kill 0` |
+| Writer dies on SIGKILL | **Yes**, within 100 ms; the daemon sees its WRITE interrupted |
+| A sandbox stop finishes within stopGrace (20 s) | **Yes**: 4.4 s (3.2 s and 3.3 s in earlier runs) with the backend stalled and a writer blocked |
 | The daemon survives the end of its pods/exec session | **Yes** |
 | A dead daemon's mount is detached and remounted | **Yes**: readers get ENOTCONN; `umount -l` and plain `umount` both detach; a new daemon mounts on the same target |
 | A command can ptrace the daemon | **No** (EPERM), with and without PR_SET_DUMPABLE 0 |
-| A command can open /proc/<daemon>/fd | **No** for the descriptors themselves (readlink and open refused); a command can list the fd numbers, read /proc/<daemon>/cmdline, and signal the daemon |
+| A command can open /proc/<daemon>/fd | **No**: readlink and open of each fd are refused ("Permission denied" on the daemon's /dev/fuse); a command can list the fd numbers, read /proc/<daemon>/cmdline, and signal the daemon |
 | v1 finding: a v1 command can unshare and mount | **No** today, but only because of the chroot, not because of PR_CAPBSET_DROP: see the v1 finding |
-| Workloads at 1/10/50/150 ms | see the table; B1a's p95 values were not published when this ran |
+| Workloads at 1/10/50/150 ms | At 1 ms: against the median baseline, the 500 MB write (3.3x) and a goindex=0 go build (4.5x) are within 5x, grep is 55x (19.9x against the slowest baseline run), and 5,000 files is over 164x (capped); go build as specified **fails** (cmd/go's mmap'd module index). At 10 ms only the write is within 20x (18x). At 50 and 150 ms every workload passed its cap. B1a's p95 values were not published, so the coordinator applies them |
 
 ## Environment
 
@@ -270,8 +270,105 @@ CLONE_NEWUSER), or leave it as is. Nothing was changed. This was tested in the l
 
 ## Workloads through the latency-injected prototype
 
-__WORKLOADS__
+Every run is a v1 command (`ctl run`, chrooted), timed inside the sandbox.
+- **Baseline:** the same workload in `/root/native` on the sandbox's own volume, 3 runs each, median shown
+  (bgj_b8d9abc04ee0; the goindex=0 build in bgj_58e2a79095b2).
+- **Mounted runs:** one run per workload through `/mnt/worktree`, each on a fresh daemon with the stated wait
+  added to every request. The daemon offered max_write 128 KiB, with a 1 s entry and attribute timeout.
+- **Cap:** a run is killed at 25x its baseline, at least 60 s and at most 900 s. Past the cap, the ratio is only
+  known to be over 20x.
+- **Jobs:** 1 ms in bgj_9fdf1c91addd (goindex=0 build in bgj_58e2a79095b2), 10 ms in bgj_65aab4972238, 50 and
+  150 ms in bgj_641d5e86f6e4.
+
+The workloads:
+- grep: `grep -r 'func '` over one package, sandbox-init's vendored `golang.org/x/sys/unix` (270+ files, 6,232
+  matches).
+- go build: a cold build of sandbox-init, with GOCACHE and the output binary in the tree.
+- files: 5,000 files of a few bytes each (`echo $i > f$i`) in one directory.
+- write: `dd` of 500 MB in 1 MiB blocks with `conv=fsync`.
+
+The project's thresholds apply each workload's ratio at B1a's p95: within 5x for Cloud, within 20x for a
+registered Mac. **B1a's report did not exist when this ran** (task 358aLr4S9Vo3DY7q7JhoZ was still OPEN at 06:32Z),
+so no run used its p95 values. The coordinator should read off the column nearest to them, or use the
+break-even latencies below the table.
+
+| Workload | Sandbox volume (median of 3/3/3/3/3) | 1ms injected | 10ms injected | 50ms injected | 150ms injected |
+|---|---|---|---|---|---|
+| grep -r over one package | 0.08 s | 4.2 s = **55.4x** (over 20x) | 29.3 s = **385.3x** (over 20x) | > 60 s = **> 790x** (capped; over 20x) | > 60 s = **> 790x** (capped; over 20x) |
+| go build writing outputs | 8.99 s | **FAILED rc=1** after 19 s: `/usr/local/go/src/crypto/internal/fips140/aes/aes.go:8:2: package crypto/internal/fips140 is not in std (/usr/local/go/s` | **FAILED rc=1** after 145 s: `canary.go:4:2: package context is not in std (/usr/local/go/src/context)` | > 225 s = **> 25x** (capped; over 20x) | > 225 s = **> 25x** (capped; over 20x) |
+| go build writing outputs, GODEBUG=goindex=0 | 8.32 s | 37.5 s = **4.5x** (within 5x and 20x) | > 209 s = **> 25x** (capped; over 20x) | > 209 s = **> 25x** (capped; over 20x) | > 209 s = **> 25x** (capped; over 20x) |
+| create 5,000 small files | 0.37 s | > 60 s = **> 164x** (capped; over 20x; 4021 of 5000 files created by the cap) | > 60 s = **> 164x** (capped; over 20x; 614 of 5000 files created by the cap) | > 60 s = **> 164x** (capped; over 20x; 130 of 5000 files created by the cap) | > 60 s = **> 164x** (capped; over 20x; 41 of 5000 files created by the cap) |
+| one 500 MB sequential write | 2.51 s | 8.2 s = **3.3x** (within 5x and 20x) | 44.9 s = **17.9x** (within 20x only) | > 63 s = **> 25x** (capped; over 20x; 160563200 bytes written by the cap) | > 63 s = **> 25x** (capped; over 20x; 53084160 bytes written by the cap) |
+
+**How much the baselines vary.** The three runs on the volume vary, and at 1 ms that spread decides three verdicts:
+- **grep:** runs of 0.04–0.21 s. 4.2 s at 1 ms is 55x the median but 19.9x the slowest run, so it sits at the 20x
+  line rather than clearly over it.
+- **go build, goindex=0:** runs of 7.4–10.0 s. 37.5 s is 3.7x–5.0x.
+- **write:** runs of 1.5–3.0 s. 8.2 s is 2.8x–5.5x.
+
+From 10 ms up, no verdict depends on the spread.
+
+**go build fails through the mount when cmd/go's module index is cached in a GOCACHE on the mount.**
+- At 1 ms and 10 ms, the build as specified stopped with `package <std package> is not in std
+  (/usr/local/go/src/...)`, naming GOROOT packages that do exist.
+- The same build passed through the mount with no injected latency (bgj_ce40a123a46c), but failed 2 of 2 times
+  at 1 ms (bgj_3e9b0c0c9752).
+- At 1 ms it passed 2 of 2 times with `GODEBUG=goindex=0`, and passed with GOCACHE outside the mount.
+
+cmd/go keeps that index in GOCACHE and reads it through `cache.GetMmap`, which gVisor refuses on a FUSE file
+(ENOSYS, see the mmap item). cmd/go then rebuilds the index and writes it again (`modindex/read.go`), and that is
+the path that goes wrong under latency. The exact mechanism was not established. For v1.1, this is one more
+reason to make mmap of mounted files work, or to keep caches off the mount.
+
+**Each workload pays one round trip per request, in series.** The counts below follow from the measured times:
+- **files:** about 9–10 round trips per file created. That is 97.7 ms per file at 10 ms, 462 ms at 50 ms and
+  1,463 ms at 150 ms (614, 130 and 41 files reached by the cap).
+- **write:** one round trip per 128 KiB WRITE, so 4,000 requests for 500 MB. The measured rates are 51 ms per
+  request at 50 ms and 156 ms at 150 ms (160,563,200 and 53,084,160 bytes reached by the cap). Nothing is
+  pipelined: gVisor sends the next WRITE only after the previous one is answered, and it has no writeback cache.
+- **grep:** about 2,800 requests, from the slope between 1 ms and 10 ms (mostly LOOKUP, GETATTR, ACCESS and READ).
+
+**Break-even latencies.** These come from a straight-line fit of each workload's 1 ms and 10 ms times; they are
+estimates, not measured at those latencies:
+
+| Workload | Within 5x up to about | Within 20x up to about |
+|---|---|---|
+| grep -r | never: 55x at 1 ms (19.9x against the slowest baseline run) | about 1 ms at best |
+| go build, goindex=0 | about 1 ms (4.5x at 1 ms; 5.0x against the fastest baseline run) | about 8 ms (the slope is at least 19 s per ms, since 10 ms was capped) |
+| 5,000 small files | never: over 20x at 1 ms | never |
+| 500 MB write at max_write 128 KiB | about 2 ms | about 11 ms |
+| 500 MB write at max_write 1 MiB (computed: 500 requests, max_write honoured up to 1 MiB) | about 16 ms | about 90 ms |
+
+So, against any relay p95 of a few milliseconds or more, only large sequential writes come near the thresholds
+through this design. Metadata-heavy work is at or over 20x already at 1 ms (grep 20–55x, 5,000 files over 164x), and a Go build is at 5x.
+
+The prototype is a loopback on the same volume. The injected wait stands in for the relay's round trip, but
+the relay's framing and its throughput limit (B1a) are not modelled.
 
 ## Jobs
 
-__JOBS__
+All are `bg_run` jobs of this task's session, run from this directory. Superseded or failed runs are listed so
+that every id in the report resolves.
+
+| Job | What | Status |
+|---|---|---|
+| bgj_a7d35e4c5ed7 | lab boot, refused: host memory below the boot floor | retried |
+| bgj_b04a6af8bfcd | lab boot (waits for host memory), VM 1 up | used |
+| bgj_55ad97ae57ad | lab runsc version, files, containerd config, running sandbox argv | used |
+| bgj_0d7342334dc3 | first FUSE mount from pods/exec | used (repeated in bgj_b55b315a7eb0) |
+| bgj_fdb32a7ddd49, bgj_38dec4595b05, bgj_cd439e92ed1b, bgj_9d8ca1c47146, bgj_28e77f5e114f | first item runs | superseded (daemons not stopped; Writev not counted) |
+| bgj_b55b315a7eb0 | clean run of mount, ops, maxwrite, inval, interrupt, mmap, lifecycle, isolation, unshare | used |
+| bgj_f6115bfc1810 | unshare-why (cases a/b/c), a command opening the daemon's fd, first stall variant | used |
+| bgj_3366eec153b4 | stall item, first full run | hit the lab's k3s restart at 05:50:43Z; its stop time (3.3 s) is quoted |
+| bgj_ccc20a9c9f69 | stall item, rerun: 2x memory, SIGKILL, stop within stopGrace, unstalled 1 GiB | used |
+| bgj_b8d9abc04ee0 | workload baseline on the sandbox volume, 3 runs each | used |
+| bgj_9fdf1c91addd | workloads at 1 ms | used |
+| bgj_ce40a123a46c | go build through the mount, no latency, variants A/B/C | used |
+| bgj_3e9b0c0c9752 | go build through the mount at 1 ms: A, B, A, B, C | used |
+| bgj_58e2a79095b2 | goindex=0 build: baseline x3 and 1 ms | used |
+| bgj_65aab4972238 | workloads at 10 ms | used |
+| bgj_641d5e86f6e4 | workloads at 50 and 150 ms | used |
+
+.3's runsc was read by SubAgent run 358fcdyys5RdqLXxlUMHT (read-only).
+
+`results.tsv` beside this report holds every timed run.

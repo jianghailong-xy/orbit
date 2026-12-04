@@ -37,7 +37,8 @@ for w, name in names.items():
             verdict = ("within 5x and 20x" if ratio <= 5 else "within 20x only" if ratio <= 20 else "over 20x")
             cells.append(f"{float(secs):.1f} s = **{ratio:.1f}x** ({verdict})")
         elif status == "CAPPED" and base:
-            cells.append(f"> {float(secs):.0f} s = **> {float(secs) / base:.0f}x** (capped; over 20x; {note.strip()})")
+            got = "" if note.startswith("bash:") else "; " + note.strip()
+            cells.append(f"> {float(secs):.0f} s = **> {float(secs) / base:.0f}x** (capped; over 20x{got})")
         else:
-            cells.append(f"{status} {secs} {note.strip()}")
+            cells.append(f"**{status}** after {float(secs):.0f} s: `{note.strip()}`")
     print(f"| {name} | {base:.2f} s |" if base else f"| {name} | ? |", " | ".join(cells), "|")
