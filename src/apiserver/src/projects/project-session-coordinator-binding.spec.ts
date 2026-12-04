@@ -281,11 +281,11 @@ test('promotion tells the current turn its coordinator role without rewriting it
   assert.deepEqual(f.sessionCreates, []);
   assert.equal(f.sessionUpdateSql.length, 1);
   assert.doesNotMatch(f.sessionUpdateSql[0], /"prompt"/i);
-  // A project recorded from a session starts with Automatic off (the runner door refuses the
-  // field), so the promotion carries that text.
+  // Every project is Automatic: the created row is read back with `coordinatorEnabled: true`
+  // whatever the legacy column holds (here its old default, off), so the promotion says so.
   assert.equal(
     created.coordinatorInstructions,
-    buildCoordinatorInstructions('Crawl', PROJECT_ID, false, true),
+    buildCoordinatorInstructions('Crawl', PROJECT_ID, true, true),
   );
   assert.match(created.coordinatorInstructions, /not for doing their work yourself/);
   assert.match(created.coordinatorInstructions, /Read first/);
@@ -293,8 +293,8 @@ test('promotion tells the current turn its coordinator role without rewriting it
 });
 
 // No create names `coordinatorEnabled`, so a project recorded from a session holds the column's
-// default. The text is still read off the created row rather than assumed, so it cannot disagree
-// with the project it describes: here the row comes back on.
+// default. The text is still read off the created project as a client sees it, so it cannot
+// disagree with the project it describes: here the column itself is on too.
 test('promotion describes the Automatic setting the created project actually has', async () => {
   const f = makeService([LIVE], undefined, undefined, true);
 
