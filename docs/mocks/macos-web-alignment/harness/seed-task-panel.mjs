@@ -181,12 +181,17 @@ const failedRun = await makeSession(webWs, studio, {
   }],
 });
 const checkKey = `system:task-acceptance:v1:rerun:${randomUUID()}:0`;
-const check = await sessions.resume(ownerId, failedRun.id,
+await sessions.resume(ownerId, failedRun.id,
   { clientTurnId: checkKey, kind: 'shell', content: 'go test ./ledger/smoke' });
+const [shell] = await db.conversationTurn.findMany({ where: { sessionId: failedRun.id, clientTurnId: checkKey } });
+if (!shell) throw new Error('the check turn was not written');
 const delivered = await runnerApi.inbox({ id: studio.id }, failedRun.id, await sessionLease(failedRun.id));
-if (delivered?.turnId !== check.turnId) throw new Error(`inbox handed ${delivered?.turnId} instead of the check turn`);
+if (delivered?.turnId !== shell.id) {
+  const turns = await db.conversationTurn.findMany({ where: { sessionId: failedRun.id }, orderBy: { seq: 'asc' } });
+  throw new Error(`inbox handed ${delivered?.turnId}; turns are ${JSON.stringify(turns.map((t) => ({ id: t.id, kind: t.kind, status: t.status, client: t.clientTurnId })))}`);
+}
 await runnerApi.turnComplete({ id: studio.id }, failedRun.id, {
-  turnId: check.turnId, status: 'SUCCEEDED', shellExitCode: 1,
+  turnId: shell.id, status: 'SUCCEEDED', shellExitCode: 1,
   shellOutput: 'FAIL\tgithub.com/example/payments/ledger/smoke\t0.210s\n',
 });
 // Filed three days ago; the run ran forty minutes ago. The settle wrote FAILED itself.
