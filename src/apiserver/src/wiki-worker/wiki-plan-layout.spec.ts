@@ -25,15 +25,19 @@ function repoOf(files: readonly string[]): WikiPlanRepo {
 }
 
 /**
- * A tree shaped like this repository's: a migration a directory by the hundred, an evidence folder full of harness
- * scripts that sorts before src/, and the programs under src/ — long ones and short ones, one a flat Go package.
+ * A tree shaped like this repository's: a migration a directory by the hundred (twelve of them with a way back as
+ * well), an evidence folder full of harness scripts that sorts before src/, and the programs under src/ — long ones
+ * and short ones, one a flat Go package.
  */
 function tree(): string[] {
   const files = ['README.md', 'package.json', 'src/apiserver/package.json', SCHEMA, 'scripts/report.py'];
   for (let n = 1; n <= 400; n += 1) {
     for (const script of ['capture', 'seed', 'report']) files.push(`docs/evidence/bundle-${pad(n)}/harness/${script}-${pad(n)}.py`);
   }
-  for (let n = 1; n <= 300; n += 1) files.push(`src/apiserver/prisma/migrations/0${pad(n)}_step_${pad(n)}/migration.sql`);
+  for (let n = 1; n <= 300; n += 1) {
+    files.push(`src/apiserver/prisma/migrations/0${pad(n)}_step_${pad(n)}/migration.sql`);
+    if (n % 25 === 0) files.push(`src/apiserver/prisma/migrations/0${pad(n)}_step_${pad(n)}/down.sql`);
+  }
   for (let n = 1; n <= 60; n += 1) {
     for (let part = 1; part <= 8; part += 1) files.push(`src/apiserver/src/module-${pad(n)}/module-${pad(n)}.part-${part}.ts`);
   }
@@ -86,13 +90,14 @@ test('a tree with a migration a directory and a folder of evidence scripts keeps
     // What is not a listing is whole: the top level and the packages with their entry points before, the data model after.
     const head = whole.slice(0, whole.indexOf('\n### '));
     assert.ok(text.startsWith(head));
-    assert.ok(head.includes('- `src/apiserver` (780 source files); entry points and wiring: src/apiserver/package.json, src/apiserver/prisma/schema.prisma\n'));
+    assert.ok(head.includes('- `src/apiserver` (792 source files); entry points and wiring: src/apiserver/package.json, src/apiserver/prisma/schema.prisma\n'));
     assert.ok(text.endsWith(`\n## Data model (${SCHEMA})\n\n200 models: ${MODELS.join(', ')}\n`));
-    // The three hundred migrations are one line, so the share of src/apiserver reaches its modules.
-    assert.equal(text.split('src/apiserver/prisma/migrations/').length - 1, 1);
+    // The three hundred migrations are two lines, so the share of src/apiserver goes to its modules.
+    assert.equal(text.split('src/apiserver/prisma/migrations/').length - 1, 2);
     assert.ok(listingOf(text, 'src/apiserver')!.startsWith([
       '### src/apiserver',
-      '- src/apiserver/prisma/migrations/*/ (300 directories): migration.sql',
+      '- src/apiserver/prisma/migrations/*/ (288 directories): migration.sql',
+      '- src/apiserver/prisma/migrations/*/ (12 directories): down.sql, migration.sql',
       '- src/apiserver/src/module-001/ (8): module-001.part-1.ts, module-001.part-2.ts,',
     ].join('\n')));
   }
@@ -101,25 +106,34 @@ test('a tree with a migration a directory and a folder of evidence scripts keeps
 test('more than forty sibling directories that hold the same files are one line, which names a path of the tree', () => {
   const migrations = (n: number): string[] => Array.from({ length: n }, (_, i) => `db/migrations/${pad(i + 1)}_step`)
     .flatMap((dir) => [`${dir}/down.sql`, `${dir}/up.sql`]);
+  // Two siblings that are alike among themselves and unlike the many, and two under another directory.
+  const fewer = ['db/migrations/800_data/data.sql', 'db/migrations/800_data/up.sql', 'db/migrations/801_data/data.sql', 'db/migrations/801_data/up.sql',
+    'db/seeds/dev/seed.sql', 'db/seeds/staging/seed.sql'];
 
-  // Forty are listed one a line, as any directory is.
-  const forty = repoOf(['db/schema.sql', ...migrations(40)]).layoutText(0);
+  // Forty are listed one a line, as any directory is, and so are the fewer beside them.
+  const forty = repoOf(['db/schema.sql', ...migrations(40), ...fewer]).layoutText(0);
   assert.equal(forty.includes('*/'), false);
   assert.equal(forty.split('\n').filter((line) => /^- db\/migrations\/\d+_step\/ \(2\): down\.sql, up\.sql$/u.test(line)).length, 40);
+  assert.equal(forty.split('\n').filter((line) => /^- db\/migrations\/80\d_data\/ \(2\): data\.sql, up\.sql$/u.test(line)).length, 2);
 
-  // Forty-one are one line, where the first of them stood; a sibling that holds other files keeps its own.
-  const repo = repoOf(['db/schema.sql', 'db/migrations/000_baseline/baseline.sql', 'db/migrations/zz_views/views.sql', ...migrations(41)]);
+  // Forty-one are one line, where the first of them stood. Beside them the two that are alike are one line as well;
+  // a sibling that holds files of its own keeps its line, and so do two that are alike under a directory with no such run.
+  const repo = repoOf(['db/schema.sql', 'db/migrations/000_baseline/baseline.sql', 'db/migrations/zz_views/views.sql', ...migrations(41), ...fewer]);
   assert.equal(listingOf(repo.layoutText(0), 'db'), [
     '### db',
     '- db/ (1): schema.sql',
     '- db/migrations/000_baseline/ (1): baseline.sql',
     '- db/migrations/*/ (41 directories): down.sql, up.sql',
+    '- db/migrations/*/ (2 directories): data.sql, up.sql',
     '- db/migrations/zz_views/ (1): views.sql',
+    '- db/seeds/dev/ (1): seed.sql',
+    '- db/seeds/staging/ (1): seed.sql',
     '',
   ].join('\n'));
-  // Read as every other line is, directory then file, the line names files of the tree: the gate finds them.
-  assert.equal(repo.hasPath('db/migrations/*/up.sql'), true);
-  assert.equal(repo.filesUnder('db/migrations/*/up.sql').length, 41);
+  // Read as every other line is, directory then file, a line names files of the tree: the gate finds them.
+  assert.equal(repo.hasPath('db/migrations/*/down.sql'), true);
+  assert.equal(repo.filesUnder('db/migrations/*/down.sql').length, 41);
+  assert.equal(repo.filesUnder('db/migrations/*/data.sql').length, 2);
   assert.equal(repo.hasPath('db/migrations/*/sideways.sql'), false);
 
   // Directories that are not siblings are not one kind, whatever they hold.

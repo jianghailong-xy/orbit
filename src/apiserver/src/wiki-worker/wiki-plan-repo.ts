@@ -318,14 +318,20 @@ export class WikiPlanRepo {
       const byDir = new Map<string, string[]>();
       for (const file of packages.get(pkg)!) byDir.set(goDir(file), [...(byDir.get(goDir(file)) ?? []), goBase(file)]);
       // Many sibling directories that hold the same files, as a migration a directory does: one line for them all.
+      // Where a directory has such a run of more than forty, the fewer of its children that are alike among
+      // themselves (the migrations that hold a way back as well) are one line too: they are more of the same, and a
+      // line each they use up the package's room.
       const alike = (dir: string): string => `${goDir(dir)}\0${byDir.get(dir)!.join('\0')}`;
       const siblings = new Map<string, number>();
       for (const dir of byDir.keys()) siblings.set(alike(dir), (siblings.get(alike(dir)) ?? 0) + 1);
+      const runs = new Set<string>();
+      for (const dir of byDir.keys()) if (siblings.get(alike(dir))! > 40) runs.add(goDir(dir));
       const said = new Set<string>();
       for (const dir of [...byDir.keys()].sort(goCompare)) {
         const files = byDir.get(dir)!;
-        if (siblings.get(alike(dir))! > 40) {
-          if (!said.has(alike(dir))) listing += `- ${goDir(dir)}/*/ (${siblings.get(alike(dir))} directories): ${files.join(', ')}\n`;
+        const same = siblings.get(alike(dir))!;
+        if (same > 1 && runs.has(goDir(dir))) {
+          if (!said.has(alike(dir))) listing += `- ${goDir(dir)}/*/ (${same} directories): ${files.join(', ')}\n`;
           said.add(alike(dir));
           continue;
         }
