@@ -1790,6 +1790,7 @@
     "doc": "docs/wiki-contract.md section 22; criterion 9 (revised 2026-09-28)",
     "migration": "src/apiserver/prisma/migrations/0326_wiki_docs/migration.sql",
     "dispositionsMigration": "src/apiserver/prisma/migrations/0337_wiki_doc_dispositions/migration.sql",
+    "isolationWithdrawalMigration": "src/apiserver/prisma/migrations/2205_wiki_isolation_withdrawal/migration.sql",
     "withdrawalMigration": "src/apiserver/prisma/migrations/0340_wiki_maintenance_docs/migration.sql",
     "tables": ["wiki_doc", "wiki_doc_section", "wiki_doc_sentence", "wiki_doc_footnote"],
     "means": "A space's documents, written section by section from the plan its owner confirmed (plan.guard): a document is a plan document, named by its slug, and a section a plan section, named by its key. Every footnote points at a first-hand original — a design-document section, code or a contract at a commit, or one of Orbit's own records — with its verbatim quote, and the entry it was found through is kept as the via entry: an entry is the way in, never the source. What each sentence is, and how each footnote was checked, is stored sentence by sentence. A document is a view for people: never pushed, never a source, and never returned by wiki_search or wiki_get. The topic articles (articles, wiki_topic_summary) stay, readable as they are, until the clients have moved to the documents.",

@@ -121,22 +121,33 @@ async function snapshot(sql: Client, ownerId: string) {
   )).rows));
 }
 
-async function c3Counts(sql: Client, spaceId: string, outsideRefs: string[], outsideProjectId: string) {
+async function c3Counts(sql: Client, spaceId: string, workspaceId: string, projectId: string) {
+  // Resolve the records independently of the CLI. This fixture has one allowed workspace and project.
+  const outside = `WITH outside AS (
+    SELECT 'turn' AS kind, t.id::text AS ref
+      FROM conversation_turn t JOIN session s ON s.id = t.session_id LEFT JOIN task k ON k.id = s.task_id
+     WHERE s.workspace_id IS DISTINCT FROM $2::uuid AND k.project_id IS DISTINCT FROM $3::uuid
+    UNION ALL
+    SELECT 'task_comment', c.id::text FROM task_comment c JOIN task k ON k.id = c.task_id
+     WHERE k.assignee_id IS DISTINCT FROM $2::uuid AND k.project_id IS DISTINCT FROM $3::uuid
+  )`;
   const live = await sql.query<{ count: number }>(
-    `SELECT count(*)::int FROM wiki_space w
+    `${outside} SELECT count(*)::int FROM wiki_space w
       JOIN wiki_doc d ON d.space_id = w.id
       JOIN wiki_doc_section x ON x.doc_id = d.id
       JOIN wiki_doc_sentence s ON s.section_id = x.id
       JOIN wiki_doc_footnote f ON f.sentence_id = s.id
-     WHERE w.id = $1 AND w.deleted_at IS NULL AND f.kind IN ('turn', 'task_comment') AND f.ref = ANY($2::text[])`,
-    [spaceId, outsideRefs],
+      JOIN outside o ON o.kind = f.kind AND o.ref = f.ref
+     WHERE w.id = $1 AND w.deleted_at IS NULL`,
+    [spaceId, workspaceId, projectId],
   );
   const kept = await sql.query<{ count: number }>(
-    `SELECT count(*)::int FROM wiki_space w
+    `${outside} SELECT count(*)::int FROM wiki_space w
       JOIN wiki_doc_section_version v ON v.space_id = w.id
       CROSS JOIN LATERAL jsonb_array_elements(v.footnotes) f
-     WHERE w.id = $1 AND w.deleted_at IS NULL AND f->>'kind' IN ('turn', 'task_comment') AND f->>'ref' = ANY($2::text[])`,
-    [spaceId, outsideRefs],
+      JOIN outside o ON o.kind = f->>'kind' AND o.ref = f->>'ref'
+     WHERE w.id = $1 AND w.deleted_at IS NULL`,
+    [spaceId, workspaceId, projectId],
   );
   const plan = await sql.query<{ count: number }>(
     `SELECT count(*)::int FROM wiki_space w
@@ -144,8 +155,8 @@ async function c3Counts(sql: Client, spaceId: string, outsideRefs: string[], out
       JOIN wiki_plan_doc d ON d.plan_id = p.id
       JOIN wiki_plan_section x ON x.doc_id = d.id
      WHERE w.id = $1 AND w.deleted_at IS NULL AND p.status = 'confirmed'
-       AND x.sources->'sessions'->'projects' ? $2`,
-    [spaceId, outsideProjectId],
+       AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(x.sources->'sessions'->'projects') named(id) WHERE named.id <> $2)`,
+    [spaceId, projectId],
   );
   return { liveFootnotes: live.rows[0].count, versionFootnotes: kept.rows[0].count, confirmedPlanSections: plan.rows[0].count };
 }
@@ -187,7 +198,7 @@ test('CLI report is read-only and apply clears all three C3 findings for only th
     });
 
     const before = await snapshot(sql, ownerId);
-    const beforeCounts = await c3Counts(sql, a.space.id, [turn.id, comment.id], b.project.id);
+    const beforeCounts = await c3Counts(sql, a.space.id, a.workspace.id, a.project.id);
     assert.deepEqual(beforeCounts, { liveFootnotes: 2, versionFootnotes: 2, confirmedPlanSections: 1 });
     const dryRun = cli();
     assert.equal(dryRun.code, 0, dryRun.stderr);
@@ -231,7 +242,7 @@ test('CLI report is read-only and apply clears all three C3 findings for only th
       'SELECT id FROM wiki_doc_section_version WHERE space_id = $1 AND strpos(sentences::text, $2) > 0',
       [a.space.id, leakedText],
     )).rowCount, 0);
-    const afterCounts = await c3Counts(sql, a.space.id, [turn.id, comment.id], b.project.id);
+    const afterCounts = await c3Counts(sql, a.space.id, a.workspace.id, a.project.id);
     assert.deepEqual(afterCounts, { liveFootnotes: 0, versionFootnotes: 0, confirmedPlanSections: 0 });
     console.log(JSON.stringify({ fixture: 'Alpha', before: beforeCounts, after: afterCounts }));
     const current = await db.wikiPlan.findMany({

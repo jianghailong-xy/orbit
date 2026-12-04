@@ -1,4 +1,3 @@
-import { Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -9,7 +8,7 @@ import { wikiWorkspacesOfSpaces } from './wiki-workspaces';
 
 type Tx = Prisma.TransactionClient;
 type Space = { id: string; ownerId: string; title: string; repoUrlNorm: string | null };
-const logger = new Logger('WikiIsolationCleanup');
+const logger = { warn: (message: string) => process.stderr.write(`${message}\n`) };
 const SPACE_SELECT = { id: true, ownerId: true, title: true, repoUrlNorm: true } as const;
 const WITHDRAWN_TEXT = 'This sentence cited a record outside this wiki space.';
 
@@ -183,7 +182,7 @@ export async function applyWikiIsolation(db: PrismaService, spaceId: string, rea
     await tx.wikiDocSection.updateMany({ where: { ownerId, id: { in: sectionIds }, staleAt: null }, data: { staleAt: now } });
     const planVersion = await new WikiPlans(db).cleanIsolationIn(
       tx, ownerId, spaceId, allowed, new Set(report.planSections.map(({ id }) => id)),
-      sentenceIds.length > 0 || versionIds.length > 0,
+      docIds.length > 0 || versionIds.length > 0,
     );
     const planJobId = planVersion === null ? null : await queueIsolationBuildIn(
       tx, { ownerId, spaceId, version: planVersion, requestedByUserId: ownerId }, now,
