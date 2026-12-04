@@ -31,7 +31,17 @@ internal object EngineErrors {
     /** The same transient failure in a runtime's own words (Codex reports it as the turn's error), matched at the start. */
     internal val retryableEngineErrorPrefixes = listOf("selected model is at capacity",
         // Codex's rate-limit retry budget: "exceeded retry limit, last status: 429 Too Many Requests".
-        "exceeded retry limit, last status: 429 too many requests")
+        "exceeded retry limit, last status: 429 too many requests",
+        // Antigravity losing the connection to Google before the model answered (droppedConnectionErrorPrefix).
+        "agent executor error: generating and executing: request failed: ")
+
+    /** Antigravity's wrapper around a model request whose connection broke before Google answered (web
+     * `DROPPED_CONNECTION_ERROR_PREFIX`): nothing ran, so it is retried, and the card says the connection dropped. */
+    internal const val droppedConnectionErrorPrefix = "agent executor error: generating and executing: request failed: "
+
+    /** Is this a request the runner's own connection dropped before the provider answered? */
+    fun isDroppedConnectionErrorText(text: String?): Boolean =
+        text != null && text.trimStart().lowercase().startsWith(droppedConnectionErrorPrefix)
 
     /** Wording of a failure in the *connection* to the API rather than a credential it rejected: Cloudflare's
      * block page at the edge, and a socket the request died on. Claude Code wraps both in "Failed to authenticate",
@@ -125,7 +135,7 @@ internal object EngineErrors {
 
     /** The auto-retry card's own title for a failure that fixes itself (OrbitKit `AutoRetryLogic`). */
     fun autoRetryTitle(quota: Boolean, message: String): String =
-        if (!quota) "Provider unavailable" else "${quotaWindow(message).replaceFirstChar(Char::uppercase)} reached"
+        if (!quota) (if (isDroppedConnectionErrorText(message)) "Connection dropped" else "Provider unavailable") else "${quotaWindow(message).replaceFirstChar(Char::uppercase)} reached"
 
     /** Which quota window a usage-limit message says ran out (web `quotaWindow`): the runtime's "session limit" is its 5-hour one. */
     fun quotaWindow(message: String): String {
