@@ -3831,7 +3831,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2204_feishu_alerts_in_feishu',
       // 2209 raises runner.max_concurrent from 2 to 4 on the runners that are an account's managed runner. Only those
       // runner rows are written; no task, preserved relation, ledger table, trigger, function or DONE fence is named.
-      '2209_managed_runner_max_concurrent_four'],
+      '2209_managed_runner_max_concurrent_four',
+      // 2210 makes every project Automatic: coordinator_enabled true with a config_revision bump on the Manual
+      // projects (their completion contracts refresh through the existing trigger), the column default true,
+      // LEGACY_AUTOMATIC_OFF pauses rewritten to OWNER, and one project_orphan_notice row per started Manual project
+      // whose coordinator conversation is over. Task rows are only read (to name the notice's task); no task,
+      // preserved relation, trigger, function or DONE fence is changed.
+      '2210_all_projects_automatic'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
