@@ -1186,6 +1186,10 @@ struct RunnerDetailContent: View {
                 }
                 Button(RunnerPageCopy.RUNNER_REFRESH_MODEL_LISTS) { refreshModels() }
             }
+            #if os(macOS)
+            // The web's card foot: the account's API keys as the other way to run the engines above.
+            EngineKeysFootView(runner: runner)
+            #endif
         } header: {
             RunnerSectionHeader(RunnerPageCopy.RUNNER_ENGINES,
                                 trailing: RunnerPageFormat.enginesNote(runner, now: now))
@@ -1693,3 +1697,39 @@ struct RunnerDetailContent: View {
         }
     }
 }
+
+#if os(macOS)
+/// The foot of a machine's Engines card (web's `EngineKeysFooter`): a tag, one sentence about the account's
+/// API keys, and a press to Connect a provider (the web's form) or Manage the keys.
+private struct EngineKeysFootView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    let runner: Runner
+
+    var body: some View {
+        let foot = EngineKeysFooter.make(keys: model.agents?.ownKeys ?? [], runner: runner)
+        HStack(alignment: .center, spacing: 14) {
+            Text(foot.tag)
+                .font(.system(size: 11, weight: .semibold))
+                .textCase(.uppercase)
+                .tracking(0.66)
+                .foregroundStyle(Color.secondary)
+            (Text(foot.lead).fontWeight(.semibold).foregroundStyle(Color.primary) + Text(" " + foot.rest))
+                .font(.orbitLabel)
+                .foregroundStyle(Color.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(foot.button) { press(foot) }
+                .controlSize(.small)
+        }
+        .task { await model.agents?.loadOwnKeys() }
+    }
+
+    private func press(_ foot: EngineKeysFooter) {
+        if foot.hasKeys {
+            model.push(.settingsPage(.providers))
+        } else if let base = model.baseURL {
+            openURL(base.appendingPathComponent("providers/new"))
+        }
+    }
+}
+#endif
