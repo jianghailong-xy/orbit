@@ -85,6 +85,26 @@ final class AutoRetryLogicTests: XCTestCase {
         XCTAssertEqual(s.retryNowTitle, "Retry now")
     }
 
+    /// Antigravity's dropped connection (production, 2026-12-04): the card names the runner and its
+    /// network, says nothing ran, and words the press-anyway note as the connection (web parity).
+    func testDroppedConnectionNamesTheRunnerAndItsNetwork() {
+        let dropped = AutoRetryNotice(
+            id: "i2",
+            message: "agent executor error: generating and executing: request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe",
+            variant: .apiError, seq: 7, stale: false, afterUserMsg: false)
+        let armed = state(dropped, retryAt: now.addingTimeInterval(30))
+        XCTAssertEqual(armed.title, "Connection dropped")
+        XCTAssertEqual(armed.body, "The connection from “wikova” to Google broke before the model answered — "
+            + "nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN.")
+        XCTAssertTrue(armed.showsMessage)
+        XCTAssertEqual(armed.retryNowNote, "The connection may still drop — this could fail again.")
+        let gaveUp = state(dropped, retryAt: nil, attempts: 3)
+        XCTAssertEqual(gaveUp.title, "Auto-retry gave up")
+        XCTAssertEqual(gaveUp.body, "Tried 3 times — the connection to Google still drops. Check “wikova”’s network, then retry.")
+        // Any other provider error keeps the provider's wording.
+        XCTAssertEqual(state(notice(.apiError), retryAt: now.addingTimeInterval(30)).title, "Provider unavailable")
+    }
+
     /// Switched off by the user: still open, still theirs to move, but flippable — and the re-armed
     /// instant is re-derived from the same reply the server read it off.
     func testSwitchedOffCanBePutBack() {

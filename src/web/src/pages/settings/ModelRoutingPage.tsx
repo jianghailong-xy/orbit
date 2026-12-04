@@ -20,10 +20,12 @@ import {
   percent,
   periodPhrase,
   plural,
+  quotaPaceSentence,
   reportPeriod,
   routingSections,
   subagentRoutingReportQuery,
   subagentTotals,
+  taskRoutingReportQuery,
   workflowTotals,
   type ReportPeriod,
   type ReportView,
@@ -70,6 +72,7 @@ export function ModelRoutingPage() {
   const period = reportPeriod(params.get('period'));
   const agentId = params.get('agent');
   const report = useQuery(subagentRoutingReportQuery(period, agentId));
+  const taskReport = useQuery(taskRoutingReportQuery(period, agentId));
   const tiers = useQuery(subagentTiersQuery());
   const workspaces = useQuery(workspacesQuery());
   const setParam = (key: string, value: string | null) =>
@@ -172,6 +175,10 @@ export function ModelRoutingPage() {
           </div>
         }
       >
+        {/* Task runs sent to a subscription behind pace (docs/model-routing-design.md §6.1), in the same period and Agent. */}
+        {taskReport.data && (
+          <p className="routing-report-totals routing-report-pace">{quotaPaceSentence(taskReport.data.quotaPaceRuns, period)}</p>
+        )}
         <div className="following-tabs" role="tablist" aria-label="Model routing">
           {tabs.map(({ key, label, count }) => (
             <button

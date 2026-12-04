@@ -153,6 +153,117 @@ export function antigravityModelBuckets(
   return shared.length > 0 ? shared : [...buckets];
 }
 
+/** The shortest window read as weekly or monthly: a week, less the 5% Codex's own window labels allow
+ *  (codexWindowLabel in src/runner-go/planusage.go). A daily or a 5-hour window is shorter. */
+export const PLAN_USAGE_LONG_WINDOW_MINS = Math.floor(7 * 24 * 60 * 0.95);
+
+/**
+ * One weekly or monthly quota of an account, as a task run's pace reads it (docs/model-routing-design.md §6.1):
+ * not the fullest of every window (fullestWindow), which mixes a 5-hour window's share with a week's reset, but one
+ * quota with its own share, reset and length, and when the runner read it.
+ */
+export interface PlanUsageLongBucket {
+  /** Which quota it is: the snapshot's field (`sevenDay`, `sevenDayOpus`, `month`, `primary`, …), agy's bucket id
+   *  (`gemini-weekly`), `fable` for Claude's Fable limit, `includedUsage` for a Cursor CLI account's. */
+  id: string;
+  /** What a reason line calls it after its engine: '' for the account's own quota, else its family (`Opus`,
+   *  `Gemini`, `third-party`, `coding`). */
+  name: string;
+  /** Which of the account's models spend it: `all`; a Claude family (`opus`, `sonnet`, `fable`); an Antigravity
+   *  bucket group (`gemini`, `3p`, `gemini-argon-wtu`). */
+  scope: string;
+  /** Percent of it consumed, 0..100. */
+  utilization: number;
+  /** ISO-8601 when it resets; null when the reading named none. */
+  resetsAt: string | null;
+  /** How long it is, in minutes: at least PLAN_USAGE_LONG_WINDOW_MINS. */
+  windowMins: number;
+  /** ISO-8601 when the runner read it (PlanUsageSnapshot.fetchedAt); null when it did not say. */
+  observedAt: string | null;
+}
+
+/** What a reason line calls an Antigravity bucket group. */
+function antigravityGroupName(group: string): string {
+  if (group === 'gemini') return 'Gemini';
+  if (group === '3p') return 'third-party';
+  return group;
+}
+
+/**
+ * Every weekly or monthly quota of one account's snapshot (spentPlanUsage), with the models that spend each: Claude's
+ * week and its Opus, Sonnet and Fable weeks; Kimi Code's week and its two months; Codex's primary or secondary window
+ * when it is a week or longer; Antigravity's weekly buckets, by group; a Cursor CLI account's included usage when its
+ * period is a week or a month. A 5-hour or daily window is none. Empty for a snapshot with none.
+ */
+export function longBuckets(engine: string, snapshot: PlanUsageSnapshot | null | undefined): PlanUsageLongBucket[] {
+  if (!snapshot) return [];
+  const observedAt = snapshot.fetchedAt ?? null;
+  const out: PlanUsageLongBucket[] = [];
+  const add = (window: PlanUsageWindow | undefined, id: string, scope: string, name: string, mins: number | null | undefined) => {
+    const length = window?.windowDurationMins ?? mins ?? null;
+    if (!window || length === null || length < PLAN_USAGE_LONG_WINDOW_MINS) return;
+    out.push({ id, name, scope, utilization: window.utilization, resetsAt: window.resetsAt ?? null, windowMins: length, observedAt });
+  };
+  const week = 7 * 24 * 60;
+  switch (engine) {
+    case AgentProvider.CLAUDE: {
+      add(snapshot.sevenDay, 'sevenDay', 'all', '', week);
+      add(snapshot.sevenDayOpus, 'sevenDayOpus', 'opus', 'Opus', week);
+      add(snapshot.sevenDaySonnet, 'sevenDaySonnet', 'sonnet', 'Sonnet', week);
+      // The endpoint names Fable's weekly limit by display name only (quotaTiming reads it the same way).
+      const fable = snapshot.modelLimits?.find((limit) => /^fable\b/i.test(limit.model.trim()));
+      if (fable) add({ utilization: fable.utilization, resetsAt: fable.resetsAt }, 'fable', 'fable', 'Fable', week);
+      break;
+    }
+    case AgentProvider.CODEX:
+      // Only a window that says how long it is: Codex reports a Plus login's 5-hour window in the slot a Pro login's
+      // weekly one takes.
+      add(snapshot.primary, 'primary', 'all', '', null);
+      add(snapshot.secondary, 'secondary', 'all', '', null);
+      break;
+    case AgentProvider.KIMI:
+      add(snapshot.sevenDay, 'sevenDay', 'all', '', week);
+      add(snapshot.month, 'month', 'all', '', MONTH_MINS);
+      add(snapshot.monthCode, 'monthCode', 'all', 'coding', MONTH_MINS);
+      break;
+    case AgentProvider.ANTIGRAVITY:
+      for (const bucket of snapshot.buckets ?? []) {
+        const group = bucketGroup(bucket);
+        add(bucketWindow(bucket), bucket.id, group, antigravityGroupName(group), null);
+      }
+      break;
+    case AgentProvider.CURSOR:
+      add(cursorWindows(snapshot).reading, 'includedUsage', 'all', 'included usage', null);
+      break;
+    default:
+      break;
+  }
+  return out;
+}
+
+/**
+ * The weekly or monthly quotas of `buckets` (longBuckets) that a run on `model` spends. On Claude the account's week,
+ * and a family's own week when the model is of that family (`claude-opus-…` spends `opus`). On Antigravity the groups
+ * antigravityModelBuckets would give the model — a group of the model's own, else its family's (`gemini` for a
+ * `gemini-` model, `3p` for any other) — and none when the account reports no weekly bucket of that group: another
+ * group's week is not one this model spends. Every one of them when no model is named. On every other engine, all.
+ */
+export function modelLongBuckets(
+  engine: string,
+  buckets: readonly PlanUsageLongBucket[],
+  model: string | null | undefined,
+): PlanUsageLongBucket[] {
+  const name = model?.trim().toLowerCase() ?? '';
+  if (!name) return [...buckets];
+  if (engine === AgentProvider.CLAUDE) return buckets.filter((b) => b.scope === 'all' || name.includes(b.scope));
+  if (engine !== AgentProvider.ANTIGRAVITY) return buckets.filter((b) => b.scope === 'all');
+  const family = name.startsWith('gemini-') ? 'gemini' : '3p';
+  const words = new Set(name.split('-'));
+  const own = buckets.filter((b) => b.scope.startsWith(`${family}-`)
+    && b.scope.slice(family.length + 1).split('-').some((word) => words.has(word)));
+  return own.length > 0 ? own : buckets.filter((b) => b.scope === family);
+}
+
 /** At or over this share consumed, a window is nearly spent: an account there is used last, since a
  *  run started on it would soon meet its limit and have to move. The composer's gauge turns amber here. */
 const NEAR_LIMIT_UTILIZATION = 90;

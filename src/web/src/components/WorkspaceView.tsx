@@ -386,7 +386,6 @@ import {
   enableWorkspaceIsolation,
   setWorkspaceWorktree,
   getSession,
-  interruptSession,
   listApprovals,
   completeProjectSessions,
   mergeSessionToMain,
@@ -735,7 +734,7 @@ import {
   STOP_NOT_ANSWERED,
   withPendingSend,
 } from '../lib/pendingSend';
-import { STOP_ANSWER_CEILING_MS, STOP_SETTLE_GRACE_MS, stopAnswer } from '../lib/stopAnswer';
+import { STOP_ANSWER_CEILING_MS, STOP_SETTLE_GRACE_MS, stopAnswer, stopSession } from '../lib/stopAnswer';
 import { compatibleUuid } from '../lib/uuid';
 import {
   TASK_RUN_RESEND_AFTER_MS,
@@ -5252,10 +5251,18 @@ export function WorkspaceView({
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
+  // The column comes back with it only when the session is of the column's project. The sidebar's
+  // project row opens the column beside any conversation for the moment before the column's effect
+  // goes to the project's coordinator; kept, that column would bring the workspace back beside it,
+  // and the column's effect would take the reader to the coordinator, out of the workspace, every time.
+  const selectedProjectId = selected?.projectMembership?.projectId ?? null;
   useEffect(() => {
     const workspaceId = selected?.workspace?.id;
-    if (selectedId && workspaceId) lastSessionByWorkspace.set(workspaceId, { sessionId: selectedId, projectId: columnProjectId });
-  }, [selectedId, selected?.workspace?.id, columnProjectId]);
+    if (selectedId && workspaceId) lastSessionByWorkspace.set(workspaceId, {
+      sessionId: selectedId,
+      projectId: columnProjectId && columnProjectId === selectedProjectId ? columnProjectId : null,
+    });
+  }, [selectedId, selected?.workspace?.id, columnProjectId, selectedProjectId]);
 
   // Default landing: opening /workspaces/<id> in Open (no session, not the /new draft)
   // opens a session so the right pane is never blank. Prefer the one the user last had open
@@ -8136,7 +8143,7 @@ export function WorkspaceView({
     mutationFn: async (id: string) => {
       const deadline = answerDeadline();
       try {
-        return await interruptSession(id, undefined, { stopBackgroundWork: true, signal: deadline.signal });
+        return await stopSession(id, deadline.signal);
       } catch (e) {
         if (deadline.signal.aborted && isSendNotAnswered(e)) throw new Error(STOP_NOT_ANSWERED);
         throw e;
