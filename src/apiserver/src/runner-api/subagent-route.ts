@@ -268,6 +268,8 @@ export async function subagentRouteInput(
         opusUtilization: states[slug].opusUtilization ?? null,
         fableUtilization: states[slug].fableUtilization ?? null,
         ...(states[slug].health ? { health: states[slug].health } : {}),
+        // The account's weekly and monthly quotas and who it is, for a task run's pace (docs/model-routing-design.md §6.1).
+        ...(states[slug].paceBuckets ? { paceBuckets: states[slug].paceBuckets, subject: states[slug].paceSubject } : {}),
       },
     } : {}),
   }));

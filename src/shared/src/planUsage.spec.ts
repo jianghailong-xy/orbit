@@ -14,6 +14,8 @@ import {
   accountToStartOn,
   accountToMoveTo,
   accountToMoveToAt,
+  longBuckets,
+  modelLongBuckets,
   quotaExpiresAt,
   quotaNearLimit,
   withEnginePlanUsage,
@@ -856,4 +858,61 @@ describe('kimi-plan-usage.fixture.json', () => {
       }
     });
   }
+});
+
+describe('longBuckets / modelLongBuckets: the weekly or monthly quota a model spends, for a task run\'s pace', () => {
+  const at = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000).toISOString();
+  const fetchedAt = NOW.toISOString();
+
+  it('reads a 60%-used 5-hour window and a 4%-used week as the week alone, not the fullest window\'s mix', () => {
+    const buckets = longBuckets('claude', {
+      fiveHour: { utilization: 60, resetsAt: at(2) }, sevenDay: { utilization: 4, resetsAt: at(100) }, fetchedAt,
+    });
+    expect(buckets).toEqual([
+      { id: 'sevenDay', name: '', scope: 'all', utilization: 4, resetsAt: at(100), windowMins: 10080, observedAt: fetchedAt },
+    ]);
+  });
+
+  it('gives a Claude family its own week beside the account\'s', () => {
+    const buckets = longBuckets('claude', {
+      sevenDay: { utilization: 10, resetsAt: at(100) }, sevenDayOpus: { utilization: 70, resetsAt: at(100) },
+      modelLimits: [{ model: 'Fable', utilization: 30, resetsAt: at(50), active: true }],
+    });
+    expect(modelLongBuckets('claude', buckets, 'claude-opus-5-5').map((b) => b.id)).toEqual(['sevenDay', 'sevenDayOpus']);
+    expect(modelLongBuckets('claude', buckets, 'claude-fable-5-2').map((b) => b.id)).toEqual(['sevenDay', 'fable']);
+    expect(modelLongBuckets('claude', buckets, 'claude-sonnet-5-5').map((b) => b.id)).toEqual(['sevenDay']);
+  });
+
+  it('resolves Antigravity\'s Gemini week for a Gemini model, the third-party week for any other, a model\'s own group first', () => {
+    const buckets = longBuckets('antigravity', {
+      buckets: [
+        { id: 'gemini-5h', window: '5h', remainingFraction: 0.1, resetTime: at(1) },
+        { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0.96, resetTime: at(100) },
+        { id: '3p-weekly', window: 'weekly', remainingFraction: 0.5, resetTime: at(100) },
+        { id: 'gemini-argon-wtu-weekly', window: 'weekly', remainingFraction: 0.2, resetTime: at(100) },
+      ],
+      fetchedAt,
+    });
+    expect(buckets.map((b) => [b.id, b.scope, b.name])).toEqual([
+      ['gemini-weekly', 'gemini', 'Gemini'], ['3p-weekly', '3p', 'third-party'], ['gemini-argon-wtu-weekly', 'gemini-argon-wtu', 'gemini-argon-wtu'],
+    ]);
+    expect(modelLongBuckets('antigravity', buckets, 'gemini-4-hydrogen').map((b) => b.id)).toEqual(['gemini-weekly']);
+    expect(modelLongBuckets('antigravity', buckets, 'claude-sonnet-5-5-high').map((b) => b.id)).toEqual(['3p-weekly']);
+    expect(modelLongBuckets('antigravity', buckets, 'gemini-4-argon').map((b) => b.id)).toEqual(['gemini-argon-wtu-weekly']);
+    // No weekly Gemini bucket reported: another group's week is not one a Gemini model spends.
+    expect(modelLongBuckets('antigravity', buckets.filter((b) => b.scope !== 'gemini'), 'gemini-4-hydrogen')).toEqual([]);
+  });
+
+  it('reads Codex\'s window only when it says it is a week or longer, and Kimi Code\'s week and months', () => {
+    expect(longBuckets('codex', {
+      primary: { utilization: 50, resetsAt: at(3), windowDurationMins: 300 },
+      secondary: { utilization: 20, resetsAt: at(100), windowDurationMins: 10080 },
+    }).map((b) => b.id)).toEqual(['secondary']);
+    expect(longBuckets('codex', { primary: { utilization: 20, resetsAt: at(100) } })).toEqual([]);
+    expect(longBuckets('kimi', {
+      fiveHour: { utilization: 1, resetsAt: at(2) }, sevenDay: { utilization: 2, resetsAt: at(50) },
+      month: { utilization: 3, resetsAt: at(500) }, monthCode: { utilization: 4, resetsAt: at(500) },
+    }).map((b) => [b.id, b.windowMins])).toEqual([['sevenDay', 10080], ['month', 43200], ['monthCode', 43200]]);
+    expect(longBuckets('opencode', { sevenDay: { utilization: 2, resetsAt: at(50) } })).toEqual([]);
+  });
 });
