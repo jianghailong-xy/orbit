@@ -441,7 +441,7 @@ const CONTRACT = '{\n  "name": "session",\n  "delivery": "at least once, idempot
 /** origin/main's first commit: the design document, the run loop, the contract and a README no section cites. */
 function history(): History {
   const h: History = { commits: [], trees: new Map() };
-  commit(h, { 'docs/design.md': DESIGN, 'src/runloop.go': RUNLOOP, 'contracts/session.contract.json': CONTRACT, 'README.md': 'An app.\n' });
+  commit(h, { 'design/guide.md': DESIGN, 'docs/design.md': DESIGN, 'src/runloop.go': RUNLOOP, 'contracts/session.contract.json': CONTRACT, 'README.md': 'An app.\n' });
   return h;
 }
 
@@ -495,7 +495,7 @@ async function scene(h: Harness, name: string): Promise<Scene> {
 }
 
 /** One document: its overview, then a flow read from the run loop, a concept from the design and an interface from the contract. */
-function planFor(): Record<string, unknown> {
+function planFor(designPath: string): Record<string, unknown> {
   return {
     categories: [{ key: 'dev', title: 'Development', question: 'How it works', forAgents: true }],
     docs: [{
@@ -509,8 +509,8 @@ function planFor(): Record<string, unknown> {
       length: { min: 800, max: 4000 },
       sections: [
         { title: 'Overview', kind: 'overview', covers: 'This document says how a session runs.', length: 300, sources: {} },
-        { title: 'The run loop', kind: 'flow', covers: 'How `runLoop` claims work.', length: 400, sources: { docs: [{ path: 'design' }], code: [{ path: 'src/runloop.go', symbols: ['runLoop'] }] } },
-        { title: 'Delivery', kind: 'concepts', covers: 'How a turn is delivered.', length: 400, sources: { docs: [{ path: 'docs/design.md', section: '2. Delivery' }] } },
+        { title: 'The run loop', kind: 'flow', covers: 'How `runLoop` claims work.', length: 400, sources: { code: [{ path: 'src/runloop.go', symbols: ['runLoop'] }] } },
+        { title: 'Delivery', kind: 'concepts', covers: 'How a turn is delivered.', length: 400, sources: { docs: [{ path: designPath, section: designPath.endsWith('.md') ? '2. Delivery' : null }] } },
         { title: 'The session contract', kind: 'interface', covers: 'What the session contract says.', length: 400, sources: { contracts: [{ path: 'contracts/session.contract.json' }] } },
       ],
     }],
@@ -526,9 +526,9 @@ interface Keys {
 }
 
 /** The plan drafted and confirmed: the confirmation makes the space's docs_build job. */
-async function confirmPlan(h: Harness, s: Scene): Promise<{ keys: Keys; build: string }> {
+async function confirmPlan(h: Harness, s: Scene, designPath = 'docs/design.md'): Promise<{ keys: Keys; build: string }> {
   const drafted = await h.plans.submitServerDraft(s.drafter, {
-    baseVersion: null, target: { min: 1, max: 10 }, plan: planFor(), repoCheck: { sha: 'a'.repeat(40), checked: 3, missing: [] }, model: MODEL,
+    baseVersion: null, target: { min: 1, max: 10 }, plan: planFor(designPath), repoCheck: { sha: 'a'.repeat(40), checked: 3, missing: [] }, model: MODEL,
   });
   expectStatus(await call(h, s.owner.bearer, 'POST', `/wiki/spaces/${s.spaceId}/plan/versions/${drafted.version}/confirm`), 200, 'the owner confirms the plan');
   const plan = await call(h, s.owner.bearer, 'GET', `/wiki/spaces/${s.spaceId}/plan`);
@@ -567,10 +567,10 @@ async function runToEnd(h: Harness, w: Worker, jobId: string): Promise<JobRow> {
 }
 
 /** A space whose documents are written at the history's first commit: the plan confirmed and its build run. */
-async function built(h: Harness, name: string): Promise<{ s: Scene; keys: Keys; history: History; w: Worker; A: string }> {
+async function built(h: Harness, name: string, designPath = 'docs/design.md'): Promise<{ s: Scene; keys: Keys; history: History; w: Worker; A: string }> {
   await modelUp(h);
   const s = await scene(h, name);
-  const { keys, build } = await confirmPlan(h, s);
+  const { keys, build } = await confirmPlan(h, s, designPath);
   const commits = history();
   playRunner(h, s.runnerId, commits);
   const w = worker(h);
@@ -730,6 +730,17 @@ test('a merge into main makes one follow job: the same receipt again and a secon
 
 // ── 2. only what the merge touched; an unchanged fingerprint asks nothing; catch-up does not skip it ──────
 
+test('a follow report lists a design document added under the confirmed plan’s Docs path', { skip, timeout: 180_000 }, async () => {
+  const h = await boot();
+  const { s, history: commits, w, A } = await built(h, 'design-path', 'design/');
+  const B = commit(commits, { 'design/new.md': '# New design', 'docs/unrelated.md': '# Other' });
+  await merged(h, s, await mergingSession(h, s, 'Add a design document'), A, B);
+  const [follow] = await follows(h, s.spaceId);
+  const ended = await runToEnd(h, w, follow.id);
+  assert.equal(ended.state, 'succeeded', ended.error ?? undefined);
+  assert.deepEqual(ended.report?.newDocuments, ['design/new.md']);
+});
+
 test('a merge has only the sections citing a file it changed written, while the space catches up, and a change no section reads asks the model nothing', { skip, timeout: 180_000 }, async () => {
   const h = await boot();
   const { s, keys, history: commits, w, A } = await built(h, 'affected');
@@ -738,7 +749,7 @@ test('a merge has only the sections citing a file it changed written, while the 
 
   // The merge changes the run loop inside `runLoop` and a README nothing cites. Its session settled three days ago,
   // so the space is behind: a maintenance run made now would skip its documents step (maintenance.job.catchUp).
-  const B = commit(commits, { 'src/runloop.go': RUNLOOP_CHANGED, 'README.md': 'An app that runs sessions.\n', 'design/new.md': '# New design' });
+  const B = commit(commits, { 'src/runloop.go': RUNLOOP_CHANGED, 'README.md': 'An app that runs sessions.\n' });
   const session = await mergingSession(h, s, 'Beat while claiming', new Date(Date.now() - 3 * 24 * 3600 * 1000));
   const backlog = await countBacklog(h.prisma as never, await spaceScope(h.prisma as unknown as PrismaService, s.owner.id, s.spaceId), null);
   assert.equal((await wikiMaintenanceCatchUpOf(h.prisma as never, s.owner.id, s.spaceId, backlog.oldestPendingAt, new Date())).state, 'active',
@@ -750,7 +761,6 @@ test('a merge has only the sections citing a file it changed written, while the 
   assert.equal(ended.state, 'succeeded', JSON.stringify(ended).slice(0, 1200));
   const report = ended.report!;
   assert.equal(report.sha, B);
-  assert.deepEqual(report.newDocuments, ['design/new.md']);
   // The flow section, which reads the run loop, is written; the overview over it as its fingerprint decides; the two
   // sections that read the design and the contract are not taken up at all.
   const taken = new Map(report.sections.map((section) => [section.key, section]));
