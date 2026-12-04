@@ -196,6 +196,17 @@ func mmapCheck(mnt, be string) {
 		report(false, "mmap open", "%v", err)
 		return
 	}
+	for _, c := range []struct {
+		name        string
+		prot, flags int
+	}{{"MAP_SHARED PROT_READ", unix.PROT_READ, unix.MAP_SHARED}, {"MAP_PRIVATE PROT_READ|PROT_WRITE", unix.PROT_READ | unix.PROT_WRITE, unix.MAP_PRIVATE},
+		{"MAP_PRIVATE PROT_READ|PROT_EXEC", unix.PROT_READ | unix.PROT_EXEC, unix.MAP_PRIVATE}} {
+		mm, err := unix.Mmap(fd, 0, 8192, c.prot, c.flags)
+		info("mmap "+c.name, "err=%v", err)
+		if err == nil {
+			unix.Munmap(mm)
+		}
+	}
 	m, err := unix.Mmap(fd, 0, 8192, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
 	report(err == nil, "mmap MAP_SHARED PROT_WRITE", "err=%v", err)
 	if err != nil {

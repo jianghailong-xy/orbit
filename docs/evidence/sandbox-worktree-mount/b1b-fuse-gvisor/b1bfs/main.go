@@ -409,6 +409,7 @@ func main() {
 	daemon := flag.Bool("daemon", false, "detach (setsid, log to -log) and return once mounted")
 	logPath := flag.String("log", "", "log file with -daemon")
 	nodump := flag.Bool("nodump", false, "PR_SET_DUMPABLE 0, as the supervisor does for itself")
+	pidfile := flag.String("pidfile", "", "write this daemon's pid here once mounted")
 	flag.Parse()
 
 	if *daemon {
@@ -468,6 +469,9 @@ func main() {
 	k := server.KernelSettings()
 	log.Printf("pid %d mounted %s on %s latency=%s max-write=%d writeback=%v direct-io=%v", os.Getpid(), *backend, *mnt, *lat, *maxWrite, *writeback, *directIO)
 	log.Printf("kernel INIT: %v", k)
+	if *pidfile != "" {
+		_ = os.WriteFile(*pidfile, []byte(fmt.Sprint(os.Getpid())), 0o644)
+	}
 
 	writeStats := func() {
 		st.mu.Lock()
@@ -486,12 +490,19 @@ func main() {
 	root := rootNode.EmbeddedInode()
 	if *ctl != "" {
 		go func() {
+			// The control file is append-only: each poll handles the complete lines past what it has read.
+			var off int
 			for range time.Tick(100 * time.Millisecond) {
-				b, err := os.ReadFile(*ctl)
-				if err != nil || len(strings.TrimSpace(string(b))) == 0 {
+				all, err := os.ReadFile(*ctl)
+				if err != nil || len(all) <= off {
 					continue
 				}
-				_ = os.WriteFile(*ctl, nil, 0o644)
+				end := strings.LastIndexByte(string(all[off:]), '\n')
+				if end < 0 {
+					continue
+				}
+				b := all[off : off+end+1]
+				off += end + 1
 				for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
 					f := strings.Fields(line)
 					switch {
@@ -524,6 +535,19 @@ func main() {
 							continue
 						}
 						log.Printf("ctl: FUSE_NOTIFY_INVAL_ENTRY %s/%s -> %v", f[1], f[2], n.NotifyEntry(f[2]))
+					case len(f) == 2 && f[0] == "raw-inval-inode":
+						// By FUSE node id, past go-fuse's own inode tree: the kernel's answer to the notice itself.
+						var id uint64
+						fmt.Sscan(f[1], &id)
+						log.Printf("ctl: raw FUSE_NOTIFY_INVAL_INODE node %d -> %v", id, sfs.server.InodeNotify(id, 0, 0))
+					case len(f) == 3 && f[0] == "raw-inval-entry":
+						var id uint64
+						fmt.Sscan(f[1], &id)
+						log.Printf("ctl: raw FUSE_NOTIFY_INVAL_ENTRY node %d name %s -> %v", id, f[2], sfs.server.EntryNotify(id, f[2]))
+					case len(f) == 3 && f[0] == "raw-delete":
+						var id uint64
+						fmt.Sscan(f[1], &id)
+						log.Printf("ctl: raw FUSE_NOTIFY_DELETE parent %d name %s -> %v", id, f[2], sfs.server.DeleteNotify(id, 0, f[2]))
 					default:
 						log.Printf("ctl: unknown %q", line)
 					}
@@ -531,12 +555,33 @@ func main() {
 			}
 		}()
 	}
+	// SIGUSR1 writes the stats, SIGUSR2 resets them: signals, unlike the control file, cannot be lost to a race.
+	usr := make(chan os.Signal, 4)
+	signal.Notify(usr, syscall.SIGUSR1, syscall.SIGUSR2)
+	go func() {
+		for sig := range usr {
+			if sig == syscall.SIGUSR2 {
+				n := newStats()
+				st.mu.Lock()
+				st.Ops, st.WriteSizes, st.WriteFlags, st.RenameFlags = n.Ops, n.WriteSizes, n.WriteFlags, n.RenameFlags
+				st.Interrupted, st.Fallocate, st.SetattrMask = n.Interrupted, n.Fallocate, n.SetattrMask
+				st.mu.Unlock()
+				log.Printf("stats reset")
+				continue
+			}
+			writeStats()
+		}
+	}()
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
 	go func() {
 		<-sigs
 		writeStats()
-		_ = server.Unmount()
+		// Unmount can block on a mount that is already detached or busy; never outlive the signal by more than 2 s.
+		go func() { _ = server.Unmount() }()
+		time.Sleep(2 * time.Second)
+		log.Printf("pid %d: exiting on signal", os.Getpid())
+		os.Exit(0)
 	}()
 	server.Wait()
 	writeStats()

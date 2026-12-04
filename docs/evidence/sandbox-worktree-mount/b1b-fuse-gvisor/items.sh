@@ -10,10 +10,11 @@ M=/.orbit/vol/rootfs/mnt/worktree   # the mount, as pods/exec sees it; /mnt/work
 B=/.orbit/vol/b1b/backend           # the backend directory (the runner's worktree stand-in)
 V=/.orbit/vol/b1b
 say() { printf '\n## %s\n' "$*"; }
-start_fs() { px sh -c "mkdir -p $B; : > $V/ctl; : > $V/fs.log"; px /.orbit/vol/b1b/bin/b1bfs -daemon -log $V/fs.log -backend $B -mount $M -ctl $V/ctl -stats $V/stats.json "$@"; }
-stop_fs() { px sh -c "p=\$(pidof b1bfs); [ -n \"\$p\" ] && kill \$p; sleep 1; umount -l $M 2>/dev/null; true"; }
-fsctl() { px sh -c "echo '$*' > $V/ctl"; sleep 0.6; }
-fsstats() { fsctl stats; px cat $V/stats.json; }
+start_fs() { fs_start "$@"; }
+stop_fs() { fs_stop; }
+fsctl() { px sh -c "echo '$*' >> $V/ctl"; sleep 0.6; }
+fsstats() { px sh -c "rm -f $V/stats.json; kill -USR1 \$(cat $V/fs.pid); for i in 1 2 3 4 5 6 7 8 9 10; do [ -s $V/stats.json ] && break; sleep 0.2; done; cat $V/stats.json"; }
+fsreset() { px sh -c "kill -USR2 \$(cat $V/fs.pid)"; sleep 0.3; }
 fslog() { px cat $V/fs.log; }
 fresh() { stop_fs; px sh -c "rm -rf $B; mkdir -p $B"; }
 
@@ -31,38 +32,46 @@ mount)
 ops)
   say "every write opcode through the mount (b1bprobe ops), checked in the backend"
   fresh; start_fs
-  fsctl reset
+  fsreset
   px /.orbit/vol/b1b/bin/b1bprobe ops $M $B; echo "probe exit $?"
   say "what reached the daemon"
   fsstats
   say "the same opcodes from a v1 command (chrooted, no CAP_SYS_ADMIN)"
-  fsctl reset
+  fsreset
   cmd /opt/b1b/b1bprobe ops /mnt/worktree /mnt/worktree/.no-backend-view 2>&1 | grep -E "^(PASS|FAIL|INFO) (CREATE|WRITE|O_APPEND|SETATTR|RENAME2|RENAME|UNLINK|RMDIR|FSYNC|FLUSH|FALLOCATE|SYMLINK|LINK|MKDIR)" | sed 's/backend has.*//; s/backend.*//'
   echo "(a command cannot see the backend; its FAILs above are the backend checks only: the opcodes are counted below)"
   fsstats
   ;;
 inval)
-  say "invalidation: entry and attribute timeout 1 h, the backend changed behind the kernel's back"
-  fresh; start_fs -ttl 1h
-  px sh -c "echo version-1 > $B/x"
-  px sh -c "cat $M/x; stat -c 'size %s' $M/x"
-  px sh -c "echo version-2-longer > $B/x"
-  echo "-- after the backend changed, before any notice:"; px sh -c "cat $M/x; stat -c 'size %s' $M/x"
-  fsctl inval-inode x
-  echo "-- after FUSE_NOTIFY_INVAL_INODE x:"; px sh -c "cat $M/x; stat -c 'size %s' $M/x"
-  px sh -c "ls $M/y 2>&1"
-  px sh -c "echo new > $B/y"
-  echo "-- y created in the backend, before any notice:"; px sh -c "ls $M/y 2>&1; cat $M/y 2>&1"
-  fsctl inval-entry / y
-  echo "-- after FUSE_NOTIFY_INVAL_ENTRY / y:"; px sh -c "ls $M/y 2>&1; cat $M/y 2>&1"
-  px sh -c "rm $B/x"
-  echo "-- x removed in the backend, before any notice:"; px sh -c "ls $M/x 2>&1; cat $M/x 2>&1"
-  fsctl inval-entry / x
-  echo "-- after FUSE_NOTIFY_INVAL_ENTRY / x:"; px sh -c "ls $M/x 2>&1; cat $M/x 2>&1"
-  say "daemon log (notify results)"; fslog | grep -E "ctl|NOTIFY"
-  say "the same with the default 1 s timeouts and no notice (staleness bound)"
-  fresh; start_fs
-  px sh -c "echo a > $B/z; cat $M/z; echo bb > $B/z; cat $M/z; sleep 1.2; cat $M/z"
+  for ttl in 1h 1s; do
+    say "invalidation, entry and attribute timeout $ttl: the backend changed behind the kernel's back"
+    fresh; start_fs -ttl $ttl
+    px sh -c "echo version-1 > $B/x; mkdir -p $B/d; echo kept > $B/d/k"
+    px sh -c "stat -c 'stat x: size %s' $M/x; cat $M/x; ls $M/d"
+    px sh -c "echo version-2-longer > $B/x"
+    echo "-- the backend rewrote x; stat before any read or notice:"; px sh -c "stat -c 'stat x: size %s' $M/x"
+    echo "-- read:"; px sh -c "cat $M/x; stat -c 'stat x: size %s' $M/x"
+    px sh -c "echo version-3-even-longer > $B/x"; sleep 1.2
+    echo "-- the backend rewrote x again, 1.2 s later, stat:"; px sh -c "stat -c 'stat x: size %s' $M/x"
+    px sh -c "ls $M/y 2>&1; echo new > $B/y"
+    echo "-- y created in the backend after a failed lookup:"; px sh -c "ls $M/y 2>&1"
+    px sh -c "rm $B/d/k"
+    echo "-- d/k removed in the backend:"; px sh -c "ls $M/d; stat -c 'stat d/k: size %s' $M/d/k 2>&1; cat $M/d/k 2>&1"
+    echo "-- notices, with x held open (so the kernel and the daemon hold its inode):"
+    px sh -c "sleep 6 < $M/x & sleep 0.5; echo 'inval-inode x' >> $V/ctl; echo 'inval-entry / x' >> $V/ctl; echo 'inval-entry d k' >> $V/ctl; sleep 1"
+    fslog | grep -E "NOTIFY|ctl:"
+  done
+  say "raw notices by node id (the daemon's request log names x's node id); x held open throughout"
+  fresh; start_fs -ttl 1h -debug
+  px sh -c "echo v1 > $B/x; cat $M/x; sleep 8 < $M/x & sleep 0.5; echo v2-longer > $B/x"
+  NODE=$(px sh -c "grep -o 'LOOKUP n1 \[\"x\"\].*' $V/fs.log | head -1; grep -o '\"x\".*n[0-9]*' $V/fs.log | head -1" | grep -o 'NodeId: *[0-9]*\|n[0-9][0-9]*' | grep -o '[0-9]*' | grep -v '^1$' | head -1)
+  echo "x is node ${NODE:-?} in the daemon's log"
+  px sh -c "grep -m3 'LOOKUP' $V/fs.log"
+  fsctl raw-inval-inode ${NODE:-2}
+  fsctl raw-inval-entry 1 x
+  fsctl raw-delete 1 x
+  fslog | grep -E "raw FUSE_NOTIFY"
+  echo "-- after the notices:"; px sh -c "stat -c 'stat x: size %s' $M/x; cat $M/x"
   ;;
 interrupt)
   say "interrupts: a read blocked on a stalled backend"
@@ -87,6 +96,8 @@ mmap)
     cmd sh -c 'cd /mnt/worktree && /opt/b1b/b1bprobe mmap /mnt/worktree /nonexistent 2>&1 | grep -v "msync\|after munmap"'
     fsstats | tr -d '\n ' | grep -o '"ops":{[^}]*}'; echo
   done
+  say "executing a binary that lives on the mount (needs a private executable mapping)"
+  cmd sh -c 'cp /opt/b1b/b1bprobe /mnt/worktree/probe-copy && /mnt/worktree/probe-copy 2>&1 | head -1; echo "exit $?"'
   ;;
 maxwrite)
   for mw in 4096 32768 131072 1048576; do
@@ -94,7 +105,7 @@ maxwrite)
       say "max_write $mw ${wb:-(no writeback)}: an 8 MiB dd bs=1M, then 64 writes of 100 bytes"
       fresh; start_fs -max-write $mw $wb
       fslog | grep "kernel INIT"
-      fsctl reset
+      fsreset
       cmd sh -c 'dd if=/dev/zero of=/mnt/worktree/w bs=1M count=8 conv=fsync 2>&1 | tail -1; for i in $(seq 64); do head -c 100 /dev/zero; done > /mnt/worktree/s'
       fsstats | tr -d '\n ' | grep -o '"writeSizes":{[^}]*},"writeFlags":{[^}]*}'; echo
     done
@@ -106,7 +117,7 @@ lifecycle)
   echo "-- the exec session that started it has ended; a new one:"
   px sh -c "sleep 5; pidof b1bfs; ps -o pid,ppid,comm | grep b1bfs; echo hi > $M/alive && cat $B/alive"
   say "a dead daemon: SIGKILL, then what a reader sees"
-  px sh -c "kill -KILL \$(pidof b1bfs); sleep 1; cat $M/alive; ls $M; grep worktree /proc/mounts"
+  px sh -c "kill -KILL \$(cat $V/fs.pid); sleep 1; cat $M/alive; ls $M; grep worktree /proc/mounts"
   cmd sh -c 'ls /mnt/worktree; echo "ls exit $?"'
   say "detach (umount -l) and remount a new daemon on the same target"
   px sh -c "umount -l $M; echo \"umount -l exit \$?\"; grep worktree /proc/mounts || echo 'no mount on worktree'"
@@ -114,14 +125,14 @@ lifecycle)
   px sh -c "cat $M/alive; grep worktree /proc/mounts"
   cmd sh -c 'cat /mnt/worktree/alive'
   say "a plain umount (not lazy) of a dead daemon's mount"
-  px sh -c "kill -KILL \$(pidof b1bfs); sleep 1; umount $M; echo \"umount exit \$?\"; grep worktree /proc/mounts || echo 'no mount on worktree'"
+  px sh -c "kill -KILL \$(cat $V/fs.pid); sleep 1; umount $M; echo \"umount exit \$?\"; grep worktree /proc/mounts || echo 'no mount on worktree'"
   start_fs; px sh -c "cat $M/alive"
   ;;
 isolation)
   for nd in "" "-nodump"; do
     say "can a v1 command ptrace the daemon or open /proc/<daemon>/fd? daemon flags: ${nd:-none (dumpable)}"
     fresh; start_fs $nd
-    P=$(px pidof b1bfs | tr -d '\r\n ')
+    P=$(fs_pid | tr -d '\r\n ')
     echo "daemon pid $P"
     cmd /opt/b1b/b1bprobe snoop "$P"
     echo "-- the same from another pods/exec process (CAP_SYS_ADMIN, not chrooted):"
@@ -141,6 +152,43 @@ unshare)
   echo "-- the namespace's mounts are not visible to other commands:"
   cmd sh -c 'grep -c "/tmp/u\b\|ufs-m" /proc/mounts || true'
   ;;
+stall)
+  say "a stalled backend while a command writes 2x the Pod memory limit (Pod sbx recreated at 512Mi)"
+  K delete pod sbx --wait=true; sed 's/MEMORY/512Mi/g' k8s/run.yaml | K apply -f - >/dev/null
+  K wait --for=condition=Ready pod/sbx --timeout=180s; sleep 3
+  K get pod sbx -o jsonpath='{.spec.containers[0].resources}'; echo
+  podcg() { local uid; uid=$(K get pod sbx -o jsonpath='{.metadata.uid}' | tr - _); vm "f=\$(sudo find /sys/fs/cgroup/kubepods.slice -maxdepth 3 -type d -name '*pod${uid}.slice' | head -1); echo \"pod cgroup memory.current \$(( \$(cat \$f/memory.current) / 1048576 )) MiB, memory.max \$(cat \$f/memory.max), oom_kill \$(grep oom_kill \$f/memory.events | head -1)\""; }
+  start_fs
+  podcg
+  fsctl stall
+  ( cmd dd if=/dev/zero of=/mnt/worktree/big bs=1M count=1024 > /tmp/b1b-dd.out 2>&1; echo "dd command ended: exit $?" >> /tmp/b1b-dd.out ) &
+  for t in 10 20 30 45 60; do
+    sleep $([ $t = 10 ] && echo 10 || echo $(( t <= 30 ? 10 : 15 )))
+    echo "-- t=${t}s: $(K get pod sbx -o jsonpath='{.status.phase} restarts={.status.containerStatuses[0].restartCount} {.status.containerStatuses[0].state}')"
+    podcg
+    px sh -c "p=\$(pidof dd); echo dd pid \$p; [ -n \"\$p\" ] && grep -E 'State|VmRSS' /proc/\$p/status | tr '\n' ' '; echo; stat -c 'backend big: %s bytes' $B/big 2>/dev/null || echo 'backend big: absent'"
+  done
+  say "SIGKILL the blocked writer"
+  px sh -c "p=\$(pidof dd); t0=\$(date +%s%N); kill -KILL \$p; while kill -0 \$p 2>/dev/null; do sleep 0.1; done; echo \"dd pid \$p gone \$(( (\$(date +%s%N)-t0)/1000000 )) ms after SIGKILL\""
+  sleep 2; cat /tmp/b1b-dd.out
+  fsstats | tr -d '\n ' | grep -o '"interrupted":{[^}]*}'; echo
+  say "a sandbox stop (Pod deletion: the supervisor's SIGTERM, 20 s, SIGKILL) with the backend still stalled and a writer blocked"
+  ( cmd dd if=/dev/zero of=/mnt/worktree/big2 bs=1M count=1024 > /tmp/b1b-dd2.out 2>&1 ) &
+  sleep 5
+  px sh -c "ps -o pid,comm | grep -E 'dd|b1bfs'"
+  t0=$(date +%s.%N); K delete pod sbx --wait=true; t1=$(date +%s.%N)
+  echo "Pod deletion took $(echo "$t1 - $t0" | bc) s (terminationGracePeriodSeconds 30; stopGrace 20 s)"
+  wait; cat /tmp/b1b-dd2.out
+  say "the same Pod at 512Mi: an unstalled 1 GiB write"
+  sed 's/MEMORY/512Mi/g' k8s/run.yaml | K apply -f - >/dev/null; K wait --for=condition=Ready pod/sbx --timeout=180s; sleep 3
+  start_fs
+  cmd sh -c 'dd if=/dev/zero of=/mnt/worktree/big bs=1M count=1024 conv=fsync 2>&1 | tail -1'
+  podcg
+  K get pod sbx -o jsonpath='{.status.phase} restarts={.status.containerStatuses[0].restartCount}'; echo
+  px sh -c "rm -f $B/big $B/big2"
+  say "back to 2Gi for the workloads"
+  K delete pod sbx --wait=true; sed 's/MEMORY/2Gi/g' k8s/run.yaml | K apply -f - >/dev/null; K wait --for=condition=Ready pod/sbx --timeout=180s
+  ;;
 *)
-  echo "usage: items.sh mount|ops|inval|interrupt|mmap|maxwrite|lifecycle|isolation|unshare" >&2; exit 2 ;;
+  echo "usage: items.sh mount|ops|inval|interrupt|mmap|maxwrite|lifecycle|isolation|unshare|stall" >&2; exit 2 ;;
 esac
