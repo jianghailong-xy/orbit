@@ -15,6 +15,8 @@ const (
 	// prepayment, every model 402 RESOURCE_EXHAUSTED; the session's error is "agent executor error: generating and
 	// executing: Error 402, Message: …" with Google's "Your prepayment credits are depleted…" as its message.
 	agyPrepaymentDepleted = "agent executor error: generating and executing: Error 402, Message: Your prepayment credits are depleted…"
+	// Production, 2026-12-04: the session's error event after a runner's fake-IP proxy cut a six-minute upload.
+	agyBrokenPipe = `agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe`
 )
 
 // antigravityFailureSamples is one recorded error per row of antigravityFailureRules.
@@ -25,6 +27,7 @@ var antigravityFailureSamples = []failureSample{
 		kind: failureAccountAction, text: agyPrepaymentDepleted},
 	{where: "testdata/antigravity/error-quota-429", said: agyQuota429, code: "RESOURCE_EXHAUSTED",
 		kind: failureUsageLimit, text: agyQuota429},
+	{where: "production session error, 2026-12-04", said: agyBrokenPipe, kind: failureTransport, text: agyBrokenPipe},
 }
 
 func classifyAntigravitySample(s failureSample) engineFailure {

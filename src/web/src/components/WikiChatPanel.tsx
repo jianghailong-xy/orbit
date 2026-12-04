@@ -41,12 +41,13 @@ import {
   completeSession,
   deleteSession,
   getSession,
-  interruptSession,
   renameSession,
   restoreSession,
   resumeSession,
   updateSessionConfig,
 } from '../api';
+import { STOP_NOT_ANSWERED, answerDeadline, isSendNotAnswered } from '../lib/pendingSend';
+import { stopSession } from '../lib/stopAnswer';
 import { Menu } from './ui/Menu';
 import { useConfirm } from './ui/ConfirmDialog';
 import { COMPLETE_WITH_QUESTIONS_COPY, questionsCompleteEnds } from '../lib/ownerRequests';
@@ -1747,7 +1748,17 @@ export function WikiChatSession({
 
   const stop = useMutation({
     // The session page's Stop: the turn, and the background work it left running.
-    mutationFn: () => interruptSession(sessionId, undefined, { stopBackgroundWork: true }),
+    mutationFn: async () => {
+      const deadline = answerDeadline();
+      try {
+        await stopSession(sessionId, deadline.signal);
+      } catch (e) {
+        if (deadline.signal.aborted && isSendNotAnswered(e)) throw new Error(STOP_NOT_ANSWERED);
+        throw e;
+      } finally {
+        deadline.done();
+      }
+    },
     onSuccess: () => {
       // A stop drops what was queued behind it; what the owner typed comes back into the (empty) composer, files and all.
       const theirs = visibleQueuedTurns.filter(returnsToComposer);

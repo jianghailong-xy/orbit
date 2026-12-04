@@ -117,7 +117,10 @@ export function WorkspaceConsole() {
     ...guestSessionQuery(selectedSessionId ?? ''),
     enabled: !!selectedSessionId && sessionQ.isError,
   });
-  const asGuest = !!selectedSessionId && sessionQ.isError && guestQ.isSuccess;
+  // The guest view stays while the owner's read is asked again: a read that never answered goes back to
+  // pending on every refetch (each time the conversation moves), and in that moment the pane would draw
+  // your own workspace in its place.
+  const asGuest = !!selectedSessionId && !sessionQ.isSuccess && guestQ.isSuccess;
   const askingGuestDoor = !!selectedSessionId && sessionQ.isError && guestQ.isPending;
   // The owner's managed runner, handed to the console only when it is this console's runner: its
   // state stands above the composer. Nothing waits on it — the console draws as before while it

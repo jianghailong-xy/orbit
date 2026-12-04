@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publishes the hosted runners' (Orbit Cloud's) image of a release tag: builds deploy/managed-runner/image/Dockerfile from
 # the tag's commit, with its runner reporting the release version (the tag without its "v", 0.1.261-beta.83), and pushes
-# it to ORBIT_REGISTRY as orbit-cloud-runner:<version>. /release runs it on the build host (workspace orbit-ws04) right
+# it to ORBIT_REGISTRY as orbit-cloud-runner:<version>. /release runs it on the build host (workspace orbit-ws03) right
 # after it pushes the tag (.claude/skills/release/SKILL.md, "Orbit Cloud runner image"), since the registry is reached
 # only over WireGuard; a two-stage deploy then takes the image of the newest tag at or behind the commit it deploys
 # (deploy/two-stage/release.sh) and builds none.
