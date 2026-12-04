@@ -1,5 +1,6 @@
 package io.orbitd.android.text
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -114,6 +115,12 @@ val LocalReaderResources = staticCompositionLocalOf<ReaderResources?> { null }
 /** A read of a file told its bytes have gone (410), and when they expired, from a server that says. */
 internal data class ExpiredRead(val at: String?)
 
+/** A web page in the browser, named outright: a page of the server that the App Links filter claims (AndroidManifest.xml)
+ * would otherwise come straight back here. */
+fun openInBrowser(context: Context, url: String) = context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    .addCategory(Intent.CATEGORY_BROWSABLE)
+    .apply { selector = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER) })
+
 @Composable
 fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> Unit): (String) -> Unit {
     val context = LocalContext.current
@@ -122,7 +129,8 @@ fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> 
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(resources.available()) { if (!resources.available()) file = null }
     val handler: (String) -> Unit = remember(resources, context) { { raw ->
-        val route = OrbitLinks.parse(raw, resources.handle.account.server)
+        val server = resources.handle.account.server
+        val route = OrbitLinks.parse(raw, server) ?: OrbitLinks.page(raw, server)
         when {
             route != null -> latestOpen(route)
             resourceRequest(raw, resources.sessionId) != null -> file = raw
