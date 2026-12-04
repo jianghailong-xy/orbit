@@ -176,3 +176,13 @@ func TestWikiSnapshotWithoutOriginHEAD(t *testing.T) {
 		t.Fatalf("snapshot: %+v", out)
 	}
 }
+
+func TestWikiSnapshotFallsBackToMainWhenOriginAdvertisesNoHEAD(t *testing.T) {
+	f := newWikiRepoOpFixture(t)
+	mustGit(t, f.bare, "symbolic-ref", "HEAD", "refs/heads/unborn")
+	mustGit(t, f.checkout, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+	out := runWikiRepoOp(f.command(t, "snapshot", map[string]interface{}{"skipSha": f.first}), nil)
+	if out.result["defaultBranch"] != "main" || out.result["skipped"] != true {
+		t.Fatalf("snapshot: %+v", out)
+	}
+}
