@@ -127,9 +127,15 @@ type FS struct {
 
 func (f *FS) enter(op int) time.Time {
 	atomic.AddInt64(&f.st.fuse[op], 1)
+	if c := atomic.AddInt64(&f.st.inflight, 1); c > atomic.LoadInt64(&f.st.maxInflight) {
+		atomic.StoreInt64(&f.st.maxInflight, c)
+	}
 	return time.Now()
 }
-func (f *FS) exit(op int, t0 time.Time) { atomic.AddInt64(&f.st.fuseNs[op], int64(time.Since(t0))) }
+func (f *FS) exit(op int, t0 time.Time) {
+	atomic.AddInt64(&f.st.fuseNs[op], int64(time.Since(t0)))
+	atomic.AddInt64(&f.st.inflight, -1)
+}
 
 func (f *FS) node(id uint64) *node {
 	if id < uint64(len(f.nodes)) {

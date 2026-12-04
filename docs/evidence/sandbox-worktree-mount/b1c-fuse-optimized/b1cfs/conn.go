@@ -460,6 +460,8 @@ type stats struct {
 	rt             [32]latency    // round trips to the runner, by op
 	ping           latency
 	interrupted    int64
+	inflight       int64 // requests from gVisor in the daemon's hands now
+	maxInflight    int64
 	freshWaits     int64
 	freshWaitNs    int64
 	freshWaitMaxNs int64
@@ -528,6 +530,7 @@ func (f *FS) statsJSON() []byte {
 		"writeBehind": map[string]any{"answeredMutating": f.st.answeredMut, "ackedMutating": f.st.ackedMut,
 			"pending": f.pendingMut, "errors": f.st.wbErrors},
 		"interrupted": atomic.LoadInt64(&f.st.interrupted),
+		"maxRequestsAtOnce": atomic.LoadInt64(&f.st.maxInflight),
 		"writeSizes":  ws,
 		"memory": map[string]any{"heapAllocMiB": round1(float64(ms.HeapAlloc) / (1 << 20)), "heapSysMiB": round1(float64(ms.HeapSys) / (1 << 20)),
 			"sysMiB": round1(float64(ms.Sys) / (1 << 20)), "rssMiB": rssMiB()},
@@ -552,6 +555,7 @@ func (f *FS) resetStats() {
 	atomic.StoreInt64(&f.st.freshWaitNs, 0)
 	atomic.StoreInt64(&f.st.freshWaitMaxNs, 0)
 	atomic.StoreInt64(&f.st.maxViewAgeNs, 0)
+	atomic.StoreInt64(&f.st.maxInflight, 0)
 	f.st.entries, f.st.treeLoadMs, f.st.treeBytes = entries, load, tb
 	f.mu.Unlock()
 }

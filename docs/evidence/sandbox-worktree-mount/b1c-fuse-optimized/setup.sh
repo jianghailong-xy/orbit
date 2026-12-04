@@ -33,7 +33,9 @@ bins)
   for f in $KIT/w/grep.sh $KIT/w/files.sh $KIT/w/write.sh w/*.sh; do
     K exec -i sbx -- sh -c "cat > /.orbit/vol/rootfs/opt/b1c/w/$(basename $f)" < "$f"
   done
-  vm "sudo mkdir -p $RUN/bin && sudo sh -c 'cat > $RUN/bin/b1crunner.new && chmod 755 $RUN/bin/b1crunner.new && mv $RUN/bin/b1crunner.new $RUN/bin/b1crunner'" < bin/b1crunner
+  for b in b1crunner b1cprobe; do
+    vm "sudo mkdir -p $RUN/bin && sudo sh -c 'cat > $RUN/bin/$b.new && chmod 755 $RUN/bin/$b.new && mv $RUN/bin/$b.new $RUN/bin/$b'" < bin/$b
+  done
   sha256sum bin/*
   ;;
 down)
