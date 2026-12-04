@@ -28,6 +28,9 @@ import { goCompare, goFieldsFunc, goTrim } from './wiki-plan-format';
  * runner older than a language — it lists no symbol of a Java, Kotlin, Scala, Python or SQL file — still has those
  * files in the structure, and a symbol named in one is settled by the fallback above: the file's text is read at
  * the sha, and every part of the name is looked for as a word of it.
+ *
+ * A SOURCE FILE OVER THE CAP (`repoOps.source.maxFileBytes`) is in the structure like any other, and has neither:
+ * no declarations in the index, and no fallback — its text is never asked for, so a symbol named in it is refused.
  */
 
 /** The snapshot index (`repoOps` snapshot, wiki_repo_ops.go `wikiRepoOpIndex`): the fields the plan reads. */
@@ -266,9 +269,14 @@ export class WikiPlanRepo {
     return wikiPlanIsSource(file) && !wikiPlanBuilt(file, (path) => this.fileSet.has(path));
   }
 
-  /** The files the runner's index read the text of (docs, sources, contracts): the ones a symbol is looked for in. */
+  /**
+   * The files the runner's index read the text of (docs, sources, contracts): the ones a symbol is looked for in.
+   * A source file over `repoOps.source.maxFileBytes` is not one: the index declares nothing of it, and the gate
+   * asks for no text of it, so a symbol named in it is refused.
+   */
   private hasText(file: string): boolean {
-    return wikiPlanIsDoc(file) || this.isSource(file) || file.startsWith('contracts/');
+    if (this.isSource(file)) return this.sizeOf(file) <= WIKI_REPO_SOURCE.maxFileBytes;
+    return wikiPlanIsDoc(file) || file.startsWith('contracts/');
   }
 
   // ── The materials ───────────────────────────────────────────────────────────────────────────────

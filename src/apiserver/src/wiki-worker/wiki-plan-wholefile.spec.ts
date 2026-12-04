@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { WIKI_REPO_OPS } from '@orbit/shared';
+import { WIKI_REPO_OPS, WIKI_REPO_SOURCE } from '@orbit/shared';
 
 import { WikiPlanRepo, type WikiPlanSnapshotIndex } from './wiki-plan-repo';
 
@@ -55,6 +55,28 @@ test('a symbol past the old window is found in the whole file, and a read bounde
   const at = [...TEXT.slice(0, TEXT.indexOf('lateSymbolPastTheWindow'))].length;
   assert.ok(at > WIKI_REPO_OPS.boundedChars,
     `the case is only about the window if the symbol really stands past it (it stands at ${at})`);
+});
+
+// ── A source file over the cap (contract `repoOps.source.maxFileBytes`) ──────────────────────────────────────
+
+test('a source file over the cap is in the structure, and a symbol named in it is refused without reading it', () => {
+  const huge = WIKI_REPO_SOURCE.maxFileBytes + 1;
+  const repo = new WikiPlanRepo({
+    sha: SHA,
+    date: '2026-12-05',
+    files: [{ path: 'db/dump.sql', size: huge }, { path: 'db/edge.sql', size: WIKI_REPO_SOURCE.maxFileBytes }],
+    docs: [],
+    symbols: {},
+    contracts: [],
+  });
+
+  assert.equal(repo.isSource('db/dump.sql'), true);
+  assert.equal(repo.sizeOf('db/dump.sql'), huge);
+  assert.match(repo.layoutText(0), /dump\.sql/u);
+  // The text fallback asks for no text of it, by its own path or through its directory; at the cap it still does.
+  assert.deepEqual(repo.textsWantedFor('db/dump.sql', 'dumped'), []);
+  assert.deepEqual(repo.textsWantedFor('db', 'dumped'), ['db/edge.sql']);
+  assert.equal(repo.hasSymbol('db/dump.sql', 'dumped'), false);
 });
 
 // ── A snapshot from a runner older than a language (contract `repoOps.source.skew`) ─────────────────────────
