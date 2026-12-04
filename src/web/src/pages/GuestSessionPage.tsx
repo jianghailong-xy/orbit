@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Navigate, useParams } from 'react-router-dom';
 import {
   ApiError,
+  cancelGuestTurn,
   fetchGuestAttachmentObjectUrl,
   getGuestEventFull,
   getGuestEventPage,
@@ -15,11 +16,13 @@ import {
   type GuestSessionNow,
   type SharedEvent,
 } from '../api';
+import type { SessionTurnPlacement } from '@orbit/shared';
 import {
   AttachmentResolverContext,
   EventFullCtx,
   PublicLinkResolverCtx,
   type PublicLinkResolver,
+  QueuedUserTurn,
   StreamingDraftsCtx,
   TaskActivityCtx,
   Transcript,
@@ -27,7 +30,12 @@ import {
 } from '../components/Transcript';
 import { Image } from '../components/ui/Image';
 import { Tooltip } from '../components/ui/Tooltip';
-import { ALLOWED_IMAGE_TYPES, type ComposerImage, useComposerImages } from '../components/WorkspaceView';
+import {
+  ALLOWED_IMAGE_TYPES,
+  type ComposerImage,
+  QueuedTurnMeta,
+  useComposerImages,
+} from '../components/WorkspaceView';
 import { transcriptTaskActivity } from '../lib/backgroundShells';
 import { memoizeEventFull } from '../lib/eventFull';
 import { meQuery } from '../lib/queries';
@@ -73,6 +81,8 @@ interface SentTurn {
   key: string;
   /** Set once the send is accepted: the turn the echo will carry. */
   turnId?: string;
+  /** Where the server put it (its receipt, never a guess): behind the running turn, or into it. */
+  placement?: SessionTurnPlacement;
   text: string;
   ts: string;
   /** The local previews of the images sent with it, drawn in its bubble at once and kept, under its turn id, for the
@@ -185,22 +195,26 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
             : e,
         )
       : read;
-    // What this page sent and the runner has not echoed yet, below everything read, headed `You` as the echo will be.
-    const echoed = new Set(read.flatMap((e) => (e.type === 'user' && e.turnId ? [e.turnId] : [])));
+    return all;
+  }, [older, data, newer, myName]);
+  // What this page sent and the runner has not echoed yet, drawn below everything read, headed `You` as the echo
+  // will be, with the queue's line under it (QueuedTurnMeta): a message behind a running turn is echoed only when
+  // its own turn starts, which can be minutes, and until then the guest is told it waits and may take it back.
+  const waitingTurns = useMemo(() => {
+    const echoed = new Set(events.flatMap((e) => (e.type === 'user' && e.turnId ? [e.turnId] : [])));
+    const lastSeq = events.reduce((max, e) => Math.max(max, e.seq), 0);
     const waiting = sent.filter((turn) => !turn.turnId || !echoed.has(turn.turnId));
-    if (waiting.length === 0) return all;
-    const lastSeq = read.reduce((max, e) => Math.max(max, e.seq), 0);
-    return [
-      ...all,
-      ...waiting.map((turn, i): SharedEvent => ({
+    return waiting.map((turn, i) => ({
+      turn,
+      event: {
         seq: lastSeq + (i + 1) / (waiting.length + 1),
         type: 'user',
         turnId: turn.turnId ?? turn.key,
         ts: turn.ts,
         payload: { text: turn.text, sentByReader: true },
-      })),
-    ];
-  }, [older, data, newer, myName, sent]);
+      } satisfies SharedEvent,
+    }));
+  }, [events, sent]);
   // A sent turn's previews, by the turn id its bubble is drawn under: the key until the send is accepted, then the id.
   const turnImages = useMemo(
     () => Object.fromEntries(sent.flatMap((turn) => (turn.images.length ? [[turn.turnId ?? turn.key, turn.images]] : []))),
@@ -263,7 +277,7 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
       followRef.current = false;
       el.scrollTop = el.scrollHeight;
     }
-  }, [events]);
+  }, [events, waitingTurns]);
 
   // Follow the conversation the way the public page does (SharedSessionPage): ask what it has added since the newest
   // event on the page, every few seconds while it works and every half minute while it waits, and stop once it is
@@ -487,9 +501,9 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
       content,
       ...(readyIds.length ? { attachmentIds: readyIds } : {}),
     })
-      .then(({ turnId }) => {
+      .then(({ turnId, placement }) => {
         awaitingEchoRef.current.set(turnId, Date.now() + ECHO_POLL_FOR_MS);
-        setSent((prev) => prev.map((turn) => (turn.key === key ? { ...turn, turnId } : turn)));
+        setSent((prev) => prev.map((turn) => (turn.key === key ? { ...turn, turnId, placement } : turn)));
         setKick((k) => k + 1);
       })
       .catch((e) => {
@@ -501,6 +515,23 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
         else setSendError(e instanceof Error ? e.message : String(e));
       })
       .finally(() => setSending(false));
+  };
+  // Take back a message still on the queue: it leaves the conversation and its words go back to the composer, unless
+  // something new was typed meanwhile. One the runner took first stays, with the server's word why.
+  const cancelQueued = (turn: SentTurn) => {
+    if (!turn.turnId) return;
+    setSendError(null);
+    cancelGuestTurn(sessionId, turn.turnId)
+      .then(() => {
+        setSent((prev) => prev.filter((t) => t.key !== turn.key));
+        // Its bubble is gone, so the previews it drew are freed with it.
+        turn.images.forEach((im) => URL.revokeObjectURL(im.url));
+        setDraft((current) => (current.trim() ? current : turn.text));
+      })
+      .catch((e) => {
+        if (isGone(e)) setGone(true);
+        else setSendError(e instanceof Error ? e.message : String(e));
+      });
   };
 
   if (isLoading) {
@@ -677,6 +708,18 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
                 <StreamingDraftsCtx.Provider value={drafts}>
                   <TaskActivityCtx.Provider value={taskActivity}>
                     <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
+                    {waitingTurns.map(({ turn, event }) => (
+                      <QueuedUserTurn
+                        key={turn.key}
+                        event={event}
+                        turnImages={turnImages}
+                        queued={
+                          turn.placement === 'queued' || turn.placement === 'steer' ? (
+                            <QueuedTurnMeta placement={turn.placement} onCancel={() => cancelQueued(turn)} />
+                          ) : null
+                        }
+                      />
+                    ))}
                   </TaskActivityCtx.Provider>
                 </StreamingDraftsCtx.Provider>
               </EventFullCtx.Provider>

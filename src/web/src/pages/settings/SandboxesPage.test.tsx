@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountSandboxView, SandboxEventView, SandboxUsageView } from '@orbit/shared';
 import payloads from '../../test/sandboxSettingsPayloads.json';
-import { coreHoursLine, historyTime, imageLine, monthLabel } from '../../lib/sandboxRows';
+import { chartNumber, coreHoursLine, dayLabel, historyTime, imageLine, monthLabel } from '../../lib/sandboxRows';
 import type { Me } from '../../lib/queries';
 
 /**
@@ -138,7 +138,7 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
     expect(text(hero.querySelector('.sandbox-hero-now'))).toContain('2 running now · 3 cores · adds 3 core-hours an hour');
     expect(text(hero.querySelector('.sandbox-hero-last'))).toBe(`${monthLabel(captured.usage.months[1].month)}: 1.5 core-hours`);
     expect(text(hero.querySelector('.sandbox-hero-note'))).toBe(
-      'A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Calendar months in UTC.',
+      'A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC.',
     );
   });
 
@@ -188,6 +188,70 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
     expect(names().slice(-2)).toEqual(['A sandbox', 'A sandbox']);
     expect(text(fold('Show fewer'))).toBe('Show fewer');
     expect(text(container.querySelector('.sandbox-bill-total .sandbox-bill-hours'))).toBe(coreHoursLine(total));
+  });
+
+  it('draws this month by UTC day: a slot for every day, today the lighter step, the days adding up to the month', async () => {
+    await mount();
+    const days = captured.usage.days;
+    const today = new Date(captured.usage.asOf).getUTCDate();
+    expect(days.length).toBeGreaterThan(0);
+    expect(days.every((d) => d.day.startsWith(dec.month))).toBe(true);
+    expect(days.reduce((sum, d) => sum + d.coreHours, 0)).toBeCloseTo(dec.coreHours, 2);
+
+    const chart = container.querySelector<HTMLElement>('.sandbox-hero .sandbox-chart')!;
+    expect(chart.getAttribute('aria-label')).toBe(`Core-hours by day, ${monthLabel(dec.month)}`);
+    const slots = [...chart.querySelectorAll<HTMLElement>('.sandbox-chart-plot > .sandbox-chart-slot')];
+    expect(slots).toHaveLength(31);
+    // Every day up to today names its value; the days still to come are empty and take no focus.
+    slots.forEach((slot, index) => {
+      const n = index + 1;
+      const usage = days.find((d) => Number(d.day.slice(8)) === n);
+      if (n > today) {
+        expect(slot.hasAttribute('data-future')).toBe(true);
+        expect(slot.getAttribute('tabindex')).toBeNull();
+        return;
+      }
+      const sandboxes = usage ? ` · ${usage.sandboxes} sandbox${usage.sandboxes === 1 ? '' : 'es'}` : '';
+      expect(slot.getAttribute('aria-label')).toBe(`${dayLabel(dec.month, n)}${n === today ? ', so far' : ''}${sandboxes}: ${coreHoursLine(usage?.coreHours ?? 0)}`);
+      expect(Boolean(slot.querySelector('.sandbox-chart-col'))).toBe(Boolean(usage && usage.coreHours > 0));
+    });
+    const lighter = [...chart.querySelectorAll<HTMLElement>('.sandbox-chart-col[data-now]')];
+    expect(lighter.every((col) => col.parentElement === slots[today - 1])).toBe(true);
+    // Only the busiest day and today print a value.
+    const busiest = [...days].sort((a, b) => b.coreHours - a.coreHours)[0];
+    const printed = new Set([chartNumber(busiest.coreHours), ...days.filter((d) => Number(d.day.slice(8)) === today).map((d) => chartNumber(d.coreHours))]);
+    expect(new Set([...chart.querySelectorAll('.sandbox-chart-value')].map(text))).toEqual(printed);
+    expect(text(chart.querySelector('.sandbox-chart-axis span[data-now]'))).toBe('Today');
+  });
+
+  it('gives each sandbox on the bill a bar of its share against the largest', async () => {
+    await mount();
+    const largest = Math.max(...dec.sandboxes.map((share) => share.coreHours));
+    for (const share of dec.sandboxes) {
+      const bar = container.querySelector<HTMLElement>(`.sandbox-bill-row[data-sandbox-id="${share.sandboxId}"] .sandbox-share > span`)!;
+      expect(parseFloat(bar.style.width)).toBeCloseTo((share.coreHours / largest) * 100, 3);
+    }
+  });
+
+  it('draws the months from the first with any usage, six at least, this month last; a column opens its month', async () => {
+    await mount();
+    const chart = container.querySelector<HTMLElement>('.sandbox-month-chart')!;
+    expect(text(chart.closest('.settings-section')?.querySelector('.settings-section-title') ?? null)).toBe('By month');
+    const slots = [...chart.querySelectorAll<HTMLElement>('.sandbox-chart-plot > .sandbox-chart-slot')];
+    // The capture's months are this one and the two before it: six slots, ending with this month.
+    expect(slots).toHaveLength(6);
+    const labels = slots.map((slot) => slot.getAttribute('aria-label'));
+    expect(labels[5]).toBe(`${monthLabel(dec.month)}, so far: ${coreHoursLine(dec.coreHours)}`);
+    for (const month of captured.usage.months.slice(1)) expect(labels).toContain(`${monthLabel(month.month)}: ${coreHoursLine(month.coreHours)}`);
+    expect(slots[5].tagName).toBe('SPAN');
+    const last = captured.usage.months[1];
+    const column = slots.find((slot) => slot.getAttribute('aria-label') === `${monthLabel(last.month)}: ${coreHoursLine(last.coreHours)}`)!;
+    expect(column.tagName).toBe('BUTTON');
+    await click(column);
+    expect(column.getAttribute('aria-expanded')).toBe('true');
+    const row = [...container.querySelectorAll<HTMLButtonElement>('.sandbox-month-row')].find((r) => text(r).startsWith(monthLabel(last.month)))!;
+    expect(row.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelectorAll('.sandbox-month-share')).toHaveLength(last.sandboxes.length);
   });
 
   it('lists earlier months, each opening to its sandboxes\' shares', async () => {

@@ -29,6 +29,11 @@ object GuestCopy {
     const val WAITS_ITS_TURN = "Your message waits its turn"
     const val LOAD_EARLIER = "Load earlier messages"
     const val COULD_NOT_LOAD = "Couldn't load this conversation"
+    /** The queue's line under a message the guest sent behind the running turn, and its way back (web `QueuedTurnMeta`). */
+    const val QUEUED_FOR_NEXT_TURN = "Queued for next turn"
+    const val CANCEL_QUEUED = "Cancel"
+    /** The same line for a message on its way into the running turn, which cannot be taken back (web `steerDeliveryState`). */
+    const val SENDING_INTO_TURN = "Sending…"
 
     fun sharedBy(owner: String) = "Shared by $owner"
     fun placeholder(owner: String) = "Message $owner’s agent…"

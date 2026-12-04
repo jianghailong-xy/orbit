@@ -794,6 +794,13 @@ public final class APIClient: @unchecked Sendable {
                                               attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds))
     }
 
+    /// Withdraw one of the guest's own messages still waiting in the queue (only before the runner
+    /// picks it up). Web parity: `cancelGuestTurn`.
+    public func cancelGuestTurn(_ sessionID: String, turnId: String) async throws {
+        _ = try await send(makeRequest("guest-sessions/\(sessionID)/turns/\(turnId)", method: "DELETE",
+                                       body: Optional<Empty>.none))
+    }
+
     // MARK: personal access tokens — listed and revoked here, issued only on the web
     // (docs/personal-access-token-design.md §6.5, §9)
 
