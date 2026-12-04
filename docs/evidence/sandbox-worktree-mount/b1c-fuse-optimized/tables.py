@@ -416,12 +416,14 @@ def t_jobs():
     seen = {}
     for r in ROWS:
         j = r.get("job") or "(by hand)"
-        s = seen.setdefault(j, {"sections": [], "first": r["at"], "last": r["at"], "n": 0, "argv": r.get("argv")})
+        s = seen.setdefault(j, {"sections": [], "first": r["at"], "last": r["at"], "n": 0, "argv": []})
         if r["section"] not in s["sections"]:
             s["sections"].append(r["section"])
+        if r.get("argv") and r["argv"] not in s["argv"]:
+            s["argv"].append(r["argv"])
         s["last"] = r["at"]
         s["n"] += 1
-    body = [[f"`{j}`", f"`python3 b1c.py {s['argv']}`" if s["argv"] else ", ".join(s["sections"]), s["n"], s["first"], s["last"]] for j, s in seen.items()]
+    body = [[f"`{j}`", "; ".join(f"`python3 b1c.py {a}`" for a in s["argv"]) if s["argv"] else ", ".join(s["sections"]), s["n"], s["first"], s["last"]] for j, s in seen.items()]
     return table(["Job", "Run", "Result rows", "First row", "Last row"], body)
 
 
