@@ -420,6 +420,10 @@ describe('wiki contract', () => {
     expect(source.languages).toEqual(JSON.parse(JSON.stringify(WIKI_REPO_SOURCE.languages)));
     expect(source.vendored).toBe(WIKI_REPO_SOURCE.vendored);
     expect(source.buildOutput).toEqual(JSON.parse(JSON.stringify(WIKI_REPO_SOURCE.buildOutput)));
+    // A source file over the cap is not read, and the cap is where a read of a file stops.
+    expect(source.maxFileBytes).toBe(WIKI_REPO_SOURCE.maxFileBytes);
+    expect(source.maxFileBytes).toBe(CONTRACT.repoOps.read.wholeFileBytes);
+    expect(WIKI_REPO_SOURCE.maxFileBytes).toBe(WIKI_REPO_OPS.wholeFileBytes);
     expect(source.languages.map((language: { name: string }) => language.name)).toEqual([
       'Go', 'TypeScript', 'Swift', 'Java', 'Kotlin', 'Scala', 'Python', 'SQL',
     ]);

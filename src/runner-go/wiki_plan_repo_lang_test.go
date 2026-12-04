@@ -303,6 +303,9 @@ func TestWikiPlanLanguagesAreTheContracts(t *testing.T) {
 	if got := wikiPlanTestFile.String(); got != source["testFile"] {
 		t.Errorf("testFile:\n got %s\nwant %v", got, source["testFile"])
 	}
+	if got := source["maxFileBytes"]; got != float64(wikiPlanSourceFileBytes) {
+		t.Errorf("maxFileBytes: the contract says %v and the runner reads up to %d", got, wikiPlanSourceFileBytes)
+	}
 	if got := wikiPlanVendored.String(); got != source["vendored"] {
 		t.Errorf("vendored:\n got %s\nwant %v", got, source["vendored"])
 	}

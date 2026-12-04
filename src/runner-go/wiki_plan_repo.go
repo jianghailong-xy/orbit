@@ -24,6 +24,13 @@ import (
 // document's and source file's blob in one `git cat-file --batch` — and nothing of the working tree is
 // looked at, so everything the index says is said of the one commit it names.
 
+// wikiPlanSourceFileBytes is the largest source file whose declarations are read (contract `repoOps.source`,
+// maxFileBytes): the 2 MB a read of a file stops at, so nothing is listed of a file nobody could then read, and
+// twice the largest hand-written source here, where a data repository's .sql dump or a generator's output is
+// hundreds of MB. A larger one stays in the file list with its size, and its blob is not asked for. A folder's
+// scan keeps no text beyond the same number (wiki_repo_folder.go).
+const wikiPlanSourceFileBytes = wikiRepoOpWholeFileBytes
+
 // wikiPlanRepo is origin/main of the space's checkout, as the snapshot reads it.
 type wikiPlanRepo struct {
 	root  string
@@ -167,8 +174,13 @@ func wikiPlanIsDoc(file string) bool {
 	return true
 }
 
+// overSourceCap is whether a file of this tree is a source file too large to be read.
+func (r *wikiPlanRepo) overSourceCap(file string) bool {
+	return r.sizes[file] > wikiPlanSourceFileBytes && r.isSource(file)
+}
+
 // loadWikiPlanRepo reads ref of the checkout at root: its files, and the blobs of every document,
-// source file and contract.
+// contract and source file — a source file within wikiPlanSourceFileBytes.
 func loadWikiPlanRepo(root, ref string) (*wikiPlanRepo, error) {
 	sha, err := wikiImportGit(root, "rev-parse", "--verify", ref+"^{commit}")
 	if err != nil || !wikiCommitSha.MatchString(sha) {
@@ -204,6 +216,9 @@ func loadWikiPlanRepo(root, ref string) (*wikiPlanRepo, error) {
 	sort.Strings(repo.files)
 	// Once the whole tree is listed: whether a file is source takes the build files beside its directories.
 	for _, file := range repo.files {
+		if repo.overSourceCap(file) {
+			continue
+		}
 		if wikiPlanIsDoc(file) || repo.isSource(file) || strings.HasPrefix(file, "contracts/") {
 			wanted = append(wanted, file)
 		}
@@ -712,9 +727,9 @@ func wikiPlanSQLSymbols(text string, add func(string)) {
 
 // ── What the snapshot reads of the tree ─────────────────────────────────────────────────────────
 
-// blobOf is a file's text at the sha, read now if it was not read with the rest.
+// blobOf is a file's text at the sha, read now if it was not read with the rest; "" for a source file over the cap.
 func (r *wikiPlanRepo) blobOf(file string) string {
-	if text, ok := r.blobs[file]; ok || r.folder {
+	if text, ok := r.blobs[file]; ok || r.folder || r.overSourceCap(file) {
 		return text
 	}
 	out, err := wikiPlanGitOutput(r.root, "show", r.sha+":"+file)

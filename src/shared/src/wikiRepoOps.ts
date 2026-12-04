@@ -102,7 +102,9 @@ const MAIN_SETS = '(^|/)src/(main|[a-z][A-Za-z0-9]*Main)/';
  *   testFile     a test, a fixture or a snapshot, in any language;
  *   vendored     directories that hold no source, at any depth;
  *   buildOutput  where a build writes, by the build files one of which sits beside the directory — only there,
- *                because a package is called build or target too.
+ *                because a package is called build or target too;
+ *   maxFileBytes the largest source file whose text is read, on either side: the 2 MB a read of a file stops at
+ *                (`WIKI_REPO_OPS.wholeFileBytes`). A larger one is listed as source and declares nothing.
  *
  * Every pattern is a regular expression over the path from the repository's root, in the syntax Go's regexp and
  * JavaScript's RegExp (flag u) read alike.
@@ -112,6 +114,7 @@ export const WIKI_REPO_SOURCE: {
   languages: readonly WikiRepoSourceLanguage[];
   vendored: string;
   buildOutput: Readonly<Record<string, readonly string[]>>;
+  maxFileBytes: number;
 } = {
   testFile: '(\\.spec\\.tsx?|\\.test\\.tsx?|_test\\.go|\\.fixture\\.json|\\.snap)$|/Tests/|/test-support/|/__tests__/|/testdata/',
   languages: [
@@ -129,6 +132,7 @@ export const WIKI_REPO_SOURCE: {
     target: ['pom.xml', 'build.sbt'],
     build: ['build.gradle', 'build.gradle.kts', 'setup.py', 'pyproject.toml'],
   },
+  maxFileBytes: 2 * 1024 * 1024,
 };
 
 /**
