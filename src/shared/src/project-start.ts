@@ -28,7 +28,10 @@ import type { DeliveryMode, IntegrationLine } from './project-progress';
  *   project keeps the main branch it stands on — for a new binding, the one this account chose
  *   last for the same repository, else `refs/heads/main`. In a start's record it is the main branch
  *   the start left the project on, present when the start or the request it answered named one.
- * - `automatic` — `project.coordinator_enabled`: the coordinator runs the project for the owner.
+ * - `automatic` — retired: every project is Automatic, so there is nothing to choose. The server
+ *   still writes `true` into the settings it builds, for installed clients that refuse to read
+ *   settings without it, and a stored record from before may say `false`. Do not send it: a `false`
+ *   is refused with `PROJECT_ALWAYS_AUTOMATIC`.
  * - `maxConcurrentTasks` — how many of its tasks may be in flight at once.
  * - `mergeCheckCommand` — the check run on the combined tree before anything lands; null for none.
  * - `mergeCheckTimeoutSeconds` — that check's budget in seconds; null runs it on the one-hour
@@ -40,7 +43,8 @@ export interface ProjectStartSettings {
   line?: IntegrationLine;
   projectBranchName?: string;
   upstreamRef?: string;
-  automatic: boolean;
+  /** @deprecated Every project is Automatic; see above. */
+  automatic?: boolean;
   maxConcurrentTasks: number;
   mergeCheckCommand: string | null;
   mergeCheckTimeoutSeconds?: number | null;
@@ -48,8 +52,16 @@ export interface ProjectStartSettings {
   landingCheckTimeoutSeconds?: number | null;
 }
 
+/**
+ * The code of the 409 every door answers an Automatic off with (`automatic: false` or
+ * `coordinatorEnabled: false`), from a client or an agent that still has the switch: `PATCH
+ * /projects/:id`, `POST /projects`, `POST /projects/:id/start` and `project_request_start`. Nothing
+ * is written. On, or the field left out, is accepted and writes nothing.
+ */
+export const PROJECT_ALWAYS_AUTOMATIC = 'PROJECT_ALWAYS_AUTOMATIC';
+
 /** One of the settings above, as a difference names it. `line` covers the branch name and the
- *  main branch too. */
+ *  main branch too. `automatic` is named only by records stored before every project was Automatic. */
 export type ProjectStartSettingKey = 'line' | 'automatic' | 'maxConcurrentTasks' | 'mergeCheckCommand';
 
 /** Every setting, in the order a card lists them. */
@@ -116,8 +128,8 @@ export interface StartProjectResponse extends ProjectStartRecord {
 /**
  * What `project_request_start` sends (`POST /runner/projects/:id/start-requests`): the settings the
  * coordinator suggests the project start with, and one sentence on why. The merge check — its
- * command and its budget — may be left out, which suggests none; Automatic may be left out, which is
- * on — the owner's card opens with it on either way (the owner, 2026-10-07).
+ * command and its budget — may be left out, which suggests none. `automatic` is left out: every
+ * project is Automatic, and a `false` is refused with `PROJECT_ALWAYS_AUTOMATIC`.
  */
 export type ProjectStartRequestBody = Omit<
   ProjectStartSettings,
@@ -280,7 +292,6 @@ export function differingStartSettings(
   ) {
     differs.add('line');
   }
-  if (asked.automatic !== settings.automatic) differs.add('automatic');
   if (asked.maxConcurrentTasks !== settings.maxConcurrentTasks) differs.add('maxConcurrentTasks');
   if (storedMergeCheck(asked.mergeCheckCommand) !== storedMergeCheck(settings.mergeCheckCommand)) {
     differs.add('mergeCheckCommand');
