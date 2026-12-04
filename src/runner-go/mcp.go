@@ -2756,23 +2756,6 @@ func projectUpdateBody(args map[string]interface{}) (map[string]interface{}, str
 		}
 		body["integration"] = settings
 	}
-	// The explicit non-code mark: true sets it, false clears it. Only a boolean: the server
-	// records who wrote it, so an accidental string must not reach it as some other value.
-	if nonCode, present := args["nonCode"]; present {
-		value, ok := nonCode.(bool)
-		if !ok {
-			return nil, "nonCode must be true or false"
-		}
-		body["nonCode"] = value
-	}
-	// The mark's optional reason travels with it; the server refuses it sent alone.
-	if reason, present := args["nonCodeReason"]; present && reason != nil {
-		value, ok := reason.(string)
-		if !ok {
-			return nil, "nonCodeReason must be a string"
-		}
-		body["nonCodeReason"] = value
-	}
 	if structuredCriteria {
 		items, err := normalizeMCPProjectAcceptanceItems(args["acceptanceCriteriaItems"], true)
 		if err != nil {

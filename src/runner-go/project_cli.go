@@ -466,9 +466,6 @@ Options:
   --delivery-mode PLATFORM|AGENT_PUSH
                                    how finished work reaches main: Orbit lands it, or the agents
                                    push it there themselves (a MAIN line only)
-  --non-code true|false            mark the project non-code (it then reads no landing), or clear
-                                   the mark; written as the account owner at a terminal
-  --non-code-reason <text>         why, in one short sentence (only with --non-code)
   --expected-config-revision N     only write if the project is still at that configRevision
   --json                           emit compact JSON
 
@@ -1608,8 +1605,6 @@ func cliProjectUpdate(args []string, in io.Reader, out io.Writer) error {
 	fs.Int("landing-check-timeout-seconds", 0, "the landing check budget in seconds")
 	mergeCheckTimeoutSeconds := fs.Int("merge-check-timeout-seconds", 0, "that check's budget in seconds")
 	deliveryMode := fs.String("delivery-mode", "", "how finished work reaches main: PLATFORM or AGENT_PUSH")
-	nonCode := fs.String("non-code", "", "mark the project non-code (true) or clear the mark (false)")
-	nonCodeReason := fs.String("non-code-reason", "", "why the project is (or is no longer) non-code; only with --non-code")
 	expectedConfigRevision := fs.String("expected-config-revision", "", "only write if the project is still at this configRevision")
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
 	if err := fs.Parse(rest); err != nil {
@@ -1710,22 +1705,6 @@ func cliProjectUpdate(args []string, in io.Reader, out io.Writer) error {
 	}
 	if len(integration) > 0 {
 		body["integration"] = integration
-	}
-	// The non-code mark: from a terminal there is no session, which the server reads as the owner.
-	if flagWasSet(fs, "non-code") {
-		switch *nonCode {
-		case "true":
-			body["nonCode"] = true
-		case "false":
-			body["nonCode"] = false
-		default:
-			return fmt.Errorf("--non-code must be true or false")
-		}
-		if flagWasSet(fs, "non-code-reason") {
-			body["nonCodeReason"] = *nonCodeReason
-		}
-	} else if flagWasSet(fs, "non-code-reason") {
-		return fmt.Errorf("--non-code-reason goes with --non-code")
 	}
 	// An update naming no field would be a request the server accepts and that changes nothing —
 	// which reads to the caller as "the edit went through". Refused here instead, and counted
