@@ -1157,6 +1157,7 @@ struct AttachmentFolderCard: View {
                     .truncationMode(.middle)
                 Text(folder.countLine)
                     .foregroundStyle(.secondary)
+                    .fixedSize()
             }
             .font(.orbitLabel)
             if !shown.isEmpty {
