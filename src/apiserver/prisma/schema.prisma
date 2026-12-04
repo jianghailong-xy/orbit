@@ -4431,7 +4431,11 @@ model Project {
   /// A project turned on for the first reason gets the second with it; the owner chose that over a
   /// second switch, and the Automatic control says so where it is flipped. A `MAIN`-line project is
   /// unaffected: its merges into main always ask, whatever this says.
-  coordinatorEnabled  Boolean                 @default(false) @map("coordinator_enabled")
+  ///
+  /// EVERY PROJECT IS AUTOMATIC (owner, 2026-12-04; docs/all-projects-automatic-design.md §3.2): 2210
+  /// set this true on every row and made true the default. It awaits its drop in 2211 and no new code
+  /// may read it.
+  coordinatorEnabled  Boolean                 @default(true) @map("coordinator_enabled")
   /// How many of this project's tasks may be in flight at once — the user's own number, and an
   /// ADMISSION limit rather than a statement about the present: lowering it is always allowed,
   /// never cancels anything already running, and applies to the next start. (Killing sessions to
@@ -4487,10 +4491,10 @@ model Project {
   /// an agent's `task_start` is refused, and nothing is merged into main by the Automatic setting
   /// (`tasks/project-pause-dispatch.ts`). The owner's own Run is not held.
   pausedAt DateTime? @map("paused_at") @db.Timestamptz(3)
-  /// Who paused it, set and cleared with `pausedAt`: 'OWNER' (Pause project) or
-  /// 'LEGACY_AUTOMATIC_OFF' (a client that only knows the Automatic switch turned it off, and whose
-  /// switching it back on lifts this pause and no other). 0334's CHECK holds the set, and holds a
-  /// pause to a started project.
+  /// Who paused it, set and cleared with `pausedAt`: 'OWNER' (Pause project) or 'COORDINATOR_ENDED'
+  /// (the orphan sweep, migration 2195). The older Automatic switch's 'LEGACY_AUTOMATIC_OFF' became
+  /// 'OWNER' in 2210; the CHECK still admits it until 2211, for old replicas during the rollout.
+  /// The CHECK holds the set, and holds a pause to a started project.
   pausedReason String? @map("paused_reason")
 
   createdAt DateTime @default(now()) @map("created_at")
