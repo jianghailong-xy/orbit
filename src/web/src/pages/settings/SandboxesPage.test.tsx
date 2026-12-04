@@ -72,7 +72,7 @@ const mount = async () => {
   });
   await settle();
 };
-/** A sandbox's row on this month's bill, and its row under Troubleshooting. */
+/** A sandbox's row on this month's bill, and its row under All sandboxes. */
 const billOf = (sandbox: AccountSandboxView) => container.querySelector<HTMLElement>(`.sandbox-bill-row[data-sandbox-id="${sandbox.id}"]`)!;
 const rowOf = (sandbox: AccountSandboxView) => container.querySelector<HTMLElement>(`.sandbox-trouble-row[data-sandbox-id="${sandbox.id}"]`)!;
 const text = (el: Element | null | undefined) => el?.textContent ?? '';
@@ -84,7 +84,7 @@ const click = async (el: Element | null | undefined) => {
 };
 const popup = () => document.body.querySelector<HTMLElement>('.orbit-popconfirm');
 const fold = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('.sandbox-fold')].find((b) => text(b).includes(label));
-const openTroubleshooting = () => click(fold('Every sandbox and its history'));
+const openAllSandboxes = () => click(fold('State, disk and history'));
 /** The buttons a row offers, by their words (the hidden one that keeps the column straight has none). */
 const offered = (row: Element) => [...row.querySelectorAll('button')].filter((b) => !b.hasAttribute('aria-hidden')).map((b) => b.getAttribute('aria-label') ?? text(b));
 const theSwitch = () => container.querySelector<HTMLElement>('[role="switch"]')!;
@@ -223,12 +223,12 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
   });
 });
 
-describe('Settings → Sandboxes: Troubleshooting', () => {
+describe('Settings → Sandboxes: All sandboxes', () => {
   it('is folded until opened, then lists every sandbox: running, stopped, failed, deleted last', async () => {
     await mount();
-    expect(text(fold('Every sandbox and its history'))).toBe('Every sandbox and its history5');
+    expect(text(fold('State, disk and history'))).toBe('State, disk and history5');
     expect(container.querySelector('.sandbox-trouble-row')).toBeNull();
-    await openTroubleshooting();
+    await openAllSandboxes();
     expect([...container.querySelectorAll('.sandbox-trouble-row .sandbox-account-name')].map(text)).toEqual([
       other.purpose,
       live.purpose,
@@ -240,7 +240,7 @@ describe('Settings → Sandboxes: Troubleshooting', () => {
 
   it('says each one\'s state with its reason, its disk and its image in the short form', async () => {
     await mount();
-    await openTroubleshooting();
+    await openAllSandboxes();
     const facts = (sandbox: AccountSandboxView) => text(rowOf(sandbox).querySelector('.sandbox-account-facts'));
     const image = (sandbox: AccountSandboxView) => {
       const { image: name, digest } = imageLine(sandbox);
@@ -258,7 +258,7 @@ describe('Settings → Sandboxes: Troubleshooting', () => {
 
   it('offers History on every one and Delete behind ⋯ on every one that is kept, asking first', async () => {
     await mount();
-    await openTroubleshooting();
+    await openAllSandboxes();
     expect(offered(rowOf(live))).toEqual(['History', `More for ${live.purpose}`]);
     expect(offered(rowOf(failed))).toEqual(['History', `More for ${failed.purpose}`]);
     expect(offered(rowOf(purged))).toEqual(['History']);
@@ -283,7 +283,7 @@ describe('Settings → Sandboxes: a sandbox\'s history', () => {
 
   it('is read when the row is opened, and says every line in order with its date', async () => {
     await mount();
-    await openTroubleshooting();
+    await openAllSandboxes();
     expect(sandboxHistory).not.toHaveBeenCalled();
     expect(rowOf(purged).querySelector('.sandbox-history')).toBeNull();
     await click(button(rowOf(purged), 'History'));
@@ -305,7 +305,7 @@ describe('Settings → Sandboxes: a sandbox\'s history', () => {
 
   it('says a stop by its TTL, a failure in the server\'s words, and no session for the owner\'s terminal', async () => {
     await mount();
-    await openTroubleshooting();
+    await openAllSandboxes();
     await click(button(rowOf(kept), 'History'));
     expect(lines(kept).map((line) => line[2])).toEqual(['Created', 'Stopped: its time ran out']);
     await click(button(rowOf(failed), 'History'));
@@ -349,13 +349,13 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     expect(patches).toEqual([{ sandboxesEnabled: false }]);
     expect(theSwitch().getAttribute('aria-checked')).toBe('false');
     expect(popup()).toBeNull();
-    // On the bill they are stopped, with nothing left to stop; Troubleshooting says why.
+    // On the bill they are stopped, with nothing left to stop; All sandboxes says why.
     expect(text(container.querySelector('.sandbox-hero-now'))).toContain('Nothing running now');
     for (const sandbox of [live, other]) {
       expect(text(billOf(sandbox).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped · for /);
       expect(offered(billOf(sandbox))).toEqual([]);
     }
-    await openTroubleshooting();
+    await openAllSandboxes();
     for (const sandbox of [live, other]) {
       expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped: turned off in Settings · Disk kept until /);
       expect(offered(rowOf(sandbox))).toEqual(['History', `More for ${sandbox.purpose}`]);
@@ -389,7 +389,7 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     expect(patches).toEqual([{ sandboxesEnabled: true }]);
     expect(theSwitch().getAttribute('aria-checked')).toBe('true');
     // Turning it on woke nothing: the list is as it was, and turning it off again has nothing to stop.
-    await openTroubleshooting();
+    await openAllSandboxes();
     expect(text(rowOf(live).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped: turned off in Settings · /);
     await click(theSwitch());
     expect(text(popup()!.querySelector('.orbit-popconfirm-description'))).toBe(

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { DeleteOutlined, DownloadOutlined, EditOutlined, EllipsisOutlined, LoadingOutlined, LoginOutlined, LogoutOutlined, PauseOutlined, PlayCircleOutlined, PlusOutlined, StarOutlined } from '@ant-design/icons';
 import {
@@ -796,6 +796,7 @@ function EngineRow({
       </>
     : null;
   const offline = !runner.online;
+  const navigate = useNavigate();
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focused) row.current?.scrollIntoView({ block: 'center' });
@@ -891,6 +892,15 @@ function EngineRow({
       );
     }
     if (cursorBlocked) return null;
+    // OpenCode runs on a key, and keys live on Providers: an installed OpenCode's row opens it to add
+    // one. Nothing here touches the machine, so an offline one keeps the button.
+    if (loginEngine === null && health?.installed && kind !== 'installing' && kind !== 'install-failed') {
+      return (
+        <Button size="small" className="re-action re-add-account" icon={<PlusOutlined aria-hidden />} onClick={() => navigate('/settings/providers/new')}>
+          Add key
+        </Button>
+      );
+    }
     if (engine === 'antigravity' && kind !== 'missing' && kind !== 'installing' && kind !== 'install-failed') {
       if (googleLogin !== 'available') return null;
       // Signed in (on the key or on Google), or a check that got no answer: nothing to sign in to

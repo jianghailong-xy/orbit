@@ -7,6 +7,8 @@ import {
   isBenignEngineStderr,
   isConnectionFailureText,
   isRateLimitApiErrorText,
+  DROPPED_CONNECTION_ERROR_PREFIX,
+  isDroppedConnectionErrorText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
   quotaLimitModel,
@@ -190,6 +192,24 @@ describe('isRetryableApiErrorText', () => {
     expect(isRetryableApiErrorText('exceeded retry limit')).toBe(false);
     expect(isRetryableApiErrorText('exceeded retry limit, last status: 400 Bad Request')).toBe(false);
     expect(isRetryableApiErrorText('exceeded retry limit, last status: 401 Unauthorized')).toBe(false);
+  });
+
+  it('retries an Antigravity request whose connection dropped before Google answered', () => {
+    // Production, 2026-12-04: a runner behind a fake-IP proxy lost the upload of a 387k-token turn.
+    const error =
+      'agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe';
+    expect(isRetryableApiErrorText(error)).toBe(true);
+    expect(isRetryableApiErrorText(`  ${error}`)).toBe(true);
+    expect(isDroppedConnectionErrorText(error)).toBe(true);
+    // Google answered these, with a status: a refusal a re-send reproduces, or a quota with its own card.
+    expect(isRetryableApiErrorText('agent executor error: generating and executing: Error 400, Message: API key not valid.')).toBe(false);
+    expect(isDroppedConnectionErrorText('agent executor error: generating and executing: Error 429, Message: You exceeded your current quota')).toBe(false);
+    // A reply that only mentions the sentence is not one.
+    expect(isRetryableApiErrorText(`The run failed with "${error}".`)).toBe(false);
+    expect(isDroppedConnectionErrorText(`The run failed with "${error}".`)).toBe(false);
+    expect(isDroppedConnectionErrorText(null)).toBe(false);
+    // Spelled twice for the parity checks (see the rate-limit case below): the two must stay equal.
+    expect(RETRYABLE_ENGINE_ERROR_PREFIXES).toContain(DROPPED_CONNECTION_ERROR_PREFIX);
   });
 
   it('tells a rate limit apart from the rest of the transient list — the one a pool can answer', () => {

@@ -848,6 +848,42 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(column()).toBeNull();
   });
 
+  it('opens another workspace where it was left after the sidebar’s project row was pressed beside it', async () => {
+    const OTHER = row(899, 'Other workspace chat', { workspaceId: OTHER_WORKSPACE_ID, workspace: { id: OTHER_WORKSPACE_ID, name: 'other' } });
+    rows = [LOOSE, COORDINATOR, TASK, OTHER];
+    await mount();
+    await act(async () => routerNavigate(`/sessions/${OTHER.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${OTHER.id}`));
+    // The sidebar's project row beside an open conversation (TasksSidePanel openProject) goes to the coordinator.
+    await act(async () => setConversationProjectPage({ project: PROJECT_ID, completed: false }));
+    await settle();
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
+    // The other workspace's row opens its conversation with no column, and stays there.
+    await act(async () => routerNavigate(`/workspaces/${OTHER_WORKSPACE_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${OTHER.id}`));
+    for (let i = 0; i < 5; i += 1) await settle();
+    expect(shown()).toBe(`/sessions/${OTHER.id}`);
+    expect(column()).toBeNull();
+  });
+
+  it('stays on a conversation in no project when the page reloads with a project page kept for the tab', async () => {
+    // The tab's kept page (sessionStorage) names the project, read back by a reload of a conversation outside it.
+    setConversationProjectPage({ project: PROJECT_ID, completed: false });
+    await mount();
+    for (let i = 0; i < 5; i += 1) await settle();
+    expect(address).toBe(`/sessions/${LOOSE.id}`);
+    expect(column()).toBeNull();
+    expect(conversationProjectPage()).toBeNull();
+  });
+
+  it('keeps the column beside its project’s conversation across a reload', async () => {
+    setConversationProjectPage({ project: PROJECT_ID, completed: false });
+    await mount(undefined, `/sessions/${TASK.id}`);
+    await until(() => expect(column()).not.toBeNull());
+    for (let i = 0; i < 5; i += 1) await settle();
+    expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`);
+  });
+
   it('opens the column when the workspace lands on its coordinator, even one it had open without it', async () => {
     // The coordinator opened by its address alone: no column beside it.
     await mount(undefined, `/sessions/${COORDINATOR.id}`);

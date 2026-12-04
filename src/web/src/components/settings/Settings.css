@@ -1319,7 +1319,7 @@
 
 /* Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink board 02): this month's
    core-hours as the page's figure, this month's share per sandbox summing to a Total, earlier months that open to
-   their shares, and every sandbox with its history folded under Troubleshooting. */
+   their shares, and every sandbox with its history folded under All sandboxes. */
 .sandbox-hero {
   padding: 20px 0 18px;
 }
@@ -1369,7 +1369,7 @@
   color: var(--text-3);
 }
 
-/* A sandbox's row, on the bill and under Troubleshooting: its state mark, two lines, and a right-hand column. */
+/* A sandbox's row, on the bill and under All sandboxes: its state mark, two lines, and a right-hand column. */
 .sandbox-account-row {
   align-items: flex-start;
   gap: 12px;
@@ -1453,7 +1453,7 @@
   font-size: 14px;
 }
 
-/* A row that opens what is under it: "N more", a month, Troubleshooting. */
+/* A row that opens what is under it: "N more", a month, All sandboxes. */
 .sandbox-fold {
   width: 100%;
   gap: 8px;

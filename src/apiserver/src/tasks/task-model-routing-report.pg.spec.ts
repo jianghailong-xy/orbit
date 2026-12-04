@@ -23,7 +23,7 @@ const OPUS = 'claude-opus-5-5';
 const SONNET = 'claude-sonnet-5-5';
 const CODEX = 'gpt-6.1';
 const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1) + seconds * 1000);
-type Report = { shadow: ModelRoutingReportGroup[]; applied: ModelRoutingReportGroup[] };
+type Report = { shadow: ModelRoutingReportGroup[]; applied: ModelRoutingReportGroup[]; quotaPaceRuns: number };
 
 test('model-routing report aggregates actual runs, first-run task cohorts and only the authenticated owner', {
   skip: !PG_URL, concurrency: 1, timeout: 120_000,
@@ -230,7 +230,7 @@ test('model-routing report aggregates actual runs, first-run task cohorts and on
     assert.equal(response.status, 200, JSON.stringify(body));
     return body as Report;
   }
-  function group(report: Report, mode: keyof Report, policyVersion: number, level: string | null, provider: string, model: string | null) {
+  function group(report: Report, mode: 'shadow' | 'applied', policyVersion: number, level: string | null, provider: string, model: string | null) {
     const found = report[mode].filter((row) => row.policyVersion === policyVersion && row.level === level && row.provider === provider && row.model === model);
     assert.equal(found.length, 1, JSON.stringify({ mode, policyVersion, level, provider, model, report }));
     return found[0];
@@ -287,15 +287,15 @@ test('model-routing report aggregates actual runs, first-run task cohorts and on
     assert.equal(start.costUsdPerCompletedTask, 3);
     assert.equal(start.durationP50Ms, 40_000);
     assert.equal(group(report, 'applied', 2, 'L', 'claude', OPUS).sampleCount, 1);
-    assert.deepEqual(await get(`?since=${encodeURIComponent(at(2000).toISOString())}`), { shadow: [], applied: [] });
+    assert.deepEqual(await get(`?since=${encodeURIComponent(at(2000).toISOString())}`), { shadow: [], applied: [], quotaPaceRuns: 0 });
   });
   await t.test('agentId accepts public ids and UUIDs, uses the run Agent, and keeps later Agent costs in the original cohort', async () => {
     const all = await get();
     assert.deepEqual(await get(`?agentId=${uuidToBase62(agent.id)}`), all);
     assert.deepEqual(await get(`?agentId=${agent.id}`), all);
-    assert.deepEqual(await get(`?agentId=${laterAgent.id}`), { shadow: [], applied: [] });
-    assert.deepEqual(await get(`?agentId=${otherAgent.id}`), { shadow: [], applied: [] });
-    assert.deepEqual(await get(`?agentId=${randomUUID()}`), { shadow: [], applied: [] });
+    assert.deepEqual(await get(`?agentId=${laterAgent.id}`), { shadow: [], applied: [], quotaPaceRuns: 0 });
+    assert.deepEqual(await get(`?agentId=${otherAgent.id}`), { shadow: [], applied: [], quotaPaceRuns: 0 });
+    assert.deepEqual(await get(`?agentId=${randomUUID()}`), { shadow: [], applied: [], quotaPaceRuns: 0 });
   });
   await t.test('another owner gets only their real decision, never mismatched owner/task/session associations', async () => {
     const report = await get('', otherOwner);
