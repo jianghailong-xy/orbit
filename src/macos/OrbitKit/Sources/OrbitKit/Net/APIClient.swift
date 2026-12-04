@@ -2635,6 +2635,14 @@ public final class APIClient: @unchecked Sendable {
     /// `DELETE /attachments/:id` — removing a task input. Runs already started keep their copy.
     public func deleteAttachment(_ id: String) async throws { try await deleteRaw("attachments/\(id)") }
 
+    /// The folder bundle a link to `id` opens (`GET /attachments/:id/folder`), or nil when the id
+    /// is one file. Owner-only: another account's id (or an unknown one) is a 404, which the caller
+    /// treats as "not a folder" — the link stays a chip, as on web.
+    public func attachmentFolder(_ id: String) async throws -> AttachmentFolder? {
+        let data = try await send(makeRequest("attachments/\(id)/folder", method: "GET", body: Optional<Empty>.none))
+        return try decoder.decode(AttachmentFolderResponse.self, from: data).folder
+    }
+
     /// Fetch an attachment's raw bytes (GET /attachments/:id). Bearer-guarded, so an `<img src>`
     /// can't carry the token — the transcript fetches the blob and decodes it client-side.
     public func downloadAttachment(_ id: String) async throws -> Data {
