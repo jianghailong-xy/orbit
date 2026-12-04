@@ -106,9 +106,6 @@ export const SHA256_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
  * it alone", sending `null` means "make it null", and only the second is a claim about the value.
  * A field that CAN be nulled (`sessionBudgetPerDay`, the prose fields) keeps `@IsOptional()`.
  */
-/** How long the non-code mark's reason may be: a sentence, not a document. */
-export const MAX_NON_CODE_REASON_CHARS = 280;
-
 function IsSent(): PropertyDecorator {
   return ValidateIf((_object, value) => value !== undefined);
 }
@@ -358,18 +355,6 @@ export class UpdateProjectDto {
    * both the database gate and the application-layer refusal that used to make DONE
    * automatic-only, so a project is settled by whoever writes this column and by nothing else. */
   @IsOptional() @IsIn(PROJECT_STATUSES) status?: ProjectStatus;
-
-  /** The explicit non-code mark (migration 0535; owner decision 2026-11-11 — never inferred). True
-   *  marks the project non-code, false clears it. Written by the account owner, or by the
-   *  conversation the project is coordinated from (`project_update`); any other session is refused.
-   *  Each write records who and when (`nonCodeSetBy`, `nonCodeSetBySessionId`, `nonCodeSetAt`).
-   *  Since revision 42 (§12.15 P-M3) the write is accepted and stored but has no effect: Orbit
-   *  measures whether work lands from its commits, and nothing reads the mark. */
-  @IsSent() @IsBoolean() nonCode?: boolean;
-  /** An optional short reason for the mark, sent with `nonCode` and stored with it (migration
-   *  0555): every `nonCode` write replaces it, null or blank when none is given. Refused 400 sent
-   *  without `nonCode`. */
-  @IsOptional() @IsString() @MaxLength(MAX_NON_CODE_REASON_CHARS) nonCodeReason?: string | null;
 
   /** This project's integration line and merge check (`UpdateProjectIntegrationDto`). The line is
    *  the account owner's alone, refused whole to a request carrying an acting session. The merge

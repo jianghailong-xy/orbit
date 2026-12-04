@@ -3523,7 +3523,6 @@ private struct ProjectDoneCardView: View {
     private var followUps: ProjectDoneFollowUpActions {
         ProjectDoneFollowUpActions(
             openTask: { model.openFromConversation(.task($0), overConsole: overConsole) },
-            openDelivers: console.projectID.map { id in { model.openProjectFromConversation(id, overConsole: overConsole) } },
             move: { key, body in
                 let refused = await console.moveCriterion(key, body)
                 await rereadCheck()

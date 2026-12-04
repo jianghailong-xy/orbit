@@ -7,51 +7,34 @@ import org.junit.Test
 import java.time.Instant
 import java.time.ZoneOffset
 
-/** The done card's follow-ups as web's projectDone.ts decides them (ProjectDoneFollowUps.test.tsx, ProjectDoneRecords.test.tsx): the
- * non-code mark, work that ran without a branch, findings grouped by criterion, Move to a follow-up… and criteria met by
+/** The done card's follow-ups as web's projectDone.ts decides them (ProjectDoneFollowUps.test.tsx, ProjectDoneRecords.test.tsx):
+ * work that ran without a branch, findings grouped by criterion, Move to a follow-up… and criteria met by
  * confirmation — over the CBAI shape the decided board draws. */
 class DoneFollowUpsTest {
     private val utc = ZoneOffset.UTC
     private fun j(text: String) = Json.parseToJsonElement(text).jsonObject
 
     /** CBAI Phase 0: four criteria, three met by work that ran without a branch, the fourth held by one open task. */
-    private fun cbai(nonCode: Boolean = false, extra: String = "") = j("""{"id":"p1","title":"CBAI Phase 0","status":"OPEN",
-        "nonCode":$nonCode,"nonCodeSetBy":"COORDINATOR","nonCodeSetAt":"2026-11-11T10:20:00Z"$extra,
+    private fun cbai() = j("""{"id":"p1","title":"CBAI Phase 0","status":"OPEN",
         "acceptanceCriteriaItems":[{"id":"d1","key":"k1","ordinal":1,"text":"Criterion 1"},{"id":"d2","key":"k2","ordinal":2,"text":"Criterion 2"},
             {"id":"d3","key":"k3","ordinal":3,"text":"Criterion 3"},{"id":"d4","key":"k4","ordinal":4,"text":"External prerequisites settled"}],
-        "derivedDone":{"nonCode":$nonCode,"criteria":[
-            {"definitionId":"d1","satisfied":true,"landingReason":${if (nonCode) "null" else "\"NO_BRANCH\""}},
-            {"definitionId":"d2","satisfied":true,"landingReason":${if (nonCode) "null" else "\"NO_BRANCH\""}},
-            {"definitionId":"d3","satisfied":true,"landingReason":${if (nonCode) "null" else "\"NO_BRANCH\""}},
+        "derivedDone":{"criteria":[
+            {"definitionId":"d1","satisfied":true,"landingReason":"NO_BRANCH"},
+            {"definitionId":"d2","satisfied":true,"landingReason":"NO_BRANCH"},
+            {"definitionId":"d3","satisfied":true,"landingReason":"NO_BRANCH"},
             {"definitionId":"d4","satisfied":false,"landingReason":null}],
-          "counts":{"criteria":4,"met":3,"landed":0,"onMain":0,"byReason":{"NO_BRANCH":${if (nonCode) 0 else 3}}}}}""")
+          "counts":{"criteria":4,"met":3,"landed":0,"onMain":0,"byReason":{"NO_BRANCH":3}}}}""")
     private val unmet4 = j("""{"severity":"REFUSE","code":"DONE_CRITERION_UNSATISFIED","message":"m","criterion":{"key":"k4","ordinal":4,
         "text":"External prerequisites settled"},"reason":null,"tasks":[{"taskId":"t9","title":"Settle external prerequisites"}]}""")
-
-    @Test fun aNonCodeProjectReadsNoLanding() {
-        val doc = cbai(nonCode = true)
-        assertTrue(DoneFollowUps.nonCode(doc))
-        assertEquals("3 of 4 met", ProjectDone.cardTally(ProjectDone.counts(doc), "main", nonCode = true))
-        assertEquals("3 of 4 met · 2 wait for confirmation", ProjectDone.cardTally(ProjectDone.counts(doc), "main", nonCode = true, waitingConfirmation = 2))
-        assertEquals("4 criteria met · 0 gaps accepted", ProjectDone.receiptTally(ProjectDone.counts(doc), 0, "main", nonCode = true))
-        assertEquals("4 criteria · 3 met · 1 not met", ProjectDone.whyNotDoneTally(doc))
-        val rows = ProjectDone.criteria(doc).map { DoneFollowUps.rowState(it.derived, true, "main") }
-        assertEquals(listOf("met", "met", "met", "not met"), rows.map { it.text })
-        assertEquals("Marked by the coordinator · Nov 11", DoneFollowUps.provenance(doc) { ProjectDone.date(it, utc) })
-        assertEquals("Marked by you", DoneFollowUps.provenance(j("""{"nonCode":true,"nonCodeSetBy":"OWNER"}""")))
-        assertNull(DoneFollowUps.provenance(cbai()))
-        assertEquals("“All work is documents”", DoneFollowUps.reasonLine(cbai(true, ""","nonCodeReason":"  All work is documents """")))
-        assertNull(DoneFollowUps.reasonLine(cbai(false, ""","nonCodeReason":"x"""")))
-    }
 
     @Test fun branchlessWorkIsItsOwnReasonNeverNoCodeOrNotOnMain() {
         val doc = cbai()
         assertEquals("3 met · 0 landed on main · 3 ran without a branch · 1 not met", ProjectDone.cardTally(ProjectDone.counts(doc)))
         assertEquals("zero parts are dropped", "1 met · 1 landed on main · 1 not met", ProjectDone.cardTally(j("""{"criteria":2,"met":1,"onMain":1,"byReason":{}}""")))
         assertEquals("4 criteria · 0 on main · 3 ran without a branch · 1 not met", ProjectDone.whyNotDoneTally(doc))
-        val row = DoneFollowUps.rowState(ProjectDone.criteria(doc).first().derived, false, "main")
+        val row = DoneFollowUps.rowState(ProjectDone.criteria(doc).first().derived, "main")
         assertEquals(DoneFollowUps.RowState("met · Ran without a branch", warn = true), row)
-        assertEquals("an unmet criterion is not met and nothing more", "not met", DoneFollowUps.rowState(ProjectDone.criteria(doc).last().derived, false, "main").text)
+        assertEquals("an unmet criterion is not met and nothing more", "not met", DoneFollowUps.rowState(ProjectDone.criteria(doc).last().derived, "main").text)
         fun unlanded(reason: String, tasks: String = "[]") = j("""{"severity":"WARN","code":"DONE_CRITERION_UNLANDED","message":"m","criterion":{"key":"k1","ordinal":1,"text":"t"},
             "reason":"$reason","tasks":$tasks}""")
         assertEquals("Criterion 1: 6 tasks ran without a branch, so Orbit can’t see whether their changes reached master. Check master yourself before recording it done.",
@@ -153,13 +136,13 @@ class DoneFollowUpsTest {
     @Test fun theDoneCardRowSaysWhoConfirmed() {
         fun derived(satisfied: Boolean, state: String, current: String?, running: String? = null) = j("""{"definitionId":"d5","satisfied":$satisfied,"satisfiedBy":"CONFIRMATION",
             "landingReason":"NO_BRANCH","confirmation":{"state":"$state","current":${current ?: "null"},"checkRunning":${running ?: "null"}}}""")
-        assertEquals("met · by you", DoneFollowUps.rowState(derived(true, "CONFIRMED", view("OWNER")), false, "main").text)
-        assertEquals("met · by the coordinator", DoneFollowUps.rowState(derived(true, "CONFIRMED", view("COORDINATOR")), false, "main").text)
-        assertEquals("met · Agent check PASS", DoneFollowUps.rowState(derived(true, "CONFIRMED", view("AGENT_CHECK")), false, "main").text)
-        assertEquals("not met · Agent check failed", DoneFollowUps.rowState(derived(false, "CHECK_FAILED", view("AGENT_CHECK")), false, "main").text)
-        assertEquals(DoneFollowUps.RowState("not met · confirmed for an earlier wording", true), DoneFollowUps.rowState(derived(false, "STALE", view("OWNER")), false, "main"))
-        assertEquals("not met · checking…", DoneFollowUps.rowState(derived(false, "UNCONFIRMED", null, view("AGENT_CHECK")), false, "main").text)
-        assertEquals("not met · waits for confirmation", DoneFollowUps.rowState(derived(false, "UNCONFIRMED", null), false, "main").text)
+        assertEquals("met · by you", DoneFollowUps.rowState(derived(true, "CONFIRMED", view("OWNER")), "main").text)
+        assertEquals("met · by the coordinator", DoneFollowUps.rowState(derived(true, "CONFIRMED", view("COORDINATOR")), "main").text)
+        assertEquals("met · Agent check PASS", DoneFollowUps.rowState(derived(true, "CONFIRMED", view("AGENT_CHECK")), "main").text)
+        assertEquals("not met · Agent check failed", DoneFollowUps.rowState(derived(false, "CHECK_FAILED", view("AGENT_CHECK")), "main").text)
+        assertEquals(DoneFollowUps.RowState("not met · confirmed for an earlier wording", true), DoneFollowUps.rowState(derived(false, "STALE", view("OWNER")), "main"))
+        assertEquals("not met · checking…", DoneFollowUps.rowState(derived(false, "UNCONFIRMED", null, view("AGENT_CHECK")), "main").text)
+        assertEquals("not met · waits for confirmation", DoneFollowUps.rowState(derived(false, "UNCONFIRMED", null), "main").text)
         assertEquals("Confirmed by you · Nov 10 · “Aliyun SMS template approved” · 1 screenshot",
             DoneFollowUps.confirmationLine(j(view("OWNER", "Aliyun SMS template approved", shots = 1)), utc))
         assertEquals("Confirmed by an Agent check · Nov 10 · 2 screenshots", DoneFollowUps.confirmationLine(j(view("AGENT_CHECK", shots = 2)), utc))

@@ -81,7 +81,6 @@ describe('landing half-sentence from landingReason (shared fixture)', () => {
         satisfied: c.criterion.satisfied, unmet: [], landing: c.criterion.landing,
       })),
       derivedDone: {
-        nonCode: false,
         criteria: cases.map((c, i) => ({ definitionId: `c-${i}`, landingReason: c.criterion.landingReason })),
       },
     });
