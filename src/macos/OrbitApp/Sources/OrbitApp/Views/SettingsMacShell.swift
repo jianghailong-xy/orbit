@@ -224,14 +224,16 @@ struct SettingsMacContent: View {
                 .centered()
         } else {
             VStack(alignment: .leading, spacing: 0) {
-                // Account pools has no page head on the web: its section's own title and line say it.
-                if nav.page != .pools {
+                // Account pools has no page head on the web: its section's own title and line say it. Storage draws its
+                // own, and its Trash the web's.
+                if nav.page != .pools && nav.page != .storage {
                     SettingsMacHead(title: nav.page.title, subtitle: nav.page.subtitle)
                 }
                 page
             }
             // Model routing is one of the web's wide pages (`settings-page--wide`, a 1080 column): its tables want the room.
-            .centered(nav.page == .routing ? 1060 : 860)
+            // Storage centres itself: its Trash is the web's own page, as wide as the panel.
+            .centered(nav.page == .routing ? 1060 : nav.page == .storage ? .infinity : 860)
         }
     }
 
@@ -293,7 +295,7 @@ private struct SettingsMacStoragePage: View {
             if inTrash {
                 DriveTrashPane(model: drive) { inTrash = false }
             } else {
-                DriveStoragePane(model: drive) { inTrash = true }
+                DriveStoragePane(model: drive) { inTrash = true }.centered()
             }
         }
     }

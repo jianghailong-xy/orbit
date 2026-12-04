@@ -54,6 +54,16 @@ enum OrbitTokens {
         static let errorSolid = Color(light: OrbitTokens.hex(0xD4380D), dark: OrbitTokens.hex(0xE5613C))
         /// `--success-solid`: an online dot.
         static let successSolid = Color(light: OrbitTokens.hex(0x2EA121), dark: OrbitTokens.hex(0x3FB45B))
+        /// `--warning`: words that warn: the Drive near its quota.
+        static let warning = Color(light: OrbitTokens.hex(0xC2710C), dark: OrbitTokens.hex(0xE0A23B))
+        /// `--warning-bg`: a warning pill's fill.
+        static let warningBg = Color(light: OrbitTokens.hex(0xFFF4E6), dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.15))
+        /// `--warning-border`: a warning pill's edge.
+        static let warningBorder = Color(light: OrbitTokens.hex(0xFFD591), dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.38))
+        /// `--error`: words that refuse: the Drive full.
+        static let error = Color(light: OrbitTokens.hex(0xCF3B35), dark: OrbitTokens.hex(0xF0837B))
+        /// `--bg-subtle`: a table's day heading, a quiet tag.
+        static let bgSubtle = Color(light: OrbitTokens.hex(0xFAFBFC), dark: OrbitTokens.hex(0x252528))
         /// `--canvas`: the window behind the panel, which the sidebar sits on.
         static let canvas = Color(light: OrbitTokens.hex(0xF4F4F4), dark: OrbitTokens.hex(0x17171A))
     }
@@ -164,6 +174,13 @@ enum OrbitTokens {
 // A value is here only because no web rule sets it, or the rule's value is not the one the Mac draws.
 // Where the web rule disagrees with the Mac, the rule is named so the difference is visible; the Mac's
 // value was not changed (the board's measurements of the built web at 1100×720 are the Mac's reference).
+
+extension OrbitTokens.Palette {
+    /// The web `Badge`'s warning, `--orbit-badge-warning` and `-bg` (components/ui/foundation.css, which the
+    /// generator does not read).
+    static let badgeWarning = Color(light: OrbitTokens.hex(0xFF8800), dark: OrbitTokens.hex(0xC18D35))
+    static let badgeWarningBg = Color(light: OrbitTokens.hex(0xFFF7E6), dark: OrbitTokens.hex(0x271F15))
+}
 
 extension OrbitTokens.TypeSize {
     /// `body` 14/22: no rule sets a font-size on body, html or :root; the 14 is what the board measured.
