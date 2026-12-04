@@ -5,7 +5,7 @@
 # tampered artifact blocks verification.
 #
 # What is real here: the version of record and release notes from this checkout, a real runner build
-# for all four platforms (scripts/build-binaries.sh), a real Sparkle-shaped zip carrying the app's
+# for all six platforms plus the Windows launcher (scripts/build-binaries.sh), a real Sparkle-shaped zip carrying the app's
 # Info.plist, a real Android build-identity file bound to the APK bytes, real container image
 # config/layer digests from Docker, and the real SHA256SUMS/CycloneDX/SLSA documents.
 #
@@ -51,12 +51,14 @@ say() { printf '%s\n' "$*"; }
 say "Supply-chain dry run for $TAG from $SOURCE_SHA (build $BUILD_NUMBER)"
 say ""
 
-# 1. The runner release: the same four cross-compiled, gzip-compressed binaries the deploy build
-#    produces, plus the version.json their self-update reads.
+# 1. The runner release: the same cross-compiled, gzip-compressed binaries the deploy build produces
+#    (linux, darwin and windows, with the Windows orbit-launcher), plus the version.json their
+#    self-update and install.ps1 read, checked the way release.yml checks it.
 say "== Runner binaries (scripts/build-binaries.sh) =="
 ORBIT_SOURCE_SHA="$SOURCE_SHA" bash scripts/build-binaries.sh "$ARTIFACTS" >"$WORK/runner-build.log" 2>&1 \
   || { tail -40 "$WORK/runner-build.log"; exit 1; }
 tail -3 "$WORK/runner-build.log"
+node scripts/check-runner-assets.mjs "$ARTIFACTS" --require-all | sed 's/^/  /'
 say ""
 
 # 2. A Sparkle-shaped zip: a real zip whose Orbitd.app/Contents/Info.plist carries the release version

@@ -11,7 +11,8 @@
 #                       an artifact that disagrees with the version, its checksum, the SBOM or the provenance
 #                       stops the release here.
 #   • publish         → creates the GitHub Release (body = release-notes/<version>.md) with the DMG, Sparkle
-#                       payload, runner reference binaries, checksums, SBOM, provenance and manifest, and
+#                       payload, runner reference binaries (linux, darwin and windows, with the Windows
+#                       orbit-launcher), checksums, SBOM, provenance and manifest, and
 #                       merges the release's appcast entry into the Sparkle feed on gh-pages as the feed
 #                       stands then (scripts/sparkle-appcast.mjs). The only job that creates a Release.
 #   • android-publish → attaches the APK, its .sha256 and android-update.json (what installed apps
@@ -504,6 +505,10 @@ jobs:
         env:
           ORBIT_SOURCE_SHA: ${{ github.sha }}
         run: bash scripts/build-binaries.sh "$RUNNER_TEMP/supply-chain/artifacts"
+      # Every platform the runner ships for: linux and darwin, windows (unsigned for now) and the
+      # orbit-launcher.exe install.ps1 places beside orbit.exe. A release that lost one stops here.
+      - name: Check every runner platform was built
+        run: node scripts/check-runner-assets.mjs "$RUNNER_TEMP/supply-chain/artifacts" --require-all
       # Build both service images from this tag and record what was built. A deployment rebuilds them
       # from the same source; the recorded config and layer digests are this build's, not a promise
       # that Docker builds are bit-reproducible.
