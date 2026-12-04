@@ -471,14 +471,16 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
     const sentImages = images;
     setSending(true);
     setSendError(null);
-    // Drawn the moment it is sent, not when the runner's echo is next read: the composer empties and the words sit
-    // in the conversation while the send is on its way.
+    // Drawn the moment it is sent, not when the runner's echo is next read: the composer empties and the words and
+    // pictures sit in the conversation while the send is on its way. The chips leave with them, so removing one cannot
+    // free a preview the bubble is drawing.
     const key = newRunRequestToken();
     const previews = sentImages.flatMap((im) => (im.previewUrl ? [{ url: im.previewUrl, mime: im.mime }] : []));
     if (content || previews.length) {
       setSent((prev) => [...prev, { key, text: content, ts: new Date().toISOString(), images: previews }]);
     }
     setDraft('');
+    setImages((prev) => prev.filter((im) => !sentImages.includes(im)));
     followRef.current = true;
     sendGuestTurn(sessionId, {
       clientTurnId: key,
@@ -488,14 +490,13 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
       .then(({ turnId }) => {
         awaitingEchoRef.current.set(turnId, Date.now() + ECHO_POLL_FOR_MS);
         setSent((prev) => prev.map((turn) => (turn.key === key ? { ...turn, turnId } : turn)));
-        // The chips leave the composer; their previews now belong to the sent turn's bubble.
-        setImages((prev) => prev.filter((im) => !sentImages.includes(im)));
         setKick((k) => k + 1);
       })
       .catch((e) => {
         setSent((prev) => prev.filter((turn) => turn.key !== key));
         // Not sent: the words go back to the composer, unless something new was typed meanwhile.
         setDraft((current) => (current.trim() ? current : content));
+        setImages((prev) => [...sentImages, ...prev]);
         if (isGone(e)) setGone(true);
         else setSendError(e instanceof Error ? e.message : String(e));
       })

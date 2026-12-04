@@ -372,6 +372,32 @@ describe('the guest page', { timeout: 30_000 }, () => {
     expect(hint()).toBe('The runner is offline.');
   });
 
+  it('a sent image leaves the composer at the press, so it cannot be removed from under its bubble, and comes back if the send fails', async () => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING'));
+    vi.mocked(uploadGuestAttachment).mockImplementation(async (_id, file) => ({ id: `id-${file.name}` }));
+    URL.createObjectURL = vi.fn((f: Blob) => `blob:${(f as File).name}`);
+    URL.revokeObjectURL = vi.fn();
+    let refuse!: (e: Error) => void;
+    vi.mocked(sendGuestTurn).mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
+    await visit();
+    const input = q<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [new File([new Uint8Array([1])], 'shot.png', { type: 'image/png' })], configurable: true });
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle();
+    await typeAndSend('See this');
+    // On its way: in the bubble, not in the composer.
+    expect(container.querySelectorAll('.composer-attach')).toHaveLength(0);
+    expect([...container.querySelectorAll('.chat-images img')].map((img) => img.getAttribute('src'))).toEqual(['blob:shot.png']);
+    refuse(new ApiError('The runner is offline.', 409));
+    await settle();
+    // Refused: the chip is back with its preview intact, and the bubble is gone.
+    expect([...container.querySelectorAll('.composer-attach img')].map((img) => img.getAttribute('src'))).toEqual(['blob:shot.png']);
+    expect(container.querySelectorAll('.chat-images img')).toHaveLength(0);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  });
+
   it('follows a running session on the public page’s clock: asked again after four seconds, the new reply below', async () => {
     vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING'));
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
