@@ -1146,7 +1146,7 @@ describe('wiki contract', () => {
     for (const stored of ['keep', 'on', true, null, undefined]) {
       expect(wikiMaintenanceSettings({ platformKnowledge: stored }), String(stored)).toEqual(WIKI_DEFAULT_MAINTENANCE_SETTINGS);
     }
-    expect(CONTRACT.maintenance.job.offTopic['offTopic.platform'].tool).toMatch(/ops:wiki-platform-knowledge/u);
+    expect(CONTRACT.maintenance.job['offTopic.platform'].tool).toMatch(/ops:wiki-platform-knowledge/u);
     expect(CONTRACT.maintenance.job.report).toMatch(/platform\?/u);
     expect(setting.channel).toMatch(/WIKI_OWNER_CHANNEL_ONLY/u);
     expect(WIKI_DEFAULT_SPACE_SETTINGS.maintenance).toEqual(WIKI_DEFAULT_MAINTENANCE_SETTINGS);
