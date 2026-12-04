@@ -104,16 +104,15 @@ function tiles(v) {
 
 <!-- ============ Part 2: option A ============ -->
 <section class="b-part" id="part-2">
-<h2>② 方案 A（推荐）：环保持只数项目外；每个数说清自己数什么，项目页也带上项目外那一批</h2>
+<h2>② 方案 A（推荐）：环保持只数项目外；每个数说清自己数什么，项目页只用状态旁一枚小标指到项目外那一批</h2>
 <div class="b-stage">
  <div class="b-frame"><div class="b-fh">侧栏 · 环不变，提示写明口径</div><div id="r2"></div>
   <div class="b-pin" style="left:300px;top:112px">1</div></div>
  <div class="b-frame b-page"><div class="b-fh">项目页</div>
   <div class="b-title">Deploy the staging stack to the test host</div>
-  <div class="b-hdr"><span class="b-badge">Completed</span><span class="b-badge-run"><span class="b-dot"></span>1 task outside still running</span><span class="b-muted">recorded by Orbit</span><span>Reopen project</span><span class="b-btn">Share</span><span class="b-btn">Copy link</span></div>
+  <div class="b-hdr"><span class="b-badge">Completed</span><span class="b-badge-run b-ring-hi"><span class="b-dot"></span>1 task outside still running →</span><span class="b-muted">recorded by Orbit</span><span>Reopen project</span><span class="b-btn">Share</span><span class="b-btn">Copy link</span></div>
   <div class="b-cols">
-   <div class="b-card"><div class="b-card-h"><b>Work overview</b><span>21 tasks · 21 dependencies</span></div><div id="t2"></div><div class="b-bar"></div>
-    <div class="b-out b-ring-hi"><span class="b-ring session-created-tasks" style="display:inline-flex;align-items:center;gap:4px" id="ring2"></span><span class="b-grow"><b>Outside this project</b> <span class="b-muted">· started by the coordinator</span><br><span>31 tasks · 30 done · <span style="color:#2f6bff">1 running</span></span></span><span class="b-link">View tasks →</span></div></div>
+   <div class="b-card"><div class="b-card-h"><b>Work overview</b><span>21 tasks · 21 dependencies</span></div><div id="t2"></div><div class="b-bar"></div></div>
    <div class="b-card"><div class="b-card-h"><b>Coordinator</b><span>○ Idle</span></div>
     <div class="b-kv"><span class="b-muted">Workspace</span><span>ndc</span></div>
     <div class="b-kv"><span class="b-muted">Wake-ups</span><span style="color:#1a7f37">delivered · last 2m ago</span></div>
@@ -121,15 +120,13 @@ function tiles(v) {
     <div class="b-dispatch">Manual dispatch<br><b style="color:#333">No open tasks in the project.</b></div></div>
   </div>
   <div class="b-pin" style="left:118px;top:118px">2</div>
-  <div class="b-pin" style="left:-8px;top:436px">3</div>
-  <div class="b-pin" style="right:300px;top:258px">4</div>
+  <div class="b-pin" style="right:300px;top:258px">3</div>
  </div>
 </div>
 <div class="b-notes">
  <div class="b-note"><b>1</b><div>提示第一行写口径：“Outside this project”；第二行指路 “The project's own 21 tasks are on its page”。环的数字、颜色、出现/消失规则不变（12-03 方案 A、D3）</div></div>
- <div class="b-note"><b>2</b><div>状态旁加一枚蓝色小标 “1 task outside still running”，只在项目外有任务在跑/排队时出现；项目状态本身仍是 Completed。去掉重复的 “21 tasks” 标签</div></div>
- <div class="b-note"><b>3</b><div>Work overview 底部加一行 “Outside this project”：同一个环 + 同样的 31 · 30 done · 1 running，点开是这批任务的列表 —— 侧栏与项目页同数同名。没有项目外任务时这一行不画</div></div>
- <div class="b-note"><b>4</b><div>额度改名 “Auto-start limit today · 1 used of 40”，去掉进度条，只在接近上限（≥ 80%）时变琥珀色并画条</div></div>
+ <div class="b-note"><b>2</b><div>状态旁加一枚蓝色小标 “1 task outside still running →”，只在项目外有任务在跑/排队时出现，点开是协调会话建的项目外任务列表；项目状态本身仍是 Completed。Work overview 不加行（owner 12-04：方案 A 这里不需要），格子只数项目内。去掉重复的 “21 tasks” 标签</div></div>
+ <div class="b-note"><b>3</b><div>额度改名 “Auto-start limit today · 1 used of 40”，去掉进度条，只在接近上限（≥ 80%）时变琥珀色并画条</div></div>
 </div>
 </section>
 
@@ -150,19 +147,19 @@ function tiles(v) {
 <div>
 <table class="b-rules"><tr><th>数</th><th>只出现在</th><th>方案 A 的名字</th></tr>
 <tr><td>项目内任务 21</td><td>项目行进度条 · Work overview 格子</td><td>“21 tasks”（Work overview 右上）</td></tr>
-<tr><td>项目外任务 31</td><td>项目行的环 · Work overview 底行</td><td>“Outside this project”</td></tr>
+<tr><td>项目外任务 31</td><td>项目行的环 · 项目页状态旁小标（在跑/排队时）</td><td>“Outside this project”</td></tr>
 <tr><td>自启额度 1/40</td><td>Coordinator 卡片</td><td>“Auto-start limit today”</td></tr></table>
 <div class="b-files"><b>落地（按代价排）</b><br>
 1. web <code>WorkspaceView.tsx</code> 环的提示加口径行（<code>sessionCreatedTasksProgressTip</code> 加 scope 参数）<br>
 2. web <code>ProjectProgressStatus.tsx</code> 额度改名 + 去条；头部去掉 “N tasks” 标签<br>
-3. apiserver 项目详情带上协调会话的 <code>createdTasksActive</code>（已有 <code>readCreatedTasksActive</code>，不新查）；web 画 Work overview 底行 + 状态旁小标；“View tasks” 打开协调会话的 Tasks 列表<br>
+3. apiserver 项目详情带上协调会话的 <code>createdTasksActive</code>（已有 <code>readCreatedTasksActive</code>，不新查）；web 画状态旁小标，点开协调会话的 Tasks 列表<br>
 4. iOS / Android / Mac 同样改动，各自另出图</div>
 </div>
 <div class="b-ask"><b>待你定</b><br>
 Q1 口径：<b>A 环只数项目外，项目页补一行（推荐）</b> / B 全部并进项目格子<br>
 Q2 头部 “21 tasks” 标签：<b>去掉（推荐）</b> / 改成 “21 in project · 31 outside”<br>
 Q3 自启额度：<b>改名、平时不画条，≥ 80% 才画琥珀色条（推荐）</b> / 改名但保留细条 / 不动<br>
-Q4 状态旁的 “1 task outside still running” 小标：<b>要（推荐）</b> / 不要，只靠 Work overview 底行</div>
+Q4 状态旁的 “1 task outside still running →” 小标：<b>要，点开是那批任务（推荐）</b> / 不要，项目页完全不提，只靠侧栏的环</div>
 </div>
 </section>
 
@@ -174,6 +171,5 @@ document.getElementById('r3').innerHTML = row({tip:'51 of 52 tasks done · 1 run
 document.getElementById('t1').innerHTML = tiles({done:21, pct:'100% complete'});
 document.getElementById('t2').innerHTML = tiles({done:21, pct:'100% complete'});
 document.getElementById('t3').innerHTML = tiles({done:51, run:1, pct:'98% complete'});
-document.getElementById('ring2').innerHTML = ring() + '<span class="session-created-tasks-count">30<span class="session-created-tasks-total">/31</span></span>';
 </script>
 </body></html>
