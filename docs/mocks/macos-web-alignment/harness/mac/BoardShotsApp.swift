@@ -296,8 +296,9 @@ enum Board {
         }
         // A workspace drawer the last page opened goes before the next page is opened.
         model.workspaceDrawer = nil
-        // A drawer page opens its workspace page afresh, scrolled to the top, as the web's shot loads it anew.
-        if page.hasPrefix("settings-workspace-") {
+        // A drawer page opens its workspace page afresh, scrolled to the top, as the web's shot loads it anew; so do
+        // the Storage pages, so Trash opened by the last one is left.
+        if page.hasPrefix("settings-workspace-") || page.hasPrefix("settings-storage") {
             model.selectedSection = .agents
             try? await Task.sleep(for: .seconds(1))
         }
@@ -313,6 +314,11 @@ enum Board {
                 try? await Task.sleep(for: .seconds(2))
                 if page == "settings-workspace-env" { model.workspaceDrawer = .environment(id) }
                 if page == "settings-workspace-instructions" { model.workspaceDrawer = .instructions(id) }
+            }
+            // Trash is a step in from Storage: its Open Trash, found by its words and pressed.
+            if found, page == "settings-storage-trash" {
+                try? await Task.sleep(for: .seconds(3))
+                await pressOpenTrash()
             }
             return found
         }
@@ -344,7 +350,7 @@ enum Board {
             model.selectedTaskID = nil
             model.tasks?.viewMode = .batches
         case "wiki": model.selectedSection = .wiki
-        case "drive": model.selectedSection = .drive
+        case "drive", "drive-full": model.selectedSection = .drive
         case "scheduled": model.selectedSection = .scheduled
         case "following": model.selectedSection = .following
         case "settings": model.selectedSection = .settings
@@ -354,6 +360,16 @@ enum Board {
         default: log("unknown page \(page)"); return false
         }
         return true
+    }
+
+    /// Settings → Storage's "Open Trash", found by its words on the window's picture (Vision) and clicked.
+    @MainActor
+    static func pressOpenTrash() async {
+        guard let window = mainWindow else { log("storage: no window"); return }
+        guard let rect = textRects(window, matching: #"Open Trash"#).first else { log("storage: no Open Trash on the page"); return }
+        trackedClick(window, x: rect.midX, yFromTop: rect.midY)
+        try? await Task.sleep(for: .seconds(1))
+        log("storage: pressed Open Trash at (\(Int(rect.midX)), \(Int(rect.midY)))")
     }
 
     /// A Following page (../pages.mjs FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES): the page, its tab pressed as a person

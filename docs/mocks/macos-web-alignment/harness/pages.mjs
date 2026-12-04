@@ -83,6 +83,17 @@ export const FOLLOWING_STATE_PAGES = [
   { key: 'following-history-dark', title: 'Following: Triggered history, dark mode', tab: 'history', dark: true },
 ].map(following);
 
+// Drive's Storage in Settings and what hangs on it (task 358hsWIsWo3Rz4qc4yEs2; the owner's Files ruling of 2026-12-04,
+// docs/mocks/drive-mac-android-files-native): Settings → Storage, its Trash a step in, and the Drive with its storage
+// pill. Shot last of all, once seed-storage.mjs has filled Trash and given the account a quota the Drive almost fills.
+// `mac` is the Mac sidebar row, as in SETTINGS_PAGES; `press: 'trash'` presses the page's Open Trash. The web keeps
+// Trash under Drive (/drive/trash), reached from Storage's own Open Trash; the Mac opens it inside Settings → Storage.
+export const STORAGE_PAGES = [
+  { key: 'settings-storage', title: 'Settings: Storage', mac: 'Storage', web: () => '/settings/storage', swift: [...SETTINGS_SWIFT, 'Views/DriveViews.swift', 'Views/DriveQuotaBlock.swift'] },
+  { key: 'settings-storage-trash', title: 'Settings: Storage › Trash', mac: 'Storage', press: 'trash', web: () => '/drive/trash', swift: [...SETTINGS_SWIFT, 'Views/DriveViews.swift'] },
+  { key: 'drive-full', title: 'Drive: nearly full', web: () => '/drive', swift: ['Views/DriveViews.swift'] },
+];
+
 /** A Following page: its tab's address, and on the web what `press` names, pressed in the page. */
 function following(p) {
   return { ...p, swift: FOLLOWING_SWIFT, web: () => `/following?tab=${p.tab}`, ...(p.press ? { webAct: (page) => pressInCards(page, p.press) } : {}) };
