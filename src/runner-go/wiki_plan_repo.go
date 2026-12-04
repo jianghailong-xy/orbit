@@ -15,12 +15,12 @@ import (
 	"time"
 )
 
-// What the snapshot repository operation reads of a checkout's origin/main (wikiRepoOpSnapshot,
+// What the snapshot repository operation reads of a checkout's default branch (wikiRepoOpSnapshot,
 // contracts/wiki.contract.json `repoOps`, the sample's prep_repo.py and symbols.py): every path with its
 // size, every document's headings and every source file's symbols, which the server's plan job reads in
 // place of a checkout (src/apiserver/src/wiki-worker/wiki-plan-repo.ts).
 //
-// EVERYTHING AT ONE SHA. The checkout is fetched, origin/main is read once — the file list, then every
+// EVERYTHING AT ONE SHA. The checkout is fetched, the fetched commit is read once — the file list, then every
 // document's and source file's blob in one `git cat-file --batch` — and nothing of the working tree is
 // looked at, so everything the index says is said of the one commit it names.
 
@@ -31,7 +31,7 @@ import (
 // scan keeps no text beyond the same number (wiki_repo_folder.go).
 const wikiPlanSourceFileBytes = wikiRepoOpWholeFileBytes
 
-// wikiPlanRepo is origin/main of the space's checkout, as the snapshot reads it.
+// wikiPlanRepo is the default branch of the space's checkout, as the snapshot reads it.
 type wikiPlanRepo struct {
 	root  string
 	sha   string

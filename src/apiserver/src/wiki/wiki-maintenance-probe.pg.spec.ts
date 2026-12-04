@@ -162,7 +162,7 @@ test('the probe asks the runner with no job behind it, and words the four answer
   assert.deepEqual(row.rows[0], { kind: 'probe', job_id: null, state: 'succeeded' }, 'a probe is no job\'s');
   assert.deepEqual(
     pick(git.answer),
-    { tier: 'git', reason: null, origin: fx.repo, tone: 'ok', title: `Git checkout of ${fx.repo}`, note: null, canTurnOn: true },
+    { tier: 'git', reason: null, origin: fx.repo, defaultBranch: 'main', tone: 'ok', title: `Git checkout of ${fx.repo}`, note: null, canTurnOn: true },
   );
 
   const folder = await probeAnswered(h, fx, { state: 'succeeded', result: { tier: 'folder' } });

@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PUBLIC_ID_FIELDS } from './codec';
+import cardFixture from './wiki-repo-card.fixture.json';
+import { wikiRepoProbeAnswer } from './wikiRepoOps';
 import { WIKI_IMPORT_RULES } from './wiki';
 import { WIKI_CHAT_READ, WIKI_CHAT_RULES } from './wikiChat';
 import {
@@ -393,6 +395,11 @@ describe('wiki contract', () => {
     expect(WIKI_REPO_OP_KINDS).toContain('probe');
     const runner = readFileSync(path.join(ROOT, 'src/runner-go/wiki_repo_probe.go'), 'utf8');
     expect(runner).toContain(`const wikiRepoOpProbeCapabilityV1 = "${WIKI_REPO_OP_PROBE_CAPABILITY}"`);
+    expect(repoOps.kindRuns.snapshot).toContain('defaultBranch');
+    expect(repoOps.kindRuns.diff).toContain('input.docPaths');
+    for (const { runner, expected } of cardFixture.gitProbeBranches) {
+      expect(wikiRepoProbeAnswer('workspace', { ...runner, tier: 'git' }, {}, new Date()).defaultBranch).toBe(expected);
+    }
     expect(repoOps.kindRuns.probe).toMatch(/no fetch, no snapshot/u);
     expect(repoOps.probe.waitSeconds).toBe(WIKI_REPO_PROBE.waitSeconds);
     expect(repoOps.probe.maxAttempts).toBe(WIKI_REPO_PROBE.maxAttempts);

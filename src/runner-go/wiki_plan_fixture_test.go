@@ -76,7 +76,7 @@ func TestWikiPlanFixtureIndexIsTheRunnersSnapshot(t *testing.T) {
 		t.Fatalf("%s has no files or no index to hold the snapshot to", wikiPlanFixturePath)
 	}
 	root, head := wikiPlanFixtureCheckout(t, fixture.Files)
-	outcome := wikiRepoOpSnapshot(WikiRepoOpCommand{}, root, head, wikiRepoOpInput{})
+	outcome := wikiRepoOpSnapshot("main", root, head, wikiRepoOpInput{})
 	index, ok := outcome.result["index"].(string)
 	if outcome.state != "succeeded" || !ok {
 		t.Fatalf("the snapshot of the fixture's files: %+v", outcome)
@@ -160,7 +160,7 @@ func TestWikiPlanLanguagesFixtureIsTheRunnersSnapshot(t *testing.T) {
 		}
 	}
 	sort.Strings(sources)
-	outcome := wikiRepoOpSnapshot(WikiRepoOpCommand{}, root, head, wikiRepoOpInput{})
+	outcome := wikiRepoOpSnapshot("main", root, head, wikiRepoOpInput{})
 	index, ok := outcome.result["index"].(string)
 	if outcome.state != "succeeded" || !ok {
 		t.Fatalf("the snapshot of the fixture's files: %+v", outcome)
