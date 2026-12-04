@@ -76,6 +76,10 @@ sed -e "s/__KUBE_APISERVER_ADDRESS__/$address/" -e "s/__KUBE_APISERVER_PORT__/$p
 kubectl apply -f network-policy.yaml
 ```
 
+A private destination the owner has agreed to is a named exception, added as for the runners
+([../network/README.md](../network/README.md#a-named-exception)): `kubectl create --dry-run=client -o json -f
+network-policy.yaml` gives the JSON that recipe edits.
+
 Verify it as the runners' is verified, with `../network/verify.sh --namespace orbit-drive-system …`; the namespace's
 Pod Security level admits the canary. Then check the plugin still reads its Secrets: start a runner that has the
 Drive, read `/run/orbit-drive/status.json` in it, and look for a `secrets` error in the plugin's log. A mistake in

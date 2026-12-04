@@ -280,7 +280,8 @@ Collecting the inputs changed nothing on `.3`.
   containerd 2.3.7-k3s1, cgroup v2, user namespaces and seccomp. That `.3` **can run** the shim is therefore not yet
   proven; the lab spike (T1) and the install at T19 have to show it.
 - **k3s's network policy controller is on** (measured: v2.11.1-k3s1, `KUBE-ROUTER` and `KUBE-NWPLCY` chains loaded,
-  not disabled). There is no NetworkPolicy object in any namespace. Pods are IPv4 only.
+  not disabled). There was no NetworkPolicy object in any namespace that day; the sandboxes' came with
+  T19 and the runners' are in [Runner egress](#runner-egress-2026-12-04). Pods are IPv4 only.
 
 ### Q5: the public path (owner, 09:35Z)
 
@@ -476,6 +477,67 @@ four `mr-fence-*` ConfigMaps in `orbit-cloud` are the receipts; the manager has 
 **Before any k3s restart on .3,** check that `node-name` is still pinned and that `kubectl get nodes` lists only
 `workstation`. Also check the conditions of [the kubelet change's step 3](managed-runner-kubernetes-operations.md#out-of-memory-kills-one-process-the-kubelets-singleprocessoomkill):
 no runner mid-turn, and no volume attaching.
+
+## Runner egress (2026-12-04)
+
+Runner Pods and the Drive plugin's Pod reach cluster DNS and public IPv4 and, of everything private, only what is
+named below. Both policies come from [deploy/managed-runner/network](../deploy/managed-runner/network/README.md)
+and were applied from workspace `orbit-ws03` with the owner's agreement (times in UTC):
+
+| Namespace | NetworkPolicy | Applied | Canary |
+| --- | --- | --- | --- |
+| `orbit-cloud` | `runner-egress` | 2026-12-04 01:12 | refused at 25 targets, DNS answered, public reached |
+| `orbit-drive-system` | `drive-csi-egress` | 2026-12-04 01:20 | refused at 23 targets, DNS answered, public reached |
+
+**What the owner decided (2026-12-04):**
+
+- Nothing private is allowed by default; an exception is one address and one port, named in an annotation.
+- **Ceph RGW** is the one exception, in both namespaces: `10.66.0.2:7480` and `192.168.1.12:7480`, for
+  [direct S3 transfer](drive-direct-s3-transfer-design.md) (§9, decision 2). It narrows to one address once the
+  direct endpoint is chosen.
+- The gateway's plain-HTTP port `10.66.0.4:2086` is refused. The owner allowed it for as long as the upload
+  measurements needed it; both had ended before the policy was applied, so no rule was added.
+- The Drive plugin's namespace gets the policy too, with the Kubernetes API server (`192.168.1.11:6443`, the
+  endpoint behind `10.43.0.1:443`) allowed: the plugin reads mount credentials from it.
+
+**The blocked list** is three public `/32`s: the sandbox list (above) without orbit-prod's public address. The link
+gateway's name resolves to that address and every runner holds a connection to it, so it must stay reachable. The
+addresses are in the Orbit task "Cloud runner internal route D1", not here.
+
+**Inventory before applying.** `conntrack` is not installed on `.3`, so a sampler read `/proc/net/nf_conntrack`
+every 5 seconds from 2026-12-03 18:17 to the apply, and kept each private destination a Pod opened a connection to.
+Runner Pods used cluster DNS and the link gateway's address. One runner Pod also used `10.66.0.2:7480`,
+`192.168.1.12:7480`, `10.66.0.4:2086` and `192.168.1.12:17480` between 18:21 and 19:17: the upload measurements
+of that night, the last one through a listener that no longer exists. The Drive plugin's Pod used DNS and the API
+server. Nothing else private was used, by either namespace. The window was a night and the first hour of a working
+day.
+
+**Baseline.** Before any policy, the canary failed in both namespaces, as it must: a Pod connected to all 25
+targets, and the LAN router answered its DNS query.
+
+**Probe targets** (each connected from a Pod in the baseline): `10.66.0.4:5432`, `:2086`, `:443` and `:22`;
+`10.66.0.3:6443`, `:10250` and `:30500`; `192.168.1.11:6443` and `:10250`; `10.43.0.1:443`; `10.66.0.1:22`;
+`10.66.0.2:22` and `:9100`; `192.168.1.12:22`, `:3300` and `:6789`; `192.168.1.1:80`, `:443` and `:53`;
+`192.168.1.254:80` and `:443`; and ports 22 and 80 of two addresses of the blocked list. In `orbit-drive-system`
+the two API server targets are reached on purpose and are not among the refused 23.
+
+**From a real runner Pod**, six minutes after the apply: a session ran a turn, `https://github.com` and
+`https://orbitd.io/healthz` answered 200, thirteen of the targets above were refused, both RGW addresses connected,
+and the Drive was mounted and connected. Every running runner kept its link connection through the apply.
+
+To check again, after every upgrade or restart of k3s and after any change to a policy (the image is the
+`orbit-sandbox-base` of the running release, by digest):
+
+```sh
+deploy/managed-runner/network/verify.sh --namespace orbit-cloud --image <registry>/orbit-sandbox-base@sha256:<digest> \
+  --refused 10.66.0.4:5432,10.66.0.4:2086,10.66.0.3:6443,10.66.0.3:10250,10.43.0.1:443,10.66.0.1:22,10.66.0.2:22,192.168.1.12:6789,192.168.1.1:80,192.168.1.254:80
+```
+
+To remove one: `kubectl -n orbit-cloud delete networkpolicy runner-egress`, or
+`kubectl -n orbit-drive-system delete networkpolicy drive-csi-egress`. It takes effect at once.
+
+**Not established:** nothing runs the canary on a schedule, and the inventory did not cover a whole working day.
+A session that needs another private address is refused it until the owner names an exception.
 
 ## Monitoring (2026-12-03)
 
