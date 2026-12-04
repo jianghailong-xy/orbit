@@ -857,7 +857,13 @@ use sandboxes."
 
 **Copies** use the same WebSocket: `orbit sandbox cp` and the seed run `/.orbit/init ctl tar-in <path>` or `tar-out
 <path>` and stream the tar as stdin or stdout, at most 2 GiB. There is no archive route. A request body would meet
-every proxy's body limit between a registered machine and Orbit (Q5); a WebSocket stream does not.
+every proxy's body limit between a registered machine and Orbit (Q5); a WebSocket stream does not. A copy cannot
+reattach as a command can — its tar would start over — so a stopping apiserver lets one in flight finish, up to 15
+seconds, and only then closes its socket 1012 with "retry the copy". The seed's copies (the checkout's bundle, then
+the overlay) retry a dropped connection on their own, bounded at 3 attempts with the exec backoff, and only then: a
+refusal or a non-zero exit in the sandbox still ends the seed at once. A retried copy is idempotent: each attempt
+sends the whole tar, which the supervisor extracts over what a cut attempt left. A copy that still fails names what
+the close said, for example "the server restarted during the copy (close 1012: The apiserver is stopping: reattach)".
 
 **Gateway:** `gateway/nginx.conf`, `gateway/several-apiservers/server/routes.conf` and the production ingress each
 gain one location, `/api/sandboxes/*/exec`:
@@ -885,7 +891,8 @@ secret.
   (`path`). Control messages are `started`, `exit`, `killed` (with the code the CLI exits with), `kill` and `error`.
 - A client's offset is the `started` offset plus 5 + the payload length of every stdout and stderr message after it.
 - A socket closed 1000 is the end; 1011 (the connection to the sandbox was lost) and 1012 (the apiserver is stopping)
-  mean reattach.
+  mean reattach. A copy's socket closed 1012 says "retry the copy" instead: a copy cannot reattach, and the stopping
+  apiserver has already let it finish for up to `COPY_DRAIN_MS` (15 s, `ORBIT_SANDBOX_COPY_DRAIN_MS`).
 - The command's id is the supervisor's, kept on its `ManagedSandboxExec` row (`commandId`) beside
   `ManagedSandbox.lastExecAt` (migration 2074).
 - A row's live attachments are those that beat in the last 90 s.
