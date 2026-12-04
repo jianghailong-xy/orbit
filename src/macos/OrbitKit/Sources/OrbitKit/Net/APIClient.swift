@@ -1114,12 +1114,6 @@ public final class APIClient: @unchecked Sendable {
                           body: Empty())
     }
 
-    /// The owner's non-code mark (How it runs' Delivers row), written by the owner's PATCH.
-    public func setProjectNonCode(_ projectID: String, nonCode: Bool) async throws {
-        _ = try await send(makeRequest("projects/\(projectID)", method: "PATCH",
-                                       body: ProjectNonCodeBody(nonCode: nonCode)))
-    }
-
     /// "Met by: …" — the set restated with one criterion's mode changed. A change of mode is a
     /// criteria change, so the server may hold it for a decision; the answer then says so.
     public func setCriteriaModes(_ projectID: String, _ body: CriteriaModeBody) async throws -> CriteriaModeAnswer {
