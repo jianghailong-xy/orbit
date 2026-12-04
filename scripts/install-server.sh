@@ -461,7 +461,7 @@ EOF
   "runner": {
     "image": "$image_id",
     "serverUrl": "http://$MR_GATEWAY:$MR_API_PORT",
-    "maxConcurrent": 2,
+    "maxConcurrent": 4,
     "tmpSizeLimit": "1Gi",
     "resources": { "cpu": "2", "memory": "4Gi", "pids": 4096 }
   },
