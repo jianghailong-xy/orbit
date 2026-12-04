@@ -10,7 +10,7 @@ import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, sandboxPod
 import { SANDBOX_TTL_MAX_MINUTES, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
 import { sandboxSizes } from './sandbox-sizes';
 import { spokenDuration } from './sandbox-deadlines';
-import { queuedNotice, queueLimitFailure, queueLimitWords, SANDBOX_CANNOT_FIT_FAILURE } from './sandbox-queue';
+import { queuedNotice, queueLimitFailure, queueLimitWords } from './sandbox-queue';
 import type { SandboxReadiness } from './sandbox-readiness';
 
 /**
@@ -295,11 +295,9 @@ export class SandboxSweep {
     } else if (event === 'NO_CAPACITY') {
       // A wake that left the queue without running: at the limit, because it cannot fit, or at the limit while this
       // apiserver's readiness refused for a reason of its own, whose code and sentence its `failure` carries (§16.6).
-      const why = row.failure === SANDBOX_CANNOT_FIT_FAILURE
-        ? `${row.failure} It is still stopped with its files kept.`
-        : row.failure === null || row.failure === queueLimitFailure(limitMs)
-          ? `Orbit Cloud had no room for it for ${queueLimitWords(limitMs)}, and nothing was stopped to make room. It is still stopped with its files kept; wake it again later, or with less cpu.`
-          : `${row.failure} It is still stopped with its files kept; wake it again later.`;
+      const why = row.failure === null || row.failure === queueLimitFailure(limitMs)
+        ? `Orbit Cloud had no room for it for ${queueLimitWords(limitMs)}, and nothing was stopped to make room. It is still stopped with its files kept; wake it again later, or with less cpu.`
+        : row.failure;
       await this.tell(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${row.id} was not woken: ${why}`);
     } else {
       await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
