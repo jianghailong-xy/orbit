@@ -1321,6 +1321,10 @@
    core-hours as the page's figure with a chart by day, this month's share per sandbox (each with a bar) summing to a
    Total, the months as a chart over rows that open to their shares, and every sandbox with its history folded under
    All sandboxes. */
+/* Enable sandboxes leads the page in a card of its own; this month's usage follows it a step down. */
+.sandboxes-page > .settings-card + .settings-card {
+  margin-top: 16px;
+}
 .sandbox-hero {
   padding: 20px 0 18px;
 }
@@ -1389,6 +1393,10 @@
   background: var(--success-solid);
   border-color: var(--success-solid);
 }
+/* On its way to running, or out of it: a green ring; filled green is only a sandbox adding core-hours. */
+.sandbox-state-mark:is([data-state='RESOLVING'], [data-state='PROVISIONING'], [data-state='UNPACKING'], [data-state='STARTING'], [data-state='WAKING'], [data-state='STOPPING']) {
+  border-color: var(--success-solid);
+}
 .sandbox-state-mark[data-state='FAILED'] {
   background: var(--error);
   border-color: var(--error);
@@ -1444,17 +1452,8 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.sandbox-bill-total {
-  justify-content: space-between;
-  padding-right: 64px;
-  font-size: 14px;
-  font-weight: 600;
-}
-.sandbox-bill-total .sandbox-bill-hours {
-  font-size: 14px;
-}
 
-/* A row that opens what is under it: "N more", a month, All sandboxes. */
+/* A row that opens what is under it: a month, All sandboxes. */
 .sandbox-fold {
   width: 100%;
   gap: 8px;
@@ -1480,11 +1479,6 @@
 }
 .sandbox-fold-chevron[data-open] {
   transform: rotate(90deg);
-}
-.sandbox-fold-hours {
-  margin-left: auto;
-  margin-right: 64px;
-  color: var(--text-2);
 }
 .sandbox-fold-count {
   margin-left: auto;
@@ -1714,12 +1708,8 @@ button.sandbox-chart-slot {
     margin-right: auto;
     text-align: left;
   }
-  .sandbox-bill-total,
   .sandbox-month-row,
   .sandbox-month-shares {
     padding-right: 0;
-  }
-  .sandbox-fold-hours {
-    margin-right: 0;
   }
 }

@@ -171,14 +171,14 @@ internal fun BackgroundTray(procs: List<JsonObject>, clearedAt: String?, session
                 }
             }
         } else {
-            FoldedRow(row, item) { open = true }
+            FoldedRow(row, item, R.drawable.ic_terminal, "background-tray", open = { open = true })
         }
     }
 }
 
-/** Whether the app is in front: its lifecycle at least started. */
+/** Whether the app is in front: its lifecycle at least started. Shared with the Sandboxes row, which pauses the same way. */
 @Composable
-private fun rememberForeground(): Boolean {
+internal fun rememberForeground(): Boolean {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     DisposableEffect(lifecycle) {
@@ -189,19 +189,25 @@ private fun rememberForeground(): Boolean {
     return foreground
 }
 
+/**
+ * The composer band's folded row of the shared rule ([BackgroundRow.Row]): label and icon, the name in the tint (rotating
+ * while several run), the count, the mark and the chevron. The Background row and the Sandboxes row both draw it; each
+ * passes its own icon, test tag and what the mark slot shows ([mark] gets the shown item).
+ */
 @Composable
-private fun FoldedRow(row: BackgroundRow.Row, item: BackgroundRow.Item, open: () -> Unit) {
+internal fun FoldedRow(row: BackgroundRow.Row, item: BackgroundRow.Item, icon: Int, tagPrefix: String,
+    open: () -> Unit, mark: @Composable (BackgroundRow.Item) -> Unit = { StatusIcon(it.mark.name.lowercase()) }) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val change = BackgroundTrayLogic.change(BackgroundTrayLogic.animationsRemoved(LocalContext.current))
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
         // The screen reader reads the row's own label, never a name that changes every 3 s.
         .clearAndSetSemantics {
             contentDescription = row.accessibilityLabel; role = Role.Button; onClick { open(); true }
-            set(SemanticsProperties.TestTag, "background-tray:row"); set(BackgroundTrayLogic.ShownName, item.name); set(BackgroundTrayLogic.NameChange, change)
+            set(SemanticsProperties.TestTag, "$tagPrefix:row"); set(BackgroundTrayLogic.ShownName, item.name); set(BackgroundTrayLogic.NameChange, change)
         }
         .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(14.dp), tint = secondary)
+        Icon(painterResource(icon), null, Modifier.size(14.dp), tint = secondary)
         Text(row.label, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
         val ms = BackgroundRow.ROTATE_CHANGE_MS
         AnimatedContent(item, Modifier.weight(1f).clipToBounds(),
@@ -223,18 +229,15 @@ private fun FoldedRow(row: BackgroundRow.Row, item: BackgroundRow.Item, open: ()
                 withStyle(SpanStyle(color = secondary)) { append(part.text) }
             }
         }, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-        Mark(item.mark)
+        mark(item)
         Icon(WatchIcons.chevronRight, null, Modifier.size(14.dp), tint = secondary)
     }
 }
 
 /** The folded row's mark: the list row's own spinner and icons. The spinner is drawn as iOS draws it (`SpinnerGlyph`: 13pt, a
- * 2pt stroke, the accent), the app's running mark, not a quieter grey of its own. */
+ * 2pt stroke, the accent), the app's running mark, not a quieter grey of its own. The Sandboxes row uses its spinner too. */
 @Composable
-private fun Mark(mark: BackgroundRow.Mark) = StatusIcon(mark.name.lowercase())
-
-@Composable
-private fun StatusIcon(status: String) {
+internal fun StatusIcon(status: String) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Box(Modifier.size(18.dp).testTag("background-status:$status"), contentAlignment = Alignment.Center) {
         when (status) {
