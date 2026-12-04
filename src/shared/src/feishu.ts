@@ -41,6 +41,8 @@ export interface FeishuAppSettings {
   approvalsInFeishu: boolean;
   /** "Show Orbit in Feishu" (§15.2): off, the owner's cards and replies carry no Open in Orbit button and no Orbit link. */
   showOrbit: boolean;
+  /** "Send alerts to Feishu": off (the default), Orbit sends the owner no alert cards in Feishu. */
+  alertsInFeishu: boolean;
   defaultWorkspaceId: string | null;
   /** The owner's open_id in this app and their name, once bound (§5). */
   ownerOpenId: string | null;
@@ -132,6 +134,8 @@ export interface FeishuAppChange {
   approvalsInFeishu?: boolean;
   /** "Show Orbit in Feishu" (§15.2). Off, no card or reply to the owner has Open in Orbit or an Orbit link. */
   showOrbit?: boolean;
+  /** "Send alerts to Feishu". Off, no alert card (approvals, finished or failed sessions, owner items, other alerts) is sent. */
+  alertsInFeishu?: boolean;
   /** Where a session started from the owner's direct messages opens (§7.3); null clears it. */
   defaultWorkspaceId?: string | null;
 }

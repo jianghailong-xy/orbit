@@ -202,7 +202,7 @@ test('admins undo, lock, unlock and put back rows, read their history and set th
   await db.runner.create({
     data: {
       id: runnerId, ownerId: admin.id, name: 'the admin machine', tokenHash: sha256(`model-tiers-${runnerId}`),
-      lastHeartbeatAt: new Date(),
+      status: 'ONLINE', lastHeartbeatAt: new Date(),
       engines: [{ engine: 'antigravity', installed: true, auth: 'yes' }, { engine: 'claude', installed: true, auth: 'yes' }],
       // Antigravity's catalogue is tiered by the model tier table: what the routing checks below decide on.
       modelCatalog: { antigravity: [{ value: 'fixture-s', label: 'Fixture S' }] },

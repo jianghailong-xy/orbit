@@ -252,7 +252,7 @@ func runCodexExecSessionProcess(ctx context.Context, shutdownCtx context.Context
 					logln("shell turn-complete failed for", job.SessionID+":", err)
 				}
 			} else {
-				req, shellErr := runSynchronousShellTurn(ctx, t, job, execDir, resp, emit)
+				req, shellErr := runSynchronousShellTurn(ctx, t, job, execDir, resp, emit, inbox)
 				if shellErr != nil {
 					logln("executable shell start failed for", job.SessionID+":", shellErr)
 					req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: shellErr.Error(), Subtype: "shell"}
