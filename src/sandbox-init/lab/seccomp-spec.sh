@@ -50,11 +50,13 @@ setup() {
   K exec sbx -- /.orbit/init ctl status
 }
 
-failed=0
+# Results go to a file: a check at the end of a pipeline runs in a subshell, which cannot set a variable here.
+results=$(mktemp)
+trap 'rm -f "$results"' EXIT
 say() { printf '\n## %s\n' "$*"; }
 # check NAME PATTERN: the output read from stdin must have a line matching PATTERN. expect also echoes it.
 check() {
-  if grep -qE -- "$2"; then echo "PASS $1"; else echo "FAIL $1 (no line matching: $2)"; failed=1; fi
+  if grep -qE -- "$2"; then echo "PASS $1" | tee -a "$results"; else echo "FAIL $1 (no line matching: $2)" | tee -a "$results"; fi
 }
 expect() { local out; out=$(cat); printf '%s\n' "$out"; check "$1" "$2" <<<"$out"; }
 # doors_refused NAME: the 26 doors of seccomp_test.go's seccompDoors, each refused (EPERM; clone3 ENOSYS).
@@ -64,8 +66,8 @@ doors_refused() {
   n=$(printf '%s\n' "$out" | grep -cE '^[a-z_0-9 ()|A-Z]+: (EPERM|ENOSYS)$')
   bad=$(printf '%s\n' "$out" | grep -E ': ' | grep -vE ': EPERM$' | grep -vE '^clone3: ENOSYS$')
   if [ "$n" = 26 ] && [ -z "$bad" ] && printf '%s\n' "$out" | grep -qx 'clone3: ENOSYS'; then
-    echo "PASS $1: 26 of 26 doors refused"
-  else echo "FAIL $1: $n refused; not refused: ${bad:-none}"; failed=1; fi
+    echo "PASS $1: 26 of 26 doors refused" | tee -a "$results"
+  else echo "FAIL $1: $n refused; not refused: ${bad:-none}" | tee -a "$results"; fi
 }
 
 run() {
@@ -105,7 +107,7 @@ run() {
   cmd sh -c 'seq 1 100000 | sort -rn | head -n 1 | tr -d "\n"; echo " rc $?"' 2>&1 | expect "shell pipeline" '^100000 rc 0$'
   cmd sh -c 'rm -rf /tmp/g && mkdir /tmp/g && cd /tmp/g && git init -q && git config user.email lab@example.invalid && git config user.name lab &&
     for i in $(seq 50); do echo $i > f$i; done && git add -A && git commit -qm one && git gc -q --aggressive && git log --oneline | wc -l &&
-    git -c pack.threads=4 repack -adq && git fsck -q && echo "git rc $?"' 2>&1 | expect "git (commit, gc, threaded repack, fsck)" '^git rc 0$'
+    git -c pack.threads=4 repack -adq && git fsck --no-progress && echo "git rc $?"' 2>&1 | expect "git (commit, gc, threaded repack, fsck)" '^git rc 0$'
   cmd sh -c 'rm -rf /tmp/w && mkdir -p /tmp/w && cd /tmp/w && printf "module w\n\ngo 1.26\n" > go.mod &&
     printf "package w\n\nfunc Add(a, b int) int { return a + b }\n" > w.go &&
     printf "package w\n\nimport (\"os/exec\"; \"testing\")\n\nfunc TestAdd(t *testing.T) {\n\tif Add(2, 3) != 5 { t.Fatal() }\n\tif out, err := exec.Command(\"sh\", \"-c\", \"echo child\").Output(); err != nil || string(out) != \"child\\\\n\" { t.Fatal(err) }\n}\n" > w_test.go &&
@@ -129,8 +131,12 @@ run() {
   fs_stop >/dev/null 2>&1
 
   say "result"
-  if [ "$failed" = 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; fi
-  return $failed
+  local pass fail
+  pass=$(grep -c '^PASS' "$results"); fail=$(grep -c '^FAIL' "$results")
+  echo "$pass passed, $fail failed"
+  grep '^FAIL' "$results"
+  if [ "$fail" = 0 ] && [ "$pass" -gt 0 ]; then echo "ALL PASS"; return 0; fi
+  echo "SOME FAILED"; return 1
 }
 
 down() { K delete pod sbx loader --ignore-not-found --wait=true; K delete pvc sbx-data --ignore-not-found; }
