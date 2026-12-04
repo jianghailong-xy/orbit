@@ -307,7 +307,7 @@ test('2210 over a populated database: every project Automatic, nothing paused on
 
       // The ledger row of D2: exactly the formerly Manual, started projects whose coordinator conversation
       // is over, as the product decides "over".
-      const over = one.sessionId !== null && conversationIsOver(await db.session.findUniqueOrThrow({
+      const over: boolean = one.sessionId !== null && conversationIsOver(await db.session.findUniqueOrThrow({
         where: { id: one.sessionId },
         select: COORDINATOR_PAUSE_SELECT,
       }));
