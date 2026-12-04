@@ -339,6 +339,13 @@ func main() {
 		}
 		vf.Messages = append(vf.Messages, v)
 	}
+	// Every REPLY body opens with errno u32 (README §6.4); addReply writes it.
+	addReply := func(name, note string, errno uint32, op int, flags uint32, id uint64, body *buf, ex *expectVec) {
+		b := &buf{}
+		b.u32(errno)
+		b.raw(body.b)
+		add(name, note, typeReply, op, flags, id, 0, 0, b, ex)
+	}
 
 	fidA := fileID{dev: 0x801, ino: 1001, btime: 1700000000_000000000}
 	fidB := fileID{dev: 0x801, ino: 1002, btime: 1700000001_000000000}
@@ -381,16 +388,12 @@ func main() {
 	chunk1.entry(entry{kind: entryServed, name: "main.go", typ: typeFile,
 		attrs: fileAttrs(0o100644, 1, 1234), gen: settledGen(0x801, 901, 1234)})
 	chunk1.entry(entry{kind: entryRefused, name: "fifo", typ: typeFIFO, errno: 13})
-	add("reply-tree-chunk-1", "REPLY TREE, chunk 1 of 2 (MORE): a served directory, a served file under a settled generation, a listed-refused FIFO (EACCES, E29).",
-		typeReply, opTree, flagMore, 1, 0, 0, chunk1,
-		&expectVec{EntryKinds: []string{"served", "listed-refused"}, Settled: boolp(true)})
+	addReply("reply-tree-chunk-1", "REPLY TREE, chunk 1 of 2 (MORE): a served directory, a served file under a settled generation, a listed-refused FIFO (EACCES, E29).", 0, opTree, flagMore, 1, chunk1, &expectVec{EntryKinds: []string{"served", "listed-refused"}, Settled: boolp(true)})
 	chunk2 := &buf{}
 	chunk2.u32(1)
 	chunk2.entry(entry{kind: entryServed, name: "link", typ: typeLink, target: "pkg/main.go",
 		attrs: fileAttrs(0o120777, 1, 11), gen: settledGen(0x801, 902, 11)})
-	add("reply-tree-chunk-2", "REPLY TREE, final chunk (no MORE): a served symlink with its target.",
-		typeReply, opTree, 0, 1, 0, 0, chunk2,
-		&expectVec{EntryKinds: []string{"served"}})
+	addReply("reply-tree-chunk-2", "REPLY TREE, final chunk (no MORE): a served symlink with its target.", 0, opTree, 0, 1, chunk2, &expectVec{EntryKinds: []string{"served"}})
 
 	// REQUEST LOOKUP
 	b = &buf{}
@@ -403,9 +406,7 @@ func main() {
 	b = &buf{}
 	b.entry(entry{kind: entryServed, name: "main.go", typ: typeFile,
 		attrs: fileAttrs(0o100644, 1, 1234), gen: unsettledGen(0x801, 901, 1234)})
-	add("reply-lookup", "REPLY LOOKUP: a served file entry under an unsettled generation (README §5.3).",
-		typeReply, opLookup, 0, 2, 0, 0, b,
-		&expectVec{EntryKinds: []string{"served"}, Settled: boolp(false)})
+	addReply("reply-lookup", "REPLY LOOKUP: a served file entry under an unsettled generation (README §5.3).", 0, opLookup, 0, 2, b, &expectVec{EntryKinds: []string{"served"}, Settled: boolp(false)})
 
 	// REQUEST / REPLY GETATTR
 	b = &buf{}
@@ -416,8 +417,7 @@ func main() {
 	b = &buf{}
 	b.attrs(fileAttrs(0o100644, 1, 1234))
 	b.gen(settledGen(0x801, 1001, 1234))
-	add("reply-getattr", "REPLY GETATTR: attributes and generation.",
-		typeReply, opGetattr, 0, 3, 0, 0, b, nil)
+	addReply("reply-getattr", "REPLY GETATTR: attributes and generation.", 0, opGetattr, 0, 3, b, nil)
 
 	// REQUEST / REPLY READLINK
 	b = &buf{}
@@ -427,8 +427,7 @@ func main() {
 		typeRequest, opReadlink, 0, 4, 4, 0, b, nil)
 	b = &buf{}
 	b.u16str("pkg/main.go")
-	add("reply-readlink", "REPLY READLINK: the target's bytes.",
-		typeReply, opReadlink, 0, 4, 0, 0, b, nil)
+	addReply("reply-readlink", "REPLY READLINK: the target's bytes.", 0, opReadlink, 0, 4, b, nil)
 
 	// REQUEST / REPLY LISTDIR (chunked, MORE)
 	b = &buf{}
@@ -441,15 +440,12 @@ func main() {
 	lc1.entry(entry{kind: entryServed, name: "main.go", typ: typeFile,
 		attrs: fileAttrs(0o100644, 1, 1234), gen: settledGen(0x801, 901, 1234)})
 	lc1.entry(entry{kind: entryRefused, name: "icloud.bin", typ: typeFile, errno: 13})
-	add("reply-listdir-chunk-1", "REPLY LISTDIR, chunk 1 of 2 (MORE): a served file and a listed-refused dataless file (EACCES, E24).",
-		typeReply, opListdir, flagMore, 5, 0, 0, lc1,
-		&expectVec{EntryKinds: []string{"served", "listed-refused"}})
+	addReply("reply-listdir-chunk-1", "REPLY LISTDIR, chunk 1 of 2 (MORE): a served file and a listed-refused dataless file (EACCES, E24).", 0, opListdir, flagMore, 5, lc1, &expectVec{EntryKinds: []string{"served", "listed-refused"}})
 	lc2 := &buf{}
 	lc2.u32(1)
 	lc2.entry(entry{kind: entryServed, name: "util.go", typ: typeFile,
 		attrs: fileAttrs(0o100644, 1, 567), gen: settledGen(0x801, 903, 567)})
-	add("reply-listdir-chunk-2", "REPLY LISTDIR, final chunk (no MORE).",
-		typeReply, opListdir, 0, 5, 0, 0, lc2, nil)
+	addReply("reply-listdir-chunk-2", "REPLY LISTDIR, final chunk (no MORE).", 0, opListdir, 0, 5, lc2, nil)
 
 	// REQUEST OPEN with truncate; REPLY OPEN
 	b = &buf{}
@@ -461,8 +457,7 @@ func main() {
 	b = &buf{}
 	b.attrs(fileAttrs(0o100644, 1, 0))
 	b.gen(settledGen(0x801, 1001, 0))
-	add("reply-open", "REPLY OPEN: attributes and generation after the truncate.",
-		typeReply, opOpen, 0, 6, 0, 0, b, nil)
+	addReply("reply-open", "REPLY OPEN: attributes and generation after the truncate.", 0, opOpen, 0, 6, b, nil)
 
 	// REQUEST / REPLY READ
 	b = &buf{}
@@ -479,8 +474,7 @@ func main() {
 		data[i] = byte(i % 251)
 	}
 	b.raw(data)
-	add("reply-read", "REPLY READ: the generation the bytes were read under, then the bytes.",
-		typeReply, opRead, 0, 7, 0, 0, b, &expectVec{DataBytes: 65536, Settled: boolp(true)})
+	addReply("reply-read", "REPLY READ: the generation the bytes were read under, then the bytes.", 0, opRead, 0, 7, b, &expectVec{DataBytes: 65536, Settled: boolp(true)})
 
 	// REQUEST BULKREAD: three names, each with the generation the daemon expects.
 	b = &buf{}
@@ -526,9 +520,7 @@ func main() {
 	b.u8(3) // not a regular file the mount serves
 	b.u8str("later.go")
 	b.u8(4) // the prefetch bucket is empty
-	add("reply-bulkread-left-out", "REPLY BULKREAD: one served file, and one name left out for each reason: changed or vanished, over 256 KiB, not a served regular file, the prefetch bucket empty.",
-		typeReply, opBulkread, 0, 8, 0, 0, b,
-		&expectVec{LeftOutReasons: []string{"CHANGED", "TOO_LARGE", "NOT_SERVED_FILE", "PREFETCH_EMPTY"}})
+	addReply("reply-bulkread-left-out", "REPLY BULKREAD: one served file, and one name left out for each reason: changed or vanished, over 256 KiB, not a served regular file, the prefetch bucket empty.", 0, opBulkread, 0, 8, b, &expectVec{LeftOutReasons: []string{"CHANGED", "TOO_LARGE", "NOT_SERVED_FILE", "PREFETCH_EMPTY"}})
 
 	// REQUEST WRITE (small, append); REPLY WRITE
 	b = &buf{}
@@ -547,8 +539,7 @@ func main() {
 	b.u32(4096)
 	b.gen(unsettledGen(0x801, 1002, 128))
 	b.gen(unsettledGen(0x801, 1002, 4224))
-	add("reply-write", "REPLY WRITE: the count, the generation before and the generation after.",
-		typeReply, opWrite, 0, 10, 0, 0, b, nil)
+	addReply("reply-write", "REPLY WRITE: the count, the generation before and the generation after.", 0, opWrite, 0, 10, b, nil)
 
 	// REQUEST WRITE of 1 MiB: longer than one fragment, so it travels as two (README §1).
 	b = &buf{}
@@ -586,8 +577,7 @@ func main() {
 	b = &buf{}
 	b.attrs(fileAttrs(0o100644, 1, 0))
 	b.gen(unsettledGen(0x801, 1007, 0))
-	add("reply-create", "REPLY CREATE: attributes and the (unsettled) generation of the new file.",
-		typeReply, opCreate, 0, 12, 0, 0, b, &expectVec{Settled: boolp(false)})
+	addReply("reply-create", "REPLY CREATE: attributes and the (unsettled) generation of the new file.", 0, opCreate, 0, 12, b, &expectVec{Settled: boolp(false)})
 
 	// REQUEST / REPLY MKDIR
 	b = &buf{}
@@ -598,8 +588,7 @@ func main() {
 		typeRequest, opMkdir, 0, 14, 14, 0, b, nil)
 	b = &buf{}
 	b.attrs(fileAttrs(0o40755, 2, 4096))
-	add("reply-mkdir", "REPLY MKDIR: attributes.",
-		typeReply, opMkdir, 0, 14, 0, 0, b, nil)
+	addReply("reply-mkdir", "REPLY MKDIR: attributes.", 0, opMkdir, 0, 14, b, nil)
 
 	// REQUEST / REPLY SYMLINK
 	b = &buf{}
@@ -610,8 +599,7 @@ func main() {
 		typeRequest, opSymlink, 0, 15, 15, 0, b, nil)
 	b = &buf{}
 	b.attrs(fileAttrs(0o120777, 1, 7))
-	add("reply-symlink", "REPLY SYMLINK: attributes.",
-		typeReply, opSymlink, 0, 15, 0, 0, b, nil)
+	addReply("reply-symlink", "REPLY SYMLINK: attributes.", 0, opSymlink, 0, 15, b, nil)
 
 	// REQUEST / REPLY UNLINK
 	b = &buf{}
@@ -620,8 +608,7 @@ func main() {
 	b.fileid(fidA)
 	add("request-unlink", "REQUEST UNLINK: parent, name, the target's expected file id.",
 		typeRequest, opUnlink, 0, 16, 16, 0, b, nil)
-	add("reply-unlink", "REPLY UNLINK: empty success body.",
-		typeReply, opUnlink, 0, 16, 0, 0, &buf{}, nil)
+	addReply("reply-unlink", "REPLY UNLINK: empty success body.", 0, opUnlink, 0, 16, &buf{}, nil)
 
 	// REQUEST / REPLY RMDIR
 	b = &buf{}
@@ -630,8 +617,7 @@ func main() {
 	b.fileid(fileID{dev: 0x801, ino: 1008, btime: 1700000002_000000000})
 	add("request-rmdir", "REQUEST RMDIR: parent, name, the target's expected file id.",
 		typeRequest, opRmdir, 0, 17, 17, 0, b, nil)
-	add("reply-rmdir", "REPLY RMDIR: empty success body.",
-		typeReply, opRmdir, 0, 17, 0, 0, &buf{}, nil)
+	addReply("reply-rmdir", "REPLY RMDIR: empty success body.", 0, opRmdir, 0, 17, &buf{}, nil)
 
 	// REQUEST / REPLY RENAME
 	b = &buf{}
@@ -643,8 +629,7 @@ func main() {
 	b.u32(0) // flags as gVisor sends them (README §6.3)
 	add("request-rename", "REQUEST RENAME: from-parent and name, to-parent and name, the source's expected file id, flags.",
 		typeRequest, opRename, 0, 18, 18, 0, b, nil)
-	add("reply-rename", "REPLY RENAME: empty success body.",
-		typeReply, opRename, 0, 18, 0, 0, &buf{}, nil)
+	addReply("reply-rename", "REPLY RENAME: empty success body.", 0, opRename, 0, 18, &buf{}, nil)
 
 	// REQUEST SETATTR: size and a literal mtime and "now" atime; REPLY SETATTR.
 	b = &buf{}
@@ -663,8 +648,7 @@ func main() {
 	b.attrs(attrs{mode: 0o100644, nlink: 1, size: 4096,
 		mtime: 1700000400_000000000, atime: 1700000400_500000000, ctime: 1700000400_500000000})
 	b.gen(generation{id: fidA, size: 4096, mtime: 1700000400_000000000, ctime: 1700000400_500000000, settled: false})
-	add("reply-setattr", "REPLY SETATTR: attributes and generation.",
-		typeReply, opSetattr, 0, 19, 0, 0, b, nil)
+	addReply("reply-setattr", "REPLY SETATTR: attributes and generation.", 0, opSetattr, 0, 19, b, nil)
 
 	// REQUEST / REPLY FSYNC
 	b = &buf{}
@@ -673,8 +657,7 @@ func main() {
 	b.u8(1) // datasync
 	add("request-fsync", "REQUEST FSYNC with datasync set.",
 		typeRequest, opFsync, 0, 20, 20, 0, b, nil)
-	add("reply-fsync", "REPLY FSYNC: empty success body.",
-		typeReply, opFsync, 0, 20, 0, 0, &buf{}, nil)
+	addReply("reply-fsync", "REPLY FSYNC: empty success body.", 0, opFsync, 0, 20, &buf{}, nil)
 
 	// REQUEST / REPLY FSYNCDIR
 	b = &buf{}
@@ -683,8 +666,7 @@ func main() {
 	b.u8(0)
 	add("request-fsyncdir", "REQUEST FSYNCDIR.",
 		typeRequest, opFsyncdir, 0, 21, 21, 0, b, nil)
-	add("reply-fsyncdir", "REPLY FSYNCDIR: empty success body.",
-		typeReply, opFsyncdir, 0, 21, 0, 0, &buf{}, nil)
+	addReply("reply-fsyncdir", "REPLY FSYNCDIR: empty success body.", 0, opFsyncdir, 0, 21, &buf{}, nil)
 
 	// REQUEST / REPLY STATFS
 	add("request-statfs", "REQUEST STATFS: empty body.",
@@ -695,19 +677,17 @@ func main() {
 	b.u64(1 << 20) // files
 	b.u64(1 << 19) // free files
 	b.u32(255)     // name limit
-	add("reply-statfs", "REPLY STATFS: blocks, free blocks, files, free files, name limit.",
-		typeReply, opStatfs, 0, 22, 0, 0, b, nil)
+	addReply("reply-statfs", "REPLY STATFS: blocks, free blocks, files, free files, name limit.", 0, opStatfs, 0, 22, b, nil)
 
 	// An ESTALE reply carrying the entry the runner saw (README §6.4).
 	b = &buf{}
-	b.u32(116) // ESTALE
 	b.u8(entryServed)
 	b.u8(0) // name: empty (the path names it)
 	b.u8(typeFile)
 	b.attrs(fileAttrs(0o100644, 1, 9000))
 	b.gen(settledGen(0x801, 2001, 9000))
-	add("reply-getattr-estale", "REPLY GETATTR of ESTALE, carrying the entry the runner saw so the daemon can refresh the node (README §6.4).",
-		typeReply, opGetattr, 0, 23, 0, 0, b, &expectVec{EstaleEntry: boolp(true)})
+	addReply("reply-getattr-estale", "REPLY GETATTR of ESTALE, carrying the entry the runner saw so the daemon can refresh the node (README §6.4).",
+		116, opGetattr, 0, 23, b, &expectVec{EstaleEntry: boolp(true)})
 
 	// CHANGE: a served entry with "contents may have changed", a listed-refused entry, a gone path.
 	b = &buf{}
