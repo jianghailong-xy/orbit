@@ -58,20 +58,21 @@ const (
 )
 
 type config struct {
-	variant        string // D (the design, F6), W1, W2
-	tk             time.Duration
-	maxWrite       int
-	bulk           bool
-	prefetchCap    int
-	contentsBudget int64
-	maxAge         time.Duration
-	pingEvery      time.Duration
-	blksize        uint32
-	keepCache      bool
-	accessEnosys   bool
-	openEnosys     bool
-	wbWindowOps    int
-	wbWindowBytes  int
+	variant          string // D (the design, F6), W1, W2
+	tk               time.Duration
+	maxWrite         int
+	bulk             bool
+	prefetchCap      int
+	contentsBudget   int64
+	maxAge           time.Duration
+	pingEvery        time.Duration
+	blksize          uint32
+	keepCache        bool
+	accessEnosys     bool
+	openEnosys       bool
+	elideCreateTrunc bool
+	wbWindowOps      int
+	wbWindowBytes    int
 }
 
 type handle struct {
@@ -449,6 +450,9 @@ func (f *FS) Create(cancel <-chan struct{}, in *fuse.CreateIn, name string, out 
 	}
 	f.mu.Lock()
 	out.Fh = f.newHandle(child, in.Flags)
+	// The runner applied this open whole, O_TRUNC included; remember what it left (see SetAttr).
+	child.truncByCreate = in.Flags&syscall.O_TRUNC != 0 && child.a.Size == 0
+	child.createGen = child.a
 	f.mu.Unlock()
 	if f.cfg.keepCache {
 		out.OpenFlags |= fuse.FOPEN_KEEP_CACHE
@@ -842,6 +846,32 @@ func (f *FS) SetAttr(cancel <-chan struct{}, in *fuse.SetAttrIn, out *fuse.AttrO
 		} else {
 			valid |= 8
 		}
+	}
+	// gVisor sends open(O_CREAT|O_TRUNC) as CREATE with O_TRUNC, then SETATTR size=0 (valid=FATTR_SIZE, no handle).
+	// The runner applied that open whole in the CREATE, truncation included. If this is the first SETATTR on the
+	// node since, it asks for size 0 only, and nothing has changed the file since the CREATE's reply (no write of
+	// the sandbox's, no CHANGE from the runner), it asks for what the runner already did.
+	afterCreate := n.truncByCreate && valid == 1 && in.Size == 0 && n.a.Size == 0 && n.a.SameGen(n.createGen)
+	n.truncByCreate = false
+	kind := fmt.Sprintf("valid=%#x", in.Valid)
+	if in.Valid&fuse.FATTR_SIZE != 0 {
+		if in.Size > 0 {
+			kind += " size>0"
+		} else {
+			kind += " size=0"
+		}
+	}
+	if afterCreate {
+		kind += ", first after this daemon's CREATE with O_TRUNC, file unchanged"
+	}
+	f.st.setattrKinds[kind]++
+	if f.cfg.elideCreateTrunc && f.cfg.variant == "D" && afterCreate {
+		f.st.elided++
+		f.fillAttr(&out.Attr, n)
+		out.SetTimeout(f.cfg.tk)
+		n.kernelUntil = f.now() + int64(f.cfg.tk)
+		f.mu.Unlock()
+		return fuse.OK
 	}
 	e := wire.Enc{}
 	e.Path(n.path())

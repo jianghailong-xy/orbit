@@ -23,7 +23,7 @@ KUBECTL = [f"{L}/bin/kubectl", "--kubeconfig", f"{L}/kubeconfig.json", "-n", "b1
 FSM = "/.orbit/vol/rootfs/mnt/worktree"
 FSV = "/.orbit/vol/b1c"
 RUN = "/srv/b1c"
-RESULTS = os.path.join(HERE, "results.jsonl")
+RESULTS = os.environ.get("B1C_RESULTS") or os.path.join(HERE, "results.jsonl")
 JOB = os.environ.get("ORBIT_BG_JOB_ID", "")
 ENV = ["--env", "PATH=/usr/local/go/bin:/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
        "--env", "GOPATH=/go", "--env", "GOTOOLCHAIN=local", "--env", "GOFLAGS=-mod=vendor", "--env", "HOME=/root"]
@@ -126,11 +126,55 @@ def pod_memory():
         return {"error": out[:200]}
 
 
+LAB_CG = "/sys/fs/cgroup/system.slice/orbit-mr-lab.service"
+
+
+def host_state():
+    """How busy the lab's host is: it is shared, and the lab VM's memory can be in the host's swap."""
+    def psi(kind):
+        try:
+            return float(open(f"/proc/pressure/{kind}").readline().split("avg10=")[1].split()[0])
+        except Exception:
+            return None
+    def mib(name):
+        try:
+            return int(open(f"{LAB_CG}/{name}").read()) >> 20
+        except Exception:
+            return None
+    return {"load1": float(open("/proc/loadavg").read().split()[0]), "memPsi10": psi("memory"), "cpuPsi10": psi("cpu"),
+            "ioPsi10": psi("io"), "labResidentMiB": mib("memory.current"), "labSwappedMiB": mib("memory.swap.current")}
+
+
+def gate():
+    """Wait (at most GATE_WAIT seconds, default 240) for the host's memory pressure to fall below GATE_PSI (default
+    25: the share of the last 10 s in which some task stalled on memory). Returns the state the run starts in."""
+    limit, wait = float(os.environ.get("GATE_PSI", "25")), float(os.environ.get("GATE_WAIT", "240"))
+    t0 = time.time()
+    while True:
+        h = host_state()
+        if h["memPsi10"] is None or h["memPsi10"] < limit or time.time() - t0 > wait:
+            h["gateWaitS"] = round(time.time() - t0)
+            return h
+        time.sleep(5)
+
+
+def volume_run(w):
+    """The same workload on the sandbox's own volume, run just before its run through the mount."""
+    clean = "mkdir -p /root/native && cd /root/native && { [ -d pkg ] || cp -a /root/src/pkg /root/native/pkg; } && rm -rf many big out"
+    cmd(clean)
+    timed("/root/native", w, 3600)  # untimed: brings the workload's pages back if the host swapped the lab VM out
+    cmd(clean)
+    return timed("/root/native", w, 3600)
+
+
 def record(row):
-    row = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "job": JOB, **row}
+    row = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "job": JOB, "argv": " ".join(
+        [f"{k}='{os.environ[k]}'" for k in ("REPEAT", "WORKLOADS", "PARTS", "SKIP_W1_FILES", "GATE_PSI", "GATE_WAIT") if os.environ.get(k)] + sys.argv[1:]), **row}
     with open(RESULTS, "a") as f:
         f.write(json.dumps(row, sort_keys=True) + "\n")
-    brief = {k: row.get(k) for k in ("section", "profile", "variant", "workload", "phase", "secs", "status", "note")}
+    brief = {k: row.get(k) for k in ("section", "profile", "variant", "workload", "phase", "secs", "volSecs", "status", "note")}
+    if row.get("host"):
+        brief["host"] = "load %s memPsi %s swapped %s waited %s" % tuple(row["host"].get(k) for k in ("load1", "memPsi10", "labSwappedMiB", "gateWaitS"))
     d = row.get("daemon") or {}
     if d:
         brief["fuse"] = d.get("fuseRequestsTotal")
@@ -196,11 +240,14 @@ def mounted_run(section, profile, variant, w, phases=("cold",), daemon="", runne
     log = mount_start(profile, f"-variant {variant} {daemon}", runner)
     mounted = daemon_stats()
     out = []
+    host = gate()
+    vol = volume_run(w)
     for phase in phases:
         reset_stats()
         cap = cap_for(w, uncapped)
         r = timed("/mnt/worktree", w, cap, drain=(variant == "W2"))
         row = {"section": section, "profile": profile, "variant": variant, "workload": w, "phase": phase, **r,
+               "volSecs": vol["secs"] if vol["status"] == "OK" else None, "host": host, "hostAfter": host_state(),
                "runnerSide": runner_side(w), "daemon": daemon_stats(), "runner": runner_stats(), "pod": pod_memory(),
                "daemonFlags": daemon, "runnerFlags": runner, "treeLoadMs": (mounted.get("tree") or {}).get("loadMs"),
                "treeEntries": (mounted.get("tree") or {}).get("entries"), "memAtMount": mounted.get("memory")}
@@ -224,12 +271,14 @@ def do_baseline(args):
 
 
 def do_d(args):
+    """The design at each profile; REPEAT (default 1) fresh mounts per workload, each beside a run on the volume."""
     only = os.environ.get("WORKLOADS", "").split()
     for profile in args:
-        for w, phases in WORKLOADS:
-            if only and w not in only:
-                continue
-            mounted_run("d", profile, "D", w, phases)
+        for i in range(int(os.environ.get("REPEAT", "1"))):
+            for w, phases in WORKLOADS:
+                if only and w not in only:
+                    continue
+                mounted_run("d", profile, "D", w, phases)
     mount_stop()
 
 
@@ -238,6 +287,14 @@ def do_uncapped(args):
     for profile in args:
         for w in os.environ.get("WORKLOADS", "files write").split():
             mounted_run("uncapped", profile, "D", w, uncapped=True)
+    mount_stop()
+
+
+def do_elide(args):
+    """Coalescing that keeps F6: the SETATTR size=0 gVisor sends after CREATE with O_TRUNC, answered from that CREATE's
+    reply. 5,000 files, to completion."""
+    for profile in args:
+        mounted_run("elide", profile, "D", "files", daemon="-elide-create-trunc", uncapped=True)
     mount_stop()
 
 

@@ -24,7 +24,10 @@ type node struct {
 	target   string
 	children map[string]*node // nil unless a directory
 	sorted   []string         // the children's names in order, until the directory changes
-	gone     bool
+	// truncByCreate: this daemon's CREATE with O_TRUNC left the file empty at createGen, and no SETATTR came since.
+	truncByCreate bool
+	createGen     wire.Attr
+	gone          bool
 
 	data    []byte // a small file's whole contents
 	hasData bool
@@ -482,6 +485,8 @@ type stats struct {
 	treeLoadMs     float64
 	treeBytes      int64
 	writeSizes     map[int]int64
+	setattrKinds   map[string]int64 // what each SETATTR asked for
+	elided         int64            // SETATTRs answered from the CREATE's reply (-elide-create-trunc)
 }
 
 func (f *FS) statsJSON() []byte {
@@ -529,9 +534,10 @@ func (f *FS) statsJSON() []byte {
 			"barrierWaitMs": round1(f.st.barrierWaitMs), "trustOff": f.st.trustOff, "untrustedMs": round1(f.st.untrustedMs)},
 		"writeBehind": map[string]any{"answeredMutating": f.st.answeredMut, "ackedMutating": f.st.ackedMut,
 			"pending": f.pendingMut, "errors": f.st.wbErrors},
-		"interrupted": atomic.LoadInt64(&f.st.interrupted),
+		"interrupted":       atomic.LoadInt64(&f.st.interrupted),
 		"maxRequestsAtOnce": atomic.LoadInt64(&f.st.maxInflight),
-		"writeSizes":  ws,
+		"writeSizes":        ws,
+		"setattrKinds":      f.st.setattrKinds, "setattrElided": f.st.elided,
 		"memory": map[string]any{"heapAllocMiB": round1(float64(ms.HeapAlloc) / (1 << 20)), "heapSysMiB": round1(float64(ms.HeapSys) / (1 << 20)),
 			"sysMiB": round1(float64(ms.Sys) / (1 << 20)), "rssMiB": rssMiB()},
 	}
@@ -551,6 +557,8 @@ func (f *FS) resetStats() {
 	f.st.hits, f.st.misses, f.st.evictions, f.st.changeRecs, f.st.changeApplied = 0, 0, 0, 0, 0
 	f.st.barriers, f.st.barrierWaitMs, f.st.answeredMut, f.st.ackedMut, f.st.wbErrors = 0, 0, 0, 0, 0
 	f.st.writeSizes = map[int]int64{}
+	f.st.setattrKinds = map[string]int64{}
+	f.st.elided = 0
 	atomic.StoreInt64(&f.st.freshWaits, 0)
 	atomic.StoreInt64(&f.st.freshWaitNs, 0)
 	atomic.StoreInt64(&f.st.freshWaitMaxNs, 0)

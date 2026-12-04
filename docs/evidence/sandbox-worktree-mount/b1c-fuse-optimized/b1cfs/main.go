@@ -41,6 +41,7 @@ func main() {
 	keepCache := flag.Bool("keep-cache", false, "probe: FOPEN_KEEP_CACHE on every open")
 	accessEnosys := flag.Bool("access-enosys", false, "probe: answer ACCESS with ENOSYS")
 	openEnosys := flag.Bool("open-enosys", false, "probe: answer OPEN with ENOSYS")
+	elide := flag.Bool("elide-create-trunc", false, "answer the SETATTR size=0 gVisor sends after a CREATE from that CREATE's reply")
 	wbOps := flag.Int("wb-window-ops", 1024, "write-behind: queued changes not yet acknowledged, at most")
 	wbBytes := flag.Int("wb-window-bytes", 8<<20, "write-behind: queued bytes not yet acknowledged, at most")
 	statsPath := flag.String("stats", "", "SIGUSR1 writes the stats here as JSON; SIGUSR2 resets them")
@@ -54,10 +55,11 @@ func main() {
 	f := &FS{RawFileSystem: fuse.NewDefaultRawFileSystem(), start: time.Now(), handles: map[uint64]*handle{}, lru: list.New(),
 		cfg: config{variant: *variant, tk: *tk, maxWrite: *maxWrite, bulk: *bulk, prefetchCap: *prefetchCap,
 			contentsBudget: *budget, maxAge: *maxAge, pingEvery: *pingEvery, blksize: uint32(*blksize), keepCache: *keepCache,
-			accessEnosys: *accessEnosys, openEnosys: *openEnosys, wbWindowOps: *wbOps, wbWindowBytes: *wbBytes}}
+			accessEnosys: *accessEnosys, openEnosys: *openEnosys, elideCreateTrunc: *elide, wbWindowOps: *wbOps, wbWindowBytes: *wbBytes}}
 	f.wbCond = sync.NewCond(&f.mu)
 	f.freshCond = sync.NewCond(&f.freshMu)
 	f.st.writeSizes = map[int]int64{}
+	f.st.setattrKinds = map[string]int64{}
 	f.newestP.Store(-int64(time.Hour))
 	f.nodes = []*node{nil}
 	f.root = f.addNode(nil, "", wire.Attr{Mode: syscall.S_IFDIR | 0o755, Nlink: 2, Ino: 1}, "")
