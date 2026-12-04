@@ -12,7 +12,6 @@ import { Client } from 'pg';
 import { pgAdapterFor } from '../prisma/prisma-client';
 import { COORDINATOR_PAUSE_SELECT, coordinatorEndedKey } from './coordinator-evidence-queue';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from './coordinator-pg-test-safety';
-import { establishProjectContractWithPgClientForTest } from './project-contract-test-helper';
 import { conversationIsOver } from './project-open-item';
 
 /**
@@ -21,7 +20,7 @@ import { conversationIsOver } from './project-open-item';
  * A database beside the case's own is migrated by `prisma migrate deploy` as far as the migration before
  * 2210 and populated the way production can be: Manual projects running, unstarted, paused by their
  * owner, paused by the older switch (`LEGACY_AUTOMATIC_OFF`), with a live coordinator, an ended one, a
- * coordinator that is only down, none at all, with and without a completion contract; and Automatic
+ * coordinator that is only down, none at all; and Automatic
  * projects beside them. Then `prisma migrate deploy` runs the rest of the way, and the case reads:
  *
  *   * every formerly Manual project is `coordinator_enabled = true` with `config_revision` one higher,
@@ -63,26 +62,25 @@ interface Fixture {
   pause: 'OWNER' | 'LEGACY_AUTOMATIC_OFF' | null;
   coordinator: Coordinator;
   tasks: number;
-  contract?: boolean;
   /** A ledger row for this conversation already there before the migration. */
   ledgerBefore?: boolean;
 }
 
 const FIXTURES: Fixture[] = [
-  { label: 'manual running, live coordinator', manual: true, started: true, pause: null, coordinator: 'live', tasks: 1, contract: true },
-  { label: 'manual running, coordinator completed', manual: true, started: true, pause: null, coordinator: 'completed', tasks: 2, contract: true },
+  { label: 'manual running, live coordinator', manual: true, started: true, pause: null, coordinator: 'live', tasks: 1 },
+  { label: 'manual running, coordinator completed', manual: true, started: true, pause: null, coordinator: 'completed', tasks: 2 },
   { label: 'manual running, coordinator ended, no task', manual: true, started: true, pause: null, coordinator: 'ended', tasks: 0 },
   { label: 'manual running, coordinator end requested', manual: true, started: true, pause: null, coordinator: 'cancelRequested', tasks: 1 },
   { label: 'manual running, coordinator abandoned with an end', manual: true, started: true, pause: null, coordinator: 'abandoned', tasks: 1 },
   { label: 'manual running, coordinator down', manual: true, started: true, pause: null, coordinator: 'down', tasks: 1 },
   { label: 'manual running, no coordinator', manual: true, started: true, pause: null, coordinator: 'none', tasks: 1 },
   { label: 'manual paused by owner, coordinator ended', manual: true, started: true, pause: 'OWNER', coordinator: 'completed', tasks: 1 },
-  { label: 'manual paused by the older switch', manual: true, started: true, pause: 'LEGACY_AUTOMATIC_OFF', coordinator: 'live', tasks: 1, contract: true },
+  { label: 'manual paused by the older switch', manual: true, started: true, pause: 'LEGACY_AUTOMATIC_OFF', coordinator: 'live', tasks: 1 },
   { label: 'manual paused by the older switch, coordinator ended', manual: true, started: true, pause: 'LEGACY_AUTOMATIC_OFF', coordinator: 'ended', tasks: 1 },
   { label: 'manual not started, coordinator ended', manual: true, started: false, pause: null, coordinator: 'completed', tasks: 1 },
   { label: 'manual not started, no coordinator', manual: true, started: false, pause: null, coordinator: 'none', tasks: 0 },
   { label: 'manual running, coordinator ended, ledger row already there', manual: true, started: true, pause: null, coordinator: 'completed', tasks: 1, ledgerBefore: true },
-  { label: 'automatic running, live coordinator', manual: false, started: true, pause: null, coordinator: 'live', tasks: 1, contract: true },
+  { label: 'automatic running, live coordinator', manual: false, started: true, pause: null, coordinator: 'live', tasks: 1 },
   { label: 'automatic running, coordinator ended', manual: false, started: true, pause: null, coordinator: 'completed', tasks: 1 },
   { label: 'automatic paused by owner', manual: false, started: true, pause: 'OWNER', coordinator: 'none', tasks: 0 },
   { label: 'automatic paused by the older switch', manual: false, started: true, pause: 'LEGACY_AUTOMATIC_OFF', coordinator: 'none', tasks: 0 },
@@ -248,7 +246,6 @@ test('2210 over a populated database: every project Automatic, nothing paused on
         );
         taskIds.push(taskId);
       }
-      if (fixture.contract) await establishProjectContractWithPgClientForTest(sql, ownerId, id, fixture.label);
       let ledgerId: string | null = null;
       if (fixture.ledgerBefore) {
         ledgerId = randomUUID();
@@ -280,7 +277,8 @@ test('2210 over a populated database: every project Automatic, nothing paused on
     const projectsBefore = await readProjects();
     const ledgerBefore = await readLedger();
     const contractsBefore = await readContracts();
-    assert.equal(contractsBefore.size, FIXTURES.filter((one) => one.contract).length, 'CONTROL: a contract row is missing');
+    // Every project has its completion contract from the moment it is inserted.
+    assert.equal(contractsBefore.size, FIXTURES.length, 'CONTROL: a contract row is missing');
 
     // ── deploy 2210 through the real Prisma ────────────────────────────────────────────────────────
     const applied = deploy(history.filter((dir) => dir >= UNIT));
@@ -337,7 +335,7 @@ test('2210 over a populated database: every project Automatic, nothing paused on
 
     // The completion contract of a project whose switch moved was refreshed by its trigger; one whose
     // switch did not move was left alone.
-    for (const one of seeded.filter((fixture) => fixture.contract)) {
+    for (const one of seeded) {
       const was = contractsBefore.get(one.id)!;
       const now = contractsAfter.get(one.id)!;
       if (one.manual) {
