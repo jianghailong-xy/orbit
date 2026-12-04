@@ -70,40 +70,41 @@ class SandboxesShotsDeviceTest {
         compose.waitForIdle()
     }
 
-    private val themes get() = listOf(false to "light", true to "dark")
+    @Test fun shotsLight() { shots(dark = false) }
 
-    @Test fun shots() {
+    @Test fun shotsDark() { shots(dark = true) }
+
+    private fun shots(dark: Boolean) {
+        val name = if (dark) "dark" else "light"
         // The activity's own first frame can land after a setContent made right at launch: let it settle before drawing ours.
         compose.waitForIdle(); SystemClock.sleep(3_000)
-        for ((dark, name) in themes) {
-            // One running (its purpose) and one stopped, folded with "1 running" and the spinner.
-            show(dark, rows("list"))
-            capture("folded-one-running-$name", "sandboxes-tray:row")
+        // One running (its purpose) and one stopped, folded with "1 running" and the spinner.
+        show(dark, rows("list"))
+        capture("folded-one-running-$name", "sandboxes-tray:row")
 
-            // Three running: the names take turns, newest first, with "3 running".
-            show(dark, listOf(running, others, terminal).map(::forSession))
-            capture("folded-three-running-$name", "sandboxes-tray:row")
+        // Three running: the names take turns, newest first, with "3 running".
+        show(dark, listOf(running, others, terminal).map(::forSession))
+        capture("folded-three-running-$name", "sandboxes-tray:row")
 
-            // None running: the one that stopped last is named, with no count and no mark.
-            show(dark, rows("listAfterStop"))
-            capture("folded-none-running-$name", "sandboxes-tray:row")
+        // None running: the one that stopped last is named, with no count and no mark.
+        show(dark, rows("listAfterStop"))
+        capture("folded-none-running-$name", "sandboxes-tray:row")
 
-            // Deleted only: named, no count, no mark.
-            val deleted = rows("listAfterDelete").filter { it["state"]!!.jsonPrimitive.content == "PURGED" }
-            val purgedAt = Instant.parse(deleted.single()["purgedAt"]!!.jsonPrimitive.content)
-            show(dark, deleted, clock = { purgedAt.plusSeconds(60) })
-            capture("folded-deleted-only-$name", "sandboxes-tray:row")
+        // Deleted only: named, no count, no mark.
+        val deleted = rows("listAfterDelete").filter { it["state"]!!.jsonPrimitive.content == "PURGED" }
+        val purgedAt = Instant.parse(deleted.single()["purgedAt"]!!.jsonPrimitive.content)
+        show(dark, deleted, clock = { purgedAt.plusSeconds(60) })
+        capture("folded-deleted-only-$name", "sandboxes-tray:row")
 
-            // The opened list: running first, then stopped, then deleted, with Stop on the running one only.
-            show(dark, rows("listAfterDelete"))
-            compose.waitUntil(20_000) {
-                runCatching { compose.onNodeWithTag("sandboxes-tray:row").assertExists(); true }.getOrDefault(false)
-            }
-            // The row's own semantics carry the open action (clearAndSetSemantics); dispatch it directly rather than
-            // clicking at coordinates.
-            compose.onNodeWithTag("sandboxes-tray:row").performSemanticsAction(SemanticsActions.OnClick)
-            capture("open-list-$name", "sandboxes-tray:list")
+        // The opened list: running first, then stopped, then deleted, with Stop on the running one only.
+        show(dark, rows("listAfterDelete"))
+        compose.waitUntil(20_000) {
+            runCatching { compose.onNodeWithTag("sandboxes-tray:row").assertExists(); true }.getOrDefault(false)
         }
+        // The row's own semantics carry the open action (clearAndSetSemantics); dispatch it directly rather than
+        // clicking at coordinates.
+        compose.onNodeWithTag("sandboxes-tray:row").performSemanticsAction(SemanticsActions.OnClick)
+        capture("open-list-$name", "sandboxes-tray:list")
     }
 
     /** Waits until the frame holds what it is meant to show ([tag]), then takes the whole screen, dialogs included. */
