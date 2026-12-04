@@ -20867,6 +20867,11 @@ button.chat-jump-start:hover {
 .re-menu-anchor {
   display: inline-flex;
 }
+/* A row with no More draws its anchor empty, and an empty flex child still takes the row's gap: its
+   Install sat 6px left of DeepSeek Harness's, which has no anchor at all. */
+.re-menu-anchor:empty {
+  display: none;
+}
 .re-account-menu.orbit-menu {
   min-width: 176px;
 }
