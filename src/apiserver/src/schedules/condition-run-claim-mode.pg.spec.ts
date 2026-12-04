@@ -700,9 +700,17 @@ test('condition-run-on-codex-antigravity-and-dsh-is-held-on-every-path', { skip,
         const { run, sessionId } = await fire(w, schedule.id);
         assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId } })).engine, engine, `the run runs on ${engine}`);
 
+        // What the claim hands the run, and what the door answers it as this engine asks, are recorded first: they
+        // are the fixture runner-go's real-CLI tests start each engine from, on this server or an earlier one.
+        const facts = await claim(w, sessionId);
+        seenEngines[engine].claims[level] = facts;
+        const door = approvalDoor(w, sessionId);
+        const answers = [await door.ask(commands.granted, SHELL_TOOL[engine]), await door.ask(commands.unlisted, SHELL_TOOL[engine])];
+        const answered = answers.map((answer) => ({ toolName: SHELL_TOOL[engine], ...answer }));
+        if (level === LEVELS[0]) seenEngines[engine].door = answered;
+
         // Opened and claimed in Default, whatever the level's mode on this engine is.
         assert.equal(openedIn.get(run.id), PermissionMode.DEFAULT, 'the run\'s session is opened in Default');
-        const facts = await claim(w, sessionId);
         assert.equal(facts.permissionMode, PermissionMode.DEFAULT, 'the claim hands Default');
         assert.deepEqual(await changes(sessionId), [
           { fromMode: null, toMode: PermissionMode.DEFAULT, cause: 'CLAIM', requestedMode: null, reason: null },
@@ -711,7 +719,6 @@ test('condition-run-on-codex-antigravity-and-dsh-is-held-on-every-path', { skip,
         assert.ok(!facts.allowedTools.some((tool) => tool.startsWith('Bash(')), 'no shell rule is exported');
         assert.deepEqual(facts.allowedTools, ['mcp__orbit__*']);
         assert.equal(facts.conditionRun, true);
-        seenEngines[engine].claims[level] = facts;
 
         // The reclaim, and a config change asking for each other mode.
         assert.deepEqual(await reclaim(w, sessionId), facts, 'the reclaim hands the same mode and lists');
@@ -765,11 +772,9 @@ test('condition-run-on-codex-antigravity-and-dsh-is-held-on-every-path', { skip,
           assert.deepEqual(legacyChanges[0], { fromMode: null, toMode: PermissionMode.DEFAULT, cause: 'CLAIM', requestedMode: legacyMode, reason: 'CONDITION_RUN' });
         }
 
-        // The door, asked as this engine asks: the listed command at once, the unlisted one the workspace's rule covers
-        // refused, and no card either way. A Codex command still in its shell wrapper, as an earlier runner sends it, is
-        // no listed command.
-        const door = approvalDoor(w, sessionId);
-        const answers = [await door.ask(commands.granted, SHELL_TOOL[engine]), await door.ask(commands.unlisted, SHELL_TOOL[engine])];
+        // The door, asked as this engine asks (above): the listed command at once, the unlisted one the workspace's rule
+        // covers refused, and no card either way. A Codex command still in its shell wrapper, as an earlier runner sends
+        // it, is no listed command.
         assert.equal(answers[0].status, 'ALLOWED');
         assert.equal(answers[1].status, 'DENIED', 'the workspace\'s Always-allow rule does not widen the run');
         assert.match(answers[1].message ?? '', /Not run, and nobody was asked/);
@@ -778,9 +783,7 @@ test('condition-run-on-codex-antigravity-and-dsh-is-held-on-every-path', { skip,
         }
         assert.deepEqual(door.published, [], 'no card was announced');
         assert.deepEqual(door.phone, [], 'and nobody was pushed');
-        const answered = answers.map((answer) => ({ toolName: SHELL_TOOL[engine], ...answer }));
-        if (level === LEVELS[0]) seenEngines[engine].door = answered;
-        else assert.deepEqual(answered, seenEngines[engine].door, 'the door answers the same at every level');
+        if (level !== LEVELS[0]) assert.deepEqual(answered, seenEngines[engine].door, 'the door answers the same at every level');
 
         // The run goes on and reports; its record keeps what was refused.
         clockNow = at(600);
@@ -927,12 +930,13 @@ test('the claim and the door are what runner-go\'s real-CLI test starts Claude C
     door: seenDoor,
     engines: seenEngines,
   };
+  // Written before it is checked, so that the same spec on an earlier server writes what that server hands.
+  if (WRITE_FIXTURE) writeFileSync(FIXTURE, `${JSON.stringify(produced, null, 2)}\n`);
+  console.log(`KEPT ${JSON.stringify(keptClaims)}`);
   assert.deepEqual(Object.keys(produced.claims), [...LEVELS], 'every level was claimed above');
   for (const engine of HELD_ENGINES) {
     assert.deepEqual(Object.keys(produced.engines[engine]?.claims ?? {}), [...LEVELS], `every level was claimed on ${engine}`);
   }
-  console.log(`KEPT ${JSON.stringify(keptClaims)}`);
-  if (WRITE_FIXTURE) writeFileSync(FIXTURE, `${JSON.stringify(produced, null, 2)}\n`);
   const kept = JSON.parse(readFileSync(FIXTURE, 'utf8')) as ClaimFixture;
   assert.deepEqual(kept, produced, 'condition-run-claim.fixture.json is what the claim and the door produce: '
     + 'run this spec with ORBIT_WRITE_CONDITION_RUN_CLAIM_FIXTURE=1 to write it again, and runner-go\'s '
