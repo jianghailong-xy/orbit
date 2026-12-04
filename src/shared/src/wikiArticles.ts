@@ -36,6 +36,14 @@ export const WIKI_ARTICLE_RULES = {
   titleMaxChars: 120,
   /** The most Markdown one part may carry. */
   markdownMaxChars: 20_000,
+  /**
+   * The floor of membership's text step (`articles.membership.order`): an entry whose best tf-idf
+   * cosine against the topics is under it is close to none, and is in no topic. Chosen from the
+   * score distribution of the demo's misfiled fixture: the SQL DDL conventions' best scores were
+   * 0.01-0.06 against whichever topic their weak words touched, a genuine wiki fit scored 0.26 and
+   * the demo's own text-step entry 0.13 — the floor sits between them.
+   */
+  textFloor: 0.1,
 } as const;
 
 /**

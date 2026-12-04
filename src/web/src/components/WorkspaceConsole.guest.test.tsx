@@ -37,9 +37,10 @@ const RUNNER = { id: encodeId('0196f8a2-7c1e-7b3a-9d4e-5f6a7b8c9d01'), name: 'wi
 
 let container: HTMLDivElement;
 let root: Root;
+let client: QueryClient;
 
 async function visit(path: string): Promise<void> {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -84,6 +85,19 @@ describe('/sessions/<id>, one address for its owner and its guests', () => {
     vi.mocked(getGuestSession).mockResolvedValue({ id: ID, ownerName: 'Lin Wei', events: [] } as never);
     await visit(`/sessions/${ID}`);
     expect(getGuestSession).toHaveBeenCalledWith(ID, 200);
+    expect(container.textContent).toBe(`the guest view of ${ID}`);
+  });
+
+  it('the guest view stays while the owner\u2019s read is asked again', async () => {
+    vi.mocked(getSession).mockRejectedValue(new ApiError('Session not found', 404));
+    vi.mocked(getGuestSession).mockResolvedValue({ id: ID, ownerName: 'Lin Wei', events: [] } as never);
+    await visit(`/sessions/${ID}`);
+    expect(container.textContent).toBe(`the guest view of ${ID}`);
+    // The conversation moved: the stream invalidates its reads, and the owner's is asked again and not yet answered.
+    vi.mocked(getSession).mockReturnValue(new Promise(() => {}) as never);
+    await act(async () => { void client.invalidateQueries(); });
+    for (let i = 0; i < 6; i += 1) await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(vi.mocked(getSession).mock.calls.length).toBeGreaterThan(1);
     expect(container.textContent).toBe(`the guest view of ${ID}`);
   });
 
