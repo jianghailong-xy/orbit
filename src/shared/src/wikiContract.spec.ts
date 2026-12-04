@@ -1448,6 +1448,16 @@ describe('wiki contract', () => {
     expect(existsSync(path.join(ROOT, articles.migration))).toBe(true);
     // Paths decide first; the words only when neither the paths nor a named slug do.
     expect(articles.membership.order.map((step: string) => step.split(':')[0])).toEqual(['paths', 'declared', 'text']);
+    // The text step's floor: an entry whose best score is under it is close to none, and is in no
+    // topic — the number is one of the articles' rules, and the code reads it from the same constant.
+    expect(articles.rules.textFloor).toBe(WIKI_ARTICLE_RULES.textFloor);
+    expect(articles.membership.order[2]).toMatch(/under rules\.textFloor is close to none, and is in no topic/u);
+    expect(articles.rulesNote).toMatch(/textFloor the score under which membership's text step files an entry in no topic/u);
+    // A checkout's absolute prefix is any of the space's workspaces' work directories, beside the
+    // worktree form and /root/orbit/.
+    expect(articles.membership.paths).toMatch(/the work directory of one of the space's workspaces \(wiki_space_workspace's workspace's work_dir\)/u);
+    expect(articles.membership.paths).toMatch(/a worktree's \/\.orbit\/worktrees\/<id>\//u);
+    expect(articles.membership.paths).toMatch(/\/root\/orbit\//u);
 
     // Space isolation (D2a, D3a): no closed set of categories and no default topics. A topic carries its own category's
     // key and title; a space's topics are derived from its entries, and only a space whose every topic was derived.

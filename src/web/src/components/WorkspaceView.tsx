@@ -5169,8 +5169,11 @@ export function WorkspaceView({
   }, [taskOverProjectTitle, foldUnderTask, taskHost]);
   // Whether the address named the column's project together with, or after, the conversation now open
   // (a project row, a member's mark, a link), rather than the selection having moved on under a column
-  // already open. Read by the effect below, so it is written first.
-  const columnPrev = useRef<{ projectId: string | null; selectedId: string | null }>({ projectId: null, selectedId: null });
+  // already open. Read by the effect below, so it is written first. It starts from what the console
+  // mounted with: a page the tab kept (lib/conversationProjectPage) read back by a reload was not named
+  // by the reader just now, and beside a conversation outside its project it closes instead of going
+  // to the project's coordinator.
+  const columnPrev = useRef<{ projectId: string | null; selectedId: string | null }>({ projectId: columnProjectId, selectedId });
   const columnEntered = useRef(false);
   useEffect(() => {
     const prev = columnPrev.current;
