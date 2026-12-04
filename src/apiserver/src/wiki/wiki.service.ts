@@ -976,6 +976,7 @@ export class WikiService {
   /**
    * The space a runner call writes into: the calling session's workspace, bound on first use to the wiki already in use
    * for its repository, or a space a headless call named (it has no session, and so no workspace to derive one from).
+   * A call with a session reaches its workspace's wiki and no other: a spaceId it names never widens that.
    *
    * Binding a workspace is what the owner agreed to share (contract `readBoundary`), so this is also
    * the read boundary: a session whose workspace is in no wiki is refused WIKI_SPACE_UNBOUND with one sentence
@@ -1029,7 +1030,7 @@ export class WikiService {
             });
           return trashed ? WIKI_IN_TRASH : NO_WIKI;
         }
-        if (bound && !namedSpaceId) {
+        if (bound) {
           return {
             unavailable: 'wiki_in_trash',
             message: 'The wiki this workspace is in was moved to Trash: the owner restores it from Trash, or binds the workspace '
@@ -1038,6 +1039,8 @@ export class WikiService {
         }
       }
     }
+    // A session's workspace is in no wiki: whatever it named, that is the answer.
+    if (sessionId) return NO_WIKI;
     if (namedSpaceId) {
       const space = await this.prisma.wikiSpace.findFirst({
         where: { id: namedSpaceId, ownerId, deletedAt: null },
@@ -1046,7 +1049,6 @@ export class WikiService {
       if (!space) throw new NotFoundException('no such wiki space');
       return { spaceId: space.id };
     }
-    if (sessionId) return NO_WIKI;
     return refuse(
       'WIKI_SPACE_UNBOUND',
       'A call with no session is in no workspace, so it names the wiki space it writes to (spaceId).',

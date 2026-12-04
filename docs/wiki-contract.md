@@ -226,6 +226,7 @@ pg spec 用执行计划钉住了这一点。它声明为 IMMUTABLE（里面的 `
   - 会话所在 workspace「没有 wiki」（没有行，或行指向回收站里的 wiki；且没有 `repo_url`，或同仓库没有在用的 space）时（`binding.unbound`，设计 §3.3）：
     `GET search` 回 `200`，`{ q, semantic: false, hits: [], unavailable }`，`unavailable` 是闭集 `searchUnavailable`：`no_wiki`，或仓库的 wiki（没有仓库时是行指向的那个）在回收站里时 `wiki_in_trash`，不记曝光；
     `GET entries/:id` 回 `404 WIKI_SPACE_UNBOUND`，`This workspace has no wiki.`；`POST changesets`、`drafts`、`notes` 回 `409 WIKI_SPACE_UNBOUND`，原话是 `No wiki for this repository yet, so nothing was recorded. Only the owner can start one: if they asked for a wiki here, file request_owner_action with kind WIKI_CREATE; otherwise carry on without it.`，仓库的 wiki 在回收站里时换成 `The wiki for this repository is in Trash: the owner restores it from Trash.`。
+    带会话的调用只读写它 workspace 所在的 space，请求里写什么 `spaceId` 都一样：没有 wiki 的 workspace 点名 owner 的另一个 space 照样被拒。`spaceId` 只对没有会话的 headless propose 生效（它没有 workspace 可推）。
     被留在外面的 workspace 照旧在每个工具上返回 `WIKI_SPACE_UNBOUND`，并说明这一点。项目通过其 codebase 的仓库地址找到 space，没有单独的表。
   - Wiki 设置的 Workspaces 卡（web、macOS/iOS、Android，在 Review mode 和 Maintenance 之间，效果图 38）读 `GET /api/wiki/spaces/:id/workspaces`：`{ workspaces, addable }`，每行 `{ id, name, runner, inWiki }`。`workspaces` 是这个仓库上、或这个 space 的行点名的活 workspace，按名字排（不分大小写），切开关时行不跳，被留在外面的留在列表里，`inWiki` 为 false。`addable` 是 `Add workspace…` 能加的：没有仓库、也不在任何 wiki 里（被别的 space 留在外面的算不在）。
 - **回收站**（`space.trash`，迁移 0486，效果图 `docs/mocks/wiki-trash`，owner 2026-11-07 定）：删除 wiki 改为移进回收站，保留 365 天，期间可以恢复；到期或 owner 永久删除后，在后台分批删掉。

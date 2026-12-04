@@ -1830,6 +1830,12 @@ describe('wiki contract', () => {
     expect(read.source).toMatch(/WIKI_SOURCE_UNRESOLVED/u);
   });
 
+  it('keeps a call with a session to the space of its workspace, whatever spaceId it names', () => {
+    const unbound: string = CONTRACT.space.binding.unbound;
+    expect(unbound).toMatch(/A call with a session writes and reads only the space of its workspace, whatever spaceId it names/u);
+    expect(unbound).toMatch(/A spaceId is honoured only on a headless propose, which has no workspace to derive one from\.$/u);
+  });
+
   it('declares every refusal once, with a status and a scope, and names no code it does not declare', () => {
     const codes: string[] = CONTRACT.refusals.map((r: { code: string }) => r.code);
     expect(new Set(codes).size).toBe(codes.length);
