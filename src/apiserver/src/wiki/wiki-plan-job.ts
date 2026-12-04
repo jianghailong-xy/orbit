@@ -25,7 +25,7 @@ import {
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
-import { spaceScope } from './wiki-maintenance';
+import { spaceProjectIds, spaceScope } from './wiki-maintenance';
 
 /**
  * The plan's jobs (criterion 11; contracts/wiki.contract.json `plan.jobs`, migrations 0338 and 0340): a
@@ -546,9 +546,10 @@ export async function wikiPlanJobById(prisma: Db, ownerId: string, jobId: string
 
 /**
  * What the drafting job reads of Orbit besides the repository (contract `plan.jobs.materials`): the
- * owner's projects with their task and session counts, the sessions of the space's workspaces of the
- * last `materialsSessionDays` days, and how the space's entries and topics are spread. Every title is
- * redacted before it leaves; the plan draft job counts and clusters (wiki-worker/wiki-plan-materials.ts).
+ * space's projects (`spaceProjectIds`, contract `space.binding.projects`) with their task and session
+ * counts, the sessions of the space's workspaces of the last `materialsSessionDays` days, and how the
+ * space's entries and topics are spread. Every title is redacted before it leaves; the plan draft job
+ * counts and clusters (wiki-worker/wiki-plan-materials.ts).
  *
  * LANDING sessions are left out of both session reads (`kind = 'CONVERSATION'`): they are the
  * platform's own containers for landing work, their provider is the reserved `orbit` slug, and their
@@ -564,22 +565,25 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
     ? await prisma.workspace.findFirst({ where: { id: settings.workspaceId, ownerId }, select: { id: true, workDir: true } })
     : null;
   const redact = (text: string) => redactSecrets(text).text;
-  const projects = await prisma.$queryRaw<Array<{ id: string; title: string; status: string; createdAt: Date; tasks: number; sessions: number }>>`
-    WITH "tasks" AS (
-      SELECT t."project_id" AS "projectId", count(*)::int AS "n"
-        FROM "task" t WHERE t."owner_id" = ${ownerId}::uuid AND t."project_id" IS NOT NULL GROUP BY 1),
-    "sessions" AS (
-      SELECT t."project_id" AS "projectId", count(*)::int AS "n"
-        FROM "session" s JOIN "task" t ON t."id" = s."task_id"
-       WHERE s."owner_id" = ${ownerId}::uuid AND t."project_id" IS NOT NULL GROUP BY 1)
-    SELECT p."id" AS "id", p."title" AS "title", p."status"::text AS "status", p."created_at" AS "createdAt",
-           coalesce(tk."n", 0) AS "tasks", coalesce(sn."n", 0) AS "sessions"
-      FROM "project" p
-      LEFT JOIN "tasks" tk ON tk."projectId" = p."id"
-      LEFT JOIN "sessions" sn ON sn."projectId" = p."id"
-     WHERE p."owner_id" = ${ownerId}::uuid
-     ORDER BY p."created_at" ASC, p."id" ASC
-     LIMIT ${WIKI_PLAN_JOB_RULES.materialsProjectsMax}`;
+  const projectIds = await spaceProjectIds(prisma, ownerId, spaceId);
+  const projects = projectIds.length === 0
+    ? []
+    : await prisma.$queryRaw<Array<{ id: string; title: string; status: string; createdAt: Date; tasks: number; sessions: number }>>`
+      WITH "tasks" AS (
+        SELECT t."project_id" AS "projectId", count(*)::int AS "n"
+          FROM "task" t WHERE t."owner_id" = ${ownerId}::uuid AND t."project_id" = ANY(${projectIds}::uuid[]) GROUP BY 1),
+      "sessions" AS (
+        SELECT t."project_id" AS "projectId", count(*)::int AS "n"
+          FROM "session" s JOIN "task" t ON t."id" = s."task_id"
+         WHERE s."owner_id" = ${ownerId}::uuid AND t."project_id" = ANY(${projectIds}::uuid[]) GROUP BY 1)
+      SELECT p."id" AS "id", p."title" AS "title", p."status"::text AS "status", p."created_at" AS "createdAt",
+             coalesce(tk."n", 0) AS "tasks", coalesce(sn."n", 0) AS "sessions"
+        FROM "project" p
+        LEFT JOIN "tasks" tk ON tk."projectId" = p."id"
+        LEFT JOIN "sessions" sn ON sn."projectId" = p."id"
+       WHERE p."owner_id" = ${ownerId}::uuid AND p."id" = ANY(${projectIds}::uuid[])
+       ORDER BY p."created_at" ASC, p."id" ASC
+       LIMIT ${WIKI_PLAN_JOB_RULES.materialsProjectsMax}`;
   const scope = await spaceScope(prisma, ownerId, spaceId);
   const since = new Date(now.getTime() - WIKI_PLAN_JOB_RULES.materialsSessionDays * 86_400_000);
   const workspaceIds = scope.workspaceIds;

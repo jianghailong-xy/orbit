@@ -19,9 +19,9 @@ import { goCompare, goTrim } from './wiki-plan-format';
 /** How often the clustering hands the event loop back, at most: well under any renewal interval. */
 export const WIKI_PLAN_CLUSTER_SLICE_MS = 20;
 
-/** The owner's projects, oldest first: when, how it stands, how much work it holds. */
+/** The space's projects, oldest first: when, how it stands, how much work it holds. */
 export function wikiPlanProjectsText(m: WikiPlanMaterials): string {
-  let b = `# Project titles (${m.asOf}; all of the owner's projects, by when they were created)\n\n| Created | Status | Tasks | Sessions | Title |\n|---|---|---|---|---|\n`;
+  let b = `# Project titles (${m.asOf}; this space's projects, by when they were created)\n\n| Created | Status | Tasks | Sessions | Title |\n|---|---|---|---|---|\n`;
   for (const p of m.projects) {
     const created = p.createdAt.length >= 10 ? p.createdAt.slice(0, 10) : p.createdAt;
     const title = p.title.replaceAll('|', '/').replaceAll('\n', ' ');

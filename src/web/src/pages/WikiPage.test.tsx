@@ -6,6 +6,7 @@ import { WikiActivityPage } from '../components/WikiActivityPage';
 import type { WikiArticleDirectory, WikiDocsDirectory } from '@orbit/shared';
 import type { WikiChangeset, WikiEntry, WikiSpaceWithUsage, WikiTimeline } from '../lib/wiki';
 import { WIKI_DISABLED_NOTE, WIKI_NO_ENTRIES, WIKI_NO_SPACES } from '../lib/wiki';
+import { wikiBrowseCategories } from '../lib/wikiArticles';
 import { WIKI_NO_DOCUMENTS } from '../lib/wikiDocs';
 import { WIKI_FROM_WORKSPACE_KEY, WIKI_LAST_SPACE_KEY, wikiWaiting } from '../lib/wikiSpace';
 import { WikiPage } from './WikiPage';
@@ -374,6 +375,37 @@ describe('the Wiki home', () => {
     const html = paint('home', '/wiki/orbit', { spaces: undefined });
     expect(html).toContain('<h1 class="page-title">Wiki</h1>');
     expect(html).not.toContain(WIKI_NO_SPACES);
+  });
+});
+
+describe('a directory whose categories are the server’s own', () => {
+  const topic = (slug: string, category: string | null) => ({ slug, title: slug, description: null, category, article: null, parts: [] });
+  // Keys outside the six this build was written beside, one of them `other`, in an order of the server's.
+  const own = {
+    spaceId: SPACE_ID,
+    categories: [
+      { key: 'clients', title: 'Clients & UI', topics: [topic('web', 'clients')] },
+      { key: 'pipelines', title: 'Data pipelines', topics: [topic('ingest', 'pipelines')] },
+      { key: 'other', title: 'Odds and ends', topics: [topic('misc', 'other')] },
+      { key: 'platform', title: 'Platform core', topics: [topic('tasks-dispatch', 'platform')] },
+    ],
+    uncategorized: [topic('loose', null)],
+  } as unknown as WikiArticleDirectory;
+  const titles = ['Clients &amp; UI', 'Data pipelines', 'Odds and ends', 'Platform core', 'Other'];
+
+  it('heads the directory column and the home with the server’s titles in its order, `Other` over the uncategorized alone', () => {
+    // Without principles: their band is a card of the same shape, above the topics.
+    const html = paint('home', '/wiki/orbit', { articles: own, docs: NO_DOCS, entries: ENTRIES.filter((row) => row.kind !== 'principle') });
+    const column = [...html.matchAll(/<div class="wk-toc-cat">([^<]*)<\/div>/g)].map((match) => match[1]);
+    expect(column).toEqual(titles);
+    const home = [...html.matchAll(/<div class="wk-pl-cat-h"><b>([^<]*)<\/b>/g)].map((match) => match[1]);
+    expect(home).toEqual(titles);
+  });
+
+  it('keeps those titles and that order on Browse, each group under a key of its own', () => {
+    const categories = wikiBrowseCategories(own);
+    expect(categories.map((category) => category.title)).toEqual(['Clients & UI', 'Data pipelines', 'Odds and ends', 'Platform core', 'Other']);
+    expect(categories.map((category) => category.key)).toEqual(['clients', 'pipelines', 'other', 'platform', '']);
   });
 });
 

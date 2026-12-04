@@ -320,6 +320,28 @@ final class WikiArticlesCopyParityTests: XCTestCase {
 
     // MARK: the readings
 
+    /// Neither client names a category: the directory and Browse draw a key neither has heard of under
+    /// the title the server sent, at its place in the payload.
+    func testACategoryOfTheServersOwnIsDrawnAsTheWebDrawsIt() throws {
+        let lib = try web(Self.lib)
+        assertSays(lib, ".map((category) => ({ key: category.key, title: category.title, topics: category.topics.map(row) }));",
+                   in: Self.lib)
+        let json = #"""
+        {"categories":[
+          {"key":"platform","title":"Platform core","topics":[{"slug":"wiki"}]},
+          {"key":"pipelines","title":"Data pipelines","topics":[{"slug":"ingest","article":{"part":0,"entryCount":4},"parts":[]}]},
+          {"key":"runner","title":"Runner & engines","topics":[{"slug":"claude"}]}],
+         "uncategorized":[]}
+        """#
+        let directory = try JSONDecoder().decode(WikiArticleDirectory.self, from: Data(json.utf8))
+        let titles = ["Platform core", "Data pipelines", "Runner & engines"]
+        XCTAssertEqual(WikiArticleLogic.directoryGroups(directory).map(\.title), titles)
+        let browse = WikiArticleLogic.browseCategories(directory)
+        XCTAssertEqual(browse.map(\.title), titles)
+        XCTAssertEqual(browse[1].key, "pipelines")
+        XCTAssertEqual(browse[1].entries, 4)
+    }
+
     func testTheDirectoryAndBrowseAreTheFixtures() throws {
         let shared = try fixture()
         let groups = WikiArticleLogic.directoryGroups(shared.directory.read)

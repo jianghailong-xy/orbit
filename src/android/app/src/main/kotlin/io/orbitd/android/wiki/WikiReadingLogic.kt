@@ -23,21 +23,17 @@ internal object WikiArticleLogic {
     }
     data class DirectoryGroup(val key: String, val title: String, val topics: List<DirectoryTopic>)
 
-    fun categoryTitle(key: String?) = when (key) {
-        "platform" -> "Platform core"; "runner" -> "Runner & engines"; "clients" -> "Clients & UI"; "data" -> "Data & backend"
-        "engineering" -> "Engineering workflow"; "collaboration" -> "Collaboration"; else -> "Other"
-    }
-
-    /** The categories in the contract's order with their topics, an empty one left out, the uncategorized last. */
+    /** The server's categories in its order, under its titles, with their topics, an empty one left out, the uncategorized
+     * last under `Other` — keyed with the empty string, which no category of the server's is. */
     fun directoryGroups(directory: WikiArticleDirectory): List<DirectoryGroup> {
         fun row(topic: WikiArticleDirectory.Topic) = DirectoryTopic(topic.slug, topic.title?.takeIf { it.isNotEmpty() } ?: topic.slug,
             topic.article?.let { it.entryCount ?: 0 }, topic.parts.orEmpty().map { DirectoryTopic.Part(it.part, it.title ?: "") })
         val groups = directory.categories.orEmpty().mapNotNull { category ->
             val topics = category.topics.orEmpty()
-            if (topics.isEmpty()) null else DirectoryGroup(category.key, category.title ?: categoryTitle(category.key), topics.map(::row))
+            if (topics.isEmpty()) null else DirectoryGroup(category.key, category.title?.takeIf { it.isNotEmpty() } ?: category.key, topics.map(::row))
         }.toMutableList()
         val other = directory.uncategorized.orEmpty()
-        if (other.isNotEmpty()) groups += DirectoryGroup("other", WikiArticleCopy.other, other.map(::row))
+        if (other.isNotEmpty()) groups += DirectoryGroup("", WikiArticleCopy.other, other.map(::row))
         return groups
     }
 

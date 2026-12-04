@@ -86,7 +86,7 @@ function count(n: number, one: string, many: string): string {
 
 /**
  * What the catalogue is drafted from: the repository's overview, structure, documents and contracts, and the
- * owner's projects, the space's sessions and what the wiki already holds.
+ * space's projects, the space's sessions and what the wiki already holds.
  */
 export function wikiPlanFullMaterials(r: WikiPlanRunState): string {
   let b = materialsHead(r);

@@ -384,12 +384,19 @@ async function owner(h: Harness): Promise<Owner> {
   );
   const workspaceId = randomUUID();
   await h.sql.query(`INSERT INTO "workspace"("id","name","owner_id","env","runner_id","work_dir") VALUES ($1,'app',$2,'{}',$3,'~/app')`, [workspaceId, id, runnerId]);
+  const repoUrl = `https://github.com/spec/app-${randomUUID().slice(0, 8)}`;
   for (const title of ['App 项目', '同名项目', '同名项目']) {
-    await h.sql.query(`INSERT INTO "project"("id","title","owner_id","updated_at") VALUES ($1,$2,$3,now())`, [randomUUID(), title, id]);
+    const projectId = randomUUID();
+    await h.sql.query(`INSERT INTO "project"("id","title","owner_id","updated_at") VALUES ($1,$2,$3,now())`, [projectId, title, id]);
+    await h.sql.query(
+      `INSERT INTO "project_codebase"("id","project_id","owner_id","canonical_repo_url","upstream_ref","integration_ref","ref_authority","updated_at")
+       VALUES ($1,$2,$3,$4,'refs/heads/main','refs/heads/main','REMOTE',now())`,
+      [randomUUID(), projectId, id, repoUrl],
+    );
   }
   const made = await call(h, { bearer }, 'POST', '/wiki/spaces', {
     title: 'App',
-    repoUrl: `https://github.com/spec/app-${randomUUID().slice(0, 8)}`,
+    repoUrl,
     maintenance: { workspaceId },
   });
   expectStatus(made, 201, 'the owner creates a space with its maintenance set up');
@@ -973,7 +980,7 @@ test('what the server\'s gate finds goes back to the model, and what three round
   await clearJobs(h, o.spaceId);
   await baseVersion(h, o, { min: 3, max: 3 });
   // The project the outline names is renamed once the job has read its materials: this job's gate still knows
-  // its title, and the server's, which reads the account's projects as they are, does not.
+  // its title, and the server's, which reads the space's projects as they are, does not.
   h.model.script.onPrompt = async (prompt) => {
     if (prompt.includes('step 1')) await h.sql.query(`UPDATE "project" SET "title" = 'App 项目（改名）' WHERE "owner_id" = $1 AND "title" = 'App 项目'`, [o.id]);
   };
@@ -987,7 +994,7 @@ test('what the server\'s gate finds goes back to the model, and what three round
   const redos = asked(h, '# Task: correct the document «Service overview»');
   assert.equal(redos.length, 2);
   for (const prompt of redos) {
-    assert.ok(prompt.includes('[references] 1.1 «Service overview», section 3 «Known pitfalls» · sources.sessions.projects[0]: no project of this account is titled "App 项目"'),
+    assert.ok(prompt.includes('[references] 1.1 «Service overview», section 3 «Known pitfalls» · sources.sessions.projects[0]: no project of this space is titled "App 项目"'),
       'the redo hands the server\'s error back');
   }
   assert.deepEqual(end.report.attempts.map((a: { server: number; local: number }) => [a.local, a.server]), [[0, 1], [0, 1], [0, 1]]);
@@ -1196,4 +1203,30 @@ test('a revision is a plan_revise wiki_job at the owner\'s priority, its instruc
   await redraft(h, held);
   const [heldJob] = await planJobs(h, held.spaceId);
   assert.deepEqual([heldJob.state, heldJob.job_id], ['held', null]);
+});
+
+test('a drafting job reads only the space\'s projects into materials and prompts, leaving out projects of other repositories', { skip, timeout: 150_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const o = await owner(h);
+  await clearJobs(h, o.spaceId);
+  const foreignTitle = `Other Repo Project ${randomUUID().slice(0, 8)}`;
+  const foreignId = randomUUID();
+  await h.sql.query(`INSERT INTO "project"("id","title","owner_id","updated_at") VALUES ($1,$2,$3,now())`, [foreignId, foreignTitle, o.id]);
+  await h.sql.query(
+    `INSERT INTO "project_codebase"("id","project_id","owner_id","canonical_repo_url","upstream_ref","integration_ref","ref_authority","updated_at")
+     VALUES ($1,$2,$3,$4,'refs/heads/main','refs/heads/main','REMOTE',now())`,
+    [randomUUID(), foreignId, o.id, `https://github.com/spec/other-${randomUUID().slice(0, 8)}`],
+  );
+  await baseVersion(h, o, { min: 3, max: 3 });
+  const planJobId = await redraft(h, o);
+  playRunner(h, o);
+  const end = await drive(h, worker(h), planJobId, 90);
+  assert.equal(end.outcome, 'succeeded', end.error);
+  const titles = (end.materials.materials.projects as Array<{ title: string }>).map((p) => p.title);
+  assert.equal(titles.length, 3, JSON.stringify(titles));
+  assert.ok(!titles.includes(foreignTitle), 'materials must not include another repository\'s project');
+  for (const hit of h.model.hits) {
+    assert.ok(!hit.prompt.includes(foreignTitle), 'drafting prompt must not leak another repository\'s project title');
+  }
 });

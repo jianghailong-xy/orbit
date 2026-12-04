@@ -497,6 +497,11 @@ async function scene(h: Harness, name: string): Promise<Scene> {
      VALUES ($1,'整包测试在宿主上跑',$2,'USER',$2,'OPEN'::task_status,$3,$4,'OWNER_CONFIRMED',now())`,
     [projectTask, ownerId, workspaceId, projectId],
   );
+  await h.sql.query(
+    `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","workspace_id","assigned_runner_id","task_id","turn_state","dispatch_origin","updated_at")
+     VALUES ($1,'task session','p',$2,$2,$3,$4,$5,'IN_FLIGHT','USER',now())`,
+    [randomUUID(), ownerId, workspaceId, runnerId, projectTask],
+  );
   await h.sql.query(`INSERT INTO "task_comment"("id","task_id","author_type","author_id","body","created_at") VALUES ($1,$2,'AGENT'::creator_type,$3,$4,'2026-09-22T10:00:00Z')`, [
     randomUUID(), projectTask, ownerId, DELIVERY,
   ]);
@@ -1328,4 +1333,82 @@ test('a build that failed is asked for again on the plan page: the worker writes
     [[true, HEAD], [true, HEAD], [true, HEAD]]);
   const after = await call(h, { bearer: s.owner.bearer }, 'GET', `/wiki/spaces/${s.spaceId}/plan`);
   assert.deepEqual([after.body.job.id, after.body.job.state], [asked.body.job.id, 'succeeded']);
+});
+
+// ── 14. a confirmed plan naming a foreign project drops it during searchRecords and still builds ────
+
+test('a stored plan naming a foreign project pulls zero foreign records and its section still builds', { skip, timeout: 180_000 }, async () => {
+  const h = await boot();
+  await modelUp(h);
+  h.model.hits.length = 0;
+  const s = await scene(h, 'foreign-project');
+  // A foreign project on another repository, with an owner turn and task comment carrying KEYWORD.
+  const foreignProjectId = randomUUID();
+  const foreignWs = randomUUID();
+  await h.sql.query(`INSERT INTO "workspace"("id","name","owner_id","env","runner_id","work_dir") VALUES ($1,'other',$2,'{}',$3,'/tmp/other-repo')`, [
+    foreignWs, s.owner.id, s.runner.id,
+  ]);
+  const foreignCoord = randomUUID();
+  await h.sql.query(
+    `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","workspace_id","assigned_runner_id","turn_state","dispatch_origin","updated_at")
+     VALUES ($1,'foreign coordinator','p',$2,$2,$3,$4,'IN_FLIGHT','USER',now())`,
+    [foreignCoord, s.owner.id, foreignWs, s.runner.id],
+  );
+  await h.sql.query(
+    `INSERT INTO "project"("id","title","owner_id","coordinator_session_id","updated_at") VALUES ($1,'Foreign Secret Project',$2,$3,now())`,
+    [foreignProjectId, s.owner.id, foreignCoord],
+  );
+  await h.sql.query(
+    `INSERT INTO "project_codebase"("id","project_id","owner_id","canonical_repo_url","upstream_ref","integration_ref","ref_authority","updated_at")
+     VALUES ($1,$2,$3,$4,'refs/heads/main','refs/heads/main','REMOTE',now())`,
+    [randomUUID(), foreignProjectId, s.owner.id, `https://github.com/spec/foreign-${randomUUID().slice(0, 8)}`],
+  );
+  const FOREIGN_SECRET = `FOREIGN_ONLY_SECRET_${randomUUID().slice(0, 8)}`;
+  await h.sql.query(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","content","status","kind","send_intent","created_at")
+     VALUES ($1,$2,1,$3,$4,'ANSWERED','message','NEXT_TURN','2026-09-20T10:00:00Z')`,
+    [randomUUID(), foreignCoord, randomUUID(), `${KEYWORD} ${FOREIGN_SECRET} owner turn`],
+  );
+  const foreignTask = randomUUID();
+  await h.sql.query(
+    `INSERT INTO "task"("id","title","owner_id","creator_type","creator_id","status","assignee_id","project_id","completion_criterion","updated_at")
+     VALUES ($1,'foreign task',$2,'USER',$2,'OPEN'::task_status,$3,$4,'OWNER_CONFIRMED',now())`,
+    [foreignTask, s.owner.id, foreignWs, foreignProjectId],
+  );
+  await h.sql.query(
+    `INSERT INTO "task_comment"("id","task_id","author_type","author_id","body","created_at") VALUES ($1,$2,'AGENT'::creator_type,$3,$4,'2026-09-22T10:00:00Z')`,
+    [randomUUID(), foreignTask, s.owner.id, `${KEYWORD} ${FOREIGN_SECRET} task comment`],
+  );
+
+  // Confirm a valid plan, then overwrite its stored section condition's projects to name only the foreign project
+  // (simulating a plan confirmed before space scoping).
+  const version = await draft(h, s, planFor(s));
+  await h.sql.query(
+    `UPDATE "wiki_plan_section" x SET "sources" = jsonb_set(x."sources", '{sessions,projects}', $2::jsonb)
+       FROM "wiki_plan_doc" d, "wiki_plan" p
+      WHERE x."doc_id" = d."id" AND d."plan_id" = p."id" AND p."space_id" = $1 AND p."version" = $3
+        AND jsonb_typeof(x."sources"->'sessions') = 'object'`,
+    [s.spaceId, JSON.stringify([foreignProjectId]), version],
+  );
+  await confirm(h, s, version);
+
+  const db = h.prisma as unknown as PrismaService;
+  const material = await gatherDocMaterial(db, h.service, {
+    ownerId: s.owner.id,
+    spaceId: s.spaceId,
+    condition: { projects: [foreignProjectId], since: '2026-09-01', until: '2026-09-30', keywords: [KEYWORD], anchorPaths: [], entryKinds: [], topics: [], evidence: 'x' },
+    literals: [],
+  });
+  assert.deepEqual(material.records, [], 'foreign project yields zero records');
+
+  const [row] = await builds(h, s.spaceId);
+  assert.ok(row?.job_id);
+  const HEAD = createHash('sha1').update(`foreign-${randomUUID()}`).digest('hex');
+  playRunner(h, s.runner.id, () => tree(HEAD));
+  const ended = await buildEnd(h, worker(h), row.job_id);
+  assert.equal(ended.state, 'succeeded', JSON.stringify(ended));
+  assert.deepEqual([ended.report?.written, ended.report?.failed], [3, 0], 'the section whose projects all fell away still builds');
+  for (const hit of h.model.hits) {
+    assert.ok(!hit.prompt.includes(FOREIGN_SECRET), 'build prompt must not contain foreign project records');
+  }
 });
