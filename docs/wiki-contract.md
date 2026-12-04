@@ -3158,6 +3158,17 @@ JSON 里是 `repoOps` 一节；设计见 `docs/wiki-server-execution-design.md` 
   Go、TypeScript、Swift 没有自己的测试规则：照加入另外五种之前原样读，这三件一件也不问它们——它们原有的索引逐字节不变
   （`wiki-plan.fixture.json` 没有改动）。
 - **入口**：模块结构里算作入口（`entry points and wiring`）的文件名加了 `pom.xml`、`build.gradle`、`build.gradle.kts`、`build.sbt`、`pyproject.toml`、`setup.py`。
+- **模块结构放得进上限**（`wiki-plan-repo.ts` 的 `layoutText`；上限是 21.10 的材料上限，32,000 / 26,000 字符）：源文件清单按包、按路径顺序
+  一个目录一行地列，原来超出上限就从末尾截。SQL 和 Python 算作源文件以后，一次迁移一个目录的仓库（Prisma：几百个
+  `migrations/<名字>/migration.sql`）加上 `docs/` 下成堆的脚本，在 `src/` 的第一个包之前就把上限用完了——plan 拿到的结构里一个程序都没有。
+  现在两条：
+  1. 同一个父目录下超过 40 个兄弟目录放着同名的一组文件，合成一行：`- <父目录>/*/ (N directories): <文件名>`。照别的行那样「目录加文件名」
+     拼出来的路径（`…/migrations/*/migration.sql`）是这棵树上的 glob，检查闸认。40 个以内照旧一个目录一行。
+  2. 整篇超出上限时，让的是各包的清单：顶层目录、包与入口、数据模型照写，余下的字符各包的清单平分，短清单用不完的让给长的；截短的清单只留
+     开头的若干整行，末尾注明 `… (rest of <包> omitted)`。于是每个包都在结构里。只有当一份连包的标题和这一行都放不下时（上限远小于 plan
+     用的数，或者包有几百个），才照旧从末尾截。
+
+  放得进上限的结构一个字不变（`wiki-plan.fixture.json` 的三段 `layout/*` 没有改动）。测试是 `wiki-plan-layout.spec.ts`。
 - **符号怎么写**（`symbols.spelling`）：照 plan 引用它、检查闸比较它的写法——类型写裸名，成员写 `Type.member`，不属于任何类型的函数写
   `name()`，常量写裸名。正则级、一次一行：声明在格式化工具放它的地方才认——顶层，或直接缩进在某个类型里面；文件私有或类型私有的不列。
   Java、Kotlin、Scala、Python 按缩进读嵌套，注释里的、跨行字符串里的和只有括号的行不算声明。

@@ -147,6 +147,43 @@ export function wikiPlanCut(text: string, maxChars: number): string {
   return `${runes.slice(0, maxChars).join('')}\n… (rest omitted)\n`;
 }
 
+/** A text's length in characters, as `wikiPlanCut` counts them. */
+function runes(text: string): number {
+  return [...text].length;
+}
+
+/**
+ * What each of `lengths` gets of `room`: an equal share, and what a shorter one does not use goes to the longer
+ * ones. No share is longer than what it is a share for, and together they are no more than the room.
+ */
+export function wikiPlanShares(lengths: readonly number[], room: number): number[] {
+  const shares = lengths.map(() => 0);
+  const shortestFirst = lengths.map((_, i) => i).sort((x, y) => lengths[x] - lengths[y] || x - y);
+  let left = Math.max(room, 0);
+  for (const [done, i] of shortestFirst.entries()) {
+    shares[i] = Math.min(lengths[i], Math.floor(left / (lengths.length - done)));
+    left -= shares[i];
+  }
+  return shares;
+}
+
+/**
+ * A package's listing within `share` characters: whole, or its first lines and a line that says the rest was left
+ * out. Null when the share does not hold its heading and that line.
+ */
+function listingWithin(listing: string, pkg: string, share: number): string | null {
+  if (runes(listing) <= share) return listing;
+  const omitted = `… (rest of ${pkg} omitted)\n`;
+  let kept = '';
+  let room = share - runes(omitted);
+  for (const line of listing.split(/(?<=\n)/u)) {
+    room -= runes(line);
+    if (room < 0) break;
+    kept += line;
+  }
+  return kept.startsWith(`\n### ${pkg}\n`) ? kept + omitted : null;
+}
+
 /** `1 file`, `3 files`: the runner's `wikiCount`. */
 function count(n: number, one: string, many: string): string {
   return n === 1 ? `1 ${one}` : `${n} ${many}`;
@@ -239,6 +276,12 @@ export class WikiPlanRepo {
   /**
    * The repository's structure: its top level, each package with its entry points, and each directory with its
    * source files — tests and fixtures left out (the sample's repo.md, for any repository).
+   *
+   * WITHIN maxChars, EVERY PACKAGE. A structure longer than that is not cut where it ends, which would leave out
+   * every package after the first long one: the source files' listings are what give. Each package's listing gets
+   * an equal share of the room the rest of the text leaves, what a short listing does not use going to the longer
+   * ones, and a listing cut to its share says so. Only where a share could not hold a package's heading and that
+   * line — a cap far below the plan's, or packages by the hundred — is the text cut where it ends.
    */
   layoutText(maxChars: number): string {
     let b = `# Repository structure (origin/main ${shortWikiHash(this.sha)}, committed ${this.date})\n\nSource files only (tests and fixtures `
@@ -270,14 +313,24 @@ export class WikiPlanRepo {
       b += `${line}\n`;
     }
     b += '\n## Source files by directory\n';
-    for (const pkg of pkgs) {
-      b += `\n### ${pkg}\n`;
+    const listings = pkgs.map((pkg) => {
+      let listing = `\n### ${pkg}\n`;
       const byDir = new Map<string, string[]>();
       for (const file of packages.get(pkg)!) byDir.set(goDir(file), [...(byDir.get(goDir(file)) ?? []), goBase(file)]);
+      // Many sibling directories that hold the same files, as a migration a directory does: one line for them all.
+      const alike = (dir: string): string => `${goDir(dir)}\0${byDir.get(dir)!.join('\0')}`;
+      const siblings = new Map<string, number>();
+      for (const dir of byDir.keys()) siblings.set(alike(dir), (siblings.get(alike(dir)) ?? 0) + 1);
+      const said = new Set<string>();
       for (const dir of [...byDir.keys()].sort(goCompare)) {
         const files = byDir.get(dir)!;
+        if (siblings.get(alike(dir))! > 40) {
+          if (!said.has(alike(dir))) listing += `- ${goDir(dir)}/*/ (${siblings.get(alike(dir))} directories): ${files.join(', ')}\n`;
+          said.add(alike(dir));
+          continue;
+        }
         if (files.length <= 40) {
-          b += `- ${dir}/ (${files.length}): ${files.join(', ')}\n`;
+          listing += `- ${dir}/ (${files.length}): ${files.join(', ')}\n`;
           continue;
         }
         // A flat directory of many files, as a Go package is: grouped by the prefix of their names.
@@ -289,16 +342,23 @@ export class WikiPlanRepo {
           groups.set(prefix, [...(groups.get(prefix) ?? []), file]);
         }
         const prefixes = [...groups.keys()].sort((x, y) => groups.get(y)!.length - groups.get(x)!.length || goCompare(x, y));
-        b += `- ${dir}/ (${files.length}, by file name prefix):\n`;
-        for (const prefix of prefixes) b += `  - ${prefix}: ${groups.get(prefix)!.join(', ')}\n`;
+        listing += `- ${dir}/ (${files.length}, by file name prefix):\n`;
+        for (const prefix of prefixes) listing += `  - ${prefix}: ${groups.get(prefix)!.join(', ')}\n`;
       }
-    }
+      return listing;
+    });
+    let model = '';
     for (const file of this.files) {
       if (goBase(file) !== 'schema.prisma') continue;
       const names = [...this.textOf(file).matchAll(PRISMA_MODEL)].map((m) => m[1]);
-      if (names.length > 0) b += `\n## Data model (${file})\n\n${count(names.length, 'model', 'models')}: ${names.join(', ')}\n`;
+      if (names.length > 0) model += `\n## Data model (${file})\n\n${count(names.length, 'model', 'models')}: ${names.join(', ')}\n`;
     }
-    return wikiPlanCut(b, maxChars);
+    const whole = b + listings.join('') + model;
+    if (maxChars <= 0 || runes(whole) <= maxChars) return whole;
+    const room = maxChars - runes(b) - runes(model);
+    const shares = wikiPlanShares(listings.map(runes), room);
+    const kept = listings.map((listing, i) => listingWithin(listing, pkgs[i], shares[i]));
+    return room < 0 || kept.includes(null) ? wikiPlanCut(whole, maxChars) : b + kept.join('') + model;
   }
 
   /** The documents a plan drafts from: docs/ (less the mockups and evidence) first, then every other Markdown file. */
