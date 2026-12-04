@@ -43,6 +43,22 @@ test('canonical lifecycle views query completed_at while legacy names remain ali
   assert.equal(statements[5], statements[2]);
 });
 
+test('All lists Open and Completed together, in the Open order, and nothing in Trash', async () => {
+  const statements: string[] = [];
+  const prisma = {
+    $queryRaw: async (query: { sql: string }) => {
+      statements.push(query.sql);
+      return [];
+    },
+  } as never;
+  const service = new SessionsService(prisma, {} as never, {} as never);
+  await service.list('00000000-0000-0000-0000-000000000001', { view: 'all' });
+
+  assert.match(statements[0], /s\.deleted_at IS NULL/);
+  assert.doesNotMatch(statements[0], /COALESCE\(s\.completed_at, s\.archived_at\) IS (NOT )?NULL/);
+  assert.match(statements[0], /ORDER BY \(s\.pinned_at IS NOT NULL\) DESC, COALESCE\(s\.listed_at, s\.created_at\) DESC/);
+});
+
 test('workspace scope, tag filter and page size narrow the query, and stay off it when unasked', async () => {
   const statements: string[] = [];
   const prisma = {
