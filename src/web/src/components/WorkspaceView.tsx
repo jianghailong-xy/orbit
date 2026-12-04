@@ -5252,10 +5252,18 @@ export function WorkspaceView({
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
+  // The column comes back with it only when the session is of the column's project. The sidebar's
+  // project row opens the column beside any conversation for the moment before the column's effect
+  // goes to the project's coordinator; kept, that column would bring the workspace back beside it,
+  // and the column's effect would take the reader to the coordinator, out of the workspace, every time.
+  const selectedProjectId = selected?.projectMembership?.projectId ?? null;
   useEffect(() => {
     const workspaceId = selected?.workspace?.id;
-    if (selectedId && workspaceId) lastSessionByWorkspace.set(workspaceId, { sessionId: selectedId, projectId: columnProjectId });
-  }, [selectedId, selected?.workspace?.id, columnProjectId]);
+    if (selectedId && workspaceId) lastSessionByWorkspace.set(workspaceId, {
+      sessionId: selectedId,
+      projectId: columnProjectId && columnProjectId === selectedProjectId ? columnProjectId : null,
+    });
+  }, [selectedId, selected?.workspace?.id, columnProjectId, selectedProjectId]);
 
   // Default landing: opening /workspaces/<id> in Open (no session, not the /new draft)
   // opens a session so the right pane is never blank. Prefer the one the user last had open

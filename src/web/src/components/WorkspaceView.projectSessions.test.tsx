@@ -848,6 +848,24 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(column()).toBeNull();
   });
 
+  it('opens another workspace where it was left after the sidebar’s project row was pressed beside it', async () => {
+    const OTHER = row(899, 'Other workspace chat', { workspaceId: OTHER_WORKSPACE_ID, workspace: { id: OTHER_WORKSPACE_ID, name: 'other' } });
+    rows = [LOOSE, COORDINATOR, TASK, OTHER];
+    await mount();
+    await act(async () => routerNavigate(`/sessions/${OTHER.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${OTHER.id}`));
+    // The sidebar's project row beside an open conversation (TasksSidePanel openProject) goes to the coordinator.
+    await act(async () => setConversationProjectPage({ project: PROJECT_ID, completed: false }));
+    await settle();
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
+    // The other workspace's row opens its conversation with no column, and stays there.
+    await act(async () => routerNavigate(`/workspaces/${OTHER_WORKSPACE_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${OTHER.id}`));
+    for (let i = 0; i < 5; i += 1) await settle();
+    expect(shown()).toBe(`/sessions/${OTHER.id}`);
+    expect(column()).toBeNull();
+  });
+
   it('opens the column when the workspace lands on its coordinator, even one it had open without it', async () => {
     // The coordinator opened by its address alone: no column beside it.
     await mount(undefined, `/sessions/${COORDINATOR.id}`);
