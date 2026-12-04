@@ -45,7 +45,7 @@ import {
   type WikiPlanRunState,
   type WikiPlanVersionRead,
 } from './wiki-plan-prompts';
-import { WikiPlanRepo, type WikiPlanSnapshotIndex } from './wiki-plan-repo';
+import { shortWikiHash, wikiPlanBuilt, wikiPlanIsSource, WikiPlanRepo, type WikiPlanSnapshotIndex } from './wiki-plan-repo';
 
 /**
  * One repository, one set of materials and answers, one deterministic answer (project criterion: "the
@@ -308,4 +308,163 @@ test('the fixture holds rounds that pass the gate and rounds that fail every che
   assert.ok(FIXTURE.rounds.some((round) => round.errors.length === 0 && round.kind === 'draft'));
   assert.ok(FIXTURE.rounds.some((round) => round.errors.length === 0 && round.kind === 'revise'));
   assert.ok(FIXTURE.checks.some((c) => c.kind === 'symbol' && c.found && c.what === 'localHelper'), 'a symbol only the text settles');
+});
+
+// ── The eight languages: the runner's snapshot of one tree, read the server's way ───────────────────────────
+
+/**
+ * One tree in the eight languages the index reads (contract `repoOps.source`) and what the runner made of it:
+ * `src/shared/src/wiki-plan-languages.fixture.json`, whose `sources` and `index` the runner's Go test writes and is
+ * held to (src/runner-go/wiki_plan_fixture_test.go), and whose `paths` and `built` are that package's own cases of
+ * what a path says and of what a build wrote (wiki_plan_repo_lang_test.go). The server answers the same of each,
+ * and its gate — which this change does not touch — takes a symbol of the five languages the index came to read
+ * as it takes any other: accepted when the index lists it, refused with what the file declares when nothing does.
+ */
+const LANGUAGES = JSON.parse(readFileSync(path.resolve(__dirname, '../../../shared/src/wiki-plan-languages.fixture.json'), 'utf8')) as {
+  files: Record<string, string>;
+  sources: string[];
+  paths: Record<string, boolean>;
+  built: { tree: string[]; files: Record<string, boolean> };
+  index: WikiPlanSnapshotIndex;
+};
+
+test('the eight languages: the server counts as source the files the runner counted, by the path and by the build file beside a directory', () => {
+  const repo = new WikiPlanRepo(LANGUAGES.index);
+  assert.deepEqual(repo.files, Object.keys(LANGUAGES.files).sort(goCompare), 'the snapshot lists every file of the tree');
+  assert.deepEqual(repo.files.filter((file) => repo.isSource(file)), LANGUAGES.sources);
+  // A source file of each language, and no symbols of a file that is none.
+  assert.deepEqual([...new Set(LANGUAGES.sources.map((file) => path.extname(file)))].sort(), ['.go', '.java', '.kt', '.kts', '.py', '.scala', '.sql', '.swift', '.ts']);
+  for (const file of Object.keys(LANGUAGES.index.symbols ?? {})) assert.ok(repo.isSource(file), `${file} has symbols and is source`);
+  // The runner's own cases, answered here: what a path says, and what a build of a tree wrote.
+  assert.ok(Object.keys(LANGUAGES.paths).length >= 60 && Object.keys(LANGUAGES.built.files).length >= 12);
+  for (const [file, want] of Object.entries(LANGUAGES.paths)) assert.equal(wikiPlanIsSource(file), want, file);
+  const tree = new Set(LANGUAGES.built.tree);
+  for (const [file, want] of Object.entries(LANGUAGES.built.files)) assert.equal(wikiPlanBuilt(file, (build) => tree.has(build)), want, file);
+});
+
+test('the eight languages: the structure lists each language\'s source and its build file, and the code excerpt its declarations', () => {
+  const repo = new WikiPlanRepo(LANGUAGES.index);
+  const layout = repo.layoutText(32000);
+  assert.equal(layout.slice(layout.indexOf('## Packages and entry points')), [
+    '## Packages and entry points',
+    '',
+    '- `analytics` (2 source files); entry points and wiring: analytics/build.sbt',
+    '- `android` (3 source files); entry points and wiring: android/app/build.gradle.kts, android/build.gradle.kts',
+    '- `billing` (2 source files); entry points and wiring: billing/pom.xml',
+    '- `db` (1 source file)',
+    '- `gateway` (1 source file); entry points and wiring: gateway/go.mod, gateway/main.go',
+    '- `ios` (1 source file)',
+    '- `reports` (1 source file); entry points and wiring: reports/pyproject.toml',
+    '- `web` (1 source file); entry points and wiring: web/package.json',
+    '',
+    '## Source files by directory',
+    '',
+    '### analytics',
+    '- analytics/src/main/scala/com/example/analytics/ (2): Pipeline.scala, WindowSpec.scala',
+    '',
+    '### android',
+    '- android/ (1): build.gradle.kts',
+    '- android/app/ (1): build.gradle.kts',
+    '- android/app/src/main/kotlin/com/example/app/ (1): Greeter.kt',
+    '',
+    '### billing',
+    '- billing/src/main/java/com/example/billing/ (1): InvoiceService.java',
+    '- billing/src/main/java/com/example/target/ (1): TargetGroup.java',
+    '',
+    '### db',
+    '- db/ (1): schema.sql',
+    '',
+    '### gateway',
+    '- gateway/ (1): main.go',
+    '',
+    '### ios',
+    '- ios/Sources/Shop/ (1): Cart.swift',
+    '',
+    '### reports',
+    '- reports/reports/ (1): summary.py',
+    '',
+    '### web',
+    '- web/src/ (1): client.ts',
+    '',
+  ].join('\n'));
+  assert.equal(repo.codeExcerpt(['billing/', 'db/schema.sql', 'reports/'], 16000), [
+    'billing/src/main/java/com/example/billing/InvoiceService.java: InvoiceService, InvoiceService.MAX_LINES, InvoiceService.RATES, InvoiceService.issue, '
+      + 'InvoiceService.sorted, InvoiceService.find, InvoiceService.number, Status, Status.code, Listener, Listener.issued, Listener.wants, Line, Line.total, '
+      + 'Audited, Audited.value',
+    'billing/src/main/java/com/example/target/TargetGroup.java: TargetGroup, TargetGroup.everyone',
+    'db/schema.sql: public.orders, OrderLine, orders_customer_idx, order_totals, daily_totals, public.refresh_totals(), scratch, archive_orders()',
+    'reports/reports/summary.py: DEFAULT_LIMIT, TEMPLATE, MAX_AGE, Summary, Summary.KIND, Summary.total, Summary.publish, Meta, Meta.describe, build(), refresh()',
+    '',
+  ].join('\n'));
+});
+
+/** A symbol the file declares and one nothing in it spells, for each of the five languages the index came to read. */
+const CITED: ReadonlyArray<{ language: string; file: string; declared: string; undeclared: string }> = [
+  { language: 'Java', file: 'billing/src/main/java/com/example/billing/InvoiceService.java', declared: 'InvoiceService.issue', undeclared: 'InvoiceService.refund' },
+  { language: 'Kotlin', file: 'android/app/src/main/kotlin/com/example/app/Greeter.kt', declared: 'Greeter.greet', undeclared: 'Greeter.wave' },
+  { language: 'Scala', file: 'analytics/src/main/scala/com/example/analytics/Pipeline.scala', declared: 'Pipeline.run', undeclared: 'Pipeline.rewind' },
+  { language: 'Python', file: 'reports/reports/summary.py', declared: 'build()', undeclared: 'teardown()' },
+  { language: 'SQL', file: 'db/schema.sql', declared: 'public.orders', undeclared: 'public.refunds' },
+];
+
+/** A draft of one document over the eight languages' tree — a section a language, citing the symbols given — gated as a round is. */
+async function gateLanguages(symbols: (c: (typeof CITED)[number]) => string[]): Promise<{ wanted: string[]; errors: WikiPlanGateError[]; repoCheck: { checked: number; missing: unknown[] } }> {
+  const repo = new WikiPlanRepo(LANGUAGES.index);
+  const state: WikiPlanRunState = {
+    spaceTitle: 'Shop', date: FIXTURE.date, repo, materials: FIXTURE.materials, sessionsText: await wikiPlanSessionsText(FIXTURE.materials, 1),
+    target: { min: 1, max: 1 }, instructions: '', base: null, baseIds: new Map(), baseDocs: new Map(), cats: [], units: [], moves: [],
+  };
+  wikiPlanAdoptCatalogue(state, parseWikiPlanCatalogue([
+    '## 1. Product `product` — What the shop is made of',
+    '- 1.1 Services `services` | What each service of the shop does | Includes: billing; the app; analytics; reports; the schema',
+  ].join('\n'))!, false);
+  const [unit] = state.units;
+  unit.header = parseWikiPlanDetails([
+    '### 1.1 Services',
+    'Audience: developers new to the shop: can name what each service declares once they have read it',
+    'Includes: billing; the app; analytics; reports; the schema',
+    'Excludes: none',
+    'Length: 800–1200 characters',
+    'Docs: none',
+    'Code: billing/, android/, analytics/, reports/, db/',
+    'Contracts: none',
+    'Topics: none',
+    'Projects: none',
+  ].join('\n')).get(unit.id)!;
+  const body = parseWikiPlanDocBody(CITED.flatMap((c, j) => [
+    `### ${j + 1}. ${c.language} | concepts | 200`,
+    `Covers: what ${c.file} declares.`,
+    `- Code: ${c.file}: ${symbols(c).join(', ')}`,
+  ]).join('\n'));
+  Object.assign(unit, { sections: body.sections, stray: body.stray, hasBody: true, refs: new Map([[unit.id, unit.slug]]) });
+  // What the job reads at the sha before it gates the round: the files the index does not settle a symbol of.
+  const wanted = wikiPlanTextsWanted(state);
+  repo.withTexts(Object.fromEntries(wanted.map((file) => [file, LANGUAGES.files[file]])));
+  const a = wikiPlanAssemble(state);
+  return { wanted, errors: a.errors, repoCheck: { checked: a.repo.checked, missing: a.repo.missing } };
+}
+
+test('the gate accepts a symbol a Java, Kotlin, Scala, Python or SQL file declares, on the index alone', async () => {
+  const got = await gateLanguages((c) => [c.declared]);
+  assert.deepEqual(got.wanted, [], 'the index lists each of them: no file is read to settle one');
+  assert.deepEqual(got.errors, []);
+  // A path and a symbol a section, each looked up at the snapshot's commit.
+  assert.deepEqual(got.repoCheck, { checked: 10, missing: [] });
+});
+
+test('the gate refuses a symbol no Java, Kotlin, Scala, Python or SQL file declares, and lists what the file does declare', async () => {
+  const got = await gateLanguages((c) => [c.declared, c.undeclared]);
+  // The index does not list them, so each file's text is read — and spells none of them either.
+  assert.deepEqual(got.wanted, CITED.map((c) => c.file).sort(goCompare));
+  const sha = shortWikiHash(LANGUAGES.index.sha);
+  assert.deepEqual(got.errors, CITED.map((c, j) => ({
+    check: 'references',
+    path: `plan.docs[0].sections[${j}].sources.code[0].symbols[1]`,
+    message: `"${c.undeclared}" is no symbol of ${c.file} at ${sha}; it declares: ${(LANGUAGES.index.symbols ?? {})[c.file]!.join('; ')}`,
+  })));
+  assert.deepEqual(got.repoCheck.missing, CITED.map((c, j) => ({ kind: 'symbol', ref: `${c.file}: ${c.undeclared}`, at: `plan.docs[0].sections[${j}].sources.code[0].symbols[1]` })));
+  // The refusal the task names, word for word: a Java symbol, with the file's declarations.
+  assert.equal(got.errors[0].message, '"InvoiceService.refund" is no symbol of billing/src/main/java/com/example/billing/InvoiceService.java at '
+    + '0c2a6acc8133; it declares: InvoiceService; InvoiceService.MAX_LINES; InvoiceService.RATES; InvoiceService.issue; InvoiceService.sorted; '
+    + 'InvoiceService.find; InvoiceService.number; Status; Status.code; Listener; Listener.issued; Listener.wants; Line; Line.total; Audited; Audited.value');
 });

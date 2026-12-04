@@ -125,6 +125,7 @@ import {
   WIKI_REPO_OP_FOLDER_CAPABILITY,
   WIKI_REPO_FOLDER,
   WIKI_REPO_SNAPSHOT_SOURCES,
+  WIKI_REPO_SOURCE,
   wikiRepoPathOverlap,
   WIKI_REPO_OP_STATES,
   WIKI_STORED_TEXT_ENCODINGS,
@@ -411,6 +412,44 @@ describe('wiki contract', () => {
     const users: string[] = CONTRACT.agentSurface.doors.user.routes;
     expect(users).toContain(maintenance.probe.route);
     expect(users).toContain(maintenance.run.route);
+  });
+
+  it('counts the same files as source on the runner and on the server, in eight languages', () => {
+    const source = CONTRACT.repoOps.source;
+    expect(source.testFile).toBe(WIKI_REPO_SOURCE.testFile);
+    expect(source.languages).toEqual(JSON.parse(JSON.stringify(WIKI_REPO_SOURCE.languages)));
+    expect(source.vendored).toBe(WIKI_REPO_SOURCE.vendored);
+    expect(source.buildOutput).toEqual(JSON.parse(JSON.stringify(WIKI_REPO_SOURCE.buildOutput)));
+    expect(source.languages.map((language: { name: string }) => language.name)).toEqual([
+      'Go', 'TypeScript', 'Swift', 'Java', 'Kotlin', 'Scala', 'Python', 'SQL',
+    ]);
+    // What is listed of a file is said for every language, and for no other.
+    expect(Object.keys(source.symbols)).toEqual(['spelling', ...source.languages.map((language: { name: string }) => language.name)]);
+    // The runner's twin of the table (src/runner-go/wiki_plan_repo.go), which its own test holds to the contract
+    // pattern for pattern: every language and extension is there, and the patterns no language owns.
+    const runner = readFileSync(path.join(ROOT, 'src/runner-go/wiki_plan_repo.go'), 'utf8');
+    for (const language of source.languages) {
+      expect(runner, language.name).toContain(`{name: "${language.name}", extensions: []string{${language.extensions.map((ext: string) => `"${ext}"`).join(', ')}}`);
+      // One syntax for both sides: the server compiles each pattern as it stands.
+      for (const pattern of [language.tests, language.main]) if (pattern) expect(() => new RegExp(pattern, 'u')).not.toThrow();
+      // Go, TypeScript and Swift are read as they were: they name no tests of their own.
+      expect(language.tests === undefined, language.name).toBe(['Go', 'TypeScript', 'Swift'].includes(language.name));
+    }
+    expect(runner).toContain(`var wikiPlanTestFile = regexp.MustCompile(\`${source.testFile}\`)`);
+    expect(runner).toContain(`var wikiPlanVendored = regexp.MustCompile(\`${source.vendored}\`)`);
+    // gofmt aligns a map's values, so the table's rows are read with their spaces collapsed.
+    const rows = runner.replace(/ +/gu, ' ');
+    for (const [dir, builds] of Object.entries<string[]>(source.buildOutput)) {
+      expect(rows, dir).toContain(`"${dir}": {${builds.map((build) => `"${build}"`).join(', ')}}`);
+    }
+    expect(readFileSync(path.join(ROOT, 'src/runner-go/wiki_plan_repo_lang_test.go'), 'utf8')).toContain('func TestWikiPlanLanguagesAreTheContracts(');
+    expect(CONTRACT.repoOps.kindRuns.snapshot).toMatch(/repoOps\.source/u);
+    expect(source.skew).toMatch(/as a word of the file's text/u);
+    // The fixture the runner's test writes has a line for every symbol of its index: where the documents' writer finds it.
+    const languages = JSON.parse(readFileSync(path.join(ROOT, 'src/shared/src/wiki-plan-languages.fixture.json'), 'utf8'));
+    for (const [file, symbols] of Object.entries<string[]>(languages.index.symbols)) {
+      expect(Object.keys(languages.lines[file]).sort(), file).toEqual([...symbols].sort());
+    }
   });
 
   it('reads a working directory that is not git as a folder, for a runner that declares it (repo tiers P4)', () => {

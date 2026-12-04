@@ -75,6 +75,62 @@ export function wikiRepoPathOverlap(last: Iterable<string>, next: Iterable<strin
   return total === 0 ? 1 : shared / total;
 }
 
+/** One language of the index (contract `repoOps.source.languages`). */
+export interface WikiRepoSourceLanguage {
+  name: string;
+  extensions: readonly string[];
+  /** The language's own test files, beside the ones every language shares (`testFile`). */
+  tests?: string;
+  /** A build's main source sets, where a file is source whatever it is called. */
+  main?: string;
+}
+
+// The source sets of a JVM build (Maven, Gradle, sbt, Android, Kotlin Multiplatform): src/test, src/it,
+// src/testFixtures, src/androidTest and src/commonTest hold tests; src/main and src/commonMain do not.
+const TEST_SETS = '(^|/)src/(test|it|test[A-Z][A-Za-z0-9]*|[a-z][A-Za-z0-9]*Test([A-Z][A-Za-z0-9]*)?)/';
+const MAIN_SETS = '(^|/)src/(main|[a-z][A-Za-z0-9]*Main)/';
+
+/**
+ * What the snapshot's index counts as a source file (contract `repoOps.source`). The runner reads a source file's
+ * declarations into the index (the table in `src/runner-go/wiki_plan_repo.go`, which its
+ * TestWikiPlanLanguagesAreTheContracts holds to the contract), and the server lists the source files and looks a
+ * symbol up in them (`src/apiserver/src/wiki-worker/wiki-plan-repo.ts`): both have to call the same files source.
+ *
+ *   languages    one row a language, by the extensions of its files. A language that names tests of its own is
+ *                asked `vendored` and `buildOutput` too; Go, TypeScript and Swift name none, and are read as they
+ *                were before the other five were added (2026-12-04);
+ *   testFile     a test, a fixture or a snapshot, in any language;
+ *   vendored     directories that hold no source, at any depth;
+ *   buildOutput  where a build writes, by the build files one of which sits beside the directory — only there,
+ *                because a package is called build or target too.
+ *
+ * Every pattern is a regular expression over the path from the repository's root, in the syntax Go's regexp and
+ * JavaScript's RegExp (flag u) read alike.
+ */
+export const WIKI_REPO_SOURCE: {
+  testFile: string;
+  languages: readonly WikiRepoSourceLanguage[];
+  vendored: string;
+  buildOutput: Readonly<Record<string, readonly string[]>>;
+} = {
+  testFile: '(\\.spec\\.tsx?|\\.test\\.tsx?|_test\\.go|\\.fixture\\.json|\\.snap)$|/Tests/|/test-support/|/__tests__/|/testdata/',
+  languages: [
+    { name: 'Go', extensions: ['.go'] },
+    { name: 'TypeScript', extensions: ['.ts', '.tsx'] },
+    { name: 'Swift', extensions: ['.swift'] },
+    { name: 'Java', extensions: ['.java'], tests: `${TEST_SETS}|(Test|Tests|TestCase|ITCase|[a-z0-9]IT)\\.java$`, main: MAIN_SETS },
+    { name: 'Kotlin', extensions: ['.kt', '.kts'], tests: `${TEST_SETS}|(Test|Tests)\\.kt$`, main: MAIN_SETS },
+    { name: 'Scala', extensions: ['.scala'], tests: `${TEST_SETS}|(Spec|Test|Tests|Suite)\\.scala$`, main: MAIN_SETS },
+    { name: 'Python', extensions: ['.py'], tests: '(^|/)tests/|(^|/)test_[^/]*\\.py$|_test\\.py$|(^|/)(conftest|tests)\\.py$' },
+    { name: 'SQL', extensions: ['.sql'], tests: `${TEST_SETS}|(^|/)tests?/` },
+  ],
+  vendored: '(^|/)(\\.gradle|__pycache__|\\.venv|venv)/',
+  buildOutput: {
+    target: ['pom.xml', 'build.sbt'],
+    build: ['build.gradle', 'build.gradle.kts', 'setup.py', 'pyproject.toml'],
+  },
+};
+
 /**
  * What a repository operation asks for (contract `repoOps.kinds`). Four questions a job asks, and the probe the
  * maintenance settings ask (P3): which tier a working directory would be read on, with no job behind it. A pipeline

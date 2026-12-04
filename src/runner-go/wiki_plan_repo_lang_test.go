@@ -72,105 +72,115 @@ func extOf(file string) string {
 	return file[strings.LastIndexByte(file, '.'):]
 }
 
+// wikiPlanSourceCases is whether a path is source by what the path says. The fixture keeps these cases (`paths`),
+// so the server's reading of the same table answers them too.
+var wikiPlanSourceCases = map[string]bool{
+	// Go, TypeScript and Swift, as they always were: no rule of the other five is asked of them.
+	"src/app/main.go": true, "src/app/main_test.go": false, "src/web/App.tsx": true, "src/web/client.test.tsx": false,
+	"pkg/Tests/AppTests/GreeterTests.swift": false, "pkg/testdata/golden.go": false, "node_modules/x/index.ts": false,
+	"service/src/test/support/fake.ts": true, "tools/venv/venv.go": true, "app/tests/helper.swift": true,
+	// Java: the source sets of a build, and the names a test is given — unless a main source set holds it.
+	"billing/src/main/java/com/example/InvoiceService.java":  true,
+	"billing/src/test/java/com/example/Fixtures.java":        false,
+	"billing/src/it/java/com/example/Flow.java":              false,
+	"billing/src/integrationTest/java/com/example/Flow.java": false,
+	"billing/src/testFixtures/java/com/example/Orders.java":  false,
+	"legacy/com/example/InvoiceTest.java":                    false,
+	"legacy/com/example/InvoiceTests.java":                   false,
+	"legacy/com/example/AbstractTestCase.java":               false,
+	"legacy/com/example/OrderFlowIT.java":                    false,
+	"legacy/com/example/JIT.java":                            true,
+	"legacy/com/example/Contest.java":                        true,
+	"legacy/com/example/TestRunner.java":                     true,
+	"junit/src/main/java/org/junit/jupiter/api/Test.java":    true,
+	"src/attestation/Signer.java":                            true,
+	"src/latest/Api.java":                                    true,
+	"billing/src/main/java/com/example/testdata/Orders.java": false,
+	"android/.gradle/caches/transforms/Generated.java":       false,
+	// Kotlin, scripts too: Android's and Kotlin Multiplatform's source sets.
+	"android/app/src/main/kotlin/Greeter.kt":     true,
+	"android/app/src/test/kotlin/Fakes.kt":       false,
+	"android/app/src/androidTest/kotlin/Flow.kt": false,
+	"android/app/src/testDebug/kotlin/Flow.kt":   false,
+	"shared/src/commonTest/kotlin/Flow.kt":       false,
+	"shared/src/commonMain/kotlin/SpeedTest.kt":  true,
+	"tools/GreeterTests.kt":                      false,
+	"poet/TypeSpec.kt":                           true,
+	"android/build.gradle.kts":                   true,
+	"android/app/build.gradle.kts":               true,
+	// Scala: a spec or a suite by its name, but for a main source set's.
+	"analytics/src/main/scala/Pipeline.scala":   true,
+	"analytics/src/main/scala/WindowSpec.scala": true,
+	"analytics/src/test/scala/Fixtures.scala":   false,
+	"play/test/controllers/HomeSpec.scala":      false,
+	"legacy/PipelineSuite.scala":                false,
+	// Python: tests/ at any depth, the names pytest collects, and the environments it runs in.
+	"reports/reports/summary.py":                        true,
+	"reports/reports/test_summary.py":                   false,
+	"reports/reports/summary_test.py":                   false,
+	"reports/conftest.py":                               false,
+	"reports/tests/helpers.py":                          false,
+	"app/tests.py":                                      false,
+	"django/test/client.py":                             true,
+	"reports/contest.py":                                true,
+	"reports/latest_test_results.py":                    true,
+	"reports/venv/lib/python3.12/site-packages/six.py":  false,
+	"reports/.venv/lib/python3.12/site-packages/six.py": false,
+	"reports/__pycache__/summary.py":                    false,
+	"node_modules/node-gyp/gyp/gyp_main.py":             false,
+	// SQL: tests by their directory only.
+	"db/schema.sql":                                           true,
+	"db/tests/orders.sql":                                     false,
+	"db/test/orders.sql":                                      false,
+	"billing/src/test/resources/seed.sql":                     false,
+	"billing/src/main/resources/db/migration/V1__init.sql":    true,
+	"src/apiserver/prisma/migrations/0001_init/migration.sql": true,
+	// No language of the index.
+	"README.md": false, "Makefile": false, "analytics/build.sbt": false, "web/index.js": false, "billing/pom.xml": false,
+}
+
 func TestWikiPlanSourceIsALanguagesFileThatIsNoTest(t *testing.T) {
-	for file, want := range map[string]bool{
-		// Go, TypeScript and Swift, as they always were: no rule of the other five is asked of them.
-		"src/app/main.go": true, "src/app/main_test.go": false, "src/web/App.tsx": true, "src/web/client.test.tsx": false,
-		"pkg/Tests/AppTests/GreeterTests.swift": false, "pkg/testdata/golden.go": false, "node_modules/x/index.ts": false,
-		"service/src/test/support/fake.ts": true, "tools/venv/venv.go": true, "app/tests/helper.swift": true,
-		// Java: the source sets of a build, and the names a test is given — unless a main source set holds it.
-		"billing/src/main/java/com/example/InvoiceService.java":  true,
-		"billing/src/test/java/com/example/Fixtures.java":        false,
-		"billing/src/it/java/com/example/Flow.java":              false,
-		"billing/src/integrationTest/java/com/example/Flow.java": false,
-		"billing/src/testFixtures/java/com/example/Orders.java":  false,
-		"legacy/com/example/InvoiceTest.java":                    false,
-		"legacy/com/example/InvoiceTests.java":                   false,
-		"legacy/com/example/AbstractTestCase.java":               false,
-		"legacy/com/example/OrderFlowIT.java":                    false,
-		"legacy/com/example/JIT.java":                            true,
-		"legacy/com/example/Contest.java":                        true,
-		"legacy/com/example/TestRunner.java":                     true,
-		"junit/src/main/java/org/junit/jupiter/api/Test.java":    true,
-		"src/attestation/Signer.java":                            true,
-		"src/latest/Api.java":                                    true,
-		"billing/src/main/java/com/example/testdata/Orders.java": false,
-		"android/.gradle/caches/transforms/Generated.java":       false,
-		// Kotlin, scripts too: Android's and Kotlin Multiplatform's source sets.
-		"android/app/src/main/kotlin/Greeter.kt":     true,
-		"android/app/src/test/kotlin/Fakes.kt":       false,
-		"android/app/src/androidTest/kotlin/Flow.kt": false,
-		"android/app/src/testDebug/kotlin/Flow.kt":   false,
-		"shared/src/commonTest/kotlin/Flow.kt":       false,
-		"shared/src/commonMain/kotlin/SpeedTest.kt":  true,
-		"tools/GreeterTests.kt":                      false,
-		"poet/TypeSpec.kt":                           true,
-		"android/build.gradle.kts":                   true,
-		"android/app/build.gradle.kts":               true,
-		// Scala: a spec or a suite by its name, but for a main source set's.
-		"analytics/src/main/scala/Pipeline.scala":   true,
-		"analytics/src/main/scala/WindowSpec.scala": true,
-		"analytics/src/test/scala/Fixtures.scala":   false,
-		"play/test/controllers/HomeSpec.scala":      false,
-		"legacy/PipelineSuite.scala":                false,
-		// Python: tests/ at any depth, the names pytest collects, and the environments it runs in.
-		"reports/reports/summary.py":                        true,
-		"reports/reports/test_summary.py":                   false,
-		"reports/reports/summary_test.py":                   false,
-		"reports/conftest.py":                               false,
-		"reports/tests/helpers.py":                          false,
-		"app/tests.py":                                      false,
-		"django/test/client.py":                             true,
-		"reports/contest.py":                                true,
-		"reports/latest_test_results.py":                    true,
-		"reports/venv/lib/python3.12/site-packages/six.py":  false,
-		"reports/.venv/lib/python3.12/site-packages/six.py": false,
-		"reports/__pycache__/summary.py":                    false,
-		"node_modules/node-gyp/gyp/gyp_main.py":             false,
-		// SQL: tests by their directory only.
-		"db/schema.sql":                                           true,
-		"db/tests/orders.sql":                                     false,
-		"db/test/orders.sql":                                      false,
-		"billing/src/test/resources/seed.sql":                     false,
-		"billing/src/main/resources/db/migration/V1__init.sql":    true,
-		"src/apiserver/prisma/migrations/0001_init/migration.sql": true,
-		// No language of the index.
-		"README.md": false, "Makefile": false, "analytics/build.sbt": false, "web/index.js": false, "billing/pom.xml": false,
-	} {
+	for file, want := range wikiPlanSourceCases {
 		if got := wikiPlanIsSource(file); got != want {
 			t.Errorf("wikiPlanIsSource(%q) = %v, want %v", file, got, want)
 		}
 	}
 }
 
+// wikiPlanBuiltTree is a tree's build files, and wikiPlanBuiltCases whether a file of that tree is what a build
+// wrote. The fixture keeps both (`built`) for the server to answer too.
+var wikiPlanBuiltTree = []string{
+	"analytics/build.sbt", "android/app/build.gradle.kts", "billing/pom.xml", "legacy/setup.py", "reports/pyproject.toml", "site/build.gradle",
+}
+
+var wikiPlanBuiltCases = map[string]bool{
+	// What Maven, sbt, Gradle and setuptools write, each beside its build file.
+	"billing/target/generated-sources/annotations/com/example/InvoiceMapperImpl.java": true,
+	"billing/target/classes/db/migration/V1__init.sql":                                true,
+	"analytics/target/scala-2.13/src_managed/main/BuildInfo.scala":                    true,
+	"android/app/build/generated/ksp/debug/kotlin/GreeterFactory.kt":                  true,
+	"site/build/generated/sources/Version.java":                                       true,
+	"reports/build/lib/reports/summary.py":                                            true,
+	"legacy/build/lib/legacy/tool.py":                                                 true,
+	// A directory of that name with no build file beside it is somebody's source.
+	"billing/src/main/java/com/example/target/TargetGroup.java":      false,
+	"bazel/src/main/java/com/google/devtools/build/lib/Runtime.java": false,
+	"build/android/gyp/util.py":                                      false,
+	"android/build/reports/Notes.kt":                                 false,
+	"billing/build/Notes.java":                                       false,
+	"reports/target/summary.py":                                      false,
+	"billing/src/main/java/com/example/billing/InvoiceService.java":  false,
+	// Go, TypeScript and Swift are not asked.
+	"billing/target/site/app.ts": false, "android/app/build/gen/main.go": false,
+}
+
 func TestWikiPlanBuildOutputIsBesideItsBuildFile(t *testing.T) {
 	tree := map[string]bool{}
-	for _, file := range []string{
-		"billing/pom.xml", "android/app/build.gradle.kts", "analytics/build.sbt", "reports/pyproject.toml", "legacy/setup.py", "site/build.gradle",
-	} {
+	for _, file := range wikiPlanBuiltTree {
 		tree[file] = true
 	}
 	has := func(file string) bool { return tree[file] }
-	for file, want := range map[string]bool{
-		// What Maven, sbt, Gradle and setuptools write, each beside its build file.
-		"billing/target/generated-sources/annotations/com/example/InvoiceMapperImpl.java": true,
-		"billing/target/classes/db/migration/V1__init.sql":                                true,
-		"analytics/target/scala-2.13/src_managed/main/BuildInfo.scala":                    true,
-		"android/app/build/generated/ksp/debug/kotlin/GreeterFactory.kt":                  true,
-		"site/build/generated/sources/Version.java":                                       true,
-		"reports/build/lib/reports/summary.py":                                            true,
-		"legacy/build/lib/legacy/tool.py":                                                 true,
-		// A directory of that name with no build file beside it is somebody's source.
-		"billing/src/main/java/com/example/target/TargetGroup.java":      false,
-		"bazel/src/main/java/com/google/devtools/build/lib/Runtime.java": false,
-		"build/android/gyp/util.py":                                      false,
-		"android/build/reports/Notes.kt":                                 false,
-		"billing/build/Notes.java":                                       false,
-		"reports/target/summary.py":                                      false,
-		"billing/src/main/java/com/example/billing/InvoiceService.java":  false,
-		// Go, TypeScript and Swift are not asked.
-		"billing/target/site/app.ts": false, "android/app/build/gen/main.go": false,
-	} {
+	for file, want := range wikiPlanBuiltCases {
 		if got := wikiPlanBuilt(file, has); got != want {
 			t.Errorf("wikiPlanBuilt(%q) = %v, want %v", file, got, want)
 		}

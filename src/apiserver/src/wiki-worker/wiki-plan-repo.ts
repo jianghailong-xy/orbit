@@ -1,4 +1,4 @@
-import { WIKI_PLAN_SERVER_JOB } from '@orbit/shared';
+import { WIKI_PLAN_SERVER_JOB, WIKI_REPO_SOURCE } from '@orbit/shared';
 import { goTrimSpace } from './wiki-import-extract';
 import { goCompare, goFieldsFunc, goTrim } from './wiki-plan-format';
 
@@ -22,6 +22,12 @@ import { goCompare, goFieldsFunc, goTrim } from './wiki-plan-format';
  * A REFERENCE IS FOUND OR IT IS NOT. A file is a path of the tree (or a directory, or a glob that matches one); a
  * docs section is one of that document's headings; a symbol is one of that file's indexed declarations — or,
  * since the index is regex-level, an identifier every part of which that file spells as a word.
+ *
+ * AN OLDER RUNNER'S SNAPSHOT IS READ TOO. Which files are source is asked here, of the paths (contract
+ * `repoOps.source`, the same table the runner reads by), and never taken from the index. So a snapshot made by a
+ * runner older than a language — it lists no symbol of a Java, Kotlin, Scala, Python or SQL file — still has those
+ * files in the structure, and a symbol named in one is settled by the fallback above: the file's text is read at
+ * the sha, and every part of the name is looked for as a word of it.
  */
 
 /** The snapshot index (`repoOps` snapshot, wiki_repo_ops.go `wikiRepoOpIndex`): the fields the plan reads. */
@@ -47,7 +53,26 @@ export const WIKI_PLAN_OVERVIEW_DOCS = ['docs/README.md', 'docs/architecture.md'
 export const WIKI_PLAN_OVERVIEW_FALLBACK = 'README.md';
 
 /** A test, a fixture or a snapshot: not what a document explains. */
-const TEST_FILE = /(\.spec\.tsx?|\.test\.tsx?|_test\.go|\.fixture\.json|\.snap)$|\/Tests\/|\/test-support\/|\/__tests__\/|\/testdata\//u;
+const TEST_FILE = new RegExp(WIKI_REPO_SOURCE.testFile, 'u');
+
+/**
+ * The languages the index reads, by the extension of their files (contract `repoOps.source`; the runner's table is
+ * `wikiPlanLanguages` in wiki_plan_repo.go): a language's own tests, and the main source sets where nothing is one.
+ */
+const LANGUAGES = new Map<string, { tests?: RegExp; main?: RegExp }>();
+for (const language of WIKI_REPO_SOURCE.languages) {
+  const row = {
+    tests: language.tests === undefined ? undefined : new RegExp(language.tests, 'u'),
+    main: language.main === undefined ? undefined : new RegExp(language.main, 'u'),
+  };
+  for (const ext of language.extensions) LANGUAGES.set(ext, row);
+}
+
+/** The directories that hold no source of a language that names its tests, at any depth. */
+const VENDORED = new RegExp(WIKI_REPO_SOURCE.vendored, 'u');
+
+/** Where a build writes, by the build files one of which sits beside the directory. */
+const BUILD_OUTPUT = new Map(Object.entries(WIKI_REPO_SOURCE.buildOutput));
 
 /** The docs a plan does not draft from: the mockups and the evidence bundles. */
 const EXCLUDED_DOCS = ['docs/mocks/', 'docs/evidence/'];
@@ -71,19 +96,34 @@ export function goDir(file: string): string {
   return i < 0 ? '.' : i === 0 ? '/' : file.slice(0, i);
 }
 
+/**
+ * What a path says of itself: a file of a language the index reads that is no test. What a build wrote takes the
+ * tree to tell (`WikiPlanRepo.isSource`).
+ */
 export function wikiPlanIsSource(file: string): boolean {
   if (TEST_FILE.test(file) || file.includes('node_modules/')) return false;
-  return ['.go', '.ts', '.tsx', '.swift'].includes(goExt(file));
+  const language = LANGUAGES.get(goExt(file));
+  if (!language) return false;
+  // Go, TypeScript and Swift name no tests of their own: they are read as they always were.
+  if (!language.tests) return true;
+  if (language.tests.test(file) && !language.main?.test(file)) return false;
+  return !VENDORED.test(file);
+}
+
+/** Whether a file sits in a build's output directory of a tree: `has` answers for a path of that tree. */
+export function wikiPlanBuilt(file: string, has: (path: string) => boolean): boolean {
+  if (!LANGUAGES.get(goExt(file))?.tests) return false;
+  const parts = file.split('/');
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    const dir = parts.slice(0, i).join('/');
+    if ((BUILD_OUTPUT.get(parts[i]) ?? []).some((build) => has(dir === '' ? build : `${dir}/${build}`))) return true;
+  }
+  return false;
 }
 
 export function wikiPlanIsDoc(file: string): boolean {
   if (!file.toLowerCase().endsWith('.md') || file.includes('node_modules/')) return false;
   return !EXCLUDED_DOCS.some((prefix) => file.startsWith(prefix));
-}
-
-/** The files the runner's index read the text of (docs, sources, contracts): the ones a symbol is looked for in. */
-export function wikiPlanHasText(file: string): boolean {
-  return wikiPlanIsDoc(file) || wikiPlanIsSource(file) || file.startsWith('contracts/');
 }
 
 /** A directory under src/ (or the root) whose files make one program. */
@@ -96,7 +136,7 @@ function packageOf(file: string): string {
 
 const ENTRY_NAMES = new Set([
   'main.go', 'main.ts', 'main.tsx', 'App.tsx', 'app.module.ts', 'index.ts', 'package.json', 'Package.swift', 'project.yml',
-  'schema.prisma', 'go.mod',
+  'schema.prisma', 'go.mod', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'build.sbt', 'pyproject.toml', 'setup.py',
 ]);
 
 /** A text cut to maxChars characters, saying so. */
@@ -184,6 +224,16 @@ export class WikiPlanRepo {
     return this.sizes.get(file) ?? 0;
   }
 
+  /** Whether a file of this tree is source: what its path says, less what a build of the tree wrote. */
+  isSource(file: string): boolean {
+    return wikiPlanIsSource(file) && !wikiPlanBuilt(file, (path) => this.fileSet.has(path));
+  }
+
+  /** The files the runner's index read the text of (docs, sources, contracts): the ones a symbol is looked for in. */
+  private hasText(file: string): boolean {
+    return wikiPlanIsDoc(file) || this.isSource(file) || file.startsWith('contracts/');
+  }
+
   // ── The materials ───────────────────────────────────────────────────────────────────────────────
 
   /**
@@ -210,7 +260,7 @@ export class WikiPlanRepo {
       if (ENTRY_NAMES.has(goBase(file)) && !file.includes('node_modules/') && inside.split('/').length - 1 <= 2) {
         entries.set(pkg, [...(entries.get(pkg) ?? []), file]);
       }
-      if (wikiPlanIsSource(file)) packages.set(pkg, [...(packages.get(pkg) ?? []), file]);
+      if (this.isSource(file)) packages.set(pkg, [...(packages.get(pkg) ?? []), file]);
     }
     const pkgs = [...packages.keys()].sort(goCompare);
     b += '\n## Packages and entry points\n\n';
@@ -413,7 +463,7 @@ export class WikiPlanRepo {
     const wanted: string[] = [];
     for (const file of this.filesUnder(where)) {
       if ((this.symbols.get(file) ?? []).some((indexed) => wikiPlanSymbolKey(indexed) === key)) return [];
-      if (wikiPlanHasText(file) && !this.texts.has(file)) wanted.push(file);
+      if (this.hasText(file) && !this.texts.has(file)) wanted.push(file);
     }
     return wanted;
   }
@@ -422,7 +472,7 @@ export class WikiPlanRepo {
   filesUnder(where: string): string[] {
     const pattern = trimDotSlash(goTrim(goTrimSpace(where), '`'));
     if (this.fileSet.has(pattern)) return [pattern];
-    return this.files.filter((file) => wikiPlanIsSource(file) && wikiPlanPathMatches(pattern, file));
+    return this.files.filter((file) => this.isSource(file) && wikiPlanPathMatches(pattern, file));
   }
 
   /** Whether the contracts/ inventory of the snapshot has this file (contract `plan.proposals`, P8). */
