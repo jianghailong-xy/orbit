@@ -86,7 +86,7 @@ export class RunnerDriveChunkGrantDto {
 /**
  * `POST /runner/drive/stagings/:id/chunk-grants` (docs/drive-direct-s3-transfer-design.md §3.1): what each chunk does next.
  * `HELD`: the account holds the bytes and the staging names them now. `DOOR`: send it with `PUT …/chunks/:idx`. `DIRECT`:
- * PUT exactly these bytes to `url` with `headers`, then confirm with `grantId`.
+ * PUT exactly these bytes to `url` with `headers`, then confirm with `grant`.
  */
 export class RunnerDriveChunkGrantsDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(64) @ValidateNested({ each: true }) @Type(() => RunnerDriveChunkGrantDto)
@@ -95,7 +95,7 @@ export class RunnerDriveChunkGrantsDto {
 
 /** A chunk whose direct PUT finished: the chunk as it was granted, and the grant. */
 export class RunnerDriveChunkConfirmDto extends RunnerDriveChunkGrantDto {
-  @Matches(/^[0-9a-f]{96}$/, { message: 'grantId is the one a grant answered' }) grantId!: string;
+  @Matches(/^[0-9a-f]{96}$/, { message: 'grant is the one a grant answered' }) grant!: string;
 }
 
 /**

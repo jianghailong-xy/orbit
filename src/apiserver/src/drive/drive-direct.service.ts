@@ -35,7 +35,7 @@ export interface DriveChunkRef {
 export type DriveChunkGrant =
   | { idx: number; status: 'HELD' }
   | { idx: number; status: 'DOOR' }
-  | { idx: number; status: 'DIRECT'; grantId: string; url: string; headers: Record<string, string>; expiresAt: string };
+  | { idx: number; status: 'DIRECT'; grant: string; url: string; headers: Record<string, string>; expiresAt: string };
 
 export interface DriveChunkConfirmation {
   idx: number;
@@ -115,7 +115,7 @@ export class DriveDirectService implements OnApplicationBootstrap, OnModuleDestr
       } else {
         const grantId = this.newGrantId(ownerId, stagingId, chunk);
         const put = signer.presignPut(INCOMING_PREFIX + grantId, chunk.size, chunk.sha256, DRIVE_DIRECT_URL_TTL_SECONDS);
-        answers.push({ idx: chunk.idx, status: 'DIRECT', grantId, url: put.url, headers: put.headers, expiresAt });
+        answers.push({ idx: chunk.idx, status: 'DIRECT', grant: grantId, url: put.url, headers: put.headers, expiresAt });
       }
     }
     // A long batch is not idle to the sleep hold (technical design §8.1).
@@ -132,10 +132,10 @@ export class DriveDirectService implements OnApplicationBootstrap, OnModuleDestr
   async confirm(
     ownerId: string,
     stagingId: string,
-    chunks: Array<DriveChunkRef & { grantId: string }>,
+    chunks: Array<DriveChunkRef & { grant: string }>,
   ): Promise<{ chunks: DriveChunkConfirmation[] }> {
     for (const chunk of chunks) {
-      if (!this.grantIsFor(chunk.grantId, ownerId, stagingId, chunk)) {
+      if (!this.grantIsFor(chunk.grant, ownerId, stagingId, chunk)) {
         throw new HttpException(
           { code: DRIVE_CHUNK_GRANT_INVALID, message: `Chunk ${chunk.idx} names a grant that was not given for it.`, idx: chunk.idx },
           HttpStatus.BAD_REQUEST,
@@ -149,7 +149,7 @@ export class DriveDirectService implements OnApplicationBootstrap, OnModuleDestr
     return { chunks: answers };
   }
 
-  private async confirmOne(ownerId: string, stagingId: string, chunk: DriveChunkRef & { grantId: string }): Promise<boolean> {
+  private async confirmOne(ownerId: string, stagingId: string, chunk: DriveChunkRef & { grant: string }): Promise<boolean> {
     // Confirmed before: the row a first confirm wrote for this grant's chunk is there, and its incoming object is gone.
     const kept = async () => {
       const row = await this.prisma.driveStagingChunk.findUnique({ where: { stagingId_idx: { stagingId, idx: chunk.idx } } });
@@ -160,7 +160,7 @@ export class DriveDirectService implements OnApplicationBootstrap, OnModuleDestr
     // A probe that failed since the grant: what the bucket says of this object is not relied on either.
     if (!bucket || !this.on) return false;
     await this.quota?.assertRoom(ownerId, chunk.size, chunk.sha256);
-    const key = INCOMING_PREFIX + chunk.grantId;
+    const key = INCOMING_PREFIX + chunk.grant;
     const incoming = await bucket.headIncoming(key);
     // Nothing there: nothing was sent, or the same confirm, running beside this one, has just kept and removed it.
     if (!incoming) return kept();

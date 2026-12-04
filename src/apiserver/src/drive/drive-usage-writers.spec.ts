@@ -49,7 +49,8 @@ const DRIVE_USAGE_WRITERS: Record<string, Declared> = {
   [`${DRIVE}#deleteTrashLeaves`]: { flaggedBy: [`${DRIVE}#deleteGroup`, `${DRIVE}#emptyTrash`] },
   [`${DRIVE}#deleteTrashVersions`]: { flaggedBy: [`${DRIVE}#deleteGroup`, `${DRIVE}#emptyTrash`] },
   [`${DRIVE}#deleteVersion`]: { flaggedBy: [`${DRIVE}#deleteVersion`] },
-  'drive/drive-chunks.service.ts#putChunk': { flaggedBy: ['drive/drive-chunks.service.ts#putChunk'] },
+  'drive/drive-chunks.service.ts#holdChunk': { flaggedBy: ['drive/drive-chunks.service.ts#holdChunk'] },
+  'drive/drive-direct.service.ts#grant': { exempt: 'touched_at only: a HELD chunk is written, and flagged, by holdChunk' },
   'drive/drive-uploads.service.ts#abandon': { flaggedBy: ['drive/drive-uploads.service.ts#abandon'] },
   'files/file-retention-sweep.ts#removeIdleStagings': { flaggedBy: ['files/file-retention-sweep.ts#removeIdleStagings'] },
 

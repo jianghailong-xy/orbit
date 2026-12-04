@@ -65,9 +65,9 @@ commits, change groups and undo. It stops carrying the bytes.
 
 ```
 writer ──POST /runner/drive/stagings/:id/chunk-grants  {chunks: [{idx, sha256, size}, …]}──▶ apiserver
-        ◀── {chunks: [{idx, status: HELD | DOOR | DIRECT, and for DIRECT grantId, url, headers, expiresAt}, …]}
+        ◀── {chunks: [{idx, status: HELD | DOOR | DIRECT, and for DIRECT grant, url, headers, expiresAt}, …]}
 writer ──PUT url → incoming/<grantId> (≤ 8 MiB, with `headers`)──▶ RGW     (DIRECT only)
-writer ──POST /runner/drive/stagings/:id/chunk-confirms {chunks: [{idx, sha256, size, grantId}, …]}──▶ apiserver
+writer ──POST /runner/drive/stagings/:id/chunk-confirms {chunks: [{idx, sha256, size, grant}, …]}──▶ apiserver
         ◀── {chunks: [{idx, status: KEPT | RESEND}, …]}
 writer ──POST /runner/drive/commit (unchanged)──▶ apiserver
 ```
@@ -91,11 +91,11 @@ deployment. A key per grant, `incoming/<grantId>`, exists only if this grant's h
    other accounts.
 3. **DOOR**: direct is off or tripped (§4.1), the store is local, or the size is under the direct threshold
    (§3.3). The writer uses today's `PUT …/chunks/:idx`.
-4. **DIRECT**: otherwise. The server signs a PUT URL for `incoming/<grantId>`, valid for 5 minutes. `grantId` is
+4. **DIRECT**: otherwise. The server signs a PUT URL for `incoming/<grantId>`, valid for 5 minutes. `grantId`, answered as `grant`, is
    a random 128-bit id followed by an HMAC over it and (owner, staging, idx, sha256, size), so it cannot be forged or
    reused for another chunk. The HMAC key is derived from `JWT_SECRET`, so every apiserver of a deployment checks the
    grants of the others, and nothing is stored per grant. The confirm sends the chunk's `sha256` and `size` again
-   beside the `grantId`; the HMAC is what holds them to the grant.
+   beside the `grant`; the HMAC is what holds them to the grant.
 
 Quota: one `quota.assertRoom` for the sum of the batch's DIRECT and DOOR bytes, not one call per chunk against
 the same cached figure. The grant also updates the staging's `touchedAt`, as `putChunk` does

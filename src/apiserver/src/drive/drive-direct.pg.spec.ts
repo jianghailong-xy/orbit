@@ -109,7 +109,7 @@ interface Chunk {
 interface Grant {
   idx: number;
   status: 'HELD' | 'DOOR' | 'DIRECT';
-  grantId?: string;
+  grant?: string;
   url?: string;
   headers?: Record<string, string>;
   expiresAt?: string;
@@ -195,7 +195,7 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect and t
     ok(await door(server)(token, 'POST', '/stagings', entryId ? { entryId } : {}), 'open a staging').json.id;
   const grantsOf = async (server: Apiserver, token: string, stagingId: string, chunks: Chunk[]): Promise<Grant[]> =>
     ok(await door(server)(token, 'POST', `/stagings/${stagingId}/chunk-grants`, { chunks }), 'chunk-grants').json.chunks;
-  const confirm = (server: Apiserver, token: string, stagingId: string, chunks: Array<Chunk & { grantId: string }>) =>
+  const confirm = (server: Apiserver, token: string, stagingId: string, chunks: Array<Chunk & { grant: string }>) =>
     door(server)(token, 'POST', `/stagings/${stagingId}/chunk-confirms`, { chunks });
   const putDoor = async (server: Apiserver, token: string, stagingId: string, idx: number, bytes: Buffer) => {
     const answer = await request('PUT', `http://127.0.0.1:${server.port}/api/runner/drive/stagings/${stagingId}/chunks/${idx}`, {
@@ -215,12 +215,12 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect and t
     }
     const wanted = refs(chunks, firstIdx);
     const grants = await grantsOf(server, token, stagingId, wanted);
-    const confirms: Array<Chunk & { grantId: string }> = [];
+    const confirms: Array<Chunk & { grant: string }> = [];
     for (const [i, grant] of grants.entries()) {
       assert.equal(grant.status, 'DIRECT', `chunk ${grant.idx} of new content, 1 MiB or more, goes direct`);
       const put = await request('PUT', grant.url!, grant.headers!, chunks[i]);
       assert.equal(put.status, 200, put.body.toString('utf8'));
-      confirms.push({ ...wanted[i]!, grantId: grant.grantId! });
+      confirms.push({ ...wanted[i]!, grant: grant.grant! });
     }
     const answer = ok(await confirm(server, token, stagingId, confirms), 'chunk-confirms').json.chunks;
     assert.deepEqual(answer, wanted.map((c) => ({ idx: c.idx, status: 'KEPT' })));
@@ -360,8 +360,8 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect and t
     const directGrant = grants[2]!;
     const granted = new URL(directGrant.url!);
     assert.equal(granted.origin, s3.endpoint);
-    assert.equal(granted.pathname, `/${s3.bucket}/incoming/${directGrant.grantId}`);
-    assert.match(directGrant.grantId!, /^[0-9a-f]{96}$/);
+    assert.equal(granted.pathname, `/${s3.bucket}/incoming/${directGrant.grant}`);
+    assert.match(directGrant.grant!, /^[0-9a-f]{96}$/);
     assert.equal(granted.searchParams.get('X-Amz-Expires'), '300');
     assert.equal(granted.searchParams.get('X-Amz-SignedHeaders'), 'content-length;host;x-amz-checksum-sha256;x-amz-sdk-checksum-algorithm');
     assert.deepEqual(directGrant.headers, { 'x-amz-checksum-sha256': createHash('sha256').update(fresh).digest('base64'), 'x-amz-sdk-checksum-algorithm': 'SHA256' });
@@ -396,7 +396,7 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect and t
     assert.equal(grant!.status, 'DIRECT');
     // Nothing is sent. The object under files/ exists, and it is not what the confirm looks at.
     assert.equal(await bucket.has(aliceSha), true);
-    const answer = ok(await confirm(direct, bob.token, staging, [{ ...claimed, grantId: grant!.grantId! }]), 'confirm').json;
+    const answer = ok(await confirm(direct, bob.token, staging, [{ ...claimed, grant: grant!.grant! }]), 'confirm').json;
     assert.deepEqual(answer.chunks, [{ idx: 0, status: 'RESEND' }]);
     assert.equal(await stagingRow(staging, 0), null, 'no staging row names the chunk for Bob');
     assert.equal(await db.driveStagingChunk.count({ where: { ownerId: bob.id, sha256: aliceSha } }), 0);
@@ -418,19 +418,19 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect and t
     const mine = { idx: 0, sha256: sha256(fresh), size: fresh.length };
     const [aliceGrant] = await grantsOf(direct, alice.token, aliceStaging, [mine]);
     assert.equal((await request('PUT', aliceGrant!.url!, aliceGrant!.headers!, fresh)).status, 200);
-    const invalid = async (who: { token: string }, stagingId: string, chunk: Chunk & { grantId: string }, what: string) =>
+    const invalid = async (who: { token: string }, stagingId: string, chunk: Chunk & { grant: string }, what: string) =>
       refused(await confirm(direct, who.token, stagingId, [chunk]), 400, DRIVE_CHUNK_GRANT_INVALID, what);
-    await invalid(bob, staging, { ...mine, grantId: aliceGrant!.grantId! }, "Alice's grant, confirmed by Bob into his staging");
-    await invalid(alice, aliceStaging, { ...mine, idx: 1, grantId: aliceGrant!.grantId! }, 'the grant moved to another index');
-    await invalid(alice, aliceStaging, { ...mine, sha256: aliceSha, grantId: aliceGrant!.grantId! }, 'the grant moved to another content');
-    await invalid(alice, aliceStaging, { ...mine, size: mine.size - 1, grantId: aliceGrant!.grantId! }, 'the grant moved to another length');
-    await invalid(alice, aliceStaging, { ...mine, grantId: randomBytes(48).toString('hex') }, 'a forged grant');
+    await invalid(bob, staging, { ...mine, grant: aliceGrant!.grant! }, "Alice's grant, confirmed by Bob into his staging");
+    await invalid(alice, aliceStaging, { ...mine, idx: 1, grant: aliceGrant!.grant! }, 'the grant moved to another index');
+    await invalid(alice, aliceStaging, { ...mine, sha256: aliceSha, grant: aliceGrant!.grant! }, 'the grant moved to another content');
+    await invalid(alice, aliceStaging, { ...mine, size: mine.size - 1, grant: aliceGrant!.grant! }, 'the grant moved to another length');
+    await invalid(alice, aliceStaging, { ...mine, grant: randomBytes(48).toString('hex') }, 'a forged grant');
     const otherStaging = await openStaging(direct, alice.token);
-    await invalid(alice, otherStaging, { ...mine, grantId: aliceGrant!.grantId! }, 'the grant moved to another staging');
-    refused(await confirm(direct, bob.token, aliceStaging, [{ ...mine, grantId: aliceGrant!.grantId! }]), 404, 'DRIVE_STAGING_NOT_FOUND', "Alice's staging, confirmed by Bob");
+    await invalid(alice, otherStaging, { ...mine, grant: aliceGrant!.grant! }, 'the grant moved to another staging');
+    refused(await confirm(direct, bob.token, aliceStaging, [{ ...mine, grant: aliceGrant!.grant! }]), 404, 'DRIVE_STAGING_NOT_FOUND', "Alice's staging, confirmed by Bob");
     assert.equal(await stagingRow(aliceStaging, 0), null, 'none of the refused confirms kept anything');
     // The grant itself still stands.
-    assert.deepEqual(ok(await confirm(direct, alice.token, aliceStaging, [{ ...mine, grantId: aliceGrant!.grantId! }]), 'confirm').json.chunks, [{ idx: 0, status: 'KEPT' }]);
+    assert.deepEqual(ok(await confirm(direct, alice.token, aliceStaging, [{ ...mine, grant: aliceGrant!.grant! }]), 'confirm').json.chunks, [{ idx: 0, status: 'KEPT' }]);
   });
 
   await t.test('(5) a body with one byte changed, or of another length, is refused by the bucket and never kept', async () => {
@@ -449,8 +449,8 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect and t
     assert.equal((await request('PUT', grant!.url!, {}, changed)).status, 403);
     assert.equal((await request('PUT', grant!.url!, { 'x-amz-checksum-sha256': grant!.headers!['x-amz-checksum-sha256']! }, bytes)).status, 403, 'the algorithm header left out');
     assert.equal((await request('PUT', grant!.url!, grant!.headers!, bytes.subarray(1))).status, 403);
-    assert.equal(await bucket.headIncoming(`incoming/${grant!.grantId}`), null, 'a refused PUT stores nothing');
-    assert.deepEqual(ok(await confirm(direct, alice.token, staging, [{ ...chunk, grantId: grant!.grantId! }]), 'confirm').json.chunks, [{ idx: 0, status: 'RESEND' }]);
+    assert.equal(await bucket.headIncoming(`incoming/${grant!.grant}`), null, 'a refused PUT stores nothing');
+    assert.deepEqual(ok(await confirm(direct, alice.token, staging, [{ ...chunk, grant: grant!.grant! }]), 'confirm').json.chunks, [{ idx: 0, status: 'RESEND' }]);
     assert.equal(await stagingRow(staging, 0), null);
     assert.equal(await db.fileBlob.findUnique({ where: { sha256: chunk.sha256 } }), null);
     assert.equal(await bucket.has(chunk.sha256), false);
@@ -468,7 +468,7 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect and t
     changed[0] ^= 1;
     const chunk = { idx: 0, sha256: sha256(bytes), size: bytes.length };
     const [grant] = await grantsOf(direct, alice.token, staging, [chunk]);
-    const key = `incoming/${grant!.grantId}`;
+    const key = `incoming/${grant!.grant}`;
     const putAt = async (body: Buffer) => {
       const temp = path.join(filesDir, `plant-${randomUUID()}`);
       writeFileSync(temp, body);
@@ -484,7 +484,7 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect and t
       const head = await bucket.headIncoming(key);
       assert.equal(head?.sizeBytes, bytes.length);
       assert.equal(head?.checksumSha256, undefined, 'the bucket kept no checksum for a PUT that named none');
-      assert.deepEqual(ok(await confirm(direct, alice.token, staging, [{ ...chunk, grantId: grant!.grantId! }]), 'confirm').json.chunks, [{ idx: 0, status: 'RESEND' }]);
+      assert.deepEqual(ok(await confirm(direct, alice.token, staging, [{ ...chunk, grant: grant!.grant! }]), 'confirm').json.chunks, [{ idx: 0, status: 'RESEND' }]);
       assert.equal(await stagingRow(staging, 0), null);
       assert.equal(await bucket.has(chunk.sha256), false, 'nothing was copied under the name');
       assert.equal(await bucket.headIncoming(key), null, 'the object nobody vouches for is removed');
@@ -508,14 +508,14 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect and t
     // Both are sent; the first confirm takes the room, the second is refused, and its bytes are not kept.
     assert.equal((await request('PUT', grantA!.url!, grantA!.headers!, one)).status, 200);
     assert.equal((await request('PUT', grantB!.url!, grantB!.headers!, two)).status, 200);
-    assert.deepEqual(ok(await confirm(direct, carol.token, staging, [{ ...a!, grantId: grantA!.grantId! }]), 'the first confirm').json.chunks, [{ idx: 0, status: 'KEPT' }]);
-    refused(await confirm(direct, carol.token, staging, [{ ...b!, grantId: grantB!.grantId! }]), 507, DRIVE_STORAGE_FULL, 'a confirm past the quota');
+    assert.deepEqual(ok(await confirm(direct, carol.token, staging, [{ ...a!, grant: grantA!.grant! }]), 'the first confirm').json.chunks, [{ idx: 0, status: 'KEPT' }]);
+    refused(await confirm(direct, carol.token, staging, [{ ...b!, grant: grantB!.grant! }]), 507, DRIVE_STORAGE_FULL, 'a confirm past the quota');
     assert.equal(await stagingRow(staging, 1), null);
     assert.equal(await bucket.has(b!.sha256), false);
     assert.equal(await db.fileBlob.findUnique({ where: { sha256: b!.sha256 } }), null);
     // With room again, the same grant's confirm keeps it: the bytes were waiting under incoming/.
     await db.user.update({ where: { id: carol.id }, data: { driveQuotaBytes: BigInt(10 * one.length) } });
-    assert.deepEqual(ok(await confirm(direct, carol.token, staging, [{ ...b!, grantId: grantB!.grantId! }]), 'the confirm, with room').json.chunks, [{ idx: 1, status: 'KEPT' }]);
+    assert.deepEqual(ok(await confirm(direct, carol.token, staging, [{ ...b!, grant: grantB!.grant! }]), 'the confirm, with room').json.chunks, [{ idx: 1, status: 'KEPT' }]);
     // Content the account holds is HELD past a full quota: it adds nothing.
     await db.user.update({ where: { id: carol.id }, data: { driveQuotaBytes: 1n } });
     const more = await openStaging(direct, carol.token);
@@ -528,9 +528,9 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect and t
     const chunk = { idx: 0, sha256: sha256(bytes), size: bytes.length };
     const [grant] = await grantsOf(direct, alice.token, staging, [chunk]);
     assert.equal((await request('PUT', grant!.url!, grant!.headers!, bytes)).status, 200);
-    const key = `incoming/${grant!.grantId}`;
+    const key = `incoming/${grant!.grant}`;
     assert.equal((await bucket.headIncoming(key))?.checksumSha256, chunk.sha256, 'the bucket vouches for what it received');
-    const body = [{ ...chunk, grantId: grant!.grantId! }];
+    const body = [{ ...chunk, grant: grant!.grant! }];
     const [first, racing] = await Promise.all([confirm(direct, alice.token, staging, body), confirm(direct, alice.token, staging, body)]);
     assert.deepEqual(ok(first, 'confirm').json.chunks, [{ idx: 0, status: 'KEPT' }]);
     assert.deepEqual(ok(racing, 'the same confirm at once').json.chunks, [{ idx: 0, status: 'KEPT' }]);
@@ -634,8 +634,8 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect and t
     const chunk = { idx: 2, sha256: sha256(other), size: other.length };
     const [grant] = await grantsOf(direct, alice.token, staging, [chunk]);
     assert.equal((await request('PUT', grant!.url!, grant!.headers!, other)).status, 200);
-    assert.deepEqual(ok(await confirm(unset, alice.token, staging, [{ ...chunk, grantId: grant!.grantId! }]), 'confirm').json.chunks, [{ idx: 2, status: 'RESEND' }]);
-    assert.deepEqual(ok(await confirm(direct, alice.token, staging, [{ ...chunk, grantId: grant!.grantId! }]), 'confirm').json.chunks, [{ idx: 2, status: 'KEPT' }]);
+    assert.deepEqual(ok(await confirm(unset, alice.token, staging, [{ ...chunk, grant: grant!.grant! }]), 'confirm').json.chunks, [{ idx: 2, status: 'RESEND' }]);
+    assert.deepEqual(ok(await confirm(direct, alice.token, staging, [{ ...chunk, grant: grant!.grant! }]), 'confirm').json.chunks, [{ idx: 2, status: 'KEPT' }]);
   });
 
   await t.test('(11) a store that accepts a changed body fails the probe, and direct transfer stays off', async () => {
@@ -658,7 +658,7 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect and t
     // probe says the store is not to be believed.
     const [grant] = await grantsOf(direct, alice.token, staging, [chunk]);
     assert.equal((await request('PUT', grant!.url!, grant!.headers!, fresh)).status, 200);
-    assert.deepEqual(ok(await confirm(broken, alice.token, staging, [{ ...chunk, grantId: grant!.grantId! }]), 'confirm').json.chunks, [{ idx: 0, status: 'RESEND' }]);
+    assert.deepEqual(ok(await confirm(broken, alice.token, staging, [{ ...chunk, grant: grant!.grant! }]), 'confirm').json.chunks, [{ idx: 0, status: 'RESEND' }]);
     assert.equal(await stagingRow(staging, 0), null);
     // The door still works there.
     assert.equal((await putDoor(broken, alice.token, staging, 0, fresh)).status, 200);

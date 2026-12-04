@@ -826,7 +826,7 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
       as: RUNNER,
       request: (of) => ({
         params: { id: of.runner.driveStagingId },
-        body: { chunks: [{ idx: 0, sha256: of.runner.driveChunkSha256, size: 6, grantId: 'c'.repeat(96) }] },
+        body: { chunks: [{ idx: 0, sha256: of.runner.driveChunkSha256, size: 6, grant: 'c'.repeat(96) }] },
       }),
     },
     'GET /runner/drive/commits/:commitId': { as: RUNNER, request: (of) => ({ params: { commitId: of.runner.driveCommitId } }) },
@@ -2028,10 +2028,6 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'POST /runner/drive/batch body items[].commitId':
       "each file's retry key, passed to the same commit as the commit route's commitId and looked up and stored only by "
       + "(the runner's owner, commitId) (drive/drive.service.ts:690), so another account's commit id names nothing of anybody's here",
-    'POST /runner/drive/stagings/:id/chunk-confirms body chunks[].grantId':
-      'not an id of any row: 128 random bits and an HMAC this server made over them and (the runner\'s owner, the staging the '
-      + 'path names, idx, sha256, size), checked before anything is read by it (drive/drive-direct.service.ts, grantIsFor); '
-      + 'one made for another account, staging or chunk does not verify and is refused 400',
     'POST /runner/drive/batch body writer.sessionId':
       "a drive write's attribution (docs/drive-technical-design.md §3.6), passed to the same mkdir, create, commit and "
       + "setMtime as the routes above: kept only when it is a session of the runner's owner assigned to the calling runner, "
