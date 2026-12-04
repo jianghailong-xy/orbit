@@ -12683,12 +12683,44 @@ button.chat-jump-start:focus-visible {
   border-radius: 7px;
   background: var(--bg-subtle);
   color: var(--text-1);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 19px;
+  text-align: center;
+  position: relative;
+}
+/* The code alone carries the code's type, and selecting it takes the code, not its button's label. */
+.rsi-usercode-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-weight: 600;
   letter-spacing: 2px;
-  text-align: center;
   user-select: all;
+}
+/* At the box's right edge, beside what it copies; quiet until hovered, green for a moment after. */
+.rsi-usercode-copy {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+.rsi-usercode-copy:hover {
+  border-color: var(--border);
+  background: var(--bg-hover);
+  color: var(--brand);
+}
+.rsi-usercode-copy.rsi-usercode-copied {
+  color: var(--success);
 }
 .rsi-form {
   display: flex;
