@@ -37,7 +37,7 @@ import { FILE_UPLOAD_RETENTION, uploadExpiry } from './file-retention';
 import { refuseCredentialIn } from './file-secret-scan';
 import type { FileUpload } from './file-upload-storage';
 import { IMAGE_HEADER_BYTES, imageSizeOf, type ImageSize } from './image-size';
-import { S3FileStore } from './s3-file-store';
+import { S3DirectSigner, S3FileStore } from './s3-file-store';
 import { parseTestReport, type TestReportSummary, type TEST_REPORT_UPLOAD } from './test-report';
 import { attachmentDisposition, inlineType } from './user-file-response';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
@@ -324,6 +324,8 @@ export class FilesService implements OnApplicationBootstrap {
   readonly config: FilesConfig;
   private readonly local: LocalFileStore;
   private readonly s3: S3FileStore | null;
+  /** Signs the URLs of direct chunk transfer; null when the deployment names no direct endpoint. */
+  readonly directSigner: S3DirectSigner | null;
   /** When each store last made `open` say so, and how many reads it has made it answer from `data` since. */
   private readonly storeFallbacks = new Map<string, { warnedAt: number; readsSince: number }>();
   /** The bytes last read as kept in S3, and when that figure expires. */
@@ -338,6 +340,9 @@ export class FilesService implements OnApplicationBootstrap {
     this.config = config ?? filesConfigFrom();
     this.local = new LocalFileStore(this.config.dir);
     this.s3 = this.config.s3 ? new S3FileStore(this.config.s3) : null;
+    this.directSigner = this.config.s3 && this.config.s3Direct
+      ? new S3DirectSigner(this.config.s3Direct, this.config.s3.bucket, this.config.s3.region)
+      : null;
   }
 
   /**
@@ -362,6 +367,11 @@ export class FilesService implements OnApplicationBootstrap {
     return null;
   }
 
+  /** The bucket, for what only a bucket does (direct chunk transfer); null when the deployment has none. */
+  get bucket(): S3FileStore | null {
+    return this.s3;
+  }
+
   /**
    * Keep a hashed temporary file's bytes and return their sha256. When the same bytes are already kept,
    * the file is dropped and nothing is written but the file_blob row's `lastReferencedAt`; otherwise it
@@ -374,6 +384,40 @@ export class FilesService implements OnApplicationBootstrap {
    */
   async store(file: HashedTempFile): Promise<string> {
     const { sha256, size } = file;
+    return this.keep(sha256, size, {
+      alreadyKept: () => removeTempFile(file.path),
+      put: async () => {
+        await this.target.put(sha256, file.path, size);
+        return this.target.storage;
+      },
+    });
+  }
+
+  /**
+   * Keep the bytes a writer PUT straight into the bucket at the `incoming/` object `key` (direct chunk transfer,
+   * docs/drive-direct-s3-transfer-design.md §3.1), as `store` keeps a temporary file's and in its order: when the same
+   * bytes are already kept nothing is copied; otherwise the object whose ETag is `etag` is copied to its name inside the
+   * bucket. The caller has checked that the object is `size` bytes whose sha256, as the bucket computed it, is `sha256`.
+   * The `incoming/` object is the caller's to remove.
+   */
+  async storeIncoming(key: string, etag: string, sha256: string, size: number): Promise<string> {
+    const bucket = this.s3;
+    if (!bucket) throw new Error('no bucket to keep an incoming object in');
+    return this.keep(sha256, size, {
+      alreadyKept: async () => undefined,
+      put: async () => {
+        await bucket.copyIncoming(key, etag, sha256);
+        return bucket.storage;
+      },
+    });
+  }
+
+  /** `store` and `storeIncoming`: the stamp, then the bytes unless they are already kept, then the row. */
+  private async keep(
+    sha256: string,
+    size: number,
+    bytes: { alreadyKept: () => Promise<void>; put: () => Promise<FileStorage> },
+  ): Promise<string> {
     const now = new Date();
     const stamped = await this.prisma.fileBlob.updateMany({ where: { sha256 }, data: { lastReferencedAt: now } });
     const known = stamped.count === 0
@@ -382,13 +426,12 @@ export class FilesService implements OnApplicationBootstrap {
     const holder = known && !known.bytesDeletedAt ? this.storeOf(known.storage) : null;
     let storage: FileStorage;
     if (holder && (await holder.has(sha256))) {
-      await removeTempFile(file.path);
+      await bytes.alreadyKept();
       storage = holder.storage;
     } else {
       // New bytes, or bytes whose row outlived them (expired and deleted, or a files directory restored older than the
       // database): kept again, where new bytes go.
-      await this.target.put(sha256, file.path, size);
-      storage = this.target.storage;
+      storage = await bytes.put();
     }
     await this.prisma.fileBlob.upsert({
       where: { sha256 },

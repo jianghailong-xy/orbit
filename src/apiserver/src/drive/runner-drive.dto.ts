@@ -13,11 +13,13 @@ import {
   IsUUID,
   MaxLength,
   Matches,
+  Max,
   Min,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { IsPublicId } from '../common/public-id';
+import { DRIVE_CHUNK_MAX } from './drive-chunks.service';
 import { DRIVE_SYNC_FAILED_MAX, DRIVE_SYNC_STATUSES, type DriveSyncStatus } from './drive-syncs.service';
 
 /**
@@ -72,6 +74,37 @@ export class RunnerDriveChunkRefDto {
 export class RunnerDriveHeldDto {
   @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => RunnerDriveChunkRefDto)
   chunks!: RunnerDriveChunkRefDto[];
+}
+
+/** One chunk of a staging by its index, content and length: what a grant is asked for. */
+export class RunnerDriveChunkGrantDto {
+  @IsInt() @Min(0) @Max(0x7fffffff) idx!: number;
+  @Matches(/^[0-9a-f]{64}$/, { message: 'sha256 is 64 lowercase hex characters' }) sha256!: string;
+  @IsInt() @Min(1) @Max(DRIVE_CHUNK_MAX) size!: number;
+}
+
+/**
+ * `POST /runner/drive/stagings/:id/chunk-grants` (docs/drive-direct-s3-transfer-design.md §3.1): what each chunk does next.
+ * `HELD`: the account holds the bytes and the staging names them now. `DOOR`: send it with `PUT …/chunks/:idx`. `DIRECT`:
+ * PUT exactly these bytes to `url` with `headers`, then confirm with `grantId`.
+ */
+export class RunnerDriveChunkGrantsDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(64) @ValidateNested({ each: true }) @Type(() => RunnerDriveChunkGrantDto)
+  chunks!: RunnerDriveChunkGrantDto[];
+}
+
+/** A chunk whose direct PUT finished: the chunk as it was granted, and the grant. */
+export class RunnerDriveChunkConfirmDto extends RunnerDriveChunkGrantDto {
+  @Matches(/^[0-9a-f]{96}$/, { message: 'grantId is the one a grant answered' }) grantId!: string;
+}
+
+/**
+ * `POST /runner/drive/stagings/:id/chunk-confirms`: each chunk is answered `KEPT` (the staging names it) or `RESEND`
+ * (the bucket holds nothing it vouches for under the grant; send the chunk again). Idempotent.
+ */
+export class RunnerDriveChunkConfirmsDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(8) @ValidateNested({ each: true }) @Type(() => RunnerDriveChunkConfirmDto)
+  chunks!: RunnerDriveChunkConfirmDto[];
 }
 
 /** One file of a batch: its path, its whole content as held chunks, and its modification time. */

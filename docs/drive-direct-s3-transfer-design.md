@@ -1,6 +1,7 @@
 # Drive: chunk bytes straight between runners and S3
 
-Status: proposal, 2026-12-04, revised the same day after a review by Fable 5.2 (§10). Builds the "presigned chunk
+Status: proposal, 2026-12-04, revised the same day after a review by Fable 5.2 (§10), and again with the apiserver half
+(step 3), which follows the RGW spike of step 2 where it corrected §3.1 and §4.1. Builds the "presigned chunk
 transfer" that [drive-technical-design.md](drive-technical-design.md) §5.5 and §12 decision 6 left out of v1.
 
 ## 1. Why
@@ -63,11 +64,11 @@ commits, change groups and undo. It stops carrying the bytes.
 ### 3.1 Writing: grant, PUT to a key of its own, confirm
 
 ```
-writer ──POST /runner/drive/stagings/:id/chunk-grants  [{idx, sha256, size}, …]──▶ apiserver
-        ◀── per chunk: HELD | DIRECT {grantId, url, headers, expiresAt} | DOOR
-writer ──PUT url → incoming/<grantId> (≤ 8 MiB, the signed headers)──▶ RGW     (DIRECT only)
-writer ──POST /runner/drive/stagings/:id/chunk-confirms [{idx, grantId}, …]──▶ apiserver
-        ◀── per chunk: KEPT | RESEND
+writer ──POST /runner/drive/stagings/:id/chunk-grants  {chunks: [{idx, sha256, size}, …]}──▶ apiserver
+        ◀── {chunks: [{idx, status: HELD | DOOR | DIRECT, and for DIRECT grantId, url, headers, expiresAt}, …]}
+writer ──PUT url → incoming/<grantId> (≤ 8 MiB, with `headers`)──▶ RGW     (DIRECT only)
+writer ──POST /runner/drive/stagings/:id/chunk-confirms {chunks: [{idx, sha256, size, grantId}, …]}──▶ apiserver
+        ◀── {chunks: [{idx, status: KEPT | RESEND}, …]}
 writer ──POST /runner/drive/commit (unchanged)──▶ apiserver
 ```
 
@@ -91,8 +92,10 @@ deployment. A key per grant, `incoming/<grantId>`, exists only if this grant's h
 3. **DOOR**: direct is off or tripped (§4.1), the store is local, or the size is under the direct threshold
    (§3.3). The writer uses today's `PUT …/chunks/:idx`.
 4. **DIRECT**: otherwise. The server signs a PUT URL for `incoming/<grantId>`, valid for 5 minutes. `grantId` is
-   a random 128-bit id, signed with an HMAC over (owner, staging, idx, sha256, size), so it cannot be forged or
-   reused for another chunk.
+   a random 128-bit id followed by an HMAC over it and (owner, staging, idx, sha256, size), so it cannot be forged or
+   reused for another chunk. The HMAC key is derived from `JWT_SECRET`, so every apiserver of a deployment checks the
+   grants of the others, and nothing is stored per grant. The confirm sends the chunk's `sha256` and `size` again
+   beside the `grantId`; the HMAC is what holds them to the grant.
 
 Quota: one `quota.assertRoom` for the sum of the batch's DIRECT and DOOR bytes, not one call per chunk against
 the same cached figure. The grant also updates the staging's `touchedAt`, as `putChunk` does
@@ -100,26 +103,36 @@ the same cached figure. The grant also updates the staging's `touchedAt`, as `pu
 **The grant stamps nothing on `file_blob`**: a caller who names a sha256 without sending its bytes must not be
 able to hold released bytes from deletion (§4.3).
 
-**The PUT.** The signed headers are `host`, `content-length` (the exact size) and the integrity header from §4.1.
-RGW refuses a body of any other length or hash, and a refused PUT stores nothing.
+**The PUT.** The signed headers are `host`, `content-length` (the exact size), `x-amz-checksum-sha256` (the
+sha256 in base64) and `x-amz-sdk-checksum-algorithm: SHA256`, with `UNSIGNED-PAYLOAD` as the payload line (§4.1).
+The grant's `headers` are the two `x-amz-*` ones, which the writer sends as given; `content-length` is the body's.
+RGW refuses a body of another length (`403 SignatureDoesNotMatch`) or hash (`400 BadDigest`), and a refused PUT
+stores nothing. `BadDigest` means a bad body, not RGW down, so the writer's breaker (§3.4) does not count it.
 
-**The confirm** (one request, at most 8 chunks; the writer confirms as its PUTs finish, not once per 64). For each
-chunk, in the same order as `store()`:
+**The confirm** (one request, at most 8 chunks; the writer confirms as its PUTs finish, not once per 64). First
+every chunk's grant is checked: its HMAC against (owner, staging, idx, sha256, size). One that does not match
+refuses the request, `400 DRIVE_CHUNK_GRANT_INVALID`. Then for each chunk:
 
-1. Check the grant's HMAC against (owner, staging, idx, sha256, size), and check the staging again.
-2. Check quota again (`assertRoom`).
-3. HEAD `incoming/<grantId>`: absent, or a size other than the grant's, answers RESEND. Where the store returns
-   its own checksum (§4.1, (b)), the HEAD asks for it, and the server compares it with the name.
-4. Stamp `file_blob.last_referenced_at` if the row exists. If `files/<xx>/<sha>` already holds the bytes, keep
-   it. Otherwise CopyObject `incoming/<grantId>` → `files/<xx>/<sha>`, a copy inside RGW that moves no bytes
-   through the apiserver.
-5. Upsert the `file_blob` (`storage: 's3'`, clearing `releasedAt`, `bytesDeletedAt` and `offHostPruneAt` as
-   `store()` does), the staging chunk row and `touchedAt`, then flag usage and call `quota.noteAdded`. This is the
-   tail `putChunk` runs after `store()`, moved into one function that both paths call.
-6. Delete `incoming/<grantId>`. A failed delete is left to the lifecycle rule (§4.3).
+1. If the staging already has this chunk row (same idx, sha256 and size), answer KEPT: this is a repeated confirm.
+2. If direct is off or its probe has not passed on this apiserver (§4.1), answer RESEND.
+3. Check quota again (`assertRoom`); a chunk that no longer fits refuses the request, `507 DRIVE_STORAGE_FULL`, as
+   the door does.
+4. HEAD `incoming/<grantId>` with `x-amz-checksum-mode: ENABLED`. Absent answers RESEND. A size other than the
+   grant's, or an `x-amz-checksum-sha256` that is missing or is not the name, answers RESEND and deletes the
+   object. A missing checksum is never read as "the store does not return one": it is what a store that checked
+   nothing answers (§4.1).
+5. Only now, with bytes the bucket vouches for, the same steps as `store()` and in its order, in one function both
+   use (`FilesService.keep`): stamp `file_blob.last_referenced_at` if the row exists; if `files/<xx>/<sha>` already
+   holds the bytes, keep it; otherwise CopyObject `incoming/<grantId>` → `files/<xx>/<sha>` with
+   `x-amz-copy-source-if-match: <the ETag the HEAD returned>`, a copy inside RGW that moves no bytes through the
+   apiserver; then upsert the `file_blob` (`storage: 's3'`, clearing `releasedAt`, `bytesDeletedAt` and
+   `offHostPruneAt`).
+6. The staging chunk row and `touchedAt`, then flag usage and call `quota.noteAdded`. This is the tail `putChunk`
+   runs after `store()`, in one function that both paths call (`DriveChunksService.holdChunk`).
+7. Delete `incoming/<grantId>`. A failed delete is left to the lifecycle rule (§4.3).
 
-Confirm is idempotent: a confirm repeated after step 6 finds the staging chunk row already written for that
-grant and answers KEPT.
+Confirm is idempotent: a confirm repeated after step 7 finds the staging chunk row of step 1 and answers KEPT. Two
+confirms of one grant at once both answer KEPT: the one that finds the object already gone looks for the row again.
 
 **Why a separate confirm**, and not "the commit checks the objects": the commit is one transaction, and a 5 GiB
 file is 640 chunks. S3 calls inside it would hold the transaction for seconds. The staging chunk row stays the one
@@ -179,44 +192,51 @@ steady stream of large chunks costs about one extra apiserver request per chunk.
 
 The presigned URL names an endpoint the **writer** can reach, which may not be the apiserver's own:
 `ORBIT_DRIVE_S3_DIRECT_ENDPOINT`. With it unset, there is no direct transfer: every grant answers DOOR, and reads
-stream. One setting turns it on.
+stream. One setting turns it on, on any deployment whose store is S3 (§9, decision 6). The signing user's key pair
+(§4.2) is `ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID` and `ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY`; without them the
+store's own key pair signs, so that a self-hosted store needs only the one setting.
 
-Two network paths need it, and neither is verified yet. The runner process runs in the runner Pod; the mount
-daemon runs on the k3s node (technical design §5.5). The deployment doc records `10.66.0.2:3300` and `:6789`
-refused from `.3`. So the spike (§7, step 2) finds RGW's address and checks it from a Pod and from the node.
+Two network paths need it. The runner process runs in the runner Pod; the mount daemon runs on the k3s node
+(technical design §5.5). The spike (§7, step 2) found RGW at `http://10.66.0.2:7480`, the address the apiserver
+already uses, reachable from a Pod and from the node.
 
-The signature covers `host`, so the server signs for the direct endpoint's host. RGW must accept that host name;
-the spike checks this too.
+The signature covers `host`, so the server signs for exactly the direct endpoint's host and port. RGW accepted a
+URL signed for `10.66.0.2:7480` from a Pod, the node and its own host, and refused the same URL under another
+`Host` (`403`).
 
 ## 4. Integrity and safety
 
 ### 4.1 RGW becomes the hash check
 
 With direct writes, **RGW refusing a body that doesn't hash to the name** is what keeps one account from
-corrupting every file that shares a chunk. Today the apiserver hashes every chunk itself. Two ways S3 offers this,
-each signed as a header in the presigned URL:
+corrupting every file that shares a chunk. Today the apiserver hashes every chunk itself.
 
-- **(b) `x-amz-checksum-sha256: <base64>`**, S3's flexible checksums. RGW needs Squid (19.2) or later for it (from
-  memory; the spike checks). It is preferred because a HEAD with `x-amz-checksum-mode: ENABLED` returns the checksum
-  RGW computed, so the confirm can compare it with the name itself (§3.1, step 3).
-- **(a) `x-amz-content-sha256: <hex>`.** For a header-signed request S3 checks the body against it; that is how
-  `S3FileStore.put` sends today (`s3-file-store.ts`). AWS documents presigned URLs as `UNSIGNED-PAYLOAD` only, so
-  RGW checking this header on a presigned PUT is not standard behaviour, even if RGW's code does it. It is used only
-  if the spike shows (b) is not available.
+**The mechanism, as the spike of step 2 found it on RGW 20.2.5** (it corrected this section, which first signed the
+checksum header alone):
 
-**Proved at runtime, not once.** A spike on one RGW version doesn't cover a later upgrade, or a self-hosted MinIO
-or R2 that ignores the header. So the apiserver probes the direct endpoint itself, at boot and every hour. It takes
-a grant for a known body, PUTs the same length with one byte changed, and expects a refusal. It then PUTs an
-unsigned header and a missing one, and expects both refused. Then it PUTs the right body, expects it accepted, and
-deletes it. While the latest probe has not passed, every grant answers DOOR and reads stream. The probe's result is
-a metric and a log line.
+- The presigned PUT signs `host`, `content-length`, `x-amz-checksum-sha256: <base64>` and
+  `x-amz-sdk-checksum-algorithm: SHA256`, with `UNSIGNED-PAYLOAD` as the payload line. A body with one byte changed
+  then answers `400 BadDigest` and nothing is stored; a header missing or changed, or another length, answers
+  `403 SignatureDoesNotMatch`.
+- **Signing `x-amz-checksum-sha256` alone is not enforced.** RGW answered `200` to a one-byte-changed body, stored
+  it, overwrote an existing object with it, and kept no checksum. RGW checks and keeps a flexible checksum only when
+  an algorithm header names it. Both headers are signed, so a writer cannot leave the algorithm header out.
+- A HEAD with `x-amz-checksum-mode: ENABLED` returns the checksum RGW computed, and only for an object whose PUT RGW
+  checked. So the confirm compares it with the name and answers RESEND when it is **missing** or different (§3.1,
+  step 4). That makes the confirm a second check on every chunk, independent of the probe.
+- Signing `x-amz-content-sha256: <hex>` as the payload hash is enforced too (`400 XAmzContentSHA256Mismatch`), but
+  keeps no checksum for a HEAD to show, so it is not used. The server-hash fallback this section first described
+  (confirm GETs the object, hashes it, copies with `if-match`) is not needed; the `if-match` is kept on the copy.
 
-**If neither (a) nor (b) is enforced** by production's RGW, direct writes can still work with the server hashing:
-confirm GETs `incoming/<grantId>`, hashes it, and copies with `x-amz-copy-source-if-match: <the ETag it read>`, so
-the writer cannot swap the object between the hash and the copy. This reads every chunk once through the
-apiserver, internally. Confirms then carry at most 8 chunks (64 MiB, under 10 s at the measured 11.8 MB/s, well
-inside Cloudflare's origin timeout). It removes Cloudflare from the byte path but still puts the apiserver in it,
-so step 0's numbers decide whether it is worth building.
+**Proved at runtime, not once.** The dependence on the algorithm header is RGW's own behaviour, found by test, and a
+spike on one RGW version doesn't cover a later upgrade, or a self-hosted MinIO or R2 that ignores the header. So the
+apiserver probes the direct endpoint itself, at start and every hour, through presigned URLs as a writer has them. It
+PUTs a known body with one byte changed and expects a refusal. It then PUTs that body under a checksum other than
+the signed one, and with no checksum headers, and expects both refused, and expects nothing kept. Then it PUTs the
+right body, expects it accepted, expects HEAD to return the checksum of that body, reads it back through a
+presigned GET, and deletes it. While this apiserver's latest probe has not passed, every grant answers DOOR, every
+confirm of a chunk not kept yet answers RESEND, and reads stream. The probe's result is a log line and the metric
+`orbit_drive_direct_probe_passed` (with `…_timestamp_seconds` and `…_failures_total`).
 
 After this change, the only server-side hash of stored bytes is the weekly `files verify`.
 
@@ -232,8 +252,8 @@ After this change, the only server-side hash of stored bytes is the weekly `file
   touching the apiserver's main store key.
 - RGW refuses anonymous requests and has no public bucket policy. The spike checks that an unsigned GET of a known
   key answers 403.
-- **TLS.** If the direct endpoint is plain HTTP inside the network, chunk bytes and signed URLs cross it in clear,
-  where today they go over TLS to Cloudflare. That is an owner decision (§9).
+- **TLS.** The direct endpoint is plain HTTP inside the network (§9, decision 4), so chunk bytes and signed URLs
+  cross it in clear, where today they go over TLS to Cloudflare.
 - **Sandboxes** block private address ranges (`sandboxBlockedCidrs`), so RGW's internal address stays unreachable
   from a sandbox even with a URL. Runner Pods have no NetworkPolicy (Q2 in the deployment doc). What is new is not
   that they can reach RGW, but that Drive depends on it, and that agent code there sends bytes to RGW with no
@@ -243,8 +263,9 @@ After this change, the only server-side hash of stored bytes is the weekly `file
 
 - **The sweep cannot delete bytes a confirm is copying.** The sweep deletes bytes only when the blob has been
   released for the grace period **and** `last_referenced_at` is older than the grace period
-  (`file-retention-sweep.ts:293-298`). The grace period is days. Confirm stamps before it HEADs and copies, as
-  `store()` stamps before it puts.
+  (`file-retention-sweep.ts:293-298`). The grace period is days. Confirm stamps before it looks at
+  `files/<xx>/<sha>` and copies, as `store()` stamps before it puts, and only after the HEAD of `incoming/<grantId>`
+  showed bytes RGW vouches for: a confirm without bytes stamps nothing, as a grant stamps nothing.
 - **Unconfirmed PUTs are bounded.** A runner could take grants, PUT and never confirm. Those objects are only under
   `incoming/`, and a bucket lifecycle rule deletes `incoming/` objects after 1 day. The spike checks that RGW runs
   lifecycle rules. Until then, a runner can hold at most a day of uncounted bytes, limited by its grants (each grant
@@ -254,7 +275,7 @@ After this change, the only server-side hash of stored bytes is the weekly `file
 
 ## 5. What the apiserver does per chunk, before and after
 
-| | Today (door) | Direct ((b) enforced) |
+| | Today (door) | Direct |
 | --- | --- | --- |
 | Bytes through Cloudflare | 8 MiB | none |
 | Bytes through the apiserver | 8 MiB in, and 8 MiB out to RGW if the bytes are new | none |
@@ -329,18 +350,19 @@ runners are where Drive's heavy traffic comes from.
 
 ## 9. Decisions for the owner
 
-The owner answered on 2026-12-04. **Decided** means the owner chose it then; **open** means it is still the
-owner's, and is asked before the step that needs it.
+The owner answered on 2026-12-04, items 4 and 6 later that day, before step 3. **Decided** means the owner chose
+it then; **open** means it is still the owner's, and is asked before the step that needs it.
 
 1. **Decided:** step 0 runs before any code, and each later step starts only after the owner has seen the step
    before it.
 2. **Decided:** runner Pods and k3s nodes may reach RGW's internal address, and agent code there may send bytes to
    RGW with no apiserver between. Sandboxes stay blocked.
 3. **Decided:** RGW, not the apiserver, becomes the hash check on the write path, proved by the hourly probe (§4.1).
-4. **Open, before step 3:** the direct endpoint is HTTPS (recommended), or plain HTTP inside the network.
+4. **Decided:** the direct endpoint is plain HTTP on the internal network. In production it is
+   `http://10.66.0.2:7480`, the address the apiserver already uses. No TLS work.
 5. **Decided:** a separate RGW user signs the URLs.
-6. **Open, before step 3:** offer direct transfer to self-hosted S3 stores too (the probe guards them), or Orbit
-   Cloud only.
+6. **Decided:** direct transfer is offered to self-hosted S3 stores too. Any deployment turns it on by setting
+   `ORBIT_DRIVE_S3_DIRECT_ENDPOINT`, and the integrity probe guards it. There is no Orbit-Cloud-only switch.
 7. **Open, before step 5:** browsers stay on the door path this round (recommended), or RGW gets a public name now.
 
 ## 10. Review
