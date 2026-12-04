@@ -10,11 +10,6 @@
  "doneCriteriaDigest": null,
  "doneTaskEpochs": null,
  "acceptedGaps": [],
- "nonCode": false,
- "nonCodeSetBy": null,
- "nonCodeSetBySessionId": null,
- "nonCodeSetAt": null,
- "nonCodeReason": null,
  "reopenedAt": null,
  "coordinatorSessionId": null,
  "coordinatorWorkspaceId": null,
@@ -200,13 +195,11 @@
     "NO_BRANCH": 0,
     "CODELESS": 0
    }
-  },
-  "nonCode": false
+  }
  },
  "publicId": "353S0ylqeIKBCY3w4qlRZ",
  "ownerPublicId": "4SYVmjR3sZdKbJg75C8AfB",
  "coordinatorSessionPublicId": null,
- "nonCodeSetBySessionPublicId": null,
  "coordinatorWorkspacePublicId": null,
  "coordinatorAgentPublicId": null
 }
