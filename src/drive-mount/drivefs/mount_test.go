@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -873,6 +875,81 @@ func TestADriveChatsRefusalsFailTheCallAndSayWhy(t *testing.T) {
 	for _, want := range []string{"EEXIST rename /home/orbit/Drive/a.txt: " + noOverwrite, "EDQUOT mkdir /home/orbit/Drive/f201: " + held} {
 		if !strings.Contains(log, want) {
 			t.Fatalf("errors.log lacks %q:\n%s", want, log)
+		}
+	}
+}
+
+// A bucket that cannot be reached slows writes down and never takes the mount offline: its failures are not the
+// door's (docs/drive-direct-s3-transfer-design.md §3.4). The chunks go through the door, and after five failures the
+// daemon stops asking for grants.
+func TestADeadBucketNeverTakesTheMountOffline(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead := "http://" + ln.Addr().String()
+	ln.Close()
+	var logged []string
+	var logMu sync.Mutex
+	f, mnt, rep := mountFakeDoor(t, Options{}, door.Config{Logf: func(format string, args ...interface{}) {
+		logMu.Lock()
+		logged = append(logged, fmt.Sprintf(format, args...))
+		logMu.Unlock()
+	}})
+	f.mu.Lock()
+	f.bucket = dead
+	f.mu.Unlock()
+	// status.json says connected: false the moment the door's health goes offline; watch it for the whole write.
+	var offline atomic.Bool
+	watched := make(chan struct{})
+	defer func() { <-watched }()
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		defer close(watched)
+		for {
+			if !rep.CurrentStatus().Connected {
+				offline.Store(true)
+			}
+			select {
+			case <-stop:
+				return
+			case <-time.After(2 * time.Millisecond):
+			}
+		}
+	}()
+	data := make([]byte, 12*ChunkMax+4321)
+	rand.New(rand.NewSource(7)).Read(data)
+	if err := os.WriteFile(filepath.Join(mnt, "big.bin"), data, 0o644); err != nil {
+		t.Fatalf("a write with the bucket out of reach: %v", err)
+	}
+	got, _ := f.content("/big.bin")
+	if sha256.Sum256(got) != sha256.Sum256(data) {
+		t.Fatal("content differs")
+	}
+	if back, err := os.ReadFile(filepath.Join(mnt, "big.bin")); err != nil || !bytes.Equal(back, data) {
+		t.Fatalf("read back: %v", err)
+	}
+	f.mu.Lock()
+	grants, puts := f.grants, f.puts
+	f.mu.Unlock()
+	if puts != 13 {
+		t.Errorf("%d chunks went through the door, want all 13", puts)
+	}
+	if grants < 5 || grants > 12 {
+		t.Errorf("%d grants were asked: the breaker opens after 5 failures, give or take the chunks already travelling", grants)
+	}
+	if offline.Load() {
+		t.Error("the mount went offline")
+	}
+	logMu.Lock()
+	defer logMu.Unlock()
+	if len(logged) != 1 || !strings.Contains(logged[0], "through the server") {
+		t.Errorf("the breaker's log: %q", logged)
+	}
+	for _, line := range logged {
+		if strings.Contains(line, "X-Amz-Signature") || strings.Contains(line, "5ecre7") {
+			t.Errorf("the log shows a signed URL: %s", line)
 		}
 	}
 }

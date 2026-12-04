@@ -316,6 +316,8 @@ type Config struct {
 	FailuresOffline    int           // 3
 	ProbeInterval      time.Duration // 5 s
 	UserAgent          string
+	// Logf, when set, is told when direct chunk transfer stops being tried for a while (direct.go).
+	Logf func(format string, args ...interface{})
 }
 
 func (c *Config) defaults() {
@@ -348,6 +350,7 @@ type Client struct {
 	short  *http.Client // metadata and chunks: headers within ChunkHeaderTimeout
 	long   *http.Client // the change feed's long poll
 	health *Health
+	direct *direct // chunk bytes straight to and from the bucket (direct.go)
 
 	witnessing atomic.Bool // a probe sent for a request that waits is in flight
 
@@ -375,11 +378,25 @@ func New(cfg Config) *Client {
 	}
 	c := &Client{
 		cfg:    cfg,
-		short:  &http.Client{Transport: transport(cfg.ChunkHeaderTimeout)},
+		short:  &http.Client{Transport: transport(cfg.ChunkHeaderTimeout), CheckRedirect: stopAtDirect},
 		long:   &http.Client{Transport: transport(0)},
 		health: newHealth(cfg.FailureWindow, cfg.FailuresOffline),
+		direct: newDirect(cfg.Logf),
 	}
 	return c
+}
+
+// stopAtDirect is the redirect policy of the client reads go out on: the 307 that answers a read which asked for the
+// bucket's address is handed back, not followed, since following it would send the bucket the mount's credential
+// and count the bucket's failures as the door's (design §3.2). Any other redirect is followed as before.
+func stopAtDirect(req *http.Request, via []*http.Request) error {
+	if req.Response != nil && req.Response.StatusCode == http.StatusTemporaryRedirect && via[0].Header.Get(directHeader) != "" {
+		return http.ErrUseLastResponse
+	}
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
 }
 
 // Health is the client's reachability.
@@ -497,7 +514,8 @@ func (c *Client) send(ctx context.Context, k kind, method, route string, query u
 		}
 		return nil, nil, &TransportError{Method: method, Route: route, Err: err}
 	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 ||
+		resp.StatusCode == http.StatusTemporaryRedirect && req.Header.Get(directHeader) != "" {
 		return resp, cancel, nil
 	}
 	defer cancel()
@@ -660,8 +678,12 @@ func (c *Client) Keepalive(ctx context.Context, stagingID string, dirty bool) er
 	return c.json(ctx, kindMeta, http.MethodPost, "/stagings/"+url.PathEscape(stagingID)+"/keepalive", nil, map[string]interface{}{"dirty": dirty}, nil)
 }
 
-// PutChunk sends chunk idx of a staging.
+// PutChunk sends chunk idx of a staging: a chunk of 1 MiB and more straight to the bucket when the door grants that,
+// and through the door otherwise or when the direct way did not deliver it. It returns once the staging names the chunk.
 func (c *Client) PutChunk(ctx context.Context, stagingID string, idx int, sha256 string, data []byte) error {
+	if len(data) >= DirectMinBytes && c.direct.usable() && c.putDirect(ctx, stagingID, idx, sha256, data) {
+		return nil
+	}
 	route := fmt.Sprintf("/stagings/%s/chunks/%d", url.PathEscape(stagingID), idx)
 	resp, cancel, err := c.send(ctx, kindChunk, http.MethodPut, route, nil, bytes.NewReader(data), "application/octet-stream",
 		http.Header{chunkSHA256Header: {sha256}}, c.cfg.ChunkTimeout)
@@ -689,17 +711,35 @@ func (c *Client) StagingChunk(ctx context.Context, stagingID string, idx int, si
 	return c.readBlob(ctx, fmt.Sprintf("/stagings/%s/chunks/%d", url.PathEscape(stagingID), idx), size)
 }
 
+// readBlob reads a chunk. It asks the door for the bucket's own address; given one, it fetches the bytes there, and on
+// any failure of that asks the door again for the bytes themselves.
 func (c *Client) readBlob(ctx context.Context, route string, size int64) ([]byte, error) {
-	resp, cancel, err := c.send(ctx, kindChunk, http.MethodGet, route, nil, nil, "", nil, c.cfg.ChunkTimeout)
-	if err != nil {
-		return nil, err
-	}
-	defer cancel()
-	defer resp.Body.Close()
 	limit := size
 	if limit <= 0 || limit > 64<<20 {
 		limit = 64 << 20
 	}
+	var ask http.Header
+	if c.direct.usable() {
+		ask = http.Header{directHeader: {"1"}}
+	}
+	resp, cancel, err := c.send(ctx, kindChunk, http.MethodGet, route, nil, nil, "", ask, c.cfg.ChunkTimeout)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusTemporaryRedirect {
+		location := resp.Header.Get("Location")
+		resp.Body.Close()
+		cancel()
+		c.health.success()
+		if data, err := c.readDirect(ctx, location, limit); err == nil {
+			return data, nil
+		}
+		if resp, cancel, err = c.send(ctx, kindChunk, http.MethodGet, route, nil, nil, "", nil, c.cfg.ChunkTimeout); err != nil {
+			return nil, err
+		}
+	}
+	defer cancel()
+	defer resp.Body.Close()
 	buf := bytes.NewBuffer(make([]byte, 0, limit))
 	if _, err := io.Copy(buf, io.LimitReader(resp.Body, limit+1)); err != nil {
 		c.health.failure()
