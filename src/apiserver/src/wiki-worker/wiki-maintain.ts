@@ -6,6 +6,7 @@ import {
   type WikiDossierSource,
   type WikiDossierSpan,
   type WikiReviewMode,
+  wikiPlatformRuleReads,
   wikiRepeatsNote,
   type WikiPromptedBy,
 } from '@orbit/shared';
@@ -65,7 +66,13 @@ export interface WikiMaintainPromptContext {
   title: string;
   repo: { urlNorm: string };
   topics: readonly WikiMaintainTopic[];
+  /** `off_topic` in a space that is not Orbit's: a rule of the Orbit platform itself is not knowledge of its repository. */
+  platformKnowledge?: 'off_topic' | 'keep';
 }
+
+/** What the prompt adds in a space marked off_topic, and what {@link buildWikiMaintainOps} holds an entry to. */
+const WIKI_MAINTAIN_PLATFORM_OFF_TOPIC = `Also do NOT extract rules of the Orbit platform itself — its tools, hooks, landing, evidence, task and session mechanics (for example "Bash run_in_background is blocked by Orbit hook"). They are not knowledge of this repository, whatever the case shows.
+`;
 
 /** The topics a space extracts against: its own, and none at all for a space with none. */
 export function wikiMaintainTopicsOf(topics: ReadonlyArray<{ slug: string; title: string; description: string | null }>): WikiMaintainTopic[] {
@@ -153,7 +160,7 @@ TASK: extract the knowledge from this case that would change how a future agent 
 - a multi-step procedure that was run and verified to work -> recipe
 - the meaning of a project-specific term or mechanism that is easy to get wrong -> concept
 Do NOT extract: task progress or status reports, what was built, one-off facts about this task only, generic programming advice, or anything the code states plainly. Prefer fewer, stronger entries. If there is nothing worth keeping, output [].
-
+${context.platformKnowledge === 'off_topic' ? WIKI_MAINTAIN_PLATFORM_OFF_TOPIC : ''}
 OUTPUT: a JSON array (at most ${WIKI_MAINTENANCE_JOB.entriesPerSessionMax} objects), nothing else — no prose, no code fence. Each object is FLAT:
 ${WIKI_MAINTAIN_ENTRY_SHAPE}
 
@@ -599,6 +606,8 @@ export interface WikiMaintainBuilt {
   extracted: number;
   dropped: number;
   foreign: number;
+  /** Entries dropped as rules of the Orbit platform, in a space marked off_topic. */
+  platform: number;
   principles: number;
   titles: Set<string>;
 }
@@ -631,8 +640,9 @@ export function buildWikiMaintainOps(
   repo: WikiMaintainRepoGate | null,
   topics: readonly WikiMaintainTopic[],
   now: Date = new Date(),
+  platformKnowledge: 'off_topic' | 'keep' = 'keep',
 ): WikiMaintainBuilt {
-  const built: WikiMaintainBuilt = { ops: [], rejected: [], problems: [], extracted: 0, dropped: 0, foreign: 0, principles: 0, titles: new Set() };
+  const built: WikiMaintainBuilt = { ops: [], rejected: [], problems: [], extracted: 0, dropped: 0, foreign: 0, platform: 0, principles: 0, titles: new Set() };
   let date = now.toISOString().slice(0, 10);
   const found = DATE_IN_TEXT.exec(dossier.text);
   if (found) date = found[1];
@@ -683,6 +693,10 @@ export function buildWikiMaintainOps(
       reject(problems);
       continue;
     }
+    if (platformKnowledge === 'off_topic' && wikiPlatformRuleReads(`${title}\n${summary}\n${Object.values(fields).map((value) => JSON.stringify(value)).join('\n')}`)) {
+      built.platform += 1;
+      continue;
+    }
     const given = wikiImportIsObject(item.anchors) ? item.anchors : {};
     const named = wikiImportTextList(given.paths).length + (repo?.readsCommits === false ? 0 : wikiImportTextList(given.commits).length);
     // With no snapshot (the sessions tier), the anchors it names are kept, deferred to the first run that reads the
@@ -725,6 +739,7 @@ export function mergeWikiMaintainBuilt(built: WikiMaintainBuilt, retry: WikiMain
     if (built.dropped > 0) built.dropped -= 1;
   }
   built.foreign += retry.foreign;
+  built.platform += retry.platform;
 }
 
 /**

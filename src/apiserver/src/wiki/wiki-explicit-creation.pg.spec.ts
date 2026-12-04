@@ -428,3 +428,23 @@ test('two creates of one repository at once: one wiki, the other answered WIKI_S
   for (const a of answers.filter((x) => x.status === 409)) assert.equal(a.body.code, 'WIKI_SPACE_EXISTS');
   assert.equal(await h.prisma.wikiSpace.count({ where: { ownerId: owner.id } }), 1, 'one wiki');
 });
+
+test('a wiki made by the owner is marked off_topic for platform knowledge, a later maintenance change keeps the mark, and an older wiki with no mark is as it was', { skip }, async () => {
+  const h = await boot();
+  const owner = await account(h);
+  const created = await call(h, { bearer: owner.bearer }, 'POST', '/wiki/spaces', { title: 'marked at creation', repoUrl: repository() });
+  expectStatus(created, 201, 'the owner creates a wiki');
+  const stored = async (id: string) => (await h.prisma.wikiSpace.findFirstOrThrow({ where: { id }, select: { settings: true } })).settings as { maintenance?: Record<string, unknown> };
+  assert.equal((await stored(created.body.id)).maintenance?.platformKnowledge, 'off_topic');
+
+  // The owner's own maintenance write replaces the whole `maintenance` key, and the mark survives it.
+  expectStatus(await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${created.body.id}`, { maintenance: { dailyRunLimit: 3 } }), 200, 'the owner changes the daily limit');
+  const after = (await stored(created.body.id)).maintenance!;
+  assert.equal(after.dailyRunLimit, 3);
+  assert.equal(after.platformKnowledge, 'off_topic');
+
+  // A wiki that existed before the setting has no key, and keeps platform rules.
+  const old = await h.prisma.wikiSpace.create({ data: { ownerId: owner.id, slug: `old-${randomUUID().slice(0, 8)}`, title: 'old', settings: {} } });
+  expectStatus(await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${old.id}`, { maintenance: { dailyRunLimit: 4 } }), 200, 'the owner changes it');
+  assert.equal((await stored(old.id)).maintenance?.platformKnowledge, undefined);
+});

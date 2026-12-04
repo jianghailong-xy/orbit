@@ -3153,6 +3153,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 from the global boundary; the owner saves the setting again.',
   },
   {
+    at: 'wiki/wiki-maintenance-settings.ts#setPlatformKnowledge',
+    shape: 'TX_RETRIED',
+    locks: 'The wiki_space row FOR UPDATE (rank 60), read again under that lock; then, only when the value changes, one UPDATE of that row merging the maintenance key alone. Nothing else is read or written.',
+    identity: 'The space. Setting the value the space already has writes nothing, so two operators marking one space at once agree, and the second finds it marked.',
+    isolation: '',
+    attempts: 4,
+    replay: 'The settings are re-read under the row lock inside the closure and the merge is derived from them, so a re-run reaches what the committed row says.',
+    effects: 'None inside, and none after: made from the operator\'s shell (wiki-platform-knowledge.cli.ts), and no client is told.',
+    answer: 'The operator\'s command prints the error and exits 1, with nothing written; they run it again.',
+  },
+  {
     at: 'wiki/wiki-maintenance.ts#recordIssue',
     shape: 'TX_RETRIED',
     locks: 'The space\'s wiki_cursor row (rank 60) by one conditional UPDATE, then one wiki_dossier row (rank 60) per dossier by upsert on (space_id, session_id). Both reach wiki_space through (space_id, owner_id) and take it FOR KEY SHARE, which no wiki write conflicts with; no session, task or other row is locked — they were read before, unlocked.',

@@ -1140,7 +1140,9 @@ export class WikiService {
         // (`wikiSpaceSettings`) — deliberately not backfilled to Tiered, because until Wiki settings
         // can show the mode and switch it (criterion 8) a space that started applying its agents'
         // proposals would be a change of behaviour its owner could neither see nor undo.
-        settings: { ...WIKI_DEFAULT_SPACE_SETTINGS },
+        // A space made from here on is not Orbit's until it says so: platform rules are off-topic in it
+        // (`maintenance.platformKnowledge`). A space made before this has no mark and keeps them.
+        settings: { ...WIKI_DEFAULT_SPACE_SETTINGS, maintenance: { ...WIKI_DEFAULT_SPACE_SETTINGS.maintenance, platformKnowledge: 'off_topic' } },
       },
       select: { id: true },
     });

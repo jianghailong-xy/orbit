@@ -371,6 +371,8 @@ async function fixture(
     workspace?: boolean;
     /** The space's review mode: automatic unless a case names another. */
     reviewMode?: 'manual' | 'tiered' | 'automatic';
+    /** The space is marked: Orbit-platform rules are off-topic in it (`maintenance.platformKnowledge`). */
+    platformKnowledge?: 'off_topic';
   } = {},
 ): Promise<Fixture> {
   const runnerId = randomUUID();
@@ -393,7 +395,8 @@ async function fixture(
       rootCommitSha: over.repoUrl === false ? null : 'b'.repeat(40),
       settings: {
         reviewMode: over.reviewMode ?? 'automatic',
-        maintenance: { enabled: true, workspaceId: over.workspace === false ? null : workspaceId, provider: 'local-vllm' },
+        maintenance: { enabled: true, workspaceId: over.workspace === false ? null : workspaceId, provider: 'local-vllm',
+          ...(over.platformKnowledge ? { platformKnowledge: over.platformKnowledge } : {}) },
       },
     },
   });
@@ -1012,6 +1015,55 @@ test('a topic-less space on a non-Orbit repository gets none of the default topi
   for (const topic of ORBIT_SPACE_TOPICS) {
     assert.ok(!stored[0]!.topics.includes(topic.slug), `the entry is not filed under the default topic ${topic.slug}`);
   }
+});
+
+test('two spaces, one marked off_topic: the marked run drops and counts the platform rule, the unmarked keeps it, and no existing entry changes', { skip }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const marked = await fixture(h, { platformKnowledge: 'off_topic' });
+  const plain = await fixture(h);
+  const platformTitle = 'Bash run_in_background is blocked by Orbit hook';
+  const old: Record<string, Awaited<ReturnType<typeof h.prisma.wikiEntry.create>>> = {};
+  for (const [name, fx] of [['marked', marked], ['plain', plain]] as const) {
+    old[name] = await h.prisma.wikiEntry.create({
+      data: {
+        ownerId: h.ownerId, spaceId: fx.spaceId, kind: 'concept', title: `${platformTitle} (older)`, summary: 'an Orbit hook rule already kept', status: 'active',
+        trust: 'auto', currentRevision: 1, fields: { definition: 'x', boundaries: 'y' }, topics: [], anchors: [],
+      },
+    });
+  }
+  h.model.answer = (hit) => {
+    if (hit.prompt.includes('==== CASE FILE ====')) {
+      if (hit.prompt.includes('狼人杀')) return '{"offTopic": true}';
+      return JSON.stringify([pitfall(marked, platformTitle), pitfall(marked, 'PORT is read at import')]);
+    }
+    return '{"verdict":"supported","reason":"the cited turn says exactly this"}';
+  };
+  const pages = new Map([[marked.spaceId, pageOf(marked)], [plain.spaceId, pageOf(plain)]]);
+  h.maintenance.dossierPage = (async (_owner: string, spaceId: string) => pages.get(spaceId)) as unknown as WikiMaintenance['dossierPage'];
+  const before = await h.prisma.wikiEntry.findMany({ where: { id: { in: [old.marked!.id, old.plain!.id] } }, orderBy: { id: 'asc' } });
+
+  await pass(h, worker(h), async () => {
+    const jobs = await Promise.all([marked, plain].map((fx) => jobOf(h, fx.jobId)));
+    return jobs.every((job) => ['succeeded', 'failed'].includes(job.state));
+  });
+  for (const fx of [marked, plain]) assert.equal((await jobOf(h, fx.jobId)).state, 'succeeded', (await jobOf(h, fx.jobId)).error ?? '');
+
+  const reportOf = async (fx: Fixture) => (await runRow(h, fx.runId)).report as { entries: Record<string, number> };
+  assert.equal((await reportOf(marked)).entries.platform, 2, 'one a dossier, two dossiers');
+  assert.equal((await reportOf(plain)).entries.platform, undefined, 'an unmarked space reports no such count');
+  const titles = async (fx: Fixture) => (await h.prisma.wikiChangesetOp.findMany({ where: { ownerId: h.ownerId, changeset: { spaceId: fx.spaceId } } }))
+    .map((op) => JSON.stringify(op.payload));
+  assert.ok(!(await titles(marked)).some((text) => text.includes(platformTitle)), 'the marked space proposes no platform entry');
+  assert.ok((await titles(plain)).some((text) => text.includes(platformTitle)), 'the unmarked space keeps it');
+
+  // Entries that were there are as they were: no status, no field, no revision moved by the rule.
+  const after = await h.prisma.wikiEntry.findMany({ where: { id: { in: [old.marked!.id, old.plain!.id] } }, orderBy: { id: 'asc' } });
+  assert.deepEqual(after, before);
+  assert.ok(after.every((row) => row.status === 'active'));
+  const asked = h.model.hits.filter((hit) => hit.prompt.includes('==== CASE FILE ===='));
+  assert.ok(asked.some((hit) => hit.prompt.includes('do NOT extract rules of the Orbit platform itself')));
+  assert.ok(asked.some((hit) => !hit.prompt.includes('Orbit platform itself')));
 });
 
 // ── A run that cannot read the repository (docs/wiki-repo-tiers-design.md §2–§3, §10 P1) ─────────────────

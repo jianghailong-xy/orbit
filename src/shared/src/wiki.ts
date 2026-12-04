@@ -1254,6 +1254,13 @@ export type WikiMaintenanceSettings = {
    *  made the first time maintenance is turned on and kept when it is turned off. A maintenance
    *  session is a session whose task is in it. */
   listId: string | null;
+  /**
+   * Whether extraction keeps a rule of the Orbit platform itself (its tools, hooks, landing, evidence). Present only as
+   * `'off_topic'`, which a space that is not Orbit's carries: extraction drops such an item and counts it. Unset
+   * keeps it, so a space made before this key behaves as it did. Written at creation and by the operator's
+   * `ops:wiki-platform-knowledge`; no client shows or sets it.
+   */
+  platformKnowledge?: 'off_topic';
 };
 
 /** The bounds of `dailyRunLimit` (contract `space.settings.maintenance.bounds.dailyRunLimit`). */
@@ -1278,6 +1285,7 @@ export function wikiMaintenanceSettings(stored: unknown): WikiMaintenanceSetting
   const limit = raw.dailyRunLimit;
   const lookback = raw.lookbackDays;
   return {
+    ...(raw.platformKnowledge === 'off_topic' ? { platformKnowledge: 'off_topic' as const } : {}),
     enabled: raw.enabled === true,
     workspaceId: text(raw.workspaceId),
     provider: text(raw.provider) ?? WIKI_DEFAULT_MAINTENANCE_SETTINGS.provider,
