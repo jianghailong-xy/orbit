@@ -1321,6 +1321,10 @@
    core-hours as the page's figure with a chart by day, this month's share per sandbox (each with a bar) summing to a
    Total, the months as a chart over rows that open to their shares, and every sandbox with its history folded under
    All sandboxes. */
+/* Enable sandboxes leads the page in a card of its own; this month's usage follows it a step down. */
+.sandboxes-page > .settings-card + .settings-card {
+  margin-top: 16px;
+}
 .sandbox-hero {
   padding: 20px 0 18px;
 }

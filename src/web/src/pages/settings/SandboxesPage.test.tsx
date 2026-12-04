@@ -384,11 +384,18 @@ describe('Settings → Sandboxes: a sandbox\'s history', () => {
 });
 
 describe('Settings → Sandboxes: the account\'s switch', () => {
-  it('is on for an account that never wrote it', async () => {
+  it('is on for an account that never wrote it, and leads the page as Enable sandboxes', async () => {
     await mount();
     expect('sandboxesEnabled' in (captured.me.preferences ?? {})).toBe(false);
     expect(theSwitch().getAttribute('aria-checked')).toBe('true');
-    expect(text(container.querySelector('[data-setting-anchor="sandboxesEnabled"] .settings-row-title'))).toBe('Sandboxes');
+    expect(theSwitch().getAttribute('aria-label')).toBe('Enable sandboxes');
+    const row = container.querySelector<HTMLElement>('[data-setting-anchor="sandboxesEnabled"]')!;
+    expect(text(row.querySelector('.settings-row-title'))).toBe('Enable sandboxes');
+    // First under the page's heading, before this month's usage, in no section of its own.
+    const page = container.querySelector('.sandboxes-page')!;
+    expect(page.children[1].contains(row)).toBe(true);
+    expect(row.closest('.settings-section')).toBeNull();
+    expect([...container.querySelectorAll('.settings-section-title')].map(text)).not.toContain('Access');
     expect(text(container.querySelector('[data-setting-anchor="sandboxesEnabled"] .settings-row-description'))).toBe(
       'Agents can create and wake Orbit Cloud sandboxes for this account. Turning this off stops every running sandbox; each keeps its disk for 30 days.',
     );

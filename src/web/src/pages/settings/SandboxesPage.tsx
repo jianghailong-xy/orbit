@@ -41,6 +41,8 @@ const QUERY_KEY = 'sandboxes';
 const SETTLED = new Set(['RUNNING', 'STOPPED', 'FAILED', 'PURGED']);
 /** The states the meter counts (§9: a run is recorded from RUNNING or SEEDING): these are adding core-hours now. */
 const METERED = new Set(['RUNNING', 'SEEDING']);
+/** The page's own name for the account's switch; search and the other clients' cards call it Sandboxes (PERSONAL_SETTINGS). */
+const ENABLE_TITLE = 'Enable sandboxes';
 
 /** A session by its title, opening it; "Untitled conversation" for one with none. */
 function SessionLink({ id, title }: { id: string; title: string }) {
@@ -48,10 +50,10 @@ function SessionLink({ id, title }: { id: string; title: string }) {
 }
 
 /**
- * Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink boards 02 and 03): what the account
+ * Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink boards 02 to 05): the account's switch, Enable sandboxes, at the top; then what the account
  * uses, first. This month's core-hours as the page's figure, with what is adding to it now and a chart of it by UTC day;
  * the sandboxes running or on their way to it, each with its share of this month and a bar; the months as a chart, the earlier ones each
- * opening to its shares; the account's switch under Access; and every
+ * opening to its shares; and every
  * sandbox the account has had, with its history, folded under All sandboxes. The switch is the preference
  * `sandboxesEnabled`: off stops every running sandbox, which the question before it says, and on wakes nothing.
  */
@@ -104,6 +106,26 @@ export function SandboxesSettingsPage() {
   return (
     <div className="settings-page sandboxes-page">
       <SettingsHeader title="Sandboxes" description="Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service." />
+
+      {/* The switch first, in a card of its own: whether agents may use sandboxes at all (board 05). */}
+      <SettingsCard>
+        <SettingsRow
+          anchor={S.sandboxesEnabled.anchor}
+          title={ENABLE_TITLE}
+          description={S.sandboxesEnabled.description}
+          control={
+            <div ref={switchRef}>
+              <Switch
+                aria-label={ENABLE_TITLE}
+                checked={enabled}
+                // Turning it off stops what runs, so it asks first; turning it on wakes nothing and just saves.
+                onCheckedChange={(on) => (on ? save.mutate({ sandboxesEnabled: true }) : setAsking(true))}
+                loading={save.isPending}
+              />
+            </div>
+          }
+        />
+      </SettingsCard>
 
       <SettingsCard>
         <div className="sandbox-hero" data-usage-month={current?.month}>
@@ -182,26 +204,6 @@ export function SandboxesSettingsPage() {
         </SettingsSection>
       )}
 
-      <SettingsSection title="Access">
-        <SettingsCard>
-          <SettingsRow
-            anchor={S.sandboxesEnabled.anchor}
-            title={S.sandboxesEnabled.title}
-            description={S.sandboxesEnabled.description}
-            control={
-              <div ref={switchRef}>
-                <Switch
-                  aria-label={S.sandboxesEnabled.title}
-                  checked={enabled}
-                  // Turning it off stops what runs, so it asks first; turning it on wakes nothing and just saves.
-                  onCheckedChange={(on) => (on ? save.mutate({ sandboxesEnabled: true }) : setAsking(true))}
-                  loading={save.isPending}
-                />
-              </div>
-            }
-          />
-        </SettingsCard>
-      </SettingsSection>
       <Popconfirm
         anchor={switchRef}
         open={asking}
