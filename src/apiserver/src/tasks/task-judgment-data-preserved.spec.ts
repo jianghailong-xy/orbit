@@ -3864,7 +3864,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // completion-contract trigger rebuilt without the column; project_paused_shape without LEGACY_AUTOMATIC_OFF; the
       // column; and every project_completion_contract row refreshed. Project rows and contracts only: no task row,
       // none of the six preserved triggers/functions, no project_acceptance_* object and no DONE fence is named.
-      '2225_drop_project_coordinator_enabled'],
+      '2225_drop_project_coordinator_enabled',
+      // 2226 drops the removed "Delivers: Code / Not code" mark's columns — project.non_code,
+      // non_code_set_by, non_code_set_by_session_id, non_code_set_at (0535) and non_code_reason
+      // (0555) — with 0535's CHECK, after refusing if pg_depend or a `public` function body still
+      // names them. Only `project`'s catalog changes; no row is written, and no task, preserved
+      // relation, ledger table, trigger, function or DONE fence is named.
+      '2226_project_non_code_drop'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
