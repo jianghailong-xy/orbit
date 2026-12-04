@@ -17,7 +17,8 @@
 --
 -- NUMBERING, RE-RUNNABILITY
 -- -------------------------
--- 2198: the highest on main and every local branch was 2197 when this was written (2026-12-03).
+-- 2204: the highest on main and every local worktree was 2203 when this was renumbered (2026-12-04; first written
+-- as 2198, which main had taken meanwhile).
 -- ADD COLUMN IF NOT EXISTS runs twice.
 -- ══════════════════════════════════════════════════════════════════════════════════════════════
 

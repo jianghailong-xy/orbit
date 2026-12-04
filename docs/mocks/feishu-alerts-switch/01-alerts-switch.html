@@ -70,7 +70,7 @@
   <p class="b-q">Q1　已经连好的应用，上线后怎么办？</p>
   <div class="b-opts">
     <div class="b-opt b-rec"><b>方案 A：一起关</b><span class="b-tag">推荐 · 已实现</span><br>
-      迁移 2198 新列默认 <code>false</code>，所有现有应用上线即静音，要的人自己打开。<br>
+      迁移 2204 新列默认 <code>false</code>，所有现有应用上线即静音，要的人自己打开。<br>
       <span class="b-muted">理由：你截图里的问题正是现有应用在刷屏；“默认不发”对现有用户也成立。代价：依赖飞书审批的人会突然收不到，需要去打开一次。</span></div>
     <div class="b-opt"><b>方案 B：现有的保持开，只有新连接默认关</b><br>
       迁移里把现有行设为 <code>true</code>，列默认仍为 <code>false</code>。<br>
@@ -90,7 +90,7 @@
   <ol class="b-cost">
     <li><b>改 Show Orbit 说明（图 ② 的 3）</b>：一句文案 + 网页测试里那条逐字断言。几分钟。</li>
     <li><b>Q2 选 B</b>：只动网页 <code>FeishuIntegrationPage.tsx</code>，两个 Switch 加 <code>disabled={!app.alertsInFeishu}</code>，加一条网页测试。服务端不变。</li>
-    <li><b>Q1 选 B</b>：迁移 2198 加 <code>UPDATE feishu_app SET alerts_in_feishu = true</code>，pg 规格里把列默认和现有行分开断言。</li>
+    <li><b>Q1 选 B</b>：迁移 2204 加 <code>UPDATE feishu_app SET alerts_in_feishu = true</code>，pg 规格里把列默认和现有行分开断言。</li>
     <li><b>其他客户端</b>：macOS / iOS / Android 都还没有飞书设置页（SettingsHome 明确略过），无需改动。</li>
   </ol>
 </section>
