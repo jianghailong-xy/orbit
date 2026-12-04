@@ -230,7 +230,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 				// A runner stop leaves the command the drain budget an active turn gets, not an
 				// immediate kill that reports it as exit -1 (a FAILED task, for an acceptance command).
 				shellCtx, stopShell := contextWithStopGrace(ctx, shutdownCtx, shutdownDrainTimeout)
-				req, shellErr := runSynchronousShellTurn(shellCtx, t, job, execDir, resp, emit)
+				req, shellErr := runSynchronousShellTurn(shellCtx, t, job, execDir, resp, emit, inbox)
 				stopShell()
 				if shellErr != nil {
 					logln("executable shell start failed for", job.SessionID+":", shellErr)
@@ -249,7 +249,10 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 			// RunInterruptRequest.stopBackgroundWork — the composer's Stop ends this session's
 			// background work with the turn; see bgTailer.stopBackgroundWork.
 			stopBackgroundWorkForTurn(bg, resp)
-			emit(evInterrupt, map[string]interface{}{})
+			// A Stop that ended a `!` shell command wrote its marker with that turn (shell_turn_stop.go).
+			if !inbox.stoppedShellTurn(resp) {
+				emit(evInterrupt, map[string]interface{}{})
+			}
 		case "reload":
 			applyRuntimeReload(job, resp.Content)
 			// No re-spawn: OpenCode runs one child per turn, so the next one is already

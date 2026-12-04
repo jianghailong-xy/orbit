@@ -1,10 +1,10 @@
-import { ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, type ManagedSandbox } from '@prisma/client';
-import { PERSONAL_SETTINGS, settingLink } from '@orbit/shared';
+import { PERSONAL_SETTINGS, SANDBOX_LARGEST_CPU_DEFAULT, settingLink } from '@orbit/shared';
 
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
 import { recordSandboxEvent } from './sandbox-history';
-import { sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_SIZE_CEILINGS, SANDBOX_SIZE_DEFAULTS, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
+import { coresText, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
 
 /**
  * Orbit Cloud sandbox admission (docs/sandbox-design.md §5): what each sandbox holds, and the per-account caps.
@@ -13,7 +13,12 @@ import { sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_
  * together is the namespace's ResourceQuota `sandbox-budget`, which the cluster operator sets and Orbit neither
  * writes nor reads; a Pod or a volume it refuses ends a create, or a wake, as SANDBOX_NO_CAPACITY
  * (sandbox-lifecycle.ts). What one namespace's quota cannot say lives here: the caps per account and the size of
- * each sandbox, under its ceilings.
+ * each sandbox.
+ *
+ * CPU is the one size a create or a wake chooses, in half cores; memory follows it at the profile's
+ * `memoryGiBPerCore` (sandbox-sizes.ts). No CPU or memory ceiling is held here or in the profile: the largest sandbox
+ * is the administrators' setting (Admin → Sandboxes, sandbox-admin-setting.ts), read in the transaction of every
+ * create and wake, and with it cleared the namespace's quota is the only bound. A volume keeps the profile's ceiling.
  *
  * A sandbox records what it holds in its `reserved_*` columns, in two halves:
  *   compute (CPU, memory, ephemeral, one Pod, one attachment): taken on create and on wake, given back in the
@@ -44,7 +49,7 @@ export const SANDBOX_RUNNING_CAP = 2;
  */
 export const SANDBOX_KEPT_CAP = 1000;
 
-export { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_SIZE_CEILINGS, SANDBOX_SIZE_DEFAULTS, sandboxSizes };
+export { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, sandboxSizes };
 export type { SandboxSize, SandboxSizes };
 
 const logger = new Logger('Sandboxes');
@@ -55,7 +60,14 @@ export const SANDBOX_LOCK_NAMESPACE = 4002020;
 export const SANDBOX_RUNNING_LIMIT = 'SANDBOX_RUNNING_LIMIT';
 /** A create at the kept limit with no stopped sandbox to recycle: every kept one holds compute. */
 export const SANDBOX_KEPT_LIMIT = 'SANDBOX_KEPT_LIMIT';
+/** A volume larger than the profile's disk ceiling, or no whole number of GiB. */
 export const SANDBOX_SIZE_OVER_CEILING = 'SANDBOX_SIZE_OVER_CEILING';
+/** A CPU that is no positive number of half cores. */
+export const SANDBOX_CPU_INVALID = 'SANDBOX_CPU_INVALID';
+/** A CPU above the administrators' "Largest sandbox (CPU cores)". */
+export const SANDBOX_OVER_LARGEST = 'SANDBOX_OVER_LARGEST';
+/** An older runner's `memoryGiB` that is not what the CPU gives. */
+export const SANDBOX_MEMORY_FOLLOWS_CPU = 'SANDBOX_MEMORY_FOLLOWS_CPU';
 /** The namespace's ResourceQuota refused a sandbox's Pod or volume (sandbox-lifecycle.ts). */
 export const SANDBOX_NO_CAPACITY = 'SANDBOX_NO_CAPACITY';
 export const SANDBOX_NOT_WAKEABLE = 'SANDBOX_NOT_WAKEABLE';
@@ -144,21 +156,58 @@ async function refuseAtRunningCap(tx: Prisma.TransactionClient, accountId: strin
   );
 }
 
-function checkCeilings(size: SandboxSize, ceilings: SandboxSize): void {
-  const dimensions = [
-    ['cpuMillis', 'CPU', 'millicores'],
-    ['memoryMiB', 'memory', 'MiB'],
-    ['diskGiB', 'disk', 'GiB'],
-  ] as const;
-  for (const [key, name, unit] of dimensions) {
-    const asked = size[key];
-    if (Number.isInteger(asked) && asked >= 1 && asked <= ceilings[key]) continue;
-    refuse(
-      SANDBOX_SIZE_OVER_CEILING,
-      `A sandbox's ${name} is a whole number of ${unit} from 1 to ${ceilings[key]}; ${asked} was asked for.`,
-      { dimension: key, ceiling: ceilings[key] },
-    );
+/** The largest CPU a sandbox may ask for now, in millicores; null when an administrator cleared the limit. */
+export async function largestSandboxCpuMillis(db: Pick<Prisma.TransactionClient, 'sandboxDeploymentSetting'>): Promise<number | null> {
+  const row = await db.sandboxDeploymentSetting.findUnique({ where: { id: 1 }, select: { largestCpuMillis: true } });
+  return row ? row.largestCpuMillis : SANDBOX_LARGEST_CPU_DEFAULT * 1000;
+}
+
+/** The most a row's whole-number columns hold. */
+const ROW_INT_MAX = 2 ** 31 - 1;
+
+/**
+ * The compute a create or a wake asks for: its CPU, a positive number of half cores, and the memory that follows it.
+ * `memoryMiB` is what a runner from before memory followed CPU may still send: accepted when it is that memory,
+ * refused otherwise. Both refusals are 400, and nothing was written.
+ */
+function computeOfCpu(cpuMillis: number, memoryMiB: number | undefined, sizes: SandboxSizes): Pick<SandboxSize, 'cpuMillis' | 'memoryMiB'> {
+  const derived = isSandboxCpu(cpuMillis) ? memoryMiBOfCpu(cpuMillis, sizes.memoryGiBPerCore) : NaN;
+  if (!(cpuMillis <= ROW_INT_MAX && derived <= ROW_INT_MAX)) {
+    throw new BadRequestException({
+      code: SANDBOX_CPU_INVALID,
+      message: isSandboxCpu(cpuMillis)
+        ? `A sandbox of ${coresText(cpuMillis)} is more than Orbit can record.`
+        : `A sandbox's cpu is a positive number of cores in steps of 0.5; ${cpuMillis / 1000} was asked for.`,
+    });
   }
+  if (memoryMiB !== undefined && memoryMiB !== derived) {
+    throw new BadRequestException({
+      code: SANDBOX_MEMORY_FOLLOWS_CPU,
+      message: `Memory follows CPU at ${sizes.memoryGiBPerCore} GiB per core; set cpu instead.`,
+      memoryGiBPerCore: sizes.memoryGiBPerCore,
+    });
+  }
+  return { cpuMillis, memoryMiB: derived };
+}
+
+/** Refuses, 400, a CPU above the administrators' "Largest sandbox (CPU cores)", read now; cleared, nothing is refused. */
+async function refuseOverLargest(tx: Prisma.TransactionClient, cpuMillis: number): Promise<void> {
+  const largest = await largestSandboxCpuMillis(tx);
+  if (largest === null || cpuMillis <= largest) return;
+  throw new BadRequestException({
+    code: SANDBOX_OVER_LARGEST,
+    message: `The largest sandbox here is ${coresText(largest)} (set by an administrator).`,
+    largestCpu: largest / 1000,
+  });
+}
+
+function checkDisk(diskGiB: number, ceiling: number): void {
+  if (Number.isInteger(diskGiB) && diskGiB >= 1 && diskGiB <= ceiling) return;
+  refuse(
+    SANDBOX_SIZE_OVER_CEILING,
+    `A sandbox's disk is a whole number of GiB from 1 to ${ceiling}; ${diskGiB} was asked for.`,
+    { dimension: 'diskGiB', ceiling },
+  );
 }
 
 /** The row's columns a create is given; its size, reservation and state are decided here. */
@@ -166,7 +215,9 @@ export type NewSandbox = Pick<
   Prisma.ManagedSandboxUncheckedCreateInput,
   | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'purpose' | 'imageRef' | 'pvcName'
   | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
-> & Partial<SandboxSize> & {
+> & Partial<Pick<SandboxSize, 'cpuMillis' | 'diskGiB'>> & {
+  /** What a runner from before memory followed CPU may still send: accepted only when it is what the CPU gives. */
+  memoryMiB?: number;
   /** When it was created, on the lifecycle's clock: the row's `createdAt` and its history's first line. Absent, now. */
   at?: Date;
 };
@@ -225,8 +276,9 @@ export interface CreatedSandbox {
 }
 
 /**
- * Admit a new sandbox: refuse one over a ceiling or a third running; at the kept limit, recycle the account's oldest
- * stopped one; then write its row, RESOLVING, holding compute and disk. Whether the cluster has room is Kubernetes'
+ * Admit a new sandbox: refuse a CPU that is no number of half cores or is above the administrators' largest, a volume
+ * over its ceiling, or a third running; at the kept limit, recycle the account's oldest stopped one; then write its
+ * row, RESOLVING, holding compute and disk. Its memory is its CPU's (sandbox-sizes.ts). Whether the cluster has room is Kubernetes'
  * to say, when the volume and the Pods are made. `keptLimit` is the limit a spec sets in place of 1000.
  */
 export async function createSandbox(
@@ -236,14 +288,11 @@ export async function createSandbox(
   keptLimit: number = SANDBOX_KEPT_CAP,
 ): Promise<CreatedSandbox> {
   const { cpuMillis, memoryMiB, diskGiB, at, ...row } = input;
-  const size: SandboxSize = {
-    cpuMillis: cpuMillis ?? sizes.defaults.cpuMillis,
-    memoryMiB: memoryMiB ?? sizes.defaults.memoryMiB,
-    diskGiB: diskGiB ?? sizes.defaults.diskGiB,
-  };
   return inSandboxAccount(prisma, row.accountId, async (tx) => {
     await refuseWhileTurnedOff(tx, row.accountId);
-    checkCeilings(size, sizes.ceilings);
+    const size: SandboxSize = { ...computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes), diskGiB: diskGiB ?? sizes.defaults.diskGiB };
+    await refuseOverLargest(tx, size.cpuMillis);
+    checkDisk(size.diskGiB, sizes.diskCeilingGiB);
     await refuseAtRunningCap(tx, row.accountId);
     const recycled = await recycleAtKeptLimit(tx, row, keptLimit, at ?? new Date());
     const compute = computeOfSize(size, sizes.ephemeralMiB);
@@ -261,8 +310,9 @@ export interface SandboxWake {
   sandboxId: string;
   runsForSessionId: string | null;
   stateDeadlineAt: Date;
-  /** A new size for the run, within the ceilings, as `sandbox_wake`'s `cpu` and `memoryGiB` ask; absent: as it was. */
+  /** A new CPU for the run, as `sandbox_wake`'s `cpu` asks, and its memory with it; absent: both as they were. */
   cpuMillis?: number;
+  /** What a runner from before memory followed CPU may still send: accepted only when it is what the CPU gives. */
   memoryMiB?: number;
   /** The new run's TTL (§6); absent: the column's default. */
   ttlMinutes?: number;
@@ -273,8 +323,10 @@ export interface SandboxWake {
 /**
  * Admit a wake: a kept sandbox that holds no compute (STOPPED, or FAILED after it had run) takes compute again and
  * is WAKING, running for the waking session or for none (S17). Its disk it already holds. It may come back with
- * more or less CPU and memory than it had, within the ceilings: a sandbox that ran out of memory comes back larger
- * with its 30-day state, and the compute reserved is the new size's, before any Pod is made for it.
+ * more or less CPU than it had, and its memory follows: a sandbox that ran out of memory comes back larger with its
+ * 30-day state, and the compute reserved is the new size's, before any Pod is made for it. One that asks for no new
+ * size keeps the CPU and memory its row has, whatever ratio it was made at. Either way the run's CPU is held to the
+ * administrators' largest as it is now.
  */
 export async function wakeSandbox(
   prisma: TransactionRunner<Prisma.TransactionClient>,
@@ -290,8 +342,10 @@ export async function wakeSandbox(
     }
     const wakeable = found.reservedDiskGiB > 0 && found.hasRun && (found.state === 'STOPPED' || found.state === 'FAILED');
     if (!wakeable) refuse(SANDBOX_NOT_WAKEABLE, 'This sandbox cannot be woken: only a stopped one can.', { state: found.state });
-    const size = { cpuMillis: wake.cpuMillis ?? found.cpu, memoryMiB: wake.memoryMiB ?? found.memoryMiB, diskGiB: found.diskGiB };
-    checkCeilings(size, sizes.ceilings);
+    const size = wake.cpuMillis === undefined && wake.memoryMiB === undefined
+      ? { cpuMillis: found.cpu, memoryMiB: found.memoryMiB }
+      : computeOfCpu(wake.cpuMillis ?? found.cpu, wake.memoryMiB, sizes);
+    await refuseOverLargest(tx, size.cpuMillis);
     await refuseAtRunningCap(tx, wake.accountId);
     const compute = computeOfSize(size, sizes.ephemeralMiB);
     await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'WOKEN', at: wake.at ?? new Date(), sessionId: wake.runsForSessionId });

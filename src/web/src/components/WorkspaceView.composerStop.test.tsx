@@ -80,9 +80,16 @@ const parkedAndIdle = (): Record<string, unknown> => ({
 });
 
 class FakeEventSource {
+  static open: FakeEventSource[] = [];
   onmessage: ((e: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
-  close() {}
+  closed = false;
+  constructor(readonly url: string) {
+    FakeEventSource.open.push(this);
+  }
+  close() {
+    this.closed = true;
+  }
 }
 
 let container: HTMLDivElement | null = null;
@@ -120,6 +127,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal('EventSource', FakeEventSource);
+  FakeEventSource.open = [];
   // A few readers in api.ts (background shells among them) call the module-local `api`, so they
   // reach this stub rather than the mocked export. Answer every one of them: the interrupt with
   // the server's own receipt, everything else with an empty list, which is the shape those
@@ -304,6 +312,68 @@ describe('Stop in the composer', { timeout: 60_000 }, () => {
     await waitForUi(() => expect((stop() as HTMLButtonElement).disabled).toBe(true));
     await click(stop()!);
     expect(hits()).toBe(1);
+  });
+
+  // The session's event stream, once the pane has opened it.
+  const sessionStream = async (): Promise<FakeEventSource> => {
+    let stream: FakeEventSource | undefined;
+    await waitForUi(() => {
+      stream = FakeEventSource.open.find((es) => !es.closed && es.url.startsWith(`/api/sessions/${SESSION_PUBLIC}/events`));
+      expect(stream).toBeTruthy();
+    });
+    return stream!;
+  };
+  const push = async (stream: FakeEventSource, seq: number, type: string, payload: Record<string, unknown> = {}) => {
+    const event = { seq, type, turnId: 'turn-1', ts: '2026-10-05T08:11:00Z', payload };
+    await act(async () => stream.onmessage?.({ data: JSON.stringify(event) }));
+  };
+  const interrupts = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/interrupt')).length;
+
+  it('stays disabled after the server takes it, until the turn it stopped is over, so a second press files no second interrupt', async () => {
+    // The server only files the interrupt; the engine's answer can take up to the runner's 30 s wait. A Stop that
+    // re-armed on the server's answer was pressed again, and each press was drawn as another "⊘ interrupted".
+    session = { ...parkedAndIdle(), engineTurnActive: true };
+    await mountSession();
+    await waitForUi(() => expect(stop()).not.toBeNull());
+
+    await click(stop()!);
+    await waitForUi(() => expect(interrupts()).toBe(1));
+    // Answered by the server, not yet by the engine.
+    await act(async () => {});
+    expect((stop() as HTMLButtonElement).disabled, 'still waiting on the engine').toBe(true);
+    await click(stop()!);
+    expect(interrupts(), 'a press while it waits files nothing').toBe(1);
+
+    // The engine confirms. Its turn's end follows 74–197 ms later, and until it does the session still reads as
+    // running: a Stop re-armed here was pressed again and drew a second row.
+    const stream = await sessionStream();
+    await push(stream, 5, 'interrupt', { requestId: 'req-1' });
+    await act(async () => {});
+    expect((stop() as HTMLButtonElement).disabled, 'confirmed, but the turn is not over yet').toBe(true);
+    await click(stop()!);
+    expect(interrupts(), 'a press between the answer and the turn end files nothing').toBe(1);
+
+    await push(stream, 6, 'turn_end', { status: 'interrupted' });
+    // Still offered (the session row says the engine is busy), and pressable again.
+    await waitForUi(() => expect((stop() as HTMLButtonElement).disabled, 'the turn is over').toBe(false));
+  });
+
+  it('re-arms a short grace after the engine confirms a stop with no turn end to wait for', async () => {
+    // A Stop that only ended background work, or reached an engine with no turn of Orbit's running, has no turn end
+    // coming; it must not hold the button for the whole 35 s ceiling.
+    session = { ...parkedAndIdle(), runningBgCount: 1 };
+    await mountSession();
+    await waitForUi(() => expect(stop()).not.toBeNull());
+    await click(stop()!);
+    await waitForUi(() => expect(interrupts()).toBe(1));
+    const stream = await sessionStream();
+    await push(stream, 5, 'interrupt', { requestId: 'req-1' });
+    await act(async () => {});
+    expect((stop() as HTMLButtonElement).disabled, 'within the grace').toBe(true);
+    const confirmedAt = Date.now();
+    await waitForUi(() => expect((stop() as HTMLButtonElement).disabled, 'the grace passed').toBe(false));
+    const waited = Date.now() - confirmedAt;
+    expect(waited, 'well short of the ceiling').toBeLessThan(10_000);
   });
 
   it('gives up after the answer limit and says so, and Stop can be pressed again', async () => {

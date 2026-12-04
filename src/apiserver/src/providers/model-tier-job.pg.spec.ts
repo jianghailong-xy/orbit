@@ -164,6 +164,11 @@ test('the daily job measures: standings, queues and SHOWN_WORSE, once a day whoe
   // Tier L: four runs, too few a day for the tier to be explored. Tier XL: none.
   await record('Claude Fable 5.2', 'L', 4, 0);
   await sql.query(`UPDATE model_tier SET auto_locked = true WHERE id = $1`, [rowId(GROK)]);
+  // Kimi (top tier XL) and Gemini 3.8 Flash (top tier M) are shown worse below it, with too few runs at the top: the
+  // Demote rule would now read the lower tier (§12). A person changed both 10 days ago, so each waits 30 days, and
+  // this spec keeps measuring cells shown worse. The runs still count, having started after that.
+  await sql.query(`UPDATE model_tier SET evidence_since = $2 WHERE id = ANY($1::uuid[])`,
+    [[rowId(KIMI), rowId(FLASH)], new Date(DAY_1.getTime() - 10 * 86_400_000)]);
 
   // ── the job, as two apiserver processes would hold it ──
   const sent: Array<{ userId: string; title: string; message: string; url?: string }> = [];

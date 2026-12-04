@@ -4851,6 +4851,19 @@ final class ConsoleModel {
     /// offers nothing more until the server answers (`steerQueued`).
     private(set) var steeringTurns: Set<String> = []
 
+    /// Where each of this session's requests' ending turns stands, by request id, for the request's card
+    /// to say — the turn waits there rather than in the tray (`OwnerRequests.resolutionTurns`;
+    /// docs/mocks/owner-request-ended-turn, A) — and its Send now, the tray's Steer for that turn.
+    func resolutionTurns(turnRunning: Bool) -> ResolutionTurnsHost {
+        let progress = OwnerRequests.resolutionTurns(
+            state: state, steering: steeringTurns,
+            steerOffered: turnRunning && SteerDelivery.runtimeTakesMidTurnSteer(engine))
+        return ResolutionTurnsHost(progress: progress) { [weak self] turnId in
+            guard let self, let bubble = self.state.queued.first(where: { $0.turnId == turnId }) else { return }
+            Task { await self.steerQueued(bubble) }
+        }
+    }
+
     /// The tray above the composer (`PendingTray.rows`): the reader's messages nothing has read yet.
     /// `turnRunning` is the session's authoritative word that a turn is in flight, which the view
     /// reads as the Stop button does (`ComposerView.sendControls`): Steer is offered only then, and
@@ -5060,6 +5073,27 @@ final class ConsoleModel {
 
     func removeAttachment(_ att: PendingAttachment) {
         pendingAttachments.removeAll { $0.id == att.id }
+    }
+
+    /// A draft refiled from its place pill is a new draft: the chips staged in the one left (`other`)
+    /// come along. A draft uploads session-less, so an uploaded chip's id is good here as it is; one
+    /// still going up waits for that upload and takes its answer — its id, or its drop and reason.
+    func adoptStagedAttachments(from other: ConsoleModel) {
+        for chip in other.pendingAttachments where !pendingAttachments.contains(where: { $0.id == chip.id }) {
+            pendingAttachments.append(chip)
+            guard chip.remoteID == nil, let upload = other.uploadTasks[chip.id] else { continue }
+            uploadTasks[chip.id] = Task {
+                defer { uploadTasks[chip.id] = nil }
+                await upload.value
+                guard let idx = pendingAttachments.firstIndex(where: { $0.id == chip.id }) else { return }
+                if let id = other.pendingAttachments.first(where: { $0.id == chip.id })?.remoteID {
+                    pendingAttachments[idx].remoteID = id
+                } else {
+                    pendingAttachments.remove(at: idx)
+                    statusMessage = other.statusMessage
+                }
+            }
+        }
     }
 
     // MARK: approvals

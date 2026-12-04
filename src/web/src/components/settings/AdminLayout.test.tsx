@@ -53,6 +53,10 @@ vi.mock('../../pages/AdminModelTiersPage', async (original) => ({
   ...(await original<typeof import('../../pages/AdminModelTiersPage')>()),
   AdminModelTiersPage: () => <p data-page="model-tiers">model tiers</p>,
 }));
+vi.mock('../../pages/AdminSandboxesPage', async (original) => ({
+  ...(await original<typeof import('../../pages/AdminSandboxesPage')>()),
+  AdminSandboxesPage: () => <p data-page="sandboxes">sandboxes</p>,
+}));
 vi.mock('../../pages/AdminIntegrationsPage', async (original) => ({
   ...(await original<typeof import('../../pages/AdminIntegrationsPage')>()),
   AdminIntegrationsPage: () => <p data-page="integrations">integrations</p>,
@@ -64,13 +68,17 @@ vi.mock('../../pages/AdminGithubPage', async (original) => ({
 
 let container: HTMLDivElement;
 let root: Root | null = null;
+/** What GET /users/me says of sandboxes on this server. */
+let sandboxesAvailable: boolean;
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   localStorage.setItem('orbit_token', 'access-token');
   resetSettingsReturn();
+  sandboxesAvailable = false;
   apiMock.mockImplementation((async (path: string) => {
+    if (path === '/users/me') return { id: 'u1', role: 'ADMIN', sandboxesAvailable };
     if (path === '/admin/users') return [{ id: 'u1' }, { id: 'u2' }, { id: 'u3' }];
     // Google: switched on but no secret saved, so not working: Off.
     if (path === '/admin/sign-in/google') {
@@ -221,6 +229,22 @@ describe('the Admin window', () => {
       expect(active()).toBe(label);
       expect(nav().querySelectorAll('a.settings-nav-row.active')).toHaveLength(1);
     }
+  });
+
+  it('has Sandboxes under Server where the server has sandboxes, and no such page where it has none', async () => {
+    sandboxesAvailable = true;
+    await visit('/admin');
+    expect(groups()[1].rows.map((row) => row.label)).toEqual(['Email', 'Model tiers', 'Sandboxes', 'Help feedback']);
+    await click(nav().querySelector('a[href="/admin/sandboxes"]'));
+    expect(addressBar()).toBe('/admin/sandboxes');
+    expect(page()).toBe('sandboxes');
+    expect(active()).toBe('Sandboxes');
+  });
+
+  it('answers /admin/sandboxes as not found on a server without sandboxes', async () => {
+    await visit('/admin/sandboxes');
+    expect(nav().querySelector('a[href="/admin/sandboxes"]')).toBeNull();
+    expect(page()).toBeUndefined();
   });
 
   it('Back to Orbit returns to the page Admin was opened from, across pages inside it', async () => {

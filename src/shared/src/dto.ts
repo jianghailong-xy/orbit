@@ -232,6 +232,10 @@ export interface AgentExecConfig {
    *  in its own read-only sandbox with no approvals, so it reads the checkout and the OS refuses writes. Absent on
    *  every other session, which keeps Codex's ordinary Plan (every command declined); an older runner ignores it. */
   scheduledCheckOnly?: boolean;
+  /** The session, or the SubAgent, serves a run its schedule's condition started (docs/condition-triggers-design.md
+   *  §7): the runner starts Claude Code with none of its own settings files, whose allow rules and hooks would run a
+   *  command without the approval door hearing of it. Absent on every other session; an older runner ignores it. */
+  conditionRun?: boolean;
   maxTurns?: number;
   maxBudgetUsd?: number;
   /** MCP server config passed through to the SDK (`mcpServers`). */
@@ -272,13 +276,15 @@ export const PERMISSION_MODE_CORRECTION_FAILED_EVENT_SUBTYPE = 'permission_mode_
 
 /**
  * Why a claim handed the runner another mode than the one the session asked for (`session_permission_mode_change.reason`,
- * migration 1807). A config change's setconfig or reload turn and a SubAgent's spawn make the same two and no other
- * (migration 1811, SubagentAttempt.permissionModeSubstitution). They are the only substitutions, and neither predicts
+ * migration 1807). A config change's setconfig or reload turn and a SubAgent's spawn make the same ones and no other
+ * (migration 1811, SubagentAttempt.permissionModeSubstitution). They are the only substitutions, and none predicts
  * what the engine can do:
  *  - ROOT_RUNNER: Bypass on a runner that runs as root, where Claude Code exits before it says anything; Auto instead;
- *  - SCHEDULED_RUN: a scheduled run on Claude Code, which runs in Auto whatever its level.
+ *  - SCHEDULED_RUN: a scheduled run on Claude Code, which runs in Auto whatever its level;
+ *  - CONDITION_RUN: a run its schedule's condition started, on Claude Code, which runs in Default whatever its level
+ *    and whatever mode was asked for (migration 2203, docs/condition-triggers-design.md §7).
  */
-export const CLAIM_PERMISSION_MODE_SUBSTITUTION_REASONS = ['ROOT_RUNNER', 'SCHEDULED_RUN'] as const;
+export const CLAIM_PERMISSION_MODE_SUBSTITUTION_REASONS = ['ROOT_RUNNER', 'SCHEDULED_RUN', 'CONDITION_RUN'] as const;
 export type ClaimPermissionModeSubstitutionReason = (typeof CLAIM_PERMISSION_MODE_SUBSTITUTION_REASONS)[number];
 
 /** One change of the mode a session's engine actually runs in, oldest first on the session detail. */
@@ -3783,6 +3789,8 @@ export interface ModelTierEventEvidence {
   engines?: Array<{ engine: string; runs: number; passes: number }>;
   /** SHOWN_WORSE: the row's higher tiers, with too few runs of their own, where it ranks last too (§6.10). */
   presumedTiers?: SubagentSize[];
+  /** DEMOTE: the tier whose runs showed the row worse, when it is not the top tier removed (too few runs there, §12). */
+  readTier?: SubagentSize;
   /** A person's action, a demotion or a bench that ended an open tier trial. */
   endedTrial?: { tier: SubagentSize; startedAt: string };
   /** TRIAL_NOT_PROVEN: what ended the trial: its 50 trial runs, its 60 days, or fewer than 5 trial runs in its first
@@ -5658,6 +5666,25 @@ export interface SandboxUsageView {
   asOf: string;
   months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[] }>;
   sandboxes: SandboxCoreHours[];
+}
+
+/** A deployment that never set "Largest sandbox (CPU cores)" has this one, in cores. */
+export const SANDBOX_LARGEST_CPU_DEFAULT = 16;
+
+/**
+ * Admin → Sandboxes (`GET` and `PUT /api/admin/sandboxes`, docs/sandbox-design.md §5), an administrator's only.
+ * `largestCpu` is the most CPU one sandbox may ask for, in cores (a whole number of half cores), read at the admission
+ * of every create and wake; null is no limit, and the cluster's own quota is then the only bound. A sandbox's memory
+ * follows its CPU at `memoryGiBPerCore`, the server's profile value.
+ */
+export interface SandboxAdminSettings {
+  largestCpu: number | null;
+  memoryGiBPerCore: number;
+}
+
+/** `PUT /api/admin/sandboxes`'s body: a number of cores in steps of 0.5, or null for no limit. */
+export interface SandboxAdminChange {
+  largestCpu: number | null;
 }
 
 /**
