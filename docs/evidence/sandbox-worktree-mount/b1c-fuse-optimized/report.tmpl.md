@@ -1,12 +1,53 @@
 # Spike B1c: the optimized mount daemon as a prototype, at the Cloud and the registered-Mac latency profiles
 
 Task 358hiRICMe7MLqguVoNw2, project "Sandboxes v1.1: read-write FUSE mount" (358PU8RxnXDoPhasViBLG).
-Run on 2026-12-04 between 09:40Z and @@END@@ in the k3s lab (managed-runner lab VM `orbit-mr-lab` on the HPC host),
+Run on 2026-12-04 between 09:40Z and 13:05Z in the k3s lab (managed-runner lab VM `orbit-mr-lab` on the HPC host),
 never on .3. It follows the spec in §6.9 of `docs/sandbox-worktree-mount-plan.md` (v3 part 2). Every job id below is
 an Orbit `bg_run` job of this task's session; its output is stored with it. This file is rendered by `tables.py` from
 `results.jsonl` (one JSON line per run, with the job that made it), so every figure in a table is a recorded run.
 
-@@SUMMARY@@
+## Summary
+
+**What was run.** The daemon of v3 part 2 as a prototype (§1), with a stand-in for the runner and a model of the
+link, in the lab only, under gVisor `release-20261123.2` with every runsc flag at its default (§2). B1b's four
+workloads, each beside the same workload on the sandbox's own volume. B1a's Mac p95 was available, so both profiles
+were measured.
+
+**Against the thresholds.** Variant D, the design: F6 exactly as designed. The full tables are §3 (Cloud) and §4
+(Mac); 0 to 150 ms beside B1b is §5.
+
+| Workload | On the volume | Cloud p95 (22.08 ms), threshold 5× | Mac p95 (36.06 ms), threshold 20× |
+| --- | --- | --- | --- |
+| `grep -r` over one package, cold | 0.03 s | 0.41 s, 13.3×: **miss** | 0.38 s, 12.2×: within |
+| `go build`, cache and binary on the volume | 8.71 s | 11.5 s, 1.3×: within | 8.4 s, 1.0×: within |
+| 5,000 small files | 0.26 s | 364 s, about 1,400×: **miss** | 570 s, about 2,200×: **miss** |
+| 500 MB sequential write | 3.24 s | 25.3 s, 7.8×: **miss** | 38.6 s, 11.9×: within |
+
+- **Reading is fixed by the architecture; writing is bound by F6.** At 1 ms, where B1b took 4.2 s for `grep -r`,
+  failed `go build` and did not finish 5,000 files in 60 s, this daemon takes 0.17 s, 9.7 s and 41 s (§5).
+- **Round trips** (§6): `grep -r` about 2,800 in B1b, 3 here cold and none warm; `go build` one per request in B1b,
+  5 here; a created file 9 to 10 in B1b, **3** here (the plan counted 2: gVisor adds a SETATTR after CREATE, which
+  the daemon could answer itself inside F6, for 2); the large write 8 per MiB in B1b, 1 here.
+- **F6** (§6, §8.2): D answers a change only after the runner has applied it. With the link cut mid-run, four
+  times, no request had been answered that the runner had not applied. Resending after a reattach was not built, so
+  "applied at most once" after a resend is not shown.
+- **Staleness** (§7): the largest measured is **1,024 ms**, a `stat` of a changed file (gVisor keeps attributes for
+  t_k, 1 s). The design's bound is 2 s. `read` and `open` saw changes within 34 ms. Measured at the Cloud and Mac
+  profiles; not at 1 to 150 ms (below).
+- **Write-behind, which relaxes F6 and needs the owner's decision; it is not the design** (§8). W1 (writes
+  answered ahead within an open file) brings the Cloud write to 15.3 s, which is 4.7× of this lab's baseline and
+  6.1× of B1b's, and does nothing for small files. W2 (every change answered ahead) brings 5,000 small files to
+  13 s at every profile, where the runner's 1,000 operations a second hold it, and to 2.1 to 2.2 s with that bound
+  raised: about 8×, inside the Mac's 20× and outside the Cloud's 5×. At a cut link W1 had reported 7 MiB written
+  that was not, and W2 779 to 950 changes.
+- **For the owner, before build tasks are filed** (§10): three Cloud misses and one Mac miss under F6, and no
+  variant measured brings 5,000 small files within 5× at the Cloud profile.
+
+**What limits these figures** (§2, §11). The host was shared and short of memory: its OOM killer took the lab VM
+three times, and the third ended the measuring. Not measured for that reason: staleness at 1, 10, 50 and 150 ms
+(at 0 ms only single changes). Ratios stand on volume baselines that moved between 1.7 and 9.9 s for the large
+write; where a verdict depends on the baseline, the text says so. The Mac profile is the Mac's link (B1a's round
+trip and throughput) on a Linux stand-in, not a Mac.
 
 ## 1. What was built
 
@@ -80,20 +121,21 @@ showed stalls of up to 13 s in a single round trip at 0 ms. The cause was the la
 sat in the host's swap while other sessions' builds and test suites ran (host load 40 to 75 on 24 CPUs, 15 GB of RAM,
 24 GB in swap). Those rows are kept in `attic/results-under-swap.jsonl` and used nowhere. From 10:30Z the VM's
 service could not be swapped and had a CPU weight, for the length of the spike only (`systemctl set-property --runtime
-orbit-mr-lab.service MemorySwapMax=0 CPUWeight=400`; the unit is transient and went with the VM when the lab was
-stopped). Every run records the host's load and memory pressure before and after, and waits up to 4 minutes for the
+orbit-mr-lab.service MemorySwapMax=0 CPUWeight=400`; the unit is transient and went with the VM). Every run records the host's load and memory pressure before and after, and waits up to 4 minutes for the
 host's memory pressure to fall below 25% before it starts. The absolute times are still those of a busy host; each
 ratio is between runs minutes apart.
 
-**The lab VM was killed twice.** At 11:49Z and again at 12:31Z the host ran out of memory, and its OOM killer took
-the lab VM, which the lab marks as the first to go; keeping the VM out of swap had made it the largest thing the
-host could not move. One run was in flight each time (W1's 500 MB write at 1 ms; `go build` warm at t_k 5 s); their
-failed rows are in `attic/results-vm-killed.jsonl` and used nowhere. Each time the VM was booted again with the
+**The lab VM was killed three times.** At 11:49Z, at 12:31Z and at 13:04:54Z the host ran out of memory, and its
+OOM killer took the lab VM, which the lab marks as the first to go; keeping the VM out of swap had made it the
+largest thing the host could not move. One run was in flight each time (W1's 500 MB write at 1 ms; `go build` warm
+at t_k 5 s; the staleness bursts at 0 ms); the rows written as it died are in `attic/results-vm-killed.jsonl` and
+used nowhere. **The third kill ended the measuring**: the VM was not booted a fourth time, and what was still
+queued is named in §11. After each of the first two kills the VM was booted again with the
 lab's own `start.sh` and the Pod recreated from the same manifest on its kept volume (jobs **bgj_66bbecb59c72** and
 **bgj_c5a224f7a745**, which pushed the same binaries and read the lab facts again: the same runsc release, file and
 Pod shape; then **bgj_89631aedf626**, after which the binaries already on the volume and on the VM's disk were used
 as they were). After the second kill the VM was allowed 2 GB of swap (`MemorySwapMax=2G`) and booted only once the host
-had 6.5 GB available; it then sat with about 2 GB in swap for the rest of the spike. Every run records how much of
+had 6.5 GB available; it then sat with about 2 GB in swap until the third kill, 23 minutes later. Every run records how much of
 the VM was in swap when it started. Everything queued behind a kill was stopped and queued again; rows before and
 after are told apart by their job ids (§12).
 
@@ -119,14 +161,16 @@ program only after the runner had applied it and replied.
   takes 0.12 s (3.8×): about 3,000 requests pass through gVisor to the daemon and back at about 30 µs each (§9.1).
   The cold run adds the wait for the package's contents: 6.8 MB at 33.8 MB/s is 0.20 s, before any round trip. So
   the cold run cannot be under about 0.3 s at this profile's throughput, whatever the daemon does; 5× of this lab's
-  0.03 s baseline is 0.15 s. Against B1b's baseline for the same command (0.076 s) the same 0.41 s is 5.4×.
+  0.03 s baseline is 0.15 s. Against B1b's baseline for the same command (0.076 s) the same 0.41 s is 5.4×, a miss
+  too, by less.
 - **5,000 small files miss by two orders of magnitude**: 364 s to completion. Each file costs three round trips, not
   the two the plan counted (§6), at 23 to 24 ms each, one after another.
 - **The 500 MB write misses, narrowly here**: 25.3 s. Each of the 500 WRITEs took 47.5 ms (p50): the 22 ms round trip
   plus 1 MiB at 47.7 MB/s (22 ms). gVisor sends the next WRITE only after the last is answered, so the 500 round trips
-  cannot overlap. The plan predicted 22 s. The ratio depends on the baseline more than on the mount: the volume took
-  1.9 to 9.9 s for the same write over the eleven paired runs (median 4.18 s, so 6.1×); against B1b's median (2.51 s)
-  it is 10×.
+  cannot overlap. The plan predicted 22 s. The ratio depends on the baseline more than on the mount, and it is a
+  miss against each: the volume took 1.7 to 9.9 s for the same write over its 25 paired runs (median 3.24 s, so
+  7.8×); against the three volume runs made just before these three mounts (4.0 to 4.3 s) it is 5.8× to 6.4×;
+  against B1b's median (2.51 s) it is 10×.
 
 ## 4. Registered Mac: the four workloads against 20× (B1c.4)
 
@@ -136,8 +180,9 @@ with a 900 s cap (job **bgj_9a3968018a98**). F6 holds as designed in every row.
 {{mac}}
 
 - **`grep -r`, `go build` and the 500 MB write are within 20×.** The write's 500 WRITEs took 75.4 ms each (36 ms and
-  1 MiB at 28.9 MB/s).
-- **5,000 small files miss**: three round trips a file at 37.6 ms each.
+  1 MiB at 28.9 MB/s). Its 38.6 s is 11.9× of the volume's median, 15× of B1b's, and 4.1× to 9.0× of the volume
+  runs made just before each mount (the volume itself took 4.3 to 9.9 s then).
+- **5,000 small files miss**: 570 s to completion, three round trips a file at 37.6 ms each.
 
 ## 5. The design at 0, 1, 10, 50 and 150 ms, beside B1b (B1c.2)
 
@@ -202,19 +247,21 @@ runner that still got the state before it. The second is the last old answer to 
 made: a call made before the change and held by the daemon may return the old state later, which is an answer to a
 question asked before the change, not a stale one.
 
-**The result, over every profile and every part except the stalled link** (the full table is §13):
+**The result, at the Cloud and Mac profiles (every part except the stalled link) and for single changes at 0 ms**
+(the full table is §13). Staleness at 1, 10, 50 and 150 ms was queued last and was not measured: the third kill
+came during the run at 0 ms (§2).
 
 {{stalesum}}
 
-- **The measured bound is @@STALEMAX@@**, set by `stat`: gVisor keeps attributes for t_k (1 s) and no notice can
+- **The measured bound is 1,024 ms**, set by `stat`: gVisor keeps attributes for t_k (1 s) and no notice can
   shorten that (B1b.3). A changed file's size is seen at most t_k plus one delivery of the change stream after the
   change. The design's bound of 2 s was never exceeded.
 - **`read` and `open` see a change within tens of milliseconds** (gVisor caches no data), once the stream's CHANGE
   has arrived: one link delay and the watcher's 10 ms.
 - **The barrier works**: in 12 of 12 rounds at each profile, a command started after the barrier saw the change made
-  just before it, and the barrier cost @@BARRIER@@.
+  just before it, and the barrier cost 0.41 s at the median at the Cloud profile and 0.63 s at the Mac profile, 0.68 s at most.
 - **A forced inotify overflow** (the watcher held for 3 s while 20,000 files were created) was answered as designed:
-  TRUST off, a rescan of the tree (@@RESCAN@@), TRUST on. While the stream said nothing, the daemon went on
+  TRUST off, a rescan of the tree (1.5 s at the Cloud profile, 0.4 s at the Mac profile), TRUST on. While the stream said nothing, the daemon went on
   answering only until its view was 750 ms old, and then held requests (one request waited up to 3.8 s). The listing
   was stale by at most 572 ms.
 - **A link stalled for 5 s** gave no stale answer at all: with no PONG, the daemon held every request once its view
@@ -260,16 +307,17 @@ Each time includes the drain: the run ends when the runner has applied everythin
 
 {{wb}}
 
-- **W1 brings the 500 MB write under the Cloud line and does nothing for small files.** The Cloud write falls from
-  25 s to 15.3 s, near the cost of the bytes alone (500 MiB at 47.7 MB/s is 11 s); the Mac write from 38.6 s to
-  18.3 s (500 MiB at 28.9 MB/s is 18.1 s). Small files are unchanged, because each file's CREATE still waits for the
+- **W1 brings the 500 MB write to the Cloud line and does nothing for small files.** The Cloud write falls from
+  25 s to 15.3 s, near the cost of the bytes alone (500 MiB at 47.7 MB/s is 11 s). That is 4.7× of this lab's
+  median baseline (3.24 s; the line is at 16.2 s) and 6.1× of B1b's (2.51 s; 12.6 s): within or outside 5×
+  according to the baseline, one run. The Mac write falls from 38.6 s to 18.3 s (500 MiB at 28.9 MB/s is 18.1 s). Small files are unchanged, because each file's CREATE still waits for the
   runner and its `close` waits for its WRITE.
 - **W2 takes the link out of the small files, and the runner's rate bound takes its place.** 13.0 s at 1 ms, at the
   Cloud profile and at the Mac profile alike: 15,000 operations against §4's 1,000 a second with a burst of 2,000
   (the bound held requests for 6.7 to 7.0 s of it).
 - **With that bound raised to 10,000 a second, W2 creates the 5,000 files in 2.1 to 2.2 s: about 8×.** That is
   inside the Mac's 20× and still outside the Cloud's 5× (1.3 s). What is left is not the link: 50,000 FUSE requests
-  pass through gVisor at about 40 µs each. Raising §4's bound is a second decision of its own.
+  pass through gVisor to the daemon (§9.1) in those 2.1 s. Raising §4's bound is a second decision of its own.
 - **No variant measured here brings 5,000 small files within 5× at the Cloud profile.**
 
 ### 8.2 What the program had been told when the link was cut
@@ -346,9 +394,9 @@ The 500 MB write with the daemon offering gVisor a max_write of 128 KiB, 512 KiB
   1 MiB costs one round trip at 1 MiB, two at 512 KiB and eight at 128 KiB, and gVisor sends them one after another.
   At the Cloud profile a MiB costs 47 ms, 73 ms and 217 ms; at the Mac profile 75 ms, 115 ms and 342 ms.
 - **1 MiB stands.** The fallback of §6.10 (512 KiB in one frame) would make the large write half as slow again.
-- The first 512 KiB run at the Cloud profile met a stalling host (WRITEs of up to 1.8 s against a median of
-  36.5 ms), so its total says less than its median; job **bgj_6efe1c4bf0ca** ran both smaller sizes again and both
-  runs are in the table.
+- The 512 KiB run at the Cloud profile met a stalling host (WRITEs of up to 1.8 s against a median of 36.5 ms), so
+  its total (57 s, where 1,000 WRITEs at the median are 36.5 s) says less than its median. It was queued again
+  (job **bgj_6efe1c4bf0ca**) and the third kill came first.
 
 ### 9.4 The tree's load, memory and the contents budget (B1c.8)
 
@@ -388,9 +436,9 @@ both profiles, with prefetch's cap at 8 MiB and at 4 MiB (job **bgj_08495ff678b0
   0.37 to 0.48 s at the Mac profile, against 0.38 s: its BULKREADs wait behind at most one 1 MiB WRITE, and the
   WRITEs' p95 rises from 54 ms to 67–117 ms (Cloud) while the package crosses.
 - **A `touch` beside a cold `grep -r` over 1,502 files** costs 58 ms instead of 52 to 54 ms (Cloud) and 86 to 91 ms
-  instead of 81 ms (Mac): two round trips, each occasionally behind one part of a BULKREAD's reply. The slowest
+  instead of 80 to 81 ms (Mac): two round trips, each occasionally behind one part of a BULKREAD's reply. The slowest
   CREATE took 45 to 151 ms.
-- **Freshness held nothing.** PING's p95 rose to 46–91 ms beside the bulk transfers and never passed 155 ms; the
+- **Freshness held nothing.** PING's p95 was 25 to 91 ms beside the bulk transfers and no PING took more than 155 ms; the
   oldest view any answer came from was 291 ms, against the rule's 750 ms.
 - **Prefetch's cap at 4 MiB buys nothing over 8 MiB** in either pair; the differences are within the noise.
 - **One stream is enough at these throughputs**, and the second exec attachment of §6.10 is not needed. What does
@@ -438,12 +486,12 @@ Each open fork of §6.10, with what was measured:
 | Directory read-ahead for cold reads | BULKREAD per directory | **As designed** (§9.2). No background prefetch. |
 | The tree's cap and the cache budgets | 500,000 entries; 1/16 and 1/16 of the Pod | Contents: half the default evicts nothing in these workloads (§9.4), so **the default stands with room**. Tree: 107,510 entries load in 0.2 to 3.6 s and cost 0.5 to 0.9 KiB each in this prototype, so 500,000 would be 250 to 450 MiB, at or over 1/16 of a 4 GiB Pod: **the cap or the representation needs a second look**. |
 | max_write | 1 MiB, in two fragments | **1 MiB stands** (§9.3): 512 KiB costs 1.5× as much per MiB and 128 KiB 4.5×. |
-| The staleness bound and the freshness rule | 2 s; PING every 250 ms, a view at most 750 ms old | **Holds.** The largest staleness measured is @@STALEMAX@@ (§7); FSEvents' delay is not in it. |
+| The staleness bound and the freshness rule | 2 s; PING every 250 ms, a view at most 750 ms old | **Holds.** The largest staleness measured is 1,024 ms (§7); FSEvents' delay is not in it. |
 | One stream for bulk and small requests; prefetch's cap | one; 8 MiB | **One stream, 8 MiB, as designed** (§9.5): beside bulk transfers a small request waits tens of milliseconds, and freshness held nothing. The second attachment is not needed. |
 | Local directories | offered | **Offered**: the bind mount works and detaches with the mount (§9.6). |
-| The Cloud threshold: 5× at 22.08 ms | the design under F6 | `go build` within. **Three misses**: `grep -r` cold (0.41 s; predicted 0.37 s, and within 5× only against B1b's baseline, not this lab's), 5,000 small files (364 s), the 500 MB write (25.3 s). §3. |
+| The Cloud threshold: 5× at 22.08 ms | the design under F6 | `go build` within. **Three misses**: `grep -r` cold (0.41 s, where the plan's arithmetic gives 0.37 s: 13× of this lab's baseline, 5.4× of B1b's), 5,000 small files (364 s), the 500 MB write (25.3 s). §3. |
 | The Mac threshold: 20× at 36.06 ms | the design under F6 | `grep -r`, `go build` and the write within. **One miss**: 5,000 small files (570 s). §4. |
-| Write-behind | not adopted: F6 holds | The owner's figures are §8. W1 brings the Cloud write within 5× and does nothing for small files; W2 brings small files to the runner's own bound (13 s), and with that bound raised to 2.2 s, which is within 20× and still outside 5×. |
+| Write-behind | not adopted: F6 holds | The owner's figures are §8. W1 brings the Cloud write to the line (15.3 s: 4.7× of this lab's baseline, 6.1× of B1b's) and does nothing for small files; W2 brings small files to the runner's own bound (13 s), and with that bound raised to 2.2 s, which is within 20× and still outside 5×. |
 
 Findings the plan does not have:
 
@@ -453,8 +501,8 @@ Findings the plan does not have:
    sends them, and 238 s and 383 s with the SETATTR answered locally.
 2. **The cold `grep -r` has a floor the daemon cannot move at the Cloud profile**: 6.8 MB at 33.8 MB/s is 0.20 s, and
    about 3,000 requests at gVisor's 30 µs are another 0.08 s. The plan's prediction (0.29 s + 2,800 c) was right in
-   seconds. Whether that is "within 5×" depends on which baseline the owner means: it is 5.4× of B1b's 0.076 s and
-   13× of the 0.03 s the same command took on the volume here.
+   seconds. It misses 5× against either baseline, by very different margins: 5.4× of B1b's 0.076 s and 13× of the
+   0.03 s the same command took on the volume here.
 3. **BULKREAD's charge of one operation per file lets prefetch spend the session's operation budget** (§7): after
    10,000 files appeared in a directory, one read there put the runner's 1,000 operations a second in debt for
    seconds, and reads that had nothing to do with it waited up to 7.0 s for a first answer. Nothing was stale.
@@ -467,12 +515,12 @@ Findings the plan does not have:
 5. **gVisor stops sending OPEN as well as ACCESS once each is answered `ENOSYS`** (§9.6). The daemon needs OPEN for
    `O_TRUNC` and for knowing a file is open, so this is noted and not proposed.
 6. **The compound worst case of the bound** (750 ms of view plus t_k, 1.75 s) was not produced by any run; the
-   largest staleness seen is @@STALEMAX@@. The bound of 2 s stands on the arithmetic and was not approached.
+   largest staleness seen is 1,024 ms. The bound of 2 s stands on the arithmetic and was not approached.
 
 What goes to the owner before build tasks are filed (project instructions; §7 C6 of the plan): the three Cloud
 misses and the one Mac miss above, with §8 beside them. The figures say that F6 as it stands cannot meet 5× from a
-Cloud session for many small files or for a large write, by one to three orders of magnitude for the first and by a
-quarter for the second, and that no variant measured here brings 5,000 small files within 5× at the Cloud profile.
+Cloud session for many small files or for a large write, by more than two orders of magnitude for the first and by
+about half for the second, and that no variant measured here brings 5,000 small files within 5× at the Cloud profile.
 
 ## 11. Departures from §6.9, and what this report does not show
 
@@ -494,7 +542,13 @@ quarter for the second, and that no variant measured here brings 5,000 small fil
   rest on is probed in §9.6). So nothing here measures a reattach, and "applied at most once" after a resend is not
   shown.
 - **A busy, shared host.** Absolute times carry its noise; the paired baselines are the control. The volume's own
-  500 MB write ranged from 1.9 to 9.9 s.
+  500 MB write ranged from 1.7 to 9.9 s.
+- **Not measured, because the third kill ended the measuring** (§2): staleness (B1c.7) at 1, 10, 50 and 150 ms,
+  and at 0 ms everything but the single changes (bursts, the barrier, the overflow and the stalled link). The
+  bound in §7 rests on the Cloud and Mac profiles. By the design's arithmetic the `stat` staleness at 150 ms is
+  t_k plus one delivery, about 1.1 s; that is arithmetic, not a measurement. A second 512 KiB write at the Cloud
+  profile was also not run (§9.3).
+- **Not constructed**: the compound worst case of the staleness bound (§7), and any staleness under FSEvents.
 - **Its own namespace.** The Pod runs in `b1c-spike`, not B1b's `b1b-spike`, which the v1 project's seccomp lab spec
   uses. The Pod's shape, the RuntimeClass and the NetworkPolicy are B1b's.
 
@@ -523,11 +577,14 @@ Other jobs of this session:
 | `bgj_0a931d8c392e`, `bgj_d958633d2473`, `bgj_f2028366f45e`, `bgj_7f3a66bada7c` | Queued behind the run the first kill interrupted; stopped before they measured anything, and queued again under the ids above. |
 | `bgj_89631aedf626` | Booted the lab VM a third time after the second kill at 12:31Z, with 2 GB of swap allowed, and recreated the Pod. It ended (exit 141, a closed pipe in its own status line) once the Pod reported `confined`, before pushing binaries again; those on the volume and on the VM's disk were the ones pushed before, and every row records their checksums. |
 | `bgj_ba9a39228ce5`, `bgj_d080c1d1c7e4` | Queued behind the run the second kill interrupted; stopped before they measured anything, and queued again under the ids above. |
+| `bgj_bf556cdd112c` | Staleness at 0, 1, 10, 50 and 150 ms. The third kill (13:04:54Z) came during its bursts at 0 ms: its two rows of single changes at 0 ms are kept (table above), the four written as the VM died are in `attic/results-vm-killed.jsonl`, and it was stopped. |
+| `bgj_6efe1c4bf0ca` | A second run of the smaller max_write sizes at the Cloud profile, queued behind the staleness job; stopped before it ran. |
 
 ## 13. Appendix: every staleness measurement
 
 One row per kind of change and way of looking, from the latest job that measured that profile and part
-(**bgj_56134187245a** for Cloud and Mac, **bgj_bf556cdd112c** for 0 to 150 ms). "Changes seen" counts the changes a
+(**bgj_56134187245a** for Cloud and Mac, **bgj_bf556cdd112c** for the single changes at 0 ms, which is all that
+job measured before the third kill). "Changes seen" counts the changes a
 watcher observed; a burst's intermediate states can be skipped by a watcher that polls every millisecond, and are
 then not counted. Times are in milliseconds from the moment the change finished on the runner's side.
 
