@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SandboxView } from '@orbit/shared';
 import payloads from '../test/sandboxPayloads.json';
+import { routeId } from '../lib/idCodec';
 import { imageLine, purposeLine } from '../lib/sandboxRows';
 import { SessionSandboxesStrip } from './SessionSandboxesStrip';
 
@@ -197,6 +198,24 @@ describe('the Sandboxes row', () => {
     expect(container.textContent).not.toContain(others.purpose!);
     expect(container.textContent).not.toContain(terminal.purpose!);
     expect(container.textContent).not.toMatch(/runs for|another session/);
+  });
+
+  it('uses the public ID from a sandbox session link in the HTTP query', async () => {
+    const api = await vi.importActual<typeof import('../api')>('../api');
+    vi.mocked(listSandboxes).mockImplementation(api.listSandboxes);
+    // The original account-wide reply also tests the strip's fallback for servers that ignore the query.
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(captured.accountList));
+    try {
+      await mount(routeId(others.runsForSessionId)!);
+      expect(fetch).toHaveBeenCalledWith(
+        `/api/sandboxes?runsForSessionId=${otherSessionId}`,
+        expect.objectContaining({ method: 'GET' }),
+      );
+      await open();
+      expect(rows().map((row) => row.querySelector('.sandbox-purpose')?.textContent)).toEqual([others.purpose]);
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it.each([
