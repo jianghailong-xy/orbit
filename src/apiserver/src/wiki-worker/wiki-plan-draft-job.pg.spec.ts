@@ -401,8 +401,8 @@ async function owner(h: Harness): Promise<Owner> {
   });
   expectStatus(made, 201, 'the owner creates a space with its maintenance set up');
   const spaceId = toUuid(made.body.id as string);
-  await h.sql.query('INSERT INTO "wiki_topic"("id","space_id","owner_id","slug","title","category","path_prefixes") VALUES ($1,$2,$3,$4,$5,$6,$7)', [
-    randomUUID(), spaceId, id, 'storage-topic', '存储', 'data', ['src/app/'],
+  await h.sql.query('INSERT INTO "wiki_topic"("id","space_id","owner_id","slug","title","category","category_title","path_prefixes") VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [
+    randomUUID(), spaceId, id, 'storage-topic', '存储', 'data', 'Data & backend', ['src/app/'],
   ]);
   return { id, bearer, runnerId, workspaceId, spaceId };
 }
