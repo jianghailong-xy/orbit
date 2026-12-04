@@ -19,8 +19,12 @@ import (
 // one) that tries every door and says what each answered.
 
 // seccompProbeMain is that child: `__seccomp-probe DIR` tries each door, `__seccomp-probe-x32` makes one x32 syscall,
-// `__seccomp-probe-work` runs ordinary work.
+// `__seccomp-probe-work` runs ordinary work. `__seccomp-doors DIR` tries each door without installing a filter of its
+// own, for the lab spec (lab/seccomp-spec.sh), where it runs as a command and through pods/exec.
 func seccompProbeMain(mode string, args []string) int {
+	if mode == "__seccomp-doors" {
+		return seccompDoors(args[0])
+	}
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 		fmt.Println("no_new_privs:", err)
 		return 2
@@ -43,7 +47,11 @@ func seccompProbeMain(mode string, args []string) int {
 		fmt.Printf("%s(%v)\n", out, err)
 		return 0
 	}
-	dir := args[0]
+	return seccompDoors(args[0])
+}
+
+// seccompDoors tries each door the filter closes and prints one line for each: its name and the errno, or ok.
+func seccompDoors(dir string) int {
 	say := func(name string, err error) {
 		var errno syscall.Errno
 		switch {
