@@ -737,11 +737,6 @@ final class DriveModel {
 
     // MARK: Storage
 
-    /// The account's figures alone, for the summary at the end of the drive's top level.
-    func loadUsage() async {
-        if let read = try? await api.driveUsage() { usage = read }
-    }
-
     // MARK: what goes on in a folder (docs/mocks/drive-ios-files-native ③)
 
     /// A folder's path under the drive's root, "/" for the root, walked up the folders read so far; nil when one on
@@ -784,7 +779,8 @@ final class DriveModel {
         }
     }
 
-    private func loadUsage() async {
+    /// The account's figures alone: Storage's, and the summary at the end of the drive's top level.
+    func loadUsage() async {
         do {
             usage = try await api.driveUsage()
             usageError = nil
