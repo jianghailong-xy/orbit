@@ -47,6 +47,26 @@ struct DriveDetailColumn: View {
 
 // MARK: - the list
 
+/// A clear AppKit view along an edge of Drive's search box that takes a press and puts the caret in the field
+/// (see `DriveListColumn.header`).
+private struct DriveSearchPressStrip: NSViewRepresentable {
+    let press: () -> Void
+
+    func makeNSView(context: Context) -> StripView { StripView(press: press) }
+    func updateNSView(_ view: StripView, context: Context) { view.press = press }
+
+    final class StripView: NSView {
+        var press: () -> Void
+        init(press: @escaping () -> Void) {
+            self.press = press
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { nil }
+        override func mouseDown(with event: NSEvent) { press() }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+}
+
 private struct DriveListColumn: View {
     @Environment(AppModel.self) private var app
     @Bindable var model: DriveModel
@@ -330,14 +350,15 @@ private struct DriveListColumn: View {
             }
             .padding(.horizontal, 10)
             .frame(width: 280, height: 32)
-            // The text field is one line tall in a 32pt box, and its AppKit host reaches past it without taking a
-            // press. Plain buttons behind it and in strips along the box's top, bottom and trailing edges take the rest,
-            // so the whole box answers a press, its top row at 38 under the title bar's band too (owner ruling E,
-            // 2026-12-03; press probe runs 47218079671 and 47229670410).
+            // The text field is one line tall in a 32pt box, and SwiftUI hands a press near it to the field's AppKit
+            // host, which drops one outside the field: SwiftUI buttons there, behind or in front, never saw it. A
+            // plain button behind takes the box's left end; AppKit views along its top, bottom and trailing edges take
+            // a press before SwiftUI routes it, so the whole box answers one, its top row at 38 under the title bar's
+            // band too (owner ruling E, 2026-12-03; press probe runs 47218079671, 47229670410 and 47235465793).
             .background(searchPress())
-            .overlay(alignment: .top) { searchPress(height: 6) }
-            .overlay(alignment: .bottom) { searchPress(height: 6) }
-            .overlay(alignment: .trailing) { searchPress(width: 10) }
+            .overlay(alignment: .top) { DriveSearchPressStrip { searchFocused = true }.frame(height: 6) }
+            .overlay(alignment: .bottom) { DriveSearchPressStrip { searchFocused = true }.frame(height: 6) }
+            .overlay(alignment: .trailing) { DriveSearchPressStrip { searchFocused = true }.frame(width: 10) }
             .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                 .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
             if model.trayShown {
@@ -408,12 +429,10 @@ private struct DriveListColumn: View {
     }
 
     /// A clear plain button that puts the caret in the head's search field (see `header`).
-    private func searchPress(width: CGFloat? = nil, height: CGFloat? = nil) -> some View {
-        Button { searchFocused = true } label: {
-            Color.clear.frame(width: width, height: height).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityHidden(true)
+    private func searchPress() -> some View {
+        Button { searchFocused = true } label: { Color.clear.contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
     }
 
     /// The brand "Agents" button: opens the Drive chat's column, or folds it away again.
