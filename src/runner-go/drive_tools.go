@@ -361,6 +361,9 @@ func hashDriveChunks(file io.ReaderAt) ([]driveChunk, error) {
 	}
 }
 
+// errDriveFileChanged is a local file whose bytes are no longer the ones drive_put hashed.
+var errDriveFileChanged = errors.New("the file changed while it was being sent")
+
 // putDriveChunks stages these chunks of a hashed file, up to drivePutInFlight at a time, each sender reading into a
 // buffer of its own. The first failure stops the rest.
 func putDriveChunks(parent context.Context, t *Transport, file io.ReaderAt, stagingID string, chunks []driveChunk, progress *driveProgress) error {
@@ -376,8 +379,10 @@ func putDriveChunks(parent context.Context, t *Transport, file io.ReaderAt, stag
 			buf := make([]byte, driveChunkSize)
 			for chunk := range next {
 				err := func() error {
-					if n, err := file.ReadAt(buf[:chunk.Size], int64(chunk.Index)*driveChunkSize); n != chunk.Size {
-						return fmt.Errorf("the file changed while it was being sent: %w", err)
+					// The bytes are read a second time here; they must still be the ones that were hashed.
+					n, _ := file.ReadAt(buf[:chunk.Size], int64(chunk.Index)*driveChunkSize)
+					if digest := sha256.Sum256(buf[:n]); n != chunk.Size || hex.EncodeToString(digest[:]) != chunk.SHA256 {
+						return errDriveFileChanged
 					}
 					route := fmt.Sprintf("/stagings/%s/chunks/%d", url.PathEscape(stagingID), chunk.Index)
 					_, err := t.driveChunkCall(ctx, http.MethodPut, route, buf[:chunk.Size], chunk.SHA256, 0, progress)

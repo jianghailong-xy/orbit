@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -242,12 +243,26 @@ func TestDrivePutStopsAtTheFirstChunkThatFails(t *testing.T) {
 	}
 }
 
-// shrinkingReader answers its first `after` reads in full, then as an empty file.
+func TestDrivePutRefusesAChunkWhoseBytesChangedAfterTheyWereHashed(t *testing.T) {
+	data, _ := drivePutTestFile("ab", "")
+	drive := &fakePutDrive{held: []string{}}
+	// Same length, other bytes, from the second pass on.
+	_, _, err := sendDriveFile(context.Background(), drive.serve(t), &shrinkingReader{data: data, after: 2, then: bytes.Repeat([]byte{'z'}, len(data))}, "/f.bin", driveWriter{}, nil)
+	if !errors.Is(err, errDriveFileChanged) {
+		t.Fatalf("err = %v, want the file-changed refusal", err)
+	}
+	if len(drive.puts) != 0 || len(drive.commits) != 0 {
+		t.Errorf("changed bytes were sent (%v) or committed (%v)", drive.puts, drive.commits)
+	}
+}
+
+// shrinkingReader answers its first `after` reads in full, then as `then` (nil: an empty file).
 type shrinkingReader struct {
 	mu    sync.Mutex
 	data  []byte
 	reads int
 	after int
+	then  []byte
 }
 
 func (s *shrinkingReader) ReadAt(p []byte, off int64) (int, error) {
@@ -256,7 +271,7 @@ func (s *shrinkingReader) ReadAt(p []byte, off int64) (int, error) {
 	gone := s.reads > s.after+1
 	s.mu.Unlock()
 	if gone {
-		return 0, io.EOF
+		return bytes.NewReader(s.then).ReadAt(p, off)
 	}
 	return bytes.NewReader(s.data).ReadAt(p, off)
 }
