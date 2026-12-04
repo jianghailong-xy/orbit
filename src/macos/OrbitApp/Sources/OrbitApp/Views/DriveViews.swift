@@ -330,14 +330,14 @@ private struct DriveListColumn: View {
             }
             .padding(.horizontal, 10)
             .frame(width: 280, height: 32)
-            // The text field is one line tall in a 32pt box; a plain button behind it takes the rest of the presses,
-            // so the whole box answers one, its top row at 38 under the title bar's band too (owner ruling E,
-            // 2026-12-03). A tap gesture there missed the box's top and bottom rows in the press probe; a button did not.
-            .background(
-                Button { searchFocused = true } label: { Color.clear.contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
-                    .accessibilityHidden(true)
-            )
+            // The text field is one line tall in a 32pt box, and its AppKit host reaches past it without taking a
+            // press. Plain buttons behind it and in strips along the box's top, bottom and trailing edges take the rest,
+            // so the whole box answers a press, its top row at 38 under the title bar's band too (owner ruling E,
+            // 2026-12-03; press probe runs 47218079671 and 47229670410).
+            .background(searchPress())
+            .overlay(alignment: .top) { searchPress(height: 6) }
+            .overlay(alignment: .bottom) { searchPress(height: 6) }
+            .overlay(alignment: .trailing) { searchPress(width: 10) }
             .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                 .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
             if model.trayShown {
@@ -405,6 +405,15 @@ private struct DriveListColumn: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// A clear plain button that puts the caret in the head's search field (see `header`).
+    private func searchPress(width: CGFloat? = nil, height: CGFloat? = nil) -> some View {
+        Button { searchFocused = true } label: {
+            Color.clear.frame(width: width, height: height).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHidden(true)
     }
 
     /// The brand "Agents" button: opens the Drive chat's column, or folds it away again.
