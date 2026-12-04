@@ -32,6 +32,33 @@ object CoordinatorQuestions {
     const val viewDetails = "View details"
     /** The unfolded record's last row, folding it back (board card-ui-polish ③; OrbitKit's `hideDetails`, the web's `HIDE_DETAILS`). */
     const val hideDetails = "Hide details"
+    /** What the card calls a file the question links when the question itself gave no name (web `ATTACHED_FILE`). */
+    const val attachedFile = "Attached file"
+
+    /** A file the question links rather than draws: `[name](orbit-attachment:<id> "title")`. */
+    private val attachmentLink = Regex("""\[([^\]]*)\]\(\s*<?orbit-attachment:([0-9a-zA-Z-]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'))?\s*\)""")
+    /** An id written as bare prose — not a link's target, not inside code (the web's `BARE_ATTACHMENT`). */
+    private val bareAttachment = Regex("""(^|[^(<`\w:/-])orbit-attachment:([0-9a-zA-Z-]+)""")
+
+    /**
+     * The files a question links, each turned into the `[name](orbit-attachment:<id>)` link the Markdown renderer draws as the file
+     * row (`MarkdownFileRef`). A coordinator often writes the id bare, and a translation may flatten the link into prose — [shown]
+     * then differs from [asked] — and either way an id is nothing a person can open. The name is read from the question as asked:
+     * the link's title, else its text, else [attachedFile] (the web's `linkQuestionFiles`, OrbitKit's `linkingFiles`). Ids inside
+     * inline code and links that are still links are left alone.
+     */
+    fun linkFiles(asked: String, shown: String = asked): String {
+        val names = mutableMapOf<String, String>()
+        attachmentLink.findAll(asked).forEach { match ->
+            val name = listOf(3, 4, 1).map { match.groupValues[it].trim() }.firstOrNull { it.isNotEmpty() } ?: return@forEach
+            names.putIfAbsent(match.groupValues[2], name)
+        }
+        val escape = Regex("""[\[\]\\]""")
+        return bareAttachment.replace(shown) { match ->
+            val name = (names[match.groupValues[2]] ?: attachedFile).replace(escape) { "\\${it.value}" }
+            "${match.groupValues[1]}[$name](orbit-attachment:${match.groupValues[2]})"
+        }
+    }
 
     /** Whether a closed question is one this build can draw: an address, the question asked, and when and how it ended. */
     fun readable(record: JsonObject): Boolean = record.text("itemId") != null && record.obj("question")?.text("question") != null &&
@@ -72,8 +99,9 @@ object CoordinatorQuestions {
 
     fun recordHeading(record: JsonObject) = if (withdrawn(record)) withdrawnHeading else answeredHeading
 
-    /** The question's opening as one run of plain text — the Markdown's marks gone, its lines joined — which the card cuts at two. */
-    fun lead(question: JsonObject?): String = CardPreviews.plainText(question?.text("question"))
+    /** The question's opening as one run of plain text — the Markdown's marks gone, its lines joined — which the card cuts at two.
+     * A linked file is named ([linkFiles]) first: flattened, a bare `orbit-attachment:<id>` would be the preview's words. */
+    fun lead(question: JsonObject?): String = CardPreviews.plainText(question?.text("question")?.let { linkFiles(it) })
         .replace(Regex("(?m)^[ \\t]*(?:•|[0-9]{1,9}[.)])[ \\t]+"), "")
         .replace(Regex("\\s+"), " ").trim()
 
