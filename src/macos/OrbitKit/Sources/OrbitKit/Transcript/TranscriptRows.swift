@@ -754,10 +754,13 @@ public enum TranscriptRows {
         // …except the reader's own messages still on their way, which the tray above the composer
         // holds instead (`PendingTray.holds`); what Orbit queued keeps its card here — but a SubAgent's
         // end waits on its own card (`SubagentCardEnd.queuedWake`), so the tail draws nothing for it, and
-        // so does a background job's news, whose card says it waits (`BgJobCard.queuedWake`, board E1).
+        // so does a background job's news, whose card says it waits (`BgJobCard.queuedWake`, board E1),
+        // and an owner request's ending, whose request's card says where it stands
+        // (`OwnerRequests.resolutionTurns`), unless it settled undelivered.
         rows.append(contentsOf: state.queued
             .filter { !PendingTray.holds($0) && !SubagentCardEnd.drawsNothing($0, queued: true)
-                && !BgJobCard.drawsNothing($0, queued: true) }
+                && !BgJobCard.drawsNothing($0, queued: true)
+                && ($0.undelivered || OwnerRequests.resolutionTurnRequestId($0.text) == nil) }
             .map(TranscriptRow.queued))
         // Zero-height tail row: a stable `scrollTo` target that always sits below the last message
         // (the last item's own id moves as it streams).

@@ -20,7 +20,7 @@ import {
   type ManagedRunnerEligibility,
 } from './managed-runner-eligibility';
 import { inSandboxAccount } from './managed-sandbox-capacity';
-import { SANDBOX_EXEC_RELEASE } from './sandbox-exec-protocol';
+import { SANDBOX_PURPOSE_RELEASE } from './sandbox-exec-protocol';
 import { sandboxUsage, type SandboxUsage } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
@@ -176,7 +176,7 @@ function checkedPurpose(given: string | null | undefined, fromRunner: boolean): 
       code: SANDBOX_PURPOSE_REQUIRED,
       message: 'Say what this sandbox is for in `purpose`, in one short sentence, for example "Run the apiserver pg specs for the canary fix".'
         + (fromRunner && (given === undefined || given === null)
-          ? ` A runner whose sandbox_create takes no purpose is too old: update this runner to ${SANDBOX_EXEC_RELEASE} to create sandboxes.`
+          ? ` A runner whose sandbox_create takes no purpose is too old: update this runner to ${SANDBOX_PURPOSE_RELEASE} to create sandboxes.`
           : ''),
     });
   }
