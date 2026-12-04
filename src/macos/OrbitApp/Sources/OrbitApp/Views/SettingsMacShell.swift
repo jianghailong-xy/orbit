@@ -258,20 +258,24 @@ struct SettingsMacHead<Action: View>: View {
     let title: String
     let subtitle: String
     @ViewBuilder var action: Action
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+            // With the web's line heights: a 35 pt title line (22 px at 1.6), 6 pt, a 21 pt subtitle line.
+            VStack(alignment: .leading, spacing: webLineHeights ? 6 : 4) {
                 Text(title).font(.orbitSettingsTitle).foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(minHeight: webLineHeights ? 35 : nil, alignment: .leading)
                 if !subtitle.isEmpty {
                     Text(subtitle).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
+                        .frame(minHeight: webLineHeights ? 21 : nil, alignment: .leading)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             action
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
-        .padding(.top, 16).padding(.bottom, 6)
+        .padding(.top, 16).padding(.bottom, webLineHeights ? 12 : 6)
     }
 }
 

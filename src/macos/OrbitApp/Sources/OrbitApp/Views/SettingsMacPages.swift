@@ -74,11 +74,15 @@ struct SettingsMacSection<Content: View>: View {
 struct SettingsMacCard<Content: View>: View {
     @ViewBuilder let content: Content
 
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             content
         }
         .padding(.horizontal, 16)
+        // The web's card has a 1 px border inside its box model, so its rows start 1 pt in.
+        .padding(.vertical, webLineHeights ? 1 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -119,10 +123,10 @@ struct SettingsMacRow<Control: View>: View {
                     line
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text2)
-                        // The web's 20 pt line (12.5 px at 1.6) is the 15 pt line plus 2.5 pt above and below it, on
-                        // every line of a wrapped description.
-                        .lineSpacing(webLineHeights ? 5 : 0)
-                        .padding(.vertical, webLineHeights ? 2.5 : 0)
+                        // Measured from the web's pixels: a one-line description is 19 pt, a wrapped one 40 pt (the
+                        // 15 pt line, 2 pt above and below, 6 pt between lines).
+                        .lineSpacing(webLineHeights ? 6 : 0)
+                        .padding(.vertical, webLineHeights ? 2 : 0)
                         .frame(maxWidth: 600, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -131,6 +135,9 @@ struct SettingsMacRow<Control: View>: View {
             control
         }
         .padding(.vertical, 12)
+        // The web's row takes its 1 px top line into its height; the Mac's line is an overlay, so with the web's
+        // line heights it gets that point as padding.
+        .padding(.top, webLineHeights && !first ? 1 : 0)
         .overlay(alignment: .top) {
             if !first { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
         }
@@ -1078,6 +1085,9 @@ struct SettingsMacKeysPage: View {
             }
         }
         .padding(.vertical, 12)
+        // The web's row takes its 1 px top line into its height; the Mac's line is an overlay, so with the web's
+        // line heights it gets that point as padding.
+        .padding(.top, webLineHeights && !first ? 1 : 0)
         .overlay(alignment: .top) {
             if !first { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
         }
@@ -1313,6 +1323,7 @@ struct SettingsMacWorkspacePage: View {
                 if landing.mode == nil {
                     Text(WorkspaceLandingCopy.notGithub)
                         .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+                        .frame(minHeight: 20, alignment: .leading)   // the web's 13 px line at 1.6
                         .padding(.vertical, 12).padding(.horizontal, 16)
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
