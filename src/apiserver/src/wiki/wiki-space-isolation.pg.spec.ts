@@ -6,6 +6,8 @@
  * Invariant (D1a): a project belongs to a space when one of its codebases' normalized URL is the space's
  * repository (`repo_url_norm`), or one of its tasks' sessions ran in a workspace bound to the space.
  *
+ * A merge receipt and a proposal are held to the same boundary (`docs.follow.space`, `space.binding.unbound`).
+ *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki/wiki-space-isolation.pg.spec.ts
  */
 import assert from 'node:assert/strict';
@@ -22,6 +24,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import type { PushService } from '../push/push.service';
 import type { RealtimeService } from '../realtime/realtime.service';
 import { wikiPlanProjectsText } from '../wiki-worker/wiki-plan-materials';
+import { followWikiDocsAfterReceipts } from './wiki-docs-follow';
 import { gatherDocMaterial, type StoredSessionCondition } from './wiki-docs-material';
 import { spaceProjectIds, spaceScope } from './wiki-maintenance';
 import { WikiPlans } from './wiki-plan';
@@ -460,4 +463,70 @@ test('D1a accepts codebase-only and task-session-only projects, excludes assigne
     gathered.records.map((r) => [r.kind, r.ref]).sort(),
     [['turn', turnCodebaseOnly], ['turn', turnSessionOnly]].sort(),
   );
+});
+
+test('a two-repository project\'s merge receipt is followed only in the space of the repository its commits are in', { skip }, async () => {
+  const h = await boot();
+  const ownerId = await createOwner(h);
+  const runnerId = await createRunner(h, ownerId);
+  const tag = randomUUID().slice(0, 8);
+  const repoA = `https://github.com/org/follow-a-${tag}`;
+  const repoB = `https://github.com/org/follow-b-${tag}`;
+  const wsA = await createWorkspace(h, ownerId, runnerId, 'ws-a', repoA);
+  const wsB = await createWorkspace(h, ownerId, runnerId, 'ws-b', repoB);
+  const spaceA = await createSpace(h, ownerId, 'Space A', repoA, wsA);
+  const spaceB = await createSpace(h, ownerId, 'Space B', repoB, wsB);
+  for (const space of [spaceA, spaceB]) {
+    await h.prisma.wikiPlan.create({
+      data: {
+        spaceId: space.spaceId, ownerId, version: 1, status: 'confirmed', origin: 'owner', authorUserId: ownerId,
+        confirmedByUserId: ownerId, confirmedAt: new Date(), categories: [], docsMin: 1, docsMax: 1, gate: {},
+      },
+    });
+  }
+  const projectId = await createProject(h, ownerId, `Two repositories ${tag}`, { canonicalRepoUrl: repoA });
+  await h.prisma.projectCodebase.create({
+    data: {
+      ownerId, projectId, slot: 'second', canonicalRepoUrl: repoB, upstreamRef: 'refs/heads/main',
+      integrationRef: 'refs/heads/main', refAuthority: 'REMOTE',
+    },
+  });
+  const taskId = await createTask(h, ownerId, projectId, 'A change of A', wsA);
+  const sessionId = await createSession(h, ownerId, wsA, runnerId, taskId, 'Task: A change of A');
+  const receipt = await h.prisma.sessionMergeReceipt.create({
+    data: {
+      ownerId, sessionId, taskId, projectId, result: 'MERGED', sourceBranch: 'orbit/a-change', sourceSha: 'a'.repeat(40),
+      targetBranch: 'main', targetShaBefore: 'b'.repeat(40), targetShaAfter: 'c'.repeat(40), recordedBy: 'RUNNER',
+      idempotencyKey: `iso-${tag}`,
+    },
+    select: { id: true },
+  });
+
+  await followWikiDocsAfterReceipts(h.db, [receipt.id]);
+
+  const followJobs = (spaceId: string) => h.prisma.wikiJob.count({ where: { spaceId, kind: 'docs_follow' } });
+  assert.deepEqual([await followJobs(spaceA.spaceId), await followJobs(spaceB.spaceId)], [1, 0]);
+});
+
+test('a session in a workspace bound to no space is refused WIKI_SPACE_UNBOUND whatever spaceId it names; a headless call reaches the one it names', { skip }, async () => {
+  const h = await boot();
+  const ownerId = await createOwner(h);
+  const runnerId = await createRunner(h, ownerId);
+  const tag = randomUUID().slice(0, 8);
+  const repoA = `https://github.com/org/propose-a-${tag}`;
+  const repoB = `https://github.com/org/propose-b-${tag}`;
+  const wsA = await createWorkspace(h, ownerId, runnerId, 'ws-a', repoA);
+  const wsB = await createWorkspace(h, ownerId, runnerId, 'ws-b', repoB);
+  const spaceA = await createSpace(h, ownerId, 'Space A', repoA, wsA);
+  const spaceB = await createSpace(h, ownerId, 'Space B', repoB, wsB);
+  const unbound = await createWorkspace(h, ownerId, runnerId, 'ws-none', null);
+  const sessionId = await createSession(h, ownerId, unbound, runnerId, null, 'Unbound');
+
+  for (const named of [spaceA.spaceId, spaceB.spaceId, null]) {
+    const refused = await served(() => h.wiki.resolveSpaceForCall(ownerId, sessionId, named));
+    assert.deepEqual([refused.status, refused.body.code], [409, 'WIKI_SPACE_UNBOUND'], `naming ${named}`);
+  }
+  const inA = await createSession(h, ownerId, wsA, runnerId, null, 'In A');
+  assert.equal(await h.wiki.resolveSpaceForCall(ownerId, inA, spaceB.spaceId), spaceA.spaceId, 'a bound session stays in its own');
+  assert.equal(await h.wiki.resolveSpaceForCall(ownerId, null, spaceB.spaceId), spaceB.spaceId, 'a headless call');
 });
