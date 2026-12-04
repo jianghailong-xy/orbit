@@ -303,6 +303,12 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 		// session's is the home of its own (isolatedCodexStateForEnv).
 		processEnv = envWithValue(processEnv, "CODEX_HOME", state.CodexHome)
 	}
+	if job.Agent.ConditionRun {
+		if refusal := codexConditionRunRulesRefusalFor(processEnv, execDir); refusal != "" {
+			emit(evError, map[string]interface{}{"message": refusal})
+			return stFailed, true, false
+		}
+	}
 	// Plan usage is kept per account slot. A session's rolling rate limits refresh the windows of the
 	// slot it runs on and no other's; one on no slot's subscription keeps them out of every account's.
 	var sessionRateLimits func(map[string]interface{})
@@ -1154,6 +1160,11 @@ const codexReadonlySubagentMode = "orbitReadonlySubagent"
 
 // codexPermissionMode is the permission mode Codex is configured from for this claim.
 func codexPermissionMode(job *ClaimedSession) string {
+	// A condition run, and its read-only SubAgent, keep the mode they were claimed in (Default): Codex's read-only
+	// sandbox runs every command unasked, and on Orbit Cloud with no sandbox at all (condition_run.go).
+	if job.Agent.ConditionRun {
+		return job.Agent.PermissionMode
+	}
 	if job.readonlySubagent || codexScheduledCheckOnly(job) {
 		return codexReadonlySubagentMode
 	}
@@ -1301,6 +1312,11 @@ func bridgeCodexApprovalWithContext(ctx context.Context, t *Transport, job *Clai
 		if value := firstString(params, key); value != "" {
 			input[key] = value
 		}
+	}
+	if command, ok := input["command"].(string); ok && job.Agent.ConditionRun {
+		// The approval door matches a condition run's command exactly against its owner's diagnostic commands, as
+		// written: hand it the command Codex's shell wrapper runs (condition_run.go).
+		input["command"] = codexConditionRunCommand(command)
 	}
 	if len(input) == 0 {
 		input["detail"] = params

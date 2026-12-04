@@ -135,6 +135,7 @@ func init() {
 		claudeAccountMoveCapabilityV1,
 		claudeAccountSwapCapabilityV1,
 		claudeScheduledCheckOnlyAsksCapabilityV1,
+		conditionRunHeldCapabilityV1,
 		antigravityAccountLoginCapabilityV1,
 		antigravityAccountRemoveCapabilityV1,
 		kimiLoginRegionCapabilityV1,
