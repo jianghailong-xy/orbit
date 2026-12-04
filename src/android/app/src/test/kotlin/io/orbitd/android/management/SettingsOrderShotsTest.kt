@@ -64,11 +64,11 @@ class SettingsOrderShotsTest {
         }
     }
 
-    private fun open(page: String?) {
+    private fun open(page: String?, driveStorage: String? = null) {
         val api = ManagementApi(stub(), signedIn())
         compose.activityRule.scenario.onActivity { activity -> activity.setContent { OrbitTheme {
             SettingsScreen(api, OrbitRoute(Destination.SETTINGS, page), 0, {}, {}, logout = {}, changed = {}, workspaceDeleted = {},
-                deviceAlerts = { true }, notifications = {}, about = {})
+                deviceAlerts = { true }, notifications = {}, about = {}, driveStorage = driveStorage)
         } } }
     }
 
@@ -110,6 +110,21 @@ class SettingsOrderShotsTest {
             .forEach { compose.onAllNodesWithText(it).assertCountEquals(0) }
         compose.onAllNodesWithText("Orbit ", substring = true).assertCountEquals(0)
         shot("settings-home")
+    }
+
+    @Test fun storageFollowsAppearanceOnlyWhileDriveIsOn() {
+        // docs/mocks/drive-mac-android-files-native ⑱: Drive's Storage, with Trash a step in, as on the web and the iPhone.
+        open(null, driveStorage = "18.4 GiB")
+        await("1 needs you")
+        assertTrue(top("Appearance") < top(SETTINGS_STORAGE))
+        assertTrue(top(SETTINGS_STORAGE) < top(SETTINGS_PROFILE))
+        compose.onNodeWithText("18.4 GiB").assertExists()
+    }
+
+    @Test fun storageIsLeftOutWhileDriveIsOff() {
+        open(null)
+        await("1 needs you")
+        compose.onAllNodesWithText(SETTINGS_STORAGE).assertCountEquals(0)
     }
 
     @Test fun theProfilePageHoldsTheEmailAndChangePassword() {

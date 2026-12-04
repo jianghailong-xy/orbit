@@ -466,12 +466,14 @@ public struct DriveSync: Codable, Equatable, Sendable, Identifiable {
     public let startedAt: String
     public let updatedAt: String
     public let endedAt: String?
+    /// When its failures stopped needing the owner (on any client); nil while they do, or when there were none.
+    public let handledAt: String?
 
     public init(id: String, status: String, sourceName: String, destPath: String, destEntryId: String? = nil,
                 session: Session? = nil, filesSeen: Int = 0, filesTotal: Int? = nil, filesDone: Int = 0,
                 filesSame: Int = 0, filesDeleted: Int = 0, bytesTotal: Int? = nil, bytesSent: Int = 0,
                 currentPath: String? = nil, failed: [Failure] = [], failedCount: Int = 0, error: String? = nil,
-                startedAt: String = "", updatedAt: String = "", endedAt: String? = nil) {
+                startedAt: String = "", updatedAt: String = "", endedAt: String? = nil, handledAt: String? = nil) {
         self.id = id
         self.status = status
         self.sourceName = sourceName
@@ -492,9 +494,13 @@ public struct DriveSync: Codable, Equatable, Sendable, Identifiable {
         self.startedAt = startedAt
         self.updatedAt = updatedAt
         self.endedAt = endedAt
+        self.handledAt = handledAt
     }
 
     public var running: Bool { status == "CHECKING" || status == "UPLOADING" }
+
+    /// It ended with files that didn't go up, or failed outright, and nobody has dealt with that yet.
+    public var needsHandling: Bool { !running && handledAt == nil && (failedCount > 0 || status == "FAILED") }
 }
 
 /// `GET /drive/syncs`.

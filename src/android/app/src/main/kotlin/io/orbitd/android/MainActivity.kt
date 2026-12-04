@@ -62,6 +62,7 @@ import io.orbitd.android.wiki.PageBar
 import io.orbitd.android.drive.DRIVE_SECTION
 import io.orbitd.android.drive.DriveDestination
 import io.orbitd.android.drive.driveShown
+import io.orbitd.android.drive.driveStorageValue
 import io.orbitd.android.drive.isDrive
 import io.orbitd.android.wiki.WikiDrawerCount
 import io.orbitd.android.wiki.WikiDrawerRow
@@ -635,7 +636,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                     changed = { app.realtime.refreshDirectory() },
                                     workspaceDeleted = { deletedWorkspace = route.workspaceId; land("workspaces", OrbitRoute(Destination.WORKSPACES)) },
                                     deviceAlerts = { if (app.push.configured) app.push.notifications.allowed() else null },
-                                    notifications = { NotificationSettings(app.push) }, about = { AboutSection(app.updates) })
+                                    notifications = { NotificationSettings(app.push) }, about = { AboutSection(app.updates) },
+                                    driveStorage = driveStorageValue(app, signedIn.handle))
                                 Destination.RUNNER -> RunnerScreen(management, route.id, route.recordId, revision, ::open, { navigation = navigation.back() }) {
                                     land(it, OrbitRoute(Destination.WORKSPACE, it, it))
                                 }
