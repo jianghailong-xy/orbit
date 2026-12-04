@@ -158,7 +158,8 @@ import { WikiHealth } from '../wiki/wiki-health';
 import { WikiPlans } from '../wiki/wiki-plan';
 import { WikiRefusalError, WikiService, type WikiPrincipal } from '../wiki/wiki.service';
 import { WikiRepoOps, type WikiRepoOpWake } from './wiki-repo-ops';
-import { toUuid, WIKI_ANCHOR_RULES, WIKI_DEFAULT_TOPICS, WIKI_DOCS_BUILD_JOB, WIKI_JOB, WIKI_LIMITS, WIKI_MAINTAIN_JOB, WIKI_MAINTENANCE_JOB, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_FOLDER_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS, WIKI_REPO_PROBE } from '@orbit/shared';
+import { ORBIT_SPACE_TOPICS } from '../test-support/wiki-orbit-space-topics';
+import { toUuid, WIKI_ANCHOR_RULES, WIKI_DOCS_BUILD_JOB, WIKI_JOB, WIKI_LIMITS, WIKI_MAINTAIN_JOB, WIKI_MAINTENANCE_JOB, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_FOLDER_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS, WIKI_REPO_PROBE } from '@orbit/shared';
 import { WikiJobExecutor, WikiJobInfraError, WIKI_JOB_RUNNERS, type WikiJobRunner } from './wiki-job-executor';
 import { claimWikiJobs, reclaimExpiredWikiJobs, WIKI_JOB_HANDED_BACK } from './wiki-jobs';
 import { WikiModelRequestQueue } from './wiki-model-queue.service';
@@ -1000,7 +1001,7 @@ test('a topic-less space on a non-Orbit repository gets none of the default topi
 
   // The extraction prompt lists no topic at all, and asks the model to name its own.
   assert.ok(extraction.includes('This space has no topics yet: name each entry\'s own topic'), extraction);
-  for (const topic of WIKI_DEFAULT_TOPICS) {
+  for (const topic of ORBIT_SPACE_TOPICS) {
     assert.ok(!extraction.includes(`- ${topic.slug}: `), `the prompt lists no default topic ${topic.slug}`);
   }
 
@@ -1008,7 +1009,7 @@ test('a topic-less space on a non-Orbit repository gets none of the default topi
   const stored = await h.prisma.wikiEntry.findMany({ where: { ownerId: h.ownerId, spaceId: fx.spaceId, status: 'active' } });
   assert.equal(stored.length, 1);
   assert.deepEqual(stored[0]!.topics, ['release-notes']);
-  for (const topic of WIKI_DEFAULT_TOPICS) {
+  for (const topic of ORBIT_SPACE_TOPICS) {
     assert.ok(!stored[0]!.topics.includes(topic.slug), `the entry is not filed under the default topic ${topic.slug}`);
   }
 });

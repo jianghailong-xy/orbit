@@ -82,13 +82,11 @@ import {
   wikiVerdictTrust,
 } from './wiki';
 import {
-  WIKI_ARTICLE_CATEGORIES,
-  WIKI_ARTICLE_CATEGORY_KEYS,
   WIKI_ARTICLE_ENTRIES_LISTED,
   WIKI_ARTICLE_KINDS,
   WIKI_ARTICLE_RULES,
   WIKI_ARTICLES_JOB,
-  WIKI_DEFAULT_TOPICS,
+  WIKI_DERIVED_TOPIC_LIMITS,
   wikiArticleChars,
   type WikiArticleView,
 } from './wikiArticles';
@@ -1436,11 +1434,9 @@ describe('wiki contract', () => {
     expect(verify.tiered).toMatch(/pitfallMinSessions/u);
   });
 
-  it('ships the articles the contract states: six categories, three kinds, the rules, the default topics, and their doors', () => {
+  it('ships the articles the contract states: a space\'s own categories and derived topics, three kinds, the rules, and their doors', () => {
     // Criterion 9: a topic has a display name and a category, and its articles are a view of its entries.
     const articles = CONTRACT.articles;
-    expect(articles.categories).toEqual(WIKI_ARTICLE_CATEGORIES.map((c) => ({ ...c })));
-    expect(WIKI_ARTICLE_CATEGORY_KEYS).toEqual(['platform', 'runner', 'clients', 'data', 'engineering', 'collaboration']);
     expect(keysOf(articles.kinds)).toEqual([...WIKI_ARTICLE_KINDS]);
     expect(articles.rules).toEqual(WIKI_ARTICLE_RULES);
     // The two problems the demo showed, as numbers: 400-900 characters an article (the demo averaged 1,052).
@@ -1453,21 +1449,24 @@ describe('wiki contract', () => {
     // Paths decide first; the words only when neither the paths nor a named slug do.
     expect(articles.membership.order.map((step: string) => step.split(':')[0])).toEqual(['paths', 'declared', 'text']);
 
-    // The default topics: the demo's 22, each filed under a category the contract lists, in the directory's order.
-    expect(articles.defaultTopics).toEqual(WIKI_DEFAULT_TOPICS.map((t) => ({ ...t, pathPrefixes: [...t.pathPrefixes] })));
-    expect(WIKI_DEFAULT_TOPICS).toHaveLength(22);
-    const slugs = WIKI_DEFAULT_TOPICS.map((t) => t.slug);
-    expect(new Set(slugs).size).toBe(slugs.length);
-    for (const topic of WIKI_DEFAULT_TOPICS) {
-      expect(topic.slug).toMatch(new RegExp(WIKI_SLUG_PATTERN, 'u'));
-      expect(WIKI_ARTICLE_CATEGORY_KEYS).toContain(topic.category);
-      expect(topic.title.trim()).not.toBe('');
-      // No catch-all: nothing claims the whole API server, the demo's rule that filed a database write under sessions.
-      expect(topic.pathPrefixes).not.toContain('src/apiserver/');
-      expect(topic.pathPrefixes).not.toContain('src/apiserver/src/');
-    }
-    const order = WIKI_ARTICLE_CATEGORY_KEYS.map((key) => WIKI_DEFAULT_TOPICS.filter((t) => t.category === key).map((t) => t.slug));
-    expect(order.flat()).toEqual(slugs);
+    // Space isolation (D2a, D3a): no closed set of categories and no default topics. A topic carries its own category's
+    // key and title; a space's topics are derived from its entries, and only a space whose every topic was derived.
+    expect(typeof articles.categories).toBe('string');
+    expect(articles.categories).toMatch(/There is no closed set of keys \(migration 2208 dropped wiki_topic_category_chk/u);
+    expect(articles.categoriesMigration).toMatch(/2208_wiki_topic_own_categories/u);
+    const categoriesSql = readFileSync(path.join(ROOT, articles.categoriesMigration), 'utf8');
+    expect(categoriesSql).toContain('DROP CONSTRAINT IF EXISTS "wiki_topic_category_chk"');
+    expect(categoriesSql).toContain('ADD COLUMN IF NOT EXISTS "category_title" TEXT');
+    expect(categoriesSql).toContain('ADD COLUMN IF NOT EXISTS "derived" BOOLEAN NOT NULL DEFAULT false');
+    expect(categoriesSql).not.toMatch(/ADD CONSTRAINT "wiki_topic_category_chk"/u);
+    expect(keysOf(articles)).not.toContain('defaultTopics');
+    expect(keysOf(articles)).not.toContain('seeding');
+    expect(articles.derivation).toMatch(/no code writes Orbit's former default topics into one/u);
+    expect(articles.derivation).toMatch(/only in a space whose every topic derivation wrote \(wiki_topic\.derived\)/u);
+    expect(articles.derivation).toMatch(/Derivation adds and never renames or removes a topic/u);
+    expect(articles.derivation).toMatch(/it keeps every row, category and path pattern it has/u);
+    expect(articles.derivedTopicLimits).toEqual({ ...WIKI_DERIVED_TOPIC_LIMITS });
+    expect(articles.serverExecution.steps.map((step: string) => step.split(':')[0])).toEqual(['derive', 'plan', 'ref', 'topic', 'write']);
 
     // Its doors: the owner's four reads on the user door, and no route on the runner door.
     const routes = articles.routes;

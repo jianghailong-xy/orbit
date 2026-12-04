@@ -616,7 +616,7 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
   const topics = await prisma.wikiTopic.findMany({
     where: { ownerId, spaceId },
     orderBy: [{ createdAt: 'asc' }, { slug: 'asc' }],
-    select: { slug: true, title: true, category: true, pathPrefixes: true },
+    select: { slug: true, title: true, category: true, categoryTitle: true, pathPrefixes: true },
   });
   const active = await prisma.$queryRaw<Array<{ slug: string; n: number }>>`
     SELECT tp AS "slug", count(*)::int AS "n"
@@ -664,6 +664,7 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
       slug: topic.slug,
       title: topic.title,
       category: topic.category,
+      categoryTitle: topic.categoryTitle,
       pathPrefixes: topic.pathPrefixes,
       active: activeBySlug.get(topic.slug) ?? 0,
       recent: recentBySlug.get(topic.slug) ?? [],

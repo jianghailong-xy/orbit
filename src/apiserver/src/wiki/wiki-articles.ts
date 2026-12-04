@@ -3,14 +3,15 @@ import { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import {
   toUuid,
-  WIKI_ARTICLE_CATEGORIES,
   WIKI_ARTICLE_ENTRIES_LISTED,
   WIKI_ARTICLE_KINDS,
   WIKI_ARTICLE_RULES,
-  WIKI_DEFAULT_TOPICS,
+  WIKI_ARTICLES_JOB,
+  WIKI_DERIVED_TOPIC_LIMITS,
+  WIKI_SLUG_PATTERN,
   wikiArticleChars,
   type WikiArticleBlock,
-  type WikiArticleCategory,
+  type WikiArticleCategoryRef,
   type WikiArticleCitation,
   type WikiArticleDirectory,
   type WikiArticleDirectoryTopic,
@@ -23,9 +24,11 @@ import {
   type WikiArticleStats,
   type WikiArticleView,
   type WikiArticleWriteResult,
+  type WikiDerivedTopic,
   type WikiEntry,
   type WikiEntryKind,
   type WikiEntryStatus,
+  type WikiTopicDerivation,
   type WikiTrust,
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -50,6 +53,13 @@ import { ENTRY_SELECT, entryView, WikiRefusalError, type WikiPrincipal } from '.
  * can never be cited (sourceRules.firstHand); the push and the agent's search and get read
  * `wiki_entry` and nothing else, so an article reaches no agent. A topic's rows are replaced together,
  * and only when its entry set changed — no clock rewrites one (hard constraint 5).
+ *
+ * WHOSE TOPICS. A space's topics are its own (contract `articles.derivation`, `articles.categories`): nothing gives a
+ * space another's. The articles job derives a topic for each slug the space's entries name and no topic has — its
+ * display name, description and category named by the System model (`deriveTopics`) — and only in a space whose
+ * every topic derivation wrote; a space holding any other topic (the rows the old seeding wrote) keeps exactly the
+ * rows it has. Derivation adds and never renames or removes. A category is a key and a title on the topic's row, and
+ * the directory lists the categories the space's topics are filed under, A to Z.
  *
  * WHO WRITES. The wiki worker's `articles` job (origin `maintenance`, no session, no user:
  * `wikiArticlesJobPrincipal`), and an import the API server's container runs itself for a preview space
@@ -710,23 +720,35 @@ interface TopicRow {
   title: string;
   description: string | null;
   category: string | null;
+  categoryTitle: string | null;
   pathPrefixes: string[];
 }
 
-/** The directory's order within a category: the default topics' own, then by name. */
-const DEFAULT_ORDER = new Map(WIKI_DEFAULT_TOPICS.map((topic, i) => [topic.slug, i]));
-
-function byDirectoryOrder(a: { slug: string; title: string }, b: { slug: string; title: string }): number {
-  const ai = DEFAULT_ORDER.get(a.slug) ?? Number.MAX_SAFE_INTEGER;
-  const bi = DEFAULT_ORDER.get(b.slug) ?? Number.MAX_SAFE_INTEGER;
-  if (ai !== bi) return ai - bi;
-  return a.title < b.title ? -1 : a.title > b.title ? 1 : a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0;
+/** A to Z by a lowercased name, then by the key that tells two of one name apart: the directory's order. */
+function byName(a: { name: string; key: string }, b: { name: string; key: string }): number {
+  const x = a.name.toLowerCase();
+  const y = b.name.toLowerCase();
+  if (x !== y) return x < y ? -1 : 1;
+  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
 }
 
-const CATEGORY_TITLE = new Map<string, string>(WIKI_ARTICLE_CATEGORIES.map((c) => [c.key, c.title]));
+const SLUG = new RegExp(WIKI_SLUG_PATTERN, 'u');
 
-function asCategory(value: string | null): WikiArticleCategory | null {
-  return value !== null && CATEGORY_TITLE.has(value) ? (value as WikiArticleCategory) : null;
+/** A text the model named, trimmed to one line: empty when it gave none, cut to `max` characters. */
+function namedText(value: unknown, max: number): string {
+  if (typeof value !== 'string') return '';
+  return cutChars(value.replace(/\s+/gu, ' ').trim(), max);
+}
+
+/** A slug the model named for a category: lowercase words joined by hyphens, at most `slugMaxChars` (the space's slug's). */
+function categoryKey(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, '-')
+    .replace(/^-+|-+$/gu, '')
+    .slice(0, 64)
+    .replace(/-+$/u, '');
 }
 
 /** The spaces whose membership is kept at once: a maintenance run works one space at a time. */
@@ -779,9 +801,10 @@ export class WikiArticles {
   private async topicsOf(ownerId: string, spaceId: string): Promise<TopicRow[]> {
     const rows = await this.prisma.wikiTopic.findMany({
       where: { ownerId, spaceId },
-      select: { id: true, slug: true, title: true, description: true, category: true, pathPrefixes: true },
+      orderBy: [{ createdAt: 'asc' }, { slug: 'asc' }],
+      select: { id: true, slug: true, title: true, description: true, category: true, categoryTitle: true, pathPrefixes: true },
     });
-    return rows.sort(byDirectoryOrder);
+    return rows;
   }
 
   /** The space's active, untainted entries, as membership reads them, in id order. */
@@ -863,36 +886,91 @@ export class WikiArticles {
   // ── The writer's plan, input and write ────────────────────────────────────────────────────────
 
   /**
+   * What the articles job derives topics from (contract `articles.derivation`): each slug the space's active, untainted
+   * entries name that is no topic of the space — the most named first — with how many entries name it and the titles
+   * of the newest few, and the categories the space's topics are filed under already, for a new topic to join. Null
+   * when the space is not derived: it holds a topic derivation did not write, and keeps the rows it has.
+   */
+  async derivation(principal: WikiPrincipal, spaceId: string): Promise<WikiTopicDerivation | null> {
+    await this.assertWriter(principal, spaceId);
+    const { ownerId } = principal;
+    const topics = await this.prisma.wikiTopic.findMany({
+      where: { ownerId, spaceId },
+      select: { slug: true, category: true, categoryTitle: true, derived: true },
+    });
+    if (topics.some((topic) => !topic.derived)) return null;
+    const known = new Set(topics.map((topic) => topic.slug));
+    const named = await this.prisma.$queryRaw<Array<{ slug: string; entries: number; titles: string[] }>>(Prisma.sql`
+      SELECT x."slug" AS "slug", count(*)::int AS "entries",
+             (array_agg(x."title" ORDER BY x."recorded_at" DESC, x."id" DESC))[1:${WIKI_ARTICLES_JOB.deriveTitlesPerSlug}] AS "titles"
+        FROM (SELECT DISTINCT tp AS "slug", e."id", e."title", e."recorded_at"
+                FROM "wiki_entry" e, unnest(e."topics") tp
+               WHERE e."owner_id" = ${ownerId}::uuid
+                 AND e."space_id" = ${spaceId}::uuid
+                 AND e."status" = 'active'
+                 AND NOT e."tainted") x
+       GROUP BY x."slug"
+       ORDER BY count(*) DESC, x."slug"
+    `);
+    const categories = new Map<string, string>();
+    for (const topic of topics) {
+      if (topic.category !== null && topic.categoryTitle !== null && !categories.has(topic.category)) categories.set(topic.category, topic.categoryTitle);
+    }
+    return {
+      slugs: named
+        .filter((row) => !known.has(row.slug) && SLUG.test(row.slug))
+        .map((row) => ({ slug: row.slug, entries: row.entries, titles: row.titles })),
+      categories: [...categories]
+        .map(([key, title]) => ({ key, title }))
+        .sort((a, b) => byName({ name: a.title, key: a.key }, { name: b.title, key: b.key })),
+    };
+  }
+
+  /**
+   * Add the topics the System model named for the slugs `derivation` gave (contract `articles.derivation`). Each is
+   * checked here rather than taken on the model's word: a slug that is still one the space's entries name and still
+   * no topic; a title; a description; a category key (a slug) and its title. A topic that fails any of these is not
+   * written, and its slug is offered again to the next job. A category key the space files topics under already keeps
+   * its title: two topics of one category never carry two names for it. Nothing is written to a space that is not
+   * derived, and no existing row is touched: ON CONFLICT DO NOTHING on (space_id, slug). The topics written, by slug.
+   */
+  async deriveTopics(principal: WikiPrincipal, spaceId: string, named: readonly WikiDerivedTopic[]): Promise<string[]> {
+    const derivation = await this.derivation(principal, spaceId);
+    if (derivation === null) return [];
+    const { ownerId } = principal;
+    const open = new Set(derivation.slugs.map((one) => one.slug));
+    const titles = new Map(derivation.categories.map((category) => [category.key, category.title]));
+    const rows: Array<Prisma.WikiTopicCreateManyInput> = [];
+    for (const topic of named) {
+      const slug = typeof topic.slug === 'string' ? topic.slug.trim() : '';
+      if (!open.has(slug)) continue;
+      const title = namedText(topic.title, WIKI_DERIVED_TOPIC_LIMITS.titleMaxChars);
+      const description = namedText(topic.description, WIKI_DERIVED_TOPIC_LIMITS.descriptionMaxChars);
+      const category = categoryKey(topic.category);
+      const categoryTitle = titles.get(category) ?? namedText(topic.categoryTitle, WIKI_DERIVED_TOPIC_LIMITS.categoryTitleMaxChars);
+      if (title === '' || description === '' || category === '' || categoryTitle === '') continue;
+      open.delete(slug);
+      titles.set(category, categoryTitle);
+      rows.push({ spaceId, ownerId, slug, title, description, category, categoryTitle, pathPrefixes: [], derived: true });
+    }
+    if (rows.length === 0) return [];
+    const made = await this.prisma.wikiTopic.createManyAndReturn({ data: rows, skipDuplicates: true, select: { slug: true } });
+    if (made.length > 0) this.realtime?.publishWikiChanged(ownerId, spaceId);
+    return made.map((row) => row.slug);
+  }
+
+  /**
    * Which topics need their articles written (contract `articles.serverExecution`, its plan step): every topic
-   * with its entries' fingerprint beside the one its article was written from. A space with no topic yet is
-   * given the default ones first (`articles.seeding`), which is why the runner door's route for it was a POST
-   * before P11.
+   * with its entries' fingerprint beside the one its article was written from. A read: the topics are the space's
+   * own, and a space with none has none to write (`articles.derivation` is the job's step before this one).
    */
   async plan(principal: WikiPrincipal, spaceId: string): Promise<WikiArticlePlan> {
     await this.assertWriter(principal, spaceId);
     const { ownerId } = principal;
-    let seeded = 0;
-    if ((await this.prisma.wikiTopic.count({ where: { ownerId, spaceId } })) === 0) {
-      const made = await this.prisma.wikiTopic.createMany({
-        data: WIKI_DEFAULT_TOPICS.map((topic) => ({
-          spaceId,
-          ownerId,
-          slug: topic.slug,
-          title: topic.title,
-          description: topic.description,
-          category: topic.category,
-          pathPrefixes: [...topic.pathPrefixes],
-        })),
-        skipDuplicates: true,
-      });
-      seeded = made.count;
-      if (seeded > 0) this.realtime?.publishWikiChanged(ownerId, spaceId);
-    }
     const { topics, entries, members } = await this.membership(ownerId, spaceId);
     const leads = await this.leads(ownerId, topics.map((topic) => topic.id));
     return {
       spaceId,
-      seeded,
       entries: entries.length,
       unassigned: members.unassigned,
       topics: topics.map((topic) => {
@@ -902,7 +980,7 @@ export class WikiArticles {
         return {
           slug: topic.slug,
           title: topic.title,
-          category: asCategory(topic.category),
+          category: topic.category,
           entryCount: own.length,
           entrySetSha256: sha,
           articleSha256: lead?.sha ?? null,
@@ -971,7 +1049,7 @@ export class WikiArticles {
       .sort((a, b) => b.sources - a.sources || (a.recordedAt < b.recordedAt ? 1 : a.recordedAt > b.recordedAt ? -1 : 0) || (a.id < b.id ? -1 : 1));
     return {
       spaceId,
-      topic: { slug: topic.slug, title: topic.title, category: asCategory(topic.category), description: topic.description },
+      topic: { slug: topic.slug, title: topic.title, category: topic.category, description: topic.description },
       entrySetSha256: entrySetSha256(own),
       articleSha256: lead?.sha ?? null,
       entries,
@@ -1147,7 +1225,7 @@ export class WikiArticles {
         slug: topic.slug,
         title: topic.title,
         description: topic.description,
-        category: asCategory(topic.category),
+        category: topic.category,
         article: lead
           ? { part: 0, kind: lead.kind, title: lead.title, entryCount: lead.entryCount, generatedAt: lead.generatedAt.toISOString() }
           : null,
@@ -1156,14 +1234,20 @@ export class WikiArticles {
           .map((part) => ({ part: part.part, kind: part.kind, title: part.title, entryCount: part.entryCount })),
       };
     };
+    // The space's own categories, each under the title its topics carry, A to Z; the topics in each A to Z too.
+    const sorted = [...topics].sort((a, b) => byName({ name: a.title, key: a.slug }, { name: b.title, key: b.slug }));
+    const categories = new Map<string, WikiArticleCategoryRef>();
+    for (const topic of sorted) {
+      if (topic.category !== null && !categories.has(topic.category)) {
+        categories.set(topic.category, { key: topic.category, title: topic.categoryTitle ?? topic.category });
+      }
+    }
     return {
       spaceId,
-      categories: WIKI_ARTICLE_CATEGORIES.map((category) => ({
-        key: category.key,
-        title: category.title,
-        topics: topics.filter((topic) => topic.category === category.key).map(entry),
-      })),
-      uncategorized: topics.filter((topic) => asCategory(topic.category) === null).map(entry),
+      categories: [...categories.values()]
+        .sort((a, b) => byName({ name: a.title, key: a.key }, { name: b.title, key: b.key }))
+        .map((category) => ({ ...category, topics: sorted.filter((topic) => topic.category === category.key).map(entry) })),
+      uncategorized: sorted.filter((topic) => topic.category === null).map(entry),
     };
   }
 
@@ -1172,7 +1256,7 @@ export class WikiArticles {
     await this.requireSpace(ownerId, spaceId);
     const topic = await this.prisma.wikiTopic.findFirst({
       where: { ownerId, spaceId, slug },
-      select: { id: true, slug: true, title: true, category: true },
+      select: { id: true, slug: true, title: true, category: true, categoryTitle: true },
     });
     if (!topic) throw new NotFoundException('no such wiki topic');
     const rows = await this.prisma.wikiTopicSummary.findMany({
@@ -1236,10 +1320,9 @@ export class WikiArticles {
       : await this.prisma.wikiEntry.findMany({ where: { ownerId, id: { in: listed } }, select: ENTRY_SELECT });
     pooled.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
     const lead = rows.find((candidate) => candidate.part === 0);
-    const category = asCategory(topic.category);
     return {
       spaceId,
-      topic: { slug: topic.slug, title: topic.title, category, categoryTitle: category ? CATEGORY_TITLE.get(category)! : null },
+      topic: { slug: topic.slug, title: topic.title, category: topic.category, categoryTitle: topic.category === null ? null : (topic.categoryTitle ?? topic.category) },
       part: row.part,
       kind: row.kind as WikiArticleKind,
       title: row.title,

@@ -13,8 +13,9 @@
  * the row that breaks it; the ids that point at Orbit's history carry no foreign key (in the catalog,
  * and by deleting what they name); deleting an owner deletes every wiki row through both paths into
  * an op; and the keyword-search index answers the function it is built on and nothing spelled
- * otherwise. Every assertion is on behaviour — a row written and refused or kept — except the three
- * that are about the catalog itself: the table list, the foreign-key list and the plan.
+ * otherwise. Every assertion is on behaviour — a row written and refused or kept — except the four
+ * that are about the catalog itself: the table list, the foreign-key list, the plan, and the columns and
+ * the dropped CHECK of migration 2208 (a topic's category is its space's own, with its title).
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki/wiki-schema.pg.spec.ts
  *
@@ -27,6 +28,9 @@ import test from 'node:test';
 
 import { Client } from 'pg';
 
+import type { PrismaService } from '../prisma/prisma.service';
+import { prismaClientFor } from '../prisma/prisma-client';
+import { WikiArticles } from './wiki-articles';
 import {
   assertCoordinatorPgUrlIsIsolated,
   verifyCoordinatorPgIdentity,
@@ -683,6 +687,41 @@ test('0307 · the Orbit Wiki data model', { skip, concurrency: 1, timeout: 300_0
       await insert(client, 'wiki_changeset', changesetRow({ id: id(53) }));
       await insert(client, 'wiki_changeset', changesetRow({ id: id(54) }));
     });
+  });
+
+  await t.test('2208 · a topic\'s category is its space\'s own: any key, stored with its title, and listed in the directory under it', async () => {
+    // The CHECK that held the key to Orbit's six is gone; the title column and the derivation marker are there.
+    const chk = await client.query(`SELECT 1 FROM pg_constraint WHERE conname = 'wiki_topic_category_chk' AND conrelid = 'wiki_topic'::regclass`);
+    assert.equal(chk.rowCount, 0, 'wiki_topic_category_chk no longer exists');
+    const columns = await client.query<{ column_name: string; data_type: string; is_nullable: string; column_default: string | null }>(
+      `SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'wiki_topic' AND column_name IN ('category_title', 'derived')
+        ORDER BY column_name`);
+    assert.deepEqual(columns.rows, [
+      { column_name: 'category_title', data_type: 'text', is_nullable: 'YES', column_default: null },
+      { column_name: 'derived', data_type: 'boolean', is_nullable: 'NO', column_default: 'false' },
+    ]);
+
+    // A key outside the old six is stored with its title; a key without a title, or a title without a key, is refused.
+    await seed(client);
+    await insert(client, 'wiki_topic', topicRow());
+    await insert(client, 'wiki_topic', topicRow({ id: id(93), slug: 'release-notes', title: 'Release notes', category: 'shipping', category_title: 'Shipping', derived: true }));
+    await refuses(() => insert(client, 'wiki_topic', topicRow({ id: PROBE, slug: 'untitled', category: 'shipping' })),
+      'wiki_topic_category_title_chk', 'a category key with no title');
+    await refuses(() => insert(client, 'wiki_topic', topicRow({ id: PROBE, slug: 'keyless', category_title: 'Shipping' })),
+      'wiki_topic_category_title_chk', 'a category title with no key');
+
+    // The directory returns it under its own key and title; the topic nothing filed is uncategorized.
+    const prisma = prismaClientFor(URL!);
+    try {
+      const directory = await new WikiArticles(prisma as unknown as PrismaService).directory(OWNER, SPACE);
+      assert.deepEqual(directory.categories.map((c) => [c.key, c.title, c.topics.map((topic) => [topic.slug, topic.category])]), [
+        ['shipping', 'Shipping', [['release-notes', 'shipping']]],
+      ]);
+      assert.deepEqual(directory.uncategorized.map((topic) => [topic.slug, topic.category]), [['testing', null]]);
+    } finally {
+      await prisma.$disconnect();
+    }
   });
 
   // ── history references, and deleting an owner ────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 import { HttpException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import {
   WIKI_ARTICLE_RULES,
   WIKI_ARTICLES_JOB,
@@ -7,6 +8,7 @@ import {
   type WikiArticlePartInput,
   type WikiArticleStats,
   type WikiArticleWriteResult,
+  type WikiDerivedTopic,
 } from '@orbit/shared';
 import type { PrismaService } from '../prisma/prisma.service';
 import { stripNul } from '../runner-api/strip-nul';
@@ -15,6 +17,7 @@ import type { WikiPrincipal } from '../wiki/wiki.service';
 import {
   WIKI_ARTICLE_SYSTEM_PROMPT,
   WIKI_ARTICLE_WRITER,
+  WIKI_TOPIC_DERIVE_SYSTEM_PROMPT,
   groupWikiArticleEntries,
   wikiArticleDraftChars,
   wikiArticleFallbackName,
@@ -23,6 +26,8 @@ import {
   wikiArticlePrompt,
   wikiArticleRetrySuffix,
   wikiArticleTitle,
+  parseWikiTopicDeriveAnswer,
+  wikiTopicDerivePrompt,
   type WikiArticleWriterEntry,
 } from './wiki-articles-writer';
 import { WikiJobContentError, WikiJobInfraError, WikiJobParked, type WikiJobContext, type WikiJobRunner } from './wiki-job-executor';
@@ -34,8 +39,16 @@ import { WikiRepoOpRefused, waitForWikiRepoOpAsJob, type WikiRepoOps, type WikiR
  * The `articles` job (contracts/wiki.contract.json `jobs.kindRuns.articles`, `articles.job`; design §8, P4):
  * what `orbit wiki articles` did in a maintenance session before P11, done by the wiki worker with the System model.
  *
+ * A SPACE'S OWN TOPICS FIRST (contract `articles.derivation`). Before the plan, the job derives a topic for each slug the
+ * space's entries name and no topic has: the System model names its title, description and category, `deriveTopicsStep`
+ * batch by batch, and `WikiArticles.deriveTopics` checks and adds what it named. Every job does this, so a slug that
+ * appears in the entries later becomes a topic at the next job; but only in a space whose every topic derivation wrote
+ * (`WikiArticles.derivation` answers null for any other), and it never renames or removes a topic. A space holding a
+ * topic derivation did not write — the rows the old seeding wrote — is not derived at all and asks nothing. A slug the
+ * model gave no usable answer for is not written, and is offered again to the next job.
+ *
  * THE SERVER DECIDES WHAT IT CAN; THE MODEL WRITES — as it did on the runner. The plan names the topics whose entry
- * set changed (`WikiArticles.plan`, which also gives a space with no topic the default ones); each such topic's
+ * set changed (`WikiArticles.plan`); each such topic's
  * entries are read (`input`), a topic of more than `rules.splitAbove` entries is grouped by code
  * (`groupWikiArticleEntries`), the model names each group — one after another, each told the names already
  * taken — and writes the subtopic articles and the overview, `WIKI_ARTICLES_JOB.parallel` at a time, or the
@@ -67,7 +80,7 @@ import { WikiRepoOpRefused, waitForWikiRepoOpAsJob, type WikiRepoOps, type WikiR
  * THE REPORT IS THE WHOLE JOB'S (contract `jobs.carry`). A replay — after a stop handed the job back, a failure of the
  * platform, a park — starts from the plan again, and the plan no longer names a topic an earlier attempt wrote: its
  * articles carry its fingerprint now. So each attempt carries on the job's row what its replay will not do again —
- * the topics it seeded, each topic it wrote or found written, the ref it wrote them at — as soon as each is done, and
+ * the topics it derived, each topic it wrote or found written, the ref it wrote them at — as soon as each is done, and
  * the report folds that in: every topic once, in the plan's order. Its calls and usage are the job's own requests,
  * each once, whichever attempt made them. A topic left unwritten is not carried: it is still changed, and the replay
  * takes it up again.
@@ -111,7 +124,8 @@ export interface WikiArticlesReport {
   kind: 'articles';
   spaceId: string;
   model: string;
-  seeded: number;
+  /** The topics the job derived for the space (contract `articles.derivation`), by slug. */
+  derived: string[];
   /** The commit the articles were written at, and, when there was none, why. */
   ref: string | null;
   refWhy: string | null;
@@ -131,10 +145,10 @@ export function wikiArticlesJobRunner(deps: WikiArticlesJobDeps): WikiJobRunner 
 
 /**
  * What an attempt carries to the job's replay (contract `jobs.carry.kinds.articles`): what the replay's plan no longer
- * names — the topics the attempt seeded, every topic it wrote or found written already, and the ref it wrote them at.
+ * names — the topics the attempt derived, every topic it wrote or found written already, and the ref it wrote them at.
  */
 interface WikiArticlesCarry {
-  seeded: number;
+  derived: string[];
   ref: string | null;
   refWhy: string | null;
   topics: WikiArticlesTopicRun[];
@@ -151,7 +165,7 @@ export async function runWikiArticlesJob(context: WikiJobContext, deps: WikiArti
     kind: 'articles',
     spaceId: job.spaceId,
     model: deps.model,
-    seeded: 0,
+    derived: [],
     ref: null,
     refWhy: null,
     topics: [],
@@ -164,6 +178,12 @@ export async function runWikiArticlesJob(context: WikiJobContext, deps: WikiArti
   };
   let plan;
   try {
+    report.derived = await deriveTopicsStep(context, deps, principal);
+    if (report.derived.length > 0) {
+      // The replay's derivation finds them topics and derives none of them again: carried before anything can stop this attempt.
+      carry.derived = [...carry.derived, ...report.derived];
+      await keep();
+    }
     plan = await deps.articles.plan(principal, job.spaceId);
   } catch (error) {
     if (error instanceof HttpException) {
@@ -173,13 +193,6 @@ export async function runWikiArticlesJob(context: WikiJobContext, deps: WikiArti
     throw error;
   }
   const order = plan.topics.map((topic) => topic.slug);
-  report.seeded = plan.seeded;
-  if (plan.seeded > 0) {
-    context.log(`the space had no topic: it was given the ${plan.seeded} every space starts with`);
-    // The replay's plan finds them there and seeds none: carried before anything can stop this attempt.
-    carry.seeded += plan.seeded;
-    await keep();
-  }
   const targets = plan.topics.filter((topic) => topic.changed).map((topic) => topic.slug);
   if (targets.length === 0) return wholeReport(deps, job.id, earlier, report, order, false);
 
@@ -210,7 +223,7 @@ export async function runWikiArticlesJob(context: WikiJobContext, deps: WikiArti
 function articlesCarryOf(raw: Record<string, unknown> | null): WikiArticlesCarry {
   const carry = (raw ?? {}) as Partial<WikiArticlesCarry>;
   return {
-    seeded: typeof carry.seeded === 'number' ? carry.seeded : 0,
+    derived: Array.isArray(carry.derived) ? carry.derived.filter((slug): slug is string => typeof slug === 'string') : [],
     ref: typeof carry.ref === 'string' ? carry.ref : null,
     refWhy: typeof carry.refWhy === 'string' ? carry.refWhy : null,
     topics: Array.isArray(carry.topics) ? carry.topics : [],
@@ -219,7 +232,7 @@ function articlesCarryOf(raw: Record<string, unknown> | null): WikiArticlesCarry
 
 /**
  * The report the job ends with (contract `jobs.carry`): this attempt's, with what the attempts before it finished that
- * this one's plan no longer named — the topics they seeded, and the topics they wrote or found written, each once and in
+ * this one's plan no longer named — the topics they derived, and the topics they wrote or found written, each once and in
  * the plan's order (a topic this attempt took up again is this attempt's) — the ref they wrote at when this attempt read
  * none, and the calls and usage of every request the job made, each once.
  */
@@ -238,7 +251,7 @@ async function wholeReport(
   const spent = await wikiJobModelCalls(deps.prisma, { jobId });
   return {
     ...report,
-    seeded: earlier.seeded + report.seeded,
+    derived: [...new Set([...earlier.derived, ...report.derived])],
     ref: refRead ? report.ref : earlier.ref,
     refWhy: refRead ? report.refWhy : earlier.refWhy,
     topics,
@@ -249,6 +262,45 @@ async function wholeReport(
     usage: { inputTokens: spent.inputTokens, outputTokens: spent.outputTokens },
     stats: sumStats(topics.flatMap((topic) => topic.parts.map((part) => part.stats))),
   };
+}
+
+// ── Derivation ──────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Derive the space's topics for the slugs its entries name and no topic has (contract `articles.derivation`): one model
+ * call a batch of `WIKI_ARTICLES_JOB.deriveBatch` slugs, offered the categories the space's topics are filed under,
+ * those an earlier batch added among them. A call's unit is its slugs' fingerprint, so a replay reuses the answers it had. A call that ended in a
+ * way that is the work's leaves its slugs for the next job; the platform's failure ends the attempt. The slugs written.
+ */
+async function deriveTopicsStep(context: WikiJobContext, deps: WikiArticlesJobDeps, principal: WikiPrincipal): Promise<string[]> {
+  const derivation = await deps.articles.derivation(principal, context.job.spaceId);
+  if (derivation === null || derivation.slugs.length === 0) return [];
+  const written: string[] = [];
+  let inUse = derivation.categories;
+  for (let at = 0; at < derivation.slugs.length; at += WIKI_ARTICLES_JOB.deriveBatch) {
+    const batch = derivation.slugs.slice(at, at + WIKI_ARTICLES_JOB.deriveBatch);
+    const unit = `topics@${createHash('sha256').update(batch.map((one) => one.slug).join('\n')).digest('hex').slice(0, 12)}`;
+    let named: WikiDerivedTopic[];
+    try {
+      const row = await context.ask(WIKI_ARTICLES_JOB.step, unit, {
+        system: WIKI_TOPIC_DERIVE_SYSTEM_PROMPT,
+        prompt: wikiTopicDerivePrompt(batch, inUse),
+        maxTokens: WIKI_ARTICLES_JOB.deriveMaxTokens,
+      });
+      named = parseWikiTopicDeriveAnswer(row.answer ?? '');
+    } catch (error) {
+      if (!(error instanceof WikiJobContentError)) throw error;
+      context.log(`topics: no topic was derived for ${batch.length} slug(s) — ${error.message}; the next job asks again`);
+      continue;
+    }
+    const made = await deps.articles.deriveTopics(principal, context.job.spaceId, named);
+    written.push(...made);
+    // The next batch is offered the categories this one added too.
+    if (made.length > 0) inUse = (await deps.articles.derivation(principal, context.job.spaceId))?.categories ?? inUse;
+    const missed = batch.length - made.length;
+    context.log(`topics: ${made.length} derived from the slugs the entries name${missed > 0 ? `; ${missed} left for the next job, the model gave no usable answer for them` : ''}`);
+  }
+  return written;
 }
 
 // ── The ref ─────────────────────────────────────────────────────────────────────────────────────

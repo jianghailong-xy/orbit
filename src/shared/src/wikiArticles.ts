@@ -5,17 +5,14 @@
 
 import type { WikiEntry, WikiEntryKind, WikiEntryStatus, WikiTrust } from './wiki';
 
-/** The six categories a topic is filed under, in the order the directory lists them (the demo's). */
-export const WIKI_ARTICLE_CATEGORIES = [
-  { key: 'platform', title: 'Platform core' },
-  { key: 'runner', title: 'Runner & engines' },
-  { key: 'clients', title: 'Clients & UI' },
-  { key: 'data', title: 'Data & backend' },
-  { key: 'engineering', title: 'Engineering workflow' },
-  { key: 'collaboration', title: 'Collaboration' },
-] as const;
-export type WikiArticleCategory = (typeof WIKI_ARTICLE_CATEGORIES)[number]['key'];
-export const WIKI_ARTICLE_CATEGORY_KEYS: readonly WikiArticleCategory[] = WIKI_ARTICLE_CATEGORIES.map((c) => c.key);
+/**
+ * A category a topic is filed under (contract `articles.categories`): the space's own, never a closed set. The key is a
+ * slug, and the directory lists each category by its own title.
+ */
+export interface WikiArticleCategoryRef {
+  key: string;
+  title: string;
+}
 
 /** `article` is a topic's one article; a split topic has an `overview` (part 0) and `subtopic` parts. */
 export const WIKI_ARTICLE_KINDS = ['article', 'overview', 'subtopic'] as const;
@@ -69,332 +66,42 @@ export const WIKI_ARTICLES_JOB = {
   parallel: 4,
   /** How long a job with no snapshot to name waits for the one it asked for, before it writes without a ref. */
   snapshotWaitSeconds: 900,
+  /** Slugs one derivation call names topics for (contract `articles.derivation`), and its max_tokens. */
+  deriveBatch: 40,
+  deriveMaxTokens: 4096,
+  /** The entry titles a derivation call is shown for each slug. */
+  deriveTitlesPerSlug: 5,
 } as const;
 
-/** A topic a space is given when it has none (contract `articles.defaultTopics`). */
-export interface WikiDefaultTopic {
+/**
+ * A topic the articles job derives for a slug its space's entries name (contract `articles.derivation`): its display
+ * name, what it covers, and the category it is filed under, all named by the System model from the entries.
+ */
+export interface WikiDerivedTopic {
   slug: string;
-  /** The display name. */
   title: string;
-  category: WikiArticleCategory;
   description: string;
-  /** An entry's paths vote for the topic whose pattern claims the most of them (contract
-   *  `articles.membership.patterns`): a prefix, which ending in `/` names the directory itself too, or a
-   *  suffix written `*.swift`. */
-  pathPrefixes: readonly string[];
+  /** The category's key, a slug, and its display name. */
+  category: string;
+  categoryTitle: string;
 }
 
+/** The most characters of a derived topic's title, description, and category title (contract `articles.derivation`). */
+export const WIKI_DERIVED_TOPIC_LIMITS = {
+  titleMaxChars: 60,
+  descriptionMaxChars: 300,
+  categoryTitleMaxChars: 60,
+} as const;
+
 /**
- * The demo's 22 topics, in the directory's order, with the patterns that file an entry under each:
- * the demo's own path rules as prefixes, and its suffix rules (`*.swift`, `*.sql`, `*_test.go`, …).
- * The demo's catch-all — anything under `src/apiserver` read as a session — is gone: an entry whose
- * paths no pattern claims is filed by the slug it names, then by its words.
+ * What derivation is given (contract `articles.derivation`): each slug the space's active, untainted entries name that is
+ * no topic of the space, with how many entries name it and some of their titles, and the categories the space's topics
+ * are filed under already. Null when the space is not derived: it holds a topic derivation did not write.
  */
-export const WIKI_DEFAULT_TOPICS: readonly WikiDefaultTopic[] = [
-  {
-    slug: 'sessions',
-    title: 'Sessions',
-    category: 'platform',
-    description: 'Sessions: lifecycle, messages, turns, steer and interrupt, delivery, attachments, session merge and commit.',
-    pathPrefixes: [
-      'src/apiserver/src/sessions/',
-      'src/apiserver/src/attachments/',
-      'src/apiserver/src/link-previews/',
-      'src/apiserver/src/session-tags/',
-      'docs/session-',
-    ],
-  },
-  {
-    slug: 'tasks',
-    title: 'Tasks & dispatch',
-    category: 'platform',
-    description: 'Tasks and task lists: completion criteria, acceptance, dependencies, dispatch, retries, evidence.',
-    pathPrefixes: [
-      'src/apiserver/src/tasks/',
-      'src/apiserver/src/task-lists/',
-      'docs/task-',
-    ],
-  },
-  {
-    slug: 'projects',
-    title: 'Projects & landing',
-    category: 'platform',
-    description: 'Projects and coordinators: the integration line, landing and promotion to main, blockers, open items, the outcome reconciler.',
-    pathPrefixes: [
-      'src/apiserver/src/projects/',
-      'src/apiserver/src/outcome-reconciler/',
-      'src/apiserver/src/deadlock/',
-      'scripts/outcome-reconciler',
-      'scripts/project-',
-      'docs/project-',
-    ],
-  },
-  {
-    slug: 'watches-wakeups',
-    title: 'Watches & wakeups',
-    category: 'platform',
-    description: 'Watches, scheduled wakeups, awaits and the notifications they send to sessions.',
-    pathPrefixes: [
-      'src/apiserver/src/watches/',
-      'contracts/watch',
-      'docs/watch-',
-    ],
-  },
-  {
-    slug: 'wiki',
-    title: 'Wiki',
-    category: 'platform',
-    description: 'The Orbit wiki itself: its contract, entries, review, maintenance and articles.',
-    pathPrefixes: [
-      'src/apiserver/src/wiki/',
-      'src/apiserver/src/runner-api/runner-wiki',
-      'src/runner-go/wiki',
-      'src/web/src/pages/Wiki',
-      'src/web/src/components/Wiki',
-      'src/web/src/lib/wiki',
-      'src/macos/OrbitKit/Sources/OrbitKit/Models/Wiki',
-      'src/macos/OrbitKit/Sources/OrbitKit/App/Wiki',
-      'src/macos/OrbitKit/Tests/OrbitKitTests/Wiki',
-      'src/macos/OrbitApp/Sources/OrbitApp/Wiki',
-      'src/macos/OrbitApp/Sources/OrbitApp/Views/Wiki',
-      'contracts/wiki',
-      'docs/wiki',
-      'docs/mocks/wiki',
-      'scripts/wiki-',
-    ],
-  },
-  {
-    slug: 'runner',
-    title: 'Runner',
-    category: 'runner',
-    description: 'The Go runner daemon: claim and lease, background jobs, self-update, process management, and the runner door.',
-    pathPrefixes: [
-      'src/runner-go/',
-      'src/apiserver/src/runner-api/',
-      'src/apiserver/src/runners/',
-    ],
-  },
-  {
-    slug: 'engines-providers',
-    title: 'Engines & model providers',
-    category: 'runner',
-    description: 'Coding engines and model providers: Claude Code, Codex, Kimi, OpenCode, vLLM, models, effort, quotas and rate limits.',
-    pathPrefixes: [
-      'src/apiserver/src/providers/',
-      'src/apiserver/src/agents/',
-      'src/runner-go/claude',
-      'src/runner-go/codex',
-      'src/runner-go/kimi',
-      'src/runner-go/opencode',
-      'src/runner-go/provider',
-      'src/runner-go/model',
-      'src/runner-go/effort',
-      'src/runner-go/deepseek',
-      'src/runner-go/engine',
-      'src/runner-go/planusage',
-    ],
-  },
-  {
-    slug: 'agent-tooling',
-    title: 'Agent tools & environment',
-    category: 'runner',
-    description: 'How agents work here: Bash tool quirks, MCP tools and the orbit CLI, subagents, context and the agents\' memory.',
-    pathPrefixes: [
-      'src/runner-go/mcp',
-      'src/runner-go/agent_instructions',
-      'src/runner-go/cli_',
-      'src/runner-go/agent_cli',
-      'src/runner-go/notify_cli',
-      'src/runner-go/project_cli',
-      'src/runner-go/session_cli',
-      'src/runner-go/task_cli',
-      'src/runner-go/token_cli',
-      'src/runner-go/watch_cli',
-    ],
-  },
-  {
-    slug: 'web-client',
-    title: 'Web client',
-    category: 'clients',
-    description: 'The web client: React, antd, vitest, layout.',
-    pathPrefixes: [
-      'src/web/',
-    ],
-  },
-  {
-    slug: 'apple-clients',
-    title: 'iOS & macOS clients',
-    category: 'clients',
-    description: 'The iOS and macOS clients and OrbitKit: SwiftUI, Xcode, TestFlight builds.',
-    pathPrefixes: [
-      'src/macos/',
-      'src/ios/',
-      'OrbitKit/',
-      'OrbitApp/',
-      '*.swift',
-    ],
-  },
-  {
-    slug: 'realtime-push',
-    title: 'Realtime streams & push',
-    category: 'clients',
-    description: 'Realtime streams, server-sent events and push notifications.',
-    pathPrefixes: [
-      'src/apiserver/src/realtime/',
-      'src/apiserver/src/push/',
-      'src/apiserver/src/events/',
-      'docs/realtime-',
-    ],
-  },
-  {
-    slug: 'ui-design',
-    title: 'UI design',
-    category: 'clients',
-    description: 'UI and UX design: mockups, screenshots, layout rules, the copy in the UI.',
-    pathPrefixes: [
-      'docs/mocks/',
-      'docs/ux/',
-    ],
-  },
-  {
-    slug: 'database',
-    title: 'Database & Prisma',
-    category: 'data',
-    description: 'PostgreSQL and Prisma: schema, migrations, queries, performance, locks, backups, the write inventory.',
-    pathPrefixes: [
-      'src/apiserver/prisma/',
-      'prisma/',
-      'src/apiserver/src/prisma/',
-      'src/apiserver/src/common/db-write-inventory',
-      'src/apiserver/src/common/transaction-retry',
-      'src/apiserver/src/common/lock-order',
-      'docs/postgres-',
-      'docs/db-write-audit',
-      'scripts/pg-',
-      'scripts/sync-db-trigger-inventory',
-      '*.sql',
-      '*.prisma',
-    ],
-  },
-  {
-    slug: 'auth-workspaces',
-    title: 'Accounts & workspaces',
-    category: 'data',
-    description: 'Auth, users, accounts, workspaces, share links and permissions.',
-    pathPrefixes: [
-      'src/apiserver/src/auth/',
-      'src/apiserver/src/users/',
-      'src/apiserver/src/share-links/',
-      'src/apiserver/src/workspaces/',
-      'docs/share-links-',
-    ],
-  },
-  {
-    slug: 'shared-contracts',
-    title: 'Shared package & contracts',
-    category: 'data',
-    description: 'The shared package and the contracts: codecs, ids, protocol definitions.',
-    pathPrefixes: [
-      'src/shared/',
-      'contracts/',
-      'src/apiserver/src/common/public-id',
-    ],
-  },
-  {
-    slug: 'security',
-    title: 'Security & secrets',
-    category: 'data',
-    description: 'Secrets, keys, redaction and the handling of credentials.',
-    pathPrefixes: [
-      'src/apiserver/src/common/secret',
-      'docs/dependency-security',
-    ],
-  },
-  {
-    slug: 'git-worktrees',
-    title: 'Git & worktrees',
-    category: 'engineering',
-    description: 'Git and worktrees: branches, merges, rebases, cherry-picks, stash, worktree overlays and node_modules.',
-    pathPrefixes: [
-      'src/runner-go/worktree',
-      'src/runner-go/git',
-      'src/runner-go/merge',
-      'src/runner-go/integrate',
-      'src/runner-go/repohealth',
-      'scripts/worktree-overlay',
-    ],
-  },
-  {
-    slug: 'testing',
-    title: 'Testing',
-    category: 'engineering',
-    description: 'Tests: pg specs, node:test, vitest, go test, fixtures, flakes and acceptance scripts.',
-    pathPrefixes: [
-      'scripts/run-pg-spec',
-      'scripts/acceptance/',
-      'scripts/pg-matrix-',
-      'scripts/executable-acceptance-',
-      'src/apiserver/src/test-support/',
-      'test/',
-      '*_test.go',
-      '*.spec.ts',
-      '*.test.ts',
-      '*.test.tsx',
-    ],
-  },
-  {
-    slug: 'ci-release',
-    title: 'CI & releases',
-    category: 'engineering',
-    description: 'CI and releases: GitHub Actions, tags, versions, signing, notarization, TestFlight.',
-    pathPrefixes: [
-      '.github/',
-      'scripts/ci/',
-      'scripts/build-binaries',
-      'scripts/runner-release',
-      '.claude/skills/release/',
-      'src/runner-go/selfupdate',
-      'package.json',
-      'package-lock.json',
-    ],
-  },
-  {
-    slug: 'deploy-ops',
-    title: 'Deployment & operations',
-    category: 'engineering',
-    description: 'Deployment and the host: docker compose, upgrade, gateway, disk, memory, systemd, logs.',
-    pathPrefixes: [
-      'docker-compose',
-      'gateway/',
-      '.claude/skills/upgrade/',
-      'scripts/image-boot',
-      'docs/self-hosting',
-      'src/runner-go/hostd',
-      '*Dockerfile',
-    ],
-  },
-  {
-    slug: 'observability',
-    title: 'Observability',
-    category: 'engineering',
-    description: 'Metrics, logs, dashboards and diagnosing production incidents.',
-    pathPrefixes: [
-      'src/apiserver/src/metrics/',
-      'src/apiserver/src/health/',
-    ],
-  },
-  {
-    slug: 'workflow-owner',
-    title: 'Working with the owner',
-    category: 'collaboration',
-    description: 'How the owner wants work done: communication, language, confirmations, scope, reporting.',
-    pathPrefixes: [
-      'docs/human-only-authority',
-      'CLAUDE.md',
-      'AGENTS.md',
-    ],
-  },
-];
+export interface WikiTopicDerivation {
+  slugs: Array<{ slug: string; entries: number; titles: string[] }>;
+  categories: WikiArticleCategoryRef[];
+}
 
 /**
  * An article's length as the contract counts it (`articles.rulesNote`): characters — Unicode code
@@ -468,11 +175,8 @@ export interface WikiArticlePartRef {
 /** `GET /api/wiki/spaces/:id/articles`: categories → topics → the article and its subtopic parts. */
 export interface WikiArticleDirectory {
   spaceId: string;
-  categories: Array<{
-    key: WikiArticleCategory;
-    title: string;
-    topics: WikiArticleDirectoryTopic[];
-  }>;
+  /** The space's own categories, A to Z by title. */
+  categories: Array<WikiArticleCategoryRef & { topics: WikiArticleDirectoryTopic[] }>;
   /** Topics nothing has filed under a category. */
   uncategorized: WikiArticleDirectoryTopic[];
 }
@@ -481,7 +185,7 @@ export interface WikiArticleDirectoryTopic {
   slug: string;
   title: string;
   description: string | null;
-  category: WikiArticleCategory | null;
+  category: string | null;
   /** Part 0, when the topic has articles. */
   article: (WikiArticlePartRef & { generatedAt: string }) | null;
   /** The subtopic articles under an overview, in order. */
@@ -491,7 +195,7 @@ export interface WikiArticleDirectoryTopic {
 /** `GET /api/wiki/spaces/:id/articles/:slug[/:part]`. */
 export interface WikiArticleView {
   spaceId: string;
-  topic: { slug: string; title: string; category: WikiArticleCategory | null; categoryTitle: string | null };
+  topic: { slug: string; title: string; category: string | null; categoryTitle: string | null };
   part: number;
   kind: WikiArticleKind;
   title: string;
@@ -525,15 +229,13 @@ export interface WikiArticleIndex {
 /** `POST /api/runner/wiki/spaces/:id/article-plan`: which topics' articles need writing. */
 export interface WikiArticlePlan {
   spaceId: string;
-  /** Topics the space was given by this call (articles.seeding); 0 when it had some. */
-  seeded: number;
   /** Active, untainted entries the plan filed, and those no topic took. */
   entries: number;
   unassigned: number;
   topics: Array<{
     slug: string;
     title: string;
-    category: WikiArticleCategory | null;
+    category: string | null;
     entryCount: number;
     entrySetSha256: string;
     /** The fingerprint the topic's part 0 was written from, or null before its first article. */
@@ -563,7 +265,7 @@ export interface WikiArticleInputEntry {
 /** `GET /api/runner/wiki/spaces/:id/articles/:slug/input`. */
 export interface WikiArticleInput {
   spaceId: string;
-  topic: { slug: string; title: string; category: WikiArticleCategory | null; description: string | null };
+  topic: { slug: string; title: string; category: string | null; description: string | null };
   entrySetSha256: string;
   articleSha256: string | null;
   entries: WikiArticleInputEntry[];

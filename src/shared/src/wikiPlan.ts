@@ -709,7 +709,9 @@ export interface WikiPlanMaterials {
   topics: Array<{
     slug: string;
     title: string;
+    /** The key of the category the topic is filed under, the space's own, and its title: both null when it has none. */
     category: string | null;
+    categoryTitle: string | null;
     pathPrefixes: string[];
     active: number;
     /** The topic's newest active entries, at most six. */

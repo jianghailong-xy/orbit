@@ -9411,20 +9411,25 @@ model WikiSpaceWorkspace {
 /// 0317, contract `articles.membership`) an entry is in exactly one topic: its anchors' paths decide
 /// first, the slug it names second, and the words of its title and summary last.
 model WikiTopic {
-  id           String    @id @default(uuid(7)) @db.Uuid
-  spaceId      String    @map("space_id") @db.Uuid
-  ownerId      String    @map("owner_id") @db.Uuid
-  space        WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_topic_space_fkey")
+  id            String    @id @default(uuid(7)) @db.Uuid
+  spaceId       String    @map("space_id") @db.Uuid
+  ownerId       String    @map("owner_id") @db.Uuid
+  space         WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_topic_space_fkey")
   /// Same shape as a space's slug; unique within the space.
-  slug         String
+  slug          String
   /// The topic's display name.
-  title        String
-  description  String?
-  pathPrefixes String[]  @default([]) @map("path_prefixes")
-  /// One of the contract's six categories (`articles.categories`), or NULL for a topic nothing has
-  /// filed yet (0317).
-  category     String?
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  title         String
+  description   String?
+  pathPrefixes  String[]  @default([]) @map("path_prefixes")
+  /// The key of the category the topic is filed under, the space's own (`articles.categories`), or
+  /// NULL for a topic nothing has filed yet (0317; no closed set since 2208).
+  category      String?
+  /// The category's display name: NULL exactly when `category` is (2208).
+  categoryTitle String?   @map("category_title")
+  /// Written by the articles job's derivation from the slugs the space's entries name (2208).
+  /// Derivation adds only to a space whose every topic it wrote (`articles.derivation`).
+  derived       Boolean   @default(false)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   summaries WikiTopicSummary[]
 

@@ -1,4 +1,4 @@
-import { WIKI_ARTICLE_RULES, type WikiArticleInputEntry, type WikiArticleKind } from '@orbit/shared';
+import { WIKI_ARTICLE_RULES, WIKI_DERIVED_TOPIC_LIMITS, WIKI_LIMITS, type WikiArticleInputEntry, type WikiArticleKind, type WikiDerivedTopic, type WikiTopicDerivation } from '@orbit/shared';
 import { validateArticlePart } from '../wiki/wiki-articles';
 
 /**
@@ -39,6 +39,69 @@ export const WIKI_ARTICLE_WRITER = {
 /** The whole system prompt of every call the articles make (the demo's): the rest is in the prompt. */
 export const WIKI_ARTICLE_SYSTEM_PROMPT = 'You write concise encyclopedia-style wiki articles from given knowledge entries. '
   + 'You output only what is asked.';
+
+// ── Derivation: a space's own topics, named from its entries (contract `articles.derivation`) ──────────────────────
+
+/** The system prompt of a derivation call. Not the runner's: derivation is the server's own step (D2a). */
+export const WIKI_TOPIC_DERIVE_SYSTEM_PROMPT = 'You organize the topics of a code repository\'s wiki into categories. '
+  + 'You output only a JSON array.';
+
+/**
+ * The prompt that asks the System model to name the topics for some slugs a space's entries name: a display name, what
+ * the topic covers, and the category it is filed under — reusing one the space has when it fits.
+ */
+export function wikiTopicDerivePrompt(slugs: WikiTopicDerivation['slugs'], categories: WikiTopicDerivation['categories']): string {
+  const inUse = categories.length === 0
+    ? '(none yet)\n'
+    : categories.map((category) => `- ${category.key}: ${category.title}\n`).join('');
+  const lines = slugs.map((one) => {
+    const titles = one.titles.map((title) => cutCodePoints(title.replace(/\s+/gu, ' ').trim(), 100)).join(' | ');
+    return `- ${one.slug} (${count(one.entries, 'entry', 'entries')}): ${titles}\n`;
+  }).join('');
+  return `The entries of a code repository's wiki are filed under the topics below, each named by a slug. For each slug you see how many entries name it and the titles of some of them.
+
+For every slug, give the topic:
+- "title": a short display name in English, at most ${WIKI_DERIVED_TOPIC_LIMITS.titleMaxChars} characters;
+- "description": one sentence in English saying what the topic covers, at most ${WIKI_DERIVED_TOPIC_LIMITS.descriptionMaxChars} characters;
+- "category": the key of the category to file it under, lowercase words joined by hyphens, at most ${WIKI_LIMITS.slugMaxChars} characters;
+- "categoryTitle": the category's display name in English, at most ${WIKI_DERIVED_TOPIC_LIMITS.categoryTitleMaxChars} characters.
+
+Keep the categories few and broad, so that each holds several topics, and give every topic of one category the same key and title. Reuse a category already in use when it fits.
+
+CATEGORIES ALREADY IN USE:
+${inUse}
+TOPICS:
+${lines}
+OUTPUT: a JSON array with one object per slug above, the slug written exactly as given:
+[{"slug": "...", "title": "...", "description": "...", "category": "...", "categoryTitle": "..."}]`;
+}
+
+/**
+ * The topics a derivation answer names, read leniently: the outermost JSON array of the answer, fenced or not, and of it
+ * each object that has a string slug. Whether each is good enough to write is `WikiArticles.deriveTopics`'s to check. An
+ * answer with no array in it names none.
+ */
+export function parseWikiTopicDeriveAnswer(text: string): WikiDerivedTopic[] {
+  const start = text.indexOf('[');
+  const end = text.lastIndexOf(']');
+  if (start < 0 || end <= start) return [];
+  let value: unknown;
+  try {
+    value = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(value)) return [];
+  const out: WikiDerivedTopic[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const one = item as Record<string, unknown>;
+    if (typeof one.slug !== 'string') continue;
+    const text_ = (key: string): string => (typeof one[key] === 'string' ? (one[key] as string) : '');
+    out.push({ slug: one.slug, title: text_('title'), description: text_('description'), category: text_('category'), categoryTitle: text_('categoryTitle') });
+  }
+  return out;
+}
 
 /** One entry as the writer reads it: what the input route answers for each entry of a topic. */
 export type WikiArticleWriterEntry = Pick<WikiArticleInputEntry, 'id' | 'kind' | 'title' | 'summary' | 'fields' | 'paths' | 'sources'>;

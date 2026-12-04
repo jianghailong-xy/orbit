@@ -1370,10 +1370,13 @@ JSON 里是 `articles`；实现在 `src/apiserver/src/wiki/wiki-articles.ts`（�
 
 ### 18.1 主题与大类
 
-- `wiki_topic` 的 `title` 就是显示名，新增 `category`：六类闭集（CHECK），顺序照演示：`platform` 平台核心、`runner` Runner 与引擎、
-  `clients` 客户端与界面、`data` 数据与后端、`engineering` 工程流程、`collaboration` 协作。界面上用英文名（`categories[].title`）。
-- space 还没有任何主题时，写作者第一次要它的计划（`WikiArticles.plan`；P11 之前也可以是 runner 门的 `POST …/article-plan`）就写入 `articles.defaultTopics`：演示的 22 个主题，各带显示名、
-  大类、描述和路径前缀。已有主题的 space 不动。演示里「`src/apiserver` 一律算会话」的兜底规则去掉了。
+- `wiki_topic` 的 `title` 就是显示名，`category` 是大类的 key，`category_title`（迁移 2208）是大类的显示名：大类是每个 space 自己的，
+  不再是闭集。2208 去掉了 0317 的六类 CHECK（`wiki_topic_category_chk`），并按 key 给旧行补上原来的英文名（Platform core、Runner & engines、
+  Clients & UI、Data & backend、Engineering workflow、Collaboration）。目录列出本 space 的主题所归的大类，按显示名 A→Z。
+- 主题从条目推导（`articles.derivation`，空间隔离 D2a）：`articles` 作业在计划之前，为条目自报而本 space 还没有的每个 slug 推导一个主题——
+  System model 看 slug、条目数和几条标题，给出显示名、描述、大类 key 和大类名；服务端逐项检查后写入，`derived = true`，没有路径模式。
+  每个作业都推导，所以条目里后来出现的新 slug 会在下一个作业变成主题；推导只增不改、不删，而且只在「每个主题都是推导写的」space 里做：
+  有任何非推导主题的 space（2208 之前旧的种子行）完全不动。不再有默认主题：`articles.defaultTopics` 和种子都删了。
 - `GET /api/wiki/spaces/:id/topics/:slug` 从此读得到这一行的显示名（§15 第 9 条说的「阶段 2 写下 wiki_topic 行之后」）。
 
 ### 18.2 条目归哪个主题（先路径，后文本）
@@ -1384,8 +1387,7 @@ JSON 里是 `articles`；实现在 `src/apiserver/src/wiki/wiki-articles.ts`（�
      各投一票给「匹配最长」的那个主题；票多者得，平票看匹配更长，再平看主题顺序。路径先去掉 `./` 和 checkout 的绝对前缀
      （`/root/orbit/`、`…/.orbit/worktrees/<id>/`）。`path_prefixes` 里既有前缀也有后缀：前缀按字符数计，以 `/` 结尾的也匹配
      目录本身（锚点写成 `src/web` 等同 `src/web/`）；`*` 开头的是后缀（`*.swift` 匹配裸文件名 `ConsoleModel.swift`），按 `*` 之后的
-     字符数计，所以目录前缀总是压过后缀。默认主题表照演示的路径规则写：runner-go 里除引擎、MCP / CLI、worktree 与 git、wiki
-     之外都归 Runner，另补演示原有的后缀规则（`*.swift`、`*.sql`、`*_test.go`、`*.spec.ts` 等）。
+     字符数计，所以目录前缀总是压过后缀。路径模式只来自本 space 自己的主题行；推导出的主题没有模式。
   2. **自报**：否则取条目 `topics[]` 里第一个是本 space 主题的 slug。
   3. **文本**：否则按标题、摘要、别名的 tf-idf（英文词 + 中文二字组）余弦，找最近的主题；主题的向量是它自己的名称和描述，
      加上前两步归给它的条目。一个都不近就不归任何主题。
@@ -1433,7 +1435,7 @@ JSON 里是 `articles`；实现在 `src/apiserver/src/wiki/wiki-articles.ts`（�
 - **写**：只有服务端自己的文章作业（principal 为 `origin: 'maintenance'`、无会话、无用户，修订署名 `system`，§18.8），以及 API 服务器容器里的
   一次性导入（principal 为 `origin: 'import'`、无会话、无用户，给预览 space 用）。哪道门都不写文章，user 门也没有写文章的路由：别的调用方
   是服务端自己代码的错误（`WikiArticles.assertWriter`）。
-- runner 门原来的三条——`POST /api/runner/wiki/spaces/:id/article-plan`（计划；空 space 先写默认主题）、`GET …/articles/:slug/input`
+- runner 门原来的三条——`POST /api/runner/wiki/spaces/:id/article-plan`（计划；P11 时空 space 先写默认主题，2208 起不再有）、`GET …/articles/:slug/input`
   （主题的条目，按出处数、时间排好，带归组用的路径和指纹）、`POST …/articles/:slug`（写入）——在 P11 随维护会话删除；作业在进程里调
   同样的 `WikiArticles.plan`、`input`、`write`。
 - **读**：owner 经 user 门：`GET /api/wiki/spaces/:id/articles`（大类 → 主题 → 文章与子主题）、`GET …/articles/:slug`、
@@ -1462,15 +1464,17 @@ JSON 里是 `articles.serverExecution`、`articles.job` 与 `jobs.kindRuns.artic
   排队中的作业运行时才读计划，挂起等快照的作业重放时会重读，所以都能覆盖之后结束的运行；已经在跑的
   作业可能读过计划了，下一次运行结束就在它后面再排一个。排作业失败只记日志，不影响运行本身的结束。
 - **作业做什么**：
-  1. 以作业的身份（`origin: 'maintenance'`、无会话、无用户）读计划；空间没有主题时照常先写默认主题；只取指纹变了的主题，一个都没有就直接成功、
-     不调模型。
-  2. **ref**：取空间最近一份仓库快照（§26.4）的 sha，写进每篇文章的 `ref`。没有快照就向空间的 runner 请求一次 `snapshot`，作业挂起等它
+  1. **推导主题**（`articles.derivation`，§18.1）：为条目自报而空间还没有的 slug 推导主题，每 40 个 slug 一次调用，unit 是
+     `topics@<这批 slug 的 sha256 前 12 位>`；没有这样的 slug，或空间有非推导的主题，就不调模型。模型没给出可用答案的 slug 不写，留给下一个作业。
+  2. 以作业的身份（`origin: 'maintenance'`、无会话、无用户）读计划（只读本空间自己的主题）；只取指纹变了的主题，一个都没有就直接成功、
+     不再调模型。
+  3. **ref**：取空间最近一份仓库快照（§26.4）的 sha，写进每篇文章的 `ref`。没有快照就向空间的 runner 请求一次 `snapshot`，作业挂起等它
      （`waiting_for = 'repo'`，最多 `articles.job.snapshotWaitSeconds` = 900 秒），快照落地后作业回到队列、从头重放。请求过却没拿到（操作失败，
      或没在时限内完成），或者空间没有可读的 checkout，就不带 ref 写，报告里写明原因——文章是从条目写的，不读仓库原文。
-  3. 每个主题：读输入（`WikiArticles.input`）；超过 45 条的主题分组（tf-idf 球面 k-means，锚点路径优先，P11 之前与 runner 逐步相同），算的时候分片让出事件循环
+  4. 每个主题：读输入（`WikiArticles.input`）；超过 45 条的主题分组（tf-idf 球面 k-means，锚点路径优先，P11 之前与 runner 逐步相同），算的时候分片让出事件循环
      （设计 §4.5）；按组依次起名、每次告诉模型已用的名字；子主题文章和总览（或小主题的一篇文章）每次 4 个并行；保留字数不到 400 的稿子、
      素材够 8 条时再要一次（字数用服务端自己的校验来数）。
-  4. 经 `WikiArticles.write` 写回：脚注只在指向本主题条目时保留，没有脚注的句子删掉，超长的从最长一段末尾删；
+  5. 经 `WikiArticles.write` 写回：脚注只在指向本主题条目时保留，没有脚注的句子删掉，超长的从最长一段末尾删；
      `model` 是 System model 的名字。
 - **提示词**：与 P11 之前 runner 的写作器逐字相同（系统提示、文章/子主题/总览提示、条目行、起名提示、再要一次的后缀）。
   `src/shared/src/wiki-article-writer.fixture.json` 存着一个答案——同一个主题的每一次调用、大主题的每一组——由 runner 的 Go 写作器在 P11 之前
@@ -1478,11 +1482,11 @@ JSON 里是 `articles.serverExecution`、`articles.job` 与 `jobs.kindRuns.artic
 - **调用即断点**：每次调用是队列里的一条请求，step `articles`，unit 是 `<slug>@<指纹前 12 位>/name-<n>`、`/part-<n>` 或 `/part-<n>/again`；
   作业被重放时答过的调用直接复用，主题条目在两次尝试之间变了就重新问。5xx、429、断连由队列退避重试；401 让整个队列停下（§25.6）。
   `max_tokens`：文章、总览、子主题 4096，起名 512（`articles.job`）。
-- **怎么结束**：拿起的主题全部写成或无变化就成功，报告是 summary（seeded、ref 与 refWhy、各主题的结果、written / unchanged /
+- **怎么结束**：拿起的主题全部写成或无变化就成功，报告是 summary（derived——推导出的主题 slug、ref 与 refWhy、各主题的结果、written / unchanged /
   failed、调用数、token、校验统计）。有主题没写成（调用以作业自己的原因结束，或写入被拒，包括 `WIKI_ARTICLE_STALE`）：其余主题照常写完，
   然后作业以 content 失败结束，报告留在作业行上，下一个作业按当时的条目重写。平台的失败（请求等待超限、数据库）
   按 infra 处理；worker 停机不算失败，作业交还、不计次（§24.3）。两种情况重放时都从计划重新开始；报告仍是整个作业的：交还前写成的
-  主题、种下的默认主题和写入时的 ref 随作业行带到重放（§24.10），每个主题算一次，调用数和 token 按作业的全部请求算、每个一次。
+  主题、推导出的主题和写入时的 ref 随作业行带到重放（§24.10），每个主题算一次，调用数和 token 按作业的全部请求算、每个一次。
 - **runner 门**：没有（P11 删除，§18.6、§18.7）。
 
 ## 19. 维护作业：由事实建任务、`orbit wiki maintain` 与 `orbit wiki check`（判据 3）
@@ -2797,7 +2801,7 @@ P11（2026-10-19）删除：没有执行器开关（24.5），也就没有「不
   报告。同一次尝试里并行写成的几节，写入一个接一个（`wikiJobCarryWriter`），后写的不会被先写的覆盖；流水线等写入落库才往下走，所以
   停机打断时没有写到一半的。成功、content 失败时报告覆盖它；重试上限结束时清空——这种结束以前就没有报告（P11 删掉的回退清扫取消作业时也清空）。
 - **各种作业带什么**（`jobs.carry.kinds`）：
-  - `articles`：写成或发现已写成的主题（各篇和统计照原样）、种下的默认主题数、写入时的 ref。报告里每个主题一次，按计划的顺序；本次
+  - `articles`：写成或发现已写成的主题（各篇和统计照原样）、推导出的主题、写入时的 ref。报告里每个主题一次，按计划的顺序；本次
     尝试又拿起的主题以本次为准；本次没有要写的主题时，ref 用之前的。没写成的主题不带：它仍是 changed，重放会再拿起。
   - `verify`：服务端记下的结论，按结论计数——这些 op 不在重放读的列表里了。`looked`、`verified` 和各结论数加上带过来的；没有结论的 op
     不带，重放会再问。
