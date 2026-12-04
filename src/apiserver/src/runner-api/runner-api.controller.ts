@@ -658,6 +658,7 @@ import {
   conditionRunDiagnosticCommands,
   checkOnlyRuleCoversApproval,
   runAccessLevel,
+  runTrigger,
   scheduleRunAgentFields,
   scheduleRunAllowedTools,
   scheduleRunDisallowedTools,
@@ -4740,7 +4741,7 @@ export class RunnerApiController {
         // not start re-asking about calls this workspace already approved permanently.
         workspace: { include: { permissionRules: { orderBy: { createdAt: 'asc' } } } },
         // A scheduled task's run: its level decides the tools it may and may not call (§6.2, schedule-access.ts).
-        scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } },
+        scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
         task: {
           select: {
             codeless: true,
@@ -4972,7 +4973,7 @@ export class RunnerApiController {
       if (!runtime) continue;
       // As the claim hands it (QueueService.buildSession, claim-permission-mode.ts): the mode asked for but for the
       // substitutions that are not predictions, each logged and recorded. The root check is this runner's own report.
-      const claimedMode = claimPermissionMode(provider, permissionMode, runAccessLevel(s.scheduleRun), runner.runsAsRoot);
+      const claimedMode = claimPermissionMode(provider, permissionMode, runAccessLevel(s.scheduleRun), runner.runsAsRoot, runTrigger(s.scheduleRun));
       const handedPermissionMode = claimedMode.mode;
       if (claimedMode.substitution) {
         this.logger.log(claimPermissionModeLogLine({
@@ -5003,6 +5004,7 @@ export class RunnerApiController {
           provider,
           workspace?.permissionRules ?? [],
           runner.capabilities,
+          runTrigger(s.scheduleRun),
         ),
         disallowedTools: scheduleRunDisallowedTools(
           (workspace?.disallowedTools as string[] | null) ?? [],
@@ -5010,7 +5012,7 @@ export class RunnerApiController {
           provider,
         ),
         // A CHECK_ONLY run's Plan runs Codex in its read-only sandbox (design §6.2); absent for every other session.
-        ...scheduleRunAgentFields(runAccessLevel(s.scheduleRun)),
+        ...scheduleRunAgentFields(runAccessLevel(s.scheduleRun), runTrigger(s.scheduleRun)),
         permissionMode: handedPermissionMode,
         // Whether the fast lane is actually on. Policed HERE rather than where it was picked,
         // for the same reason an OpenCode variant is: the constraint is about the model this
