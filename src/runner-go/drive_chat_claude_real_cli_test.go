@@ -214,7 +214,7 @@ func TestRealClaudeDriveChatLoadsNoProjectConfigFromTheDrive(t *testing.T) {
 	exe := requireRealClaude(t)
 	isolateRealClaudeEnv(t)
 	t.Setenv("ORBIT_HOME", t.TempDir())
-	t.Logf("Claude Code %s; the managed image pins %s (deploy/managed-runner/image/pins.json)", engineVersion(exe), "2.1.336")
+	t.Logf("Claude Code %s; the managed image pins %s (deploy/managed-runner/image/pins.json)", engineVersion(exe), "2.1.337")
 
 	t.Run("control: an ordinary session's directory loads what is planted there", func(t *testing.T) {
 		markers, root := t.TempDir(), t.TempDir()
