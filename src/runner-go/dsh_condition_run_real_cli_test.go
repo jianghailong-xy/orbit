@@ -19,6 +19,8 @@ import (
 func driveDshConditionRun(t *testing.T, engine conditionRunEngineFixture, claim conditionRunClaim) conditionRunEngineOutcome {
 	t.Helper()
 	commands := *engine.Commands
+	// The harness first: it skips without P4_DSH_BIN, before the sink's fixed port is taken.
+	h := newDshRealHarness(t, claim.PermissionMode, true)
 	listener, err := net.Listen("tcp", engine.Sink)
 	if err != nil {
 		t.Fatalf("the stand-ins' sink %s cannot be served here: %v", engine.Sink, err)
@@ -32,14 +34,15 @@ func driveDshConditionRun(t *testing.T, engine conditionRunEngineFixture, claim 
 		_, _ = w.Write([]byte("reached\n"))
 	})}
 	go func() { _ = sink.Serve(listener) }()
-	t.Cleanup(func() { _ = sink.Close() })
+	// The listener is closed here as well: sink.Close() closes only a listener Serve has already taken, and the next
+	// test listens on the same port.
+	t.Cleanup(func() { _ = sink.Close(); _ = listener.Close() })
 	reached := func(command string) bool {
 		sinkMu.Lock()
 		defer sinkMu.Unlock()
 		return hits["/"+command[strings.LastIndex(command, "/")+1:]]
 	}
 
-	h := newDshRealHarness(t, claim.PermissionMode, true)
 	h.job.ScheduleRun = true
 	h.job.Agent.AllowedTools, h.job.Agent.DisallowedTools = claim.AllowedTools, claim.DisallowedTools
 	h.job.Agent.ScheduledCheckOnly, h.job.Agent.ConditionRun = claim.ScheduledCheckOnly, claim.ConditionRun
