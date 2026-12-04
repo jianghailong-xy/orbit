@@ -256,7 +256,6 @@ import { ProjectReadyToRun, readProjectReadyToRun } from './project-ready-to-run
 import { tellCoordinatorProjectPaused, tellCoordinatorProjectStarted } from './project-started';
 import {
   type ProjectPauseRow,
-  legacySwitchPauseWrite,
   ownerPauseWrite,
   projectPauseSessionRefusal,
   projectPauseState,
@@ -4261,15 +4260,6 @@ export class ProjectsService {
         if (agentId !== undefined) {
           await ProjectsService.writeCoordinatorAgent(tx, ownerId, id, agentId);
         }
-        // The older clients' Automatic switch, which on those clients is also whether the project
-        // moves: its off pauses a started project, its on lifts the pause its off wrote
-        // (`project-pause.ts`). Decided on the row this lock holds, so it cannot pause a project a
-        // start is committing underneath it, nor lift a pause the owner has just made their own.
-        const pause = legacySwitchPauseWrite(dto.coordinatorEnabled, {
-          startedAt: locked.started_at,
-          pausedAt: locked.paused_at,
-          pausedReason: locked.paused_reason,
-        }, new Date());
         const reopen = await ProjectsService.reopenRecord(
           tx, ownerId, id, dto.status, locked.status, credential,
         );
@@ -4284,7 +4274,7 @@ export class ProjectsService {
           : [];
         const project = await tx.project.update({
           where: { id },
-          data: { ...data, ...pause, ...reopen },
+          data: { ...data, ...reopen },
           omit: NOT_IN_THE_PROJECT_DOCUMENT,
           include: {
             ...COORDINATION_INCLUDE,
@@ -4310,12 +4300,11 @@ export class ProjectsService {
         // switch turns a project on only where the project then moves by itself: switching it on
         // for a project nobody has started, or one its owner paused, starts nothing — and a
         // coordinator told "from now on Orbit starts this project's tasks" would wait for runs that
-        // do not come. Lifting the pause its own off wrote is turning it back on, whatever the
-        // setting already said.
+        // do not come.
         const switchedOn = dto.coordinatorEnabled === true
-          && (locked.coordinator_enabled === false || pause?.pausedAt === null)
+          && locked.coordinator_enabled === false
           && projectMoves(project);
-        return { project, changedSessionId, held, switchedOn, pauseMoved: pause !== null, reopenRequests };
+        return { project, changedSessionId, held, switchedOn, reopenRequests };
       }, loggedRetry(this.logger, 'projects.update'));
     try {
       let projectResult: {
@@ -4323,7 +4312,6 @@ export class ProjectsService {
         changedSessionId: string | null;
         held: HeldCriteriaEdit | null;
         switchedOn: boolean;
-        pauseMoved: boolean;
         reopenRequests: SettledProjectReopen[];
       } | null = null;
       for (let bindingAttempt = 1; bindingAttempt <= 4; bindingAttempt += 1) {
@@ -4346,14 +4334,12 @@ export class ProjectsService {
         }
       }
       if (!projectResult) throw new CoordinatorBindingChanged();
-      const { project, changedSessionId, held, switchedOn, pauseMoved, reopenRequests } = projectResult;
+      const { project, changedSessionId, held, switchedOn, reopenRequests } = projectResult;
       if (changedSessionId) this.sessions?.announceProjectSessionChanged?.(changedSessionId);
       // The answered reopen requests' askers read their waiting state again; the delivery worker's poll sends the endings.
       if (reopenRequests.length > 0) {
         this.realtime?.publishOwnerSignalChanged(ownerId, reopenRequests.flatMap((request) => request.askers));
       }
-      // The older switch paused or resumed the project: every other client of the owner re-reads it.
-      if (pauseMoved) this.realtime?.publishForUser(ownerId, RunEventType.PROJECT_CHANGED, id);
       // The Automatic switch is the other press that starts a project (`project-started.ts`), and
       // its coordinator is told the same way: only when this write turned it on, after the commit,
       // and never at the cost of a write that already happened.

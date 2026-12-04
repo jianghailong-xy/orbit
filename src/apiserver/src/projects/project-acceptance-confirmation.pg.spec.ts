@@ -731,13 +731,12 @@ test('the owner confirms one version of a project’s acceptance standard set, a
     const project = await coordinated('switched', null);
     const switchTo = (coordinatorEnabled: boolean) =>
       switching.update(ownerId, project.id, { coordinatorEnabled } as never);
-    // A project its owner started whose Automatic is off, as an older client leaves it: paused by
-    // that switch (migration 0334's backfill writes exactly this). Only a started project moves
-    // by itself, so only for one does the switch coming on make Orbit start anything — the
-    // unstarted twin at the end of this case is told nothing.
+    // A project its owner started whose Automatic is off. Only a started project moves by itself,
+    // so only for one does the switch coming on make Orbit start anything — the unstarted twin at
+    // the end of this case is told nothing.
     await prisma.project.update({
       where: { id: project.id },
-      data: { startedAt: new Date(), pausedAt: new Date(), pausedReason: 'LEGACY_AUTOMATIC_OFF' },
+      data: { startedAt: new Date() },
     });
 
     // Off → on: told once, in the switch's own words and under the revision the switch wrote.
