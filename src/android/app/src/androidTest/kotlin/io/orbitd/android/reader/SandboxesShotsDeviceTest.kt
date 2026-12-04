@@ -11,7 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.platform.app.InstrumentationRegistry
 import io.orbitd.android.MainActivity
 import io.orbitd.android.core.protocol.Wire
@@ -95,7 +96,12 @@ class SandboxesShotsDeviceTest {
 
             // The opened list: running first, then stopped, then deleted, with Stop on the running one only.
             show(dark, rows("listAfterDelete"))
-            compose.onNodeWithTag("sandboxes-tray:row").performClick()
+            compose.waitUntil(20_000) {
+                runCatching { compose.onNodeWithTag("sandboxes-tray:row").assertExists(); true }.getOrDefault(false)
+            }
+            // The row's own semantics carry the open action (clearAndSetSemantics); dispatch it directly rather than
+            // clicking at coordinates.
+            compose.onNodeWithTag("sandboxes-tray:row").performSemanticsAction(SemanticsActions.OnClick)
             capture("open-list-$name", "sandboxes-tray:list")
         }
     }
