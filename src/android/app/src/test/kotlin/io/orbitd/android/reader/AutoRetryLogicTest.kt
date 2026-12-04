@@ -143,6 +143,17 @@ class AutoRetryLogicTest {
         assertEquals("Usage limit reached", AutoRetryLogic.quotaWindow("You've hit your usage limit.").first)
     }
 
+    /** A limit on one model, verbatim from a Claude Code session on 2026-12-04 (web `quotaLimitModel`). */
+    @Test fun aModelsOwnLimitIsNamedByTheModel() {
+        val fable = "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, " +
+            "or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue."
+        assertTrue(EngineErrors.isUsageLimitErrorText(fable))
+        assertEquals("Fable", EngineErrors.quotaLimitModel(fable))
+        assertNull(EngineErrors.quotaLimitModel("You've hit your weekly limit · resets 1pm (UTC)"))
+        assertEquals("Fable limit reached" to "The Fable quota", AutoRetryLogic.quotaWindow(fable))
+        assertEquals("Fable limit reached", EngineErrors.autoRetryTitle(true, fable))
+    }
+
     @Test fun theProviderErrorLadderThenGivesUp() {
         assertEquals(now + 30_000, EngineErrors.apiErrorRetryAt(0, now) { 0.0 })
         assertEquals(now + 120_000, EngineErrors.apiErrorRetryAt(1, now) { 0.0 })

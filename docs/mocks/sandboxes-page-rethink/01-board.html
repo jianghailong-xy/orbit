@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Sandboxes, rethought</title>
+<style>
+  :root {
+    --accent: #3356d6; --text-1: #1f2329; --text-2: #646a73; --text-3: #8f959e;
+    --border: #dee0e3; --border-subtle: #eceef1; --canvas: #f2f3f5; --mark: #e5484d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9eaee; font: 14px/1.45 Inter, 'Noto Sans SC', sans-serif; color: var(--text-1); }
+  code { font: 12px 'JetBrains Mono', monospace; background: var(--canvas); padding: 1px 5px; border-radius: 4px; }
+  .board { width: 2000px; padding: 48px; background: #fafafb; }
+  h1.b-title { font-size: 34px; margin: 0 0 6px; }
+  .b-sub { color: var(--text-2); font-size: 17px; margin-bottom: 32px; max-width: 1600px; }
+  .b-sub b { color: var(--text-1); }
+  .row { display: flex; gap: 36px; align-items: flex-start; margin-bottom: 40px; }
+  .frame { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.04); }
+  .f-label { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; }
+  .f-label .n { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--text-1); color: #fff; align-items: center; justify-content: center; font-size: 14px; flex: none; }
+  .f-label.new .n { background: var(--accent); }
+  .f-cap { color: var(--text-2); font-size: 13px; margin-top: 12px; max-width: 880px; }
+  .shot { position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .shot img { display: block; }
+  .ring { position: absolute; border: 2px solid var(--mark); border-radius: 8px; }
+  .ring.new { border-color: var(--accent); border-style: dashed; }
+  .mk { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: var(--mark); color: #fff; font-size: 12px; font-weight: 700; align-items: center; justify-content: center; position: absolute; box-shadow: 0 0 0 2px #fff; z-index: 5; }
+  .mk.new { background: var(--accent); }
+  .notes { width: 900px; }
+  .notes ol { margin: 0; padding: 0; list-style: none; }
+  .notes li { display: flex; gap: 12px; margin-bottom: 16px; font-size: 14.5px; }
+  .notes li > .mk { position: static; flex: none; margin-top: 1px; }
+  .notes li b { display: block; margin-bottom: 2px; }
+  .notes li div > span { color: var(--text-2); }
+  .notes li div > span b { display: inline; color: var(--text-1); }
+  .stick { position: sticky; top: 0; }
+  h3.t2 { font-size: 19px; margin: 0 0 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: #fff; }
+  th { text-align: left; background: var(--canvas); color: var(--text-2); font-weight: 600; padding: 9px 12px; }
+  td { padding: 9px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+  .q { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .q h4 { margin: 0 0 8px; font-size: 15px; }
+  .q div { margin: 3px 0; font-size: 13.5px; }
+  .q .rec { color: var(--accent); }
+  .q span.g { color: var(--text-2); }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1 class="b-title">Settings → Sandboxes, rethought</h1>
+  <div class="b-sub">Board 01 · web · 2026-12-04. The page should answer, in this order: <b>what is running and using resources right now</b>, <b>how much have I used this month</b>, <b>what is left over that I can clean up</b>. Today it answers the second one twice and the first one hardly at all. Proposal: one usage line, then one list sorted by state, two lines per sandbox, numbers and actions in a single right-hand column, deleted sandboxes folded at the end. Every frame is a screenshot of the real web build (today's <code>main</code> and a prototype tree, <code>prototype.patch</code>) over the same sample data, shaped like your 12-04 screenshot.</div>
+
+  <!-- ① today -->
+  <div class="row">
+    <div class="frame">
+      <div class="f-label"><span class="n">1</span>Today (main, sample data)</div>
+      <div class="shot" style="width:880px">
+        <img src="00-today.png" style="width:880px">
+        <div class="ring" style="left:36px;top:344px;width:810px;height:285px"></div><span class="mk" style="left:836px;top:326px">1</span>
+        <div class="ring" style="left:544px;top:388px;width:84px;height:44px"></div><span class="mk" style="left:618px;top:378px">2</span>
+        <div class="ring" style="left:782px;top:786px;width:60px;height:22px"></div><span class="mk" style="left:832px;top:776px">3</span>
+        <div class="ring" style="left:782px;top:906px;width:60px;height:22px"></div>
+        <div class="ring" style="left:36px;top:808px;width:196px;height:22px"></div><span class="mk" style="left:222px;top:798px">4</span>
+        <div class="ring" style="left:36px;top:856px;width:180px;height:28px"></div><span class="mk" style="left:206px;top:846px">5</span>
+        <div class="ring" style="left:36px;top:1376px;width:810px;height:982px"></div><span class="mk" style="left:836px;top:1366px">6</span>
+      </div>
+    </div>
+    <div class="frame notes stick">
+      <div class="f-label">What's wrong with it</div>
+      <ol>
+        <li><span class="mk">1</span><div><b>Usage lists every sandbox again, mostly without a name.</b><span>Each sandbox shows up twice, here and in All sandboxes, with the same number. 8 of the 13 lines say only "orbit-sandbox" (sandboxes created before agents had to give a purpose fall back to the image name). The list grows with every sandbox, so a busy month makes the page longer without telling you more.</span></div></li>
+        <li><span class="mk">2</span><div><b>Two number columns, and a number that wraps.</b><span>The month total sits at the right edge; each sandbox's share sits in a middle column because it lives inside the text block, whose width is capped. "1.22 core-hours" breaks onto two lines. "core-hours" is printed 14 times in one card.</span></div></li>
+        <li><span class="mk">3</span><div><b>State is small grey text in the corner, and Failed gives no reason.</b><span>"Running", "Failed" and "Deleted" look the same, so the eye can't find what is using resources. Why it failed is only in History, one click away.</span></div></li>
+        <li><span class="mk">4</span><div><b>The image digest is on every row, the same every time.</b><span><code>orbit-sandbox @cb431e6fe6ae</code> is debugging detail. It pushes the facts you need (time left, disk) to the end of the line.</span></div></li>
+        <li><span class="mk">5</span><div><b>Actions take a line of their own on every row, and Delete is red everywhere.</b><span>History, Stop and Delete add about 30 px to every row (about 120 px per sandbox in total). The repeated red Delete is the loudest colour on the page, louder than anything that says what state a sandbox is in. The danger colour belongs in the confirmation, not in the list.</span></div></li>
+        <li><span class="mk">6</span><div><b>Sorted only by date, so leftovers take up most of the page.</b><span>Running, failed and deleted sandboxes are mixed in one newest-first list. Here 8 of 13 rows (about 980 px) are sandboxes already deleted, and they look just like the live ones. <code>orderSandboxes()</code> already sorts running first for the session strip; this page doesn't use it.</span></div></li>
+      </ol>
+    </div>
+  </div>
+
+  <!-- ② proposal -->
+  <div class="row">
+    <div class="frame">
+      <div class="f-label new"><span class="n">2</span>Proposal (prototype build, same data)</div>
+      <div class="shot" style="width:880px">
+        <img src="01-proposal.png" style="width:880px">
+        <div class="ring new" style="left:36px;top:286px;width:808px;height:76px"></div><span class="mk new" style="left:834px;top:276px">1</span>
+        <div class="ring new" style="left:34px;top:452px;width:22px;height:340px"></div><span class="mk new" style="left:20px;top:440px">2</span>
+        <div class="ring new" style="left:56px;top:480px;width:250px;height:24px"></div><span class="mk new" style="left:296px;top:470px">3</span>
+        <div class="ring new" style="left:636px;top:452px;width:118px;height:390px"></div><span class="mk new" style="left:744px;top:440px">4</span>
+        <div class="ring new" style="left:758px;top:452px;width:86px;height:100px"></div><span class="mk new" style="left:834px;top:440px">5</span>
+        <div class="ring new" style="left:56px;top:754px;width:320px;height:24px"></div><span class="mk new" style="left:366px;top:744px">6</span>
+        <div class="ring new" style="left:36px;top:794px;width:808px;height:44px"></div><span class="mk new" style="left:834px;top:784px">7</span>
+      </div>
+      <div class="f-cap">The page goes from about 2,380 px to about 860 px tall with the same data. Nothing is removed: the per-sandbox core-hours, the image and the deleted sandboxes are all still there, one click or one look away.</div>
+    </div>
+    <div class="frame notes">
+      <div class="f-label">What changes</div>
+      <ol>
+        <li><span class="mk new">1</span><div><b>Usage is one line: this month, plus earlier months in grey.</b><span>Up to three earlier months as "November 2026: 5.8 core-hours". The per-sandbox breakdown moves onto the sandbox rows, where the name is (④). The section description loses "a running sandbox counts up to now" (the number simply moves).</span></div></li>
+        <li><span class="mk new">2</span><div><b>One state mark, the only colour in the list.</b><span><b style="color:#2ea121">●</b> running (and starting), ○ stopped, <b style="color:#cf3b35">●</b> failed, dashed ○ deleted. Rows are ordered by that state: running → stopped → failed, newest first within each group. No group headings: the marks and the order say it.</span></div></li>
+        <li><span class="mk new">3</span><div><b>The second line says the state in words first, then the facts that matter.</b><span>"Running · 3h 41m left · 4.1 GB of 10 GB · for <u>its session</u>". "Runs for" became "for" and joined the line, so a row is two lines, not four. The image and digest move into History (frame ③) and the title's tooltip.</span></div></li>
+        <li><span class="mk new">4</span><div><b>One numbers column, right-aligned, never wrapping.</b><span>Each sandbox's core-hours over all its runs (as today), with the same digit width, in the same place on every row, including the folded deleted total (⑦).</span></div></li>
+        <li><span class="mk new">5</span><div><b>Stop is the only button you see; the rest goes behind ⋯.</b><span>Stop shows only on a running sandbox, as a normal grey button. ⋯ opens History and Delete… (red only inside the menu, and Delete still asks before it acts; see frame ③).</span></div></li>
+        <li><span class="mk new">6</span><div><b>Failed says why, on the row.</b><span>"Failed: no room on the cluster for 8 cores right now". The text is the sandbox's own <code>failure</code>, without the internal state prefix ("PROVISIONING: "). Only that reason is red.</span></div></li>
+        <li><span class="mk new">7</span><div><b>Deleted sandboxes fold into one row at the end.</b><span>"› 8 deleted · 2.68 core-hours". Opened, they list as today with their history (frame ④). The page promises "a deleted one stays here with its history", and it still does.</span></div></li>
+      </ol>
+    </div>
+  </div>
+
+  <!-- ③ ④ ⑤ states -->
+  <div class="row">
+    <div class="frame">
+      <div class="f-label new"><span class="n">3</span>⋯ on a stopped row: History opened, menu open</div>
+      <div class="shot" style="width:620px"><img src="02-row-menu.png" style="width:620px"></div>
+      <div class="f-cap" style="max-width:620px">History now begins with the image line (<code>orbit-sandbox @cb431e6fe6ae</code>), which used to be on every row. The menu opens under ⋯, aligned to its right edge. Delete… opens the same question as today ("Delete this sandbox (orbit-sandbox)? …cannot be undone"), anchored to ⋯.</div>
+    </div>
+    <div class="frame">
+      <div class="f-label new"><span class="n">4</span>"8 deleted" opened</div>
+      <div class="shot" style="width:620px"><img src="03-deleted-open.png" style="width:620px"></div>
+      <div class="f-cap" style="max-width:620px">Deleted rows are grey, with a dashed mark and no Stop; ⋯ offers History only.</div>
+    </div>
+    <div class="frame">
+      <div class="f-label new"><span class="n">5</span>Phone width (420 px)</div>
+      <div class="shot" style="width:420px"><img src="04-phone-width.png" style="width:420px"></div>
+      <div class="f-cap" style="max-width:420px">Below 600 px the right-hand column moves onto its own line under the facts, so titles keep the full width.</div>
+    </div>
+  </div>
+
+  <!-- decisions + landing -->
+  <div class="row">
+    <div style="width:940px">
+      <h3 class="t2">To decide</h3>
+      <div class="q"><h4>Q1 · Should a stopped sandbox get a Wake button here?</h4>
+        <div class="rec"><b>A (recommended): no, not in this change.</b> Today only agents wake a sandbox, and a wake belongs to a session (it's the session that uses it). A Wake here would be a new action with its own questions: which session, how long, what if the switch is off.</div>
+        <div><b>B:</b> Wake next to Stop on stopped rows. <span class="g">Needs the owner's wake route to pick a TTL and say which session it is for, plus a design of its own.</span></div></div>
+      <div class="q"><h4>Q2 · Where does Delete go?</h4>
+        <div class="rec"><b>A (recommended): inside ⋯, red only there.</b> It's rare, and it always asks first anyway.</div>
+        <div><b>B:</b> keep it visible, as a grey text button next to Stop. <span class="g">One click less, but every row carries a third control.</span></div></div>
+      <div class="q"><h4>Q3 · Usage: keep any per-sandbox breakdown?</h4>
+        <div class="rec"><b>A (recommended): no.</b> The rows carry each sandbox's number; Usage is the month total and earlier months.</div>
+        <div><b>B:</b> keep the 3 largest this month under the total, then "and 10 more". <span class="g">Answers "what used the most" at a glance, but brings back a second copy of the same numbers.</span></div></div>
+      <div class="q"><h4>Q4 · Deleted sandboxes: fold or move?</h4>
+        <div class="rec"><b>A (recommended): fold at the end of the list</b>, with their count and core-hours.</div>
+        <div><b>B:</b> a separate "Deleted" section below. <span class="g">Clearer as a heading, but the page is longer again when opened.</span></div></div>
+    </div>
+    <div style="width:940px">
+      <h3 class="t2">Landing (in order of cost)</h3>
+      <table>
+        <tr><th>Step</th><th>Where</th><th>Cost</th></tr>
+        <tr><td>Usage becomes one row; per-sandbox shares go</td><td><code>SandboxesPage.tsx</code></td><td>small</td></tr>
+        <tr><td>Rows: mark, two lines, right-hand column, ⋯ menu; the image moves into History</td><td><code>SandboxesPage.tsx</code>, <code>Settings.css</code></td><td>medium</td></tr>
+        <tr><td>Order by state; failure reason; fold deleted</td><td><code>sandboxRows.ts</code> (<code>groupRank</code>, <code>failureLine</code>)</td><td>small</td></tr>
+        <tr><td>Phone width: right-hand column on its own line</td><td><code>Settings.css</code> (one media query)</td><td>small</td></tr>
+        <tr><td>Tests: page test over the real-apiserver payloads (order, fold, menu, failure line); unit tests for the two helpers</td><td><code>SandboxesPage.test.tsx</code>, <code>sandboxRows.test.ts</code></td><td>medium</td></tr>
+      </table>
+      <div class="f-cap" style="max-width:none">Web only, no server or API change: every number and word already comes from <code>GET /sandboxes/account</code>, <code>/sandboxes/usage</code> and <code>/sandboxes/:id/history</code>. The prototype (<code>prototype.patch</code>, 3 files, +179 −90) typechecks; it's what the frames above were captured from, not the final code. The session panel's sandboxes strip is untouched.</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

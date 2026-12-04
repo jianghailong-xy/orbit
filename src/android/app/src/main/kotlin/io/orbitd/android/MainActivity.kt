@@ -607,7 +607,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                             when (route.destination) {
                                 Destination.WORKSPACES -> WorkspaceHome(data, management, startSession = { openNewSession() }) { app.realtime.refreshDirectory() }
                                 Destination.WORKSPACE, Destination.FOLDER -> DirectoryScreen(route, data, api, signedIn.handle, ::open, { app.realtime.refreshDirectory() },
-                                    watches.summaries, scopeList)
+                                    watches.summaries, scopeList) { navigation = navigation.back() }
                                 Destination.PROJECT_SESSIONS -> SessionProjectPage(app, signedIn.handle, route, data, api, ::open)
                                 Destination.LANDINGS -> route.id?.let { project ->
                                     ProjectLandingsWindow(app, signedIn.handle, route, api, project, route.recordId, ::open)

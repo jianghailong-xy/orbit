@@ -73,8 +73,10 @@ class DirectoryDeviceTest {
                 compose.onNodeWithText("Research").performClick()
                 directoryScrollTo("Review navigation")
                 capture("folder")
-                // The bar's ⋯ (iOS `folderMenu`): the folder's own dialog. Not in the shell tests: a dialog holding a text field never settles in Robolectric.
-                compose.onNodeWithContentDescription("Folder actions").performClick()
+                // The bar's ≡ (iOS `folderMenu`) ends with Rename…: the folder's own dialog. Not in the shell tests: a dialog holding a text
+                // field never settles in Robolectric.
+                compose.onNodeWithContentDescription("Folder view, filters and actions, Open").performClick()
+                compose.onNode(hasText("Rename…") and hasAnyAncestor(isPopup())).performClick()
                 compose.waitUntil(5_000) { compose.onAllNodes(hasText("Folder options") and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
                 compose.waitForIdle()

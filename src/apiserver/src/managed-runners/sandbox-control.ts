@@ -116,6 +116,7 @@ export interface SandboxView {
   stopsAt: string | null;
   stopReason: ManagedSandbox['stopReason'];
   purgeAt: string | null;
+  purgedAt?: string | null;
   diskUsedBytes: string | null;
   failure: string | null;
   seedFailure: string | null;
@@ -304,18 +305,27 @@ export class SandboxControl {
   }
 
   /**
-   * The account's sandboxes, running and stopped, the calling session's first; a purged one is gone. With
-   * `runsForSessionId` (the owner's web door only), just those that run for that session.
+   * The account's kept sandboxes, the calling session's first. The owner's scoped read includes deleted
+   * sandboxes belonging to that session.
    */
   async list(caller: SandboxCaller, runsForSessionId?: string): Promise<SandboxView[]> {
     const lifecycle = this.lifecycle();
     const session = await this.callingSession(caller);
+    const scoped = runsForSessionId !== undefined;
     const rows = await this.prisma.managedSandbox.findMany({
-      where: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId, state: { not: 'PURGED' }, runsForSessionId },
+      where: {
+        accountId: caller.accountId,
+        deploymentId: lifecycle.deploymentId,
+        runsForSessionId,
+        ...(scoped ? {} : { state: { not: 'PURGED' } }),
+      },
       orderBy: { createdAt: 'desc' },
     });
     const mine = (row: ManagedSandbox) => (session && row.runsForSessionId === session.id ? 0 : 1);
-    return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row }) => sandboxView(row));
+    return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row }) => ({
+      ...sandboxView(row),
+      ...(scoped && row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
+    }));
   }
 
   /** The titles of the account's own sessions among `ids`; one that is gone, or another account's, has none. */

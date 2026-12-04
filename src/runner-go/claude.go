@@ -312,6 +312,9 @@ var claudeFailureRules = []failureRule{
 	{Prefix: "You've hit your session limit", Kind: failureUsageLimit},
 	{Prefix: "You've hit your 5-hour limit", Kind: failureUsageLimit},
 	{Prefix: "You've hit your weekly limit", Kind: failureUsageLimit},
+	// One model's own allowance ("You've hit your Fable limit · resets Dec 9, 6am (…)"): the name is the model's, so the
+	// rule keys on the limit and its reset (events.ts 'limit · resets').
+	{Prefix: "You've hit your ", AndContains: " limit · resets", Kind: failureUsageLimit},
 	{Prefix: "Failed to authenticate", AndContains: "ECONNRESET", Kind: failureTransport},
 	{Prefix: "Failed to authenticate", AndContains: "Attention Required! | Cloudflare", Kind: failureTransport},
 	{Prefix: "Failed to authenticate", Kind: failureCredentialRefused},

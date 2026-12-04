@@ -301,17 +301,66 @@ diagnose") and 2026-11-19 (built here, on `WHEN` schedules only; exact commands,
   Default too and the door refuses every tool that is not a listed command, so a condition run on Claude Code no
   longer changes its checkout either. A create Orbit would put on a card (a task, a session) asks the same door
   and is refused.
-- **Other engines are as they were (2026-12-03, read from the runner; not changed).** The door answers any engine's
-  request the same way; what differs is which commands an engine asks about at all.
+- **Codex, Antigravity and DeepSeek Harness are held the same way (condition guards G6, 2026-12-04).** Each let an
+  unlisted command run without the door: Codex ran every command unasked in its read-only sandbox at `CHECK_ONLY`
+  and accepted file changes unasked at `OPEN_PR` and `LAND`; Antigravity's `CHECK_ONLY` mode (Plan) is agy's own,
+  with no Orbit hook, and the workspace's Always-allow rules were exported to Orbit's hook, which applies a whole-shell
+  rule (`Bash`) itself, so at `OPEN_PR` and `LAND` every command ran unasked under one (measured on agy 1.5.23);
+  DeepSeek Harness ran a command in its file sandbox unasked, and that sandbox confines no command's network.
+  `CONDITION_RUN_HELD_ENGINES` now names them beside Claude Code: on every path above the run, and its SubAgents,
+  are claimed in Default with Orbit's own tools and none of the workspace's rules (`conditionRun` set), whatever the
+  level and whatever mode was asked for, and the substitution is recorded as `CONDITION_RUN`. What only the runner
+  can close, it closes (runner-go `condition_run.go`):
+  - **Codex** asks in Default about every command, `ls` included (measured on 0.173 and 0.174), and every edit, so the door
+    hears all of them. A command an exec-policy rule allows runs with no ask at all: a `.rules` file in the Codex
+    home's `rules/` (where Codex's own "always allow" writes) or in `.codex/rules/` of the checkout or a folder above
+    it, which Codex reads because it trusts the session's folder. App-server has no switch to leave them out, so a
+    condition run does not start while one is there, and says which file (fail closed: the owner moves the file, or
+    runs the guard on another engine). The runner hands the door the command Codex's shell wrapper runs (`/bin/bash -lc 'ceph df'`
+    is asked as `ceph df`), so a listed command matches as written.
+  - **DeepSeek Harness**: Orbit's tool gate asks before every shell command of such a run (`everyCommand`), and the
+    bridge hands each ask to the door. Default's file sandbox is read-only, so a listed command that writes a file
+    fails there; a listed command that reads another system runs. At `OPEN_PR` and `LAND` such a run cannot be held:
+    those levels' runs carry a deny list (`OPEN_PR_DISALLOWED_TOOLS`), which DeepSeek Harness cannot enforce and its
+    runner refuses at session start (`DSH_TOOL_POLICY_UNSUPPORTED`; timed runs at those levels fail the same way, as
+    before). So a condition run on DeepSeek Harness at `OPEN_PR` or `LAND` is held before it starts,
+    `ACCESS_NOT_ENFORCEABLE` ("the engine it would run on cannot enforce its access level"), on any runner (fail
+    closed: the owner lowers the guard to `CHECK_ONLY`, or runs it on another engine).
+  - **Antigravity** needs nothing of the runner: in Default every `run_command` asks through Orbit's hook, whose
+    allow list is now the claim's, and a hook or setting in the checkout stops the session before it starts.
 
-  | Engine | `CHECK_ONLY` | `OPEN_PR`, `LAND` |
-  | --- | --- | --- |
-  | Codex | Every command runs unasked in Codex's read-only sandbox (no writes, no network; on Orbit Cloud the Pod is the sandbox), so an unlisted command runs and a listed one that needs the network fails. The door is not asked | Codex runs what it judges read-only itself; every other command asks and the door refuses an unlisted one. File changes are accepted by the runner unasked |
-  | Kimi | Every shell command asks: an unlisted one is refused | The runner accepts file edits unasked; a command Kimi does not deem safe asks and an unlisted one is refused (shell in this mode not measured) |
-  | OpenCode | No command runs, listed or not: it cannot ask, and rejects every command itself | Refused when the schedule is created (`SCHEDULE_ACCESS_NOT_ENFORCEABLE`) |
-  | Antigravity | Plan: agy's own, with only Orbit's tools allowed (not measured) | Every command asks through Orbit's hook and an unlisted one is refused, except under a workspace Always-allow rule: those are still exported to agy (`dispatchAllowedTools`), where a rule for the whole shell allows any command (not measured) |
-  | DeepSeek Harness | A command runs unasked in its read-only file sandbox, which does not confine the network, so an unlisted command runs; only one Orbit's tool gate names (it acts on another system) asks (not measured) | The same in its workspace-write sandbox: an unlisted command runs unasked unless it leaves the file sandbox or the tool gate names it, and then it is refused (not measured) |
-  | Cursor CLI | The runner refuses every request in Plan, so no command Cursor asks about runs, listed or not; one on Cursor's own allowlist runs unasked (not measured) | A write inside the workspace and a command on Cursor's own allowlist run unasked; any other command asks and an unlisted one is refused (not measured) |
+  On all three a read-only SubAgent of such a run keeps Default instead of its engine's read-only setup (Codex's
+  read-only sandbox runs every command unasked; agy's Plan has no Orbit hook): its commands reach the door, and its
+  edits are refused as before.
+
+  A runner advertises `condition-run-held/v1` when it does the above. A condition run on Codex or DeepSeek Harness
+  whose workspace's runner does not is held, `ACCESS_NOT_ENFORCEABLE`, and a SubAgent of a condition run on either
+  engine is refused on such a runner, locally or handed to another ("update the runner, or run the SubAgent on
+  another engine"); Resume after the runner update starts it. An Antigravity run on such a runner is held by the
+  claim alone. Timed, catch-up and run-now runs of the same schedules, and task runs, are handed exactly what they
+  were before on every engine (owner decision 2026-12-03T15:01Z). Measured with each real CLI against a scripted
+  model, from the claims and door answers `condition-run-claim-mode.pg.spec.ts` produces
+  (`TestRealCodexConditionRun*`, `TestRealAgyConditionRun*`, `TestRealDshConditionRun*`).
+
+  What this takes away from the owner: a condition run on Codex or DeepSeek Harness no longer reads by shell
+  (`ls`, `cat`, `git log` ask, and are refused unless listed); on DeepSeek Harness a listed command that writes a
+  file fails in the read-only sandbox, and a guard there at `OPEN_PR` or `LAND` is held instead of run; a Codex
+  condition run does not start beside an exec-policy rules file; and at `OPEN_PR` and `LAND` none of the three
+  changes its checkout any more.
+
+  | Engine | A condition run, at every level |
+  | --- | --- |
+  | Claude Code, Codex, Antigravity | Held to its diagnostic commands, as above |
+  | DeepSeek Harness | `CHECK_ONLY`: held to its diagnostic commands, as above; `OPEN_PR` and `LAND`: held before it starts, `ACCESS_NOT_ENFORCEABLE` |
+  | Kimi | As before: at `CHECK_ONLY` every shell command asks and an unlisted one is refused; at `OPEN_PR` and `LAND` the runner accepts file edits unasked, and a command Kimi does not deem safe asks (shell in this mode not measured) |
+  | OpenCode | As before: at `CHECK_ONLY` no command runs, listed or not; `OPEN_PR` and `LAND` are refused when the schedule is created (`SCHEDULE_ACCESS_NOT_ENFORCEABLE`) |
+  | Cursor CLI | Not held (outside G6): a command on Cursor's own allowlist (the runner resets it to `Shell(ls)`) runs unasked; in Plan the runner refuses every other request, so no listed command runs either; at `OPEN_PR` and `LAND` a write in the workspace runs unasked |
+
+  Closing Cursor CLI would take: the claim in Default for its condition runs; the runner writing an empty allow
+  list (`permissions.allow: []`) into the session's `cli-config.json` for such a run and measuring with the real CLI
+  that every command, `ls` included, then asks over ACP (the checkout's `.cursor/cli.json` is already switched off,
+  `--disable-project-configs`); and the same runner capability gate as Codex and DeepSeek Harness, since an older
+  runner would keep `Shell(ls)` allowed.
 - **Changing the outside system is the owner's.** A guard whose run wants to act names the step in its report; the
   owner acts, or widens the schedule. Timed schedules and task runs are unchanged: their commands ask as before.
 - A `startWhen` task runs in its workspace's permission mode like any task. The agent files it so that the changing
