@@ -186,7 +186,7 @@ internal const val BETA_UPDATES_HINT = "Your runners, Orbit Cloud included, and 
 /** UserPreferences.acceptBetaUpdates: off unless the account turned it on; absent — or a value this build cannot read — means off, so
  * only `true` turns it on. */
 internal fun betaUpdatesEnabled(preferences: JsonObject?): Boolean =
-    (preferences?.get("acceptBetaUpdates") as? JsonPrimitive)?.booleanOrNull == true
+    (preferences?.get("acceptBetaUpdates") as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
 
 /** UserPreferences.showRecaps: on unless the account turned it off; absent — or a value this build cannot read — means on, so
  * only opting out is ever written. */
