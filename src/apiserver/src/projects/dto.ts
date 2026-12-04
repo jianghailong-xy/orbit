@@ -77,8 +77,8 @@ export const MAX_PROJECT_ACCEPTANCE_VERIFICATION_METHOD_CHARS = 4_000;
  * Both are the owner's own numbers, so the bounds are generous rather than opinionated — they are
  * here to catch the value nobody meant (a pasted timestamp, an extra zero) at the edit that made
  * it, instead of letting it be stored as a limit that never limits anything. A cap of one is the
- * lowest that still admits work; zero would spell "run nothing", which is what
- * `coordinatorEnabled: false` already spells, with a state a reader can tell apart.
+ * lowest that still admits work; zero would spell "run nothing", which is what pausing the project
+ * already spells, with a state a reader can tell apart.
  */
 export const MAX_PROJECT_CONCURRENT_TASKS = 100;
 export const MAX_PROJECT_SESSION_BUDGET_PER_DAY = 10_000;
@@ -284,9 +284,14 @@ export class CreateProjectDto {
   @IsOptional() @ValidateNested() @Type(() => UpdateProjectIntegrationDto)
   integration?: UpdateProjectIntegrationDto;
 
-  /** Owner-selected governance, settable in the same request that creates the project. Runner
-   * callers are refused these fields at their boundary. */
+  /** The retired Automatic switch, as a client that still has it sends it. Every project is
+   * Automatic: `false` is refused 409 `PROJECT_ALWAYS_AUTOMATIC`, `true` is accepted and writes
+   * nothing (`project-always-automatic.ts`). Declared so that it is answered by name rather than
+   * stripped by the whitelist; runner callers and personal access tokens are refused it whatever
+   * its value. */
   @IsSent() @IsBoolean() coordinatorEnabled?: boolean;
+  /** Owner-selected governance, settable in the same request that creates the project. Runner
+   * callers are refused this field at their boundary. */
   @IsSent() @IsInt() @Min(1) @Max(MAX_PROJECT_CONCURRENT_TASKS) maxConcurrentTasks?: number;
   /**
    * Where this project's coordinator conversation opens — and, because naming one OPENS it, the
@@ -307,13 +312,13 @@ export class CreateProjectDto {
   sessionBudgetPerDay?: number | null;
 
   /**
-   * Not this door's fields, and nothing here writes them: a new project's Automatic is
-   * `coordinatorEnabled`, and its coordinator is whoever opens where `workspaceId` says. Declared all
-   * the same, and validated as `PATCH /projects/:id` validates them, so that a request carrying one is
-   * refused it by name with the rest of the authorization set rather than having it stripped by the
-   * whitelist and a project made without it: a personal access token at the user door
-   * (docs/personal-access-token-design.md §5.1), an agent at the runner door. A login is not refused
-   * them, and they stay unwritten.
+   * Not this door's fields, and nothing here writes them: `automatic` is the other name of the
+   * retired switch above, under the same rule, and a new project's coordinator is whoever opens
+   * where `workspaceId` says. Declared all the same, and validated as `PATCH /projects/:id` validates
+   * them, so that a request carrying one is refused it by name with the rest of the authorization
+   * set rather than having it stripped by the whitelist and a project made without it: a personal
+   * access token at the user door (docs/personal-access-token-design.md §5.1), an agent at the
+   * runner door. A login is not refused `coordinatorAgentId`, and it stays unwritten.
    */
   @IsSent() @IsBoolean() automatic?: boolean;
   @IsOptional() @IsPublicId() coordinatorAgentId?: string | null;
@@ -374,20 +379,18 @@ export class UpdateProjectDto {
   integration?: UpdateProjectIntegrationDto;
 
   // ── What the project's coordinator is allowed to do ────────────────────────────────────────
-  // The four fields below are the authorization set: they are the only fields whose value decides
-  // whether an action the coordinator wants to take may happen. Writing any of them bumps
-  // `configRevision` by one (see ProjectsService.update), which is what makes a revoke that races
-  // an action readable afterwards. Everything else on this DTO is prose or filing.
+  // `maxConcurrentTasks` and `sessionBudgetPerDay` below are the authorization set: they are the
+  // only fields whose value decides whether an action the coordinator wants to take may happen.
+  // Writing either bumps `configRevision` by one (see ProjectsService.update), which is what makes a
+  // revoke that races an action readable afterwards. Everything else on this DTO is prose or filing.
 
-  /** Automatic, as a client that only has the one switch writes it — and means it: on those clients
-   *  the switch is also whether the project moves. Off turns Automatic off and pauses a started
-   *  project (`LEGACY_AUTOMATIC_OFF`); on turns it on and lifts that pause, never the owner's own
-   *  (`project-pause.ts`). A newer client writes `automatic` instead, and pauses with the pause door. */
+  /** The retired Automatic switch, as the oldest clients send it. Every project is Automatic:
+   *  `false` is refused 409 `PROJECT_ALWAYS_AUTOMATIC` and nothing is paused; `true` is accepted and
+   *  writes nothing, bumps no revision and lifts no pause (`project-always-automatic.ts`). To stop
+   *  a project, `POST /projects/:id/pause`. */
   @IsSent() @IsBoolean() coordinatorEnabled?: boolean;
-  /** Automatic — the project's `coordinator_enabled` — and nothing else: whether its coordinator
-   *  decides for the owner (when a task is done, conflicts and failed checks, merging the branch into
-   *  main). It does not pause or resume the project; `POST /projects/:id/pause` and `/resume` do.
-   *  Not in the same request as `coordinatorEnabled`, which writes the same column. */
+  /** The same retired switch, as later clients send it, under the same rule. Not in the same
+   *  request as `coordinatorEnabled`: that is a 400. */
   @IsSent() @IsBoolean() automatic?: boolean;
   /** How many of this project's tasks may be in flight at once. An admission limit: lowering it
    *  never stops anything already running. */
@@ -476,8 +479,8 @@ export class RebindProjectCoordinatorDto {
    * Required, and with no `null` spelling. Clearing a landing is not the other half of moving one:
    * it is how a project reaches `COORDINATOR_UNAVAILABLE` — the state this endpoint exists to
    * resolve — and offering it here would be offering the owner a way to break the thing they came
-   * to fix. A project that should stop being coordinated turns its coordinator off
-   * (`coordinatorEnabled`), which says so where every reader already looks.
+   * to fix. A project that should stop moving is paused (`POST /projects/:id/pause`), which says so
+   * where every reader already looks.
    */
   @IsPublicId() workspaceId!: string;
 }
@@ -545,7 +548,11 @@ export class DeclineDoneRequestDto implements ProjectDoneRequestDeclineBody {
  * criteria the owner read, and every setting the project is to run with — each one required,
  * because a start writes the whole set and a field left out would be a setting nobody chose.
  *
- * `mergeCheckTimeoutSeconds` is the exception, and deliberately: a client that predates it sends
+ * `automatic` is not a setting any more: every project is Automatic. A client that still has the
+ * switch may send it; `false` is refused 409 `PROJECT_ALWAYS_AUTOMATIC` and the project is not
+ * started, `true` starts it as leaving the field out does (`project-always-automatic.ts`).
+ *
+ * `mergeCheckTimeoutSeconds` is the other exception, and deliberately: a client that predates it sends
  * no such field, and reading that as "no budget" would clear a setting its owner never saw. Left
  * out it is not named and the binding keeps the budget it has; `null` is the naming that says the
  * check runs on its default.
@@ -571,8 +578,8 @@ export class StartProjectDto implements StartProjectRequestBody {
     message: 'CODEBASE_AUTHORITY_INVALID: upstreamRef must be a full branch ref such as refs/heads/main',
   })
   upstreamRef?: string;
-  /** Automatic: whether the coordinator runs the project for the owner. */
-  @IsBoolean() automatic!: boolean;
+  /** The retired Automatic switch; see above. */
+  @IsSent() @IsBoolean() automatic?: boolean;
   @IsInt() @Min(1) @Max(MAX_PROJECT_CONCURRENT_TASKS) maxConcurrentTasks!: number;
   /** The check run on the combined tree before anything lands; null for none. Sent either way. */
   @ValidateIf((_object, value) => value !== null) @IsString() mergeCheckCommand!: string | null;
@@ -592,8 +599,9 @@ export class StartProjectDto implements StartProjectRequestBody {
 /**
  * `POST /runner/projects/:id/start-requests` (`@orbit/shared` `ProjectStartRequestBody`): the
  * settings a project's coordinator suggests it start with — the ones `StartProjectDto` writes, under
- * the same rules — and why the plan is ready. The merge check may be left out, which suggests none,
- * and so may Automatic, which suggests it on.
+ * the same rules — and why the plan is ready. The merge check may be left out, which suggests none.
+ * `automatic` is left out; a runner that still sends it is answered as the start is: `false` is
+ * refused 409 `PROJECT_ALWAYS_AUTOMATIC` and nothing is filed, `true` files the request.
  */
 export class RequestProjectStartDto implements ProjectStartRequestBody {
   /** Left out, the project starts with no line: it is decided when the first task with commits is done. */
@@ -610,7 +618,7 @@ export class RequestProjectStartDto implements ProjectStartRequestBody {
     message: 'CODEBASE_AUTHORITY_INVALID: upstreamRef must be a full branch ref such as refs/heads/main',
   })
   upstreamRef?: string;
-  /** Left out is on: the owner's card opens with Automatic on whatever is suggested. */
+  /** The retired Automatic switch; see above. */
   @IsOptional() @IsBoolean() automatic?: boolean;
   @IsInt() @Min(1) @Max(MAX_PROJECT_CONCURRENT_TASKS) maxConcurrentTasks!: number;
   @IsOptional() @ValidateIf((_object, value) => value !== null) @IsString()

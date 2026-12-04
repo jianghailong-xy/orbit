@@ -179,6 +179,11 @@ import {
   startRequestDetailLine,
   supersedeStaleStartRequest,
 } from './project-start-request';
+import {
+  ALWAYS_AUTOMATIC_SETTING,
+  PROJECT_ALWAYS_AUTOMATIC_REQUEST_MESSAGE,
+  refuseAutomaticOff,
+} from './project-always-automatic';
 import { doorsForOpenItem, openItemDoorMessageNames, sourceJobForOpenItem } from './open-item-doors';
 import { lineSyncDedupeKey } from './line-sync-hold';
 import { uuidToBase62 } from '@orbit/shared';
@@ -1534,8 +1539,9 @@ export class ProjectOpenItemService {
    * warnings the owner could do nothing about was the experience being removed. So the stored
    * payload carries none, which is also what the two clients draw from.
    *
-   * Automatic left out is on: the owner's card opens with it on whatever is sent, and a coordinator
-   * that would keep it off says so in `why`. A main branch (`upstreamRef`) is kept as suggested, and
+   * Every project is Automatic: `automatic` left out or on files the request, and an off — from a
+   * runner that still has the argument — is a 409 `PROJECT_ALWAYS_AUTOMATIC` before anything is read
+   * (`project-always-automatic.ts`). A main branch (`upstreamRef`) is kept as suggested, and
    * left out suggests none: the card then opens on this project's own choice, or this account's last
    * for the repository, or main (L6).
    */
@@ -1545,6 +1551,7 @@ export class ProjectOpenItemService {
     actingSessionId: string | undefined,
     body: ProjectStartRequestBody,
   ): Promise<ProjectStartRequestFiled> {
+    refuseAutomaticOff(body, PROJECT_ALWAYS_AUTOMATIC_REQUEST_MESSAGE);
     if (body.line === 'MAIN' && body.projectBranchName != null) {
       throw new BadRequestException(
         'a project that lands directly into main has no project branch to name',
@@ -1563,7 +1570,7 @@ export class ProjectOpenItemService {
       ...(body.line !== undefined ? { line: body.line } : {}),
       ...(body.projectBranchName != null ? { projectBranchName: body.projectBranchName } : {}),
       ...(body.upstreamRef != null ? { upstreamRef: body.upstreamRef } : {}),
-      automatic: body.automatic ?? true,
+      ...ALWAYS_AUTOMATIC_SETTING,
       maxConcurrentTasks: body.maxConcurrentTasks,
       ...(body.landingCheckCommand !== undefined ? { landingCheckCommand: body.landingCheckCommand } : {}),
       ...(body.landingCheckTimeoutSeconds !== undefined

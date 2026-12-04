@@ -147,10 +147,9 @@ test('a new project is created un-started, with its runtime row', async () => {
 
   const project = await f.service.create(OWNER_ID, { title: 'Ship it' } as never);
 
-  // WHETHER it may run at all is not written here at all. It is an authorization rather than a
-  // setting, and the person who gives it is the one who confirms what would settle this project —
-  // so the insert names no value and the row lands on the column's false.
+  // Automatic is not written here at all: every project is, so the insert names no value.
   assert.equal('coordinatorEnabled' in f.projectWrites[0], false);
+  assert.equal(project.coordinatorEnabled, true, 'and the project reads Automatic');
   // The one field that used to be written beside it is gone with its column: HOW FAR the coordinator
   // may go is no longer a fact about a project, so `create` has no default to pick and no field to
   // name. The whole insert for a new project is named here, which is what makes that a property of
@@ -158,11 +157,21 @@ test('a new project is created un-started, with its runtime row', async () => {
   assert.deepEqual(Object.keys(f.projectWrites[0]).sort(), [
     'goal', 'instructions', 'ownerId', 'runtime', 'title',
   ]);
-  // An owner naming the field in the create request still gets what they asked for; that door is
-  // unchanged, and it is the only way a project is born already started.
-  const named = makeService();
-  await named.service.create(OWNER_ID, { title: 'Ship it', coordinatorEnabled: true } as never);
-  assert.equal(named.projectWrites[0].coordinatorEnabled, true);
+  // A client that still has the switch and names it on is accepted and writes the same insert; one
+  // that names it off is refused, under either name, before anything is written.
+  for (const name of ['coordinatorEnabled', 'automatic']) {
+    const on = makeService();
+    await on.service.create(OWNER_ID, { title: 'Ship it', [name]: true } as never);
+    assert.deepEqual(Object.keys(on.projectWrites[0]).sort(), Object.keys(f.projectWrites[0]).sort(), name);
+    const off = makeService();
+    await assert.rejects(
+      () => off.service.create(OWNER_ID, { title: 'Ship it', [name]: false } as never),
+      (e: { status?: number; response?: { code?: string } }) =>
+        e.status === 409 && e.response?.code === 'PROJECT_ALWAYS_AUTOMATIC',
+      name,
+    );
+    assert.deepEqual(off.projectWrites, [], `${name}: a refused create wrote a project`);
+  }
   // The control loop's row comes with the project, so "does this project have one" is never a
   // question a later reader has to answer with a fallback.
   assert.deepEqual(f.projectWrites[0].runtime, { create: {} });
@@ -209,45 +218,66 @@ test('the migration lands false and MANUAL, and switches no existing project on'
   assert.doesNotMatch(sql, /DROP COLUMN/i);
 });
 
-// ── Turning it on is one field (§12.1 G3) ─────────────────────────────────────────────────────
+// ── Every project is Automatic: the retired switch (all-projects-automatic-design §3.4) ───────
 
-test('switching a project into automation is the switch alone, and it reads back on', async () => {
-  const f = makeService({ project: { coordinatorEnabled: false } });
+test('the retired switch on is accepted and is not a write, under either name', async () => {
+  for (const name of ['coordinatorEnabled', 'automatic']) {
+    // Whatever the column still holds: the door does not read it.
+    for (const stored of [true, false]) {
+      const f = makeService({ project: { coordinatorEnabled: stored } });
 
-  // The 400 that used to stand here — "turning this on requires an explicit automationPolicy" — is
-  // gone with the field it named. A caller that sends only the switch gets the write, which is the
-  // whole of the judgement criterion this case exists for.
-  const project = await f.service.update(OWNER_ID, PROJECT_ID, {
-    coordinatorEnabled: true,
-  } as never);
+      const project = await f.service.update(OWNER_ID, PROJECT_ID, { [name]: true } as never);
 
-  assert.equal(f.projectWrites[0].coordinatorEnabled, true);
-  // Read back rather than inferred from the write: the row the service returns is what a caller
-  // sees, and nothing else on this request names a second field.
-  assert.equal(project.coordinatorEnabled, true);
-  assert.deepEqual(Object.keys(f.projectWrites[0]).sort(), ['configRevision', 'coordinatorEnabled']);
+      // No column and no revision: the update the service issues for this request names nothing.
+      assert.deepEqual(f.projectWrites, [{}], `${name}, stored ${stored}`);
+      assert.equal(project.coordinatorEnabled, true, `${name}, stored ${stored}: the answer reads on`);
+    }
+  }
 });
 
-test('a project that is already coordinated changes one field at a time', async () => {
-  const f = makeService({ project: { coordinatorEnabled: true } });
+test('the retired switch off is refused 409 PROJECT_ALWAYS_AUTOMATIC before anything is written', async () => {
+  for (const name of ['coordinatorEnabled', 'automatic']) {
+    const f = makeService({ project: { coordinatorEnabled: true } });
 
-  // Enabling hands nothing to the next write: a budget change does not have to restate anything.
-  await f.service.update(OWNER_ID, PROJECT_ID, { maxConcurrentTasks: 5 } as never);
-  // Turning it OFF names the same one field — "stop" was never anything else.
-  await f.service.update(OWNER_ID, PROJECT_ID, { coordinatorEnabled: false } as never);
+    // Beside a field that would otherwise be written, so "nothing written" is the whole request.
+    await assert.rejects(
+      () => f.service.update(OWNER_ID, PROJECT_ID, { [name]: false, maxConcurrentTasks: 5 } as never),
+      (e: { status?: number; response?: { code?: string; message?: string } }) =>
+        e.status === 409
+        && e.response?.code === 'PROJECT_ALWAYS_AUTOMATIC'
+        && /^Every project is Automatic now: .* To stop a project, pause it\./.test(e.response?.message ?? ''),
+      name,
+    );
+    assert.deepEqual(f.projectWrites, [], `${name}: a refused off wrote something`);
+    assert.deepEqual(f.memberWrites, [], name);
+  }
+});
 
-  assert.equal(f.projectWrites[0].maxConcurrentTasks, 5);
-  assert.equal(f.projectWrites[1].coordinatorEnabled, false);
+test('both names of the retired switch in one request are refused 400, whatever they say', async () => {
+  for (const [automatic, coordinatorEnabled] of [[true, true], [false, false], [true, false]]) {
+    const f = makeService({ project: { coordinatorEnabled: true } });
+    await assert.rejects(
+      () => f.service.update(OWNER_ID, PROJECT_ID, { automatic, coordinatorEnabled } as never),
+      (e: { status?: number }) => e.status === 400,
+    );
+    assert.deepEqual(f.projectWrites, []);
+  }
 });
 
 // ── The authorization set, and its revision (§9.6 AU2/AU3) ────────────────────────────────────
 
 test('the authorization set is exactly the fields that decide what may happen', () => {
-  // `automatic` is `coordinatorEnabled`'s column as a newer client writes it (without the older
-  // switch's pause), so it is a member for the same reason.
+  // The two names of the Automatic switch left it when every project became Automatic: neither is
+  // written, so neither bumps a revision.
   assert.deepEqual(
     [...ProjectsService.AUTHORIZATION_FIELDS],
-    ['coordinatorEnabled', 'automatic', 'maxConcurrentTasks', 'sessionBudgetPerDay'],
+    ['maxConcurrentTasks', 'sessionBudgetPerDay'],
+  );
+  // An agent and a personal access token are still refused both by name, in the order the refusal
+  // always listed them.
+  assert.deepEqual(
+    [...ProjectsService.GOVERNANCE_FIELDS],
+    ['coordinatorEnabled', 'automatic', 'maxConcurrentTasks', 'sessionBudgetPerDay', 'coordinatorAgentId'],
   );
   // Who decides is not the same question as what a decider may do: the two are set, revoked and
   // read separately, so the coordinator's identity is deliberately not in the set above.

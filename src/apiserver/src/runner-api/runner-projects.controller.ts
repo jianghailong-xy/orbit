@@ -885,10 +885,10 @@ export class RunnerProjectsController {
     // `expectedConfigRevision` is NOT one of them, and deliberately: it grants nothing, it only
     // refuses. An agent stating the revision it read is an agent that will be told when the owner
     // changed something underneath it, which is the opposite of widening its own authority.
-    const named = [
-      ...ProjectsService.AUTHORIZATION_FIELDS,
-      ...('coordinatorAgentId' in dto ? ['coordinatorAgentId' as const] : []),
-    ].filter((field) => (dto as unknown as Record<string, unknown>)[field] !== undefined);
+    // The two retired names of the Automatic switch are still among them, whatever the value: an
+    // agent that sends either is told so rather than answered as if it had written something.
+    const named = ProjectsService.GOVERNANCE_FIELDS
+      .filter((field) => (dto as unknown as Record<string, unknown>)[field] !== undefined);
     if (named.length === 0) return;
     throw new ForbiddenException(
       `${named.join(', ')} ${named.length === 1 ? 'is' : 'are'} the account owner’s to set, not ` +

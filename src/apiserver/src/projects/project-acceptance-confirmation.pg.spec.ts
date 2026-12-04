@@ -45,12 +45,11 @@
  * is the one `POST /projects/:id/start` makes, with the default settings — `started_at` written and
  * Automatic on — and on a project already started this door only confirms:
  * `project-start-door.pg.spec.ts` (7) and (8).) `(5)` asserts both
- * halves on the row itself, and `(6)` the other door into that column: `ProjectsService.update`
- * takes the switch on its own, with no second field to name — which it did not until 0292, when
- * `assertLevelNamedWhenTurningOn` still answered a one-field request with a 400. `(7)` is who
- * hears of the start: the conversation the project is coordinated from is told, once, which of its
- * tasks nothing will start but that conversation — and `(8)` that the Automatic switch, the other
- * press that starts a project, tells it too.
+ * halves on the row itself, and `(6)` that the other door into that column is closed:
+ * `ProjectsService.update` accepts the retired switch on without writing it and refuses an off.
+ * `(7)` is who hears of the start: the conversation the project is coordinated from is told, once,
+ * which of its tasks nothing will start but that conversation — and `(8)` that the retired
+ * Automatic switch tells it nothing, while a "switched on" message stored before still draws.
  *
  * WHY THIS IS A `.pg.spec`
  * ------------------------
@@ -89,7 +88,12 @@ import {
   verifyCoordinatorPgIdentity,
 } from './coordinator-pg-test-safety';
 import { ProjectAcceptanceService } from './project-acceptance.service';
-import { projectStartOfTurn, projectStartedTurnId, readProjectStartedCard } from './project-started';
+import {
+  projectStartOfTurn,
+  projectStartedTurnId,
+  readProjectStartedCard,
+  tellCoordinatorProjectStarted,
+} from './project-started';
 import { ProjectsService } from './projects.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -467,44 +471,36 @@ test('the owner confirms one version of a project’s acceptance standard set, a
       'a second confirmation of the same version moved the authorization set');
   });
 
-  // ═══ (6) the OTHER door into that column, and the request shape 0292 reopened ══════════════════
+  // ═══ (6) the update door no longer reaches that column ════════════════════════════════════════
 
-  await t.test('(6) an update naming nothing but the switch turns the coordinator on', async () => {
-    // The column has two writers and they are two different acts: (5)'s confirmation writes it as
-    // the side effect of answering what would settle the project, and `ProjectsService.update`
-    // writes it because somebody moved the switch. Until 0292 the second door was the narrower one,
-    // and on purpose — `assertLevelNamedWhenTurningOn` stood in `update` twice, once before the
-    // transaction and once under the project lock, and answered a request like the one below with a
-    // 400: an off project plus `{ coordinatorEnabled: true }` and nothing else, on the grounds that
-    // saying nothing about the automation level picked one on the owner's behalf. The rule went
-    // with the column it named, so one field is now the whole write, and this is what says so.
+  await t.test('(6) an update naming nothing but the retired switch is accepted and writes nothing', async () => {
+    // The column had two writers: (5)'s confirmation, and `ProjectsService.update` when somebody
+    // moved the Automatic switch. Every project is Automatic now, so the second is gone: an on from a
+    // client that still has the switch is answered 200 and is not a write, and an off is refused
+    // (docs/all-projects-automatic-design.md §3.4; `project-always-automatic-doors.pg.spec.ts` holds
+    // the door to every row of that table).
     //
-    // The two conditions the deleted guard tested are stated here rather than assumed: the request
-    // carries EXACTLY one key, and the project is off going in. A guard of that shape restored
-    // later — whatever the second field ends up being called — fails on the line below instead of
-    // shipping.
-    //
-    // Created through the product's own door, as in (5), so the off state this starts from is the
-    // one `ProjectsService.create` actually produces.
+    // Created through the product's own door, as in (5).
     const switched = await projects.create(ownerId, {
       title: 'The project whose switch a person moves by hand',
       acceptanceCriteriaItems: [{ text: SECOND, verificationMethod: METHOD }],
     } as never) as { id: string };
-    assert.deepEqual(await authorization(switched.id), { enabled: false, revision: '0' },
-      'this project starts off, which is the state the deleted guard refused to turn on');
+    const before = await authorization(switched.id);
+    assert.equal(before.revision, '0');
 
-    const onlyTheSwitch = { coordinatorEnabled: true };
-    assert.deepEqual(Object.keys(onlyTheSwitch), ['coordinatorEnabled'],
-      'this assertion is about the field the request does NOT carry');
-
-    const written = await projects.update(ownerId, switched.id, onlyTheSwitch as never) as {
+    const written = await projects.update(ownerId, switched.id, { coordinatorEnabled: true } as never) as {
       coordinatorEnabled?: boolean;
     };
-    assert.equal(written.coordinatorEnabled, true, 'the update door answered with the switch on');
-    // Off the row again: the answer that wrote it and the column are two claims, and this file
-    // reads the second one everywhere.
-    assert.deepEqual(await authorization(switched.id), { enabled: true, revision: '1' },
-      'a request naming nothing but the switch turned the coordinator on');
+    assert.equal(written.coordinatorEnabled, true, 'the update door answers that the project is Automatic');
+    // Off the row again: the answer and the column are two claims, and this file reads the second
+    // one everywhere.
+    assert.deepEqual(await authorization(switched.id), before,
+      'a request naming nothing but the switch wrote the column or bumped the revision');
+
+    const off = await refused(() => projects.update(ownerId, switched.id, { coordinatorEnabled: false } as never));
+    assert.equal(off.status, 409);
+    assert.equal(off.body.code, 'PROJECT_ALWAYS_AUTOMATIC');
+    assert.deepEqual(await authorization(switched.id), before, 'a refused off wrote something');
   });
 
   // ═══ the conversation holding the work, for (7) and (8) ════════════════════════════════════════
@@ -725,26 +721,34 @@ test('the owner confirms one version of a project’s acceptance standard set, a
       'a confirmation that started nothing told the coordinator again');
   });
 
-  // ═══ (8) the older Automatic switch is the other press that sets a started project moving ═══════
+  // ═══ (8) the retired Automatic switch starts nothing, and tells nobody ══════════════════════════
 
-  await t.test('(8) switching the project on by hand tells its coordinator too, and only then', async () => {
+  await t.test('(8) the retired switch tells the coordinator nothing; a switched-on message stored before still draws', async () => {
     const project = await coordinated('switched', null);
     const switchTo = (coordinatorEnabled: boolean) =>
       switching.update(ownerId, project.id, { coordinatorEnabled } as never);
-    // A project its owner started whose Automatic is off, as an older client leaves it: paused by
-    // that switch (migration 0334's backfill writes exactly this). Only a started project moves
-    // by itself, so only for one does the switch coming on make Orbit start anything — the
-    // unstarted twin at the end of this case is told nothing.
-    await prisma.project.update({
-      where: { id: project.id },
-      data: { startedAt: new Date(), pausedAt: new Date(), pausedReason: 'LEGACY_AUTOMATIC_OFF' },
-    });
+    // A project its owner started. The older switch coming on used to be the other press that set
+    // one moving, and told its coordinator so.
+    await prisma.project.update({ where: { id: project.id }, data: { startedAt: new Date() } });
+    const before = await authorization(project.id);
 
-    // Off → on: told once, in the switch's own words and under the revision the switch wrote.
     await switchTo(true);
-    assert.deepEqual(await authorization(project.id), { enabled: true, revision: '1' });
-    let told = await turns(project.sessionId);
-    assert.equal(told.length, 2, 'switching the project on put exactly one message on its conversation');
+    assert.deepEqual(await authorization(project.id), before, 'an on wrote the column or bumped the revision');
+    assert.equal((await turns(project.sessionId)).length, 1, 'an on told the coordinator the project was switched on');
+    const off = await refused(() => switchTo(false));
+    assert.equal(off.status, 409);
+    assert.equal(off.body.code, 'PROJECT_ALWAYS_AUTOMATIC');
+    assert.deepEqual(await authorization(project.id), before, 'a refused off wrote something');
+    assert.equal((await turns(project.sessionId)).length, 1, 'a refused off told the coordinator');
+
+    // History is served as stored: a "switched on" message a coordinator was sent before the switch
+    // was retired is still drawn as its own kind of start, with its card. Written here the way the
+    // update door used to write it.
+    await tellCoordinatorProjectStarted(prisma as unknown as PrismaService, sessions, {
+      ownerId, projectId: project.id, start: { by: 'SWITCH', configRevision: '1', at: new Date() },
+    });
+    const told = await turns(project.sessionId);
+    assert.equal(told.length, 2);
     assert.equal(told[1].client_turn_id, projectStartedTurnId(project.id, {
       by: 'SWITCH', configRevision: '1', at: new Date(),
     }));
@@ -771,29 +775,11 @@ test('the owner confirms one version of a project’s acceptance standard set, a
     assert.equal(echo.projectStarted?.by, 'SWITCH', 'the echo was stored without its card');
     assert.deepEqual(echo.projectStarted?.held, [{ id: project.heldId, title: HELD }]);
 
-    // On over on is a write — the revision moves — and not a start, so it says nothing. Nor does
-    // switching it off.
-    await switchTo(true);
-    assert.deepEqual(await authorization(project.id), { enabled: true, revision: '2' });
-    assert.equal((await turns(project.sessionId)).length, 2,
-      'switching on a project that was already on told the coordinator again');
-    await switchTo(false);
-    assert.deepEqual(await authorization(project.id), { enabled: false, revision: '3' });
-    assert.equal((await turns(project.sessionId)).length, 2, 'switching the project off told the coordinator');
-
-    // Off → on again is a start again, and the owner who paused it is exactly who wants it heard.
-    await switchTo(true);
-    told = await turns(project.sessionId);
-    assert.equal(told.length, 3, 'switching the project back on told the coordinator nothing');
-    assert.equal(told[2].client_turn_id, projectStartedTurnId(project.id, {
-      by: 'SWITCH', configRevision: '4', at: new Date(),
-    }));
-
-    // A project nobody has started does not move when the switch comes on — it waits for its start
-    // card — so its coordinator is not told that Orbit now starts its tasks.
+    // A project nobody has started is told nothing either, and is not started by it.
     const unstarted = await coordinated('switched-unstarted', null);
+    const unstartedBefore = await authorization(unstarted.id);
     await switching.update(ownerId, unstarted.id, { coordinatorEnabled: true } as never);
-    assert.deepEqual(await authorization(unstarted.id), { enabled: true, revision: '1' });
+    assert.deepEqual(await authorization(unstarted.id), unstartedBefore);
     assert.equal((await turns(unstarted.sessionId)).length, 1,
       'switching on a project nobody started told its coordinator its tasks now start by themselves');
   });

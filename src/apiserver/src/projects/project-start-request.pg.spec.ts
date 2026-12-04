@@ -34,6 +34,8 @@
  *       owner's read no longer draws it;
  *   (7) the start door answers the request: it is resolved APPROVED, and what the start records as
  *       asked for is the coordinator's suggestion, so the owner's change is the difference marked;
+ *   (3b) a request that says Automatic off is refused 409 PROJECT_ALWAYS_AUTOMATIC and files
+ *       nothing; on, or the field left out, files it with `automatic: true` in its settings;
  *   (8) ask_owner works before the start, with the Automatic switch off, and the answer comes back;
  *   (9) an open start request is an item waiting on the owner, so the coordinator cannot ask to record
  *       the project done over it (`project_request_done`); the start answers it, and it holds
@@ -665,6 +667,44 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     assert.equal(filed.state, 'OPEN');
   });
 
+  // ═══ (3b) the retired Automatic switch (docs/all-projects-automatic-design.md §3.4) ═════════════
+
+  await t.test('(3b) a request that says Automatic off is 409 PROJECT_ALWAYS_AUTOMATIC and files nothing', async () => {
+    const project = await planned('retired-switch');
+    const rowOf = async () => (await sql.query<{ row: unknown }>(
+      `SELECT to_jsonb(p) AS "row" FROM "project" p WHERE p."id" = $1::uuid`, [project.id],
+    )).rows[0].row;
+    const before = await rowOf();
+
+    // An old runner always sends the field, `true` unless its agent asked for off.
+    const refusal = await refused(() => ask(project.id, project.sessionId, { ...SUGGESTED, automatic: false }));
+    assert.equal(refusal.status, 409);
+    assert.equal(refusal.body.code, 'PROJECT_ALWAYS_AUTOMATIC');
+    assert.equal(refusal.body.message,
+      'Every project is Automatic now: its coordinator decides when tasks are done, handles failed '
+        + 'checks and merges a project branch into main. Leave `automatic` out and send the request '
+        + 'again: nothing was filed.');
+    assert.deepEqual(await requests(project.id), [], 'the refused request was filed');
+    assert.deepEqual(await rowOf(), before, 'the refused request wrote to the project');
+    assert.equal((await openItems.list(ownerId, project.id)).startRequest, null, 'the owner was asked');
+
+    // On, as that runner sends it for every other request, and left out, as a current one does:
+    // both file the request, and the settings it carries name Automatic on for the installed
+    // clients that will not read them without it.
+    const on = await ask(project.id, project.sessionId, { ...SUGGESTED, automatic: true });
+    assert.equal(on.state, 'OPEN');
+    assert.equal(on.settings.automatic, true);
+    const { automatic: _left, ...withoutAutomatic } = SUGGESTED;
+    const absent = await ask(project.id, project.sessionId, withoutAutomatic as ProjectStartRequestBody);
+    assert.equal(absent.itemId, on.itemId, 'on and left out are the same request: the one already open');
+    assert.equal(absent.alreadyOpen, true);
+    assert.equal(absent.settings.automatic, true);
+    const stored = await requests(project.id);
+    assert.equal(stored.length, 1);
+    assert.equal(stored[0].payload.settings.automatic, true);
+    assert.deepEqual(await rowOf(), before, 'a start request writes nothing to the project, Automatic included');
+  });
+
   // ═══ (4) a started project ═════════════════════════════════════════════════════════════════════
 
   await t.test('(4) a project that has started is 409 PROJECT_ALREADY_STARTED', async () => {
@@ -672,7 +712,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     await acceptance.startProject(ownerId, project.id, {
       criteriaDigest: await seal(project.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'npm test',
     });
@@ -805,7 +844,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     const strayRefusal = await refused(async () => acceptance.startProject(ownerId, stray.id, {
       criteriaDigest: await seal(stray.id),
       line: 'MAIN',
-      automatic: false,
       maxConcurrentTasks: 1,
       mergeCheckCommand: null,
       requestId: filed.itemId,
@@ -876,7 +914,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     await acceptance.startProject(ownerId, project.id, {
       criteriaDigest: await seal(project.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'npm test',
       requestId: filed.itemId,
@@ -905,7 +942,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     await acceptance.startProject(ownerId, project.id, {
       criteriaDigest: await seal(project.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'npm test',
       mergeCheckTimeoutSeconds: 90,
@@ -935,7 +971,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     await acceptance.startProject(ownerId, project.id, {
       criteriaDigest: await seal(project.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'npm test',
       requestId: filed.itemId,
@@ -955,7 +990,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     await acceptance.startProject(ownerId, unnamed.id, {
       criteriaDigest: await seal(unnamed.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'npm test',
     });
@@ -967,7 +1001,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     await acceptance.startProject(ownerId, cleared.id, {
       criteriaDigest: await seal(cleared.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'npm test',
       mergeCheckTimeoutSeconds: null,

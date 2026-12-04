@@ -105,6 +105,8 @@ function makeService(
   rows: SessionRow[] = [LIVE],
   insertFails?: Error,
   bound?: { id: string; title: string; coordinatorSessionId: string },
+  /** What `coordinator_enabled` holds on the created row: the column's default, which no insert names. */
+  columnDefault = false,
 ) {
   rows = rows.map((row) => ({ ...row }));
   const boundLookups: Record<string, unknown>[] = [];
@@ -143,7 +145,7 @@ function makeService(
         // looks like). `coordinatorEnabled` is the column default the insert does not name.
         return {
           id: PROJECT_ID,
-          coordinatorEnabled: false,
+          coordinatorEnabled: columnDefault,
           ...data,
           members: [],
           runtime: { coordinatorGeneration: 0n },
@@ -153,7 +155,7 @@ function makeService(
       // response carries the rows the database normalized rather than the ones it was sent.
       findUniqueOrThrow: async () => ({
         id: PROJECT_ID,
-        coordinatorEnabled: false,
+        coordinatorEnabled: columnDefault,
         ...(creates[creates.length - 1] ?? {}),
         members: [],
         runtime: { coordinatorGeneration: 0n },
@@ -290,13 +292,13 @@ test('promotion tells the current turn its coordinator role without rewriting it
   assert.match(created.coordinatorInstructions, /recorded through the account owner’s channel/);
 });
 
-// The runner door refuses `coordinatorEnabled`, so a project recorded from a session is created
-// with Automatic off. The text is still read off the created row rather than assumed, so it cannot
-// disagree with the project it describes.
+// No create names `coordinatorEnabled`, so a project recorded from a session holds the column's
+// default. The text is still read off the created row rather than assumed, so it cannot disagree
+// with the project it describes: here the row comes back on.
 test('promotion describes the Automatic setting the created project actually has', async () => {
-  const f = makeService();
+  const f = makeService([LIVE], undefined, undefined, true);
 
-  const created = await f.inSession({ title: 'Crawl', coordinatorEnabled: true });
+  const created = await f.inSession({ title: 'Crawl' });
 
   assert.equal(
     created.coordinatorInstructions,
