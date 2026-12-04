@@ -54,18 +54,15 @@ import java.time.Instant
  *  are the shared [SessionSandbox] port's, identical with the web and the Apple clients. */
 internal object SandboxesCopy {
     const val STOP = "Stop"
-    const val DELETE = "Delete"
     const val CANCEL = "Cancel"
     const val STOP_TITLE = "Stop this sandbox?"
     const val STOP_BODY = "Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."
     const val HIDE = "Hide sandboxes"
-    /** What a refused Stop or Delete says in a toast when the server's own words do not say it. */
+    /** What a refused Stop says in a toast when the server's own words do not say it. */
     const val ACTION_FAILED = "The sandbox action failed."
     fun refusal(error: Exception): String =
         (error as? ApiError)?.messages?.joinToString("\n")?.ifEmpty { null } ?: ACTION_FAILED
 }
-
-internal enum class SandboxAction(val verb: String) { STOP(SandboxesCopy.STOP), DELETE(SandboxesCopy.DELETE) }
 
 /**
  * The Sandboxes row of the session panel (docs/sandbox-design.md §9; web `SessionSandboxesStrip`, OrbitKit
@@ -74,9 +71,10 @@ internal enum class SandboxAction(val verb: String) { STOP(SandboxesCopy.STOP), 
  * names one sandbox — a running one, several taking turns newest first every 3 s, else the one that stopped last — with
  * "N running" beside it only when more than one is listed and any runs, and a spinner at the trailing edge only while
  * any runs (owner decision 2026-12-04: no ✕, stop or dash mark otherwise). Opened it lists them running first, then
- * stopped and failed, then deleted, each newest first, with Stop on a running one and Delete on every kept one, both
- * behind their question, and a deleted row muted with no actions. It reads again every 3 s while any sandbox is between
- * states, else every 30 s, and right after a Stop or Delete.
+ * stopped and failed, then deleted, each newest first; the only action is Stop on a running one, behind its question
+ * (owner ruling 2026-12-04: no Delete here — a stopped sandbox is deleted by itself 30 days after its last stop, and
+ * Settings keeps Delete), and a deleted row is muted with no actions. It reads again every 3 s while any sandbox is
+ * between states, else every 30 s, and right after a Stop.
  */
 @Composable
 internal fun SandboxesTray(door: SandboxDoor, sessionId: String, folded: Boolean = false, clock: () -> Instant = { Instant.now() }) {
@@ -117,8 +115,8 @@ internal fun SandboxesTray(door: SandboxDoor, sessionId: String, folded: Boolean
     }
     // The rule names a running sandbox whenever one runs (web: rotate mode, or the one name wearing the running mark).
     val anyRunning = row.name is BackgroundRow.Name.Rotate || item.mark == BackgroundRow.Mark.RUNNING
-    var question by remember { mutableStateOf<Pair<SessionSandbox, SandboxAction>?>(null) }
-    question?.let { (sandbox, action) -> SandboxQuestion(sandbox, action, door, refresh = { tick++ }) { question = null } }
+    var stopping by remember { mutableStateOf<SessionSandbox?>(null) }
+    stopping?.let { sandbox -> StopQuestion(sandbox, door, refresh = { tick++ }) { stopping = null } }
     val shape = RoundedCornerShape(8.dp)
     val accent = MaterialTheme.colorScheme.primary
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).clip(shape)
@@ -129,7 +127,7 @@ internal fun SandboxesTray(door: SandboxDoor, sessionId: String, folded: Boolean
             Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()).testTag("sandboxes-tray:list")) {
                 rows.forEachIndexed { index, sandbox ->
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                    SandboxRow(sandbox, now) { action -> question = sandbox to action }
+                    SandboxRow(sandbox, now) { stopping = sandbox }
                 }
             }
         } else {
@@ -155,10 +153,11 @@ private fun SandboxesHeader(count: String?, close: () -> Unit) {
     }
 }
 
-/** One sandbox: purpose (or its image line) headed, its state beside it, Stop and Delete where they belong; under the
- * head the image's short name and digest (when the purpose heads it), its disk and the time left or how long it is kept. */
+/** One sandbox: purpose (or its image line) headed, its state beside it, Stop on a running one and nothing else
+ * (owner ruling 2026-12-04: no Delete here); under the head the image's short name and digest (when the purpose heads
+ * it), its disk and the time left or how long it is kept. */
 @Composable
-private fun SandboxRow(sandbox: SessionSandbox, now: Instant, ask: (SandboxAction) -> Unit) {
+private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val facts = listOfNotNull(
         if (sandbox.purposeLine != null) sandbox.imageLine else null,
@@ -171,41 +170,35 @@ private fun SandboxRow(sandbox: SessionSandbox, now: Instant, ask: (SandboxActio
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = if (sandbox.deleted) secondary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sandbox.stateLine(now), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
-            if (sandbox.state == "RUNNING") TextButton(onClick = { ask(SandboxAction.STOP) },
+            if (sandbox.state == "RUNNING") TextButton(onClick = stop,
                 Modifier.testTag("sandbox-row:${sandbox.id}:stop")) {
                 Text(SandboxesCopy.STOP, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            }
-            if (!sandbox.deleted) TextButton(onClick = { ask(SandboxAction.DELETE) },
-                Modifier.testTag("sandbox-row:${sandbox.id}:delete")) {
-                Text(SandboxesCopy.DELETE, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
         }
         Text(facts, style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** Stop and Delete ask first (web `Popconfirm`, OrbitKit `SessionSandboxesBand.alert`): what it does and that Delete
- * cannot be undone, then act and read the list again. */
+/** Stop asks first (web `Popconfirm`): what stopping does, then act and read the list again. */
 @Composable
-private fun SandboxQuestion(sandbox: SessionSandbox, action: SandboxAction, door: SandboxDoor, refresh: () -> Unit, done: () -> Unit) {
+private fun StopQuestion(sandbox: SessionSandbox, door: SandboxDoor, refresh: () -> Unit, done: () -> Unit) {
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf(false) }
-    val tag = "sandbox-${action.name.lowercase()}"
-    AlertDialog(onDismissRequest = { if (!pending) done() }, modifier = Modifier.testTag("$tag-dialog"),
-        title = { Text(if (action == SandboxAction.STOP) SandboxesCopy.STOP_TITLE else sandbox.deleteTitle) },
-        text = { Text(if (action == SandboxAction.STOP) SandboxesCopy.STOP_BODY else sandbox.deleteDescription) },
-        confirmButton = { TextButton(enabled = !pending, modifier = Modifier.testTag("$tag-confirm"), onClick = {
+    AlertDialog(onDismissRequest = { if (!pending) done() }, modifier = Modifier.testTag("sandbox-stop-dialog"),
+        title = { Text(SandboxesCopy.STOP_TITLE) },
+        text = { Text(SandboxesCopy.STOP_BODY) },
+        confirmButton = { TextButton(enabled = !pending, modifier = Modifier.testTag("sandbox-stop-confirm"), onClick = {
             pending = true
             scope.launch {
                 try {
-                    if (action == SandboxAction.STOP) door.stop(sandbox.id) else door.delete(sandbox.id)
+                    door.stop(sandbox.id)
                     refresh()
                     done()
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (error: Exception) { OrbitToasts.show(SandboxesCopy.refusal(error), tone = ToastTone.ERROR) }
                 finally { pending = false }
             }
-        }) { Text(action.verb, color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(enabled = !pending, modifier = Modifier.testTag("$tag-cancel"), onClick = done) {
+        }) { Text(SandboxesCopy.STOP, color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(enabled = !pending, modifier = Modifier.testTag("sandbox-stop-cancel"), onClick = done) {
             Text(SandboxesCopy.CANCEL) } })
 }

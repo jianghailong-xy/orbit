@@ -12,8 +12,10 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /**
- * The door the session panel's Sandboxes row reads and acts through (web `listSandboxes` / `stopSandbox` /
- * `deleteSandbox`, docs/sandbox-design.md §9). [SandboxApi] talks to the apiserver; the reader's tests fake it.
+ * The door the session panel's Sandboxes row reads and acts through (web `listSandboxes` / `stopSandbox`,
+ * docs/sandbox-design.md §9). [SandboxApi] talks to the apiserver; the reader's tests fake it. The panel offers Stop
+ * and nothing else (owner ruling 2026-12-04: a stopped sandbox is deleted by itself 30 days after its last stop, and
+ * Settings keeps Delete), so the row never calls DELETE /sandboxes/:id.
  */
 interface SandboxDoor {
     /** The account's sandboxes (GET /sandboxes?runsForSessionId=<session>). An apiserver from before the parameter
@@ -22,8 +24,6 @@ interface SandboxDoor {
     suspend fun list(): List<JsonObject>?
     /** Stop a running sandbox (POST /sandboxes/:id/stop): its processes end, its disk is kept for 30 days. */
     suspend fun stop(id: String)
-    /** Delete a kept sandbox (DELETE /sandboxes/:id): its disk goes now, not after 30 days. */
-    suspend fun delete(id: String)
 }
 
 class SandboxApi(private val api: OrbitApi, private val handle: SessionHandle, private val sessionId: String) : SandboxDoor {
@@ -38,9 +38,5 @@ class SandboxApi(private val api: OrbitApi, private val handle: SessionHandle, p
 
     override suspend fun stop(id: String) {
         api.request(handle, ApiRequest(listOf("sandboxes", id, "stop"), HttpMethod.POST))
-    }
-
-    override suspend fun delete(id: String) {
-        api.request(handle, ApiRequest(listOf("sandboxes", id), HttpMethod.DELETE))
     }
 }

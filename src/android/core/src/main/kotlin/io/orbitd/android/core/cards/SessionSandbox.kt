@@ -32,7 +32,6 @@ data class SessionSandbox(
     val imageRef: String,
     val imageDigest: String?,
     val stopReason: String?,
-    val purgeReason: String?,
     val purgeAt: String?,
     val purgedAt: String?,
     val stopsAt: String?,
@@ -112,25 +111,6 @@ data class SessionSandbox(
         return STATE_WORDS[state] ?: state
     }
 
-    /** The Delete question's title: what is deleted ("Delete this sandbox (postgres:17)?"). */
-    val deleteTitle: String get() = "Delete this sandbox ($image)?"
-
-    /** The Delete question's words: what is deleted, and that it cannot be undone. */
-    val deleteDescription: String
-        get() {
-            val used = if (diskUsedBytes == null) "its $diskGiB GB disk" else "its disk ($diskLine used)"
-            return "This deletes $used and everything on it now, not after 30 days. It cannot be undone."
-        }
-
-    /** "Dec 3, 2026, 3:39 AM" and the purge reason after it, for a deleted row's tooltip equivalent; null while kept. */
-    val deletionDetail: String?
-        get() {
-            if (!deleted) return null
-            val at = purgedAt?.let(::parse) ?: return null
-            val timestamp = HISTORY.format(at.atZone(ZoneId.systemDefault()))
-            return timestamp + (purgeReason?.let { ": " + (PURGE_WORDS[it] ?: it) } ?: "")
-        }
-
     companion object {
         /** One row of the server's list. */
         fun of(row: JsonObject) = SessionSandbox(
@@ -142,7 +122,6 @@ data class SessionSandbox(
             imageRef = row.text("imageRef").orEmpty(),
             imageDigest = row.text("imageDigest"),
             stopReason = row.text("stopReason"),
-            purgeReason = row.text("purgeReason"),
             purgeAt = row.text("purgeAt"),
             purgedAt = row.text("purgedAt"),
             stopsAt = row.text("stopsAt"),
@@ -205,7 +184,6 @@ data class SessionSandbox(
         private const val GIB = 1_073_741_824.0
         private const val MIB = 1_048_576.0
         private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
-        private val HISTORY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm a", Locale.US)
 
         /** The states a sandbox is in before and between runs, in words; RUNNING and STOPPED read from their own facts. */
         private val STATE_WORDS = mapOf(
@@ -236,15 +214,6 @@ data class SessionSandbox(
             "NETWORK_UNCONFINED" to "its network was not confined",
             "NO_CAPACITY" to "no room to wake it right now",
             "TURNED_OFF_IN_SETTINGS" to "turned off in Settings",
-        )
-
-        /** Why a sandbox's storage was deleted, in words. */
-        private val PURGE_WORDS = mapOf(
-            "EXPIRED" to "30 days after its last stop",
-            "AGENT" to "by an agent",
-            "OWNER" to "by you",
-            "ACCOUNT_DELETED" to "the account was deleted",
-            "RECYCLED" to "recycled to make room for a new sandbox",
         )
     }
 }

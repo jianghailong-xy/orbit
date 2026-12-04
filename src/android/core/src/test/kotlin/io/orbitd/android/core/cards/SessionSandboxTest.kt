@@ -107,14 +107,6 @@ class SessionSandboxTest {
             running.copy(state = "QUEUED").stateLine(capturedNow) == "QUEUED")
     }
 
-    @Test fun theDeleteQuestionNamesWhatGoesAndThatItCannotBeUndone() {
-        assertEquals("Delete this sandbox (postgres:17)?", stopped.deleteTitle)
-        assertEquals("This deletes its disk (4 GB of 20 GB used) and everything on it now, not after 30 days. It cannot be undone.",
-            stopped.deleteDescription)
-        assertEquals("This deletes its 20 GB disk and everything on it now, not after 30 days. It cannot be undone.",
-            stopped.copy(diskUsedBytes = null).deleteDescription)
-    }
-
     @Test fun aSandboxBetweenStatesReadsAgainSoon() {
         assertTrue(SessionSandbox.of(fixture["stopReply"]!!.jsonObject).transitioning)
         assertFalse(running.transitioning)

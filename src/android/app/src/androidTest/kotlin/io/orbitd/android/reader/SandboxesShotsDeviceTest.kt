@@ -18,6 +18,7 @@ import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.SandboxDoor
 import io.orbitd.android.ui.OrbitTheme
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -53,7 +54,6 @@ class SandboxesShotsDeviceTest {
     private class FakeDoor(private val answer: List<JsonObject>?) : SandboxDoor {
         override suspend fun list(): List<JsonObject>? = answer
         override suspend fun stop(id: String) {}
-        override suspend fun delete(id: String) {}
     }
 
     private fun show(dark: Boolean, answer: List<JsonObject>?, clock: () -> Instant = { capturedNow }) {
@@ -93,7 +93,7 @@ class SandboxesShotsDeviceTest {
             show(dark, deleted, clock = { purgedAt.plusSeconds(60) })
             capture("folded-deleted-only-$name", "sandboxes-tray:row")
 
-            // The opened list: running first, then stopped, then deleted, with Stop and Delete.
+            // The opened list: running first, then stopped, then deleted, with Stop on the running one only.
             show(dark, rows("listAfterDelete"))
             compose.onNodeWithTag("sandboxes-tray:row").performClick()
             capture("open-list-$name", "sandboxes-tray:list")

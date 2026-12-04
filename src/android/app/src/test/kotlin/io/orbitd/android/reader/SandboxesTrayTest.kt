@@ -85,10 +85,8 @@ class SandboxesTrayTest {
     private class FakeDoor(var answer: List<JsonObject>?) : SandboxDoor {
         var listCalls = 0
         val stoppedIds = mutableListOf<String>()
-        val deletedIds = mutableListOf<String>()
         override suspend fun list(): List<JsonObject>? { listCalls++; return answer }
         override suspend fun stop(id: String) { stoppedIds += id }
-        override suspend fun delete(id: String) { deletedIds += id }
     }
 
     private fun setTray(door: FakeDoor, openId: String = sessionId, clock: () -> Instant = { capturedNow }) {
@@ -125,11 +123,13 @@ class SandboxesTrayTest {
         compose.onNodeWithText("Running").assertExists()
         compose.onNodeWithText("Stopped: idle for 15 minutes").assertExists()
         compose.onNodeWithText("4 GB of 20 GB · Disk kept until Jan 1, 2027", substring = true).assertExists()
-        // Stop on the running one, Delete on each kept one.
+        // Stop on the running one, and nothing else: no row offers Delete (owner ruling 2026-12-04 — a stopped
+        // sandbox is deleted by itself 30 days after its last stop; Settings keeps Delete).
         compose.onNodeWithTag("sandbox-row:${running.id()}:stop").assertExists()
-        compose.onNodeWithTag("sandbox-row:${running.id()}:delete").assertExists()
+        compose.onNodeWithTag("sandbox-row:${running.id()}:delete").assertDoesNotExist()
         compose.onNodeWithTag("sandbox-row:${stopped.id()}:stop").assertDoesNotExist()
-        compose.onNodeWithTag("sandbox-row:${stopped.id()}:delete").assertExists()
+        compose.onNodeWithTag("sandbox-row:${stopped.id()}:delete").assertDoesNotExist()
+        compose.onAllNodesWithText("Delete").assertCountEquals(0)
     }
 
     @Test fun threeRunningRotateNewestFirstEvery3000MsWithTheCountAndSpinner() {
@@ -210,30 +210,23 @@ class SandboxesTrayTest {
         door.answer = afterStop
         compose.onNodeWithTag("sandbox-stop-confirm").performClick(); settle()
         assertEquals(listOf(running.id()), door.stoppedIds)
-        assertTrue(door.deletedIds.isEmpty())
         // The list is read again right after the stop.
         frames(1_000)
         compose.onNodeWithText("Stopped: stopped by you").assertExists()
         compose.onNodeWithText("1.2 GB of 10 GB · Disk kept until Jan 3, 2027", substring = true).assertExists()
     }
 
-    @Test fun deleteAsksTheQuestionThenCallsTheDeleteRouteAndLeavesAMutedRow() {
-        val door = FakeDoor(list)
+    @Test fun noRowOffersDeleteNotEvenAKeptOne() {
+        val door = FakeDoor(afterDelete)
         val purgedAt = Instant.parse(byDisk("listAfterDelete", 20)["purgedAt"]!!.jsonPrimitive.content)
         setTray(door, clock = { purgedAt.plusSeconds(60) })
         row().performClick(); settle()
-        compose.onNodeWithTag("sandbox-row:${stopped.id()}:delete").performClick(); settle()
-        compose.onNodeWithText("Delete this sandbox (postgres:17)?").assertExists()
-        compose.onNodeWithText("cannot be undone", substring = true).assertExists()
-        assertTrue(door.deletedIds.isEmpty())
-        door.answer = afterDelete
-        compose.onNodeWithTag("sandbox-delete-confirm").performClick(); settle()
-        assertEquals(listOf(stopped.id()), door.deletedIds)
-        // After it, the deleted row is muted and offers nothing.
-        frames(1_000)
+        // The live row still takes Stop; the muted deleted row offers nothing, and Delete appears nowhere.
+        compose.onNodeWithTag("sandbox-row:${byDisk("listAfterDelete", 10).id()}:stop").assertExists()
+        compose.onNodeWithTag("sandbox-row:${byDisk("listAfterDelete", 20).id()}:stop").assertDoesNotExist()
+        compose.onNodeWithTag("sandbox-row:${byDisk("listAfterDelete", 20).id()}:delete").assertDoesNotExist()
         compose.onNodeWithText("Deleted 1m ago").assertExists()
-        compose.onNodeWithTag("sandbox-row:${stopped.id()}:delete").assertDoesNotExist()
-        compose.onNodeWithTag("sandbox-row:${running.id()}:stop").assertExists()
+        compose.onAllNodesWithText("Delete").assertCountEquals(0)
     }
 
     // MARK: its place in the band
