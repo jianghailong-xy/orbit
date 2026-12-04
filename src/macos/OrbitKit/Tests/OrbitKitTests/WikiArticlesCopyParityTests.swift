@@ -323,7 +323,7 @@ final class WikiArticlesCopyParityTests: XCTestCase {
     /// Neither client names a category: the directory and Browse draw a key neither has heard of under
     /// the title the server sent, at its place in the payload.
     func testACategoryOfTheServersOwnIsDrawnAsTheWebDrawsIt() throws {
-        let lib = try source(Self.lib)
+        let lib = try web(Self.lib)
         assertSays(lib, ".map((category) => ({ key: category.key, title: category.title, topics: category.topics.map(row) }));",
                    in: Self.lib)
         let json = #"""
