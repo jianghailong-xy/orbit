@@ -134,10 +134,13 @@ struct SessionListEntryRow: View {
     @Environment(AppModel.self) private var app
     /// The session the list's grouping produced. For a project entry this is the synthetic session
     /// keyed by the project's id (`SessionProjectEntry.timeGroupingSession`), which is how the
-    /// project row is found in `projects`.
+    /// caller finds `project` in its rows.
     let session: Session
-    let projects: [String: SessionProjectRow]
-    let marks: [String: SessionProjectMark]
+    /// This entry's own project row and mark, looked up by the caller: never the list's whole
+    /// dictionaries, which SwiftUI would compare in full for every row on every list update
+    /// (a watchdog kill on iOS, 2026-12-04).
+    let project: SessionProjectRow?
+    let mark: SessionProjectMark?
     let view: SessionView
     let agentID: String
     let navigation: SessionRowNavigation
@@ -149,11 +152,10 @@ struct SessionListEntryRow: View {
     let onMove: (Session) -> Void
 
     var body: some View {
-        if let project = projects[session.id] {
+        if let project {
             SessionProjectListRow(row: project, view: view, agentID: agentID, navigation: navigation,
                                   drag: drag, dropTargets: dropTargets, onMove: onMove)
         } else {
-            let mark = marks[session.id]
             SessionRow(
                 session: session, navigation: navigation, scope: view, projectMark: mark,
                 onTag: { onTag(session) }, onShare: { onShare(session) }, onMove: { onMove(session) },
