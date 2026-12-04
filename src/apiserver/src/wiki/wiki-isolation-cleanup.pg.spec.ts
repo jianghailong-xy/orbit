@@ -175,7 +175,7 @@ test('CLI report is read-only and apply clears all three C3 findings for only th
     const b = await seedProject(db, ownerId, runner.id, 'Beta');
     const trash = await db.wikiSpace.create({ data: { ownerId, slug: 'trashed', title: 'Trashed', deletedAt: new Date() } });
     const foreignTask = await db.task.create({
-      data: { title: 'Beta task', ownerId, creatorType: 'USER', creatorId: ownerId, assigneeId: b.workspace.id, projectId: b.project.id },
+      data: { title: 'Beta task', ownerId, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'OWNER_CONFIRMED', assigneeId: b.workspace.id, projectId: b.project.id },
     });
     const session = await db.session.create({
       data: { title: 'Beta session', prompt: 'Fixture', ownerId, creatorId: ownerId, workspaceId: b.workspace.id, taskId: foreignTask.id },
@@ -199,7 +199,7 @@ test('CLI report is read-only and apply clears all three C3 findings for only th
       [2, a.project.id, b.workspace.id],
     ] as const) {
       const text = `In-scope sentence ${position}.`;
-      const task = await db.task.create({ data: { title: text, ownerId, creatorType: 'USER', creatorId: ownerId, projectId, assigneeId } });
+      const task = await db.task.create({ data: { title: text, ownerId, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'OWNER_CONFIRMED', projectId, assigneeId } });
       const allowedComment = await db.taskComment.create({ data: { taskId: task.id, body: text, authorType: 'USER', authorId: ownerId } });
       allowedSentences.push(await db.wikiDocSentence.create({
         data: {
