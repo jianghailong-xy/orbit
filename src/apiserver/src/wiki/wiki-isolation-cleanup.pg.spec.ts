@@ -173,7 +173,9 @@ test('CLI report is read-only and apply clears all three C3 findings for only th
     const runner = await db.runner.create({ data: { ownerId, name: 'Isolation spec', tokenHash: randomUUID() } });
     const a = await seedProject(db, ownerId, runner.id, 'Alpha');
     const b = await seedProject(db, ownerId, runner.id, 'Beta');
-    const trash = await db.wikiSpace.create({ data: { ownerId, slug: 'trashed', title: 'Trashed', deletedAt: new Date() } });
+    const trash = await db.wikiSpace.create({
+      data: { ownerId, slug: 'trashed', title: 'Trashed', deletedAt: new Date(), purgeAt: new Date('2030-01-01'), trashedSlug: 'former-slug' },
+    });
     const foreignTask = await db.task.create({
       data: { title: 'Beta task', ownerId, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'OWNER_CONFIRMED', assigneeId: b.workspace.id, projectId: b.project.id },
     });
