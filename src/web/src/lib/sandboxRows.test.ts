@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { AccountSandboxView, SandboxEventView } from '@orbit/shared';
 import payloads from '../test/sandboxSettingsPayloads.json';
 import {
+  chartNumber,
+  chartTop,
+  dayLabel,
+  daysInMonth,
+  monthSlots,
   accountDiskLine,
   billName,
   coreHoursLine,
@@ -158,5 +163,30 @@ describe('All sandboxes\' order and failures', () => {
     );
     expect(failureLine({ ...failed, failure: null, seedFailure: 'The checkout could not be copied in.' })).toBe('Failed: The checkout could not be copied in');
     expect(failureLine({ ...failed, failure: null })).toBe('Failed');
+  });
+});
+
+describe('the usage charts\' scale and labels', () => {
+  it('tops a chart at a round number at or above its largest value', () => {
+    expect([0, 0.69, 1, 4, 5.67, 7.2, 32.51, 35.4, 120].map(chartTop)).toEqual([1, 0.8, 1, 4, 6, 8, 40, 40, 150]);
+  });
+
+  it('prints a chart value short: whole from 10, one decimal from 1, two below', () => {
+    expect([0, 0.69, 0.5, 1, 4.04, 5.67, 12.4, 35.4].map(chartNumber)).toEqual(['0', '0.69', '0.5', '1', '4', '5.7', '12', '35']);
+  });
+
+  it('names a UTC day and counts a month\'s days', () => {
+    expect(dayLabel('2026-12', 14)).toBe('Dec 14');
+    expect([daysInMonth('2026-12'), daysInMonth('2026-11'), daysInMonth('2028-02')]).toEqual([31, 30, 29]);
+  });
+
+  it('draws the months from the first with any usage: six at least, twelve at most, across a year\'s end', () => {
+    expect(monthSlots([{ month: '2026-12', coreHours: 0 }], '2026-12')).toEqual(['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']);
+    expect(monthSlots([{ month: '2027-02', coreHours: 1 }, { month: '2026-10', coreHours: 2 }], '2027-02')).toEqual([
+      '2026-09', '2026-10', '2026-11', '2026-12', '2027-01', '2027-02',
+    ]);
+    expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-01', coreHours: 2 }], '2027-03')).toHaveLength(12);
+    expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-01', coreHours: 2 }], '2027-03')[0]).toBe('2026-04');
+    expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-07', coreHours: 2 }], '2027-03')).toHaveLength(9);
   });
 });

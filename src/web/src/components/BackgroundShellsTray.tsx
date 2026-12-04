@@ -214,7 +214,7 @@ function useDocumentHidden(): boolean {
   return hidden;
 }
 
-interface Rotation {
+export interface Rotation {
   step: number;
   changing: boolean;
 }
@@ -224,7 +224,7 @@ interface Rotation {
  * after each advance while the old name leaves. It holds while `paused` (the list is open) or the
  * tab is hidden, and starts again from the newest when the running set changes.
  */
-function useRotation(name: BackgroundRowName | null, paused: boolean): Rotation {
+export function useRotation(name: BackgroundRowName | null, paused: boolean): Rotation {
   const hidden = useDocumentHidden();
   const rotate = name?.mode === 'rotate' ? name : null;
   const key = rotate?.items.map((i) => i.id).join('\n') ?? '';
@@ -255,7 +255,7 @@ function useRotation(name: BackgroundRowName | null, paused: boolean): Rotation 
  * pushes the old name up and the new one in from below (translateY); under prefers-reduced-motion
  * the two crossfade in place. The rotating text is aria-hidden: the toggle's label says the count.
  */
-function FoldedName({ name, rotation }: { name: BackgroundRowName; rotation: Rotation }) {
+export function FoldedName({ name, rotation }: { name: BackgroundRowName; rotation: Rotation }) {
   if (name.mode !== 'rotate') return <RowName item={name.item} className="bg-tray-name" />;
   const { items, changeMs } = name;
   const { step, changing } = rotation;

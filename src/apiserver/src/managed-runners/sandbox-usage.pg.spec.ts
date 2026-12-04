@@ -8,7 +8,8 @@
  *   (1) core-hours are cores requested times hours running, from each run's recorded interval: a stop and a wake at
  *       another size are two runs, the time stopped counts for nothing, and a sandbox that never ran has none;
  *   (2) a run across a month's end is split there (UTC), a run still going counts up to now, a delete while it runs
- *       ends it, and the months are the current one first with the account's total and each sandbox's share;
+ *       ends it, and the months are the current one first with the account's total and each sandbox's share; this
+ *       month's days are split at UTC midnight the same way;
  *   (3) a run that ends by itself (its Pod killed at its memory limit) ends at that moment;
  *   (4) the figure is recorded, not sampled: another apiserver of the deployment, started later, answers the same;
  *   (5) the history is every line in order (created, each stop with its reason, each wake, the delete with its date)
@@ -83,6 +84,7 @@ test('sandbox core-hours and history, from recorded runs', { skip: !URL, concurr
       asOf: '2026-12-02T11:30:00.000Z',
       months: [{ month: '2026-12', coreHours: 1.5, sandboxes: [{ sandboxId: cycled.id, coreHours: 1.5 }] }],
       sandboxes: [{ sandboxId: cycled.id, coreHours: 1.5 }],
+      days: [{ day: '2026-12-02', coreHours: 1.5, sandboxes: 1 }],
     });
 
     at(w, '2026-12-02T13:30:00.000Z');
@@ -112,6 +114,7 @@ test('sandbox core-hours and history, from recorded runs', { skip: !URL, concurr
         { month: '2026-12', coreHours: 4, sandboxes: [{ sandboxId: cycled.id, coreHours: 3 }, { sandboxId: crossing.id, coreHours: 1 }] },
       ],
       sandboxes: [{ sandboxId: cycled.id, coreHours: 3 }, { sandboxId: crossing.id, coreHours: 2.5 }],
+      days: [{ day: '2027-01-01', coreHours: 1.5, sandboxes: 1 }],
     }, 'the run still going counts up to now, split at the month');
 
     // Deleted while it runs: the run ends there, and the figure stops growing.

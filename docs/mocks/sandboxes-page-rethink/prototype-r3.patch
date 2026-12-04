@@ -1,0 +1,422 @@
+diff --git a/src/apiserver/src/managed-runners/sandbox-usage.ts b/src/apiserver/src/managed-runners/sandbox-usage.ts
+index 0f1befc8..d04e7774 100644
+--- a/src/apiserver/src/managed-runners/sandbox-usage.ts
++++ b/src/apiserver/src/managed-runners/sandbox-usage.ts
+@@ -24,12 +24,16 @@ export interface SandboxUsage {
+   months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[] }>;
+   /** Each sandbox's total over all its runs, the largest first. */
+   sandboxes: SandboxCoreHours[];
++  /** This month's and last month's UTC days with any usage, oldest first. */
++  days: Array<{ day: string; coreHours: number; sandboxes: number }>;
+ }
+ 
+ /** 1000 millicores for 3,600,000 ms is one core-hour. */
+ const MILLICORE_MS_PER_CORE_HOUR = 3_600_000_000;
+ 
+ const monthOf = (at: Date) => at.toISOString().slice(0, 7);
++const dayOf = (at: Date) => at.toISOString().slice(0, 10);
++const nextDay = (at: Date) => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1));
+ const nextMonth = (at: Date) => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1));
+ const coreHours = (millicoreMs: number) => Math.round((millicoreMs / MILLICORE_MS_PER_CORE_HOUR) * 1000) / 1000;
+ 
+@@ -37,7 +41,17 @@ export function sandboxUsage(runs: readonly SandboxRunInterval[], now: Date): Sa
+   /** Millicore-milliseconds: month → sandbox → sum. Whole numbers, so nothing is lost before the last division. */
+   const byMonth = new Map<string, Map<string, number>>([[monthOf(now), new Map()]]);
+   const bySandbox = new Map<string, number>();
++  const lastMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
++  const byDay = new Map<string, { used: number; sandboxes: Set<string> }>();
+   for (const run of runs) {
++    for (let from = run.startedAt < lastMonthStart ? lastMonthStart : run.startedAt, end = run.endedAt ?? now; from < end; ) {
++      const to = new Date(Math.min(end.getTime(), nextDay(from).getTime()));
++      const day = byDay.get(dayOf(from)) ?? { used: 0, sandboxes: new Set<string>() };
++      day.used += run.cpu * (to.getTime() - from.getTime());
++      day.sandboxes.add(run.sandboxId);
++      byDay.set(dayOf(from), day);
++      from = to;
++    }
+     const end = run.endedAt ?? now;
+     for (let from = run.startedAt; from < end; ) {
+       const to = new Date(Math.min(end.getTime(), nextMonth(from).getTime()));
+@@ -57,5 +71,8 @@ export function sandboxUsage(runs: readonly SandboxRunInterval[], now: Date): Sa
+       .sort((a, b) => b[0].localeCompare(a[0]))
+       .map(([month, sums]) => ({ month, coreHours: coreHours([...sums.values()].reduce((a, b) => a + b, 0)), sandboxes: listed(sums) })),
+     sandboxes: listed(bySandbox),
++    days: [...byDay]
++      .sort((a, b) => a[0].localeCompare(b[0]))
++      .map(([day, { used, sandboxes }]) => ({ day, coreHours: coreHours(used), sandboxes: sandboxes.size })),
+   };
+ }
+diff --git a/src/shared/src/dto.ts b/src/shared/src/dto.ts
+index 690d1fd2..b28b3e20 100644
+--- a/src/shared/src/dto.ts
++++ b/src/shared/src/dto.ts
+@@ -5668,6 +5668,8 @@ export interface SandboxUsageView {
+   asOf: string;
+   months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[] }>;
+   sandboxes: SandboxCoreHours[];
++  /** This month's and last month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran. */
++  days?: Array<{ day: string; coreHours: number; sandboxes: number }>;
+ }
+ 
+ /** A deployment that never set "Largest sandbox (CPU cores)" has this one, in cores. */
+diff --git a/src/web/src/components/settings/Settings.css b/src/web/src/components/settings/Settings.css
+index 3fb7639f..9535f305 100644
+--- a/src/web/src/components/settings/Settings.css
++++ b/src/web/src/components/settings/Settings.css
+@@ -1571,3 +1571,47 @@
+     margin-right: 0;
+   }
+ }
++
++/* Prototype: usage charts (docs/mocks/sandboxes-page-rethink board 03). Columns ≤ 14px with 4px rounded tops, square at
++   the baseline; hairline solid grid one step off the surface; text in text tokens, never the series colour. */
++.sbx-chart { margin: 16px 0 4px; }
++.sbx-chart-title { display: flex; align-items: center; gap: 16px; font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 8px; }
++.sbx-legend { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; color: var(--text-2); }
++.sbx-key { display: inline-block; width: 14px; height: 2px; border-radius: 1px; background: var(--brand); margin-left: 8px; }
++.sbx-key[data-series='last'] { background: var(--text-3); }
++.sbx-chart-plot { position: relative; height: 96px; margin-left: 28px; }
++.sbx-chart-grid { position: absolute; inset: 0; pointer-events: none; }
++.sbx-chart-grid > span { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--border-subtle); }
++.sbx-chart-grid > span:last-child { border-top-color: var(--border); }
++.sbx-chart-grid i { position: absolute; right: calc(100% + 6px); top: -7px; font: 11px/14px var(--font-sans, inherit); font-style: normal; color: var(--text-3); font-variant-numeric: tabular-nums; }
++.sbx-days, .sbx-months { display: grid; align-items: end; }
++.sbx-days { grid-template-columns: repeat(31, 1fr); }
++.sbx-months { grid-template-columns: repeat(12, 1fr); }
++.sbx-slot { position: relative; height: 100%; display: flex; align-items: flex-end; justify-content: center; padding: 0; border: 0; background: none; outline: none; cursor: default; }
++button.sbx-slot:not(:disabled) { cursor: pointer; }
++.sbx-slot:hover, .sbx-slot:focus-visible { background: var(--bg-hover); border-radius: 4px 4px 0 0; }
++.sbx-col { position: relative; width: min(14px, 70%); background: var(--brand); border-radius: 4px 4px 0 0; }
++.sbx-months .sbx-col { width: min(24px, 60%); }
++.sbx-col[data-now] { background: color-mix(in srgb, var(--brand) 40%, var(--bg-raised)); }
++.sbx-slot[data-open] .sbx-col { box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 3px var(--brand); }
++.sbx-col-label { position: absolute; bottom: calc(100% + 3px); left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
++.sbx-chart-x { margin: 6px 0 0 28px; font-size: 11px; color: var(--text-3); }
++.sbx-chart-x > span { text-align: center; white-space: nowrap; overflow: visible; display: flex; justify-content: center; }
++.sbx-days > span { justify-content: flex-start; }
++.sbx-chart-x > span[data-now] { color: var(--text-1); font-weight: 600; }
++.sbx-tip { display: flex; flex-direction: column; gap: 1px; }
++.sbx-tip b { font-variant-numeric: tabular-nums; }
++.sbx-lines svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
++.sbx-line { fill: none; stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; stroke: var(--brand); }
++.sbx-line[data-series='last'] { stroke: var(--text-3); }
++.sbx-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 2px var(--bg-raised); }
++.sbx-line-label { position: absolute; transform: translate(8px, -50%); font-size: 11px; color: var(--text-1); font-weight: 600; font-variant-numeric: tabular-nums; }
++.sbx-line-label-last { color: var(--text-2); font-weight: 400; }
++.sbx-lines-x { display: flex; justify-content: space-between; }
++.sbx-chart-foot { margin-top: 6px; font-size: 12px; color: var(--text-2); }
++.sbx-chart-months { padding: 12px 16px 8px; border-bottom: 1px solid var(--border-subtle); margin: 0; }
++.sbx-chart-months .sbx-chart-plot { height: 72px; margin-top: 14px; }
++.sbx-share { width: 96px; height: 6px; border-radius: 3px; background: var(--fill-muted); overflow: hidden; flex: none; align-self: center; }
++.sbx-share > span { display: block; height: 100%; border-radius: 3px; background: var(--brand); }
++@media (max-width: 600px) { .sbx-share { width: 56px; } .sbx-chart-plot { margin-left: 24px; } .sbx-chart-x { margin-left: 24px; } }
++.sandbox-bill-row .sandbox-bill-hours, .sandbox-fold-hours, .sandbox-bill-total .sandbox-bill-hours, .sandbox-month-row .sandbox-bill-hours, .sandbox-month-share .sandbox-bill-hours { min-width: 124px; }
+diff --git a/src/web/src/pages/settings/SandboxUsageCharts.tsx b/src/web/src/pages/settings/SandboxUsageCharts.tsx
+new file mode 100644
+index 00000000..7cc3022a
+--- /dev/null
++++ b/src/web/src/pages/settings/SandboxUsageCharts.tsx
+@@ -0,0 +1,223 @@
++import type { ReactNode } from 'react';
++import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../../components/ui/Tooltip';
++import { coreHoursLine, monthLabel } from '../../lib/sandboxRows';
++
++export interface DayUsage {
++  day: string;
++  coreHours: number;
++  sandboxes: number;
++}
++
++const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
++const daysIn = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
++const dayKey = (month: string, d: number) => `${month}-${String(d).padStart(2, '0')}`;
++const dayName = (month: string, d: number) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${d}`;
++const short = (n: number) => (n >= 10 ? String(Math.round(n)) : n >= 1 ? n.toFixed(1).replace(/\.0$/, '') : n.toFixed(2).replace(/0$/, ''));
++
++/** A clean top for the axis: 1, 1.5, 2, 3, 4, 5, 6 or 8 × 10^k, at or above the largest value, so the ticks read as round numbers. */
++export function niceTop(max: number): number {
++  if (max <= 0) return 1;
++  const k = 10 ** Math.floor(Math.log10(max));
++  return ([1, 1.5, 2, 3, 4, 5, 6, 8, 10].map((m) => m * k).find((t) => t >= max) ?? 10 * k);
++}
++
++function Tip({ children, content }: { children: React.ReactElement; content: ReactNode }) {
++  return (
++    <Tooltip content={content} delay={TEXT_TOOLTIP_DELAY_MS / 6}>
++      {children}
++    </Tooltip>
++  );
++}
++
++/** Two gridlines and their ticks, at the top and the middle; the baseline is the plot's own bottom edge. */
++function Grid({ top }: { top: number }) {
++  return (
++    <div className="sbx-chart-grid" aria-hidden>
++      <span style={{ bottom: '100%' }}>
++        <i>{short(top)}</i>
++      </span>
++      <span style={{ bottom: '50%' }}>
++        <i>{short(top / 2)}</i>
++      </span>
++      <span style={{ bottom: 0 }}>
++        <i>0</i>
++      </span>
++    </div>
++  );
++}
++
++/**
++ * This month's core-hours by UTC day: one column per day of the month, so how far into the month we are shows as the
++ * empty slots to the right. Today's column is the lighter step: it is still adding. The peak day carries its value.
++ */
++export function DailyColumns({ month, days, today }: { month: string; days: DayUsage[]; today: number }) {
++  const n = daysIn(month);
++  const byDay = new Map(days.map((d) => [d.day, d]));
++  const values = Array.from({ length: n }, (_, i) => byDay.get(dayKey(month, i + 1)));
++  const top = niceTop(Math.max(...values.map((v) => v?.coreHours ?? 0)));
++  const peak = values.reduce((best, v, i) => ((v?.coreHours ?? 0) > (values[best]?.coreHours ?? 0) ? i : best), 0);
++  return (
++    <div className="sbx-chart" role="img" aria-label={`Core-hours by day, ${monthLabel(month)}`}>
++      <div className="sbx-chart-title">By day</div>
++      <div className="sbx-chart-plot sbx-days">
++        <Grid top={top} />
++        {values.map((v, i) => {
++          const d = i + 1;
++          const future = d > today;
++          const h = v ? Math.max(2, (v.coreHours / top) * 100) : 0;
++          return (
++            <Tip
++              key={d}
++              content={
++                <span className="sbx-tip">
++                  <b>{future ? '—' : coreHoursLine(v?.coreHours ?? 0)}</b>
++                  <span>
++                    {dayName(month, d)}
++                    {d === today ? ', so far' : ''}
++                    {v ? ` · ${v.sandboxes} sandbox${v.sandboxes === 1 ? '' : 'es'}` : ''}
++                  </span>
++                </span>
++              }
++            >
++              <span className="sbx-slot" data-future={future || undefined} tabIndex={future ? -1 : 0}>
++                {v && (
++                  <span className="sbx-col" data-now={d === today || undefined} style={{ height: `${h}%` }}>
++                    {(i === peak || d === today) && v.coreHours > 0 && <span className="sbx-col-label">{short(v.coreHours)}</span>}
++                  </span>
++                )}
++              </span>
++            </Tip>
++          );
++        })}
++      </div>
++      <div className="sbx-chart-x sbx-days" aria-hidden>
++        {values.map((_, i) => {
++          const d = i + 1;
++          const show = d === 1 || d === today || (d % 7 === 1 && Math.abs(d - today) > 2) || (d === n && n - today > 2 && n % 7 !== 1 && n % 7 > 3);
++          return (
++            <span key={d} data-now={d === today || undefined}>
++              {show ? (d === today ? 'Today' : dayName(month, d)) : ''}
++            </span>
++          );
++        })}
++      </div>
++    </div>
++  );
++}
++
++/**
++ * The variant: this month's running total by day against last month's, on one axis, so the line answers "am I using
++ * more than last month at this point?". Last month is the de-emphasis grey; this month the accent, ending today.
++ */
++export function CumulativeLines({ month, days, lastMonth, lastDays, today }: { month: string; days: DayUsage[]; lastMonth: string; lastDays: DayUsage[]; today: number }) {
++  const run = (m: string, ds: DayUsage[], upTo: number) => {
++    const byDay = new Map(ds.map((d) => [d.day, d.coreHours]));
++    let sum = 0;
++    return Array.from({ length: upTo }, (_, i) => (sum += byDay.get(dayKey(m, i + 1)) ?? 0));
++  };
++  const n = 31;
++  const mine = run(month, days, today);
++  const last = run(lastMonth, lastDays, daysIn(lastMonth));
++  const top = niceTop(Math.max(...mine, ...last));
++  const W = 1000, H = 120;
++  const x = (i: number) => (i / (n - 1)) * W;
++  const y = (v: number) => H - (v / top) * H;
++  const path = (vs: number[]) => vs.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
++  const lastAtToday = last[Math.min(today, last.length) - 1] ?? 0;
++  return (
++    <div className="sbx-chart" role="img" aria-label="Running total by day, this month against last month">
++      <div className="sbx-chart-title">
++        Running total
++        <span className="sbx-legend">
++          <span className="sbx-key" data-series="now" />
++          {monthLabel(month)}
++          <span className="sbx-key" data-series="last" />
++          {monthLabel(lastMonth)}
++        </span>
++      </div>
++      <div className="sbx-chart-plot sbx-lines">
++        <Grid top={top} />
++        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
++          <path d={path(last)} className="sbx-line" data-series="last" vectorEffect="non-scaling-stroke" />
++          <path d={path(mine)} className="sbx-line" data-series="now" vectorEffect="non-scaling-stroke" />
++        </svg>
++        <span className="sbx-dot" style={{ left: `${(x(today - 1) / W) * 100}%`, top: `${(y(mine[today - 1]) / H) * 100}%` }} />
++        <span className="sbx-line-label" style={{ left: `${(x(today - 1) / W) * 100}%`, top: `${(y(mine[today - 1]) / H) * 100}%` }}>
++          {short(mine[today - 1])}
++        </span>
++        <span className="sbx-line-label sbx-line-label-last" style={{ left: '100%', top: `${(y(last[last.length - 1]) / H) * 100}%` }}>
++          {short(last[last.length - 1])}
++        </span>
++      </div>
++      <div className="sbx-chart-x sbx-lines-x" aria-hidden>
++        <span>Day 1</span>
++        <span>Day 15</span>
++        <span>Day 31</span>
++      </div>
++      <div className="sbx-chart-foot">
++        {`Day ${today}: ${coreHoursLine(mine[today - 1])}; by day ${today} of ${monthLabel(lastMonth)}: ${coreHoursLine(lastAtToday)}`}
++      </div>
++    </div>
++  );
++}
++
++/** The last twelve months' totals, one column each; this month is the lighter step, still adding. A press opens that month's row. */
++export function MonthColumns({ months, current, open, onOpen }: { months: Array<{ month: string; coreHours: number }>; current: string; open: string | null; onOpen: (month: string) => void }) {
++  const y = Number(current.slice(0, 4)), m = Number(current.slice(5, 7));
++  // From the first month with any usage (at least six, at most twelve), so a new account is not a row of empty slots.
++  const first = months.filter((r) => r.coreHours > 0).map((r) => r.month).sort()[0] ?? current;
++  const since = (y - Number(first.slice(0, 4))) * 12 + (m - Number(first.slice(5, 7))) + 1;
++  const count = Math.min(12, Math.max(6, since));
++  const slots = Array.from({ length: count }, (_, i) => new Date(Date.UTC(y, m - count + i, 1)).toISOString().slice(0, 7));
++  const byMonth = new Map(months.map((r) => [r.month, r.coreHours]));
++  const top = niceTop(Math.max(...slots.map((s) => byMonth.get(s) ?? 0)));
++  return (
++    <div className="sbx-chart sbx-chart-months" role="img" aria-label="Core-hours by month">
++      <div className="sbx-chart-plot sbx-months" style={{ gridTemplateColumns: `repeat(${count}, 1fr)` }}>
++        <Grid top={top} />
++        {slots.map((s) => {
++          const v = byMonth.get(s) ?? 0;
++          const now = s === current;
++          return (
++            <Tip
++              key={s}
++              content={
++                <span className="sbx-tip">
++                  <b>{coreHoursLine(v)}</b>
++                  <span>
++                    {monthLabel(s)}
++                    {now ? ', so far' : ''}
++                  </span>
++                </span>
++              }
++            >
++              <button type="button" className="sbx-slot" data-open={open === s || undefined} disabled={v === 0 || now} onClick={() => onOpen(s)}>
++                {v > 0 && (
++                  <span className="sbx-col" data-now={now || undefined} style={{ height: `${Math.max(2, (v / top) * 100)}%` }}>
++                    <span className="sbx-col-label">{short(v)}</span>
++                  </span>
++                )}
++              </button>
++            </Tip>
++          );
++        })}
++      </div>
++      <div className="sbx-chart-x sbx-months" aria-hidden style={{ gridTemplateColumns: `repeat(${count}, 1fr)` }}>
++        {slots.map((s) => (
++          <span key={s} data-now={s === current || undefined}>
++            {MONTHS[Number(s.slice(5, 7)) - 1]}
++          </span>
++        ))}
++      </div>
++    </div>
++  );
++}
++
++/** A sandbox's share of the month as a thin bar, against the largest share, so the rows read as ranked bars. */
++export function ShareBar({ coreHours, largest }: { coreHours: number; largest: number }) {
++  return (
++    <span className="sbx-share" aria-hidden>
++      <span style={{ width: `${largest > 0 ? Math.max(2, (coreHours / largest) * 100) : 0}%` }} />
++    </span>
++  );
++}
+diff --git a/src/web/src/pages/settings/SandboxesPage.tsx b/src/web/src/pages/settings/SandboxesPage.tsx
+index d0c03024..19006daf 100644
+--- a/src/web/src/pages/settings/SandboxesPage.tsx
++++ b/src/web/src/pages/settings/SandboxesPage.tsx
+@@ -34,6 +34,7 @@ import { useToast } from '../../lib/toast';
+ import { linkId } from '../../lib/watches';
+ import { usePreferences } from './preferences';
+ import { PERSONAL_SETTINGS as S } from './settingsIndex';
++import { CumulativeLines, DailyColumns, MonthColumns, ShareBar } from './SandboxUsageCharts';
+ 
+ /** The session panel's Sandboxes row reads under the same first key, so a Stop or Delete on either refreshes both. */
+ const QUERY_KEY = 'sandboxes';
+@@ -95,6 +96,7 @@ export function SandboxesSettingsPage() {
+   // This month's bill, by sandbox: the ones still adding first, then the largest share first.
+   const adding = (id: string) => Number(METERED.has(byId.get(id)?.state ?? ''));
+   const shares = [...(current?.sandboxes ?? [])].sort((a, b) => adding(b.sandboxId) - adding(a.sandboxId) || b.coreHours - a.coreHours);
++  const largest = Math.max(0, ...shares.map((share) => share.coreHours));
+   const shownShares = allShown ? shares : shares.slice(0, SHOWN);
+   const ordered = rows.map((row, index) => ({ row, index })).sort((a, b) => groupRank(a.row) - groupRank(b.row) || a.index - b.index).map(({ row }) => row);
+ 
+@@ -120,6 +122,14 @@ export function SandboxesSettingsPage() {
+             )}
+             {earlier[0] && <span className="sandbox-hero-last">{`${monthLabel(earlier[0].month)}: ${coreHoursLine(earlier[0].coreHours)}`}</span>}
+           </div>
++          {current && usage.data?.days && (
++            localStorage.getItem('sbx-chart') === 'cumulative' && earlier[0] ? (
++              <CumulativeLines month={current.month} days={usage.data.days.filter((d) => d.day.startsWith(current.month))} lastMonth={earlier[0].month}
++                lastDays={usage.data.days.filter((d) => d.day.startsWith(earlier[0].month))} today={new Date(usage.data.asOf).getUTCDate()} />
++            ) : (
++              <DailyColumns month={current.month} days={usage.data.days.filter((d) => d.day.startsWith(current.month))} today={new Date(usage.data.asOf).getUTCDate()} />
++            )
++          )}
+           <div className="sandbox-hero-note">A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Calendar months in UTC.</div>
+         </div>
+       </SettingsCard>
+@@ -133,7 +143,7 @@ export function SandboxesSettingsPage() {
+               {shownShares.map((share) => {
+                 const row = byId.get(share.sandboxId);
+                 return (
+-                  <BillRow key={share.sandboxId} row={row} now={now} coreHours={share.coreHours} onStop={() => row && stop.mutateAsync(row.id)} />
++                  <BillRow key={share.sandboxId} row={row} now={now} coreHours={share.coreHours} largest={largest} onStop={() => row && stop.mutateAsync(row.id)} />
+                 );
+               })}
+               {shares.length > SHOWN && (
+@@ -157,8 +167,9 @@ export function SandboxesSettingsPage() {
+       </SettingsSection>
+ 
+       {earlier.length > 0 && (
+-        <SettingsSection title="Earlier months">
++        <SettingsSection title="By month">
+           <SettingsCard>
++            {current && <MonthColumns months={usage.data?.months ?? []} current={current.month} open={openMonth} onOpen={(m) => setOpenMonth((o) => (o === m ? null : m))} />}
+             {earlier.map((month) => (
+               <div key={month.month} className="sandbox-month">
+                 <button
+@@ -246,7 +257,7 @@ export function SandboxesSettingsPage() {
+ }
+ 
+ /** One sandbox's share of this month: what it is, what it is doing now, the session it worked for; Stop while it runs. */
+-function BillRow({ row, now, coreHours, onStop }: { row?: AccountSandboxView; now: number; coreHours: number; onStop: () => unknown }) {
++function BillRow({ row, now, coreHours, largest, onStop }: { row?: AccountSandboxView; now: number; coreHours: number; largest: number; onStop: () => unknown }) {
+   // A share is never dropped, so the column always sums to the Total: one the list has not read yet is "A sandbox".
+   if (!row) {
+     return (
+@@ -256,6 +267,7 @@ function BillRow({ row, now, coreHours, onStop }: { row?: AccountSandboxView; no
+           <div className="settings-row-title sandbox-account-name">A sandbox</div>
+         </div>
+         <div className="settings-row-control sandbox-account-side">
++          <ShareBar coreHours={coreHours} largest={largest} />
+           <span className="sandbox-bill-hours">{coreHoursLine(coreHours)}</span>
+           <span className="sandbox-account-stop" />
+         </div>
+@@ -283,6 +295,7 @@ function BillRow({ row, now, coreHours, onStop }: { row?: AccountSandboxView; no
+         </div>
+       </div>
+       <div className="settings-row-control sandbox-account-side">
++        <ShareBar coreHours={coreHours} largest={largest} />
+         <span className="sandbox-bill-hours">{coreHoursLine(coreHours)}</span>
+         <span className="sandbox-account-stop">
+           {live && (

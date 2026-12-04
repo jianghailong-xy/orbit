@@ -287,6 +287,8 @@ class GuestSessionsTest {
         var echoesAtOnce = true
         var refuse: Pair<Int, String>? = null
         var held: String? = null
+        /** Where the door says it put a message (`placement`), when it says. */
+        var placement: String? = null
     }
 
     /** The runner writes a sent message's echo, under the turn the door answered with, and starts answering it. */
@@ -306,12 +308,13 @@ class GuestSessionsTest {
         fun head(events: List<JsonObject>) = """"title":"Fix it","ownerName":"Ana","runState":"${session.runState}","lifecycleState":"OPEN",
             "waitingOnOwner":false,"events":${events.joinToString(",", "[", "]")}"""
         when {
+            request.method == HttpMethod.DELETE -> { session.held = null; 200 to """{"ok":true}""" }
             request.method == HttpMethod.POST -> {
                 session.refuse?.let { return@Door it }
                 val content = (Wire.json.parseToJsonElement(request.body!!.decodeToString()) as JsonObject)["content"]!!.let { (it as JsonPrimitive).content }
                 if (session.echoesAtOnce) echo(session, content) else session.held = content
                 session.runState = "RUNNING"
-                201 to """{"turnId":"T","revived":true}"""
+                201 to """{"turnId":"T","revived":true${session.placement?.let { ",\"placement\":\"$it\"" } ?: ""}}"""
             }
             path == "guest-sessions/34A" -> 200 to "{${head(session.events)},\"hasMore\":false}"
             "after" in query -> 200 to "{${head(session.events.filter { (it["seq"] as JsonPrimitive).content.toLong() > query.getValue("after").toLong() })},\"after\":null}"
@@ -377,6 +380,41 @@ class GuestSessionsTest {
         // Echoed: back on the 4 s clock.
         advanceTimeBy(3_000)
         assertEquals(reads + 1, session.asked.size)
+        follow.cancel()
+    }
+
+    @Test fun aMessageQueuedBehindTheRunningTurnSaysSoAndCancelTakesItBackToTheComposer() = runTest {
+        val session = Session().apply { runState = "RUNNING"; echoesAtOnce = false; placement = "queued"; events += event(1, "user", "hi", guest = "Cy") }
+        val view = GuestConversation(conversationDoor(session), handle, "34A", "Bo", backgroundScope) { "k1" }
+        val follow = backgroundScope.launch { view.follow() }
+        runCurrent()
+        view.edit("Is it deployed yet?")
+        view.send()
+        runCurrent()
+        val drawn = view.state.value.events.last()
+        assertEquals(mapOf(drawn.seq to GuestQueuedTurn("T", steer = false)), view.state.value.queued)
+        view.cancelQueued("T")
+        runCurrent()
+        assertTrue("guest-sessions/34A/turns/T" in session.asked)
+        assertEquals(emptyMap<Long, GuestQueuedTurn>(), view.state.value.queued)
+        assertEquals(listOf("hi"), view.state.value.events.map { it.text })
+        assertEquals("Is it deployed yet?", view.state.value.draft)
+        follow.cancel()
+    }
+
+    @Test fun theQueuedLineLeavesOnceTheRunnerEchoesTheMessage() = runTest {
+        val session = Session().apply { runState = "RUNNING"; echoesAtOnce = false; placement = "queued"; events += event(1, "user", "hi", guest = "Cy") }
+        val view = GuestConversation(conversationDoor(session), handle, "34A", "Bo", backgroundScope) { "k1" }
+        val follow = backgroundScope.launch { view.follow() }
+        runCurrent()
+        view.edit("Is it deployed yet?")
+        view.send()
+        runCurrent()
+        assertEquals(1, view.state.value.queued.size)
+        echoHeld(session)
+        advanceTimeBy(501)
+        assertEquals(emptyMap<Long, GuestQueuedTurn>(), view.state.value.queued)
+        assertEquals(listOf("hi", "Is it deployed yet?", "On it."), view.state.value.events.map { it.text })
         follow.cancel()
     }
 
