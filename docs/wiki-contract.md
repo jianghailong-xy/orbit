@@ -425,6 +425,8 @@ JSON 的 `kinds.<kind>.fields` 与 TS 的 `KIND_SPECS[kind].fields` 用同一套
   由服务端的 verify 作业替调用命令的会话核实（`reviewModes.verification.who.server`，§24.7）。安全底线照常：principle 拒
   `WIKI_KIND_OWNER_ONLY`，tainted 待审，熔断，每个变更集至多 30 个 op。变更集上记的是跑 `orbit wiki import` 的那个会话：等核实的 op
   按它的核实，每轮、每会话的待审配额按它算。登记 note 的路由要带 `X-Orbit-Session-Id`（无会话 400），别的 owner 的 space 是 404。
+  导入的每条路由只让会话进它 workspace 绑定的那个 space：workspace 不在任何 wiki 里是 `WIKI_SPACE_UNBOUND`（409），绑在别的 space 是
+  `WIKI_SPACE_MISMATCH`（409），什么都不读不写；同一 space 里后来的会话照样能领走前一个会话留下的作业。
 - **`orbit wiki import --from <dir|file> --space <id> [--max-ops N] [--concurrency N] [--state FILE] [--json]`**（runner-go `wiki_import.go`、
   `wiki_import_server.go`）：在 runner 上逐文件登记还不是 note 的文件 → 交给服务端的一个导入作业（见下）：System model 从每条 note
   的脱敏正文里抽至多 6 条 → 整批 dryRun 自检 → 提议；命令等作业结束、打印它的报告。每次运行至多 30 个 op；因内容被拒的 op 丢弃并计数，
@@ -820,6 +822,7 @@ op（owner 自己的、reinforce、审阅模式放行的）和等核实的 op（
 | --- | --- | --- | --- |
 | `WIKI_DISABLED` | 404 | 请求 | 这个账号的 wiki 关着（`ORBIT_WIKI` 灰度） |
 | `WIKI_SPACE_UNBOUND` | 409 | 请求 | 调用会话的 workspace 不在任何 space 里、也没能自动绑上，或者被 owner 留在了外面 |
+| `WIKI_SPACE_MISMATCH` | 409 | 请求 | 会话的 `orbit wiki import` 点名了它 workspace 所绑定之外的、本 owner 的另一个 space |
 | `WIKI_SCHEMA` | 400 | op | 形状不对：字段、限制、阶段 3 的 kind、amend 一条 decision、该带或不该带 baseRevision、该是行 id 的出处 ref 解不出 id（`sourceInput.rowIdKinds`）；`errors[]` 列出每个出错字段 |
 | `WIKI_KIND_OWNER_ONLY` | 403 | op | 非 owner 对只有 owner 能写的类型 add / amend / supersede |
 | `WIKI_SOURCE_UNRESOLVED` | 422 | op | 出处在本 owner 内解析不到（`errors[]` 按 path 点名那条）、引用了 wiki 条目或视图、引用了读 wiki 的调用（§5、§22.8），或该带出处却没带 |

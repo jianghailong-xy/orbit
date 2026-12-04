@@ -861,23 +861,15 @@ test('import · the door: a session the runner hosts, not one that judges work, 
     assert.equal(await jobsOf(), 0, 'and no import job was made');
   });
 
-  await t.test('a session with no workspace imports into the space it names', async () => {
+  await t.test('a session with no workspace imports into no space, whichever it names', async () => {
     const owner = await account(h, 'no-workspace');
     const machine = await runner(h, owner.id);
     const spaceId = await modeSpace(h, owner, 'manual');
     const loose = await session(h, owner.id, { runnerId: machine.id });
-    const as = { runner: machine.token, session: loose };
-    const registered = await registerNote(h, as, spaceId, 'AGENTS.md', 'Agents read this before they start.');
-    expectStatus(registered, 200, 'a note into the named space');
-    assert.equal((await storedNote(h, registered.body.id)).spaceId, toUuid(spaceId));
-    // The import job is the named space's: what it proposes, it proposes there (wiki-worker/wiki-import-job.ts).
-    const id = randomUUID();
-    const made = await call(h, as, 'POST', `/runner/wiki/spaces/${spaceId}/import-jobs`, {
-      id, maxOps: 5, notes: [{ noteId: registered.body.id, file: 'AGENTS.md', date: '2026-10-19' }],
-    });
-    expectStatus(made, 200, 'an import job of the named space');
-    const job = await h.prisma.wikiJob.findFirstOrThrow({ where: { id } });
-    assert.deepEqual([job.spaceId, job.kind, (job.input as { sessionId?: string }).sessionId], [toUuid(spaceId), 'import', loose]);
+    const refused = await registerNote(h, { runner: machine.token, session: loose }, spaceId, 'AGENTS.md', 'Agents read this before they start.');
+    expectStatus(refused, 409, 'a note into the named space');
+    assert.equal(refused.body.code, 'WIKI_SPACE_UNBOUND');
+    assert.equal(await h.prisma.wikiNote.count({ where: { ownerId: owner.id } }), 0);
   });
 
   await t.test('a note is held to its limits, and an empty one is not a note', async () => {

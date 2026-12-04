@@ -191,6 +191,7 @@ export type WikiSearchUnavailable = (typeof WIKI_SEARCH_UNAVAILABLE)[number];
 export const WIKI_REFUSAL_CODES = [
   'WIKI_DISABLED',
   'WIKI_SPACE_UNBOUND',
+  'WIKI_SPACE_MISMATCH',
   'WIKI_SCHEMA',
   'WIKI_KIND_OWNER_ONLY',
   'WIKI_SOURCE_UNRESOLVED',
