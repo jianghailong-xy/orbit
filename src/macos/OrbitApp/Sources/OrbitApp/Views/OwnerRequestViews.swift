@@ -829,10 +829,31 @@ struct TerminalApproveCard: View {
     }
 }
 
-/// A request that has ended, as one row: how, who, when, and from which device (panel 4).
+/// Where this conversation's requests' ending turns stand, and the Send now that sends one into the
+/// running turn (`ConsoleModel.resolutionTurns`). Nil where no console sets it.
+struct ResolutionTurnsHost {
+    let progress: [String: ResolutionProgress]
+    let sendNow: @MainActor (String) -> Void
+}
+
+private struct ResolutionTurnsKey: EnvironmentKey {
+    static let defaultValue: ResolutionTurnsHost? = nil
+}
+
+extension EnvironmentValues {
+    var resolutionTurns: ResolutionTurnsHost? {
+        get { self[ResolutionTurnsKey.self] }
+        set { self[ResolutionTurnsKey.self] = newValue }
+    }
+}
+
+/// A request that has ended, as one row: how, who, when, and from which device (panel 4). With the turn
+/// telling the agent under it — waiting, with Send now, sent in, or read — the device leaves the line
+/// (docs/mocks/owner-request-ended-turn, option A).
 struct OwnerRequestResolvedLine: View {
     let model: OwnerRequestsModel
     let request: OwnerRequest
+    @Environment(\.resolutionTurns) private var resolutionTurns
     @State private var busy = false
     @State private var failure: String?
 
@@ -859,9 +880,22 @@ struct OwnerRequestResolvedLine: View {
                 if let grant, let line = OwnerRequests.grantLine(grant, runner: runner) {
                     Text(line).font(.orbitLabel).foregroundStyle(.secondary)
                 }
-                Text([OwnerRequests.byLine(request), OwnerRequests.deviceLabel(request.resolvedClient)]
+                let progress = resolutionTurns?.progress[PublicID.toPublic(request.id)]
+                Text([OwnerRequests.byLine(request), progress == nil ? OwnerRequests.deviceLabel(request.resolvedClient) : nil]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.orbitLabel).foregroundStyle(.secondary)
+                if let progress {
+                    HStack(spacing: 0) {
+                        Text(progress.line { OwnerConfirmations.receiptTime($0) }).foregroundStyle(.secondary)
+                        if case .queued(let turnId?, _, true) = progress, let host = resolutionTurns {
+                            Text(" · ").foregroundStyle(.secondary)
+                            Button(OwnerRequests.progressSendNow) { host.sendNow(turnId) }
+                                .buttonStyle(.borderless)
+                                .accessibilityIdentifier("owner-request-\(request.id)-send-now")
+                        }
+                    }
+                    .font(.orbitLabel)
+                }
                 if let failure { Text(failure).font(.orbitLabel).foregroundStyle(.red) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

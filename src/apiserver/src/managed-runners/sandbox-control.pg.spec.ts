@@ -73,7 +73,7 @@ import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-te
 import { generateToken, hashPassword, sha256 } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
-import { SANDBOX_EXEC_RELEASE } from './sandbox-exec-protocol';
+import { SANDBOX_PURPOSE_RELEASE } from './sandbox-exec-protocol';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -532,7 +532,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     const before = await count();
     const message = (reply: Reply) => String(reply.json?.message ?? '');
     const english = /^Say what this sandbox is for in `purpose`, in one short sentence, for example "Run the apiserver pg specs for the canary fix"\./;
-    const release = new RegExp(` A runner whose sandbox_create takes no purpose is too old: update this runner to ${SANDBOX_EXEC_RELEASE.replace(/\./g, '\\.')} to create sandboxes\\.$`);
+    const release = new RegExp(` A runner whose sandbox_create takes no purpose is too old: update this runner to ${SANDBOX_PURPOSE_RELEASE.replace(/\./g, '\\.')} to create sandboxes\\.$`);
     // No purpose, a blank one and one of only white space: refused the same way through a session's call (the tool and
     // the CLI), a call naming no session (the owner's shell) and the owner's web login.
     for (const [name, body] of [['none', {}], ['empty', { purpose: '' }], ['blank', { purpose: ' \t\n ' }], ['null', { purpose: null }]] as const) {

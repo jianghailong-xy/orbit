@@ -253,9 +253,11 @@ struct SoftEdgeLayer: View {
 /// The session list passes `status`: a line under the name while the Open list on screen is not yet
 /// known to be the server's (`AppModel.openListStatus`; docs/mocks/ios-launch-updating). `empty`
 /// says the list has no rows to be stale yet, and `retry` is what the Offline line's tap does.
+/// `scope` is the list's view: anything but Open is named on that line (docs/mocks/ios-folder-page-scope).
 struct WorkspaceTitle: View {
     let name: String
     var status: OpenListFreshness.Status? = nil
+    var scope: SessionView = .open
     var empty = false
     var retry: () -> Void = {}
 
@@ -266,6 +268,10 @@ struct WorkspaceTitle: View {
                 .accessibilityLabel("Workspace: \(name)")
             if let status {
                 statusLine(status).transition(.opacity)
+            } else if scope != .open {
+                Text(scope.title)
+                    .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
+                    .accessibilityLabel("Showing \(scope.title)")
             }
         }
         .fixedSize()

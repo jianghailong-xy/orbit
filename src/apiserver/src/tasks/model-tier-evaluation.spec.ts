@@ -4,7 +4,7 @@ import test from 'node:test';
 import { STARTING_MODEL_TIERS } from '../test-support/starting-model-tiers';
 import { evaluateTiers, type StoredStanding, type TierHistoryEntry } from './model-tier-evaluation';
 import type { FirstRunGroup, RatingFact } from './model-tier-evidence';
-import type { ModelTierRow, ModelTierSize } from './model-tier-table';
+import type { ModelTierMap, ModelTierRow, ModelTierSize } from './model-tier-table';
 
 /**
  * One evaluation of the adaptive tiers as a function of the table, the stored standings and the evidence
@@ -100,7 +100,9 @@ test('shown worse is announced below the top tier only, and again only once the 
   const groups = [...SONNET_AT_M, ...runs(KIMI, 'M', 5, 11), ...runs(HYDROGEN, 'M', 5, 11, { trialArm: 'explore', trialRowId: HYDROGEN.id })];
   const first = evaluate(groups);
   assert.equal(first.standings.get(KIMI.id)!.M!.state, 'worse');
-  assert.deepEqual(first.shownWorse.map((d) => [d.rowName, d.tier, d.evidence.presumedTiers]), [['Kimi K3', 'M', ['L', 'XL']]]);
+  assert.deepEqual(first.shownWorse.map((d) => [d.rowName, d.tier, d.evidence.presumedTiers]), [['Kimi K3', 'M', ['L']]],
+    'XL is no longer held: with too few runs at XL, Kimi is read at M and loses XL (§12)');
+  assert.deepEqual(first.decisions.filter((d) => d.rowId === KIMI.id).map((d) => [d.kind, d.tier, d.evidence.readTier]), [['DEMOTE', 'XL', 'M']]);
   // M is Hydrogen's top tier: the Demote rule acts there, and the row has no cell at M any more.
   assert.deepEqual(first.decisions.filter((d) => d.rowId === HYDROGEN.id).map((d) => [d.kind, d.tier]), [['DEMOTE', 'M']]);
   assert.equal(first.standings.get(HYDROGEN.id)!.M, undefined);
@@ -284,6 +286,41 @@ test('the waits: 3 days between demotions, 7 days and 15 own-tier samples after 
   const theirs = (days: number) => withRow({ ...HYDROGEN, evidenceSince: new Date(ago(days)) });
   assert.deepEqual(after([], theirs(29)), []);
   assert.deepEqual(after([], theirs(30)), ['DEMOTE']);
+});
+
+test('a row with too few top-tier samples but shown worse at a lower tier loses one tier per change, with cooldowns (§12)', () => {
+  // Carbon (L, XL) passes 7 of 16 at L, against 52 of 60 for Opus; XL has no samples of its own.
+  const carbon = { ...FABLE, tiers: { L: 'high', XL: 'max' } as ModelTierMap };
+  const opus = row('Claude Opus 5.5');
+  const groups = [...runs(opus, 'L', 52, 8), ...runs(carbon, 'L', 7, 9)];
+  const table = withRow(carbon);
+  const at = (history: TierHistoryEntry[] = [], rows: readonly ModelTierRow[] = table, from: FirstRunGroup[] = groups) =>
+    evaluate(from, rows, {}, { history }).decisions.filter((d) => d.rowId === carbon.id);
+
+  // The top tier XL goes, on the evidence at L, and the notice's numbers say which tier was read.
+  const [first] = at();
+  assert.deepEqual([first.kind, first.tier, first.tiersAfter], ['DEMOTE', 'XL', { L: 'high' }]);
+  assert.equal(first.evidence.readTier, 'L');
+  assert.deepEqual([first.evidence.rowPasses, first.evidence.rowRuns], [7, 16]);
+
+  // 3 days later the same L samples show it worse again, and now L is its top tier: it goes too, one tier per change.
+  const once = { ...carbon, tiers: { L: 'high' } as ModelTierMap, baseTiers: carbon.tiers };
+  assert.deepEqual(at([decided(carbon.id, 'DEMOTE', 'XL', 2.9)], withRow(once)), [], 'the 3 days between demotions');
+  const [second] = at([decided(carbon.id, 'DEMOTE', 'XL', 3)], withRow(once));
+  assert.deepEqual([second.kind, second.tier, second.tiersAfter], ['DEMOTE', 'L', { M: 'medium' }]);
+  assert.equal(second.evidence.readTier, undefined, 'read at its own top tier');
+
+  // Cooldowns still hold: a person's change within 30 days, and a promotion to XL within 7 days.
+  assert.deepEqual(at([], withRow({ ...carbon, evidenceSince: new Date(ago(29)) })), []);
+  assert.deepEqual(at([decided(carbon.id, 'PROMOTE', 'XL', 6.9)]), []);
+  assert.deepEqual(at([decided(carbon.id, 'PROMOTE', 'XL', 7)]).map((d) => d.kind), ['DEMOTE'], 'XL has no own samples to wait for');
+
+  // 14 samples at L are one too few to read, and a difference that is not shown loses nothing.
+  assert.deepEqual(at([], table, [...runs(opus, 'L', 52, 8), ...runs(carbon, 'L', 7, 7)]), []);
+  assert.deepEqual(at([], table, [...runs(opus, 'L', 52, 8), ...runs(carbon, 'L', 14, 2)]), []);
+  // With 15 samples at XL the top tier is read as before.
+  const atXl = at([], table, [...groups, ...runs(carbon, 'XL', 15, 1), ...runs(opus, 'XL', 40, 4)]);
+  assert.deepEqual(atXl, [], 'XL itself is not worse');
 });
 
 test('the gate opens one episode a tier: the row furthest past it, by the table\'s order on a tie', () => {

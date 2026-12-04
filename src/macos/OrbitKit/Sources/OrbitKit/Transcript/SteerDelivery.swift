@@ -114,6 +114,7 @@ public enum SteerDelivery {
             && WatchWakeText.parse(b.text) == nil
             && BackgroundWakeText.parse(b.text) == nil && BackgroundWakeText.parse(b.note) == nil
             && SubagentFinishedText.parse(b.text) == nil && SubagentFinishedText.parse(b.note) == nil
+            && OwnerRequests.resolutionTurnLabel(b.text) == nil
             && !OrbitEvent.draws(b)
     }
 

@@ -1451,7 +1451,7 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stSucceeded, Result: "started in background", Subtype: "shell"}
 		} else {
 			var err error
-			req, err = runSynchronousShellTurn(p.ctx, p.t, p.job, p.execDir, resp, emit)
+			req, err = runSynchronousShellTurn(p.ctx, p.t, p.job, p.execDir, resp, emit, poller)
 			if err != nil {
 				req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: err.Error(), Subtype: "shell"}
 			}
@@ -1558,6 +1558,11 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 				refuseUnsupportedSteer(resp.TurnID, resp.Content, providerCursor, p.job, p.emitFor, p.completeTurn)
 			case "interrupt":
 				stopBackgroundWorkForTurn(p.bg, resp)
+				// A Stop that ended a `!` shell command wrote its marker with that turn, and Cursor, idle
+				// while the command ran, has nothing to cancel (shell_turn_stop.go).
+				if poller.stoppedShellTurn(resp) && activeID == "" {
+					continue
+				}
 				p.emit(evInterrupt, map[string]interface{}{})
 				if activeID != "" && !stopped {
 					stopped = true

@@ -2527,6 +2527,16 @@ final class AppModel {
         #endif
     }
 
+    #if os(macOS)
+    /// A Settings page asked for from elsewhere (Drive's storage pill); `MainView` turns its Settings to it and clears it.
+    var settingsPageAsked: SettingsMacPage?
+
+    func openSettings(page: SettingsMacPage) {
+        settingsPageAsked = page
+        selectedSection = .settings
+    }
+    #endif
+
     func openProviders() {
         #if os(iOS)
         nav.openSettings(at: .providers)
@@ -4324,6 +4334,22 @@ final class AppModel {
     /// pops the frame itself, and lands here all the same through `nav.path`.
     func leaveFolder(_ folderID: String? = nil) {
         nav.leaveFolder(folderID)
+    }
+
+    /// The Open / Completed / Trash a workspace's session list shows, which its folders' pages share
+    /// (docs/mocks/ios-folder-page-scope, owner 2026-12-03, as web does): Completed picked inside a
+    /// folder is the list's view after Back, and the other way round. Held here rather than by the
+    /// list, which a wide shell takes down while a folder's page has its column. One workspace's at a
+    /// time: another workspace's list opens on Open, as it always has.
+    private(set) var sessionListScope: (workspaceID: String, view: SessionView)?
+
+    func sessionListView(for workspaceID: String) -> SessionView {
+        sessionListScope.flatMap { $0.workspaceID == workspaceID ? $0.view : nil } ?? .open
+    }
+
+    func setSessionListView(_ view: SessionView, for workspaceID: String) {
+        if let scope = sessionListScope, scope.workspaceID == workspaceID, scope.view == view { return }
+        sessionListScope = (workspaceID, view)
     }
 
     /// File a session in one of its workspace's folders, or in none (`folderID` nil) — the Move

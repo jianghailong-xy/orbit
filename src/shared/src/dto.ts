@@ -3789,6 +3789,8 @@ export interface ModelTierEventEvidence {
   engines?: Array<{ engine: string; runs: number; passes: number }>;
   /** SHOWN_WORSE: the row's higher tiers, with too few runs of their own, where it ranks last too (§6.10). */
   presumedTiers?: SubagentSize[];
+  /** DEMOTE: the tier whose runs showed the row worse, when it is not the top tier removed (too few runs there, §12). */
+  readTier?: SubagentSize;
   /** A person's action, a demotion or a bench that ended an open tier trial. */
   endedTrial?: { tier: SubagentSize; startedAt: string };
   /** TRIAL_NOT_PROVEN: what ended the trial: its 50 trial runs, its 60 days, or fewer than 5 trial runs in its first

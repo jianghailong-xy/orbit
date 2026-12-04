@@ -50,7 +50,10 @@ internal data class QueuedTurn(val turnId: String?, val steer: Boolean, val even
     val subagent: SubagentFinished? = null,
     /** The bg_run jobs whose news the queue will deliver, which each job's card says is waiting (web `queuedJobWake`); [wake] then holds
      * only the wakeups that came due beside them. */
-    val jobIds: List<String> = emptyList()) {
+    val jobIds: List<String> = emptyList(),
+    /** The owner request whose ending this turn tells the agent, as the server wrote it: it waits on that request's card, which says
+     * where it stands, rather than in the tray or the tail ([ResolutionTurns]; web `resolutionTurns`). */
+    val ownerRequestId: String? = null) {
     /** The reader's own words still on their way — queued for the next turn, or a steer no runner has taken yet — which the tray above
      * the composer holds instead of the tail (docs/mocks/steer-tray; web `inPendingTray`, OrbitKit `PendingTray.holds`). */
     val inTray: Boolean get() = readersOwn && delivery == null && translation?.held != true
@@ -63,7 +66,8 @@ internal data class QueuedTurn(val turnId: String?, val steer: Boolean, val even
 
 /** Whether the tail draws a queued turn: not a SubAgent's end or a job's news alone, each of which waits on its card instead (web
  * `queuedSubagentWake().alone`, `queuedJobWake().alone`). A wakeup that came due beside them keeps its line. */
-internal fun QueuedTurn.inTail(): Boolean = (subagent == null && jobIds.isEmpty()) || wake != null
+internal fun QueuedTurn.inTail(): Boolean =
+    !(ownerRequestId != null && delivery == null) && ((subagent == null && jobIds.isEmpty()) || wake != null)
 
 /**
  * The background jobs' wakes still on the queue, by job id: each job's card says the agent has not read it yet, and its `Don't send` does
@@ -149,12 +153,13 @@ private fun listedTurn(row: JsonObject): QueuedTurn {
     val wake = BgJob.wakeupsOnly(news)
     val jobIds = news?.let(BgJob::jobIds).orEmpty()
     val subagent = SubagentFinished.parse(content)
+    val ownerRequestId = io.orbitd.android.core.cards.OwnerRequests.resolutionTurnRequestId(content)
     val orbits = row["authoredByOrbit"] == JsonPrimitive(true) || SteerDelivery.cardKeys.any { row[it] != null && row[it] != JsonNull }
     return QueuedTurn(turnId, row.text("kind") == "steer", event, cards, wake, cards.firstOrNull { it.key.endsWith(":watch") }?.source,
         shell = row.text("kind") == "shell", createdAt = row.text("createdAt"),
-        readersOwn = turnId != null && !orbits && cards.isEmpty() && news == null && subagent == null,
+        readersOwn = turnId != null && !orbits && cards.isEmpty() && news == null && subagent == null && ownerRequestId == null,
         delivery = row.text("delivery"), deliveryCode = row.text("deliveryCode"), deliveryReason = row.text("deliveryReason"),
-        translation = Translation.turn(row["translation"]), subagent = subagent, jobIds = jobIds)
+        translation = Translation.turn(row["translation"]), subagent = subagent, jobIds = jobIds, ownerRequestId = ownerRequestId)
 }
 
 /**

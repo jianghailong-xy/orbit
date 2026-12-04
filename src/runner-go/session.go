@@ -2402,6 +2402,8 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 
 	pending := make(chan string, 8) // message turnIds fed but not yet resulted (FIFO)
 	var shellsInFlight atomic.Int32 // runner shell turns running, until their turn-complete is sent
+	// An interrupt asked of this engine and not yet answered (the interrupt arm below).
+	var interruptAsked atomic.Bool
 	// The generation's inbox: what fetches its turns, and the turnIds being processed (dedup
 	// lease re-delivery).
 	inbox := newInboxPoller(t, job.SessionID, leaseGeneration)
@@ -2895,7 +2897,13 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				} else {
 					// In flight for the shutdown drain until its result is sent (watchShutdownDrain).
 					shellsInFlight.Add(1)
-					req, shellErr := runSynchronousShellTurn(procCtx, t, job, execDir, resp, emit)
+					// Off this goroutine, which goes on reading the inbox meanwhile: an interrupt stops the
+					// command (shell_turn_stop.go). Whatever else is read waits for this turn to settle.
+					var req TurnCompleteRequest
+					var shellErr error
+					inbox.readWhile(pollCtx, func() {
+						req, shellErr = runSynchronousShellTurn(procCtx, t, job, execDir, resp, emit, inbox)
+					})
 					if shellErr != nil {
 						logln("executable shell start failed for", job.SessionID+":", shellErr)
 						req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: shellErr.Error(), Subtype: "shell"}
@@ -2940,17 +2948,35 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				// hosts are its own to end. A turn without the flag leaves this untouched and
 				// is the interrupt this arm has always been.
 				stopBackgroundWorkForTurn(bg, resp)
+				// A Stop that ended a `!` shell command has stopped what it was pressed over, and that turn
+				// carries its marker (shell_turn_stop.go). The engine is still asked when it is in a turn of
+				// its own; an idle one is not, whose answer would only write a second marker.
+				if inbox.stoppedShellTurn(resp) && rt.currentPhase() != phaseWaiting && !engineOwnTurn.Load() {
+					continue
+				}
+				// A stop asked again before the engine has answered the last one is that same stop:
+				// a person pressing again because the first is slow, the engine stopping a tool
+				// before it answers. Asking again would only put a second "⊘ interrupted" in the
+				// transcript once the engine got round to both, so it rides the request already out,
+				// whose answer, or failure, is reported once. Asked again only after that answer, so
+				// a turn the engine starts later is never left unstoppable.
+				if !interruptAsked.CompareAndSwap(false, true) {
+					logln("interrupt", resp.TurnID, "for", job.SessionID, "joins the one the engine has not answered yet")
+					continue
+				}
 				// Listed before the CLI is asked: its answer closes the calls the stop cuts, and on
 				// Windows it ends the process the rest of a command's tree is found by.
 				cut := listTurnCommands(cmd, shellCalls.openSince())
 				w, err := rt.requestControl(ctrlInterrupt)
 				if err != nil {
+					interruptAsked.Store(false)
 					logln("interrupting", rt.String(), "failed for", job.SessionID+":", err)
 					emit(evError, map[string]interface{}{"message": interruptFailureMessage(err)})
 					continue
 				}
 				go func(w *controlWaiter) {
 					err := rt.awaitControl(procCtx, w, claudeInterruptTimeout)
+					interruptAsked.Store(false)
 					switch {
 					case err == nil:
 						// The CLI ends a stopped command itself, except where Windows refuses it the
