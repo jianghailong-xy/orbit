@@ -1222,6 +1222,10 @@ describe('wiki contract', () => {
     expect(CONTRACT.maintenance.job.citation.locator).toEqual(['start', 'end']);
     expect(CONTRACT.maintenance.job.citation.rule).toMatch(/no quote and no locator/u);
     expect(CONTRACT.maintenance.job.run.steps.find((step: string) => step.startsWith('extract:'))).toMatch(/locator \{start, end\}/u);
+    // A space with no topics extracts against none of Orbit's: it names its own slug, which the run keeps.
+    expect(CONTRACT.maintenance.job.run.steps.find((step: string) => step.startsWith('context:'))).toMatch(/none for a space with no topics/u);
+    expect(CONTRACT.maintenance.job.run.steps.find((step: string) => step.startsWith('extract:')))
+      .toMatch(/with no topics, the short slug the model names, normalized and kept/u);
   });
 
   it('ships the maintenance job the contract states: its trigger and its run', () => {

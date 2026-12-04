@@ -236,6 +236,18 @@ test('the prompt names the repository, what it is, the topics and the dossier, a
     + 'entries. You output only a JSON array.');
 });
 
+test('a space with no topics is asked to name its own, and no topic is listed', () => {
+  const prompt = wikiMaintainPrompt(
+    { title: 'app', repo: { urlNorm: 'github.com/acme/app' }, topics: wikiMaintainTopicsOf([]) },
+    '',
+    'L1 owner: hello',
+  );
+  const table = prompt.slice(prompt.indexOf('TOPIC TABLE:'), prompt.indexOf('\nEXAMPLE'));
+  assert.ok(!/^- /mu.test(table), `no topic is listed: ${table}`);
+  assert.match(table, /This space has no topics yet: name each entry's own topic/u);
+  assert.match(table, /lowercase words joined by hyphens/u);
+});
+
 test('the off-topic answer is read bare and fenced, and nothing else is', () => {
   assert.equal(wikiMaintainOffTopic('{"offTopic": true}'), true);
   assert.equal(wikiMaintainOffTopic('```json\n{"offTopic": true}\n```'), true);
@@ -403,6 +415,14 @@ test('a topic the space does not have leaves the entry with none', () => {
   assert.equal(built.ops.length, 1);
   assert.equal(built.ops[0].topic, '');
   assert.equal((built.ops[0].body.entry as Record<string, unknown>).topics, undefined);
+});
+
+test('a space with no topics keeps the slug the model names, normalized', () => {
+  const built = buildWikiMaintainOps([pitfall('PORT 在导入时读取', { topic: 'Release Notes!' })],
+    portDossier(), wikiMaintainLines(portDossier()), gate(['src/app.go']), wikiMaintainTopicsOf([]));
+  assert.equal(built.ops.length, 1);
+  assert.equal(built.ops[0].topic, 'release-notes');
+  assert.deepEqual((built.ops[0].body.entry as Record<string, unknown>).topics, ['release-notes']);
 });
 
 test('the required fields are filled from the entry or its nested `fields`, and the dossier\'s date is the default', () => {

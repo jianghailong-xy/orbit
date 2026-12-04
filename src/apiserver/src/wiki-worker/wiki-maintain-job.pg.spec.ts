@@ -158,7 +158,7 @@ import { WikiHealth } from '../wiki/wiki-health';
 import { WikiPlans } from '../wiki/wiki-plan';
 import { WikiRefusalError, WikiService, type WikiPrincipal } from '../wiki/wiki.service';
 import { WikiRepoOps, type WikiRepoOpWake } from './wiki-repo-ops';
-import { toUuid, WIKI_ANCHOR_RULES, WIKI_DOCS_BUILD_JOB, WIKI_JOB, WIKI_LIMITS, WIKI_MAINTAIN_JOB, WIKI_MAINTENANCE_JOB, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_FOLDER_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS, WIKI_REPO_PROBE } from '@orbit/shared';
+import { toUuid, WIKI_ANCHOR_RULES, WIKI_DEFAULT_TOPICS, WIKI_DOCS_BUILD_JOB, WIKI_JOB, WIKI_LIMITS, WIKI_MAINTAIN_JOB, WIKI_MAINTENANCE_JOB, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_FOLDER_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS, WIKI_REPO_PROBE } from '@orbit/shared';
 import { WikiJobExecutor, WikiJobInfraError, WIKI_JOB_RUNNERS, type WikiJobRunner } from './wiki-job-executor';
 import { claimWikiJobs, reclaimExpiredWikiJobs, WIKI_JOB_HANDED_BACK } from './wiki-jobs';
 import { WikiModelRequestQueue } from './wiki-model-queue.service';
@@ -975,6 +975,42 @@ test('a server run reads, checks, proposes, advances, verifies and re-checks the
   const articles = jobs.filter((job) => job.kind === 'articles');
   assert.equal(articles.length, 1);
   assert.equal(articles[0]!.state, 'queued');
+});
+
+test('a topic-less space on a non-Orbit repository gets none of the default topics: the prompt lists none, and the entry keeps the slug the model names', { skip }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h, { title: 'Release Garden' });
+  const named = 'Release Notes!';
+  let extraction = '';
+  h.model.answer = (hit) => {
+    if (hit.prompt.includes('==== CASE FILE ====')) {
+      if (hit.prompt.includes('狼人杀')) return '{"offTopic": true}';
+      extraction = hit.prompt;
+      return JSON.stringify([{ ...pitfall(fx, 'A release is cut from a clean branch'), topic: named }]);
+    }
+    return '{"verdict":"supported","reason":"the cited turn says exactly this"}';
+  };
+  const page = pageOf(fx);
+  h.maintenance.dossierPage = (async () => page) as unknown as WikiMaintenance['dossierPage'];
+
+  await pass(h, worker(h), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state));
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+
+  // The extraction prompt lists no topic at all, and asks the model to name its own.
+  assert.ok(extraction.includes('This space has no topics yet: name each entry\'s own topic'), extraction);
+  for (const topic of WIKI_DEFAULT_TOPICS) {
+    assert.ok(!extraction.includes(`- ${topic.slug}: `), `the prompt lists no default topic ${topic.slug}`);
+  }
+
+  // The entry carries the model's slug, normalized, and none of the defaults it did not name.
+  const stored = await h.prisma.wikiEntry.findMany({ where: { ownerId: h.ownerId, spaceId: fx.spaceId, status: 'active' } });
+  assert.equal(stored.length, 1);
+  assert.deepEqual(stored[0]!.topics, ['release-notes']);
+  for (const topic of WIKI_DEFAULT_TOPICS) {
+    assert.ok(!stored[0]!.topics.includes(topic.slug), `the entry is not filed under the default topic ${topic.slug}`);
+  }
 });
 
 // ── A run that cannot read the repository (docs/wiki-repo-tiers-design.md §2–§3, §10 P1) ─────────────────

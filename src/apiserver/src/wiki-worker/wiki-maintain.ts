@@ -1,5 +1,5 @@
 import {
-  WIKI_DEFAULT_TOPICS,
+  WIKI_LIMITS,
   WIKI_MAINTAIN_JOB,
   WIKI_MAINTENANCE_JOB,
   type WikiDossier,
@@ -67,12 +67,19 @@ export interface WikiMaintainPromptContext {
   topics: readonly WikiMaintainTopic[];
 }
 
-/** The topics a space with none of its own extracts against (`WIKI_DEFAULT_TOPICS`), as the context route answers. */
+/** The topics a space extracts against: its own, and none at all for a space with none. */
 export function wikiMaintainTopicsOf(topics: ReadonlyArray<{ slug: string; title: string; description: string | null }>): WikiMaintainTopic[] {
-  if (topics.length === 0) {
-    return WIKI_DEFAULT_TOPICS.map((topic) => ({ slug: topic.slug, title: topic.title, description: topic.description }));
-  }
   return topics.map((topic) => ({ slug: topic.slug, title: topic.title, description: topic.description ?? '' }));
+}
+
+/** A slug a model names for a space with no topics: lowercase words joined by hyphens, at most `slugMaxChars`. */
+function wikiMaintainNamedTopic(slug: string): string {
+  return slug
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, '-')
+    .replace(/^-+|-+$/gu, '')
+    .slice(0, WIKI_LIMITS.slugMaxChars)
+    .replace(/-+$/u, '');
 }
 
 /** Who speaks in a case file: the lines of the extraction prompt's legend. */
@@ -90,7 +97,7 @@ const WIKI_MAINTAIN_OFF_TOPIC = `FIRST: if this case is not about the repository
 const WIKI_MAINTAIN_ENTRY_SHAPE = `{"kind": "principle|convention|decision|pitfall|recipe|concept",
  "title": "<= 60 chars, states the knowledge itself (not the task)",
  "summary": "one or two short sentences a future agent can act on",
- "topic": one topic key from the TOPIC TABLE,
+ "topic": one topic key from the TOPIC TABLE, or when the table is empty one short slug you name for its subject,
  ...the kind's own fields at the top level (below)...,
  "anchors": {"paths": [repo-relative file paths named in the case], "commits": [commit shas named in the case]},
  "sources": [{"ref": "L12", "quote": "exact words copied from line L12"}],
@@ -108,7 +115,7 @@ RULES:
 - Only put a path in anchors if it appears in the case and is a path of this repository; never invent paths or shas.`;
 
 /** The repository and the topics, as a prompt names them. */
-function wikiMaintainPromptScope(context: WikiMaintainPromptContext, about: string): { name: string; scope: string; topics: string } {
+function wikiMaintainPromptScope(context: WikiMaintainPromptContext, about: string): { name: string; scope: string; topics: string; topicRule: string } {
   // filepath.Base of the repository URL, as the Go prompt read it.
   const trimmed = context.repo.urlNorm.replace(/\/+$/u, '');
   const name = context.repo.urlNorm !== '' ? trimmed.slice(trimmed.lastIndexOf('/') + 1) : context.title;
@@ -117,7 +124,11 @@ function wikiMaintainPromptScope(context: WikiMaintainPromptContext, about: stri
   if (about !== '') scope += ` — ${about}`;
   let topics = '';
   for (const topic of context.topics) topics += `- ${topic.slug}: ${topic.description !== '' ? topic.description : topic.title}\n`;
-  return { name, scope, topics };
+  const topicRule = context.topics.length === 0
+    ? 'This space has no topics yet: name each entry\'s own topic — one short slug of lowercase words joined by hyphens, at most '
+      + `${WIKI_LIMITS.slugMaxChars} characters.\n`
+    : '';
+  return { name, scope, topics, topicRule };
 }
 
 /**
@@ -126,7 +137,7 @@ function wikiMaintainPromptScope(context: WikiMaintainPromptContext, about: stri
  * what it is, and to say so when the case is about something else.
  */
 export function wikiMaintainPrompt(context: WikiMaintainPromptContext, about: string, dossier: string): string {
-  const { name, scope, topics } = wikiMaintainPromptScope(context, about);
+  const { name, scope, topics, topicRule } = wikiMaintainPromptScope(context, about);
   return `Below is a CASE FILE: a compressed timeline of one piece of work in the "${name}" repository (one task, possibly retried, or one standalone chat session).
 ${scope}
 Each line starts with a ref (like L37) and a speaker:
@@ -147,7 +158,7 @@ OUTPUT: a JSON array (at most ${WIKI_MAINTENANCE_JOB.entriesPerSessionMax} objec
 ${WIKI_MAINTAIN_ENTRY_SHAPE}
 
 TOPIC TABLE:
-${topics}
+${topics}${topicRule}
 EXAMPLE (a fictional repository, for format only):
 CASE: Fix the flaky upload test
 task · 1 session(s) · 2025-03-02 → 2025-03-02 · task status DONE · completion EXECUTABLE
@@ -290,7 +301,7 @@ export const WIKI_MAINTAIN_CLAIMS_SYSTEM_PROMPT = 'You check what a coding agent
  * note is a question for the lines to answer, and an entry is written only from a note they show.
  */
 export function wikiMaintainClaimsPrompt(context: WikiMaintainPromptContext, about: string, dossier: string): string {
-  const { name, scope, topics } = wikiMaintainPromptScope(context, about);
+  const { name, scope, topics, topicRule } = wikiMaintainPromptScope(context, about);
   return `Below is a CASE FILE: what a coding agent wrote to its own memory during one piece of work in the "${name}" repository, among the lines of the work that bear on it.
 ${scope}
 Each line starts with a ref (like L37 or C1) and a speaker:
@@ -316,7 +327,7 @@ ${WIKI_MAINTAIN_ENTRY_SHAPE}
 - An entry cites the lines of its note's "shownBy". A C line is never a source: citing one drops the entry.
 
 TOPIC TABLE:
-${topics}
+${topics}${topicRule}
 EXAMPLE (a fictional repository, for format only):
 CASE: Fix the flaky upload test
 task · 1 session(s) · 2025-03-02 → 2025-03-02 · task status DONE · completion EXECUTABLE
@@ -685,7 +696,11 @@ export function buildWikiMaintainOps(
     }
     const draft: Record<string, unknown> = { kind, title, summary, fields };
     let topic = wikiImportText(item.topic, 200);
-    if (known.has(topic)) draft.topics = [topic];
+    if (topics.length === 0) {
+      // A space with no topics names its own: keep the slug the model gave, normalized, rather than Orbit's.
+      topic = wikiMaintainNamedTopic(topic);
+      if (topic !== '') draft.topics = [topic];
+    } else if (known.has(topic)) draft.topics = [topic];
     else topic = '';
     if (anchors.length > 0) draft.anchors = anchors;
     if (built.titles.has(title.toLowerCase())) {
