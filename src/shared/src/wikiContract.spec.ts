@@ -2500,4 +2500,29 @@ describe('wiki contract', () => {
       'orbit_wiki_model_request_errors_total',
     ]);
   });
+
+  it('scopes plan materials, the plan gate and section material search to the space\'s projects (D1a)', () => {
+    const binding = CONTRACT.space.binding.projects as string;
+    const materials = CONTRACT.plan.jobs.materials as string;
+    const references = CONTRACT.plan.gate.references as string;
+    const search = CONTRACT.docs.material.search as string;
+    for (const [name, text] of [
+      ['space.binding.projects', binding],
+      ['plan.jobs.materials', materials],
+      ['plan.gate.references', references],
+      ['docs.material.search', search],
+    ] as const) {
+      expect(text, `${name} states codebase URL leg of D1a`).toMatch(/codebase.*normalized URL.*space's repository/iu);
+      expect(text, `${name} states task session leg of D1a`).toMatch(/task.*session.*workspace bound to the space/iu);
+    }
+    expect(binding).toMatch(/spaceProjectIds/u);
+    expect(binding).toMatch(/spaceScope\(\)/u);
+    expect(materials).toMatch(/the space's projects/u);
+    expect(materials).not.toMatch(/the owner's projects/u);
+    expect(references).toMatch(/no project of this space/u);
+    expect(references).toMatch(/lists none of another space's titles/u);
+    expect(references).not.toMatch(/Every project a session condition names is one of the owner's/u);
+    expect(search).toMatch(/space\.binding\.projects/u);
+    expect(search).toMatch(/gets no records and still builds/u);
+  });
 });
