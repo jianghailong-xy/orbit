@@ -139,7 +139,7 @@ const older = await makeSession(webWs, studio, {
 // (session_task_execution_claim_idx_finished_at) BEFORE Run 2's INSERT: turnComplete ends a turn,
 // not the run, and the index is read from the release column.
 await db.session.update({ where: { id: older.id }, data: { createdAt: ago(DAY), finishedAt: ago(23 * 3600_000) } });
-await db.runEvent.updateMany({ where: { sessionId: older.id }, data: { ts: ago(DAY) } });
+await db.runEvent.updateMany({ where: { sessionId: older.id }, data: { createdAt: ago(DAY) } });
 const live = await makeSession(webWs, studio, {
   title: 'Switch the write path to ledger v2',
   prompt: 'Point the write path at the v2 ledger and keep the dual-read comparison green.',
