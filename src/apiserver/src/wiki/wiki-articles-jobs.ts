@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { WIKI_ARTICLES_JOB } from '@orbit/shared';
+import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -45,11 +46,13 @@ export function wikiArticlesDueAfterRun(run: WikiRunEndFacts): boolean {
   return run.outcome === 'succeeded' && run.catchUp === null && run.recordedOps;
 }
 
+type ArticlesJobWriter = PrismaService | Prisma.TransactionClient;
+
 /**
  * Queue one `articles` job for the space, at background priority, unless one is queued or parked there
  * already. Answers whether a row was made.
  */
-export async function enqueueWikiArticlesJob(prisma: PrismaService, input: { ownerId: string; spaceId: string }): Promise<boolean> {
+export async function enqueueWikiArticlesJob(prisma: ArticlesJobWriter, input: { ownerId: string; spaceId: string }): Promise<boolean> {
   const inserted = await prisma.$executeRaw`
     INSERT INTO "wiki_job" ("id", "owner_id", "space_id", "kind", "input", "priority", "state")
     SELECT ${randomUUID()}::uuid, ${input.ownerId}::uuid, ${input.spaceId}::uuid, 'articles', '{}'::jsonb,
