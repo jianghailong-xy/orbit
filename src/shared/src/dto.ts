@@ -59,7 +59,7 @@ export interface SessionCapabilities {
 export interface SessionMoveFolder {
   id: string;
   name: string;
-  /** Sessions filed in it, those in Trash aside. */
+  /** Open sessions filed in it: completed ones and those in Trash aside. */
   sessionCount: number;
 }
 
