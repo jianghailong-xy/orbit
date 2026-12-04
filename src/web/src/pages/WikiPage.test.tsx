@@ -394,7 +394,8 @@ describe('a directory whose categories are the server’s own', () => {
   const titles = ['Clients &amp; UI', 'Data pipelines', 'Odds and ends', 'Platform core', 'Other'];
 
   it('heads the directory column and the home with the server’s titles in its order, `Other` over the uncategorized alone', () => {
-    const html = paint('home', '/wiki/orbit', { articles: own, docs: NO_DOCS });
+    // Without principles: their band is a card of the same shape, above the topics.
+    const html = paint('home', '/wiki/orbit', { articles: own, docs: NO_DOCS, entries: ENTRIES.filter((row) => row.kind !== 'principle') });
     const column = [...html.matchAll(/<div class="wk-toc-cat">([^<]*)<\/div>/g)].map((match) => match[1]);
     expect(column).toEqual(titles);
     const home = [...html.matchAll(/<div class="wk-pl-cat-h"><b>([^<]*)<\/b>/g)].map((match) => match[1]);
