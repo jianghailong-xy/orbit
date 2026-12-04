@@ -264,6 +264,31 @@ def stale_max(key="staleMaxMs", skip=("stall",)):
     return worst
 
 
+def t_elide():
+    body = []
+    for p in ("1ms", "cloud", "mac"):
+        d = last(section="uncapped", profile=p, workload="files") or last(section="d", profile=p, workload="files")
+        e = last(section="elide", profile=p, workload="files")
+        el = ((e or {}).get("daemon") or {}).get("setattrElided")
+        body.append([PROFILE_NAMES[p], cell(d), rt_text(d), cell(e), rt_text(e) + (f"; {el:,} SETATTR answered from the CREATE's reply" if el else "")])
+    return table(["Profile", "D as gVisor sends it: 3 round trips a file", "Round trips", "D with the repeated truncate answered from the CREATE's reply: 2 a file", "Round trips"], body)
+
+
+def t_lean():
+    body = []
+    for p in ("cloud", "mac"):
+        for phase in ("cold", "warm"):
+            rs, med, lo, hi, bad = runs(section="d", profile=p, workload="grep", phase=phase)
+            cells = [PROFILE_NAMES[p], phase, multi("grep", rs, med, lo, hi, bad, False) + (f" ({fmt_x(ratio(med, 'grep'))})" if med else ""),
+                     f"{((rs[-1].get('daemon') or {}).get('fuseRequestsTotal') or 0):,}" if rs else "-"]
+            for flags in ("-access-enosys", "-access-enosys -tk 5s"):
+                r = last(section="lean", profile=p, workload="grep", phase=phase, daemonFlags=flags)
+                cells += [cell(r), f"{(((r or {}).get('daemon') or {}).get('fuseRequestsTotal') or 0):,}" if r else "-"]
+            body.append(cells)
+    return table(["Profile", "grep", "The design as specified", "FUSE requests", "ACCESS answered ENOSYS", "FUSE requests",
+                  "ACCESS answered ENOSYS and t_k 5 s", "FUSE requests"], body)
+
+
 def t_wb():
     f6 = {"W1": "a write is answered before the runner applied it; close and fsync wait, so a file closed without error is applied. An error can surface at a later write or at close.",
           "W2": "create, write and close are answered before the runner applied them; only fsync and the end of the command wait. A failure surfaces after the program moved on, or to no one."}
