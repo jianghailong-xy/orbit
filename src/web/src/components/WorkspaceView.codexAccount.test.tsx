@@ -473,8 +473,9 @@ describe('the runner account a session runs on', { timeout: 60_000 }, () => {
     await click(
       [...document.querySelectorAll('.np-list .np-row')].find((row) => row.querySelector('.np-row-name')?.textContent === 'OpenCode'),
     );
-    // OpenCode's own config picks its model itself: the draft leaves Codex's model behind.
-    expect(mounted().querySelector('button.composer-model-chip')?.textContent).toContain('Managed by OpenCode');
+    // OpenCode's own config: the draft leaves Codex's model behind for a named one, the free default while the machine
+    // has reported no catalogue (board docs/mocks/free-model-trial/03-opencode-picker.png).
+    expect(mounted().querySelector('button.composer-model-chip')?.textContent).toContain('DeepSeek V4.1 Flash');
     // Under OpenCode: its own sign-in on the machine, and the key — which is listed under Claude Code as
     // well, the same key.
     expect((await providerMenuRows())!.map(rowText)).toEqual(["OpenCode's own sign-inopencode auth ✓", 'DeepSeek']);
@@ -530,6 +531,20 @@ describe('the runner account a session runs on', { timeout: 60_000 }, () => {
     // Nothing picked it by hand, so the tick is on Automatic, not on the account it happens to be on.
     expect(rows.map(rowText)).toEqual(['AutomaticSwitches to soonest reset ✓', 'Default5h 100%', 'WorkWeekly 0%']);
     await click(rows.find((row) => row.textContent?.startsWith('Work')));
+    expect(vi.mocked(switchSessionAccount)).toHaveBeenCalledWith(SESSION, WORK);
+  });
+
+  it("moves a live session from the Plan usage popover's Switch, as the Provider menu does", async () => {
+    runner = { ...RUNNER, capabilities: ['codex-account-move/v1'] } as unknown as Runner;
+    detail = { ...session('default', null), codexAccountPinned: false };
+    vi.mocked(switchSessionAccount).mockResolvedValue({ ok: true } as never);
+    await mount(`/sessions/${SESSION}`, '.composer-box textarea');
+    await settlesOn('Plan usage 100%');
+    await click(usage());
+    await render(() => document.querySelector('.cu-accts'));
+    // The session's own account is the popover's windows; the others are a line each.
+    expect([...document.querySelectorAll('.cu-acct-name')].map((name) => name.textContent)).toEqual(['Work']);
+    await click(document.querySelector('button[aria-label="Switch to Work"]'));
     expect(vi.mocked(switchSessionAccount)).toHaveBeenCalledWith(SESSION, WORK);
   });
 
@@ -633,9 +648,12 @@ describe('the runner account a session runs on', { timeout: 60_000 }, () => {
     const rows = (await providerMenuRows())!;
     expect(rows.map(rowText)).toEqual(["OpenCode's own sign-inopencode auth", 'DeepSeek ✓']);
     // The key is the provider now, so leaving it for OpenCode's own configuration is a provider switch
-    // — on the same engine — onto that configuration's own pick.
+    // — on the same engine — onto the model that configuration runs, named: the free default, with no catalogue reported.
     await click(rows.find((row) => rowName(row).startsWith("OpenCode's own sign-in")));
-    expect(vi.mocked(updateSessionConfig)).toHaveBeenCalledWith(SESSION, { provider: 'opencode', model: '' });
+    expect(vi.mocked(updateSessionConfig)).toHaveBeenCalledWith(SESSION, {
+      provider: 'opencode',
+      model: 'opencode/deepseek-v4.1-flash-free',
+    });
   });
 
   it("a live Claude session lists its runner's Claude accounts as Claude Code's sign-in", async () => {

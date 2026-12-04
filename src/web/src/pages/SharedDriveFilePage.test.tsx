@@ -91,6 +91,20 @@ describe('a shared Drive file', () => {
     expect(container.querySelector('img.share-file-picture')?.getAttribute('src')).toBe(CONTENT);
   });
 
+  it('plays a video from the content route, and says so when the browser can’t (board drive-video-player 02, Q4 A)', async () => {
+    file = { name: 'Episode 01.mkv', sizeBytes: 842_000_000, mimeType: 'video/x-matroska', preview: false, video: true };
+    await mount();
+    const video = container.querySelector<HTMLVideoElement>('video.share-file-video')!;
+    expect(video.getAttribute('src')).toBe(CONTENT);
+    expect(video.hasAttribute('controls')).toBe(true);
+    expect(video.getAttribute('preload')).toBe('metadata');
+    expect(download()?.getAttribute('href')).toBe(CONTENT);
+    Object.defineProperty(video, 'error', { value: { code: 4 }, configurable: true });
+    await act(async () => video.dispatchEvent(new Event('error')));
+    expect(container.querySelector('video')).toBeNull();
+    expect(container.querySelector('.share-file-none')?.textContent).toBe("This browser can't play this video. Download it to watch it.");
+  });
+
   it('offers only the download for a file the browser cannot show', async () => {
     file = { name: 'notes.docx', sizeBytes: 2_000, mimeType: 'application/octet-stream', preview: false };
     await mount();

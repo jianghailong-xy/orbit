@@ -21,9 +21,7 @@ import {
   RESET_FINGERPRINT,
   RESET_REQUEST_ID,
   RESET_RUNNER_ID,
-  SIDE_FINGERPRINT,
   SIDE_SLOT,
-  WORK_FINGERPRINT,
   WORK_SLOT,
   resetAccountsRunner,
   resetBlock,
@@ -31,7 +29,7 @@ import {
   resetOperation,
   resetRunner,
 } from '../lib/codexResetCredit.fixtures';
-import { PlanUsageIndicator, type PlanUsageAccount } from './PlanUsageIndicator';
+import { PlanUsageIndicator, type PlanUsageAccount, type PlanUsageOtherAccounts } from './PlanUsageIndicator';
 import { ToastViewport } from './ToastViewport';
 import { clearToasts } from '../lib/toastStore';
 
@@ -191,6 +189,7 @@ async function mount(
   account?: PlanUsageAccount,
   model?: string,
   accountSlot?: string,
+  others?: PlanUsageOtherAccounts,
 ): Promise<void> {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   container = document.createElement('div');
@@ -206,6 +205,7 @@ async function mount(
             model={model}
             reset={reset ? { runner, workspaceId: 'Workspace1', accountSlot } : undefined}
             account={account}
+            others={others}
           />
           <ToastViewport />
         </MemoryRouter>
@@ -255,9 +255,11 @@ const dialogNamed = (name: string) =>
 /** The popover's body, where a press puts focus: inside the dialog its "Plan usage" title names. */
 const usagePanel = () => dialogNamed('Plan usage')?.querySelector<HTMLElement>('.cu-pop') ?? null;
 const panelText = () => usagePanel()?.textContent ?? '';
+/** A button by its accessible name: its aria-label where it has one ("Use reset credit" on the row's Use), else its words. */
 const button = (name: string) =>
-  Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((each) => each.textContent?.trim() === name) ??
-  null;
+  Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+    (each) => (each.getAttribute('aria-label') ?? each.textContent?.trim()) === name,
+  ) ?? null;
 const toastText = () =>
   Array.from(document.querySelectorAll('.toast-viewport'))
     .map((each) => each.textContent)
@@ -351,13 +353,15 @@ describe('the Plan usage pill', () => {
     const text = panelText();
     expect(text).toContain('5h limit92%');
     expect(text).toContain('Weekly limit68%');
-    expect(text).toContain('Reset credit4 available');
-    expect(text).not.toContain('1 available');
+    expect(text).toContain('4 reset credits');
+    expect(text).not.toContain('1 reset credit');
     expect(text).toContain('Earliest listed expires');
     expect(text).toContain('partial list');
     expect(text).toContain('Updated 2 min ago');
     const section = usagePanel()!.querySelector('section.cu-rc')!;
-    expect(document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent).toBe('Reset credit');
+    expect(document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent).toBe('4 reset credits');
+    // One row: Use beside the count, not a full-width button under a card.
+    expect(section.querySelector('.cu-rc-card button')?.textContent).toBe('Use');
   });
 
   it('names the account the windows belong to above them, and how a new session came to it', async () => {
@@ -740,7 +744,7 @@ describe('confirming a reset', () => {
     await confirmReset();
     await until('the override', () => panelText().includes("This workspace doesn't run on the runner's own Codex sign-in"));
     await click(button('Dismiss')!);
-    await until('the section to go', () => !panelText().includes('Reset credit'));
+    await until('the section to go', () => usagePanel()!.querySelector('.cu-rc') === null);
     expect(button('Use reset credit')).toBeNull();
     // Nothing is left to focus in the section, so focus stays in the popover rather than the page.
     await until('focus back on the popover', () => document.activeElement === usagePanel());
@@ -857,7 +861,7 @@ describe('the reset entry', () => {
         return resetRunner(now, {}, resetBlock(now, { support: 'CREDITS_UNAVAILABLE', rateLimitResetCredits: null }));
       },
       reason: "Codex isn't reporting reset credits right now.",
-      also: 'Count unavailable',
+      also: 'Reset credits · count unavailable',
     },
   ];
   for (const rule of rules) {
@@ -900,7 +904,7 @@ describe('the reset entry', () => {
       await mount(runner, reset);
       await openUsage();
       expect(panelText()).toContain('5h limit');
-      expect(panelText()).not.toContain('Reset credit');
+      expect(usagePanel()!.querySelector('.cu-rc')).toBeNull();
       expect(server.calls).toHaveLength(0);
       await unmount();
     }
@@ -940,108 +944,94 @@ describe('the reset entry', () => {
   });
 });
 
-describe('a reset card for each GPT account', () => {
-  /** The session account's card: the one drawn straight under the popover's windows. */
-  const ownCard = () => usagePanel()!.querySelector<HTMLElement>(':scope > section.cu-rc');
-  const otherAccounts = () => Array.from(usagePanel()!.querySelectorAll<HTMLElement>('.cu-other'));
-  const accountNamed = (name: string) => otherAccounts().find((each) => each.getAttribute('aria-label') === name)!;
-  const useIn = (scope: Element) =>
-    Array.from(scope.querySelectorAll('button')).find((each) => each.textContent?.trim() === 'Use reset credit') ?? null;
-  const count = (scope: Element | null) => scope?.querySelector('.cu-rc-count')?.textContent;
+describe('the other accounts', () => {
+  /** The rows under the windows, each as it reads. */
+  const rows = () =>
+    Array.from(usagePanel()!.querySelectorAll<HTMLElement>('.cu-acct')).map((row) => row.textContent);
+  const accountsOf = (runner: ReturnType<typeof resetAccountsRunner>) => [
+    { id: WORK_SLOT, label: 'work@example.com', usage: runner.planUsage!.codex!.accounts![WORK_SLOT]! },
+    { id: SIDE_SLOT, label: 'side@example.com', usage: runner.planUsage!.codex!.accounts![SIDE_SLOT]! },
+  ];
 
-  it('draws Default and two added accounts, each with its usage and its own card', async () => {
+  it("draws a line each and only the session account's reset, asking about no other account's credits", async () => {
     const server = new FakeResetApi();
-    await mount(resetAccountsRunner(new Date()), true, { label: 'Default' });
+    const runner = resetAccountsRunner(new Date());
+    await mount(runner, true, { label: 'Default' }, undefined, undefined, { accounts: accountsOf(runner), onSwitch: () => {} });
     await openUsage();
-    expect(usagePanel()!.querySelectorAll('section.cu-rc')).toHaveLength(3);
-    expect(count(ownCard())).toBe('1 available');
-    expect(otherAccounts().map((each) => each.getAttribute('aria-label'))).toEqual(['work@example.com', 'side@example.com']);
-    const work = accountNamed('work@example.com');
-    expect(work.querySelector('.cu-head')?.textContent).toBe('Accountwork@example.com');
-    expect(work.querySelector('.cu-other-usage')?.textContent).toBe('5h 38% · Weekly 100%');
-    expect(work.querySelector('.cu-other-usage b.spent')?.textContent).toBe('100%');
-    expect(count(work)).toBe('2 available');
-    expect(accountNamed('side@example.com').querySelector('.cu-other-usage')?.textContent).toBe('5h 6% · Weekly 21%');
-    expect(count(accountNamed('side@example.com'))).toBe('3 available');
-    for (const card of [ownCard()!, ...otherAccounts()]) expect(useIn(card)!.disabled).toBe(false);
-    await until('a read per account', () => server.listed().size === 3);
-    expect(server.listed()).toEqual(new Set([RESET_FINGERPRINT, WORK_FINGERPRINT, SIDE_FINGERPRINT]));
+    expect(usagePanel()!.querySelectorAll('section.cu-rc')).toHaveLength(1);
+    expect(usagePanel()!.querySelector('.cu-rc-count')?.textContent).toBe('1 reset credit');
+    expect(usagePanel()!.querySelector('.cu-accts > .cu-label')?.textContent).toBe('Other accounts');
+    // The window that stops each: Work's spent week, Side's week over its 5h.
+    expect(rows()).toEqual(['work@example.comWeekly 100%Switch', 'side@example.comWeekly 21%Switch']);
+    expect(usagePanel()!.querySelector('.cu-acct-use b.spent')?.textContent).toBe('100%');
+    // A spent account would stop the session at once.
+    expect(button('Switch to work@example.com')!.disabled).toBe(true);
+    expect(button('Switch to side@example.com')!.disabled).toBe(false);
+    expect(button('Use reset credit')).not.toBeNull();
+    await until('the operations read', () => server.listed().size === 1);
+    await pause(50);
+    expect(server.listed()).toEqual(new Set([RESET_FINGERPRINT]));
   });
 
-  it("puts the session's own account first, as its windows are", async () => {
+  it('hands Switch the account, says Switching… while it moves, and offers Sign in for a signed-out one', async () => {
     new FakeResetApi();
-    await mount(resetAccountsRunner(new Date()), true, { label: 'side@example.com' }, undefined, SIDE_SLOT);
+    const runner = resetAccountsRunner(new Date());
+    const onSwitch = vi.fn();
+    const [work, side] = accountsOf(runner);
+    await mount(runner, true, { label: 'Default' }, undefined, undefined, {
+      accounts: [{ ...work, signedOut: true }, side],
+      onSwitch,
+    });
     await openUsage();
-    expect(count(ownCard())).toBe('3 available');
-    expect(otherAccounts().map((each) => each.getAttribute('aria-label'))).toEqual(['Default', 'work@example.com']);
-    expect(accountNamed('Default').querySelector('.cu-other-usage')?.textContent).toBe('5h 92% · Weekly 68%');
-    expect(count(accountNamed('Default'))).toBe('1 available');
+    expect(rows()).toEqual(['work@example.comSigned outSign in', 'side@example.comWeekly 21%Switch']);
+    await click(button('Switch to side@example.com')!);
+    expect(onSwitch).toHaveBeenCalledWith(SIDE_SLOT, false);
+    await click(button('Sign in to work@example.com')!);
+    expect(onSwitch).toHaveBeenLastCalledWith(WORK_SLOT, true);
+    await unmount();
+
+    await mount(runner, true, { label: 'Default' }, undefined, undefined, { accounts: [work, side], onSwitch, switching: SIDE_SLOT });
+    await openUsage();
+    expect(rows()).toEqual(['work@example.comWeekly 100%Switch', 'side@example.comWeekly 21%Switching…']);
+    expect(button('Switch to work@example.com')!.disabled).toBe(true);
   });
 
-  it("confirms, sends and follows one account's reset without touching the others", async () => {
-    const server = new FakeResetApi();
+  it("reads the time a window resets today, the day otherwise, and offers no Switch where the runner can't move the session", async () => {
+    new FakeResetApi();
+    const now = new Date();
+    const runner = resetAccountsRunner(now);
+    const [work, side] = accountsOf(runner);
+    const later = new Date(now.getTime() + 60_000);
+    const sameDay = later.getDate() === now.getDate();
+    const nextWeek = new Date(now.getTime() + 3 * 24 * 3600_000);
+    const at = (snapshot: typeof side.usage, iso: string) => ({ ...snapshot, secondary: { ...snapshot.secondary!, resetsAt: iso } });
+    await mount(runner, true, { label: 'Default' }, undefined, undefined, {
+      accounts: [
+        { ...work, usage: { ...work.usage, secondary: { ...work.usage.secondary!, utilization: 50 } } },
+        { ...side, usage: at(side.usage, nextWeek.toISOString()) },
+      ],
+    });
+    await openUsage();
+    const day = nextWeek.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    expect(rows()).toEqual(['work@example.comWeekly 50%', `side@example.comWeekly 21% · resets ${day}`]);
+    expect(usagePanel()!.querySelector('.cu-acct button')).toBeNull();
+    await unmount();
+
+    if (!sameDay) return;
+    await mount(runner, true, { label: 'Default' }, undefined, undefined, {
+      accounts: [{ ...side, usage: at(side.usage, later.toISOString()) }],
+    });
+    await openUsage();
+    expect(rows()[0]).toMatch(/^side@example\.comWeekly 21% · resets \d{1,2}:\d{2} (AM|PM)$/);
+  });
+
+  it('names the account in the confirmation where the runner has several', async () => {
+    new FakeResetApi();
     await mount(resetAccountsRunner(new Date()), true, { label: 'Default' });
     await openUsage();
-    await click(useIn(accountNamed('work@example.com'))!);
+    await click(button('Use reset credit')!);
     await until('the confirmation', () => confirmation() !== null);
-    expect(confirmation()!.textContent).toContain('Accountwork@example.com');
-    expect(confirmation()!.textContent).toContain('Current usage100% → reset');
-    expect(confirmation()!.textContent).toContain('2 available');
-    await click(button('Use reset')!);
-    await until('pending on Work', () => accountNamed('work@example.com').textContent!.includes('Starting reset…'));
-    expect(server.posts()).toHaveLength(1);
-    expect(server.posts()[0].body).toMatchObject({ accountFingerprint: WORK_FINGERPRINT, accountSlot: WORK_SLOT });
-    expect(pill().getAttribute('aria-expanded')).toBe('true');
-    expect(pill().getAttribute('aria-label')).toBe('Plan usage 92%, reset in progress');
-    // Default and Side still offer theirs, and say nothing of Work's.
-    for (const card of [ownCard()!, accountNamed('side@example.com')]) {
-      expect(card.textContent).not.toContain('Starting reset…');
-      expect(useIn(card)!.disabled).toBe(false);
-    }
-    expect(stored()).toBeNull();
-    expect(
-      JSON.parse(localStorage.getItem(`orbit.codexReset:${RESET_RUNNER_ID}:${WORK_FINGERPRINT}`)!),
-    ).toMatchObject({ accountSlot: WORK_SLOT, operationId: 'Op1' });
-
-    // A second account's reset runs beside it, under its own request id, and each settles by itself.
-    await click(useIn(accountNamed('side@example.com'))!);
-    await until('the second confirmation', () => button('Use reset') !== null);
-    expect(confirmation()!.textContent).toContain('Accountside@example.com');
-    await click(button('Use reset')!);
-    await until('pending on Side', () => accountNamed('side@example.com').textContent!.includes('Starting reset…'));
-    expect(server.posts()[1].body).toMatchObject({ accountFingerprint: SIDE_FINGERPRINT, accountSlot: SIDE_SLOT });
-    expect(server.posts()[1].body!.clientRequestId).not.toBe(server.posts()[0].body!.clientRequestId);
-    server.advance('Op1', 'SUCCEEDED');
-    await until('Work done', () => accountNamed('work@example.com').textContent!.includes('Usage limits reset'));
-    expect(accountNamed('side@example.com').textContent).toContain('Starting reset…');
-    expect(useIn(ownCard()!)!.disabled).toBe(false);
-  });
-
-  it("follows another device's reset on the account it is on, and picks a confirmation back up on its card", async () => {
-    const server = new FakeResetApi();
-    server.ops.set(
-      'Op5',
-      resetOperation('REFRESHING', { id: 'Op5', clientRequestId: OTHER_REQUEST_ID, accountFingerprint: SIDE_FINGERPRINT }),
-    );
-    server.ops.set('Op6', resetOperation('SUCCEEDED', { id: 'Op6', accountFingerprint: WORK_FINGERPRINT }));
-    remembered({ accountFingerprint: WORK_FINGERPRINT, accountSlot: WORK_SLOT, operationId: 'Op6' });
-    await mount(resetAccountsRunner(new Date()));
-    await openUsage();
-    await until('both', () => panelText().includes('Limits reset — refreshing usage…') && panelText().includes('Usage limits reset'));
-    expect(accountNamed('side@example.com').textContent).toContain('Limits reset — refreshing usage…');
-    expect(accountNamed('work@example.com').textContent).toContain('Usage limits reset');
-    expect(ownCard()!.querySelector('.cu-rc-status')).toBeNull();
-    expect(useIn(ownCard()!)!.disabled).toBe(false);
-    expect(server.posts()).toHaveLength(0);
-  });
-
-  it('draws no section for an account with no credit', async () => {
-    new FakeResetApi();
-    await mount(resetAccountsRunner(new Date(), { work: { rateLimitResetCredits: { availableCount: 0, credits: [] } } }));
-    await openUsage();
-    expect(otherAccounts().map((each) => each.getAttribute('aria-label'))).toEqual(['side@example.com']);
-    expect(usagePanel()!.querySelectorAll('section.cu-rc')).toHaveLength(2);
-    expect(panelText()).not.toContain('work@example.com');
+    expect(confirmation()!.textContent).toContain('AccountDefault');
+    expect(confirmation()!.textContent).toContain('Current usage92% → reset');
   });
 });
-

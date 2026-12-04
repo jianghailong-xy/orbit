@@ -173,9 +173,26 @@ struct SelectableText: UIViewRepresentable {
         } else {
             maxWidth = .greatestFiniteMagnitude
         }
+        // Answer a repeat question from memory. Measuring the live view lays its whole text out at
+        // this width, then `_restoreSize` puts the old container size back and lays it all out again;
+        // the List repeats that for every visible row on each bounds change, so a tall reply kept the
+        // main thread in TextKit until the watchdog killed the app (0x8BADF00D, build 18498). Only
+        // text the view already shows is remembered (`coordinator.key` is what it was built from).
+        let coordinator = context.coordinator
+        let key = renderKey
+        let current = coordinator.key == key
+        if current, coordinator.measuredKey == key, let size = coordinator.measured[maxWidth] { return size }
         let fit = uiView.sizeThatFits(CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
         let width = maxWidth.isFinite ? min(maxWidth, ceil(fit.width)) : ceil(fit.width)
-        return CGSize(width: width, height: ceil(fit.height))
+        let size = CGSize(width: width, height: ceil(fit.height))
+        if current {
+            if coordinator.measuredKey != key {
+                coordinator.measuredKey = key
+                coordinator.measured = [:]
+            }
+            coordinator.measured[maxWidth] = size
+        }
+        return size
     }
 
     // MARK: - Attributed string
@@ -365,6 +382,9 @@ extension SelectableText {
     /// (`orbit-task:<id>`) opens it in the app. Every other link keeps the system's default action.
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var key: Int?
+        /// Fitted sizes by proposed width for the text built from `measuredKey` (see `sizeThatFits`).
+        var measuredKey: Int?
+        var measured: [CGFloat: CGSize] = [:]
         var attachments: AttachmentImageStore?
         var app: AppModel?
         /// A phone's conversation: what a link in it opens is pushed over it (`opensPagesOverConsole`).

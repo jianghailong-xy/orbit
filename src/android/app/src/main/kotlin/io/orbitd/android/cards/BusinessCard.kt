@@ -88,7 +88,7 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
                     recorded != null -> OwnerForm(recorded.ownerAnswers, false) {}
                     else -> OwnerForm(ownerAnswers, enabled) { answer -> ownerAnswers = ownerAnswers.filterNot { it.key == answer.key } + answer }
                 }, reopen = if (CardVerb.REOPEN_TASK in card.actions && enabled) ({ confirming = CardVerb.REOPEN_TASK }) else null,
-                recorded = recorded != null)
+                recorded = recorded != null, asked = card)
         }
         if (recorded == null && (owned != null || OrbitCardTranslation.translated(card))) CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
         if (card.family == CardFamily.QUESTION && recorded != null) QuestionAnswered(card, recorded)

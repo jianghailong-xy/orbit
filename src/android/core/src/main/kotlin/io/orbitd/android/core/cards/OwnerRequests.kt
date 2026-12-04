@@ -170,7 +170,7 @@ object OwnerRequests {
 
     /** Orbit's mark on the turn it queues when a request ends (apiserver `ownerRequestResolutionTurn`). */
     const val RESOLUTION_MARK = "This turn was queued by Orbit when the request ended, not typed by a person."
-    private val resolutionHead = Regex("""^Orbit owner request \S+ \([A-Z_]+\) ended (DONE|DECLINED|EXPIRED|WITHDRAWN)[:.] """)
+    private val resolutionHead = Regex("""^Orbit owner request (\S+) \([A-Z_]+\) ended (DONE|DECLINED|EXPIRED|WITHDRAWN)[:.] """)
     private val resolutionLabels = mapOf(
         "DONE" to "Owner action resolved", "DECLINED" to "Owner declined the request",
         "EXPIRED" to "Owner request expired", "WITHDRAWN" to "Owner request withdrawn",
@@ -182,9 +182,26 @@ object OwnerRequests {
      */
     fun resolutionTurnLabel(text: String?): String? {
         if (text == null || !text.contains(RESOLUTION_MARK)) return null
-        val ending = resolutionHead.find(text)?.groupValues?.get(1) ?: return null
+        val ending = resolutionHead.find(text)?.groupValues?.get(2) ?: return null
         return "${resolutionLabels.getValue(ending)} · turn started automatically"
     }
+
+    /**
+     * The request a resolution turn tells its session about, as the server wrote it (its UUID), or null for any other turn. Nobody typed
+     * it, so it never waits in the reader's tray: the request's own card says where it stands (docs/mocks/owner-request-ended-turn, A).
+     * The web's `resolutionTurnRequestId`.
+     */
+    fun resolutionTurnRequestId(text: String?): String? {
+        if (text == null || !text.contains(RESOLUTION_MARK)) return null
+        return resolutionHead.find(text)?.groupValues?.get(1)
+    }
+
+    /** The card's line for that turn, under who ended it (web `RESOLUTION_PROGRESS_COPY`). */
+    const val progressQueued = "Agent reads it next turn"
+    const val progressSendNow = "Send now"
+    const val progressSending = "Sending…"
+    const val progressSteered = "Sent into this turn"
+    const val progressRead = "Agent has it"
 
     /** Talking about a request rather than answering it, as every card that hands a reply to the composer says it. */
     const val chatAction = "Chat about this"

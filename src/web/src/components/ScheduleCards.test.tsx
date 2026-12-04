@@ -297,7 +297,7 @@ describe('a run’s session (board 2/2 ⑤ ⑥)', () => {
     expect(host.querySelector('[data-schedule-strip]')!.textContent).toBe(
       'Scheduled run · planned 10:00, started 10:01 · access Open a PR',
     );
-    expect(host.querySelector('.sched-report-head')!.textContent).toBe('Reported: No change · 0.31.0');
+    expect(host.querySelector('.sched-report-head')!.textContent).toBe('Reported: Passed · 0.31.0');
     expect(calls.map((c) => c.path)).toEqual(['/sessions/sess-codex-run-jun02/schedule-cards', '/schedules/sch-codex']);
   });
 

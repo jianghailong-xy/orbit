@@ -78,6 +78,17 @@ internal class DriveActions(
         }
     }
 
+    /** Move a selection (⋮ → Select): one snackbar for all of them. */
+    fun move(entries: List<DriveEntry>, folderId: String, folderName: String, done: () -> Unit = {}) {
+        if (entries.size == 1) return move(entries[0], folderId, folderName, done)
+        scope.launch {
+            val failure = entries.firstNotNullOfOrNull { entry -> runCatching { store.api.move(entry.id, folderId) }.exceptionOrNull()?.let { entry to it } }
+            done(); store.changed()
+            if (failure != null) failed("move ${failure.first.name}", failure.second)
+            else say(DriveLogic.moved(DriveLogic.items(entries.size), folderName))
+        }
+    }
+
     fun newFolder(parentId: String?, name: String, done: (DriveEntry) -> Unit = {}) {
         val trimmed = name.trim()
         DriveLogic.nameProblem(trimmed)?.let { return say(it) }
@@ -96,6 +107,24 @@ internal class DriveActions(
                     runCatching { store.api.restoreGroup(trashed.trashGroupId) }.onSuccess { store.changed() }.onFailure { failed("restore ${entry.name}", it) }
                 }
             }.onFailure { failed("move ${entry.name} to Trash", it) }
+        }
+    }
+
+    /** Move a selection to Trash: one snackbar, whose Undo restores every group they went in. */
+    fun trash(entries: List<DriveEntry>, done: () -> Unit = {}) {
+        if (entries.size == 1) return trash(entries[0], done)
+        scope.launch {
+            val groups = mutableListOf<String>()
+            var failure: Pair<DriveEntry, Throwable>? = null
+            for (entry in entries) {
+                runCatching { store.api.moveToTrash(entry.id) }.onSuccess { groups += it.trashGroupId }.onFailure { if (failure == null) failure = entry to it }
+            }
+            done(); store.changed()
+            failure?.let { (entry, error) -> return@launch failed("move ${entry.name} to Trash", error) }
+            say(DriveLogic.movedToTrash(DriveLogic.items(entries.size)), DriveLogic.UNDO) {
+                groups.forEach { group -> runCatching { store.api.restoreGroup(group) }.onFailure { failed("restore the items", it) } }
+                store.changed()
+            }
         }
     }
 

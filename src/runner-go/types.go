@@ -346,6 +346,10 @@ type EngineUpdateReport struct {
 	// of them tells you the CLI is three versions behind the models it is being handed.
 	BehindSince string `json:"behindSince,omitempty"`
 	Message     string `json:"message,omitempty"`
+	// The last update left this engine unable to start and the runner could not repair it
+	// (engine_repair.go): every session on the engine fails until somebody reinstalls it, which is a
+	// warning for the machine page, not an update the next pass will quietly retry.
+	Broken bool `json:"broken,omitempty"`
 }
 
 // SessionLiveState is one running session's live worktree state, reported each heartbeat
@@ -1621,10 +1625,14 @@ type AgentExecConfig struct {
 	// Codex then runs in its own read-only sandbox with no approvals (codexScheduledCheckOnly), so
 	// it can read the checkout and the OS refuses every write. Absent, as from an older control
 	// plane, Plan is as for every other session: every command is declined.
-	ScheduledCheckOnly bool                   `json:"scheduledCheckOnly,omitempty"`
-	MaxTurns           *int                   `json:"maxTurns"`
-	MaxBudgetUsd       *float64               `json:"maxBudgetUsd"`
-	McpConfig          map[string]interface{} `json:"mcpConfig"`
+	ScheduledCheckOnly bool `json:"scheduledCheckOnly,omitempty"`
+	// ConditionRun says the session, or the SubAgent, serves a run its schedule's condition started
+	// (condition_run.go): Claude Code is started with none of its own settings files. Absent, as from an older
+	// control plane, the session loads them as every other does.
+	ConditionRun bool                   `json:"conditionRun,omitempty"`
+	MaxTurns     *int                   `json:"maxTurns"`
+	MaxBudgetUsd *float64               `json:"maxBudgetUsd"`
+	McpConfig    map[string]interface{} `json:"mcpConfig"`
 	// Custom env vars injected into the coding-engine process.
 	Env map[string]string `json:"env"`
 }

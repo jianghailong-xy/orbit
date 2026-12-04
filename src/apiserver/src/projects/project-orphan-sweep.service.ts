@@ -8,19 +8,14 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma, ProjectStatus, TaskStatus } from '@prisma/client';
-import { uuidToBase62 } from '@orbit/shared';
+import { type ProjectPauseReason, RunEventType, uuidToBase62 } from '@orbit/shared';
 
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
-import { isLockNotAvailable } from '../tasks/task-supersession';
-import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-evidence-queue';
-import {
-  EVIDENCE_UNDECIDED_KIND,
-  EVIDENCE_UNDECIDED_TITLE,
-  type EvidenceUndecidedRoute,
-  evidenceUndecidedDedupeKey,
-} from './evidence-undecided';
+import { COORDINATOR_PAUSE_SELECT, conversationIsPaused, coordinatorEndedKey } from './coordinator-evidence-queue';
 import { type PendingItem, type PendingReadWithEvidence, readPendingWithEvidence } from './pending-addressees';
 import { derivedUuid } from './project-dispatch-identity';
 import { conversationIsOver } from './project-open-item';
@@ -48,32 +43,50 @@ import { conversationIsOver } from './project-open-item';
  * as its task's one pending item: an open exception item about the task hides it there, and that is
  * how M2's undecidable revision sat 33 hours with nobody told (2026-11-12, project 34xLkkpjrrFbUzGhsgy7f).
  *
- * ONE CLOCK, FOR EVIDENCE ONLY (project 34xLkkpjrrFbUzGhsgy7f, criterion 34qvp8SfHnGfeJ34xvuOWw).
- * A revision nobody can decide, or that was handed to nobody, is still unanswered the project's
- * `exceptionEscalationSeconds` after the first notice about it (this sweep's report, or the shared
- * undecidable path's turn, `tellEvidenceUndecidable`): the account owner gets one `EVIDENCE_UNDECIDED`
- * item on their Needs-you list (`evidence-undecided.ts`, the owner channel the escalation tick already
- * uses, keyed the same `EV:<evidenceId>`, so the two never open two) and its push. A revision a
- * coordinator holds and can decide is not on this clock: it keeps the evidence queue's rule (§5).
- * Nothing else here waits for a deadline or counts down.
+ * NO CLOCK (docs/evidence-undecided-to-coordinator-design.md §4 item 2, owner decisions of
+ * 2026-12-03). The notice is all the sweep does about a revision nobody can decide, or that was
+ * handed to nobody: whoever was told (the coordinator, the task's run through the shared undecidable
+ * path's turn, `tellEvidenceUndecidable`, or the owner by the one push above) moves it. From
+ * 2026-11-24 the sweep also opened an owner `EVIDENCE_UNDECIDED` item, with a push, for such a revision
+ * still unanswered the project's `exceptionEscalationSeconds` after its first notice; that item is
+ * retired (`evidence-undecided.ts`), and nothing here waits for a deadline or counts down.
+ *
+ * REMINDERS (the same design, §3 D2 and §4 item 4). A decidable revision a live coordinator has read
+ * stays HELD by it with no deadline (`coordinatorHolds`), and is no orphan: it has an addressee that
+ * was told. So that it is not forgotten there, the sweep writes that conversation a plain-text turn
+ * when the revision has been held for the project's window (`exceptionEscalationSeconds`), twice it,
+ * four times it, and so on, counted from when the delivery's turn was taken up (its `deliveredAt`):
+ * reminder n is due at window × 2^n. One pass writes at most the latest one due, so a wait nobody
+ * swept through (a paused project, a paused conversation) is one reminder and not a burst. None is
+ * written to a paused conversation (a turn written there disarms its retry), and none once the
+ * revision is decided or replaced: the read lists only unanswered latest revisions. The ledger is
+ * the same table, key `EVIDENCE_REMIND:<evidenceId>:<n>`, kind EVIDENCE, recipient COORDINATOR, and
+ * the turn is keyed from it, written before the row: a sweep cut off between the two replays that
+ * turn rather than writing a second one.
+ *
+ * WHEN THE COORDINATOR HAS ENDED (the same design, §3 D1 and §4 item 5). In an Automatic project that
+ * has been started, a revision waits for the project's coordinator even when that conversation is
+ * over — ended by a person, completed, filed (`coordinatorHolds`, WHEN THE COORDINATOR HAS ENDED). A
+ * conversation that is over is not written to, and waiting for it in silence is how a project stops
+ * with nobody told, so the sweep PAUSES the project (`paused_reason` `COORDINATOR_ENDED`,
+ * `project-pause.ts`) and tells its owner with one push, once per coordinator conversation: the
+ * ledger row is keyed `COORDINATOR_ENDED:<sessionId>` (kind EVIDENCE, recipient OWNER, the waiting
+ * revision's task) and written with the pause in one transaction, under the project lock. A project
+ * paused here is this pass's whole report; its other orphans are not reported while it is paused,
+ * as no paused project's are.
+ *
+ * The pause LIFTS by itself. A sweep skips paused projects, so the lift is a read of its own: every
+ * project paused with this reason whose coordinator conversation is no longer over — the owner wrote
+ * to the ended one and revived it, or the project was given a new one (Replace, the hand-over after
+ * Trash, an agent's `project_ensure_coordinator`) — has the pause cleared, by a statement that names
+ * the reason, so a pause the owner made their own is never lifted here. The evidence queue hands the
+ * coordinator what waited (`CoordinatorEvidenceQueueService`); it does not wait for the lift. The
+ * owner's Resume project lifts the pause too, without a coordinator: the revision is then their
+ * evidence card, and the ledger row keeps the same conversation from pausing the project again.
  */
 
 /** How often the sweep runs; the reconcile tick it rides is a minute. */
 export const ORPHAN_SWEEP_INTERVAL_MS = 5 * 60_000;
-
-/** How long opening an owner item waits for a lock a door holds before leaving it to the next pass. */
-export const EVIDENCE_ESCALATION_LOCK_TIMEOUT_MS = 2_000;
-
-/** One `EVIDENCE_UNDECIDED` item the sweep opened for the owner. */
-export interface EvidenceEscalation {
-  projectId: string;
-  itemId: string;
-  taskId: string;
-  evidenceId: string;
-  route: EvidenceUndecidedRoute;
-  /** The first notice about the revision, from which the window ran. */
-  noticeAt: Date;
-}
 
 export interface OrphanReport {
   projectId: string;
@@ -107,6 +120,60 @@ export function orphanMessage(root: PendingItem, waiting: readonly PendingItem[]
   );
 }
 
+/** The pause the sweep writes over an ended coordinator, and the only one it lifts. */
+const COORDINATOR_ENDED = 'COORDINATOR_ENDED' satisfies ProjectPauseReason;
+
+/** The one push that tells the owner their project was paused over an ended coordinator. */
+export function coordinatorEndedPush(projectTitle: string): { title: string; body: string } {
+  return {
+    title: `${projectTitle}: paused`,
+    body: 'Its coordinator has ended and evidence is waiting for it.',
+  };
+}
+
+/** The ledger key of reminder `n` (0, 1, 2, …) about one evidence revision. */
+export function evidenceReminderKey(evidenceId: string, n: number): string {
+  return `EVIDENCE_REMIND:${evidenceId}:${n}`;
+}
+
+/**
+ * The latest reminder due for a delivery taken up at `takenAt`: the largest n with
+ * window × 2^n elapsed at `readAt`, or null inside the first window.
+ */
+export function evidenceReminderDue(takenAt: Date, windowSeconds: number, readAt: Date): number | null {
+  const elapsed = readAt.getTime() - takenAt.getTime();
+  let due = windowSeconds * 1_000;
+  if (due <= 0 || elapsed < due) return null;
+  let n = 0;
+  while (elapsed >= due * 2) {
+    due *= 2;
+    n += 1;
+  }
+  return n;
+}
+
+/** The plain-text turn that reminds a coordinator of a revision it holds. */
+export function evidenceReminderMessage(
+  task: { id: string; title: string },
+  revision: string,
+  takenAt: Date,
+  n: number,
+): string {
+  const taskId = uuidToBase62(task.id);
+  return (
+    `[Reminder ${n + 1}: completion evidence you hold has no decision yet]\n\n`
+    + `Revision ${revision} of the completion evidence of task “${task.title}” (${taskId}) was handed to you, `
+    + `and you took it up at ${takenAt.toISOString()}. Nobody has decided it.\n`
+    + 'It stays yours with no deadline: no timer hands it to the account owner. '
+    + `Read it with task_evidence_list (taskId: ${taskId}) and decide it with task_evidence_decide `
+    + `(taskId: ${taskId}, evidenceRevision: "${revision}"): CONFIRM if it proves the criterion it quotes, or `
+    + 'SEND_BACK with a note saying what the next revision has to prove. A question that really needs the '
+    + 'account owner’s call is asked separately with ask_owner.\n\n'
+    + 'Orbit reminds you again each time this wait doubles, and stops once the revision is decided or replaced '
+    + 'by a newer one. Go by the state you read now; it may have moved since this was written.'
+  );
+}
+
 @Injectable()
 export class ProjectOrphanSweepService {
   private readonly logger = new Logger(ProjectOrphanSweepService.name);
@@ -116,6 +183,8 @@ export class ProjectOrphanSweepService {
     private readonly prisma: PrismaService,
     private readonly sessions: SessionsService,
     @Optional() private readonly push?: PushService,
+    /** A pause written or lifted here changes the project's row on every client, so its readers re-read. */
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   /** The reconcile tick's call: a sweep at most every `ORPHAN_SWEEP_INTERVAL_MS`. Never rejects. */
@@ -129,8 +198,16 @@ export class ProjectOrphanSweepService {
     }
   }
 
-  /** Every open, unpaused project with an unfinished task. */
+  /**
+   * Every open, unpaused project with an unfinished task — after the pauses written over an ended
+   * coordinator are lifted where the coordinator is back, so a project lifted now is swept now.
+   */
   async sweep(readAt: Date = new Date()): Promise<OrphanReport[]> {
+    try {
+      await this.liftEndedCoordinatorPauses();
+    } catch (error) {
+      this.logger.warn(`lifting pauses over ended coordinators failed: ${error instanceof Error ? error.message : error}`);
+    }
     const projects = await this.prisma.project.findMany({
       where: {
         status: ProjectStatus.OPEN,
@@ -152,17 +229,180 @@ export class ProjectOrphanSweepService {
   }
 
   /**
-   * One project's orphans, each reported unless it already was, then its evidence that waited out the
-   * window after its notice escalated to the owner (`escalateEvidence`). Returns the reports written now.
+   * One project's orphans, each reported unless it already was, and the reminders due about evidence
+   * its coordinator holds. Returns the reports and reminders written now. A project with evidence
+   * waiting for a coordinator conversation that is over is paused instead, and that is its report.
    */
   async sweepProject(ownerId: string, projectId: string, readAt: Date = new Date()): Promise<OrphanReport[]> {
     const pending = await readPendingWithEvidence(this.prisma, ownerId, projectId, readAt);
     if (!pending) return [];
-    const reports = await this.reportOrphans(ownerId, projectId, pending);
-    try {
-      await this.escalateEvidence(ownerId, projectId, pending);
-    } catch (error) {
-      this.logger.warn(`evidence escalation of project ${projectId} failed: ${error instanceof Error ? error.message : error}`);
+    const paused = await this.pauseForEndedCoordinator(ownerId, projectId, pending);
+    if (paused) return paused;
+    return [
+      ...await this.reportOrphans(ownerId, projectId, pending),
+      ...await this.remindHeld(ownerId, projectId, pending, readAt),
+    ];
+  }
+
+  /**
+   * The header's WHEN THE COORDINATOR HAS ENDED: pause a started Automatic project whose coordinator
+   * conversation is over while evidence waits for it, and tell its owner, once per conversation.
+   *
+   * Null when no revision waits for an ended coordinator, and the ordinary sweep goes on. Otherwise
+   * the report of the pause written now, or none when this pass wrote nothing: another replica
+   * paused it first, or the rows moved between the read and the lock — which the next pass reads.
+   */
+  private async pauseForEndedCoordinator(
+    ownerId: string,
+    projectId: string,
+    pending: PendingReadWithEvidence,
+  ): Promise<OrphanReport[] | null> {
+    const waiting = pending.evidence.filter((one) => one.waitsFor !== null);
+    if (waiting.length === 0) return null;
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId, ownerId },
+      select: {
+        title: true,
+        coordinatorEnabled: true,
+        startedAt: true,
+        coordinatorSession: { select: { id: true, ...COORDINATOR_PAUSE_SELECT } },
+      },
+    });
+    const coordinator = project?.coordinatorSession;
+    if (!project?.coordinatorEnabled || project.startedAt === null || !coordinator) return null;
+    if (!conversationIsOver(coordinator)) return null;
+    // The revision that has waited longest names the pause: the ledger row carries its task.
+    const [trigger] = waiting
+      .filter((one) => one.waitsFor === coordinator.id)
+      .sort((left, right) => left.item.since.getTime() - right.item.since.getTime()
+        || left.item.taskId.localeCompare(right.item.taskId));
+    if (!trigger) return null;
+
+    const orphanKey = coordinatorEndedKey(coordinator.id);
+    const taskId = trigger.item.taskId;
+    const paused = await withTransactionRetry(this.prisma, async (tx) => {
+      const [locked] = await tx.$queryRaw<Array<{
+        startedAt: Date | null;
+        pausedAt: Date | null;
+        coordinatorEnabled: boolean;
+        coordinatorSessionId: string | null;
+      }>>(Prisma.sql`
+        SELECT "started_at" AS "startedAt", "paused_at" AS "pausedAt",
+               "coordinator_enabled" AS "coordinatorEnabled",
+               "coordinator_session_id" AS "coordinatorSessionId"
+          FROM "project"
+         WHERE "id" = ${projectId}::uuid AND "owner_id" = ${ownerId}::uuid
+           FOR NO KEY UPDATE`);
+      // Decided again from the row this holds: started, not paused by anybody, still Automatic, and
+      // still coordinated from the conversation the read found over.
+      if (!locked || locked.startedAt === null || locked.pausedAt !== null) return false;
+      if (!locked.coordinatorEnabled || locked.coordinatorSessionId !== coordinator.id) return false;
+      const conversation = await tx.session.findUnique({
+        where: { id: coordinator.id },
+        select: COORDINATOR_PAUSE_SELECT,
+      });
+      if (!conversation || !conversationIsOver(conversation)) return false;
+      // Once per coordinator conversation: a row that is already there is a pause the owner has since
+      // resumed, and the revision is their card (`coordinatorHolds`). Nothing is written again.
+      const written = await tx.projectOrphanNotice.createMany({
+        data: [{ projectId, ownerId, taskId, orphanKey, kind: 'EVIDENCE', recipient: 'OWNER', sessionId: coordinator.id }],
+        skipDuplicates: true,
+      });
+      if (written.count === 0) return false;
+      await tx.project.update({
+        where: { id: projectId },
+        data: { pausedAt: new Date(), pausedReason: COORDINATOR_ENDED },
+      });
+      return true;
+    }, loggedRetry(this.logger, 'orphanSweep.pauseForEndedCoordinator'));
+    if (!paused) return [];
+
+    this.realtime?.publishForUser(ownerId, RunEventType.PROJECT_CHANGED, projectId);
+    void this.push?.notifyProjectOrphan({
+      ownerId,
+      projectId,
+      noticeId: derivedUuid(`project-orphan:v1:${projectId}:${orphanKey}`),
+      ...coordinatorEndedPush(project.title),
+      taskId,
+      // A tap opens the conversation that ended: writing to it is what brings the coordinator back.
+      sessionId: coordinator.id,
+    });
+    return [{ projectId, orphanKey, recipient: 'OWNER', sessionId: null, taskIds: [taskId] }];
+  }
+
+  /**
+   * The header's lift: every project paused over an ended coordinator whose coordinator conversation
+   * is no longer over is resumed. Returns the projects lifted now.
+   *
+   * One statement per project, and it names the reason: a pause the owner made their own between
+   * the read and the write matches nothing. A project with no coordinator conversation at all is
+   * left paused — nothing is back — for its owner's Resume project.
+   */
+  async liftEndedCoordinatorPauses(): Promise<string[]> {
+    const paused = await this.prisma.project.findMany({
+      where: { pausedReason: COORDINATOR_ENDED, coordinatorSessionId: { not: null } },
+      select: { id: true, ownerId: true, coordinatorSession: { select: COORDINATOR_PAUSE_SELECT } },
+      orderBy: { id: 'asc' },
+    });
+    const lifted: string[] = [];
+    for (const project of paused) {
+      if (!project.coordinatorSession || conversationIsOver(project.coordinatorSession)) continue;
+      const written = await this.prisma.project.updateMany({
+        where: { id: project.id, pausedReason: COORDINATOR_ENDED },
+        data: { pausedAt: null, pausedReason: null },
+      });
+      if (written.count === 0) continue;
+      lifted.push(project.id);
+      this.realtime?.publishForUser(project.ownerId, RunEventType.PROJECT_CHANGED, project.id);
+    }
+    return lifted;
+  }
+
+  /** The latest reminder due for each revision a live coordinator holds and has read, unless it was written. */
+  private async remindHeld(
+    ownerId: string,
+    projectId: string,
+    pending: PendingReadWithEvidence,
+    readAt: Date,
+  ): Promise<OrphanReport[]> {
+    const held = pending.evidence.flatMap(({ item, held: hold }) => (hold ? [{ item, hold }] : []));
+    if (held.length === 0) return [];
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId, ownerId },
+      select: { exceptionEscalationSeconds: true },
+    });
+    if (!project) return [];
+    const due = held.flatMap(({ item, hold }) => {
+      const n = evidenceReminderDue(hold.takenAt, project.exceptionEscalationSeconds, readAt);
+      return n === null ? [] : [{ item, hold, n, orphanKey: evidenceReminderKey(item.subjectId, n) }];
+    });
+    if (due.length === 0) return [];
+    const written = new Set((await this.prisma.projectOrphanNotice.findMany({
+      where: { projectId, orphanKey: { in: due.map((one) => one.orphanKey) } },
+      select: { orphanKey: true },
+    })).map((row) => row.orphanKey));
+    const fresh = due.filter((one) => !written.has(one.orphanKey));
+    if (fresh.length === 0) return [];
+    // A paused holder is not written to: a turn there disarms its retry. It is reminded once it is back.
+    const live = new Set((await this.prisma.session.findMany({
+      where: { ownerId, id: { in: [...new Set(fresh.map((one) => one.hold.sessionId))] } },
+      select: { id: true, ...COORDINATOR_PAUSE_SELECT },
+    })).filter((session) => !conversationIsPaused(session)).map((session) => session.id));
+
+    const reports: OrphanReport[] = [];
+    for (const { item, hold, n, orphanKey } of fresh) {
+      if (!live.has(hold.sessionId)) continue;
+      const clientTurnId = derivedUuid(`project-orphan:v1:${projectId}:${orphanKey}`);
+      const content = evidenceReminderMessage({ id: item.taskId, title: item.title }, hold.revision, hold.takenAt, n);
+      if (!await this.tell(ownerId, hold.sessionId, clientTurnId, content)) continue;
+      await this.prisma.projectOrphanNotice.createMany({
+        data: [{
+          projectId, ownerId, taskId: item.taskId, orphanKey, kind: 'EVIDENCE',
+          recipient: 'COORDINATOR', sessionId: hold.sessionId, clientTurnId,
+        }],
+        skipDuplicates: true,
+      });
+      reports.push({ projectId, orphanKey, recipient: 'COORDINATOR', sessionId: hold.sessionId, taskIds: [item.taskId] });
     }
     return reports;
   }
@@ -235,141 +475,6 @@ export class ProjectOrphanSweepService {
       });
     }
     return reports;
-  }
-
-  /**
-   * The clock (header): each unanswered revision that cannot be decided, or that nobody was handed,
-   * whose first notice is the project's `exceptionEscalationSeconds` old, gets the owner's
-   * `EVIDENCE_UNDECIDED` item, once per revision whatever opened it. Not on it: a revision whose
-   * addressee is the owner already (their evidence card or Restart row), and a decidable one a
-   * coordinator was handed (the evidence queue's rule). The window is read at the sweep's `readAt`.
-   */
-  async escalateEvidence(ownerId: string, projectId: string, pending: PendingReadWithEvidence): Promise<EvidenceEscalation[]> {
-    const candidates = pending.evidence.filter(({ item, undecidableReason }) => (
-      item.addressee !== null && item.addressee.kind !== 'OWNER'
-      && (undecidableReason !== null || item.notifiedAt === null)
-    ));
-    if (candidates.length === 0) return [];
-    const project = await this.prisma.project.findFirst({
-      where: { id: projectId, ownerId },
-      select: { exceptionEscalationSeconds: true, coordinatorSessionId: true },
-    });
-    if (!project) return [];
-    const reported = await this.prisma.projectOrphanNotice.findMany({
-      where: {
-        projectId,
-        OR: candidates.map(({ item }) => ({ orphanKey: { startsWith: `EVIDENCE:${item.subjectId}:` } })),
-      },
-      select: { orphanKey: true, createdAt: true },
-    });
-    const opened: EvidenceEscalation[] = [];
-    for (const { item, undecidableReason } of candidates) {
-      const times = [
-        ...reported.filter((row) => row.orphanKey.startsWith(`EVIDENCE:${item.subjectId}:`)).map((row) => row.createdAt.getTime()),
-        // The shared undecidable path's turn to the run or the coordinator is a notice too.
-        ...(undecidableReason !== null && item.notifiedAt ? [item.notifiedAt.getTime()] : []),
-      ];
-      if (times.length === 0) continue;
-      const noticeAt = new Date(Math.min(...times));
-      if (pending.read.readAt.getTime() < noticeAt.getTime() + project.exceptionEscalationSeconds * 1_000) continue;
-      const route: EvidenceUndecidedRoute = undecidableReason !== null ? 'UNDECIDABLE' : 'UNDELIVERED';
-      const itemId = await this.openEvidenceItem(ownerId, projectId, item, {
-        route,
-        reason: undecidableReason,
-        noticeAt,
-        windowSeconds: project.exceptionEscalationSeconds,
-        coordinatorSessionId: project.coordinatorSessionId,
-      });
-      if (!itemId) continue;
-      this.logger.warn(`opened ${EVIDENCE_UNDECIDED_KIND} ${itemId} of project ${projectId}: `
-        + `evidence ${item.subjectId} (${route}) waited out the window after its notice`);
-      void this.push?.notifyOwnerItem(itemId).catch((error: unknown) => {
-        this.logger.warn(`push for ${EVIDENCE_UNDECIDED_KIND} ${itemId} failed: ${error instanceof Error ? error.message : error}`);
-      });
-      opened.push({ projectId, itemId, taskId: item.taskId, evidenceId: item.subjectId, route, noticeAt });
-    }
-    return opened;
-  }
-
-  /**
-   * One owner item for one revision, unless one was ever opened for it (any state) or the revision is
-   * no longer its task's unanswered latest. Under a short lock timeout: a task a door holds is the next
-   * pass's. Null when nothing was written.
-   */
-  private async openEvidenceItem(
-    ownerId: string,
-    projectId: string,
-    item: PendingItem,
-    facts: {
-      route: EvidenceUndecidedRoute;
-      reason: string | null;
-      noticeAt: Date;
-      windowSeconds: number;
-      coordinatorSessionId: string | null;
-    },
-  ): Promise<string | null> {
-    const dedupeKey = evidenceUndecidedDedupeKey(item.subjectId);
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT set_config('lock_timeout', ${`${EVIDENCE_ESCALATION_LOCK_TIMEOUT_MS}ms`}, true)`;
-        if (await tx.projectOpenItem.findFirst({ where: { projectId, dedupeKey }, select: { id: true } })) return null;
-        const evidence = await tx.taskCompletionEvidence.findFirst({
-          where: {
-            id: item.subjectId,
-            taskId: item.taskId,
-            decisions: { none: {} },
-            task: {
-              ownerId,
-              projectId,
-              completionCriterion: 'EVIDENCE_JUDGMENT',
-              status: { in: [TaskStatus.OPEN, TaskStatus.IN_PROGRESS] },
-            },
-          },
-          select: { revision: true, submittedAt: true, sourceSessionId: true, task: { select: { title: true } } },
-        });
-        if (!evidence) return null;
-        const newer = await tx.taskCompletionEvidence.findFirst({
-          where: { taskId: item.taskId, revision: { gt: evidence.revision } },
-          select: { id: true },
-        });
-        if (newer) return null;
-        const now = new Date();
-        const created = await tx.projectOpenItem.create({
-          data: {
-            projectId,
-            ownerId,
-            kind: EVIDENCE_UNDECIDED_KIND,
-            assignee: 'OWNER',
-            assigneeReason: 'ESCALATED',
-            taskId: item.taskId,
-            sessionId: evidence.sourceSessionId,
-            dedupeKey,
-            title: `${EVIDENCE_UNDECIDED_TITLE}: ${evidence.task.title}`,
-            payload: {
-              evidenceId: item.subjectId,
-              revision: evidence.revision.toString(),
-              submittedAt: evidence.submittedAt.toISOString(),
-              windowSeconds: facts.windowSeconds,
-              coordinatorSessionId: facts.coordinatorSessionId,
-              route: facts.route,
-              reason: facts.reason,
-              noticeAt: facts.noticeAt.toISOString(),
-            },
-            waitingSince: evidence.submittedAt,
-            assignedAt: now,
-            escalatedAt: now,
-          },
-          select: { id: true },
-        });
-        return created.id;
-      });
-    } catch (error) {
-      // Opened by another pass in the meantime (the partial unique key over OPEN items), or a lock a
-      // door holds: either way nothing was written now, and the next pass reads committed rows again.
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return null;
-      if (isLockNotAvailable(error)) return null;
-      throw error;
-    }
   }
 
   /** One platform turn on the coordinator's conversation. False when it was not written. */

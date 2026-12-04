@@ -3,9 +3,8 @@ import type { AnyManagedRunnerProfile } from './managed-runner-profile';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 
 /**
- * How many sessions a managed runner may run at once, from its memory limit: one turn needs about 1 GiB (an engine
- * and the tools of one turn), and the daemon keeps 1 GiB for itself and the rest of the container. So
- * floor((limit − 1 GiB) / 1 GiB), and never less than 1: a 4 GiB runner runs at most 3.
+ * How many sessions a managed runner may run at once, from its memory limit: one session per GiB, and never less than
+ * 1: a 4 GiB runner runs at most 4.
  *
  * A runner's `maxConcurrent` is otherwise the owner's to set, with no ceiling, and the daemon adopts it from every
  * heartbeat answer. On 2026-11-20 the owner raised Orbit Cloud's from 2 to 4 on a 4 GiB pod, which was OOM-killed three
@@ -13,16 +12,19 @@ import type { ManagedRunnerRuntime } from './managed-runner-runtime';
  * the owner's update) and in the heartbeat answer, which also covers a row stored before the ceiling existed. A
  * runner somebody runs themselves is never clamped: its machine is theirs to judge.
  *
+ * The ceiling was first floor((limit − 1 GiB) / 1 GiB), 3 on 4 GiB. On 2026-12-04 the owner made 4 Orbit Cloud's
+ * default on the same 4 GiB, so it no longer sets 1 GiB aside for the daemon: what stops a fourth turn from running
+ * the container out of memory is the daemon's own gate (runner-go memory_reserve.go), which starts no turn while less
+ * than 1 GiB is free, and leaves the work queued until memory comes back.
+ *
  * The limit is the profile's: every managed runner of this server is made from the one profile it loaded (per-mapping
  * sizes do not exist), Kubernetes' runner container limit or the Docker container's. No profile (the switch off, or
- * one that did not load): no ceiling, and the daemon's own memory reserve (runner-go memory_reserve.go) still holds.
+ * one that did not load): no ceiling, and the daemon's own memory reserve still holds.
  */
 
 const GiB = 2 ** 30;
 
-/** What a managed runner keeps for its daemon and the rest of its container. */
-export const MANAGED_RUNNER_BASE_MEMORY_BYTES = GiB;
-/** What one turn needs: its engine and the tools it runs. */
+/** What one session is counted as: its engine and the tools it runs. */
 export const MANAGED_RUNNER_TURN_MEMORY_BYTES = GiB;
 
 /** The memory limit of the container every managed runner of this profile runs in, in bytes; null if unreadable. */
@@ -33,7 +35,7 @@ export function managedRunnerMemoryLimitBytes(profile: AnyManagedRunnerProfile):
 
 /** The most sessions a runner with `limitBytes` of memory runs at once: at least 1. */
 export function concurrencyCeilingForMemory(limitBytes: number): number {
-  return Math.max(1, Math.floor((limitBytes - MANAGED_RUNNER_BASE_MEMORY_BYTES) / MANAGED_RUNNER_TURN_MEMORY_BYTES));
+  return Math.max(1, Math.floor(limitBytes / MANAGED_RUNNER_TURN_MEMORY_BYTES));
 }
 
 /** A managed runner's concurrency ceiling, and the memory limit it comes from. */

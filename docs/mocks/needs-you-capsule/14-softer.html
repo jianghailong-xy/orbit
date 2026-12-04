@@ -1,0 +1,68 @@
+<!doctype html><html lang="zh"><meta charset="utf-8">
+<link rel="stylesheet" href="kit.css">
+<script src="kit.js"></script>
+<style>
+  .lede, .foot { max-width: 1420px; }
+  .row3 { display: flex; gap: 32px; align-items: flex-start; }
+  .row3 .col { width: 440px; }
+  .ntitle { position: absolute; left: 80px; top: 62px; height: 44px; display: flex; align-items: center; font: 600 20px "Inter", "Noto Sans SC"; z-index: 12; color: var(--l1); }
+  .srow .s .or { color: var(--or); }
+  .prog { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--pill); font: 600 13px "Inter"; color: var(--l2); flex: none; }
+  .prog i { width: 36px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #34C759 0 12%, #0A84FF 12% 25%, var(--l3) 25%); }
+  .toast { position: absolute; left: 16px; right: 16px; z-index: 16; border-radius: 22px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; color: var(--l1); }
+  .ph.dark .toast, .ph.dark .pill { background: #242426; box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 8px 24px rgba(0,0,0,.5); }
+  .ph.light .toast, .ph.light .pill { background: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 0 0 .5px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.12); }
+  .toast .ico { width: 38px; height: 38px; border-radius: 50%; background: var(--tile); flex: none; display: flex; align-items: center; justify-content: center; }
+  .toast .w { flex: 1; min-width: 0; }
+  .toast .h { font: 600 16px/21px "Inter", "Noto Sans SC"; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toast p { margin: 1px 0 0; font: 15px/20px "Inter", "Noto Sans SC"; color: var(--l2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toast .ring { position: absolute; inset: 0; border-radius: 22px; box-shadow: inset 0 0 0 1.5px var(--or); opacity: .75; }
+  .pill { position: absolute; left: 50%; transform: translateX(-50%); z-index: 16; height: 44px; border-radius: 22px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 12px; font: 600 15px Inter; white-space: nowrap; color: var(--l1); }
+  .pill span { width: 22px; height: 22px; border-radius: 50%; background: #34C759; display: flex; align-items: center; justify-content: center; }
+  .bdg { position: absolute; left: 50px; top: 56px; z-index: 14; min-width: 20px; height: 20px; border-radius: 10px; background: #FF3B30; color: #fff; font: 700 12px/20px "Inter"; text-align: center; padding: 0 5px; }
+  .buzz { position: absolute; right: 26px; z-index: 22; font: 600 12px/1 "Inter", "Noto Sans SC"; padding: 5px 8px; border-radius: 8px; }
+  .buzz.on { background: #FFE2BF; color: #8a4b00; } .buzz.off { background: #e3e3e8; color: #3a3a40; }
+</style>
+<body>
+<h1>needs-you · 第一次那条要不要也减弱（A / B）</h1>
+<p class="lede">接 13：次数已经降到<b>每个会话一次</b>。这里只看那一次的<b>样子</b>。<b>A</b> 今天的样子：琥珀描边 + 到达时震一下（iOS <code>.warning</code>，Android LongPress）。<b>B</b> 去掉描边和震动，就是和「Committed」同一块玻璃的普通 toast，只剩左边琥珀圆片里的手说明是「等你」。其它都不变：会话名 + 「等什么 · 工作区」、6 秒、上滑关、点它进那张卡、最多同时 3 条。</p>
+
+<h2>暗色（你截图的样子）</h2>
+<div class="row3" id="dark"></div>
+<h2>亮色</h2>
+<div class="row3" id="light"></div>
+<p class="foot" id="foot"></p>
+<script>
+const M = 'MacOS三門原生等效';
+const ROWS = [
+  { t: M, s: '<span class="prog"><i></i>4/16</span><span class="or">Waiting for approval</span>', tm: '<span style="color:var(--or)">●</span> now' },
+  { head: 'Today' },
+  { t: 'CDD14 繞路問題定位與修復 S2', s: '「T10 邊吸附起步後停止再續行」(#2889) 確實已併入 main…', tm: '10h' },
+  { head: 'Yesterday' },
+  { t: 'Chenshuo-Review-Session', s: '你說得對。0.1～0.5 m 時應該先提示確認 1 米淨空，不是…', tm: '14h' },
+];
+const rows = (top) => {
+  let y = top; let out = '';
+  for (const r of ROWS) {
+    if (r.head) { y += 14; out += `<div style="position:absolute;left:20px;top:${y}px;font:600 20px Inter;color:var(--l2);z-index:3">${r.head}</div>`; y += 46; continue; }
+    out += `<div class="srow sep" style="top:${y}px"><div class="a"><b>${r.t}</b><span class="tm">${r.tm}</span></div><div class="s">${r.s}</div></div>`;
+    y += 76;
+  }
+  return out;
+};
+const nav = `<div class="nav"><div class="gc l">${ic('ham', 21, 'var(--l1)', 2)}</div>
+<div class="gc" style="right:20px;width:92px;border-radius:22px;justify-content:space-around;padding:0 10px">${ic('filter', 21, 'var(--l1)', 2)}${ic('pen', 20, 'var(--l1)', 2)}</div></div><div class="ntitle">Claude-Vivien</div><div class="bdg">1</div>`;
+const toast = (top, ring) => `<div class="toast" style="top:${top}px"><span class="ico">${ic('hand', 21, 'var(--or)', 2.1)}</span><div class="w"><div class="h">${M}</div><p>Needs your reply · Claude-Vivien</p></div>${ring ? '<div class="ring"></div>' : ''}</div>`;
+const committed = (top) => `<div class="pill" style="top:${top}px"><span>${ic('chevr', 12, '#fff', 3)}</span>Committed</div>`;
+const buzz = (on, top = 190) => `<div class="buzz ${on ? 'on' : 'off'}" style="top:${top}px">${on ? '到达时震一下' : '不震'}</div>`;
+const shell = (mode, body) => phone(mode, `${statusBar('10:40')}${nav}${rows(126)}${body}${edge(mode, 70, 112)}<div class="home"></div>`, { h: 420, cls: 'crop' });
+
+for (const mode of ['dark', 'light']) {
+  document.getElementById(mode).innerHTML = `
+<div class="col"><span class="tag now">A · 今天（已实现）</span>${shell(mode, `${toast(114, true)}${buzz(true)}`)}<div class="cap"><h3>描边 + 震动</h3>琥珀描边让它在一列 toast 里最显眼；到达时 warning 触感。现在每个会话只来一次，所以这份「强」也只出现一次。</div></div>
+<div class="col"><span class="tag alt">B · 去掉描边和震动</span>${shell(mode, `${toast(114, false)}${buzz(false)}`)}<div class="cap"><h3>普通 toast 的分量</h3>同一块玻璃、同样的阴影，没有描边、不震。琥珀只剩左边的圆片和手——还认得出是「等你」，但不再抢眼。</div></div>
+<div class="col"><span class="tag alt">B · 和「Committed」同时在</span>${shell(mode, `${toast(114, false)}${committed(194)}`)}<div class="cap"><h3>和别的 toast 一个级别</h3>B 之后它和「Committed」只差在图标和两行字；A 的时候它是这一列里唯一带描边的那条。</div></div>`;
+}
+document.getElementById('foot').innerHTML = `<b>我的看法</b>：13 已经把次数降到每个会话一次，A 的描边和震动只会在每个会话第一次出现，这正是值得提醒的那一刻，所以仍推荐 <b>A</b>。如果你觉得那一次也太吵，选 <b>B</b>：iOS 去掉 <code>NeedsYouToastCard</code> 的描边和 ToastHost 的 <code>.sensoryFeedback(.warning…)</code>，Android 去掉 <code>.border(1.5.dp, amber…)</code> 和到达时的 LongPress。改动都很小。`;
+</script>
+</body></html>

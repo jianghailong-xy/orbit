@@ -215,6 +215,29 @@ class CoordinatorQuestionsTest {
         assertEquals("“not needed”", CoordinatorQuestions.withdrawReasonLine(receipts[0]))
     }
 
+    // MARK: files the question links (web `linkQuestionFiles`, OrbitKit `linkingFiles`)
+
+    @Test fun aBareIdBecomesALinkTheCardDrawsAsTheFile() {
+        assertEquals("报告第\"v1 finding\"节：[Attached file](orbit-attachment:att-1)",
+            CoordinatorQuestions.linkFiles("报告第\"v1 finding\"节：orbit-attachment:att-1"))
+    }
+
+    @Test fun aFlattenedLinkIsNamedByTheFileTheQuestionAsAskedLinked() {
+        assertEquals("见报告：[sandbox-v1.md](orbit-attachment:att-1)。",
+            CoordinatorQuestions.linkFiles("See [the v1 report](orbit-attachment:att-1 \"sandbox-v1.md\").", "见报告：orbit-attachment:att-1。"))
+    }
+
+    @Test fun aLinkThatIsStillALinkAndCodeAreLeftAlone() {
+        val shown = "[报告](orbit-attachment:att-1) and `orbit-attachment:att-2`"
+        assertEquals(shown, CoordinatorQuestions.linkFiles(shown))
+    }
+
+    /** The folded card's opening line is plain text, so no file row can stand there — but the raw id must not either. */
+    @Test fun theFoldedLeadNamesALinkedFileNeverItsId() {
+        assertEquals("报告：Attached file",
+            CoordinatorQuestions.lead(buildJsonObject { put("question", "报告：orbit-attachment:att-1") }))
+    }
+
     // MARK: the words are iOS's
 
     @Test fun everyWordIsOrbitKits() {
@@ -225,6 +248,7 @@ class CoordinatorQuestionsTest {
             CoordinatorQuestions.deliveredToCoordinator, CoordinatorQuestions.waitingForCoordinator, CoordinatorQuestions.freeAnswerPrompt,
             CoordinatorQuestions.otherOption, CoordinatorQuestions.answeredByYou, CoordinatorQuestions.withdrawnByCoordinator, CoordinatorQuestions.withdrawnByYou,
             CoordinatorQuestions.coordinatorWithdrew, CoordinatorQuestions.youWithdrew, CoordinatorQuestions.yourNote, CoordinatorQuestions.viewDetails,
+            CoordinatorQuestions.attachedFile,
         ).forEach { assertTrue("OwnerItemCards.swift no longer says \"$it\"", swift.contains("\"$it\"")) }
         assertTrue(swift.contains("\"asked \\(\$0)\""))
         assertTrue(swift.contains("\"“\\(\$0)”\""))

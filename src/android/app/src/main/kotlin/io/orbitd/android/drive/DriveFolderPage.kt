@@ -6,10 +6,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
@@ -17,19 +20,34 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import io.orbitd.android.R
+import androidx.activity.compose.BackHandler
 import io.orbitd.android.core.drive.DriveEntry
 import io.orbitd.android.core.drive.DriveListing
+import io.orbitd.android.core.drive.DriveSync
+import io.orbitd.android.core.drive.DriveUsage
 import io.orbitd.android.core.drive.DriveLogic
 import io.orbitd.android.core.drive.DriveUploadState
 import io.orbitd.android.navigation.Destination
@@ -40,11 +58,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * A folder of Drive (board 04-android frames 2, 3, 5, 7 and 13): full-width Material rows, folders first, each file with who last
- * wrote it (rule 6); at the top level the search field and, last, Trash and Storage; an extended Upload button that shrinks while the
- * list scrolls; New folder in the bar. [route]'s id is the folder (null: the drive's root) and its recordId the folder's name.
+ * A folder of Drive (board 04-android frames 2, 3, 5, 7 and 13; docs/mocks/drive-mac-android-files-native ⑤-⑦): full-width Material
+ * rows, folders first or in ⋮ → Sort by's order, each file with who last wrote it (rule 6), a folder's row saying what an agent's sync
+ * or an upload does in it; at the top level the search field; the list ends with the iPhone's summary line. An extended Upload button
+ * that shrinks while the list scrolls; New folder in the bar; ⋮ → Select for Move and Move to Trash on several rows. Trash and Storage
+ * are Settings → Storage's. [route]'s id is the folder (null: the drive's root) and its recordId the folder's name.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,8 +79,7 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
     var listing by remember { mutableStateOf<DriveListing?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var path by remember { mutableStateOf<String?>(null) }
-    var trashCount by remember { mutableStateOf<Int?>(null) }
-    var total by remember { mutableStateOf<Long?>(null) }
+    var usage by remember { mutableStateOf<DriveUsage?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var found by remember { mutableStateOf<List<DriveEntry>?>(null) }
     val uploads by store.uploads.items.collectAsState()
@@ -69,10 +89,7 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
             listing = read; error = null
             store.readCounts(read.entries.filter { it.isFolder }.map { it.id })
         }.onFailure { if (listing == null) error = store.failure("read the folder", it) }
-        if (root) {
-            runCatching { store.api.trash() }.getOrNull()?.let { groups -> trashCount = groups.sumOf { it.itemCount } }
-            runCatching { store.api.usage() }.getOrNull()?.let { total = it.totalBytes }
-        }
+        if (root) runCatching { store.api.usage() }.getOrNull()?.let { usage = it }
     }
     LaunchedEffect(folderId) {
         store.loadLinks()
@@ -103,15 +120,36 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
     var uploadsSheet by remember { mutableStateOf(false) }
     LaunchedEffect(store.showUploads) { if (store.showUploads) { uploadsSheet = true; store.showUploads = false } }
     var menu by remember { mutableStateOf(false) }
-    // The chat's sheet at its full height takes the screen, the bar with it (board frames 11, 12).
+    var syncDetails by remember { mutableStateOf<DriveSync?>(null) }
+    // ⋮ → Select (⑦): the bar turns into "N selected"; Move and Move to Trash sit at the bottom.
+    var selected by remember(folderId) { mutableStateOf(setOf<String>()) }
+    var movingSelected by remember { mutableStateOf<List<DriveEntry>?>(null) }
+    val selecting = store.selecting
+    fun endSelect() { store.selecting = false; selected = emptySet() }
+    DisposableEffect(folderId) { onDispose { store.selecting = false } }
+    BackHandler(selecting) { endSelect() }
+    // The chat's sheet at its full height takes the screen, the bar with it (board frames 11, 12); so does the selection's own bar.
     LaunchedEffect(folderId, title) { store.chat.here = DriveChatHere(folderId, title) }
-    PageBar.Bind(route, title, folds = store.chat.shown && store.chat.expanded, actions = {
+    PageBar.Bind(route, title, folds = (store.chat.shown && store.chat.expanded) || selecting, actions = {
         IconButton(onClick = { naming = true }, Modifier.testTag("drive-new-folder")) { Icon(painterResource(R.drawable.ic_folder_plus), DriveLogic.NEW_FOLDER) }
         Box {
-            IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), "More") }
+            IconButton(onClick = { menu = true }, Modifier.testTag("drive-menu")) { Icon(painterResource(R.drawable.ic_more), "More") }
             DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem(text = { Text(DriveLogic.UPLOADS) }, onClick = { menu = false; uploadsSheet = true })
-                DropdownMenuItem(text = { Text("Refresh") }, onClick = { menu = false; store.changed() })
+                DropdownMenuItem(text = { Text(DriveLogic.SELECT) }, modifier = Modifier.testTag("drive-select"),
+                    onClick = { menu = false; selected = emptySet(); store.selecting = true })
+                HorizontalDivider()
+                Text(DriveLogic.SORT_BY, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp), fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                DriveLogic.SortKey.entries.forEach { key ->
+                    DropdownMenuItem(text = { Text(key.title) }, modifier = Modifier.testTag("drive-sort:${key.title}"),
+                        trailingIcon = if (store.sort.key == key) { { Text(if (store.sort.ascending) "↑" else "↓") } } else null,
+                        onClick = { menu = false; store.sortBy(key) })
+                }
+                HorizontalDivider()
+                // Uploads only while something goes up, waits or failed, or a sync runs or left files behind.
+                if (uploads.any { it.state != DriveUploadState.DONE } || store.syncs.any { it.running || it.needsHandling })
+                    DropdownMenuItem(text = { Text(DriveLogic.UPLOADS) }, onClick = { menu = false; uploadsSheet = true })
+                DropdownMenuItem(text = { Text(DriveLogic.REFRESH) }, onClick = { menu = false; store.changed() })
             }
         }
     })
@@ -135,16 +173,46 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
     }
 
     val list = rememberLazyListState()
-    val entries = remember(listing) { DriveLogic.sorted(listing?.entries.orEmpty()) }
-    val here = uploads.filter { it.state != DriveUploadState.DONE && it.relativePath == null &&
+    val entries = remember(listing, store.sort) { DriveLogic.sorted(listing?.entries.orEmpty(), store.sort) }
+    // A folder row's path, for what goes on in it: the root's rows are "/name"; a subfolder's once its path is read.
+    val here = if (root) "/" else path
+    fun pathOf(entry: DriveEntry): String? = if (!entry.isFolder) null else here?.let { (if (it == "/") "" else it.trimEnd('/')) + "/" + entry.name }
+    val sending = uploads.map { item ->
+        val dirs = item.relativePath?.split("/")?.dropLast(1)?.joinToString("/").orEmpty()
+        val base = if (item.parentId == null) "/" else if (ObjectId.same(item.parentId, folderId)) here else null
+        base?.let { (if (it == "/") "" else it) + "/" + dirs } to item
+    }.mapNotNull { (p, item) -> p?.let { it to item } }
+    // A row dragged onto a folder: long press lifts it, moving drags it, and letting go without moving opens
+    // its actions as before. The folder under the finger is found by its bounds on the page.
+    var dragEntry by remember { mutableStateOf<DriveEntry?>(null) }
+    var dragAt by remember { mutableStateOf<Offset?>(null) }
+    var dropOn by remember { mutableStateOf<DriveEntry?>(null) }
+    var pageAt by remember { mutableStateOf(Offset.Zero) }
+    val rowAt = remember { mutableStateMapOf<String, Offset>() }
+    val folderBounds = remember { mutableStateMapOf<String, Rect>() }
+    fun folderUnder(point: Offset): DriveEntry? =
+        entries.firstOrNull { it.isFolder && it.id != dragEntry?.id && folderBounds[it.id]?.contains(point) == true }
+    fun clearDrag() {
+        dragEntry = null
+        dragAt = null
+        dropOn = null
+    }
+    fun endDrag(moved: Boolean) {
+        val dragged = dragEntry
+        val into = dropOn
+        if (moved && dragged != null && into != null) actions.move(dragged, into.id, into.name)
+        clearDrag()
+    }
+    val upHere = uploads.filter { it.state != DriveUploadState.DONE && it.relativePath == null &&
         (if (root) it.parentId == null else ObjectId.same(it.parentId, folderId)) }
-    val going = uploads.any { it.state == DriveUploadState.UPLOADING || it.state == DriveUploadState.QUEUED } || store.syncs.any { it.running }
-    Box(Modifier.fillMaxSize().testTag("drive-folder")) {
+    // The card counts this phone's uploads only (owner Q3 A); an agent's sync shows on its folder's row.
+    val going = uploads.any { it.state == DriveUploadState.UPLOADING || it.state == DriveUploadState.QUEUED }
+    Box(Modifier.fillMaxSize().testTag("drive-folder").onGloballyPositioned { pageAt = it.positionInRoot() }) {
         // Room under the rows for Upload and the chat's button over it.
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 168.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = if (selecting) 64.dp else 0.dp, bottom = 168.dp)) {
             if (!root) item { Crumb(DriveLogic.crumb(path?.split("/")?.filter { it.isNotEmpty() } ?: listOf(title))) }
             if (root) item { SearchField(query) { query = it } }
-            if (going) item { UploadsCard(store) { uploadsSheet = true } }
+            if (going && !selecting) item { UploadsCard(store) { uploadsSheet = true } }
             val searching = found
             if (searching != null) {
                 if (searching.isEmpty()) item { Text("Nothing matches.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -161,46 +229,118 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
                 // A Drive chat's change marks the row until it is opened (board frame 9).
                 val mark = store.chat.markOf(entry.id)
                 val opening = { store.chat.opened(entry.id); openEntry(entry, open) }
-                if (entry.isFolder) DriveRow(entry.name, AnnotatedString(DriveLogic.folderLine(entry, store.counts[entry.id])),
-                    Modifier.testTag("drive-entry:${entry.name}"), leading = { EntryIcon(DriveLogic.Icon.FOLDER) },
-                    onClick = opening, onLongClick = { sheetFor = entry }, mark = mark)
+                // Long press lifts the row; let go without moving and its actions open, as before.
+                val dragModifier = Modifier.testTag("drive-entry:${entry.name}")
+                    .onGloballyPositioned { coords ->
+                        rowAt[entry.id] = coords.positionInRoot()
+                        if (entry.isFolder) folderBounds[entry.id] = coords.boundsInRoot()
+                    }
+                    .driveRowDrag(
+                        key = entry.id,
+                        onLongPress = { start ->
+                            dragEntry = entry
+                            dragAt = rowAt[entry.id]?.plus(start)
+                            dropOn = null
+                        },
+                        onMove = { local ->
+                            val origin = rowAt[entry.id]
+                            if (origin != null) {
+                                val point = origin + local
+                                dragAt = point
+                                dropOn = folderUnder(point)
+                            }
+                        },
+                        onEnd = { moved ->
+                            if (moved) endDrag(true) else { clearDrag(); sheetFor = entry }
+                        },
+                    )
+                    .alpha(if (dragEntry?.id == entry.id) 0.5f else 1f)
+                // While selecting a tap ticks the row, and nothing lifts or opens it.
+                val picked = entry.id in selected
+                val tick = { selected = if (picked) selected - entry.id else selected + entry.id }
+                val rowModifier = if (selecting) Modifier.testTag("drive-entry:${entry.name}") else dragModifier
+                val box: @Composable () -> Unit = { Checkbox(picked, { tick() }, Modifier.size(24.dp).testTag("drive-check:${entry.name}")) }
+                val activity = pathOf(entry)?.let { DriveLogic.folderActivity(it, store.syncs, sending) }
+                if (entry.isFolder) DriveRow(entry.name, activityLine(activity) ?: AnnotatedString(DriveLogic.folderLine(entry, store.counts[entry.id])),
+                    rowModifier, leading = { if (selecting) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        box(); EntryIcon(DriveLogic.Icon.FOLDER) } else EntryIcon(DriveLogic.Icon.FOLDER) },
+                    selected = picked, progress = (activity as? DriveLogic.FolderActivity.Running)?.fraction?.toFloat(),
+                    busy = activity is DriveLogic.FolderActivity.Running,
+                    onClick = if (selecting) tick else opening, mark = mark, dropTarget = dropOn?.id == entry.id,
+                    end = if (activity is DriveLogic.FolderActivity.Failed) { {
+                        IconButton(onClick = { syncDetails = pathOf(entry)?.let { p -> store.syncs.firstOrNull { it.needsHandling && DriveLogic.isIn(it.destPath, p) } } },
+                            Modifier.size(36.dp).testTag("drive-activity:${entry.name}")) {
+                            Icon(painterResource(R.drawable.ic_warning), DriveLogic.DETAILS, tint = Color(0xFFE8830C))
+                        }
+                    } } else null)
                 else DriveRow(entry.name, writerLine(store, entry.lastWriter, DriveLogic.formatWhen(entry.lastWriter.at ?: entry.updatedAt), openSession),
-                    Modifier.testTag("drive-entry:${entry.name}"), leading = { EntryThumb(store, entry) },
-                    trailing = DriveLogic.formatSize(entry.sizeBytes), onClick = opening, onLongClick = { sheetFor = entry }, mark = mark,
-                    end = {
+                    rowModifier, leading = { if (selecting) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        box(); EntryThumb(store, entry) } else EntryThumb(store, entry) },
+                    trailing = DriveLogic.formatSize(entry.sizeBytes), selected = picked, onClick = if (selecting) tick else opening, mark = mark,
+                    dropTarget = dropOn?.id == entry.id,
+                    end = if (selecting) null else { {
                         IconButton(onClick = { sheetFor = entry }, Modifier.size(36.dp).testTag("drive-more:${entry.name}")) {
                             Icon(painterResource(R.drawable.ic_more), "Actions for ${entry.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                    })
+                    } })
             }
             // A file still going up sits in its folder with its bar (board frame 13).
-            items(here, key = { "upload:${it.id}" }) { upload ->
+            items(upHere, key = { "upload:${it.id}" }) { upload ->
                 DriveRow(upload.name, AnnotatedString(DriveLogic.uploadingInFolder(upload)), Modifier.testTag("drive-uploading:${upload.name}"),
                     leading = { EntryIcon(DriveLogic.icon(upload.name)) }, trailing = DriveLogic.formatSize(upload.size),
                     progress = upload.percent / 100f, onClick = { uploadsSheet = true })
             }
-            if (listing != null && entries.isEmpty() && here.isEmpty() && !root) item {
+            if (listing != null && entries.isEmpty() && upHere.isEmpty() && !root) item {
                 Text("This folder is empty.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (root && listing != null) {
-                item { HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant) }
-                item {
-                    DriveRow(DriveLogic.TRASH, null, Modifier.testTag("drive-trash-row"), leading = { SmallIcon(R.drawable.ic_trash) },
-                        trailing = trashCount?.let(DriveLogic::items), onClick = { open(OrbitRoute(Destination.DRIVE_TRASH)) })
-                }
-                item {
-                    DriveRow(DriveLogic.STORAGE, null, Modifier.testTag("drive-storage-row"), leading = { SmallIcon(R.drawable.ic_chart) },
-                        trailing = total?.let(DriveLogic::storageSize), onClick = { open(OrbitRoute(Destination.DRIVE_STORAGE)) })
+            // The iPhone's grey lines (⑮): what the folder holds and, on the top level, what the account uses and where agents see the
+            // drive. From 90% of a limit the web's warning takes the figure's place and opens Settings → Storage.
+            if (listing != null && (root || entries.isNotEmpty())) item {
+                Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp).testTag("drive-summary"),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val alert = if (root) DriveLogic.storageAlert(usage) else null
+                    Text(DriveLogic.folderSummary(entries, if (root && alert == null) usage else null), fontSize = 13.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    alert?.let { a ->
+                        val tint = if (a.full) MaterialTheme.colorScheme.error else Color(0xFFC2710C)
+                        Text(a.text + " ›", Modifier.background(tint.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+                            .clickable { open(OrbitRoute(Destination.DRIVE_STORAGE)) }.padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("drive-storage-alert"), color = tint, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                    }
+                    if (root) Text(DriveLogic.DRIVE_FOOT, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
         }
-        ExtendedFloatingActionButton(text = { Text(DriveLogic.UPLOAD, fontWeight = FontWeight.Medium) },
+        if (selecting) SelectionBar(selected.size, allPicked = entries.isNotEmpty() && selected.size == entries.size, close = ::endSelect,
+            all = { selected = if (selected.size == entries.size) emptySet() else entries.map { it.id }.toSet() },
+            modifier = Modifier.align(Alignment.TopCenter))
+        if (selecting) SelectionActions(enabled = selected.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter),
+            move = { movingSelected = entries.filter { it.id in selected } },
+            trash = { actions.trash(entries.filter { it.id in selected }) { endSelect() } })
+        if (!selecting) ExtendedFloatingActionButton(text = { Text(DriveLogic.UPLOAD, fontWeight = FontWeight.Medium) },
             icon = { Icon(painterResource(R.drawable.ic_upload), null) }, onClick = { uploadSheet = true },
             expanded = !list.isScrollInProgress, containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer, shape = RoundedCornerShape(16.dp),
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = DriveMetrics.uploadBottom).testTag("drive-upload"))
         // Over Upload and the chat's round button stacked on it, so neither covers the snackbar's Undo.
         DriveSnackbar(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 166.dp))
+        // The card a dragged row carries, below and to the right of the finger, as the web's drag does.
+        dragAt?.let { point ->
+            val at = point - pageAt
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 3.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .offset { IntOffset((at.x + 16).roundToInt(), (at.y + 16).roundToInt()) }
+                    .testTag("drive-drag-card"),
+            ) {
+                Text(dragEntry?.name.orEmpty(), Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    fontSize = DriveMetrics.line, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 
     sheetFor?.let { entry ->
@@ -210,6 +350,8 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
     }
     renaming?.let { entry -> NameDialog(DriveLogic.RENAME, entry.name, DriveLogic.RENAME, { renaming = null }) { actions.rename(entry, it); renaming = null } }
     moving?.let { entry -> MoveDialog(store, entry, actions) { moving = null } }
+    movingSelected?.let { picked -> MoveDialog(store, picked, actions) { movingSelected = null; endSelect() } }
+    syncDetails?.let { sync -> SyncDetails(sync, openSession, openFolder = { syncDetails = null; open(OrbitRoute(Destination.DRIVE, sync.destEntryId, recordId = DriveLogic.folderLabel(sync.destPath))) }) { syncDetails = null } }
     sharing?.let { entry -> ShareDialog(store, entry) { sharing = null } }
     if (naming) NameDialog(DriveLogic.NEW_FOLDER, DriveLogic.NEW_FOLDER, "Create", { naming = false }) { name ->
         naming = false; actions.newFolder(target, name)
@@ -275,11 +417,53 @@ internal fun UploadsCard(store: DriveStore, show: () -> Unit) {
     }
 }
 
+/** A folder row's line while a sync or an upload goes into it (⑬), or red while a sync's failures wait (⑭); null otherwise. */
 @Composable
-internal fun ErrorBlock(message: String, retry: () -> Unit) {
+private fun activityLine(activity: DriveLogic.FolderActivity?): AnnotatedString? = when (activity) {
+    is DriveLogic.FolderActivity.Running -> AnnotatedString(activity.line)
+    is DriveLogic.FolderActivity.Failed -> androidx.compose.ui.text.buildAnnotatedString {
+        pushStyle(androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.error)); append(activity.line); pop()
+    }
+    null -> null
+}
+
+/** Material's selection bar in the app bar's place (⑰): ✕, "2 selected", and select all. */
+@Composable
+private fun SelectionBar(count: Int, allPicked: Boolean, close: () -> Unit, all: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().height(64.dp).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 4.dp)
+        .testTag("drive-selection-bar"), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = close, Modifier.testTag("drive-select-done")) { Icon(painterResource(R.drawable.ic_close), DriveLogic.CANCEL) }
+        Text(DriveLogic.selectedCount(count), Modifier.weight(1f).padding(start = 8.dp), fontSize = 22.sp,
+            color = MaterialTheme.colorScheme.onSecondaryContainer)
+        IconButton(onClick = all, Modifier.testTag("drive-select-all")) {
+            Icon(painterResource(R.drawable.ic_square_check), DriveLogic.SELECT_ALL,
+                tint = if (allPicked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+    }
+}
+
+/** Move and Move to Trash for the rows picked, at the foot while selecting (⑰). */
+@Composable
+private fun SelectionActions(enabled: Boolean, move: () -> Unit, trash: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().height(80.dp).background(MaterialTheme.colorScheme.surfaceContainer).testTag("drive-selection-actions"),
+        horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+        listOf(Triple(R.drawable.ic_move, DriveLogic.MOVE, move),
+            Triple(R.drawable.ic_trash, DriveLogic.MOVE_TO_TRASH, trash)).forEach { (icon, label, act) ->
+            Column(Modifier.clickable(enabled = enabled, onClick = act).padding(horizontal = 20.dp, vertical = 8.dp).testTag("drive-selection:$label"),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                Icon(painterResource(icon), null, tint = tint)
+                Text(label, fontSize = 12.5.sp, color = tint)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ErrorBlock(message: String, retryLabel: String = DriveLogic.TRY_AGAIN, retry: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(message, color = MaterialTheme.colorScheme.error)
-        OutlinedButton(onClick = retry) { Text(DriveLogic.TRY_AGAIN) }
+        OutlinedButton(onClick = retry) { Text(retryLabel) }
     }
 }
 
@@ -289,5 +473,51 @@ internal fun DriveSnackbar(state: SnackbarHostState, modifier: Modifier = Modifi
     SnackbarHost(state, modifier.testTag("drive-snackbar")) { data ->
         Snackbar(data, containerColor = Color(0xFF313033), contentColor = Color(0xFFF4EFF4), actionColor = Color(0xFF8AC6FF),
             shape = RoundedCornerShape(6.dp))
+    }
+}
+
+/**
+ * Long press lifts a Drive row; moving then drags it, and letting go reports whether it moved at all, so a
+ * long press that goes nowhere can still open the row's actions. A tap or a scroll before the timeout is
+ * left to the row's own click and the list, which is why the press is watched on the Initial pass rather
+ * than through the row's clickable — that clickable consumes the down, and a drag detector sharing it
+ * would never see the long press.
+ */
+private fun Modifier.driveRowDrag(
+    key: String,
+    onLongPress: (Offset) -> Unit,
+    onMove: (Offset) -> Unit,
+    onEnd: (moved: Boolean) -> Unit,
+): Modifier = pointerInput(key) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val slop = viewConfiguration.touchSlop
+        // Null when the press is held past the timeout; false when it was let go or moved first.
+        val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                if (change.changedToUpIgnoreConsumed()) return@withTimeoutOrNull false
+                if ((change.position - down.position).getDistance() > slop) return@withTimeoutOrNull false
+            }
+            false
+        }
+        if (released != null) return@awaitEachGesture
+        onLongPress(down.position)
+        var moved = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (change.changedToUpIgnoreConsumed()) {
+                change.consume()
+                onEnd(moved)
+                break
+            }
+            if ((change.position - down.position).getDistance() > slop) {
+                moved = true
+                onMove(change.position)
+            }
+            change.consume()
+        }
     }
 }

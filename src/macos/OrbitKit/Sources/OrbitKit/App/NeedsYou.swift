@@ -324,11 +324,18 @@ public enum NeedsYouLogic {
     /// first, leaving out the conversation on screen — its own card is in front of the reader. Each
     /// names the conversation and what it waits on: an owner item's word, or a reply to a tool call,
     /// then the workspace.
+    ///
+    /// `announced` holds the conversations already noticed once: a conversation is announced the
+    /// first time it waits on the reader and never again (the owner, 2026-12-03: "it should only pop
+    /// up the first time"). A conversation that asks for one approval after another, or whose
+    /// `lastTurnAt` the server rewrites while it waits, toasted on every one; its row and the ☰
+    /// count still say it waits.
     public static func newlyWaiting(_ waiting: [Session], seen: Set<String>,
-                                    excluding focused: String? = nil) -> [NeedsYouToast] {
+                                    excluding focused: String? = nil,
+                                    announced: Set<String> = []) -> [NeedsYouToast] {
         entries(waiting: waiting, excluding: focused).compactMap { entry in
             let key = waitKey(entry.target)
-            guard !seen.contains(key) else { return nil }
+            guard !seen.contains(key), !announced.contains(entry.target.id) else { return nil }
             let session = entry.target
             let what = entry.ownerItem.map(ownerItemWord) ?? noticeWord(session)
             let line = [what, named(session.agent?.name)].compactMap { $0 }.joined(separator: " · ")

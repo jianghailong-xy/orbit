@@ -47,8 +47,10 @@ import {
   isApiErrorText,
   isAuthErrorText,
   isBenignEngineStderr,
+  isDroppedConnectionErrorText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
+  quotaLimitModel,
   MAX_API_ERROR_RETRIES,
   parseQuotaResetAt,
   isAsyncAgentLaunchAck,
@@ -72,7 +74,7 @@ import {
   FREE_MODEL_UNAVAILABLE,
   openCodeFreeModelFallback,
 } from '@orbit/shared';
-import { DELEGATE_TOOL, delegateResultText, delegateRunId, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
+import { DELEGATE_TOOL, delegateResultText, delegateRunId, delegateStatusesOf, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
 import type { LoginEngine } from '@orbit/shared';
 import { fetchSessionArtifactObjectUrl } from '../api';
 import {
@@ -140,7 +142,7 @@ import { parseBackgroundWake } from '../lib/backgroundWake';
 import { BG_RUN_TOOL, bgRunReceipt, isRunnerJobLaunch, jobWakesOf, wakeupsOnly } from '../lib/bgJobCard';
 import { deriveBackgroundShells, mergeBackgroundShells, type BgShell } from '../lib/backgroundShells';
 import { BgJobHostCtx, JobCard, JobShellsCtx, JobWakesCtx } from './JobCard';
-import { parseSubagentFinished } from '../lib/subagentFinished';
+import { parseSubagentFinished, type SubagentEnd } from '../lib/subagentFinished';
 import { parseWorkflowFinished, workflowFinishedTitle } from '../lib/orbitWorkflow';
 import { WorkflowRunsCtx } from '../lib/workflowRuns';
 import { OrbitWorkflowBlock, WorkflowFinishedStrip } from './OrbitWorkflowBlock';
@@ -319,7 +321,7 @@ export interface AuthErrorHelp {
   accountLabel?: string | null;
   /** The engine the session runs on — its own, fixed for its life. */
   runtime?: string;
-  googleLogin?: 'available' | 'needs_update' | 'unsupported_platform';
+  googleLogin?: 'available' | 'needs_update';
   runnerVersion?: string | null;
   onConnectGemini?: () => void;
   onSwitchToGemini?: () => void;
@@ -502,7 +504,7 @@ export function AntigravityRepairCard({ repair, help, seq }: {
       {repair === 'needsKey' && help.provider === 'antigravity' && (
         help.googleLogin === 'available' && help.runnerId
           ? <RunnerSignIn runnerId={help.runnerId} engine="antigravity" onDone={help.onRetry} />
-          : <div className="chat-authfix-desc">{help.googleLogin === 'unsupported_platform' ? "Google sign-in is not supported on this runner's operating system. Use a Gemini API key." : 'Update this runner to sign in with Google.'}</div>
+          : <div className="chat-authfix-desc">Update this runner to sign in with Google.</div>
       )}
       <div className="chat-authfix-actions">
         {repair === 'needsKey' ? (
@@ -1954,8 +1956,13 @@ export type TaskActivity = { live: LiveTaskProgress; running: ReadonlySet<string
 export const TaskActivityCtx = createContext<TaskActivity>({ live: EMPTY_LIVE_TASK_PROGRESS, running: new Set() });
 
 /** One call's progress — live while it runs, then what its end carried — and whether it runs. */
-type TaskLookup = { progress: (id: string) => TaskProgress | null; running: (id: string) => boolean };
-const TaskLookupCtx = createContext<TaskLookup>({ progress: () => null, running: () => false });
+type TaskLookup = {
+  progress: (id: string) => TaskProgress | null;
+  running: (id: string) => boolean;
+  /** A background SubAgent's end as the transcript tells it, for a call whose run this page has not read. */
+  subagentEnd: (id: string) => SubagentEnd | null;
+};
+const TaskLookupCtx = createContext<TaskLookup>({ progress: () => null, running: () => false, subagentEnd: () => null });
 
 /** The session's SubAgent runs by `delegate` call (lib/subagentRuns.ts). Empty where nothing reads them: a
  *  share page, an export. */
@@ -2144,15 +2151,21 @@ export const Transcript = memo(function Transcript({
   // progress frame re-renders those and nothing else.
   const activity = useContext(TaskActivityCtx);
   const ended = useMemo(() => endedTaskProgress(events), [events]);
-  // A SubAgent runs for as long as its run says so: a background one's call answered at once.
+  // A SubAgent runs for as long as its run says so: a background one's call answered at once. Where the page has no
+  // run for it (a share link), the transcript says so instead: its launch receipt, then its end.
   const subagentRuns = useContext(SubagentRunsCtx);
-  const taskLookup = useMemo<TaskLookup>(
-    () => ({
+  const delegateStatuses = useMemo(() => delegateStatusesOf(events, subagentEndsOf(nodes)), [events, nodes]);
+  const taskLookup = useMemo<TaskLookup>(() => {
+    const told = (id: string) => (subagentRuns.has(id) ? undefined : delegateStatuses.get(id));
+    return {
       progress: (id) => activity.live.get(id) ?? ended.get(id) ?? null,
-      running: (id) => activity.running.has(id) || subagentRuns.get(id)?.status === 'RUNNING',
-    }),
-    [activity, ended, subagentRuns],
-  );
+      running: (id) => activity.running.has(id) || subagentRuns.get(id)?.status === 'RUNNING' || told(id) === 'RUNNING',
+      subagentEnd: (id) => {
+        const status = told(id);
+        return status && status !== 'RUNNING' ? status : null;
+      },
+    };
+  }, [activity, ended, subagentRuns, delegateStatuses]);
   // Where each insert goes: after the last top-level card at or before its seq, keyed by that
   // card's seq. Whichever half of the split holds the card draws it, so nothing is drawn twice,
   // and an insert older than every loaded card is not drawn at all — UNLESS it says `head`, which
@@ -2240,6 +2253,16 @@ export const Transcript = memo(function Transcript({
 });
 
 /** The SubAgent end turns among `nodes`, by run id: the block the agent read and, once delivered, when. */
+/** How each SubAgent ended, by run id, as its end turn says. */
+function subagentEndsOf(nodes: Node[]): ReadonlyMap<string, SubagentEnd> {
+  const out = new Map<string, SubagentEnd>();
+  for (const node of nodes) {
+    if (node.kind !== 'user') continue;
+    for (const run of parseSubagentFinished(node.note)?.runs ?? []) out.set(run.runId, run.status);
+  }
+  return out;
+}
+
 function subagentWakesOf(nodes: Node[]): ReadonlyMap<string, SubagentWakeSeen> {
   const out = new Map<string, SubagentWakeSeen>();
   for (const node of nodes) {
@@ -3402,6 +3425,15 @@ export interface AutoRetryHelp {
    * at the reset through the switch, which is the arm that owns the sentence.
    */
   nothingToResend?: boolean;
+  /**
+   * A model's own limit (`quotaLimitModel`) leaves the account's other models running, so the card
+   * offers one (docs/mocks/quota-model-limit): given the spent model's name, the model to carry on with
+   * and the press that sends the same words as Retry on it, which the session then stays on. Null when
+   * the composer lists nothing after the spent model.
+   */
+  retryOnModel?: (limited: string) => { label: string; run: () => void } | null;
+  /** Open the composer's model menu, for a model other than the one `retryOnModel` names. */
+  onOtherModel?: () => void;
   /** Turn the pending auto-retry off. */
   onCancelAuto?: () => void;
   /** Put it back, at the instant the card re-derived from the failing reply. */
@@ -3434,7 +3466,10 @@ const MAX_ATTEMPTS: Record<AutoRetryVariant, number> = {
  *  The runtime calls its 5-hour window a "session limit", but here that reads as a limit on the
  *  Orbit session the card is sitting in — the one noun this product uses for something else
  *  entirely. Titled by its length instead; the runtime's own phrasing survives in the body. */
-function quotaWindow(message: string): { title: string; what: string } {
+function quotaWindow(message: string): { title: string; what: string; model?: string } {
+  // A model's own limit ("You've hit your Fable limit") leaves the account's other models running.
+  const model = quotaLimitModel(message);
+  if (model) return { title: `${model} limit reached`, what: `The ${model} quota`, model };
   const kind = quotaWindowKind(message);
   if (kind === 'FIVE_HOUR')
     return { title: '5-hour limit reached', what: 'The 5-hour quota' };
@@ -3541,6 +3576,11 @@ function AutoRetryCard({
   // Off, but flippable: the row stays so the click has a visible result, and so the state the
   // user just chose is legible instead of vanishing with the control that set it.
   const canArm = live && !armed && !firing && !gaveUp && !!help?.onArmAuto && !!rearmAt();
+  const onModel = quota && window.model ? (help?.retryOnModel?.(window.model) ?? null) : null;
+  // The runner's own connection broke before the provider answered (Antigravity's `request failed:`): the
+  // card names the machine and its network instead of blaming the provider's API.
+  const dropped = !quota && isDroppedConnectionErrorText(message);
+  const runner = help?.runnerName ? `“${help.runnerName}”` : null;
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
@@ -3551,7 +3591,7 @@ function AutoRetryCard({
           <ClockCircleFilled className="chat-quota-icon" />
         )}
         <div className="chat-quota-title">
-          {gaveUp ? 'Auto-retry gave up' : quota ? window.title : 'Provider unavailable'}
+          {gaveUp ? 'Auto-retry gave up' : quota ? window.title : dropped ? 'Connection dropped' : 'Provider unavailable'}
         </div>
       </div>
       <div className="chat-quota-msg">
@@ -3562,15 +3602,18 @@ function AutoRetryCard({
         {gaveUp
           ? quota
             ? `Tried ${help?.attempts} times — the quota still reports as spent. Over to you.`
-            : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
+            : dropped
+              ? `Tried ${help?.attempts} times — the connection to Google still drops. Check ${runner ? `${runner}’s` : 'the runner’s'} network, then retry.`
+              : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
           : quota
             ? `${window.what} for ${cursor ? `${cursor.account} (${ENGINE_CLI_NAMES[AgentProvider.CURSOR]})` : (help?.provider ?? 'this provider')}${
                 help?.runnerName ? ` on “${help.runnerName}”` : ''
-              } is used up.${continues
+              } is used up.${window.model ? ' Other models still have quota.' : ''}${continues
                 ? ` Nothing to re-send — the limit landed on a turn that wasn’t yours.`
-                : needsYou ? ' Auto-retry is off.' : ''}`
-            : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your
-               message caused it.${continues
+                : needsYou && !window.model ? ' Auto-retry is off.' : ''}`
+            : `${dropped
+                ? `The connection from ${runner ?? 'this runner'} to Google broke before the model answered — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN.`
+                : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your message caused it.`}${continues
                  ? ` Nothing to re-send — the failure landed on a turn that wasn’t yours.`
                  : needsYou ? ' Auto-retry is off.' : ''}`}
       </div>
@@ -3596,6 +3639,12 @@ function AutoRetryCard({
       {/* The error verbatim. Which one it was is the only actionable detail if it keeps
           recurring, and unlike a quota's sentence it is not restated by anything above. */}
       {!quota && <div className="chat-quota-err">{message}</div>}
+      {!armed && !firing && !gaveUp && live && window.model && rearmAt() && (
+        <div className="chat-quota-when">
+          Resets <b>{formatClock(rearmAt()!)}</b>{' '}
+          <span className="chat-quota-in">· {formatCountdown(rearmAt()!.getTime() - Date.now())}</span>
+        </div>
+      )}
       {armed && (
         <div className="chat-quota-when">
           {quota ? (
@@ -3614,9 +3663,11 @@ function AutoRetryCard({
         <div className="chat-quota-auto">
           <div className="chat-quota-auto-txt">
             <div className="chat-quota-auto-l">
-              {continues
-                ? quota ? 'Continue when the quota resets' : 'Continue — this usually clears'
-                : quota ? 'Auto-retry when the quota resets' : 'Auto-retry — this usually clears'}
+              {window.model && quota
+                ? `Or wait: ${continues ? 'continue' : 'retry'} on ${window.model} when it resets`
+                : continues
+                  ? quota ? 'Continue when the quota resets' : 'Continue — this usually clears'
+                  : quota ? 'Auto-retry when the quota resets' : 'Auto-retry — this usually clears'}
             </div>
             <div className="chat-quota-auto-d">
               {armed
@@ -3670,6 +3721,28 @@ function AutoRetryCard({
               <div className="chat-quota-last">{help.retryText}</div>
             </>
           )}
+          {window.model && quota && (onModel || help.onOtherModel) ? (
+            // A model's own limit: the account's other models still run, so the press is one of them
+            // (docs/mocks/quota-model-limit). The same words go out; the session stays on that model.
+            <div className="chat-quota-actions">
+              {onModel && (
+                <button
+                  className="chat-quota-retry"
+                  data-primary="true"
+                  onClick={onModel.run}
+                  disabled={help.retryDisabled}
+                  type="button"
+                >
+                  {continues ? 'Continue' : 'Retry'} on {onModel.label}
+                </button>
+              )}
+              {help.onOtherModel && (
+                <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
+                  Other model…
+                </button>
+              )}
+            </div>
+          ) : (
           <div className="chat-quota-actions">
             <button
               className="chat-quota-retry"
@@ -3686,7 +3759,9 @@ function AutoRetryCard({
               <span className="chat-quota-note">
                 {quota
                   ? 'The quota hasn’t reset yet — this will likely fail again.'
-                  : 'The API may still be failing — this could fail again.'}
+                  : dropped
+                    ? 'The connection may still drop — this could fail again.'
+                    : 'The API may still be failing — this could fail again.'}
               </span>
             ) : continues ? (
               // Said here rather than left to the transcript: the sentence is the platform's, and
@@ -3694,6 +3769,7 @@ function AutoRetryCard({
               <span className="chat-quota-note">Sends “{CONTINUE_MESSAGE}”</span>
             ) : null}
           </div>
+          )}
         </>
       )}
     </div>
@@ -5650,6 +5726,7 @@ function TaskBadgeAndStatus({
   const lookup = useContext(TaskLookupCtx);
   const progress = lookup.progress(node.id);
   const badge = (progress && progressBadge(progress)) ?? meta;
+  const toldEnd = lookup.subagentEnd(node.id);
   return (
     <>
       {badge && <span className="chat-tool-meta">{badge}</span>}
@@ -5657,7 +5734,9 @@ function TaskBadgeAndStatus({
         <LoadingOutlined className="chat-tool-status running" spin />
       ) : run && run.status !== 'RUNNING' ? (
         // ✓ for DONE; the mark and a word for every other end, grey for a stop (SubagentCardEnd).
-        <SubagentEndStatus run={run as SubagentEndedRun} />
+        <SubagentEndStatus status={(run as SubagentEndedRun).status} />
+      ) : toldEnd ? (
+        <SubagentEndStatus status={toldEnd} />
       ) : (
         <ToolStatus node={node} live={live} />
       )}

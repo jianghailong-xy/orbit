@@ -25,6 +25,12 @@ var claudeFailureSamples = []failureSample{
 		kind: failureUsageLimit,
 	},
 	{
+		// A limit on one model, verbatim from a Claude Code session on 2026-12-04 (events.ts quotaLimitModel).
+		where: "events.ts quotaLimitModel (2026-12-04)",
+		said:  "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.",
+		kind:  failureUsageLimit,
+	},
+	{
 		// Verbatim from FAILED sessions on 2026-11-13, all signed in (claude_test.go TestIsAPIErrorAndIsAuthError).
 		where: "claude_test.go 2026-11-13 ECONNRESET",
 		said:  "Failed to authenticate. API Error: 403 ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",

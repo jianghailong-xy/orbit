@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -194,6 +195,9 @@ func TestDshAgentOverlay(t *testing.T) {
 			t.Fatalf("plugin row = %+v", insert)
 		}
 		plugin := strings.TrimPrefix(insert["name"].(string), "file://")
+		if runtime.GOOS == "windows" {
+			plugin = filepath.FromSlash(strings.TrimPrefix(plugin, "/")) // file:///C:/… names C:\…
+		}
 		var manifest map[string]interface{}
 		raw, _ := os.ReadFile(filepath.Join(filepath.Dir(plugin), "package.json"))
 		if json.Unmarshal(raw, &manifest) != nil || manifest["name"] == "" || manifest["version"] != "1.0.0" {
@@ -365,6 +369,8 @@ type dshControlPlane struct {
 	autoAllow map[string]bool // card tool names the double answers itself (Orbit MCP's own create card)
 	settled   bool
 	srv       *httptest.Server
+	// front, when set, answers a request before the double does; it returns false for one it leaves to the double.
+	front func(http.ResponseWriter, *http.Request, map[string]interface{}) bool
 }
 
 func (cp *dshControlPlane) serve(w http.ResponseWriter, r *http.Request) {
@@ -380,6 +386,9 @@ func (cp *dshControlPlane) serve(w http.ResponseWriter, r *http.Request) {
 		cp.requests = append(cp.requests, dshCPRequest{r.Method, path, r.Header.Clone(), body})
 	}
 	cp.mu.Unlock()
+	if cp.front != nil && cp.front(w, r, body) {
+		return
+	}
 	switch {
 	case strings.HasSuffix(path, "/inbox"):
 		select {

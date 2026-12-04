@@ -4,6 +4,7 @@ import { api } from '../api';
 import { PROVIDERS_BASE } from '../lib/providerAdmin';
 import {
   inheritsTiers,
+  learnedTexts,
   modelTierText,
   qualitySummary,
   subagentTiersQuery,
@@ -20,13 +21,14 @@ import { Tooltip } from './ui/Tooltip';
  * a menu of S to XL where the owner may set it, else the tier as text. A preset's tier follows the catalogue; a custom
  * endpoint's model reads Not set until the owner sets one, and ranks after every tiered model until then. A built-in
  * engine's every model is the owner's to tier, overriding the catalogue (board 2026-11-20); a tier the owner set
- * carries a "Yours" tag.
+ * carries a "Yours" tag, and a tier performance set is marked on a line under it.
  */
 export function ModelTierCell({ provider, model }: { provider: ProviderTierRow; model: ProviderModelTier }) {
   return (
     <>
       <TierCell provider={provider} model={model} />
       {model.source === 'owner' && <span className="model-tiers-yours">Yours</span>}
+      {learnedTexts(model).map((text) => <span key={text} className="model-tiers-learned">{text}</span>)}
     </>
   );
 }

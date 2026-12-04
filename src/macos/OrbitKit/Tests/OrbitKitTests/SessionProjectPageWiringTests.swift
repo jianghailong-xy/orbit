@@ -92,7 +92,11 @@ final class SessionProjectPageWiringTests: XCTestCase {
         // The entry builder is the one place the project/session split lives, so both lists share it.
         let entry = try slice(code(try appSource("Views/SessionListRow.swift")),
                               from: "struct SessionListEntryRow: View {", to: "\n}\n")
-        XCTAssertTrue(entry.contains("if let project = projects[session.id]"))
+        XCTAssertTrue(entry.contains("if let project {"))
+        // Each row holds only its own project row and mark: SwiftUI compares a row's inputs on every
+        // list update, and the whole dictionaries made that rows × projects × members (a watchdog kill).
+        XCTAssertTrue(entry.contains("let project: SessionProjectRow?"))
+        XCTAssertFalse(entry.contains("[String: SessionProjectRow]") || entry.contains("[String: SessionProjectMark]"))
         XCTAssertTrue(entry.contains("SessionProjectListRow(row: project"),
                       "the recency projection is rendered as a project, never as a session")
         XCTAssertTrue(entry.contains("SessionRow("))
@@ -101,7 +105,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
 
         let page = code(try appSource("Views/SessionFolderPage.swift"))
         let folderListing = try slice(page, from: "private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {", to: "\n    }")
-        XCTAssertTrue(folderListing.contains("SessionProjectGrouping.listing(inputs.sessions,"))
+        XCTAssertTrue(folderListing.contains("SessionProjectGrouping.listing(inputs.shownSessions,"))
         XCTAssertTrue(folderListing.contains("folderID: inputs.folderID"))
         XCTAssertTrue(folderListing.contains("searching: inputs.searching"))
         XCTAssertTrue(folderListing.contains("workspaceID: inputs.workspaceID,"))
@@ -326,6 +330,17 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertFalse(row.contains("BreathingGlyph"), "a background job spins the row, no separate breathing mark")
         XCTAssertTrue(row.contains(".fill(.orange)"))
         XCTAssertTrue(row.contains("row.listedAt"), "time follows the group's newest listing, where the row sits")
+        // The down coordinator's icon: before the spinner or amber dot on iOS, before the time on both.
+        let mac = try slice(row, from: "private var macRow: some View {", to: "\n    }")
+        for (line, marks) in [(firstLine, "coordinatorIcons"), (mac, "coordinatorMarks")] {
+            let mark = try XCTUnwrap(line.range(of: marks))
+            let time = try XCTUnwrap(line.range(of: "Text(relative)"))
+            XCTAssertLessThan(mark.lowerBound, time.lowerBound)
+        }
+        XCTAssertLessThan(try XCTUnwrap(firstLine.range(of: "coordinatorIcons")).lowerBound,
+                          try XCTUnwrap(firstLine.range(of: "liveIndicator")).lowerBound)
+        XCTAssertTrue(row.contains("SessionRowIconsView(icons: row.coordinatorIcons)"))
+        XCTAssertTrue(row.contains("case .failed: return .red"))
     }
 
     /// One tap target: the shell is the button, and the content carries no press of its own — the

@@ -72,6 +72,24 @@ final class PendingTrayTests: XCTestCase {
         XCTAssertEqual(r.state.items.last?.asUser?.undelivered, true)
     }
 
+    func testAWindowReseededFromTheTailLeavesNoSteerFromTheWindowBeforeInTheTray() {
+        // Production session 356t2FIZQrHDM4Z6G4HW7, steer seq 2128: read at 2133 on 2026-12-01, and still
+        // "Waiting to be read" on the phone two days later. A window opened at an older record stopped
+        // between the steer and the event saying it was read; jumping back to the tail dropped that
+        // window's rows but kept its tray, and no event the new window holds could settle it.
+        var r = TranscriptReducer()
+        r.applyRecordPage(EventPage(events: [said(2127, "pushing round 3"), steer(2128, turn: "t1", delivery: "enqueued"),
+                                             delivery(2129, turn: "t1", "written")],
+                                    hasMore: true, before: 2127, after: 2129))
+        XCTAssertEqual(r.state.unreadSteers.map(\.turnId), ["t1"])
+
+        XCTAssertNil(r.replaceWindow(readerAtTail: true))
+        r.applyTailPage(EventPage(events: [said(3000, "the README now opens with a tour")], hasMore: true))
+
+        XCTAssertTrue(r.state.unreadSteers.isEmpty)
+        XCTAssertTrue(PendingTray.rows(state: r.state, withdrawing: [], steering: [], steerOffered: false).isEmpty)
+    }
+
     func testOneTheEngineDroppedIsNeverDrawn() {
         var r = running()
         r.apply(steer(2, turn: "t1"))
@@ -367,5 +385,50 @@ final class PendingTrayTests: XCTestCase {
         for runtime in ["kimi", "dsh", "opencode", "antigravity"] {
             XCTAssertFalse(SteerDelivery.runtimeTakesMidTurnSteer(runtime), runtime)
         }
+    }
+
+    // MARK: - an owner request's ending waits on its card
+
+    /// Byte for byte what `ownerRequestResolutionTurn` writes on the server, naming the request by its UUID.
+    private let endedRequestUUID = "01a23c05-4fde-748c-b0bd-17daf864eccb"
+    private var ended: String {
+        ["Orbit owner request \(endedRequestUUID) (MANUAL_STEP) ended DONE: the owner did what was asked.", "",
+         "This turn was queued by Orbit when the request ended, not typed by a person. The request is final and will not wake this session again.",
+         "", "```json", "{}", "```"].joined(separator: "\n")
+    }
+
+    /// Nobody typed it: the request's card says where it stands, not the tray or the tail, and Withdraw
+    /// hands none of it back (docs/mocks/owner-request-ended-turn, A; web `returnsToComposer`).
+    func testAnOwnerRequestsEndingWaitsOnItsCardNotInTheTrayOrTheTail() {
+        var state = TranscriptState()
+        state.queued = [queuedBubble("c", text: "and update the changelog"), queuedBubble("r", text: ended)]
+        XCTAssertEqual(PendingTray.rows(state: state, withdrawing: [], steering: [], steerOffered: true).map(\.id), ["c"])
+        let rows = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false, showWorkingIndicator: false)
+        XCTAssertFalse(rows.contains { if case .queued(let b) = $0 { return b.id == "r" }; return false })
+        XCTAssertNil(ComposerLogic.restorableText(of: queuedBubble("r", text: ended)))
+        // Sent into the running turn by Send now, its echo is no steer of the reader's either.
+        XCTAssertFalse(SteerDelivery.isReadersOwn(UserBubble(id: "r", text: ended, turnId: "turn-r", pending: false, steer: true)))
+    }
+
+    func testAnOwnerRequestsCardSaysWhereItsEndingStands() {
+        let card = PublicID.toPublic(endedRequestUUID)
+        var state = TranscriptState()
+        state.queued = [queuedBubble("r", text: ended)]
+        XCTAssertEqual(OwnerRequests.resolutionTurns(state: state, steering: [], steerOffered: true)[card],
+                       .queued(turnId: "turn-r", sending: false, offersSendNow: true))
+        XCTAssertEqual(OwnerRequests.resolutionTurns(state: state, steering: [], steerOffered: false)[card],
+                       .queued(turnId: "turn-r", sending: false, offersSendNow: false), "nothing running takes it now")
+        XCTAssertEqual(OwnerRequests.resolutionTurns(state: state, steering: ["turn-r"], steerOffered: true)[card],
+                       .queued(turnId: "turn-r", sending: true, offersSendNow: false))
+        state.queued = [queuedBubble("r", text: ended, steer: true)]
+        XCTAssertEqual(OwnerRequests.resolutionTurns(state: state, steering: [], steerOffered: true)[card], .steered)
+        state.queued = []
+        state.items = [.user(UserBubble(id: "r", text: ended, ts: "2026-10-16T09:43:00Z", turnId: "turn-r", pending: false))]
+        XCTAssertEqual(OwnerRequests.resolutionTurns(state: state, steering: [], steerOffered: true)[card],
+                       .read(at: "2026-10-16T09:43:00Z"))
+        XCTAssertEqual(ResolutionProgress.queued(turnId: nil, sending: false, offersSendNow: false).line { _ in nil },
+                       "Agent reads it next turn")
+        XCTAssertEqual(ResolutionProgress.read(at: nil).line { _ in nil }, "Agent has it")
+        XCTAssertEqual(ResolutionProgress.read(at: "x").line { _ in "9:43 AM" }, "Agent has it · 9:43 AM")
     }
 }

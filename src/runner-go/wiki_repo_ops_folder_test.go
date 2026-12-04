@@ -74,6 +74,7 @@ func newFolder(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("ORBIT_HOME", filepath.Join(home, ".orbit"))
 	dir := filepath.Join(home, "app")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -267,7 +268,8 @@ func TestWikiRepoOpFolderTooManyFiles(t *testing.T) {
 	}
 }
 
-// A read at the tree hash reads the files on disk; once the folder has moved on, it is folder_moved.
+// A read at the tree hash reads the snapshot's files: from the folder's store, and from the folder itself only for a
+// tree the store does not hold, which is folder_moved once the folder has moved on.
 func TestWikiRepoOpFolderReadChecksTheTreeHash(t *testing.T) {
 	dir := newFolder(t)
 	writeFolder(t, dir, map[string]string{"docs/a.md": "# A\n\n## One\n\nfirst\n\n## Two\n\nsecond\n", ".env": "TOKEN=1\n"})
@@ -289,6 +291,9 @@ func TestWikiRepoOpFolderReadChecksTheTreeHash(t *testing.T) {
 		t.Fatalf("an excluded or absent file was read: %+v %+v", answer.Items[2], answer.Items[3])
 	}
 	writeFolder(t, dir, map[string]string{"docs/a.md": "# A, edited\n"})
+	if err := os.RemoveAll(filepath.Dir(wikiFolderStoreDir(dir))); err != nil {
+		t.Fatal(err)
+	}
 	moved := runWikiRepoOp(folderCommand(dir, "read", map[string]interface{}{
 		"sha": sha, "items": []map[string]interface{}{{"path": "docs/a.md"}},
 	}), nil)

@@ -327,6 +327,12 @@ public final class APIClient: @unchecked Sendable {
         _ = try await postRaw("sessions/\(id)/start-anyway", body: Optional<Empty>.none)
     }
 
+    /// `POST /sessions/:id/run-now`: start the oldest turn a full runner, run or batch holds, over the
+    /// limit, this turn only (web `runQueuedSessionNow`, docs/mocks/queued-run-now). People only.
+    public func runNow(_ id: String) async throws {
+        _ = try await postRaw("sessions/\(id)/run-now", body: Optional<Empty>.none)
+    }
+
     /// One session request as it stands now — the state a request card shows (`SessionRequestView`).
     public func sessionRequest(_ id: String) async throws -> SessionRequestView {
         try await get("session-requests/\(id)")
@@ -524,6 +530,22 @@ public final class APIClient: @unchecked Sendable {
         return try decoder.decode(Completed.self, from: data).completed
     }
     public func restoreSession(_ id: String) async throws { _ = try await postRaw("sessions/\(id)/restore", body: Optional<Empty>.none) }
+    /// A missing route means sandbox support is off. The caller stops polling this server.
+    public func sessionSandboxes(_ sessionID: String) async throws -> [SessionSandbox]? {
+        do {
+            let rows: [SessionSandbox] = try await getCancellable("sandboxes", query: [
+                URLQueryItem(name: "runsForSessionId", value: sessionID)
+            ])
+            return SessionSandbox.ordered(rows, for: sessionID)
+        } catch APIError.http(status: 404, body: _) {
+            return nil
+        }
+    }
+
+    public func stopSandbox(_ id: String) async throws {
+        let _: SessionSandbox = try await postEmpty("sandboxes/\(id)/stop")
+    }
+
     public func deleteSession(_ id: String) async throws { try await deleteRaw("sessions/\(id)") }
     /// Hard-delete a trashed session and all its data — irreversible (the Trash tab's "Delete
     /// Permanently"). Server: `DELETE /sessions/:id/purge`.
@@ -786,6 +808,13 @@ public final class APIClient: @unchecked Sendable {
         try await post("guest-sessions/\(sessionID)/turns",
                        body: GuestTurnRequest(clientTurnId: clientTurnId, content: content,
                                               attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds))
+    }
+
+    /// Withdraw one of the guest's own messages still waiting in the queue (only before the runner
+    /// picks it up). Web parity: `cancelGuestTurn`.
+    public func cancelGuestTurn(_ sessionID: String, turnId: String) async throws {
+        _ = try await send(makeRequest("guest-sessions/\(sessionID)/turns/\(turnId)", method: "DELETE",
+                                       body: Optional<Empty>.none))
     }
 
     // MARK: personal access tokens — listed and revoked here, issued only on the web
@@ -1083,12 +1112,6 @@ public final class APIClient: @unchecked Sendable {
     public func startCriterionCheck(projectID: String, criterionID: String) async throws {
         try await postRaw("projects/\(projectID)/criteria/\(criterionID)/checks",
                           body: Empty())
-    }
-
-    /// The owner's non-code mark (How it runs' Delivers row), written by the owner's PATCH.
-    public func setProjectNonCode(_ projectID: String, nonCode: Bool) async throws {
-        _ = try await send(makeRequest("projects/\(projectID)", method: "PATCH",
-                                       body: ProjectNonCodeBody(nonCode: nonCode)))
     }
 
     /// "Met by: …" — the set restated with one criterion's mode changed. A change of mode is a
@@ -2958,6 +2981,18 @@ public final class APIClient: @unchecked Sendable {
         return url
     }
 
+    /// A video's play URL: six hours, sent with the video's own type and answered in ranges, so AVPlayer streams it
+    /// with no login header and seeks without reading it whole (board drive-video-player 02).
+    public func drivePlayURL(_ fileID: String) async throws -> URL {
+        let link: DriveDownloadLink = try await post("drive/entries/\(fileID)/download-link",
+                                                     body: DriveDownloadBody(versionId: nil, play: true))
+        let base = baseURL.absoluteString.hasSuffix("/") ? String(baseURL.absoluteString.dropLast()) : baseURL.absoluteString
+        guard let url = URL(string: base + (link.path.hasPrefix("/") ? link.path : "/" + link.path)) else {
+            throw URLError(.badURL)
+        }
+        return url
+    }
+
     // Resumable uploads: open, send chunks of at most `chunkSize`, complete.
 
     public func driveOpenUpload(parentID: String?, name: String, size: Int, relativePath: String?,
@@ -2988,7 +3023,10 @@ public final class APIClient: @unchecked Sendable {
 
     private struct DriveFolderBody: Encodable { let parentId: String?; let name: String }
     private struct DriveEntryPatch: Encodable { let name: String?; let parentId: String? }
-    private struct DriveDownloadBody: Encodable { let versionId: String? }
+    private struct DriveDownloadBody: Encodable {
+        let versionId: String?
+        var play: Bool? = nil
+    }
     private struct DriveUploadBody: Encodable {
         let parentId: String?
         let name: String

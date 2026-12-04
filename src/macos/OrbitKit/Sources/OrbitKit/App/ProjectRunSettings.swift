@@ -142,11 +142,10 @@ extension RunSettings {
     }
 
     /// The summary for the project as it stands, built from `parts` — the same words the start
-    /// receipt's line uses for the line and how many tasks run at once. A non-code project names its
-    /// mark where the line would be; a line nobody has decided says nothing, and then neither does
-    /// the count, as web's does.
+    /// receipt's line uses for the line and how many tasks run at once. A line nobody has decided
+    /// says nothing, and then neither does the count, as web's does.
     public static func summary(_ view: ProjectIntegrationView, projectID: String, automatic on: Bool,
-                               maxConcurrentTasks: Int?, nonCode: Bool) -> Summary {
+                               maxConcurrentTasks: Int?) -> Summary {
         let title = "\(automatic) \(on ? switchOn : switchOff)"
         let branch = view.line == .projectBranch && !(view.ref ?? "").isEmpty
             ? (view.ref ?? "") : (view.defaultProjectBranch ?? "project/\(projectID)")
@@ -156,12 +155,10 @@ extension RunSettings {
         let said = parts(settings)
         func text(_ key: ProjectStartSettingKey) -> String { said.first { $0.key == key }?.text ?? "" }
         var line: [String] = []
-        if nonCode {
-            line.append(ProjectDone.nonCodeBadge)
-        } else if let standing = view.line {
+        if let standing = view.line {
             line.append(standing == .main ? text(.line) : "\(lineProjectBranch) · \(text(.line))")
         }
-        if nonCode || view.line != nil, maxConcurrentTasks != nil {
+        if view.line != nil, maxConcurrentTasks != nil {
             line.append(text(.maxConcurrentTasks))
         }
         return Summary(title: title, line: line.joined(separator: " · "))

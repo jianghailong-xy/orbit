@@ -400,6 +400,20 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'cmdline-tools;22.0'
           "$ANDROID_HOME/cmdline-tools/22.0/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+      # Tag runs can read main's unit-debug cache, which CI warms with core and app
+      # unit tests. Fall back to the same shard's previous dependencies if the hash
+      # differs. Reuse Robolectric jars and Gradle downloads so Maven Central rate
+      # limits do not break verification. verify.sh still starts with fresh build outputs.
+      - name: Restore downloaded dependencies
+        if: steps.version.outputs.skip == 'false'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+            ~/.m2/repository/org/robolectric
+          key: android-deps-unit-debug-${{ hashFiles('src/android/gradle/libs.versions.toml', 'src/android/**/*.gradle.kts', 'src/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: android-deps-unit-debug-
       - name: Verify Android
         if: steps.version.outputs.skip == 'false'
         run: bash src/android/scripts/verify.sh "$RUNNER_TEMP/android-verification"

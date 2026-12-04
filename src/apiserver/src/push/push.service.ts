@@ -274,10 +274,10 @@ export class PushService {
     return this.devicePushEnabled || Boolean(this.feishu);
   }
 
-  /** The account's registered devices, and its Feishu app when alerts reach its owner there. */
+  /** The account's registered devices, and its Feishu app when alerts reach its owner there ("Send alerts to Feishu" on). */
   private async channels(ownerId: string): Promise<{ tokens: DeviceToken[]; feishu: FeishuTarget | null }> {
     const [tokens, feishu] = await Promise.all([this.targets(ownerId), this.feishu ? this.feishu.target(ownerId) : null]);
-    return { tokens, feishu };
+    return { tokens, feishu: feishu?.alertsInFeishu ? feishu : null };
   }
 
   /** The card of an alert in §6.1's last row: its kind in words, the push's title, and its body (FULL only). */
@@ -1549,6 +1549,8 @@ export class PushService {
    * fails is not tried again: the item stays on `GET /projects/:id/pending-addressees`.
    * It names the task the item is about and, for a quiet run, that run's session, so a tap opens what the
    * alert is about (the session, else the task) rather than a project page that does not show it.
+   * The sweep's other push to the owner goes out here too: the project it paused over an ended
+   * coordinator, naming that conversation, where writing to it is what brings the coordinator back.
    */
   async notifyProjectOrphan(input: {
     ownerId: string; projectId: string; noticeId: string; title: string; body: string;

@@ -79,6 +79,8 @@ class SessionProjectCopyParityTest {
     private val held = setOf("noCoordinator", "openSession", "complete", "sessions", "openProject", "pin", "unpin", "move", "coordinatorSection",
         "pageSubtitleLoading", "startReview", "startNotAsked", "startHint", "progress", "markHint", "markProgressHint", "waitingSession", "pageSubtitle",
         "pageProgress", "startAsked", "pageNotStarted", "startSuggestion")
+    /** The down or ended coordinator's words, which Android keeps in [CoordinatorDownCopy], not in this table. */
+    private val inCoordinatorDownCopy = setOf("coordinatorFailed", "coordinatorRetrying", "pausedCoordinatorEnded")
     /** The web's words this table does not carry: the progress hover, which a phone has no pointer for; Open Coordinator, which no
      * session list draws; and the project page's status line before any count, its empty and its failed states, which the page here
      * draws outside this table (`statusLabel`, its own empty line, the shared StatusMessage); and `untitled`, the title of a
@@ -94,9 +96,9 @@ class SessionProjectCopyParityTest {
         val table = web.substringAfter("export const SESSION_PROJECT_COPY = {", "").substringBefore("\n} as const;", "")
         val keys = Regex("^  (\\w+):", RegexOption.MULTILINE).findAll(table).map { it.groupValues[1] }.toList()
         assertTrue("no words read from SESSION_PROJECT_COPY", keys.isNotEmpty())
-        val unheld = keys.filter { it !in held && it !in notInThisTable && it !in inProjectPauseCopy }
+        val unheld = keys.filter { it !in held && it !in notInThisTable && it !in inProjectPauseCopy && it !in inCoordinatorDownCopy }
         assertTrue("SESSION_PROJECT_COPY says $unheld, which SessionProjectCopy neither holds nor names", unheld.isEmpty())
-        val gone = (held + notInThisTable + inProjectPauseCopy - keys.toSet()).sorted()
+        val gone = (held + notInThisTable + inProjectPauseCopy + inCoordinatorDownCopy - keys.toSet()).sorted()
         assertTrue("SESSION_PROJECT_COPY no longer says $gone", gone.isEmpty())
     }
 
@@ -111,6 +113,17 @@ class SessionProjectCopyParityTest {
         assertTrue(web.contains("`Paused at the daily limit · \${observed}/\${limit} today` : 'Paused at the daily limit'"))
         assertEquals("Paused at the daily limit · 6/6 today", ProjectPauseCopy.pausedAtLimit(6, 6))
         assertEquals("Paused at the daily limit", ProjectPauseCopy.pausedAtLimit(null, null))
+    }
+
+    /** The words [CoordinatorDownCopy] holds are the web's, word for word. */
+    @Test fun theDownCoordinatorsWordsAreTheWebs() {
+        val words = mapOf("coordinatorFailed" to CoordinatorDownCopy.coordinatorFailed,
+            "coordinatorRetrying" to CoordinatorDownCopy.coordinatorRetrying,
+            "pausedCoordinatorEnded" to CoordinatorDownCopy.pausedCoordinatorEnded)
+        assertEquals(inCoordinatorDownCopy, words.keys)
+        words.forEach { (key, value) ->
+            assertTrue("sessionProjects.ts no longer says $key: '$value'", web.contains("  $key: '$value',"))
+        }
     }
 
     /** The landing line's words: the count a server sends alone, several jobs, and the job's own state words. */

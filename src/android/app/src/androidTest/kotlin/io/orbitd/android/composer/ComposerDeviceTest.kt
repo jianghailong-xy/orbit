@@ -503,8 +503,9 @@ class ComposerDeviceTest {
         val driveTab = hasText("Drive") and SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)
         compose.waitUntil(15000) { compose.onAllNodes(driveTab).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(driveTab).performClick()
-        compose.waitUntil(15000) { compose.onAllNodesWithTag("drive-storage-row").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("drive-storage-row").performClick()
+        // Over its quota the list ends with "Drive full · uploads stopped", which opens Storage (docs/mocks/drive-mac-android-files-native ⑮).
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("drive-storage-alert").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("drive-storage-alert").performScrollTo().performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("drive-storage-total").fetchSemanticsNodes().isNotEmpty() }
         SystemClock.sleep(1200)
         capture("drive-storage-full")

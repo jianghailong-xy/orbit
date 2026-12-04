@@ -36,6 +36,35 @@ public enum QueuedCapacity {
     /// the line adds no clock; which gate is full is the row's tooltip (`rowHint`) on the Mac.
     public static let CAPACITY_HELD_LINE = "Waiting for a free slot"
 
+    /// The popover's button that starts the held turn over the limit (docs/mocks/queued-run-now ①), and
+    /// the alert a refused press raises. Web `RUN_NOW`, `RUN_NOW_FAILED`.
+    public static let RUN_NOW = "Run now"
+    public static let RUN_NOW_FAILED = "Couldn't run now"
+
+    /// The line under Run now (web `runNowNote`): the server's refusal where it cannot press, else what
+    /// pressing does. Nil — which draws no button either — where no full gate holds the session or the
+    /// server does not offer Run now. For a run's or batch's gate the counts are the runner's own.
+    public static func runNowNote(_ s: Session, machine: String?, runnerActive: Int? = nil, runnerLimit: Int? = nil) -> String? {
+        guard holds(s) else { return nil }
+        if let refusal = s.runNowRefusal, !refusal.isEmpty { return refusal }
+        guard s.runNowAvailable == true else { return nil }
+        let runnerFull = s.queuedReason == "runner_at_capacity"
+        let active = runnerFull ? s.queuedActive ?? runnerActive : runnerActive
+        let limit = runnerFull ? s.queuedLimit ?? runnerLimit : runnerLimit
+        guard let active, let limit else { return "Starts this turn now. The limit stays the same." }
+        let next = active + 1
+        let suffix: String
+        switch (next % 10, next % 100) {
+        case (1, let t) where t != 11: suffix = "st"
+        case (2, let t) where t != 12: suffix = "nd"
+        case (3, let t) where t != 13: suffix = "rd"
+        default: suffix = "th"
+        }
+        let m = machine?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let where_ = m.isEmpty ? "on this runner" : "on \(m)"
+        return "Starts it as the \(next)\(suffix) session \(where_). This turn only; the limit stays \(limit)."
+    }
+
     /// The word before the over-limit tag (web `RunningOverLimitFoot`).
     public static let RUNNING_WORD = "Running"
 
@@ -119,7 +148,10 @@ public enum QueuedCapacity {
         if held > 0 {
             let turns = max(0, active - held)
             let running = turns == 1 ? "1 session is running a turn" : "\(turns) sessions are running a turn"
-            return ("\(who) is using all \(limit) slots",
+            // Over the limit after a Run now the slots are no longer all there is to count (docs/mocks/queued-run-now ③).
+            let headline = active > limit ? "\(who) is running \(active) of \(limit == 1 ? "1 session" : "\(limit) sessions")"
+                : "\(who) is using all \(limit) slots"
+            return (headline,
                     "\(running) and \(held) \(held == 1 ? "holds" : "hold") a slot with a background job", "as soon as one frees up")
         }
         let sessions = limit == 1 ? "1 session" : "\(limit) sessions"

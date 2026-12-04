@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -287,7 +286,7 @@ func probeClaudeSlashAssets(ctx context.Context) (commands, skills []string, err
 	}
 	cctx, cancel := context.WithTimeout(ctx, slashProbeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "claude",
+	cmd := engineCommandContext(cctx, "claude",
 		"-p", "/help",
 		"--output-format", "stream-json",
 		"--verbose",

@@ -92,6 +92,10 @@ import io.orbitd.android.cards.CardReceiptSheet
 import io.orbitd.android.cards.CardReviewSheet
 import io.orbitd.android.cards.EvidenceFilesSheet
 import io.orbitd.android.cards.LocalAnsweredQuestions
+import io.orbitd.android.cards.LocalResolutionTurns
+import io.orbitd.android.cards.WaitingTurn
+import io.orbitd.android.cards.resolutionTurns
+import io.orbitd.android.composer.canCompose
 import io.orbitd.android.cards.LocalRevealItemCard
 import io.orbitd.android.cards.LocalQueuedHeld
 import io.orbitd.android.cards.LocalSteerDeliveries
@@ -778,6 +782,18 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val subagentQueued = remember(queuedTurns, queuedCancelEnabled, liveTail) {
         if (!liveTail) emptyMap() else subagentQueuedWakes(queuedTurns, queuedCancelEnabled) { turnId -> composer.control("turns/$turnId", HttpMethod.DELETE) }
     }
+    // Each owner request's ending, by request id: read once its echo is in the window, else as it waits on the queue — which its card says,
+    // with Send now while a turn runs that can take it (LocalResolutionTurns; docs/mocks/owner-request-ended-turn, A). As the tray's Steer.
+    val steerDetail = state.session?.snapshot?.detail ?: JsonObject(emptyMap())
+    val resolutionSteerOffered = composerState.loaded && state.session.canCompose() &&
+        (steerDetail.string("runState") == "RUNNING" || steerDetail.string("status") == "RUNNING") &&
+        SteerDelivery.runtimeTakesMidTurnSteer(ProviderChoices.engine(steerDetail, composerState.catalog?.providers.orEmpty()))
+    val resolutionProgress = remember(state.window.events, state.session?.snapshot?.queuedTurns, composerState.steering, composerState.steered,
+        resolutionSteerOffered, liveTail) {
+        val waiting = if (!liveTail) emptyList() else queuedTail(state.session?.snapshot?.queuedTurns.orEmpty(), state.window.events)
+            .mapNotNull { turn -> turn.turnId?.takeIf { turn.ownerRequestId != null }?.let { WaitingTurn(it, turn.steer, turn.event.fields.string("text").orEmpty()) } }
+        resolutionTurns(state.window.events, waiting, composerState.steering, composerState.steered, resolutionSteerOffered) { composer.steer(it) }
+    }
     // Each bg_run job's card reads its job by id: its row of the Background list, its wake turns, a wake still on the queue, and the
     // tail and stop routes (JobCardView; board 350t1lTONlrPMjilBdXx7, rulings R1-R4).
     val jobApi = remember(handle, route.id) { BackgroundJobApi(app.session, handle, route.id!!) }
@@ -806,7 +822,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     CompositionLocalProvider(LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalTaskLinkCards provides taskLinks, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries,
         LocalSessionConsole provides console, LocalMainCheckout provides mainCheckout, LocalWatchTargetNames provides targetNames, LocalAnsweredQuestions provides answeredQuestions,
         LocalRevealItemCard provides revealItemCard, LocalExchangeTree provides exchangeTree, LocalSubagentRuns provides subagentRuns,
-        LocalSubagentWakes provides subagentWakes, LocalSubagentQueuedWakes provides subagentQueued,
+        LocalSubagentWakes provides subagentWakes, LocalSubagentQueuedWakes provides subagentQueued, LocalResolutionTurns provides resolutionProgress,
         LocalWorkflowRuns provides workflowRuns, LocalWorkflowCardJump provides workflowJump, LocalJobCards provides jobCards) {
         SessionCardsReads(cards)
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -1203,6 +1219,12 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     }
                 }
                 Box(Modifier.conversationCard().typingFold(foldsChrome)) { SessionTasksCard(app, handle, route.id!!, cards, openLink) }
+                // The session's sandboxes with Stop on a running one (docs/sandbox-design.md §9; web
+                // SessionSandboxesStrip, OrbitKit SessionSandboxesBand), after the tasks card, where the Agents row
+                // stands on the other clients. A 404 says this server has sandboxes off: it then draws nothing and
+                // does not retry.
+                val sandboxDoor = remember(handle, route.id) { SandboxApi(app.session, handle, route.id!!) }
+                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { SandboxesTray(sandboxDoor, route.id!!, folded = foldsChrome) }
                 // The composer's send in flight holds Merge as a queued turn does (A06-14, iOS `console.sending`).
                 Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { Column(Modifier.padding(horizontal = 16.dp)) {
                     // The main checkout's standing state, in Worktree and Shared sessions alike (board 01⑤, 02④).

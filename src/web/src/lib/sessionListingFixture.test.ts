@@ -32,7 +32,7 @@ interface Read {
   view: string;
   folderId: string | null;
   expected: {
-    folders: Array<{ folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean }> | null;
+    folders: Array<{ folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean }> | null;
     entries: Array<Record<string, unknown>>;
   };
 }
@@ -108,7 +108,7 @@ describe('session listing fixture (contracts/session-listing.fixtures.json)', ()
         const merged = <E extends { running?: boolean; jobs?: boolean }>({ jobs, ...rest }: E) =>
           'running' in rest ? { ...rest, running: !!rest.running || !!jobs } : rest;
         expect(listing.folders.map((f) => ({
-          folderId: f.folder.id, rowCount: f.sessionCount, needsYou: f.needsYou, running: f.running,
+          folderId: f.folder.id, rowCount: f.sessionCount, needsYou: f.needsYou, running: f.running, waiting: f.waiting,
         }))).toEqual((read.expected.folders ?? []).map(merged));
         // The order the column draws: in Open its sections flattened, in Completed the listing's own.
         const drawn = read.view === 'open'

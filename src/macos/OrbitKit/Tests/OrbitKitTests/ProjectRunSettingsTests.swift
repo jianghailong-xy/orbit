@@ -67,7 +67,7 @@ final class ProjectRunSettingsTests: XCTestCase {
         XCTAssertNil(older.defaultProjectBranch)
         XCTAssertEqual(older.projectBranchName(projectID: "p"), "project/p")
         let summary = RunSettings.summary(ProjectIntegrationView(line: .projectBranch, defaultProjectBranch: "project/foo-352xNyEH"),
-                                          projectID: "p", automatic: true, maxConcurrentTasks: 2, nonCode: false)
+                                          projectID: "p", automatic: true, maxConcurrentTasks: 2)
         XCTAssertEqual(summary.line, "A project branch · project/foo-352xNyEH · 2 tasks at a time")
     }
 

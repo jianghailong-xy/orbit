@@ -233,7 +233,10 @@ export async function entriesOfProjects(
        WHERE s."owner_id" = ${ownerId}::uuid AND k."owner_id" = ${ownerId}::uuid AND k."project_id" = ANY(${[...input.projects]}::uuid[])
     ), "pt" AS (
       SELECT k."id" FROM "task" k WHERE k."owner_id" = ${ownerId}::uuid AND k."project_id" = ANY(${[...input.projects]}::uuid[])
-    ), "src" AS (
+    -- MATERIALIZED: each revision's sources are read by revision_id once. Inlined, the planner pushed the five kinds
+    -- below into the source scan as an OR of wiki_source_ref_idx lookups, re-read for every revision (production,
+    -- 2026-12-03: 14M buffers, 104 s for five projects, against 1.6 s).
+    ), "src" AS MATERIALIZED (
       SELECT e."id" AS "entryId", s."kind" AS "kind", s."ref" AS "ref", CASE WHEN s."ref" ~ ${UUID_TEXT} THEN s."ref"::uuid END AS "rid"
         FROM "wiki_entry" e
         JOIN "wiki_entry_revision" r ON r."entry_id" = e."id" AND r."owner_id" = e."owner_id" AND r."revision" = e."current_revision"

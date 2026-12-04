@@ -2833,7 +2833,7 @@ P-M1 不加列：它读的 `delivered_sha` 与 `delivered_base_sha` 是修订 29
 - **部署时的补冻结与启动时的一次性修复**：补冻结只在有任务等着被观测时才入队观测，范围警告不为没有自己东西的任务升起。修复在启动时把被首版读法误写的范围评审与 `LANDING_UNOBSERVED` 以事实 SUPERSEDED（有人答过的不动）；项目只在 OPEN、且投影的决定是存 DONE 时记为 DERIVED 的 DONE（`storeDoneOverOpen`，一条只匹配 OPEN、只写 DONE 的比较交换），从不移出 DONE；修复过的项目，完成时间是修复的时刻，原来的完成时间没有记录，不恢复。部署前可用只读预演列出启动会做的同一份清单：每个项目一行，带行上的状态与启动后的状态，摘要按状态数出不变的项目（含「现在被 J9 按住、只有修复才放行」的下游）。
 - 落地延后期间不出晋升候选；决定落地的那个 finish 再要一次候选。
 - 之前拒绝无线请求的是 DTO 校验，不是服务。
-- `project.non_code` 与 `task.codeless` 不再被落地读；`derivedDone.nonCode` 恒为 false；DONE 的任务没有分支也没有报告的改动，在任何项目里都读作没有东西要落；贴了 `codeless` 的 OPEN 任务像任何未落定的任务一样挡住判据。客户端保留 Delivers 控件，措辞写明它只是标签，是否移除待 owner 决定。
+- `project.non_code` 与 `task.codeless` 不再被落地读；`derivedDone.nonCode` 恒为 false；DONE 的任务没有分支也没有报告的改动，在任何项目里都读作没有东西要落；贴了 `codeless` 的 OPEN 任务像任何未落定的任务一样挡住判据。客户端保留 Delivers 控件，措辞写明它只是标签，是否移除待 owner 决定。（owner 2026-12-04 决定移除：各客户端的 Delivers 控件与非代码标记、`project_update` 的 `nonCode` / `nonCodeReason`、`derivedDone.nonCode` 与 schema.prisma 里的五个字段一并去掉；`project.non_code*` 列由下一个版本的迁移删除，因为部署时仍在服务的旧副本会读这些列。）
 - 已知缺口，未实现：任务 `350rZk9O7O3WVoeBfLP8J`——完成请求的在途检查在落地延后时不拒绝。
 - 此外：apiserver 的测试脚本不再用 `--test-force-exit`，它每次丢 38 到 128 个测试报告。
 - 发布顺序（记在发布任务上）：服务端、web、Apple 与 Android 应用、最后 runner。

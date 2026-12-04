@@ -65,8 +65,8 @@ public struct ProjectCriterion: Codable, Equatable, Sendable, Identifiable {
     /// decides a met criterion's landing half-sentence in the Done card's words (owner decision D2 A).
     /// Nil with `landingReasonRead` true is on main by work of its own.
     public var landingReason: CriterionLandingReason?
-    /// Whether a landing reason was read for it at all: absent — a public page, an older server, a
-    /// non-code project — the row keeps the half-sentence `landing` gives it.
+    /// Whether a landing reason was read for it at all: absent — a public page, an older server —
+    /// the row keeps the half-sentence `landing` gives it.
     public var landingReasonRead: Bool
     /// How the owner said anybody would know this criterion holds.
     public let verificationMethod: String?
@@ -137,11 +137,10 @@ public struct ProjectCriterion: Codable, Equatable, Sendable, Identifiable {
     }
 
     /// Each criterion with its `landingReason` from the done read, matched by id — the items do not
-    /// carry it. A non-code project's reasons are all null by design (it reads no landing), so it
-    /// keeps the rows it always drew. Web's `withLandingReasons`.
+    /// carry it. Web's `withLandingReasons`.
     public static func withLandingReasons(_ criteria: [ProjectCriterion],
                                           derivedDone: ProjectDerivedDone?) -> [ProjectCriterion] {
-        guard let derivedDone, !derivedDone.nonCode, !derivedDone.criteria.isEmpty else { return criteria }
+        guard let derivedDone, !derivedDone.criteria.isEmpty else { return criteria }
         let byId = Dictionary(derivedDone.criteria.map { ($0.definitionId, $0.landingReason) },
                               uniquingKeysWith: { first, _ in first })
         return criteria.map { criterion in
@@ -244,7 +243,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
     public let doneAt: String?
     /// The gaps the owner accepted when they recorded it done.
     public let acceptedGaps: [AcceptedGap]
-    /// The non-code mark and the criteria moved out (`ProjectDoneFollowUps.swift`).
+    /// The criteria moved out (`ProjectDoneFollowUps.swift`).
     public let followUps: ProjectDoneFollowUpFields
     /// The coordinator's cardless landing-check changes and the owner's own, newest first (§12.15
     /// P-R1). Nil from a server that predates them, which draws no Coordinator's changes row.
@@ -253,16 +252,13 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
     /// draw (`ProjectDoneSubject.shown`). Nil with translation off and from an older server.
     public var translation: ProjectTextTranslation? = nil
 
-    /// The explicit non-code mark: the page names it where it would name the branch.
-    public var nonCode: Bool { followUps.nonCodeMark != nil }
-
     /// What the done cards and rows read off this document.
     public var doneSubject: ProjectDoneSubject {
         ProjectDoneSubject(title: title, status: status.rawValue,
                            criteria: acceptanceCriteriaItems.map(\.doneCriterion),
                            derivedDone: derivedDone, doneBy: doneBy, doneAt: doneAt,
                            acceptedGaps: acceptedGaps, upstreamRef: integration?.upstreamRef,
-                           projectID: id, nonCodeMark: followUps.nonCodeMark,
+                           projectID: id,
                            criteriaMovedOut: followUps.criteriaMovedOut, translation: translation)
     }
 

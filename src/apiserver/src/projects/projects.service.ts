@@ -313,8 +313,6 @@ export const COORDINATOR_MESSAGE_UNDELIVERED_CODE = 'COORDINATOR_MESSAGE_UNDELIV
  * start is refused before it begins, and starting with Automatic off is one of the two ways out.
  */
 export const START_COORDINATOR_UNAVAILABLE = 'START_COORDINATOR_UNAVAILABLE';
-/** The non-code mark written from a session that does not coordinate the project (`nonCodeWriter`). */
-export const NON_CODE_COORDINATOR_ONLY = 'NON_CODE_COORDINATOR_ONLY';
 
 /**
  * Who a session's integration write rests on (`assertIntegrationIsWrittenByItsOwner`): a card the
@@ -4029,38 +4027,6 @@ export class ProjectsService {
    * owner has answered covers exactly this change (`assertIntegrationIsWrittenByItsOwner`). A token
    * stays refused the whole object, card or no card — it is not a session, so there is nothing for
    * a card to be bound to — which is the one asymmetry here. */
-  /**
-   * Who writes the non-code mark on this request, or null when it carries none. The account owner
-   * (no acting session) or the conversation this project is coordinated from (COORDINATOR, with its
-   * session id); any other session is refused whole before anything is written. Since revision 42
-   * (§12.15 P-M3) the mark is stored and returned but decides nothing: landing follows from the
-   * commits the project's tasks delivered.
-   */
-  static nonCodeWriter(
-    dto: Pick<UpdateProjectDto, 'nonCode' | 'nonCodeReason'>,
-    actingSessionId: string | undefined,
-    coordinatorSessionId: string | null,
-  ): { by: 'OWNER' | 'COORDINATOR'; sessionId: string | null } | null {
-    if (dto.nonCode === undefined) {
-      if (dto.nonCodeReason !== undefined && dto.nonCodeReason !== null) {
-        throw new BadRequestException(
-          'nonCodeReason is the reason for the non-code mark: send it with nonCode, not on its own',
-        );
-      }
-      return null;
-    }
-    const session = actingSessionId?.trim();
-    if (!session) return { by: 'OWNER', sessionId: null };
-    if (session !== coordinatorSessionId) {
-      throw new ForbiddenException({
-        code: NON_CODE_COORDINATOR_ONLY,
-        message: 'Only the conversation this project is coordinated from, or the account owner, '
-          + 'may mark it non-code or clear the mark: nothing was written.',
-      });
-    }
-    return { by: 'COORDINATOR', sessionId: session };
-  }
-
   async update(
     ownerId: string,
     id: string,
@@ -4082,7 +4048,6 @@ export class ProjectsService {
       );
     }
     ProjectsService.assertStatusIsNotWrittenFromASession(dto, actingSessionId);
-    const nonCodeWriter = ProjectsService.nonCodeWriter(dto, actingSessionId, current.coordinatorSessionId);
     // The card this write rests on, when it carries a merge check. Read BEFORE the transaction
     // with the rest of the guards, so a request no card covers is refused having written nothing.
     const integrationWrite = await this.assertIntegrationIsWrittenByItsOwner(
@@ -4127,15 +4092,6 @@ export class ProjectsService {
         : {}),
       ...(dto.sessionBudgetPerDay !== undefined
         ? { sessionBudgetPerDay: dto.sessionBudgetPerDay }
-        : {}),
-      ...(nonCodeWriter
-        ? {
-          nonCode: dto.nonCode,
-          nonCodeSetBy: nonCodeWriter.by,
-          nonCodeSetBySessionId: nonCodeWriter.sessionId,
-          nonCodeSetAt: new Date(),
-          nonCodeReason: dto.nonCodeReason?.trim() || null,
-        }
         : {}),
       // One bump per write of the authorization set, however many of its fields the write carried:
       // a revision is a version of that set, not a count of columns. `increment` rather than a
@@ -4422,8 +4378,9 @@ export class ProjectsService {
    * The owner's alone: a request carrying an acting session is refused 403 before anything is read.
    * A project nobody has started is refused 409 PROJECT_NOT_STARTED — it runs nothing by itself
    * already, and a pause left on it would still stand after the owner pressed Start. Pausing a
-   * paused project changes nothing, except that a pause the older Automatic switch wrote becomes
-   * the owner's, which that switch can then no longer lift.
+   * paused project changes nothing, except that a pause the older Automatic switch wrote, or the
+   * orphan sweep wrote over an ended coordinator, becomes the owner's, which neither that switch nor
+   * the coordinator coming back can then lift.
    */
   async pause(ownerId: string, id: string, actingSessionId?: string): Promise<ProjectPauseState> {
     ProjectsService.refusePauseFromSession(actingSessionId);

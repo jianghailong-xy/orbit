@@ -23,11 +23,17 @@ import java.util.Locale
 
 /** One model of GET providers/subagent-tiers (shared ProviderModelTier). `identity` says which model it is on any provider or
  *  engine (null from an older server); its `quality` is pooled over every row of that identity. `inheritedFrom` names the model
- *  tier table row a later version takes its tiers from (null on every other model, and from an older server). */
+ *  tier table row a later version takes its tiers from (null on every other model, and from an older server). `learned` is what
+ *  performance did to its tiers (empty on every other model, and from an older server). */
 internal data class SubagentTierModel(val model: String, val levels: List<String>, val source: String?, val editable: Boolean,
                                       val outputPricePerMTok: Double?, val inheritedFrom: String? = null,
                                       val quality: SubagentQuality = SubagentQuality.NONE,
-                                      val identity: SubagentModelIdentity? = null)
+                                      val identity: SubagentModelIdentity? = null,
+                                      val learned: List<SubagentLearnedTier> = emptyList())
+
+/** One tier of a model that performance set (shared ProviderModelTierLearned, docs/model-tier-adaptive-design.md §7.6): added to the
+ *  model, or `removed` from it, on the strength of `runs` first runs. */
+internal data class SubagentLearnedTier(val tier: String, val removed: Boolean, val runs: Int)
 
 /** Which model a row is (shared ProviderModelTier.identity): `key` names the model, `name` is its vendor name when known. */
 internal data class SubagentModelIdentity(val key: String, val name: String?)
@@ -121,7 +127,11 @@ internal object Subagents {
                 val name = model.str("model")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 SubagentTierModel(name, model.strings("levels"), model.str("source"), model.bool("editable") == true, model.dbl("outputPricePerMTok"), model.str("inheritedFrom"),
                     SubagentQuality.of(model.obj("quality")),
-                    model.obj("identity")?.let { identity -> identity.str("key")?.let { SubagentModelIdentity(it, identity.str("name")) } })
+                    model.obj("identity")?.let { identity -> identity.str("key")?.let { SubagentModelIdentity(it, identity.str("name")) } },
+                    model.list("learned").mapNotNull { mark ->
+                        val tier = mark.str("tier") ?: return@mapNotNull null
+                        mark.int("runs")?.let { SubagentLearnedTier(tier, mark.bool("removed") == true, it) }
+                    })
             })
     }
 
@@ -155,6 +165,12 @@ internal object Subagents {
 
     /** Whether the Tier cell carries the Yours tag: a tier the owner set. */
     fun showsYours(model: SubagentTierModel) = model.source == "owner"
+
+    /** The mark of a tier performance set (board model-tier-adaptive part 6): "L · learned from 32 runs", or
+     *  "XL removed · learned from 16 runs". */
+    fun learnedTexts(model: SubagentTierModel) = model.learned.map {
+        "${it.tier}${if (it.removed) " removed" else ""} · learned from ${it.runs} run${if (it.runs == 1) "" else "s"}"
+    }
 
     /** A model's Quality cell: "4.2 · 18 rated of 40" and "82% first pass · 34 tasks", each "Not enough …" below its minimum, and
      *  "Rated by Opus 5.5 (18)" for the SubAgents line where there is an average. */

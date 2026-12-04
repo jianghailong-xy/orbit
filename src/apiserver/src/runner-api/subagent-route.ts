@@ -5,7 +5,9 @@ import {
   credentialEngines,
   ENGINE_CLI_NAMES,
   type ModelQuality,
+  type ModelTierEventEvidence,
   type ProviderModelTier,
+  type ProviderModelTierLearned,
   type ProviderTierRow,
   type SubagentTiersResponse,
   providerPreset,
@@ -27,6 +29,9 @@ import { isPoolCandidate } from '../providers/pool-admission';
 import { followsRuntimeCatalog, withPreset } from '../providers/preset-overlay';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import {
+  benchedReason,
+  shownWorse,
+  keyListTiers,
   lowestTier,
   MODEL_ROUTING_LEVELS,
   matchCatalogue,
@@ -50,8 +55,9 @@ import {
 import { subjectKey } from '../providers/account-health';
 import { modelTierTableOf, type ModelTierDb, type ModelTierRow } from '../tasks/model-tier-table';
 import { engineState, fullestWindow, quotaTiming, taskRouteReads } from '../tasks/task-route-decision';
-import { readModelIdentities, type ModelSighting } from './model-identity';
+import { readModelIdentities, modelRuleKey, type ModelSighting } from './model-identity';
 import { addTally, emptyTally, qualityOf, readModelQuality, type QualityTally } from './model-quality';
+import { RUNNER_BEATS, runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
 import { modelLabels } from './subagent-run';
 
 /** The account-level preference listing the providers SubAgents may not run on (docs/subagent-design.md §6.2). */
@@ -81,32 +87,60 @@ export function builtinModelTiers(preferences: unknown): BuiltinModelTiers {
 interface KeyModelRow extends SubagentModelRow {
   source: 'catalogue' | 'owner' | null;
   editable: boolean;
+  /** Set where the model takes its tier from a table row with an automatic change in effect. */
+  adjusted?: AdjustedModel;
 }
 
-/** One model of a key's own list as a tier row: the tier its preset ships for it, else the one the owner set
+/** A model whose table row performance has moved: the row, and the tiers the model would serve here had it not. */
+interface AdjustedModel {
+  row: ModelTierRow;
+  before: readonly ModelRoutingLevel[];
+}
+
+/** The newest applied changes of each adjusted row that have not been undone, newest first. */
+type TierChanges = ReadonlyMap<string, ReadonlyArray<{ kind: string; tier: string | null; evidence: unknown }>>;
+
+/** One model of a key's own list as its tier rows: the tier its preset ships for it, else the one the owner set
  *  (model_provider.model_tiers), else the lowest tier of the model tier table row it takes (`match`,
- *  matchCatalogue: its own, or the one it inherits as a later version), and its price. */
+ *  matchCatalogue: its own, or the one it inherits as a later version), and its price. One row, except where
+ *  performance has moved the model's row (keyListTiers, docs/model-tier-adaptive-design.md §7.3): a learned change
+ *  outranks the preset's tier and the row's lowest, never the owner's own. A model whose row is benched says so on its
+ *  rows, and a tier at which its cell is shown worse on that row, unless the owner tiered it. */
 function keyModelRow(
   model: ProviderPresetModel,
   shipped: readonly ProviderPresetModel[],
   ownerTiers: unknown,
   match: CatalogueMatch,
-): KeyModelRow {
+): KeyModelRow[] {
   const preset = shipped.find((entry) => entry.value === model.value);
   const set = ownerTiers && typeof ownerTiers === 'object' ? (ownerTiers as Record<string, unknown>)[model.value] : undefined;
   const owner = MODEL_TIERS.find((tier) => tier === set) ?? null;
   const tabled = preset?.tier || owner ? null : lowestTier(match.row);
-  return {
-    model: model.value,
-    effort: null,
-    level: preset?.tier ?? owner ?? tabled,
-    outputPricePerMTok: model.outputPricePerMTok ?? preset?.outputPricePerMTok ?? null,
-    // The model tier table's tier reads as the catalogue's, and stays the owner's to change.
-    source: preset?.tier || tabled ? 'catalogue' : owner ? 'owner' : null,
-    // The catalogue's word stands; a model it does not tier is the owner's to tier (docs/subagent-design.md §7).
-    editable: !preset?.tier,
-    ...(tabled && match.inheritedFrom ? { inheritedFrom: match.inheritedFrom } : {}),
-  };
+  const listed = preset?.tier ?? owner ?? tabled;
+  const ownerSet = !preset?.tier && owner !== null;
+  const levels = listed && !ownerSet ? keyListTiers(listed, match.row) : [listed];
+  const benched = ownerSet ? null : benchedReason(match.row);
+  // What the list would give had performance not moved the row: a tabled tier is then the lowest a person last set.
+  const base = match.row?.baseTiers;
+  const unadjusted = tabled && base ? MODEL_TIERS.find((tier) => base[tier]) : listed;
+  const adjusted = !ownerSet && base && unadjusted ? { row: match.row!, before: [unadjusted] } : null;
+  return levels.map((level) => {
+    const worse = ownerSet || !level ? null : shownWorse(match.row, level);
+    return {
+      model: model.value,
+      effort: null,
+      level,
+      outputPricePerMTok: model.outputPricePerMTok ?? preset?.outputPricePerMTok ?? null,
+      // The model tier table's tier reads as the catalogue's, and stays the owner's to change.
+      source: preset?.tier || tabled ? 'catalogue' : owner ? 'owner' : null,
+      // The catalogue's word stands; a model it does not tier is the owner's to tier (docs/subagent-design.md §7).
+      editable: !preset?.tier,
+      ...(tabled && match.inheritedFrom ? { inheritedFrom: match.inheritedFrom } : {}),
+      ...(benched ? { benched } : {}),
+      ...(worse ? { worse } : {}),
+      ...(adjusted ? { adjusted } : {}),
+    };
+  });
 }
 
 /** A key's own list as tier rows (keyModelRow), in its order, except that a model that inherits a row's tier is
@@ -118,14 +152,15 @@ export function keyModelRows(
   table: readonly ModelTierRow[],
 ): KeyModelRow[] {
   const matches = matchCatalogue(models.map((model) => model.value), table);
-  const entries = models.map((model, i) => ({ match: matches[i], row: keyModelRow(model, shipped, ownerTiers, matches[i]) }));
-  const ordered = entries.filter((entry) => !entry.row.inheritedFrom);
+  const entries = models.map((model, i) => ({ match: matches[i], rows: keyModelRow(model, shipped, ownerTiers, matches[i]) }));
+  const inherits = (entry: (typeof entries)[number]) => Boolean(entry.rows[0].inheritedFrom);
+  const ordered = entries.filter((entry) => !inherits(entry));
   entries.forEach((heir, i) => {
-    if (!heir.row.inheritedFrom) return;
+    if (!inherits(heir)) return;
     const before = ordered.findIndex((entry) => entry.match.row === heir.match.row && !entry.match.inheritedFrom);
     ordered.splice(before < 0 ? i : before, 0, heir);
   });
-  return ordered.map((entry) => entry.row);
+  return ordered.flatMap((entry) => entry.rows);
 }
 
 const MODEL_TIERS = ['S', 'M', 'L', 'XL'] as const;
@@ -233,6 +268,8 @@ export async function subagentRouteInput(
         opusUtilization: states[slug].opusUtilization ?? null,
         fableUtilization: states[slug].fableUtilization ?? null,
         ...(states[slug].health ? { health: states[slug].health } : {}),
+        // The account's weekly and monthly quotas and who it is, for a task run's pace (docs/model-routing-design.md §6.1).
+        ...(states[slug].paceBuckets ? { paceBuckets: states[slug].paceBuckets, subject: states[slug].paceSubject } : {}),
       },
     } : {}),
   }));
@@ -403,6 +440,58 @@ async function readConfiguredProviders(
   return [...keys, ...poolProviders];
 }
 
+/** The models of a catalogue engine that take their tiers from a row performance has moved, and not from the owner. */
+function adjustedCatalogue(engine: string, input: SubagentCatalogInput): Map<string, AdjustedModel> {
+  const catalog = (input.modelCatalog?.[engine as AgentProvider] ?? []).map((model) => model.value);
+  const owned = input.builtinModelTiers?.[engine];
+  return new Map(matchCatalogue(catalog, input.modelTiers, engine).flatMap(({ row }, index): Array<[string, AdjustedModel]> => {
+    const base = row?.baseTiers;
+    if (!base || owned?.[catalog[index]]) return [];
+    return [[catalog[index], { row, before: MODEL_ROUTING_LEVELS.filter((level) => base[level]) }]];
+  }));
+}
+
+/**
+ * What the Tier column marks of a model performance moved (docs/model-tier-adaptive-design.md §7.6): the tiers it now
+ * serves and would not, each with the first runs of the change that added it, or the newest demotion's for a model
+ * moved down to it (§7.3); with none added, the tiers it no longer serves. A change with no count is not marked.
+ */
+function learnedTiers(
+  row: ModelTierRow,
+  before: ReadonlySet<ModelRoutingLevel>,
+  after: readonly ModelRoutingLevel[],
+  changes: TierChanges,
+): ProviderModelTierLearned[] {
+  const added = after.filter((level) => !before.has(level));
+  const removed = MODEL_ROUTING_LEVELS.filter((level) => before.has(level) && !after.includes(level));
+  const history = changes.get(row.id) ?? [];
+  return (added.length > 0 ? added : removed).flatMap((tier) => {
+    const change = added.length === 0
+      ? history.find((entry) => entry.kind === 'DEMOTE' && entry.tier === tier)
+      : history.find((entry) => entry.kind === 'PROMOTE' && entry.tier === tier)
+        ?? history.find((entry) => entry.kind === 'DEMOTE');
+    const runs = (change?.evidence as ModelTierEventEvidence | null | undefined)?.rowRuns;
+    return typeof runs === 'number' && runs > 0 ? [{ tier, ...(added.length > 0 ? {} : { removed: true }), runs }] : [];
+  });
+}
+
+/** The applied changes still standing on every row performance has moved: what the Tier column's marks count from. */
+async function readTierChanges(db: Prisma.TransactionClient, table: readonly ModelTierRow[]): Promise<TierChanges> {
+  const moved = table.filter((row) => row.baseTiers).map((row) => row.id);
+  const changes = new Map<string, Array<{ kind: string; tier: string | null; evidence: unknown }>>();
+  if (moved.length === 0) return changes;
+  for (const event of await db.modelTierEvent.findMany({
+    where: { tierRowId: { in: moved }, kind: { in: ['PROMOTE', 'DEMOTE'] }, undoneAt: null },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { tierRowId: true, kind: true, tier: true, evidence: true },
+  })) {
+    const list = changes.get(event.tierRowId);
+    if (list) list.push(event);
+    else changes.set(event.tierRowId, [event]);
+  }
+  return changes;
+}
+
 /** One provider's models for the Tier column, from its engines' tier rows: each model once, with every tier it fills
  *  (lowest first) and the model tier table row it inherits them from (`inheritedFrom`, design §6). A built-in engine
  *  lists its whole catalogue, the models no row tiers as Not set, after its tiered ones; a key on that catalogue lists
@@ -414,8 +503,12 @@ export function providerTierModels(
   catalogInput: SubagentCatalogInput,
   ownerTiers: BuiltinModelTiers,
   quality: () => ModelQuality,
+  changes: TierChanges = new Map(),
 ): ProviderModelTier[] {
   const models = new Map<string, ProviderModelTier>();
+  // The models performance moved on some engine, and the tiers each would serve across its engines had it not.
+  const moved = new Map<string, ModelTierRow>();
+  const unmoved = new Map<string, Set<ModelRoutingLevel>>();
   for (const engine of engines) {
     const rows = subagentEngineRows(engine, catalogInput) as Array<SubagentModelRow & Partial<KeyModelRow>>;
     const listed: Array<SubagentModelRow & Partial<KeyModelRow>> = builtin
@@ -424,7 +517,13 @@ export function providerTierModels(
         .map((model): SubagentModelRow => ({ model: model.value, effort: null, level: null }))]
       : engine.models ? rows : rows.filter((row) => row.level);
     const owned = engine.models ? undefined : ownerTiers[engine.engine];
+    const catalogued = engine.models ? null : adjustedCatalogue(engine.engine, catalogInput);
     for (const row of listed) {
+      const adjusted = catalogued ? catalogued.get(row.model) : row.adjusted;
+      if (adjusted) moved.set(row.model, adjusted.row);
+      const had = unmoved.get(row.model) ?? new Set<ModelRoutingLevel>();
+      for (const level of adjusted ? adjusted.before : row.level ? [row.level] : []) had.add(level);
+      unmoved.set(row.model, had);
       const seen = models.get(row.model) ?? {
         model: row.model,
         levels: [],
@@ -444,6 +543,9 @@ export function providerTierModels(
   }
   for (const model of models.values()) {
     model.levels.sort((a, b) => MODEL_ROUTING_LEVELS.indexOf(a) - MODEL_ROUTING_LEVELS.indexOf(b));
+    const row = moved.get(model.model);
+    const learned = row && model.source !== 'owner' ? learnedTiers(row, unmoved.get(model.model)!, model.levels, changes) : [];
+    if (learned.length > 0) model.learned = learned;
   }
   const ordered = [...models.values()];
   if (builtin) ordered.sort((a, b) => Number(a.levels.length === 0) - Number(b.levels.length === 0));
@@ -496,12 +598,56 @@ function newestCatalogRunner(db: Prisma.TransactionClient, ownerId: string) {
   });
 }
 
+/** A runner row the catalogue union is merged from: its beats and the catalogue its heartbeat reported. */
+export interface RunnerCatalogueRow extends RunnerBeats {
+  status: string;
+  modelCatalog: unknown;
+}
+
+/** The owner's runners that reported a model catalogue, newest first. */
+function catalogRunners(db: Prisma.TransactionClient, ownerId: string) {
+  return db.runner.findMany({
+    where: { ownerId, modelCatalog: { not: Prisma.DbNull } },
+    orderBy: [{ lastHeartbeatAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+    select: { status: true, ...RUNNER_BEATS, modelCatalog: true },
+  });
+}
+
+/**
+ * The union of the model catalogues of every runner heard from within the dispatch window (runnerIsOnline:
+ * present within RUNNER_OFFLINE_AFTER_MS — the window the router considers a runner in), per engine, each id once
+ * de-duplicated by its rule key (modelRuleKey, as the router matches them), the newest runner's rows first. A
+ * runner outside the window contributes nothing, and so does one that never reported a catalogue. Null when no
+ * recent runner has.
+ */
+export function recentRunnerCatalogue(runners: readonly RunnerCatalogueRow[], now: Date): RunnerModelCatalog | null {
+  const merged: RunnerModelCatalog = {};
+  const seen = new Map<AgentProvider, Set<string>>();
+  let any = false;
+  for (const runner of runners) {
+    if (!runnerIsOnline(runner, now.getTime())) continue;
+    const catalog = runner.modelCatalog as RunnerModelCatalog | null;
+    for (const engine of Object.values(AgentProvider)) {
+      const keys = seen.get(engine) ?? seen.set(engine, new Set()).get(engine)!;
+      for (const model of catalog?.[engine] ?? []) {
+        const key = modelRuleKey(model.value);
+        if (keys.has(key)) continue;
+        keys.add(key);
+        (merged[engine] ??= []).push(model);
+        any = true;
+      }
+    }
+  }
+  return any ? merged : null;
+}
+
 /**
  * The Providers page's Tier column and the SubAgents settings' provider list (docs/subagent-design.md §7): every
- * provider routeSubagent considers, in its order, each with the tiers the router reads for its models. The
- * runner catalogue is the owner's most recently heard-from runner's that reported one, so the built-in table's
- * rows name the models a SubAgent would get there. A built-in engine lists every model of that catalogue, each
- * the owner's to tier (PATCH /providers/builtin/:engine/model-tier); a key lists its own models. Reads only.
+ * provider routeSubagent considers, in its order, each with the tiers the router reads for its models. The runner
+ * catalogue is the union (recentRunnerCatalogue) of every runner of the owner's heard from within the dispatch
+ * window, so the built-in table's rows name the models a SubAgent would get on any of them. A built-in engine
+ * lists every model of that catalogue, each the owner's to tier (PATCH /providers/builtin/:engine/model-tier);
+ * a key lists its own models. Reads only.
  *
  * A model's Quality is pooled over every provider and engine it ran on, by its identity (model-identity.ts), so
  * `claude-sonnet-5-5` reads the same on Claude Code and on Antigravity. `learn` is handed every model id the view
@@ -513,17 +659,17 @@ export async function subagentTierView(
   now = new Date(),
   learn?: (sightings: ModelSighting[]) => void,
 ): Promise<SubagentTiersResponse> {
-  const runner = await newestCatalogRunner(db, ownerId);
   const owner = await db.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
   const ownerTiers = builtinModelTiers(owner?.preferences);
   const catalogInput = {
-    modelCatalog: (runner?.modelCatalog ?? null) as RunnerModelCatalog | null,
+    modelCatalog: recentRunnerCatalogue(await catalogRunners(db, ownerId), now),
     builtinModelTiers: ownerTiers,
     modelTiers: await modelTierTableOf(db as unknown as ModelTierDb).rows(),
   };
   const configured = await readConfiguredProviders(db, ownerId, {
     catalog: catalogInput.modelCatalog, modelTiers: catalogInput.modelTiers, planUsage: null, now,
   });
+  const changes = await readTierChanges(db, catalogInput.modelTiers);
   // Display only (docs/subagent-design.md §7.1): read beside the tiers, never handed to routeSubagent.
   const tallies = await readModelQuality(db, ownerId, now);
   const labels = modelLabels([], catalogInput.modelCatalog);
@@ -541,7 +687,7 @@ export async function subagentTierView(
       .map((entry, index): ProviderTierRow => {
         const builtin = index < builtins.length;
         const ordered = providerTierModels(entry.provider.engines, builtin, entry.providerId, catalogInput, ownerTiers,
-          () => qualityOf(emptyTally(), label));
+          () => qualityOf(emptyTally(), label), changes);
         return {
           slug: entry.provider.slug,
           label: entry.label,

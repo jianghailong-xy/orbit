@@ -12,6 +12,7 @@ import { DRIVE_CHUNK_MAX, DRIVE_CHUNK_TOO_LARGE, DriveChunksService } from './dr
 import { DriveContentService, type DriveContent } from './drive-content.service';
 import { DriveQuotaService } from './drive-quota.service';
 import { DriveUploadsService } from './drive-uploads.service';
+import { DriveUsageStore } from './drive-usage.service';
 import { FilesService, type DriveUsage } from '../files/files.service';
 import { DriveActivity } from './drive-activity';
 import { DriveService } from './drive.service';
@@ -44,6 +45,7 @@ export class DriveController {
     private readonly files: FilesService,
     private readonly syncs: DriveSyncsService,
     private readonly activity: DriveActivity,
+    private readonly usageStore: DriveUsageStore,
     // DriveModule provides it. A test harness without it reads no Drive quota.
     @Optional() private readonly quota?: DriveQuotaService,
   ) {}
@@ -71,10 +73,13 @@ export class DriveController {
   }
 
   // What Files → Storage shows: the drive's share and the rest, each content once (§2.5), and the Drive's quota when it has one.
+  // Both are the account's stored figure, with when it was computed (`asOf`) and whether a change may not be counted yet
+  // (`stale`).
   @DRIVE_PAT()
   @Get('usage')
   async usage(@CurrentUser() user: AuthUser): Promise<DriveUsage> {
-    const [usage, quotaBytes] = await Promise.all([this.files.driveUsage(user.userId), this.quota?.limitOf(user.userId) ?? null]);
+    const [stored, quotaBytes] = await Promise.all([this.usageStore.stored(user.userId), this.quota?.limitOf(user.userId) ?? null]);
+    const usage = await this.files.driveUsage(stored);
     return quotaBytes === null ? usage : { ...usage, quotaBytes };
   }
 

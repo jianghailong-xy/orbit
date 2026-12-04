@@ -9,6 +9,11 @@ import io.orbitd.android.chat.ChatMetrics
 import io.orbitd.android.directory.DirectoryApi
 import io.orbitd.android.directory.DirectoryData
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import io.orbitd.android.core.drive.DriveLogic
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.navigation.Destination
@@ -35,15 +40,26 @@ fun DriveDestination(app: OrbitApplication, handle: SessionHandle, route: OrbitR
         when (route.destination) {
             Destination.DRIVE_FILE -> DriveFilePage(store, route, open, openSession, back)
             Destination.DRIVE_TRASH -> DriveTrashPage(store, route)
-            Destination.DRIVE_STORAGE -> DriveStoragePage(store, route)
+            Destination.DRIVE_STORAGE -> DriveStoragePage(store, route, open)
             else -> DriveFolderPage(store, route, open, openSession)
         }
         when (route.destination) {
             Destination.DRIVE_TRASH, Destination.DRIVE_STORAGE -> {}
-            Destination.DRIVE_FILE -> DriveChatLayer(store, api, data, open, fabBottom = ChatMetrics.fabEdge)
-            else -> DriveChatLayer(store, api, data, open, fabBottom = DriveMetrics.uploadBottom + 56.dp + ChatMetrics.fabEdge)
+            Destination.DRIVE_FILE -> if (!store.videoOpen) DriveChatLayer(store, api, data, open, fabBottom = ChatMetrics.fabEdge)
+            else -> if (!store.selecting) DriveChatLayer(store, api, data, open, fabBottom = DriveMetrics.uploadBottom + 56.dp + ChatMetrics.fabEdge)
         }
     }
+}
+
+/** Settings → Storage's row value (docs/mocks/drive-mac-android-files-native ⑱): the account's total once read, "" before; null while
+ * the server has Drive off, when Settings leaves the row out. */
+@Composable
+fun driveStorageValue(app: OrbitApplication, handle: SessionHandle): String? {
+    val store = DriveStore.of(app, handle)
+    LaunchedEffect(store) { store.loadCapability() }
+    var total by remember(store) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(store, store.revision) { total = runCatching { store.api.usage().totalBytes }.getOrNull() }
+    return if (store.shown == true) total?.let(DriveLogic::storageSize) ?: "" else null
 }
 
 /** Whether the drawer has the Drive row: once the capabilities read finished and did not say `documents.enabled: false`. */

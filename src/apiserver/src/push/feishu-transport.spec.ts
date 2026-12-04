@@ -36,6 +36,7 @@ const TARGET: FeishuTarget = {
   detail: 'TITLES_ONLY',
   approvalsInFeishu: true,
   showOrbit: true,
+  alertsInFeishu: true,
 };
 
 interface Posted { spec: FeishuCardSpec; alert: FeishuAlert | null; card: FeishuCard | null }
@@ -207,6 +208,12 @@ test('an agent message with nowhere to go says whose answer it is: the server\'s
   assert.deepEqual(await carded.notifyAgentMessage(input), { delivered: true, devices: 0, feishu: true });
   assert.equal(posted.length, 1);
   assert.equal(posted[0].spec.kind, 'agent-message');
+
+  // The same app with Send alerts to Feishu off (the default): no card, and Feishu does not count as a channel.
+  const quiet = fakeFeishu(prisma, { ...TARGET, alertsInFeishu: false });
+  const silenced = new PushService(prisma as never, NO_DEVICES, quiet.transport);
+  assert.deepEqual(await silenced.notifyAgentMessage(input), { delivered: false, reason: 'push is not configured on this server' });
+  assert.equal(quiet.posted.length, 0);
 });
 
 test('an owner item reaches Feishu: one card per item, announced again into the same card', async () => {

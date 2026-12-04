@@ -125,6 +125,9 @@ and wiki-worker at `db-proxy:5432`. Turn it on with `COMPOSE_FILE`
 per client connection. `LISTEN/NOTIFY` and session-level advisory locks therefore behave as they do without it.
 pgbouncer in transaction mode would break both.
 
+With the [monitoring profile](self-hosting.md#monitoring), Prometheus reads HAProxy's own exporter on port 8404 of the
+project network, which nothing publishes, and an alert fires while the backend has no healthy server.
+
 `deploy/db-proxy/haproxy.cfg` works like this:
 
 - The target is `ORBIT_DB_PROXY_TARGET`, `postgres:5432` by default. It is resolved through Docker's DNS every few
@@ -208,6 +211,51 @@ directory):
 
 Generation 1 stays as it is, and is kept for at least 14 days after the cutover. wikova's own pgbackup keeps
 mirroring into it while it runs, so stop `orbit-pgbackup` on wikova at the cutover.
+
+## Monitoring the standby
+
+Since the cutover the primary is 10.66.0.4's `orbit-postgres`. Its hot standby runs on the k3s node 10.66.0.3, with
+its data on Ceph RBD, streaming through the slot `standby_10_66_0_3` (`deploy/pg-standby/standby.yaml`, which also
+says how to build it, and `basebackup.yaml`). The forward on 10.66.0.4 and `pg_hba.conf` admit 10.66.0.3 alone, for
+replication as `replicator`.
+
+Production's own `postgres-exporter` reads the primary alone, so a second one reads the standby: Deployment
+`pg-standby-exporter` in namespace `orbit-pg-standby`, by the digest `deploy/two-stage/base-images.env` pins, reached
+at `10.66.0.3:30187` (the node's NodePorts listen on its WireGuard address only). The password of `orbit_monitor` is
+the Secret `pg-standby-monitor`. After the password is replaced on production
+([postgres-exporter's role](self-hosting.md#monitoring)), replace the Secret from production's file without printing
+it, then `kubectl -n orbit-pg-standby rollout restart deploy/pg-standby-exporter`:
+
+```sh
+ssh root@10.66.0.4 'cat "$(docker volume inspect -f "{{.Mountpoint}}" orbit_pg-monitor-secret)/password"' \
+  | kubectl -n orbit-pg-standby create secret generic pg-standby-monitor --from-file=password=/dev/stdin \
+      --dry-run=client -o yaml | kubectl apply -f -
+```
+
+An exporter Pod that started before the standby was up can keep timing out; a rollout restart clears it.
+
+Production's Prometheus finds it through `/root/orbit/data/monitoring/targets/postgres-standby/k3s.yml` on
+10.66.0.4 (mode 0644; [Extra targets](self-hosting.md#extra-targets)):
+
+```yaml
+- targets:
+    - 10.66.0.3:30187
+  labels:
+    host: k3s
+```
+
+Check it:
+
+```sh
+kubectl -n orbit-pg-standby get pods                                                  # on 10.66.0.3
+ssh root@10.66.0.4 docker exec orbit-prometheus wget -qO- http://10.66.0.3:30187/metrics | grep '^pg_replication'
+```
+
+Until 2026-12-04 the standby ran on wikova (10.66.0.1): Compose project `orbit-pg-standby` with its exporter unit
+`orbit-pg-standby-exporter`, slot `standby_10_66_0_1`. Both were retired on 2026-12-04: the slot is dropped, and the
+container and its data were deleted; `pg_hba.conf` still rejects 10.66.0.1.
+
+The dashboard and alerts are described in [self-hosting](self-hosting.md#a-standby).
 
 ## What the cutover undoes
 

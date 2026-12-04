@@ -3523,7 +3523,6 @@ private struct ProjectDoneCardView: View {
     private var followUps: ProjectDoneFollowUpActions {
         ProjectDoneFollowUpActions(
             openTask: { model.openFromConversation(.task($0), overConsole: overConsole) },
-            openDelivers: console.projectID.map { id in { model.openProjectFromConversation(id, overConsole: overConsole) } },
             move: { key, body in
                 let refused = await console.moveCriterion(key, body)
                 await rereadCheck()
@@ -5041,8 +5040,11 @@ private struct CoordinatorQuestionCardView: View {
     private func asked(_ row: ProjectOpenItemRow, _ question: CoordinatorQuestion) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             // The question as the coordinator wrote it — Markdown, as the browser's card renders
-            // it (`CoordinatorQuestionCard`), so bullets and emphasis do not arrive raw.
-            MarkdownView(source: question.question).font(.orbitProse)
+            // it (`CoordinatorQuestionCard`), so bullets and emphasis do not arrive raw. A linked
+            // file is a link first (`linkingFiles`): a bare id, or one a translation flattened into
+            // prose, draws as the file card it names rather than as an id nobody can open.
+            MarkdownView(source: CoordinatorQuestions.linkingFiles(asked: row.question?.question ?? question.question,
+                                                                   shown: question.question)).font(.orbitProse)
                 .frame(maxWidth: .infinity, alignment: .leading)
             // Translated · Show original (board 04 frame 2, mark A): one switch for the whole card.
             TranslationFootView(parts: row.translationFoot(owner: owner, showOriginal: showOriginal)) { _ in
@@ -5352,7 +5354,8 @@ struct CoordinatorQuestionRecordView: View {
                     Text(asked).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
-            MarkdownView(source: record.question.question).font(.orbitProse)
+            MarkdownView(source: CoordinatorQuestions.linkingFiles(asked: source.question.question,
+                                                                   shown: record.question.question)).font(.orbitProse)
                 .frame(maxWidth: .infinity, alignment: .leading)
             TranslationFootView(parts: source.translationFoot(owner: owner, showOriginal: showOriginal)) { _ in
                 showOriginal.toggle()

@@ -228,6 +228,7 @@ describe('Compact and Start a new coordinator', { timeout: 120_000 }, () => {
         return reply([{ id: WORKSPACE, name: 'orbit', runnerId: RUNNER_ID, createdAt: '2026-01-01T00:00:00Z' }]);
       }
       if (p.startsWith('/sessions/listing?')) return reply(answerListing(listingRules, [detail], [], p));
+      if (p === '/sessions/counts') return reply([]);
       if (p.startsWith('/sessions/')) {
         if (p.includes('/events/page')) return reply({ events: [], hasMore: false });
         if (p.includes('/diff')) return reply({ files: [] });

@@ -1840,7 +1840,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		var note strings.Builder
 		fmt.Fprintf(&note, "Wakeup scheduled for %s (in %ds)", receipt.DueAt, receipt.DelaySeconds)
 		if receipt.Clamped {
-			note.WriteString(", clamped to [60, 3600]")
+			note.WriteString(", clamped to [60, 86400]")
 		}
 		if receipt.Replaced {
 			note.WriteString(", replacing the one that was pending")
@@ -2755,23 +2755,6 @@ func projectUpdateBody(args map[string]interface{}) (map[string]interface{}, str
 			return nil, "integration must be an object"
 		}
 		body["integration"] = settings
-	}
-	// The explicit non-code mark: true sets it, false clears it. Only a boolean: the server
-	// records who wrote it, so an accidental string must not reach it as some other value.
-	if nonCode, present := args["nonCode"]; present {
-		value, ok := nonCode.(bool)
-		if !ok {
-			return nil, "nonCode must be true or false"
-		}
-		body["nonCode"] = value
-	}
-	// The mark's optional reason travels with it; the server refuses it sent alone.
-	if reason, present := args["nonCodeReason"]; present && reason != nil {
-		value, ok := reason.(string)
-		if !ok {
-			return nil, "nonCodeReason must be a string"
-		}
-		body["nonCodeReason"] = value
 	}
 	if structuredCriteria {
 		items, err := normalizeMCPProjectAcceptanceItems(args["acceptanceCriteriaItems"], true)

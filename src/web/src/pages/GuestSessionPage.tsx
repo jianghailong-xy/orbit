@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Navigate, useParams } from 'react-router-dom';
 import {
   ApiError,
+  cancelGuestTurn,
   fetchGuestAttachmentObjectUrl,
   getGuestEventFull,
   getGuestEventPage,
@@ -15,17 +16,27 @@ import {
   type GuestSessionNow,
   type SharedEvent,
 } from '../api';
+import type { SessionTurnPlacement } from '@orbit/shared';
 import {
   AttachmentResolverContext,
   EventFullCtx,
   PublicLinkResolverCtx,
   type PublicLinkResolver,
+  QueuedUserTurn,
   StreamingDraftsCtx,
+  TaskActivityCtx,
   Transcript,
+  type TurnImage,
 } from '../components/Transcript';
 import { Image } from '../components/ui/Image';
 import { Tooltip } from '../components/ui/Tooltip';
-import { ALLOWED_IMAGE_TYPES, type ComposerImage, useComposerImages } from '../components/WorkspaceView';
+import {
+  ALLOWED_IMAGE_TYPES,
+  type ComposerImage,
+  QueuedTurnMeta,
+  useComposerImages,
+} from '../components/WorkspaceView';
+import { transcriptTaskActivity } from '../lib/backgroundShells';
 import { memoizeEventFull } from '../lib/eventFull';
 import { meQuery } from '../lib/queries';
 import { newRunRequestToken } from '../lib/runRequestToken';
@@ -70,8 +81,13 @@ interface SentTurn {
   key: string;
   /** Set once the send is accepted: the turn the echo will carry. */
   turnId?: string;
+  /** Where the server put it (its receipt, never a guess): behind the running turn, or into it. */
+  placement?: SessionTurnPlacement;
   text: string;
   ts: string;
+  /** The local previews of the images sent with it, drawn in its bubble at once and kept, under its turn id, for the
+   *  echo too: the echo would otherwise fetch them back through the guest door, and the pictures would blink. */
+  images: TurnImage[];
 }
 
 /** What the guest door answers for every session the caller cannot reply in (§4): removed, left, Trash or deleted. */
@@ -179,23 +195,43 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
             : e,
         )
       : read;
-    // What this page sent and the runner has not echoed yet, below everything read, headed `You` as the echo will be.
-    const echoed = new Set(read.flatMap((e) => (e.type === 'user' && e.turnId ? [e.turnId] : [])));
+    return all;
+  }, [older, data, newer, myName]);
+  // What this page sent and the runner has not echoed yet, drawn below everything read, headed `You` as the echo
+  // will be, with the queue's line under it (QueuedTurnMeta): a message behind a running turn is echoed only when
+  // its own turn starts, which can be minutes, and until then the guest is told it waits and may take it back.
+  const waitingTurns = useMemo(() => {
+    const echoed = new Set(events.flatMap((e) => (e.type === 'user' && e.turnId ? [e.turnId] : [])));
+    const lastSeq = events.reduce((max, e) => Math.max(max, e.seq), 0);
     const waiting = sent.filter((turn) => !turn.turnId || !echoed.has(turn.turnId));
-    if (waiting.length === 0) return all;
-    const lastSeq = read.reduce((max, e) => Math.max(max, e.seq), 0);
-    return [
-      ...all,
-      ...waiting.map((turn, i): SharedEvent => ({
+    return waiting.map((turn, i) => ({
+      turn,
+      event: {
         seq: lastSeq + (i + 1) / (waiting.length + 1),
         type: 'user',
         turnId: turn.turnId ?? turn.key,
         ts: turn.ts,
         payload: { text: turn.text, sentByReader: true },
-      })),
-    ];
-  }, [older, data, newer, myName, sent]);
+      } satisfies SharedEvent,
+    }));
+  }, [events, sent]);
+  // A sent turn's previews, by the turn id its bubble is drawn under: the key until the send is accepted, then the id.
+  const turnImages = useMemo(
+    () => Object.fromEntries(sent.flatMap((turn) => (turn.images.length ? [[turn.turnId ?? turn.key, turn.images]] : []))),
+    [sent],
+  );
+  // The previews are this page's object URLs, freed with it.
+  const sentRef = useRef(sent);
+  sentRef.current = sent;
+  useEffect(
+    () => () => sentRef.current.forEach((turn) => turn.images.forEach((im) => URL.revokeObjectURL(im.url))),
+    [],
+  );
   const head = now ?? data;
+  // A background Agent's call answers at its launch: whether it still runs is read off the transcript, as the
+  // owner's page reads it.
+  const sessionLive = !!head && isSessionLive(head);
+  const taskActivity = useMemo(() => transcriptTaskActivity(events, sessionLive), [events, sessionLive]);
 
   useEffect(() => {
     if (data) afterRef.current = Math.max(afterRef.current, data.events.at(-1)?.seq ?? 0);
@@ -241,7 +277,7 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
       followRef.current = false;
       el.scrollTop = el.scrollHeight;
     }
-  }, [events]);
+  }, [events, waitingTurns]);
 
   // Follow the conversation the way the public page does (SharedSessionPage): ask what it has added since the newest
   // event on the page, every few seconds while it works and every half minute while it waits, and stop once it is
@@ -449,33 +485,53 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
     const sentImages = images;
     setSending(true);
     setSendError(null);
-    // Drawn the moment it is sent, not when the runner's echo is next read: the composer empties and the words sit
-    // in the conversation while the send is on its way.
+    // Drawn the moment it is sent, not when the runner's echo is next read: the composer empties and the words and
+    // pictures sit in the conversation while the send is on its way. The chips leave with them, so removing one cannot
+    // free a preview the bubble is drawing.
     const key = newRunRequestToken();
-    if (content) setSent((prev) => [...prev, { key, text: content, ts: new Date().toISOString() }]);
+    const previews = sentImages.flatMap((im) => (im.previewUrl ? [{ url: im.previewUrl, mime: im.mime }] : []));
+    if (content || previews.length) {
+      setSent((prev) => [...prev, { key, text: content, ts: new Date().toISOString(), images: previews }]);
+    }
     setDraft('');
+    setImages((prev) => prev.filter((im) => !sentImages.includes(im)));
     followRef.current = true;
     sendGuestTurn(sessionId, {
       clientTurnId: key,
       content,
       ...(readyIds.length ? { attachmentIds: readyIds } : {}),
     })
-      .then(({ turnId }) => {
+      .then(({ turnId, placement }) => {
         awaitingEchoRef.current.set(turnId, Date.now() + ECHO_POLL_FOR_MS);
-        setSent((prev) => prev.map((turn) => (turn.key === key ? { ...turn, turnId } : turn)));
-        // The transcript draws the sent images from the guest door now; the local previews are done with.
-        sentImages.forEach((im) => im.previewUrl && URL.revokeObjectURL(im.previewUrl));
-        setImages((prev) => prev.filter((im) => !sentImages.includes(im)));
+        setSent((prev) => prev.map((turn) => (turn.key === key ? { ...turn, turnId, placement } : turn)));
         setKick((k) => k + 1);
       })
       .catch((e) => {
         setSent((prev) => prev.filter((turn) => turn.key !== key));
         // Not sent: the words go back to the composer, unless something new was typed meanwhile.
         setDraft((current) => (current.trim() ? current : content));
+        setImages((prev) => [...sentImages, ...prev]);
         if (isGone(e)) setGone(true);
         else setSendError(e instanceof Error ? e.message : String(e));
       })
       .finally(() => setSending(false));
+  };
+  // Take back a message still on the queue: it leaves the conversation and its words go back to the composer, unless
+  // something new was typed meanwhile. One the runner took first stays, with the server's word why.
+  const cancelQueued = (turn: SentTurn) => {
+    if (!turn.turnId) return;
+    setSendError(null);
+    cancelGuestTurn(sessionId, turn.turnId)
+      .then(() => {
+        setSent((prev) => prev.filter((t) => t.key !== turn.key));
+        // Its bubble is gone, so the previews it drew are freed with it.
+        turn.images.forEach((im) => URL.revokeObjectURL(im.url));
+        setDraft((current) => (current.trim() ? current : turn.text));
+      })
+      .catch((e) => {
+        if (isGone(e)) setGone(true);
+        else setSendError(e instanceof Error ? e.message : String(e));
+      });
   };
 
   if (isLoading) {
@@ -650,7 +706,21 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
             <AttachmentResolverContext.Provider value={resolveAttachment}>
               <EventFullCtx.Provider value={fetchFull}>
                 <StreamingDraftsCtx.Provider value={drafts}>
-                  <Transcript events={events} streamingAfterSeq={draftsAfter} />
+                  <TaskActivityCtx.Provider value={taskActivity}>
+                    <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
+                    {waitingTurns.map(({ turn, event }) => (
+                      <QueuedUserTurn
+                        key={turn.key}
+                        event={event}
+                        turnImages={turnImages}
+                        queued={
+                          turn.placement === 'queued' || turn.placement === 'steer' ? (
+                            <QueuedTurnMeta placement={turn.placement} onCancel={() => cancelQueued(turn)} />
+                          ) : null
+                        }
+                      />
+                    ))}
+                  </TaskActivityCtx.Provider>
                 </StreamingDraftsCtx.Provider>
               </EventFullCtx.Provider>
             </AttachmentResolverContext.Provider>

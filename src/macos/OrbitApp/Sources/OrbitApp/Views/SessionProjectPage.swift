@@ -56,6 +56,7 @@ struct SessionProjectRowView: View {
                     HStack(spacing: 8) {
                         Text(row.title).foregroundStyle(.primary).lineLimit(1).layoutPriority(1)
                         Spacer(minLength: 8)
+                        coordinatorMarks
                         if let timestamp = row.listedAt ?? row.createdAt,
                            let relative = RelativeTime.format(timestamp) {
                             Text(relative).font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1).fixedSize()
@@ -116,7 +117,9 @@ struct SessionProjectRowView: View {
                 .lineLimit(1)
                 .layoutPriority(1)
             Spacer(minLength: 8)
+            coordinatorIcons
             liveIndicator
+            coordinatorTasks
             if let timestamp = row.listedAt ?? row.createdAt,
                let relative = RelativeTime.format(timestamp) {
                 Text(relative)
@@ -146,6 +149,27 @@ struct SessionProjectRowView: View {
                                    paused: row.pause != nil)
     }
 
+    /// The coordinator's title-line icons (Failed, On hold, Background, Will resume), as its session row draws them.
+    private var coordinatorIcons: some View {
+        SessionRowIconsView(icons: row.coordinatorIcons)
+    }
+
+    /// The tasks the coordinator started outside the project; the project's own are its progress chip
+    /// (owner 2026-12-03, docs/mocks/project-row-created-tasks, option A).
+    @ViewBuilder private var coordinatorTasks: some View {
+        if let active = row.coordinator?.createdTasksActive {
+            SessionCreatedTasksBadge(active: active)
+        }
+    }
+
+    #if os(macOS)
+    /// The Mac's title line has no live cue (its glyph is the leading one), so the two sit together.
+    @ViewBuilder private var coordinatorMarks: some View {
+        coordinatorIcons
+        coordinatorTasks
+    }
+    #endif
+
     @ViewBuilder private var liveIndicator: some View {
         switch row.indicator {
         case .needsYou:
@@ -160,6 +184,7 @@ struct SessionProjectRowView: View {
     private var lineColor: Color {
         switch row.line.tone {
         case .approval, .warning: return .orange
+        case .failed: return .red
         case .running: return .blue
         case .preview, .queued, .background, .watching, .review: return .secondary
         }
@@ -759,17 +784,6 @@ struct SessionProjectPage: View {
     private var progressCard: some View {
         VStack(spacing: 0) {
             progressLine
-            // A non-code project reads no landing (board 01 E): the mark, under the progress.
-            if doneSubject?.nonCode == true {
-                Text(ProjectDone.nonCodeProjectLine)
-                    .font(.orbitMeta)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
-                    .padding(.top, -4)
-            }
             startLine
         }
         .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))

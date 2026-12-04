@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { GIT_IDENTITY_COPY, gitIdentityValueError, type GitIdentityPayload, type OwnerCardTranslation } from '@orbit/shared';
@@ -37,6 +37,8 @@ import {
   type OwnerRequestSecretGrant,
   type OwnerRequestSecretSpec,
   type OwnerRequestStep,
+  RESOLUTION_PROGRESS_COPY,
+  type ResolutionTurnProgress,
 } from '../lib/ownerRequests';
 import { accountSecretsQuery, ownerRequestsQuery, runnersQuery } from '../lib/queries';
 import { openRunnerBrowserTab } from '../lib/runnerBrowser';
@@ -63,6 +65,7 @@ import { Input } from './ui/Input';
 import { Menu } from './ui/Menu';
 import { PasswordInput } from './ui/PasswordInput';
 import { Textarea } from './ui/Textarea';
+import { Tooltip } from './ui/Tooltip';
 import { WikiCreateDialog, sameId, useWikiWorkspaceChoices } from './WikiSetUpDialog';
 import { ScheduleWaitingCard, isScheduleWaitingKind } from './ScheduleWaitingCard';
 import { ConditionWaitingCard, isConditionWaitingKind } from './ConditionWaitingCard';
@@ -903,6 +906,36 @@ export function OwnerRequestResolved({ request, now = Date.now() }: { request: O
   return <AgentRequestResolved request={request} now={now} />;
 }
 
+/**
+ * Where the turn telling the asking session each of its requests ended stands, by request id (WorkspaceView
+ * `resolutionTurns`). Nobody typed that turn, so it is not drawn in the tray: its request's card says it, on the
+ * line under who ended it (docs/mocks/owner-request-ended-turn, option A, with Send now). Empty where nothing knows.
+ */
+export const ResolutionTurnsCtx = createContext<ReadonlyMap<string, ResolutionTurnProgress>>(new Map());
+
+/** The card's line for that turn: waiting (and Send now while a turn runs that can take it), sent in, or read. */
+function ResolutionProgressLine({ progress, now }: { progress: ResolutionTurnProgress; now: number }): JSX.Element {
+  const copy = RESOLUTION_PROGRESS_COPY;
+  if (progress.stage === 'read') {
+    return <span>{progress.at ? `${copy.read} · ${decisionReceiptTime(progress.at, new Date(now))}` : copy.read}</span>;
+  }
+  if (progress.stage === 'steered') return <span>{copy.steered}</span>;
+  return (
+    <span>
+      {copy.queued}
+      {progress.sending ? <>{' · '}{copy.sending}</> : null}
+      {progress.sendNow ? (
+        <>
+          {' · '}
+          <Tooltip content={copy.sendNowTip} align="end">
+            <button type="button" className="owner-request-send-now" onClick={progress.sendNow}>{copy.sendNow}</button>
+          </Tooltip>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
 function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; now: number }): JSX.Element {
   const door = useSecretDoor(given);
   const request = door.current;
@@ -914,6 +947,7 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
   const when = request.resolvedAt ? decisionReceiptTime(request.resolvedAt, new Date(now)) : null;
   const by = [endedBy(request), when].filter(Boolean).join(' · ');
   const device = deviceLabel(request.resolvedClient);
+  const progress = useContext(ResolutionTurnsCtx).get(request.id);
   return (
     <div className={`owner-request-resolved is-${request.state.toLowerCase()}`} id={`owner-request-${request.id}`}>
       <span className="owner-request-resolved-icon" aria-hidden="true">{ENDING_ICON[request.state]}</span>
@@ -929,8 +963,9 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
         </button>
       ) : null}
       <span className="owner-request-resolved-by">
-        <span>{by}</span>
-        {device ? <span>{`via ${device}`}</span> : null}
+        {/* With the turn's progress under it, the device moves into the tip, so the column stays two lines. */}
+        {progress && device ? <Tooltip content={`via ${device}`} align="end"><span>{by}</span></Tooltip> : <span>{by}</span>}
+        {progress ? <ResolutionProgressLine progress={progress} now={now} /> : device ? <span>{`via ${device}`}</span> : null}
       </span>
     </div>
   );

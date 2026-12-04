@@ -1,14 +1,18 @@
-import { Controller, Get, Header, Optional, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, Inject, Optional, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { renderDbConflictMetrics } from '../common/db-conflict-metrics';
 import { renderHttpRequestMetrics } from '../common/http-request-metrics';
+import { FilesService } from '../files/files.service';
+import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
+import { MANAGED_RUNNER_SANDBOX_GATE, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
 import { PrismaService } from '../prisma/prisma.service';
 import { renderLinkHeartbeatMetrics } from '../runner-api/link-heartbeat-metrics';
 import { renderRunEventSeqConflictMetrics } from '../runner-api/run-event-seq-conflicts';
 import { renderCodexResetMetrics } from '../runners/codex-reset-metrics';
 import { renderWatchMetrics } from '../watches/watch-metrics';
 import { renderWikiModelMetrics } from '../wiki/wiki-model-metrics';
+import { type CapacitySources, capacitySourcesFrom, renderCapacityMetrics } from './capacity-metrics';
 import { renderFleetMetrics } from './fleet-metrics';
 
 /**
@@ -28,8 +32,20 @@ import { renderFleetMetrics } from './fleet-metrics';
 @PatForbidden('NO_SCOPE')
 @Controller('metrics')
 export class MetricsController {
-  /** Absent only where a module boots this controller without a database; the Watch gauges are then not read. */
-  constructor(@Optional() private readonly prisma?: PrismaService) {}
+  private readonly capacity: CapacitySources;
+
+  /**
+   * The database is absent only where a module boots this controller without one; the Watch gauges are then not read.
+   * The rest say which capacity limits this deployment has (capacity-metrics.ts), and are absent in such a module too.
+   */
+  constructor(
+    @Optional() private readonly prisma?: PrismaService,
+    @Optional() @Inject(MANAGED_RUNNER_RUNTIME) runtime?: ManagedRunnerRuntime | null,
+    @Optional() @Inject(MANAGED_RUNNER_SANDBOX_GATE) sandboxGate?: ManagedRunnerSandboxGate,
+    @Optional() files?: FilesService,
+  ) {
+    this.capacity = capacitySourcesFrom(runtime, sandboxGate, files?.config);
+  }
 
   /**
    * The counters, in Prometheus text exposition format.
@@ -42,7 +58,7 @@ export class MetricsController {
   @Header('Content-Type', 'text/plain; version=0.0.4')
   @Header('Cache-Control', 'no-store')
   async read(): Promise<string> {
-    return renderMetrics(this.prisma);
+    return renderMetrics(this.prisma, this.capacity);
   }
 }
 
@@ -50,12 +66,14 @@ export class MetricsController {
  * The whole body, as this route and the internal listener Prometheus scrapes (metrics-listener.ts) both serve it.
  * The Watch gauges and the wiki's System model are the parts read from the database, on every scrape
  * (watches/watch-metrics.ts, wiki/wiki-model-metrics.ts); the runner, session and task gauges are read from it at most
- * once per FLEET_GAUGES_TTL_MS (fleet-metrics.ts).
+ * once per FLEET_GAUGES_TTL_MS (fleet-metrics.ts), and the capacity gauges at most once per CAPACITY_GAUGES_TTL_MS
+ * (capacity-metrics.ts), for the limits `capacity` says this deployment has.
  */
-export async function renderMetrics(prisma?: PrismaService): Promise<string> {
+export async function renderMetrics(prisma?: PrismaService, capacity?: CapacitySources): Promise<string> {
   return renderDbConflictMetrics() + renderCodexResetMetrics() + renderLinkHeartbeatMetrics() + renderRunEventSeqConflictMetrics()
     + renderHttpRequestMetrics()
     + (await renderWatchMetrics(prisma))
     + (await renderWikiModelMetrics(prisma))
-    + (await renderFleetMetrics(prisma));
+    + (await renderFleetMetrics(prisma))
+    + (await renderCapacityMetrics(prisma, capacity));
 }

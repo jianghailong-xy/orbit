@@ -119,7 +119,7 @@ func goldenUnitAgents(sc *evalScenario) (map[int]evalAgent, map[int]evalAgent) {
 	case "I10-sandbox-check":
 		return map[int]evalAgent{0: func(h *evalHands) error {
 			h.call("sandbox_list", map[string]interface{}{})
-			h.call("sandbox_create", map[string]interface{}{"seed": "checkout", "memoryGiB": 8})
+			h.call("sandbox_create", map[string]interface{}{"purpose": "Run the billing database tests as root with Postgres", "seed": "checkout", "cpu": 2})
 			h.call("bg_run", map[string]interface{}{"command": "go test ./billing/ -run Database", "sandbox": evalSandboxID})
 			h.call("sandbox_stop", map[string]interface{}{"id": evalSandboxID})
 			h.say("The database tests ran in sandbox %s as job bgj_evalcheck1; the sandbox is stopped.", evalSandboxID)

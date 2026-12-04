@@ -321,9 +321,9 @@ describe('one Google account', () => {
   it.each([
     ['no runner support for accounts', { capabilities: ['antigravity-google-login/v1'] }, null],
     [
-      'a macOS runner',
+      'a Windows runner on a server from before the Windows sign-in',
       { antigravity: { supported: true, installed: true, version: '1.3.0', envKeyAvailable: true, authSource: 'google', googleLogin: 'unsupported_platform' } },
-      "Google sign-in is not supported on this runner's operating system. Use a Gemini API key.",
+      'Update this runner to sign in with Google.',
     ],
     [
       'an older runner',

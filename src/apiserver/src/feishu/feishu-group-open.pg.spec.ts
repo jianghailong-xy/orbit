@@ -138,7 +138,7 @@ test('Feishu open access: a group nobody connected is served with the app\'s set
     data: {
       ownerId, platform: X.platform, appId: X.appId, appSecretEnc: encryptSecret(X.appSecret), ownerOpenId: ALICE, ownerName: 'Alice',
       botName: X.botName, defaultWorkspaceId: personal.id, accessMode: 'AVAILABILITY_SCOPE', openWorkspaceId: shared.id, openPermissionMode: OPEN_MODE,
-      openMaxRunningPerPerson: 1,
+      openMaxRunningPerPerson: 1, alertsInFeishu: true,
     },
   });
   // A group the owner connected, with its own settings.

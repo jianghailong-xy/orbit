@@ -495,7 +495,7 @@ export class ScheduleRunsService {
           return reading !== undefined && mayStillRun(reading);
         });
         if (strays.length > 0) return { outcome: 'WAITING', strays };
-        const check = await scheduleStartCheck(tx, schedule);
+        const check = await scheduleStartCheck(tx, schedule, run.trigger);
         if (!check.ok) {
           await this.holdRun(tx, run, check.reason, now);
           const alerts: ScheduleAlert[] = [];

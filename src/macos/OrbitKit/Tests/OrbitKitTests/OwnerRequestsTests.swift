@@ -462,5 +462,8 @@ final class OwnerRequestsTests: XCTestCase {
                        "Owner action resolved · turn started automatically")
         XCTAssertNil(OwnerRequests.resolutionTurnLabel("Orbit owner request 34uabc (SECRET) ended DONE: looks wrong to me"))
         XCTAssertNil(OwnerRequests.resolutionTurnLabel("hello"))
+        // And which request it tells the session about, in the public spelling the card holds.
+        XCTAssertEqual(OwnerRequests.resolutionTurnRequestId(done), "34uabc")
+        XCTAssertNil(OwnerRequests.resolutionTurnRequestId("Orbit owner request 34uabc (SECRET) ended DONE: looks wrong to me"))
     }
 }

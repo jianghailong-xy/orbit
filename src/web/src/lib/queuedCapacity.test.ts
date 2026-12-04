@@ -5,7 +5,10 @@ import {
   capacityHeldTag,
   capacityHeldTitle,
   capacityHeldWaited,
+  heldByFullRunner,
   isCapacityHeld,
+  waitingChipText,
+  waitingMarkHint,
   type CapacityGate,
 } from './queuedCapacity';
 
@@ -43,6 +46,10 @@ describe('a queued message a full runner, run or batch holds', () => {
     );
     expect(capacityHeldMessageText({ ...hpc, queuedActive: 2, queuedLimit: 2, queuedHeldByJobs: 1 }, 'HPC')).toBe(
       'HPC is using all 2 slots: 1 session is running a turn and 1 holds a slot with a background job. This message is sent as soon as one frees up.',
+    );
+    // Over the limit after a Run now, the headline counts the sessions (docs/mocks/queued-run-now ③).
+    expect(capacityHeldMessageText({ ...hpc, queuedActive: 18 }, 'HPC')).toBe(
+      'HPC is running 18 of 16 sessions: 12 sessions are running a turn and 6 hold a slot with a background job. This message is sent as soon as one frees up.',
     );
   });
 
@@ -95,6 +102,13 @@ describe('a queued message a full runner, run or batch holds', () => {
       legend: [],
       when: 'Sent as soon as one finishes.',
     });
+    // Over the limit while jobs hold slots: the count leads, the legend still splits turns from jobs.
+    expect(capacityHeldPop({ ...hpc, queuedActive: 18 }, 'HPC')).toEqual({
+      headline: 'HPC is running 18 of 16 sessions',
+      meter: { turns: 12, jobs: 6, limit: 16 },
+      legend: ['12 running a turn', '6 background jobs'],
+      when: 'Sent as soon as one frees up.',
+    });
     // No counts from the server: no meter.
     expect(capacityHeldPop({ queuedReason: 'runner_at_capacity' }, 'HPC')).toEqual({
       headline: 'HPC is using all its slots',
@@ -117,5 +131,20 @@ describe('a queued message a full runner, run or batch holds', () => {
     expect(capacityHeldWaited(hpc, at + 75 * 60_000)).toBe('Waiting 1 h 15 min');
     expect(capacityHeldWaited({ ...hpc, lastTurnAt: null }, at)).toBeNull();
     expect(capacityHeldWaited(hpc, at - 1)).toBeNull();
+  });
+});
+
+describe('the waiting clock and chip (board queue-on-folder-and-workspace)', () => {
+  it('counts only a full runner: a run or batch limit is the project\'s to show', () => {
+    expect(heldByFullRunner({ queuedReason: 'runner_at_capacity' })).toBe(true);
+    expect(heldByFullRunner({ queuedReason: 'tree_at_capacity' })).toBe(false);
+    expect(heldByFullRunner({ queuedReason: 'batch_at_capacity' })).toBe(false);
+    expect(heldByFullRunner(null)).toBe(false);
+  });
+
+  it('says how many wait and which machine is full', () => {
+    expect(waitingMarkHint(2, 'orbit-ws01')).toBe('2 sessions waiting for a free slot · orbit-ws01 is full');
+    expect(waitingMarkHint(1, ' ')).toBe('1 session waiting for a free slot');
+    expect(waitingChipText(2)).toBe('2 waiting');
   });
 });
