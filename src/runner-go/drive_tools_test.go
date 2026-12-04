@@ -116,6 +116,11 @@ func newDriveTestServer(t *testing.T, handler http.HandlerFunc) *httptest.Server
 		if r.Header.Get("Authorization") != "Bearer runner-secret" || r.Header.Get(runnerCallerHeader) == "" {
 			t.Errorf("%s %s did not carry the runner credential and caller", r.Method, r.URL.Path)
 		}
+		if strings.HasSuffix(r.URL.Path, "/chunk-grants") {
+			// A server without direct transfer: the route is not there (drive_direct_test.go has one with it).
+			http.NotFound(w, r)
+			return
+		}
 		handler(w, r)
 	}))
 	t.Cleanup(srv.Close)

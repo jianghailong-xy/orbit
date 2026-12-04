@@ -365,47 +365,112 @@ func hashDriveChunks(file io.ReaderAt) ([]driveChunk, error) {
 var errDriveFileChanged = errors.New("the file changed while it was being sent")
 
 // putDriveChunks stages these chunks of a hashed file, up to drivePutInFlight at a time, each sender reading into a
-// buffer of its own. The first failure stops the rest.
+// buffer of its own. A run of chunks is granted, then each goes where its grant says: nowhere when the account holds
+// it, straight to the bucket, or through the door, which also takes whatever the direct way did not deliver. Direct
+// PUTs are confirmed as they finish, apart from the senders, so a confirm does not hold a sender up. The first failure
+// stops the rest.
 func putDriveChunks(parent context.Context, t *Transport, file io.ReaderAt, stagingID string, chunks []driveChunk, progress *driveProgress) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	next := make(chan driveChunk)
-	failed := make(chan error, drivePutInFlight)
-	var senders sync.WaitGroup
+	failed := make(chan error, 1)
+	fail := func(err error) {
+		select {
+		case failed <- err:
+		default:
+		}
+		cancel()
+	}
+	// The bytes are read a second time here; they must still be the ones that were hashed.
+	read := func(buf []byte, chunk driveChunk) ([]byte, error) {
+		n, _ := file.ReadAt(buf[:chunk.Size], int64(chunk.Index)*driveChunkSize)
+		if digest := sha256.Sum256(buf[:n]); n != chunk.Size || hex.EncodeToString(digest[:]) != chunk.SHA256 {
+			return nil, errDriveFileChanged
+		}
+		return buf[:n], nil
+	}
+	next := make(chan driveGranted)
+	sent := make(chan driveGranted, driveGrantRun)
+	var senders, confirmers sync.WaitGroup
 	for i := 0; i < drivePutInFlight && i < len(chunks); i++ {
 		senders.Add(1)
 		go func() {
 			defer senders.Done()
 			buf := make([]byte, driveChunkSize)
-			for chunk := range next {
-				err := func() error {
-					// The bytes are read a second time here; they must still be the ones that were hashed.
-					n, _ := file.ReadAt(buf[:chunk.Size], int64(chunk.Index)*driveChunkSize)
-					if digest := sha256.Sum256(buf[:n]); n != chunk.Size || hex.EncodeToString(digest[:]) != chunk.SHA256 {
-						return errDriveFileChanged
+			for job := range next {
+				if job.grant.Status == "HELD" {
+					if progress != nil {
+						progress.add(int64(job.chunk.Size))
 					}
-					route := fmt.Sprintf("/stagings/%s/chunks/%d", url.PathEscape(stagingID), chunk.Index)
-					_, err := t.driveChunkCall(ctx, http.MethodPut, route, buf[:chunk.Size], chunk.SHA256, 0, progress)
-					return err
-				}()
+					continue
+				}
+				data, err := read(buf, job.chunk)
+				if err == nil && job.grant.Status == "DIRECT" {
+					if _, err := t.direct.do(ctx, http.MethodPut, job.grant.URL, job.grant.Headers, data, 0, progress); err == nil {
+						select {
+						case sent <- job:
+						case <-ctx.Done():
+						}
+						continue
+					}
+				}
+				if err == nil {
+					err = t.putDriveChunkDoor(ctx, stagingID, job.chunk, data, progress)
+				}
 				if err != nil {
-					failed <- err
-					cancel()
+					fail(err)
 					return
 				}
 			}
 		}()
+		confirmers.Add(1)
+		go func() {
+			defer confirmers.Done()
+			var buf []byte
+			for job := range sent {
+				batch := []driveGranted{job}
+			gather:
+				for len(batch) < driveGrantRun {
+					select {
+					case more, open := <-sent:
+						if !open {
+							break gather
+						}
+						batch = append(batch, more)
+					default:
+						break gather
+					}
+				}
+				// What the door did not keep goes through the door; its bytes were counted when they went to the bucket.
+				for _, again := range t.driveConfirm(ctx, stagingID, batch) {
+					if buf == nil {
+						buf = make([]byte, driveChunkSize)
+					}
+					data, err := read(buf, again.chunk)
+					if err == nil {
+						err = t.putDriveChunkDoor(ctx, stagingID, again.chunk, data, nil)
+					}
+					if err != nil {
+						fail(err)
+					}
+				}
+			}
+		}()
 	}
-	for _, chunk := range chunks {
-		select {
-		case next <- chunk:
-			continue
-		case <-ctx.Done():
+dispatch:
+	for start := 0; start < len(chunks); start += driveGrantRun {
+		run := chunks[start:min(start+driveGrantRun, len(chunks))]
+		for i, grant := range t.driveGrants(ctx, stagingID, run) {
+			select {
+			case next <- driveGranted{run[i], grant}:
+			case <-ctx.Done():
+				break dispatch
+			}
 		}
-		break
 	}
 	close(next)
 	senders.Wait()
+	close(sent)
+	confirmers.Wait()
 	select {
 	case err := <-failed:
 		return err
@@ -483,7 +548,7 @@ func getDriveFile(ctx context.Context, t *Transport, tool fileToolContext, p str
 				chunk.Index != i || chunk.Offset != size {
 				return fmt.Errorf("invalid drive manifest chunk %d", i)
 			}
-			data, err := t.driveChunkCall(ctx, http.MethodGet, "/chunks/"+chunk.SHA256, nil, "", chunk.Size, tool.progress)
+			data, err := t.driveChunkGet(ctx, chunk.SHA256, chunk.Size, tool.progress)
 			if err != nil {
 				return err
 			}
@@ -512,7 +577,15 @@ func getDriveFile(ctx context.Context, t *Transport, tool fileToolContext, p str
 
 // driveChunkCall uses the same runner authentication as the file tools' raw transfers. A non-nil progress counts
 // the bytes as they go up or come down.
-func (t *Transport) driveChunkCall(parent context.Context, method, route string, data []byte, digest string, size int, progress *driveProgress) (_ []byte, err error) {
+func (t *Transport) driveChunkCall(parent context.Context, method, route string, data []byte, digest string, size int, progress *driveProgress) ([]byte, error) {
+	got, _, err := t.driveChunkDo(parent, method, route, data, digest, size, progress, false)
+	return got, err
+}
+
+// driveChunkDo is driveChunkCall which, with direct, asks a read for the bucket's own address (design §3.2): a door
+// that has one answers it as location instead of the bytes. The redirect is not followed, since following it would
+// hand the bucket the runner's headers.
+func (t *Transport) driveChunkDo(parent context.Context, method, route string, data []byte, digest string, size int, progress *driveProgress, direct bool) (_ []byte, location string, err error) {
 	noteTransportAttempt()
 	defer func() { noteTransportResult(method, err) }()
 	ctx, cancel := context.WithTimeout(parent, fileCallTimeout)
@@ -524,7 +597,7 @@ func (t *Transport) driveChunkCall(parent context.Context, method, route string,
 	}
 	req, err := http.NewRequestWithContext(ctx, method, t.baseURL+"/api"+route, body)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	// A wrapped body hides its length from net/http; say it, so the chunk still goes up in one request.
 	req.ContentLength = int64(len(data))
@@ -533,23 +606,45 @@ func (t *Transport) driveChunkCall(parent context.Context, method, route string,
 		req.Header.Set("X-Orbit-Chunk-Sha256", digest)
 	}
 	t.authorizeFileCall(req)
-	resp, err := t.client.Do(req)
+	client := t.client
+	if direct {
+		req.Header.Set(driveDirectHeader, "1")
+		stopAtDirect := *t.client
+		stopAtDirect.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if req.Response != nil && req.Response.StatusCode == http.StatusTemporaryRedirect {
+				return http.ErrUseLastResponse
+			}
+			if t.client.CheckRedirect != nil {
+				return t.client.CheckRedirect(req, via)
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		}
+		client = &stopAtDirect
+	}
+	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer resp.Body.Close()
+	if direct && resp.StatusCode == http.StatusTemporaryRedirect && resp.Header.Get("Location") != "" {
+		return nil, resp.Header.Get("Location"), nil
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		return nil, &transportHTTPError{method: method, path: route, statusCode: resp.StatusCode, body: string(body)}
+		return nil, "", &transportHTTPError{method: method, path: route, statusCode: resp.StatusCode, body: string(body)}
 	}
 	if method == http.MethodPut {
 		// Read the acknowledgement so a dropped response is a transfer failure.
 		_, err := io.Copy(io.Discard, resp.Body)
-		return nil, err
+		return nil, "", err
 	}
 	var got io.Reader = io.LimitReader(resp.Body, int64(size)+1)
 	if progress != nil {
 		got = countingReader{r: got, add: progress.add}
 	}
-	return io.ReadAll(got)
+	answer, err := io.ReadAll(got)
+	return answer, "", err
 }
