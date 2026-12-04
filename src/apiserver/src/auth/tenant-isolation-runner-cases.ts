@@ -826,7 +826,7 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
       as: RUNNER,
       request: (of) => ({
         params: { id: of.runner.driveStagingId },
-        body: { chunks: [{ idx: 0, sha256: of.runner.driveChunkSha256, size: 6, grant: 'c'.repeat(96) }] },
+        body: { chunks: [{ idx: 0, sha256: 'c'.repeat(64), size: 6, grant: 'c'.repeat(96) }] },
       }),
     },
     'GET /runner/drive/commits/:commitId': { as: RUNNER, request: (of) => ({ params: { commitId: of.runner.driveCommitId } }) },
