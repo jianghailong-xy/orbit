@@ -381,7 +381,8 @@ describe('quotaLimitModel', () => {
     expect(isUsageLimitErrorText(fableLimit)).toBe(true);
     expect(isUsageLimitErrorText(`The run stopped with this: "${fableLimit}"`)).toBe(false);
     expect(quotaLimitModel(fableLimit)).toBe('Fable');
-    expect(quotaLimitModel("You've hit your Opus 5.5 limit · resets 1pm (Europe/Berlin)")).toBe('Opus 5.5');
+    // Only wording observed in the wild is a marker: another model's limit is not guessed at.
+    expect(quotaLimitModel("You've hit your Opus 5.5 limit · resets 1pm (Europe/Berlin)")).toBeNull();
   });
   it('names no model for the account’s own windows', () => {
     expect(quotaLimitModel("You've hit your weekly limit · resets 1pm (Europe/Berlin)")).toBeNull();

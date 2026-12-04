@@ -293,7 +293,7 @@ export class AccountHealthService {
         await this.recordFailure(session.ownerId, subject, {
           sessionId,
           kind,
-          scope: (session.failureScope as AccountHealthFailure['scope']) ?? null,
+          scope: failureScopeOf(kind, session.failureScope, session.failureSaid ?? session.error),
           model: session.model,
           until: until && Number.isFinite(until.getTime()) ? until : null,
           said: session.failureSaid,
@@ -357,7 +357,7 @@ export class AccountHealthService {
       await this.recordFailure(args.ownerId, subject, {
         sessionId: args.runId,
         kind,
-        scope: (args.failure?.scope as AccountHealthFailure['scope']) ?? (!args.failure?.kind && kind === 'USAGE_LIMIT' && quotaLimitModel(args.error) ? 'model' : null),
+        scope: failureScopeOf(kind, args.failure?.scope, args.failure?.said ?? args.error),
         model: attempt.model,
         until: until && Number.isFinite(until.getTime()) ? until : null,
         said: args.failure?.said ?? null,
@@ -529,6 +529,15 @@ export async function makeTrialDue(
     UPDATE "account_health" SET "blocked_until" = ${now}, "updated_at" = ${now}
      WHERE "owner_id" = ${ownerId}::uuid AND "cleared_at" IS NULL AND "state" = 'BLOCKED'
        AND "blocked_until" > ${now} AND ${scope}`;
+}
+
+/**
+ * The scope a failure is recorded under: the runner's, else, for a usage limit that arrived with no kind (an older
+ * runner), `model` when its text names a model's own limit ("You've hit your Fable limit · resets …").
+ */
+export function failureScopeOf(kind: string | null, scope: string | null | undefined, text: string | null | undefined): AccountHealthFailure['scope'] {
+  if (scope) return scope as AccountHealthFailure['scope'];
+  return kind === 'USAGE_LIMIT' && quotaLimitModel(text) ? 'model' : null;
 }
 
 const HEALTH_SESSION_SELECT = {
