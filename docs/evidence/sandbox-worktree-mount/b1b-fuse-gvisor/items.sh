@@ -152,29 +152,46 @@ unshare)
   echo "-- the namespace's mounts are not visible to other commands:"
   cmd sh -c 'grep -c "/tmp/u\b\|ufs-m" /proc/mounts || true'
   ;;
+unshare-why)
+  say "which part of the helper refuses unshare? (a) pods/exec, nothing dropped, not chrooted"
+  px sh -c "mkdir -p $V/tmp"
+  px /.orbit/vol/b1b/bin/b1bprobe unshare $V/tmp
+  say "(b) v1's own command helper (orbit-sandbox-init __exec: CAP_SYS_ADMIN out of the bounding set, no_new_privs) chrooted to the Pod's own / rather than the rootfs"
+  px /.orbit/init __exec / / -- /.orbit/vol/b1b/bin/b1bprobe unshare $V/tmp
+  say "(c) a v1 command: the same helper, chrooted to the rootfs (repeated from the unshare section)"
+  cmd sh -c 'mkdir -p /tmp/b1b; /opt/b1b/b1bprobe unshare /tmp/b1b'
+  say "a v1 command opening the daemon's /dev/fuse through /proc/<daemon>/fd"
+  fresh; start_fs
+  P=$(fs_pid | tr -d '\r\n ')
+  cmd sh -c "for f in /proc/$P/fd/*; do printf '%s -> ' \$f; readlink \$f || echo '(readlink refused)'; done; exec 9<>/proc/$P/fd/5 && echo 'opened fd 5' || echo 'open /proc/$P/fd/5 refused'"
+  ;;
 stall)
   say "a stalled backend while a command writes 2x the Pod memory limit (Pod sbx recreated at 512Mi)"
   K delete pod sbx --wait=true; sed 's/MEMORY/512Mi/g' k8s/run.yaml | K apply -f - >/dev/null
   K wait --for=condition=Ready pod/sbx --timeout=180s; sleep 3
   K get pod sbx -o jsonpath='{.spec.containers[0].resources}'; echo
-  podcg() { local uid; uid=$(K get pod sbx -o jsonpath='{.metadata.uid}' | tr - _); vm "f=\$(sudo find /sys/fs/cgroup/kubepods.slice -maxdepth 3 -type d -name '*pod${uid}.slice' | head -1); echo \"pod cgroup memory.current \$(( \$(cat \$f/memory.current) / 1048576 )) MiB, memory.max \$(cat \$f/memory.max), oom_kill \$(grep oom_kill \$f/memory.events | head -1)\""; }
+  podcg() { local uid; uid=$(K get pod sbx -o jsonpath='{.metadata.uid}' | tr - _); vm "f=\$(sudo find /sys/fs/cgroup/kubepods.slice -maxdepth 3 -type d -name '*pod${uid}.slice' | head -1); echo \"pod cgroup memory.current \$(( \$(cat \$f/memory.current) / 1048576 )) MiB, memory.max \$(cat \$f/memory.max), \$(grep oom_kill \$f/memory.events | head -1)\""; }
   start_fs
   podcg
-  fsctl stall
+  echo "-- dd of 1 GiB starts against an open backend; after 2 s the backend stops answering WRITE, FLUSH and FSYNC"
   ( cmd dd if=/dev/zero of=/mnt/worktree/big bs=1M count=1024 > /tmp/b1b-dd.out 2>&1; echo "dd command ended: exit $?" >> /tmp/b1b-dd.out ) &
+  sleep 2; fsctl stall-writes
+  px sh -c "stat -c 'backend big at the stall: %s bytes' $B/big"
   for t in 10 20 30 45 60; do
-    sleep $([ $t = 10 ] && echo 10 || echo $(( t <= 30 ? 10 : 15 )))
-    echo "-- t=${t}s: $(K get pod sbx -o jsonpath='{.status.phase} restarts={.status.containerStatuses[0].restartCount} {.status.containerStatuses[0].state}')"
+    sleep $([ $t -le 30 ] && echo 10 || echo 15)
+    echo "-- t=${t}s after the stall: $(K get pod sbx -o jsonpath='{.status.phase} restarts={.status.containerStatuses[0].restartCount}')"
     podcg
-    px sh -c "p=\$(pidof dd); echo dd pid \$p; [ -n \"\$p\" ] && grep -E 'State|VmRSS' /proc/\$p/status | tr '\n' ' '; echo; stat -c 'backend big: %s bytes' $B/big 2>/dev/null || echo 'backend big: absent'"
+    px sh -c "p=\$(pidof dd); echo dd pid \$p \$(grep -E 'State|VmRSS' /proc/\$p/status | tr '\n' ' ' | tr -s '\t ' ' '); stat -c 'backend big: %s bytes' $B/big"
   done
   say "SIGKILL the blocked writer"
-  px sh -c "p=\$(pidof dd); t0=\$(date +%s%N); kill -KILL \$p; while kill -0 \$p 2>/dev/null; do sleep 0.1; done; echo \"dd pid \$p gone \$(( (\$(date +%s%N)-t0)/1000000 )) ms after SIGKILL\""
+  px sh -c "p=\$(pidof dd); kill -KILL \$p; n=0; while kill -0 \$p 2>/dev/null && [ \$n -lt 300 ]; do usleep 100000; n=\$((n+1)); done; echo \"dd pid \$p: gone after \$n x 100 ms\""
   sleep 2; cat /tmp/b1b-dd.out
   fsstats | tr -d '\n ' | grep -o '"interrupted":{[^}]*}'; echo
+  podcg
   say "a sandbox stop (Pod deletion: the supervisor's SIGTERM, 20 s, SIGKILL) with the backend still stalled and a writer blocked"
   ( cmd dd if=/dev/zero of=/mnt/worktree/big2 bs=1M count=1024 > /tmp/b1b-dd2.out 2>&1 ) &
   sleep 5
+  px sh -c "stat -c 'big2 so far: %s bytes' $B/big2"
   px sh -c "ps -o pid,comm | grep -E 'dd|b1bfs'"
   t0=$(date +%s.%N); K delete pod sbx --wait=true; t1=$(date +%s.%N)
   echo "Pod deletion took $(echo "$t1 - $t0" | bc) s (terminationGracePeriodSeconds 30; stopGrace 20 s)"

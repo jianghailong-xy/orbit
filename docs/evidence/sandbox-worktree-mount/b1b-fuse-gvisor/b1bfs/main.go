@@ -67,6 +67,7 @@ func (g *gate) open() {
 
 type slowFS struct {
 	fuse.RawFileSystem
+	writesOnly bool // the stall holds only WRITE, FLUSH and FSYNC
 	lat      time.Duration
 	st       *stats
 	g        *gate
@@ -80,6 +81,9 @@ func (f *slowFS) wait(cancel <-chan struct{}, op string) fuse.Status {
 	f.g.mu.Lock()
 	ch := f.g.ch
 	f.g.mu.Unlock()
+	if f.writesOnly && op != "WRITE" && op != "FLUSH" && op != "FSYNC" {
+		ch = nil
+	}
 	if ch != nil {
 		select {
 		case <-ch:
@@ -506,7 +510,12 @@ func main() {
 				for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
 					f := strings.Fields(line)
 					switch {
+					case len(f) == 1 && f[0] == "stall-writes":
+						sfs.writesOnly = true
+						sfs.g.stall()
+						log.Printf("ctl: backend stalled for WRITE, FLUSH and FSYNC")
 					case len(f) == 1 && f[0] == "stall":
+						sfs.writesOnly = false
 						sfs.g.stall()
 						log.Printf("ctl: backend stalled")
 					case len(f) == 1 && f[0] == "unstall":
