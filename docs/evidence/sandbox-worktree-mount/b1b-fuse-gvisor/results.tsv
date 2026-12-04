@@ -1,0 +1,16 @@
+native	grep	0.076	OK	6232 
+native	build	13.399	OK	5234755 bytes 883 
+native	files	0.305	OK	5000 
+native	write	2.959	OK	524288000 bytes (524 MB, 500 MiB) copied, 2.93206 s, 179 MB/s 
+native	grep	0.212	OK	6232 
+native	build	8.986	OK	5234755 bytes 883 
+native	files	0.366	OK	5000 
+native	write	2.513	OK	524288000 bytes (524 MB, 500 MiB) copied, 2.48903 s, 211 MB/s 
+native	grep	0.036	OK	6232 
+native	build	8.664	OK	5234755 bytes 883 
+native	files	0.395	OK	5000 
+native	write	1.497	OK	524288000 bytes (524 MB, 500 MiB) copied, 1.47818 s, 355 MB/s 
+1ms	grep	4.214	OK	6232 
+1ms	build	19.360	FAILED rc=1	/usr/local/go/src/crypto/internal/fips140/aes/aes.go:8:2: package crypto/internal/fips140 is not in std (/usr/local/go/s
+1ms	files	60.029	CAPPED	4021 of 5000 files created by the cap
+1ms	write	8.213	OK	524288000 bytes (524 MB, 500 MiB) copied, 8.15566 s, 64.3 MB/s 
