@@ -1,0 +1,258 @@
+package io.orbitd.android.reader
+
+import android.content.ComponentName
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.orbitd.android.TestOrbitApplication
+import io.orbitd.android.core.cards.BackgroundRow
+import io.orbitd.android.core.cards.SessionSandbox
+import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.realtime.SandboxDoor
+import io.orbitd.android.ui.OrbitTheme
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+import java.time.Instant
+
+/**
+ * The Sandboxes row of the session panel as it is drawn (docs/sandbox-design.md §9; web `SessionSandboxesStrip.test.tsx`,
+ * OrbitKit `SessionSandboxesBand`), over the same captured apiserver answers (`src/web/src/test/sandboxPayloads.json`):
+ * the fold's six cases — one running + one stopped, three running, none running, deleted only, another session's rows
+ * and the 404 — the opened list's order and words, and Stop and Delete behind their questions calling their routes.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29], application = TestOrbitApplication::class, qualifiers = "w411dp-h891dp")
+class SandboxesTrayTest {
+    @get:Rule(order = 0) val host = object : ExternalResource() {
+        override fun before() {
+            val app = RuntimeEnvironment.getApplication()
+            shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+        }
+    }
+    @get:Rule(order = 1) val compose = createComposeRule()
+
+    @Before fun manualClock() { compose.mainClock.autoAdvance = false }
+
+    private class Owner : LifecycleOwner {
+        val registry = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+        override val lifecycle: Lifecycle get() = registry
+    }
+
+    private val fixture: JsonObject by lazy {
+        val file = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { File(it, FIXTURE) }.firstOrNull { it.isFile }
+        assertNotNull("$FIXTURE was not found above ${System.getProperty("user.dir")}; if it moved, move this check with it.", file)
+        Wire.json.parseToJsonElement(file!!.readText()).jsonObject
+    }
+
+    private fun rows(key: String) = fixture[key]!!.jsonArray.map { it.jsonObject }
+    private val sessions get() = fixture["sessions"]!!.jsonObject.keys.toList()
+    private val sessionId get() = sessions[0]
+    private val idleSessionId get() = sessions[2]
+    private val list get() = rows("list")
+    private val afterStop get() = rows("listAfterStop")
+    private val afterDelete get() = rows("listAfterDelete")
+
+    private fun byDisk(key: String, diskGiB: Int) =
+        rows(key).single { it["diskGiB"]!!.jsonPrimitive.content == diskGiB.toString() }
+    private val running get() = byDisk("list", 10)
+    private val stopped get() = byDisk("list", 20)
+    private val others get() = byDisk("accountList", 15)
+    private val terminal get() = byDisk("accountList", 5)
+    private fun forSession(row: JsonObject) = JsonObject(row + ("runsForSessionId" to kotlinx.serialization.json.JsonPrimitive(sessionId)))
+
+    /** The capture's own clock: a minute after the running sandbox was created, as web's test pins it. */
+    private val capturedNow: Instant get() = Instant.parse(running["createdAt"]!!.jsonPrimitive.content).plusSeconds(60)
+
+    private class FakeDoor(var answer: List<JsonObject>?) : SandboxDoor {
+        var listCalls = 0
+        val stoppedIds = mutableListOf<String>()
+        val deletedIds = mutableListOf<String>()
+        override suspend fun list(): List<JsonObject>? { listCalls++; return answer }
+        override suspend fun stop(id: String) { stoppedIds += id }
+        override suspend fun delete(id: String) { deletedIds += id }
+    }
+
+    private fun setTray(door: FakeDoor, openId: String = sessionId, clock: () -> Instant = { capturedNow }) {
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides Owner()) {
+                OrbitTheme { SandboxesTray(door, openId, clock = clock) }
+            }
+        }
+        settle()
+    }
+
+    private fun row() = compose.onNodeWithTag("sandboxes-tray:row")
+    private fun shown(): String = row().fetchSemanticsNode().config[BackgroundTrayLogic.ShownName]
+    private fun frames(ms: Long) { compose.mainClock.advanceTimeBy(ms); settle() }
+    /** A state change or a press drawn: its snapshot applied, one frame, and the UI idle again (the clock is the test's). */
+    private fun settle() { compose.waitForIdle(); compose.mainClock.advanceTimeByFrame(); compose.waitForIdle() }
+    private fun spinner() = compose.onAllNodesWithTag("background-status:running", useUnmergedTree = true)
+
+    // MARK: the fold's six cases
+
+    @Test fun oneRunningAndOneStoppedFoldsToThePurposeOneRunningAndTheSpinner() {
+        setTray(FakeDoor(list))
+        assertEquals("Run the apiserver pg specs for the canary fix", shown())
+        compose.onNodeWithContentDescription("Sandboxes, 1 running").assertExists()
+        spinner().assertCountEquals(1)
+        row().performClick(); settle()
+        compose.onNodeWithTag("sandboxes-tray:header").assertExists()
+        compose.onNodeWithText("Sandboxes").assertExists()
+        compose.onNodeWithText("1 running").assertExists()
+        // Running first, then stopped, each headed by its purpose or its image line.
+        compose.onNodeWithText("Run the apiserver pg specs for the canary fix").assertExists()
+        compose.onNodeWithText("postgres:17 @e711be2c7ff6").assertExists()
+        compose.onNodeWithText("orbit-sandbox @eeeeeeeeeeee · 1.2 GB of 10 GB · 1h 50m left").assertExists()
+        compose.onNodeWithText("Running").assertExists()
+        compose.onNodeWithText("Stopped: idle for 15 minutes").assertExists()
+        compose.onNodeWithText("4 GB of 20 GB · Disk kept until Jan 1, 2027", substring = true).assertExists()
+        // Stop on the running one, Delete on each kept one.
+        compose.onNodeWithTag("sandbox-row:${running.id()}:stop").assertExists()
+        compose.onNodeWithTag("sandbox-row:${running.id()}:delete").assertExists()
+        compose.onNodeWithTag("sandbox-row:${stopped.id()}:stop").assertDoesNotExist()
+        compose.onNodeWithTag("sandbox-row:${stopped.id()}:delete").assertExists()
+    }
+
+    @Test fun threeRunningRotateNewestFirstEvery3000MsWithTheCountAndSpinner() {
+        setTray(FakeDoor(listOf(running, others, terminal).map(::forSession)))
+        assertEquals("Build the web client", shown())
+        compose.onNodeWithContentDescription("Sandboxes, 3 running").assertExists()
+        spinner().assertCountEquals(1)
+        frames(2_900)
+        assertEquals("not before 3000 ms", "Build the web client", shown())
+        frames(200)
+        assertEquals("Try the release build on Ubuntu 24.04", shown())
+        frames(3_000)
+        assertEquals("Run the apiserver pg specs for the canary fix", shown())
+        frames(3_000)
+        assertEquals("and round again", "Build the web client", shown())
+    }
+
+    @Test fun withNoneRunningTheOneThatStoppedLastIsNamedWithNoCountAndNoMark() {
+        setTray(FakeDoor(afterStop))
+        assertEquals("Run the apiserver pg specs for the canary fix", shown())
+        spinner().assertCountEquals(0)
+        compose.onNodeWithContentDescription("Sandboxes, Run the apiserver pg specs for the canary fix").assertExists()
+    }
+
+    @Test fun deletedOnlyIsShownNamedWithNoCountAndNoMark() {
+        val deleted = afterDelete.filter { it["state"]!!.jsonPrimitive.content == "PURGED" }
+        val purgedAt = Instant.parse(deleted.single()["purgedAt"]!!.jsonPrimitive.content)
+        setTray(FakeDoor(deleted), clock = { purgedAt.plusSeconds(60) })
+        assertEquals("postgres:17", shown())
+        spinner().assertCountEquals(0)
+        compose.onNodeWithContentDescription("Sandboxes, postgres:17").assertExists()
+        row().performClick(); settle()
+        // A deleted row is muted, says "Deleted <ago>" and has no actions.
+        compose.onNodeWithText("Deleted 1m ago").assertExists()
+        compose.onNodeWithTag("sandbox-row:${deleted.single().id()}:stop").assertDoesNotExist()
+        compose.onNodeWithTag("sandbox-row:${deleted.single().id()}:delete").assertDoesNotExist()
+    }
+
+    @Test fun aSessionWithNoneDrawsNothing() {
+        setTray(FakeDoor(rows("accountList")), openId = idleSessionId)
+        compose.onAllNodesWithTag("sandboxes-tray").assertCountEquals(0)
+    }
+
+    @Test fun theWholeAccountsAnswerKeepsOnlyThisSessionsRows() {
+        setTray(FakeDoor(rows("accountList")))
+        assertEquals("Run the apiserver pg specs for the canary fix", shown())
+        row().performClick(); settle()
+        compose.onNodeWithText("Build the web client").assertDoesNotExist()
+        compose.onNodeWithText("Try the release build on Ubuntu 24.04").assertDoesNotExist()
+        compose.onNodeWithText("postgres:17 @e711be2c7ff6").assertExists()
+    }
+
+    @Test fun a404SaysSandboxesAreOffAndNothingIsDrawnOrRetried() {
+        val door = FakeDoor(null)
+        setTray(door)
+        compose.onAllNodesWithTag("sandboxes-tray").assertCountEquals(0)
+        frames(31_000)
+        assertEquals("a 404 is answered once, never retried", 1, door.listCalls)
+    }
+
+    /** The device shots read the fixture from androidTest assets; the copy must be the shared file byte for byte. */
+    @Test fun theAssetCopyTheDeviceShotsReadIsTheSharedFixtureByteForByte() {
+        val root = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .first { File(it, FIXTURE).isFile }
+        assertArrayEquals(File(root, FIXTURE).readBytes(), File(root, ASSET).readBytes())
+    }
+
+    // MARK: Stop and Delete behind their questions
+
+    @Test fun stopAsksFirstThenCallsTheStopRouteAndShowsTheKeptDisk() {
+        val door = FakeDoor(list)
+        setTray(door)
+        row().performClick(); settle()
+        compose.onNodeWithTag("sandbox-row:${running.id()}:stop").performClick(); settle()
+        compose.onNodeWithText("Stop this sandbox?").assertExists()
+        compose.onNodeWithText("Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was.").assertExists()
+        assertTrue(door.stoppedIds.isEmpty())
+        door.answer = afterStop
+        compose.onNodeWithTag("sandbox-stop-confirm").performClick(); settle()
+        assertEquals(listOf(running.id()), door.stoppedIds)
+        assertTrue(door.deletedIds.isEmpty())
+        // The list is read again right after the stop.
+        frames(1_000)
+        compose.onNodeWithText("Stopped: stopped by you").assertExists()
+        compose.onNodeWithText("1.2 GB of 10 GB · Disk kept until Jan 3, 2027", substring = true).assertExists()
+    }
+
+    @Test fun deleteAsksTheQuestionThenCallsTheDeleteRouteAndLeavesAMutedRow() {
+        val door = FakeDoor(list)
+        val purgedAt = Instant.parse(byDisk("listAfterDelete", 20)["purgedAt"]!!.jsonPrimitive.content)
+        setTray(door, clock = { purgedAt.plusSeconds(60) })
+        row().performClick(); settle()
+        compose.onNodeWithTag("sandbox-row:${stopped.id()}:delete").performClick(); settle()
+        compose.onNodeWithText("Delete this sandbox (postgres:17)?").assertExists()
+        compose.onNodeWithText("cannot be undone", substring = true).assertExists()
+        assertTrue(door.deletedIds.isEmpty())
+        door.answer = afterDelete
+        compose.onNodeWithTag("sandbox-delete-confirm").performClick(); settle()
+        assertEquals(listOf(stopped.id()), door.deletedIds)
+        // After it, the deleted row is muted and offers nothing.
+        frames(1_000)
+        compose.onNodeWithText("Deleted 1m ago").assertExists()
+        compose.onNodeWithTag("sandbox-row:${stopped.id()}:delete").assertDoesNotExist()
+        compose.onNodeWithTag("sandbox-row:${running.id()}:stop").assertExists()
+    }
+
+    // MARK: its place in the band
+
+    @Test fun theRowStandsAfterTheCreatedTasksCardWhereTheAgentsRowStands() {
+        val reader = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { File(it, "app/src/main/kotlin/io/orbitd/android/reader/SessionReader.kt") }.first { it.isFile }.readText()
+        val tasks = reader.indexOf("SessionTasksCard(app, handle, route.id!!")
+        val sandboxes = reader.indexOf("SandboxesTray(sandboxDoor")
+        val worktree = reader.indexOf("WorktreeBar(worktree")
+        assertTrue("all three are in the band: $tasks $sandboxes $worktree", tasks > 0 && sandboxes > 0 && worktree > 0)
+        assertTrue("Tasks, then Sandboxes, then Worktree", tasks < sandboxes && sandboxes < worktree)
+        assertEquals("one Sandboxes row", sandboxes, reader.lastIndexOf("SandboxesTray("))
+    }
+
+    private fun JsonObject.id() = this["id"]!!.jsonPrimitive.content
+
+    private companion object {
+        const val FIXTURE = "src/web/src/test/sandboxPayloads.json"
+        const val ASSET = "src/android/app/src/androidTest/assets/sandboxPayloads.json"
+    }
+}
