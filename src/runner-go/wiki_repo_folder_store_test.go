@@ -68,12 +68,11 @@ func TestWikiFolderStoreKeepsSizesOfLargeFilesAndOddPathsWhole(t *testing.T) {
 	}
 }
 
-// A folder holding git worktrees (2026-12-03: 48 of them in one): each has a `.git` file naming its git directory. A
-// git newer than 2.47 (2.49.1 and 2.54.1 measured) refuses a path with a `.git` in it, so a snapshot with one was never
-// kept and every read after an edit failed folder_moved. git here stands in for such a git whatever the one installed
-// is: its fast-import dies on a `.git` path as they do. `.git` is left out at any depth, as a file or a directory, and
-// the store holds the snapshot.
-func TestWikiFolderStoreKeepsAFolderHoldingWorktrees(t *testing.T) {
+// standInGit puts a git first on PATH that runs the installed one, except that its fast-import dies, as a git that
+// refuses a path does, when a line of the stream matches refuse (grep -E). It makes a test about what a git refuses
+// independent of the git installed: git 2.47.3 refuses none of the paths 2.49.1 and 2.54.1 refuse.
+func standInGit(t *testing.T, refuse string) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in git is a shell script")
 	}
@@ -81,18 +80,29 @@ func TestWikiFolderStoreKeepsAFolderHoldingWorktrees(t *testing.T) {
 	if err != nil {
 		t.Skip("no git")
 	}
-	dir := newFolder(t)
 	bin := t.TempDir()
 	stub := "#!/bin/sh\n" +
 		"for arg in \"$@\"; do [ \"$arg\" = fast-import ] && fi=1; done\n" +
 		"[ -z \"$fi\" ] && exec '" + realGit + "' \"$@\"\n" +
 		"stream=$(mktemp '" + bin + "/stream.XXXXXX')\ncat > \"$stream\"\n" +
-		"if grep -aE '^M [0-9]+ [^ ]+ (.*/)?\\.git(/|$)' \"$stream\" >/dev/null; then echo \"fatal: invalid path\" >&2; exit 128; fi\n" +
+		"if grep -aE '" + refuse + "' \"$stream\" >/dev/null; then echo \"fatal: invalid path\" >&2; exit 128; fi\n" +
 		"exec '" + realGit + "' \"$@\" < \"$stream\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// A file path in the stream with anything but hex digits and a slash in it: what the stand-in refuses, so a store that
+// writes any path a git could refuse fails the test.
+const wikiNotAHexPath = `^M [0-9]+ [^ ]+ .*[^0-9a-f/]`
+
+// A folder holding git worktrees (2026-12-03: 48 of them in one): each has a `.git` file naming its git directory,
+// which holds absolute paths of this machine and nothing to read. `.git` is left out at any depth, as a file or a
+// directory, and the store holds the snapshot.
+func TestWikiFolderStoreKeepsAFolderHoldingWorktrees(t *testing.T) {
+	standInGit(t, wikiNotAHexPath)
+	dir := newFolder(t)
 	writeFolder(t, dir, map[string]string{
 		"AGENTS.md":        "old\n",
 		"wt/.git":          "gitdir: /elsewhere/.git/worktrees/wt\n",
@@ -113,6 +123,92 @@ func TestWikiFolderStoreKeepsAFolderHoldingWorktrees(t *testing.T) {
 	writeFolder(t, dir, map[string]string{"AGENTS.md": "new\n"})
 	if text := folderRead(t, dir, index.Sha, map[string]interface{}{"path": "AGENTS.md"}).Items[0].Text; text != "old\n" {
 		t.Fatalf("AGENTS.md read %q, want the snapshot's", text)
+	}
+}
+
+// The paths a newer git refuses (2.54.1, measured: `.Git`, `git~1/x`, a backslash before `.git`) are kept: the store
+// names each file by the hash of its path, so no git refuses the write, and a read answers every file as it was.
+func TestWikiFolderStoreKeepsPathsAGitRefuses(t *testing.T) {
+	standInGit(t, wikiNotAHexPath)
+	dir := newFolder(t)
+	files := map[string]string{
+		"upper/.GIT":    "upper\n",
+		"mixed/.Git":    "mixed\n",
+		"git~1/x":       "short name\n",
+		`a\.git`:        "backslash\n",
+		`x/a\.git/y`:    "backslash dir\n",
+		`"quoted.md`:    "# Quoted\n",
+		"ok.md":         "# Ok\n",
+		"space name.md": "# Space\n",
+	}
+	writeFolder(t, dir, files)
+	index := folderIndex(t, runWikiRepoOp(folderCommand(dir, "snapshot", nil), nil))
+	if len(index.Files) != len(files) {
+		t.Fatalf("the snapshot has %d files, want %d: %+v", len(index.Files), len(files), index.Files)
+	}
+	if _, ok, err := wikiFolderStoreCommit(wikiFolderStoreDir(dir), wikiFolderStoreRefs+index.Sha, index.Sha); !ok || err != nil {
+		t.Fatalf("no %s%s in the store (err %v)", wikiFolderStoreRefs, index.Sha, err)
+	}
+	var items []map[string]interface{}
+	edits := map[string]string{}
+	for path := range files {
+		items = append(items, map[string]interface{}{"path": path})
+		edits[path] = "edited\n"
+	}
+	writeFolder(t, dir, edits)
+	for _, item := range folderRead(t, dir, index.Sha, items...).Items {
+		if !item.Found || item.Text != files[item.Path] {
+			t.Fatalf("%s read %q (found %v), want %q", item.Path, item.Text, item.Found, files[item.Path])
+		}
+	}
+}
+
+// A snapshot an earlier runner kept, at refs/folder/<tree> under the paths themselves, is still read until it ages out.
+func TestWikiFolderStoreReadsASnapshotAnEarlierRunnerKept(t *testing.T) {
+	dir := newFolder(t)
+	writeFolder(t, dir, map[string]string{"a.md": "# A\n", "src/b.go": "package b\n"})
+	sha := folderIndex(t, runWikiRepoOp(folderCommand(dir, "snapshot", nil), nil)).Sha
+	store := wikiFolderStoreDir(dir)
+	if _, err := wikiFolderStoreGit(store, nil, "update-ref", "-d", wikiFolderStoreRefs+sha); err != nil {
+		t.Fatal(err)
+	}
+	// The store as the earlier runner wrote it: the files under their paths, and the same message.
+	body := fmt.Sprintf(`{"tree":%q,"root":%q,"large":{"big.bin":5000000}}`, sha, dir)
+	ref := wikiFolderStoreLegacyRefs + sha
+	stream := fmt.Sprintf("commit %s\ncommitter Orbit runner <runner@orbit.invalid> %d +0000\ndata %d\n%s\n"+
+		"M 100644 inline a.md\ndata 4\n# A\n\nM 100644 inline src/b.go\ndata 10\npackage b\n\n",
+		ref, time.Now().Unix(), len(body), body)
+	if _, err := wikiFolderStoreGit(store, strings.NewReader(stream), "fast-import", "--quiet"); err != nil {
+		t.Fatal(err)
+	}
+	writeFolder(t, dir, map[string]string{"a.md": "# changed\n"})
+	answer := folderRead(t, dir, sha, map[string]interface{}{"path": "a.md"}, map[string]interface{}{"path": "src/b.go"},
+		map[string]interface{}{"path": "big.bin"})
+	if answer.Items[0].Text != "# A\n" || answer.Items[1].Text != "package b\n" || answer.Items[2].Reason != "too_large" {
+		t.Fatalf("read %+v, want the earlier runner's snapshot", answer.Items)
+	}
+}
+
+// A snapshot the store could not keep says so when a read the folder has moved under fails: still folder_moved, which
+// every job takes a new snapshot on, with the store's reason beside it. A read at a tree no snapshot failed to keep
+// says nothing more.
+func TestWikiFolderStoreSaysWhyASnapshotWasNotKept(t *testing.T) {
+	standInGit(t, `^feature done`)
+	dir := newFolder(t)
+	writeFolder(t, dir, map[string]string{"a.md": "# A\n"})
+	sha := folderIndex(t, runWikiRepoOp(folderCommand(dir, "snapshot", nil), nil)).Sha
+	writeFolder(t, dir, map[string]string{"a.md": "# B\n"})
+	read := func(at string) wikiRepoOpOutcome {
+		return runWikiRepoOp(folderCommand(dir, "read", map[string]interface{}{"sha": at, "items": []map[string]interface{}{{"path": "a.md"}}}), nil)
+	}
+	moved := read(sha)
+	cause, _ := moved.result["storeError"].(string)
+	if moved.state != "failed" || moved.reason != wikiRepoReasonFolderMoved || !strings.Contains(cause, "invalid path") {
+		t.Fatalf("outcome = %s %q %v, want failed folder_moved with the store's reason", moved.state, moved.reason, moved.result)
+	}
+	other := read(strings.Repeat("1", 40))
+	if other.state != "failed" || other.reason != wikiRepoReasonFolderMoved || other.result != nil {
+		t.Fatalf("outcome = %s %q %v, want failed folder_moved and nothing more", other.state, other.reason, other.result)
 	}
 }
 

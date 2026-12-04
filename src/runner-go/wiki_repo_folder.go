@@ -437,8 +437,18 @@ func runWikiRepoOpFolder(cmd WikiRepoOpCommand, root string, input wikiRepoOpInp
 			return wikiRepoOpFailedWith(err)
 		}
 		if sha != scan.tree {
-			return wikiRepoOpFailedWith(wikiRepoOpReasonf(wikiRepoReasonFolderMoved,
+			outcome := wikiRepoOpFailedWith(wikiRepoOpReasonf(wikiRepoReasonFolderMoved,
 				"the folder %s is at tree %s now, not %s the read was asked at: it changed since its snapshot", root, shortWikiHash(scan.tree), shortWikiHash(sha)))
+			// Why the store could not answer instead, when it knows: the reason stays folder_moved, which every job
+			// already takes a new snapshot on, and the person is told the cause rather than "the folder kept changing".
+			cause := wikiFolderStoreUnstoredReason(root, sha)
+			if storeErr != nil {
+				cause = storeErr.Error()
+			}
+			if cause != "" {
+				outcome.result = map[string]interface{}{"storeError": cause}
+			}
+			return outcome
 		}
 		return wikiRepoOpReadAt(sha, input, func(rel string) (string, bool, error) { return scan.content(rel) })
 	case "anchors":
@@ -471,6 +481,7 @@ func wikiRepoOpFolderSnapshot(root string, input wikiRepoOpInput) wikiRepoOpOutc
 	}
 	if storeErr != nil {
 		logln("wiki folder store", root, "did not keep the snapshot", shortWikiHash(scan.tree)+":", storeErr)
+		wikiFolderStoreMarkUnstored(root, scan.tree, storeErr)
 	}
 	if skip := strings.ToLower(strings.TrimSpace(input.SkipSha)); skip != "" && skip == scan.tree {
 		return wikiRepoOpSucceeded(map[string]interface{}{"sha": scan.tree, "skipped": true})
