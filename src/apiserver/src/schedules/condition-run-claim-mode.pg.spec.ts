@@ -37,6 +37,11 @@
  *                                                       on a runner without condition-run-held/v1 the run is HELD,
  *                                                       ACCESS_NOT_ENFORCEABLE, and a SubAgent of one is refused; a
  *                                                       MANUAL run there starts as before
+ *   a-condition-run-on-dsh-at-open-pr-or-land-is-held-at-its-start
+ *                                                       DeepSeek Harness cannot enforce those levels' deny list (its
+ *                                                       runner refuses a session with one), so such a run is HELD,
+ *                                                       ACCESS_NOT_ENFORCEABLE, even on a runner that holds condition
+ *                                                       runs; the held-on-every-path case covers DSH at CHECK_ONLY only
  *   timed-manual-and-task-runs-on-codex-antigravity-and-dsh-keep-their-mode
  *                                                       their level's mode, the workspace's rule, no `conditionRun`;
  *                                                       the list of what they were handed is printed (KEPT), and the
@@ -60,6 +65,7 @@ import { after, before, test } from 'node:test';
 import {
   AgentProvider,
   PermissionMode,
+  SCHEDULE_COPY,
   RunStatus as SharedRunStatus,
   type ConditionSampleReport,
   type RunnerEngineHealth,
@@ -690,6 +696,12 @@ test('timed-manual-and-task-runs-keep-their-mode', { skip, timeout: 300_000 }, a
 
 const label = (engine: string, level: string) => `${engine}-${level.toLowerCase().replace('_', '-')}`;
 
+/**
+ * The levels a condition run starts at on `engine`: DeepSeek Harness holds one at OPEN_PR and LAND at its start
+ * (schedule-access.ts conditionRunUnenforceable; spelled out here, so that the spec runs on a server before it too).
+ */
+const conditionLevels = (engine: string) => LEVELS.filter((level) => engine !== 'dsh' || level === 'CHECK_ONLY');
+
 test('condition-run-on-codex-antigravity-and-dsh-is-held-on-every-path', { skip, timeout: 600_000 }, async (t) => {
   for (const engine of HELD_ENGINES) {
     seenEngines[engine] = {
@@ -697,7 +709,7 @@ test('condition-run-on-codex-antigravity-and-dsh-is-held-on-every-path', { skip,
       ...(engine === 'dsh' ? { commands: DSH_COMMANDS, sink: SINK } : {}),
     };
     const commands = commandsOn(engine);
-    for (const level of LEVELS) {
+    for (const level of conditionLevels(engine)) {
       await t.test(`${engine} ${level}`, async () => {
         const w = await world(`held-${label(engine, level)}`, engine);
         const schedule = await created(w, guard(w, level));
@@ -851,6 +863,38 @@ test('a-runner-that-cannot-hold-a-condition-run-on-codex-or-dsh-starts-none', { 
   }
 });
 
+test('a-condition-run-on-dsh-at-open-pr-or-land-is-held-at-its-start', { skip, timeout: 300_000 }, async (t) => {
+  for (const level of ['OPEN_PR', 'LAND'] as const) {
+    await t.test(level, async () => {
+      // A runner that holds condition runs: DeepSeek Harness cannot enforce the deny list these levels carry, and its
+      // runner refuses a session with one, so the run is held here, with a reason a person can read, rather than started.
+      const w = await world(`dsh-unenforceable-${label('dsh', level)}`, 'dsh');
+      const schedule = await created(w, guard(w, level));
+      const condition = await db.condition.findFirstOrThrow({ where: { scheduleId: schedule.id } });
+      clockNow = at(300);
+      await conditions.intake({ id: w.runner.id, ownerId: w.ownerId }, [{ conditionId: condition.id, at: at(300).toISOString(), outcome: 'VALUE', value: 93 }]);
+      await runs.startDue(25, schedule.id);
+      const run = (await db.scheduleRun.findMany({ where: { scheduleId: schedule.id } })).at(-1)!;
+      assert.equal(run.trigger, 'CONDITION');
+      assert.equal(run.sessionId, null, 'no session was opened');
+      const held = await db.schedule.findUniqueOrThrow({ where: { id: schedule.id } });
+      assert.equal(held.state, 'HELD');
+      assert.equal(held.heldReason, 'ACCESS_NOT_ENFORCEABLE');
+      assert.equal(SCHEDULE_COPY.heldReasons.ACCESS_NOT_ENFORCEABLE.clause, 'the engine it would run on cannot enforce its access level');
+
+      // A run-now of a timed schedule at the same level on the same runner starts as before.
+      const timed = await created(w, {
+        intent: 'Check the disk every day', title: 'Daily disk check', prompt: 'Check the disk and report.',
+        rule: { kind: 'DAILY', time: '10:00' }, timezone: 'UTC', accessLevel: level, workspaceId: w.workspaceId,
+      });
+      clockNow = at(100);
+      const manual = await runs.runNow(w.owner, timed.id);
+      await runs.startDue(25, timed.id);
+      assert.ok((await runOf(manual.id)).sessionId, 'a MANUAL run at the same level starts');
+    });
+  }
+});
+
 test('timed-manual-and-task-runs-on-codex-antigravity-and-dsh-keep-their-mode', { skip, timeout: 300_000 }, async (t) => {
   for (const engine of HELD_ENGINES) {
     for (const level of LEVELS) {
@@ -939,7 +983,7 @@ test('the claim and the door are what runner-go\'s real-CLI test starts Claude C
   console.log(`KEPT ${JSON.stringify(keptClaims)}`);
   assert.deepEqual(Object.keys(produced.claims), [...LEVELS], 'every level was claimed above');
   for (const engine of HELD_ENGINES) {
-    assert.deepEqual(Object.keys(produced.engines[engine]?.claims ?? {}), [...LEVELS], `every level was claimed on ${engine}`);
+    assert.deepEqual(Object.keys(produced.engines[engine]?.claims ?? {}), conditionLevels(engine), `every level was claimed on ${engine}`);
   }
   const kept = JSON.parse(readFileSync(FIXTURE, 'utf8')) as ClaimFixture;
   assert.deepEqual(kept, produced, 'condition-run-claim.fixture.json is what the claim and the door produce: '

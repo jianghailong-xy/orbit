@@ -7,7 +7,8 @@
  *   * the schedule is inside its envelope;
  *   * its access level has a mode on the engine the run will use (schedule-access.ts), and that mode is no wider
  *     than the account's default mode; a run its condition started on Codex or DeepSeek Harness also needs a runner
- *     that holds it to its diagnostic commands (CONDITION_RUN_HELD_CAPABILITY), else it is ACCESS_NOT_ENFORCEABLE too;
+ *     that holds it to its diagnostic commands (CONDITION_RUN_HELD_CAPABILITY), else it is ACCESS_NOT_ENFORCEABLE too,
+ *     and one on DeepSeek Harness at OPEN_PR or LAND always is (conditionRunUnenforceable);
  *   * for OPEN_PR, the workspace still has a repository.
  *
  * The first that fails is the reason the run and its schedule are HELD with. Resuming a HELD schedule runs the same
@@ -21,6 +22,7 @@ import { agentProviderSeed } from '../workspaces/workspace-provider';
 import {
   CONDITION_RUN_HELD_CAPABILITY,
   CONDITION_RUN_RUNNER_HELD_ENGINES,
+  conditionRunUnenforceable,
   scheduleRunMode,
   scheduleRunPermissionMode,
 } from './schedule-access';
@@ -111,6 +113,11 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule, trigger?: s
   const { engine, provider, judged } = await engineOf(db, schedule);
   const mode = scheduleRunMode(schedule.accessLevel as AccessLevel, judged);
   if (!mode) return { ok: false, reason: 'ACCESS_NOT_ENFORCEABLE' };
+  // DeepSeek Harness cannot enforce OPEN_PR's and LAND's deny list, so a condition run there is held here rather than
+  // failing at its runner each time the condition fires (conditionRunUnenforceable).
+  if (trigger === 'CONDITION' && conditionRunUnenforceable(schedule.accessLevel as AccessLevel, judged)) {
+    return { ok: false, reason: 'ACCESS_NOT_ENFORCEABLE' };
+  }
   // A condition run on Codex or DeepSeek Harness is held to its diagnostic commands only by a runner that closes what
   // only it can (CONDITION_RUN_HELD_CAPABILITY); on an older one a command would run without the approval door.
   if (trigger === 'CONDITION' && judged && CONDITION_RUN_RUNNER_HELD_ENGINES.includes(judged)) {

@@ -319,7 +319,12 @@ diagnose") and 2026-11-19 (built here, on `WHEN` schedules only; exact commands,
     is asked as `ceph df`), so a listed command matches as written.
   - **DeepSeek Harness**: Orbit's tool gate asks before every shell command of such a run (`everyCommand`), and the
     bridge hands each ask to the door. Default's file sandbox is read-only, so a listed command that writes a file
-    fails there; a listed command that reads another system runs.
+    fails there; a listed command that reads another system runs. At `OPEN_PR` and `LAND` such a run cannot be held:
+    those levels' runs carry a deny list (`OPEN_PR_DISALLOWED_TOOLS`), which DeepSeek Harness cannot enforce and its
+    runner refuses at session start (`DSH_TOOL_POLICY_UNSUPPORTED`; timed runs at those levels fail the same way, as
+    before). So a condition run on DeepSeek Harness at `OPEN_PR` or `LAND` is held before it starts,
+    `ACCESS_NOT_ENFORCEABLE` ("the engine it would run on cannot enforce its access level"), on any runner (fail
+    closed: the owner lowers the guard to `CHECK_ONLY`, or runs it on another engine).
   - **Antigravity** needs nothing of the runner: in Default every `run_command` asks through Orbit's hook, whose
     allow list is now the claim's, and a hook or setting in the checkout stops the session before it starts.
 
@@ -338,12 +343,14 @@ diagnose") and 2026-11-19 (built here, on `WHEN` schedules only; exact commands,
 
   What this takes away from the owner: a condition run on Codex or DeepSeek Harness no longer reads by shell
   (`ls`, `cat`, `git log` ask, and are refused unless listed); on DeepSeek Harness a listed command that writes a
-  file fails in the read-only sandbox; a Codex condition run does not start beside an exec-policy rules file; and
-  at `OPEN_PR` and `LAND` none of the three changes its checkout any more.
+  file fails in the read-only sandbox, and a guard there at `OPEN_PR` or `LAND` is held instead of run; a Codex
+  condition run does not start beside an exec-policy rules file; and at `OPEN_PR` and `LAND` none of the three
+  changes its checkout any more.
 
   | Engine | A condition run, at every level |
   | --- | --- |
-  | Claude Code, Codex, Antigravity, DeepSeek Harness | Held to its diagnostic commands, as above |
+  | Claude Code, Codex, Antigravity | Held to its diagnostic commands, as above |
+  | DeepSeek Harness | `CHECK_ONLY`: held to its diagnostic commands, as above; `OPEN_PR` and `LAND`: held before it starts, `ACCESS_NOT_ENFORCEABLE` |
   | Kimi | As before: at `CHECK_ONLY` every shell command asks and an unlisted one is refused; at `OPEN_PR` and `LAND` the runner accepts file edits unasked, and a command Kimi does not deem safe asks (shell in this mode not measured) |
   | OpenCode | As before: at `CHECK_ONLY` no command runs, listed or not; `OPEN_PR` and `LAND` are refused when the schedule is created (`SCHEDULE_ACCESS_NOT_ENFORCEABLE`) |
   | Cursor CLI | Not held (outside G6): a command on Cursor's own allowlist (the runner resets it to `Shell(ls)`) runs unasked; in Plan the runner refuses every other request, so no listed command runs either; at `OPEN_PR` and `LAND` a write in the workspace runs unasked |

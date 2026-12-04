@@ -407,8 +407,9 @@ The mode each engine gets (`schedules/schedule-access.ts`; measured on the real 
 
 A run its schedule's condition started is the exception on Claude Code, Codex, Antigravity and DeepSeek Harness: it is
 claimed in `default` at every level, with none of the workspace's Always-allow rules, and on Codex and DeepSeek
-Harness only on a runner that advertises `condition-run-held/v1` (docs/condition-triggers-design.md §7). Timed,
-catch-up and run-now runs, and task runs, keep the table's modes.
+Harness only on a runner that advertises `condition-run-held/v1` (docs/condition-triggers-design.md §7). On DeepSeek
+Harness such a run at `OPEN_PR` or `LAND` is held before it starts (`ACCESS_NOT_ENFORCEABLE`): those levels' deny list
+is one DeepSeek Harness cannot enforce. Timed, catch-up and run-now runs, and task runs, keep the table's modes.
 
 The rule behind it: each level has its modes in order (`CHECK_ONLY`: `plan`, `dontAsk`; `OPEN_PR`: `acceptEdits`,
 `default`). The run gets the first that `derivePermissionSemantics` says the engine honours and that never allows an
@@ -694,7 +695,8 @@ run (`LANDING_FAILED`) with its reason, through the same push and **Waiting on y
   guards G6, 2026-12-04): it and its SubAgents run in Default with none of the workspace's Always-allow rules, so that
   every command which asks reaches the approval door, which answers it from the schedule's diagnostic commands and
   never with a card. On Codex and DeepSeek Harness the runner closes the rest (Codex's exec-policy rules, DeepSeek
-  Harness's unasked commands) and a runner that does not is held `ACCESS_NOT_ENFORCEABLE`; Kimi, OpenCode and
+  Harness's unasked commands) and a runner that does not is held `ACCESS_NOT_ENFORCEABLE`, as is one on DeepSeek
+  Harness at `OPEN_PR` or `LAND` on any runner; Kimi, OpenCode and
   Cursor CLI keep the level's mode (docs/condition-triggers-design.md §7).
 - A NO_CHANGE run completes its session, on the worker's pass once nothing works in it (a job or SubAgent it left
   running is not stopped under it). CHANGED and FAILED runs leave it open for follow-up questions.

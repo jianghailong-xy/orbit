@@ -264,6 +264,17 @@ export function conditionRunRunnerRefusal(
 }
 
 /**
+ * Whether a run its schedule's condition started cannot be held at `level` on `engine`, so that it is held at its start
+ * instead (ACCESS_NOT_ENFORCEABLE, scheduleStartCheck): DeepSeek Harness at OPEN_PR and LAND. Those levels' runs carry
+ * a deny list (OPEN_PR_DISALLOWED_TOOLS), which DeepSeek Harness cannot enforce and its runner refuses at session start
+ * (runner-go dshToolPolicyError), so such a run would only fail there, each time the condition fires. Timed, catch-up
+ * and run-now runs are left as they were.
+ */
+export function conditionRunUnenforceable(level: AccessLevel | null | undefined, engine: string | null | undefined): boolean {
+  return engine === AgentProvider.DSH && (level === 'OPEN_PR' || level === 'LAND');
+}
+
+/**
  * Whether this is a run its schedule's condition started, on an engine it is held to its diagnostic commands on
  * (CONDITION_RUN_HELD_ENGINES; an engine nobody named is Claude Code).
  */
