@@ -84,7 +84,7 @@ const click = async (el: Element | null | undefined) => {
 };
 const popup = () => document.body.querySelector<HTMLElement>('.orbit-popconfirm');
 const fold = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('.sandbox-fold')].find((b) => text(b).includes(label));
-const openAllSandboxes = () => click(fold('State, disk and history'));
+const openAllSandboxes = () => click(fold('All sandboxes'));
 /** The buttons a row offers, by their words (the hidden one that keeps the column straight has none). */
 const offered = (row: Element) => [...row.querySelectorAll('button')].filter((b) => !b.hasAttribute('aria-hidden')).map((b) => b.getAttribute('aria-label') ?? text(b));
 const theSwitch = () => container.querySelector<HTMLElement>('[role="switch"]')!;
@@ -293,7 +293,8 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
 describe('Settings → Sandboxes: All sandboxes', () => {
   it('is folded until opened, then lists every sandbox: running, stopped, failed, deleted last', async () => {
     await mount();
-    expect(text(fold('State, disk and history'))).toBe('State, disk and history5');
+    expect(text(fold('All sandboxes'))).toBe('All sandboxes5');
+    expect(text(fold('All sandboxes')!.closest('.settings-section')?.querySelector('.settings-section-title') ?? null)).toBe('History');
     expect(container.querySelector('.sandbox-trouble-row')).toBeNull();
     await openAllSandboxes();
     expect([...container.querySelectorAll('.sandbox-trouble-row .sandbox-account-name')].map(text)).toEqual([
