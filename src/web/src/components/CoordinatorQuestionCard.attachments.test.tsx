@@ -8,6 +8,7 @@ import {
   CoordinatorQuestionCard,
   linkQuestionFiles,
   questionAttachments,
+  questionFilesLead,
   type ProjectOpenItemRow,
 } from './CoordinatorQuestionCard';
 import { AttachmentResolverContext } from '../lib/attachmentResolver';
@@ -164,6 +165,39 @@ describe('files the question links', () => {
     expect(html).toContain('chat-file');
     expect(html).toContain('Attached file');
     expect(html).not.toContain(`orbit-attachment:${A}`);
+  });
+});
+
+describe('the folded summary', () => {
+  it('names a bare id rather than showing it', () => {
+    expect(questionFilesLead(`报告第"v1 finding"节：orbit-attachment:${A}`)).toBe(
+      `报告第"v1 finding"节：Attached file`,
+    );
+  });
+
+  it('names a flattened link by the file the question as asked linked', () => {
+    const asked = `See [the v1 report](orbit-attachment:${A} "sandbox-v1.md").`;
+    expect(questionFilesLead(asked, `见报告：orbit-attachment:${A}。`)).toBe(`见报告：sandbox-v1.md。`);
+  });
+
+  it('reads a link that is still a link as its name, and leaves code alone', () => {
+    expect(questionFilesLead(`[报告](orbit-attachment:${A} "v1.md") and \`orbit-attachment:${B}\``)).toBe(
+      `v1.md and \`orbit-attachment:${B}\``,
+    );
+  });
+
+  it('shows the file’s name in the folded card, never the raw id', () => {
+    // The summary is the compact card's line; jsdom ships no matchMedia, so stub the narrow reading.
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {},
+    }));
+    const html = markup(
+      <CoordinatorQuestionCard projectId={PROJECT_ID} row={row(`Section "v1 finding" of the report: orbit-attachment:${A}`)} now={NOW} />,
+    );
+    vi.unstubAllGlobals();
+    const summary = html.match(/review-card-summary">([\s\S]*?)<\/span>/)?.[1] ?? '';
+    expect(summary).toContain('Attached file');
+    expect(summary).not.toContain(`orbit-attachment:${A}`);
   });
 });
 

@@ -222,6 +222,20 @@ export function linkQuestionFiles(asked: string, shown: string = asked): string 
   });
 }
 
+/**
+ * The folded card's one line of the question (ReviewCard's `summary`): plain text, so no chip can
+ * stand there — but a raw id must not either. Each attachment link, written or made by
+ * `linkQuestionFiles`, reads as the name the chip would carry: its title, else its text, else
+ * "Attached file".
+ */
+export function questionFilesLead(asked: string, shown: string = asked): string {
+  return linkQuestionFiles(asked, shown).replace(
+    ATTACHMENT_LINK,
+    (_match, text: string, _id: string, double?: string, single?: string) =>
+      (double ?? single ?? '').trim() || text.replace(/\\([[\]\\])/g, '$1'),
+  );
+}
+
 /** Lets an attachment link through to `QuestionLink`; every other URL goes the usual way. */
 function questionUrlTransform(url: string): string {
   const trimmed = url.trim();
@@ -443,7 +457,7 @@ export function CoordinatorQuestionCard({
   };
 
   return (
-    <ReviewCard title={COORDINATOR_QUESTION_HEADING} summary={questionText}
+    <ReviewCard title={COORDINATOR_QUESTION_HEADING} summary={questionFilesLead((original ?? question).question, questionText)}
       meta={`${question.options.length} options · asked ${ago(row.waitingSince, now)}`}
       id={`question-${row.itemId}`} open={reviewOpen} onOpenChange={setReviewOpen}>
     <div className="approval-card coordinator-question">
