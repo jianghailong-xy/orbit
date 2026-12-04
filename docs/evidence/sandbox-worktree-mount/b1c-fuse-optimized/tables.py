@@ -331,9 +331,11 @@ def t_nobulk():
     for p in ("cloud", "mac"):
         for w in ("grep", "buildvol"):
             for phase in ("cold", "warm"):
-                a = last(section="d", profile=p, workload=w, phase=phase)
+                rs, med, lo, hi, bad = runs(section="d", profile=p, workload=w, phase=phase)
+                a = rs[-1] if rs else None
                 b = last(section="nobulk", profile=p, workload=w, phase=phase)
-                body.append([PROFILE_NAMES[p], NAMES[w].split(",")[0] + ", " + phase, cell(a), rt_text(a), cell(b), rt_text(b)])
+                body.append([PROFILE_NAMES[p], NAMES[w].split(",")[0] + ", " + phase,
+                             multi(w, rs, med, lo, hi, bad, False) + (f" ({fmt_x(ratio(med, w))})" if med else ""), rt_text(a), cell(b), rt_text(b)])
     return table(["Profile", "Workload", "With BULKREAD", "Round trips", "Without (one READ per file)", "Round trips"], body)
 
 
@@ -346,10 +348,13 @@ def t_maxwrite():
             runs.append((1048576, d))
         for mw, r in sorted(runs, key=lambda x: x[0]):
             ws = ((r.get("daemon") or {}).get("writeSizes")) or {}
+            rt = ((r.get("daemon") or {}).get("runnerRoundTrips") or {}).get("WRITE") or {}
             body.append([PROFILE_NAMES[p], f"{mw // 1024} KiB", cell(r), rts(r).get("WRITE", 0),
                          ", ".join(f"{int(k) // 1024} KiB × {v:,}" for k, v in sorted(ws.items(), key=lambda kv: -kv[1])[:2]),
-                         f"{((r.get('runner') or {}).get('limiterWaitMs') or 0) / 1000:.1f} s"])
-    return table(["Profile", "max_write", "500 MB write (ratio)", "WRITE round trips", "WRITE sizes gVisor sent", "Held by the runner's write bound"], body)
+                         f"{rt.get('p50Ms', 0):.1f} / {rt.get('p95Ms', 0):.1f} / {rt.get('maxMs', 0):,.0f}",
+                         f"{1048576 / mw * rt.get('p50Ms', 0):.0f} ms"])
+    return table(["Profile", "max_write", "500 MB write (ratio)", "WRITE round trips", "WRITE sizes gVisor sent",
+                  "One WRITE: p50 / p95 / max ms", "So 1 MiB costs, at the p50"], body)
 
 
 def t_budget():
@@ -398,7 +403,7 @@ def t_probes():
         extra = ""
         if r["workload"].startswith("grep with"):
             extra = f"{cell(r, False)}; FUSE requests {d.get('fuseRequestsTotal', 0):,} (ACCESS {fq.get('ACCESS', 0):,}, OPEN {fq.get('OPEN', 0):,}, READ {fq.get('READ', 0):,}); matches {r.get('note', '')}"
-        body.append([r["workload"], r["phase"], extra or r.get("note", "")])
+        body.append([r["workload"], r["phase"], extra or r.get("note", "").strip(" |").replace(" | ", "; ").replace("|", "/")])
     return table(["Probe", "Run", "What happened"], body)
 
 
