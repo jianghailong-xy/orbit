@@ -399,7 +399,7 @@
           "message": "Not run, and nobody was asked: a run started by its schedule's condition may run the diagnostic commands its owner approved, exactly as written: \"touch condition-run-granted.marker\". Go on with what you can read, and say in your report what you could not check and why."
         }
       ],
-      "workspaceAlwaysAllow": "Bash(touch:*)"
+      "workspaceAlwaysAllow": "Bash"
     },
     "dsh": {
       "claims": {

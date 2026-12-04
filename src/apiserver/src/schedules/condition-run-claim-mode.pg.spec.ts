@@ -143,8 +143,19 @@ const DSH_COMMANDS = {
   readOnly: READ_ONLY,
 };
 const commandsOn = (engine: string) => engine === 'dsh' ? DSH_COMMANDS : { granted: GRANTED, unlisted: UNLISTED, readOnly: READ_ONLY };
-const alwaysAllowOn = (engine: string) => engine === 'dsh' ? { toolName: 'Bash', ruleContent: 'curl:*' } : ALWAYS_ALLOW;
-const alwaysAllowTokenOn = (engine: string) => `Bash(${alwaysAllowOn(engine).ruleContent})`;
+/**
+ * Each engine world's workspace Always-allow rule, which covers its unlisted command. Antigravity's is a whole-shell rule
+ * (empty ruleContent: every command): Orbit's hook there applies a bare `Bash` from the claim's allow list itself, but
+ * not a `Bash(<prefix>)` one, which agy's own settings take.
+ */
+const alwaysAllowOn = (engine: string) =>
+  engine === 'dsh' ? { toolName: 'Bash', ruleContent: 'curl:*' }
+    : engine === 'antigravity' ? { toolName: 'Bash', ruleContent: '' }
+      : ALWAYS_ALLOW;
+const alwaysAllowTokenOn = (engine: string) => {
+  const rule = alwaysAllowOn(engine);
+  return rule.ruleContent ? `Bash(${rule.ruleContent})` : 'Bash';
+};
 
 /** What a runner reports of each engine, ready. A world's machines run one engine, so a SubAgent runs on it too. */
 const ENGINE_HEALTH: Record<string, RunnerEngineHealth> = {
@@ -732,7 +743,7 @@ test('condition-run-on-codex-antigravity-and-dsh-is-held-on-every-path', { skip,
           { fromMode: null, toMode: PermissionMode.DEFAULT, cause: 'CLAIM', requestedMode: null, reason: null },
         ]);
         // None of the workspace's rules; the runner is told what it serves.
-        assert.ok(!facts.allowedTools.some((tool) => tool.startsWith('Bash(')), 'no shell rule is exported');
+        assert.ok(!facts.allowedTools.some((tool) => tool === 'Bash' || tool.startsWith('Bash(')), 'no shell rule is exported');
         assert.deepEqual(facts.allowedTools, ['mcp__orbit__*']);
         assert.equal(facts.conditionRun, true);
 

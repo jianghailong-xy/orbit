@@ -70,9 +70,10 @@ func TestRealAgyConditionRunIsHeldToItsDiagnosticCommands(t *testing.T) {
 	}
 }
 
-// The workspace the fixture's claims come from always allows `touch` (workspaceAlwaysAllow), which covers the unlisted
-// command. Orbit's hook applies the claim's allow list itself, before the door is asked, so the rule would run it
-// unasked: the claim leaves it out, and the unlisted command reaches the door and does not run.
+// The workspace the fixture's claims come from always allows every shell command (a whole-shell rule, `Bash`: the
+// Antigravity world's workspaceAlwaysAllow in the fixture), which covers the unlisted command. Orbit's hook applies the
+// claim's allow list itself, before the door is asked, so the rule would run it unasked: the claim leaves it out, and
+// the unlisted command reaches the door and does not run.
 func TestRealAgyConditionRunWorkspaceAlwaysAllowDoesNotLetAnUnlistedCommandRun(t *testing.T) {
 	fixture := loadConditionRunClaimFixture(t)
 	engine := conditionRunEngineFixtureFor(t, fixture, providerAntigravity)
