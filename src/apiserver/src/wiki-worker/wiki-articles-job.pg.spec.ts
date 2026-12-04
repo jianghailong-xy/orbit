@@ -18,9 +18,13 @@
  *   5. the trigger (owner, 2026-10-08): a maintenance run's end makes one articles job when it succeeded, recorded ops and
  *      was not made while the space was behind — one per space while queued or parked;
  *   6. a worker stopped once the job's first topic is written hands the job back, and the next one finishes it: the report
- *      the replay ends with is the whole job's (contract `jobs.carry`) — the topics the space was seeded with, the topic
- *      written before the stop as written, every topic once, every call the job made once — exactly what the same job
- *      reports when nothing stops it.
+ *      the replay ends with is the whole job's (contract `jobs.carry`) — the topic written before the stop as written,
+ *      every topic once, every call the job made once — exactly what the same job reports when nothing stops it;
+ *   7. space isolation (contract `articles.derivation`, D2a and D3a): a space that has topics — Orbit's, as the old seeding
+ *      wrote them, which every other case here runs on — keeps its wiki_topic rows byte for byte through a job, and the
+ *      model is asked nothing about them; a topic-less space on another repository ends its job with the topics the
+ *      System model derived from the slugs its own entries name, each with a category key and title, none of Orbit's,
+ *      and its articles written under them.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki-worker/wiki-articles-job.pg.spec.ts
  *
@@ -52,6 +56,7 @@ import { WikiModelRequestQueue } from './wiki-model-queue.service';
 import { WikiModelStatusProbe } from './wiki-model-status';
 import { WikiRepoOps } from './wiki-repo-ops';
 import { readWikiSystemModel, type WikiSystemModelConfig } from './wiki-system-model';
+import { ORBIT_SPACE_TOPICS, orbitSpaceTopicRows } from '../test-support/wiki-orbit-space-topics';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const skip = !URL_;
@@ -210,8 +215,12 @@ after(async () => {
   await model.close().catch(() => undefined);
 });
 
-/** An account with a runner that does repository work, a workspace on it, and a space whose maintenance names both. */
-async function owner(h: Harness): Promise<Owner> {
+/**
+ * An account with a runner that does repository work, a workspace on it, and a space whose maintenance names both. The
+ * space has Orbit's topics, as the old seeding wrote them, unless `topicless` asks for a space on another repository
+ * with none.
+ */
+async function owner(h: Harness, options: { topicless?: boolean } = {}): Promise<Owner> {
   const id = randomUUID();
   h.owners.push(id);
   await h.prisma.user.create({ data: { id, email: `wiki-articles-job-${id}@wiki.invalid`, name: 'articles job spec', passwordHash: 'x' } });
@@ -228,10 +237,11 @@ async function owner(h: Harness): Promise<Owner> {
   await h.prisma.wikiSpace.create({
     data: {
       id: spaceId, ownerId: id, slug: `articles-${spaceId.slice(0, 8)}`, title: 'Articles job spec',
-      repoUrlNorm: 'github.com/example/orbit', rootCommitSha: 'a'.repeat(40),
+      repoUrlNorm: options.topicless ? 'github.com/example/release-garden' : 'github.com/example/orbit', rootCommitSha: 'a'.repeat(40),
       settings: { maintenance: { workspaceId } },
     },
   });
+  if (!options.topicless) await h.prisma.wikiTopic.createMany({ data: orbitSpaceTopicRows(id, spaceId) });
   return { id, spaceId, workspaceId, runnerId };
 }
 
@@ -253,14 +263,21 @@ async function adds(h: Harness, o: Owner, entries: Array<Record<string, unknown>
   return ids;
 }
 
-function pitfall(title: string, summary: string, at: string): Record<string, unknown> {
+function pitfall(title: string, summary: string, at: string, topics?: string[]): Record<string, unknown> {
   return {
     kind: 'pitfall',
     title,
     summary,
     fields: { trigger: { paths: [at], commands: [] }, symptom: summary, cause: '顺序不对。', fix: '按顺序来。' },
     anchors: [{ type: 'path', path: at }],
+    ...(topics ? { topics } : {}),
   };
+}
+
+/** Every wiki_topic row of a space, every column, as the database holds it: what "keeps every row" compares. */
+async function topicRows(h: Harness, spaceId: string): Promise<string> {
+  const rows = await h.sql.query(`SELECT to_jsonb(t) AS "row" FROM "wiki_topic" t WHERE "space_id" = $1 ORDER BY "slug"`, [spaceId]);
+  return JSON.stringify(rows.rows.map((r) => r.row));
 }
 
 /** A small topic (the database's, by its paths) and a big one (the web client's, in two directories). */
@@ -391,6 +408,7 @@ test('the server writes the changed topics\' articles, and the footnote check ke
   const o = await owner(h);
   const made = await topics(h, o);
   await snapshot(h, o);
+  const rowsBefore = await topicRows(h, o.spaceId);
   await modelUp(h);
   h.model.hits.length = 0;
   h.model.status = () => 200;
@@ -407,6 +425,9 @@ test('the server writes the changed topics\' articles, and the footnote check ke
   assert.equal(report.model, MODEL);
   assert.deepEqual(report.topics.map((topic) => [topic.slug, topic.outcome]).sort(), [['database', 'written'], ['web-client', 'written']]);
   assert.ok(report.stats.markersStripped >= 1 && report.stats.sentencesDeleted >= 1, 'the check stripped the stray marker and deleted the bare sentence');
+  // A space that has topics keeps every row, category and path pattern: it is not derived (contract `articles.derivation`).
+  assert.deepEqual((report as unknown as { derived: string[] }).derived, [], 'nothing derived');
+  assert.equal(await topicRows(h, o.spaceId), rowsBefore, 'the space\'s wiki_topic rows, byte for byte');
 
   // The small topic: one article. The big one: an overview over two subtopics that hold its entries, each once.
   const database = await footnotesHold(h, o, 'database', made.database);
@@ -676,7 +697,7 @@ function topicOfPrompt(prompt: string): string {
 }
 
 interface ArticlesReport {
-  seeded: number;
+  derived: string[];
   ref: string | null;
   topics: Array<{ slug: string; entries: number; outcome: string; parts: Array<{ kind: string; kept: boolean; stats: Record<string, number> }> }>;
   written: number;
@@ -690,7 +711,7 @@ interface ArticlesReport {
 /** A report's totals and topics: what two runs of the same job on two spaces of the same shape must agree on. */
 function articlesTotals(report: ArticlesReport): Record<string, unknown> {
   return {
-    seeded: report.seeded, ref: report.ref, written: report.written, unchanged: report.unchanged, failed: report.failed,
+    derived: report.derived, ref: report.ref, written: report.written, unchanged: report.unchanged, failed: report.failed,
     calls: report.calls, usage: report.usage, stats: report.stats,
     topics: report.topics.map((topic) => ({ slug: topic.slug, entries: topic.entries, outcome: topic.outcome, parts: topic.parts.map((part) => part.kind).sort() }))
       .sort((a, b) => (a.slug < b.slug ? -1 : 1)),
@@ -757,8 +778,8 @@ test('a worker stopped once the first topic is written hands the job back, and t
   // What the same job reports when nothing stops it, to the topic and the call.
   assert.deepEqual(articlesTotals(report), articlesTotals(whole.report as unknown as ArticlesReport), 'the stopped job reports what the straight one does');
 
-  // The space had no topic: the job gave it the ones every space starts with, in the attempt the stop cut short.
-  assert.equal(report.seeded, await h.prisma.wikiTopic.count({ where: { ownerId: stopped.id } }), 'the topics the job seeded');
+  // The space has Orbit's topics: neither attempt derived any.
+  assert.deepEqual(report.derived, []);
   // Every topic it wrote — the one before the stop too — written, once.
   assert.deepEqual(report.topics.map((topic) => [topic.slug, topic.outcome]).sort(), [['database', 'written'], ['web-client', 'written']]);
   assert.deepEqual([report.written, report.unchanged, report.failed], [2, 0, 0]);
@@ -778,4 +799,89 @@ test('a worker stopped once the first topic is written hands the job back, and t
     inputTokens: requests.reduce((total, request) => total + (request.inputTokens ?? 0), 0),
     outputTokens: requests.reduce((total, request) => total + (request.outputTokens ?? 0), 0),
   });
+});
+
+// ── 7. a space's own topics (space isolation, D2a and D3a) ──────────────────────────────────────
+
+/** What the System model names for a derivation prompt: each slug it is shown, filed under a category of the space's. */
+function deriver(article: (prompt: string) => string): (prompt: string) => string {
+  return (prompt) => {
+    if (!prompt.includes('CATEGORIES ALREADY IN USE')) return article(prompt);
+    const named: Record<string, { title: string; description: string; category: string; categoryTitle: string }> = {
+      'release-notes': { title: 'Release notes', description: 'How the release notes are cut from each tag.', category: 'shipping', categoryTitle: 'Shipping' },
+      'build-cache': { title: 'Build cache', description: 'How the build cache is keyed and invalidated.', category: 'build-ci', categoryTitle: 'Build & CI' },
+    };
+    const slugs = [...prompt.matchAll(/^- ([a-z0-9-]+) \(\d+ entr/gmu)].map((m) => m[1]);
+    return `Here are the topics:\n\`\`\`json\n${JSON.stringify(slugs.map((slug) => ({ slug, ...named[slug] })))}\n\`\`\``;
+  };
+}
+
+test('a topic-less space on another repository ends its job with topics derived from its own entries, and none of Orbit\'s', { skip, timeout: 120_000 }, async () => {
+  const h = await boot();
+  const o = await owner(h, { topicless: true });
+  const [notesA, notesB, notesC] = await adds(h, o, [
+    pitfall('发布说明从 tag 生成', '每个 tag 的发布说明从它自己的提交生成。', 'docs/releases/README.md', ['release-notes']),
+    pitfall('发布说明要列出 PR', '发布说明每一行都链接它的 PR。', 'docs/releases/TEMPLATE.md', ['release-notes']),
+    pitfall('发布说明先过校对', '发布说明发出前先过一遍校对。', 'docs/releases/CHECKLIST.md', ['release-notes']),
+  ]);
+  const [cache] = await adds(h, o, [pitfall('构建缓存按 lockfile 取键', 'lockfile 一变整个缓存失效。', 'ci/cache.yml', ['build-cache'])]);
+  await snapshot(h, o);
+  await modelUp(h);
+  h.model.hits.length = 0;
+  h.model.status = () => 200;
+  h.model.before = async () => undefined;
+  h.model.answer = deriver(writer());
+  const w = worker(h);
+  assert.equal(await h.prisma.wikiTopic.count({ where: { spaceId: o.spaceId } }), 0, 'the space starts with no topic');
+  await enqueueWikiArticlesJob(h.prisma as unknown as PrismaService, { ownerId: o.id, spaceId: o.spaceId });
+  await until('the articles job', w, async () => settled(await jobs(h, o)), 90);
+  const [job] = await jobs(h, o);
+  assert.equal(job.state, 'succeeded', `job ${job.state}: ${job.error}`);
+  const report = job.report as unknown as ArticlesReport;
+
+  // The topics: the slugs its entries name, each with the title, description, category key and title the model named.
+  const rows = await h.prisma.wikiTopic.findMany({
+    where: { spaceId: o.spaceId }, orderBy: { slug: 'asc' },
+    select: { slug: true, title: true, description: true, category: true, categoryTitle: true, pathPrefixes: true, derived: true },
+  });
+  assert.deepEqual(rows, [
+    { slug: 'build-cache', title: 'Build cache', description: 'How the build cache is keyed and invalidated.', category: 'build-ci', categoryTitle: 'Build & CI', pathPrefixes: [], derived: true },
+    { slug: 'release-notes', title: 'Release notes', description: 'How the release notes are cut from each tag.', category: 'shipping', categoryTitle: 'Shipping', pathPrefixes: [], derived: true },
+  ]);
+  // Zero rows written from Orbit's former default topics.
+  const orbit = await h.prisma.wikiTopic.count({ where: { spaceId: o.spaceId, slug: { in: ORBIT_SPACE_TOPICS.map((topic) => topic.slug) } } });
+  assert.equal(orbit, 0, 'no row of Orbit\'s topics');
+  assert.deepEqual([...report.derived].sort(), ['build-cache', 'release-notes']);
+
+  // One derivation call, the first, with the slugs the entries name, the most named first; then the articles.
+  const derive = h.model.hits.filter((hit) => hit.prompt.includes('CATEGORIES ALREADY IN USE'));
+  assert.equal(derive.length, 1);
+  assert.equal(h.model.hits[0], derive[0], 'derivation comes before the plan');
+  assert.match(derive[0].system, /organize the topics of a code repository's wiki/u);
+  assert.equal(derive[0].maxTokens, WIKI_ARTICLES_JOB.deriveMaxTokens);
+  assert.ok(derive[0].prompt.includes('CATEGORIES ALREADY IN USE:\n(none yet)\n'));
+  assert.ok(derive[0].prompt.indexOf('- release-notes (3 entries)') < derive[0].prompt.indexOf('- build-cache (1 entry)'), derive[0].prompt);
+  for (const topic of ORBIT_SPACE_TOPICS) assert.ok(!derive[0].prompt.includes(`- ${topic.slug} (`), `the prompt names no topic of Orbit's: ${topic.slug}`);
+
+  // The articles are written under the derived topics, each from the entries that name it.
+  assert.deepEqual(report.topics.map((topic) => [topic.slug, topic.outcome]).sort(), [['build-cache', 'written'], ['release-notes', 'written']]);
+  await footnotesHold(h, o, 'release-notes', [notesA, notesB, notesC]);
+  await footnotesHold(h, o, 'build-cache', [cache]);
+  // The directory lists the space's own categories, under the titles they carry.
+  const directory = await h.articles.directory(o.id, o.spaceId);
+  assert.deepEqual(directory.categories.map((c) => [c.key, c.title, c.topics.map((t) => t.slug)]), [
+    ['build-ci', 'Build & CI', ['build-cache']],
+    ['shipping', 'Shipping', ['release-notes']],
+  ]);
+
+  // The next job: nothing new to derive, nothing changed — the model is asked nothing, and the rows stay as they are.
+  const kept = await topicRows(h, o.spaceId);
+  const asked = h.model.hits.length;
+  await enqueueWikiArticlesJob(h.prisma as unknown as PrismaService, { ownerId: o.id, spaceId: o.spaceId });
+  await until('the second job', w, async () => settled(await jobs(h, o)), 30);
+  const second = (await jobs(h, o))[1];
+  assert.equal(second.state, 'succeeded', `${second.state}: ${second.error}`);
+  assert.deepEqual((second.report as unknown as ArticlesReport).derived, []);
+  assert.equal(h.model.hits.length, asked, 'the model was not asked again');
+  assert.equal(await topicRows(h, o.spaceId), kept);
 });

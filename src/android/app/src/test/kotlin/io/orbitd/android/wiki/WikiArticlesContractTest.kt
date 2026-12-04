@@ -32,19 +32,16 @@ class WikiArticlesContractTest {
 
     // MARK: the contract
 
-    /** The contract's six categories, sent as the server sends them, keep their titles and order. */
-    @Test fun theContractsCategoriesAreDrawnInTheirOrderAndWords() {
-        val declared = articles.arr("categories").objects
-        assertEquals(6, declared.size)
-        val payload = JsonObject(mapOf("categories" to JsonArray(declared.map { category ->
-            JsonObject(category + ("topics" to JsonArray(listOf(JsonObject(mapOf("slug" to JsonPrimitive(category.str("key"))))))))
-        })))
-        val groups = WikiArticleLogic.directoryGroups(payload.toString().decodeAs(WikiArticleDirectory.serializer()))
-        assertEquals(declared.map { it.str("key") }, groups.map { it.key })
-        assertEquals(declared.map { it.str("title") }, groups.map { it.title })
+    /** The contract names no closed set of categories and no default topics: a space's categories are its own
+     * (`articles.categories`, migration 2208), so the client draws whatever keys and titles the server sends. */
+    @Test fun theContractNamesNoClosedSetOfCategories() {
+        val categories = articles.getValue("categories").jsonPrimitive
+        assertTrue("articles.categories is the rule, not a list", categories.isString)
+        assertTrue(categories.content, categories.content.contains("There is no closed set of keys"))
+        assertFalse("no default topics: a space's topics are derived from its entries", "defaultTopics" in articles)
     }
 
-    /** A category outside those six is the server's too: its title, at its place in the payload. `Other` is only the
+    /** A category outside Orbit's old six is the server's too: its title, at its place in the payload. `Other` is only the
      * topics with no category, even beside a category the server keys `other` — whose group keys stay apart. */
     @Test fun aCategoryOfTheServersOwnIsDrawnUnderItsTitleInItsPlace() {
         val directory = """{"categories":[

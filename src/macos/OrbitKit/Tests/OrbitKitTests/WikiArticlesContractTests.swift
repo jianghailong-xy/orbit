@@ -45,20 +45,16 @@ final class WikiArticlesContractTests: XCTestCase {
         throw ContractMissing(searchedFrom: #filePath)
     }
 
-    /// The contract's six categories, sent as the server sends them, keep their titles and order.
-    func testTheContractsCategoriesAreDrawnInTheirOrderAndWords() throws {
-        let categories = try XCTUnwrap(articles()["categories"] as? [[String: String]])
-        XCTAssertEqual(categories.count, 6)
-        let payload: [String: Any] = ["categories": categories.map { category -> [String: Any] in
-            ["key": category["key"] ?? "", "title": category["title"] ?? "", "topics": [["slug": category["key"] ?? ""]]]
-        }]
-        let directory = try JSONDecoder().decode(WikiArticleDirectory.self, from: JSONSerialization.data(withJSONObject: payload))
-        let groups = WikiArticleLogic.directoryGroups(directory)
-        XCTAssertEqual(groups.map(\.key), categories.map { $0["key"] ?? "" })
-        XCTAssertEqual(groups.map(\.title), categories.map { $0["title"] ?? "" })
+    /// The contract names no closed set of categories and no default topics: a space's categories are its own
+    /// (`articles.categories`, migration 2208), so the client draws whatever keys and titles the server sends.
+    func testTheContractNamesNoClosedSetOfCategories() throws {
+        let articles = try articles()
+        let categories = try XCTUnwrap(articles["categories"] as? String, "articles.categories is the rule, not a list")
+        XCTAssertTrue(categories.contains("There is no closed set of keys"), categories)
+        XCTAssertNil(articles["defaultTopics"], "no default topics: a space's topics are derived from its entries")
     }
 
-    /// A category outside those six is the server's too: its title, at its place in the payload. `Other`
+    /// A category outside Orbit's old six is the server's too: its title, at its place in the payload. `Other`
     /// is only the topics with no category, even beside a category the server keys `other`.
     func testACategoryOfTheServersOwnIsDrawnUnderItsTitleInItsPlace() throws {
         let json = #"""
