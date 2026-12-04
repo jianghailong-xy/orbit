@@ -10827,6 +10827,86 @@ button.chat-jump-start:hover {
   background: var(--bg-raised);
   object-fit: contain;
 }
+/* A folder bundle a reply linked (Transcript's AttachmentFolderView): its pictures in a grid, its other files as chips. */
+.md-folder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(100%, 760px);
+  margin: 4px 0;
+  padding: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-raised);
+}
+.md-folder-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-1);
+  font-size: 13px;
+}
+.md-folder-title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-folder-count {
+  flex: none;
+  color: var(--text-3);
+}
+.md-folder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+}
+.md-folder-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.md .md-folder-cell .chat-image-btn {
+  display: block;
+  width: 100%;
+  margin: 0;
+}
+.md-folder-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-base);
+  object-fit: cover;
+  object-position: top;
+}
+.md-folder-path {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-folder-more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font-size: 12px;
+  cursor: pointer;
+}
+.md-folder-more:hover {
+  text-decoration: underline;
+}
+.md-folder-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .md-image-loading {
   width: min(100%, 520px);
   height: 260px;

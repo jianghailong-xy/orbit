@@ -16,6 +16,7 @@ import {
   type SharedEvent,
 } from '../api';
 import {
+  AttachmentFolderContext,
   AttachmentResolverContext,
   EventFullCtx,
   PublicLinkResolverCtx,
@@ -654,13 +655,15 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
         <div className="share-inner">
           <PublicLinkResolverCtx.Provider value={NOTHING_ELSE_SHARED}>
             <AttachmentResolverContext.Provider value={resolveAttachment}>
-              <EventFullCtx.Provider value={fetchFull}>
-                <StreamingDraftsCtx.Provider value={drafts}>
-                  <TaskActivityCtx.Provider value={taskActivity}>
-                    <Transcript events={events} streamingAfterSeq={draftsAfter} />
-                  </TaskActivityCtx.Provider>
-                </StreamingDraftsCtx.Provider>
-              </EventFullCtx.Provider>
+              <AttachmentFolderContext.Provider value={null}>
+                <EventFullCtx.Provider value={fetchFull}>
+                  <StreamingDraftsCtx.Provider value={drafts}>
+                    <TaskActivityCtx.Provider value={taskActivity}>
+                      <Transcript events={events} streamingAfterSeq={draftsAfter} />
+                    </TaskActivityCtx.Provider>
+                  </StreamingDraftsCtx.Provider>
+                </EventFullCtx.Provider>
+              </AttachmentFolderContext.Provider>
             </AttachmentResolverContext.Provider>
           </PublicLinkResolverCtx.Provider>
         </div>
