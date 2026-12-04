@@ -1,8 +1,9 @@
-import type { SandboxView } from '@orbit/shared';
+import type { AccountSandboxView, SandboxEventView, SandboxPurgeReason, SandboxView } from '@orbit/shared';
 
 /**
  * What the session panel's Sandboxes row says about one sandbox (docs/sandbox-design.md §9): the pure part of
- * SessionSandboxesStrip, so the words are held by tests over payloads a real apiserver answered.
+ * SessionSandboxesStrip, so the words are held by tests over payloads a real apiserver answered. Settings → Sandboxes
+ * (pages/settings/SandboxesPage.tsx) says a sandbox the same way and adds its history and its core-hours.
  */
 
 const GIB = 1024 ** 3;
@@ -36,11 +37,24 @@ const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> = {
   OUT_OF_MEMORY: 'it ran out of memory',
   NETWORK_UNCONFINED: 'its network was not confined',
   NO_CAPACITY: 'no room to wake it right now',
+  TURNED_OFF_IN_SETTINGS: 'turned off in Settings',
 };
 
-/** Running first (those still coming up with them), then stopped and the rest; each group newest first. */
+/** Why a sandbox's storage was deleted, in words. */
+const PURGE_WORDS: Record<SandboxPurgeReason, string> = {
+  EXPIRED: '30 days after its last stop',
+  AGENT: 'by an agent',
+  OWNER: 'by you',
+  ACCOUNT_DELETED: 'the account was deleted',
+  RECYCLED: 'recycled to make room for a new sandbox',
+};
+
+/** Running first (those still coming up with them), then stopped and failed, then deleted; each group newest first. */
 export function orderSandboxes(rows: readonly SandboxView[]): SandboxView[] {
-  const rank = (row: SandboxView) => (row.state === 'STOPPED' || row.state === 'FAILED' ? 1 : 0);
+  const rank = (row: SandboxView) => {
+    if (row.state === 'PURGED') return 2;
+    return row.state === 'STOPPED' || row.state === 'FAILED' ? 1 : 0;
+  };
   return rows
     .map((row, index) => ({ row, index }))
     .sort((a, b) => rank(a.row) - rank(b.row) || b.row.createdAt.localeCompare(a.row.createdAt) || a.index - b.index)
@@ -59,10 +73,21 @@ export function diskLine(row: SandboxView): string {
   return `${size(Number(row.diskUsedBytes))} of ${total}`;
 }
 
-/** The image as named, and the start of its digest ("sha256:" left off). */
+/** What the sandbox is for, as its creator said: the row's headline. Null on one made before create asked for it. */
+export function purposeLine(row: SandboxView): string | null {
+  return row.purpose?.trim() || null;
+}
+
+/**
+ * The image's short name and the start of its digest ("sha256:" left off), said once: the reference's last path
+ * component with its tag, without the registry, the path before it or an `@sha256:…` the reference itself carries.
+ * `10.66.0.1:5000/orbit-sandbox@sha256:5653ad48…` reads "orbit-sandbox" and "5653ad480628".
+ */
 export function imageLine(row: SandboxView): { image: string; digest: string | null } {
-  const digest = row.imageDigest ? row.imageDigest.replace(/^sha256:/, '').slice(0, 12) : null;
-  return { image: row.imageRef, digest };
+  const [named, pinned] = row.imageRef.split('@');
+  const image = named.slice(named.lastIndexOf('/') + 1) || row.imageRef;
+  const full = row.imageDigest ?? pinned ?? null;
+  return { image, digest: full ? full.replace(/^sha256:/, '').slice(0, 12) : null };
 }
 
 export function stateLine(row: SandboxView): string {
@@ -71,7 +96,7 @@ export function stateLine(row: SandboxView): string {
   return word;
 }
 
-/** "1h 50m left" for a running one; "Deleted on Jan 3" for a stopped one; null when it has neither. */
+/** "1h 50m left" for a running one; "Disk kept until Jan 3, 2027" for a stopped one; null when it has neither. */
 export function timeLine(row: SandboxView, now: number): string | null {
   if (row.state === 'RUNNING' && row.stopsAt) {
     const minutes = Math.max(0, Math.ceil((Date.parse(row.stopsAt) - now) / 60_000));
@@ -81,16 +106,9 @@ export function timeLine(row: SandboxView, now: number): string | null {
     return `${h > 0 ? `${h}h ` : ''}${m}m left`.replace(/^0h /, '');
   }
   if (row.state === 'STOPPED' && row.purgeAt) {
-    return `Deleted on ${new Date(row.purgeAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    return `Disk kept until ${new Date(row.purgeAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
   }
   return null;
-}
-
-/** The session a sandbox runs for: "you" when the owner made or woke it from their own terminal. */
-export function runsForLine(row: SandboxView, titleOf: (sessionId: string) => string | null, openId: string | null): string {
-  if (!row.runsForSessionId) return 'you';
-  if (row.runsForSessionId === openId) return 'this session';
-  return titleOf(row.runsForSessionId) ?? 'another session';
 }
 
 /** The confirmation's words: what is deleted, and that it cannot be undone. */
@@ -101,4 +119,151 @@ export function deleteQuestion(row: SandboxView): { title: string; description: 
     title: `Delete this sandbox (${image})?`,
     description: `This deletes ${used} and everything on it now, not after 30 days. It cannot be undone.`,
   };
+}
+
+const DAY: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' };
+
+/** "Dec 3, 2026, 3:39 AM", in the reader's own time zone. */
+export function historyTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-US', { ...DAY, hour: 'numeric', minute: '2-digit' });
+}
+
+/**
+ * What one line of a sandbox's history says happened, before the session it names (Settings → Sandboxes): "Created",
+ * "Stopped: idle for 15 minutes", "Woken", "Failed: …", "Deleted: 30 days after its last stop".
+ */
+export function historyLine(event: SandboxEventView): string {
+  switch (event.kind) {
+    case 'CREATED':
+      return 'Created';
+    case 'WOKEN':
+      return 'Woken';
+    case 'STOPPED':
+      return event.stopReason ? `Stopped: ${STOP_WORDS[event.stopReason] ?? event.stopReason}` : 'Stopped';
+    case 'FAILED':
+      return event.detail ? `Failed: ${event.detail}` : 'Failed';
+    case 'PURGED':
+      return event.purgeReason ? `Deleted: ${PURGE_WORDS[event.purgeReason] ?? event.purgeReason}` : 'Deleted';
+    default:
+      return event.kind;
+  }
+}
+
+/** A deleted sandbox's own line: "Deleted on Nov 14, 2026: 30 days after its last stop". Null while it is kept. */
+export function deletedLine(row: AccountSandboxView): string | null {
+  if (row.state !== 'PURGED') return null;
+  const on = row.purgedAt ? ` on ${new Date(row.purgedAt).toLocaleDateString('en-US', DAY)}` : '';
+  return `Deleted${on}${row.purgeReason ? `: ${PURGE_WORDS[row.purgeReason] ?? row.purgeReason}` : ''}`;
+}
+
+/** The disk as Settings → Sandboxes says it: used of its size while it is kept, its size alone once it is deleted. */
+export function accountDiskLine(row: SandboxView): string {
+  return row.state === 'PURGED' ? `${row.diskGiB} GB disk` : diskLine(row);
+}
+
+/** "1.67 core-hours", "1 core-hour", "0 core-hours": at most two decimals. */
+export function coreHoursLine(coreHours: number): string {
+  const rounded = Math.round(coreHours * 100) / 100;
+  return `${rounded.toLocaleString('en-US', { maximumFractionDigits: 2 })} core-hour${rounded === 1 ? '' : 's'}`;
+}
+
+/** "December 2026" for the usage answer's "2026-12" (a calendar month of UTC). */
+export function monthLabel(month: string): string {
+  const [year, index] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, index - 1, 1)).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** The sandboxes turning the account's switch off would stop: every one that runs or is on its way to running. */
+export function stoppedByTurningOff<T extends Pick<SandboxView, 'state'>>(rows: readonly T[]): T[] {
+  return rows.filter((row) => !['STOPPING', 'STOPPED', 'FAILED', 'PURGED'].includes(row.state));
+}
+
+/** The question the switch asks before it turns sandboxes off: how many will stop, and what is kept. */
+export function turnOffQuestion(running: number): { title: string; description: string } {
+  const stops =
+    running === 0
+      ? 'No sandbox is running.'
+      : running === 1
+        ? '1 running sandbox will stop. It keeps its disk for 30 days.'
+        : `${running} running sandboxes will stop. Each keeps its disk for 30 days.`;
+  return {
+    title: 'Turn sandboxes off?',
+    description: `${stops} Agents cannot create or wake a sandbox until you turn this on again.`,
+  };
+}
+
+/** Settings → Sandboxes' All sandboxes order: running and on their way first, then stopped, then failed, deleted
+ *  last; the list's own order (newest first) within each. */
+export function groupRank(row: Pick<SandboxView, 'state'>): number {
+  if (row.state === 'PURGED') return 3;
+  if (row.state === 'FAILED') return 2;
+  if (row.state === 'STOPPED') return 1;
+  return 0;
+}
+
+/** A failed sandbox's own line: "Failed: <its failure, without the state it failed in>". */
+export function failureLine(row: SandboxView): string {
+  const why = (row.failure ?? row.seedFailure ?? '').replace(/^[A-Z_]+: /, '').trim();
+  return why ? `Failed: ${why.replace(/\.$/, '')}` : 'Failed';
+}
+
+/** A sandbox's name on the bill: its purpose, or, for one made before create asked for a purpose, its image and the
+ *  day it was made, so several of them read apart ("orbit-sandbox, made Dec 3"). */
+export function billName(row: SandboxView): string {
+  const purpose = purposeLine(row);
+  if (purpose) return purpose;
+  const day = new Date(row.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return `${imageLine(row).image}, made ${day}`;
+}
+
+/** What is adding to this month's figure: "2 running now · 3 cores · adds 3 core-hours an hour". */
+export function runningNowLine(count: number, cores: number): string {
+  const n = cores.toLocaleString('en-US', { maximumFractionDigits: 1 });
+  return `${count} running now · ${n} ${cores === 1 ? 'core' : 'cores'} · adds ${n} ${cores === 1 ? 'core-hour' : 'core-hours'} an hour`;
+}
+
+/** The large figure's number, "7.23": coreHoursLine's number without its unit. */
+export function coreHoursNumber(coreHours: number): string {
+  return (Math.round(coreHours * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
+
+/** A chart's top: the smallest of 1, 1.5, 2, 3, 4, 5, 6 or 8 × 10^k at or above the largest value, so its two ticks
+ *  (the top and its half) read as round numbers. 1 for an empty chart. */
+export function chartTop(largest: number): number {
+  if (largest <= 0) return 1;
+  const k = 10 ** Math.floor(Math.log10(largest));
+  return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map((m) => m * k).find((top) => top >= largest * (1 - 1e-9)) ?? 10 * k;
+}
+
+/** A value printed on a chart: whole from 10, one decimal from 1, two below ("0.69"), no trailing zero. */
+export function chartNumber(value: number): string {
+  const text = value >= 10 ? String(Math.round(value)) : value >= 1 ? value.toFixed(1) : value.toFixed(2);
+  return text.includes('.') ? text.replace(/\.?0+$/, '') : text;
+}
+
+/** "Dec 14" for a UTC day of the month "2026-12". */
+export function dayLabel(month: string, day: number): string {
+  const [year, index] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, index - 1, day)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+/** The days in a month "2026-12": 31. */
+export function daysInMonth(month: string): number {
+  const [year, index] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, index, 0)).getUTCDate();
+}
+
+/**
+ * The months the month chart draws, oldest first and ending at `current`: from the first month with any usage, at
+ * least six and at most twelve, so a new account is not a row of empty slots and an old one shows its last year.
+ */
+export function monthSlots(months: ReadonlyArray<{ month: string; coreHours: number }>, current: string): string[] {
+  const index = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
+  const used = months.filter((m) => m.coreHours > 0).map((m) => index(m.month));
+  const span = index(current) - Math.min(index(current), ...used) + 1;
+  const count = Math.min(12, Math.max(6, span));
+  return Array.from({ length: count }, (_, i) => {
+    const at = index(current) - count + 1 + i;
+    return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`;
+  });
 }

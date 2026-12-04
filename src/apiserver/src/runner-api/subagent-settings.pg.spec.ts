@@ -114,7 +114,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
   const runner = await prisma.runner.create({
     data: {
       id: runnerId, name: 'the machine the parent runs on', ownerId, tokenHash: sha256(`subagent-settings-${runnerId}`),
-      lastHeartbeatAt: new Date(),
+      status: 'ONLINE', lastHeartbeatAt: new Date(),
       engines: [
         { engine: 'claude', installed: true, auth: 'yes' },
         { engine: 'codex', installed: true, auth: 'yes' },
@@ -362,7 +362,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
       data: { preferences: { theme: 'dark', subagentBlockedProviders: ['claude', 'codex', 'kimi', 'opencode', 'antigravity', 'dsh'] } },
     });
     await prisma.modelProvider.deleteMany({ where: { ownerId } });
-    const plan = (size: 'S' | 'L' | 'XL') => planSubagentRoute(prisma as never, {
+    const plan = (size: 'S' | 'M' | 'L' | 'XL') => planSubagentRoute(prisma as never, {
       ownerId, workspaceId: agent.id, runnerId, parent: { engine: 'claude', provider: 'claude', model: 'claude-opus-5-5', effort: 'high' },
       dto: { toolUseId: `toolu_${randomUUID()}`, type: 'general', definitionSource: 'builtin', size },
     });
@@ -391,14 +391,20 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
     const set = await plan('S');
     assert.deepEqual([set.provider, set.model, set.effort, set.pickLevel], ['cursor', 'muse-spark-1.3', 'low', 'S']);
 
-    // The owner's tier overrides the table's: Opus at S leaves L and XL with nothing but the tier below.
+    // The owner's tier overrides the table's: Opus at S leaves M with the tier below, and L and XL with nothing
+    // in reach, since a SubAgent goes at most one tier below what it asked for.
     await tier('claude-opus-5-5', 'S');
     assert.deepEqual((await cursor())?.find((row) => row.model === 'claude-opus-5-5'),
       { model: 'claude-opus-5-5', levels: ['S'], source: 'owner', editable: true, outputPricePerMTok: null, identity: { key: 'claude-opus-5-5', name: 'Claude Opus 5.5' } });
-    const opus = await plan('XL');
-    assert.equal(opus.pickLevel, 'S', 'the table rows are gone; S is the nearest');
+    const opus = await plan('M');
+    assert.equal(opus.pickLevel, 'S', 'the table rows are gone; S is one tier below');
     assert.deepEqual([opus, ...opus.fallbacks].filter((pick) => pick.model === 'claude-opus-5-5')
       .map((pick) => ('pickLevel' in pick ? pick.pickLevel : pick.level)), ['S']);
+    const far = await plan('XL');
+    assert.equal(far.provider, null, 'S is three tiers below XL: refused, not run');
+    assert.ok(far.candidates.some((c) => c.model === 'claude-opus-5-5' && c.below === 'S'
+      && c.reason === 'More than one tier below the asked tier'));
+    assert.ok(far.reasons.some((r) => r.includes('the nearest tier that can is S, more than one tier below XL')), far.reasons.join(' | '));
 
     // Clearing restores the table's tier and returns muse-spark-1.3 to Not set and untiered.
     await tier('claude-opus-5-5', null);

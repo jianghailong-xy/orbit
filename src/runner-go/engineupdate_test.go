@@ -847,6 +847,27 @@ func TestLatestEngineVersion(t *testing.T) {
 	}
 }
 
+// An OpenCode 2 install against npm's 1.x `latest` is ahead, not behind.
+func TestCurrentVersionCountsAnInstallAheadOfTheFeed(t *testing.T) {
+	for _, c := range []struct {
+		installed, latest string
+		want              bool
+	}{
+		{"opencode v2.4.4", "1.19.6", true},
+		{"1.19.6", "1.19.6", true},
+		{"1.19.5", "1.19.6", false},
+		{"", "1.19.6", false},
+		{"opencode v2.4.4", "", false},
+	} {
+		if got := currentVersion(c.installed, c.latest); got != c.want {
+			t.Errorf("currentVersion(%q, %q) = %v, want %v", c.installed, c.latest, got, c.want)
+		}
+	}
+	if since := driftSince("2026-12-01T00:00:00Z", "opencode v2.4.4", "1.19.6", "2026-12-04T00:00:00Z"); since != "" {
+		t.Fatalf("driftSince kept a 2.4.4 install behind 1.19.6: %q", since)
+	}
+}
+
 func TestSameVersionComparesTheNumbers(t *testing.T) {
 	// What the CLIs actually print, against what the feeds actually return.
 	for _, c := range []struct {

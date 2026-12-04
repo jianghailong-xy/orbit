@@ -68,9 +68,11 @@ struct ScheduledMacPage: View {
                         groupHeader(group)
                         ForEach(ScheduleTimelineRows.rows(group, scheduled: scheduled, now: now, wide: true,
                                                           openTask: { id in model.route(to: .task(id)) })) { row in
-                            rowView(row, scheduled, selected: row.scheduleID.map {
-                                PublicID.storageKey($0) == scheduled.inspectedID.map(PublicID.storageKey)
-                            } ?? false)
+                            // A clicked past run is the tinted row, not its schedule's row further down.
+                            rowView(row, scheduled, selected: row.runID.map { $0 == scheduled.inspectedRunID }
+                                ?? (scheduled.inspectedRunID == nil && row.scheduleID.map {
+                                    PublicID.storageKey($0) == scheduled.inspectedID.map(PublicID.storageKey)
+                                } ?? false))
                         }
                     }
                     quickAdd(scheduled).padding(.top, 18)

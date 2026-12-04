@@ -194,6 +194,14 @@ private fun <T> workspaceOrder(runnerId: (T) -> String?, position: (T) -> Int?, 
 
 enum class SessionView(val query: String, val label: String) { OPEN("open", "Open"), COMPLETED("completed", "Completed"), TRASH("trash", "Trash") }
 enum class Grouping { RECENCY, TAG }
+
+/** Open / Completed / Trash, one choice for a workspace's list and its folders' pages (iOS `AppModel.sessionListView`,
+ * docs/mocks/ios-folder-page-scope Q2, as web's folder head does): a view picked on either is the other's too. */
+internal class SessionListViews {
+    private val views = androidx.compose.runtime.mutableStateMapOf<String, SessionView>()
+    operator fun get(workspace: String): SessionView = views[ObjectId.canonical(workspace) ?: workspace] ?: SessionView.OPEN
+    operator fun set(workspace: String, view: SessionView) { views[ObjectId.canonical(workspace) ?: workspace] = view }
+}
 data class SessionGroup(val id: String, val title: String, val sessions: List<DirectorySession>)
 
 internal fun listShowsFolders(isFolder: Boolean, view: SessionView, tag: String?, grouping: Grouping) =

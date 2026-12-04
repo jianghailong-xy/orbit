@@ -153,7 +153,8 @@ describe('the compact column, in the board order for each state', () => {
     expect(all).toContain('Criteria text · BriefShow');
     expect(all).not.toContain('main is red in two places.');
     // Runs: numbered from the oldest, this one named, the other a link.
-    expect(all).toContain('Run 2 · Nov 25 · $1.32 · this conversation');
+    expect(all).toContain('Run 2 · Nov 25 · this conversation');
+    expect(all).not.toContain('$');
     expect(html).toContain(`href="/sessions/${EARLIER_RUN}"`);
     expect(html).not.toContain(`href="/sessions/${RUN}"`);
     // Runs with and Activity, one line each; the composer is the conversation's.
@@ -172,7 +173,7 @@ describe('the compact column, in the board order for each state', () => {
     expect(blocks(html)).toEqual(BOARD_ORDER);
     expect(pill(html)).toBe('Running · 7m');
     const all = text(html);
-    expect(all).toContain('$0.84 so far');
+    expect(all).not.toContain('$0.84');
     expect(all).toContain('Step 3 of 5');
     expect(html).toContain('class="tdp-state is-running"');
   });

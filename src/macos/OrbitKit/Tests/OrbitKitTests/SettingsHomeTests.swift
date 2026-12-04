@@ -20,7 +20,7 @@ final class SettingsHomeTests: XCTestCase {
         // Providers has no header: its one row says that name. Machines' rows are the machines.
         XCTAssertEqual(SettingsHome.Group.allCases.map(SettingsHome.header), ["Personal", "Machines", "Integrations", nil])
         XCTAssertEqual(SettingsHome.rows(.personal),
-                       [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens])
+                       [.general, .notifications, .appearance, .storage, .profile, .sharedLinks, .accessTokens])
         // Integrations, as the web's settings nav groups it: GitHub's page (docs/github-workspace-design.md §8).
         XCTAssertEqual(SettingsHome.rows(.integrations), [.github])
         XCTAssertEqual(SettingsHome.page(.github), .github)
@@ -45,7 +45,7 @@ final class SettingsHomeTests: XCTestCase {
         XCTAssertEqual(Set(rows.map(SettingsHome.title)).count, rows.count, "two rows share a name")
         XCTAssertEqual(Set(rows.map(SettingsHome.systemImage)).count, rows.count, "two rows share a glyph")
         XCTAssertEqual(rows.map(SettingsHome.title),
-                       ["General", "Notifications", "Appearance", "Profile", "Shared links", "Access tokens",
+                       ["General", "Notifications", "Appearance", "Storage", "Profile", "Shared links", "Access tokens",
                         "GitHub", "Providers"])
     }
 

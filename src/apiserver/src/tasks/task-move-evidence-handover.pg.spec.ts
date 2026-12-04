@@ -92,7 +92,7 @@ const OWN = 'the confirmed move hands its undecided evidence to the project it l
 const WANTS_A = 'project A: the work it does is on main and its spec passes';
 const WANTS_B = 'project B: the work it does is on main, its spec passes, and B can decide it';
 
-/** The default `exceptionEscalationSeconds` (migration 0278): how long a coordinator holds one. */
+/** The default `exceptionEscalationSeconds` (migration 0278): the window a coordinator's hold ran out on until 2026-12-03. */
 const ESCALATION_SECONDS = 7200;
 
 let safety: Promise<void> | undefined;
@@ -541,10 +541,10 @@ test('(a) a decidable revision is handed to the target coordinator to decide, an
         data: { deliveredAt: new Date() },
       });
 
-      // B's coordinator holds it: the owner is not asked there until the escalation clock runs out.
+      // B's coordinator holds it, with no deadline: the owner is not asked there, now or a window on.
       // A is never asked again — it is not A's task any more.
       assert.deepEqual(await ownerAsked(stack, w, w.coordB), []);
-      assert.deepEqual(await ownerAsked(stack, w, w.coordB, later()), [w.task]);
+      assert.deepEqual(await ownerAsked(stack, w, w.coordB, later()), []);
       assert.deepEqual(await ownerAsked(stack, w, w.coordA), []);
       assert.deepEqual(await ownerAsked(stack, w, w.coordA, later()), []);
       const elsewhere = await readPendingEvidenceJudgments(

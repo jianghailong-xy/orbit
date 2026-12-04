@@ -79,6 +79,8 @@ const relay = (over: Partial<RunnerInstallState>): RunnerInstallState => ({
 
 /** What GET /runners/:id/browser answers: 'off' is the 404 of a server with the browser switch off. */
 let browser: RunnerBrowserState | 'off' = 'off';
+/** The account's API keys, as GET /providers/mine answers. */
+let keys: unknown[] = [];
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
@@ -116,6 +118,7 @@ afterEach(() => {
   apiMock.mockReset();
   scrolledTo = [];
   browser = 'off';
+  keys = [];
   document.body.innerHTML = '';
   // A group of accounts opened in one case stays open for the next otherwise (useOpenAccounts).
   localStorage.clear();
@@ -140,6 +143,7 @@ async function mount(runner: Runner, managed?: ManagedRunnerStatus) {
         : {};
     }
     if (path === '/runners') return [runner];
+    if (path === '/providers/mine') return keys;
     if (managed && path === '/auth/capabilities') return MANAGED_ON;
     if (managed && path === '/managed-runner') return managed;
     if (path === `/runners/${RUNNER_ID}/browser`) {
@@ -364,14 +368,47 @@ describe('the machine’s own controls over its engines', () => {
       'opencode',
       'dsh',
     ]);
-    // OpenCode has its card's row here too, with nothing to press: it signs in per provider, on the machine.
+    // OpenCode has its card's row here too. It signs in per provider, on the machine, so its one action is
+    // Add key, which opens Providers.
     expect([text($('.re-name', row('opencode'))), text($('.re-meta', row('opencode')))]).toEqual([
       'OpenCode',
       '1.18.33 · sign-in unknown',
     ]);
     expect(text($('.re-login-note', row('opencode')))).toMatch(/^Run opencode auth login on that machine/);
     expect([text($('.re-name', row('dsh'))), text($('.re-status', row('dsh')))]).toEqual(['DeepSeek Harness', 'Uses API keys']);
-    expect(actions(row('opencode'))).toEqual([]);
+    expect(actions(row('opencode'))).toEqual(['Add key']);
+  });
+
+  it('says under DeepSeek Harness why it uses keys, and ends the card with keys as the other way to run every engine', async () => {
+    await mount(machine());
+    expect(text($('.re-login-note', row('dsh')))).toBe('Runs only on a DeepSeek key — it has no sign-in of its own.');
+    // The foot is the card's, after every row, and is no engine row of its own.
+    const foot = $('.machine-section-engines .re-card > .re-keys-foot');
+    expect(foot.matches('.re-row, [data-engine]')).toBe(false);
+    expect(foot.parentElement!.lastElementChild).toBe(foot);
+    expect(text(foot)).toBe(
+      'OrRun any engine above on an API key instead of a sign-in: keys are on your account, work on every machine, and are billed per token.Connect a provider',
+    );
+    await click(button('Connect a provider', foot));
+    expect(here()).toBe('/settings/providers/new');
+  });
+
+  it('with keys on the account, says how many, whose, and which engines installed here they run', async () => {
+    const key = (over: object) => ({ id: 'k', slug: 'k', label: 'k', runtime: 'claude', engines: [], baseUrl: '', models: [], defaultModel: null, presetSlug: null, followsPreset: true, enabled: true, hasApiKey: true, ...over });
+    keys = [
+      key({ id: 'a', presetSlug: 'anthropic', engines: ['claude', 'opencode'] }),
+      key({ id: 'd', presetSlug: 'deepseek', engines: ['claude', 'dsh', 'opencode'] }),
+      // Kimi Code isn't installed on wikova, and a key that's switched off runs nothing.
+      key({ id: 'm', presetSlug: 'moonshot', runtime: 'kimi', engines: ['kimi', 'opencode'] }),
+      key({ id: 'o', presetSlug: 'openai', runtime: 'codex', engines: ['codex', 'opencode'], enabled: false }),
+    ];
+    await mount(machine());
+    const foot = $('.machine-section-engines .re-keys-foot');
+    expect(text(foot)).toBe(
+      'Keys3 API keys (Anthropic, DeepSeek, Moonshot (Kimi)) also run Claude Code, OpenCode and DeepSeek Harness here.Manage',
+    );
+    await click(button('Manage', foot));
+    expect(here()).toBe('/settings/providers');
   });
 
   it('says on a row that is not keeping current why, and points at nothing but this page’s Update engines', async () => {

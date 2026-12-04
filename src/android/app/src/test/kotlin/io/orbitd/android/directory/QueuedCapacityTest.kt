@@ -23,6 +23,7 @@ class QueuedCapacityTest {
         QueuedCapacity.messageText(gate("runner_at_capacity", null, null, null), "HPC"),
         QueuedCapacity.messageText(gate("tree_at_capacity", 13, 13, null), "HPC"),
         QueuedCapacity.messageText(gate("batch_at_capacity", 4, 4, null), null),
+        QueuedCapacity.messageText(gate("runner_at_capacity", 18, 16, 6), "HPC"),
     )
 
     @Test fun heldByTheThreeCapacityGatesAndNoOther() {
@@ -46,6 +47,7 @@ class QueuedCapacityTest {
             "HPC is using all its slots. This message is sent as soon as one frees up.",
             "This run is already using all its slots (13/13). This message is sent as soon as one of its sessions finishes.",
             "This batch is running its maximum (4/4). This message is sent as soon as one of its sessions finishes.",
+            "HPC is running 18 of 16 sessions: 12 sessions are running a turn and 6 hold a slot with a background job. This message is sent as soon as one frees up.",
         ), sentences())
     }
 
@@ -57,6 +59,7 @@ class QueuedCapacityTest {
         QueuedCapacity.pop(gate("runner_at_capacity", 17, 16, 0), "HPC"),
         QueuedCapacity.pop(gate("runner_at_capacity", null, null, null), "HPC"),
         QueuedCapacity.pop(gate("tree_at_capacity", 3, 3, 2), "HPC"),
+        QueuedCapacity.pop(gate("runner_at_capacity", 18, 16, 6), "HPC"),
     )
 
     @Test fun thePopoverLeadsWithTheCountAndDrawsAMeter() {
@@ -70,6 +73,9 @@ class QueuedCapacityTest {
         assertEquals(QueuedCapacity.Pop("HPC is using all its slots", null, emptyList(), "Sent as soon as one frees up."), unknown)
         assertEquals(QueuedCapacity.Pop("This run is already using all its slots (3/3)", QueuedCapacity.SlotMeter(3, 0, 3), emptyList(),
             "Sent as soon as one of its sessions finishes."), run)
+        // Over the limit after a Run now (docs/mocks/queued-run-now ③): the count leads, the legend still splits.
+        assertEquals(QueuedCapacity.Pop("HPC is running 18 of 16 sessions", QueuedCapacity.SlotMeter(12, 6, 16),
+            listOf("12 running a turn", "6 background jobs"), "Sent as soon as one frees up."), pops()[6])
     }
 
     private operator fun <T> List<T>.component6() = this[5]

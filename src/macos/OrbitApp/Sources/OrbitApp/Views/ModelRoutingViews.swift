@@ -272,6 +272,9 @@ struct ModelRoutingBlockRow: View {
                     priceCell
                 }
                 .padding(.leading, ModelRoutingColumns.chevron + 4)
+                if let model = block.single?.model {
+                    ModelLearnedMarks(model: model).padding(.leading, ModelRoutingColumns.chevron + 4)
+                }
                 qualityCell
                     .font(.orbitListSubtitle)
                     .padding(.leading, ModelRoutingColumns.chevron + 4)
@@ -378,6 +381,11 @@ struct ModelRoutingAccountRow: View {
                 #endif
                 ModelPriceCell(account: account)
             }
+            #if os(iOS)
+            if let model = account.model {
+                ModelLearnedMarks(model: model).padding(.leading, ModelRoutingColumns.account)
+            }
+            #endif
             Group {
                 if kind == .tiers, let flag = ModelRouting.flag(account) {
                     Text(flag)
@@ -485,6 +493,7 @@ struct ModelRoutingFigures<Runs: RoutingRuns>: View {
 }
 
 /// A model's Tier cell: the tier it is routed at — a menu where the owner may set it — and the Yours tag on one they set.
+/// A Mac has room for the mark of a tier performance set beside it; a phone draws it on a line of its own under the row.
 struct ModelTierCell: View {
     let agents: AgentsModel
     let provider: ProviderTierRow
@@ -503,6 +512,9 @@ struct ModelTierCell: View {
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.35)))
                     .fixedSize()
             }
+            #if !os(iOS)
+            ModelLearnedMarks(model: model)
+            #endif
         }
     }
 
@@ -542,6 +554,24 @@ struct ModelTierCell: View {
             if let failure = await agents.setModelTier(path: path, model: model.model, tier: tier) {
                 app.showToast(failure, tone: .error)
             }
+        }
+    }
+}
+
+/// The mark of each tier performance set on a model (docs/model-tier-adaptive-design.md §7.6), a line apiece; nothing
+/// for a model without one.
+struct ModelLearnedMarks: View {
+    let model: ProviderModelTier
+
+    var body: some View {
+        let texts = SubagentSettings.learnedTexts(model)
+        if !texts.isEmpty {
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(texts, id: \.self) { Text($0) }
+            }
+            .font(.orbitLabel)
+            .foregroundStyle(.blue)
+            .accessibilityIdentifier("tier-learned.\(model.model)")
         }
     }
 }

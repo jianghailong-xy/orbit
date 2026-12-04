@@ -1,4 +1,4 @@
-import { delegateLaunchReceipt, toolResultText, type SubagentRunView } from '@orbit/shared';
+import { delegateEndReceipt, delegateLaunchReceipt, toolResultText, type SubagentRunView } from '@orbit/shared';
 import { useEffect, useState } from 'react';
 import { getSessionSubagents } from '../api';
 import type { RunEvent } from '../components/Transcript';
@@ -40,8 +40,8 @@ const BG_END: Record<string, SubagentEnd> = { completed: 'DONE', failed: 'FAILED
 /**
  * How each background `delegate` call stands, read off the transcript alone, for a page with no runs to read (a
  * share link): RUNNING from its launch receipt until its terminal background_task ends it, or its end turn
- * (`ended`, by run id) does, which also tells an interrupted run from a stopped one. A foreground call is not
- * listed: its own result is its end.
+ * (`ended`, by run id) does, which also tells an interrupted run from a stopped one. A foreground call is its
+ * answer's end, which its error flag says only for FAILED.
  */
 export function delegateStatusesOf(
   events: readonly RunEvent[],
@@ -57,9 +57,11 @@ export function delegateStatusesOf(
       continue;
     }
     const id = String(p.toolUseId);
-    if (event.type === 'tool_result' && calls.has(id) && !p.isError) {
-      const receipt = delegateLaunchReceipt(p.content);
-      if (receipt) {
+    if (event.type === 'tool_result' && calls.has(id)) {
+      const end = delegateEndReceipt(p.content);
+      const receipt = p.isError ? null : delegateLaunchReceipt(p.content);
+      if (end) out.set(id, end.status);
+      else if (receipt) {
         out.set(id, 'RUNNING');
         byRun.set(receipt.runId, id);
       }

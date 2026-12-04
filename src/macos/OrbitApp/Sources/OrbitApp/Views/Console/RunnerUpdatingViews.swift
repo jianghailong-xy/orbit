@@ -17,6 +17,9 @@ struct RunnerUpdatingFoot: Equatable {
     let machine: String?
     /// The runner Later postpones; nil until the console has read it, which draws no Later.
     var runnerID: String? = nil
+    /// The runner's sessions at work and its limit, which Run now's line counts beside a full run or batch.
+    var runnerActive: Int? = nil
+    var runnerLimit: Int? = nil
 }
 
 private struct RunnerUpdatingFootKey: EnvironmentKey {
@@ -145,7 +148,8 @@ struct RunnerUpdatingQueuedView: View {
 /// The foot-row tag under the message the update holds (web `RunnerUpdatingTag`): `Queued · runner
 /// updating`, the reason underlined because a press opens why. A session a full runner, run or batch
 /// holds is drawn the same way with `QueuedCapacity`'s words (`Queued · runner full`, web
-/// `CapacityHeldTag`, docs/mocks/queued-card-runner-full), and its popover offers nothing to press.
+/// `CapacityHeldTag`, docs/mocks/queued-card-runner-full), and its popover ends in Run now where the
+/// server offers it (`RunNowControl`, docs/mocks/queued-run-now ①).
 /// Keep Free's hold has no tag: its card above the composer says it (`DiskLowCardView`).
 struct RunnerUpdatingTagView: View {
     let foot: RunnerUpdatingFoot
@@ -157,27 +161,31 @@ struct RunnerUpdatingTagView: View {
     private var full: Bool { QueuedCapacity.holds(foot.session) }
 
     var body: some View {
+        // The tag's words are muted one by one, not the row: a popover inherits the environment of the
+        // view it hangs from, and a muted row greyed the popover's title and Run now's label with it.
         HStack(spacing: 4) {
-            Text(RunnerUpdating.queuedWord)
-            Text("·")
+            Group {
+                Text(RunnerUpdating.queuedWord)
+                Text("·")
+            }
+            .font(.orbitMeta).foregroundStyle(.secondary)
             Button { open = true } label: {
                 Text(full ? QueuedCapacity.tag(foot.session) : RunnerUpdating.tag(foot.session))
                     .underline(pattern: .dot)
+                    .font(.orbitMeta).foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
             .popover(isPresented: $open) { pop }
             if let onCancel {
-                Text("·")
+                Text("·").font(.orbitMeta).foregroundStyle(.secondary)
                 Button { onCancel() } label: {
-                    Text(HeldCancel.label)
+                    Text(HeldCancel.label).font(.orbitMeta)
                 }
                 .buttonStyle(.plain).foregroundStyle(.tint)
                 .contentShape(Rectangle())
                 .accessibilityIdentifier("held-cancel")
             }
         }
-        .font(.orbitMeta)
-        .foregroundStyle(.secondary)
         .accessibilityIdentifier("runner-updating-tag")
     }
 
@@ -189,6 +197,12 @@ struct RunnerUpdatingTagView: View {
                 if full {
                     CapacityHeldPopBody(pop: QueuedCapacity.pop(foot.session, machine: foot.machine),
                                         waited: QueuedCapacity.waited(foot.session, now: context.date))
+                    if let note = QueuedCapacity.runNowNote(foot.session, machine: foot.machine,
+                                                            runnerActive: foot.runnerActive,
+                                                            runnerLimit: foot.runnerLimit) {
+                        RunNowControl(session: foot.session, note: note) { open = false }
+                            .padding(.top, 6)
+                    }
                 } else {
                     Text(RunnerUpdating.messageText(foot.session, machine: foot.machine))
                         .font(.callout)
@@ -209,6 +223,77 @@ struct RunnerUpdatingTagView: View {
             .padding(14)
         }
         .presentationCompactAdaptation(.popover)
+    }
+}
+
+/// Run now at the end of a full runner's, run's or batch's popover (docs/mocks/queued-run-now ①; web
+/// `CapacityHeldTag`, Android's `RunNowAction`): the button at the trailing edge, and under it what
+/// pressing does, or the server's sentence beside a disabled one. A press starts the held turn over the
+/// limit, this turn only, and closes the popover; a refused one says why in an alert.
+private struct RunNowControl: View {
+    @Environment(AppModel.self) private var app
+    let session: Session
+    let note: String
+    let done: () -> Void
+    @State private var busy = false
+    @State private var failure: String?
+
+    private var pressable: Bool {
+        session.runNowAvailable == true && (session.runNowRefusal ?? "").isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Spacer(minLength: 0)
+                Button {
+                    busy = true
+                    Task {
+                        failure = await app.runNow(session.id)
+                        busy = false
+                        if failure == nil { done() }
+                    }
+                } label: {
+                    // The words stay to hold the width while the spinner covers them, so the button
+                    // does not shrink and jump under the finger.
+                    Text(QueuedCapacity.RUN_NOW)
+                        .opacity(busy ? 0 : 1)
+                        .overlay { if busy { ProgressView().controlSize(.small).tint(.white) } }
+                }
+                .buttonStyle(RunNowButtonStyle(faded: !pressable))
+                .disabled(busy || !pressable)
+                .accessibilityIdentifier("run-now")
+            }
+            Text(note)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("run-now-note")
+        }
+        .alert(QueuedCapacity.RUN_NOW_FAILED, isPresented: Binding(
+            get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) { failure = nil }
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+}
+
+/// Run now's button as the board draws it (docs/mocks/queued-run-now ① and ③; web `Button variant=primary
+/// size=small`): white words on the accent, and where the server refuses, the same button at 45% rather
+/// than the system's grey disabled capsule, which nearly vanished against the popover.
+private struct RunNowButtonStyle: ButtonStyle {
+    let faded: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Color.accentColor, in: Capsule())
+            .opacity(faded ? 0.45 : configuration.isPressed ? 0.75 : 1)
+            .contentShape(Capsule())
     }
 }
 

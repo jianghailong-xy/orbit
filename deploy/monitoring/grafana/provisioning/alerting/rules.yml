@@ -239,7 +239,7 @@ groups:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: '(sum(rate(orbit_db_conflict_responses_total[5m])) or vector(0)) + (sum(rate(pg_stat_database_deadlocks{datname="orbit"}[5m])) or vector(0))', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: '(sum(rate(orbit_db_conflict_responses_total[5m])) or vector(0)) + (sum(rate(pg_stat_database_deadlocks{job="postgres",datname="orbit"}[5m])) or vector(0))', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
@@ -378,6 +378,64 @@ groups:
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
             model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max(orbit_drive_accounts_at_quota{percent="100"})', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  # Machines (docs/self-hosting.md, "Monitoring", "A machine that stops answering"). Every alert about a target that does
+  # not answer, these two and the ceph, standby, Kubernetes and registry ones below, carries an `address` label: the instance
+  # without its port. policies.yml groups by it, so that a machine that dies sends one notification. label_replace's
+  # $1 is written as it is: provisioning reads no variables in a rule's query, and a $$ there stays two dollar signs.
+  - orgId: 1
+    name: orbit-machine-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-machine-down
+        title: 'Machine down'
+        condition: C
+        for: 3m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Machine not answering: {{ .Labels.instance }}{{ if .Labels.host }} (host {{ .Labels.host }}){{ end }}'
+          description: 'Prometheus has not been able to scrape the node-exporter of this machine (job node or node-extra) for 3 minutes: the machine, the network path to it or the exporter has stopped. With "Machine unreachable from several jobs" for the same address, it is the machine or the path.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(up{job=~"node|node-extra"}, "address", "$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
+    name: orbit-machine-unreachable
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-machine-unreachable
+        title: 'Machine unreachable from several jobs'
+        condition: C
+        for: 3m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Machine unreachable, every scrape target on it is down: {{ .Labels.address }}'
+          description: 'For 3 minutes every target of every job at this address has been down, and there are at least two (two host:port pairs): the machine or the network path to it is gone, not one exporter. Whatever those jobs watch is blind meanwhile.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: '(max by (address) (label_replace(up, "address", "$1", "instance", "(.*?)(:[0-9]+)?")) == bool 0) and on (address) (count by (address) (count by (address, instance) (label_replace(up, "address", "$1", "instance", "(.*?)(:[0-9]+)?"))) > 1)', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
@@ -542,13 +600,567 @@ groups:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'up{job="ceph"}', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(up{job="ceph"}, "address", "$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  # A hot standby of this database (docs/self-hosting.md, "A standby"), scraped as job postgres-standby. With no standby
+  # target every one of these has no data, which is OK.
+  - orgId: 1
+    name: orbit-standby-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-standby-down
+        title: 'Postgres standby down'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The Postgres standby cannot be read: {{ .Labels.instance }}'
+          description: 'For 5 minutes the standby exporter has not answered, or it cannot reach its PostgreSQL. The other standby alerts are blind meanwhile. Check the standby, its exporter and the network path.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(min by (instance) ({__name__=~"up|pg_up", job="postgres-standby"}), "address", "$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
+    name: orbit-standby-not-in-recovery
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-standby-not-in-recovery
+        title: 'Postgres standby not in recovery'
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The Postgres standby is not in recovery: {{ .Labels.instance }}'
+          description: 'pg_is_in_recovery() has been false on the standby for 1 minute: it was promoted, or started without standby.signal. It no longer follows the primary, and anything writing to it forks the data.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'pg_replication_is_replica{job="postgres-standby"}', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
+    name: orbit-standby-replay-lag
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-standby-replay-lag
+        title: 'Postgres standby replay lag'
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The Postgres standby is more than 5 minutes behind: {{ .Labels.instance }}'
+          description: 'The newest transaction the standby replayed is more than 5 minutes old, while the primary wrote more than 1 MiB of WAL in those 5 minutes, as its own exporter or the standby''s WAL receiver reports it. A primary with no writes counts as no lag.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'pg_replication_last_replay_seconds{job="postgres-standby"} * on () group_left () (max(delta(pg_replication_slots_slot_current_wal_lsn{job="postgres"}[5m]) or delta(pg_stat_replication_pg_current_wal_lsn_bytes{job="postgres"}[5m]) or delta(pg_stat_wal_receiver_latest_end_lsn{job="postgres-standby"}[5m])) > bool 1048576)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [300]}}]}
+  - orgId: 1
+    name: orbit-standby-wal-receiver
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-standby-wal-receiver
+        title: 'Postgres standby not streaming'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The Postgres standby is not receiving WAL: {{ .Labels.instance }}'
+          description: 'For 5 minutes the standby has had no WAL receiver in the streaming state, so it gets nothing new from the primary. Read its log and check the primary, the replication slot and the network path.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: '(pg_replication_is_replica{job="postgres-standby"} == 1 unless on (instance) pg_stat_wal_receiver_latest_end_lsn{job="postgres-standby", status="streaming"}) or on (instance) pg_replication_is_replica{job="postgres-standby"} * 0', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  # A Kubernetes cluster (docs/self-hosting.md, "Kubernetes"), scraped as jobs kube-state-metrics, kubelet and
+  # kubelet-resource. With no such target every one of these has no data, which is OK. Those about state read the last
+  # value of a few minutes, so one missed scrape does not send a rule back to Normal mid-wait: 5 minutes for a node or
+  # a quota, and less than the rule's own wait for a Pod or a mounted volume, which go away and would otherwise keep
+  # their last value long enough to fire after they are gone.
+  - orgId: 1
+    name: orbit-k8s-pod-restarting
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-pod-restarting
+        title: 'Pod restarting repeatedly'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A Pod keeps restarting: {{ .Labels.namespace }}/{{ .Labels.pod }}'
+          description: 'A container of a Pod in an orbit- namespace restarted more than 3 times in 15 minutes, or has been crash-looping for 5 minutes: waiting in CrashLoopBackOff, or ended in error after a restart and not running again. Read kubectl describe pod and kubectl logs --previous for it.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, pod) (((kube_pod_container_status_restarts_total{namespace=~"orbit-.*"} - kube_pod_container_status_restarts_total{namespace=~"orbit-.*"} offset 15m) > bool 3) or max_over_time(kube_pod_container_status_waiting_reason{namespace=~"orbit-.*", reason="CrashLoopBackOff"}[2m]) or (max_over_time(kube_pod_container_status_terminated_reason{namespace=~"orbit-.*", reason!="Completed"}[2m]) and on (namespace, pod, container) kube_pod_container_status_restarts_total{namespace=~"orbit-.*"} > 0))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-k8s-pod-pending
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-pod-pending
+        title: 'Pod stuck Pending'
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A Pod has been Pending for 10 minutes: {{ .Labels.namespace }}/{{ .Labels.pod }}'
+          description: 'A Pod has not started for 10 minutes: it cannot be scheduled, its image cannot be pulled or its volume cannot be attached. kubectl describe pod names which.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Pending"}[2m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-k8s-pod-failed
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-pod-failed
+        title: 'Pod failed'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A Pod is Failed: {{ .Labels.namespace }}/{{ .Labels.pod }}'
+          description: 'A Pod has been in the Failed phase for 5 minutes: its containers ended and at least one of them in error, or the node evicted it. It stays, and this stays firing, until the Pod is deleted.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, pod) (last_over_time(kube_pod_status_phase{phase="Failed"}[2m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-k8s-pvc-85
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-pvc-85
+        title: 'Volume claim over 85%'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A volume is over 85% full with less than 10 GiB free: {{ .Labels.namespace }}/{{ .Labels.persistentvolumeclaim }}'
+          description: 'A mounted PersistentVolumeClaim has been more than 85% full, with less than 10 GiB left, for 5 minutes. The kubelet reports a volume only while a Pod mounts it, so a sleeping runner has no data here.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, persistentvolumeclaim) ((1 - last_over_time(kubelet_volume_stats_available_bytes[3m]) / last_over_time(kubelet_volume_stats_capacity_bytes[3m])) and last_over_time(kubelet_volume_stats_available_bytes[3m]) < 10 * 1024 * 1024 * 1024)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.85]}}]}
+  - orgId: 1
+    name: orbit-k8s-quota-90
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-quota-90
+        title: 'ResourceQuota over 90%'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A ResourceQuota is over 90% used: {{ .Labels.resource }} of {{ .Labels.namespace }}/{{ .Labels.resourcequota }}'
+          description: 'More than 90% of one resource of a ResourceQuota has been used for 15 minutes. What would pass it is refused.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{type="used"}[5m]) / ignoring (type) (last_over_time(kube_resourcequota{type="hard"}[5m]) > 0))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.9]}}]}
+  - orgId: 1
+    name: orbit-k8s-node-condition
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-node-condition
+        title: 'Kubernetes node not ready or under pressure'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Node {{ .Labels.node }}: {{ if eq .Labels.condition "Ready" }}not Ready{{ else }}{{ .Labels.condition }}{{ end }}'
+          description: 'A node has not been Ready, or has reported MemoryPressure or DiskPressure, for 5 minutes. Under pressure the kubelet evicts Pods; a node that is not Ready runs nothing new.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (node, condition) ((last_over_time(kube_node_status_condition{condition="Ready", status="true"}[5m]) == bool 0) or last_over_time(kube_node_status_condition{condition=~"MemoryPressure|DiskPressure", status="true"}[5m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-k8s-target-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-k8s-target-down
+        title: 'Kubernetes metrics unreachable'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Prometheus cannot scrape {{ .Labels.job }}: {{ .Labels.instance }}'
+          description: 'kube-state-metrics or the kubelet metrics proxy has not answered for 5 minutes, so the other Kubernetes alerts are blind. Check the network path and kubectl -n orbit-monitoring get pods. With no such target configured this rule has no data and stays quiet.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(up{job=~"kube-state-metrics|kubelet|kubelet-resource"}, "address", "$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  # The web gateway, the runner link's NATS and the database proxy (docs/self-hosting.md, "Monitoring"). A deployment
+  # without NATS or db-proxy has no series for its rules, which must never alert.
+  - orgId: 1
+    name: orbit-gateway-5xx
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-gateway-5xx
+        title: 'High gateway 5xx rate'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'More than 5% of the requests the web gateway answered are 5xx'
+          description: 'Over 5% of the lines of nginx''s access log in the last 5 minutes were 5xx, for 5 minutes. The gateway answers 502 or 504 itself when it cannot reach an apiserver, the web container or the link gateway, which the apiserver''s own 5xx rule never sees. No traffic is not an error: the rule has no data then. Read docker logs orbit-gateway.'
+        data:
+          - refId: A
+            queryType: instant
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-loki
+            model: {refId: A, datasource: {type: loki, uid: orbit-loki}, expr: '(sum(count_over_time({service="gateway"} |~ `" 5[0-9]{2} [0-9]+ "` [5m])) or vector(0)) / sum(count_over_time({service="gateway"} |~ `" [1-5][0-9]{2} [0-9]+ "` [5m]))', queryType: instant}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.05]}}]}
+  - orgId: 1
+    name: orbit-nats-slow-consumers
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-nats-slow-consumers
+        title: 'NATS slow consumers'
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'NATS dropped a client that could not keep up'
+          description: 'nats-server counted a slow consumer in the last 5 minutes: a subscriber, the apiserver or the link gateway, was too slow to take what was published to it, and messages to it were lost. Read docker logs orbit-nats.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max(increase(gnatsd_varz_slow_consumers{job="nats"}[5m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-nats-no-connections
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-nats-no-connections
+        title: 'NATS has no client while runners are online'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'No client is connected to NATS while runners are online'
+          description: 'NATS has had no connection for 5 minutes while at least one runner is online: neither the apiserver nor the link gateway reaches it, so hints and live streams are lost and runners learn of work at their next heartbeat. Read docker logs orbit-nats, orbit-apiserver and orbit-link-gateway.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max(gnatsd_varz_connections{job="nats"}) and on() (max(orbit_runners{state="online"}) > 0)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
+    name: orbit-db-proxy-backend-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-db-proxy-backend-down
+        title: 'Database proxy backend down'
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The database proxy has no healthy server ({{ .Labels.proxy }})'
+          description: 'HAProxy has had no server up in its postgres backend for 2 minutes, so no connection reaches the database through it. Check the database ORBIT_DB_PROXY_TARGET names, and docker logs orbit-db-proxy.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'min by (proxy) (haproxy_backend_active_servers{job="db-proxy",proxy="postgres"})', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
+    name: orbit-edge-target-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-edge-target-down
+        title: 'Gateway, NATS or database proxy metrics unreachable'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Prometheus cannot read the metrics of {{ .Labels.job }}'
+          description: 'For 5 minutes the nginx-exporter, nats-exporter or db-proxy target did not answer, or, for nginx, the exporter could not read the gateway. NATS and db-proxy have a target only where the deployment runs them. Check docker compose ps.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'min by (job) ({__name__=~"up|nginx_up", job=~"nginx|nats|db-proxy"})', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  # The image registry's own metrics (job registry; docs/self-hosting.md, "The image registry"). A deployment with no
+  # registry target, and no volume claim orbit-registry/registry-data, has no data for any of these, which must never
+  # alert. handler="base" is /v2/ alone, which the kubelet's probes ask every few seconds: it is left out of the 5xx
+  # share, where it would hide failing pushes and pulls.
+  - orgId: 1
+    name: orbit-registry-target-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-registry-target-down
+        title: 'Image registry metrics unreachable'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Prometheus cannot scrape the image registry: {{ .Labels.instance }}'
+          description: 'The registry''s metrics port has not answered for 5 minutes: the registry is down, or the path to it is, and releases push to it and pull from it. Check curl http://<registry>/v2/ and, on Kubernetes, kubectl -n orbit-registry get pods. With no registry target configured this rule has no data and stays quiet.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(up{job="registry"}, "address", "$1", "instance", "(.*?)(:[0-9]+)?")', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
+    name: orbit-registry-5xx
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-registry-5xx
+        title: 'High image registry 5xx rate'
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'More than 5% of the requests to the image registry fail with 5xx'
+          description: 'Over 5% of the registry''s answers of the last 5 minutes were 5xx, for 10 minutes; the /v2/ check is not counted. Pushes and pulls of a release can fail. Read the registry''s log and check its volume. No traffic is not an error: the rule has no data then.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: '(sum(rate(registry_http_requests_total{job="registry",handler!="base",code=~"5.."}[5m])) or vector(0)) / sum(rate(registry_http_requests_total{job="registry",handler!="base"}[5m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.05]}}]}
+  - orgId: 1
+    name: orbit-registry-failures
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-registry-failures
+        title: 'Image pushes or pulls failing'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Image registry {{ .Labels.operation }} requests keep failing'
+          description: 'More than 5 failed requests in the last 15 minutes, still so after 5. A push counts every 4xx or 5xx answer to an upload (POST, PATCH or PUT of a blob upload, PUT of a manifest); a pull counts the 5xx answers to reading a blob or a manifest, since a 404 there is how a client asks whether an image exists. Counted from the counters'' growth over the window, a series that first appeared in it from zero, since a restarted registry has no series until the first such request. Read the registry''s log.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'label_replace(sum((registry_http_requests_total{job="registry",handler=~"blob_upload|blob_upload_chunk|manifest",method=~"post|patch|put",code=~"[45].."} - registry_http_requests_total{job="registry",handler=~"blob_upload|blob_upload_chunk|manifest",method=~"post|patch|put",code=~"[45].."} offset 15m >= 0 or registry_http_requests_total{job="registry",handler=~"blob_upload|blob_upload_chunk|manifest",method=~"post|patch|put",code=~"[45].."} * 1) and on (instance) up{job="registry"} offset 15m), "operation", "push", "", "") or label_replace(sum((registry_http_requests_total{job="registry",handler=~"blob|manifest",method=~"get|head",code=~"5.."} - registry_http_requests_total{job="registry",handler=~"blob|manifest",method=~"get|head",code=~"5.."} offset 15m >= 0 or registry_http_requests_total{job="registry",handler=~"blob|manifest",method=~"get|head",code=~"5.."} * 1) and on (instance) up{job="registry"} offset 15m), "operation", "pull", "", "")', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [5]}}]}
+  - orgId: 1
+    name: orbit-registry-volume-85
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-registry-volume-85
+        title: 'Image registry volume over 85%'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The image registry''s volume is over 85% full with less than 20 GiB free'
+          description: 'The volume claim orbit-registry/registry-data (deploy/registry) has been more than 85% full, with less than 20 GiB left, for 5 minutes. A full volume fails every push. Check that the prune runs (deploy/registry/prune.yaml) or grow the claim. The kubelet jobs report the figures.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (namespace, persistentvolumeclaim) ((1 - last_over_time(kubelet_volume_stats_available_bytes{namespace="orbit-registry",persistentvolumeclaim="registry-data"}[3m]) / last_over_time(kubelet_volume_stats_capacity_bytes{namespace="orbit-registry",persistentvolumeclaim="registry-data"}[3m])) and last_over_time(kubelet_volume_stats_available_bytes{namespace="orbit-registry",persistentvolumeclaim="registry-data"}[3m]) < 20 * 1024 * 1024 * 1024)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.85]}}]}
   - orgId: 1
     name: orbit-watchdog
     folder: Orbit

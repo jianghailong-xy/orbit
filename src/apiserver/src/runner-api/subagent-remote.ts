@@ -24,10 +24,19 @@ import { normalizeEffortForRuntimeModel } from '../common/runtime-provider';
 import { claimPermissionMode } from '../queue/claim-permission-mode';
 import { isBuiltinProvider, resolveProviderExec } from '../providers/custom-provider';
 import { dispatchKeyRow } from '../providers/engine-provider';
-import { runAccessLevel, scheduleRunDisallowedTools } from '../schedules/schedule-access';
+import {
+  conditionRunAllowedTools, conditionRunRunnerRefusal, runAccessLevel, runTrigger, scheduleRunAgentFields, scheduleRunDisallowedTools,
+} from '../schedules/schedule-access';
 import type { PrismaService } from '../prisma/prisma.service';
 import { RUNNER_PRESENCE, runnerIsOnline, runnerOfflineSql } from '../runners/runner-presence';
-import { routeSubagent, subagentCandidateRefusal, subagentRunnableModels } from '../tasks/model-routing';
+import {
+  routeSubagent,
+  subagentCandidateRefusal,
+  subagentRunnableModels,
+  type SubagentFallback,
+  type SubagentProvider,
+  type SubagentRoutingDecision,
+} from '../tasks/model-routing';
 import { engineState, taskRouteReads } from '../tasks/task-route-decision';
 import { normalizeRepoUrl } from '../wiki/wiki.service';
 import { agentProviderSeed, type AgentProviderSeed } from '../workspaces/workspace-provider';
@@ -46,7 +55,8 @@ import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
  *     parent's repository whose runner is online and reports every needed capability, the one with the most quota
  *     headroom first, then the Agents list's order; otherwise the parent's own machine.
  *   - What it runs on (§10.3, planRemoteSubagent): judged on the target runner's engines, logins and quota — a named
- *     model as named or refused, else the target workspace's default engine while it is usable, else routed there.
+ *     model as named or refused, else the target workspace's default engine while it is usable (a default billed per
+ *     token only after that runner's subscriptions), else routed there.
  *   - The hand-over (§10.2): the run is written with `target_runner_id`, that runner's heartbeat lists it, and the
  *     runner claims it for the candidate the run was opened on, in the shape a session claim has.
  *   - The events (§10.3): only the target runner may relay them. They are stored rewritten — nested under the
@@ -342,7 +352,7 @@ export async function remoteSubagentExec(
       runner: {
         select: {
           runtimeDefaultModels: true, modelCatalog: true, engines: true, defaultRemoved: true, accountPauses: true,
-          planUsage: true, runsAsRoot: true,
+          planUsage: true, runsAsRoot: true, capabilities: true,
         },
       },
     },
@@ -352,7 +362,7 @@ export async function remoteSubagentExec(
     where: { id: args.parentSessionId },
     select: {
       engine: true, provider: true, permissionMode: true, actualPermissionMode: true, owner: { select: { preferences: true } },
-      scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } },
+      scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
     },
   });
   if (!parent) return { refusal: 'the parent session is gone' };
@@ -414,20 +424,27 @@ export async function remoteSubagentExec(
     provider, (target ? target.effort : null) ?? workspace.effort ?? undefined, runnerModel, catalog, resolved.reasoningLevels,
   );
   // A scheduled run's SubAgent is held to the run's level, as the run is: Auto on Claude Code, the level's denials on
-  // every engine (schedule-access.ts). It never waits on a card nobody is there to answer.
+  // every engine (schedule-access.ts). It never waits on a card nobody is there to answer. A condition run's is held
+  // as that run is: Default on Claude Code, none of the workspace's Always-allow rules, no settings files.
   const level = runAccessLevel(parent.scheduleRun);
+  const trigger = runTrigger(parent.scheduleRun);
+  const unheld = conditionRunRunnerRefusal(trigger, provider, workspace.runner.capabilities);
+  if (unheld) return { refusal: unheld };
   // The child's mode as a claim hands a session's (claim-permission-mode.ts): Auto stays Auto on a model whose catalogue
   // row lists none; only a scheduled run, Bypass on a root runner and DeepSeek Harness's and Cursor's refusals remain.
-  const handed = claimPermissionMode(provider, childMode, level, workspace.runner.runsAsRoot);
+  const handed = claimPermissionMode(provider, childMode, level, workspace.runner.runsAsRoot, trigger);
   return {
     exec: {
       provider,
       model: runnerModel,
-      allowedTools: dispatchAllowedTools(provider, ALWAYS_ALLOWED_TOOLS, workspace.permissionRules ?? []),
+      allowedTools: conditionRunAllowedTools(
+        dispatchAllowedTools(provider, ALWAYS_ALLOWED_TOOLS, workspace.permissionRules ?? []), trigger, provider,
+      ),
       disallowedTools: scheduleRunDisallowedTools((workspace.disallowedTools as string[] | null) ?? [], level, provider),
       permissionMode: handed.mode,
       effort,
       env: resolved.env,
+      ...(scheduleRunAgentFields(null, trigger)),
     },
     engine: seed.engine,
     provider: seed.provider,
@@ -443,6 +460,21 @@ function describeTarget(c: { provider: string; engine: string | null }): string 
 }
 
 /**
+ * The routed candidates a default billed per token gives way to (§10.3; owner, 2026-12-03: subscription first, then
+ * API key): the ones on a subscription, in the order routing ranked them. One whose account failed to start its last
+ * run is left out, as routing itself ranks a healthy key before it (compareAccounts; routing-account-health-design §7.2).
+ */
+export function subscriptionCandidates(
+  route: Pick<SubagentRoutingDecision, 'engine' | 'provider' | 'model' | 'effort' | 'fallbacks' | 'note' | 'suspect'>,
+  providers: readonly Pick<SubagentProvider, 'slug' | 'billing'>[],
+): SubagentCandidateTarget[] {
+  const onSubscription = (slug: string) => providers.find((entry) => entry.slug === slug)?.billing === 'subscription';
+  const picked = route.engine && route.provider && route.model ? 1 : 0;
+  return fallbackCandidates(route).filter((c, at) =>
+    onSubscription(c.provider) && !(at < picked ? route.suspect : (c as SubagentFallback).suspect));
+}
+
+/**
  * Where a remote SubAgent runs on its target workspace (docs/subagent-design.md §10.3), judged on the TARGET runner's
  * report — its engines, logins and quota — and the owner's SubAgent block list (§4.2):
  *
@@ -450,9 +482,11 @@ function describeTarget(c: { provider: string; engine: string | null }): string 
  *     start; none is 409 SUBAGENT_TARGET_CANNOT_RUN, naming why each offer is out and what the workspace can run.
  *     Never another model.
  *   - Otherwise the workspace's own default engine and model, while that engine passes the filters and can start.
- *     When it does not, the run goes where routeSubagent would send it on the target runner, the default skipped
- *     with its reason in the decision; nothing usable is 409 NO_SUBAGENT_PROVIDER with each provider's reason. Never
- *     the parent's model.
+ *     A default billed per token (an API key) first gives way to a subscription: the run is routed on the target
+ *     runner and goes to the first routed candidate on a subscription that can start (subscriptionCandidates), the
+ *     reason in the decision; with none, or with Route by tier off, the default runs. When the default cannot run,
+ *     the run goes where routeSubagent would send it on the target runner, the default skipped with its reason in
+ *     the decision; nothing usable is 409 NO_SUBAGENT_PROVIDER with each provider's reason. Never the parent's model.
  *
  * Reads only. Throws the refusal; answers the decision, the candidate and its claim-shaped config.
  */
@@ -529,20 +563,52 @@ export async function planRemoteSubagent(
     };
   }
 
+  const route = routeSubagent(input);
+  const defaultName = `${ws.name}'s default ${describeTarget({ provider: seed.provider, engine: seed.engine })}`;
   // The workspace's own default, while its engine passes the filters on its runner and can start there.
   let skipped = seed.engine ? subagentCandidateRefusal(input, seed.provider, seed.engine) : null;
   if (!skipped) {
+    // A default billed per token runs only after the subscriptions of this runner (owner, 2026-12-03). Route by tier
+    // off routes nothing, here as on the parent's own machine.
+    const billing = (slug: string) => input.providers.find((entry) => entry.slug === slug)?.billing;
+    const keyDefault = input.smartSelection !== false && billing(seed.provider) === 'key';
+    const subscriptions = keyDefault ? await firstThatStarts(subscriptionCandidates(route, input.providers)) : null;
+    if (subscriptions?.chosen) {
+      const { chosen, passedOver } = subscriptions;
+      const decision = appliedDecision(route, chosen.target, passedOver);
+      return {
+        decision: {
+          ...decision,
+          reasons: [pick.reason, `${defaultName} is an API key: routed, subscriptions first`, ...decision.reasons],
+          ...placed,
+        },
+        target: chosen.target,
+        built: chosen.built,
+      };
+    }
     const built = await build();
     if (built.exec) {
       const target = { engine: built.engine!, provider: built.provider!, model: built.model!, effort: built.effort ?? null };
+      // Why no subscription took it: each one routing removed whole, and each that could not be started.
+      const without = subscriptions
+        ? [
+          ...route.candidates.filter((c) => c.model === null && billing(c.provider) === 'subscription'),
+          ...subscriptions.passedOver.map(({ target: t, reason }) => (
+            { provider: t.provider, engine: t.engine, model: t.model, effort: t.effort, reason })),
+        ]
+        : [];
       return {
         decision: {
           level: null,
           tierSource: 'not-routed',
           optimizeFor: null,
           ...target,
-          reasons: [pick.reason, `Runs on ${ws.name}'s own default engine and model, ${target.model}`],
-          candidates: [],
+          reasons: [
+            pick.reason,
+            `Runs on ${ws.name}'s own default engine and model, ${target.model}`,
+            ...(subscriptions ? [`${defaultName} is an API key, and no subscription on ${ws.name}'s runner can run this SubAgent`] : []),
+          ],
+          candidates: without,
           policyVersion: SUBAGENT_REMOTE_POLICY_VERSION,
           applied: true,
           ...placed,
@@ -554,9 +620,8 @@ export async function planRemoteSubagent(
     skipped = built.refusal ?? 'it cannot be started there';
   }
   // Routed on the target runner, past the default it just judged.
-  const route = routeSubagent(input);
   const isDefault = (c: { provider: string; engine: string | null }) => c.provider === seed.provider && c.engine === seed.engine;
-  const defaultLine = `${ws.name}'s default ${describeTarget({ provider: seed.provider, engine: seed.engine })}: ${skipped}`;
+  const defaultLine = `${defaultName}: ${skipped}`;
   const { chosen, passedOver } = await firstThatStarts(fallbackCandidates(route).filter((c) => !isDefault(c)));
   if (!chosen) {
     throw refusal(
@@ -582,8 +647,9 @@ export async function planRemoteSubagent(
   };
 }
 
-/** What a remote decision that ran on the target workspace's own default was made under (§10.3). */
-export const SUBAGENT_REMOTE_POLICY_VERSION = 'subagent-remote-v2';
+/** What a remote decision that ran on the target workspace's own default was made under (§10.3). v3: a default
+ *  billed per token runs only when no subscription of the target runner can, and the decision says so. */
+export const SUBAGENT_REMOTE_POLICY_VERSION = 'subagent-remote-v3';
 
 /** The child events the parent's stream carries; the rest (deltas, system frames, background lifecycle) are dropped. */
 const RELAYED_EVENT_TYPES = new Set<string>([

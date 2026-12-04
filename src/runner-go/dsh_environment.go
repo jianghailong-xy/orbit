@@ -37,6 +37,9 @@ type DshAgentOverlay struct {
 	Uploads string
 	// Drive is the drive's roots (the parent included), writable beside Uploads; empty when none is mounted.
 	Drive []string
+	// ConditionRun is a session, or a SubAgent, serving a run its schedule's condition started: Orbit's tool gate then
+	// asks before every shell command, so that each reaches the approval door (condition_run.go).
+	ConditionRun bool
 }
 
 func (i DshLaunchInput) String() string {
@@ -287,7 +290,11 @@ export function apply(ctx, config) {
 `
 
 // dshToolGatePlugin asks before a call acts on another system — a shell command that meets one of
-// the runner's rules, or a third-party MCP tool — in every permission mode. Its ask reaches the
+// the runner's rules, or a third-party MCP tool — in every permission mode. In a run its schedule's
+// condition started (config.everyCommand, condition_run.go) it asks before every shell command: the
+// file sandbox confines no command's network, and such a run may run only its diagnostic commands.
+// The shell tool is bash, and
+// pwsh where dsh gives a Windows session that in its place (dshShellTool). Its ask reaches the
 // runner as session/request_permission, which answers it for the mode (dshPermissionBridge):
 // measured on 0.2.0-rc.2, a denied or refused call never runs. An escalation is left to the
 // sandbox's own approval, which already asks once. The patterns are the runner's
@@ -320,7 +327,10 @@ export function apply(ctx, config) {
       return { kind: 'ask', reason: 'Orbit asks before the MCP tool ' + exec.name };
     }
     const args = exec.arguments ?? {};
-    if (exec.name !== 'bash' || typeof args.command !== 'string' || args.sandbox_permissions !== undefined) return decision;
+    if ((exec.name !== 'bash' && exec.name !== 'pwsh') || typeof args.command !== 'string' || args.sandbox_permissions !== undefined) return decision;
+    if (config.everyCommand === true) {
+      return { kind: 'ask', reason: 'Orbit asks before every command of a run its schedule\'s condition started' };
+    }
     const text = gateText(args.command);
     const rule = rules.find((candidate) => candidate.pattern.test(text));
     return rule === undefined ? decision : { kind: 'ask', reason: 'Orbit asks before ' + rule.name };
@@ -466,12 +476,16 @@ func dshAgentOverlayPatch(home string, agent DshAgentOverlay) ([]byte, error) {
 			return err
 		}
 		rows = append(rows, map[string]interface{}{"insert": []interface{}{map[string]interface{}{
-			"id": id, "name": (&url.URL{Scheme: "file", Path: entry}).String(), "config": config,
+			"id": id, "name": dshFileURL(entry), "config": config,
 		}}})
 		return nil
 	}
-	if err := insert("orbit-tool-gate", "tool-gate", dshToolGatePlugin, map[string]interface{}{"rules": dshToolGateRules,
-		"heredoc": dshHeredoc.String(), "interpreter": dshHeredocInterpreter.String(), "message": dshGitMessage.String()}); err != nil {
+	gate := map[string]interface{}{"rules": dshToolGateRules,
+		"heredoc": dshHeredoc.String(), "interpreter": dshHeredocInterpreter.String(), "message": dshGitMessage.String()}
+	if agent.ConditionRun {
+		gate["everyCommand"] = true
+	}
+	if err := insert("orbit-tool-gate", "tool-gate", dshToolGatePlugin, gate); err != nil {
 		return nil, err
 	}
 	// The same root runnerCacheEnv points the session's toolchains at, so the confined command and
@@ -513,6 +527,7 @@ func dshSessionAgentOverlay(job *ClaimedSession) *DshAgentOverlay {
 		overlay.Uploads = upDir
 	}
 	overlay.Drive = driveGrantRoots()
+	overlay.ConditionRun = job.Agent.ConditionRun
 	return overlay
 }
 
@@ -600,7 +615,11 @@ func writeDshConfigFile(path string, data []byte) error {
 func dshBaseEnv() []string {
 	keys := []string{"USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TMPDIR",
 		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR"}
-	env := []string{"HOME=" + userHome(), "PATH=" + dshServicePath(), envRunnerChild + "=1"}
+	env := append([]string{"HOME=" + userHome(), "PATH=" + dshServicePath(), envRunnerChild + "=1"}, windowsProcessEnv()...)
+	if runtime.GOOS == "windows" {
+		// Node's home on Windows, and where its tools keep their data.
+		keys = append(keys, "USERPROFILE", "APPDATA", "LOCALAPPDATA")
+	}
 	for _, key := range keys {
 		if value, ok := os.LookupEnv(key); ok {
 			env = append(env, key+"="+value)

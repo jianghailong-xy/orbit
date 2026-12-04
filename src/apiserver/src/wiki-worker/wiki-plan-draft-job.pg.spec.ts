@@ -509,13 +509,15 @@ interface PlayedRunner {
 /**
  * The space's runner, as its heartbeat would be: it claims what is queued for it and answers from the fixture. `moved`
  * names the reads it fails folder_moved, as a runner does for a folder no longer at the tree a read is asked at; `next`
- * is each snapshot's tree hash, when the folder moves from one snapshot to the next.
+ * is each snapshot's tree hash, when the folder moves from one snapshot to the next. `storeError` is what such a failed
+ * read says beside folder_moved, as a runner does whose store could not keep the snapshot.
  */
 function playRunner(h: Harness, o: Owner, over: {
   sha?: string;
   index?: string;
   next?: () => string;
   moved?: (input: { sha: string; items: Array<{ path: string }> }) => boolean;
+  storeError?: string;
 } = {}): PlayedRunner {
   const ops = new WikiRepoOps(h.prisma as unknown as PrismaService);
   const seen: PlayedRunner['ops'] = [];
@@ -532,6 +534,7 @@ function playRunner(h: Harness, o: Owner, over: {
             body: {
               claimGeneration: op.claimGeneration, leaseOwner: op.leaseOwner, state: 'failed', reason: 'folder_moved',
               error: `the folder /work/app is at tree ${'f'.repeat(12)} now, not ${read.sha.slice(0, 12)} the read was asked at: it changed since its snapshot`,
+              ...(over.storeError ? { result: { storeError: over.storeError } } : {}),
             },
           });
           continue;
@@ -884,6 +887,36 @@ test('a folder that moves under the draft again ends it, saying so, rather than 
   assert.equal(job.attempts, 1, 'only the first move sent it back to the queue');
   assert.equal(runner.ops.filter((op) => op.kind === 'read' && readsSymbols(op.input as { items: Array<{ path: string }> })).length, 2,
     'one read the folder moved under at each snapshot');
+});
+
+// A runner whose store could not keep the snapshot (2026-12-03: a newer git refused the folder's paths) says why beside
+// folder_moved: the draft still starts over once, as for a folder that moved, and then ends saying the runner could not
+// keep the folder, not that it kept changing. The failed read keeps what the runner said: the server took the field
+// with the result-acceptance it had before the field existed.
+test('a draft whose runner could not keep the snapshot ends saying so, not that the folder kept changing', { skip, timeout: 150_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const o = await owner(h);
+  await clearJobs(h, o.spaceId);
+  await baseVersion(h, o, { min: 3, max: 3 });
+  h.model.script.outline = (title) => (title === 'Storage' ? OUTLINE_STORAGE_WRONG : undefined);
+  h.model.script.redo = () => `Title: Storage\n${OUTLINE_STORAGE}`;
+  const planJobId = await redraft(h, o);
+  let snapshots = 0;
+  const storeError = "git fast-import exited 128: fatal: invalid path 'wt/.git'";
+  playRunner(h, o, {
+    next: () => `${snapshots++}`.padStart(40, 'd'),
+    moved: (input) => readsSymbols(input),
+    storeError,
+  });
+  const end = await drive(h, worker(h), planJobId, 90);
+  assert.equal(end.outcome, 'failed');
+  assert.equal(end.error, WIKI_PLAN_NO_DRAFT.folderNotKept);
+  const job = await wikiJobOf(h, planJobId);
+  assert.equal(job.attempts, 1, 'it still started over once at a new snapshot');
+  const failed = await h.prisma.wikiRepoOp.findMany({ where: { spaceId: o.spaceId, kind: 'read', state: 'failed' }, select: { result: true } });
+  assert.ok(failed.length > 0);
+  for (const row of failed) assert.deepEqual(row.result, { storeError, reason: 'folder_moved' });
 });
 
 test('a draft that drafts from the frame it kept still asks the whole-file runner for whole files', { skip, timeout: 150_000 }, async () => {

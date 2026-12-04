@@ -29,6 +29,16 @@ const row = (over: Partial<ModelTierTableRow> & Pick<ModelTierTableRow, 'id' | '
   addedById: null,
   sourceUrl: null,
   updatedAt: '2026-12-01T00:00:00.000Z',
+  autoLocked: false,
+  lock: null,
+  baseTiers: null,
+  adjustedBy: null,
+  adjustment: null,
+  canUndo: false,
+  benchedAt: null,
+  evidenceSince: null,
+  trial: null,
+  standing: null,
   ...over,
 });
 
@@ -74,9 +84,11 @@ async function open(): Promise<void> {
 
 const button = (within: ParentNode | null | undefined, label: string) =>
   [...(within?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.textContent?.trim() === label);
+// A model's own row, not the lines under it; a size cell is read by its effort, its standing being the adaptive
+// tiers' (AdminModelTiersAdaptive.test.tsx).
 const tableRows = (label: string) =>
-  [...container!.querySelectorAll<HTMLTableRowElement>(`table[aria-label="${label}"] tbody tr`)].map((tr) =>
-    [...tr.querySelectorAll('td')].map((td) => td.textContent?.trim() ?? ''),
+  [...container!.querySelectorAll<HTMLTableRowElement>(`table[aria-label="${label}"] tbody tr:not(.model-tiers-sub)`)].map((tr) =>
+    [...tr.querySelectorAll('td')].map((td) => (td.querySelector('.model-tiers-effort') ?? td).textContent?.trim() ?? ''),
   );
 const headers = (label: string) =>
   [...container!.querySelectorAll(`table[aria-label="${label}"] thead th`)].map((th) => th.textContent?.trim() ?? '');
@@ -152,6 +164,7 @@ beforeEach(() => {
       { model: 'gemini-4-hydrogen', offeredBy: [{ slug: 'antigravity', label: 'Antigravity' }, { slug: 'gemini', label: 'gemini' }], row: null, inherited: false },
       { model: 'gpt-6.2-sol', offeredBy: [{ slug: 'codex', label: 'Codex' }, { slug: 'pool', label: 'codex-pool' }], row: { id: 'r4', name: 'GPT-5.6 Sol' }, inherited: true },
     ],
+    adaptive: { enabled: true, tierTrials: true, exploration: true, lastEvaluatedAt: null, ruleVersion: null, eligibleFirstRuns: null, exploredFromRunsADay: 2 },
   };
   vi.mocked(api).mockReset();
   vi.mocked(api).mockImplementation(async (path: string, options: { method?: string; body?: unknown } = {}) => {
@@ -159,6 +172,7 @@ beforeEach(() => {
     requests.push({ path, method, body: options.body });
     if (path === '/admin/model-tiers' && method === 'GET') return structuredClone(table);
     if (path === '/admin/users') return [{ id: 'U1', name: 'Ada', email: 'ada@example.test' }];
+    if (path === '/users/me') return { id: 'U1', name: 'Ada', email: 'ada@example.test' };
     if (path === '/admin/model-tiers' && method === 'POST') {
       const added = row({ id: 'r6', position: 6, addedBy: 'admin', addedById: 'U1', ...(options.body as Pick<ModelTierTableRow, 'name' | 'ids' | 'tiers'>) });
       table.rows.push(added);
@@ -209,12 +223,12 @@ describe('Admin → Model tiers', { timeout: 60_000 }, () => {
       ['Claude Fable 5.2', '—', '—', 'high', 'max', 'claude-fable-5-2', 'Nov 21', 'Initial table'],
       ['Kimi K3', 'low', 'high', 'high', 'max', 'kimi-k3kimi-code/k3', '—', 'Initial table'],
       ['GPT-5.6 Sol', 'low', 'medium', '—', '—', 'gpt-5.6-sol', 'Not measured', 'Ada'],
-      ['GPT-6.2 Astra', '—', '—', 'high', 'max', 'gpt-6.2-astra', 'Not measured', 'Daily new-model checkDec 3 · openai.com/…'],
+      ['GPT-6.2 Astra', '—', '—', 'high', 'max', 'gpt-6.2-astra', 'Not measured', 'Daily checkDec 3 · openai.com/…'],
     ]);
     // Each id is its own chip; the daily check's row links to where it read of the model, and is tinted as new.
     expect([...modelRow('Kimi K3')!.querySelectorAll('.model-tiers-chip')].map((chip) => chip.textContent)).toEqual(['kimi-k3', 'kimi-code/k3']);
     expect(modelRow('GPT-6.2 Astra')!.querySelector('a')?.getAttribute('href')).toBe('https://openai.com/index/gpt-6-2');
-    expect(modelRow('GPT-6.2 Astra')!.className).toContain('model-tiers-row--new');
+    expect(modelRow('GPT-6.2 Astra')!.closest('tbody')!.className).toContain('model-tiers-row--new');
     expect(modelRow('Kimi K3')!.querySelector('button[aria-label="Reorder Kimi K3"]')).toBeTruthy();
   });
 
@@ -316,8 +330,8 @@ describe('Admin → Model tiers', { timeout: 60_000 }, () => {
     beforeEach(() => {
       // jsdom lays nothing out: each model row is given the box it would have, one under another.
       vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-        const tr = this.closest('tr[data-id]');
-        const index = tr ? [...tr.parentElement!.children].indexOf(tr) : 0;
+        const model = this.closest('tbody[data-id]');
+        const index = model ? [...model.parentElement!.querySelectorAll('tbody[data-id]')].indexOf(model) : 0;
         const top = index * ROW_HEIGHT;
         return { x: 0, y: top, top, left: 0, right: 900, bottom: top + ROW_HEIGHT, width: 900, height: ROW_HEIGHT, toJSON: () => ({}) } as DOMRect;
       });
@@ -329,7 +343,7 @@ describe('Admin → Model tiers', { timeout: 60_000 }, () => {
 
     async function drag(name: string, dy: number): Promise<void> {
       const handle = modelRow(name)!.querySelector('button.model-tiers-handle')!;
-      const index = [...modelRow(name)!.parentElement!.children].indexOf(modelRow(name)!);
+      const index = [...container!.querySelectorAll('tbody[data-id]')].indexOf(modelRow(name)!.closest('tbody')!);
       const start = { clientX: 10, clientY: index * ROW_HEIGHT + ROW_HEIGHT / 2 };
       const pointer = (kind: string, x: number, y: number) =>
         new PointerEvent(kind, { bubbles: true, cancelable: true, button: 0, isPrimary: true, pointerType: 'mouse', clientX: x, clientY: y });

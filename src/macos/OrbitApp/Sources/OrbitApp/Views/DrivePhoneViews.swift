@@ -40,10 +40,11 @@ struct DriveDragCard: View {
     }
 }
 
-// Drive on the iPhone (board docs/mocks/drive/01-ios.png, the reference design for every client): the drive's
-// top level with Trash and Storage as its last rows, a page per folder pushed on the section's stack, a file's page
-// with its preview and who last wrote it, the Move sheet, the share-link sheet with the secret warning, Trash with
-// earlier versions, Storage, and the uploads sheet with the agents' directory syncs. The words are OrbitKit's
+// Drive on the iPhone (board docs/mocks/drive/01-ios.png, the reference design for every client; its folder lists
+// behave like Files since docs/mocks/drive-ios-files-native): the drive's top level, a page per folder pushed on the
+// section's stack, a file's page with its preview and who last wrote it, the Move sheet, the share-link sheet with the
+// secret warning, Trash with earlier versions and Storage (both opened from Settings → Storage), and the uploads sheet
+// with the agents' directory syncs. The words are OrbitKit's
 // (`DriveLogic`); the reads and writes are `DriveModel`'s, shared with the Mac.
 
 /// The pages Drive pushes on its section's stack (`NavNode`), one switch for the phone's shell and the iPad's
@@ -79,6 +80,12 @@ struct DriveFolderPage: View {
     @State private var searchText = ""
     @State private var found: [DriveEntry]?
     @State private var actions = DriveRowActions()
+    /// Files' sort, one choice for the whole drive, kept between launches.
+    @AppStorage("drive.sort") private var sortRaw = DriveLogic.Sort.byName.rawValue
+    /// The rows ticked while Select is on.
+    @State private var selected: Set<String> = []
+    /// A failed sync's Details, opened from the amber mark on its folder's row.
+    @State private var syncDetails: DriveSync?
 
     private var isRoot: Bool { folderID == nil }
     private var model: DriveModel? { app.drive }
@@ -91,53 +98,96 @@ struct DriveFolderPage: View {
         }
     }
 
+    // Files' list (docs/mocks/drive-ios-files-native): no banner over it, no More rows under it. A folder's own row says
+    // what goes on in it, a grey summary ends the list, and the search field scrolls away with the large title.
     private func list(_ model: DriveModel) -> some View {
         let searching = !searchText.trimmingCharacters(in: .whitespaces).isEmpty
-        let rows = searching ? (found ?? []) : DriveLogic.sorted(listing?.entries ?? [])
-        return List {
-            if model.trayShown {
-                Section { DriveUploadsBanner(model: model) }
-            }
+        let rows = searching ? (found ?? []) : DriveLogic.sorted(listing?.entries ?? [], by: DriveLogic.Sort(rawValue: sortRaw))
+        let here = model.folderPath(of: folderID)
+        let selecting = model.selecting
+        return List(selection: $selected) {
             Section {
                 ForEach(rows) { entry in
                     // What a Drive chat made, moved in or renamed, until the row is opened (board drive-chat 02 ⑤).
                     let mark = app.driveChat?.mark(entry.id)
+                    let path = entry.isFolder && !searching ? here.map { ($0 == "/" ? "" : $0) + "/" + entry.name } : nil
                     DriveEntryRow(model: model, entry: entry, count: counts[entry.id],
                                       folderTrail: searching ? DriveLogic.searchFolder(entry.folderPath) : nil,
-                                      mark: mark) {
+                                      mark: mark, activity: path.flatMap(model.activity(atPath:)),
+                                      selecting: selecting,
+                                      showActivity: { showActivity(model, path: path) }) {
                         open(entry)
                     }
                     .driveRowActions(entry, model: model, actions: $actions)
-                    .driveDragAndDrop(entry: entry, model: model, enabled: !searching)
+                    .driveDragAndDrop(entry: entry, model: model, enabled: !searching && !selecting)
                     .listRowBackground(mark != nil ? Color.driveMarkedRow : nil)
                 }
-            }
-            if isRoot && !searching {
-                Section {
-                    placeRow(.trash, trailing: model.trash.map { DriveLogic.items($0.reduce(0) { $0 + $1.itemCount }) })
-                    placeRow(.storage, trailing: model.usage.map { DriveLogic.storageSize($0.totalBytes) })
-                } header: {
-                    Text(DriveLogic.moreHeading)
-                } footer: {
-                    Text(DriveLogic.driveFoot)
+            } footer: {
+                if !searching, let listing, isRoot || !listing.entries.isEmpty {
+                    DriveFolderFoot(model: model, entries: listing.entries, top: isRoot)
                 }
             }
         }
         .listStyle(.insetGrouped)
+        .environment(\.editMode, .constant(selecting ? .active : .inactive))
+        .driveHardTopEdge()
         .overlay { overlay(model, rows: rows, searching: searching) }
         .navigationTitle(isRoot ? DriveLogic.title : (listing.map { DriveLogic.folderTitle($0.folder) } ?? name))
         .navigationBarTitleDisplayMode(.large)
         .modifier(DriveSearchable(enabled: isRoot, text: $searchText))
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                DriveAddMenu(model: model, folder: listing?.folder, actions: $actions)
-                DriveMoreMenu(model: model, actions: $actions)
+                if selecting {
+                    Button("Done") { model.selecting = false }
+                        .fontWeight(.semibold)
+                        .accessibilityIdentifier("drive-select-done")
+                } else {
+                    DriveAddMenu(model: model, folder: listing?.folder, actions: $actions)
+                    DriveMoreMenu(model: model, folder: listing?.folder, actions: $actions, sortRaw: $sortRaw) {
+                        selected = []
+                        model.selecting = true
+                    }
+                }
+            }
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button { actions.moving = rows.filter { selected.contains($0.id) } } label: {
+                    Image(systemName: "folder")
+                }
+                .accessibilityLabel("Move…")
+                .disabled(selected.isEmpty)
+                Spacer()
+                Text(DriveLogic.selectedCount(selected.count)).font(.orbitSubtext.weight(.semibold)).fixedSize()
+                Spacer()
+                Button(role: .destructive) {
+                    let picked = rows.filter { selected.contains($0.id) }
+                    model.selecting = false
+                    Task { await model.moveToTrash(entries: picked) }
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .accessibilityLabel("Move to Trash")
+                .disabled(selected.isEmpty)
             }
         }
+        .toolbar(selecting ? .visible : .hidden, for: .bottomBar)
+        .onChange(of: model.selecting) { _, on in if !on { selected = [] } }
+        .onChange(of: actions.moving == nil) { _, closed in if closed && model.selecting { model.selecting = false } }
+        .onDisappear { model.selecting = false }
         .task(id: model.changes) { await load(model) }
         .task(id: searchText) { await search(model) }
         .refreshable { await load(model) }
         .driveActionSheets(model: model, actions: $actions, here: listing?.folder)
+        .sheet(item: $syncDetails) { sync in DriveSyncDetailsSheet(model: model, sync: sync) }
+    }
+
+    /// The progress circle opens the uploads sheet; the amber mark opens the failed sync's Details.
+    private func showActivity(_ model: DriveModel, path: String?) {
+        guard let path else { return }
+        if case .failed = model.activity(atPath: path), let sync = model.syncNeedingHandling(atPath: path) {
+            syncDetails = sync
+        } else {
+            actions.uploadsShown = true
+        }
     }
 
     @ViewBuilder
@@ -153,23 +203,6 @@ struct DriveFolderPage: View {
         } else if searching && found?.isEmpty == true {
             ContentUnavailableView.search(text: searchText)
         }
-    }
-
-    private func placeRow(_ place: DrivePlace, trailing: String?) -> some View {
-        Button {
-            app.push(place == .trash ? .driveTrash : .driveStorage)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: place.systemImage).foregroundStyle(.secondary).frame(width: 24)
-                Text(place.title).foregroundStyle(.primary)
-                Spacer(minLength: 8)
-                if let trailing { Text(trailing).foregroundStyle(.secondary).monospacedDigit() }
-                Image(systemName: "chevron.right").font(.orbitLabel.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("drive-\(place.rawValue)")
     }
 
     private func open(_ entry: DriveEntry) {
@@ -192,11 +225,8 @@ struct DriveFolderPage: View {
         } catch {
             loadError = APIClient.failureReason(error)
         }
-        if isRoot {
-            // The More rows' counts: Trash's items and the account's total.
-            await model.loadTrash()
-            await model.loadStorage()
-        }
+        // The summary's figure: what the account uses.
+        if isRoot { await model.loadUsage() }
     }
 
     private func search(_ model: DriveModel) async {
@@ -218,7 +248,8 @@ private struct DriveSearchable: ViewModifier {
 
     func body(content: Content) -> some View {
         if enabled {
-            content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always),
+            // As Files: the field scrolls away with the large title, and pulling down brings it back.
+            content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .automatic),
                                prompt: DriveLogic.searchPrompt)
         } else {
             content
@@ -236,44 +267,137 @@ struct DriveEntryRow: View {
     var folderTrail: String?
     /// What a Drive chat did to it, shown after its name until it is opened.
     var mark: DriveChatLogic.Mark?
+    /// A folder's sync or uploads under way, or a sync into it that left files behind: its second line and a mark.
+    var activity: DriveLogic.FolderActivity?
+    /// Select is on: the list ticks the row, so a tap does not open it.
+    var selecting = false
+    /// The mark's tap: the uploads sheet, or the failed sync's Details.
+    var showActivity: () -> Void = {}
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 12) {
-                DriveEntryIcon(entry: entry, model: model)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Text(entry.name).lineLimit(1).truncationMode(.middle).foregroundStyle(.primary)
-                        if let mark { DriveMarkPill(mark: mark) }
-                        if model.link(of: entry) != nil {
-                            Image(systemName: "link").font(.orbitMeta).foregroundStyle(.secondary)
-                                .accessibilityLabel("Shared")
-                        }
-                    }
-                    secondLine.font(.orbitListSubtitle).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                if entry.isFile {
-                    Text(DriveLogic.formatSize(entry.sizeBytes)).font(.orbitSubtext).foregroundStyle(.secondary)
-                        .monospacedDigit()
-                } else {
-                    Image(systemName: "chevron.right").font(.orbitLabel.weight(.semibold)).foregroundStyle(.tertiary)
-                }
-            }
-            .contentShape(Rectangle())
+        if selecting {
+            content
+        } else {
+            Button(action: open) { content }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("drive-row-\(entry.name)")
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("drive-row-\(entry.name)")
+    }
+
+    private var content: some View {
+        HStack(spacing: 12) {
+            DriveEntryIcon(entry: entry, model: model)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(entry.name).lineLimit(1).truncationMode(.middle).foregroundStyle(.primary)
+                    if let mark { DriveMarkPill(mark: mark) }
+                    if model.link(of: entry) != nil {
+                        Image(systemName: "link").font(.orbitMeta).foregroundStyle(.secondary)
+                            .accessibilityLabel("Shared")
+                    }
+                }
+                secondLine.font(.orbitListSubtitle).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if let activity {
+                Button(action: showActivity) { DriveActivityMark(activity: activity) }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("drive-activity-\(entry.name)")
+            }
+            if entry.isFile {
+                Text(DriveLogic.formatSize(entry.sizeBytes)).font(.orbitSubtext).foregroundStyle(.secondary)
+                    .monospacedDigit()
+            } else if !selecting {
+                Image(systemName: "chevron.right").font(.orbitLabel.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+        }
+        .contentShape(Rectangle())
     }
 
     private var secondLine: Text {
         if let folderTrail { return Text(folderTrail).foregroundStyle(.secondary) }
+        switch activity {
+        case .running(let line, _)?: return Text(line).foregroundStyle(.secondary)
+        case .failed(let line)?: return Text(line).foregroundStyle(.red)
+        case nil: break
+        }
         if entry.isFolder {
             return Text(DriveLogic.folderLine(count: count, mtime: entry.mtime)).foregroundStyle(.secondary)
         }
         return DriveWriterText.of(model, entry.lastWriter) + Text(DriveLogic.fileLineWhen(entry.mtime))
             .foregroundStyle(.secondary)
+    }
+}
+
+/// Files' mark for work under way on a row: a ring that fills as the bytes go up (a spinner while the total is not
+/// known), or an amber warning for a sync that left files behind.
+struct DriveActivityMark: View {
+    let activity: DriveLogic.FolderActivity
+
+    var body: some View {
+        switch activity {
+        case .running(_, let fraction?):
+            ZStack {
+                Circle().stroke(Color.secondary.opacity(0.25), lineWidth: 2.5)
+                Circle().trim(from: 0, to: max(0.03, fraction))
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 22, height: 22)
+            .accessibilityLabel("Uploading, \(Int(fraction * 100)) percent")
+        case .running(_, nil):
+            ProgressView().controlSize(.small).frame(width: 22, height: 22)
+                .accessibilityLabel("Uploading")
+        case .failed:
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                .frame(width: 22, height: 22)
+                .accessibilityLabel(DriveLogic.activityDetails)
+        }
+    }
+}
+
+/// The grey lines that end a folder's list, as Files ends its own: how many items, and on the top level what the
+/// account uses and where agents see the drive. From 90% of a limit the figure gives way to the web's warning, which
+/// opens Settings → Storage.
+struct DriveFolderFoot: View {
+    @Environment(AppModel.self) private var app
+    let model: DriveModel
+    let entries: [DriveEntry]
+    let top: Bool
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if top, let alert = DriveLogic.storageAlert(model.usage) {
+                Text(DriveLogic.folderSummary(entries))
+                Button(alert.text) { app.nav.openSettings(at: .storage) }
+                    .font(.orbitListSubtitle.weight(.semibold))
+                    .foregroundStyle(alert.full ? Color.red : Color.orange)
+                    .accessibilityIdentifier("drive-storage-alert")
+            } else {
+                Text(DriveLogic.folderSummary(entries, usage: top ? model.usage : nil))
+                    .accessibilityIdentifier("drive-summary")
+            }
+            if top {
+                Text(DriveLogic.driveFoot)
+            }
+        }
+        .font(.orbitListSubtitle)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 8)
+        // The chat button floats over the list's end, and the host's inset does not reach a List inside the stack:
+        // the lines end above it.
+        .padding(.bottom, app.driveChat == nil ? 0 : CGFloat(WikiChatLogic.Fab.footClearance))
+    }
+}
+
+extension View {
+    /// The drive's lists keep a frosted bar once rows pass under the title (docs/mocks/drive-ios-files-native ④): with
+    /// the soft edge a folder's name read through the title.
+    @ViewBuilder func driveHardTopEdge() -> some View {
+        if #available(iOS 26.0, *) { scrollEdgeEffectStyle(.hard, for: .top) } else { self }
     }
 }
 
@@ -385,24 +509,60 @@ struct DriveAddMenu: View {
     }
 }
 
-/// The title bar's ⋯: the uploads sheet, Trash and Storage.
+/// The title bar's ⋯, as Files' (docs/mocks/drive-ios-files-native ⑤): Select and New Folder, the sort, and the uploads
+/// sheet while something is going up or a sync left files behind. Trash and Storage are in Settings → Storage.
 struct DriveMoreMenu: View {
-    @Environment(AppModel.self) private var app
     let model: DriveModel
+    let folder: DriveEntry?
     @Binding var actions: DriveRowActions
+    @Binding var sortRaw: String
+    let select: () -> Void
+
+    private var sort: DriveLogic.Sort { DriveLogic.Sort(rawValue: sortRaw) }
+
+    private var uploadsWorthShowing: Bool {
+        model.uploads.contains { $0.state != .done } || model.syncs.contains { $0.running || $0.needsHandling }
+    }
 
     var body: some View {
         Menu {
-            if model.trayShown {
-                Button { actions.uploadsShown = true } label: { Label(DriveLogic.uploadsTitle, systemImage: "arrow.up.circle") }
+            Section {
+                Button(action: select) { Label(DriveLogic.select, systemImage: "checkmark.circle") }
+                Button {
+                    actions.newFolderText = DriveLogic.newFolderName
+                    actions.newFolder = true
+                } label: {
+                    Label(DriveLogic.newFolderTitle, systemImage: "folder.badge.plus")
+                }
+                .disabled(folder == nil)
             }
-            Button { app.push(.driveTrash) } label: { Label(DriveLogic.trash, systemImage: "trash") }
-            Button { app.push(.driveStorage) } label: { Label(DriveLogic.storage, systemImage: "chart.bar") }
+            Section(DriveLogic.sortBy) {
+                ForEach(DriveLogic.SortKey.allCases, id: \.self) { key in
+                    Button { sortRaw = sort.picking(key).rawValue } label: { sortLabel(key) }
+                }
+            }
+            if uploadsWorthShowing {
+                Section {
+                    Button { actions.uploadsShown = true } label: {
+                        Label(DriveLogic.uploadsTitle, systemImage: "arrow.up.circle")
+                    }
+                }
+            }
         } label: {
             Image(systemName: "ellipsis")
         }
         .accessibilityLabel("More")
         .accessibilityIdentifier("drive-more")
+    }
+
+    /// The current key carries its direction, as Files' menu does.
+    @ViewBuilder
+    private func sortLabel(_ key: DriveLogic.SortKey) -> some View {
+        if key == sort.key {
+            Label(key.title, systemImage: sort.ascending ? "chevron.up" : "chevron.down")
+        } else {
+            Text(key.title)
+        }
     }
 }
 
@@ -569,33 +729,7 @@ struct DriveActivityView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-// MARK: - the uploads banner and sheet (frames 8, 16-18)
-
-/// "Uploading 2 of 3 · 6.1 GB of 14.3 GB   Show" over a folder while anything is going up or an agent syncs.
-struct DriveUploadsBanner: View {
-    let model: DriveModel
-    @State private var shown = false
-
-    var body: some View {
-        Button { shown = true } label: {
-            HStack(spacing: 10) {
-                Image(systemName: DriveLogic.trayTotals(model.uploads, model.syncs).allFinished ? "checkmark" : "arrow.up")
-                    .foregroundStyle(Color.accentColor)
-                Text(DriveLogic.trayTitle(model.uploads, model.syncs))
-                    .font(.orbitSubtext.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Text(DriveLogic.showUploads).font(.orbitSubtext.weight(.semibold)).foregroundStyle(Color.accentColor)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .listRowBackground(Color.accentColor.opacity(0.08))
-        .sheet(isPresented: $shown) { DriveUploadsSheet(model: model) }
-        .accessibilityIdentifier("drive-uploads-banner")
-    }
-}
+// MARK: - the uploads sheet (frames 16-18), opened from a row's progress circle and the ⋯ menu
 
 /// The phone's form of the web's upload tray: the owner's uploads and the agents' syncs, one row each.
 struct DriveUploadsSheet: View {
@@ -1246,26 +1380,31 @@ struct DriveVideoViewer: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
-            Group {
-                if !DriveLogic.playsHere(entry.name) {
-                    card(title: DriveLogic.videoUnplayable(on: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"),
-                         note: DriveLogic.videoUnplayableNote(entry.name), retry: false)
-                } else if failed {
-                    card(title: DriveLogic.videoFailed, note: DriveLogic.videoFailedNote, retry: true)
-                } else if let player {
-                    DrivePlayerController(player: player).ignoresSafeArea()
-                } else {
-                    ProgressView().tint(.white)
+            // The player starts under the bar, not beneath it: AVKit draws its own full-screen and AirPlay buttons at
+            // the player's top leading corner, and under the bar they sat behind ✕ where no tap reached them.
+            VStack(spacing: 8) {
+                bar
+                Group {
+                    if !DriveLogic.playsHere(entry.name) {
+                        card(title: DriveLogic.videoUnplayable(on: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"),
+                             note: DriveLogic.videoUnplayableNote(entry.name), retry: false)
+                    } else if failed {
+                        card(title: DriveLogic.videoFailed, note: DriveLogic.videoFailedNote, retry: true)
+                    } else if let player {
+                        DrivePlayerController(player: player).ignoresSafeArea(edges: [.horizontal, .bottom])
+                    } else {
+                        ProgressView().tint(.white)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            bar
         }
         .statusBarHidden(true)
         .environment(\.colorScheme, .dark)
         .sheet(item: $shareFile) { file in DriveActivityView(items: [file.url]).ignoresSafeArea() }
         .task(id: "\(entry.id):\(entry.currentVersionId ?? ""):\(attempt)") { await load() }
-        .onDisappear { player?.pause(); player = nil }
+        .onAppear { DriveVideoKeeper.viewers += 1 }
+        .onDisappear { DriveVideoKeeper.left() }
         // Contain, so the close, ⓘ and card buttons keep their own identifiers under the viewer's.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("drive-video-viewer")
@@ -1273,18 +1412,35 @@ struct DriveVideoViewer: View {
 
     private func load() async {
         failed = false
+        let key = "\(entry.id):\(entry.currentVersionId ?? "")"
+        // The page rebuilt (the phone turned): the same player, at the same moment.
+        if let kept = DriveVideoKeeper.kept, kept.key == key, let item = kept.player.currentItem, item.status != .failed {
+            url = kept.url
+            player = kept.player
+            if DriveVideoKeeper.resume { kept.player.play() }
+            DriveVideoKeeper.resume = false
+            await watch(item)
+            return
+        }
+        DriveVideoKeeper.release()
         url = await model.playURL(entry)
         guard DriveLogic.playsHere(entry.name) else { return }
         guard let url else { failed = true; return }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         let item = AVPlayerItem(url: url)
         let next = AVPlayer(playerItem: item)
+        DriveVideoKeeper.kept = (key, url, next)
         player = next
         next.play()
-        // A file AVPlayer can't decode, or bytes that never came, end the item as failed.
+        await watch(item)
+    }
+
+    /// A file AVPlayer can't decode, or bytes that never came, end the item as failed.
+    private func watch(_ item: AVPlayerItem) async {
         for await status in item.publisher(for: \.status).values where status == .failed {
             failed = true
             player = nil
+            DriveVideoKeeper.release()
             return
         }
     }
@@ -1294,7 +1450,7 @@ struct DriveVideoViewer: View {
             Text(title).font(.headline)
             Text(note).font(.orbitSubtext).foregroundStyle(.secondary)
             if retry {
-                Button(DriveLogic.tryAgain) { attempt += 1 }
+                Button(DriveLogic.tryAgain) { DriveVideoKeeper.release(); attempt += 1 }
                     .buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
             }
             if let url {
@@ -1346,6 +1502,36 @@ struct DriveVideoViewer: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
         .padding(.top, 4)
+    }
+}
+
+/// The one video playing, kept outside its page. SwiftUI can rebuild the page as the phone turns (an iPhone 17 Pro Max
+/// on 2026-12-04 started the video again from 0), and a player that lived in the page's state went with it; the
+/// rebuilt page finds this one where it was. The sound stops as soon as no viewer shows it, and the player goes a
+/// second later unless one has come back for it.
+@MainActor
+private enum DriveVideoKeeper {
+    static var kept: (key: String, url: URL, player: AVPlayer)?
+    /// Viewers on screen: a rebuilt page can appear before the old one has gone.
+    static var viewers = 0
+    /// It was playing when the last viewer went, so the one that comes back plays on.
+    static var resume = false
+
+    static func left() {
+        viewers = max(0, viewers - 1)
+        guard viewers == 0, let player = kept?.player else { return }
+        resume = player.rate > 0
+        player.pause()
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            if viewers == 0, kept?.player === player { release() }
+        }
+    }
+
+    static func release() {
+        kept?.player.pause()
+        kept = nil
+        resume = false
     }
 }
 
@@ -2089,15 +2275,24 @@ struct DriveStoragePage: View {
     private func page(_ model: DriveModel) -> some View {
         List {
             if let usage = model.usage {
-                Section { total(usage) }
+                Section { total(usage, refreshFailed: model.usageError != nil) }
                 if let quota = DriveLogic.driveQuota(usage) {
                     Section { DriveQuotaBlock(quota: quota).padding(.vertical, 6) }
                 }
+            } else if model.usageError != nil {
+                Section {
+                    DriveStorageReadFailed()
+                    Button(DriveLogic.retry) { Task { await model.loadStorage() } }
+                }
             }
+            // Trash opens from here, as on the web: Drive's own list has no Trash row (docs/mocks/drive-ios-files-native ⑥).
+            Section { trashRow(model) }
             if let storage = model.storage {
                 Section {
-                    valueRow(DriveLogic.everythingElse, detail: DriveLogic.everythingElseDetail(model.usage),
-                             value: model.usage.map { DriveLogic.storageSize($0.otherBytes) } ?? "")
+                    if model.usage != nil || model.usageError == nil {
+                        valueRow(DriveLogic.everythingElse, detail: DriveLogic.everythingElseDetail(model.usage),
+                                 value: model.usage.map { DriveLogic.storageSize($0.otherBytes) } ?? "")
+                    }
                     valueRow(DriveLogic.storedFiles, detail: nil, value: DriveLogic.storedValue(storage))
                 } header: {
                     Text(DriveLogic.otherStorage)
@@ -2116,22 +2311,53 @@ struct DriveStoragePage: View {
             }
         }
         .listStyle(.insetGrouped)
-        .overlay { if model.usage == nil && model.storageError == nil { ProgressView() } }
+        .overlay { if model.usage == nil && model.usageError == nil && model.storageError == nil { ProgressView() } }
         .navigationTitle(DriveLogic.storage)
         .navigationBarTitleDisplayMode(.large)
-        .task(id: model.changes) { await model.loadStorage() }
+        .task(id: model.changes) {
+            await model.loadStorage()
+            await model.loadTrash()
+        }
+        .task(id: model.usage?.stale) { await model.refreshStaleUsage() }
         .refreshable { await model.loadStorage() }
     }
 
-    private func total(_ usage: DriveUsage) -> some View {
+    private func trashRow(_ model: DriveModel) -> some View {
+        Button { app.push(.driveTrash) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: DrivePlace.trash.systemImage).foregroundStyle(.secondary).frame(width: 24)
+                Text(DrivePlace.trash.title).foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                if let groups = model.trash {
+                    Text(DriveLogic.items(groups.reduce(0) { $0 + $1.itemCount })).foregroundStyle(.secondary).monospacedDigit()
+                }
+                Image(systemName: "chevron.right").font(.orbitLabel.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("drive-trash")
+    }
+
+    private func total(_ usage: DriveUsage, refreshFailed: Bool) -> some View {
         let bar = DriveLogic.storageBar(usage)
         let legend = DriveLogic.storageLegend(usage)
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(DriveLogic.storageSize(usage.totalBytes)).font(.orbitFigure)
-                Spacer(minLength: 8)
-                Text(DriveLogic.inThisAccount).font(.orbitSubtext).foregroundStyle(.secondary)
+            // The freshness note takes the label's place, beside the figure; redrawn by the minute, as a figure turns
+            // 10 minutes old while the page is open.
+            TimelineView(.everyMinute) { _ in
+                HStack(alignment: .firstTextBaseline) {
+                    Text(DriveLogic.storageSize(usage.totalBytes)).font(.orbitFigure)
+                    if let note = DriveLogic.storageFreshness(usage, now: Date(), refreshFailed: refreshFailed) {
+                        DriveStorageFreshness(note: note, updating: usage.stale == true)
+                        Spacer(minLength: 0)
+                    } else {
+                        Spacer(minLength: 8)
+                        Text(DriveLogic.inThisAccount).font(.orbitSubtext).foregroundStyle(.secondary)
+                    }
+                }
             }
+            .fixedSize(horizontal: false, vertical: true)
             GeometryReader { proxy in
                 HStack(spacing: 0) {
                     Rectangle().fill(Color.accentColor).frame(width: proxy.size.width * bar.drive)

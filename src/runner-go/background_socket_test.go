@@ -39,7 +39,7 @@ func newTestBgJobService(t *testing.T) (*bgJobService, *bgTailer, func()) {
 func TestBgJobSocketRunsAndReadsAJob(t *testing.T) {
 	svc, _, stop := newTestBgJobService(t)
 	defer stop()
-	socket := filepath.Join(t.TempDir(), "bg.sock")
+	socket := filepath.Join(shortSocketDir(t), "bg.sock")
 	token := filepath.Join(t.TempDir(), "bg.token")
 	stopService, err := startBgJobService(context.Background(), svc, socket, token)
 	if err != nil {
@@ -141,7 +141,7 @@ func TestBgJobCarriesTheSessionTheRunnerKnowsSoGatedWritesStillAsk(t *testing.T)
 	// with itself.
 	svc.sessionID = "01a0b054-0e51-730d-8025-958b250fcf35"
 	const sessionPublicID = "34QUYxDhxmt3NInyOJmmj"
-	socket := filepath.Join(t.TempDir(), "bg.sock")
+	socket := filepath.Join(shortSocketDir(t), "bg.sock")
 	token := filepath.Join(t.TempDir(), "bg.token")
 	stopService, err := startBgJobService(context.Background(), svc, socket, token)
 	if err != nil {
@@ -201,7 +201,7 @@ func TestBgJobCarriesItsOwnIdSoItsCardsOutliveTheTurn(t *testing.T) {
 	svc, _, stop := newTestBgJobService(t)
 	defer stop()
 	svc.sessionID = "01a0b054-0e51-730d-8025-958b250fcf35"
-	socket := filepath.Join(t.TempDir(), "bg.sock")
+	socket := filepath.Join(shortSocketDir(t), "bg.sock")
 	token := filepath.Join(t.TempDir(), "bg.token")
 	stopService, err := startBgJobService(context.Background(), svc, socket, token)
 	if err != nil {
@@ -256,7 +256,7 @@ func TestBgJobCarriesItsOwnIdSoItsCardsOutliveTheTurn(t *testing.T) {
 func TestBgJobSocketRefusesAJobWithoutAKind(t *testing.T) {
 	svc, _, stop := newTestBgJobService(t)
 	defer stop()
-	socket := filepath.Join(t.TempDir(), "bg.sock")
+	socket := filepath.Join(shortSocketDir(t), "bg.sock")
 	stopService, err := startBgJobService(context.Background(), svc, socket, filepath.Join(t.TempDir(), "bg.token"))
 	if err != nil {
 		t.Fatal(err)
@@ -285,7 +285,7 @@ func TestBgJobSocketRefusesAJobWithoutAKind(t *testing.T) {
 func TestBgJobSocketRefusesAnotherSessionsToken(t *testing.T) {
 	svc, bg, stop := newTestBgJobService(t)
 	defer stop()
-	socket := filepath.Join(t.TempDir(), "bg.sock")
+	socket := filepath.Join(shortSocketDir(t), "bg.sock")
 	stopService, err := startBgJobService(context.Background(), svc, socket, filepath.Join(t.TempDir(), "bg.token"))
 	if err != nil {
 		t.Fatal(err)
@@ -434,6 +434,21 @@ func TestBgGuardHookDecisions(t *testing.T) {
 			t.Fatalf("%q: deny reason = %q, want it to name the tool to use instead", mode, reason)
 		}
 
+		// Claude Code's PowerShell tool on Windows starts the same engine-owned shell, and is refused the
+		// same way, in words that name it.
+		decision, reason = decisionFor(hookInput{ToolName: "PowerShell", PermissionMode: mode, ToolInput: map[string]interface{}{
+			"command": "ping -n 30 127.0.0.1", "run_in_background": true,
+		}})
+		if decision != "deny" || !strings.Contains(reason, "mcp__orbit__bg_run") || !strings.Contains(reason, "PowerShell's run_in_background") ||
+			!strings.Contains(reason, `powershell -Command "..."`) || strings.Contains(reason, "same command string") {
+			t.Fatalf("%q: PowerShell(run_in_background) = %q/%q, want deny naming PowerShell, bg_run and how it takes a PowerShell command", mode, decision, reason)
+		}
+		if decision, _ := decisionFor(hookInput{ToolName: "PowerShell", PermissionMode: mode, ToolInput: map[string]interface{}{
+			"command": "Get-ChildItem",
+		}}); decision != noObjection(mode) {
+			t.Fatalf("%q: foreground PowerShell decision = %q, want %q", mode, decision, noObjection(mode))
+		}
+
 		// An ordinary Bash call, the same path's Monitor, and a background sub-agent: engine-internal
 		// work the runner cannot host and must not block.
 		if decision, _ := decisionFor(hookInput{ToolName: "Bash", PermissionMode: mode, ToolInput: map[string]interface{}{
@@ -535,6 +550,9 @@ func TestClaudeSpawnInstallsTheBackgroundGuardHook(t *testing.T) {
 	if got := matchers["Bash"]; got != orbitHookCommandWord("/usr/local/bin/orbit")+" hook bg-guard" {
 		t.Fatalf("Bash matcher runs %q", got)
 	}
+	if got := matchers["PowerShell"]; got != matchers["Bash"] {
+		t.Fatalf("PowerShell matcher runs %q, want the Bash matcher's guard", got)
+	}
 	if _, ok := matchers["BashOutput|KillShell|TaskOutput|TaskStop"]; !ok {
 		t.Fatalf("no matcher for the background-task readers: %v", matchers)
 	}
@@ -562,4 +580,17 @@ func TestClaudeSpawnInstallsTheBackgroundGuardHook(t *testing.T) {
 	if filepath.Dir(found) != scratch {
 		t.Fatalf("--settings %q is not the session's own file", found)
 	}
+}
+
+// shortSocketDir is a directory for a unix socket whose path stays under bgSocketPathCap: t.TempDir() is named after
+// the test, and under a temporary directory as long as Windows CI's (C:\Users\RUNNER~1\AppData\Local\Temp) a
+// socket in it no longer fits.
+func shortSocketDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }

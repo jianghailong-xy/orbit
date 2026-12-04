@@ -9,7 +9,8 @@
  *      SUBAGENT_RUN_RUNNING; the database refuses a score outside 1 to 5.
  *   2. GET /providers/subagent-tiers (subagentTierView) gives each model its SubAgent runs and the decayed average
  *      of their ratings ("Not enough ratings" below 5: no average), and its done tasks' first-pass rate (none below
- *      10). A run that failed on a usage limit or a model at capacity counts neither as a failure nor as a run, and
+ *      10). A run that failed for a reason outside the model (a usage limit, a model at capacity, the connection,
+ *      the account, an admission failure account health acted on) counts neither as a failure nor as a run, and
  *      another account's runs and tasks are never counted. A model's figures are pooled over its every row: the
  *      same id on another engine, and an id model_identity says is the same model.
  *
@@ -81,7 +82,7 @@ test('subagent_rate: the parent rates its own run, and the Model tiers view read
     const runnerId = randomUUID();
     const runner = (await prisma.runner.create({
       data: { id: runnerId, name: 'the machine', ownerId, tokenHash: sha256(`rating-${runnerId}`), modelCatalog: catalog,
-        lastHeartbeatAt: new Date() },
+        status: 'ONLINE', lastHeartbeatAt: new Date() },
     })) as Runner;
     const workspace = await prisma.workspace.create({
       data: { ownerId, runnerId, name: `rating-${runnerId.slice(-8)}`, enabled: true },
@@ -93,14 +94,15 @@ test('subagent_rate: the parent rates its own run, and the Model tiers view read
   const subagents = new RunnerSubagentsController(prisma as never, silent(), silent());
 
   async function session(of: typeof mine, data: { model?: string; engine?: string; provider?: string; taskId?: string;
-    status?: RunStatus; error?: string; createdAt?: Date } = {}) {
+    status?: RunStatus; error?: string; failureKind?: string; accountHealthEffect?: string; createdAt?: Date } = {}) {
     const row = await prisma.session.create({
       data: {
         ownerId: of.ownerId, creatorId: of.ownerId, workspaceId: of.workspaceId, assignedRunnerId: of.runner.id,
         title: 'rating spec', prompt: 'rating spec', provider: data.provider ?? 'claude', engine: data.engine ?? 'claude',
         model: data.model ?? OPUS, effort: 'high', turnState: turnStateOfWord(data.status ?? RunStatus.AWAITING_INPUT), numTurns: 1,
         dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: Boolean(data.taskId), taskId: data.taskId ?? null,
-        error: data.error ?? null, ...(data.createdAt ? { createdAt: data.createdAt } : {}),
+        error: data.error ?? null, failureKind: data.failureKind ?? null, accountHealthEffect: data.accountHealthEffect ?? null,
+        ...(data.createdAt ? { createdAt: data.createdAt } : {}),
         // A terminal status is a released session: session_release_fact_chk (1401/1402) wants finished_at with it.
         ...(['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(data.status ?? '') ? { finishedAt: data.createdAt ?? new Date() } : {}),
         // A failure release carries FAILED on its turn (removal step R2), which is what reads it as one since R7.
@@ -177,7 +179,7 @@ test('subagent_rate: the parent rates its own run, and the Model tiers view read
     );
   });
 
-  await t.test('the Model tiers view: decayed average, thresholds, task first pass without limit failures', async () => {
+  await t.test('the Model tiers view: decayed average, thresholds, task first pass without the runs the router does not count', async () => {
     const view = await subagentTierView(prisma as never, mine.ownerId);
     const claudeRow = view.providers.find((p) => p.slug === 'claude' && p.kind === 'builtin')!;
     const sonnetBefore = claudeRow.models.find((m) => m.model === SONNET)!;
@@ -200,9 +202,10 @@ test('subagent_rate: the parent rates its own run, and the Model tiers view read
     const elsewhere = await session(theirs);
     for (const _ of [1, 2, 3, 4, 5]) await run(theirs, elsewhere, SONNET, { ratingScore: 1 });
 
-    // Done tasks first run on Haiku: 10 completed, 8 first pass. One more had a usage-limit failure and then passed:
-    // first pass all the same. Another failed once for real before passing: not first pass.
-    const haikuTask = async (runs: Array<{ status?: RunStatus; error?: string }>) => {
+    // Done tasks first run on Haiku: 12 completed, 11 first pass. Four had a failure the router does not count (a usage
+    // limit, a model at capacity, a lost connection, an account health acted on) and then passed: first pass all the
+    // same. Another failed once for real before passing: not first pass.
+    const haikuTask = async (runs: Array<{ status?: RunStatus; error?: string; failureKind?: string; accountHealthEffect?: string }>) => {
       const task = await prisma.task.create({ data: {
         ownerId: mine.ownerId, creatorType: 'USER', creatorId: mine.ownerId, title: 'quality task', status: 'DONE',
         completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0,
@@ -210,12 +213,14 @@ test('subagent_rate: the parent rates its own run, and the Model tiers view read
       let at = Date.now() - 5 * DAY;
       for (const r of runs) {
         await session(mine, { model: HAIKU, taskId: task.id, status: r.status ?? RunStatus.SUCCEEDED, error: r.error,
-          createdAt: new Date((at += 60_000)) });
+          failureKind: r.failureKind, accountHealthEffect: r.accountHealthEffect, createdAt: new Date((at += 60_000)) });
       }
     };
     for (let i = 0; i < 7; i++) await haikuTask([{}]);
     await haikuTask([{ status: RunStatus.FAILED, error: "You've hit your usage limit" }, {}]);
     await haikuTask([{ status: RunStatus.FAILED, error: 'Selected model is at capacity' }, {}]);
+    await haikuTask([{ status: RunStatus.FAILED, error: 'socket hang up', failureKind: 'TRANSPORT' }, {}]);
+    await haikuTask([{ status: RunStatus.FAILED, error: 'the engine did not start', accountHealthEffect: 'BLOCKED' }, {}]);
     await haikuTask([{ status: RunStatus.FAILED, error: 'acceptance command exited 1' }, {}]);
     // A task whose only run hit a limit, then ran on Opus: Opus's task, not Haiku's.
     const moved = await prisma.task.create({ data: {
@@ -238,9 +243,9 @@ test('subagent_rate: the parent rates its own run, and the Model tiers view read
       'who rated, by the names the catalogue gives');
 
     const haiku = claude.models.find((m) => m.model === HAIKU)!.quality;
-    assert.equal(haiku.tasks.completedTaskCount, 10, "the moved task is not Haiku's");
-    assert.equal(haiku.tasks.firstPassTaskCount, 9, 'a usage-limit or capacity failure is not a failure, nor a run');
-    assert.equal(haiku.tasks.firstPassRate, 0.9);
+    assert.equal(haiku.tasks.completedTaskCount, 12, "the moved task is not Haiku's");
+    assert.equal(haiku.tasks.firstPassTaskCount, 11, 'a failure the router does not count is not a failure, nor a run');
+    assert.equal(haiku.tasks.firstPassRate, 11 / 12);
     const opus = claude.models.find((m) => m.model === OPUS)!.quality;
     assert.equal(opus.tasks.completedTaskCount, 1);
     assert.equal(opus.tasks.firstPassRate, null, 'below 10 completed tasks: Not enough tasks');

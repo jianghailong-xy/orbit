@@ -196,11 +196,13 @@ object NeedsYouLogic {
 
     /** The notices for what has started waiting since [seen] (the keys of the last look), leaving out the conversation on screen
      * — its own card is in front of the reader (OrbitKit `newlyWaiting`). Each names the conversation and what it waits on: an
-     * owner item's word, or a reply to a tool call, then the workspace. */
-    fun newlyWaiting(open: List<JsonObject>, seen: Set<String>, focused: String? = null): List<NeedsYouToast> =
+     * owner item's word, or a reply to a tool call, then the workspace. [announced] holds the conversations already noticed once:
+     * each is announced the first time it waits on the reader and never again (the owner, 2026-12-03: "it should only pop up the
+     * first time"); its row and the ☰ count still say it waits. */
+    fun newlyWaiting(open: List<JsonObject>, seen: Set<String>, focused: String? = null, announced: Set<String> = emptySet()): List<NeedsYouToast> =
         entries(open, focused).mapNotNull { entry ->
             val key = waitKey(entry.target)
-            if (key in seen) return@mapNotNull null
+            if (key in seen || entry.target.text("id") in announced) return@mapNotNull null
             val session = entry.target
             val workspace = named(session.obj("agent")?.text("name"))
             NeedsYouToast(key, session, named(session.text("title")) ?: workspace ?: "A session",
@@ -219,6 +221,11 @@ object NeedsYouLogic {
 
     /** At most this many notices at once; the rest are said as "and N more" (12-once). */
     const val toastLimit = 3
+
+    /** The conversations already announced are kept here, newline-joined, the last [announcedLimit] of them (iOS `AppModel.needsYouAnnounced`). */
+    const val announcedPreferences = "orbit.needsYou"
+    const val announcedKey = "announced"
+    const val announcedLimit = 500
 
     /** How long a notice stays, unpressed (12-once). */
     const val toastMillis = 6_000L

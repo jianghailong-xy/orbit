@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 package main
 
 import (
@@ -257,6 +255,9 @@ func TestWatchJobHoldsTheCheckoutWithoutTakingAnAdmissionSlot(t *testing.T) {
 	events := &bgJobEvents{}
 	ctx, cancel := context.WithCancel(context.Background())
 	bg := newBgTailer(ctx, events.emit, pool.worktreeHoldsFor("watcher"))
+	// Made before the cleanup below, so that they are removed after it has ended the watch working in them: Windows
+	// removes no directory a process is working in.
+	dir, scratch := t.TempDir(), t.TempDir()
 	t.Cleanup(func() {
 		for _, job := range bg.listJobs(false) {
 			bg.killJob(job.JobID, bgKillTeardownGrace)
@@ -266,7 +267,7 @@ func TestWatchJobHoldsTheCheckoutWithoutTakingAnAdmissionSlot(t *testing.T) {
 	})
 
 	watch, err := bg.startJob(bgJobSpec{
-		Command: "exec sleep 300", Kind: "watch", Dir: t.TempDir(), ScratchDir: t.TempDir(),
+		Command: "exec sleep 300", Kind: "watch", Dir: dir, ScratchDir: scratch,
 		Description: "wait for CI",
 	})
 	if err != nil {
@@ -360,8 +361,8 @@ func TestBgRunWakeOnStallWakesOncePerSilenceAndAgainOnceOutputResumes(t *testing
 
 	const afterSeconds = 3
 	resume := filepath.Join(os.Getenv("ORBIT_HOME"), "resume")
-	command := fmt.Sprintf(`echo 'step 1/2: waiting for the lock'; while [ ! -e %s ]; do sleep 0.1; done; `+
-		`echo 'step 2/2: lock taken, waiting for the socket'; exec sleep 300`, resume)
+	command := fmt.Sprintf(`echo 'step 1/2: waiting for the lock'; while [ ! -e '%s' ]; do sleep 0.1; done; `+
+		`echo 'step 2/2: lock taken, waiting for the socket'; exec sleep 300`, filepath.ToSlash(resume))
 	started := time.Now()
 	hung := bgRunWith(t, job.SessionID, map[string]interface{}{
 		"command": command, "kind": "job", "wakeOnStall": stallAfter(afterSeconds),
@@ -639,8 +640,8 @@ func TestAStallWakeIsNeitherRepeatedNorMissedAcrossASelfUpdate(t *testing.T) {
 	owedID.Store(owedJob.JobID)
 	// Writes until just before the re-exec, then hangs: its silence runs out only in the next image.
 	const pendingAfter = 8
-	pending := run(fmt.Sprintf(`while [ ! -e %s ]; do echo 'still copying'; sleep 0.2; done; `+
-		`echo 'copy stalled'; exec sleep 300`, quiet), pendingAfter)
+	pending := run(fmt.Sprintf(`while [ ! -e '%s' ]; do echo 'still copying'; sleep 0.2; done; `+
+		`echo 'copy stalled'; exec sleep 300`, filepath.ToSlash(quiet)), pendingAfter)
 
 	awaitCondition(t, 30*time.Second, "the old image never woke the session for the job that hung", func() bool {
 		return len(oldAPI.wakesFor(woken.JobID)) > 0 && owedRefusals.Load() > 0

@@ -159,6 +159,10 @@ data class DriveUsage(
     val nearQuota: Boolean? = null,
     /** The account's Drive quota, which [driveBytes] counts against; null when it has none (docs/mocks/drive-account-quota). */
     val quotaBytes: Long? = null,
+    /** When [driveBytes] and [trashBytes] were computed, and whether a write since has made the server recompute them. Both null from
+     * a server before the stored figure. */
+    val asOf: String? = null,
+    val stale: Boolean? = null,
 )
 
 /** `GET /attachments/usage`: what the account keeps besides the drive, with its largest projects and tasks and what each week added
@@ -202,11 +206,16 @@ data class DriveSync(
     val startedAt: String = "",
     val updatedAt: String = "",
     val endedAt: String? = null,
+    /** When the owner dealt with its failures; null until then. */
+    val handledAt: String? = null,
 ) {
     @Serializable data class Session(val id: String, val title: String = "")
     @Serializable data class Failure(val path: String, val error: String = "")
 
     val running get() = status == "CHECKING" || status == "UPLOADING"
+
+    /** It ended with files it could not send, and the owner has not dealt with them: its folder's row stays red. */
+    val needsHandling get() = !running && handledAt == null && (failedCount > 0 || status == "FAILED")
 }
 
 @Serializable

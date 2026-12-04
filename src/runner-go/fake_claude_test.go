@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,23 @@ import (
 //   - life after `result`: result is only a turn boundary, so the process keeps running
 //     until stdin closes or the script says eof
 const fakeClaudeDirEnv = "ORBIT_FAKE_CLAUDE_DIR"
+
+// fakeClaudeExeDirFile is the file beside the fake claude.exe on Windows that names its recordings, as
+// fakeClaudeDirEnv does for the shim elsewhere.
+const fakeClaudeExeDirFile = "claude.fake-dir"
+
+// fakeClaudeExeDir is the recordings directory of this binary running as a fake claude.exe, "" when it is not one.
+func fakeClaudeExeDir() string {
+	exe, err := os.Executable()
+	if err != nil || !strings.EqualFold(filepath.Base(exe), "claude.exe") {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(exe), fakeClaudeExeDirFile))
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
 
 // testOrbitMCPEnv makes this test binary serve as `orbit mcp` (TestMain), so a real engine that starts the
 // orbit server a test's MCP config names gets the real one, with the real tool list.
@@ -61,6 +79,16 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == sessionScopeCommand {
 		os.Exit(runSessionScope(os.Args[2:]))
 	}
+	// This binary as a background job's keeper on Windows, which the runner starts as its own executable
+	// (background_job_keeper_windows.go).
+	if len(os.Args) > 1 && os.Args[1] == bgJobKeeperCommand {
+		os.Exit(runBgJobKeeper(os.Args[2:]))
+	}
+	// This binary as the host of a sign-in's terminal on Windows, which the runner starts as its own executable
+	// (pty_host_windows.go).
+	if len(os.Args) > 1 && os.Args[1] == ptyHostCommand {
+		os.Exit(runPTYHost(os.Args[2:]))
+	}
 	// This binary as the read-only credential helper every network git command names by the runner's own
 	// executable (network_git.go), which under test is this one.
 	if len(os.Args) > 1 && os.Args[1] == gitCredentialReadOnlyCommand {
@@ -71,6 +99,9 @@ func TestMain(m *testing.M) {
 		os.Exit(runFakeCursorScopeProcess(mode))
 	}
 	if dir := os.Getenv(fakeClaudeDirEnv); dir != "" {
+		os.Exit(runFakeClaude(dir))
+	}
+	if dir := fakeClaudeExeDir(); dir != "" {
 		os.Exit(runFakeClaude(dir))
 	}
 	if dir := os.Getenv(fakeCodexDirEnv); dir != "" {
@@ -650,6 +681,20 @@ func newFakeClaude(t *testing.T, steps ...fakeStep) *fakeClaude {
 	shim := "#!/bin/sh\n" + fakeClaudeDirEnv + "='" + rec + "' exec '" + self + "' \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(binDir, "claude"), []byte(shim), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		// Windows runs no script as a program. The fake is this binary itself as claude.exe, and the file beside it
+		// names its recordings where the shim's variable does (fakeClaudeExeDir).
+		exe := filepath.Join(binDir, "claude.exe")
+		if err := os.Link(self, exe); err != nil {
+			data, readErr := os.ReadFile(self)
+			if readErr != nil || os.WriteFile(exe, data, 0o755) != nil {
+				t.Fatalf("could not put the fake claude.exe in place: %v", err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(binDir, fakeClaudeExeDirFile), []byte(rec), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return &fakeClaude{t: t, Dir: binDir, rec: rec}
 }

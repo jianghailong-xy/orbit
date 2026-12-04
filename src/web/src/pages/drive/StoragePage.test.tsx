@@ -1,7 +1,11 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { storageFreshness } from '../../lib/drive';
 import { driveUsageQuery, meQuery, storageUsageQuery, type DriveUsage, type StorageUsage } from '../../lib/queries';
 import { StorageSettingsPage } from './StoragePage';
 
@@ -88,18 +92,12 @@ describe('Settings → Storage', () => {
     expect(text(full)).toContain('New uploads are refused until the Drive is under 50 GiB.');
   });
 
-  it('with no Drive, the total is everything else: no bar, no Drive card, and one file counts as one', () => {
+  it('says Reading storage… while the Drive is on its way, with no total and no failure', () => {
     const html = render(usage({ totalBytes: 10, fileCount: 1 }));
-    const text = card(html);
-    expect(text).toMatch(/^>Storage\|10 B\|kept in this account, each file once\|Everything else\|.*\|10 B · 1 file\|$/);
+    expect(card(html)).toMatch(/^>Storage\|Drive\|Reading storage…\|Everything else\|.*\|10 B · 1 file\|$/);
     expect(html).not.toContain('storage-total-bar');
-    expect(html).not.toContain('storage-drive');
-  });
-
-  it('holds its place while the answer is on its way', () => {
-    const text = card(render());
-    expect(text).toContain('|…|');
-    expect(text).not.toContain('Everything else');
+    expect(html).not.toContain('Retry');
+    expect(card(render())).toBe('>Storage|Drive|Reading storage…|');
   });
 
   it('keeps the store warning under the Drive from 80%, and the full message from 100%', () => {
@@ -114,5 +112,151 @@ describe('Settings → Storage', () => {
     const full = render(usage(), { ...quota, storeUsedBytes: 1000, nearQuota: true });
     expect(full).toContain('The drive&#x27;s storage is full. Ask the operator to raise the limit.');
     expect(full).not.toContain('Drive storage is 100% full');
+  });
+});
+
+describe('storageFreshness: the table OrbitKit and the Android core test (docs/mocks/drive-usage-states)', () => {
+  // Local times, so the words are the same in every zone the suite runs in.
+  const now = new Date(2026, 10, 24, 15, 0);
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+  it.each([
+    ['stale, 1 min old', { stale: true, asOf: ago(1) }, false, 'Updating…'],
+    ['stale, no asOf', { stale: true }, false, 'Updating…'],
+    ['11 min old', { stale: false, asOf: ago(11) }, false, 'as of 14:49'],
+    ['exactly 10 min', { stale: false, asOf: ago(10) }, false, null],
+    ['9 min', { stale: false, asOf: ago(9) }, false, null],
+    ['neither field', {}, false, null],
+    ['stale and 11 min old', { stale: true, asOf: ago(11) }, false, 'as of 14:49 · Updating…'],
+    ['another day', { asOf: new Date(2026, 10, 23, 14, 2).toISOString() }, false, 'as of Nov 23, 14:02'],
+    ['refresh failed over a young figure', { stale: false, asOf: ago(1) }, true, 'as of 14:59'],
+    ['refresh failed, no asOf', {}, true, null],
+  ])('%s', (_name, fields, refreshFailed, note) => {
+    expect(storageFreshness(fields, now, refreshFailed)).toBe(note);
+  });
+});
+
+describe('Settings → Storage: how fresh the Drive figure is, and a read that fails', () => {
+  const now = new Date(2026, 10, 24, 15, 0);
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+  const answer = (fields: Partial<DriveUsage> = {}): DriveUsage => ({ ...drive, ...fields });
+  /** What GET /drive/usage does next: answer, fail, or never come back. */
+  let next: () => Promise<DriveUsage>;
+  let reads: number;
+  let root: Root;
+  let host: HTMLElement;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now });
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (!String(url).endsWith('/drive/usage')) return Response.json(usage());
+      reads += 1;
+      return Response.json(await next());
+    }));
+    reads = 0;
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const pass = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  async function open() {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(meQuery().queryKey, { id: 'u1', email: 'a@b.c', name: 'A', preferences: {} });
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter>
+            <StorageSettingsPage />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await pass();
+    return qc;
+  }
+  const head = () => host.querySelector('.storage-drive-head')!.textContent;
+  const note = () => host.querySelector('.storage-drive-freshness')?.textContent ?? null;
+  const retry = () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Retry');
+  const failing = () => Promise.reject(new Error('down'));
+
+  it('stale: Updating… beside the figure, read again every 15 s until it clears', async () => {
+    next = async () => answer({ stale: true, asOf: ago(1) });
+    await open();
+    expect(head()).toBe('DriveUpdating…12 GiB');
+    expect(host.querySelector('.storage-drive-freshness .orbit-spinner')).not.toBeNull();
+    await pass(14_000);
+    expect(reads).toBe(1);
+    next = async () => answer({ stale: false, asOf: ago(0), driveBytes: 13 * GB });
+    await pass(1_000);
+    await pass(10);
+    expect(reads).toBe(2);
+    expect(head()).toBe('Drive13 GiB');
+    await pass(60_000);
+    expect(reads).toBe(2);
+  });
+
+  it('asOf 11 minutes old: as of HH:MM, with no spinner', async () => {
+    next = async () => answer({ stale: false, asOf: ago(11) });
+    await open();
+    expect(head()).toBe('Driveas of 14:4912 GiB');
+    expect(host.querySelector('.orbit-spinner')).toBeNull();
+  });
+
+  it('asOf 9 minutes old: nothing, until the page has been open long enough for it to pass 10', async () => {
+    next = async () => answer({ stale: false, asOf: ago(9) });
+    await open();
+    expect(note()).toBeNull();
+    await pass(75_000);
+    expect(note()).toBe('as of 14:51');
+    expect(reads).toBe(1);
+  });
+
+  it('neither field, as from an older server: the page as before, read once', async () => {
+    next = async () => answer();
+    await open();
+    expect(head()).toBe('Drive12 GiB');
+    expect(note()).toBeNull();
+    await pass(60_000);
+    expect(reads).toBe(1);
+  });
+
+  it('pending: Reading storage…', async () => {
+    next = () => new Promise(() => {});
+    await open();
+    expect(host.textContent).toContain('Reading storage…');
+    expect(retry()).toBeUndefined();
+  });
+
+  it("a failed read: Couldn't read storage, and Retry reads again", async () => {
+    next = failing;
+    await open();
+    expect(host.querySelector('[role="alert"]')!.textContent?.trim()).toBe("Couldn't read storage");
+    expect(host.textContent).not.toContain('Reading storage…');
+    expect(host.querySelector('.storage-total-bytes')).toBeNull();
+    expect(host.textContent).toContain('Everything else');
+    next = async () => answer();
+    await act(async () => retry()!.click());
+    await pass();
+    expect(reads).toBe(2);
+    expect(head()).toBe('Drive12 GiB');
+    expect(retry()).toBeUndefined();
+  });
+
+  it('a failed refresh keeps the figure and says as of, even a young one', async () => {
+    next = async () => answer({ stale: false, asOf: ago(1) });
+    const qc = await open();
+    next = failing;
+    await act(async () => { await qc.refetchQueries({ queryKey: driveUsageQuery().queryKey }); });
+    await pass();
+    expect(head()).toBe('Driveas of 14:5912 GiB');
+    expect(host.textContent).not.toContain("Couldn't read storage");
+    expect(retry()).toBeUndefined();
   });
 });

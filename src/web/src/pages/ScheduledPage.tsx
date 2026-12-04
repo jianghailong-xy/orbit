@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CONDITION_KEEPS_AWAKE_LINE,
+  ENGINE_CLI_NAMES,
   SCHEDULE_COPY,
   scheduleAllowedText,
   scheduleCircle,
@@ -18,6 +19,8 @@ import {
   scheduleRuleText,
   scheduleCollapseMissed,
   scheduleEndText,
+  scheduleHeldClause,
+  scheduleLeftText,
   scheduleMissedText,
   scheduleRunCircle,
   scheduleRunLine,
@@ -28,6 +31,8 @@ import {
   scheduleWhenText,
   type ConditionEventView,
   type ScheduleChangeRecord,
+  type ScheduleChangeOpening,
+  type ScheduleDetailResponse,
   type ScheduleCircleView,
   type ScheduleCreateCard,
   type ScheduleLastRunLine,
@@ -37,10 +42,13 @@ import {
   type ScheduleTimelineGroup,
   type ScheduleTimelineItem,
   type ScheduleView,
+  type AgentProvider,
 } from '@orbit/shared';
 import { api } from '../api';
 import {
+  openScheduleChange,
   scheduleChangePath,
+  scheduleChangeQuery,
   scheduleClock,
   scheduleDetailQuery,
   awaitDraftFrom,
@@ -82,6 +90,8 @@ import { useConfirm } from '../components/ui/ConfirmDialog';
 import { RenameField } from '../components/RenameField';
 import { Menu } from '../components/ui/Menu';
 import { Tooltip } from '../components/ui/Tooltip';
+import { SessionChat, SessionChatNew, type ChatOpening } from '../components/WikiChatPanel';
+import { sessionQuery } from '../lib/queries';
 import '../components/Scheduled.css';
 
 const C = SCHEDULE_COPY;
@@ -102,7 +112,11 @@ interface PendingDraft {
 }
 
 type Selection =
-  | { kind: 'schedule'; id: string }
+  /**
+   * `run`: a run's row was clicked; it shows as selected, and the column beside the list is that run's session
+   * (docs/mocks/schedule-run-session ①), or the schedule's inspector once `schedule` is set by its Schedule ›.
+   */
+  | { kind: 'schedule'; id: string; run?: string; schedule?: boolean }
   | { kind: 'draft'; id: string }
   | { kind: 'pending'; sessionId: string }
   | null;
@@ -112,7 +126,7 @@ type RowAsk = { id: string; action: 'run' | 'pause' | 'resume' | 'rename' | 'del
 
 function selectionOf(params: URLSearchParams): Selection {
   const id = params.get('id');
-  if (id) return { kind: 'schedule', id };
+  if (id) return { kind: 'schedule', id, run: params.get('run') ?? undefined, schedule: params.get('view') === 'schedule' };
   const draft = params.get('draft');
   if (draft) return { kind: 'draft', id: draft };
   const pending = params.get('pending');
@@ -280,7 +294,11 @@ export function ScheduledPage(): JSX.Element {
     p.delete('id');
     p.delete('draft');
     p.delete('pending');
+    p.delete('run');
+    p.delete('view');
     if (next?.kind === 'schedule') p.set('id', next.id);
+    if (next?.kind === 'schedule' && next.run) p.set('run', next.run);
+    if (next?.kind === 'schedule' && next.schedule) p.set('view', 'schedule');
     if (next?.kind === 'draft') p.set('draft', next.id);
     if (next?.kind === 'pending') p.set('pending', next.sessionId);
     setParams(p, { replace: true });
@@ -304,9 +322,8 @@ export function ScheduledPage(): JSX.Element {
         repeats: false,
         time: scheduleClock(item.at, timezone),
         cls: ' is-past',
-        selected: false,
-        onSelect: () => select({ kind: 'schedule', id: item.schedule.id }),
-        noCursor: true,
+        selected: selection?.kind === 'schedule' && selection.run === first.id,
+        onSelect: () => select({ kind: 'schedule', id: item.schedule.id, run: first.id }),
       };
     }
     if (item.kind === 'DRAFT') {
@@ -327,7 +344,7 @@ export function ScheduledPage(): JSX.Element {
       };
     }
     const schedule = item.schedule;
-    const selected = selection?.kind === 'schedule' && sameResourceId(selection.id, schedule.id);
+    const selected = selection?.kind === 'schedule' && !selection.run && sameResourceId(selection.id, schedule.id);
     const onSelect = () => select({ kind: 'schedule', id: schedule.id });
     if (item.kind === 'RUN') {
       const run = item.run;
@@ -348,9 +365,13 @@ export function ScheduledPage(): JSX.Element {
         repeats: underWay && scheduleRuleRepeats(schedule.rule),
         time: scheduleClock(run.plannedAt, timezone),
         cls: underWay ? '' : ' is-past',
-        selected: false,
-        onSelect,
-        noCursor: true,
+        selected: selection?.kind === 'schedule' && selection.run === run.id,
+        onSelect: () => {
+          // Where the inspector stacks under the list, a transcript there doesn't read: the session opens as its page.
+          const path = scheduleRunSessionPath(run);
+          if (path && window.matchMedia?.(NARROW).matches) navigate(path);
+          else select({ kind: 'schedule', id: schedule.id, run: run.id });
+        },
       };
     }
     const inPaused = group.key === 'PAUSED';
@@ -387,7 +408,7 @@ export function ScheduledPage(): JSX.Element {
     repeats: true,
     time: '',
     cls: '',
-    selected: selection?.kind === 'schedule' && sameResourceId(selection.id, schedule.id),
+    selected: selection?.kind === 'schedule' && !selection.run && sameResourceId(selection.id, schedule.id),
     onSelect: () => select({ kind: 'schedule', id: schedule.id }),
     gauge: cantRead ? 'cant-read' : 'waiting',
     reading: !cantRead && schedule.condition ? conditionRowReading(schedule.condition, nowMs) : undefined,
@@ -446,6 +467,12 @@ export function ScheduledPage(): JSX.Element {
   // while typing, while a menu or dialog is open, and when something else already took the key.
   const cursorRef = useRef(cursorRows);
   cursorRef.current = cursorRows;
+  // A selected run whose row is no longer drawn: Up/Down step on from its schedule's row.
+  const cursorAtRef = useRef(-1);
+  const selectedAt = cursorRows.findIndex((row) => row.selected);
+  cursorAtRef.current = selectedAt === -1 && selection?.kind === 'schedule' && selection.run
+    ? cursorRows.findIndex((row) => !!row.schedule && sameResourceId(row.schedule.id, selection.id))
+    : selectedAt;
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -454,7 +481,7 @@ export function ScheduledPage(): JSX.Element {
       const rows = cursorRef.current;
       if (rows.length === 0) return;
       const down = e.key === 'ArrowDown';
-      const cur = rows.findIndex((row) => row.selected);
+      const cur = cursorAtRef.current;
       const next = cur === -1 ? (down ? 0 : rows.length - 1) : cur + (down ? 1 : -1);
       if (next < 0 || next >= rows.length) return;
       e.preventDefault();
@@ -474,6 +501,12 @@ export function ScheduledPage(): JSX.Element {
   const selectedSchedule = selection?.kind === 'schedule'
     ? schedules.find((s) => sameResourceId(s.id, selection.id)) ?? null
     : null;
+  // The run whose session the column shows: one of the timeline's, or a schedule's last run opened from its inspector.
+  // A run that never had a session (slots missed with no try) opens its schedule, whose history says what happened.
+  const pickedRun = selection?.kind === 'schedule' && selection.run && !selection.schedule && selectedSchedule
+    ? runs.find((r) => r.id === selection.run) ?? (selectedSchedule.lastRun?.id === selection.run ? selectedSchedule.lastRun : null)
+    : null;
+  const selectedRun = pickedRun?.sessionId ? pickedRun : null;
   const selectedDraft = selection?.kind === 'draft'
     ? (drafts.data?.drafts ?? []).find((card) => card.id === selection.id) ?? null
     : null;
@@ -499,7 +532,7 @@ export function ScheduledPage(): JSX.Element {
   };
   const pick = (schedule: ScheduleListRow, action: RowAsk['action']) => {
     setRowMenu(null);
-    select({ kind: 'schedule', id: schedule.id });
+    select({ kind: 'schedule', id: schedule.id, schedule: true });
     // On the next task: the menu's point is gone with it, so nothing comes back to take focus from Rename…'s field.
     window.setTimeout(() => setAsk({ id: schedule.id, action }), 0);
   };
@@ -580,12 +613,29 @@ export function ScheduledPage(): JSX.Element {
       {selectedSchedule || selectedDraft || selectedPending ? (
         <div className="sched-resizer" data-schedule-resizer="" onMouseDown={startInspectorResize} />
       ) : null}
-      {selectedSchedule ? (
+      {selectedSchedule && selectedRun ? (
+        <RunPane
+          key={selectedRun.id}
+          schedule={selectedSchedule}
+          run={selectedRun}
+          onSchedule={() => select({ kind: 'schedule', id: selectedSchedule.id, run: selectedRun.id, schedule: true })}
+        />
+      ) : selectedSchedule && selection?.kind === 'schedule' && !selection.schedule ? (
+        <NotStartedPane
+          key={selectedSchedule.id}
+          schedule={selectedSchedule}
+          run={pickedRun}
+          onSchedule={() => select({ kind: 'schedule', id: selectedSchedule.id, run: pickedRun?.id, schedule: true })}
+          onOpenRun={(runId) => select({ kind: 'schedule', id: selectedSchedule.id, run: runId })}
+          onRan={(runId) => select({ kind: 'schedule', id: selectedSchedule.id, run: runId })}
+        />
+      ) : selectedSchedule ? (
         <ScheduleInspector
           key={selectedSchedule.id}
           schedule={selectedSchedule}
           ask={ask && sameResourceId(ask.id, selectedSchedule.id) ? ask : null}
           onAsked={() => setAsk(null)}
+          onOpenRun={(runId) => select({ kind: 'schedule', id: selectedSchedule.id, run: runId })}
         />
       ) : selectedDraft ? (
         <DraftInspector
@@ -630,7 +680,7 @@ export function ScheduledPage(): JSX.Element {
 
 // The inspector's width is dragged by its left edge and kept in this browser; null until the first drag (CSS default).
 const INSPECTOR_WIDTH_KEY = 'orbit.scheduleInspectorWidth';
-const INSPECTOR_WIDTH = { min: 320, max: 900, listMin: 360 } as const;
+const INSPECTOR_WIDTH = { min: 320, max: 1400, listMin: 360 } as const;
 
 function useInspectorWidth(): [number | null, (event: ReactMouseEvent<HTMLElement>) => void, boolean] {
   const [width, setWidth] = useState<number | null>(() => {
@@ -834,11 +884,288 @@ function capitalFirst(text: string): string {
 
 const LATE_MS = 15 * 60_000;
 
+/** Scheduled.css's width under which the inspector stacks under the list. */
+const NARROW = '(max-width: 900px)';
+
+/**
+ * A run's session in the inspector's column (docs/mocks/schedule-run-session ①–④, owner 2026-12-03): a title bar with
+ * the run's facts, Schedule › back to the schedule's inspector and Open ↗ to the session page, then the session as the
+ * session page draws it, composer and all. The column's width is the inspector's, dragged and kept as one.
+ */
+function RunPane({ schedule, run, onSchedule }: {
+  schedule: ScheduleListRow;
+  run: ScheduleRunView;
+  onSchedule: () => void;
+}): JSX.Element {
+  const navigate = useNavigate();
+  const timezone = viewerTimezone();
+  const now = new Date();
+  const detail = useQuery(scheduleDetailQuery(schedule.id)).data;
+  const sessionId = run.sessionId ?? null;
+  const session = useQuery({ ...sessionQuery(sessionId), enabled: Boolean(sessionId) });
+  const path = scheduleRunSessionPath(run);
+  const underWay = run.state === 'QUEUED' || run.state === 'RUNNING' || run.state === 'AWAITING_APPROVAL';
+  const view = scheduleRunCircle(run, { newFinding: runFindingFacts(detail, run).newFinding });
+  const minutes = (from: string, to: number) => Math.max(0, Math.round((to - Date.parse(from)) / 60_000));
+  const state = run.state === 'RUNNING' && run.startedAt
+    ? capitalFirst(scheduleFill(C.row.runningFor, { minutes: minutes(run.startedAt, now.getTime()) }))
+    : view.tag?.text ?? C.runStates[run.state];
+  const took = !underWay && run.startedAt && run.endedAt
+    ? scheduleFill(C.runPane.took, { minutes: minutes(run.startedAt, Date.parse(run.endedAt)) })
+    : null;
+  const engineId = ((session.data as { engine?: string | null } | undefined)?.engine ?? schedule.engine) as AgentProvider;
+  const engine = ENGINE_CLI_NAMES[engineId] ?? engineId;
+  const gone = Boolean(sessionId) && (session.isError || Boolean((session.data as { deletedAt?: string | null } | undefined)?.deletedAt));
+  return (
+    <aside className="sched-inspector sched-run-pane" data-schedule-inspector="run">
+      <div className="sched-run-pane-head">
+        <div className="sched-run-pane-top">
+          <h2 className="sched-inspector-title">{schedule.title}</h2>
+          <button type="button" className="sched-link" onClick={onSchedule}>{C.runPane.schedule}</button>
+          {path && !gone ? (
+            <button type="button" className="sched-link" onClick={() => navigate(path)}>{C.runPane.openSession}</button>
+          ) : null}
+        </div>
+        <div className="sched-inspector-meta" data-run-meta="">
+          {scheduleWhenText(new Date(run.startedAt ?? run.plannedAt), now, timezone)}
+          {C.separator}
+          <b data-tone={underWay ? 'run' : view.tag?.tone}>{state}</b>
+          {[took, schedule.workspaceName, engine].filter(Boolean).map((part) => `${C.separator}${part}`).join('')}
+        </div>
+      </div>
+      {!gone ? (
+        <SessionChat sessionId={sessionId!} placeholder={C.runPane.placeholder} scheduleRun endedText={C.runPane.ended} />
+      ) : (
+        <div className="sched-run-pane-empty" data-run-pane-empty="">
+          <div className="sched-label">{C.runPane.sessionGone}</div>
+          <div>{scheduleRunLine(run)}</div>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+const N = C.notStarted;
+
+/**
+ * A schedule's column before a run (docs/mocks/schedule-run-session/02-not-started, owner 2026-12-03): the same title bar
+ * and composer as a run's, over the schedule's change conversation, the one Change… opens. Its card leads, drawn from
+ * the schedule as it is now. Nothing is created until the first message, which opens the conversation as Change… does.
+ * `run` is a run that never had a session (skipped, missed, or queued and not yet started): the card says what it was.
+ */
+function NotStartedPane({ schedule, run, onSchedule, onOpenRun, onRan }: {
+  schedule: ScheduleListRow;
+  run: ScheduleRunView | null;
+  onSchedule: () => void;
+  onOpenRun: (runId: string) => void;
+  onRan: (runId: string) => void;
+}): JSX.Element {
+  const navigate = useNavigate();
+  const timezone = viewerTimezone();
+  const now = new Date();
+  const detail = useQuery(scheduleDetailQuery(schedule.id)).data;
+  const s = detail?.schedule ?? schedule;
+  const qc = useQueryClient();
+  const change = useQuery(scheduleChangeQuery(schedule.id));
+  // The first message, drawn at once in the conversation it opened while the server's copy is on its way.
+  const [opened, setOpened] = useState<{ sessionId: string; message: ChatOpening } | null>(null);
+  const sessionId = change.data?.sessionId ?? null;
+  const session = useQuery({ ...sessionQuery(sessionId), enabled: Boolean(sessionId) });
+  const engineId = ((session.data as { engine?: string | null } | undefined)?.engine ?? schedule.engine) as AgentProvider;
+  const engine = ENGINE_CLI_NAMES[engineId] ?? engineId;
+  const isWhen = s.rule.kind === 'WHEN';
+  const at = run ? run.plannedAt : !isWhen ? s.nextDueAt : null;
+  const state = run ? C.runStates[run.state] : isWhen ? N.waiting : N.state;
+  const tone = run ? scheduleRunCircle(run).tag?.tone : isWhen ? 'held' : undefined;
+  const card = (
+    <NotStartedCard
+      schedule={schedule}
+      detail={detail}
+      opening={change.data?.opening}
+      run={run}
+      onOpenRun={onOpenRun}
+      onRan={onRan}
+    />
+  );
+  return (
+    <aside className="sched-inspector sched-run-pane" data-schedule-inspector="not-started">
+      <div className="sched-run-pane-head">
+        <div className="sched-run-pane-top">
+          <h2 className="sched-inspector-title">{s.title}</h2>
+          <button type="button" className="sched-link" onClick={onSchedule}>{C.runPane.schedule}</button>
+          {sessionId ? (
+            <button type="button" className="sched-link" onClick={() => navigate(`/sessions/${encodeURIComponent(sessionId)}`)}>
+              {C.runPane.openSession}
+            </button>
+          ) : null}
+        </div>
+        <div className="sched-inspector-meta" data-run-meta="">
+          {at ? `${scheduleWhenText(new Date(at), now, timezone)}${C.separator}` : null}
+          <b data-tone={tone}>{state}</b>
+          {[s.workspaceName, engine].filter(Boolean).map((part) => `${C.separator}${part}`).join('')}
+        </div>
+      </div>
+      {sessionId ? (
+        <SessionChat
+          sessionId={sessionId}
+          placeholder={C.changeConversation.placeholder}
+          scheduleRun
+          headCard={card}
+          opening={opened?.sessionId === sessionId ? opened.message : null}
+        />
+      ) : change.data ? (
+        <ChangeStart
+          schedule={s}
+          card={card}
+          onOpened={(id, message) => {
+            setOpened({ sessionId: id, message });
+            void qc.invalidateQueries({ queryKey: scheduleChangeQuery(schedule.id).queryKey });
+          }}
+        />
+      ) : null}
+    </aside>
+  );
+}
+
+/**
+ * Before the change conversation exists: the card and what can change, over the session page's whole composer (owner
+ * 2026-12-04: the real composer, not a box of its own). Its first message, with the model, mode and files picked, opens
+ * the conversation, which the column then draws in place.
+ */
+function ChangeStart({ schedule, card, onOpened }: {
+  schedule: ScheduleListRow | ScheduleView;
+  card: JSX.Element;
+  onOpened: (sessionId: string, message: ChatOpening) => void;
+}): JSX.Element {
+  const workspace = useMemo(
+    () => ({ id: schedule.workspaceId, name: schedule.workspaceName ?? '', runner: null, online: true }),
+    [schedule.workspaceId, schedule.workspaceName],
+  );
+  const create = useCallback(
+    ({ content, ...picks }: { content: string } & Parameters<typeof openScheduleChange>[2]) =>
+      openScheduleChange(schedule.id, content, picks),
+    [schedule.id],
+  );
+  return (
+    <SessionChatNew
+      workspace={workspace}
+      placeholder={C.changeConversation.placeholder}
+      lead={(
+        <div className="sched-not-started-body" data-change-start="">
+          {card}
+          <p className="sched-not-started-tail">{C.changeConversation.tail}</p>
+        </div>
+      )}
+      create={create}
+      onCreated={onOpened}
+    />
+  );
+}
+
+/**
+ * The card at the head of a schedule's column (02-not-started ①–④): what comes next, or what it waits for, and the
+ * schedule as it is now, with Run now and Pause. What was asked, this month and the history stay behind Schedule ›.
+ */
+function NotStartedCard({ schedule: row, detail, opening, run, onOpenRun, onRan }: {
+  schedule: ScheduleListRow;
+  detail: ScheduleDetailResponse | undefined;
+  opening: ScheduleChangeOpening | undefined;
+  run: ScheduleRunView | null;
+  onOpenRun: (runId: string) => void;
+  onRan: (runId: string) => void;
+}): JSX.Element {
+  const qc = useQueryClient();
+  const timezone = viewerTimezone();
+  const now = new Date();
+  const s = detail?.schedule ?? row;
+  const lastRun = detail?.lastRun ?? row.lastRun ?? null;
+  const reading = row.condition ?? null;
+  const condition = s.rule.kind === 'WHEN' ? s.rule.condition : null;
+  const control = useMutation({
+    mutationFn: (door: 'run' | 'pause' | 'resume') =>
+      api<{ run?: ScheduleRunView }>(`/schedules/${encodeURIComponent(s.id)}/${door}`, { method: 'POST' }),
+    onSuccess: (answer, door) => {
+      if (door === 'run' && answer?.run) onRan(answer.run.id);
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['schedules'] }),
+  });
+  const title = run
+    ? scheduleFill(N.skipped, { state: C.runStates[run.state], when: scheduleWhenText(new Date(run.plannedAt), now, timezone) })
+    : s.state === 'PAUSED' ? N.paused
+    : s.state === 'HELD' ? scheduleFill(N.held, { clause: scheduleHeldClause(s.heldReason, { workspace: s.workspaceName })?.clause ?? C.runStates.HELD })
+    : condition ? scheduleFill(N.waitingFor, { condition: condition.text.charAt(0).toLowerCase() + condition.text.slice(1) })
+    : s.nextDueAt ? scheduleFill(N.next, {
+      when: scheduleWhenText(new Date(s.nextDueAt), now, timezone).replace(/^\w/, (c) => c.toLowerCase()),
+      left: scheduleLeftText(Date.parse(s.nextDueAt) - now.getTime()),
+    })
+    : N.noNext;
+  const why = run ? scheduleRunLine(run) : null;
+  const rowReading = !run && reading ? conditionRowReading(reading, now.getTime()) : null;
+  const end = condition && !run ? scheduleEndText(s, now, timezone) : null;
+  const lastFacts = lastRun ? runFindingFacts(detail, lastRun) : null;
+  const lastView = lastRun ? scheduleRunCircle(lastRun, { newFinding: lastFacts?.newFinding }) : null;
+  const rows: Array<{ label: string; text: ReactNode; clip?: boolean }> = [
+    { label: C.changeConversation.does, text: detail?.readBack ?? opening?.does ?? s.intent, clip: true },
+    ...(opening && !condition ? [{ label: C.changeConversation.when, text: opening.when }] : []),
+    ...(opening ? [{ label: C.changeConversation.runsIn, text: opening.runsIn }, { label: C.changeConversation.may, text: opening.may }] : []),
+    ...(s.note ? [{ label: N.notes, text: s.note, clip: true }] : []),
+    ...(lastRun && lastView && lastRun.id !== run?.id ? [{
+      label: N.last,
+      text: (
+        <>
+          {scheduleWhenText(new Date(lastRun.startedAt ?? lastRun.plannedAt), now, timezone)}
+          {C.separator}
+          <span data-tone={lastView.tag?.tone}>{lastView.tag?.text ?? C.runStates[lastRun.state]}</span>
+          {lastRun.sessionId ? (
+            <>
+              {' '}
+              <button type="button" className="sched-link" onClick={() => onOpenRun(lastRun.id)}>{C.inspector.openRun}</button>
+            </>
+          ) : null}
+        </>
+      ),
+    }] : []),
+  ];
+  const shown = rows.filter((r) => r.text !== '' && r.text !== null && r.text !== undefined);
+  const error = scheduleErrorText(control.error);
+  return (
+    <div className="sched-run-card sched-not-started-card" data-not-started-card="">
+      <div className="sched-run-title"><span className="sched-run-dot" data-tone={condition && !run ? 'waiting' : undefined} />{title}</div>
+      {why && why !== C.runStates[run!.state] ? <div className="sched-run-body">{why}</div> : null}
+      {rowReading || end ? (
+        <div className="sched-run-chips">
+          {rowReading?.value ? <span className="sched-run-chip">{scheduleFill(N.reading, { value: rowReading.value })}</span> : null}
+          {rowReading ? <span className="sched-run-chip">{scheduleFill(N.checked, { age: rowReading.age })}</span> : null}
+          {end ? <span className="sched-run-chip">{end}</span> : null}
+        </div>
+      ) : null}
+      <dl className="sched-not-started-rows">
+        {shown.map((row) => (
+          <div key={row.label}><dt>{row.label}</dt><dd className={row.clip ? 'is-clip' : undefined}>{row.text}</dd></div>
+        ))}
+      </dl>
+      <div className="sched-run-doors">
+        <Button size="small" variant="primary" className="sched-run-door" disabled={control.isPending} onClick={() => control.mutate('run')}>
+          {C.actions.runNow}
+        </Button>
+        {s.state === 'PAUSED' || s.state === 'HELD' ? (
+          <Button size="small" className="sched-run-door" disabled={control.isPending} onClick={() => control.mutate('resume')}>{C.actions.resume}</Button>
+        ) : (
+          <Button size="small" className="sched-run-door" disabled={control.isPending} onClick={() => control.mutate('pause')}>{C.actions.pause}</Button>
+        )}
+      </div>
+      {error ? <div className="sched-error" role="alert">{error}</div> : null}
+    </div>
+  );
+}
+
 /** A schedule's inspector (board 1/2 ②): read-back, next and last run, its doors, and what it has done. */
-function ScheduleInspector({ schedule, ask, onAsked }: {
+function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
   schedule: ScheduleListRow;
   ask: RowAsk | null;
   onAsked: () => void;
+  /** The Last line's Open run ›: that run's session in this column (docs/mocks/schedule-run-session ⑤). */
+  onOpenRun: (runId: string) => void;
 }): JSX.Element {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -1000,6 +1327,12 @@ function ScheduleInspector({ schedule, ask, onAsked }: {
             {scheduleWhenText(new Date(lastRun.startedAt ?? lastRun.plannedAt), now, timezone)}
             {C.separator}
             {scheduleRunLine(lastRun, { notified: lastFacts.notified })}
+            {lastRun.sessionId ? (
+              <>
+                {' '}
+                <button type="button" className="sched-link" onClick={() => onOpenRun(lastRun.id)}>{C.inspector.openRun}</button>
+              </>
+            ) : null}
           </div>
         ) : null}
       </div>

@@ -307,7 +307,7 @@ write_link_lines() {
 # The directories Prometheus reads the operator's own targets from (docs/self-hosting.md, "Extra targets"). Readable by
 # every user, whatever this shell's umask: Prometheus runs as nobody.
 monitoring_target_dirs() {
-  ( umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node )
+  ( umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet data/monitoring/targets/registry )
 }
 write_monitoring_lines() {
   local profiles
@@ -461,7 +461,7 @@ EOF
   "runner": {
     "image": "$image_id",
     "serverUrl": "http://$MR_GATEWAY:$MR_API_PORT",
-    "maxConcurrent": 2,
+    "maxConcurrent": 4,
     "tmpSizeLimit": "1Gi",
     "resources": { "cpu": "2", "memory": "4Gi", "pids": 4096 }
   },

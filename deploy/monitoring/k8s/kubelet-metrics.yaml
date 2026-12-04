@@ -1,0 +1,166 @@
+# The kubelet's own metrics for Prometheus (docs/self-hosting.md, "Kubernetes"): how full each mounted volume is
+# (kubelet_volume_stats_*, from /metrics) and the CPU and memory of every container, Pod and the node
+# (/metrics/resource). kube-state-metrics has neither.
+#
+# The kubelet answers them on port 10250 to a bearer token allowed to get nodes/metrics. Rather than keep such a token
+# on the host Prometheus runs on, this proxy runs in the cluster and adds its own: the ServiceAccount token the kubelet
+# mounts into the Pod and renews, read from its file for every request. So no credential leaves the cluster, none is
+# stored and none has to be replaced. The proxy forwards GET /metrics and GET /metrics/resource to the kubelet of the
+# node it runs on and answers 404 to everything else; its ClusterRole is get on nodes/metrics alone, which reads
+# metrics and nothing more. It checks the kubelet's certificate against the cluster's CA, as k3s signs it; a cluster
+# whose kubelets sign their own would need tls_insecure_skip_verify in place of the two tls_ lines.
+#
+# Prometheus reaches it on NodePort 30910, in plain HTTP with no password, like kube-state-metrics beside it: on a
+# private address only. One node: the proxy reads the kubelet of the node it is scheduled on. The image is Caddy
+# 2.11.9 by digest, which starts with /etc/caddy/Caddyfile; a registry of your own can hold it as library/caddy.
+#
+#   kubectl apply -f deploy/monitoring/k8s/
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubelet-metrics
+  namespace: orbit-monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: orbit-kubelet-metrics
+rules:
+  - apiGroups: [""]
+    resources: [nodes/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: orbit-kubelet-metrics
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: orbit-kubelet-metrics
+subjects:
+  - kind: ServiceAccount
+    name: kubelet-metrics
+    namespace: orbit-monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubelet-metrics
+  namespace: orbit-monitoring
+data:
+  Caddyfile: |
+    {
+    	admin off
+    	auto_https off
+    }
+    :9101 {
+    	@metrics {
+    		method GET
+    		path /metrics /metrics/resource
+    	}
+    	handle @metrics {
+    		reverse_proxy https://{$NODE_IP}:10250 {
+    			header_up Authorization "Bearer {file./var/run/secrets/kubernetes.io/serviceaccount/token}"
+    			transport http {
+    				tls_trust_pool file /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    				tls_server_name {$NODE_NAME}
+    			}
+    		}
+    	}
+    	handle /healthz {
+    		respond "ok"
+    	}
+    	handle {
+    		respond 404
+    	}
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubelet-metrics
+  namespace: orbit-monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kubelet-metrics
+  template:
+    metadata:
+      labels:
+        app: kubelet-metrics
+    spec:
+      serviceAccountName: kubelet-metrics
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: proxy
+          image: docker.io/library/caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 # 2.11.9-alpine
+          env:
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            # Caddy keeps its state under these two; the root filesystem is read-only.
+            - name: XDG_CONFIG_HOME
+              value: /tmp
+            - name: XDG_DATA_HOME
+              value: /tmp
+          ports:
+            - containerPort: 9101
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 9101
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 9101
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          volumeMounts:
+            - name: config
+              mountPath: /etc/caddy
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: config
+          configMap:
+            name: kubelet-metrics
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kubelet-metrics
+  namespace: orbit-monitoring
+spec:
+  type: NodePort
+  selector:
+    app: kubelet-metrics
+  ports:
+    - port: 9101
+      targetPort: 9101
+      nodePort: 30910

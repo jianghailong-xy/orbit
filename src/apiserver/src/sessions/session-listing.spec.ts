@@ -151,3 +151,20 @@ test('a folder lights for a session in it running a task it created, though the 
   // Without the set (an older caller), only the sessions' own activity counts.
   assert.deepEqual(build(), [['runner', false], ['quiet', false]]);
 });
+
+test('a folder waits when a session in it is held by a full runner (board queue-on-folder-and-workspace)', () => {
+  const at = new Date('2026-12-03T00:00:00Z');
+  const session = (id: string, folderId: string | null): ListingSession => ({
+    id, folderId, pinnedAt: null, listedAt: at, createdAt: at, lastTurnAt: at, projectId: null, completedAt: null,
+    row: FIXTURE.rows.none,
+  });
+  const build = (capacityHeld?: ReadonlySet<string>) => buildSessionListing({
+    view: 'open', workspaceId: 'here', folderId: null,
+    sessions: [session('held', 'release'), session('plain', 'quiet'), session('loose-held', null)],
+    coordinators: new Map(), folders: [{ id: 'release', name: 'Release' }, { id: 'quiet', name: 'Quiet' }],
+    activity: { needsYou: new Set(), running: new Set(), jobs: new Set(), ...(capacityHeld ? { capacityHeld } : {}) },
+  }).folders.map((f) => [f.folderId, f.waiting]);
+  assert.deepEqual(build(new Set(['held', 'loose-held'])), [['quiet', false], ['release', true]]);
+  // Without the set (an older caller), no folder waits.
+  assert.deepEqual(build(), [['quiet', false], ['release', false]]);
+});

@@ -23,7 +23,10 @@ import type {
   WorkflowRunView,
 } from '@orbit/shared';
 import type {
+  AccountSandboxView,
   BackgroundJobStopResponse,
+  SandboxEventView,
+  SandboxUsageView,
   SandboxView,
   BackgroundJobTailResponse,
   BgShell,
@@ -517,8 +520,9 @@ export const getBackgroundJobTail = (id: string, jobId: string): Promise<Backgro
 export const stopBackgroundJob = (id: string, jobId: string): Promise<BackgroundJobStopResponse> =>
   api<BackgroundJobStopResponse>(`/sessions/${id}/background/jobs/${encodeURIComponent(jobId)}/stop`, { method: 'POST' });
 
-/** The account's sandboxes, running and stopped (docs/sandbox-design.md §9): 404 while sandboxes are off. */
-export const listSandboxes = (): Promise<SandboxView[]> => api<SandboxView[]>('/sandboxes');
+/** The sandboxes that run for a session, running and stopped (docs/sandbox-design.md §9): 404 while sandboxes are off. */
+export const listSandboxes = (sessionId: string): Promise<SandboxView[]> =>
+  api<SandboxView[]>(`/sandboxes?runsForSessionId=${encodeURIComponent(sessionId)}`);
 
 /** Stops a running sandbox: its storage is kept and it can be woken (§6). */
 export const stopSandbox = (id: string): Promise<SandboxView> =>
@@ -527,6 +531,16 @@ export const stopSandbox = (id: string): Promise<SandboxView> =>
 /** Deletes a sandbox and its storage at once (§6). */
 export const deleteSandbox = (id: string): Promise<SandboxView> =>
   api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+/** Every sandbox the account has had, newest first, a deleted one included (Settings → Sandboxes, §9). */
+export const listAccountSandboxes = (): Promise<AccountSandboxView[]> => api<AccountSandboxView[]>('/sandboxes/account');
+
+/** One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (§9). */
+export const sandboxHistory = (id: string): Promise<SandboxEventView[]> =>
+  api<SandboxEventView[]>(`/sandboxes/${encodeURIComponent(id)}/history`);
+
+/** The account's core-hours, per calendar month and per sandbox (§9). */
+export const sandboxUsage = (): Promise<SandboxUsageView> => api<SandboxUsageView>('/sandboxes/usage');
 
 /** The session's SubAgent runs, oldest first: what each `delegate` block shows beside its call. */
 export const getSessionSubagents = (id: string): Promise<SubagentRunView[]> =>
@@ -544,6 +558,17 @@ export const getSubagentRoutingReport = (opts: { since?: string; agentId?: strin
   if (opts.agentId) qs.set('agentId', opts.agentId);
   const query = qs.toString();
   return api<SubagentRoutingReport>(`/tasks/model-routing/report/subagents${query ? `?${query}` : ''}`);
+};
+
+/** The task runs' routing report (`GET /tasks/model-routing/report`), of which Settings → Model routing reads how many
+ *  first runs went to a subscription behind pace (docs/model-routing-design.md §6.1): runs since `since`, of one Agent
+ *  or of all of them. */
+export const getTaskRoutingReport = (opts: { since?: string; agentId?: string }): Promise<{ quotaPaceRuns: number }> => {
+  const qs = new URLSearchParams();
+  if (opts.since) qs.set('since', opts.since);
+  if (opts.agentId) qs.set('agentId', opts.agentId);
+  const query = qs.toString();
+  return api<{ quotaPaceRuns: number }>(`/tasks/model-routing/report${query ? `?${query}` : ''}`);
 };
 
 // ── Interactive sessions (Route B) ──
@@ -2005,7 +2030,13 @@ export const uploadGuestAttachment = async (id: string, file: File): Promise<{ i
 /** A guest's message: words and the images they uploaded here, a turn of the owner's session (resumed when it has
  *  ended). */
 export const sendGuestTurn = (id: string, body: { clientTurnId: string; content: string; attachmentIds?: string[] }) =>
-  api<{ turnId: string; revived: boolean }>(`${guestPath(id)}/turns`, { method: 'POST', body });
+  api<{ turnId: string; revived: boolean; placement?: SessionTurnPlacement }>(`${guestPath(id)}/turns`, {
+    method: 'POST',
+    body,
+  });
+/** Withdraw one of the guest's own messages still waiting in the queue (only before the runner picks it up). */
+export const cancelGuestTurn = (id: string, turnId: string) =>
+  api(`${guestPath(id)}/turns/${encodeURIComponent(turnId)}`, { method: 'DELETE' });
 
 /** The public attachment route: no bearer, so a browser can be sent straight to it. */
 export const sharedAttachmentUrl = (token: string, id: string): string =>

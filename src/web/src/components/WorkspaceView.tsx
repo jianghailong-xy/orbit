@@ -1,3 +1,4 @@
+import { modelAfterLimit } from '../lib/quotaWindow';
 import {
   COORDINATOR_HANDOFF_COPY,
   ownerRequestRowWord,
@@ -321,6 +322,7 @@ import { runnerUpdateIndicator } from '../lib/runnerUpdateIndicator';
 import { CreatedWorkspaceLine } from './CreatedWorkspaceLine';
 import { MachineSetupCard, RevealedOnArrival, setupCredentialOf, type HistoryChoice } from './MachineSetupCard';
 import { FreeModelCard } from './FreeModelCard';
+import { ConnectModelDialog } from './ConnectModelDialog';
 import { freeModelTrialQuery, freeTrialPillLabel, trialModelOf } from '../lib/freeModelTrial';
 import { startHistoryImport } from '../lib/claudeHistoryImport';
 import { ManagedRunnerNotice } from './ManagedRunnerNotice';
@@ -384,7 +386,6 @@ import {
   enableWorkspaceIsolation,
   setWorkspaceWorktree,
   getSession,
-  interruptSession,
   listApprovals,
   completeProjectSessions,
   mergeSessionToMain,
@@ -461,7 +462,7 @@ import {
   type CriteriaDecisionReply,
 } from './CriteriaDecisionCard';
 import { AnsweredQuestionCard, CoordinatorQuestions, closedQuestionRows, coordinatorQuestions } from './CoordinatorQuestionCard';
-import { useSessionOwnerRequestInserts, useSessionOwnerRequestPointers } from './OwnerRequestCard';
+import { ResolutionTurnsCtx, useSessionOwnerRequestInserts, useSessionOwnerRequestPointers } from './OwnerRequestCard';
 import { scheduleCardPointers, useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleInserts } from './ScheduleCards';
 import {
   OWNER_REQUEST_CHAT_PLACEHOLDER,
@@ -469,7 +470,9 @@ import {
   ownerRequestChatContext,
   COMPLETE_WITH_QUESTIONS_COPY,
   questionsCompleteEnds,
+  resolutionTurnRequestId,
   type OwnerRequest,
+  type ResolutionTurnProgress,
 } from '../lib/ownerRequests';
 import { taskMoveSignal, useCrossingDecisionCards } from './CrossingDecisionCard';
 import { AnsweredQuestionsCtx } from './OwnerAnswerLine';
@@ -731,6 +734,7 @@ import {
   STOP_NOT_ANSWERED,
   withPendingSend,
 } from '../lib/pendingSend';
+import { STOP_ANSWER_CEILING_MS, STOP_SETTLE_GRACE_MS, stopAnswer, stopSession } from '../lib/stopAnswer';
 import { compatibleUuid } from '../lib/uuid';
 import {
   TASK_RUN_RESEND_AFTER_MS,
@@ -788,7 +792,9 @@ import {
   capacityHeldPop,
   capacityHeldTitle,
   capacityHeldWaited,
+  heldByFullRunner,
   isCapacityHeld,
+  RUNNER_FULL_TITLE,
   RUN_NOW,
   RUN_NOW_FAILED,
   runNowNote,
@@ -798,6 +804,8 @@ import {
   type RunningOverLimit,
   type SlotMeter,
   slotWaitGate,
+  waitingChipText,
+  waitingMarkHint,
 } from '../lib/queuedCapacity';
 import { type QueuedTurn, type RunEvent, useSessionStream } from '../lib/useSessionStream';
 import { SessionConversation } from './SessionConversation';
@@ -1949,6 +1957,16 @@ export function SessionProjectRowContent({ project }: { project: SessionProjectR
       <div className="session-main">
         <div className="session-title-row">
           <div className="session-title">{project.title}</div>
+          {/* The coordinator's title-line icons, with Failed / Retrying read as the line reads them, and the tasks it
+              started outside the project, where a session row draws them; the project's own tasks are its bar
+              (docs/mocks/project-row-created-tasks, option A). */}
+          {project.coordinator && (
+            <SessionRowIcons icons={[
+              ...(project.coordinatorDown ? [project.coordinatorDown === 'failed' ? 'FAILED' as const : 'RETRYING' as const] : []),
+              ...sessionRowIcons(project.coordinator).filter((icon) => icon !== 'FAILED' && icon !== 'RETRYING'),
+            ]} />
+          )}
+          <SessionCreatedTasksIcon active={project.coordinator?.createdTasksActive} />
           <span className="session-time">{fmtTime(sessionListedAt(project) ?? undefined)}</span>
         </div>
         <div className="session-sub">
@@ -2990,6 +3008,46 @@ function CapacityMeter({ meter }: { meter: SlotMeter }) {
     <div className="capacity-meter" aria-hidden="true">
       {segments.map((kind, i) => <span key={i} className={kind} />)}
     </div>
+  );
+}
+
+/**
+ * The list header's chip while a full runner holds this workspace's sessions (board queue-on-folder-and-workspace ②):
+ * `2 waiting`, opening the slot count the runner-full popover draws. Run now stays on each held message, the
+ * one it starts; the header names the cause.
+ */
+export function WaitingChip({ count, gate, machine }: { count: number; gate: CapacityGate | null; machine?: string | null }) {
+  const [open, setOpen] = useState(false);
+  if (count <= 0) return null;
+  const pop = capacityHeldPop(gate ?? { queuedReason: 'runner_at_capacity' }, machine);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      title={RUNNER_FULL_TITLE}
+      side="bottom"
+      align="start"
+      trigger={
+        <button type="button" className="session-waiting-chip" aria-label={waitingMarkHint(count, machine)}>
+          <ClockCircleOutlined aria-hidden="true" />
+          {waitingChipText(count)}
+        </button>
+      }
+    >
+      <div className="runner-updating-pop">
+        <p className="capacity-held-headline">{pop.headline}</p>
+        {pop.meter && <CapacityMeter meter={pop.meter} />}
+        {pop.legend.length > 0 && (
+          <p className="capacity-held-legend">
+            <span><i className="is-turn" />{pop.legend[0]}</span>
+            <span><i className="is-job" />{pop.legend[1]}</span>
+          </p>
+        )}
+        <p className="capacity-held-when">
+          {count === 1 ? '1 session here is waiting.' : `${count} sessions here are waiting.`} Each starts as soon as a slot frees up.
+        </p>
+      </div>
+    </Popover>
   );
 }
 
@@ -4723,6 +4781,16 @@ export function WorkspaceView({
   // not the open conversation's fresher detail, so a frame of any of them leaves it as it is; what a
   // row says about them is the row's own to work out when it is drawn (SessionEntryRow), and the
   // folder and project rows' live readings are `liveListing`'s below.
+  // The list header's chip (board queue-on-folder-and-workspace): how many of this workspace's sessions a full runner
+  // holds, counted by the server as the sidebar's row counts them, and a held row's gate for the popover's slot count.
+  const waitingCountsQ = useQuery(workspaceSessionCountsQuery());
+  const waitingHere = runner.online === false || !resolvedWorkspaceId ? 0
+    : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(resolvedWorkspaceId))?.capacityHeld ?? 0;
+  const waitingGate = useMemo(
+    () => (visibleSessions.find((s) => heldByFullRunner(s as CapacityGate)) as CapacityGate | undefined) ?? null,
+    [visibleSessions],
+  );
+  const waitingChip = <WaitingChip count={waitingHere} gate={waitingGate} machine={runnerShownName} />;
   const listingOptions = useMemo(() => ({
     view: effectiveView,
     byTag: listByTag,
@@ -4733,6 +4801,7 @@ export function WorkspaceView({
     sessionCounts: projectData.sessionCounts,
     runnerOffline: runner.online === false,
     needsYou: sessionNeedsYou,
+    waiting: (s: SessionListItem) => heldByFullRunner(s as CapacityGate),
   }), [effectiveView, listByTag, openFolder?.id, projectData.coordinators, resolvedWorkspaceId, projectData.contentSessions,
     projectData.sessionCounts, runner.online]);
   const folderListing = useMemo(
@@ -5100,8 +5169,11 @@ export function WorkspaceView({
   }, [taskOverProjectTitle, foldUnderTask, taskHost]);
   // Whether the address named the column's project together with, or after, the conversation now open
   // (a project row, a member's mark, a link), rather than the selection having moved on under a column
-  // already open. Read by the effect below, so it is written first.
-  const columnPrev = useRef<{ projectId: string | null; selectedId: string | null }>({ projectId: null, selectedId: null });
+  // already open. Read by the effect below, so it is written first. It starts from what the console
+  // mounted with: a page the tab kept (lib/conversationProjectPage) read back by a reload was not named
+  // by the reader just now, and beside a conversation outside its project it closes instead of going
+  // to the project's coordinator.
+  const columnPrev = useRef<{ projectId: string | null; selectedId: string | null }>({ projectId: columnProjectId, selectedId });
   const columnEntered = useRef(false);
   useEffect(() => {
     const prev = columnPrev.current;
@@ -5182,10 +5254,18 @@ export function WorkspaceView({
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
+  // The column comes back with it only when the session is of the column's project. The sidebar's
+  // project row opens the column beside any conversation for the moment before the column's effect
+  // goes to the project's coordinator; kept, that column would bring the workspace back beside it,
+  // and the column's effect would take the reader to the coordinator, out of the workspace, every time.
+  const selectedProjectId = selected?.projectMembership?.projectId ?? null;
   useEffect(() => {
     const workspaceId = selected?.workspace?.id;
-    if (selectedId && workspaceId) lastSessionByWorkspace.set(workspaceId, { sessionId: selectedId, projectId: columnProjectId });
-  }, [selectedId, selected?.workspace?.id, columnProjectId]);
+    if (selectedId && workspaceId) lastSessionByWorkspace.set(workspaceId, {
+      sessionId: selectedId,
+      projectId: columnProjectId && columnProjectId === selectedProjectId ? columnProjectId : null,
+    });
+  }, [selectedId, selected?.workspace?.id, columnProjectId, selectedProjectId]);
 
   // Default landing: opening /workspaces/<id> in Open (no session, not the /new draft)
   // opens a session so the right pane is never blank. Prefer the one the user last had open
@@ -5927,6 +6007,9 @@ export function WorkspaceView({
   // its Provider level (board 02 C), so both are held here rather than inside the menu.
   const regionCheck = useClaudeRegionCheckAgain(runner);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  // Connect a model (board free-model-trial/04 ③): opened by the Orbit Cloud banner, the No model chip and the free
+  // models' menu link.
+  const [connectModelOpen, setConnectModelOpen] = useState(false);
   const [providerMenuOpen, setProviderMenuOpen] = useState(false);
   // On the next tick: opened inside the card's own click, the menu would take that click for one
   // outside it and close again.
@@ -6251,6 +6334,8 @@ export function WorkspaceView({
         .filter(
           (turn) =>
             !inPendingTray(turn) &&
+            // An owner request's ending waits on the request's card (`resolutionTurns`), unless it settled undelivered.
+            !(turn.delivery == null && resolutionTurnRequestId(turn.content)) &&
             !queuedSubagentWake(turn)?.alone &&
             !(!turn.sessionMessage && queuedJobWake(turn.content)?.alone),
         )
@@ -6288,9 +6373,10 @@ export function WorkspaceView({
     />
   ) : null;
   // The reader's own waiting messages sit in the tray, which carries the tag itself; only where nothing
-  // anywhere is waiting does it fall back to the last message they sent.
+  // anywhere is waiting does it fall back to the last message they sent. The message whose turn the hold
+  // keeps from starting (no turn_end after it) keeps the tag — and its Run now — whatever waits behind it.
   const tailHeld = !!queuedHeldTag && visibleQueuedTurns.some((turn) => queuedTurnWaitsItsTurn(turn));
-  const footSeq = queuedHeldTag && !tailHeld ? lastUserEventSeq(transcriptEvents) : null;
+  const footSeq = queuedHeldTag ? lastUserEventSeq(transcriptEvents, tailHeld) : null;
   // That message, while no runner has taken it yet, can still be taken back: Cancel beside the tag,
   // as a queued row has, and its words return to the composer.
   const heldTurn = footSeq !== null ? cancellableHeldTurn(transcriptEvents, footSeq, acceptedUserTurns) : null;
@@ -8047,6 +8133,9 @@ export function WorkspaceView({
       sendMutateForConflict({ ...vars, stopSessionId });
     }
   };
+  // A Stop the server took and the engine has not answered yet (lib/stopAnswer): the newest event when it
+  // was pressed, so the answer is the first settling event past it.
+  const [stopAwaiting, setStopAwaiting] = useState<{ sessionId: string; afterSeq: number } | null>(null);
   const control = useMutation({
     // The composer's Stop. It ends the session's background work along with the turn — the dev
     // server or build the stopped turn left running is what the person pointing at Stop can still
@@ -8057,7 +8146,7 @@ export function WorkspaceView({
     mutationFn: async (id: string) => {
       const deadline = answerDeadline();
       try {
-        return await interruptSession(id, undefined, { stopBackgroundWork: true, signal: deadline.signal });
+        return await stopSession(id, deadline.signal);
       } catch (e) {
         if (deadline.signal.aborted && isSendNotAnswered(e)) throw new Error(STOP_NOT_ANSWERED);
         throw e;
@@ -8065,7 +8154,9 @@ export function WorkspaceView({
         deadline.done();
       }
     },
-    onSuccess: () => {
+    onSuccess: (_d, id) => {
+      const seen = eventsSessionId === id ? events : [];
+      setStopAwaiting({ sessionId: id, afterSeq: seen.length > 0 ? seen[seen.length - 1].seq : -1 });
       // Interrupt drops queued follow-ups server-side. Rather than silently lose what the
       // user typed, fold their queued text back into the composer so it can be edited and
       // resent — the composer is guaranteed empty here (showStop only offers Stop with an
@@ -9276,6 +9367,10 @@ export function WorkspaceView({
     refetchInterval: heldForTrial?.connecting ? 5_000 : false,
   });
   const trialOffer = !selectedId && trialEligibility.data?.eligible ? trialModelOf(trialEligibility.data) : null;
+  // No model of the owner's, and this machine cannot run OpenCode's free ones either (Orbit Cloud while the trial is
+  // off, or no working OpenCode): the menu offers none of them, and the chip says No model (board free-model-trial/04 ②).
+  const freeModelsCantRun =
+    !selectedId && FREE_MODELS_CANT_RUN.has(trialEligibility.data?.reason ?? '');
   // The card's own sign-ins: the login CLIs this machine has installed.
   const trialSignInEngines = installedLogins(runner.engines);
   // The held first message goes, as it was typed: on the trial (the card's press), on the engine a sign-in from
@@ -9672,6 +9767,23 @@ export function WorkspaceView({
   // turn instead of into this one — which ⌥Enter does from a keyboard (decided 2026-10-16,
   // docs/mocks/steer-tray). A phone has no ⌥.
   const queueOffered = defaultSendIntent === 'CURRENT_WORK' && !showStop && runtimeTakesMidTurnSteer(selectedEngine);
+  // Stop stays "Stopping…" from the press until the turn it stopped is over, the stop fails, Stop is no longer offered,
+  // or the ceiling passes: a second press before then would only be a second interrupt of the same turn. Once the
+  // engine has confirmed the stop, it waits only a short grace for the turn's end (lib/stopAnswer).
+  const stopProgress = stopAwaiting && eventsSessionId === stopAwaiting.sessionId
+    ? stopAnswer(events, stopAwaiting.afterSeq)
+    : null;
+  const awaitingStop = !!stopAwaiting && stopAwaiting.sessionId === selectedId && showStop && stopProgress !== 'settled';
+  useEffect(() => {
+    if (!stopAwaiting) return;
+    if (!awaitingStop) {
+      setStopAwaiting(null);
+      return;
+    }
+    const wait = stopProgress === 'answered' ? STOP_SETTLE_GRACE_MS : STOP_ANSWER_CEILING_MS;
+    const timer = setTimeout(() => setStopAwaiting(null), wait);
+    return () => clearTimeout(timer);
+  }, [stopAwaiting, awaitingStop, stopProgress]);
 
   const taRef = useRef<HTMLTextAreaElement>(null);
   // Drag-and-drop files anywhere onto the session pane (transcript + composer) — a far bigger
@@ -9911,8 +10023,12 @@ export function WorkspaceView({
   // The models of the pair the composer is on: a key brings its own table to every engine that runs
   // it, OpenCode included, and DeepSeek Harness lists its runner's catalogue.
   const catalogModelOptions = shownProviderCapabilitiesResolved
-    ? modelOptionsFor(shownEngine, shownProvider, runner.modelCatalog, configuredProviders)
+    ? modelOptionsFor(shownEngine, shownProvider, runner.modelCatalog, configuredProviders).filter(
+        (option) => !(freeModelsCantRun && (option.group === 'safe' || option.group === 'unsafe')),
+      )
     : [];
+  // Nothing left to offer: the chip opens Connect a model instead of a menu of models that cannot run.
+  const noModel = freeModelsCantRun && shownEngine === AgentProvider.OPENCODE && catalogModelOptions.length === 0;
   // Runtime configuration can name a valid model that is not in the reported catalog yet. Keep
   // that effective default/selectable session value visible in the picker instead of rendering a
   // value the user cannot return to after trying another model.
@@ -10334,7 +10450,7 @@ export function WorkspaceView({
   // Steer is offered while a turn runs on an engine that can take a message into one (the server
   // still asks the runner, and refuses one too old).
   const steerOffered = !!live && selectedRunStatus === 'RUNNING' && runtimeTakesMidTurnSteer(selectedEngine);
-  const { cancelQueued, steerWithdrawal, pendingTrayRows } = usePendingTray({
+  const { cancelQueued, steerWithdrawal, pendingTrayRows, steerQueued, steeringTurns } = usePendingTray({
     selectedId: selectedId ?? null,
     selectedTrashed,
     selectedMissing,
@@ -10348,6 +10464,33 @@ export function WorkspaceView({
     steerOffered,
     queuedHeldTag,
   });
+  // The turn telling this session one of its owner requests ended, by request id: nobody typed it, so it waits on the
+  // request's own card rather than in the tray or the queued tail, and the card says where it stands — queued (with
+  // Send now while a turn runs that can take it), sent into the running turn, or read (docs/mocks/owner-request-ended-turn, A).
+  const resolutionTurns = useMemo(() => {
+    const progress = new Map<string, ResolutionTurnProgress>();
+    for (const event of transcriptEvents) {
+      if (event.type !== 'user') continue;
+      const text = (event.payload as { text?: unknown } | undefined)?.text;
+      const requestId = typeof text === 'string' ? resolutionTurnRequestId(text) : null;
+      if (requestId) progress.set(requestId, { stage: 'read', at: event.ts });
+    }
+    if (selectedTrashed) return progress;
+    for (const turn of visibleQueuedTurns) {
+      const requestId = turn.delivery == null ? resolutionTurnRequestId(turn.content) : null;
+      if (!requestId || progress.has(requestId)) continue;
+      const sending = steeringTurns.has(turn.turnId);
+      progress.set(
+        requestId,
+        turn.placement === 'steer'
+          ? { stage: 'steered' }
+          : { stage: 'queued', sending, ...(steerOffered && !sending ? { sendNow: () => void steerQueued(turn.turnId) } : {}) },
+      );
+    }
+    return progress;
+    // steerQueued is rebuilt every render and reads only state it is handed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transcriptEvents, visibleQueuedTurns, selectedTrashed, steeringTurns, steerOffered]);
   // A SubAgent's end turn still on the queue, by run id: its card says the agent has not read it yet, and its
   // `Don't send` does what the tail's Cancel did (SubagentCardEnd).
   const subagentQueuedWakes = useMemo(() => {
@@ -10433,6 +10576,9 @@ export function WorkspaceView({
       elsewhere: elsewhere ? { label: accountNameOf(elsewhere), start: () => startCursorSession.current(elsewhere.id) } : null,
     };
   })();
+  // Whether the card's Other model… can open a menu that can act: configEditable's own condition, read here
+  // because that is declared below the card's help.
+  const configEditableForCard = !selectedTrashed && !selectedMissing && (!live || runner.online);
   const autoRetryHelp: AutoRetryHelp = useMemo(
     () => ({
       provider: outageProviderName,
@@ -10490,6 +10636,34 @@ export function WorkspaceView({
           ? runConflict.conflict
           : null,
       onNeedRetryText: selectedId ? () => setRetryMessageAskedFor(selectedId) : undefined,
+      // A model's own limit (docs/mocks/quota-model-limit): the same words, or the continue, on the model the
+      // composer lists after the spent one — the free-model line's Try, which moves the session onto it.
+      retryOnModel:
+        !selectedTrashed && !selectedMissing && selectedId && (nothingToResend || autoRetryText)
+          ? (limited: string) => {
+              const next = modelAfterLimit(limited, catalogModelOptions);
+              if (!next) return null;
+              return {
+                label: next.label,
+                run: () => {
+                  if (retryInFlight) return;
+                  if (!live) {
+                    modelSeedState.current = dirtyContextSeed(modelContextKey);
+                    setModel(next.value);
+                  }
+                  sendMutate({
+                    content: nothingToResend ? CONTINUE_MESSAGE : autoRetryText,
+                    images: [],
+                    attachmentIds: !nothingToResend && retryIsTheReaders ? retry.attachmentIds : [],
+                    model: next.value,
+                    source: 'autoRetry',
+                    held: true,
+                  });
+                },
+              };
+            }
+          : undefined,
+      onOtherModel: configEditableForCard ? () => setTimeout(() => setModelMenuOpen(true), 0) : undefined,
       onCancelAuto: selected?.id
         ? () => {
             cancelAutoRetry(selected.id)
@@ -10527,6 +10701,11 @@ export function WorkspaceView({
       selected?.id,
       selectedId,
       qc,
+      // Compared by what it lists; the press reads the latest through it.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      JSON.stringify(catalogModelOptions),
+      live,
+      configEditableForCard,
     ],
   );
   // The intent, where the Mode menu's check sits: the session's stored mode while it is live, else the
@@ -10925,6 +11104,13 @@ export function WorkspaceView({
           {row.running ? (
             <Tooltip content="Running" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
               <span className="session-folder-activity" aria-label="Running" />
+            </Tooltip>
+          ) : row.waiting ? (
+            // Held by a full runner with nothing in it running: the waiting clock (board queue-on-folder-and-workspace).
+            <Tooltip content={CAPACITY_HELD_LINE} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <span className="session-folder-waiting" role="img" aria-label={CAPACITY_HELD_LINE}>
+                <ClockCircleOutlined aria-hidden="true" />
+              </span>
             </Tooltip>
           ) : null}
         </span>
@@ -11469,6 +11655,30 @@ export function WorkspaceView({
       : pendingResumeProvider
       ? !pendingResumeAccount || pendingResumeAccount === AUTOMATIC_ACCOUNT
       : !detailForSelected?.[ACCOUNT_PINNED_FIELD[shownAccountEngine]]);
+  // The runner's other accounts of a session's engine, a line each in the Plan usage popover
+  // (docs/mocks/plan-usage-accounts): Switch there is the Provider menu's pick of that account, pinning
+  // it. Listed where the runner can't carry the conversation across too, without the Switch. A draft
+  // picks its account in the menu.
+  const planUsageOthers = ((): ComponentProps<typeof PlanUsageIndicator>['others'] => {
+    if (!selected || !shownAccountEngine) return undefined;
+    const rows = providerSwitchChoices.find((choice) => choice.slug === shownAccountEngine)?.accounts ?? [];
+    if (rows.length < 2) return undefined;
+    const current = shownAccountRow?.id ?? shownAccount;
+    const switching =
+      accountMut.isPending && accountMut.variables?.id === selected.id ? accountMut.variables.account : undefined;
+    return {
+      accounts: rows
+        .filter((row) => row.id !== current)
+        .map((row) => ({
+          id: row.id,
+          label: row.label,
+          usage: accountPlanUsage(runnerUsage, shownAccountEngine, row.id),
+          signedOut: !!row.unavailable,
+        })),
+      onSwitch: accountsMove(shownAccountEngine) && !cursorMoveBlocked ? pickAccount : undefined,
+      switching,
+    };
+  })();
   // Another built-in engine's accounts, listed under it as the engine's own are: a switch
   // onto that engine can land on any of them. For a session, on a runner that carries a conversation
   // between them.
@@ -11704,6 +11914,10 @@ export function WorkspaceView({
     shownFastMode,
     pickFastMode,
     openTask: () => openTaskOverPage(encodeId(selected.taskId)),
+    connectModel: () => {
+      setModelMenuOpen(false);
+      setConnectModelOpen(true);
+    },
   });
   const selectedSessionTagIds = ((selected?.tags ?? []) as SessionTagRef[]).map((t) => t.id);
   const setTagsFromMenu = ({
@@ -12493,6 +12707,7 @@ export function WorkspaceView({
               )}
               <span className="session-folder-workspace">{headWorkspaceName}</span>
             </span>
+            {waitingChip}
             {scopeMenu}
             <Menu
               side="bottom"
@@ -12542,6 +12757,7 @@ export function WorkspaceView({
               <span className={`workspace-status-dot ${runner.online ? 'online' : ''}`} />
             )}
             <span className="session-col-title">{headWorkspaceName}</span>
+            {waitingChip}
             {/* View + tag filter/grouping, folded into one menu rather than a tab row and a
                 chip row — both read as clutter in a narrow column, and Open is nearly always
                 the answer. The trigger names the current view so a list scoped to
@@ -13298,6 +13514,7 @@ export function WorkspaceView({
               {/* The transcript, in the contexts its cards read (SessionConversation). */}
               <MainCheckoutCtx.Provider value={mainCheckout.host}>
               <TurnStatusFootCtx.Provider value={turnFoot}>
+              <ResolutionTurnsCtx.Provider value={resolutionTurns}>
               <SessionConversation
                 sessionId={selectedId}
                 stream={stream}
@@ -13324,6 +13541,7 @@ export function WorkspaceView({
                 jobQueuedWakes={jobQueuedWakes}
                 jobWhere={shownWorkspaceName ?? null}
               />
+              </ResolutionTurnsCtx.Provider>
               </TurnStatusFootCtx.Provider>
               </MainCheckoutCtx.Provider>
               {/* The conversation's last row while it is at rest: its recap whole, the line its list
@@ -13784,9 +14002,16 @@ export function WorkspaceView({
               {MANAGED_RUNNER_COPY.asleep.composer}
             </div>
           ) : (
-            <ManagedRunnerNotice managed={managed} />
+            <ManagedRunnerNotice managed={managed} onConnectModel={() => setConnectModelOpen(true)} />
           )
         )}
+        <ConnectModelDialog
+          open={connectModelOpen}
+          onClose={() => setConnectModelOpen(false)}
+          runnerId={runner.id}
+          machine={runnerShownName}
+          signInEngines={installedLogins(runner.engines)}
+        />
         {/* What this session is waiting on: live watches it observes. A watch waits on the server,
             not in a process, so it gets its own strip rather than a row in the tray below
             (docs/watch-contract.md §9.2). Hidden when there are none. */}
@@ -13810,13 +14035,8 @@ export function WorkspaceView({
         {/* Every Agent this session started, beside the branch below as iOS draws it: one line that opens
             their list. Hidden until it has started one. */}
         {selectedId && !selectedTrashed && <SessionAgentsStrip key={selectedId} runs={subagentRuns} parent={{ engine: selectedEngine, model: selected?.model ?? null }} />}
-        {/* The account's sandboxes with Stop and Delete (docs/sandbox-design.md §9). Hidden while it has none. */}
-        {selectedId && !selectedTrashed && (
-          <SessionSandboxesStrip
-            sessionId={selectedId}
-            sessionTitleOf={(id) => (sessionsQ.data ?? []).find((row: any) => row.id === id)?.title ?? null}
-          />
-        )}
+        {/* The open session's sandboxes with Stop and Delete (docs/sandbox-design.md §9). Hidden while it has none. */}
+        {selectedId && !selectedTrashed && <SessionSandboxesStrip sessionId={selectedId} />}
         {mainCheckout.drawer}
         <MainCheckoutCtx.Provider value={mainCheckout.host}>
         <SessionOutputs
@@ -14034,6 +14254,8 @@ export function WorkspaceView({
           setModelMenuOpen={setModelMenuOpen}
           setProviderMenuOpen={setProviderMenuOpen}
           modelMenuItems={modelMenuItems}
+          noModel={noModel}
+          onConnectModel={() => setConnectModelOpen(true)}
           smartRoute={smartRoute}
           shownModelLabel={shownModelLabel}
           freeTrialLabel={selectedSession?.freeTrial ? freeTrialPillLabel(shownModel, shownModelLabel) : null}
@@ -14063,9 +14285,10 @@ export function WorkspaceView({
                 }
               : undefined
           }
+          planUsageOthers={planUsageOthers}
           // Earned reset credits belong to the runner's own Codex sign-ins, so only a session on
-          // the built-in Codex runtime is offered them: each account's, the one whose quota this is
-          // first. The create route judges the workspace.
+          // the built-in Codex runtime is offered them: the session account's alone. The create
+          // route judges the workspace.
           planUsageReset={
             shownProvider === 'codex'
               ? { runner, workspaceId: shownWorkspaceId, accountSlot: shownCodexAccount }
@@ -14076,8 +14299,8 @@ export function WorkspaceView({
           shownProvider={shownProvider}
           configuredProviders={configuredProviders}
           showStop={showStop}
-          onStop={() => selected && !control.isPending && control.mutate(selected.id)}
-          stopping={control.isPending}
+          onStop={() => selected && !control.isPending && !awaitingStop && control.mutate(selected.id)}
+          stopping={control.isPending || awaitingStop}
           canSend={canSend && !handingOver}
           // A send waiting as a bubble says Sending… there; the button need not say it too.
           sending={send.isPending && !send.variables?.pendingKey}
@@ -14288,6 +14511,9 @@ export interface SessionComposerProps {
   setModelMenuOpen: (open: boolean) => void;
   setProviderMenuOpen: (open: boolean) => void;
   modelMenuItems: MenuItem[];
+  /** No model can run here (board free-model-trial/04 ②): the chip reads No model and opens Connect a model. */
+  noModel?: boolean;
+  onConnectModel?: () => void;
   /** A task run's smart-selection pick, while the chip still shows it: the chip carries its ✦. */
   smartRoute: object | null;
   shownModelLabel: string;
@@ -14303,6 +14529,7 @@ export interface SessionComposerProps {
   shownPlanUsage: ComponentProps<typeof PlanUsageIndicator>['usage'] | null;
   shownModel: string;
   planUsageAccount: ComponentProps<typeof PlanUsageIndicator>['account'];
+  planUsageOthers?: ComponentProps<typeof PlanUsageIndicator>['others'];
   planUsageReset: ComponentProps<typeof PlanUsageIndicator>['reset'];
   contextTokens: number;
   reportedContextWindow?: number;
@@ -14379,6 +14606,8 @@ export function SessionComposer({
   setModelMenuOpen,
   setProviderMenuOpen,
   modelMenuItems,
+  noModel = false,
+  onConnectModel,
   smartRoute,
   shownModelLabel,
   freeTrialLabel,
@@ -14392,6 +14621,7 @@ export function SessionComposer({
   shownPlanUsage,
   shownModel,
   planUsageAccount,
+  planUsageOthers,
   planUsageReset,
   contextTokens,
   reportedContextWindow,
@@ -15526,6 +15756,11 @@ export function SessionComposer({
             label's colour, the effort after it in the secondary one. The menu behind it
             (`modelMenuItems`) keeps each field's own rules. */}
           <span className="composer-pill composer-model-pill">
+            {noModel ? (
+              <button type="button" className="composer-model-chip is-no-model" onClick={onConnectModel}>
+                <span className="composer-model-name">{NO_MODEL_LABEL}</span>
+              </button>
+            ) : (
             <Menu
               side="top"
               align="end"
@@ -15572,6 +15807,7 @@ export function SessionComposer({
                 </button>
               }
             />
+            )}
           </span>
         {shownPool && shownPoolAccount && (
           <Tooltip content={poolAccountHelp(shownPool, shownPoolAccount)}>
@@ -15586,6 +15822,7 @@ export function SessionComposer({
             // The pill's number is the quota the model the control names spends, not another model's.
             model={shownModel}
             account={planUsageAccount}
+            others={planUsageOthers}
             reset={planUsageReset}
           />
         )}
@@ -15737,6 +15974,14 @@ export function composerSlashItems(
  * task run's smart-selection note. Every pick is the caller's: the session page's moves a draft, a live session or an
  * ended one (`pickModel`, `pickEffort`, …); the wiki chat panel's a new chat, or the chat's session.
  */
+/** The chip where nothing can run here (board free-model-trial/04 ②). */
+export const NO_MODEL_LABEL = 'No model';
+
+/** Why the free-model trial is not offered that also means OpenCode's free models cannot run on that machine: Orbit
+ *  Cloud while its switch is off, or no working OpenCode. The reasons about the owner (a sign-in, a key, a pool, a
+ *  workspace credential) mean a real model, beside which the free ones still run. */
+const FREE_MODELS_CANT_RUN: ReadonlySet<string> = new Set(['MANAGED_RUNNER', 'OPENCODE_NOT_INSTALLED', 'OPENCODE_INSTALLATION_ERROR']);
+
 /** Whether a model menu offers only OpenCode's free models: its heading then says so, and a link to connect a model
  *  of one's own ends them. */
 const freeModelsOnly = (options: ReadonlyArray<ModelOption>): boolean =>
@@ -15746,7 +15991,11 @@ const freeModelsOnly = (options: ReadonlyArray<ModelOption>): boolean =>
  *  docs/mocks/free-model-trial/03-opencode-picker.png): the free ones that keep nothing, then, in amber, those that
  *  may keep or train on code, then a link to connect a model of one's own; where its config brings models of its
  *  own, those lead and the free ones fold behind one row. Every other engine's rows come as they are. */
-function modelRows(options: ReadonlyArray<ModelOption>, row: (option: ModelOption) => MenuItem): MenuItem[] {
+function modelRows(
+  options: ReadonlyArray<ModelOption>,
+  row: (option: ModelOption) => MenuItem,
+  connectModel?: () => void,
+): MenuItem[] {
   if (!options.some((option) => option.group)) return options.map(row);
   const of = (group: 'own' | 'safe' | 'unsafe') => options.filter((option) => (option.group ?? 'own') === group);
   const own = of('own');
@@ -15767,7 +16016,7 @@ function modelRows(options: ReadonlyArray<ModelOption>, row: (option: ModelOptio
     {
       key: 'connect-own-model',
       label: <span className="model-connect-link">{CONNECT_OWN_MODEL_LABEL}</span>,
-      onSelect: () => window.open(CONNECT_OWN_MODEL_HREF, '_blank', 'noopener'),
+      onSelect: connectModel ?? (() => window.open(CONNECT_OWN_MODEL_HREF, '_blank', 'noopener')),
     },
   ];
 }
@@ -15797,6 +16046,7 @@ export function composerModelMenuItems({
   shownFastMode,
   pickFastMode,
   openTask,
+  connectModel,
 }: {
   shownEngine: AgentProvider;
   /** The menu's title: the engine the session runs on (`engineTitleFor`). */
@@ -15824,6 +16074,8 @@ export function composerModelMenuItems({
   shownFastMode: boolean;
   pickFastMode: (fast: boolean) => void;
   openTask: () => void;
+  /** Opens Connect a model where the host has it; else the free models' link opens a new key in a tab. */
+  connectModel?: () => void;
 }): MenuItem[] {
   const engineTitleGlyph = engineTitle.glyphKey ? PROVIDER_GLYPHS[engineTitle.glyphKey] : undefined;
   const modelMenuItems: MenuItem[] = [
@@ -15920,7 +16172,7 @@ export function composerModelMenuItems({
         </span>
       ),
       onSelect: () => pickModel(option.value),
-    })),
+    }), connectModel),
     { key: 'effort-divider', type: 'separator' as const },
     // Cursor CLI's Auto takes no parameters (contract §10): no Effort to offer, and a line on what it
     // does instead. Every other Cursor model offers the efforts it takes, by their own values.
@@ -16258,7 +16510,7 @@ export function usePendingTray({
       .sort((a, b) => (a.at ?? '\uffff').localeCompare(b.at ?? '\uffff'))
       .map(({ row }) => row);
   })();
-  return { cancelQueued, steerWithdrawal, pendingTrayRows };
+  return { cancelQueued, steerWithdrawal, pendingTrayRows, steerQueued, steeringTurns };
 }
 
 /**

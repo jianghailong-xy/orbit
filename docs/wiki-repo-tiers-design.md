@@ -96,7 +96,7 @@
 - 档位是**读的结果，不是设置**。维护设置里仍然只选一个 workspace（Q3）。owner 修好目录，下一次运行自动回到第 2 档。
 - 第 2 档的行为一个字都不改：仍然只读 origin/main，不读没提交的改动；fetch 锁、根提交校验、读缓存都照旧。
 - 文件夹档**只在目录不是 git checkout、或 git checkout 没有 origin 时**启用。有 origin、但 fetch 失败的，不降成扫目录（§6）。
-- 本地 git（没有 origin）只给没有仓库地址的 space，按文件夹档扫工作目录（`.git/` 在排除表里），不读 HEAD、不 fetch：有仓库地址的 space 必须有 origin
+- 本地 git（没有 origin）只给没有仓库地址的 space，按文件夹档扫工作目录（`.git` 在排除表里），不读 HEAD、不 fetch：有仓库地址的 space 必须有 origin
   才能核对身份，否则就是 `wrong_repository`（`<dir> has no origin remote, so it cannot be checked against <repo>`），不重试。
 
 ### 2.2 判断在哪里做
@@ -161,7 +161,7 @@ probe ─► dossiers ─► extract / claims ─► self-check ─► breaker �
 
 - 从 workspace 的工作目录往下走，不跟随符号链接，不出工作目录。
 - 先应用**内置排除表**（`repoOps.folder.exclude`，在 `.gitignore` 之前生效，也不能被它重新包含）：
-  `.git/`、`.env`、`.env.*`、`*.pem`、`*.key`、`*.p12`、`id_rsa*`、`id_ed25519*`、`.ssh/`、`.aws/`、`.npmrc`、`.netrc`、
+  `.git`、`.env`、`.env.*`、`*.pem`、`*.key`、`*.p12`、`id_rsa*`、`id_ed25519*`、`.ssh/`、`.aws/`、`.npmrc`、`.netrc`、
   `node_modules/`、`.venv/`、`venv/`、`__pycache__/`、`target/`、`dist/`、`build/`、`.next/`、`.gradle/`、`DerivedData/`。
 - 再应用目录里的 `.gitignore`（各层都读，规则和 git 一样；没有 `.git` 也读这个文件）。
 - 不是 UTF-8 文本的文件（前 8 KB 里有 NUL）只记路径和大小，不读内容。
@@ -177,8 +177,18 @@ probe ─► dossiers ─► extract / claims ─► self-check ─► breaker �
 - **树哈希**：把 `路径 \0 大小 \0 内容 sha256 \n` 按路径排序拼接，取 sha1，得到 40 位十六进制。它放进 `wiki_repo_snapshot.sha`，
   所以 `skipSha`、按 `(space, sha, path)` 的读缓存、快照换代清理都不用改。文件没变，树哈希就不变，`skipSha` 照样省掉重传。
 - **快照入库**（2026-12-03）：runner 建快照时，把这棵树以一个提交写进自己的裸仓库（`<ORBIT_HOME>/wiki-folders/<目录路径哈希>/.git`，
-  ref `refs/folder/<树哈希>`）。2 MB 以内的文件按字节保存（blob 在快照之间共享，只写新的）；更大的文件只在提交信息里记大小，
+  ref `refs/folder2/<树哈希>`）。2 MB 以内的文件按字节保存（blob 在快照之间共享，只写新的）；更大的文件只在提交信息里记大小，
   读到时照旧回答 `too_large`。同一棵树再建一次快照会刷新它的时间；30 天没有再出现的树被删掉，刚建的那棵从不删。
+  入库和扫描是同一遍：每个文件读一次，算树哈希的那份字节就是写进库的那份，所以目录在扫描中不停变化（agent 工作树、日志、数据库）
+  也照样入库，库里的树和它的哈希按构造一致。（最初的实现入库时再读一遍文件、对不上就整棵放弃，忙碌的目录因此永远入不了库。）
+- **库里的文件名**（2026-12-04）：每个文件在库里存在它路径的 sha256（十六进制，前两位一层目录）下，不用路径本身。git 不肯写它
+  checkout 不了的路径——含 `.git`、`.GIT`、`git~1`、反斜杠接 `.git`、macOS 会折成 `.git` 的名字——较新的 git 在 fast-import
+  里也拒绝（2.49.1 拒绝，2.47.3 不拒绝），一个这样的路径就让整次入库失败（2026-12-03：一个放着 48 个 worktree 的目录）。
+  十六进制名字没有 git 会拒绝。旧 runner 写在 `refs/folder/<树哈希>`、按路径存的快照照样能读，直到 30 天后过期。
+- **没入库要说明原因**：入库失败时，runner 在库里留一个标记（`orbit-unstored/<树哈希>`，内容是失败原因，最多 500 字节），
+  之后在这棵树上读、目录又变了时，仍然回答 `reason: "folder_moved"`（各个作业都靠它重建快照），另在结果里带 `storeError`。
+  计划草稿因此结束时，告诉用户「runner 没能保存目录的副本」（`WIKI_PLAN_NO_DRAFT.folderNotKept`），而不是「目录一直在变」。
+  旧服务端照样保存结果对象、不读这个字段；旧 runner 不发它，文案照旧。
 - `read` 操作给的 sha 是树哈希时，runner 先在库里找这棵树：找到就从库里读，不管目录现在变成什么样。找不到（旧 runner 建的快照，
   或入库失败）才重算当前的树哈希：一致就读磁盘上的文件；不一致说明目录在这期间变了，就回答
   `state: "failed"`、`reason: "folder_moved"`，服务端为这次运行重建一次快照再读，最多一次，之后再变就推迟这一节。

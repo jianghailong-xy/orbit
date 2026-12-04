@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -26,12 +25,25 @@ import (
 // hash used to be only a description of the folder at one moment, so a read at it could be answered only while the
 // folder still was that tree, and a job that read 30 minutes after its snapshot failed `folder_moved` on any edit in
 // between, every time it was tried again. So each folder snapshot is also written, as a commit, into a bare git
-// repository the runner owns (one per folder, under its home), at `refs/folder/<tree hash>`. A read at a tree hash the
+// repository the runner owns (one per folder, under its home), at `refs/folder2/<tree hash>`. A read at a tree hash the
 // store holds is answered from there, whatever the folder is now; only a tree the store does not hold (a snapshot an
 // older runner took, or one whose store write failed) is read from the folder, held to its tree hash as before.
 //
-// WHAT IS KEPT. Every file of the snapshot within wikiRepoOpWholeFileBytes, byte for byte, as the folder scan read it
-// (its blob id is taken during the scan, and a file read again to be stored must still be that blob). A larger file is
+// NAMES. Each file is kept under the sha256 of its path, in hex, two characters to a directory (wikiFolderStoreName),
+// not under the path itself: git refuses a path it would not check out — one with `.git`, `.GIT` or `git~1` in it,
+// a backslash before `.git`, a name macOS folds into `.git` — and a newer git refuses it in fast-import too (2.49.1
+// does, 2.47.3 does not), which ended the whole write and left the snapshot unkept (2026-12-03: a folder of
+// worktrees). A hex name is refused by none. A store an earlier runner wrote, at `refs/folder/<tree hash>` with the
+// paths as they are, is still read until it ages out.
+//
+// NOT KEPT. A snapshot whose store write failed says why in a marker inside the store (wikiFolderStoreMarkUnstored),
+// and a read the folder has moved under fails `folder_moved` as before, with that reason beside it as `storeError`:
+// what the job tells the person instead of "the folder kept changing".
+//
+// WHAT IS KEPT. Every file of the snapshot within wikiRepoOpWholeFileBytes, byte for byte, as the folder scan read it:
+// the store is written during the scan, from the same bytes the tree hash is taken of, so the tree it keeps is the one
+// the hash names however busy the folder is (a folder that holds agents' worktrees, logs and databases changes under
+// every scan, and a store that read a file twice refused every snapshot of it). A larger file is
 // not kept: a read answers it `too_large` whatever its content, so its size, in the commit's message, is all that is
 // needed. Blobs are shared between snapshots, so a snapshot that changed one file stores one blob.
 //
@@ -48,13 +60,31 @@ const wikiFolderStoreKeep = 30 * 24 * time.Hour
 // wikiFolderStoreTimeout bounds one git command on the store: the first write of a large folder is minutes of work.
 const wikiFolderStoreTimeout = 10 * time.Minute
 
-const wikiFolderStoreRefs = "refs/folder/"
+const wikiFolderStoreRefs = "refs/folder2/"
+
+// wikiFolderStoreLegacyRefs is where a runner before hashed names kept a snapshot, under the files' own paths.
+const wikiFolderStoreLegacyRefs = "refs/folder/"
+
+// wikiFolderStoreUnstored is the directory, inside the store, of the markers of snapshots that were not kept.
+const wikiFolderStoreUnstored = "orbit-unstored"
+
+// wikiFolderStoreName is the name a file is kept under in the store: the sha256 of its path, two characters to a
+// directory. Only hex digits and a slash, so no git refuses it.
+func wikiFolderStoreName(path string) string {
+	sum := sha256.Sum256([]byte(path))
+	name := hex.EncodeToString(sum[:])
+	return name[:2] + "/" + name
+}
 
 // wikiFolderStoreNow is the clock a stored snapshot is dated by; a variable only so a test can age one.
 var wikiFolderStoreNow = time.Now
 
-// One store write at a time: two snapshots of one folder write the same ref.
-var wikiFolderStoreMu sync.Mutex
+// One store write at a time for each folder: two snapshots of one folder write the same ref. A write lasts its scan,
+// so snapshots of other folders do not wait on it.
+var (
+	wikiFolderStoreMu    sync.Mutex
+	wikiFolderStoreLocks = map[string]*sync.Mutex{}
+)
 
 // wikiFolderStoreMessage is a stored snapshot's commit message: which folder and tree it is, and the files it has but
 // does not keep, by size.
@@ -80,146 +110,176 @@ func wikiFolderStoreDir(root string) string {
 	return filepath.Join(machineHome(), "wiki-folders", hex.EncodeToString(sum[:12]), ".git")
 }
 
-// storeWikiFolderTree writes the scan into its folder's store at refs/folder/<tree hash>. A file that changed between
-// the scan and its write fails the write: the store never holds a tree that is not the one the hash names.
-func storeWikiFolderTree(scan *wikiFolderScan) error {
-	wikiFolderStoreMu.Lock()
-	defer wikiFolderStoreMu.Unlock()
-	dir := wikiFolderStoreDir(scan.root)
-	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return err
-		}
-		if _, err := wikiImportGit("", "init", "--bare", "-q", dir); err != nil {
-			return fmt.Errorf("the folder's store could not be made at %s: %v", dir, err)
-		}
-	}
-	message := wikiFolderStoreMessage{Tree: scan.tree, Root: scan.root, Large: map[string]int64{}}
-	var kept []wikiFolderFile
-	for _, file := range scan.files {
-		switch {
-		case file.size > wikiRepoOpWholeFileBytes:
-			message.Large[file.path] = file.size
-		case file.oid == "":
-			return fmt.Errorf("%s changed while the folder was scanned", file.path)
-		default:
-			kept = append(kept, file)
-		}
-	}
-	missing, err := wikiFolderStoreMissing(dir, kept)
-	if err != nil {
-		return err
-	}
-	body, err := json.Marshal(message)
-	if err != nil {
-		return err
-	}
-	stream, writer := io.Pipe()
-	written := make(chan error, 1)
-	go func() {
-		err := writeWikiFolderImport(writer, scan, kept, missing, body)
-		writer.CloseWithError(err)
-		written <- err
-	}()
-	_, err = wikiFolderStoreGit(dir, stream, "fast-import", "--quiet", "--force")
-	// A fast-import that stopped reading leaves the stream's writer nothing to write to.
-	stream.CloseWithError(io.ErrClosedPipe)
-	if streamErr := <-written; streamErr != nil && !errors.Is(streamErr, io.ErrClosedPipe) {
-		// What the stream failed with says more than fast-import's complaint about the stream ending.
-		return streamErr
-	}
-	if err != nil {
-		return err
-	}
-	pruneWikiFolderStore(dir, scan.tree)
-	return nil
+// wikiFolderStore is one snapshot being written into its folder's store as the folder is scanned: each kept file's
+// bytes go to a `git fast-import` as the scan reads them, and finish writes the commit of the scan's tree.
+type wikiFolderStore struct {
+	dir    string
+	lock   *sync.Mutex
+	cmd    *exec.Cmd
+	cancel context.CancelFunc
+	stdin  io.WriteCloser
+	out    *bufio.Writer
+	stderr bytes.Buffer
+	// known is the blobs the store has, and marks the ones this stream writes: a blob is written once.
+	known map[string]bool
+	marks map[string]int
+	err   error
 }
 
-// wikiFolderStoreMissing is the blob ids of kept files the store does not have yet: only those are read again.
-func wikiFolderStoreMissing(dir string, kept []wikiFolderFile) (map[string]bool, error) {
-	missing := map[string]bool{}
-	if len(kept) == 0 {
-		return missing, nil
+// beginWikiFolderStore opens the store of the folder at root for one snapshot. On an error nothing is held.
+func beginWikiFolderStore(root string) (*wikiFolderStore, error) {
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
 	}
-	var ask bytes.Buffer
-	for _, file := range kept {
-		ask.WriteString(file.oid + "\n")
+	dir := wikiFolderStoreDir(root)
+	wikiFolderStoreMu.Lock()
+	lock := wikiFolderStoreLocks[dir]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		wikiFolderStoreLocks[dir] = lock
 	}
-	out, err := wikiFolderStoreGit(dir, &ask, "cat-file", "--batch-check=%(objectname)")
+	wikiFolderStoreMu.Unlock()
+	lock.Lock()
+	store, err := openWikiFolderStore(dir)
+	if err != nil {
+		lock.Unlock()
+		return nil, err
+	}
+	store.lock = lock
+	return store, nil
+}
+
+func openWikiFolderStore(dir string) (*wikiFolderStore, error) {
+	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+		if _, err := wikiImportGit("", "init", "--bare", "-q", dir); err != nil {
+			return nil, fmt.Errorf("the folder's store could not be made at %s: %v", dir, err)
+		}
+	}
+	listed, err := wikiFolderStoreGit(dir, nil, "cat-file", "--batch-all-objects", "--batch-check=%(objectname) %(objecttype)")
 	if err != nil {
 		return nil, err
 	}
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if oid, ok := strings.CutSuffix(line, " missing"); ok {
-			missing[oid] = true
+	store := &wikiFolderStore{dir: dir, known: map[string]bool{}, marks: map[string]int{}}
+	for _, line := range strings.Split(string(listed), "\n") {
+		if oid, ok := strings.CutSuffix(line, " blob"); ok {
+			store.known[oid] = true
 		}
 	}
-	return missing, nil
+	ctx, cancel := context.WithTimeout(context.Background(), wikiFolderStoreTimeout)
+	cmd := exec.CommandContext(ctx, "git", "--git-dir", dir, "fast-import", "--quiet", "--force")
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Stderr = &store.stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, fmt.Errorf("git fast-import: %w", err)
+	}
+	store.cmd, store.cancel, store.stdin = cmd, cancel, stdin
+	store.out = bufio.NewWriterSize(stdin, 1<<20)
+	// `done` comes last, so a stream that breaks off writes no ref.
+	store.out.WriteString("feature done\n")
+	return store, nil
 }
 
-// writeWikiFolderImport is the fast-import stream of one snapshot: the blobs the store lacks, read again and held to
-// the blob id the scan took, then a commit that has no parent, replacing the ref. `done` comes last, so a stream that
-// breaks off writes no ref.
-func writeWikiFolderImport(w io.Writer, scan *wikiFolderScan, kept []wikiFolderFile, missing map[string]bool, message []byte) error {
-	out := bufio.NewWriterSize(w, 1<<20)
-	out.WriteString("feature done\n")
-	marks := map[string]int{}
-	for _, file := range kept {
-		if !missing[file.oid] || marks[file.oid] != 0 {
-			continue
+// keep writes one scanned file's bytes, unless the store has them already. A write that fails is held for finish, and
+// the scan goes on: the snapshot is answered whether or not it is kept.
+func (s *wikiFolderStore) keep(file wikiFolderFile, content []byte) {
+	if s.err != nil || s.known[file.oid] || s.marks[file.oid] != 0 {
+		return
+	}
+	s.marks[file.oid] = len(s.marks) + 1
+	fmt.Fprintf(s.out, "blob\nmark :%d\ndata %d\n", s.marks[file.oid], len(content))
+	s.out.Write(content)
+	if _, err := s.out.WriteString("\n"); err != nil {
+		s.err = err
+	}
+}
+
+// finish writes the commit of the scan's tree, with no parent, replacing its ref, and drops old snapshots.
+func (s *wikiFolderStore) finish(scan *wikiFolderScan) error {
+	message := wikiFolderStoreMessage{Tree: scan.tree, Root: scan.root, Large: map[string]int64{}}
+	var kept []wikiFolderFile
+	for _, file := range scan.files {
+		if file.oid == "" {
+			message.Large[file.path] = file.size
+		} else {
+			kept = append(kept, file)
 		}
-		content, err := os.ReadFile(filepath.Join(scan.root, filepath.FromSlash(file.path)))
-		if err != nil {
-			return fmt.Errorf("%s could not be read again to be stored: %v", file.path, err)
-		}
-		id := sha1.New()
-		fmt.Fprintf(id, "blob %d\x00", len(content))
-		id.Write(content)
-		if hex.EncodeToString(id.Sum(nil)) != file.oid {
-			return fmt.Errorf("%s changed after the folder was scanned", file.path)
-		}
-		marks[file.oid] = len(marks) + 1
-		fmt.Fprintf(out, "blob\nmark :%d\ndata %d\n", marks[file.oid], len(content))
-		out.Write(content)
-		out.WriteString("\n")
+	}
+	body, err := json.Marshal(message)
+	if err != nil {
+		s.abort()
+		return err
 	}
 	ref := wikiFolderStoreRefs + scan.tree
-	fmt.Fprintf(out, "reset %s\ncommit %s\ncommitter Orbit runner <runner@orbit.invalid> %d +0000\ndata %d\n", ref, ref, wikiFolderStoreNow().Unix(), len(message))
-	out.Write(message)
-	out.WriteString("\n")
+	fmt.Fprintf(s.out, "reset %s\ncommit %s\ncommitter Orbit runner <runner@orbit.invalid> %d +0000\ndata %d\n", ref, ref, wikiFolderStoreNow().Unix(), len(body))
+	s.out.Write(body)
+	s.out.WriteString("\n")
 	for _, file := range kept {
 		data := file.oid
-		if mark := marks[file.oid]; mark != 0 {
+		if mark := s.marks[file.oid]; mark != 0 {
 			data = ":" + strconv.Itoa(mark)
 		}
-		fmt.Fprintf(out, "M 100644 %s %s\n", data, wikiFastImportPath(file.path))
+		fmt.Fprintf(s.out, "M 100644 %s %s\n", data, wikiFolderStoreName(file.path))
 	}
-	out.WriteString("\ndone\n")
-	return out.Flush()
+	if err := s.close(); err != nil {
+		return err
+	}
+	os.Remove(filepath.Join(s.dir, wikiFolderStoreUnstored, scan.tree))
+	pruneWikiFolderStore(s.dir, scan.tree)
+	return nil
 }
 
-// wikiFastImportPath is a path as fast-import reads one: quoted, C style, when it starts with a quote or has a line break.
-func wikiFastImportPath(path string) string {
-	if !strings.HasPrefix(path, `"`) && !strings.ContainsAny(path, "\n") {
-		return path
+// abort ends the stream with no commit: what it wrote is held by no ref, and git's housekeeping removes it. Nil-safe.
+func (s *wikiFolderStore) abort() {
+	if s != nil {
+		s.close()
 	}
-	quoted := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(path)
-	return `"` + quoted + `"`
+}
+
+// close ends the stream, waits for fast-import and lets go of the folder's store.
+func (s *wikiFolderStore) close() error {
+	defer s.lock.Unlock()
+	defer s.cancel()
+	s.out.WriteString("done\n")
+	flushErr := s.out.Flush()
+	s.stdin.Close()
+	waitErr := s.cmd.Wait()
+	if waitErr != nil {
+		var exit *exec.ExitError
+		if errors.As(waitErr, &exit) {
+			return fmt.Errorf("git fast-import exited %d: %s", exit.ExitCode(), strings.TrimSpace(s.stderr.String()))
+		}
+		return fmt.Errorf("git fast-import: %w", waitErr)
+	}
+	if s.err != nil {
+		return s.err
+	}
+	return flushErr
 }
 
 // pruneWikiFolderStore drops the snapshots no snapshot has repeated for wikiFolderStoreKeep, never the one just taken,
-// and leaves what nothing holds to git's housekeeping. Best effort: a store that keeps more is still a store.
+// in either namespace, and leaves what nothing holds to git's housekeeping. Best effort: a store that keeps more is
+// still a store.
 func pruneWikiFolderStore(dir, current string) {
-	out, err := wikiFolderStoreGit(dir, nil, "for-each-ref", "--format=%(refname) %(committerdate:unix)", wikiFolderStoreRefs)
+	out, err := wikiFolderStoreGit(dir, nil, "for-each-ref", "--format=%(refname) %(committerdate:unix)", wikiFolderStoreRefs, wikiFolderStoreLegacyRefs)
 	if err != nil {
 		return
 	}
 	cutoff := wikiFolderStoreNow().Add(-wikiFolderStoreKeep).Unix()
+	pruneWikiFolderStoreMarkers(dir)
 	var drop bytes.Buffer
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		ref, at, ok := strings.Cut(line, " ")
 		when, parseErr := strconv.ParseInt(at, 10, 64)
-		if !ok || parseErr != nil || ref == wikiFolderStoreRefs+current || when >= cutoff {
+		if !ok || parseErr != nil || ref == wikiFolderStoreRefs+current || ref == wikiFolderStoreLegacyRefs+current || when >= cutoff {
 			continue
 		}
 		drop.WriteString("delete " + ref + "\n")
@@ -235,7 +295,8 @@ func pruneWikiFolderStore(dir, current string) {
 }
 
 // wikiFolderStoredBlob is a read of the tree hash sha from the folder's store: ok is false when the store does not
-// hold that tree. A file the snapshot has but did not keep reads as wikiRepoTooLargeError.
+// hold that tree. A file the snapshot has but did not keep reads as wikiRepoTooLargeError. A snapshot kept under
+// hashed names is read first, then one an earlier runner kept under the paths themselves.
 func wikiFolderStoredBlob(root, sha string) (func(path string) (string, bool, error), bool, error) {
 	dir := wikiFolderStoreDir(root)
 	if !wikiCommitSha.MatchString(sha) {
@@ -244,27 +305,92 @@ func wikiFolderStoredBlob(root, sha string) (func(path string) (string, bool, er
 	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil {
 		return nil, false, nil
 	}
-	out, code, stderr, err := wikiAnchorGit(dir, wikiRepoOpGitTimeout, "cat-file", "commit", wikiFolderStoreRefs+sha)
+	for _, refs := range []string{wikiFolderStoreRefs, wikiFolderStoreLegacyRefs} {
+		commit := refs + sha
+		message, ok, err := wikiFolderStoreCommit(dir, commit, sha)
+		if err != nil || !ok {
+			if err != nil {
+				return nil, false, err
+			}
+			continue
+		}
+		name := wikiFolderStoreName
+		if refs == wikiFolderStoreLegacyRefs {
+			name = func(path string) string { return path }
+		}
+		return func(path string) (string, bool, error) {
+			if size, large := message.Large[path]; large {
+				return "", false, &wikiRepoTooLargeError{size: size}
+			}
+			return wikiRepoOpBlob(dir, commit, name(path))
+		}, true, nil
+	}
+	return nil, false, nil
+}
+
+// wikiFolderStoreCommit is the message of the stored snapshot at ref, which must be the tree sha: ok is false when the
+// store has no such ref.
+func wikiFolderStoreCommit(dir, ref, sha string) (wikiFolderStoreMessage, bool, error) {
+	var message wikiFolderStoreMessage
+	out, code, stderr, err := wikiAnchorGit(dir, wikiRepoOpGitTimeout, "cat-file", "commit", ref)
 	if err != nil {
-		return nil, false, err
+		return message, false, err
 	}
 	if code != 0 {
 		if wikiGitSaysAbsent(code, stderr) || strings.Contains(stderr, "Not a valid object name") {
-			return nil, false, nil
+			return message, false, nil
 		}
-		return nil, false, fmt.Errorf("the folder's store could not be read: %s", strings.TrimSpace(stderr))
+		return message, false, fmt.Errorf("the folder's store could not be read: %s", strings.TrimSpace(stderr))
 	}
-	var message wikiFolderStoreMessage
 	if _, text, found := bytes.Cut(out, []byte("\n\n")); !found || json.Unmarshal(text, &message) != nil || message.Tree != sha {
-		return nil, false, fmt.Errorf("the folder's store holds %s%s, but not as this runner writes it", wikiFolderStoreRefs, sha)
+		return message, false, fmt.Errorf("the folder's store holds %s, but not as this runner writes it", ref)
 	}
-	commit := wikiFolderStoreRefs + sha
-	return func(path string) (string, bool, error) {
-		if size, large := message.Large[path]; large {
-			return "", false, &wikiRepoTooLargeError{size: size}
+	return message, true, nil
+}
+
+// wikiFolderStoreReasonBytes bounds the reason a marker keeps: enough for git's first lines, not its crash report.
+const wikiFolderStoreReasonBytes = 500
+
+// wikiFolderStoreMarkUnstored records, inside the folder's store, that the snapshot at tree was not kept and why, so a
+// read the folder has since moved under can say so. Best effort: a store that cannot be written to says nothing.
+func wikiFolderStoreMarkUnstored(root, tree string, cause error) {
+	dir := filepath.Join(wikiFolderStoreDir(root), wikiFolderStoreUnstored)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	reason := strings.TrimSpace(cause.Error())
+	if len(reason) > wikiFolderStoreReasonBytes {
+		reason = strings.ToValidUTF8(reason[:wikiFolderStoreReasonBytes], "") + "…"
+	}
+	os.WriteFile(filepath.Join(dir, tree), []byte(reason), 0o600)
+	pruneWikiFolderStoreMarkers(filepath.Dir(dir))
+}
+
+// wikiFolderStoreUnstoredReason is why the snapshot at tree was not kept, or "" when no marker says.
+func wikiFolderStoreUnstoredReason(root, tree string) string {
+	if !wikiCommitSha.MatchString(tree) {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(wikiFolderStoreDir(root), wikiFolderStoreUnstored, tree))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+// pruneWikiFolderStoreMarkers drops the markers older than wikiFolderStoreKeep: a read that late is not asked.
+func pruneWikiFolderStoreMarkers(dir string) {
+	marks := filepath.Join(dir, wikiFolderStoreUnstored)
+	entries, err := os.ReadDir(marks)
+	if err != nil {
+		return
+	}
+	cutoff := wikiFolderStoreNow().Add(-wikiFolderStoreKeep)
+	for _, entry := range entries {
+		if info, err := entry.Info(); err == nil && info.ModTime().Before(cutoff) {
+			os.Remove(filepath.Join(marks, entry.Name()))
 		}
-		return wikiRepoOpBlob(dir, commit, path)
-	}, true, nil
+	}
 }
 
 // wikiFolderStoreGit runs one git command in the store, with stdin when it is given, and says why it failed.

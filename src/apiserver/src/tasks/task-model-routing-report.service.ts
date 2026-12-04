@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { RunFailureKind } from '@orbit/shared';
 import { failureKindIsSql } from '../common/run-failure-kind-filter';
+import { notCountedSql } from '../common/run-not-counted';
 import { releaseWasFailureSql } from '../common/session-release';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -44,16 +45,9 @@ export function sessionUsageUnreported(session: string): Prisma.Sql {
            AND (unreported_mp.owner_id IS NULL OR unreported_mp.owner_id = ${s}.owner_id))))))`;
 }
 
-/** The failure kinds that say nothing of the model: the runner's kind, else the legacy markers (runFailureKind). */
+/** The failure kinds the report leaves out of its failure count: the runner's kind, else the legacy markers
+ *  (runFailureKind). */
 const LIMIT_FAILURE_KINDS = [RunFailureKind.USAGE_LIMIT, RunFailureKind.CAPACITY] as const;
-
-/**
- * Whether a run failed on a usage limit or a model at capacity: not the model's quality, so neither the report's
- * failure count nor the Model tiers view's first pass counts it, as the router does not.
- */
-export function limitFailure(run: string): Prisma.Sql {
-  return Prisma.sql`(${releaseWasFailureSql(run)} AND ${failureKindIsSql(run, LIMIT_FAILURE_KINDS)})`;
-}
 
 /** One provider × engine × model's done tasks, as the Model tiers view reads them (taskFirstPassByModel). */
 export interface TaskFirstPassRow {
@@ -67,8 +61,10 @@ export interface TaskFirstPassRow {
 /**
  * The done tasks whose first counted run started at or after `since`, by that run's provider × engine × model, and
  * how many passed first time: the report's rule — one run, not FAILED, no FAIL verdict and no send-back in its
- * window — with every run that failed on a usage limit or a model at capacity (limitFailure) left out entirely, so
- * such a run neither takes the task nor makes it a second run. Reads only; routing never calls it.
+ * window — with every run the router does not count (notCountedSql: a usage limit, a model at capacity, the account,
+ * the connection, an admission failure account health acted on) left out entirely, so such a run neither takes the
+ * task nor makes it a second run. It is the set the adaptive tiers' evidence leaves out
+ * (docs/model-tier-adaptive-design.md §3.1). Reads only; routing never calls it.
  */
 export async function taskFirstPassByModel(
   db: Prisma.TransactionClient,
@@ -83,7 +79,7 @@ export async function taskFirstPassByModel(
         FROM session s
         JOIN task t ON t.id = s.task_id AND t.owner_id = ${ownerId}::uuid AND t.status = 'DONE'
                    AND t.updated_at >= ${since}
-       WHERE s.owner_id = ${ownerId}::uuid AND s.starts_task_work AND NOT ${limitFailure('s')}
+       WHERE s.owner_id = ${ownerId}::uuid AND s.starts_task_work AND NOT ${notCountedSql('s')}
       WINDOW history AS (PARTITION BY s.task_id ORDER BY s.created_at, s.id)
     ),
     assessed AS (
@@ -229,10 +225,27 @@ export class TaskModelRoutingReportService {
          AND t.level IS NOT DISTINCT FROM r.level AND t.model IS NOT DISTINCT FROM r.model
        ORDER BY r.applied, r.policy_version, r.level NULLS FIRST, r.provider, r.model NULLS FIRST
     `);
-    const report: { shadow: ModelRoutingReportGroup[]; applied: ModelRoutingReportGroup[] } = {
-      shadow: [], applied: [],
+    const report: { shadow: ModelRoutingReportGroup[]; applied: ModelRoutingReportGroup[]; quotaPaceRuns: number } = {
+      shadow: [], applied: [], quotaPaceRuns: await this.quotaPaceRuns(ownerId, sinceDate, agentId),
     };
     for (const { applied, ...group } of rows) report[applied ? 'applied' : 'shadow'].push(group);
     return report;
+  }
+
+  /**
+   * The task runs in the period that went to a subscription behind pace instead of their Agent's own engine
+   * (docs/model-routing-design.md §6.1): the decisions that carry the marker (features.quotaPace), of the Agent's runs
+   * when one is asked. Settings → Model routing shows the count.
+   */
+  private async quotaPaceRuns(ownerId: string, since: Date | null, agentId?: string): Promise<number> {
+    const [row] = await this.prisma.$queryRaw<Array<{ runs: number }>>(Prisma.sql`
+      SELECT count(*)::int AS runs
+        FROM task_route_decision d
+        ${agentId ? Prisma.sql`JOIN session s ON s.id = d.session_id AND s.owner_id = ${ownerId}::uuid
+                                AND s.workspace_id = ${agentId}::uuid` : Prisma.empty}
+       WHERE d.owner_id = ${ownerId}::uuid AND d.features->'quotaPace' IS NOT NULL
+         ${since ? Prisma.sql`AND d.created_at >= ${since}` : Prisma.empty}
+    `);
+    return row?.runs ?? 0;
   }
 }

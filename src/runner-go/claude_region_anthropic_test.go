@@ -193,7 +193,8 @@ func TestOtherEnginesUsageIsReadWhileClaudeIsBlocked(t *testing.T) {
 }
 
 // fakeSignInCLIs puts on PATH, alone, a `claude` and the `script` its sign-in runs under, each recording every run,
-// so a test can tell whether a Claude sign-in started anything at all.
+// so a test can tell whether a Claude sign-in started anything at all. The relay finds no other claude either: on
+// Windows it starts the one it looks up, in a terminal of its own.
 func fakeSignInCLIs(t *testing.T) func() []string {
 	t.Helper()
 	dir := t.TempDir()
@@ -202,6 +203,9 @@ func fakeSignInCLIs(t *testing.T) func() []string {
 		writeFakeBin(t, dir, name, `echo "`+name+` $*" >> '`+log+`'`)
 	}
 	t.Setenv("PATH", dir)
+	lookup := lookLoginEngine
+	lookLoginEngine = func(name string) (string, bool) { return lookPathIn(name, dir) }
+	t.Cleanup(func() { lookLoginEngine = lookup })
 	return func() []string {
 		b, err := os.ReadFile(log)
 		if os.IsNotExist(err) {
@@ -270,9 +274,9 @@ func TestClaudeSignInStartsNothingWhileBlocked(t *testing.T) {
 		t.Fatal("an allowed sign-in reported nothing")
 	}
 	if runtime.GOOS == "windows" {
-		// Windows has no `script` to give the sign-in a terminal: allowed, it says so rather than starting.
-		if got := runs(); len(got) != 0 || allowed.Status != loginFailed || !strings.Contains(allowed.Message, "not available on a Windows runner") {
-			t.Fatalf("an allowed sign-in on Windows ran %q and reported %+v, want the Windows refusal", got, allowed)
+		// Windows has no `script`: the sign-in runs in a terminal the runner hosts (pty_host_windows.go).
+		if got := runs(); len(got) != 1 || got[0] != "claude auth login" {
+			t.Fatalf("an allowed sign-in on Windows ran %q (%+v), want `claude auth login`", got, allowed)
 		}
 		return
 	}

@@ -327,6 +327,12 @@ public final class APIClient: @unchecked Sendable {
         _ = try await postRaw("sessions/\(id)/start-anyway", body: Optional<Empty>.none)
     }
 
+    /// `POST /sessions/:id/run-now`: start the oldest turn a full runner, run or batch holds, over the
+    /// limit, this turn only (web `runQueuedSessionNow`, docs/mocks/queued-run-now). People only.
+    public func runNow(_ id: String) async throws {
+        _ = try await postRaw("sessions/\(id)/run-now", body: Optional<Empty>.none)
+    }
+
     /// One session request as it stands now — the state a request card shows (`SessionRequestView`).
     public func sessionRequest(_ id: String) async throws -> SessionRequestView {
         try await get("session-requests/\(id)")
@@ -786,6 +792,13 @@ public final class APIClient: @unchecked Sendable {
         try await post("guest-sessions/\(sessionID)/turns",
                        body: GuestTurnRequest(clientTurnId: clientTurnId, content: content,
                                               attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds))
+    }
+
+    /// Withdraw one of the guest's own messages still waiting in the queue (only before the runner
+    /// picks it up). Web parity: `cancelGuestTurn`.
+    public func cancelGuestTurn(_ sessionID: String, turnId: String) async throws {
+        _ = try await send(makeRequest("guest-sessions/\(sessionID)/turns/\(turnId)", method: "DELETE",
+                                       body: Optional<Empty>.none))
     }
 
     // MARK: personal access tokens — listed and revoked here, issued only on the web

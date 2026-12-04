@@ -21,6 +21,9 @@ import type { SandboxReadiness } from './sandbox-readiness';
  *   switch off       every sandbox still on its way or running is stopped, SWITCHED_OFF; wakes are refused
  *                    (sandbox-lifecycle.ts); stopped ones are still purged on their date
  *   account          one whose account was disabled stops, ACCOUNT_DISABLED
+ *   account switch   every sandbox still on its way or running whose account's owner has sandboxes turned off in
+ *                    Settings (the preference `sandboxesEnabled`) stops, TURNED_OFF_IN_SETTINGS: the write of that
+ *                    preference stops them at once (sandbox-control.ts), and this is what holds if that was cut short
  *   session          one whose session has ended (Completed, Trash, or released) stops, SESSION_ENDED
  *   re-probe         one whose supervisor reached a probe target at a re-probe (T4: `ctl status` breaches) stops,
  *                    NETWORK_UNCONFINED; the row records when, every apiserver refuses creates and wakes until its own
@@ -104,6 +107,7 @@ export class SandboxSweep {
       return report;
     }
     if (!this.lifecycle.enabled) await this.switchOff(report);
+    await this.turnedOffInSettings(report);
     await this.running(report);
     await this.orphans(report);
     return report;
@@ -116,6 +120,19 @@ export class SandboxSweep {
       select: { id: true, accountId: true },
     });
     for (const row of rows) await this.stop(row, 'SWITCHED_OFF', report);
+  }
+
+  /** §3: every sandbox still on its way or running of an account whose owner turned sandboxes off in Settings stops. */
+  private async turnedOffInSettings(report: SandboxSweepReport): Promise<void> {
+    const rows = await this.prisma.managedSandbox.findMany({
+      where: {
+        deploymentId: this.deploymentId,
+        state: { in: [...SWITCH_OFF_STOPS] },
+        account: { preferences: { path: ['sandboxesEnabled'], equals: false } },
+      },
+      select: { id: true, accountId: true },
+    });
+    for (const row of rows) await this.stop(row, 'TURNED_OFF_IN_SETTINGS', report);
   }
 
   /** The running sandboxes: account, session, re-probe, TTL and idle, and the notices before a stop. */
@@ -246,7 +263,7 @@ export class SandboxSweep {
     } else {
       await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${row.id} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `
-        + `Wake it with more memory (sandbox_wake memoryGiB, up to ${gib(sandboxSizes(this.lifecycle.sandbox).ceilings.memoryMiB)}).`);
+        + `Wake it with more cpu (sandbox_wake cpu): memory follows CPU at ${sandboxSizes(this.lifecycle.sandbox).memoryGiBPerCore} GiB per core.`);
     }
   }
 

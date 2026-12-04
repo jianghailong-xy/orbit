@@ -39,8 +39,15 @@ internal object DriveFake {
     val groups = mutableMapOf<String, List<String>>()
     var made = 0
     @Volatile var linked: String? = null
+    /** `GET /drive/usage`'s answer; null refuses the read. [NEAR_FULL] puts the web's warning at the list's end, which opens
+     * Settings → Storage. */
+    @Volatile var usage: String? = ROOMY
+    const val ROOMY = """{"totalBytes":19756849561,"driveBytes":13110000000,"trashBytes":1395864371,"otherBytes":6646849561}"""
+    const val NEAR_FULL = """{"totalBytes":19756849561,"driveBytes":13110000000,"trashBytes":1395864371,"otherBytes":6646849561,"quotaBytes":14000000000}"""
+    fun staleUsage() = ROOMY.dropLast(1) + ""","asOf":"${java.time.Instant.now()}","stale":true}"""
 
     fun reset() {
+        usage = ROOMY
         enabled = "true"; calls.clear(); groups.clear(); made = 0; linked = null
         nodes.clear()
         nodes += Node("root", null, "FOLDER", "")
@@ -116,7 +123,7 @@ internal object DriveFake {
                 groups[rest[2]]!!.forEach { id -> nodes.first { it.id == id }.trashed = null }
                 ok("""{"entryIds":${groups[rest[2]]!!.joinToString(",", "[", "]") { "\"$it\"" }}}""")
             }
-            rest == listOf("usage") -> ok("""{"totalBytes":19756849561,"driveBytes":13110000000,"trashBytes":1395864371,"otherBytes":6646849561}""")
+            rest == listOf("usage") -> usage?.let(::ok) ?: ApiResponse(500, """{"message":"Internal server error"}""".encodeToByteArray())
             rest == listOf("syncs") -> ok("""{"syncs":[{"id":"s1","status":"DONE","sourceName":"data","destPath":"/Datasets","destEntryId":"f-data",
                 "session":{"id":"${NavShell.SESSION}","title":"Clean survey data"},"filesDone":30,"failedCount":1,
                 "failed":[{"path":"survey-2026/raw/export.zip","error":"Changed while uploading. It was being written to."}],
@@ -148,7 +155,7 @@ class DriveShellTest {
         NavShell.routes = DriveFake::answer
     }
 
-    @Test fun theDrawerHasDriveInItsFirstGroupAndItsRootListsTheDriveWithTrashAndStorage() {
+    @Test fun theDrawerHasDriveInItsFirstGroupAndItsRootListsTheDriveAndItsSummary() {
         signIn()
         openDrawer()
         await { compose.onAllNodes(drawerRow("Drive")).fetchSemanticsNodes().isNotEmpty() }
@@ -161,8 +168,10 @@ class DriveShellTest {
         await { exists("drive-entry:Orbit UI migration") }
         compose.onNodeWithText("Search Drive").assertExists()
         listOf("Drive service", "Datasets", "reading-list.md").forEach { compose.onNodeWithTag("drive-entry:$it").assertExists() }
-        compose.onNodeWithTag("drive-trash-row").assertExists()
-        compose.onNodeWithTag("drive-storage-row").assertExists()
+        // Trash and Storage are Settings → Storage's now (docs/mocks/drive-mac-android-files-native ⑤): the list ends with its summary.
+        compose.onAllNodesWithTag("drive-trash-row").assertCountEquals(0)
+        compose.onAllNodesWithTag("drive-storage-row").assertCountEquals(0)
+        compose.onNodeWithText("4 items · 18.4 GiB used").assertExists()
         compose.onNodeWithTag("drive-upload").assertExists()
         // Folders first, then files, as the board orders them.
         val folder = compose.onNodeWithTag("drive-entry:Orbit UI migration").fetchSemanticsNode().boundsInRoot
@@ -270,7 +279,15 @@ class DriveShellTest {
     }
 
     @Test fun trashRestoresAGroupAndStorageShowsTheTotal() {
+        DriveFake.usage = DriveFake.NEAR_FULL
         openDrive()
+        // From 90% of the quota the list ends with the web's warning, which opens Storage; Trash is a step in from there.
+        await { exists("drive-storage-alert") }
+        compose.onNodeWithText("Drive 93% full ›").performClick()
+        await { exists("drive-storage-total") }
+        compose.onNodeWithText("18.4 GiB").assertExists()
+        compose.onNodeWithText("Files 10.9 GiB").assertExists()
+        compose.onNodeWithText("Week of Nov 16").assertExists()
         compose.onNodeWithTag("drive-trash-row").performClick()
         await { exists("drive-trash-row:old-run.zip") }
         compose.onNodeWithText("1 item · 2.5 GB · kept until you empty it").assertExists()
@@ -279,12 +296,74 @@ class DriveShellTest {
         await { compose.onAllNodesWithText("Trash is empty.").fetchSemanticsNodes().isNotEmpty() }
         assertNull(DriveFake.nodes.first { it.id == "old" }.trashed)
         compose.onNodeWithContentDescription("Back").performClick()
-        await { exists("drive-storage-row") }
-        compose.onNodeWithTag("drive-storage-row").performClick()
         await { exists("drive-storage-total") }
+    }
+
+    @Test fun aSyncThatLeftFilesBehindStaysOnItsFoldersRow() {
+        openDrive()
+        await { compose.onAllNodesWithText("1 file didn't sync").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("drive-activity:Datasets").performClick()
+        await { exists("drive-sync-details") }
+        compose.onNodeWithText("survey-2026/raw/export.zip").assertExists()
+    }
+
+    @Test fun selectMovesSeveralRowsToTrashAndSortByFlips() {
+        openDrive()
+        compose.onNodeWithTag("drive-menu").performClick()
+        compose.onNodeWithTag("drive-sort:Name").performClick()
+        // Name again: Z to A, folders still first.
+        await {
+            val ui = compose.onAllNodesWithTag("drive-entry:Orbit UI migration").fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top
+            val data = compose.onAllNodesWithTag("drive-entry:Datasets").fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top
+            ui != null && data != null && ui < data
+        }
+        compose.onNodeWithTag("drive-menu").performClick()
+        compose.onNodeWithTag("drive-select").performClick()
+        await { exists("drive-selection-bar") }
+        compose.onAllNodesWithTag("chat-fab").assertCountEquals(0)
+        compose.onAllNodesWithTag("drive-upload").assertCountEquals(0)
+        compose.onNodeWithTag("drive-entry:reading-list.md").performClick()
+        compose.onNodeWithTag("drive-entry:Drive service").performClick()
+        compose.onNodeWithText("2 selected").assertExists()
+        compose.onNodeWithTag("drive-selection:Move to Trash").performClick()
+        await { compose.onAllNodesWithText("Moved 2 items to Trash").fetchSemanticsNodes().isNotEmpty() }
+        await { !exists("drive-selection-bar") }
+        assertNotNull(DriveFake.nodes.first { it.id == "reading" }.trashed)
+        assertNotNull(DriveFake.nodes.first { it.id == "f-drive" }.trashed)
+    }
+
+    @Test fun aFailedFirstReadOfStorageSaysSoAndRetryReadsAgain() {
+        openStorageAnswering(null)
+        await { compose.onAllNodesWithText("Couldn't read storage").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithTag("drive-storage-total").assertCountEquals(0)
+        DriveFake.usage = DriveFake.staleUsage()
+        compose.onNodeWithText("Retry").performClick()
+        await { exists("drive-storage-total") }
+        compose.onAllNodesWithText("Couldn't read storage").assertCountEquals(0)
+        compose.onNodeWithTag("drive-storage-freshness").assertTextEquals("Updating…")
+    }
+
+    @Test fun aStaleFigureIsReadAgainAndStaysWhenThatReadFails() {
+        openStorageAnswering(DriveFake.staleUsage())
+        await { exists("drive-storage-freshness") }
+        compose.onNodeWithTag("drive-storage-freshness").assertTextEquals("Updating…")
+        // The next read, 15 s on, fails: the figure stays and says when it was computed.
+        DriveFake.usage = null
+        await { compose.onAllNodesWithText("as of ", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("18.4 GiB").assertExists()
-        compose.onNodeWithText("Files 10.9 GiB").assertExists()
-        compose.onNodeWithText("Week of Nov 16").assertExists()
+        compose.onAllNodesWithText("Couldn't read storage").assertCountEquals(0)
+        // The one after answers a fresh figure: the note goes.
+        DriveFake.usage = """{"totalBytes":19756849561,"asOf":"${java.time.Instant.now()}","stale":false}"""
+        await { !exists("drive-storage-freshness") }
+    }
+
+    /** Storage through the list's warning (Drive has no Storage row), with [usage] the answer the page's own first read gets. */
+    private fun openStorageAnswering(usage: String?) {
+        DriveFake.usage = DriveFake.NEAR_FULL
+        openDrive()
+        await { exists("drive-storage-alert") }
+        DriveFake.usage = usage
+        compose.onNodeWithTag("drive-storage-alert").performClick()
     }
 
     @Test fun aMarkdownFileOpensRenderedWithItsWriter() {

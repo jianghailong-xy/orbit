@@ -53,8 +53,8 @@ the runner manager's.
   apiserver restart:
   - `__QUOTA_CPU__`, `__QUOTA_MEMORY__` (both `requests.memory` and `limits.memory`), `__QUOTA_EPHEMERAL_STORAGE__`,
     `__QUOTA_STORAGE__` (the volumes of all kept sandboxes, running and stopped) and `__QUOTA_PODS__`: what all
-    sandboxes together may hold. On .3 the owner set memory to `24Gi` (2026-12-02); the other values are the .3
-    operator's (Q8);
+    sandboxes together may hold. On .3 the owner set memory to `32Gi` (2026-12-04; `24Gi` from 2026-12-02); the other values
+    are the .3 operator's (Q8);
   - `__QUOTA_PVCS__`: the most volumes the namespace may hold, at most the storage in GiB (a sandbox's disk is at
     least 1 GiB), or a smaller bound the operator chooses.
 
@@ -68,7 +68,11 @@ the runner manager's.
   room for this sandbox right now; nothing was stopped to make room", with no figure. A create ends `FAILED` with no
   volume left; a wake leaves the sandbox `STOPPED` (stop reason `NO_CAPACITY`) with its volume kept. Neither is a
   stall or `LOST`. What Orbit still holds itself is per account and per sandbox, which one namespace's quota cannot
-  say: 2 running and 5 kept per account, and each sandbox's size defaults and ceilings (the profile's `sandbox.sizes`).
+  say: 2 running and 1000 kept per account, and each sandbox's size. The size is its CPU, with memory following at
+  4 GiB per core (the profile's `sandbox.sizes.memoryGiBPerCore`), and the largest sandbox is "Largest sandbox (CPU
+  cores)" in Admin → Sandboxes, 16 by default; the profile holds no CPU or memory ceiling. So at 4 GiB per core a
+  quota's CPU requests and memory are best set in that ratio, or the smaller of the two is what binds. A create at 1000 kept is not refused: it recycles the account's oldest stopped sandbox. The quota's
+  `requests.storage` and `persistentvolumeclaims` are therefore what bounds the stopped sandboxes of all accounts.
 - **StorageClass.** The `${…}` tokens are the runner class's (`deploy/managed-runner/storage`): same Ceph-CSI build,
   pool, secrets, XFS, `rbd-nbd` and mount options. It has no `reflink` parameter (the patched Ceph-CSI then keeps
   upstream's `reflink=0`), and `reclaimPolicy: Delete`, so a purge that deletes the claim deletes the RBD image.

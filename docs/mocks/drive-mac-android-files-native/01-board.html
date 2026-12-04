@@ -1,0 +1,300 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e9ee;font-family:-apple-system,Inter,'Noto Sans SC',sans-serif;color:#1c1c1e}
+.board{width:2440px;padding:48px 56px 64px;background:#f4f4f7}
+h1{font-size:34px;font-weight:700;margin-bottom:10px}
+h2.sec{font-size:26px;font-weight:700;margin:10px 0 18px;padding-top:18px;border-top:2px solid #d6d6dc}
+.lede{font-size:17px;color:#55555c;max-width:1900px;line-height:1.5;margin-bottom:30px}
+code{font-family:'JetBrains Mono',monospace;font-size:.88em;background:#e6e6ec;padding:1px 5px;border-radius:4px}
+.row{display:flex;gap:36px;align-items:flex-start;margin-bottom:44px;flex-wrap:wrap}
+.fh{font-size:18px;font-weight:650;margin-bottom:10px;display:flex;gap:8px;align-items:center}
+.n{display:inline-flex;width:26px;height:26px;border-radius:13px;border:2px solid #1c1c1e;font-size:14px;align-items:center;justify-content:center;flex:none}
+.n.new{background:#3356d6;border-color:#3356d6;color:#fff}
+.cap{font-size:14.5px;line-height:1.5;color:#3a3a40;margin-top:12px}
+.cap b{color:#1c1c1e}
+.mk{display:inline-flex;width:20px;height:20px;border-radius:10px;background:#e5372b;color:#fff;font-size:12px;font-weight:700;align-items:center;justify-content:center;vertical-align:1px;flex:none}
+.pin{position:absolute;z-index:9}
+.ghost{outline:3px dashed #e5372b;outline-offset:2px;border-radius:8px}
+
+/* ---------- Mac window ---------- */
+.mac{position:relative;width:1080px;height:560px;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px #c9c9cf,0 14px 36px rgba(0,0,0,.12);font-size:13px;display:flex}
+.mac .side{width:200px;background:#ececef;padding:40px 10px 10px;color:#3a3a40}
+.mac .side .it{padding:5px 10px;border-radius:6px;display:flex;gap:8px;align-items:center}
+.mac .side .it.on{background:#d9d9de;font-weight:600;color:#1c1c1e}
+.dots{position:absolute;top:13px;left:14px;display:flex;gap:8px}.dots i{width:12px;height:12px;border-radius:6px;background:#ff5f57}.dots i:nth-child(2){background:#febc2e}.dots i:nth-child(3){background:#28c840}
+.mac .main{flex:1;display:flex;flex-direction:column;min-width:0}
+.mhead{display:flex;align-items:center;gap:8px;padding:14px 18px 10px}
+.mhead h3{font-size:20px;font-weight:600;margin-right:6px}
+.sp{flex:1}
+.msearch{width:220px;height:30px;border:1px solid #dcdce1;border-radius:7px;color:#8a8a8e;display:flex;align-items:center;padding:0 9px;gap:6px}
+.mbtn{height:30px;border:1px solid #dcdce1;border-radius:7px;display:flex;align-items:center;padding:0 11px;gap:6px;white-space:nowrap}
+.mbtn.ic{width:30px;padding:0;justify-content:center}
+.mbtn.brand{background:#3356d6;border-color:#3356d6;color:#fff}
+.ringi{width:20px;height:20px;border-radius:10px;border:2.5px solid #d8d8de;border-top-color:#3356d6;border-right-color:#3356d6}
+.ringi.done{border-color:#34a853}
+.mbody{flex:1;display:flex;border-top:1px solid #ececf0;min-height:0}
+.tree{width:200px;border-right:1px solid #ececf0;padding:8px;color:#3a3a40}
+.tree div{padding:4px 8px;border-radius:5px}.tree .on{background:#edf1fd;color:#3356d6}.tree .sub{padding-left:24px}
+.tbl{flex:1;display:flex;flex-direction:column;min-width:0}
+.tr{display:grid;grid-template-columns:1fr 90px 120px;padding:0 16px;height:30px;align-items:center;border-bottom:1px solid #f1f1f4}
+.tr.h{color:#8a8a8e;font-size:12px;height:26px}
+.tr span:not(:first-child){color:#6b6b72}
+.tr.sel{background:#3356d6;color:#fff}.tr.sel span{color:#fff!important}
+.nm{display:flex;align-items:center;gap:7px;min-width:0}
+.fo{color:#3e7bfa}
+.act{margin-left:auto;display:flex;align-items:center;gap:6px;color:#6b6b72;font-size:12px}
+.act .r{width:14px;height:14px;border-radius:7px;background:conic-gradient(#3356d6 0 29%,#dcdce1 29% 100%)}
+.warn{color:#e8830c}
+.tr .mk{color:#fff!important}.tr .warn{color:#e8830c!important}.act{margin-right:14px}
+.red{color:#d83931!important}
+.sbar{height:28px;border-top:1px solid #ececf0;display:flex;align-items:center;justify-content:center;color:#6b6b72;font-size:12px;margin-top:auto;background:#fbfbfc}
+.pillw{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:12px;font-size:12px;font-weight:500;border:1px solid #ffd591;background:#fff4e6;color:#c2710c}
+.menu{position:absolute;background:#f6f6f8;border-radius:9px;box-shadow:0 0 0 .5px rgba(0,0,0,.2),0 10px 26px rgba(0,0,0,.18);padding:5px;font-size:13px;width:170px;z-index:5}
+.menu div{padding:4px 10px;border-radius:5px}.menu .on{background:#3356d6;color:#fff}
+.pop{position:absolute;background:#fff;border-radius:10px;box-shadow:0 0 0 .5px rgba(0,0,0,.2),0 12px 30px rgba(0,0,0,.18);padding:12px 14px;font-size:12.5px;width:300px;z-index:5;line-height:1.45}
+/* Mac settings */
+.snav{width:230px;background:#ececef;padding:40px 10px 10px;font-size:13px;color:#3a3a40}
+.snav .g{font-size:11px;font-weight:600;color:#8a8a8e;margin:12px 8px 4px}
+.snav .r{padding:5px 8px;border-radius:6px}.snav .r.on{background:#d9d9de;font-weight:600;color:#1c1c1e}
+.smain{flex:1;padding:30px 44px;overflow:hidden}
+.smain h3{font-size:22px;margin-bottom:16px}
+.card{border:1px solid #dee0e3;border-radius:10px;margin-bottom:14px;background:#fff}
+.cr{display:flex;justify-content:space-between;align-items:center;padding:11px 14px;border-bottom:1px solid #eceef1;gap:14px}
+.cr:last-child{border-bottom:0}.cr .d{color:#6b6b72;font-size:12px}.cr .v{color:#6b6b72}
+.bar{height:8px;border-radius:4px;background:#eceef1;margin:8px 0 6px;overflow:hidden;display:flex}.bar i{height:100%}
+.link{color:#3356d6}
+
+/* ---------- Android phone ---------- */
+.an{position:relative;width:412px;height:892px;border-radius:36px;overflow:hidden;background:#fdfbff;box-shadow:0 0 0 1px #c9c9cf,0 12px 30px rgba(0,0,0,.1);font-family:Inter,'Noto Sans SC',sans-serif;font-size:15px}
+.asb{height:34px;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:13px;font-weight:500}
+.abar{height:60px;display:flex;align-items:center;gap:6px;padding:0 8px 0 4px}
+.abar .t{flex:1;font-size:22px;padding-left:8px}
+.aic{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-size:20px;color:#44474f}
+.asearch{margin:4px 16px 8px;height:52px;border-radius:26px;background:#e1e2ec;display:flex;align-items:center;gap:14px;padding:0 18px;color:#44474f}
+.ar{display:flex;align-items:center;gap:16px;padding:10px 16px;min-height:68px;position:relative}
+.ar .ico{width:40px;height:40px;border-radius:10px;background:#dbe2f9;display:flex;align-items:center;justify-content:center;color:#3356d6;font-size:18px;flex:none}
+.ar .tx{flex:1;min-width:0}.ar .t1{font-size:16px}.ar .t2{font-size:13.5px;color:#44474f;margin-top:2px}
+.ar .tr2{color:#44474f;font-size:13px}
+.ar.sel{background:#d8e2ff}
+.cbx{width:22px;height:22px;border-radius:4px;border:2px solid #74777f;flex:none}
+.cbx.on{background:#3356d6;border-color:#3356d6;color:#fff;font-size:15px;display:flex;align-items:center;justify-content:center}
+.lp{position:absolute;left:72px;right:16px;bottom:6px;height:4px;border-radius:2px;background:#dbe2f9;overflow:hidden}.lp i{display:block;height:100%;width:29%;background:#3356d6}
+.adiv{height:1px;background:#c4c6d0;margin:6px 0}
+.afab{position:absolute;right:16px;bottom:96px;height:56px;border-radius:16px;background:#dae2f9;display:flex;align-items:center;gap:10px;padding:0 20px;font-weight:500;box-shadow:0 3px 8px rgba(0,0,0,.18)}
+.achat{position:absolute;right:16px;bottom:166px;width:56px;height:56px;border-radius:28px;background:#3356d6;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 3px 8px rgba(0,0,0,.2)}
+.afoot{text-align:center;color:#44474f;font-size:13.5px;padding:14px 24px 6px;line-height:1.45}
+.achip{display:inline-flex;height:32px;border-radius:8px;border:1px solid #ffd591;background:#fff4e6;color:#c2710c;align-items:center;padding:0 12px;font-size:13.5px;font-weight:500}
+.acard{margin:4px 16px 8px;border-radius:16px;background:#eef0f8;padding:12px 16px;font-size:14px}
+.amenu{position:absolute;right:8px;top:94px;width:220px;background:#f1f0f7;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.2);padding:8px 0;font-size:15px;z-index:5}
+.amenu div{padding:12px 16px;display:flex;justify-content:space-between}.amenu .hd{font-size:12.5px;color:#74777f;padding:8px 16px 4px}
+.amenu hr{border:0;border-top:1px solid #c4c6d0;margin:6px 0}
+.abot{position:absolute;left:0;right:0;bottom:0;height:80px;background:#f1f0f7;display:flex;justify-content:space-around;align-items:center;font-size:12.5px;color:#44474f}
+.abot div{display:flex;flex-direction:column;align-items:center;gap:4px}.abot b{font-size:20px;font-weight:400}
+
+/* notes */
+.notes{width:1160px}
+.notes h3{font-size:19px;margin:0 0 10px}
+table{border-collapse:collapse;width:100%;font-size:14px;background:#fff;border:1px solid #dee0e3}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid #eceef1;vertical-align:top;line-height:1.45}
+th{background:#f6f6f8;color:#55555c;font-weight:600}
+.q{background:#fff;border:1px solid #dee0e3;border-radius:10px;padding:14px 18px;margin-bottom:12px;font-size:14.5px;line-height:1.6}
+.q b.t{display:block;font-size:15.5px;margin-bottom:4px}
+.rec{color:#3356d6;font-weight:600}
+</style></head><body><div class="board">
+
+<h1>Drive on Mac and Android: follow the iPhone</h1>
+<div class="lede">Board 01 · 2026-12-04. The iPhone Drive (board <code>drive-ios-files-native</code>, built in 672ff67551) dropped the always-on “Synced 22 folders” line, moved Trash and Storage to Settings → Storage as the web did, and works like the Files app. This board does the same on the Mac (native, aligned to the web and Finder) and on Android (Material, like Google’s Files app). Nothing changes on the server: both clients already read the same syncs, usage and Trash.</div>
+
+<h2 class="sec">Mac</h2>
+<div class="row">
+ <div>
+  <div class="fh"><span class="n">1</span>Today</div>
+  <div class="mac">
+   <div class="dots"><i></i><i></i><i></i></div>
+   <div class="side"><div class="it">⌂ Home</div><div class="it">☰ Tasks</div><div class="it on">▣ Drive</div><div class="it">✎ Wiki</div></div>
+   <div class="main">
+    <div class="mhead"><h3>Drive</h3><span class="sp"></span><div class="msearch">⌕ Search Drive</div>
+     <span style="position:relative"><span class="mk pin" style="left:-10px;top:-12px">1</span><div class="ringi done ghost"></div></span>
+     <div class="mbtn">⊕ New folder</div><div class="mbtn">⇪ Upload</div>
+     <span style="position:relative"><span class="mk pin" style="left:-10px;top:-12px">2</span><div class="mbtn ic ghost">⚙</div></span>
+     <div class="mbtn brand">Agents</div></div>
+    <div class="mbody"><div class="tree"><div class="on">▾ Drive</div><div class="sub">App Store</div><div class="sub">Books</div><div class="sub">Lab evidence</div><div class="sub">scratch</div></div>
+     <div class="tbl"><div class="tr h"><span>Name</span><span>Size</span><span>Modified</span></div>
+      <div class="tr"><span class="nm"><span class="fo">▰</span>App Store</span><span>—</span><span>today 16:01</span></div>
+      <div class="tr"><span class="nm"><span class="fo">▰</span>Apple signing</span><span>—</span><span>Dec 1</span></div>
+      <div class="tr"><span class="nm"><span class="fo">▰</span>Books</span><span>—</span><span>Nov 27</span></div>
+      <div class="tr"><span class="nm"><span class="fo">▰</span>Lab evidence</span><span>—</span><span>Nov 24</span></div>
+      <div class="tr"><span class="nm"><span class="fo">▰</span>macOS web alignment</span><span>—</span><span>Dec 1</span></div>
+      <div class="tr"><span class="nm"><span class="fo">▰</span>scratch</span><span>—</span><span>Nov 27</span></div>
+      <div class="tr"><span class="nm">▤ Q4 plan.md</span><span>12 KB</span><span>Nov 24</span></div>
+     </div></div>
+   </div>
+   <div class="pop" style="left:560px;top:52px"><b>Synced 22 folders</b><br><span style="color:#6b6b72">Clear finished</span><br>✓ /App Store · 5 files<br>✓ /Books · 9 files<br>✓ /scratch · 3 files<br><span style="color:#8a8a8e">… 19 more</span></div>
+   <div class="menu" style="left:860px;top:52px"><div>Trash</div><div>Storage</div></div>
+  </div>
+  <div class="cap" style="width:1080px"><span class="mk">1</span> The toolbar ring stays up for 24 hours after an agent’s sync finishes, and its popover lists every one: the same always-on “Synced 22 folders” as the iPhone had. <span class="mk">2</span> The gear holds Trash and Storage, which the web removed on 12-02.</div>
+ </div>
+</div>
+
+<div class="row">
+ <div>
+  <div class="fh"><span class="n new">2</span>Proposal: the folder</div>
+  <div class="mac">
+   <div class="dots"><i></i><i></i><i></i></div>
+   <div class="side"><div class="it">⌂ Home</div><div class="it">☰ Tasks</div><div class="it on">▣ Drive</div><div class="it">✎ Wiki</div></div>
+   <div class="main">
+    <div class="mhead"><h3>Drive</h3><span style="position:relative"><span class="mk pin" style="left:-12px;top:-12px">3</span><span class="pillw">Drive 92% full</span></span><span class="sp"></span><div class="msearch">⌕ Search Drive</div>
+     <span style="position:relative"><span class="mk pin" style="left:-10px;top:-12px">4</span><div class="ringi"></div></span>
+     <div class="mbtn">⊕ New folder</div><div class="mbtn">⇪ Upload</div><div class="mbtn brand">Agents</div></div>
+    <div class="mbody"><div class="tree"><div class="on">▾ Drive</div><div class="sub">App Store</div><div class="sub">Books</div><div class="sub">Lab evidence</div><div class="sub">scratch</div></div>
+     <div class="tbl"><div class="tr h"><span>Name ⌃</span><span>Size</span><span>Modified</span></div>
+      <div class="tr"><span class="nm"><span class="fo">▰</span>App Store</span><span>—</span><span>today 16:01</span></div>
+      <div class="tr"><span class="nm"><span class="fo">▰</span>Apple signing</span><span>—</span><span>Dec 1</span></div>
+      <div class="tr"><span class="nm" style="position:relative"><span class="fo">▰</span>Books<span class="act"><span>Syncing · 12 of 42 files</span><span class="r"></span></span><span class="mk pin" style="left:-26px;top:0">5</span></span><span>—</span><span>today 16:01</span></div>
+      <div class="tr"><span class="nm" style="position:relative"><span class="fo">▰</span>Lab evidence<span class="act"><span class="red">1 file didn’t sync</span><span class="warn">▲</span></span><span class="mk pin" style="left:-26px;top:0">6</span></span><span>—</span><span>Nov 24</span></div>
+      <div class="tr"><span class="nm"><span class="fo">▰</span>macOS web alignment</span><span>—</span><span>Dec 1</span></div>
+      <div class="tr"><span class="nm"><span class="fo">▰</span>scratch</span><span>—</span><span>Nov 27</span></div>
+      <div class="tr"><span class="nm">▤ Q4 plan.md</span><span>12 KB</span><span>Nov 24</span></div>
+      <div class="sbar" style="position:relative"><span class="mk pin" style="right:20px;top:4px">7</span>6 folders, 1 file · 2.6 TiB used</div>
+     </div></div>
+   </div>
+  </div>
+  <div class="cap" style="width:1080px"><b>No gear.</b> <span class="mk">3</span> From 90% full, the web’s pill beside the title (“Drive N% full”, red “Drive full · uploads stopped”); a click opens Settings → Storage. Below 90% nothing about storage shows. <span class="mk">4</span> The ring shows only while something is uploading or syncing, or a failure is not yet handled; a finished sync no longer keeps it up. <span class="mk">5</span> A running sync shows on its top-level folder’s row, at the end of the Name cell: the iPhone’s words and a pie that fills. <span class="mk">6</span> A failed sync stays on its row in red with the amber ▲; clicking ▲ opens the sync’s details, as the ring’s popover does today. <span class="mk">7</span> Finder’s status bar under the list: what the folder holds and the Drive’s size, the iPhone’s footer words. Sorting stays on the column heads, as Finder does; Name, Size and Modified already sort.</div>
+ </div>
+</div>
+
+<div class="row">
+ <div>
+  <div class="fh"><span class="n new">3</span>Proposal: Settings → Storage, with Trash</div>
+  <div class="mac" style="width:1080px">
+   <div class="dots"><i></i><i></i><i></i></div>
+   <div class="snav"><div class="g">Personal</div><div class="r">General</div><div class="r">Notifications</div><div class="r">Appearance</div><div class="r on" style="position:relative"><span class="mk pin" style="left:-26px;top:3px">8</span>Storage</div><div class="r">Profile</div><div class="r">Shared links</div><div class="r">Access tokens</div><div class="r">Secrets</div><div class="r">Updates</div><div class="g">Integrations</div><div class="r">GitHub</div></div>
+   <div class="smain"><h3>Storage</h3>
+    <div class="card"><div class="cr"><div>Stored files<div class="d">Everything this account keeps on the server</div></div><span class="v">2.6 TiB · 48,210 files</span></div></div>
+    <div class="card"><div class="cr" style="display:block"><div style="display:flex;justify-content:space-between"><b>Drive</b><span><b>2.6 TiB</b> <span class="v">of 10 TiB</span></span></div>
+      <div class="bar"><i style="width:26%;background:#3356d6"></i><i style="width:1%;background:#a9aeb8"></i></div>
+      <div class="d">■ Files 2.6 TiB &nbsp; ■ Trash 77 MiB, older versions included</div>
+      <div style="text-align:right;position:relative"><span class="link">Open Trash ›</span><span class="mk pin" style="right:-16px;top:-8px">9</span></div></div>
+     <div class="cr"><div>Everything else<div class="d">Conversation pictures, attachments, evidence files and earlier file uploads · not limited</div></div><span class="v">4.2 GiB</span></div>
+     <div class="cr"><div>Total</div><span class="v">2.6 TiB</span></div></div>
+   </div>
+  </div>
+  <div class="cap" style="width:1080px"><span class="mk">8</span> A Storage page in the Mac’s Settings after Appearance, as on the web and the iPhone, shown only while the server has Drive on. It is today’s Drive → Storage view moved here. <span class="mk">9</span> “Open Trash ›” opens today’s Trash (its groups, Restore, Delete now, Empty Trash…) in the Settings window, with ‹ Storage to go back.</div>
+ </div>
+</div>
+
+<h2 class="sec">Android</h2>
+<div class="row">
+ <div>
+  <div class="fh"><span class="n">4</span>Today</div>
+  <div class="an">
+   <div class="asb"><span>9:41</span><span>▾ ▴ ▮</span></div>
+   <div class="abar"><span class="aic">☰</span><span class="t">Drive</span><span class="aic">⊕</span><span class="aic">⋮</span></div>
+   <div class="asearch">⌕ Search Drive</div>
+   <div style="position:relative" class="ghost"><span class="mk pin" style="right:6px;top:-10px">10</span><div class="acard"><b>Synced 22 folders</b><div style="color:#44474f;font-size:13px">2 uploading · 31 MB of 120 MB</div></div></div>
+   <div class="ar"><span class="ico">▰</span><div class="tx"><div class="t1">App Store</div><div class="t2">5 items · yesterday</div></div></div>
+   <div class="ar"><span class="ico">▰</span><div class="tx"><div class="t1">Books</div><div class="t2">9 items · Nov 27</div></div></div>
+   <div class="ar"><span class="ico">▰</span><div class="tx"><div class="t1">Lab evidence</div><div class="t2">1 item · Nov 24</div></div></div>
+   <div class="ar"><span class="ico">▰</span><div class="tx"><div class="t1">scratch</div><div class="t2">3 items · Nov 27</div></div></div>
+   <div class="adiv"></div>
+   <div class="ghost" style="position:relative"><span class="mk pin" style="right:6px;top:-10px">11</span>
+    <div class="ar" style="min-height:56px"><span style="width:40px;text-align:center">🗑</span><div class="tx t1">Trash</div><span class="tr2">7 items</span></div>
+    <div class="ar" style="min-height:56px"><span style="width:40px;text-align:center">◔</span><div class="tx t1">Storage</div><span class="tr2">2.6 TiB</span></div></div>
+   <div class="achat">✦</div><div class="afab">⇪ Upload</div>
+  </div>
+  <div class="cap" style="width:412px"><span class="mk">10</span> While anything moves, a card at the top counts uploads and agents’ syncs together, but not which folder is changing. <span class="mk">11</span> Trash and Storage sit at the end of the top level, which the web and iPhone no longer do.</div>
+ </div>
+
+ <div>
+  <div class="fh"><span class="n new">5</span>Proposal: top level</div>
+  <div class="an">
+   <div class="asb"><span>9:41</span><span>▾ ▴ ▮</span></div>
+   <div class="abar"><span class="aic">☰</span><span class="t">Drive</span><span class="aic">⊕</span><span class="aic">⋮</span></div>
+   <div class="asearch">⌕ Search Drive</div>
+   <div style="position:relative"><span class="mk pin" style="right:6px;top:-10px">12</span><div class="acard"><b>Uploading 2 files</b><div style="color:#44474f;font-size:13px">31 MB of 120 MB · from this phone</div></div></div>
+   <div class="ar"><span class="ico">▰</span><div class="tx"><div class="t1">App Store</div><div class="t2">5 items · yesterday</div></div></div>
+   <div class="ar"><span class="mk pin" style="right:44px;top:6px">13</span><span class="ico">▰</span><div class="tx"><div class="t1">Books</div><div class="t2">Syncing · 12 of 42 files</div></div><div class="lp"><i></i></div></div>
+   <div class="ar"><span class="mk pin" style="right:44px;top:6px">14</span><span class="ico">▰</span><div class="tx"><div class="t1">Lab evidence</div><div class="t2 red">1 file didn’t sync</div></div><span class="warn" style="font-size:20px">▲</span></div>
+   <div class="ar"><span class="ico">▰</span><div class="tx"><div class="t1">scratch</div><div class="t2">3 items · Nov 27</div></div></div>
+   <div class="afoot" style="position:relative"><span class="mk pin" style="left:20px;top:10px">15</span>4 folders · 2.6 TiB used<br><span style="font-size:12.5px">Agents on Orbit Cloud see this drive as ~/Drive.</span></div>
+   <div class="afoot"><span class="achip">Drive 92% full ›</span><div style="font-size:12px;margin-top:4px">(instead, from 90%)</div></div>
+   <div class="achat">✦</div><div class="afab">⇪ Upload</div>
+  </div>
+  <div class="cap" style="width:412px"><b>No Trash or Storage rows.</b> <span class="mk">12</span> The card counts only this phone’s uploads and goes when they finish (Q3). <span class="mk">13</span> A running sync shows on its folder’s row: the iPhone’s words and a thin bar. <span class="mk">14</span> A failed sync stays red with the amber ▲ until it is handled; tapping ▲ opens its details sheet. <span class="mk">15</span> The list ends with the iPhone’s summary line; from 90% it is the web’s warning instead, and a tap opens Settings → Storage.</div>
+ </div>
+
+ <div>
+  <div class="fh"><span class="n new">6</span>Proposal: ⋮ menu</div>
+  <div class="an">
+   <div class="asb"><span>9:41</span><span>▾ ▴ ▮</span></div>
+   <div class="abar"><span class="aic">☰</span><span class="t">Drive</span><span class="aic">⊕</span><span class="aic" style="background:#e1e2ec">⋮</span></div>
+   <div class="asearch">⌕ Search Drive</div>
+   <div class="ar"><span class="ico">▰</span><div class="tx"><div class="t1">App Store</div><div class="t2">5 items · yesterday</div></div></div>
+   <div class="ar"><span class="ico">▰</span><div class="tx"><div class="t1">Books</div><div class="t2">Syncing · 12 of 42 files</div></div><div class="lp"><i></i></div></div>
+   <div class="amenu"><div>Select</div><hr><div class="hd">Sort by</div><div><span>Name</span><span>↑</span></div><div>Type</div><div>Modified</div><div>Size</div><hr><div>Uploads</div><div>Refresh</div></div>
+   <div class="achat">✦</div><div class="afab">⇪ Upload</div>
+  </div>
+  <div class="cap" style="width:412px"><span class="mk">16</span> ⋮ gets <b>Select</b> and <b>Sort by</b>: Name, Type, Modified, Size, folders kept first, chosen again to reverse, and remembered, as on the iPhone. Uploads shows only while something is uploading or has failed; Refresh stays. New folder stays as ⊕ in the bar.</div>
+ </div>
+
+ <div>
+  <div class="fh"><span class="n new">7</span>Proposal: Select</div>
+  <div class="an">
+   <div class="asb"><span>9:41</span><span>▾ ▴ ▮</span></div>
+   <div class="abar" style="background:#d8e2ff"><span class="aic">✕</span><span class="t">2 selected</span><span class="aic">☐</span></div>
+   <div class="asearch" style="opacity:.5">⌕ Search Drive</div>
+   <div class="ar"><span class="cbx"></span><span class="ico">▰</span><div class="tx"><div class="t1">App Store</div><div class="t2">5 items · yesterday</div></div></div>
+   <div class="ar sel"><span class="cbx on">✓</span><span class="ico">▰</span><div class="tx"><div class="t1">Apple signing</div><div class="t2">2 items · Dec 1</div></div></div>
+   <div class="ar sel"><span class="cbx on">✓</span><span class="ico">▰</span><div class="tx"><div class="t1">Books</div><div class="t2">Syncing · 12 of 42 files</div></div></div>
+   <div class="ar"><span class="cbx"></span><span class="ico">▰</span><div class="tx"><div class="t1">Lab evidence</div><div class="t2 red">1 file didn’t sync</div></div></div>
+   <div class="ar"><span class="cbx"></span><span class="ico">▰</span><div class="tx"><div class="t1">scratch</div><div class="t2">3 items · Nov 27</div></div></div>
+   <div class="abot"><div><b>⇢</b>Move</div><div><b>🗑</b>Move to Trash</div></div>
+  </div>
+  <div class="cap" style="width:412px"><span class="mk">17</span> Material’s selection: the bar turns into “N selected” with ✕ and Select all; rows get check boxes; Move and Move to Trash sit at the bottom. Upload and the chat button hide while selecting. A long press still lifts a row to drag it, or opens its actions.</div>
+ </div>
+
+ <div>
+  <div class="fh"><span class="n new">8</span>Proposal: Settings → Storage</div>
+  <div class="an">
+   <div class="asb"><span>9:41</span><span>▾ ▴ ▮</span></div>
+   <div class="abar"><span class="aic">←</span><span class="t">Storage</span></div>
+   <div class="ar" style="min-height:60px"><div class="tx"><div class="t1">Stored files</div><div class="t2">Everything this account keeps on the server</div></div><span class="tr2">2.6 TiB</span></div>
+   <div class="adiv"></div>
+   <div style="padding:12px 16px"><div style="display:flex;justify-content:space-between"><b>Drive</b><span>2.6 TiB <span style="color:#44474f">of 10 TiB</span></span></div>
+    <div class="bar" style="height:6px"><i style="width:26%;background:#3356d6"></i><i style="width:1%;background:#a9aeb8"></i></div>
+    <div style="font-size:13px;color:#44474f">■ Files 2.6 TiB · ■ Trash 77 MiB</div></div>
+   <div class="ar" style="min-height:56px;position:relative"><span class="mk pin" style="right:6px;top:2px">18</span><span style="width:40px;text-align:center">🗑</span><div class="tx t1">Trash</div><span class="tr2">7 items ›</span></div>
+   <div class="adiv"></div>
+   <div class="ar" style="min-height:60px"><div class="tx"><div class="t1">Everything else</div><div class="t2">Pictures, attachments, evidence · not limited</div></div><span class="tr2">4.2 GiB</span></div>
+   <div class="ar" style="min-height:52px"><div class="tx t1">Total</div><span class="tr2">2.6 TiB</span></div>
+  </div>
+  <div class="cap" style="width:412px"><span class="mk">18</span> Settings gets a Storage row after Appearance (only while Drive is on). The page is today’s Drive → Storage page with a Trash row that opens today’s Trash page, as on the iPhone.</div>
+ </div>
+</div>
+
+<div class="row">
+ <div class="notes">
+  <h3>What stays the same</h3>
+  <table>
+   <tr><th>Mac</th><td>The sidebar tree, the table, a row’s right-click menu, drag and drop, the details on the right, ⇧⌘N, ⌘U, ⌘⌫, the Agents button. Rows are not given check boxes: the Mac selects with click, ⌘-click and ⇧-click as Finder does.</td></tr>
+   <tr><th>Android</th><td>The pill search field, ⊕ New folder, the extended Upload button, the chat’s round button, the row actions sheet, long-press drag onto a folder, the in-folder upload rows.</td></tr>
+   <tr><th>Words</th><td>The iPhone’s, from OrbitKit’s <code>DrivePhoneLogic</code>; Android copies them into <code>DriveLogic.kt</code> with the same tests.</td></tr>
+  </table>
+  <h3 style="margin-top:18px">Files it would touch</h3>
+  <table>
+   <tr><th>Mac</th><td><code>DriveViews.swift</code> (head, ring, row activity, status bar; Trash and Storage columns move), <code>SettingsMacShell.swift</code> + <code>SettingsAdminView.swift</code> (Storage page), <code>DriveModel.swift</code> (ring rule)</td></tr>
+   <tr><th>Android</th><td><code>DriveFolderPage.kt</code>, <code>DriveParts.kt</code>, <code>DriveTrashStorage.kt</code>, <code>SettingsScreen.kt</code>, <code>core/drive/DriveLogic.kt</code> + tests</td></tr>
+  </table>
+ </div>
+ <div class="notes" style="width:1060px">
+  <h3>Decisions for you</h3>
+  <div class="q"><b class="t">Q1 · Mac: where is Trash?</b>A · Only from Settings → Storage → Open Trash, as on the web and the iPhone <span class="rec">(recommended)</span> · frame 3<br>B · Also as the last row of the folder tree, as in Finder’s sidebar</div>
+  <div class="q"><b class="t">Q2 · Mac: Finder’s status bar under the list?</b>A · Yes: “6 folders, 1 file · 2.6 TiB used” <span class="rec">(recommended)</span> · mark 7<br>B · No, the window stays as today</div>
+  <div class="q"><b class="t">Q3 · Android: the top card</b>A · It stays, but counts only this phone’s uploads; agents’ syncs show on their folder rows <span class="rec">(recommended)</span> · frame 5<br>B · No card at all, as on the iPhone: uploads are reached from ⋮ → Uploads and the in-folder rows</div>
+  <div class="q"><b class="t">Q4 · Android: Select?</b>A · Yes: ⋮ → Select, Material’s selection bar, Move and Move to Trash <span class="rec">(recommended)</span> · frame 7<br>B · Not now: one row at a time, as today</div>
+ </div>
+</div>
+
+</div></body></html>

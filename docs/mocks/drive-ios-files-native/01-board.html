@@ -1,0 +1,314 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e9ee;font-family:-apple-system,Inter,'Noto Sans SC',sans-serif;color:#1c1c1e}
+.board{width:2440px;padding:48px 56px 64px;background:#f4f4f7}
+h1{font-size:34px;font-weight:700;margin-bottom:10px}
+.lede{font-size:17px;color:#55555c;max-width:1900px;line-height:1.5;margin-bottom:34px}
+.lede code,.note code{font-family:'JetBrains Mono',monospace;font-size:.9em;background:#e6e6ec;padding:1px 5px;border-radius:4px}
+.row{display:flex;gap:40px;align-items:flex-start;margin-bottom:48px}
+.fr{width:440px;flex:none}
+.fr h2{font-size:19px;font-weight:650;margin-bottom:6px;display:flex;gap:8px;align-items:center}
+.n{display:inline-flex;width:26px;height:26px;border-radius:13px;border:2px solid #1c1c1e;font-size:14px;align-items:center;justify-content:center;flex:none}
+.tag{font-size:12px;font-weight:600;color:#1f7a3a;background:#dff3e4;border-radius:5px;padding:2px 7px;display:inline-block;margin:0 4px 10px 0}
+.tag.red{color:#b42318;background:#fde4e1}
+.cap{font-size:14.5px;line-height:1.5;color:#3a3a40;margin-top:12px}
+.cap b{color:#1c1c1e}
+.mk{display:inline-flex;width:20px;height:20px;border-radius:10px;background:#e5372b;color:#fff;font-size:12px;font-weight:700;align-items:center;justify-content:center;vertical-align:1px}
+.shot{position:relative;width:440px;height:956px;border-radius:44px;overflow:hidden;box-shadow:0 0 0 1px #d0d0d6,0 10px 30px rgba(0,0,0,.08)}
+.shot img{width:440px;display:block}
+.shot .pin{position:absolute;background:#e5372b;color:#fff;font-size:13px;font-weight:700;width:24px;height:24px;border-radius:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px #fff}
+.shot .ring{position:absolute;border:3px solid #e5372b;border-radius:14px}
+
+/* phone */
+.ph{position:relative;width:440px;height:956px;border-radius:44px;overflow:hidden;background:#f2f2f7;box-shadow:0 0 0 1px #d0d0d6,0 10px 30px rgba(0,0,0,.08);font-size:17px}
+.sb{height:54px;display:flex;justify-content:space-between;align-items:flex-end;padding:0 34px 6px 52px;font-weight:600;font-size:17px}
+.sb i{font-style:normal;font-size:13px;letter-spacing:1px}
+.nav{height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 18px}
+.glass{width:46px;height:46px;border-radius:23px;background:rgba(255,255,255,.85);box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 2px 8px rgba(0,0,0,.06);display:flex;align-items:center;justify-content:center;font-size:20px}
+.pill{height:46px;border-radius:23px;background:rgba(255,255,255,.85);box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 2px 8px rgba(0,0,0,.06);display:flex;align-items:center;gap:26px;padding:0 18px;font-size:22px}
+.navt{font-weight:600;font-size:17px}
+.lt{font-size:34px;font-weight:700;padding:4px 20px 8px}
+.search{margin:2px 18px 14px;height:40px;border-radius:20px;background:#e3e3e8;display:flex;align-items:center;gap:8px;padding:0 14px;color:#8a8a8e;font-size:17px}
+.grp{margin:0 18px;background:#fff;border-radius:26px;overflow:hidden}
+.it{display:flex;align-items:center;height:68px;padding:0 18px 0 18px;position:relative}
+.it+.it::before{content:'';position:absolute;left:66px;right:18px;top:0;border-top:.5px solid #d4d4d8}
+.fi{width:32px;height:25px;margin-right:16px;flex:none;position:relative}
+.fi::before{content:'';position:absolute;left:0;top:0;width:13px;height:6px;background:#4b7bf5;border-radius:2px 3px 0 0}
+.fi::after{content:'';position:absolute;left:0;top:4px;width:32px;height:21px;background:#4b7bf5;border-radius:3px}
+.tx{flex:1;min-width:0}
+.tx .a{font-size:17px;line-height:22px}
+.tx .b{font-size:14px;color:#8a8a8e;line-height:19px}
+.tx .b.warn{color:#c4320a}
+.chev{color:#c4c4c8;font-size:20px;margin-left:10px}
+.prog{width:24px;height:24px;border-radius:12px;background:conic-gradient(#3478f6 0 28%,#e3e3e8 28% 100%);position:relative;flex:none}
+.prog::after{content:'';position:absolute;inset:3px;background:#fff;border-radius:50%}
+.prog i{position:absolute;inset:8px;background:#3478f6;border-radius:2px;z-index:1}
+.wmark{color:#e08a00;font-size:18px;margin-left:6px}
+.foot{text-align:center;color:#8a8a8e;font-size:13px;line-height:18px;padding:14px 34px 0}
+.foot b{font-weight:500;color:#6c6c70}
+.fab{position:absolute;right:18px;bottom:30px;width:60px;height:60px;border-radius:30px;background:#3478f6;box-shadow:0 6px 18px rgba(52,120,246,.4);display:flex;align-items:center;justify-content:center}
+.fab::before{content:'';width:26px;height:20px;border:3px solid #fff;border-radius:7px}
+.home{position:absolute;bottom:8px;left:50%;margin-left:-70px;width:140px;height:5px;border-radius:3px;background:#111}
+.bar{position:absolute;top:0;left:0;right:0;height:112px;background:rgba(242,242,247,.94);backdrop-filter:blur(18px);border-bottom:.5px solid rgba(0,0,0,.12);z-index:2}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.18);z-index:3}
+.menu{position:absolute;z-index:4;background:rgba(250,250,252,.98);border-radius:22px;box-shadow:0 12px 40px rgba(0,0,0,.22);width:290px;overflow:hidden;font-size:16px}
+.menu .m{height:46px;display:flex;align-items:center;justify-content:space-between;padding:0 18px}
+.menu .m+.m{border-top:.5px solid #dcdce0}
+.menu .gap{height:8px;background:#ececf0}
+.menu .seg{display:flex;padding:10px 12px;gap:8px}
+.menu .seg div{flex:1;height:58px;border-radius:12px;background:#ececf0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:13px;gap:3px}
+.menu .seg div.on{background:#dfe9fe;color:#1f5fd6;font-weight:600}
+.menu .sm{font-size:13px;color:#8a8a8e}
+.menu .ck{color:#3478f6;font-weight:600}
+.pinp{position:absolute;z-index:5;background:#e5372b;color:#fff;font-size:13px;font-weight:700;width:24px;height:24px;border-radius:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px #fff}
+.sh{font-size:13px;color:#6c6c70;text-transform:uppercase;padding:18px 38px 7px;letter-spacing:.2px}
+.si{width:30px;height:30px;border-radius:8px;margin-right:14px;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px}
+.ip{height:52px}
+.val{color:#8a8a8e;font-size:16px}
+
+.side{flex:1;min-width:0}
+.note{background:#fff;border-radius:16px;padding:22px 26px;font-size:15px;line-height:1.55;color:#2c2c30;margin-bottom:20px}
+.note h3{font-size:17px;margin-bottom:10px}
+.note ol,.note ul{padding-left:22px}
+.note li{margin-bottom:6px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+td,th{border-top:1px solid #e4e4ea;padding:8px 10px;text-align:left;vertical-align:top;line-height:1.45}
+th{color:#6c6c70;font-weight:600;border-top:none}
+.q b.rec{color:#1f7a3a}
+</style></head><body>
+<div class="board">
+<h1>Drive on iPhone · behave like Files</h1>
+<p class="lede">Three asks from the owner (2026-12-03): the "Synced …" line keeps showing and isn't needed; Trash and Storage already left Drive on the web
+(<code>1a12295714</code>: Trash is reached from Settings → Storage); and the page should match Apple's Files app as closely as it can.
+Frames ① are the owner's screenshots. Frames ②–⑥ are the proposal. Red numbers are explained under each frame. Names, counts and sizes are from the owner's screenshots or demo data.</p>
+
+<!-- ROW 1 : today -->
+<div class="row">
+  <div class="fr">
+    <h2><span class="n">1</span>Today · top</h2>
+    <span class="tag red">Owner's screenshot</span>
+    <div class="shot"><img src="00-today-top.png">
+      <div class="ring" style="left:18px;top:227px;width:404px;height:56px"></div><div class="pin" style="left:6px;top:214px">1</div>
+    </div>
+    <p class="cap"><span class="mk">1</span> <b>Synced 22 folders · Show</b> stays for 24 hours after every agent sync ends
+    (<code>DRIVE_SYNC_KEEP_MS</code>), or until Clear finished is tapped on this phone. With agents syncing all day it is always there.
+    Files never shows a "done" banner.</p>
+  </div>
+  <div class="fr">
+    <h2><span class="n">1</span>Today · scrolled down</h2>
+    <span class="tag red">Owner's screenshot</span>
+    <div class="shot"><img src="00-today-scrolled.png">
+      <div class="ring" style="left:16px;top:20px;width:408px;height:142px"></div><div class="pin" style="left:4px;top:8px">2</div>
+      <div class="ring" style="left:16px;top:740px;width:408px;height:182px"></div><div class="pin" style="left:4px;top:728px">3</div>
+    </div>
+    <p class="cap"><span class="mk">2</span> The search field is pinned (<code>displayMode: .always</code>) and the iOS 26 bar is clear, so "Books · 9 items" reads through the title and the field.
+    <span class="mk">3</span> <b>More · Trash · Storage</b> is still at the bottom of Drive on iPhone. The web took both out on 12-02.</p>
+  </div>
+  <div class="side">
+    <div class="note">
+      <h3>What Files does, and what this board copies</h3>
+      <table>
+        <tr><th style="width:30%">Files (iOS 26)</th><th>Drive on iPhone, proposed</th></tr>
+        <tr><td>Large title, search field under it that scrolls away; pull down to bring it back</td><td>Same. <code>displayMode: .automatic</code>. When it scrolls away, the bar behind the small title is frosted, so no row shows through ④</td></tr>
+        <tr><td>No banners. An item that is uploading shows a small progress circle on its own row</td><td>No "Synced …" line. A running sync or upload shows a progress circle on the folder it is going into, and a line under the name ③</td></tr>
+        <tr><td>Count and space used in grey, centred, at the end of the list ("8 items, 12 GB available")</td><td>"22 folders · 2.6 TiB used" at the end of the list, then the <code>~/Drive</code> line ④</td></tr>
+        <tr><td>⋯ menu: Select, New Folder, Icons / List, sort by Name / Kind / Date / Size</td><td>Same menu. Upload stays on + because Files has no upload ⑤</td></tr>
+        <tr><td>Recently Deleted and storage live outside the folder list</td><td>Trash and Storage leave Drive. Storage becomes a page in Settings, and Trash opens from it, as on the web ⑥</td></tr>
+        <tr><td>Swipe left to delete; touch and hold for a menu with a preview</td><td>Already the same today. No change</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ROW 2 : proposal -->
+<div class="row">
+  <!-- ② top -->
+  <div class="fr">
+    <h2><span class="n">2</span>Proposal · top</h2>
+    <span class="tag">No banner</span><span class="tag">Files' header</span>
+    <div class="ph">
+      <div class="sb"><span>5:28</span><i>▮▮▮▮ 5G ▭</i></div>
+      <div class="nav"><div class="glass">☰</div><div class="pill"><span>＋</span><span>···</span></div></div>
+      <div class="lt">Drive</div>
+      <div class="search">⌕ <span>Search Drive</span></div>
+      <div class="grp" style="margin-top:6px">
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">App Store</div><div class="b">5 items · yesterday</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Apple signing</div><div class="b">2 items · Dec 1</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Books</div><div class="b">9 items · Nov 27</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Lab evidence</div><div class="b">1 item · Nov 24</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">macOS web alignment</div><div class="b">3 items · Dec 1</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">scratch</div><div class="b">3 items · Nov 27</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Scratch</div><div class="b">0 items · Nov 28</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Start card system</div><div class="b">7 items · Dec 1</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Sync card check</div><div class="b">3 items · Nov 24</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Video</div><div class="b">1 item · Nov 27</div></div><span class="chev">›</span></div>
+      </div>
+      <div class="fab"></div><div class="home"></div>
+      <div class="pinp" style="left:8px;top:214px">1</div>
+    </div>
+    <p class="cap"><span class="mk">1</span> The list starts right under the search field. The 22 finished syncs show nothing here. You can still see them in the conversation that ran each one (its sync card).</p>
+  </div>
+
+  <!-- ③ sync states -->
+  <div class="fr">
+    <h2><span class="n">3</span>Proposal · while something syncs</h2>
+    <span class="tag">Progress on the row</span><span class="tag">Failures stay</span>
+    <div class="ph">
+      <div class="sb"><span>5:28</span><i>▮▮▮▮ 5G ▭</i></div>
+      <div class="nav"><div class="glass">☰</div><div class="pill"><span>＋</span><span>···</span></div></div>
+      <div class="lt">Drive</div>
+      <div class="search">⌕ <span>Search Drive</span></div>
+      <div class="grp" style="margin-top:6px">
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">App Store</div><div class="b">5 items · yesterday</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Apple signing</div><div class="b">2 items · Dec 1</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Books</div><div class="b">Syncing · 12 of 42 files</div></div><div class="prog"><i></i></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Lab evidence</div><div class="b warn">1 file didn't sync · Details</div></div><span class="wmark">⚠︎</span><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">macOS web alignment</div><div class="b">3 items · just now</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">scratch</div><div class="b">3 items · Nov 27</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Scratch</div><div class="b">0 items · Nov 28</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Start card system</div><div class="b">7 items · Dec 1</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Sync card check</div><div class="b">3 items · Nov 24</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Video</div><div class="b">1 item · Nov 27</div></div><span class="chev">›</span></div>
+      </div>
+      <div class="fab"></div><div class="home"></div>
+      <div class="pinp" style="left:8px;top:373px">1</div>
+      <div class="pinp" style="left:8px;top:443px">2</div>
+      <div class="pinp" style="left:8px;top:510px">3</div>
+    </div>
+    <p class="cap"><span class="mk">1</span> <b>Running</b>: a progress circle like Files' on the folder the sync or upload goes into, and "Syncing · 12 of 42 files" under the name. Tap the circle to see the uploads sheet; tap the row to open the folder.
+    For a folder deeper down, the circle sits on the top-level folder that contains it.
+    <span class="mk">2</span> <b>Failed</b>: an amber mark and "1 file didn't sync · Details" until you deal with it, same rule as today. Details opens the existing failure sheet.
+    <span class="mk">3</span> <b>Finished</b>: back to a normal row ("3 items · just now").</p>
+  </div>
+
+  <!-- ④ scrolled bottom -->
+  <div class="fr">
+    <h2><span class="n">4</span>Proposal · scrolled to the end</h2>
+    <span class="tag">Search scrolls away</span><span class="tag">Frosted bar</span><span class="tag">Files' summary line</span>
+    <div class="ph">
+      <div class="bar">
+        <div class="sb"><span>5:29</span><i>▮▮▮▮ 5G ▭</i></div>
+        <div class="nav"><div class="glass">☰</div><span class="navt">Drive</span><div class="pill"><span>＋</span><span>···</span></div></div>
+      </div>
+      <div style="height:94px"></div>
+      <div class="grp" style="border-top-left-radius:0;border-top-right-radius:0">
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Lab evidence</div><div class="b">1 item · Nov 24</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">macOS web alignment</div><div class="b">3 items · Dec 1</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">scratch</div><div class="b">3 items · Nov 27</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Scratch</div><div class="b">0 items · Nov 28</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Start card system</div><div class="b">7 items · Dec 1</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Sync card check</div><div class="b">3 items · Nov 24</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Video</div><div class="b">1 item · Nov 27</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">书格</div><div class="b">6 items · Nov 24</div></div><span class="chev">›</span></div>
+      </div>
+      <div class="foot" style="padding-top:22px"><b>22 folders · 2.6 TiB used</b></div>
+      <div class="foot" style="padding-top:6px">Agents on Orbit Cloud see this drive as ~/Drive.<br>What is here is kept until someone deletes it.</div>
+      <div class="fab"></div><div class="home"></div>
+      <div class="pinp" style="left:8px;top:70px">1</div>
+      <div class="pinp" style="left:8px;top:654px">2</div>
+      <div class="pinp" style="left:340px;top:858px">3</div>
+    </div>
+    <p class="cap"><span class="mk">1</span> The search field has scrolled away with the large title; pull down at the top to get it back (Files does the same). The bar behind the small title is frosted, so no folder name reads through it.
+    <span class="mk">2</span> Files' summary line: how many items, and the space used. The Trash and Storage rows are gone. When the drive passes 90%, this line turns amber and opens Settings → Storage, like the web's storage pill.
+    <span class="mk">3</span> The space kept for the chat button (88 pt) is unchanged, so at the end of the list nothing sits under it.</p>
+  </div>
+
+  <!-- ⑤ menu -->
+  <div class="fr">
+    <h2><span class="n">5</span>Proposal · the ⋯ menu</h2>
+    <span class="tag">Files' menu</span><span class="tag">No Trash / Storage</span>
+    <div class="ph">
+      <div class="sb"><span>5:28</span><i>▮▮▮▮ 5G ▭</i></div>
+      <div class="nav"><div class="glass">☰</div><div class="pill"><span>＋</span><span>···</span></div></div>
+      <div class="lt">Drive</div>
+      <div class="search">⌕ <span>Search Drive</span></div>
+      <div class="grp" style="margin-top:6px">
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">App Store</div><div class="b">5 items · yesterday</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Apple signing</div><div class="b">2 items · Dec 1</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Books</div><div class="b">9 items · Nov 27</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">Lab evidence</div><div class="b">1 item · Nov 24</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">macOS web alignment</div><div class="b">3 items · Dec 1</div></div><span class="chev">›</span></div>
+        <div class="it"><div class="fi"></div><div class="tx"><div class="a">scratch</div><div class="b">3 items · Nov 27</div></div><span class="chev">›</span></div>
+      </div>
+      <div class="dim"></div>
+      <div class="menu" style="right:18px;top:118px">
+        <div class="m">Select <span>☑︎</span></div>
+        <div class="m">New Folder <span>⊞</span></div>
+        <div class="gap"></div>
+        <div class="seg"><div>▦<span>Icons</span></div><div class="on">☰<span>List</span></div></div>
+        <div class="gap"></div>
+        <div class="m"><span class="ck">✓ Name</span><span class="ck">↑</span></div>
+        <div class="m"><span>&nbsp;&nbsp;&nbsp;Kind</span></div>
+        <div class="m"><span>&nbsp;&nbsp;&nbsp;Date</span></div>
+        <div class="m"><span>&nbsp;&nbsp;&nbsp;Size</span></div>
+        <div class="gap"></div>
+        <div class="m">Uploads <span class="sm">1 running</span></div>
+      </div>
+      <div class="pinp" style="left:118px;top:112px">1</div>
+      <div class="pinp" style="left:118px;top:224px">2</div>
+      <div class="pinp" style="left:118px;top:304px">3</div>
+      <div class="pinp" style="left:118px;top:505px">4</div>
+      <div class="fab" style="z-index:2"></div><div class="home"></div>
+    </div>
+    <p class="cap"><span class="mk">1</span> Select and New Folder, as in Files. Select is new on iPhone: tick several rows, then Move or Trash them from the bottom bar, as in Files.
+    <span class="mk">2</span> Icons / List, as in Files. List stays the default. Each folder remembers its own choice, as in Files <i>(Q1)</i>.
+    <span class="mk">3</span> Sort by Name, Kind, Date or Size; tap the current one again to flip the order. Today the order is fixed: folders first, then by name.
+    <span class="mk">4</span> Uploads only shows while something is running or has failed. Trash and Storage are no longer in this menu <i>(Q3)</i>.</p>
+  </div>
+</div>
+
+<!-- ROW 3 : settings + questions -->
+<div class="row">
+  <div class="fr">
+    <h2><span class="n">6</span>Proposal · Settings → Storage</h2>
+    <span class="tag">Same place as the web</span>
+    <div class="ph">
+      <div class="sb"><span>5:30</span><i>▮▮▮▮ 5G ▭</i></div>
+      <div class="nav"><div class="glass">‹</div><span class="navt"></span><span style="width:46px"></span></div>
+      <div class="lt">Settings</div>
+      <div class="sh">Personal</div>
+      <div class="grp">
+        <div class="it ip"><div class="si" style="background:#8e8e93">⚙︎</div><div class="tx"><div class="a">General</div></div><span class="chev">›</span></div>
+        <div class="it ip"><div class="si" style="background:#e5372b">◉</div><div class="tx"><div class="a">Notifications</div></div><span class="chev">›</span></div>
+        <div class="it ip"><div class="si" style="background:#3478f6">☀︎</div><div class="tx"><div class="a">Appearance</div></div><span class="chev">›</span></div>
+        <div class="it ip" style="background:#eef3ff"><div class="si" style="background:#34a853">◔</div><div class="tx"><div class="a">Storage</div></div><span class="val">2.6 TiB</span><span class="chev">›</span></div>
+        <div class="it ip"><div class="si" style="background:#8e8e93">◍</div><div class="tx"><div class="a">Profile</div></div><span class="chev">›</span></div>
+        <div class="it ip"><div class="si" style="background:#3478f6">⛓︎</div><div class="tx"><div class="a">Shared links</div></div><span class="chev">›</span></div>
+      </div>
+      <div class="sh" style="padding-top:26px">Storage page (today's Drive → Storage, moved)</div>
+      <div class="grp">
+        <div class="it ip"><div class="tx"><div class="a">Drive</div><div class="b">2.6 TiB · files, trash and other</div></div></div>
+        <div class="it ip" style="background:#eef3ff"><div class="si" style="background:#8e8e93">🗑︎</div><div class="tx"><div class="a">Trash</div></div><span class="val">7 items</span><span class="chev">›</span></div>
+      </div>
+      <div class="home"></div>
+      <div class="pinp" style="left:8px;top:388px">1</div>
+      <div class="pinp" style="left:8px;top:630px">2</div>
+    </div>
+    <p class="cap"><span class="mk">1</span> Storage joins Settings' Personal group after Appearance, the same order as the web (<code>settingsIndex.ts</code>). It is today's <code>DriveStoragePage</code>, unchanged, under a new <code>SettingsPage.storage</code>.
+    <span class="mk">2</span> Trash opens from Storage, and its back button goes to Storage, as on the web.</p>
+  </div>
+  <div class="side">
+    <div class="note q">
+      <h3>For you to decide</h3>
+      <table>
+        <tr><th style="width:4%"></th><th style="width:40%">Question</th><th>Options</th></tr>
+        <tr><td>Q1</td><td>Should the ⋯ menu offer Files' Icons view (a grid) next to List?</td><td><b class="rec">A (recommended)</b> Yes, List stays the default; it is the closest match to Files. <b>B</b> List only; leave out Icons / List.</td></tr>
+        <tr><td>Q2</td><td>+ next to ⋯ (Upload files, Upload photos, Upload a folder, New folder) is not in Files. Keep it?</td><td><b class="rec">A (recommended)</b> Keep it: upload is what Drive is used for most, and Files has no upload. New Folder is in both menus, as in Files' ⋯. <b>B</b> One ⋯ menu like Files, with the upload items at its top.</td></tr>
+        <tr><td>Q3</td><td>Trash on iPhone</td><td><b class="rec">A (recommended)</b> Only from Settings → Storage, the same as the web. <b>B</b> Also a "Trash" item at the bottom of the ⋯ menu, close to where Files keeps Recently Deleted.</td></tr>
+      </table>
+    </div>
+    <div class="note">
+      <h3>What the change touches (after your OK)</h3>
+      <ul>
+        <li><code>DrivePhoneViews.swift</code>: drop the banner section and the More section; search <code>.automatic</code>; frosted top edge; summary footer; ⋯ menu as ⑤ (Select is a new edit mode, sort and Icons are new); progress circle and sync line on rows.</li>
+        <li><code>DriveLogic.swift</code>: copy for the summary line, the row's sync line, the sort options. The banner's copy stays for the uploads sheet.</li>
+        <li><code>SettingsHome.swift</code> + the iOS Settings list: a <code>storage</code> page after Appearance, which hosts <code>DriveStoragePage</code>; Trash's back button goes to Storage.</li>
+        <li>Mac and Android are not in this board. Each would need its own board afterwards.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+</div>
+</body></html>

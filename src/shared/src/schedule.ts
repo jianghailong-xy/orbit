@@ -285,6 +285,35 @@ export const SCHEDULE_COPY = {
     session: 'session',
     late: 'late',
     draftMeta: 'Draft · set up by the agent in {workspace} from what you typed',
+    openRun: 'Open run ›',
+  },
+  /** A run's row opens its session in the inspector's column (docs/mocks/schedule-run-session ①). */
+  runPane: {
+    schedule: 'Schedule ›',
+    openSession: 'Open ↗',
+    took: 'ran {minutes} min',
+    placeholder: 'Ask about this run…',
+    sessionGone: 'This run’s session was deleted.',
+    ended: 'This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page.',
+  },
+  /**
+   * A schedule's column before a run (docs/mocks/schedule-run-session/02-not-started): its change conversation, led by a
+   * card of the schedule as it is now.
+   */
+  notStarted: {
+    state: 'Not started',
+    waiting: 'Waiting',
+    next: 'Not started · next run {when}, in {left}',
+    noNext: 'Not started · no next run',
+    waitingFor: 'Not started · waiting for {condition}',
+    paused: 'Paused · no run until you resume it',
+    held: 'Held · {clause}',
+    skipped: '{state} {when}',
+    notes: 'Notes',
+    last: 'Last',
+    reading: 'now {value}',
+    checked: 'checked {age}',
+    left: { minutes: '{minutes} min', hours: '{hours} h {minutes} min', wholeHours: '{hours} h', days: '{days} days' },
   },
   actions: {
     runNow: 'Run now',
@@ -1123,6 +1152,17 @@ export function scheduleWhenText(at: Date, now: Date, timezone: string): string 
   return scheduleFill(C.dates.at, { day: scheduleDayText(at, now, timezone), time: localParts(at, timezone).time });
 }
 
+/** How long until a run, for the not-started card: "35 min", "20 h 40 min", "3 days". */
+export function scheduleLeftText(ms: number): string {
+  const L = C.notStarted.left;
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  if (minutes < 60) return scheduleFill(L.minutes, { minutes });
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 48) return scheduleFill(L.days, { days: Math.round(hours / 24) });
+  const rest = minutes % 60;
+  return rest ? scheduleFill(L.hours, { hours, minutes: rest }) : scheduleFill(L.wholeHours, { hours });
+}
+
 /** A slot that has passed, inside a sentence: "Monday 09:00" within the last week, else "Nov 10, 09:00". */
 export function schedulePastWhenText(at: Date, now: Date, timezone: string): string {
   const p = localParts(at, timezone);
@@ -1734,6 +1774,44 @@ export interface ScheduleTimelineGroup {
 }
 
 const IN_PROGRESS: readonly ScheduleRunState[] = ['QUEUED', 'RUNNING', 'AWAITING_APPROVAL'];
+/** A run that gave its place to another one or was called off: it did no work, so it has no row of its own. */
+const NO_ROW: readonly ScheduleRunState[] = ['SKIPPED', 'CANCELLED'];
+
+/**
+ * The runs the timeline shows: one per schedule (owner 2026-12-04), its most recent. That is the one under way when
+ * there is one (a started run before a queued one behind it), else the latest of today's ended runs; when that one is
+ * MISSED, the streak of MISSED runs it ends, which scheduleCollapseMissed draws as one row. Skipped and cancelled
+ * runs are never shown.
+ */
+function timelineRuns(runs: readonly ScheduleRunView[], isToday: (run: ScheduleRunView) => boolean): ScheduleRunView[] {
+  const bySchedule = new Map<string, ScheduleRunView[]>();
+  for (const run of runs) {
+    if (NO_ROW.includes(run.state)) continue;
+    if (!IN_PROGRESS.includes(run.state) && !isToday(run)) continue;
+    bySchedule.set(run.scheduleId, [...(bySchedule.get(run.scheduleId) ?? []), run]);
+  }
+  const planned = (r: ScheduleRunView) => Date.parse(r.plannedAt);
+  const out: ScheduleRunView[] = [];
+  for (const list of bySchedule.values()) {
+    list.sort((a, b) => planned(b) - planned(a));
+    const live = list.find((r) => r.state !== 'QUEUED' && IN_PROGRESS.includes(r.state))
+      ?? list.find((r) => r.state === 'QUEUED');
+    if (live) {
+      out.push(live);
+      continue;
+    }
+    const latest = list[0]!;
+    if (latest.state !== 'MISSED') {
+      out.push(latest);
+      continue;
+    }
+    for (const r of list) {
+      if (r.state !== 'MISSED') break;
+      out.push(r);
+    }
+  }
+  return out;
+}
 
 /**
  * The Scheduled page's groups (§9.2), in the viewer's zone:
@@ -1742,6 +1820,7 @@ const IN_PROGRESS: readonly ScheduleRunState[] = ['QUEUED', 'RUNNING', 'AWAITING
  *     the day of its next run, a draft on the day of its first. A run under way (queued, running or waiting for an
  *     approval) appears on its planned day; a run that has ended appears on today's list when it was planned today
  *     (docs/mocks/schedule-last-run D4); earlier ones are told by their schedule's last-run line (scheduleLastRunLine).
+ *     A schedule shows one run, its most recent, and never a skipped or cancelled one (timelineRuns).
  *   * Paused: the schedules that do not run, held before paused; a held one has no next run to be placed on.
  *
  * There is no group of errors (owner 2026-11-19): the page lists the schedules, and a failing one is tagged on its own
@@ -1776,14 +1855,10 @@ export function scheduleTimeline(input: {
   for (const card of input.drafts ?? []) {
     if (card.when.firstRunAt) place({ kind: 'DRAFT', card, at: card.when.firstRunAt });
   }
-  for (const run of input.runs ?? []) {
+  const isToday = (run: ScheduleRunView) => localParts(new Date(run.plannedAt), timezone).dayNumber === today;
+  for (const run of timelineRuns(input.runs ?? [], isToday)) {
     const schedule = byId.get(run.scheduleId);
-    if (!schedule) continue;
-    if (IN_PROGRESS.includes(run.state)) {
-      place({ kind: 'RUN', schedule, run, at: run.plannedAt });
-    } else if (localParts(new Date(run.plannedAt), timezone).dayNumber === today) {
-      place({ kind: 'RUN', schedule, run, at: run.plannedAt });
-    }
+    if (schedule) place({ kind: 'RUN', schedule, run, at: run.plannedAt });
   }
 
   const byTime = (a: ScheduleTimelineItem, b: ScheduleTimelineItem) =>

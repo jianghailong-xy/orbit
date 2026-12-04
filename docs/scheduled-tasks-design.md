@@ -397,13 +397,19 @@ The mode each engine gets (`schedules/schedule-access.ts`; measured on the real 
 
 | Engine | `CHECK_ONLY` | `OPEN_PR` | Measured |
 | --- | --- | --- | --- |
-| Claude Code | `default`, with its own allow and deny lists; only a shell command asks (below) | `auto` since 2026-11-18 (owner ruling: routine commands must not wait on a card; the level's denials still hold through `--disallowedTools` and the server door; Default on a model with no Auto). Interim, until per-schedule grants (docs/scheduled-run-grants-design.md). The same for `LAND` | 2.1.325 |
+| Claude Code | `default`, with its own allow and deny lists; only a shell command asks (below) | `auto` since 2026-11-18 (owner ruling: routine commands must not wait on a card; the level's denials still hold through `--disallowedTools` and the server door; Default on a model with no Auto). Interim, until per-schedule grants (docs/scheduled-run-grants-design.md). The same for `LAND`. A run its condition started is in `default` at every level (docs/condition-triggers-design.md §7) | 2.1.325 |
 | Codex | `plan`, in Codex's read-only sandbox (below) | `acceptEdits` | 0.169.0 |
 | Kimi | `plan` | `acceptEdits` | 2.5.3 |
 | OpenCode | `plan` (denies everything but reads) | refused: `SCHEDULE_ACCESS_NOT_ENFORCEABLE` | 1.19.5 |
 | Antigravity | `plan` | `acceptEdits` | not measured (no signed-in account on the host) |
 | DeepSeek Harness | `dontAsk` (its read-only file sandbox) | `default` (asks before each write) | not installed; from `permissionSemantics.ts` |
 | Cursor CLI | `plan` | `acceptEdits` | not installed; from `permissionSemantics.ts` |
+
+A run its schedule's condition started is the exception on Claude Code, Codex, Antigravity and DeepSeek Harness: it is
+claimed in `default` at every level, with none of the workspace's Always-allow rules, and on Codex and DeepSeek
+Harness only on a runner that advertises `condition-run-held/v1` (docs/condition-triggers-design.md §7). On DeepSeek
+Harness such a run at `OPEN_PR` or `LAND` is held before it starts (`ACCESS_NOT_ENFORCEABLE`): those levels' deny list
+is one DeepSeek Harness cannot enforce. Timed, catch-up and run-now runs, and task runs, keep the table's modes.
 
 The rule behind it: each level has its modes in order (`CHECK_ONLY`: `plan`, `dontAsk`; `OPEN_PR`: `acceptEdits`,
 `default`). The run gets the first that `derivePermissionSemantics` says the engine honours and that never allows an
@@ -684,7 +690,14 @@ run (`LANDING_FAILED`) with its reason, through the same push and **Waiting on y
   only read that includes them). Search, counts, `session_list` and `session.created` still leave them out.
 - Every run on Claude Code runs in Auto, whatever its access level (owner 2026-11-18), and so do the SubAgents it
   starts: a run waits on no card nobody is there to answer. The level's deny lists still apply in Auto. Other
-  engines keep the level's mode: their Auto has no classifier.
+  engines keep the level's mode: their Auto has no classifier. The one exception is a run its schedule's condition
+  started (owner 2026-12-03), on Claude Code, Codex, Antigravity and DeepSeek Harness (the last three since condition
+  guards G6, 2026-12-04): it and its SubAgents run in Default with none of the workspace's Always-allow rules, so that
+  every command which asks reaches the approval door, which answers it from the schedule's diagnostic commands and
+  never with a card. On Codex and DeepSeek Harness the runner closes the rest (Codex's exec-policy rules, DeepSeek
+  Harness's unasked commands) and a runner that does not is held `ACCESS_NOT_ENFORCEABLE`, as is one on DeepSeek
+  Harness at `OPEN_PR` or `LAND` on any runner; Kimi, OpenCode and
+  Cursor CLI keep the level's mode (docs/condition-triggers-design.md §7).
 - A NO_CHANGE run completes its session, on the worker's pass once nothing works in it (a job or SubAgent it left
   running is not stopped under it). CHANGED and FAILED runs leave it open for follow-up questions.
 - Archiving or deleting a run's session keeps the run row; the run shows its session as gone.

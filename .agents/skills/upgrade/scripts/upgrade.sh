@@ -298,7 +298,7 @@ monitoring_enable() {
 # an upgrade rebuilds, so `up` is told them by name; pg-monitor-role runs first, as a dependency. Loki refuses every write
 # once the data disk passes 90% (-ingester.wal-disk-full-threshold 0.9), so a host over that gets a warning, and Alloy
 # reads each container's log file from its start, dropping lines older than an hour.
-MONITORING_SERVICES="prometheus node-exporter postgres-exporter grafana loki alloy"
+MONITORING_SERVICES="prometheus node-exporter postgres-exporter nginx-exporter nats-exporter grafana loki alloy"
 monitoring_up() {
   monitoring_profile_on || return 0
   local used
@@ -307,8 +307,8 @@ monitoring_up() {
     echo "!!  warning: the disk this deployment is on is ${used}% full. Loki refuses every write once it passes 90%, so no logs are kept until space is freed." >&2
   fi
   # The operator's own targets (docs/self-hosting.md, "Extra targets"), readable by Prometheus, which runs as nobody.
-  ( umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node ) \
-    || echo "!!  warning: could not create data/monitoring/targets/{ceph,node}; Prometheus reads your own targets from there" >&2
+  ( umask 022 && mkdir -p data/monitoring/targets/ceph data/monitoring/targets/node data/monitoring/targets/postgres-standby data/monitoring/targets/kube-state-metrics data/monitoring/targets/kubelet data/monitoring/targets/registry ) \
+    || echo "!!  warning: could not create data/monitoring/targets/{ceph,node,postgres-standby,kube-state-metrics,kubelet,registry}; Prometheus reads your own targets from there" >&2
   echo "==> Starting the monitoring services"
   $DC up -d --wait --wait-timeout 300 $MONITORING_SERVICES
 }

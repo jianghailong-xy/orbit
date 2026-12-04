@@ -130,6 +130,7 @@ struct SessionFolderPage: View {
 
     #if os(iOS)
     @State private var rowSwipe = RowSwipeState()
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
     /// The row whose action was tapped — the sheets below are held by the page, as the workspace
     /// list holds its own, so they present reliably from a row's swipe or long-press menu.
@@ -155,16 +156,31 @@ struct SessionFolderPage: View {
     /// `SessionFolderDrop`).
     @State private var drag = SessionDragState()
 
+    /// Open / Completed: the workspace list's, shared both ways (docs/mocks/ios-folder-page-scope Q2,
+    /// as web's folder head does). The page's frame carries the view it was opened in, which the
+    /// shared one is set to once, when the page first shows (a folder opened by a completed
+    /// session's id opens in Completed, and the list behind it follows).
+    private var view: SessionView { seededView ? app.sessionListView(for: address.agentID) : address.view }
+    @State private var seededView = false
+    /// Filter by Tag / Group by Tag on this page: the folder's own, dropped on Back, so the folder
+    /// rows outside are never hidden by a filter set in here (board Q4, web's rule).
+    @State private var tagFilter: String?
+    @State private var groupByTag = false
+    /// The page's address in that scope, for the loads keyed by an address.
+    private var shown: SessionFolderAddress {
+        SessionFolderAddress(folderID: address.folderID, agentID: address.agentID, view: view)
+    }
+
     private var agent: Agent? { app.agents?.agent(address.agentID) }
     private var folder: SessionFolder? { app.sessionFolders.first { $0.id == address.folderID } }
     /// What the page's grouping is computed from, read off the models each pass (see the
     /// workspace list's `listInputs`).
     private var listInputs: SessionListInputs {
         SessionListInputs(workspaceID: address.agentID, sessions: app.agents?.agentSessions ?? [],
-                          folderID: address.folderID, accountSessions: app.sessions,
+                          tagFilter: tagFilter, folderID: address.folderID, accountSessions: app.sessions,
                           allSessions: app.agents?.allSessions ?? [], folders: app.sessionFolders,
                           projects: app.projects?.sidebarProjects ?? [], watches: app.watches?.summaries ?? [:],
-                          view: address.view, searching: isSearching,
+                          view: view, groupByTag: groupByTag, searching: isSearching,
                           runnerOffline: app.agents?.runnerIsOffline(agent?.runnerId) ?? false,
                           recaps: app.user?.preferences?.showRecaps ?? true)
     }
@@ -180,9 +196,9 @@ struct SessionFolderPage: View {
     /// The folder's sessions, in the list's order — the page's own list, and what the Move panel
     /// counts its folders over.
     private static func sessions(_ projectListing: SessionProjectListing, _ inputs: SessionListInputs) -> [Session] {
-        let ungrouped = SessionFolderGrouping.sessions(inputs.sessions, inFolder: inputs.folderID ?? "",
+        let ungrouped = SessionFolderGrouping.sessions(inputs.shownSessions, inFolder: inputs.folderID ?? "",
                                                       view: inputs.view)
-        guard SessionProjectGrouping.listShowsProjects(view: inputs.view, byTag: false) else { return ungrouped }
+        guard SessionProjectGrouping.listShowsProjects(view: inputs.view, byTag: inputs.byTag) else { return ungrouped }
         return projectListing.entries.map(\.timeGroupingSession)
     }
     private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {
@@ -192,11 +208,11 @@ struct SessionFolderPage: View {
         let coordinators = inputs.allSessions.filter(isCoordinator) + inputs.accountSessions.filter(isCoordinator)
         // Only the sessions the grouping looks a watch up for — the folder's workspace list and the
         // projects' coordinators — not every session of the account (see the workspace list's).
-        let watched = inputs.sessions + coordinators
-        return SessionProjectGrouping.listing(inputs.sessions,
+        let watched = inputs.shownSessions + coordinators
+        return SessionProjectGrouping.listing(inputs.shownSessions,
                                       folders: inputs.workspaceFolders,
                                       projects: inputs.projects, view: inputs.view,
-                                      byTag: false, searching: inputs.searching, folderID: inputs.folderID,
+                                      byTag: inputs.byTag, searching: inputs.searching, folderID: inputs.folderID,
                                       workspaceID: inputs.workspaceID,
                                       runnerOffline: inputs.runnerOffline,
                                       coordinators: coordinators,
@@ -207,7 +223,8 @@ struct SessionFolderPage: View {
                                       line: { lines.line(for: $0, watching: inputs.watch(for: $0.id)) })
     }
     private static func timeSections(_ sessions: [Session], _ inputs: SessionListInputs) -> [SessionTimeSection] {
-        SessionTimeGrouping.sections(sessions, pinnedFirst: inputs.view == .open)
+        SessionTimeGrouping.sections(sessions, pinnedFirst: inputs.view == .open && inputs.tagFilter == nil,
+                                     attention: inputs.view == .open)
     }
     private var query: String {
         guard !address.isScheduledRuns else { return "" }
@@ -240,8 +257,11 @@ struct SessionFolderPage: View {
                 }
             }
             ToolbarItem(placement: .principal) { title }
-            if !address.isScheduledRuns {
+            // Scheduled runs' menu is the view alone, which a regular iPad draws over the list instead.
+            if !(address.isScheduledRuns && showsPersistentScope) {
                 ToolbarItem(placement: actionPlacement) { folderMenu }
+            }
+            if !address.isScheduledRuns {
                 ToolbarItem(placement: actionPlacement) {
                     Button {
                         app.startComposingSession(inFolder: address.folderID, of: address.agentID)
@@ -273,16 +293,21 @@ struct SessionFolderPage: View {
         // Completed keeps its poll; Open is served by the app's shared snapshot, so one read is
         // enough there. The poll follows the control stream, as the workspace's own Completed list
         // does (`ViewPoll`, docs/list-freshness-design.md §4 R6).
-        .task(id: address) {
+        .onAppear {
+            guard !seededView else { return }
+            app.setSessionListView(address.view, for: address.agentID)
+            seededView = true
+        }
+        .task(id: shown) {
             if address.isScheduledRuns {
-                await app.pollScheduledRuns(address)
+                await app.pollScheduledRuns(shown)
                 return
             }
-            await app.agents?.loadSessions(agentID: address.agentID, view: address.view)
+            await app.agents?.loadSessions(agentID: address.agentID, view: view)
             await app.projects?.load()
-            guard address.view != .open else { return }
+            guard view != .open else { return }
             await ViewPoll.run(app, every: 4, hints: { app.lifecycleHints }) {
-                await app.agents?.loadSessions(agentID: address.agentID, view: address.view)
+                await app.agents?.loadSessions(agentID: address.agentID, view: view)
             }
         }
         .task(id: query) { await runSearch() }
@@ -295,13 +320,20 @@ struct SessionFolderPage: View {
         // One grouping, regrouped only when its inputs change, which the list's closures and its
         // empty state share (see the workspace list's `body`).
         let grouping = address.isScheduledRuns ? nil : listingMemo.value(for: listInputs, compute: Self.grouping)
-        let sessions = grouping?.folderListing.sessions ?? app.agents?.scheduledRuns(in: address) ?? []
-        let timeSections = grouping?.timeSections ?? SessionTimeGrouping.sections(sessions, pinnedFirst: address.view == .open)
+        let sessions = grouping?.folderListing.sessions ?? app.agents?.scheduledRuns(in: shown) ?? []
+        let timeSections = grouping?.timeSections ?? SessionTimeGrouping.sections(sessions, pinnedFirst: view == .open)
         let projectRows = grouping?.projectRows ?? [:]
         let projectMarks = grouping?.projectListing.marks ?? [:]
         return List(selection: rowNavigation == .selection ? $app.selectedAgentSessionID : nil) {
             if isSearching {
                 searchResults
+            } else if groupByTag {
+                // Group by Tag is the phone's and iPad's menu entry; the Mac's list has none.
+                #if os(iOS)
+                ForEach(SessionTagGrouping.sections(sessions)) { section in
+                    tagGroupSection(section)
+                }
+                #endif
             } else {
                 ForEach(Array(timeSections.enumerated()), id: \.element.id) { index, section in
                     folderSection(index: index, section: section, projects: projectRows, marks: projectMarks)
@@ -315,12 +347,30 @@ struct SessionFolderPage: View {
         .orbitListSelectionByRows()   // macOS: the rows draw the web's brand-tint selection (`SessionListRow`)
         #if os(iOS)
         .rowSwipeList(rowSwipe)
+        // A regular iPad draws the view as the workspace list does, a segmented control over the
+        // list; the ≡ menu then leaves it out, as the list's does.
+        .topInsetClearOfRefresh {
+            if showsPersistentScope {
+                VStack(spacing: 0) {
+                    Picker("Session scope", selection: Binding(get: { view }, set: { pick($0) })) {
+                        ForEach(SessionView.pickerCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityLabel("Session scope")
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    Divider()
+                }
+                .background(.bar)
+            }
+        }
         #endif
         .refreshable {
             if address.isScheduledRuns {
-                await app.agents?.loadScheduledRuns(address)
+                await app.agents?.loadScheduledRuns(shown)
             } else {
-                await app.agents?.loadSessions(agentID: address.agentID, view: address.view)
+                await app.agents?.loadSessions(agentID: address.agentID, view: view)
             }
         }
         .overlay {
@@ -332,7 +382,7 @@ struct SessionFolderPage: View {
             } else if sessions.isEmpty && address.isScheduledRuns {
                 ContentUnavailableView(ScheduledRunsCopy.empty, systemImage: "clock")
             } else if sessions.isEmpty && !(app.agents?.sessionsLoading ?? false) {
-                ContentUnavailableView("Nothing in this folder", systemImage: "folder")
+                ContentUnavailableView(emptyTitle, systemImage: "folder")
             }
         }
     }
@@ -344,10 +394,19 @@ struct SessionFolderPage: View {
             Text(titleText)
                 .font(.headline)
             if let agent {
-                Text(agent.name)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                // Outside Open the line names the view too (board ④): a Completed page otherwise
+                // reads like Open's with fewer sections.
+                HStack(spacing: 3) {
+                    Text(agent.name)
+                        .lineLimit(1)
+                    if view != .open {
+                        Text("· \(view.title)")
+                            .fontWeight(.semibold)
+                            .fixedSize()
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: 240)
@@ -382,25 +441,147 @@ struct SessionFolderPage: View {
         #endif
     }
 
-    /// ⋯ — Rename… and Delete Folder…, the same two the row's long-press menu offers (§3.4).
+    /// The workspace list's own ≡ menu (docs/mocks/ios-folder-page-scope, option A): the view, then
+    /// Filter by Tag and Group by Tag, then the folder's Rename… and Delete Folder… where ⋯ held them.
+    /// Trash has no folders, so it leaves for the workspace's Trash (↗), as web's does. Scheduled runs,
+    /// which nobody renames or tags, has the view alone. On the Mac the view is an inline picker, as
+    /// its list head's menu has it.
     private var folderMenu: some View {
         Menu {
-            Button {
-                renamingFolder = folder
-            } label: {
-                Label(SessionFolderCopy.rename, systemImage: "pencil")
+            #if os(iOS)
+            if !showsPersistentScope {
+                ForEach(SessionView.pickerCases) { v in
+                    Button { pick(v) } label: {
+                        Label { Text(v.title) } icon: { tick(v == view) }
+                        if v == .trash { Text(SessionFolderCopy.trashLeaves) }
+                    }
+                    .accessibilityAddTraits(v == view ? .isSelected : [])
+                }
             }
-            Button(role: .destructive) {
-                deletingFolder = folder.map { SessionFolderDeletion(folder: $0) }
-            } label: {
-                Label(SessionFolderCopy.delete, systemImage: "trash")
+            if !address.isScheduledRuns {
+                if !app.sessionTags.isEmpty {
+                    if !showsPersistentScope { Divider() }
+                    tagMenu
+                }
+                Divider()
+                folderActions
             }
-            .disabled(folder == nil)
+            #else
+            Picker("View", selection: Binding(get: { view }, set: { pick($0) })) {
+                ForEach(SessionView.pickerCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            if !address.isScheduledRuns {
+                Divider()
+                folderActions
+            }
+            #endif
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: menuFilled ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
         }
-        .accessibilityLabel("Folder actions")
+        .accessibilityLabel(address.isScheduledRuns ? "Session view, \(view.title)"
+                                                    : "Folder view, filters and actions, \(view.title)")
     }
+
+    /// Solid while the page shows something narrower than its Open list: another view (where this
+    /// menu is what picks it) or a tag filter — the list's own rule.
+    private var menuFilled: Bool {
+        tagFilter != nil || (view != .open && !showsPersistentScope)
+    }
+
+    /// Open and Completed switch this page and the list behind it (they are one choice); Trash takes
+    /// the workspace's Trash, leaving the folder.
+    private func pick(_ next: SessionView) {
+        app.setSessionListView(next, for: address.agentID)
+        if next == .trash { app.leaveFolder(address.folderID) }
+    }
+
+    private var showsPersistentScope: Bool {
+        #if os(iOS)
+        SessionListPresentation.resolve(isCompactWidth: horizontalSizeClass == .compact).showsPersistentScope
+        #else
+        false
+        #endif
+    }
+
+    /// What an empty page says: the folder, and the view or tag that emptied it.
+    private var emptyTitle: String {
+        let kind = view == .open ? "" : "\(view.title.lowercased()) "
+        if let tag = app.sessionTags.first(where: { $0.id == tagFilter }) {
+            return "No \(kind)sessions tagged \u{201C}\(tag.name)\u{201D} in this folder"
+        }
+        return view == .open ? "Nothing in this folder" : "No \(kind)sessions in this folder"
+    }
+
+    #if os(iOS)
+    /// Filter by Tag and Group by Tag, as the workspace list's menu draws them.
+    @ViewBuilder
+    private var tagMenu: some View {
+        Menu {
+            Toggle(isOn: Binding(get: { tagFilter == nil }, set: { if $0 { tagFilter = nil } })) {
+                Text("All")
+            }
+            ForEach(app.sessionTags) { tag in
+                Toggle(isOn: Binding(get: { tagFilter == tag.id },
+                                     set: { tagFilter = $0 ? tag.id : nil })) {
+                    Text(tag.name)
+                }
+            }
+        } label: {
+            Label("Filter by Tag", systemImage: "tag")
+            if let active = app.sessionTags.first(where: { $0.id == tagFilter }) {
+                Text(active.name)
+            }
+        }
+        Button { groupByTag.toggle() } label: {
+            Label { Text("Group by Tag") } icon: { tick(groupByTag) }
+        }
+        .accessibilityAddTraits(groupByTag ? .isSelected : [])
+    }
+    #endif
+
+    @ViewBuilder
+    private var folderActions: some View {
+        Button {
+            renamingFolder = folder
+        } label: {
+            Label(SessionFolderCopy.rename, systemImage: "pencil")
+        }
+        Button(role: .destructive) {
+            deletingFolder = folder.map { SessionFolderDeletion(folder: $0) }
+        } label: {
+            Label(SessionFolderCopy.delete, systemImage: "trash")
+        }
+        .disabled(folder == nil)
+    }
+
+    #if os(iOS)
+    private func tick(_ on: Bool) -> Image {
+        on ? Image(systemName: "checkmark") : Image(uiImage: Self.clearTick)
+    }
+
+    private static let clearTick = UIImage(systemName: "checkmark")?
+        .withTintColor(.clear, renderingMode: .alwaysOriginal) ?? UIImage()
+
+    /// One tag's sessions under the tag's header band, as the workspace list's Group by Tag draws it.
+    @ViewBuilder private func tagGroupSection(_ section: SessionTagSection) -> some View {
+        TitledListSection {
+            ForEach(section.sessions) { s in
+                listRow(s, projects: [:], marks: [:])
+            }
+        } title: {
+            if let tag = section.tag {
+                HStack(spacing: 6) {
+                    Circle().fill(Color(tagHex: tag.color)).frame(width: 8, height: 8)
+                    Text(tag.name).textCase(nil)
+                }
+            } else {
+                Text("Untagged").textCase(nil)
+            }
+        }
+    }
+    #endif
 
     /// One recency section of the page's list. The section is the row the List's ForEach draws;
     /// which header it takes and whether its rows show is decided here, off the one grouping.
@@ -441,7 +622,7 @@ struct SessionFolderPage: View {
     @ViewBuilder private func listRow(_ s: Session, projects: [String: SessionProjectRow],
                                       marks: [String: SessionProjectMark]) -> some View {
         SessionListEntryRow(
-            session: s, projects: projects, marks: marks, view: address.view, agentID: address.agentID,
+            session: s, projects: projects, marks: marks, view: view, agentID: address.agentID,
             navigation: rowNavigation, drag: drag,
             // Somewhere to drop a row: the page's head, in the wide shell that draws a back button there.
             dropTargets: !address.isScheduledRuns && !isSearching,

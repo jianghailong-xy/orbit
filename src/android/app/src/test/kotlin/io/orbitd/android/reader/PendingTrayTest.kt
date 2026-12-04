@@ -195,6 +195,47 @@ class PendingTrayTest {
         assertEquals(listOf("a"), PendingTray.rows(emptyList(), tail, ComposerState(), steerOffered = true).map { it.turnId })
     }
 
+    /** Byte for byte what `ownerRequestResolutionTurn` writes on the server, naming the request by its UUID. */
+    private val ended = listOf("Orbit owner request 01a23c05-4fde-748c-b0bd-17daf864eccb (MANUAL_STEP) ended DONE: the owner did what was asked.",
+        "", "This turn was queued by Orbit when the request ended, not typed by a person. The request is final and will not wake this session again.",
+        "", "```json", "{}", "```").joinToString("\n")
+
+    @Test fun anOwnerRequestsEndingWaitsOnItsCardNotInTheTrayOrTheTail() {
+        // Nobody typed it: the request's card says where it stands (docs/mocks/owner-request-ended-turn, A; web `returnsToComposer`).
+        val tail = queued("""[{"turnId":"a","kind":"message","content":"and update the changelog","attachments":[]},
+            {"turnId":"r","kind":"message","content":${JsonPrimitive(ended)},"attachments":[]}]""")
+        assertEquals(listOf("a"), tail.filter { it.inTray }.map { it.turnId })
+        assertEquals(listOf("a"), PendingTray.rows(emptyList(), tail, ComposerState(), steerOffered = true).map { it.turnId })
+        assertEquals("nor drawn in the tail", listOf("a"), tail.filter { it.inTail() }.map { it.turnId })
+        assertEquals("01a23c05-4fde-748c-b0bd-17daf864eccb", tail.single { it.turnId == "r" }.ownerRequestId)
+        // Sent into the running turn by Send now, its echo is no steer of the reader's either.
+        assertTrue(unread(listOf(opening, event(2, "user", "r", buildJsonObject { put("text", ended); put("steer", true)
+            put("delivery", "written"); put("withdrawable", true) }.toString(), "2026-10-16T09:42:00.000Z"))).isEmpty())
+    }
+
+    @Test fun anOwnerRequestsCardSaysWhereItsEndingStands() {
+        val uuid = "01a23c05-4fde-748c-b0bd-17daf864eccb"
+        val card = io.orbitd.android.cards.key(ObjectId.toPublic(uuid))
+        var sent: String? = null
+        val waiting = listOf(io.orbitd.android.cards.WaitingTurn("r", steer = false, content = ended))
+        fun progress(events: List<RunEvent> = emptyList(), turns: List<io.orbitd.android.cards.WaitingTurn> = waiting, steering: Set<String> = emptySet(),
+            steered: Set<String> = emptySet(), offered: Boolean = true) =
+            io.orbitd.android.cards.resolutionTurns(events, turns, steering, steered, offered) { sent = it }[card]
+        // Queued, with Send now while a turn runs that can take it: the card holds the public id, the turn the UUID.
+        val queued = progress() as io.orbitd.android.cards.ResolutionProgress.Queued
+        queued.sendNow!!()
+        assertEquals("r", sent)
+        assertNull("nothing running takes it now", (progress(offered = false) as io.orbitd.android.cards.ResolutionProgress.Queued).sendNow)
+        // The composer keeps the turns a press is out for, and the ones the server took, by their canonical id.
+        val turn = ObjectId.canonical("r") ?: "r"
+        assertTrue((progress(steering = setOf(turn)) as io.orbitd.android.cards.ResolutionProgress.Queued).sending)
+        assertEquals(io.orbitd.android.cards.ResolutionProgress.Steered, progress(steered = setOf(turn)))
+        assertEquals(io.orbitd.android.cards.ResolutionProgress.Steered, progress(turns = listOf(waiting.single().copy(steer = true))))
+        // Read once its echo is in the window.
+        val echo = event(3, "user", "r", buildJsonObject { put("text", ended) }.toString(), "2026-10-16T09:43:00.000Z")
+        assertEquals(io.orbitd.android.cards.ResolutionProgress.Read("2026-10-16T09:43:00.000Z"), progress(events = listOf(echo), turns = emptyList()))
+    }
+
     @Test fun aRowOfAttachmentsAloneSaysWhatItCarries() {
         assertEquals("1 image", PendingTray.summary(images = 1, files = 0))
         assertEquals("2 images, 1 file", PendingTray.summary(images = 2, files = 1))

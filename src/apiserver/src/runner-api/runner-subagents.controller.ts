@@ -54,7 +54,9 @@ import { QueueService } from '../queue/queue.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { reapApprovalsOfEndedSubagents } from '../sessions/abandoned-approvals';
-import { runAccessLevel, scheduleRunDisallowedTools } from '../schedules/schedule-access';
+import {
+  conditionRunAllowedTools, conditionRunRunnerRefusal, runAccessLevel, runTrigger, scheduleRunAgentFields, scheduleRunDisallowedTools,
+} from '../schedules/schedule-access';
 import { assertEngineSession } from '../sessions/engine-session';
 import { SessionsService } from '../sessions/sessions.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -165,7 +167,7 @@ const SUBAGENT_PARENT_SELECT = {
   effort: true,
   permissionMode: true,
   actualPermissionMode: true,
-  scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } },
+  scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
   workspace: {
     select: {
       subagentsEnabled: true, subagentsMaxRunning: true, effort: true, permissionRules: true,
@@ -715,8 +717,9 @@ export class RunnerSubagentsController {
    * names the workspace and why it was chosen. What it runs on is judged on the target runner (planRemoteSubagent,
    * §10.3): a named model as named, or refused now with what the workspace can run (409 SUBAGENT_TARGET_CANNOT_RUN);
    * otherwise the workspace's own default engine and model while that engine is installed, signed in and under its
-   * quota there, else the routed candidate the target runner can run, the default skipped with its reason (none:
-   * 409 NO_SUBAGENT_PROVIDER). The parent's limits count it like any other of its SubAgents. The target runner is
+   * quota there (a default on an API key only when no subscription of that runner can run it), else the routed
+   * candidate the target runner can run, the default skipped with its reason (none: 409 NO_SUBAGENT_PROVIDER). The
+   * parent's limits count it like any other of its SubAgents. The target runner is
    * hinted once this commits; its heartbeat lists the run until it claims it.
    */
   private async openRemoteSubagentRun(
@@ -1046,20 +1049,27 @@ export class RunnerSubagentsController {
     // what it asks the way the parent's mode does (§5.3).
     const childMode = subagentChildMode(parentMode, { readonly: dto.readonly, asked: dto.permissionMode }, provider);
     // A scheduled run's SubAgent is held to the run's level, as the run is: Auto on Claude Code, the level's denials
-    // on every engine (schedule-access.ts). It never waits on a card nobody is there to answer.
+    // on every engine (schedule-access.ts). It never waits on a card nobody is there to answer. A condition run's is
+    // held as that run is: Default on Claude Code, none of the workspace's Always-allow rules, no settings files.
     const level = runAccessLevel(session.scheduleRun);
+    const trigger = runTrigger(session.scheduleRun);
+    const unheld = conditionRunRunnerRefusal(trigger, provider, runner.capabilities);
+    if (unheld) throw new ConflictException(unheld);
     // The child's mode as a claim hands a session's (claim-permission-mode.ts): Auto stays Auto on a model whose
     // catalogue row lists none, since that row is a probe's prediction. Only a scheduled run, Bypass on a root runner
     // and DeepSeek Harness's and Cursor's refusals remain; the attempt records each, and its spawn logs it.
-    const handed = claimPermissionMode(provider, childMode, level, runner.runsAsRoot);
+    const handed = claimPermissionMode(provider, childMode, level, runner.runsAsRoot, trigger);
     const exec: AgentExecConfig = {
       provider,
       model: runnerModel,
-      allowedTools: dispatchAllowedTools(provider, ALWAYS_ALLOWED_TOOLS, workspace?.permissionRules ?? []),
+      allowedTools: conditionRunAllowedTools(
+        dispatchAllowedTools(provider, ALWAYS_ALLOWED_TOOLS, workspace?.permissionRules ?? []), trigger, provider,
+      ),
       disallowedTools: scheduleRunDisallowedTools((workspace?.disallowedTools as string[] | null) ?? [], level, provider),
       permissionMode: handed.mode,
       effort,
       env: resolvedExec.env,
+      ...(scheduleRunAgentFields(null, trigger)),
     };
     return {
       exec, provider, resolvedModel: resolvedExec.model, effort,

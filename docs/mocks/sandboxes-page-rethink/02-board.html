@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Sandboxes, revision 2: usage first</title>
+<style>
+  :root {
+    --accent: #3356d6; --text-1: #1f2329; --text-2: #646a73; --text-3: #8f959e;
+    --border: #dee0e3; --border-subtle: #eceef1; --canvas: #f2f3f5; --mark: #e5484d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9eaee; font: 14px/1.45 Inter, 'Noto Sans SC', sans-serif; color: var(--text-1); }
+  code { font: 12px 'JetBrains Mono', monospace; background: var(--canvas); padding: 1px 5px; border-radius: 4px; }
+  .board { width: 2000px; padding: 48px; background: #fafafb; }
+  h1.b-title { font-size: 34px; margin: 0 0 6px; }
+  .b-sub { color: var(--text-2); font-size: 17px; margin-bottom: 32px; max-width: 1600px; }
+  .b-sub b { color: var(--text-1); }
+  .row { display: flex; gap: 36px; align-items: flex-start; margin-bottom: 40px; }
+  .frame { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.04); }
+  .f-label { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; }
+  .f-label .n { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--text-1); color: #fff; align-items: center; justify-content: center; font-size: 14px; flex: none; }
+  .f-label.new .n { background: var(--accent); }
+  .f-cap { color: var(--text-2); font-size: 13px; margin-top: 12px; max-width: 880px; }
+  .shot { position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .shot img { display: block; }
+  .ring { position: absolute; border: 2px solid var(--mark); border-radius: 8px; }
+  .ring.new { border-color: var(--accent); border-style: dashed; }
+  .mk { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: var(--mark); color: #fff; font-size: 12px; font-weight: 700; align-items: center; justify-content: center; position: absolute; box-shadow: 0 0 0 2px #fff; z-index: 5; }
+  .mk.new { background: var(--accent); }
+  .notes { width: 900px; }
+  .notes ol { margin: 0; padding: 0; list-style: none; }
+  .notes li { display: flex; gap: 12px; margin-bottom: 16px; font-size: 14.5px; }
+  .notes li > .mk { position: static; flex: none; margin-top: 1px; }
+  .notes li b { display: block; margin-bottom: 2px; }
+  .notes li div > span { color: var(--text-2); }
+  .notes li div > span b { display: inline; color: var(--text-1); }
+  .stick { position: sticky; top: 0; }
+  h3.t2 { font-size: 19px; margin: 0 0 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: #fff; }
+  th { text-align: left; background: var(--canvas); color: var(--text-2); font-weight: 600; padding: 9px 12px; }
+  td { padding: 9px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+  .q { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .q h4 { margin: 0 0 8px; font-size: 15px; }
+  .q div { margin: 3px 0; font-size: 13.5px; }
+  .q .rec { color: var(--accent); }
+  .q span.g { color: var(--text-2); }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1 class="b-title">Settings → Sandboxes, revision 2: usage first</h1>
+  <div class="b-sub">Board 02 · web · 2026-12-04. Your direction: <b>the page is about usage and billing; history is only for troubleshooting.</b> So the page now reads top to bottom as a statement: <b>how much this month</b>, <b>what is adding to it right now</b>, <b>which sandbox it went to</b>, <b>earlier months</b>. The switch follows, and every sandbox with its history folds under Troubleshooting. The problems with today's page are on board 01. Every frame is a screenshot of the real web build of a prototype (<code>prototype-r2.patch</code>) over the same sample data.</div>
+
+  <div class="row">
+    <div class="frame">
+      <div class="f-label new"><span class="n">1</span>Revision 2 (prototype build, sample data)</div>
+      <div class="shot" style="width:880px">
+        <img src="05-usage-first.png" style="width:880px">
+        <div class="ring new" style="left:32px;top:134px;width:200px;height:68px"></div><span class="mk new" style="left:222px;top:124px">1</span>
+        <div class="ring new" style="left:34px;top:209px;width:350px;height:24px"></div><span class="mk new" style="left:374px;top:199px">2</span>
+        <div class="ring new" style="left:662px;top:362px;width:120px;height:420px"></div><span class="mk new" style="left:772px;top:352px">3</span>
+        <div class="ring new" style="left:786px;top:362px;width:60px;height:104px"></div><span class="mk new" style="left:836px;top:352px">4</span>
+        <div class="ring new" style="left:54px;top:496px;width:200px;height:24px"></div><span class="mk new" style="left:244px;top:486px">5</span>
+        <div class="ring new" style="left:36px;top:696px;width:810px;height:94px"></div><span class="mk new" style="left:20px;top:686px">6</span>
+        <div class="ring new" style="left:20px;top:812px;width:840px;height:92px"></div><span class="mk new" style="left:850px;top:802px">7</span>
+        <div class="ring new" style="left:20px;top:922px;width:840px;height:132px"></div><span class="mk new" style="left:850px;top:912px">8</span>
+        <div class="ring new" style="left:20px;top:1072px;width:840px;height:90px"></div><span class="mk new" style="left:850px;top:1062px">9</span>
+      </div>
+      <div class="f-cap">Same data as board 01: about 1,180 px tall, against about 2,380 px today. Nothing is gone; history, disk, image and failures sit one click down under Troubleshooting (⑨).</div>
+    </div>
+    <div class="frame notes">
+      <div class="f-label">What it says, in reading order</div>
+      <ol>
+        <li><span class="mk new">1</span><div><b>This month's core-hours is the page's one large figure.</b><span>"December 2026 so far · 7.23 core-hours". A footnote under it defines a core-hour once and says that a stopped sandbox adds nothing. Last month sits on the same line, on the right, for comparison.</span></div></li>
+        <li><span class="mk new">2</span><div><b>What is adding to it right now.</b><span>"2 running now · 4 cores · adds 4 core-hours an hour" (the cores the running sandboxes asked for, from <code>cpuMillis</code>). With nothing running: "Nothing running now". This is the line that tells you whether the figure is still climbing.</span></div></li>
+        <li><span class="mk new">3</span><div><b>This month by sandbox: the breakdown that adds up to ①.</b><span>Each row shows that sandbox's core-hours <b>this month</b> (<code>months[0].sandboxes</code>), not its lifetime total as before, so the column sums to the Total row. Running sandboxes come first, since they're still adding, then the largest. A deleted sandbox that ran this month still appears: you used those hours.</span></div></li>
+        <li><span class="mk new">4</span><div><b>Stop is the one action on the bill.</b><span>It's the only control that changes the number. The confirmation now says "It stops adding core-hours". Delete and History are no longer on this list.</span></div></li>
+        <li><span class="mk new">5</span><div><b>Sandboxes with no purpose are told apart by the day they were made.</b><span>"orbit-sandbox, made Dec 3" instead of eight identical "orbit-sandbox" rows. The second line names the session it worked for, the attribution that matters on a bill.</span></div></li>
+        <li><span class="mk new">6</span><div><b>Five rows, then "7 more" with their sum, then the Total.</b><span>The folded rows' total sits in the same column, so the column always adds up to the Total, opened or not (frame ②).</span></div></li>
+        <li><span class="mk new">7</span><div><b>Earlier months: one row each, opening to that month's breakdown.</b><span>Only months with usage are listed (as <code>GET /sandboxes/usage</code> answers). Opened, a month lists its sandboxes and their shares (frame ②).</span></div></li>
+        <li><span class="mk new">8</span><div><b>The switch moves below the usage, under "Access".</b><span>Same switch, same words, same question before it turns off. Links from conversations (<code>orbit-settings:sandboxesEnabled</code>) scroll to its anchor as before.</span></div></li>
+        <li><span class="mk new">9</span><div><b>Troubleshooting: every sandbox and its history, folded.</b><span>This is board 01's list with its state marks and inline failure reason, plus History and ⋯ → Delete…. It adds the disk and the image digest. No core-hours here: that's the bill's job (frame ③).</span></div></li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="frame">
+      <div class="f-label new"><span class="n">2</span>"7 more" and November opened</div>
+      <div class="shot" style="width:600px"><img src="06-month-detail.png" style="width:600px"></div>
+      <div class="f-cap" style="max-width:600px">Opened, the list says "Show fewer". November lists its two sandboxes by name. Their shares add up to the month.</div>
+    </div>
+    <div class="frame">
+      <div class="f-label new"><span class="n">3</span>Troubleshooting opened, a failed sandbox's history open</div>
+      <div class="shot" style="width:600px"><img src="07-troubleshooting-open.png" style="width:600px"></div>
+      <div class="f-cap" style="max-width:600px">Order: running, stopped, failed, deleted. A failure reads in red on its row; History shows when and why, as today.</div>
+    </div>
+    <div class="frame">
+      <div class="f-label new"><span class="n">4</span>Phone width (420 px)</div>
+      <div class="shot" style="width:420px"><img src="08-phone-width-r2.png" style="width:420px"></div>
+      <div class="f-cap" style="max-width:420px">The figure stays large. Each sandbox's core-hours and Stop go on a line under its facts.</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div style="width:940px">
+      <h3 class="t2">To decide</h3>
+      <div class="q"><h4>Q1 · Money: does the page show an amount?</h4>
+        <div>Today there is no price anywhere. <code>docs/sandbox-design.md</code> §9 says the core-hours figure "is a usage figure, not a bill".</div>
+        <div class="rec"><b>A (recommended): core-hours only, as drawn,</b> until there's a price to multiply by. The layout already has the place: the amount would go beside the large figure.</div>
+        <div><b>B:</b> add an amount now (e.g. "≈ $X at $Y per core-hour"). <span class="g">That needs a price per core-hour, where it's set (admin setting or plan) and who sees it: a billing design of its own, server included.</span></div></div>
+      <div class="q"><h4>Q2 · Is disk billed too?</h4>
+        <div class="rec"><b>A (recommended): no; the footnote says stopped sandboxes add nothing.</b> That's true of what's metered today: only CPU-hours of runs.</div>
+        <div><b>B:</b> meter kept disk too (GB-days), and show it as a second figure. <span class="g">New metering on the server; stopped sandboxes would then cost something for 30 days.</span></div></div>
+      <div class="q"><h4>Q3 · How many sandboxes before "N more"?</h4>
+        <div class="rec"><b>A (recommended): 5,</b> running ones always among them.</div>
+        <div><b>B:</b> list them all. <span class="g">A busy month is dozens of rows, mostly small.</span></div></div>
+      <div class="q"><h4>Q4 · Where does the switch go?</h4>
+        <div class="rec"><b>A (recommended): under the usage, as "Access"</b>, as drawn.</div>
+        <div><b>B:</b> keep it first, as today. <span class="g">It's the settings convention, but it puts a control ahead of the figure the page is about.</span></div></div>
+    </div>
+    <div style="width:940px">
+      <h3 class="t2">Landing (in order of cost)</h3>
+      <table>
+        <tr><th>Step</th><th>Where</th><th>Cost</th></tr>
+        <tr><td>Usage figure card (month so far, running now, last month, footnote)</td><td><code>SandboxesPage.tsx</code>, <code>Settings.css</code></td><td>small</td></tr>
+        <tr><td>This month by sandbox: this month's shares, running first, 5 + "N more", Total; Stop</td><td><code>SandboxesPage.tsx</code></td><td>medium</td></tr>
+        <tr><td>Earlier months, each opening to its shares</td><td><code>SandboxesPage.tsx</code></td><td>small</td></tr>
+        <tr><td>Access section; Troubleshooting fold with board 01's rows</td><td><code>SandboxesPage.tsx</code>, <code>sandboxRows.ts</code> (<code>groupRank</code>, <code>failureLine</code>)</td><td>medium</td></tr>
+        <tr><td>Tests over the real-apiserver payloads: the column sums to the Total, order, folds, failure line</td><td><code>SandboxesPage.test.tsx</code>, <code>sandboxRows.test.ts</code></td><td>medium</td></tr>
+      </table>
+      <div class="f-cap" style="max-width:none">With A on Q1 and Q2, this is web only, with no server or API change: <code>GET /sandboxes/usage</code> already returns each month's per-sandbox shares, and the list returns each sandbox's <code>cpuMillis</code>. The prototype (<code>prototype-r2.patch</code>, 3 files, +303 −109) typechecks. The design doc's §9 Settings paragraph would be updated to match.</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

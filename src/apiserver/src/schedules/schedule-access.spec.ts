@@ -20,6 +20,14 @@ import {
   checkOnlyRuleCoversApproval,
   CHECK_ONLY_CLAUDE_DENIED_BUILTINS,
   OPEN_PR_DISALLOWED_TOOLS,
+  conditionRunAllowedTools,
+  CONDITION_RUN_HELD_CAPABILITY,
+  conditionRunApproval,
+  conditionRunHeld,
+  conditionRunRunnerRefusal,
+  conditionRunShellCommand,
+  conditionRunUnenforceable,
+  runTrigger,
   scheduleRunAllowedTools,
   scheduleRunDisallowedTools,
   checkOnlyRefusesApproval,
@@ -248,11 +256,11 @@ test('both claim paths hand the runner the run\'s allow and deny lists, by the s
     );
     const level = `runAccessLevel(${session}.scheduleRun),`;
     assert.ok(
-      source.includes(`allowedTools: scheduleRunAllowedTools(\n          dispatchAllowedTools(provider, ALWAYS_ALLOWED_TOOLS, workspace?.permissionRules ?? []),\n          ${level}\n          provider,\n          workspace?.permissionRules ?? [],\n          ${caps},\n        ),`),
+      source.includes(`allowedTools: scheduleRunAllowedTools(\n          dispatchAllowedTools(provider, ALWAYS_ALLOWED_TOOLS, workspace?.permissionRules ?? []),\n          ${level}\n          provider,\n          workspace?.permissionRules ?? [],\n          ${caps},\n          runTrigger(${session}.scheduleRun),\n        ),`),
       `${file}: allowedTools`,
     );
     assert.ok(
-      source.includes('scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } }'),
+      source.includes('scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } }'),
       `${file}: reads the run's own level`,
     );
     assert.ok(
@@ -307,7 +315,63 @@ test('a scheduled run\'s SubAgents, local and remote, get the run\'s mode and de
     // As a claim takes it (claimPermissionMode applies scheduleRunPermissionMode, and records the substitution).
     assert.ok(source.includes('claimPermissionMode(provider, childMode, level, '), `${file}: the run's mode`);
     assert.ok(source.includes('disallowedTools: scheduleRunDisallowedTools((workspace'), `${file}: the run's denials`);
+    // A condition run's SubAgent is held as that run is: by its trigger too.
+    assert.ok(source.includes(`const trigger = runTrigger(${parent}.scheduleRun);`), `${file}: reads the run's trigger`);
+    assert.ok(source.includes(', level, ') && source.includes('runsAsRoot, trigger);'), `${file}: the mode by the trigger`);
+    assert.ok(source.includes('allowedTools: conditionRunAllowedTools(\n'), `${file}: no Always-allow rule for a condition run`);
+    assert.ok(source.includes('...(scheduleRunAgentFields(null, trigger)),'), `${file}: conditionRun on the child's exec`);
+    assert.ok(source.includes('scheduleRun: { select: { accessLevel: true, trigger: true, '), `${file}: selects the trigger`);
   }
+});
+
+test('a run its condition started, on Claude Code, Codex, Antigravity and DeepSeek Harness, is held in Default and carries none of the workspace\'s rules', () => {
+  const base = ['mcp__orbit__*', 'Bash(touch:*)', 'Bash(ceph:*)'];
+  for (const level of ['CHECK_ONLY', 'OPEN_PR', 'LAND'] as const) {
+    for (const mode of Object.values(PermissionMode)) {
+      assert.equal(scheduleRunPermissionMode(mode, level, 'claude', 'CONDITION'), PermissionMode.DEFAULT, `${level} ${mode}`);
+      assert.equal(scheduleRunPermissionMode(mode, level, null, 'CONDITION'), PermissionMode.DEFAULT, `${level} ${mode}, no engine named`);
+    }
+    // Every other trigger is as before: Auto.
+    for (const trigger of ['SCHEDULED', 'CATCH_UP', 'MANUAL', null, undefined]) {
+      assert.equal(scheduleRunPermissionMode(PermissionMode.DEFAULT, level, 'claude', trigger), PermissionMode.AUTO, `${level} ${String(trigger)}`);
+    }
+  }
+  // Even with no level on record (a run older than 0860 whose schedule is gone), a condition's run is not in Auto.
+  assert.equal(scheduleRunPermissionMode(PermissionMode.AUTO, null, 'claude', 'CONDITION'), PermissionMode.DEFAULT);
+  // The allow list: Orbit's own tools; a check keeps its own list.
+  assert.deepEqual(scheduleRunAllowedTools(base, 'OPEN_PR', 'claude', [], [], 'CONDITION'), ['mcp__orbit__*']);
+  assert.deepEqual(scheduleRunAllowedTools(base, 'LAND', null, [], [], 'CONDITION'), ['mcp__orbit__*']);
+  assert.deepEqual(scheduleRunAllowedTools(base, 'CHECK_ONLY', 'claude', [], [], 'CONDITION'), [...CHECK_ONLY_CLAUDE_ALLOWED_TOOLS]);
+  assert.deepEqual(conditionRunAllowedTools(base, 'CONDITION', 'claude'), ['mcp__orbit__*']);
+  for (const trigger of ['SCHEDULED', 'CATCH_UP', 'MANUAL', null, undefined]) {
+    assert.deepEqual(scheduleRunAllowedTools(base, 'OPEN_PR', 'claude', [], [], trigger), base, String(trigger));
+    assert.deepEqual(conditionRunAllowedTools(base, trigger, 'claude'), base, String(trigger));
+  }
+  // Codex, Antigravity and DeepSeek Harness the same since G6, at every level and whatever mode was asked for; their
+  // timed, catch-up and run-now runs keep the mode their level gives and the workspace's rules.
+  for (const engine of ['codex', 'antigravity', 'dsh']) {
+    for (const level of ['CHECK_ONLY', 'OPEN_PR', 'LAND'] as const) {
+      for (const mode of Object.values(PermissionMode)) {
+        assert.equal(scheduleRunPermissionMode(mode, level, engine, 'CONDITION'), PermissionMode.DEFAULT, `${engine} ${level} ${mode}`);
+      }
+      for (const trigger of ['SCHEDULED', 'CATCH_UP', 'MANUAL', null, undefined]) {
+        assert.equal(scheduleRunPermissionMode(PermissionMode.ACCEPT_EDITS, level, engine, trigger), PermissionMode.ACCEPT_EDITS, `${engine} ${String(trigger)}`);
+        assert.deepEqual(conditionRunAllowedTools(base, trigger, engine), base, `${engine} ${String(trigger)}`);
+      }
+    }
+    assert.deepEqual(conditionRunAllowedTools(base, 'CONDITION', engine), ['mcp__orbit__*'], engine);
+    assert.equal(conditionRunHeld('CONDITION', engine), true, engine);
+  }
+  // Kimi, OpenCode and Cursor CLI keep the session's mode and the lists they had (owner, 2026-12-03 and 2026-12-04).
+  for (const engine of ['cursor', 'kimi', 'opencode']) {
+    assert.equal(scheduleRunPermissionMode(PermissionMode.ACCEPT_EDITS, 'OPEN_PR', engine, 'CONDITION'), PermissionMode.ACCEPT_EDITS, engine);
+    assert.equal(scheduleRunPermissionMode(PermissionMode.PLAN, 'CHECK_ONLY', engine, 'CONDITION'), PermissionMode.PLAN, engine);
+    assert.deepEqual(conditionRunAllowedTools(base, 'CONDITION', engine), base, engine);
+    assert.equal(conditionRunHeld('CONDITION', engine), false, engine);
+  }
+  assert.equal(runTrigger({ trigger: 'CONDITION' }), 'CONDITION');
+  assert.equal(runTrigger(null), null);
+  assert.equal(runTrigger(undefined), null);
 });
 
 test('migration 0860 marks no existing rule: only a CHECK_ONLY card\'s server-computed rules are ever carried', () => {
@@ -330,4 +394,45 @@ test('LAND has OPEN_PR modes on every engine and the same denied tools, includin
   for (const tool of ['mcp__orbit__session_merge', 'Bash(gh pr merge:*)', 'Skill(release)', 'Skill(upgrade)', 'Bash(git push * *:main)']) {
     assert.ok(OPEN_PR_DISALLOWED_TOOLS.includes(tool));
   }
+});
+
+test('a condition run\'s SubAgent on Codex or DeepSeek Harness needs a runner that holds it', () => {
+  const held = ['os:linux', CONDITION_RUN_HELD_CAPABILITY];
+  for (const engine of ['codex', 'dsh']) {
+    const refusal = conditionRunRunnerRefusal('CONDITION', engine, ['os:linux']);
+    assert.match(refusal ?? '', new RegExp(`cannot hold a run started by its schedule's condition to its diagnostic commands on ${engine}: update the runner`));
+    assert.equal(conditionRunRunnerRefusal('CONDITION', engine, null) !== null, true, engine);
+    assert.equal(conditionRunRunnerRefusal('CONDITION', engine, held), null, engine);
+    for (const trigger of ['SCHEDULED', 'CATCH_UP', 'MANUAL', null, undefined]) {
+      assert.equal(conditionRunRunnerRefusal(trigger, engine, []), null, `${engine} ${String(trigger)}`);
+    }
+  }
+  // Claude Code and Antigravity are held by the claim alone; the others are not held at all.
+  for (const engine of ['claude', 'antigravity', 'cursor', 'kimi', 'opencode']) {
+    assert.equal(conditionRunRunnerRefusal('CONDITION', engine, []), null, engine);
+  }
+});
+
+test('a condition run on DeepSeek Harness cannot be held at OPEN_PR or LAND, whose deny list it cannot enforce', () => {
+  assert.equal(conditionRunUnenforceable('CHECK_ONLY', 'dsh'), false);
+  for (const level of ['OPEN_PR', 'LAND'] as const) {
+    assert.equal(conditionRunUnenforceable(level, 'dsh'), true, level);
+    assert.ok(scheduleRunDisallowedTools([], level, 'dsh').length > 0, `${level} carries a deny list`);
+    for (const engine of ['claude', 'codex', 'antigravity', 'cursor', 'kimi', 'opencode', null]) {
+      assert.equal(conditionRunUnenforceable(level, engine), false, `${level} ${String(engine)}`);
+    }
+  }
+});
+
+test('the door reads a shell command as written, under Bash or DeepSeek Harness\'s bash, and nothing else', () => {
+  assert.equal(conditionRunShellCommand('Bash', { command: '  ceph df  ' }), 'ceph df');
+  assert.equal(conditionRunShellCommand('bash', { command: 'ceph df', timeout: 30 }), 'ceph df');
+  // Not unwrapped here: a runner that holds a Codex condition run sends the command Codex's wrapper runs.
+  assert.equal(conditionRunShellCommand('Bash', { command: "/bin/bash -lc 'ceph df'" }), "/bin/bash -lc 'ceph df'");
+  assert.equal(conditionRunShellCommand('pwsh', { command: 'ceph df' }), null);
+  assert.equal(conditionRunShellCommand('Write', { command: 'ceph df' }), null);
+  assert.equal(conditionRunShellCommand('Bash', { command: ['ceph', 'df'] }), null);
+  assert.equal(conditionRunApproval(['ceph df'], 'bash', { command: 'ceph df' }, null).status, 'ALLOWED');
+  assert.equal(conditionRunApproval(['ceph df'], 'Bash', { command: "/bin/bash -lc 'ceph df'" }, null).status, 'DENIED');
+  assert.equal(conditionRunApproval(['ceph df'], 'bash', { command: 'ceph df; touch x' }, null).status, 'DENIED');
 });

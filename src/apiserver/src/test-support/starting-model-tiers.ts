@@ -48,6 +48,13 @@ export function modelTierRow(position: number, name: string, tiers: Tiers, ids: 
     addedById: null,
     sourceUrl: null,
     updatedAt: new Date('2026-12-02T00:00:00Z'),
+    autoLocked: false,
+    baseTiers: null,
+    adjustmentEventId: null,
+    benchedAt: null,
+    evidenceSince: null,
+    trial: null,
+    standing: null,
   };
 }
 

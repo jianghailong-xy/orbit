@@ -38,8 +38,8 @@ export function ModelGroupLabel({ group }: { group: 'own' | 'safe' | 'unsafe' })
   );
 }
 
-/** Where the free models' menu sends someone who wants a model of their own: a new key, in a tab of its own so
- *  the session stays where it is (the free-model card's "Add a model key" does the same). */
+/** The free models' menu's way to a model of one's own: the Connect a model chooser (ConnectModelDialog, board
+ *  docs/mocks/free-model-trial/04-connect-a-model.png), or, where no chooser is hosted, a new key in a tab of its own. */
 export const CONNECT_OWN_MODEL_HREF = '/settings/providers/new';
-export const CONNECT_OWN_MODEL_LABEL = 'Connect your own model for better results →';
+export const CONNECT_OWN_MODEL_LABEL = 'Connect a model for better results →';
 export const FREE_MODELS_NOTE = 'Free models · no key needed';

@@ -204,6 +204,9 @@ export interface UserPreferences {
    *  workspace, enforced by the server on each claim, spawn and call. Absent means on; only
    *  opting out is ever written. */
   enableOrchestration?: boolean;
+  /** Whether agents may create and wake Orbit Cloud sandboxes for this account (Settings › Sandboxes,
+   *  docs/sandbox-design.md §3). Absent means on; turning it off stops every running sandbox. */
+  sandboxesEnabled?: boolean;
   /** How many tasks a session creates before each create is carded; absent = 8, 0 = every one. */
   cardFreeTaskCreates?: number | null;
   /** Smart model selection for the whole account — the Suggested tiers and the Agent switch that
@@ -264,6 +267,9 @@ export interface Me {
   /** The server holds a DeepSeek key and can optimize a draft (Settings › General › Prompt optimizer).
    *  Absent from a server that predates it, which reads as unable. */
   promptOptimizerAvailable?: boolean;
+  /** The server has Orbit Cloud sandboxes (its own switch), so Settings has a Sandboxes page. Absent from a server
+   *  that predates the page, which reads as none. */
+  sandboxesAvailable?: boolean;
   /** Each setting last changed from a conversation's card, by preference key (docs/settings-from-conversation-design.md
    *  §5.3). Absent from a server that predates it. */
   changedBy?: Record<string, SettingChangedBy>;
@@ -617,6 +623,9 @@ export interface WorkspaceSessionCounts {
   /** Queued sessions Keep Free holds for low disk (queuedReason disk_below_floor): the folder's amber
    *  badge. Optional for a control plane from before this field. */
   diskHeld?: number;
+  /** Queued sessions a full runner holds (queuedReason runner_at_capacity): the row's waiting clock and the list
+   *  header's chip. Optional for a control plane from before this field. */
+  capacityHeld?: number;
 }
 
 /**
@@ -1982,10 +1991,16 @@ export interface DriveUsage {
   nearQuota?: boolean;
   /** The account's Drive quota, which `driveBytes` counts against; absent when it has none. */
   quotaBytes?: number;
+  /** When the server computed the stored figures; absent from a server that computes them as it is asked. */
+  asOf?: string;
+  /** A change may not be counted yet: the server is recomputing the figures. */
+  stale?: boolean;
 }
 
 export const driveUsageQuery = () =>
   queryOptions({
     queryKey: ['drive', 'usage'] as const,
     queryFn: () => api<DriveUsage>('/drive/usage'),
+    // Read again while the server says the figure is behind, until it says otherwise.
+    refetchInterval: (query) => (query.state.data?.stale ? 15_000 : false),
   });

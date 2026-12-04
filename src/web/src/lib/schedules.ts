@@ -163,10 +163,15 @@ export const scheduleChangeQuery = (id: string) =>
   });
 
 /** Opens the change conversation with the person's first words (or says them in the one already open). */
-export function openScheduleChange(id: string, text: string) {
+export function openScheduleChange(
+  id: string,
+  text: string,
+  /** What the composer picked beside the words (02-not-started ①); unnamed, as a new session of its workspace. */
+  picks: { model?: string; permissionMode?: string; effort?: string; fastMode?: boolean; attachmentIds?: string[] } = {},
+) {
   return api<{ sessionId: string; created: boolean }>(`/schedules/${encodeURIComponent(id)}/change`, {
     method: 'POST',
-    body: { text },
+    body: { text, ...picks },
   });
 }
 
