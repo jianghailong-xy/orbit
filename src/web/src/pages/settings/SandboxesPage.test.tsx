@@ -142,15 +142,17 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
     );
   });
 
-  it('lists this month\'s share of each sandbox, running ones first, and the column sums to the Total', async () => {
+  it('lists only the sandboxes running or starting, each with its share of this month, the largest first', async () => {
     await mount();
+    expect(text(billOf(live).closest('.settings-section')?.querySelector('.settings-section-title') ?? null)).toBe('Running and pending');
     const bill = [...container.querySelectorAll<HTMLElement>('.sandbox-bill-row')];
     expect(bill.map((row) => row.dataset.sandboxId)).toEqual(dec.sandboxes.map((share) => share.sandboxId));
     expect(bill.map((row) => text(row.querySelector('.sandbox-account-name')))).toEqual([live.purpose, other.purpose]);
     // This month's share, not the sandbox's total over all months.
     expect(bill.map((row) => text(row.querySelector('.sandbox-bill-hours')))).toEqual(['1.67 core-hours', '0.33 core-hours']);
-    expect(text(container.querySelector('.sandbox-bill-total .sandbox-bill-hours'))).toBe(coreHoursLine(dec.coreHours));
-    expect(dec.sandboxes.reduce((sum, share) => sum + share.coreHours, 0)).toBeCloseTo(dec.coreHours, 6);
+    // Stopped, failed and deleted ones are All sandboxes', and the month's total is the figure above, not a row here.
+    for (const sandbox of [kept, failed, purged]) expect(billOf(sandbox)).toBeNull();
+    expect(container.querySelector('.sandbox-bill-total')).toBeNull();
   });
 
   it('says what each is doing and the session it works for, and offers Stop, which says it stops the core-hours', async () => {
@@ -168,26 +170,25 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
     expect(vi.mocked(listAccountSandboxes).mock.calls.length).toBeGreaterThan(1);
   });
 
-  it('shows five, folds the rest under "N more" with their sum, and keeps a share whose sandbox the list lacks', async () => {
-    // A month with seven shares: the account's five and two the list has not read yet.
-    const shares = [
-      ...captured.sandboxes.map((row, index) => ({ sandboxId: row.id, coreHours: 1 + index })),
-      { sandboxId: 'notInTheList00000000001', coreHours: 0.25 },
-      { sandboxId: 'notInTheList00000000002', coreHours: 0.5 },
-    ];
-    const total = shares.reduce((sum, share) => sum + share.coreHours, 0);
-    vi.mocked(sandboxUsage).mockResolvedValue({ ...captured.usage, months: [{ month: dec.month, coreHours: total, sandboxes: shares }, ...captured.usage.months.slice(1)] });
+  it('leaves out a stopped sandbox with a share, and lists one still starting with none, after the running ones', async () => {
+    const starting = { ...kept, state: 'STARTING' as const };
+    vi.mocked(listAccountSandboxes).mockResolvedValue(captured.sandboxes.map((row) => (row.id === kept.id ? starting : row)));
+    vi.mocked(sandboxUsage).mockResolvedValue({
+      ...captured.usage,
+      months: [{ ...dec, sandboxes: [...dec.sandboxes, { sandboxId: failed.id, coreHours: 5 }] }, ...captured.usage.months.slice(1)],
+    });
     await mount();
-    expect(container.querySelectorAll('.sandbox-bill-row')).toHaveLength(5);
-    // The running ones lead, whatever their size; then the largest.
-    const names = () => [...container.querySelectorAll('.sandbox-bill-row .sandbox-account-name')].map(text);
-    expect(names().slice(0, 2)).toEqual([live.purpose, other.purpose]);
-    expect(text(fold('more'))).toBe(`2 more${coreHoursLine(0.75)}`);
-    await click(fold('more'));
-    expect(container.querySelectorAll('.sandbox-bill-row')).toHaveLength(7);
-    expect(names().slice(-2)).toEqual(['A sandbox', 'A sandbox']);
-    expect(text(fold('Show fewer'))).toBe('Show fewer');
-    expect(text(container.querySelector('.sandbox-bill-total .sandbox-bill-hours'))).toBe(coreHoursLine(total));
+    const bill = [...container.querySelectorAll<HTMLElement>('.sandbox-bill-row')];
+    expect(bill.map((row) => row.dataset.sandboxId)).toEqual([...dec.sandboxes.map((share) => share.sandboxId), kept.id]);
+    expect(text(billOf(kept).querySelector('.sandbox-bill-hours'))).toBe(coreHoursLine(0));
+    expect(billOf(failed)).toBeNull();
+  });
+
+  it('says so when nothing is running or starting', async () => {
+    vi.mocked(listAccountSandboxes).mockResolvedValue([kept, failed, purged]);
+    await mount();
+    expect(container.querySelector('.sandbox-bill-row')).toBeNull();
+    expect(text(container.querySelector('.settings-empty'))).toBe('No sandbox is running or starting.');
   });
 
   it('draws this month by UTC day: a slot for every day, today the lighter step, the days adding up to the month', async () => {
@@ -281,7 +282,7 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
     expect(container.querySelector('.sandbox-hero-last')).toBeNull();
     expect(container.querySelector('.sandbox-month-row')).toBeNull();
     expect([...container.querySelectorAll('.settings-empty')].map(text)).toEqual([
-      'No sandbox has run this month.',
+      'No sandbox is running or starting.',
       'No sandbox yet. An agent creates one when a check needs it.',
     ]);
   });
@@ -413,12 +414,9 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     expect(patches).toEqual([{ sandboxesEnabled: false }]);
     expect(theSwitch().getAttribute('aria-checked')).toBe('false');
     expect(popup()).toBeNull();
-    // On the bill they are stopped, with nothing left to stop; All sandboxes says why.
+    // They leave Running and pending; All sandboxes says why they stopped.
     expect(text(container.querySelector('.sandbox-hero-now'))).toContain('Nothing running now');
-    for (const sandbox of [live, other]) {
-      expect(text(billOf(sandbox).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped · for /);
-      expect(offered(billOf(sandbox))).toEqual([]);
-    }
+    for (const sandbox of [live, other]) expect(billOf(sandbox)).toBeNull();
     await openAllSandboxes();
     for (const sandbox of [live, other]) {
       expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped: turned off in Settings · Disk kept until /);

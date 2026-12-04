@@ -185,6 +185,7 @@ usage and billing; tracking history is only needed when troubleshooting." The bo
 | S27 | History is troubleshooting | S20's list of every sandbox, with its state and reason, disk, image and history, is folded under **All sandboxes** (renamed from "Troubleshooting" the same day: the owner found that name wrong for a list of every sandbox), its fold row "State, disk and history". It is ordered running, stopped, failed, deleted; a failure says why on its row; **Delete** is behind ⋯ and still asks first. Core-hours are not repeated there. |
 | S28 | Core-hours, not money | Until there is a price, the page shows core-hours only; it names no amount. Only CPU-hours of runs are metered: a stopped sandbox's kept disk adds nothing, and the page says so. |
 | S29 | Usage as charts | Board 03, the owner's choice of its recommendations (2026-12-04). The figure stays a number; three charts answer what it cannot: **when** (this month's core-hours by UTC day, a column per day of the month, today the lighter step), **which sandbox** (a bar beside each share, against the largest), and **compared with other months** (a column per month from the first with any usage, six to twelve, this month the lighter step, a press opening that month's row; the section is "By month"). The bill keeps running sandboxes first (Stop stays in reach); phones get the same charts; days are UTC days, like the months. One series in the accent, no chart library. |
+| S30 | Only what is live is listed | The owner, 2026-12-04: the by-sandbox list shows only Running and pending sandboxes. Stopped ones (most of a month's rows) leave it, with its "N more" and its Total: what they used is in the figure and the charts, and the sandboxes themselves under All sandboxes. The section is "Running and pending". |
 
 ## 3. The switch
 
@@ -925,13 +926,13 @@ secret.
     - A run still going counts up to the moment of the read. A run across a month's end is split there, and this
       month's runs at each midnight (UTC) for `days`.
     - The figure is what was asked for, not what was used, and is a usage figure, not a bill (S28).
-  - **This month by sandbox**: each sandbox's share of the current month (the answer's `months[0].sandboxes`), the
-    ones still adding first, then the largest. A row names the sandbox by its purpose (one from before purposes by its
-    image and the day it was made, "orbit-sandbox, made Dec 3"), says what it is doing ("Running · 1h 50m left",
-    "Stopped", "Deleted") and the session it works for, linked by title, and has **Stop** while it runs. Five show,
-    then "N more" with their sum; a Total closes the column, which always adds up to the month. A share whose sandbox
-    the list has not read yet is still shown, as "A sandbox", so the column never drops one. Each share has a thin bar
-    against the largest share, so the rows compare at a glance.
+  - **Running and pending** (S30): only the sandboxes running or on their way to it (starting, copying the checkout,
+    waking, stopping), the running ones first, then the largest share. A row names the sandbox by its purpose (one from
+    before purposes by its image and the day it was made, "orbit-sandbox, made Dec 3"), says what it is doing
+    ("Running · 1h 50m left", "Starting") and the session it works for, linked by title, its share of the current month
+    (the answer's `months[0].sandboxes`, 0 for one that has not run yet), with a thin bar against the largest, and
+    **Stop** while it runs. A stopped, failed or deleted sandbox is not listed: it is under All sandboxes, and the
+    month's total is the figure above.
   - **By month**: a column per month from the first with any usage (at least six, at most twelve), this month last and
     the lighter step, each printing its total; then one row per earlier month with any usage, its total; opened (by
     the row or its column), its sandboxes and their shares.
