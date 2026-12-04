@@ -624,6 +624,16 @@ struct RunnerResourceTile: View {
     /// Nil when the runner reads no resources: no line is drawn.
     let line: [[MachineResources.Point]]?
 
+    #if os(macOS)
+    /// The web's tile: Update runner 12pt under the name, why 12pt under it, its lines 21pt apart (owner ruling F,
+    /// 2026-12-03).
+    private static let updateGap: CGFloat = 12
+    private static let updateLineSpacing: CGFloat = 5
+    #else
+    private static let updateGap: CGFloat = 8
+    private static let updateLineSpacing: CGFloat = 0
+    #endif
+
     private var ink: Color {
         switch tile.tone {
         case .normal: return Color.accentColor
@@ -652,11 +662,12 @@ struct RunnerResourceTile: View {
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .background(Capsule().fill(RunnerInk.amber.opacity(0.12)))
-                    .padding(.top, 8)
+                    .padding(.top, Self.updateGap)
                 Text(update)
                     .font(.orbitListSubtitle)
                     .foregroundStyle(Color.secondary)
-                    .padding(.top, 8)
+                    .lineSpacing(Self.updateLineSpacing)
+                    .padding(.top, Self.updateGap)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(verbatim: tile.value)

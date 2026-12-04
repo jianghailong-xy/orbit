@@ -849,7 +849,9 @@ struct RunnerDetailContent: View {
                     Spacer(minLength: 0)
                 }
                 if !host.isEmpty {
+                    // The web's host line is 14pt further down than the name's line (owner ruling F, 2026-12-03).
                     Text(host).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
+                        .padding(.top, 8)
                 }
             }
             .padding(.horizontal, 4)
@@ -1041,6 +1043,10 @@ struct RunnerDetailContent: View {
             #endif
         } header: {
             RunnerResourcesHeader(note: section.note, dot: section.dot)
+                #if os(macOS)
+                // Resources on the web's line, 2pt over where the form's own header gap puts it (owner ruling F).
+                .padding(.top, -2)
+                #endif
         }
     }
 
@@ -1052,7 +1058,13 @@ struct RunnerDetailContent: View {
                 draw(tile)
             }
         }
+        #if os(macOS)
+        // The web's tiles have their name 6pt further down from the card's top (owner ruling F, 2026-12-03).
+        .padding(.top, 12)
+        .padding(.bottom, 6)
+        #else
         .padding(.vertical, 6)
+        #endif
     }
 
     /// How much it is given: slots, saved when the stepper lets go; and the reserve under which task

@@ -38,20 +38,26 @@ struct MacProjectsPage: View {
 
     private var toolbar: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 4) {
-                Text(AppSection.projects.title)
-                    .font(.orbitPageTitle)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 12)
-                Button(history == nil ? "History" : "Open projects") { history = history == nil ? .done : nil }
-                    .buttonStyle(MacWebButtonStyle(kind: .text))
-                Button(action: newProject) {
-                    Label("New project", systemImage: "plus")
+            // The head starts 5pt under the page's top, so History and New project sit wholly under the title bar's
+            // band, which takes every press above 38 (owner ruling E, 2026-12-03); the search field stays on the web's
+            // line, 11pt under the head.
+            VStack(alignment: .leading, spacing: 11) {
+                HStack(spacing: 4) {
+                    Text(AppSection.projects.title)
+                        .font(.orbitPageTitle)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 12)
+                    Button(history == nil ? "History" : "Open projects") { history = history == nil ? .done : nil }
+                        .buttonStyle(MacWebButtonStyle(kind: .text))
+                    Button(action: newProject) {
+                        Label("New project", systemImage: "plus")
+                    }
+                    .buttonStyle(MacWebButtonStyle(kind: .primary))
                 }
-                .buttonStyle(MacWebButtonStyle(kind: .primary))
+                .padding(.top, 5)
+                MacSearchField(prompt: "Search projects and goals", text: $query)
             }
-            MacSearchField(prompt: "Search projects and goals", text: $query)
             HStack(spacing: 12) {
                 Text(history == nil ? "Open projects" : "Project history")
                     .font(.orbitSidebarGroup)
@@ -142,7 +148,8 @@ struct MacProjectsPage: View {
 
     private func head(_ group: ProjectAttentionGroup) -> some View {
         let isFolded = folded.contains(group.section)
-        return VStack(spacing: 8) {
+        // The web's group head: its words 26pt over the rule under them, the rule 52pt under the tabs (owner ruling F).
+        return VStack(spacing: 13) {
             HStack(spacing: 9) {
                 Text(group.section.title)
                     .font(.orbitNote.weight(.semibold))
@@ -174,7 +181,7 @@ struct MacProjectsPage: View {
             .padding(.horizontal, 2)
             Divider().overlay(OrbitTokens.Palette.borderSubtle)
         }
-        .padding(.top, 20)
+        .padding(.top, 17)
         .accessibilityElement(children: .contain)
     }
 
@@ -213,7 +220,8 @@ private struct MacProjectRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 5) {
+                // The web's row: the goal's line 25pt under the title's, "N tasks" 22pt under when it moved.
+                VStack(alignment: .leading, spacing: 7) {
                     head
                     Text(goal)
                         .font(.orbitNote)
@@ -223,7 +231,7 @@ private struct MacProjectRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 meter
                     .frame(width: 196)
-                VStack(alignment: .trailing, spacing: 2) {
+                VStack(alignment: .trailing, spacing: 6) {
                     Text(activity)
                         .font(.orbitLabel)
                         .foregroundStyle(OrbitTokens.Palette.text2)

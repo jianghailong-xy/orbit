@@ -11,7 +11,7 @@ const { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, SIZE
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // [page key, difference, task that listed it, the owner's ruling when one was given after sign-off]
-const T = { found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9', fol6: 'Following six 35827u7v', folc: 'Following cards 3589zuCV', folu: 'Following unfold 358Gy5Qk', tb: 'title bar offset 3589zy4O' };
+const T = { found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9', fol6: 'Following six 35827u7v', folc: 'Following cards 3589zuCV', folu: 'Following unfold 358Gy5Qk', tb: 'title bar offset 3589zy4O', tbl: 'title bar leftovers 358Op81Y' };
 // The owner's ruling of 2026-12-03 on the six Following rows: fix them. Task 35827u7v did.
 const FOLLOWING_FIXED = 'fixed 2026-12-03 after the owner’s ruling (task 35827u7v)';
 // The owner's ruling B of 2026-12-03 on the Following cards no shot compared: fix them. Task 3589zuCV did.
@@ -23,6 +23,10 @@ const NEEDS_ORBITKIT = 'accepted by the owner 2026-12-02, needs OrbitKit';
 // The owner's ruling A of 2026-12-03 on the title bar offset: fix it. Task 3589zy4O did, on every page that sat low.
 const TOP_FIXED = 'fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)';
 const AWAITING = 'open: awaiting the owner’s ruling';
+// The owner's rulings E and F of 2026-12-03 on what the title bar fix left: fix both. Task 358Op81Y did; the first rows
+// it moved down sit a few points lower than the web's, which ruling E accepted.
+const LEFTOVERS_FIXED = 'fixed 2026-12-04 after the owner’s ruling E+F (task 358Op81Y)';
+const FIRST_ROW_ACCEPTED = 'accepted by the owner 2026-12-03 (ruling E: the first rows sit a few points lower than the web’s)';
 // The owner's ruling of 2026-12-03 on what the third pass left: three differences accepted.
 const ACCEPTED_1203 = 'accepted by the owner 2026-12-03';
 const DIFFS = [
@@ -34,10 +38,12 @@ const DIFFS = [
   ['session', 'The Create task glyph is OrbitKit’s checklist, not the web’s ticked square.', T.console],
   ['session', 'Create task cards now stand alone on the iPhone too (the one approved OrbitKit change, TranscriptRows.isGroupable).', T.console],
   ['projects', 'Title and rows sat about 5 pt low. Now the page starts where the web’s does: the title is 40 pt down the window on both.', T.pt, TOP_FIXED],
-  ['projects', 'Under the title the Mac’s page is spaced tighter than the web’s, so its lines sit 1 to 4 pt above the web’s at the tabs and the first group, and 6 to 10 pt above at the first project’s row (before the page moved up: 4 below to 5 above).', T.tb, AWAITING],
+  ['projects', 'The head row (title, History, New project) sits 5 pt below the web’s, so its buttons clear the title bar band: their frames are 38–69 pt down the window, the title’s ink 45 against the web’s 40. The lines under it are on the web’s.', T.tbl, FIRST_ROW_ACCEPTED],
+  ['projects', 'Under the title the Mac’s page was spaced tighter than the web’s (its lines 1 to 10 pt above the web’s). Now every line under the head row is within 2 pt of the web’s at both sizes: the search field (+1), the tabs (0 to +1), the group head (−2 to 0) and the first project’s row (−1 to 0).', `${T.tb}, ${T.tbl}`, LEFTOVERS_FIXED],
   ['projects', 'The New project draft lacks the web’s “engine · model · Manage” line.', T.pt],
   ['projects', 'The New project draft’s composer placeholder is “Reply…”; the web says “Send this workspace a task…”.', T.pt],
   ['project', '“← Back” and the page under it sat 4 pt low. Now within 1 pt of the web’s (37 against 38 pt down the window).', T.tb, TOP_FIXED],
+  ['project', '“← Back” sits 4 pt below the web’s (its ink 42 against 38 pt down the window), so the whole button lies under the title bar band; the page under it did not move.', T.tbl, FIRST_ROW_ACCEPTED],
   ['project', 'Delete project is faded while the project has tasks.', T.pt],
   ['project', 'The ⋯ button is circled; the landing answer is not bold.', T.pt],
   ['project', 'Open items has chevrons and no divider.', T.pt],
@@ -51,11 +57,13 @@ const DIFFS = [
   ['tasks', 'Title sat about 5 pt low. No longer: measured on 2026-12-03, before the title bar fix, “All tasks” was within 1 pt of the web’s (42 against 43 pt down the window), and the fix did not move it.', T.pt, TOP_FIXED],
   ['tasks', 'With a task open, the Provider line reads “Runner sign-in” where the web reads “Sign-in on build-linux”. From OrbitKit: TaskRunPin.', T.tp, ACCEPTED_1203],
   ['wiki', 'The contents column sat 12 pt low. Now the space’s name is on the web’s line (33 pt down the window); the article beside it did not move.', T.tb, TOP_FIXED],
-  ['wiki', 'Under the space’s name the contents column is spaced tighter than the web’s: Plan sits 10 pt below the web’s and the category rows 5 to 16 pt above (before the column moved up: 22 below to 4 above).', T.tb, AWAITING],
+  ['wiki', 'The space switcher sits 5 pt below the web’s (its box drawn 38–59 pt down the window, the name’s ink 38 against 33), so it clears the title bar band; the rows under it are on the web’s. It is AppKit’s pull-down, which opens on a press anywhere inside its box’s 1 pt edge lines (39 to 58.5 pt) but not on the lines themselves (38 and 59), as every pull-down does anywhere in a window.', T.tbl, FIRST_ROW_ACCEPTED],
+  ['wiki', 'Under the space’s name the contents column was spaced unlike the web’s (Plan 10 pt below, the category rows 5 to 16 pt above). Now its rows are the web’s 32 pt rows and every line under the switcher is within 1 pt of the web’s at both sizes: Home −1, Browse +1, A–Z 0, Plan −1, Activity −1, Other 0, its topics +1.', `${T.tb}, ${T.tbl}`, LEFTOVERS_FIXED],
   ['wiki', 'Wiki category rows below Plan keep system chevrons.', T.wd],
   ['wiki', 'The space switcher is a capsule.', T.wd],
   ['wiki', 'Contents tree is 220 pt wide; the web’s is 180 pt.', T.wd],
   ['drive', 'The head row (title, search and buttons) sat 8 pt low. Now on the web’s line (41 pt down the window); the tree and the list did not move.', T.tb, TOP_FIXED],
+  ['drive', 'The head row sits 4 pt below the web’s (the search field’s and the buttons’ frames 38–69 pt down the window, Drive’s ink 46 against 42), so it clears the title bar band; the tree and the list did not move.', T.tbl, FIRST_ROW_ACCEPTED],
   ['drive', 'The gear is tinted.', T.wd],
   ['drive', 'Folders show “N items” where the web shows “—”.', T.wd],
   ['drive', 'The “Last written by” column is dropped.', T.wd],
@@ -78,7 +86,7 @@ const DIFFS = [
   ['settings', 'The ⌘, window keeps one column.', T.sfm],
   ['settings', 'General has no “Tasks a session files without asking” row: OrbitKit has no field for it.', T.sp, NEEDS_ORBITKIT],
   ['machines', 'The machine’s name sat 15 pt low. Now on the web’s line (58 pt down the window): the whole page moved up 15 pt.', T.tb, TOP_FIXED],
-  ['machines', 'Under its head the Mac’s form is spaced tighter than the web’s cards, so its lines sit 6 to 20 pt above the web’s (before the page moved up: 9 below to 5 above).', T.tb, AWAITING],
+  ['machines', 'Under its head the Mac’s form was spaced tighter than the web’s cards (its lines 6 to 25 pt above the web’s). Now every line in the top 330 pt is within 1 pt of the web’s at both sizes: the host line 0, Resources +1 and its note −1, the tiles’ names 0, Update runner −1, the two lines under it 0.', `${T.tb}, ${T.tbl}`, LEFTOVERS_FIXED],
   ['machines', 'The Resources tiles lack the web’s card borders.', T.sfm],
   ['machines', 'Engines rows for engines the harness machine lacks (Kimi, DeepSeek Harness, Install) were not compared.', T.sfm],
   ['settings-notifications', 'No “This browser” card (web push).', T.set],
@@ -103,7 +111,7 @@ const DIFFS = [
   ['tokens', 'Status pill radius: Mac 10, web 999 px (Radius.pill).', T.tok],
   ['tokens', 'Sidebar width: Mac 280, web 264 (Sidebar.width).', T.tok],
   ['all', 'Not shot: dark mode on any page but Following’s three tabs (following-active-dark, following-attention-dark, following-history-dark, task 358Gy5Qk); the iPhone (its own check task 354BJRET).', 'all tasks'],
-  ['all', 'The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it. The pages that now start above its foot keep working, but the top 4 to 5 pt of a control in their first row does not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher, and the top 1 pt of ← Back.', T.tb, AWAITING],
+  ['all', 'The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it, so the top 4 to 5 pt of some first-row controls did not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher and ← Back. Now each of those rows starts lower, by the least that clears the band (Projects, Wiki and ← Back 5 pt, Drive 4 pt), and every one of those controls lies wholly at or below 38 pt: a press at 38.25 pt lands on the page and one at 37.5 on the title bar. A press probe pressed each control at 38.25 pt, and each one answered: History, New project, ← Back, and Drive’s New folder, Upload, the gear and Agents. The Wiki’s switcher answers from 39 pt (see its row). Drive’s search field takes the caret from its box’s left end and middle; over the text field’s own width the box’s top and bottom rows (38.25 and 69.5 pt) take no press, as the field’s AppKit host drops it there, at the bottom as at the top.', `${T.tb}, ${T.tbl}`, LEFTOVERS_FIXED],
 ];
 
 const ROWS = [

@@ -56,6 +56,8 @@ private struct DriveListColumn: View {
     /// The row drag in flight: what it carries, and the folder under the pointer that would take it.
     @State private var rowDrag = DriveDragState()
     @FocusState private var renameFocused: Bool
+    /// The head's search field: a press anywhere in its box puts the caret in it, as the web's input does.
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -396,10 +398,20 @@ private struct DriveListColumn: View {
                 TextField("Search Drive", text: $model.searchText)
                     .textFieldStyle(.plain)
                     .font(.orbitListTitle)
+                    .focused($searchFocused)
             }
             .padding(.horizontal, 10)
             .frame(minWidth: 120, maxWidth: 280)
             .frame(height: 32)
+            // The text field is one line tall in a 32pt box; a plain button behind it puts the caret in it from the
+            // box's left end (the magnifier) too. Over the field's own width, the box's top and bottom rows (y 38.25 and
+            // 69.5 in the press probe, runs 47229670410 and 47245376517) still take no press: the field's AppKit host
+            // drops it, and buttons in front, SwiftUI or AppKit, did not change that (owner ruling E, 2026-12-03).
+            .background(
+                Button { searchFocused = true } label: { Color.clear.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityHidden(true)
+            )
             .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                 .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
             if model.trayShown {
@@ -423,9 +435,11 @@ private struct DriveListColumn: View {
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
         // The web's head row is 34 tall from the page's top (which the shell lifts to the web's, `MacPagePanel.listLift`);
-        // this one is 32, so 1 above centres it on the web's. The 16 under it keeps the tree and the list where they were.
-        .padding(.top, 1)
-        .padding(.bottom, 16)
+        // this one is 32. It starts 5 under the page's top, 4 lower than the web's, so the search field and the buttons
+        // sit wholly under the title bar's band, which takes every press above 38 (owner ruling E, 2026-12-03). The 12
+        // under it keeps the tree and the list where they were.
+        .padding(.top, 5)
+        .padding(.bottom, 12)
         // The selection's trash shortcut, without a toolbar button to carry it.
         .background {
             Button("") { Task { await model.moveToTrash(Array(model.selection)) } }
