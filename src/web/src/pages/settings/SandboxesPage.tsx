@@ -41,8 +41,6 @@ const QUERY_KEY = 'sandboxes';
 const SETTLED = new Set(['RUNNING', 'STOPPED', 'FAILED', 'PURGED']);
 /** The states the meter counts (§9: a run is recorded from RUNNING or SEEDING): these are adding core-hours now. */
 const METERED = new Set(['RUNNING', 'SEEDING']);
-/** How many of this month's sandboxes show before "N more". */
-const SHOWN = 5;
 
 /** A session by its title, opening it; "Untitled conversation" for one with none. */
 function SessionLink({ id, title }: { id: string; title: string }) {
@@ -52,7 +50,7 @@ function SessionLink({ id, title }: { id: string; title: string }) {
 /**
  * Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink boards 02 and 03): what the account
  * uses, first. This month's core-hours as the page's figure, with what is adding to it now and a chart of it by UTC day;
- * this month's share per sandbox, each with a bar, summing to the Total; the months as a chart, the earlier ones each
+ * the sandboxes running or on their way to it, each with its share of this month and a bar; the months as a chart, the earlier ones each
  * opening to its shares; the account's switch under Access; and every
  * sandbox the account has had, with its history, folded under All sandboxes. The switch is the preference
  * `sandboxesEnabled`: off stops every running sandbox, which the question before it says, and on wakes nothing.
@@ -64,7 +62,6 @@ export function SandboxesSettingsPage() {
   const now = useNow(30_000);
   const switchRef = useRef<HTMLDivElement>(null);
   const [asking, setAsking] = useState(false);
-  const [allShown, setAllShown] = useState(false);
   const [troubleOpen, setTroubleOpen] = useState(false);
   const [openMonth, setOpenMonth] = useState<string | null>(null);
   const enabled = prefs.sandboxesEnabled ?? true;
@@ -94,11 +91,14 @@ export function SandboxesSettingsPage() {
   const [current, ...earlier] = usage.data?.months ?? [];
   const running = rows.filter((row) => METERED.has(row.state));
   const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
-  // This month's bill, by sandbox: the ones still adding first, then the largest share first.
-  const adding = (id: string) => Number(METERED.has(byId.get(id)?.state ?? ''));
-  const shares = [...(current?.sandboxes ?? [])].sort((a, b) => adding(b.sandboxId) - adding(a.sandboxId) || b.coreHours - a.coreHours);
-  const largest = Math.max(0, ...shares.map((share) => share.coreHours));
-  const shownShares = allShown ? shares : shares.slice(0, SHOWN);
+  // Only the sandboxes running or on their way to it (starting, copying, waking, stopping): a stopped one is All sandboxes'.
+  // Each with its share of this month; the running ones first, then the largest share.
+  const shareOf = new Map((current?.sandboxes ?? []).map((share) => [share.sandboxId, share.coreHours]));
+  const active = rows
+    .filter((row) => groupRank(row) === 0)
+    .map((row) => ({ row, coreHours: shareOf.get(row.id) ?? 0 }))
+    .sort((a, b) => Number(METERED.has(b.row.state)) - Number(METERED.has(a.row.state)) || b.coreHours - a.coreHours);
+  const largest = Math.max(0, ...active.map((share) => share.coreHours));
   const ordered = rows.map((row, index) => ({ row, index })).sort((a, b) => groupRank(a.row) - groupRank(b.row) || a.index - b.index).map(({ row }) => row);
 
   return (
@@ -134,34 +134,14 @@ export function SandboxesSettingsPage() {
         </div>
       </SettingsCard>
 
-      <SettingsSection title="This month by sandbox">
+      <SettingsSection title="Running and pending">
         <SettingsCard>
-          {shares.length === 0 ? (
-            <div className="settings-row settings-empty">{usage.isFetched ? 'No sandbox has run this month.' : 'Loading…'}</div>
+          {active.length === 0 ? (
+            <div className="settings-row settings-empty">{list.isFetched ? 'No sandbox is running or starting.' : 'Loading…'}</div>
           ) : (
-            <>
-              {shownShares.map((share) => {
-                const row = byId.get(share.sandboxId);
-                return (
-                  <BillRow key={share.sandboxId} row={row} now={now} coreHours={share.coreHours} largest={largest} onStop={() => row && stop.mutateAsync(row.id)} />
-                );
-              })}
-              {shares.length > SHOWN && (
-                <button type="button" data-row-focus className="settings-row sandbox-fold" aria-expanded={allShown} onClick={() => setAllShown((o) => !o)}>
-                  <RightOutlined className="sandbox-fold-chevron" data-open={allShown || undefined} />
-                  <span>{allShown ? 'Show fewer' : `${shares.length - SHOWN} more`}</span>
-                  {!allShown && (
-                    <span className="sandbox-bill-hours sandbox-fold-hours">
-                      {coreHoursLine(shares.slice(SHOWN).reduce((sum, share) => sum + share.coreHours, 0))}
-                    </span>
-                  )}
-                </button>
-              )}
-              <div className="settings-row sandbox-bill-total">
-                <span>Total</span>
-                <span className="sandbox-bill-hours">{coreHoursLine(current?.coreHours ?? 0)}</span>
-              </div>
-            </>
+            active.map(({ row, coreHours }) => (
+              <BillRow key={row.id} row={row} now={now} coreHours={coreHours} largest={largest} onStop={() => stop.mutateAsync(row.id)} />
+            ))
           )}
         </SettingsCard>
       </SettingsSection>
@@ -256,7 +236,7 @@ export function SandboxesSettingsPage() {
   );
 }
 
-/** One sandbox's share of this month: what it is, what it is doing now, the session it worked for; Stop while it runs. */
+/** A sandbox running or on its way to it, with its share of this month: what it is, what it is doing now, the session it worked for; Stop while it runs. */
 function BillRow({
   row,
   now,
@@ -264,31 +244,14 @@ function BillRow({
   largest,
   onStop,
 }: {
-  row?: AccountSandboxView;
+  row: AccountSandboxView;
   now: number;
   coreHours: number;
   largest: number;
   onStop: () => unknown;
 }) {
-  // A share is never dropped, so the column always sums to the Total: one the list has not read yet is "A sandbox".
-  if (!row) {
-    return (
-      <div className="settings-row sandbox-account-row sandbox-bill-row">
-        <span className="sandbox-state-mark" aria-hidden />
-        <div className="settings-row-text">
-          <div className="settings-row-title sandbox-account-name">A sandbox</div>
-        </div>
-        <div className="settings-row-control sandbox-account-side">
-          <ShareBar coreHours={coreHours} largest={largest} />
-          <span className="sandbox-bill-hours">{coreHoursLine(coreHours)}</span>
-          <span className="sandbox-account-stop" />
-        </div>
-      </div>
-    );
-  }
   const live = row.state === 'RUNNING';
-  // The bill says what a sandbox is doing, not why it stopped: that is All sandboxes'.
-  const state = live ? ['Running', timeLine(row, now)].filter(Boolean).join(' · ') : row.state === 'STOPPED' ? 'Stopped' : stateLine(row);
+  const state = live ? ['Running', timeLine(row, now)].filter(Boolean).join(' · ') : stateLine(row);
   return (
     <div className="settings-row sandbox-account-row sandbox-bill-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
       <span className="sandbox-state-mark" data-state={row.state} aria-hidden />

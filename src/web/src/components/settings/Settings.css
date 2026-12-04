@@ -1444,17 +1444,8 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.sandbox-bill-total {
-  justify-content: space-between;
-  padding-right: 64px;
-  font-size: 14px;
-  font-weight: 600;
-}
-.sandbox-bill-total .sandbox-bill-hours {
-  font-size: 14px;
-}
 
-/* A row that opens what is under it: "N more", a month, All sandboxes. */
+/* A row that opens what is under it: a month, All sandboxes. */
 .sandbox-fold {
   width: 100%;
   gap: 8px;
@@ -1480,11 +1471,6 @@
 }
 .sandbox-fold-chevron[data-open] {
   transform: rotate(90deg);
-}
-.sandbox-fold-hours {
-  margin-left: auto;
-  margin-right: 64px;
-  color: var(--text-2);
 }
 .sandbox-fold-count {
   margin-left: auto;
@@ -1714,12 +1700,8 @@ button.sandbox-chart-slot {
     margin-right: auto;
     text-align: left;
   }
-  .sandbox-bill-total,
   .sandbox-month-row,
   .sandbox-month-shares {
     padding-right: 0;
-  }
-  .sandbox-fold-hours {
-    margin-right: 0;
   }
 }
