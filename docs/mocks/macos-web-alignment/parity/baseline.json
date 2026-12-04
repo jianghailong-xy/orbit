@@ -347,6 +347,12 @@
       "by": "scheduled/settings/machines 354BJRCc"
     },
     {
+      "page": "machines",
+      "text": "Web-only shift: the web moved the Engines rows’ Install 6 pt right, level with DeepSeek Harness’s and Add account (web 7f1befaf61). The Mac’s table has no Install button, so the web shot was re-accepted with no Mac change.",
+      "by": "parity alignment 358sOVEd",
+      "status": "fixed 2026-12-05: web-only shift (coordinator, task 358sOVEd)"
+    },
+    {
       "page": "settings-notifications",
       "text": "No “This browser” card (web push).",
       "by": "Settings pages 357IEEfG"
@@ -438,6 +444,12 @@
       "text": "The Mac’s column is 1060 wide where the web’s wide page is 1080.",
       "by": "second pass 357cgCLF",
       "status": "accepted by the owner 2026-12-03"
+    },
+    {
+      "page": "settings-routing",
+      "text": "The web added a line over the tabs: how many task runs went to a subscription behind pace (web 4226f9c59d). The Mac now reads the same count and says it in the web’s words; the seed holds three such runs.",
+      "by": "parity alignment 358sOVEd",
+      "status": "fixed 2026-12-05 (task 358sOVEd)"
     },
     {
       "page": "settings-workspace",
