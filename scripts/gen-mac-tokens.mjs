@@ -83,6 +83,11 @@ const COLORS = [
   ['warningSolid', '--warning-solid', 'the sidebar\'s waiting counts'],
   ['errorSolid', '--error-solid', 'a failed count, a cancelled prerequisite\'s lock'],
   ['successSolid', '--success-solid', 'an online dot'],
+  ['warning', '--warning', 'words that warn: the Drive near its quota'],
+  ['warningBg', '--warning-bg', 'a warning pill\'s fill'],
+  ['warningBorder', '--warning-border', 'a warning pill\'s edge'],
+  ['error', '--error', 'words that refuse: the Drive full'],
+  ['bgSubtle', '--bg-subtle', 'a table\'s day heading, a quiet tag'],
   ['canvas', '--canvas', 'the window behind the panel, which the sidebar sits on', canvas],
 ];
 

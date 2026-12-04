@@ -27,7 +27,9 @@ SIZES="${SIZES:-1100x720,1600x1000}"
 late_pages() { node --input-type=module -e "import * as P from '$HERE/pages.mjs'; const named = process.argv[1].split(',').filter(Boolean); console.log(P[process.argv[2]].map((p) => p.key).filter((k) => !named.length || named.includes(k)).join(','))" "$PAGES" "$1"; }
 CARDS=$(late_pages FOLLOWING_CARD_PAGES)
 STATES=$(late_pages FOLLOWING_STATE_PAGES)
-BOARD=$(node --input-type=module -e "import { FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES } from '$HERE/pages.mjs'; const late = [...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES].map((p) => p.key); console.log(process.argv[1].split(',').filter((k) => k && !late.includes(k)).join(','))" "$PAGES")
+# Settings → Storage, its Trash and the nearly full Drive (STORAGE_PAGES), after theirs.
+STORAGE=$(late_pages STORAGE_PAGES)
+BOARD=$(node --input-type=module -e "import { FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, STORAGE_PAGES } from '$HERE/pages.mjs'; const late = [...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES, ...STORAGE_PAGES].map((p) => p.key); console.log(process.argv[1].split(',').filter((k) => k && !late.includes(k)).join(','))" "$PAGES")
 rm -rf "$SHOTS" "$OUT"; mkdir -p "$SHOTS" "$OUT"
 STATUS=0
 step() { echo "==> $(date -u +%H:%M:%S) $*"; }
@@ -74,7 +76,7 @@ APP="$HERE/mac/.dd/Build/Products/Debug/BoardShots.app/Contents/MacOS/BoardShots
 MAC_ARGS=(-board.server "http://127.0.0.1:$API_PORT" -board.seed "$OUT/seed.json" -board.out "$SHOTS"
           -board.sizes "$SIZES" -ApplePersistenceIgnoreState YES -AppleLanguages "(en)" -AppleLocale en_US)
 # Settings' own pages: key → the Mac sidebar row the harness presses (pages.mjs SETTINGS_PAGES).
-node --input-type=module -e "import { SETTINGS_PAGES } from '$HERE/pages.mjs'; console.log(JSON.stringify(Object.fromEntries(SETTINGS_PAGES.map((p) => [p.key, p.mac]))))" > "$OUT/settings-pages.json" \
+node --input-type=module -e "import { SETTINGS_PAGES, STORAGE_PAGES } from '$HERE/pages.mjs'; console.log(JSON.stringify(Object.fromEntries([...SETTINGS_PAGES, ...STORAGE_PAGES].filter((p) => p.mac).map((p) => [p.key, p.mac]))))" > "$OUT/settings-pages.json" \
   && MAC_ARGS+=(-board.settingsPages "$OUT/settings-pages.json")
 # The Following pages: key → the tab the harness presses, what it presses in the cards, and whether it is dark.
 node --input-type=module -e "import { FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES } from '$HERE/pages.mjs'; console.log(JSON.stringify(Object.fromEntries([...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES].map((p) => [p.key, { tab: p.tab, press: p.press ?? '', dark: p.dark === true }]))))" > "$OUT/following-pages.json" \
@@ -106,7 +108,7 @@ mac_shots() {
 }
 web_shots() {
   # The web at the Mac window's pixel scale, so a point on one side is a point on the other.
-  SCALE=$(grep -oE "scale [0-9.]+" "$SHOTS/mac-app.log" "$SHOTS/mac-app-cards.log" "$SHOTS/mac-app-states.log" 2>/dev/null | head -1 | awk '{print $NF}')
+  SCALE=$(grep -oE "scale [0-9.]+" "$SHOTS/mac-app.log" "$SHOTS/mac-app-cards.log" "$SHOTS/mac-app-states.log" "$SHOTS/mac-app-storage.log" 2>/dev/null | head -1 | awk '{print $NF}')
   step "web shots (device scale ${SCALE:-1}): ${1:-every board page}"
   WEB="http://127.0.0.1:$WEB_PORT" SEED="$OUT/seed.json" SHOTS="$SHOTS" SIZES="$SIZES" DSF="${SCALE:-1}" \
     node "$HERE/web-shots.mjs" $(echo "$1" | tr ',' ' ') >> "$SHOTS/web-shots.log" 2>&1 || { echo "web shots failed"; STATUS=1; }
@@ -144,6 +146,18 @@ if [ -n "$STATES" ]; then
   step "Mac shots: the Following states"
   mac_shots "$SHOTS/mac-app-states.log" "${STATES%%,*}-*-mac.png" -board.pages "$STATES" -board.keys off
   web_shots "$STATES"
+fi
+
+# Settings → Storage, Trash and the nearly full Drive (task 358hsWIsWo3Rz4qc4yEs2): Trash and the quota are seeded only
+# now, so every picture above stays as it was.
+if [ -n "$STORAGE" ]; then
+  step "seed Trash and the Drive's quota"
+  DATABASE_URL="$DB_URL" API="http://127.0.0.1:$API_PORT" OUT="$OUT" \
+    node "$HERE/seed-storage.mjs" > "$OUT/seed-storage.log" 2>&1 || { echo "the storage seed failed"; STATUS=1; }
+  tail -12 "$OUT/seed-storage.log"
+  step "Mac shots: Storage, Trash and the nearly full Drive"
+  mac_shots "$SHOTS/mac-app-storage.log" "${STORAGE%%,*}-*-mac.png" -board.pages "$STORAGE" -board.keys off
+  web_shots "$STORAGE"
 fi
 
 cp "$OUT/apiserver.log" "$SHOTS/apiserver.log" 2>/dev/null || true

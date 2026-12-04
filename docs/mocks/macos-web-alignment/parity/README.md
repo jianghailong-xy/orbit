@@ -101,7 +101,10 @@ the verdict for each page and size says which client moved:
   Drive, Scheduled, Wiki, Machines) as fixed, and added the four differences it left (the tighter spacing under the
   first line on Projects, Wiki and Machines, and the presses the title bar band takes); the title bar leftovers task
   (358Op81Y) marked those four fixed and added the first rows it moved below the band on Projects, the project page,
-  the Wiki and Drive, accepted by the owner's ruling E. A row the owner rejects gets
+  the Wiki and Drive, accepted by the owner's ruling E. The Files-style Drive task (358hsWIs) retired the Drive head's gear
+  row for the status bar and the storage pill (owner's ruling of 2026-12-04, `../../drive-mac-android-files-native`),
+  re-accepted `drive` and the Settings pages whose sidebar gained Storage, and added the pages `settings-storage`,
+  `settings-storage-trash` and `drive-full`, shot after a late seed (`../harness/seed-storage.mjs`). A row the owner rejects gets
   `"status": "rejected by the owner"`. It is then reported as a known difference still to fix. A row the owner
   accepted for now carries its ruling (`"accepted by the owner 2026-12-02, needs OrbitKit"`), and a row still waiting
   for one says so (`"open: awaiting the owner’s ruling"`).

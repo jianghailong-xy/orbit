@@ -111,6 +111,10 @@ extension Font {
     static let orbitShortcutHint: Font = .system(size: OrbitTokens.TypeSize.shortcutHint)
     /// A page's large head inside the panel (Scheduled's title and count): 30 bold.
     static let orbitDisplayTitle: Font = .system(size: 30, weight: .bold)
+    /// Drive's Trash on the Mac: a row's disclosure chevron, its file or folder glyph, and the empty page's.
+    static let orbitDisclosure: Font = .system(size: 10)
+    static let orbitFileGlyph: Font = .system(size: 16)
+    static let orbitEmptyGlyph: Font = .system(size: 32)
     /// A Settings page's title (General, Profile): 22 semibold.
     static let orbitSettingsTitle: Font = .system(size: 22, weight: .semibold)
     /// A machine's name on its page: 24 semibold.
