@@ -19,10 +19,9 @@ vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   listSandboxes: vi.fn(),
   stopSandbox: vi.fn(),
-  deleteSandbox: vi.fn(),
 }));
 vi.mock('../lib/toast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
-const { listSandboxes, stopSandbox, deleteSandbox } = await import('../api');
+const { listSandboxes, stopSandbox } = await import('../api');
 
 const captured = payloads as unknown as {
   sessions: Record<string, string>;
@@ -81,7 +80,6 @@ beforeEach(() => {
   root = createRoot(container);
   vi.mocked(listSandboxes).mockReset().mockResolvedValue(captured.list);
   vi.mocked(stopSandbox).mockReset().mockResolvedValue(captured.stopReply);
-  vi.mocked(deleteSandbox).mockReset().mockResolvedValue(captured.deleteReply);
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -228,13 +226,11 @@ describe('the Sandboxes row', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('offers Stop only on a running sandbox, and Delete on each', async () => {
+  it('offers Stop only on a running sandbox, and Delete on none: a stopped one is deleted by itself later', async () => {
     await mount();
     await open();
-    expect(rows().map((row) => [...row.querySelectorAll('button')].map((b) => b.textContent))).toEqual([
-      ['Stop', 'Delete'],
-      ['Delete'],
-    ]);
+    expect(rows().map((row) => [...row.querySelectorAll('button')].map((b) => b.textContent))).toEqual([['Stop'], []]);
+    expect(container.textContent).not.toContain('Delete');
   });
 
   it('Stop asks first, calls the stop route and shows the stopped sandbox with its disk kept and until when', async () => {
@@ -243,7 +239,6 @@ describe('the Sandboxes row', () => {
     vi.mocked(listSandboxes).mockResolvedValue(captured.listAfterStop);
     await confirmWith(rows().find((row) => row.textContent?.includes('of 10 GB'))!.querySelector<HTMLElement>('button')!, 'Stop');
     expect(stopSandbox).toHaveBeenCalledWith(running.id);
-    expect(deleteSandbox).not.toHaveBeenCalled();
     await open();
     await open();
     expect(rows().map((row) => row.dataset.sandboxState)).toEqual(['STOPPED', 'PURGED']);
@@ -252,28 +247,18 @@ describe('the Sandboxes row', () => {
     expect(after.textContent).toContain('Stopped: stopped by you');
     expect(after.textContent).toContain('1.2 GB of 10 GB');
     expect(after.textContent).toMatch(/Disk kept until/);
-    expect([...after.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Delete']);
+    expect(after.querySelector('button')).toBeNull();
   });
 
-  it('Delete calls the delete route and leaves a muted history row after the running sandbox', async () => {
+  it('a deleted sandbox stays as a muted history row after the running one, with no actions', async () => {
     const deleted = captured.listAfterDelete.find((row) => row.state === 'PURGED')!;
     vi.setSystemTime(new Date(Date.parse(deleted.purgedAt!) + 60_000));
+    vi.mocked(listSandboxes).mockResolvedValue(captured.listAfterDelete);
     await mount();
     await open();
-    const row = rows().find((r) => r.dataset.sandboxState === 'STOPPED')!;
-    vi.mocked(listSandboxes).mockResolvedValue(captured.listAfterDelete);
-    await act(async () => [...row.querySelectorAll('button')].find((b) => b.textContent === 'Delete')!.click());
-    const popup = document.body.querySelector<HTMLElement>('.orbit-popconfirm')!;
-    expect(popup.querySelector('.orbit-popconfirm-title')?.textContent).toBe('Delete this sandbox (postgres:17)?');
-    expect(popup.textContent).toContain('4 GB of 20 GB');
-    expect(popup.textContent).toContain('cannot be undone');
-    expect(deleteSandbox).not.toHaveBeenCalled();
-    await act(async () => [...popup.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Delete')!.click());
-    await settle();
-    expect(deleteSandbox).toHaveBeenCalledWith(stopped.id);
     expect(rows().map((r) => r.dataset.sandboxState)).toEqual(['RUNNING', 'PURGED']);
     const [live, history] = rows();
-    expect([...live.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Stop', 'Delete']);
+    expect([...live.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Stop']);
     expect(history.classList.contains('sandbox-purged')).toBe(true);
     const state = history.querySelector('.sandbox-state');
     expect(state?.textContent).toBe('Deleted 1m ago');

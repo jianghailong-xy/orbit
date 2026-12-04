@@ -490,6 +490,10 @@ test('run reads · an article\'s read names the entries it was written from, as 
   const space = toUuid(made.body.id);
   const bound = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${made.body.id}/workspaces`, { workspaceId: ws });
   expectStatus(bound, 200, 'the owner binds the workspace');
+  // A space starts with no topics, so this one is given the topic its entries name.
+  await h.prisma.wikiTopic.create({
+    data: { ownerId: owner.id, spaceId: space, slug: 'wiki', title: 'Wiki', category: 'platform', categoryTitle: 'Platform core' },
+  });
 
   // Five entries that name the wiki topic, written by the owner so they apply at once.
   const written = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${made.body.id}/changesets`, {

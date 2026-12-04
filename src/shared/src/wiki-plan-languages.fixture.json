@@ -1,0 +1,553 @@
+{
+  "why": "One tree in the eight languages the index reads (contract repoOps.source): a source file a language beside that language's tests, a build's output beside its build file, and a virtual environment. `sources` is which of `files` the runner counts as source, `index` the snapshot it builds of them at `sha`, and `lines` the line of its file (the first is 1) each symbol of the index is declared on: src/runner-go/wiki_plan_fixture_test.go holds the runner to all three, and the server's specs (src/apiserver/src/wiki-worker/wiki-plan-golden.spec.ts, wiki-docs-writer.spec.ts) read the same snapshot — the sources, the layout, the gate and the documents' writer.",
+  "write": "ORBIT_UPDATE_WIKI_LANGUAGES_FIXTURE=1 go test -run TestWikiPlanLanguagesFixtureIsTheRunnersSnapshot . in src/runner-go rewrites `sources`, `index` and `lines` from the runner, and `paths` and `built` from its own cases (wiki_plan_repo_lang_test.go); `files` is written by hand.",
+  "files": {
+    "README.md": "# Shop\n\nA small shop in eight languages: the tree the language index is held to.\n",
+    "analytics/build.sbt": "name := \"analytics\"\n\nscalaVersion := \"2.13.14\"\n",
+    "analytics/src/main/scala/com/example/analytics/Pipeline.scala": "package com.example.analytics\n\nimport scala.concurrent.Future\n\n/** Runs the nightly pipeline. */\nobject Pipeline extends App {\n  val DefaultBatch = 500\n  val log = Logger(\"pipeline\")\n  private val secret = \"x\"\n\n  def run(args: Array[String]): Unit = {\n    def local(): Unit = ()\n    println(args.length)\n  }\n\n  private def audit(): Unit = ()\n  private[analytics] def replay(from: Long): Unit = ()\n}\n\nfinal case class Event(id: Long, kind: String)\n\nsealed trait Stage {\n  def name: String\n  def apply[A](input: A): A = input\n}\n\nobject Stage {\n  case object Extract extends Stage {\n    override def name: String = \"extract\"\n  }\n  final case class Load(target: String) extends Stage {\n    def name = \"load\"\n  }\n}\n\nclass Window(size: Int)(implicit clock: Clock) extends Serializable {\n  def this() = this(10)\n  def slide(by: Int): Window = new Window(size + by)\n  def size_=(value: Int): Unit = ()\n  def +(other: Window): Window = this\n}\n\nabstract class Sink[A]\n{\n  def write(value: A): Unit\n}\n\ntype Batch = Seq[Event]\n\ndef topLevel(events: Batch): Int = events.size\n\nval Version = \"1.0\"\n",
+    "analytics/src/main/scala/com/example/analytics/WindowSpec.scala": "package com.example.analytics\n\n/** How a window is cut: a main class that is named as a spec is, and is no test. */\nfinal case class WindowSpec(size: Int, slide: Int) {\n  def tumbling: Boolean = size == slide\n}\n",
+    "analytics/src/test/scala/com/example/analytics/PipelineSpec.scala": "package com.example.analytics\n\nimport org.scalatest.flatspec.AnyFlatSpec\n\nclass PipelineSpec extends AnyFlatSpec {\n  \"The pipeline\" should \"run\" in {\n    Pipeline.run(Array.empty)\n  }\n}\n",
+    "analytics/target/scala-2.13/src_managed/main/BuildInfo.scala": "package com.example.analytics\n\nobject BuildInfo {\n  val Name = \"analytics\"\n}\n",
+    "android/app/build.gradle.kts": "plugins {\n    id(\"com.android.application\")\n    kotlin(\"android\")\n}\n\nandroid {\n    namespace = \"com.example.app\"\n}\n",
+    "android/app/build/generated/ksp/debug/kotlin/com/example/app/GreeterFactory.kt": "package com.example.app\n\nclass GreeterFactory {\n    fun get(): Greeter = Greeter(Clock.system())\n}\n",
+    "android/app/src/androidTest/kotlin/com/example/app/GreeterFlow.kt": "package com.example.app\n\nclass GreeterFlow {\n    fun opensTheScreen() {\n    }\n}\n",
+    "android/app/src/main/kotlin/com/example/app/Greeter.kt": "package com.example.app\n\nimport kotlinx.coroutines.flow.MutableStateFlow\nimport kotlinx.coroutines.flow.StateFlow\n\nconst val DEFAULT_GREETING = \"Hello\"\nval greeterModule = module { single { Greeter(Clock.system()) } }\nprivate val log = Logger(\"greeter\")\n\ntypealias Listener = (String) -> Unit\n\ninterface Greeting {\n    fun greet(name: String): String\n}\n\n/** Greets a shopper by name. */\n@Singleton\nclass Greeter @Inject constructor(\n    private val clock: Clock,\n) : Greeting {\n    companion object {\n        const val TAG = \"Greeter\"\n        fun create(): Greeter = Greeter(Clock.system())\n    }\n\n    val greetings: StateFlow<Int> = MutableStateFlow(0)\n\n    override fun greet(name: String): String {\n        fun local() = Unit\n        return \"$DEFAULT_GREETING, $name\"\n    }\n\n    suspend fun <T : Any> load(key: String): T? = null\n\n    private fun audit() {\n    }\n\n    inner class Session {\n        fun close() = Unit\n    }\n\n    sealed interface Event {\n        data class Greeted(val name: String) : Event\n        data object Closed : Event\n    }\n}\n\nobject Greetings {\n    const val LIMIT = 3\n    fun all(): List<String> = emptyList()\n}\n\nenum class Tone(val mark: String) {\n    PLAIN(\".\"), LOUD(\"!\");\n\n    fun apply(text: String) = text + mark\n}\n\nfun String.shout(): String = uppercase()\n\nval List<Greeting>.first: Greeting? get() = firstOrNull()\n\n@Composable\nfun GreeterScreen(greeter: Greeter) {\n}\n\ninternal fun helper() = Unit\n\nprivate fun secret() = Unit\n",
+    "android/app/src/test/kotlin/com/example/app/GreeterTest.kt": "package com.example.app\n\nimport kotlin.test.Test\n\nclass GreeterTest {\n    @Test\n    fun greets() {\n    }\n}\n",
+    "android/build.gradle.kts": "plugins {\n    id(\"com.android.application\") version \"8.5.0\" apply false\n}\n\nval minSdk by extra(26)\n\ntasks.register(\"clean\", Delete::class) {\n    delete(rootProject.layout.buildDirectory)\n}\n",
+    "billing/pom.xml": "<project>\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.example</groupId>\n  <artifactId>billing</artifactId>\n  <version>1.0.0</version>\n</project>\n",
+    "billing/src/main/java/com/example/billing/InvoiceService.java": "package com.example.billing;\n\nimport java.util.List;\nimport java.util.Map;\nimport java.util.Optional;\n\n/**\n * Issues invoices.\n */\n@Service\npublic class InvoiceService implements Billing {\n    public static final int MAX_LINES = 50;\n    private static final String PREFIX = \"INV-\";\n    static final Map<String, Integer> RATES = Map.of(\"eu\", 20);\n\n    private final InvoiceRepository repository;\n\n    public InvoiceService(InvoiceRepository repository) {\n        this.repository = repository;\n    }\n\n    @Override\n    public Invoice issue(Order order) {\n        return repository.save(new Invoice(order));\n    }\n\n    public <T extends Comparable<T>> List<T> sorted(List<T> lines) {\n        return lines.stream().sorted().toList();\n    }\n\n    @Transactional(readOnly = true) public Optional<Invoice> find(String id) { return repository.find(id); }\n\n    /* package */ static String number(long seq) {\n        return PREFIX + seq;\n    }\n\n    private void audit(Invoice invoice) {\n    }\n\n    public enum Status {\n        DRAFT(\"d\"),\n        PAID(\"p\");\n\n        private final String code;\n\n        Status(String code) {\n            this.code = code;\n        }\n\n        public String code() {\n            return code;\n        }\n    }\n\n    public interface Listener {\n        void issued(Invoice invoice);\n\n        default boolean wants(Invoice invoice) {\n            return true;\n        }\n    }\n\n    public record Line(String sku, int quantity) {\n        public int total(int price) {\n            return price * quantity;\n        }\n    }\n\n    private static class Cache {\n        void clear() {\n        }\n    }\n}\n\n@interface Audited {\n    String value() default \"\";\n}\n",
+    "billing/src/main/java/com/example/target/TargetGroup.java": "package com.example.target;\n\n/** Who an invoice run is for: a package called target is source, not a build's output. */\npublic final class TargetGroup {\n    public static TargetGroup everyone() {\n        return new TargetGroup();\n    }\n}\n",
+    "billing/src/test/java/com/example/billing/InvoiceServiceTest.java": "package com.example.billing;\n\nimport org.junit.jupiter.api.Test;\n\nclass InvoiceServiceTest {\n    @Test\n    void issuesAnInvoice() {\n    }\n}\n",
+    "billing/target/generated-sources/annotations/com/example/billing/InvoiceMapperImpl.java": "package com.example.billing;\n\npublic class InvoiceMapperImpl implements InvoiceMapper {\n    public Invoice map(Order order) {\n        return new Invoice(order);\n    }\n}\n",
+    "db/schema.sql": "-- Orders and their totals.\n-- CREATE TABLE commented_out (id int);\n\nCREATE TABLE IF NOT EXISTS public.orders (\n    id bigint PRIMARY KEY,\n    customer_id bigint NOT NULL\n);\n\nCREATE TABLE \"OrderLine\" (\n    \"orderId\" bigint NOT NULL\n);\n\ncreate unique index concurrently if not exists orders_customer_idx on public.orders (customer_id);\nCREATE INDEX ON public.orders (id);\n\nCREATE OR REPLACE VIEW order_totals AS\nSELECT id FROM public.orders;\n\nCREATE MATERIALIZED VIEW IF NOT EXISTS daily_totals AS\nSELECT 1;\n\nCREATE OR REPLACE FUNCTION public.refresh_totals() RETURNS void AS $$\nBEGIN\n    CREATE TEMP TABLE scratch AS SELECT 1;\nEND;\n$$ LANGUAGE plpgsql;\n\nCREATE PROCEDURE archive_orders(before date)\nLANGUAGE sql AS $$ DELETE FROM public.orders $$;\n\nCREATE TYPE order_status AS ENUM ('open', 'paid');\nALTER TABLE public.orders ADD COLUMN note text;\n",
+    "db/tests/orders.sql": "CREATE TABLE orders_fixture (id bigint);\nINSERT INTO orders_fixture VALUES (1);\n",
+    "gateway/go.mod": "module example.com/shop/gateway\n\ngo 1.22\n",
+    "gateway/main.go": "package main\n\nimport \"net/http\"\n\n// DefaultAddr is where the gateway listens.\nconst DefaultAddr = \":8080\"\n\n// Server routes requests to the services.\ntype Server struct {\n\tmux *http.ServeMux\n}\n\n// NewServer builds a gateway.\nfunc NewServer() *Server {\n\treturn &Server{mux: http.NewServeMux()}\n}\n\n// Handle registers a route.\nfunc (s *Server) Handle(pattern string, handler http.Handler) {\n\ts.mux.Handle(pattern, handler)\n}\n\nfunc main() {\n\t_ = http.ListenAndServe(DefaultAddr, NewServer().mux)\n}\n",
+    "gateway/main_test.go": "package main\n\nimport \"testing\"\n\nfunc TestNewServer(t *testing.T) {\n\tif NewServer() == nil {\n\t\tt.Fatal(\"no server\")\n\t}\n}\n",
+    "ios/Sources/Shop/Cart.swift": "import Foundation\n\n/// A shopper's cart.\npublic struct Cart {\n    public var lines: [String] = []\n\n    public mutating func add(_ sku: String) {\n        lines.append(sku)\n    }\n\n    private func audit() {}\n}\n\nextension Cart {\n    func isEmpty() -> Bool {\n        lines.isEmpty\n    }\n}\n\nfunc checkout(_ cart: Cart) -> Int {\n    cart.lines.count\n}\n",
+    "ios/Tests/ShopTests/CartTests.swift": "import XCTest\n@testable import Shop\n\nfinal class CartTests: XCTestCase {\n    func testAdd() {\n        var cart = Cart()\n        cart.add(\"sku\")\n        XCTAssertFalse(cart.isEmpty())\n    }\n}\n",
+    "reports/build/lib/reports/summary.py": "DEFAULT_LIMIT = 20\n\n\ndef build(rows, limit=DEFAULT_LIMIT):\n    return rows[:limit]\n",
+    "reports/pyproject.toml": "[project]\nname = \"reports\"\nversion = \"1.0.0\"\n",
+    "reports/reports/summary.py": "\"\"\"Summaries of the nightly reports.\n\nclass NotADeclaration:\n    def nor_this(self): ...\n\"\"\"\nfrom __future__ import annotations\n\nimport logging\n\nDEFAULT_LIMIT = 20\nTEMPLATE = \"\"\"\nLIMIT = 5\ndef rendered(): pass\n\"\"\"\nMAX_AGE: int = 3600\n_cache = {}\nlogger = logging.getLogger(__name__)\n\n\nclass Summary:\n    \"\"\"One report's summary.\"\"\"\n\n    KIND = \"summary\"\n\n    def __init__(self, rows):\n        self.rows = rows\n\n    @property\n    def total(self) -> int:\n        return sum(self.rows)\n\n    async def publish(\n        self,\n        channel: str,\n    ) -> None:\n        def inner():\n            return None\n\n    def _private(self):\n        pass\n\n    class Meta:\n        ordering = [\"-created\"]\n\n        def describe(self):\n            return \"meta\"\n\n\nclass _Hidden:\n    def nothing(self):\n        pass\n\n\ndef build(rows, limit=DEFAULT_LIMIT):\n    return Summary(rows[:limit])\n\n\nasync def refresh() -> None:\n    pass\n\n\nif __name__ == \"__main__\":\n    def main():\n        pass\n    main()\n",
+    "reports/reports/test_summary.py": "from reports.summary import build\n\n\ndef test_build():\n    assert build([1, 2]).total == 3\n",
+    "reports/tests/conftest.py": "import pytest\n\n\n@pytest.fixture\ndef rows():\n    return [1, 2, 3]\n",
+    "reports/tests/helpers.py": "def make_rows(n):\n    return list(range(n))\n",
+    "reports/venv/lib/python3.12/site-packages/six.py": "PY3 = True\n\n\ndef b(s):\n    return s.encode(\"latin-1\")\n",
+    "web/package.json": "{\n  \"name\": \"shop-web\",\n  \"private\": true\n}\n",
+    "web/src/client.spec.ts": "import { formatTotal } from './client';\n\nit('formats a total', () => {\n  expect(formatTotal(250)).toBe('2.50');\n});\n",
+    "web/src/client.ts": "export const API_BASE = '/api';\n\nexport interface Order {\n  id: string;\n}\n\nexport class OrderClient {\n  constructor(private readonly base: string = API_BASE) {}\n\n  async list(): Promise<Order[]> {\n    return [];\n  }\n\n  private url(path: string): string {\n    return this.base + path;\n  }\n}\n\nexport function formatTotal(cents: number): string {\n  return (cents / 100).toFixed(2);\n}\n"
+  },
+  "sources": [
+    "analytics/src/main/scala/com/example/analytics/Pipeline.scala",
+    "analytics/src/main/scala/com/example/analytics/WindowSpec.scala",
+    "android/app/build.gradle.kts",
+    "android/app/src/main/kotlin/com/example/app/Greeter.kt",
+    "android/build.gradle.kts",
+    "billing/src/main/java/com/example/billing/InvoiceService.java",
+    "billing/src/main/java/com/example/target/TargetGroup.java",
+    "db/schema.sql",
+    "gateway/main.go",
+    "ios/Sources/Shop/Cart.swift",
+    "reports/reports/summary.py",
+    "web/src/client.ts"
+  ],
+  "paths": {
+    "Makefile": false,
+    "README.md": false,
+    "analytics/build.sbt": false,
+    "analytics/src/main/scala/Pipeline.scala": true,
+    "analytics/src/main/scala/WindowSpec.scala": true,
+    "analytics/src/test/scala/Fixtures.scala": false,
+    "android/.gradle/caches/transforms/Generated.java": false,
+    "android/app/build.gradle.kts": true,
+    "android/app/src/androidTest/kotlin/Flow.kt": false,
+    "android/app/src/main/kotlin/Greeter.kt": true,
+    "android/app/src/test/kotlin/Fakes.kt": false,
+    "android/app/src/testDebug/kotlin/Flow.kt": false,
+    "android/build.gradle.kts": true,
+    "app/tests.py": false,
+    "app/tests/helper.swift": true,
+    "billing/pom.xml": false,
+    "billing/src/integrationTest/java/com/example/Flow.java": false,
+    "billing/src/it/java/com/example/Flow.java": false,
+    "billing/src/main/java/com/example/InvoiceService.java": true,
+    "billing/src/main/java/com/example/testdata/Orders.java": false,
+    "billing/src/main/resources/db/migration/V1__init.sql": true,
+    "billing/src/test/java/com/example/Fixtures.java": false,
+    "billing/src/test/resources/seed.sql": false,
+    "billing/src/testFixtures/java/com/example/Orders.java": false,
+    "db/schema.sql": true,
+    "db/test/orders.sql": false,
+    "db/tests/orders.sql": false,
+    "django/test/client.py": true,
+    "junit/src/main/java/org/junit/jupiter/api/Test.java": true,
+    "legacy/PipelineSuite.scala": false,
+    "legacy/com/example/AbstractTestCase.java": false,
+    "legacy/com/example/Contest.java": true,
+    "legacy/com/example/InvoiceTest.java": false,
+    "legacy/com/example/InvoiceTests.java": false,
+    "legacy/com/example/JIT.java": true,
+    "legacy/com/example/OrderFlowIT.java": false,
+    "legacy/com/example/TestRunner.java": true,
+    "node_modules/node-gyp/gyp/gyp_main.py": false,
+    "node_modules/x/index.ts": false,
+    "pkg/Tests/AppTests/GreeterTests.swift": false,
+    "pkg/testdata/golden.go": false,
+    "play/test/controllers/HomeSpec.scala": false,
+    "poet/TypeSpec.kt": true,
+    "reports/.venv/lib/python3.12/site-packages/six.py": false,
+    "reports/__pycache__/summary.py": false,
+    "reports/conftest.py": false,
+    "reports/contest.py": true,
+    "reports/latest_test_results.py": true,
+    "reports/reports/summary.py": true,
+    "reports/reports/summary_test.py": false,
+    "reports/reports/test_summary.py": false,
+    "reports/tests/helpers.py": false,
+    "reports/venv/lib/python3.12/site-packages/six.py": false,
+    "service/src/test/support/fake.ts": true,
+    "shared/src/commonMain/kotlin/SpeedTest.kt": true,
+    "shared/src/commonTest/kotlin/Flow.kt": false,
+    "src/apiserver/prisma/migrations/0001_init/migration.sql": true,
+    "src/app/main.go": true,
+    "src/app/main_test.go": false,
+    "src/attestation/Signer.java": true,
+    "src/latest/Api.java": true,
+    "src/web/App.tsx": true,
+    "src/web/client.test.tsx": false,
+    "tools/GreeterTests.kt": false,
+    "tools/venv/venv.go": true,
+    "web/index.js": false
+  },
+  "built": {
+    "tree": [
+      "analytics/build.sbt",
+      "android/app/build.gradle.kts",
+      "billing/pom.xml",
+      "legacy/setup.py",
+      "reports/pyproject.toml",
+      "site/build.gradle"
+    ],
+    "files": {
+      "analytics/target/scala-2.13/src_managed/main/BuildInfo.scala": true,
+      "android/app/build/gen/main.go": false,
+      "android/app/build/generated/ksp/debug/kotlin/GreeterFactory.kt": true,
+      "android/build/reports/Notes.kt": false,
+      "bazel/src/main/java/com/google/devtools/build/lib/Runtime.java": false,
+      "billing/build/Notes.java": false,
+      "billing/src/main/java/com/example/billing/InvoiceService.java": false,
+      "billing/src/main/java/com/example/target/TargetGroup.java": false,
+      "billing/target/classes/db/migration/V1__init.sql": true,
+      "billing/target/generated-sources/annotations/com/example/InvoiceMapperImpl.java": true,
+      "billing/target/site/app.ts": false,
+      "build/android/gyp/util.py": false,
+      "legacy/build/lib/legacy/tool.py": true,
+      "reports/build/lib/reports/summary.py": true,
+      "reports/target/summary.py": false,
+      "site/build/generated/sources/Version.java": true
+    }
+  },
+  "index": {
+    "sha": "0c2a6acc81333fe22c84011b6b306751474a3f96",
+    "date": "2026-10-01T00:00:00Z",
+    "files": [
+      {
+        "path": "README.md",
+        "size": 81
+      },
+      {
+        "path": "analytics/build.sbt",
+        "size": 47
+      },
+      {
+        "path": "analytics/src/main/scala/com/example/analytics/Pipeline.scala",
+        "size": 1084
+      },
+      {
+        "path": "analytics/src/main/scala/com/example/analytics/WindowSpec.scala",
+        "size": 211
+      },
+      {
+        "path": "analytics/src/test/scala/com/example/analytics/PipelineSpec.scala",
+        "size": 186
+      },
+      {
+        "path": "analytics/target/scala-2.13/src_managed/main/BuildInfo.scala",
+        "size": 77
+      },
+      {
+        "path": "android/app/build.gradle.kts",
+        "size": 115
+      },
+      {
+        "path": "android/app/build/generated/ksp/debug/kotlin/com/example/app/GreeterFactory.kt",
+        "size": 99
+      },
+      {
+        "path": "android/app/src/androidTest/kotlin/com/example/app/GreeterFlow.kt",
+        "size": 80
+      },
+      {
+        "path": "android/app/src/main/kotlin/com/example/app/Greeter.kt",
+        "size": 1462
+      },
+      {
+        "path": "android/app/src/test/kotlin/com/example/app/GreeterTest.kt",
+        "size": 107
+      },
+      {
+        "path": "android/build.gradle.kts",
+        "size": 189
+      },
+      {
+        "path": "billing/pom.xml",
+        "size": 153
+      },
+      {
+        "path": "billing/src/main/java/com/example/billing/InvoiceService.java",
+        "size": 1662
+      },
+      {
+        "path": "billing/src/main/java/com/example/target/TargetGroup.java",
+        "size": 238
+      },
+      {
+        "path": "billing/src/test/java/com/example/billing/InvoiceServiceTest.java",
+        "size": 140
+      },
+      {
+        "path": "billing/target/generated-sources/annotations/com/example/billing/InvoiceMapperImpl.java",
+        "size": 169
+      },
+      {
+        "path": "db/schema.sql",
+        "size": 848
+      },
+      {
+        "path": "db/tests/orders.sql",
+        "size": 80
+      },
+      {
+        "path": "gateway/go.mod",
+        "size": 41
+      },
+      {
+        "path": "gateway/main.go",
+        "size": 495
+      },
+      {
+        "path": "gateway/main_test.go",
+        "size": 120
+      },
+      {
+        "path": "ios/Sources/Shop/Cart.swift",
+        "size": 346
+      },
+      {
+        "path": "ios/Tests/ShopTests/CartTests.swift",
+        "size": 191
+      },
+      {
+        "path": "reports/build/lib/reports/summary.py",
+        "size": 83
+      },
+      {
+        "path": "reports/pyproject.toml",
+        "size": 45
+      },
+      {
+        "path": "reports/reports/summary.py",
+        "size": 980
+      },
+      {
+        "path": "reports/reports/test_summary.py",
+        "size": 90
+      },
+      {
+        "path": "reports/tests/conftest.py",
+        "size": 65
+      },
+      {
+        "path": "reports/tests/helpers.py",
+        "size": 44
+      },
+      {
+        "path": "reports/venv/lib/python3.12/site-packages/six.py",
+        "size": 54
+      },
+      {
+        "path": "web/package.json",
+        "size": 44
+      },
+      {
+        "path": "web/src/client.spec.ts",
+        "size": 116
+      },
+      {
+        "path": "web/src/client.ts",
+        "size": 381
+      }
+    ],
+    "docs": [
+      {
+        "path": "README.md",
+        "title": "Shop",
+        "headings": [
+          {
+            "level": 1,
+            "text": "Shop"
+          }
+        ]
+      }
+    ],
+    "symbols": {
+      "analytics/src/main/scala/com/example/analytics/Pipeline.scala": [
+        "Pipeline",
+        "Pipeline.DefaultBatch",
+        "Pipeline.run",
+        "Pipeline.replay",
+        "Event",
+        "Stage",
+        "Stage.name",
+        "Stage.apply",
+        "Extract",
+        "Extract.name",
+        "Load",
+        "Load.name",
+        "Window",
+        "Window.slide",
+        "Sink",
+        "Sink.write",
+        "Batch",
+        "topLevel()",
+        "Version"
+      ],
+      "analytics/src/main/scala/com/example/analytics/WindowSpec.scala": [
+        "WindowSpec",
+        "WindowSpec.tumbling"
+      ],
+      "android/app/src/main/kotlin/com/example/app/Greeter.kt": [
+        "DEFAULT_GREETING",
+        "greeterModule",
+        "Listener",
+        "Greeting",
+        "Greeting.greet",
+        "Greeter",
+        "Greeter.TAG",
+        "Greeter.create",
+        "Greeter.greet",
+        "Greeter.load",
+        "Session",
+        "Session.close",
+        "Event",
+        "Greeted",
+        "Closed",
+        "Greetings",
+        "Greetings.LIMIT",
+        "Greetings.all",
+        "Tone",
+        "Tone.apply",
+        "String.shout",
+        "List.first",
+        "GreeterScreen()",
+        "helper()"
+      ],
+      "android/build.gradle.kts": [
+        "minSdk"
+      ],
+      "billing/src/main/java/com/example/billing/InvoiceService.java": [
+        "InvoiceService",
+        "InvoiceService.MAX_LINES",
+        "InvoiceService.RATES",
+        "InvoiceService.issue",
+        "InvoiceService.sorted",
+        "InvoiceService.find",
+        "InvoiceService.number",
+        "Status",
+        "Status.code",
+        "Listener",
+        "Listener.issued",
+        "Listener.wants",
+        "Line",
+        "Line.total",
+        "Audited",
+        "Audited.value"
+      ],
+      "billing/src/main/java/com/example/target/TargetGroup.java": [
+        "TargetGroup",
+        "TargetGroup.everyone"
+      ],
+      "db/schema.sql": [
+        "public.orders",
+        "OrderLine",
+        "orders_customer_idx",
+        "order_totals",
+        "daily_totals",
+        "public.refresh_totals()",
+        "scratch",
+        "archive_orders()"
+      ],
+      "gateway/main.go": [
+        "Server",
+        "NewServer()",
+        "Server.Handle",
+        "main()",
+        "DefaultAddr"
+      ],
+      "ios/Sources/Shop/Cart.swift": [
+        "Cart",
+        "ext Cart",
+        "add()",
+        "isEmpty()",
+        "checkout()"
+      ],
+      "reports/reports/summary.py": [
+        "DEFAULT_LIMIT",
+        "TEMPLATE",
+        "MAX_AGE",
+        "Summary",
+        "Summary.KIND",
+        "Summary.total",
+        "Summary.publish",
+        "Meta",
+        "Meta.describe",
+        "build()",
+        "refresh()"
+      ],
+      "web/src/client.ts": [
+        "API_BASE",
+        "Order",
+        "OrderClient",
+        "OrderClient.list",
+        "formatTotal()"
+      ]
+    },
+    "contracts": null,
+    "commits": [
+      "0c2a6acc81333fe22c84011b6b306751474a3f96"
+    ],
+    "readme": "A small shop in eight languages: the tree the language index is held to."
+  },
+  "lines": {
+    "analytics/src/main/scala/com/example/analytics/Pipeline.scala": {
+      "Batch": 48,
+      "Event": 20,
+      "Extract": 28,
+      "Extract.name": 29,
+      "Load": 31,
+      "Load.name": 32,
+      "Pipeline": 6,
+      "Pipeline.DefaultBatch": 7,
+      "Pipeline.replay": 17,
+      "Pipeline.run": 11,
+      "Sink": 43,
+      "Sink.write": 45,
+      "Stage": 22,
+      "Stage.apply": 24,
+      "Stage.name": 23,
+      "Version": 52,
+      "Window": 36,
+      "Window.slide": 38,
+      "topLevel()": 50
+    },
+    "analytics/src/main/scala/com/example/analytics/WindowSpec.scala": {
+      "WindowSpec": 4,
+      "WindowSpec.tumbling": 5
+    },
+    "android/app/src/main/kotlin/com/example/app/Greeter.kt": {
+      "Closed": 44,
+      "DEFAULT_GREETING": 6,
+      "Event": 42,
+      "Greeted": 43,
+      "Greeter": 18,
+      "Greeter.TAG": 22,
+      "Greeter.create": 23,
+      "Greeter.greet": 28,
+      "Greeter.load": 33,
+      "GreeterScreen()": 64,
+      "Greeting": 12,
+      "Greeting.greet": 13,
+      "Greetings": 48,
+      "Greetings.LIMIT": 49,
+      "Greetings.all": 50,
+      "List.first": 61,
+      "Listener": 10,
+      "Session": 38,
+      "Session.close": 39,
+      "String.shout": 59,
+      "Tone": 53,
+      "Tone.apply": 56,
+      "greeterModule": 7,
+      "helper()": 67
+    },
+    "android/build.gradle.kts": {
+      "minSdk": 5
+    },
+    "billing/src/main/java/com/example/billing/InvoiceService.java": {
+      "Audited": 75,
+      "Audited.value": 76,
+      "InvoiceService": 11,
+      "InvoiceService.MAX_LINES": 12,
+      "InvoiceService.RATES": 14,
+      "InvoiceService.find": 31,
+      "InvoiceService.issue": 23,
+      "InvoiceService.number": 33,
+      "InvoiceService.sorted": 27,
+      "Line": 63,
+      "Line.total": 64,
+      "Listener": 55,
+      "Listener.issued": 56,
+      "Listener.wants": 58,
+      "Status": 40,
+      "Status.code": 50
+    },
+    "billing/src/main/java/com/example/target/TargetGroup.java": {
+      "TargetGroup": 4,
+      "TargetGroup.everyone": 5
+    },
+    "db/schema.sql": {
+      "OrderLine": 9,
+      "archive_orders()": 28,
+      "daily_totals": 19,
+      "order_totals": 16,
+      "orders_customer_idx": 13,
+      "public.orders": 4,
+      "public.refresh_totals()": 22,
+      "scratch": 24
+    },
+    "gateway/main.go": {
+      "DefaultAddr": 6,
+      "NewServer()": 14,
+      "Server": 9,
+      "Server.Handle": 19,
+      "main()": 23
+    },
+    "ios/Sources/Shop/Cart.swift": {
+      "Cart": 4,
+      "add()": 7,
+      "checkout()": 20,
+      "ext Cart": 14,
+      "isEmpty()": 15
+    },
+    "reports/reports/summary.py": {
+      "DEFAULT_LIMIT": 10,
+      "MAX_AGE": 15,
+      "Meta": 42,
+      "Meta.describe": 45,
+      "Summary": 20,
+      "Summary.KIND": 23,
+      "Summary.publish": 32,
+      "Summary.total": 29,
+      "TEMPLATE": 11,
+      "build()": 54,
+      "refresh()": 58
+    },
+    "web/src/client.ts": {
+      "API_BASE": 1,
+      "Order": 3,
+      "OrderClient": 7,
+      "OrderClient.list": 10,
+      "formatTotal()": 19
+    }
+  }
+}
