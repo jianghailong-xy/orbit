@@ -5,7 +5,7 @@ public struct SessionSandbox: Decodable, Identifiable, Sendable {
     public let state: String
     public var runsForSessionId: String?
     public let createdAt: String
-    public let purpose, imageDigest, stopReason, purgeAt, purgedAt, stopsAt, diskUsedBytes: String?
+    public let purpose, imageDigest, stopReason, purgeReason, purgeAt, purgedAt, stopsAt, diskUsedBytes: String?
     public let imageRef: String
     public let diskGiB: Int
 
@@ -83,6 +83,16 @@ public struct SessionSandbox: Decodable, Identifiable, Sendable {
         return Self.stateWords[state] ?? state
     }
 
+    public var deletionDetail: String? {
+        guard deleted, let at = purgedAt.flatMap(RelativeTime.parse) else { return nil }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US")
+        format.dateFormat = "MMM d, yyyy, h:mm a"
+        let timestamp = format.string(from: at)
+        guard let reason = purgeReason else { return timestamp }
+        return timestamp + ": " + (Self.purgeWords[reason] ?? reason)
+    }
+
     public var deleteTitle: String { "Delete this sandbox (\(image))?" }
     public var deleteDescription: String {
         let used = diskUsedBytes == nil ? "its \(diskGiB) GB disk" : "its disk (\(diskLine) used)"
@@ -117,5 +127,13 @@ public struct SessionSandbox: Decodable, Identifiable, Sendable {
         "NETWORK_UNCONFINED": "its network was not confined",
         "NO_CAPACITY": "no room to wake it right now",
         "TURNED_OFF_IN_SETTINGS": "turned off in Settings",
+    ]
+
+    private static let purgeWords = [
+        "EXPIRED": "30 days after its last stop",
+        "AGENT": "by an agent",
+        "OWNER": "by you",
+        "ACCOUNT_DELETED": "the account was deleted",
+        "RECYCLED": "recycled to make room for a new sandbox",
     ]
 }
