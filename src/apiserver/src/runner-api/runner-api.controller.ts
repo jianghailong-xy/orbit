@@ -117,6 +117,7 @@ import {
   IntegrationJobResultRequest,
   IntegrationJobResultResponse,
   isUsageLimitErrorText,
+  quotaLimitModel,
   parseQuotaResetAt,
   RunFailureKind,
   runFailureIs,
@@ -656,6 +657,7 @@ import {
   scheduleRunDeniesApproval,
   conditionRunApproval,
   conditionRunDiagnosticCommands,
+  conditionRunShellCommand,
   checkOnlyRuleCoversApproval,
   runAccessLevel,
   runTrigger,
@@ -7244,10 +7246,8 @@ export class RunnerApiController {
     // The run record says what a condition run was refused (§7): the command, or the tool's name. Once per approval,
     // since a retry of the same toolUseId returned above with the row this call created.
     if (!existing && refused && conditionRun) {
-      const card = dto.input as { command?: unknown } | null;
-      const what = stripNul(dto.toolName) === 'Bash' && typeof card?.command === 'string'
-        ? stripNul(card.command).trim()
-        : stripNul(dto.toolName);
+      // The command as the door read it (conditionRunShellCommand), or the tool's name.
+      const what = stripNul(conditionRunShellCommand(stripNul(dto.toolName), dto.input) ?? stripNul(dto.toolName));
       await this.prisma.scheduleRun.updateMany({
         where: { id: conditionRun.runId },
         data: { refusedCommands: { push: what.slice(0, 2000) } },
@@ -12627,6 +12627,11 @@ export class RunnerApiController {
     // that line's move is replacing: the account it found spent is the one already left, and taking it
     // for the new one moved the session again — back onto the spent one when the snapshot lags.
     if (!delivered && session.poolSwitchNotice) return {};
+    // A limit on one model ("You've hit your Fable limit · resets Dec 9, …") leaves the account's other
+    // models running, so its answer is another model, which the quota card offers — not another account,
+    // nor a re-send armed for a reset days out that the reader has most likely moved past by then
+    // (docs/mocks/quota-model-limit). The card's switch arms that re-send for whoever wants it.
+    if (quotaLimitModel(text)) return { retryAt: null, retryAttempts: 0 };
     // A built-in Claude session on Automatic — nobody picked its account by hand, and its workspace
     // leaves the account to Orbit — moves to another of the runner's accounts with room and is re-sent
     // at once: the events path queues the reload that re-spawns its engine there, and the runner

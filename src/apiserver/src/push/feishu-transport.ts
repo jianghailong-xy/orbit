@@ -30,6 +30,8 @@ export interface FeishuTarget {
   approvalsInFeishu: boolean;
   /** "Show Orbit in Feishu" (§15.2): off, no card carries Open in Orbit or an Orbit link. */
   showOrbit: boolean;
+  /** "Send alerts to Feishu": off, PushService sends this owner no alert card (PushService.channels). */
+  alertsInFeishu: boolean;
 }
 
 /** The kind column of `feishu_message` (§6.1). */
@@ -190,7 +192,7 @@ export class FeishuTransport {
     try {
       const app = await this.prisma.feishuApp.findUnique({
         where: { ownerId },
-        select: { appId: true, platform: true, appSecretEnc: true, enabled: true, ownerOpenId: true, messageDetail: true, approvalsInFeishu: true, showOrbit: true },
+        select: { appId: true, platform: true, appSecretEnc: true, enabled: true, ownerOpenId: true, messageDetail: true, approvalsInFeishu: true, showOrbit: true, alertsInFeishu: true },
       });
       if (!app || !app.enabled || !app.ownerOpenId) return null;
       if (!(await this.apps.allowed())) return null;
@@ -208,6 +210,7 @@ export class FeishuTransport {
         detail: app.messageDetail === 'FULL' ? 'FULL' : 'TITLES_ONLY',
         approvalsInFeishu: app.approvalsInFeishu,
         showOrbit: app.showOrbit,
+        alertsInFeishu: app.alertsInFeishu,
       };
     } catch (err) {
       this.log.warn(`feishu target lookup failed: ${(err as Error).message}`);

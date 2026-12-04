@@ -28,7 +28,7 @@ import { cloudWorkspaceIds } from '../managed-runners/managed-runner-work';
 import { runReasonText } from './schedule-attention';
 import type { Envelope, EnvelopePart } from './schedule-envelope';
 import { SCHEDULE_RUN_STARTED } from './schedule-start-check';
-import { instantOfLocal, nextDueAt, offsetAt, parseRule, runsPerWeek, suggestedEndAt, type ScheduleRule } from './schedule-time';
+import { instantOfLocal, mergeRule, nextDueAt, offsetAt, parseRule, runsPerWeek, suggestedEndAt, type ScheduleRule } from './schedule-time';
 
 type Tx = Prisma.TransactionClient;
 
@@ -88,6 +88,23 @@ function envelopeLines(e: Envelope, workspace: WorkspaceRef, engine: string | nu
       text: scheduleCostsText(e.runsPerWeek),
     },
   };
+}
+
+/**
+ * A change's `proposed` as a client may draw it. A change names only the fields it changes — an EVERY change
+ * often names `minutes` alone — but every client draws `proposed.rule` as a rule, and a rule's `time` and
+ * `weekdays` are what the shared formatter reads. So answer the rule the change would apply: merged onto the
+ * schedule's own, then canonical (parseRule fills an EVERY rule's defaults). A proposal this build cannot read
+ * is answered as stored.
+ */
+function proposedWithRule(proposed: Prisma.JsonValue, current: Prisma.JsonValue | undefined): Prisma.JsonValue {
+  if (!proposed || typeof proposed !== 'object' || Array.isArray(proposed) || !('rule' in proposed)) return proposed;
+  try {
+    const rule = (proposed as { rule: unknown }).rule;
+    return { ...proposed, rule: parseRule(current ? mergeRule(current as unknown as ScheduleRule, rule) : rule) as unknown as Prisma.JsonValue };
+  } catch {
+    return proposed;
+  }
 }
 
 /** The names a set of cards and schedules need, read once. */
@@ -229,7 +246,7 @@ export function scheduleCardView(request: ScheduleChangeRequest, ctx: ScheduleCa
     costs: null,
     today: null,
     notice: null,
-    proposed: request.proposed,
+    proposed: proposedWithRule(request.proposed, schedule?.rule),
     envelope: {
       widens: request.widens as EnvelopePart[],
       now: before ? envelopeLines(before, ws(before.workspaceId), engine) : null,

@@ -274,10 +274,10 @@ export class PushService {
     return this.devicePushEnabled || Boolean(this.feishu);
   }
 
-  /** The account's registered devices, and its Feishu app when alerts reach its owner there. */
+  /** The account's registered devices, and its Feishu app when alerts reach its owner there ("Send alerts to Feishu" on). */
   private async channels(ownerId: string): Promise<{ tokens: DeviceToken[]; feishu: FeishuTarget | null }> {
     const [tokens, feishu] = await Promise.all([this.targets(ownerId), this.feishu ? this.feishu.target(ownerId) : null]);
-    return { tokens, feishu };
+    return { tokens, feishu: feishu?.alertsInFeishu ? feishu : null };
   }
 
   /** The card of an alert in §6.1's last row: its kind in words, the push's title, and its body (FULL only). */

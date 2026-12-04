@@ -49,7 +49,7 @@ export const WIKI_REPO_UPGRADE_TO_READ_FOLDERS = 'Upgrade the runner to read fol
  */
 export const WIKI_REPO_FOLDER = {
   exclude: [
-    '.git/', '.env', '.env.*', '*.pem', '*.key', '*.p12', 'id_rsa*', 'id_ed25519*', '.ssh/', '.aws/', '.npmrc', '.netrc',
+    '.git', '.env', '.env.*', '*.pem', '*.key', '*.p12', 'id_rsa*', 'id_ed25519*', '.ssh/', '.aws/', '.npmrc', '.netrc',
     'node_modules/', '.venv/', 'venv/', '__pycache__/', 'target/', 'dist/', 'build/', '.next/', '.gradle/', 'DerivedData/',
   ],
   maxFiles: 100_000,

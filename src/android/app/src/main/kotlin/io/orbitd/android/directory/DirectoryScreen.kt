@@ -54,16 +54,28 @@ private const val PULL_WAIT_MS = 12_000L
  * A workspace's session list, or a folder's page (iOS `AgentPanes`, `SessionFolderPage`). The bar holds the scope and everything
  * else in ≡, and ✎; the list holds the needs-you capsule, rows that a tap opens and a long press offers the menu of, and a search
  * at its foot; a pull refreshes it. Nothing is drawn beside rows while a read is out, and nothing waits on one: a server's refusal
- * says so through the prompts it always has. A folder's page has ⋯ for ≡, and no capsule or search: its scope is its list's.
+ * says so through the prompts it always has. A folder's page has the list's ≡ with the folder's Rename… and Delete Folder… at its
+ * end (iOS `SessionFolderPage.folderMenu`), and no capsule or search. Open / Completed is one choice for the list and its folders;
+ * Trash, which has no folders, leaves a folder's page for the workspace's Trash ([back]).
  * [watching] is every session parked on a watch that will resume it, which a row's line says.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: DirectoryApi, handle: SessionHandle,
     open: (OrbitRoute) -> Unit, refresh: () -> Unit, watching: Map<String, WatchSessionSummary> = emptyMap(),
-    scopeList: SessionScopeList = remember(api) { SessionScopeList(api) }) {
+    scopeList: SessionScopeList = remember(api) { SessionScopeList(api) }, back: () -> Unit = {}) {
     val app = LocalContext.current.applicationContext as OrbitApplication
-    var view by rememberSaveable { mutableStateOf(SessionView.entries.firstOrNull { it.query == route.sessionView } ?: SessionView.OPEN) }
+    val workspace = route.workspaceId ?: route.id.orEmpty()
+    // The view is the workspace's, shared by its list and its folders' pages. The one the route was opened in becomes it once, as the
+    // page first shows (iOS `SessionFolderPage.seededView`): a folder opened by a completed session opens in Completed, and the list
+    // behind it follows. A page brought back keeps what was picked since, here or on a page over it.
+    val routeView = SessionView.entries.firstOrNull { it.query == route.sessionView } ?: SessionView.OPEN
+    var seededView by rememberSaveable { mutableStateOf(false) }
+    // A function, so the bar's menu, which the shell draws from a lambda bound here, reads the state itself and follows a pick.
+    fun shownView() = if (seededView) app.sessionListViews[workspace] else routeView
+    val view = shownView()
+    LaunchedEffect(Unit) { if (!seededView) { app.sessionListViews[workspace] = routeView; seededView = true } }
+    fun pickView(next: SessionView) { app.sessionListViews[workspace] = next; seededView = true }
     var grouping by rememberSaveable { mutableStateOf(Grouping.RECENCY) }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -79,7 +91,6 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
     val list = rememberLazyListState()
     val coroutines = rememberCoroutineScope()
     val folder = data.folders.firstOrNull { ObjectId.same(it.id, route.id) }
-    val workspace = route.workspaceId ?: route.id.orEmpty()
     val isFolder = route.destination == Destination.FOLDER
     val onScheduledRuns = isFolder && route.id == ScheduledRunsFolder.ID
     val folderId = if (isFolder && !onScheduledRuns) route.id else null
@@ -164,15 +175,21 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
     }
     val machine = data.machineName(workspace)
 
-    PageBar.Bind(route, title = folderTitle, subtitle = workspaceName.takeIf { folderTitle != null }, actions = {
-        if (isFolder) {
-            if (!onScheduledRuns && folder != null) IconButton(onClick = { action = DirectoryDialog.EditFolder(folder) }) {
-                Icon(painterResource(R.drawable.ic_more), SessionListCopy.FOLDER_ACTIONS)
-            }
-        } else SessionOptionsMenu(view, data.tags, tag, grouping == Grouping.TAG, onView = { next -> view = next; coroutines.launch { list.scrollToItem(0) } },
+    // Outside Open the bar names the view too (board ④): a Completed list otherwise reads like Open's with fewer sections.
+    val viewLine = view.label.takeIf { view != SessionView.OPEN }
+    PageBar.Bind(route, title = folderTitle ?: workspaceName.takeIf { viewLine != null },
+        subtitle = if (folderTitle != null) listOfNotNull(workspaceName, viewLine).joinToString(" · ") else viewLine, actions = {
+        if (!isFolder || onScheduledRuns || folder != null) SessionOptionsMenu(shownView(), data.tags, tag, grouping == Grouping.TAG,
+            onView = { next ->
+                pickView(next)
+                if (isFolder && next == SessionView.TRASH) back() else coroutines.launch { list.scrollToItem(0) }
+            },
             onTag = { tag = it }, onByTag = { grouping = if (it) Grouping.TAG else Grouping.RECENCY },
             onNewFolder = { action = DirectoryDialog.NewFolder(workspace) },
-            onSettings = { open(OrbitRoute(Destination.SETTINGS, id = "workspace", workspaceId = workspace)) })
+            onSettings = { open(OrbitRoute(Destination.SETTINGS, id = "workspace", workspaceId = workspace)) },
+            folder = if (!isFolder) null else FolderMenu(onScheduledRuns,
+                onRename = { folder?.let { action = DirectoryDialog.EditFolder(it) } },
+                onDelete = { folder?.let { action = DirectoryDialog.DeleteFolder(it) } }))
         if (!onScheduledRuns) IconButton(onClick = { open(OrbitRoute(Destination.DRAFT, workspaceId = workspace, folderId = folderId)) }) {
             val composeLabel = if (isFolder) SessionListCopy.startSessionIn(folderTitle ?: "Folder")
                 else SessionListCopy.startSession(workspaceName)
@@ -279,9 +296,9 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                                     } else if (waiting && view == SessionView.OPEN) CircularProgressIndicator()
                                     else Text(when {
                                         waiting -> SessionListCopy.LOADING
-                                        tag != null -> "No matches"
                                         onScheduledRuns -> ScheduledRunsFolderCopy.EMPTY
-                                        isFolder -> SessionListCopy.FOLDER_EMPTY
+                                        isFolder -> SessionListCopy.folderEmpty(view, data.tags.firstOrNull { ObjectId.same(it.id, tag) }?.name)
+                                        tag != null -> "No matches"
                                         else -> SessionListCopy.noSessions(view)
                                     }, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }

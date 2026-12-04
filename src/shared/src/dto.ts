@@ -5614,6 +5614,8 @@ export interface SandboxView {
   stopsAt: string | null;
   stopReason: SandboxStopReason | null;
   purgeAt: string | null;
+  /** When storage was deleted, included for deleted rows in the session-scoped list. */
+  purgedAt?: string | null;
   diskUsedBytes: string | null;
   failure: string | null;
   seedFailure: string | null;

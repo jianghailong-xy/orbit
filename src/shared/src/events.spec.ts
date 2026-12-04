@@ -9,6 +9,7 @@ import {
   isRateLimitApiErrorText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
+  quotaLimitModel,
   RATE_LIMIT_ENGINE_ERROR_PREFIX,
   RETRYABLE_ENGINE_ERROR_PREFIXES,
   toolResultText,
@@ -346,6 +347,31 @@ describe('isUsageLimitErrorText', () => {
     expect(isUsageLimitErrorText('You have hit your weekly limit · resets 1pm (Europe/Berlin)')).toBe(
       true,
     );
+  });
+});
+
+// Verbatim from a Claude Code session on 2026-12-04: a limit on one model, not on the account.
+const fableLimit =
+  "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, or " +
+  'manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.';
+
+describe('quotaLimitModel', () => {
+  // Matched by none of the window markers, it rendered as an ordinary reply: no quota card, no reset.
+  it('reads a model’s own limit as a spent quota and names the model', () => {
+    expect(isUsageLimitErrorText(fableLimit)).toBe(true);
+    expect(quotaLimitModel(fableLimit)).toBe('Fable');
+    expect(quotaLimitModel("You've hit your Opus 5.5 limit · resets 1pm (Europe/Berlin)")).toBe('Opus 5.5');
+  });
+  it('names no model for the account’s own windows', () => {
+    expect(quotaLimitModel("You've hit your weekly limit · resets 1pm (Europe/Berlin)")).toBeNull();
+    expect(quotaLimitModel("You've hit your 5-hour limit · resets 1:30pm (America/Los_Angeles)")).toBeNull();
+    expect(quotaLimitModel("You've hit your session limit · resets 6:20pm (Europe/Berlin)")).toBeNull();
+    expect(quotaLimitModel("You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage")).toBeNull();
+  });
+  it('names none in a reply that only quotes one', () => {
+    expect(quotaLimitModel(`The run stopped with this: "${fableLimit}"`)).toBeNull();
+    expect(quotaLimitModel('API Error: 500')).toBeNull();
+    expect(quotaLimitModel(null)).toBeNull();
   });
 });
 

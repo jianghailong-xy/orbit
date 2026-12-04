@@ -100,7 +100,10 @@ internal object AutoRetryLogic {
                 val on = runnerName?.let { if (it.isEmpty()) "" else " on “$it”" }.orEmpty()
                 // A Cursor CLI session's card names the account — or the key — rather than the engine's slug (iOS 5 ⑧, web Web 5 ④).
                 val whose = cursor?.takeIf { live }?.let { "${it.account} (${CursorRuntime.CLI})" } ?: provider
-                "${window.second} for $whose$on is used up." + when { continues -> " $nothingToSend"; needsYou -> " Auto-retry is off."; else -> "" }
+                // A model's own limit is answered by switching model, so its switch starts off and saying so is noise.
+                val model = EngineErrors.quotaLimitModel(notice.message) != null
+                "${window.second} for $whose$on is used up." + (if (model) " Other models still have quota." else "") +
+                    when { continues -> " $nothingToSend"; needsYou && !model -> " Auto-retry is off."; else -> "" }
             }
             else -> "The $provider API could not answer — nothing about your message caused it." +
                 when { continues -> " $nothingToSend"; needsYou -> " Auto-retry is off."; else -> "" }
@@ -158,6 +161,8 @@ internal object AutoRetryLogic {
     /** The window that ran out, in the runtime's own terms, titled by its length (the runtime's "session limit" would read as a
      * limit on the Orbit session). Codex names no window and falls through. */
     fun quotaWindow(message: String): Pair<String, String> {
+        // A model's own limit ("You've hit your Fable limit") leaves the account's other models running.
+        EngineErrors.quotaLimitModel(message)?.let { return "$it limit reached" to "The $it quota" }
         val m = message.lowercase()
         if ("hit your session limit" in m || "hit your 5-hour limit" in m) return "5-hour limit reached" to "The 5-hour quota"
         if ("hit your weekly limit" in m) return "Weekly limit reached" to "The weekly quota"
