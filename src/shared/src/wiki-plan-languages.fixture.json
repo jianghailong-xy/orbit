@@ -148,6 +148,7 @@
     }
   },
   "index": {
+    "defaultBranch": "main",
     "sha": "0c2a6acc81333fe22c84011b6b306751474a3f96",
     "date": "2026-10-01T00:00:00Z",
     "files": [
