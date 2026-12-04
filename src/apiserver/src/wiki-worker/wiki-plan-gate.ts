@@ -37,7 +37,7 @@ import { shortWikiHash } from './wiki-plan-repo';
  * server check the repository at all.
  *
  *   schema      every line of the answers is a field of the plan, every field within its limits, a section's
- *               kind one of the closed set, a category for the agents' conventions there;
+ *               kind one of the closed set;
  *   docCount    the documents are as many as the target;
  *   protected   every document the version revised protects is there as it was, in its category, and what it
  *               leaves to other documents is still there; a revision moves a section out only if it is a
@@ -167,7 +167,6 @@ export function wikiPlanAssemble(r: WikiPlanRunState): WikiPlanAssembled {
   const g = new Gate(r, a);
   for (const unit of r.units) if (!a.slugIds.has(unit.slug)) a.slugIds.set(unit.slug, unit.id);
   const keys = new Set<string>();
-  let agents = false;
   r.cats.forEach((cat, i) => {
     const path = `plan.categories[${i}]`;
     if (!SLUG.test(cat.key) || Buffer.byteLength(cat.key, 'utf8') > 64) {
@@ -177,17 +176,12 @@ export function wikiPlanAssemble(r: WikiPlanRunState): WikiPlanAssembled {
     keys.add(cat.key);
     g.text(`${path}.title`, cat.title, WIKI_PLAN_RULES.titleMaxChars, true);
     g.text(`${path}.question`, cat.question, WIKI_PLAN_RULES.questionMaxChars, false);
-    agents = agents || cat.forAgents;
     const category: WikiPlanCategory = { key: cat.key, title: cat.title };
     if (cat.question !== '') category.question = cat.question;
     if (cat.forAgents) category.forAgents = true;
     a.plan.categories.push(category);
   });
   if (r.cats.length > WIKI_PLAN_RULES.categoriesMax) g.fail('schema', 'plan.categories', `a plan has at most ${WIKI_PLAN_RULES.categoriesMax} categories`);
-  if (!agents) {
-    g.fail('schema', 'plan.categories', "the plan has no category for the agents' development conventions (how to test, "
-      + 'commit, land and run commands here): add one, last, with [agents] at the end of its line');
-  }
   const slugs = new Set<string>();
   let extra = false;
   r.units.forEach((unit, i) => {
@@ -228,7 +222,6 @@ export function wikiPlanSettle(r: WikiPlanRunState): WikiPlanAssembled {
   const a = wikiPlanAssemble(r);
   wikiPlanSettleNames(a, a.errors, notes);
   settleFields(a, notes);
-  if (!r.cats.some((cat) => cat.forAgents)) notes.push({ check: 'schema', text: 'No category for the agents’ conventions. Redraft to add one.' });
   a.errors = [];
   a.notes = notes;
   return a;

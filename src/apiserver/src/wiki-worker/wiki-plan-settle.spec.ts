@@ -251,9 +251,9 @@ test('a count outside the target stays, for the owner: it is no error and no not
   assert.deepEqual(a.notes, []);
 });
 
-test('a plan with no category for the agents says so', () => {
+test('a plan with no category for the agents settles with no note', () => {
   const r = drafted({}, CATALOGUE.replace(' [agents]', ''));
-  assert.deepEqual(wikiPlanSettle(r).notes, [{ check: 'schema', text: 'No category for the agents’ conventions. Redraft to add one.' }]);
+  assert.deepEqual(wikiPlanSettle(r).notes, []);
 });
 
 /** A version with a protected document that leaves something to another, and a section that may not move. */

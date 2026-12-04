@@ -25,7 +25,7 @@ import { collapseWhitespace, cutRunes, goTrimSpace } from './wiki-import-extract
 // ── The contract's numbers and words ────────────────────────────────────────────────────────────
 
 /** The whole system prompt each call carries (`wikiDocsBuildSystemPrompt`): the rest is in the prompt. */
-export const WIKI_DOCS_BUILD_SYSTEM_PROMPT = "You are Orbit's technical writer. You write only from the materials you are given, and invent no "
+export const WIKI_DOCS_BUILD_SYSTEM_PROMPT = "You are a technical writer for the repository of the wiki's space. You write only from the materials you are given, and invent no "
   + 'fact, name, number or path. Write in English; keep code names, paths and commands as they are. Output only what is asked for.';
 
 /** What of the repository one piece carries (the sample sizes wiki_docs_build.go had). */
@@ -852,7 +852,7 @@ const WIKI_DOC_WRITE_TEMPLATE = `# Task: write the document «%s», section %d
 - Write coherent paragraphs of technical documentation: first what it is, then how it works and why. Do not list the materials one by one, and do not write phrases such as "the materials show" or "according to the session records".
 - Every sentence that states a fact ends with the ids of the materials it rests on, such as [D1] or [C2][S3]. Paragraphs of decisions and reasons, known pitfalls, conventions and the like are marked sentence by sentence too, never only once at the end of the paragraph.
 - A mechanism (concepts, flow, interface, data, operations) rests only on D/C/K materials; S materials only tell why, the known pitfalls and the decisions.
-- An abbreviation or a number from a contract or a design document (such as SR50, PAC §12 or G0–G6) is explained in half a sentence where it first appears, before it is used; if you cannot explain it, do not use the abbreviation, and say directly the thing it stands for.
+- An abbreviation or a number from a contract or a design document (such as RFC-7, §12 or G0–G6) is explained in half a sentence where it first appears, before it is used; if you cannot explain it, do not use the abbreviation, and say directly the thing it stands for.
 - Transition and summary sentences may go without ids, but must not bring in a new fact the materials do not have (a new name, number, path or conclusion).
 - Write no fact the materials do not have. Where materials conflict, write the current state, with a sentence on the change where one is needed.
 - Code names, paths and commands go in backticks, written as in the original. About %d characters long.

@@ -28,6 +28,7 @@ import {
   wikiPlanTopicsBrief,
 } from './wiki-plan-materials';
 import {
+  WIKI_PLAN_SYSTEM_PROMPT,
   wikiPlanCatalogueRedoPrompt,
   wikiPlanCatalogueText,
   wikiPlanDetailMaterials,
@@ -282,11 +283,19 @@ async function runRound(round: FixtureRound): Promise<{ prompts: Record<string, 
   return { prompts, draft: JSON.parse(JSON.stringify(a.plan)), errors: a.errors, repoCheck: JSON.parse(JSON.stringify(a.repo)) };
 }
 
+/** What no prompt built for a space says: the repository is not assumed to be Orbit's, and the agents' category is optional. */
+const FORBIDDEN_IN_PROMPTS = /Orbit|technical writer|agent prompts|no category for the agents/;
+
+test('the system prompt and the prompts built for a space name no product and ask for no agents category', () => {
+  assert.doesNotMatch(WIKI_PLAN_SYSTEM_PROMPT, FORBIDDEN_IN_PROMPTS);
+});
+
 for (const round of FIXTURE.rounds) {
   test(`round ${round.name}: the same prompts, the same draft and the same gate errors as the runner`, async () => {
     const got = await runRound(round);
     assert.deepEqual(Object.keys(got.prompts).sort(), Object.keys(round.prompts).sort(), 'the prompts asked');
     for (const [name, prompt] of Object.entries(round.prompts)) assert.equal(got.prompts[name], prompt, `the prompt ${name}`);
+    for (const [name, prompt] of Object.entries(got.prompts)) assert.doesNotMatch(prompt, FORBIDDEN_IN_PROMPTS, `the prompt ${name} names no product`);
     assert.deepEqual(sorted(got.errors), sorted(round.errors), 'the gate errors');
     assert.deepEqual(canon(got.draft), canon(round.draft), 'the draft');
     assert.deepEqual(canon(got.repoCheck), canon(round.repoCheck), 'the repository check');

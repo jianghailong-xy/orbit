@@ -17,6 +17,7 @@ import {
 } from '../wiki-worker/wiki-maintain';
 import {
   buildDossier,
+  commandHead,
   dossierHash,
   wikiClaimsHeldOut,
   WIKI_DOSSIER_CLAIMS,
@@ -880,4 +881,15 @@ test('a wiki_note says what it says: no type to skip it, no minimum, and it is c
   const cut = /C2 claim: (.*)/u.exec(file.text)![1]!;
   assert.match(cut, /…\[\+\d+ chars\]$/u, cut.slice(-40));
   assert.ok(Array.from(cut.replace(/…\[.*$/u, '')).length <= WIKI_DOSSIER_CLAIMS.lineMaxChars);
+});
+
+test('a command head keeps two words for the Java, Scala and Python build and test tools', () => {
+  assert.equal(commandHead('mvn -q test'), 'mvn -q');
+  assert.equal(commandHead('mvn test -pl core'), 'mvn test');
+  assert.equal(commandHead('gradle build --info'), 'gradle build');
+  assert.equal(commandHead('./gradlew test --tests Foo'), 'gradlew test');
+  assert.equal(commandHead('sbt compile'), 'sbt compile');
+  assert.equal(commandHead('pytest tests/unit'), 'pytest tests/unit');
+  assert.equal(commandHead('pip install -r requirements.txt'), 'pip install');
+  assert.equal(commandHead('java -jar app.jar'), 'java -jar');
 });

@@ -76,7 +76,7 @@ function material(n: number, label: string, body: string): string {
 }
 
 function materialsHead(r: WikiPlanRunState): string {
-  return `# Materials (read-only from origin/main ${shortWikiHash(r.repo.sha)} and Orbit, ${r.date}; space «${r.spaceTitle}»)\n\n`;
+  return `# Materials (read-only from origin/main ${shortWikiHash(r.repo.sha)} and the space's records, ${r.date}; space «${r.spaceTitle}»)\n\n`;
 }
 
 /** `1 document`, `3 documents`: the runner's `wikiCount`. */
@@ -194,7 +194,7 @@ function guidanceBlock(r: WikiPlanRunState): string {
 
 const CATALOGUE_FORMAT = '## Output format\nOutput only the Markdown below, with no preamble and no summary:\n'
   + '## <category number>. <category title> `<category-key>` — <what this category answers for the reader> '
-  + "(end the line of the agents' category with [agents])\n"
+  + "(end the line of the agents' category, if the plan has one, with [agents])\n"
   + '- <document id, such as 1.2> <title> `<document-slug>` | <the question the reader comes with, in one sentence> | '
   + 'Includes: <point>; <point>; <point>\n'
   + 'Between the backticks write only the key or the slug itself, in lowercase letters and hyphens, such as `build-and-deploy`.\n';
@@ -208,7 +208,7 @@ ${WIKI_PLAN_BACKGROUND}
 - Organize by product feature, not by code directory. A category holds several documents; a document answers one set of related questions a reader has.
 - Cover the main product features the materials show (see the repository structure, the document heading tree, the contracts, and the project and session clusters). A one-off data or experiment project gets no document of its own.
 - Size: ${r.target.min}–${r.target.max} documents in all (the gate holds the plan to this number and sends back too few or too many), in 5–12 categories. Neighbouring documents do not overlap.
-- The development conventions for the agents that write code (how to run the tests, set up dependencies, commit and merge, run commands in a session) get a category of their own, last, with [agents] at the end of its line.
+- If the repository has development conventions for the agents that write code (how to run the tests, set up dependencies, commit and merge, run commands), they get a category of their own, last, with [agents] at the end of its line.
 - No document's slug appears twice in the whole catalogue, and no category's key appears twice.
 ${wikiPlanProtectedBlock(r)}${guidanceBlock(r)}
 ${CATALOGUE_FORMAT}`;
@@ -224,7 +224,7 @@ ${errorLines}
 ## This round's catalogue
 ${wikiPlanCatalogueText(r)}
 ## Requirements (as in step 1)
-- ${r.target.min}–${r.target.max} documents in all; the development conventions for the agents that write code get a category of their own, last, with [agents] at the end of its line; no document's slug and no category's key appears twice.
+- ${r.target.min}–${r.target.max} documents in all; any development conventions for the agents that write code get a category of their own, last, with [agents] at the end of its line; no document's slug and no category's key appears twice.
 ${wikiPlanProtectedBlock(r)}${guidanceBlock(r)}
 ${CATALOGUE_FORMAT}`;
 }
@@ -236,7 +236,7 @@ export function wikiPlanDetailPrompt(r: WikiPlanRunState, cat: number, ids: read
 The whole catalogue is above. Handle only these documents of category ${cat + 1}: ${ids.join(', ')}.
 ${WIKI_PLAN_BACKGROUND}
 ## What to write for each document
-- Audience: whom it is written for (such as "a developer new to the project", "the people who deploy and operate it", "the people who write agent prompts", "the owner"), each with what they can do once they have read it;
+- Audience: whom it is written for (such as "a developer new to the project", "the people who deploy and operate it", "the people who integrate with its interfaces", "the owner"), each with what they can do once they have read it;
 - Includes: what it covers, 3–6 points; Excludes: what it deliberately does not cover, each with the document it is left to (that document's id in the catalogue);
 - Length: a range of characters;
 - Docs: the design or contract documents it mainly draws on (only paths that appear in material 2);
@@ -478,7 +478,7 @@ ${brief}${again}
 ## Requirements
 - Target: ${r.target.min}–${r.target.max} documents in all (the gate holds the plan to this number and sends back too few or too many). When documents merge, the content of each merged one becomes sections of the new one and nothing is lost; the new document's title and question cover what was merged into it.
 - A document marked [protected] is kept as it is: its title, slug and category (key) do not change, and no section moves out of it.
-- The development conventions for the agents that write code get a category of their own, with [agents] at the end of its line; only sections of type conventions may move into it, and sections of any other type stay where they are.
+- Any development conventions for the agents that write code get a category of their own, with [agents] at the end of its line; only sections of type conventions may move into it, and sections of any other type stay where they are.
 - Every document says its Sources: which documents of the plan now it is made of (their current ids); a new document writes "Sources: none".
 - The new document ids are numbered in the order of the new categories; a document keeps the slug of its source (when documents merge, the main source's), and a new document gets a new slug; keep the category keys where you can.
 
