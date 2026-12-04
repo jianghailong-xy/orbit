@@ -306,14 +306,14 @@ describe('the Sandboxes row', () => {
     expect(head.querySelector('.wt-expand')?.getAttribute('aria-label')).toBe('Sandboxes, 2 running');
   });
 
-  it('with none running, names the sandbox that stopped last, with its mark', async () => {
+  it('with none running, names the sandbox that stopped last, with no mark', async () => {
     vi.mocked(listSandboxes).mockResolvedValue(captured.listAfterStop);
     await mount();
     const head = container.querySelector<HTMLElement>('.bg-tray-row')!;
     const stoppedNow = captured.listAfterStop.find((row) => row.state === 'STOPPED')!;
     expect(head.querySelector('.bg-tray-name')?.textContent).toBe(purposeLine(stoppedNow) ?? imageLine(stoppedNow).image);
     expect(head.querySelector('.bg-tray-count')).toBeNull();
-    expect(head.querySelector('.chat-tool-status.pending')).not.toBeNull();
+    expect(head.querySelector('.chat-tool-status')).toBeNull();
   });
 
   it('shows the Sandboxes section when only deleted sandboxes remain, named with no count', async () => {
@@ -323,7 +323,7 @@ describe('the Sandboxes row', () => {
     expect(container.querySelector('.bg-tray-count')).toBeNull();
     expect(container.textContent).not.toContain('none running');
     expect(container.querySelector('.bg-tray-name')?.textContent).toBe(purposeLine(deleted[0]) ?? imageLine(deleted[0]).image);
-    expect(container.querySelector('.bg-tray-row .chat-tool-status.pending')).not.toBeNull();
+    expect(container.querySelector('.bg-tray-row .chat-tool-status')).toBeNull();
     await open();
     expect(rows().map((r) => r.dataset.sandboxState)).toEqual(['PURGED']);
   });

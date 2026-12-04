@@ -1,12 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  CloseCircleFilled,
-  CloudServerOutlined,
-  LoadingOutlined,
-  MinusCircleOutlined,
-  StopOutlined,
-} from '@ant-design/icons';
+import { CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
 import { backgroundRow, type BackgroundRowInput, type SandboxView } from '@orbit/shared';
 import { ApiError, deleteSandbox, listSandboxes, stopSandbox } from '../api';
 import {
@@ -35,8 +29,8 @@ const SETTLED = new Set(['STOPPED', 'FAILED', 'PURGED']);
  * create asked for a purpose is headed by its image. Stop is on a running one and Delete on kept sandboxes, which asks first and
  * names what is deleted. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
  * by the Background row's shared rule (docs/mocks/background-processes-row v2): one running sandbox is named; several
- * running take turns, newest first; with none running, the one that stopped last is named. Its mark sits at the right
- * edge, after "N running" when more than one is listed and any runs. Unlike that row, a settled sandbox stays after the
+ * running take turns, newest first; with none running, the one that stopped last is named. While any runs, a spinner sits
+ * at the right edge, after "N running" when more than one is listed; with none running there is no mark. Unlike that row, a settled sandbox stays after the
  * person's next message: the panel keeps every sandbox of the session, deleted ones too. Hidden while the session has
  * none and while the server has sandboxes off (the route is a 404).
  */
@@ -70,8 +64,8 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   const rotation = useRotation(folded.hidden ? null : folded.name, open);
   if (folded.hidden) return null;
   const { name, countLine: count } = folded;
-  const markState =
-    name.mode === 'rotate' ? 'RUNNING' : (rows.find((row) => row.id === name.item.id)?.state ?? 'RUNNING');
+  // The rule names a running sandbox whenever one runs.
+  const anyRunning = name.mode === 'rotate' || name.item.mark === 'running';
   const spoken = count ?? (name.mode === 'rotate' ? name.items[0].name : name.item.name);
   return (
     <div className={`bg-tray sandbox-strip${open ? ' bg-open' : ''}`}>
@@ -90,7 +84,7 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
         )}
         <span className="wt-spacer" />
         {!open && count && <span className="bg-tray-count">{count}</span>}
-        {!open && <SandboxMark state={markState} />}
+        {!open && anyRunning && <LoadingOutlined spin className="chat-tool-status running" />}
         <button
           type="button"
           className="wt-expand"
@@ -135,14 +129,6 @@ function asBackgroundItem(row: SandboxView): BackgroundRowInput {
     status: !SETTLED.has(row.state) ? 'running' : row.state === 'FAILED' ? 'failed' : 'killed',
     endedAt: row.purgedAt ?? row.purgeAt ?? row.createdAt,
   };
-}
-
-/** The folded row's mark, in the Background row's icons: a spinner until it settles, then stopped, failed or deleted. */
-function SandboxMark({ state }: { state: SandboxView['state'] }) {
-  if (state === 'FAILED') return <CloseCircleFilled className="chat-tool-status err" />;
-  if (state === 'STOPPED') return <StopOutlined className="chat-tool-status pending" />;
-  if (state === 'PURGED') return <MinusCircleOutlined className="chat-tool-status pending" />;
-  return <LoadingOutlined spin className="chat-tool-status running" />;
 }
 
 function SandboxRow({
