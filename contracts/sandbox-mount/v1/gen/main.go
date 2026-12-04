@@ -379,19 +379,26 @@ func main() {
 	add("request-tree", "REQUEST TREE: empty body, the root, once per mount (README §4).",
 		typeRequest, opTree, 0, 1, 1, 0, &buf{}, nil)
 
-	// REPLY TREE, two chunks (MORE): a served directory, a served file under a settled generation,
-	// and a listed-refused entry; chunk 2 holds a served symlink with its target.
+	// REPLY TREE, two chunks (MORE): each record is the entry's path from the root, then the entry
+	// with its name empty (contract §6.4, amended 2026-12-05: a flat list of named entries could not
+	// rebuild a hierarchy). Chunk 1: a served directory, a served file under it under a settled
+	// generation, a listed-refused FIFO (EACCES, E29); chunk 2: a served symlink with its target.
+	treeEntry := func(c *buf, path []string, e entry) {
+		c.path(path)
+		e.name = ""
+		c.entry(e)
+	}
 	chunk1 := &buf{}
 	chunk1.u32(3)
-	chunk1.entry(entry{kind: entryServed, name: "pkg", typ: typeDir,
+	treeEntry(chunk1, []string{"pkg"}, entry{kind: entryServed, typ: typeDir,
 		attrs: fileAttrs(0o40755, 3, 4096), gen: settledGen(0x801, 900, 4096)})
-	chunk1.entry(entry{kind: entryServed, name: "main.go", typ: typeFile,
+	treeEntry(chunk1, []string{"pkg", "main.go"}, entry{kind: entryServed, typ: typeFile,
 		attrs: fileAttrs(0o100644, 1, 1234), gen: settledGen(0x801, 901, 1234)})
-	chunk1.entry(entry{kind: entryRefused, name: "fifo", typ: typeFIFO, errno: 13})
-	addReply("reply-tree-chunk-1", "REPLY TREE, chunk 1 of 2 (MORE): a served directory, a served file under a settled generation, a listed-refused FIFO (EACCES, E29).", 0, opTree, flagMore, 1, chunk1, &expectVec{EntryKinds: []string{"served", "listed-refused"}, Settled: boolp(true)})
+	treeEntry(chunk1, []string{"fifo"}, entry{kind: entryRefused, typ: typeFIFO, errno: 13})
+	addReply("reply-tree-chunk-1", "REPLY TREE, chunk 1 of 2 (MORE): path-carrying records — a served directory, a served file under it under a settled generation, a listed-refused FIFO (EACCES, E29).", 0, opTree, flagMore, 1, chunk1, &expectVec{EntryKinds: []string{"served", "listed-refused"}, Settled: boolp(true)})
 	chunk2 := &buf{}
 	chunk2.u32(1)
-	chunk2.entry(entry{kind: entryServed, name: "link", typ: typeLink, target: "pkg/main.go",
+	treeEntry(chunk2, []string{"link"}, entry{kind: entryServed, typ: typeLink, target: "pkg/main.go",
 		attrs: fileAttrs(0o120777, 1, 11), gen: settledGen(0x801, 902, 11)})
 	addReply("reply-tree-chunk-2", "REPLY TREE, final chunk (no MORE): a served symlink with its target.", 0, opTree, 0, 1, chunk2, &expectVec{EntryKinds: []string{"served"}})
 
