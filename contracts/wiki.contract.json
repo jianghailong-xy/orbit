@@ -1393,9 +1393,10 @@
       "groupMin": 8,
       "entriesPerArticle": 30,
       "titleMaxChars": 120,
-      "markdownMaxChars": 20000
+      "markdownMaxChars": 20000,
+      "textFloor": 0.1
     },
-    "rulesNote": "An article's length is counted in characters (Unicode code points) of its kept sentences, footnote markers and headings left out: the demo's measure, whose articles averaged 1,052 against a 400-900 target. The writer aims inside the range and asks again once when a draft falls short of minChars; the server cuts what passes maxChars (validation.cap). splitAbove, groupTarget, groupsMax and groupMin are the writer's grouping (the demo's), entriesPerArticle the most entries one article is written from.",
+    "rulesNote": "An article's length is counted in characters (Unicode code points) of its kept sentences, footnote markers and headings left out: the demo's measure, whose articles averaged 1,052 against a 400-900 target. The writer aims inside the range and asks again once when a draft falls short of minChars; the server cuts what passes maxChars (validation.cap). splitAbove, groupTarget, groupsMax and groupMin are the writer's grouping (the demo's), entriesPerArticle the most entries one article is written from, and textFloor the score under which membership's text step files an entry in no topic (membership.order).",
     "job": { "step": "articles", "priority": 0, "articleMaxTokens": 4096, "nameMaxTokens": 512, "parallel": 4, "snapshotWaitSeconds": 900, "deriveBatch": 40, "deriveMaxTokens": 4096, "deriveTitlesPerSlug": 5 },
     "jobNote": "The server's articles job (articles.serverExecution): step is the queue's step for every one of its calls, which gives them the default wait limit and call budget, 15 minutes each (modelQueue.waitLimit, modelQueue.callBudget); priority is background work (jobs.priority), and the job yields its space's next round of maintenance once with no change of priority; articleMaxTokens is max_tokens of an article, overview or subtopic call — far above the 900 characters the server keeps — and nameMaxTokens of a group's name; parallel is how many of one topic's calls are in flight at once, the queue's own cap for one job; snapshotWaitSeconds is how long a job with no snapshot to name waits for the one it asked for; deriveBatch is how many slugs one derivation call names topics for (articles.derivation), deriveMaxTokens its max_tokens, and deriveTitlesPerSlug how many entry titles it is shown for each slug.",
     "membership": {
@@ -1403,10 +1404,10 @@
       "order": [
         "paths: every repo-relative path the entry names (its path and symbol anchors, a pitfall's trigger.paths, a convention's scope up to its first wildcard) votes for the topic whose pattern claims the most of it (membership.patterns); the topic with the most votes wins, then the longer claim, then the earlier topic",
         "declared: failing that, the first of the entry's own topics that is a topic of the space",
-        "text: failing that, the topic whose words its title, summary and aliases are closest to (tf-idf cosine over words and CJK bigrams against each topic's title, description and the entries the first two steps gave it); an entry close to none is in no topic"
+        "text: failing that, the topic whose words its title, summary and aliases are closest to (tf-idf cosine over words and CJK bigrams against each topic's title, description and the entries the first two steps gave it); an entry whose best score is under rules.textFloor is close to none, and is in no topic"
       ],
       "why": "The demo filed articles by the words alone, and a topic collected entries about something else (the sessions topic held articles on database writes and on running Nest). Where an entry is anchored in the code is the better witness, so it decides first.",
-      "paths": "A path is taken relative to the repository: a leading ./ and a checkout's absolute prefix (/root/orbit/, or a worktree's /.orbit/worktrees/<id>/) are dropped first.",
+      "paths": "A path is taken relative to the repository: a leading ./ and a checkout's absolute prefix — the work directory of one of the space's workspaces (wiki_space_workspace's workspace's work_dir), a worktree's /.orbit/worktrees/<id>/, or /root/orbit/ — are dropped first.",
       "patterns": "wiki_topic.path_prefixes holds prefixes and suffixes. A prefix claims a path that starts with it, as many characters as it has; one that ends in / claims the directory itself too (src/web claims what src/web/ does). A pattern that starts with * is a suffix: it claims a path that ends with the rest (*.swift claims a bare ConsoleModel.swift), as many characters as the rest has. So a directory's prefix outranks a suffix, and a suffix names what a bare file name is about when nothing longer does."
     },
     "fingerprint": "sha256 of the lines <entry id>:<current revision> of the topic's entries, sorted by id and joined by a newline: the same entries at the same revisions give the same fingerprint, and an entry that joins, leaves or is amended changes it.",

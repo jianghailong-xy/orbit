@@ -74,13 +74,21 @@ import { ENTRY_SELECT, entryView, WikiRefusalError, type WikiPrincipal } from '.
 
 /**
  * A path as topics' prefixes are written: relative to the repository. A checkout's absolute prefix —
- * a worktree's `…/.orbit/worktrees/<id>/`, or `/root/orbit/` — and a leading `./` are dropped
+ * the work directory of one of the space's workspaces (`roots`), a worktree's
+ * `…/.orbit/worktrees/<id>/`, or `/root/orbit/` — and a leading `./` are dropped
  * (contract `articles.membership.paths`).
  */
-export function wikiRepoPath(path: string): string {
+export function wikiRepoPath(path: string, roots: readonly string[] = []): string {
   let out = path.trim().replace(/\\/gu, '/');
   out = out.replace(/^.*?\/\.orbit\/worktrees\/[^/]+\//u, '');
   out = out.replace(/^\/root\/orbit\//u, '');
+  for (const root of roots) {
+    const base = root.trim().replace(/\\/gu, '/').replace(/\/+$/u, '');
+    if (base !== '' && out.startsWith(`${base}/`)) {
+      out = out.slice(base.length + 1);
+      break;
+    }
+  }
   while (out.startsWith('./')) out = out.slice(2);
   return out;
 }
@@ -89,11 +97,14 @@ export function wikiRepoPath(path: string): string {
  * Every repo-relative path an entry names: its path and symbol anchors, a pitfall's trigger paths,
  * and a convention's scope up to its first wildcard. In the order it names them, once each.
  */
-export function wikiEntryPaths(entry: { kind: string; anchors: unknown; trigger?: unknown; scope?: unknown }): string[] {
+export function wikiEntryPaths(
+  entry: { kind: string; anchors: unknown; trigger?: unknown; scope?: unknown },
+  roots: readonly string[] = [],
+): string[] {
   const out: string[] = [];
   const add = (value: unknown): void => {
     if (typeof value !== 'string') return;
-    const path = wikiRepoPath(value);
+    const path = wikiRepoPath(value, roots);
     if (path && !out.includes(path)) out.push(path);
   };
   if (Array.isArray(entry.anchors)) {
@@ -201,7 +212,8 @@ export function pathClaim(path: string, pattern: string): number {
  *   2. DECLARED. Failing that, the first slug the entry names that is a topic of the space.
  *   3. TEXT. Failing that, the topic whose words it is closest to: tf-idf cosine over words and CJK
  *      bigrams, against each topic's own title and description plus the entries the first two
- *      steps placed there. An entry close to none is in no topic.
+ *      steps placed there. An entry whose best score is under the contract's floor
+ *      (`rules.textFloor`) is close to none, and is in no topic.
  *
  * Deterministic: the same entries and topics, in the same order, give the same answer.
  */
@@ -333,7 +345,7 @@ export function assignTopics(entries: readonly MemberEntry[], topics: readonly M
           bestScore = score;
         }
       });
-      if (best < 0) continue;
+      if (best < 0 || bestScore < WIKI_ARTICLE_RULES.textFloor) continue;
       topicOf.set(entry.id, topics[best].slug);
       how.set(entry.id, 'text');
     }
@@ -808,7 +820,7 @@ export class WikiArticles {
   }
 
   /** The space's active, untainted entries, as membership reads them, in id order. */
-  private async memberEntries(ownerId: string, spaceId: string): Promise<MemberEntry[]> {
+  private async memberEntries(ownerId: string, spaceId: string, roots: readonly string[]): Promise<MemberEntry[]> {
     const rows = await this.prisma.$queryRaw<Array<{
       id: string;
       revision: number;
@@ -845,8 +857,24 @@ export class WikiArticles {
       summary: row.summary,
       aliases: row.aliases ?? [],
       topics: row.topics ?? [],
-      paths: wikiEntryPaths(row),
+      paths: wikiEntryPaths(row, roots),
     }));
+  }
+
+  /**
+   * The checkout roots membership strips an absolute path of (`articles.membership.paths`): the work
+   * directory of every workspace of the space that is in it, sorted so the membership signature does
+   * not depend on the database's order.
+   */
+  private async checkoutRoots(ownerId: string, spaceId: string): Promise<string[]> {
+    const rows = await this.prisma.wikiSpaceWorkspace.findMany({
+      where: { ownerId, spaceId, leftOutAt: null },
+      select: { workspace: { select: { workDir: true } } },
+    });
+    return rows
+      .map((row) => row.workspace.workDir)
+      .filter((dir): dir is string => dir !== null && dir.trim() !== '')
+      .sort();
   }
 
   /**
@@ -857,8 +885,11 @@ export class WikiArticles {
    * only with a new revision) — so the next ask of an unchanged space reuses it.
    */
   private async membership(ownerId: string, spaceId: string): Promise<{ topics: TopicRow[]; entries: MemberEntry[]; members: Membership }> {
-    const [topics, entries] = await Promise.all([this.topicsOf(ownerId, spaceId), this.memberEntries(ownerId, spaceId)]);
+    const roots = await this.checkoutRoots(ownerId, spaceId);
+    const [topics, entries] = await Promise.all([this.topicsOf(ownerId, spaceId), this.memberEntries(ownerId, spaceId, roots)]);
     const hash = createHash('sha256');
+    for (const root of roots) hash.update(`${root}\n`);
+    hash.update('--\n');
     for (const topic of topics) hash.update(`${JSON.stringify([topic.slug, topic.title, topic.description, topic.pathPrefixes])}\n`);
     hash.update('--\n');
     for (const entry of entries) hash.update(`${entry.id}:${entry.revision}\n`);
