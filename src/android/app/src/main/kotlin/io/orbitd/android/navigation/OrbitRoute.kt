@@ -245,6 +245,78 @@ object OrbitLinks {
     /** An `https:`/`http:` address: a page of some server, which only the server signed in to can say is one of its own. */
     fun isWebLink(raw: String) = runCatching { URI(raw).scheme?.lowercase() in setOf("https", "http") }.getOrDefault(false)
 
+    /** [uri]'s path under [server], without the slashes at its ends ("" for the server's own root), or null for a URL of
+     * another server. */
+    private fun serverPath(uri: URI, server: String): String? {
+        val base = URI(server)
+        fun port(u: URI) = if (u.port != -1) u.port else if (u.scheme.equals("https", ignoreCase = true)) 443 else 80
+        if (uri.scheme?.lowercase() !in setOf("https", "http") || uri.userInfo != null ||
+            !uri.host.equals(base.host, ignoreCase = true) || port(uri) != port(base)) return null
+        // Instance path is part of A03's scope, including reverse-proxy deployments.
+        val prefix = base.path.orEmpty().trimEnd('/') + "/"
+        val path = uri.path.orEmpty().trimEnd('/') + "/"
+        return if (path.startsWith(prefix)) path.removePrefix(prefix).trimEnd('/') else null
+    }
+
+    /** Which page of [server] a tapped link opens in the app, beyond the objects [parse] reads (OrbitKit `OrbitPageLink`,
+     * 88b49d839f), or null for another server's URL or a page the app has no screen for (`/help`, `/admin`, `/s/…`,
+     * `/runners/<id>/browser`…), which still leaves for the browser. Ask [parse] first. Kept apart from it because [parse]
+     * also decides which pasted URLs become cards, which these must not. The manifest's App Links filter claims these paths. */
+    fun page(raw: String, server: String, origin: Origin = Origin.LINK): OrbitRoute? { return try {
+        val uri = URI(raw)
+        val parts = serverPath(uri, server)?.split('/')?.filter { it.isNotEmpty() } ?: return null
+        fun param(name: String) = uri.rawQuery?.split('&')?.firstOrNull { it.startsWith("$name=") }?.substringAfter('=')
+            ?.let { URLDecoder.decode(it, "UTF-8") }?.takeIf { it.isNotEmpty() }
+        fun to(destination: Destination, id: String? = null, record: String? = null) =
+            OrbitRoute(destination, id?.let { ObjectId.canonical(it) ?: it }, recordId = record, origin = origin)
+        // A Settings page's id is a name, not an object's.
+        fun settings(page: String? = null) = OrbitRoute(Destination.SETTINGS, page, origin = origin)
+        when (parts.firstOrNull()) {
+            null -> to(Destination.WORKSPACES)
+            "projects" -> when {
+                parts.size == 1 -> to(Destination.PROJECTS)
+                ObjectId.canonical(parts[1]) == null -> null
+                parts.size == 4 && parts[2] == "tasks" -> ObjectId.canonical(parts[3])?.let { to(Destination.TASK, it) }
+                parts.size == 3 && parts[2] == "landings" -> to(Destination.PROJECT, parts[1])
+                else -> null
+            }
+            "tasks" -> to(Destination.TASKS).takeIf { parts.size == 1 }
+            "wiki" -> when {
+                parts.size == 1 -> to(Destination.WIKI)
+                parts.size == 4 && parts[2] == "e" -> ObjectId.canonical(parts[3])?.let { to(Destination.WIKI_ENTRY, it) }
+                else -> null
+            }
+            "scheduled" -> to(Destination.SCHEDULED, param("id")).takeIf { parts.size == 1 }
+            "following" -> to(Destination.WATCH, param("watch")).takeIf { parts.size == 1 }
+            "drive" -> to(Destination.DRIVE).takeIf { parts.size == 1 }
+            "infrastructure" -> to(Destination.RUNNER).takeIf { parts.size == 1 }
+            "runners" -> when {
+                parts.size == 1 -> to(Destination.RUNNER)
+                // `/runners/register` is the welcome card's address: Machines & models is where adding one starts here.
+                parts.size == 2 -> to(Destination.RUNNER, parts[1].takeUnless { it == "register" })
+                // A new session on that machine: the draft a machine's Set up row opens.
+                parts.size == 3 && parts[2] == "new" -> to(Destination.DRAFT, parts[1])
+                else -> null
+            }
+            "settings" -> when (parts.drop(1).joinToString("/")) {
+                "", "appearance" -> settings()
+                "general" -> settings("sessions")
+                "notifications" -> settings("notifications")
+                "storage" -> to(Destination.DRIVE_STORAGE)
+                "profile", "account" -> settings("account")
+                "shared-links" -> settings("sharing")
+                "access-tokens" -> settings("access-tokens")
+                "integrations/github" -> settings("github")
+                "providers" -> settings("providers")
+                "providers/routing", "providers/tiers", "routing-report" -> settings("model-routing")
+                "terminals" -> to(Destination.RUNNER)
+                else -> to(Destination.RUNNER, parts.last())
+                    .takeIf { parts.size == 3 && parts[1] == "machines" && parts[2] !in setOf("new", "managed") }
+            }
+            else -> null
+        }
+    } catch (_: Exception) { null } }
+
     fun parse(raw: String, server: String? = null, origin: Origin = Origin.LINK): OrbitRoute? { return try {
         home.matchEntire(raw)?.let {
             if (URLDecoder.decode(it.groupValues[1], "UTF-8").lowercase() in setOf("", "active")) return OrbitRoute(Destination.WORKSPACES, origin = origin)
@@ -278,14 +350,8 @@ object OrbitLinks {
             }
             kind = deepLinks[uri.host?.lowercase()]
             if (parts.size == 1) id = parts.first()
-        } else if (scheme in setOf("https", "http") && server != null && uri.userInfo == null) {
-            val base = URI(server)
-            fun port(u: URI) = if (u.port != -1) u.port else if (u.scheme == "https") 443 else 80
-            if (!uri.host.equals(base.host, ignoreCase = true) || port(uri) != port(base)) return null
-            // Instance path is part of A03's scope, including reverse-proxy deployments.
-            val prefix = base.path.orEmpty().trimEnd('/') + "/"
-            if (!uri.path.startsWith(prefix)) return null
-            val parts = uri.path.removePrefix(prefix).trimEnd('/').split('/')
+        } else if (scheme in setOf("https", "http") && server != null) {
+            val parts = serverPath(uri, server) ?: return null
             // `/enroll?code=<code>`, the link `orbit register` prints: Machines & models with that machine's approval open over it,
             // in place of the browser's /enroll page (OrbitKit `OrbitLinkParser.enrollCode`).
             if (parts == listOf("enroll")) {
