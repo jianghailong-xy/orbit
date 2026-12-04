@@ -3,10 +3,15 @@ import type { AccountSandboxView, SandboxEventView } from '@orbit/shared';
 import payloads from '../test/sandboxSettingsPayloads.json';
 import {
   accountDiskLine,
+  billName,
   coreHoursLine,
+  coreHoursNumber,
   deletedLine,
+  failureLine,
+  groupRank,
   historyLine,
   monthLabel,
+  runningNowLine,
   stateLine,
   stoppedByTurningOff,
   turnOffQuestion,
@@ -108,5 +113,50 @@ describe('core-hours and months', () => {
   it('names a calendar month of UTC whatever the reader\'s time zone', () => {
     expect(monthLabel('2026-12')).toBe('December 2026');
     expect(monthLabel('2027-01')).toBe('January 2027');
+  });
+});
+
+describe('the bill\'s words', () => {
+  it('names a sandbox by its purpose, and one from before purposes by its image and the day it was made', () => {
+    const kept = captured.sandboxes.find((row) => row.state === 'STOPPED')!;
+    expect(billName(kept)).toBe('Try the release build on Ubuntu 24.04');
+    const day = new Date(kept.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    expect(billName({ ...kept, purpose: null })).toBe(`ubuntu:24.04, made ${day}`);
+    expect(billName({ ...kept, purpose: '   ' })).toBe(`ubuntu:24.04, made ${day}`);
+  });
+
+  it('says what is adding to the month: how many run, their cores, and the core-hours an hour', () => {
+    const running = captured.sandboxes.filter((row) => row.state === 'RUNNING');
+    const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
+    expect(runningNowLine(running.length, cores)).toBe('2 running now · 3 cores · adds 3 core-hours an hour');
+    expect(runningNowLine(1, 1)).toBe('1 running now · 1 core · adds 1 core-hour an hour');
+    expect(runningNowLine(1, 0.5)).toBe('1 running now · 0.5 cores · adds 0.5 core-hours an hour');
+  });
+
+  it('gives the large figure as coreHoursLine\'s number without its unit', () => {
+    for (const hours of [0, 1, 2.002, 7.234, 1234.5]) expect(`${coreHoursNumber(hours)} core-hour${coreHoursNumber(hours) === '1' ? '' : 's'}`).toBe(coreHoursLine(hours));
+  });
+});
+
+describe('All sandboxes\' order and failures', () => {
+  it('puts running ones first, then stopped, then failed, deleted last, keeping the list\'s order within each', () => {
+    const ordered = captured.sandboxes
+      .map((row, index) => ({ row, index }))
+      .sort((a, b) => groupRank(a.row) - groupRank(b.row) || a.index - b.index)
+      .map(({ row }) => row.state);
+    expect(ordered).toEqual(['RUNNING', 'RUNNING', 'STOPPED', 'FAILED', 'PURGED']);
+    expect(groupRank({ state: 'STOPPING' })).toBe(groupRank({ state: 'RUNNING' }));
+    expect(groupRank({ state: 'WAKING' })).toBe(groupRank({ state: 'RUNNING' }));
+  });
+
+  it('says a failure in the server\'s words, without the state or code it starts with', () => {
+    const failed = captured.sandboxes.find((row) => row.state === 'FAILED')!;
+    expect(failed.failure).toMatch(/^RESOLVING: /);
+    expect(failureLine(failed)).toBe('Failed: stopped (AGENT) before it first ran');
+    expect(failureLine({ ...failed, failure: 'SANDBOX_NO_CAPACITY: Orbit Cloud has no room for this sandbox right now.' })).toBe(
+      'Failed: Orbit Cloud has no room for this sandbox right now',
+    );
+    expect(failureLine({ ...failed, failure: null, seedFailure: 'The checkout could not be copied in.' })).toBe('Failed: The checkout could not be copied in');
+    expect(failureLine({ ...failed, failure: null })).toBe('Failed');
   });
 });

@@ -55,7 +55,7 @@ import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { reapApprovalsOfEndedSubagents } from '../sessions/abandoned-approvals';
 import {
-  conditionRunAllowedTools, runAccessLevel, runTrigger, scheduleRunAgentFields, scheduleRunDisallowedTools,
+  conditionRunAllowedTools, conditionRunRunnerRefusal, runAccessLevel, runTrigger, scheduleRunAgentFields, scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
 import { assertEngineSession } from '../sessions/engine-session';
 import { SessionsService } from '../sessions/sessions.service';
@@ -1053,6 +1053,8 @@ export class RunnerSubagentsController {
     // held as that run is: Default on Claude Code, none of the workspace's Always-allow rules, no settings files.
     const level = runAccessLevel(session.scheduleRun);
     const trigger = runTrigger(session.scheduleRun);
+    const unheld = conditionRunRunnerRefusal(trigger, provider, runner.capabilities);
+    if (unheld) throw new ConflictException(unheld);
     // The child's mode as a claim hands a session's (claim-permission-mode.ts): Auto stays Auto on a model whose
     // catalogue row lists none, since that row is a probe's prediction. Only a scheduled run, Bypass on a root runner
     // and DeepSeek Harness's and Cursor's refusals remain; the attempt records each, and its spawn logs it.

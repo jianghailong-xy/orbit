@@ -1793,7 +1793,12 @@ func subagentChildJob(parent *ClaimedSession, exec AgentExecConfig, def subagent
 			// or what its launcher sets instead (Codex's and DSH's read-only sandboxes, OpenCode's edit denial,
 			// Antigravity's approval hook) — and what the child asks is answered by the parent's mode, read when it
 			// is asked (readonlySubagentAnswer; owner, 2026-11-20 and 2026-11-23).
-			child.Agent.PermissionMode = "plan"
+			// Not in a run its schedule's condition started, on an engine that holds one (condition_run.go): there it
+			// keeps the server's Default, where every command it runs reaches the approval door, and its edits are
+			// refused all the same (readonlySubagentRefusesEdit). Antigravity's Plan is agy's own, with no Orbit hook.
+			if !conditionRunHoldsChild(exec, provider) {
+				child.Agent.PermissionMode = "plan"
+			}
 			parentLive, parentMode := parent.liveMode, parent.Agent.PermissionMode
 			child.readonlyParentMode = func() string {
 				if parentLive != nil {

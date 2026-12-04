@@ -7,7 +7,7 @@ import {
 } from '@orbit/shared';
 
 import { assertCursorPermissionMode, assertDshPermissionMode } from '../common/permission-semantics';
-import { conditionRunOnClaude, scheduleRunPermissionMode } from '../schedules/schedule-access';
+import { conditionRunHeld, scheduleRunPermissionMode } from '../schedules/schedule-access';
 import type { AccessLevel } from '../schedules/schedule-envelope';
 import type { ClaimedModeSubstitution } from '../sessions/actual-permission-mode';
 import { CLAIM_MODEL_LOG_REDACTED, modelId } from './claim-model-log';
@@ -24,7 +24,8 @@ import { CLAIM_MODEL_LOG_REDACTED, modelId } from './claim-model-log';
  * (project 350NMcNDulzkqRAFFUsXZ: keep the substitutions that are not predictions):
  *  - SCHEDULED_RUN: a scheduled run on Claude Code runs in Auto, whatever its level (scheduleRunPermissionMode);
  *  - CONDITION_RUN: but one its schedule's condition started runs in Default, whatever its level and whatever mode
- *    was asked for, so that its commands reach the approval door (scheduleRunPermissionMode, owner 2026-12-03);
+ *    was asked for, so that its commands reach the approval door (scheduleRunPermissionMode, owner 2026-12-03); the
+ *    same on Codex, Antigravity and DeepSeek Harness (conditionRunHeld, G6);
  *  - ROOT_RUNNER: Bypass on a runner that runs as root, where Claude Code exits before its first frame, runs as Auto
  *    (ROOT_FALLBACK_PERMISSION_MODE).
  * DeepSeek Harness and Cursor CLI keep their own tables, which refuse a mode they cannot enforce rather than substitute
@@ -53,11 +54,15 @@ export function claimPermissionMode(
   /** What started the run the session serves (`schedule_run.trigger`, runTrigger); null for a session that serves none. */
   scheduleRunTrigger?: string | null,
 ): ClaimedPermissionMode {
+  // A condition run is held in Default on DeepSeek Harness too (conditionRunHeld), before its own table is read.
+  if (provider === AgentProvider.DSH && conditionRunHeld(scheduleRunTrigger, provider) && requested !== PermissionMode.DEFAULT) {
+    return { mode: PermissionMode.DEFAULT, substitution: { requestedMode: requested, reason: 'CONDITION_RUN' } };
+  }
   if (provider === AgentProvider.DSH) return { mode: assertDshPermissionMode(requested), substitution: null };
   if (provider === AgentProvider.CURSOR) return { mode: assertCursorPermissionMode(requested), substitution: null };
   const scheduled = scheduleRunPermissionMode(requested, scheduleRunAccessLevel, provider, scheduleRunTrigger);
   if (scheduled !== requested) {
-    const reason = conditionRunOnClaude(scheduleRunTrigger, provider) ? 'CONDITION_RUN' : 'SCHEDULED_RUN';
+    const reason = conditionRunHeld(scheduleRunTrigger, provider) ? 'CONDITION_RUN' : 'SCHEDULED_RUN';
     return { mode: scheduled, substitution: { requestedMode: requested, reason } };
   }
   if (!permissionModeAvailableOnRunner(requested, runsAsRoot)) {

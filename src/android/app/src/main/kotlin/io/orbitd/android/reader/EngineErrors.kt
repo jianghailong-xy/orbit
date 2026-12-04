@@ -31,7 +31,17 @@ internal object EngineErrors {
     /** The same transient failure in a runtime's own words (Codex reports it as the turn's error), matched at the start. */
     internal val retryableEngineErrorPrefixes = listOf("selected model is at capacity",
         // Codex's rate-limit retry budget: "exceeded retry limit, last status: 429 Too Many Requests".
-        "exceeded retry limit, last status: 429 too many requests")
+        "exceeded retry limit, last status: 429 too many requests",
+        // Antigravity losing the connection to Google before the model answered (droppedConnectionErrorPrefix).
+        "agent executor error: generating and executing: request failed: ")
+
+    /** Antigravity's wrapper around a model request whose connection broke before Google answered (web
+     * `DROPPED_CONNECTION_ERROR_PREFIX`): nothing ran, so it is retried, and the card says the connection dropped. */
+    internal const val droppedConnectionErrorPrefix = "agent executor error: generating and executing: request failed: "
+
+    /** Is this a request the runner's own connection dropped before the provider answered? */
+    fun isDroppedConnectionErrorText(text: String?): Boolean =
+        text != null && text.trimStart().lowercase().startsWith(droppedConnectionErrorPrefix)
 
     /** Wording of a failure in the *connection* to the API rather than a credential it rejected: Cloudflare's
      * block page at the edge, and a socket the request died on. Claude Code wraps both in "Failed to authenticate",
@@ -68,10 +78,19 @@ internal object EngineErrors {
         return retryableMarkers.any { lower.contains(it) }
     }
 
-    internal val usageLimitMarkers = listOf("hit your usage limit", "hit your session limit", "hit your 5-hour limit", "hit your weekly limit")
+    internal val usageLimitMarkers = listOf("hit your usage limit", "hit your session limit", "hit your 5-hour limit", "hit your weekly limit", "limit · resets")
 
     /** How far in the quota sentence may begin; past it the reply is quoting one, not being one. */
     internal const val USAGE_LIMIT_MAX_OFFSET = 40
+
+    private val quotaLimitModelPattern = Regex("hit your (.{1,30}?) limit · resets", RegexOption.IGNORE_CASE)
+
+    /** The model a usage limit is about ("Fable"), or null when it is about the account as a whole (web `quotaLimitModel`). */
+    fun quotaLimitModel(text: String?): String? {
+        if (!isUsageLimitErrorText(text)) return null
+        val name = quotaLimitModelPattern.find(text!!)?.groupValues?.get(1)?.trim() ?: return null
+        return name.takeUnless { it.isEmpty() || it.lowercase() in listOf("usage", "session", "5-hour", "weekly") }
+    }
 
     /** A run killed by the account's quota running out: the reply must open with the provider's sentence. */
     fun isUsageLimitErrorText(text: String?): Boolean {
@@ -125,10 +144,11 @@ internal object EngineErrors {
 
     /** The auto-retry card's own title for a failure that fixes itself (OrbitKit `AutoRetryLogic`). */
     fun autoRetryTitle(quota: Boolean, message: String): String =
-        if (!quota) "Provider unavailable" else "${quotaWindow(message).replaceFirstChar(Char::uppercase)} reached"
+        if (!quota) (if (isDroppedConnectionErrorText(message)) "Connection dropped" else "Provider unavailable") else "${quotaWindow(message).replaceFirstChar(Char::uppercase)} reached"
 
     /** Which quota window a usage-limit message says ran out (web `quotaWindow`): the runtime's "session limit" is its 5-hour one. */
     fun quotaWindow(message: String): String {
+        quotaLimitModel(message)?.let { return "$it limit" }
         val m = message.lowercase()
         return when {
             m.contains("hit your session limit") || m.contains("hit your 5-hour limit") -> "5-hour limit"

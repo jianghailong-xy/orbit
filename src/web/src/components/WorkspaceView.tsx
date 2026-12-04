@@ -1,3 +1,4 @@
+import { modelAfterLimit } from '../lib/quotaWindow';
 import {
   COORDINATOR_HANDOFF_COPY,
   ownerRequestRowWord,
@@ -5251,10 +5252,18 @@ export function WorkspaceView({
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
+  // The column comes back with it only when the session is of the column's project. The sidebar's
+  // project row opens the column beside any conversation for the moment before the column's effect
+  // goes to the project's coordinator; kept, that column would bring the workspace back beside it,
+  // and the column's effect would take the reader to the coordinator, out of the workspace, every time.
+  const selectedProjectId = selected?.projectMembership?.projectId ?? null;
   useEffect(() => {
     const workspaceId = selected?.workspace?.id;
-    if (selectedId && workspaceId) lastSessionByWorkspace.set(workspaceId, { sessionId: selectedId, projectId: columnProjectId });
-  }, [selectedId, selected?.workspace?.id, columnProjectId]);
+    if (selectedId && workspaceId) lastSessionByWorkspace.set(workspaceId, {
+      sessionId: selectedId,
+      projectId: columnProjectId && columnProjectId === selectedProjectId ? columnProjectId : null,
+    });
+  }, [selectedId, selected?.workspace?.id, columnProjectId, selectedProjectId]);
 
   // Default landing: opening /workspaces/<id> in Open (no session, not the /new draft)
   // opens a session so the right pane is never blank. Prefer the one the user last had open
@@ -10565,6 +10574,9 @@ export function WorkspaceView({
       elsewhere: elsewhere ? { label: accountNameOf(elsewhere), start: () => startCursorSession.current(elsewhere.id) } : null,
     };
   })();
+  // Whether the card's Other model… can open a menu that can act: configEditable's own condition, read here
+  // because that is declared below the card's help.
+  const configEditableForCard = !selectedTrashed && !selectedMissing && (!live || runner.online);
   const autoRetryHelp: AutoRetryHelp = useMemo(
     () => ({
       provider: outageProviderName,
@@ -10622,6 +10634,34 @@ export function WorkspaceView({
           ? runConflict.conflict
           : null,
       onNeedRetryText: selectedId ? () => setRetryMessageAskedFor(selectedId) : undefined,
+      // A model's own limit (docs/mocks/quota-model-limit): the same words, or the continue, on the model the
+      // composer lists after the spent one — the free-model line's Try, which moves the session onto it.
+      retryOnModel:
+        !selectedTrashed && !selectedMissing && selectedId && (nothingToResend || autoRetryText)
+          ? (limited: string) => {
+              const next = modelAfterLimit(limited, catalogModelOptions);
+              if (!next) return null;
+              return {
+                label: next.label,
+                run: () => {
+                  if (retryInFlight) return;
+                  if (!live) {
+                    modelSeedState.current = dirtyContextSeed(modelContextKey);
+                    setModel(next.value);
+                  }
+                  sendMutate({
+                    content: nothingToResend ? CONTINUE_MESSAGE : autoRetryText,
+                    images: [],
+                    attachmentIds: !nothingToResend && retryIsTheReaders ? retry.attachmentIds : [],
+                    model: next.value,
+                    source: 'autoRetry',
+                    held: true,
+                  });
+                },
+              };
+            }
+          : undefined,
+      onOtherModel: configEditableForCard ? () => setTimeout(() => setModelMenuOpen(true), 0) : undefined,
       onCancelAuto: selected?.id
         ? () => {
             cancelAutoRetry(selected.id)
@@ -10659,6 +10699,11 @@ export function WorkspaceView({
       selected?.id,
       selectedId,
       qc,
+      // Compared by what it lists; the press reads the latest through it.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      JSON.stringify(catalogModelOptions),
+      live,
+      configEditableForCard,
     ],
   );
   // The intent, where the Mode menu's check sits: the session's stored mode while it is live, else the
