@@ -137,7 +137,7 @@ export function SandboxesSettingsPage() {
                 );
               })}
               {shares.length > SHOWN && (
-                <button type="button" className="settings-row sandbox-fold" aria-expanded={allShown} onClick={() => setAllShown((o) => !o)}>
+                <button type="button" data-row-focus className="settings-row sandbox-fold" aria-expanded={allShown} onClick={() => setAllShown((o) => !o)}>
                   <RightOutlined className="sandbox-fold-chevron" data-open={allShown || undefined} />
                   <span>{allShown ? 'Show fewer' : `${shares.length - SHOWN} more`}</span>
                   {!allShown && (
@@ -163,6 +163,7 @@ export function SandboxesSettingsPage() {
               <div key={month.month} className="sandbox-month">
                 <button
                   type="button"
+                  data-row-focus
                   className="settings-row sandbox-fold sandbox-month-row"
                   aria-expanded={openMonth === month.month}
                   onClick={() => setOpenMonth((m) => (m === month.month ? null : month.month))}
@@ -229,7 +230,7 @@ export function SandboxesSettingsPage() {
             <div className="settings-row settings-empty">{list.isFetched ? 'No sandbox yet. An agent creates one when a check needs it.' : 'Loading…'}</div>
           ) : (
             <>
-              <button type="button" className="settings-row sandbox-fold" aria-expanded={troubleOpen} onClick={() => setTroubleOpen((o) => !o)}>
+              <button type="button" data-row-focus className="settings-row sandbox-fold" aria-expanded={troubleOpen} onClick={() => setTroubleOpen((o) => !o)}>
                 <RightOutlined className="sandbox-fold-chevron" data-open={troubleOpen || undefined} />
                 <span>Every sandbox and its history</span>
                 <span className="sandbox-fold-count">{rows.length}</span>
