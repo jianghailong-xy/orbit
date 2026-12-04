@@ -333,9 +333,7 @@ class DriveShellTest {
     }
 
     @Test fun aFailedFirstReadOfStorageSaysSoAndRetryReadsAgain() {
-        openDrive()
-        DriveFake.usage = null
-        compose.onNodeWithTag("drive-storage-row").performClick()
+        openStorageAnswering(null)
         await { compose.onAllNodesWithText("Couldn't read storage").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithTag("drive-storage-total").assertCountEquals(0)
         DriveFake.usage = DriveFake.staleUsage()
@@ -346,9 +344,7 @@ class DriveShellTest {
     }
 
     @Test fun aStaleFigureIsReadAgainAndStaysWhenThatReadFails() {
-        openDrive()
-        DriveFake.usage = DriveFake.staleUsage()
-        compose.onNodeWithTag("drive-storage-row").performClick()
+        openStorageAnswering(DriveFake.staleUsage())
         await { exists("drive-storage-freshness") }
         compose.onNodeWithTag("drive-storage-freshness").assertTextEquals("Updating…")
         // The next read, 15 s on, fails: the figure stays and says when it was computed.
@@ -359,6 +355,15 @@ class DriveShellTest {
         // The one after answers a fresh figure: the note goes.
         DriveFake.usage = """{"totalBytes":19756849561,"asOf":"${java.time.Instant.now()}","stale":false}"""
         await { !exists("drive-storage-freshness") }
+    }
+
+    /** Storage through the list's warning (Drive has no Storage row), with [usage] the answer the page's own first read gets. */
+    private fun openStorageAnswering(usage: String?) {
+        DriveFake.usage = DriveFake.NEAR_FULL
+        openDrive()
+        await { exists("drive-storage-alert") }
+        DriveFake.usage = usage
+        compose.onNodeWithTag("drive-storage-alert").performClick()
     }
 
     @Test fun aMarkdownFileOpensRenderedWithItsWriter() {
