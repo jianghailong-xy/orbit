@@ -1,10 +1,12 @@
 # Sandboxes v1.1: a read-write mount of the session's worktree — plan
 
-**Status:** draft **v3, part 1** (2026-12-04), for project "Sandboxes v1.1: read-write FUSE mount of the session's
-worktree". Not decided until the owner confirms the text of S22 (§1). Part 1 holds the decision, the threat model, the
-escape-case table, the runner's bounds and the per-OS semantics. **Part 2** (a separate task) adds the protocol, the
-lifecycle and the design; the questions it must answer are in §7. After both parts, Fable 5.2 reviews v3 with the B1a
-and B1b spike reports in hand.
+**Status:** draft **v3, parts 1 and 2** (2026-12-04), for project "Sandboxes v1.1: read-write FUSE mount of the
+session's worktree". The owner confirmed S22's text as written (§1.1; ruling `358cUgJGlWXqhSAHfLmWE`) and answered
+C1–C5 (§7). Part 1 holds the decision, the threat model, the escape-case table, the runner's bounds and the per-OS
+semantics. **Part 2** (§6) holds the protocol, the lifecycle and the design. After spike B1b showed a design that sends
+every request to the runner far over the thresholds, the owner kept FUSE and asked for an architecture that cuts round
+trips (ruling `358heNT0EXWWZQnZj9lfH`): §6.3.6–§6.3.8 and §6.8 give it, and spike B1c (§6.9) prototypes it. Fable 5.2
+then reviews v3 with the B1a, B1b and B1c reports in hand.
 
 Section numbers like §8 without a file name refer to this document; "design §8" is `docs/sandbox-design.md` on `main`
 (built v1). Code citations are at this branch's base.
@@ -369,7 +371,7 @@ mount, except the floor, which is per runner.
 | **Bytes per second** | Writes **64 MiB/s** and reads **128 MiB/s** per mount; per runner across all its mounts, **128 MiB/s** and **256 MiB/s** | Delayed, never refused | B1b's 500 MB sequential write must finish within 5× its time on the sandbox volume, which needs well over 20 MiB/s; a runner's disk is Ceph RBD on HDD (design §1) |
 | **Directory rename walk** | **10,000** entries | `EXDEV` (§3.4) | `mv` falls back to copy and delete, which the other bounds meter |
 | **Entries per listing** (part 2) | **100,000** per directory | `EFBIG` when the directory is opened | Bounds one listing's memory on the runner and in the daemon (§6.3.5) |
-| **Files read per request** | One; no request makes the runner open more than one object for data | — | No request can amplify |
+| **Files read per request** (moved by part 2) | One, except BULKREAD: at most **256** files of at most 256 KiB, **4 MiB** in all, each file counted as one operation against the rate; and TREE, at mount and per rescan: at most **500,000** entries, its bytes counted against the read rate | — | Directory read-ahead and the tree at mount keep reads off the round trip (§6.3.7); the caps keep one request from amplifying past them |
 
 The counts are the runner's, kept in memory for the mount's life. Whether they survive a runner restart (they bound a
 mount that the restart ends anyway, F6) is part 2's.
@@ -447,36 +449,43 @@ The root's file system is checked at mount; anything else refuses the mount with
 Part 2 takes §2–§5 as fixed and v2's stage B design (§3 of `10a4ad0d41:docs/sandbox-worktree-mount-plan.md`) as its
 starting point, and says where it keeps, changes or drops a v2 choice. It answers §7's part-2 list; §7 points to each
 answer. The task's seven sections are §6.2 (shape), §6.3 (protocol), §6.4 (at most once), §6.5 (reattach), §6.6
-(lifecycle), §6.7 (the runner's file server) and §6.9 (build tasks). **Nothing here was measured.** Every choice that
-depends on a measurement names the spike item that settles it and a fallback, and §6.8 lists them in one table.
+(lifecycle), §6.7 (the runner's file server) and §6.11 (build tasks).
+
+**After B1b.** Spike B1b found that gVisor sends a process's FUSE requests one after another, each after the last
+one's reply, with no writeback cache, no invalidation notices and no `mmap`, and a design that sends each request to
+the runner far over the thresholds (§6.1). The owner
+kept FUSE and asked for an architecture that cuts round trips within gVisor's limits (ruling
+`358heNT0EXWWZQnZj9lfH`). So the daemon answers most requests itself, from a cache of the tree and of file contents
+that a change stream from the runner keeps fresh, and sends the runner only what changes the worktree, what it has not
+cached, and prefetch (§6.3.6–§6.3.8). §6.8 counts the round trips that remain, predicts each workload from a Cloud
+session and from the Mac, puts a number on write-behind for the owner, and states the `mmap` limit and its workaround.
+Spike B1c (§6.9) prototypes the design and settles each performance fork; §6.10 lists every fork with its fallback.
+**This task measured nothing:** B1a's and B1b's figures are theirs, and §6.8's predictions are arithmetic on them.
 
 ### 6.1 Spike items, as this plan cites them
 
-The spike tasks list their items in prose; this plan numbers them so that each fork can name one. B1a measures each
-item from a Cloud session and from a registered Mac; B1b runs in the lab under gVisor release-20261123.2.
+The spike tasks list their items in prose; this plan numbers them so that each fork can name one. B1a measured from a
+Cloud session (`orbit-ws02`) and from the registered Mac, on .3 (task `358aLr4S9Vo3DY7q7JhoZ`, report
+`358hnFIBcMWw7svWBKZa8`). B1b ran in the lab under gVisor release-20261123.2 with the same runsc flags as .3 (task
+`358aLr6V6rvVxCZHotGPI`, report `358hWiXHmy1FdkoL4vLN2`). B1c's items are §6.9's.
 
-| Item | What it measures (from the spike task) | Where this plan uses it |
-| --- | --- | --- |
-| B1a.1 | Idle round trip of a small request through the relay: median, p95, p99, at least 1,000 samples | The latency B1b.11 runs at |
-| B1a.2 | The round trip with 16 requests in flight beside a bulk transfer (head-of-line blocking) | max_write (§6.3.6) |
-| B1a.3 | Throughput each way at 4 KiB, 64 KiB and 1 MiB frames | max_write (§6.3.6) |
-| B1a.4 | The stall across an apiserver restart, and whether the stream reattaches by itself | The reattach limit L (§6.5) |
-| B1b.1 | A FUSE mount made by a process `pods/exec` started, with no runtime flag change | The shape (§6.2.2) |
-| B1b.2 | Every write opcode: CREATE with `O_EXCL`, WRITE, `O_APPEND`, SETATTR (truncate, utimens, chmod), RENAME2 flags, UNLINK and RMDIR, FSYNC and FLUSH, FALLOCATE, SYMLINK, LINK | The opcode table (§6.3.4) |
-| B1b.3 | `FUSE_NOTIFY_INVAL_INODE` and `FUSE_NOTIFY_INVAL_ENTRY` | Invalidation and the staleness bound (§6.3.7) |
-| B1b.4 | Interrupts | §6.4.4 |
-| B1b.5 | Shared writable `mmap` with `msync`, with and without `direct_io` | The write path (§6.3.6) |
-| B1b.6 | Whether gVisor honours `max_write` and the writeback cache: the write sizes that reach the daemon | The write path and max_write (§6.3.6) |
-| B1b.7 | A stalled backend while writing twice the Pod's memory limit: blocked or `OOMKilled`; the writer dies on `SIGKILL`; a stop finishes within stopGrace (20 s) | The write path (§6.3.6); the drain at stop (§6.6.5) |
-| B1b.8 | The daemon surviving the end of its `pods/exec` session; a dead daemon's mount detached and remounted | §6.2.2, §6.5 |
-| B1b.9 | Whether a command can ptrace the daemon or open `/proc/<daemon>/fd` | Nothing depends on it (§6.5) |
-| B1b.10 | Whether a v1 command can already `unshare` and mount (a v1 finding for the owner) | Nothing in this design depends on it (§6.2.2) |
-| B1b.11 | Four workloads (`grep -r` over one package; `tsc` or `go build` writing outputs; creating 5,000 small files; one 500 MB sequential write) through a latency-injected prototype at 1, 10, 50 and 150 ms and at B1a.1's p95, against the same workload on the sandbox's volume | T and the open round trip (§6.3.7); the thresholds (§6.8) |
-
-A B1b answer holds for .3 only where the lab's runsc flags match .3's; the B1b report sets them side by side. B1b.11's
-times speak for this design as far as its prototype makes the same round trips per operation: one per LOOKUP or
-GETATTR outside T, one per directory listed, one per OPEN, one per READ or WRITE of up to max_write, one per CREATE,
-MKDIR, UNLINK, RENAME or SETATTR (§6.3.7). The review compares the prototype's counts with these.
+| Item | What it measured | Answer | Where this plan uses it |
+| --- | --- | --- | --- |
+| B1a.1 | The idle round trip through the relay, 1,000 samples | Cloud: median 11.37 ms, **p95 22.08 ms**, p99 42.84 ms. Mac: 21.15, **36.06**, 39.57 ms | The latency profiles (§6.8.3, §6.9) |
+| B1a.2 | The round trip with 16 requests in flight beside bulk transfers | Cloud: 45.88 / 173.76 / 360.67 ms. Mac: 41.23 / 85.07 / 271.50 ms (median / p95 / p99) | One stream or two (§6.3.1, B1c.9) |
+| B1a.3 | Throughput each way at 4 KiB, 64 KiB and 1 MiB frames, in MB/s | Runner to sandbox: Cloud 34.1 / 38.4 / 33.8, Mac 27.8 / 49.6 / 46.9. Sandbox to runner: Cloud 46.4 / 43.8 / 47.7, Mac 14.3 / 28.6 / 28.9 | The transfer terms (§6.8.3, §6.9) |
+| B1a.4 | The stall across an apiserver restart | Not measured yet: it waits for a scheduled deploy (task `358howE6d2O965E0VC2RY`) | The reattach limit L (§6.5) |
+| B1b.1 | A FUSE mount by a process `pods/exec` started | Yes. gVisor's INIT offers only `ATOMIC_O_TRUNC`, `BIG_WRITES` and `MAX_PAGES` | §6.2.2, §6.3.4 |
+| B1b.2 | Every write opcode | Yes, except `RENAME_EXCHANGE` (`EINVAL`), FALLOCATE's KEEP_SIZE and PUNCH_HOLE, and `O_TMPFILE` (`EOPNOTSUPP`), which gVisor refuses itself. `UTIME_NOW` arrives as a literal time, `RENAME_NOREPLACE` as a plain RENAME, and an `O_APPEND` write at gVisor's cached size. gVisor sends ACCESS | §6.3.4, §6.3.5 |
+| B1b.3 | `FUSE_NOTIFY_INVAL_INODE` and `INVAL_ENTRY` | No: every notice gets `ENOENT`. gVisor caches positive entries and attributes for the timeouts the daemon returns, and no negative entries and no file data | §6.3.7, §6.3.8 |
+| B1b.4 | Interrupts | Yes | §6.4.4 |
+| B1b.5 | Shared writable `mmap` with `msync`, with and without `direct_io` | No: every `mmap` of a FUSE file is `ENOSYS`, so a binary on the mount cannot run | §6.8.5 |
+| B1b.6 | Whether gVisor honours max_write and the writeback cache | max_write up to 1 MiB; no writeback cache: each `write(2)` is a request, sent only after the last one's reply | §6.3.6 |
+| B1b.7 | A stalled backend while writing twice the Pod's memory limit; the writer on `SIGKILL`; a stop within stopGrace | Blocks, not `OOMKilled`; the writer is gone within 100 ms; stops took 3.2–4.4 s | §6.4.4, §6.6.5, §6.6.6 |
+| B1b.8 | The daemon outliving its `pods/exec` session; a dead daemon's mount detached and remounted | Yes; yes | §6.2.2, §6.5 |
+| B1b.9 | Whether a command can ptrace the daemon or open `/proc/<daemon>/fd` | No; it can signal the daemon | §6.5 |
+| B1b.10 | Whether a v1 command can already `unshare` and mount | No, but only because of the chroot; the owner ruled a seccomp seal and a spec in the v1 project (`358hensTVWT1yWl1L0wYL`) | §6.2.2 |
+| B1b.11 | The four workloads through a prototype that sends every request across, at 1, 10, 50 and 150 ms | At 1 ms: `grep -r` 55×, 5,000 files over 164×, the 500 MB write 3.3×, `go build` failed (cmd/go's mapped module index) and took 4.5× with that index off. About 9–10 round trips per file created | §6.8 |
 
 ### 6.2 Shape (task section 1)
 
@@ -485,15 +494,18 @@ MKDIR, UNLINK, RENAME or SETATTR (§6.3.7). The review compares the prototype's 
 ```
 the session's runner (a Cloud runner, or a registered Mac)
   └─ the session's job service (bgJobService; outlives the CLI and the engine)
-       mount client: per mount, the secret K, the attach epoch, the id table (§6.4), the counts (§4)
+       mount client: per mount, the secret K, the attach epoch, the id table (§6.4), the counts (§4), the change log
        file server: runner-go package mountfs (§6.7): the walk, the name rules, the bounds, per request
+       watcher: the worktree's changes, sent to the daemon as the change stream (§6.3.8, §6.7.9)
           ⇅ exec WebSocket /api/sandboxes/:id/exec?v=1&op=mount | mount-attach | unmount; message kind 4 (§6.3.1)
 the apiserver: relays kind 4 both ways, counted; one ManagedSandboxExec row per mount (§6.6.3)
           ⇅ pods/exec: /.orbit/init ctl mount <id> | ctl mount-attach <id> | ctl unmount <id>
 the run Pod (gVisor)
   ctl mount (CAP_SYS_ADMIN, like every pods/exec process): starts the daemon, chroots into the root, checks
-      /mnt/worktree, opens /dev/fuse, mount(2), hands the descriptor to the daemon, relays until its stream ends
-  /.orbit/init __mountd <id>, the FUSE daemon: no capabilities; outlives ctl; an orphan that PID 1 reaps
+      /mnt/worktree, opens /dev/fuse, mount(2), hands the descriptor to the daemon, binds the local directories
+      (§6.8.5), relays until its stream ends
+  /.orbit/init __mountd <id>, the FUSE daemon: no capabilities; outlives ctl; an orphan that PID 1 reaps; answers
+      most requests from its cache of the tree and of contents (§6.3.7) and sends the rest to the runner
   commands (ctl run, bg_run {sandbox}): read and write /mnt/worktree
 ```
 
@@ -501,7 +513,8 @@ Kept from v2 (§3.1, §3.2, §3.5): `ctl` from `pods/exec` mounts and a child se
 stream; the fixed target, mounted from inside the chroot; no mount operation on the control socket; idle and settle at
 the supervisor's `status`; mounts as exec rows; the older image's refusal. Changed: the mount is read-write; there is
 **one mount per sandbox**, since the target is fixed (v2's "two per sandbox" no longer fits, F3); the secret never
-goes to whatever answers a rendezvous (F8, §6.5); the allowlist and `os.Root` give way to §3.
+goes to whatever answers a rendezvous (F8, §6.5); the allowlist and `os.Root` give way to §3; and, after B1b, the
+daemon keeps a cache that a change stream from the runner keeps fresh (§6.3.7, §6.3.8).
 
 #### 6.2.2 Who mounts, and where (F8)
 
@@ -509,10 +522,10 @@ goes to whatever answers a rendezvous (F8, §6.5); the allowlist and `os.Root` g
   commands do not (`PR_CAPBSET_DROP`, `exec.go:96`). The control socket (`@orbit-sandbox-init`, `serve.go:28`, no
   peer check) gains no operation: `mount`, `mount-attach` and `unmount` are `ctl` subcommands that do their work in
   the `ctl` process and never ask PID 1, so a command that dials the socket and names any of them gets "unknown op" (a
-  supervisor spec, §6.9).
+  supervisor spec, §6.11).
 - **`ctl mount <id> [--read-only]`, in order:**
-  1. Read the OPEN message (§6.3.2) from stdin: K (32 random bytes from the runner), T, L, max_write and the runner's
-     clock.
+  1. Read the OPEN message (§6.3.2) from stdin: K (32 random bytes from the runner), the mode, t_k (§6.3.7), L
+     (§6.5), max_write (§6.3.6), the exclude and local lists (§6.2.3) and the runner's clock.
   2. Read the mount records (§6.6.2): one whose daemon is alive refuses ("this sandbox already has a mount"). Make a
      socketpair and start the daemon, `/.orbit/init __mountd <id>`, with one end as fd 3, in a session of its own
      (`setsid`), so that whatever ends the `pods/exec` process group does not reach it; write this mount's record.
@@ -528,39 +541,47 @@ goes to whatever answers a rendezvous (F8, §6.5); the allowlist and `os.Root` g
      0755 when missing) and `/mnt/worktree` is empty. A symlink, a file or a non-empty directory refuses, with the
      reason. A FUSE mount there whose daemon is gone (§6.6.4) is detached first (`umount2(MNT_DETACH)`).
   6. `mount("orbit-worktree", "/mnt/worktree", "fuse", MS_NOSUID|MS_NODEV, "fd=N,rootmode=40000,user_id=0,
-     group_id=0,allow_other,default_permissions,max_read=M")`, plus `MS_RDONLY` for a read-only mount. Not
-     `MS_NOEXEC`: running `./gradlew` or `node_modules/.bin` from the worktree is why it is mounted.
+     group_id=0,allow_other,default_permissions,max_read=1048576")`, plus `MS_RDONLY` for a read-only mount. Not
+     `MS_NOEXEC`: a script on the mount runs, since the kernel only reads it and its interpreter comes from the
+     sandbox's root (B1c.11 checks it); a binary on the mount cannot run whatever the flag, since gVisor refuses every
+     `mmap` of a FUSE file (B1b.5, §6.8.5).
   7. Read `/proc/self/mountinfo` (parsed as `unpack.go:96` already does) and check that the new FUSE mount sits at
      `/mnt/worktree`. A command could swap the target between steps 5 and 6; then the mount is detached and the call
      fails. The swap could only move the mount elsewhere inside the sandbox's own root, which root in the sandbox can
      change anyway.
-  8. Pass the FUSE descriptor to the daemon over fd 3 (`SCM_RIGHTS`), then K and the parameters; answer
-     `{"mounted": …}` on the control kind; relay (§6.3.1) until stdin ends.
-- **The daemon outlives `ctl`.** When the exec stream ends (an apiserver deploy ends every `pods/exec` stream it
-  holds), `ctl` exits and the daemon becomes an orphan, which PID 1 reaps (`serve.go:216-233`) and never counts
-  (§6.6.1). Whether gVisor lets a process that a `pods/exec` session started outlive it is **B1b.8**. **Fallback:** the
-  mount lives exactly as long as its exec stream. A deploy then ends it: waiting writers get `EIO`, nothing is
-  replayed, and the runner mounts again once the new apiserver answers. At most once still holds, but "exactly once
-  when the reattach succeeds" can never apply, since no reattach can succeed; that changes what criterion 3 can show,
-  so the coordinator puts it to the owner.
-- **`unshare` (B1b.10).** If a v1 command can already `unshare` a user and mount namespace and mount FUSE there, that
-  is the v1 finding the spike reports to the owner: gVisor's FUSE surface is then reachable today, past the
-  `PR_CAPBSET_DROP` at `exec.go:96`. It changes nothing here: such a mount lives in the command's own namespace and
-  can neither replace nor reach `/mnt/worktree` in the sandbox's, and no rule on the runner depends on who mounted
-  (§2.3).
+  8. Pass the FUSE descriptor to the daemon over fd 3 (`SCM_RIGHTS`), then K and the parameters. The daemon answers
+     gVisor's INIT and starts loading the tree (§6.3.7); from here `ctl` relays (§6.3.1) until stdin ends.
+  9. **Local directories** (§6.8.5), each in turn: check by `lstat`, component by component, that the source
+     (`/var/lib/orbit-mount/local/<path>` in the root, made 0755 when missing) and the target inside the mount (which
+     the daemon shows as an empty directory of its own) are real directories; `mount(source, target, NULL, MS_BIND,
+     NULL)`; check `/proc/self/mountinfo` as in step 7. A failure detaches what this call mounted, ends the daemon and
+     fails the call.
+  10. Answer `{"mounted": …}` on the control kind when the daemon reports the tree loaded, or after 30 s, whichever
+      comes first (§6.3.7).
+- **The daemon outlives `ctl`** (B1b.8: yes). When the exec stream ends (an apiserver deploy ends every `pods/exec`
+  stream it holds), `ctl` exits and the daemon, in a session of its own, becomes an orphan, which PID 1 reaps
+  (`serve.go:216-233`) and never counts (§6.6.1). B1b's daemon survived its `kubectl exec`, was adopted by PID 1 and
+  went on serving.
+- **`unshare` (B1b.10).** A v1 command cannot `unshare` or mount today, but only because it is chrooted: v1's own
+  helper, chrooted to the Pod's `/` instead, could make a user namespace and mount there despite the `PR_CAPBSET_DROP`
+  at `exec.go:96`. The owner ruled to seal it with seccomp and pin it with a spec (`358hensTVWT1yWl1L0wYL`); that is
+  the v1 project's work. Nothing here depends on it: such a mount would live in the command's own namespace and could
+  neither replace nor reach `/mnt/worktree` in the sandbox's, and no rule on the runner depends on who mounted (§2.3).
 
 #### 6.2.3 How a mount is asked for (answers a, c, f)
 
 - **Off by default** (answer a). Without one of the inputs below there is no mount.
-- **Per sandbox: a standing mount.** `sandbox_create` takes `mount` (`"read-write"` or `"read-only"`) and
-  `mountExclude` (patterns, below); `sandbox_wake` takes the same two, since a wake does not bring a mount back (it
-  ends with the run, §6.6.4); `sandbox_mount {id, readOnly?, exclude?}` mounts a running sandbox, and
-  `sandbox_unmount {id}` ends the mount. In the CLI: `orbit sandbox mount <id> [--read-only] [--exclude PATTERN]…` and
-  `orbit sandbox unmount <id>`. `sandbox_list` shows each sandbox's mount: the session, the mode, since when.
+- **Per sandbox: a standing mount.** `sandbox_create` takes `mount` (`"read-write"` or `"read-only"`),
+  `mountExclude` (patterns, below) and `mountLocal` (local directories, below); `sandbox_wake` takes the same three,
+  since a wake does not bring a mount back (it ends with the run, §6.6.4); `sandbox_mount {id, readOnly?, exclude?,
+  local?}` mounts a running sandbox, and `sandbox_unmount {id}` ends the mount. In the CLI: `orbit sandbox mount <id>
+  [--read-only] [--exclude PATTERN]… [--local DIR]…` and `orbit sandbox unmount <id>`. `sandbox_list` shows each
+  sandbox's mount: the session, the mode, since when.
 - **Per call.** `bg_run {sandbox, mount}` and `orbit sandbox exec <id> --mount[=read-only] -- …` (which is what
   `bg_run {sandbox}` runs, `background_job.go:1486`): the session's job service mounts before the command starts and
   unmounts when the last holder ends. It counts holders: a standing mount is one, and each running call another; a
-  call's hold ends with its job, or when the CLI's connection to the job service closes.
+  call's hold ends with its job, or when the CLI's connection to the job service closes. A per-call mount uses the
+  exclude and local lists the sandbox was created or woken with.
 - **One mount per sandbox.** A mount call on a sandbox that holds another session's mount is refused (409, naming that
   session); one that holds this session's mount in the other mode is refused too ("unmount it first"); in the same
   mode, the call joins it. Any session of the account, and the owner, may unmount: the sandbox is the account's (S9),
@@ -581,6 +602,9 @@ goes to whatever answers a rendezvous (F8, §6.5); the allowlist and `os.Root` g
   runner. An excluded path is treated like `.git` (§3.4): left out of every listing, `ENOENT` on lookup and on any
   path through it, `EACCES` on making it. The guide's example for a Mac or Windows runner:
   `["node_modules/", ".venv/", "target/"]`.
+- **Local directories** (§6.8.5): up to 16 directory paths relative to the worktree's root, each passing §3.3's rules
+  and none the root itself, given at mount and fixed for the mount's life. The runner treats each like an excluded
+  path; in the sandbox, the directory there is the sandbox's own, on its volume, and nothing in it reaches the runner.
 - **A Windows runner** refuses every mount with "Mounts from a Windows machine wait for the Windows runner's release."
   until then (criterion 4).
 - **An older base image:** its `ctl` exits 2 with its usage on an unknown subcommand (`ctl.go:81-83`), which the
@@ -588,48 +612,59 @@ goes to whatever answers a rendezvous (F8, §6.5); the allowlist and `os.Root` g
 
 ### 6.3 Protocol (task section 2)
 
-#### 6.3.1 Three hops, one message size
+#### 6.3.1 Three hops, one frame size
 
 1. **Runner ↔ apiserver: the exec WebSocket.** Each message is a kind byte and a payload
    (`sandbox-exec-protocol.ts:54-57`). A new kind, **4 (mount)**, carries one mount message each way. The apiserver
    takes client messages of up to `MAX_FRAME + 1` bytes (`sandbox-exec.ts:95`, `:555`); the runner reads up to 4 MiB
    (`sandbox_cli.go:518`).
 2. **Apiserver ↔ `ctl`: the supervisor's frames**: a kind byte, a big-endian u32 length and at most `MAX_FRAME` = 1 MiB
-   of payload (`sandbox-exec-protocol.ts:62`, `protocol.go:37`). Kind 4 passes through both ways, one mount message
+   of payload (`sandbox-exec-protocol.ts:62`, `protocol.go:37`). Kind 4 passes through both ways, one fragment (below)
    per frame. Kind 3 (control) stays `ctl`'s own: `mounted`, and the end with its reason. The relay never logs a kind-4
    payload, since OPEN carries K.
 3. **`ctl` ↔ the daemon**, over fd 3 for the first stream and over the rendezvous socket for each reattach (§6.5): a
-   u32 length, then the message. `ctl` reads each message whole and writes it as a kind-4 frame of its own, never
+   u32 length, then the message. `ctl` reads each message whole and writes it as kind-4 frames of its own, never
    copying raw bytes, so the daemon can neither forge a control frame nor send another kind.
 
-So a mount message is at most 1 MiB at every hop. v2's 256 KiB frame rested on a misreading: `MAX_FRAME` is 1 MiB
-(F4).
+So every hop carries at most 1 MiB per frame. v2's 256 KiB frame rested on a misreading: `MAX_FRAME` is 1 MiB (F4).
+
+- **Fragments.** Every kind-4 payload starts with a flags byte, MORE while more of the same message follows. A message
+  is at most 2 MiB + 64 KiB, so a 1 MiB WRITE with its header and path (§6.3.6) travels as two fragments. A sender
+  writes one message's fragments back to back; the runner, and `ctl` for the daemon, put them together.
+- **One ordered stream** carries everything of a mount, so a 1 MiB transfer delays the small requests behind it: beside
+  bulk transfers, B1a.2's p95 round trip rose from 22.08 to 173.76 ms on Cloud and from 36.06 to 85.07 ms on the Mac.
+  **Settled by B1c.9. Fallback:** a second exec attachment for READ and WRITE data, so that a mount holds two of the
+  sandbox's 8 (§6.6.3).
 
 #### 6.3.2 Messages
 
-Each message opens with a 32-byte header, integers big-endian as in the supervisor's frames:
+Each message opens with a 40-byte header, integers big-endian as in the supervisor's frames:
 
 | Field | Size | Meaning |
 | --- | --- | --- |
-| type | u8 | OPEN, READY, REQUEST, REPLY, NOTICE, CANCEL, HELLO, PROVE, ACCEPT, REFUSE, PING, PONG, END |
+| type | u8 | OPEN, READY, REQUEST, REPLY, CHANGE, TRUST, MODE, BARRIER, CANCEL, HELLO, PROVE, ACCEPT, REFUSE, PING, PONG, END |
 | version | u8 | 1; any other value ends the mount |
 | op | u16 | the operation (§6.3.5), on REQUEST and REPLY |
 | flags | u32 | per type and op; MORE on a REPLY with chunks still to come |
-| id | u64 | the request id (REQUEST, REPLY, CANCEL; §6.4.2); the attach epoch (HELLO, PROVE, ACCEPT; §6.5) |
+| id | u64 | the request id (REQUEST, REPLY, CANCEL; §6.4.2); the barrier's id (BARRIER); the attach epoch (HELLO, PROVE, ACCEPT; §6.5) |
 | floor | u64 | the daemon's floor (§6.4.2), on every message the daemon sends |
+| seq | u64 | on CHANGE and TRUST, its number in the change stream; on every message the daemon sends, the last one it applied (§6.3.8) |
 
 The body is binary, per type and op. A path travels as its components, never joined: a count (at most 64), then each
 component as a u8 length (1–255) and its bytes, so a path costs at most 16,385 bytes. A WRITE's data is raw bytes. The
-protocol task (§6.9, P) fixes every layout and ships golden vectors that the supervisor's and the runner's specs both
+protocol task (§6.11, P) fixes every layout and ships golden vectors that the supervisor's and the runner's specs both
 read: they are separate Go modules, so the vectors keep them in step.
 
 | Type | Direction | Body |
 | --- | --- | --- |
-| OPEN | runner → daemon, the first message of `mount` | K, mode, T, L, max_write, the runner's clock t1 |
+| OPEN | runner → daemon, the first message of `mount` | K, mode, t_k, L, max_write, the exclude and local lists, the runner's clock t1 |
 | READY | daemon → runner | the daemon's clock at receipt (t2) and at sending (t3) (§6.7.8) |
 | REQUEST, REPLY | daemon → runner, runner → daemon | §6.3.5; a REPLY carries a Linux errno (0 on success) and the op's body |
+| CHANGE | runner → daemon | a batch of changes: for each path, its attributes, generation and a link's target, or "gone" (§6.3.8) |
+| TRUST | runner → daemon | a subtree the runner can no longer vouch for, or can again (§6.3.8) |
+| MODE | runner → daemon | whether the runner's mode gate refuses writes now (§6.7.4); a hint |
+| BARRIER | runner → daemon, and back with the same id | §6.3.8 |
 | CANCEL | daemon → runner | §6.4.4 |
-| NOTICE | runner → daemon | the barrier (§6.3.7) |
 | HELLO, PROVE, ACCEPT, REFUSE | both | the reattach handshake (§6.5) |
 | PING, PONG | both | liveness (§6.5) |
 | END | both | the mount is over, with a reason |
@@ -641,7 +676,7 @@ op: the runner answers nothing more, ends the mount (row E35) and logs why.
 
 Node ids are the daemon's, as in v2: it keeps node → (parent, name, file id, generation), and FORGET drops a node. Each
 request names the path as components from the worktree's root, with the **file id** the daemon expects there (from its
-last LOOKUP or listing); the runner never sees a node id. The runner walks the path (§3.1) and compares the object's
+tree, §6.3.7); the runner never sees a node id. The runner walks the path (§3.1) and compares the object's
 file id (device and inode on Linux and macOS, `FileIdInfo` on Windows) with the expected one: a mismatch is `ESTALE`,
 and nothing is applied. So a write meant for a file that a runner-side tool has since replaced (an editor's atomic
 save, `git checkout`) fails instead of landing in the new file. This is not E44's check, which compares a handle with
@@ -650,151 +685,185 @@ the `fstatat` just before it inside one request; this one compares with what the
 A **generation** is (file id, size, mtime ns, ctime ns), as in v2, and every attribute the runner returns carries one.
 v2 answered `ESTALE` to any READ whose generation had changed; with writers on both sides, that fails every read of a
 file a runner-side tool is appending to. v3 checks the file id only, serves the read and returns the current
-generation, which tells the daemon whether the kernel's cached pages still hold (§6.3.7).
+generation, which tells the daemon whether its cached contents still hold (§6.3.7).
 
 #### 6.3.4 Every FUSE opcode, served or refused
 
-`INIT` requests `FUSE_ASYNC_READ`, `FUSE_ATOMIC_O_TRUNC` (an `O_TRUNC` open is then one request, OPEN, which the id
-table covers), `FUSE_BIG_WRITES`, `FUSE_MAX_PAGES` (only when max_write is over 128 KiB), `FUSE_AUTO_INVAL_DATA`,
-`FUSE_DO_READDIRPLUS` and `FUSE_PARALLEL_DIROPS`, with max_write as §6.3.6. It does not request `FUSE_WRITEBACK_CACHE`
-(write-behind, F6), `FUSE_POSIX_LOCKS` or `FUSE_FLOCK_LOCKS` (locks stay in the sandbox, §5.4), `FUSE_POSIX_ACL` or
-`FUSE_SETXATTR_EXT` (E42), `FUSE_HANDLE_KILLPRIV` (no setuid or setgid file can exist, E41), export support, splice,
-DAX or passthrough, or the no-open flags (OPEN is how contents stay fresh, §6.3.7).
+INIT takes what gVisor offers (B1b.1): `FUSE_ATOMIC_O_TRUNC` (an `O_TRUNC` open is then one request, OPEN, which the
+id table covers), `FUSE_BIG_WRITES` and `FUSE_MAX_PAGES`, with max_write 1 MiB (§6.3.6). gVisor offers no writeback
+cache (B1b.6), no locks (they stay in the sandbox, §5.4), no `READDIRPLUS`, `ASYNC_READ` or `PARALLEL_DIROPS`, and
+the daemon asks for nothing else. Every answer below that names the daemon comes from its cache (§6.3.7), with no
+round trip; every request that would change the worktree goes to the runner and is answered after the runner's REPLY
+(F6, §6.4.1).
 
 | Opcode | Answered by | Answer |
 | --- | --- | --- |
 | INIT, DESTROY | daemon | as above; DESTROY ends the daemon |
-| FORGET, BATCH_FORGET | daemon | drops nodes; no reply |
-| LOOKUP | runner LOOKUP, or the daemon from a listing younger than T (§6.3.7) | entry and attributes; hidden and excluded names `ENOENT` (E1–E5, §6.2.3) |
-| GETATTR | runner GETATTR, or the daemon as for LOOKUP | attributes |
-| SETATTR | runner SETATTR | size, mode, atime, mtime; owner or group `EPERM` (E41) |
-| READLINK | runner READLINK | the link's bytes (E17) |
-| SYMLINK | runner SYMLINK | E18, E19; `EPERM` on Windows |
-| MKNOD | a regular file: runner CREATE without opening; any other type: the daemon | `EPERM` for FIFOs, sockets and devices (E30) |
-| MKDIR, UNLINK, RMDIR | runner MKDIR, UNLINK, RMDIR | |
-| RENAME, RENAME2 | runner RENAME with its flags | `RENAME_NOREPLACE`; `RENAME_EXCHANGE` (`EINVAL` on Windows, §5.5); `RENAME_WHITEOUT` `EINVAL` |
+| FORGET, BATCH_FORGET | daemon | drops the kernel's references; the tree keeps the node |
+| LOOKUP | daemon, from the tree; first a runner LISTDIR for a directory not loaded, and a runner LOOKUP under an untrusted subtree (§6.3.8) | entry and attributes, with the timeout t_k; `ENOENT` for a name the tree lacks, hidden, excluded and absent alike (E1–E5, §6.2.3) |
+| GETATTR | daemon, from the tree; a runner GETATTR under an untrusted subtree | attributes, with t_k |
+| ACCESS | daemon | gVisor sends it (B1b.2: 92 during one probe's run). From the cached mode: 0, `EACCES` for `X_OK` on a file without an exec bit, `EROFS` for `W_OK` on a read-only mount |
+| READLINK | daemon, from the tree (a link's target travels with its entry) | the target's bytes (E17) |
+| OPEN | daemon; with `O_TRUNC`, runner OPEN (mutating) | the handle notes `O_APPEND`; an open for writing is `EROFS` while the last MODE says the runner refuses writes (a hint: the runner refuses each write anyway, E43) |
+| READ | daemon, from the cached contents; on a miss, runner READ or BULKREAD (§6.3.7) | up to the application's read size |
+| WRITE | runner WRITE | applied before the reply (§6.3.6) |
+| CREATE | runner CREATE | the runner's answer (E4, E6, E31–E33, E40, E46, E47) |
+| MKNOD | a regular file: runner CREATE without opening; any other type: daemon | `EPERM` for FIFOs, sockets and devices (E30) |
+| MKDIR, UNLINK, RMDIR, SYMLINK | runner MKDIR, UNLINK, RMDIR, SYMLINK | SYMLINK: E18, E19; `EPERM` on Windows |
+| RENAME, RENAME2 | runner RENAME, flags 0 | gVisor checks `RENAME_NOREPLACE` against its own view and sends a plain RENAME (B1b.2), so a name the runner made within the staleness bound (§6.3.8) can be replaced; the guide says so. `RENAME_EXCHANGE` and `RENAME_WHITEOUT` are `EINVAL` from gVisor and never sent |
 | LINK | daemon | `EPERM` (E26); the runner has no LINK operation |
-| OPEN | runner OPEN | access and mode checks; `O_TRUNC` applied (a mutating request); `FOPEN_KEEP_CACHE` per §6.3.7 |
-| READ | runner READ | up to max_read bytes |
-| WRITE | runner WRITE | applied before the reply (§6.4.1) |
-| STATFS | runner STATFS | what the floor and the mount's caps leave (§6.7.5) |
-| RELEASE, FLUSH | daemon | 0: the runner holds no handle (§5.5), and every write is already applied |
-| FSYNC | runner FSYNC | `fsync` or `fdatasync` (Linux), `F_FULLFSYNC` (macOS), `FlushFileBuffers` (Windows) |
-| OPENDIR | runner LISTDIR | the directory's snapshot (§6.3.7) |
-| READDIR, READDIRPLUS, RELEASEDIR | daemon | from the snapshot; RELEASEDIR frees it |
-| FSYNCDIR | runner FSYNCDIR | `fsync` of the directory; 0 on Windows |
+| SETATTR | runner SETATTR | size, mode, atime, mtime. A time of 0x3fffffff ns is `UTIME_NOW`, which gVisor passes as a literal time (B1b.2), and means the runner's now; 0x3ffffffe (`UTIME_OMIT`) leaves that time alone. Owner or group `EPERM` (E41) |
+| STATFS | daemon, from the runner's last STATFS, fetched again when over 5 s old | what the floor and the mount's caps leave (§6.7.5) |
+| FLUSH, RELEASE | daemon | 0: the runner holds no handle (§5.5), and no write is ever held back (F6) |
+| FSYNC, FSYNCDIR | runner FSYNC, FSYNCDIR | `fsync` or `fdatasync` (Linux), `F_FULLFSYNC` (macOS), `FlushFileBuffers` (Windows); FSYNCDIR is 0 on Windows |
+| OPENDIR, READDIR, RELEASEDIR | daemon, from the tree; first a runner LISTDIR for a directory not loaded | the directory as the tree holds it at the open |
 | SETXATTR, GETXATTR, LISTXATTR, REMOVEXATTR | daemon | `EOPNOTSUPP` (E42); the runner has no xattr operation |
-| FALLOCATE | daemon | `EOPNOTSUPP` (E45) |
-| TMPFILE | daemon | `EOPNOTSUPP`: an `O_TMPFILE` file is named by `linkat`, which LINK refuses anyway; callers fall back to a named file |
+| FALLOCATE | daemon | `EOPNOTSUPP` (E45); gVisor refuses KEEP_SIZE and PUNCH_HOLE itself (B1b.2) |
 | INTERRUPT | daemon | §6.4.4 |
 | IOCTL | daemon | `ENOTTY` |
-| GETLK, SETLK, SETLKW, ACCESS | daemon | `ENOSYS`; never sent, since locks are not negotiated and `default_permissions` has the kernel check modes itself |
-| POLL, BMAP, LSEEK, COPY_FILE_RANGE, SETUPMAPPING, REMOVEMAPPING, SYNCFS, STATX | daemon | `ENOSYS`: the kernel falls back (POLL: always ready; LSEEK: a plain seek; COPY_FILE_RANGE: read and write; STATX: GETATTR), or never sends it |
+| TMPFILE, GETLK, SETLK, SETLKW, POLL, BMAP, LSEEK, COPY_FILE_RANGE, SETUPMAPPING, REMOVEMAPPING, SYNCFS, STATX, and any other | daemon | `ENOSYS`. gVisor refuses `O_TMPFILE` itself, offers no locks, and turns `copy_file_range` into READ and WRITE (B1b.2) |
 | NOTIFY_REPLY | daemon | ignored: the daemon never asks for one |
-| any other | daemon | `ENOSYS` |
 
-Which write opcodes gVisor sends, and whether it passes each answer through as Linux does, is **B1b.2**; reads,
-listings and metadata are exercised by B1b.11's workloads. **Fallback** for an opcode gVisor does not support: that
-system call fails in the sandbox with gVisor's error, the guide names it, and nothing else changes. If one the mount
-cannot do without is missing (CREATE, WRITE, SETATTR of the size, RENAME, UNLINK, MKDIR, RMDIR), the mount cannot work
-as specified, and the coordinator asks the owner before build tasks are filed.
+B1b.2 settled which write opcodes gVisor sends. The three it refuses (`RENAME_EXCHANGE`, FALLOCATE's other modes,
+`O_TMPFILE`) fail in the sandbox with gVisor's error, and the guide names them; none of the opcodes the mount cannot do
+without is missing.
 
 #### 6.3.5 The runner's operations
 
-Seventeen, and nothing else. A request names a path (components) and, where the object exists, the file id it expects
-(§6.3.3).
+Nineteen, and nothing else. A request names a path (components) and, where the object exists, the file id it expects
+(§6.3.3). The runner also sends, unasked, the change stream (CHANGE, TRUST, MODE, BARRIER; §6.3.8), none of which
+changes anything.
 
 | Op | Mutating | Request | Reply |
 | --- | --- | --- | --- |
+| TREE | no | path: the root at mount, or a subtree to walk again | every entry the mount shows under it, with its attributes, generation and a link's target, in chunks of at most 1 MiB (MORE); at most 500,000 entries (§6.3.7) |
 | LOOKUP | no | parent, name | attributes, generation |
 | GETATTR | no | path | attributes, generation |
 | READLINK | no | path | the target (at most 4,095 bytes) |
-| LISTDIR | no | path | every entry with its attributes, in chunks of at most 256 KiB (MORE) |
-| OPEN | only with `O_TRUNC` | path, access, `O_TRUNC`, `O_APPEND` | attributes, generation |
-| READ | no | path, offset, size (at most max_read) | bytes, generation |
+| LISTDIR | no | path | every entry with its attributes, in chunks of at most 1 MiB (MORE) |
+| OPEN | only with `O_TRUNC` | path, `O_TRUNC` | attributes, generation |
+| READ | no | path, offset, size (at most 1 MiB) | bytes, generation |
+| BULKREAD | no | a directory, and up to 256 of its files, each with the file id and generation the daemon expects | each file's bytes and generation, at most 4 MiB in all, in chunks (MORE); a file that changed, vanished or is over 256 KiB is left out and named |
 | WRITE | yes | path, offset, data (at most max_write), append | count, generation before and after |
 | CREATE | yes | parent, name, mode, exclusive | attributes, generation |
 | MKDIR | yes | parent, name, mode | attributes |
 | SYMLINK | yes | parent, name, target | attributes |
 | UNLINK, RMDIR | yes | parent, name | — |
 | RENAME | yes | from parent and name; to parent and name; flags | — |
-| SETATTR | yes | path; any of size, mode, atime, mtime | attributes, generation |
+| SETATTR | yes | path; any of size, mode, atime (a time or "now"), mtime (a time or "now") | attributes, generation |
 | FSYNC, FSYNCDIR | no | path, datasync | — |
 | STATFS | no | — | blocks, free blocks, files, free files, name limit |
 
-- "Mutating" means the id table keeps its reply (§6.4.2) and the mode gate checks it (§6.7.4). An OPEN for writing
-  without `O_TRUNC` changes nothing but meets the mode gate too, so a read-only session's `open(O_WRONLY)` fails at the
-  open, not at its first write.
-- **`O_APPEND`.** The offset in a FUSE WRITE is the sandbox kernel's, computed from a size it may have cached. So the
-  daemon marks each WRITE on a handle opened with `O_APPEND` (from the open flags it saw), and the runner writes it at
-  the end of its file (`O_APPEND` on the runner's open), whatever the offset says.
-- **Listings** hold at most **100,000 entries**; OPENDIR of a larger directory is `EFBIG` (a row added to §4). The
-  daemon holds at most 32 MiB of listings at once; an OPENDIR past that is `ENOMEM`.
+- "Mutating" means the id table keeps its reply (§6.4.2) and the mode gate checks it (§6.7.4). An open for writing
+  without `O_TRUNC` no longer reaches the runner (§6.3.4): the gate meets the first WRITE, and MODE (§6.3.8) lets the
+  daemon refuse the open itself while the gate refuses writes.
+- **`O_APPEND`.** gVisor writes an append at the size it has cached (B1b.2), which a runner-side change can have made
+  stale. So the daemon marks each WRITE on a handle opened with `O_APPEND`, and the runner writes it at the end of its
+  file (`O_APPEND` on the runner's open), whatever the offset says.
+- **Listings** hold at most **100,000 entries**; LISTDIR or TREE of a larger directory answers `EFBIG` for it (a row
+  of §4), and that directory is then refused at OPENDIR. The tree's budget (§6.3.7) bounds the daemon's memory.
+- TREE and BULKREAD read more than one object per request; §4's "Files read per request" row bounds them.
 
 #### 6.3.6 The write path and max_write
 
-- **No writeback cache, ever** (F6). Each `write(2)` becomes one or more WRITE requests of at most max_write, sent one
-  after another; the call returns after the last reply, so what it reports written is on the runner's OS.
-- **Default: the page cache on, `direct_io` off.** Reads are cached in the sandbox's kernel under §6.3.7's rules;
-  writes pass through it synchronously; shared writable `mmap` works where gVisor allows it, its dirty pages written
-  back as ordinary WRITE requests at `msync` or by the kernel's writeback, all through the id table. **Settled by
-  B1b.5, B1b.6 and B1b.7. Fallback**, if in this mode a stalled backend ends in `OOMKilled` (B1b.7) or gVisor holds
-  writes back from the daemon (B1b.6): `FOPEN_DIRECT_IO` on every open for writing, so those files bypass the cache
-  and each write waits for its request. Shared writable `mmap` of such a file then fails (`ENODEV`) unless B1b.5 shows
-  gVisor allows it with `direct_io`, and the guide says to build anything that maps its outputs (linkers, sqlite) in
-  `/work`. If B1b.7 shows the OOM in both modes, the mount cannot meet criterion 3 as specified, and the coordinator
-  asks the owner.
-- **max_write = max_read = 128 KiB by default**: Linux's own default without `FUSE_MAX_PAGES`, so it needs no
-  measurement to work. One sequential writer moves at most max_write per round trip: 128 KiB at 5 ms is 25 MiB/s.
-  **Settled by B1b.6, B1a.3 and B1a.2:** 512 KiB when gVisor delivers writes that large (B1b.6), the relay's
-  throughput at 1 MiB frames is at least 1.5× that at 64 KiB frames (B1a.3), and the round trip's p95 with 16 requests
-  in flight beside a bulk transfer stays within 2× its idle p95 (B1a.2: one ordered stream, so a large frame delays the
-  small ones behind it). **Fallback:** 128 KiB. 512 KiB is the ceiling: a WRITE's header and path (under 17 KiB) and
-  its data must fit one 1 MiB frame with room to spare.
-- If B1b.6 shows that gVisor sends one request per 4 KiB whatever max_write says, B1b.11's 500 MB write shows the
-  cost. There is no fallback inside F6 (the daemon may not answer before the runner does), so a missed threshold goes
-  to the owner.
+- **What gVisor does** (B1b.6, B1b.7): it never offers a writeback cache, so each `write(2)` becomes WRITE requests of
+  at most max_write, and gVisor sends the next only after the reply to the last. It honours max_write up to 1 MiB. It
+  keeps no page cache for a FUSE file's data and maps none (B1b.3, B1b.5). A stalled backend blocks the writer, with no
+  growth in memory.
+- **F6, as before:** the daemon answers a WRITE, like every mutating request, only after the runner's REPLY, and holds
+  no data back. Nothing in the cache changes that.
+- **max_write = 1 MiB.** A WRITE then carries up to 1 MiB plus its header and path, more than one frame, so it travels
+  as two fragments (§6.3.1). A sequential writer moves 1 MiB per round trip plus the transfer: at B1a's figures,
+  about 44 ms per MiB from a Cloud session and 72 ms from the Mac (§6.8.3). **Settled by B1c.6. Fallback:** 512 KiB,
+  in one frame; the Mac's 500 MB write then predicts about 54 s (about 22×), over its bar.
+- **What a write leaves in the cache:** the reply's attributes update the tree. When the reply's generation before
+  the write is the one the daemon holds, the written bytes update the cached contents too (write-through); otherwise
+  the cached contents are dropped.
+- **The floor F6 sets:** a round trip per mutating request. A small file costs two (CREATE, then WRITE; its LOOKUP,
+  GETATTR, FLUSH and RELEASE are answered in the sandbox), and a sequential write one per MiB. §6.8 gives what that
+  costs at B1a's latencies and what write-behind would buy.
 
-#### 6.3.7 Caching, invalidation and the staleness bound
+#### 6.3.7 The daemon's cache
 
-- **Entries and attributes are cached for T**, positive and negative alike; **T = 1 s** by default. So a file made on
-  the runner may stay invisible for up to T under a name the sandbox looked up and missed, and one changed or deleted
-  may show its old attributes for up to T.
-- **Listings.** OPENDIR fetches the whole directory as one snapshot (as v2), with each entry's attributes; READDIR and
-  READDIRPLUS are served from it. For T after fetching it, the daemon answers LOOKUP and GETATTR of its entries from
-  it too, so a cold `ls -l` or `grep -r` costs a round trip per directory, not per file.
-- **Contents at open (close-to-open).** OPEN is a round trip and returns the current generation. The daemon sets
-  `FOPEN_KEEP_CACHE` only when it equals the generation under which the kernel's cached pages were read; otherwise the
-  kernel drops them. So a process that opens a file after a runner-side change has finished reads the new contents.
-- **Inside an open file**, pages already cached may be served until it is reopened. A READ or WRITE reply whose
-  generation is not the daemon's (someone else changed the file) makes the daemon invalidate that inode's pages and
-  attributes, where notices work (B1b.3). `FUSE_AUTO_INVAL_DATA` is requested; the bound does not rely on it.
-- **The sandbox's own writes:** a WRITE reply carries the generation before and after. When "before" is the daemon's,
-  the change was the sandbox's own, and "after" becomes the cached generation.
+- **What it holds.** The **tree**: every entry the mount shows, with its type, attributes, generation (§6.3.3) and a
+  link's target. **Contents**: file bytes, by node and generation.
+- **The tree at mount.** After READY the daemon sends TREE for the root, and the runner streams the worktree's entries,
+  without hidden, excluded or local paths, up to **500,000** of them. Beyond that, directories are loaded when first
+  used (one LISTDIR) and dropped least recently used. The runner starts its watcher before it walks (§6.3.8), so no
+  change during the walk is missed. `ctl mount` reports the mount once the tree is in, or after 30 s with the rest
+  loaded on use (§6.2.2).
+- **Answered from the tree, with no round trip:** LOOKUP (of absent names too), GETATTR, ACCESS, READLINK, OPENDIR
+  and READDIR, OPEN (except with `O_TRUNC`), FLUSH and RELEASE; STATFS from a copy at most 5 s old (§6.3.4).
+- **What gVisor caches on top** (B1b.3): positive entries and attributes, for the timeouts the daemon returns, which it
+  cannot shorten afterwards (no notices); no negative entries and no file data, so every `read(2)` reaches the daemon.
+  The daemon returns **t_k = 1 s**. **Settled by B1c.1 and B1c.7. Fallback:** up to 5 s, which raises the bound by as
+  much (§6.3.8), if B1c.1 shows that each request the daemon answers costs enough to matter.
+- **Contents.** READ is answered from memory. On a miss:
+  - for a file of at most 256 KiB, **BULKREAD** of every uncached file of at most 256 KiB in its directory, up to 256
+    files and 4 MiB a request: the first read in a directory brings its neighbours, which `grep -r` and `go build`
+    read next;
+  - for a larger file, READ of 1 MiB at the offset and, while reads stay sequential, up to 8 MiB ahead, at most 4
+    requests in flight. Files over 8 MiB are not kept whole.
+
+  **Settled by B1c.5. Fallback,** if cold reads still miss their bar: after the tree, a background prefetch of every
+  file of at most 256 KiB, breadth-first, within the contents budget and §4's read rate.
+- **Budgets.** The tree: at most 500,000 entries and 1/16 of the Pod's memory limit. Contents: at most 1/16 of the
+  limit and 512 MiB (256 MiB at v1's default 4 GiB). The least recently used goes first. **Settled by B1c.8.
+  Fallback:** half of each, with B1c.8's hit rates.
+- **Prefetch makes way for processes.** TREE, LISTDIR loads, BULKREAD and read-ahead hold at most 16 of the 32
+  requests in the runner's hands (§6.4.3), so a process's own request never queues behind more than 16 of them.
+- **Mutations are never answered from the cache.** They go to the runner (§6.3.6), and their replies update it. A
+  reply of `ESTALE` (the runner replaced the object before its change arrived) refreshes that node from the reply and
+  is passed on.
+- **The cache enforces nothing** (F8, §2.3). Hidden names never enter it, because the runner never sends them, and
+  every mutation is checked on the runner. A daemon that lies harms only what the sandbox sees.
+
+#### 6.3.8 The change stream and the staleness bound
+
+- **The runner watches the worktree** for the mount's life (§6.7.9): inotify on Linux, FSEvents on macOS,
+  `ReadDirectoryChangesW` on Windows. Notices cannot reach gVisor's kernel (B1b.3), so the changes go to the daemon.
+- **CHANGE.** For each path a watcher event names, the runner reads the object again through its walk (§3.1) and sends
+  its attributes, generation and a link's target, or "gone"; a new directory brings its subtree. It never sends a
+  hidden, excluded or local path. Changes are coalesced per path, sent at most 10 ms after the event in batches of at
+  most 64 KiB, and numbered (seq, §6.3.2). The sandbox's own changes come back too; they carry the generation the
+  daemon already holds, so they change nothing.
+- **Applying one.** The daemon updates the tree. A new generation drops the cached contents, so the next read gets the
+  new bytes, in a file already open too. A gone entry answers `ENOENT` from then on; a handle still open on it reads
+  what is cached, else `ESTALE`.
+- **When the runner cannot vouch for a subtree** (inotify's queue overflowed or its watch limit was reached; FSEvents
+  asked for a rescan or dropped events; Windows' buffer overflowed), it sends TRUST {subtree, off}. The daemon then
+  sends every request under that subtree to the runner (LOOKUP, GETATTR, LISTDIR, READ), as a per-request design
+  would, until the runner has walked it again, sent the differences and TRUST {subtree, on}. Slower, never staler.
+- **Across a reattach** (§6.5): the runner keeps the last 100,000 changes or 16 MiB, whichever is less, and resends
+  those after the daemon's seq; if they are gone, it sends TRUST {root, off} and walks again. While the stream is down,
+  the daemon answers from its cache for 1 s after the loss and then holds every request until the reattach, or `EIO`
+  at L (§6.4.5).
+- **MODE** tells the daemon when the runner's gate (§6.7.4) starts or stops refusing writes, so an open for writing
+  fails at the open. The runner still refuses each mutation itself.
 
 **The bound criterion 3 uses:**
 
-> A change on the runner is seen by a process in the sandbox that looks the path up, lists its directory, reads its
-> attributes or opens it more than **T** (1 s) after the change finished. A file the process already has open may show
-> older contents until it opens it again. A command the mounting session starts in the sandbox sees every change that
-> finished before it started.
+> A change that finished on the runner is seen by every process in the sandbox within **2 s**: by a lookup, a
+> listing, a `stat`, an open, and a read of a file it already has open. While part of the tree is being walked again,
+> that part is answered by round trips and the bound holds; while the relay is down, requests wait rather than being
+> answered stale. A command the mounting session starts sees every change that finished before it started.
 
-- **Invalidation notices (B1b.3).** Where `FUSE_NOTIFY_INVAL_ENTRY` and `FUSE_NOTIFY_INVAL_INODE` work, the daemon uses
-  them for a generation change seen in any reply (that inode's pages and attributes, at once) and for the barrier.
-  **Fallback:** without them, a generation change waits out T, as the bound allows, and the barrier waits as below.
-- **The barrier.** The usual flow is: the agent edits files on the runner, then runs the tests in the sandbox. Before
-  the runner starts a command in that sandbox for the mounting session (`bg_run {sandbox}`, or `orbit sandbox exec`,
-  which asks the job service), it finishes every request it has in progress, sends the daemon NOTICE "barrier" on the
-  same ordered stream, and waits for the answer; every reply that could predate the change has then reached the daemon.
-  The daemon drops its listings and cached attributes and, with notices, invalidates each entry and inode it handed the
-  kernel in the last T (it keeps that list; the request rate bounds it), then answers. Without notices, it answers T
-  after the barrier, and until then gives the kernel only answers it may not cache; the command starts up to T later.
-  Commands of other sessions and the owner's terminal do not pass through this runner; for them the bound is T.
-- **T and the open round trip are measurement-dependent: B1b.11** at B1a.1's p95. **Fallbacks, in order:** (1) raise
-  T, up to 5 s, and the bound with it; (2) answer an OPEN for reading in the daemon, with no round trip, when the
-  node's attributes are younger than T, with `FOPEN_KEEP_CACHE` when its generation is unchanged: contents at open may
-  then be stale by up to T, like metadata, and the bound says so. If the workloads still miss their thresholds, the
-  coordinator asks the owner.
+- **Where 2 s comes from.** gVisor may serve an entry or attributes for t_k (1 s) after the daemon gave them. The
+  daemon learns of a change after the watcher's delay, the batching (10 ms) and half a round trip (at B1a.1's p95, 11
+  ms from a Cloud session and 18 ms from the Mac; about 87 and 43 ms beside bulk transfers, B1a.2). A process sees the
+  change once both have passed: after the larger of t_k and the stream's delay, which is well under 1 s (inotify
+  reports at once; the FSEvents stream is made with a 50 ms latency). So 1 s, stated as 2 s for margin. **Settled by
+  B1c.7** (the worst case in the lab, with inotify, at both profiles) **and RUN-MAC's spec** of FSEvents' delay on a Mac
+  (§6.11). **Fallback:** the bound becomes the worst case measured, rounded up to the next second.
+- **The barrier.** Before the runner starts a command in that sandbox for the mounting session (`bg_run {sandbox}`, or
+  `orbit sandbox exec`, which asks the job service), it drains its watcher (Linux reads the inotify queue until it is
+  empty; macOS calls `FSEventStreamFlushSync`; Windows reads the pending buffer), sends the resulting CHANGE and then
+  BARRIER on the ordered stream, and waits for the answer. The daemon applies the changes, then waits until gVisor can
+  no longer hold an entry or attributes older than them: for each node it records until when gVisor may serve the last
+  answer it gave, and it waits for the latest such time among the changed nodes, at most t_k. Usually there is nothing
+  to wait for, since the sandbox rarely looked at a file in the second before the agent changed it. Then it answers
+  BARRIER. The cost is one round trip, plus at most t_k. Commands of other sessions and the owner's terminal do not
+  pass through this runner; for them the bound is 2 s.
 
 ### 6.4 At most once (task section 3, F6)
 
@@ -836,14 +905,18 @@ applied at most once: perhaps once, never twice.
 
 #### 6.4.3 The bounded queue
 
-- The daemon keeps at most **32** requests in the runner's hands (§4) and at most **32** more waiting with their data.
-  Past that it stops reading `/dev/fuse`, and further requests wait in the sandbox's kernel, where a signal still ends
-  them, since they never reached the daemon. Its memory for requests is at most 64 × (max_write + 17 KiB): 9 MiB at
-  128 KiB, 33 MiB at 512 KiB.
+- The daemon keeps at most **32** requests in the runner's hands (§4), at most 16 of them prefetch (§6.3.7), and at
+  most **32** more waiting; at most 8 of those in the runner's hands and 8 of those waiting carry WRITE data. Past that
+  it stops reading `/dev/fuse`, and further requests wait in the sandbox's kernel, where a signal still ends them,
+  since they never reached the daemon. Its memory for requests is then at most 16 × (1 MiB + 17 KiB) of data and 48
+  small requests: about 17 MiB.
 - The runner works on at most 32 requests at once and reads no further frame while it has 32, so a flood waits in the
   relay's TCP windows, not in anyone's memory.
 
 #### 6.4.4 Interrupts (B1b.4)
+
+gVisor delivers `FUSE_INTERRUPT` to the daemon, gives a process with a signal handler `EINTR`, and ends a blocked
+process at once on SIGTERM or SIGKILL (B1b.4, B1b.7).
 
 - **A non-mutating request:** the daemon answers `EINTR` at once, gives the id up and drops the runner's late reply.
 - **A mutating request not yet sent** on any stream (queued, or held while the stream was down): `EINTR` at once; it is
@@ -852,13 +925,10 @@ applied at most once: perhaps once, never twice.
   is still waiting on a rate limit or a slot), it enters it as done with `EINTR`, never applies it, and answers
   `EINTR`; a resend of that id later gets the same `EINTR`. Otherwise CANCEL is ignored and the real reply follows. The
   daemon passes on whichever arrives. So `EINTR` on a mutating request always means "not applied".
-- **SIGKILL.** On Linux, the kernel waits for the answer to a request the daemon has already read, even for a killed
-  process. So a writer killed while its mutating request is in the runner's hands ends when that request is answered:
-  by the runner, with `EIO` at the reattach limit (§6.4.5), or with `EIO` within 5 s of a stop (§6.6.5). Its request
-  is applied at most once. Whether gVisor behaves the same is part of B1b.4 and B1b.7; if it lets the killed writer go
-  at once, nothing changes on the runner.
-- **Fallback** if gVisor delivers no `FUSE_INTERRUPT` (B1b.4): a signal ends a request only when its answer comes; the
-  guide says so, and the `EINTR` paths above are never taken.
+- **SIGKILL.** gVisor releases a killed process at once, even while the daemon holds its request (B1b.7: the blocked
+  writer was gone within 100 ms, and the daemon saw its WRITE interrupted); Linux would wait for the answer. The daemon
+  treats it as an interrupt, as above, and drops whatever reply comes. So the request is applied at most once, and the
+  process is gone either way.
 
 #### 6.4.5 When the runner is lost
 
@@ -911,9 +981,9 @@ And four more:
 - **Protocol errors:** an id below the floor, an id past the window, a reused id with another digest, an id skipped and
   sent later, and a LINK (the runner has no such operation) each end the mount, with nothing applied.
 
-On the daemon's side, the supervisor's spec (§6.9, SUP) checks that no reply reaches the (fake) kernel before the
+On the daemon's side, the supervisor's spec (§6.11, SUP) checks that no reply reaches the (fake) kernel before the
 runner's REPLY, that waiting requests are resent in id order after a reattach, and the SIGTERM and L paths. The .3 walk
-(§6.9, WALK) repeats the append case across a real deploy.
+(§6.11, WALK) repeats the append case across a real deploy.
 
 ### 6.5 Reattach (task section 4, F8)
 
@@ -936,27 +1006,30 @@ runner's REPLY, that waiting requests are resent in id order after a reattach, a
 - **What that gives.** The runner never sends K and never proves first, so a process that took the daemon's name
   learns nothing it can use: the runner's MAC covers the daemon's fresh nonce, and the two labels keep either proof
   from passing as the other. An epoch moves only on a valid proof, so a stranger cannot push it ahead. A stream that
-  passed belongs to the mount instance that holds K. This is hygiene, not a boundary (F8): root in the sandbox may be
-  able to read K out of the daemon (B1b.9; the run Pod adds only `SYS_ADMIN` to the runtime's default capabilities,
-  `managed-sandbox-pods.ts:245`, which do not include `CAP_SYS_PTRACE`, and the daemon is not dumpable, but §2.2
-  assumes the worst), and with K it could talk to the runner as the daemon, which gives it nothing the mount does not
-  (§2.3). A command that dials the rendezvous cannot attach without K (a supervisor spec, §6.9).
+  passed belongs to the mount instance that holds K. This is hygiene, not a boundary (F8). B1b.9 found that a command
+  can neither ptrace the daemon nor open its `/proc/<pid>/fd` entries, and that another `pods/exec` process could open
+  a dumpable daemon's `/dev/fuse`, which `PR_SET_DUMPABLE` 0 stops; still, §2.2 assumes root in the sandbox can read K,
+  and with K it could talk to the runner as the daemon, which gives it nothing the mount does not (§2.3). A command
+  that dials the rendezvous cannot attach without K (a supervisor spec, §6.11).
 - **Retries, at once.** The runner's mount client reattaches when the WebSocket closes with 1011 or 1012 or
   abnormally, or when nothing, not even a PONG, has arrived for 60 s: at once, then after 100 ms, doubling to 1 s, with
   ±20 % jitter, until L has passed since the loss. It stops early on 404 (the sandbox is gone), 409 (the mount's row
   has ended, or the sandbox is not running), 403, and after 3 refused proofs. The CLI's backoff (1 s doubling to 15 s,
   `sandbox_cli.go:568-572`) suits a person watching output; a mount blocks every file operation in the sandbox until it
   is back, so the gap after the apiserver returns must be short, here at most about a second.
+- **The change stream resumes** after a reattach: PROVE's header carries the daemon's seq, and the runner resends the
+  changes after it or walks the tree again (§6.3.8).
 - **L, the reattach limit: 120 s by default. Settled by B1a.4:** L = max(60 s, 4 × the longest stall B1a.4 measures
-  from either side), at most 10 minutes (the commands' unattached limit, `commands.go:29`). **Fallback** without
-  B1a.4's figure: 120 s. A writer waits at most L for an unreachable runner before `EIO`.
+  from either side), at most 10 minutes (the commands' unattached limit, `commands.go:29`). B1a.4 has not run yet: it
+  waits for the next scheduled deploy (task `358howE6d2O965E0VC2RY`). **Fallback** without its figure: 120 s. A writer
+  waits at most L for an unreachable runner before `EIO`.
 - **Liveness.** The runner sends PING every 20 s, and the daemon answers PONG. The WebSocket carries the client's ping
   as the CLI's does, so the relay beats the row every 30 s (§6.6.3).
 - **A dead daemon** (killed, crashed): `ctl mount-attach` finds no listener and ends with "the mount is gone"; the
   apiserver closes the relay with 1000, the row ends `LOST`, and the runner stops. A standing mount is not made again
   by itself here: the session sees it in `sandbox_list` and mounts again, and `ctl mount` detaches the dead mount first
-  (§6.2.2), which **B1b.8** checks is possible. **Fallback** if gVisor cannot detach a dead FUSE mount:
-  `/mnt/worktree` answers `ENOTCONN` until the sandbox is stopped and woken, and the mount call says so.
+  (§6.2.2). B1b.8 showed that this works: readers of a dead mount get `ENOTCONN`, `umount -l` and a plain `umount`
+  both detach it, and a new daemon mounts on the same target.
 
 ### 6.6 Lifecycle (task section 5, F12)
 
@@ -1025,15 +1098,17 @@ The stop sequence is unchanged (`serve.go:239-252`): SIGTERM to every process, u
 3. A daemon killed by SIGKILL drops its connection, and whatever still waits on it ends with an error.
 
 So the mount adds at most its 5 s drain, inside stopGrace: a stop with the mount attached finishes within stopGrace
-whenever the commands exit on SIGTERM, as one without a mount does. **B1b.7** checks it with a stalled backend.
-**Fallback** if 5 s of drain does not fit: 1 s, or none (`EIO` at SIGTERM); the in-flight writes then get errors,
-which at most once allows.
+whenever the commands exit on SIGTERM, as one without a mount does. B1b.7 measured it: with the backend stalled, a
+writer blocked and the daemon running, stops took 3.2 s, 3.3 s and 4.4 s, and the writer and the daemon both ended on
+SIGTERM.
 
 #### 6.6.6 Memory
 
-The daemon holds the requests of §6.4.3 (at most 33 MiB), listings (at most 32 MiB) and one node per inode the
-sandbox's kernel holds (its name and about 100 bytes; FORGET bounds them). It runs within the Pod's memory limit like
-any process; B1b.7 watches it with a stalled backend.
+The daemon holds the requests of §6.4.3 (about 17 MiB), the tree (at most 500,000 entries and 1/16 of the Pod's memory
+limit) and contents (at most 1/16 of the limit and 512 MiB), §6.3.7: at v1's default 4 GiB, at most about 530 MiB. All
+of it counts against the Pod, at whose limit the whole sandbox ends (design §4.3), which is why the budgets are
+fractions of the limit; B1c.8 reports what the workloads use. A stalled backend adds nothing (B1b.7): each `write(2)`
+waits for its own request, so writing twice the Pod's limit left the Pod at 326–328 MiB of 512 MiB, with no OOM kill.
 
 ### 6.7 The runner's file server (task section 6)
 
@@ -1041,9 +1116,11 @@ any process; B1b.7 watches it with a stalled backend.
 
 A new package, `src/runner-go/mountfs` (beside `sandboxtar`): `walk_linux.go`, `walk_darwin.go`, `walk_windows.go`
 (§3.1, §3.2); `names.go` (§3.3, and §3.4's canonical form); `deny.go` (`.git`, repositories, the fixed and computed
-denied paths, excludes); `bounds.go` (§4); `ops.go` (§6.3.5); `idtable.go` (§6.4.2); `server.go` (the handshake, the
-streams, the pipeline below). The session's job service holds the mount client (attach, retries, holders, the
-barrier), so a mount outlives the CLI and the engine but not the runner (v2 §3.4; §6.4.5).
+denied paths, excludes and local directories); `bounds.go` (§4); `ops.go` (§6.3.5); `idtable.go` (§6.4.2);
+`watch_linux.go`, `watch_darwin.go`, `watch_windows.go` (§6.7.9); `changes.go` (TREE, the change log, TRUST, MODE;
+§6.3.8); `server.go` (the handshake, the streams, the pipeline below). The session's job service holds the mount client
+(attach, retries, holders, the barrier), so a mount outlives the CLI and the engine but not the runner (v2 §3.4;
+§6.4.5).
 
 #### 6.7.2 One request, step by step
 
@@ -1065,7 +1142,9 @@ barrier), so a mount outlives the CLI and the engine but not the runner (v2 §3.
     answers `ENOENT` (E44).
 12. Enter the reply in the table, update the counts, answer.
 
-Every handle is closed before the answer (§5.5); the root's is the only one kept.
+Every handle is closed before the answer (§5.5); the root's is the only one kept. TREE, BULKREAD and each change the
+watcher reports run steps 5–8 and 11 for every object they read, so the change stream and the cache see exactly what a
+request would.
 
 #### 6.7.3 The walk, per OS
 
@@ -1090,7 +1169,8 @@ The runner already keeps each session's live mode for the `bg_run` gate (`sessio
 keeps both, and the gate takes the stricter (design §7.1; §1.2 here): read-write only while both are Accept Edits,
 Auto (or unset, the server's floor) or Bypass. Plan, Default, Don't Ask, a mode it does not know, or no mode at all
 (the service could not read one) give `EROFS`. The gate is read at each mutating request, so a switch to Plan applies
-from the next one, and a switch back restores writes with no remount.
+from the next one, and a switch back restores writes with no remount. Each time the gate's answer changes, the runner
+sends MODE (§6.3.8), so that the daemon can refuse an open for writing at the open; the gate does not rely on it.
 
 #### 6.7.5 Bounds, as enforced
 
@@ -1106,7 +1186,9 @@ from the next one, and a switch back restores writes with no remount.
 - **STATFS** tells the sandbox what it can still add: free blocks are the lesser of the space above the floor and what
   is left of the growth cap; free files, what is left of the entry cap; the name limit, 255.
 - **Rates:** a token bucket per mount (1,000 operations a second, bursts of 2,000; writes 64 MiB/s, reads 128 MiB/s)
-  and one per runner process (128 and 256 MiB/s), shared by every session's mounts there.
+  and one per runner process (128 and 256 MiB/s), shared by every session's mounts there. TREE and the change stream
+  take no operation tokens, but their bytes count against the read rates; BULKREAD counts each file it reads as one
+  operation (§4, "Files read per request").
 - **Listings:** 100,000 entries (§6.3.5).
 - **Across a restart:** the counts do not survive; the floor does (§6.4.5).
 
@@ -1116,7 +1198,8 @@ Before it answers `mount`, the runner checks that the worktree is the session's 
 §7.1) and that the call did not come by the owner's path (S17); that the root's file system is one §5.1 allows (on
 Linux, without case folding on the root); the OS version (Linux 5.6, macOS 11); on Windows, once allowed, that the root
 is not a volume's root. Then it opens the root's handle and records its device, file id, mount id and final path
-(§3.1), reads git's configuration (§6.7.7) and probes `openat2` (§6.7.3).
+(§3.1), reads git's configuration (§6.7.7), probes `openat2` (§6.7.3), and starts the watcher (§6.7.9) before the
+daemon's TREE is walked.
 
 #### 6.7.7 Watching git's configuration
 
@@ -1135,111 +1218,379 @@ runner's t4 when READY arrives. Offset = ((t2 − t1) + (t3 − t4)) / 2, give o
 mount's result and `ctl mount`'s stderr say: "The sandbox's clock is N s ahead of this machine's (or behind it); make
 and other tools that compare file times may rebuild or skip files." (§5.3.)
 
-### 6.8 Forks a measurement settles
+#### 6.7.9 The watcher
+
+- **Linux:** inotify, one watch per directory the mount shows, for creates, deletes, moves, writes, attribute changes
+  and closes after writing, with `IN_DONT_FOLLOW`, `IN_ONLYDIR` and `IN_EXCL_UNLINK`. Watches count against the runner
+  user's `max_user_watches`; a directory past it, and every directory after `IN_Q_OVERFLOW`, is untrusted (§6.3.8)
+  until walked again, and the mount's result says how many directories are unwatched.
+- **macOS:** one FSEvents stream on the root, with file events, no defer and a latency of 50 ms. `MustScanSubDirs`,
+  `UserDropped` and `KernelDropped` make the subtree untrusted. The watcher opens nothing, so a dataless file stays
+  `EACCES` (E24) and is never downloaded.
+- **Windows:** `ReadDirectoryChangesW` on the root's handle, with its subtree, into a 64 KiB buffer; an overflow makes
+  the whole tree untrusted. (A Windows runner refuses the mount until its release, §6.2.3; its CI proves the watcher
+  meanwhile.)
+- **Events are hints.** An event only names a path for the runner to read again by its walk (§3.1); a path the walk
+  refuses is sent as gone. What the sandbox sees is decided by the walk and §3's rules, never by the event.
+- **Started before each walk**, at mount and before each rescan, so no change falls between the walk and the stream;
+  events that arrive during a walk are applied after it.
+
+### 6.8 Round trips, figures, write-behind and `mmap`
+
+#### 6.8.1 What B1b changed
+
+B1b's prototype sent every request across the link, and gVisor makes each wait for the one before: about 2,800
+requests for `grep -r` over one package, 9–10 per file created, one per 128 KiB written (B1b.11). gVisor also rules
+out a cache in its own kernel: no invalidation notices (B1b.3), no page cache for a FUSE file's data, no writeback
+cache (B1b.6). So the cache is the daemon's (§6.3.7), and what still crosses the link is what F6 requires (each
+mutation), what the daemon has not cached (contents on first read), and prefetch, which runs beside the processes
+rather than in front of them.
+
+#### 6.8.2 Round trips per operation, before and after
+
+| Request (as gVisor sends it) | B1b's prototype | This design, under F6 | Note |
+| --- | --- | --- | --- |
+| LOOKUP, GETATTR, ACCESS, READLINK, OPENDIR, READDIR, RELEASEDIR, STATFS | 1 each | 0 | From the tree. A directory not loaded yet costs one LISTDIR, once; under an untrusted subtree, 1 each |
+| OPEN (without `O_TRUNC`), FLUSH, RELEASE | 1 each | 0 | |
+| READ | 1 per `read(2)` | 0 when cached | A miss costs about one round trip per directory (BULKREAD) or per 8 MiB of a large file, plus the bytes at B1a.3's rate |
+| CREATE, MKDIR, SYMLINK, UNLINK, RMDIR, RENAME, SETATTR, OPEN with `O_TRUNC` | 1 each | 1 each | F6 |
+| WRITE | 1 per 128 KiB | 1 per MiB | F6; max_write 1 MiB |
+| FSYNC, FSYNCDIR | 1 | 1 | |
+
+| Workload | B1b's prototype | This design, under F6 |
+| --- | --- | --- |
+| `grep -r` over one package (about 290 files and 6.5 MB, in one directory) | about 2,800 | 1–2 (BULKREAD) when cold, 0 when warm |
+| `go build`, caches and binary on the volume (§6.8.5) | failed; thousands with the module index off | a few per package directory when cold, 0 when warm |
+| 5,000 small files | 9–10 per file: about 47,500 | 2 per file: 10,000 |
+| One 500 MB sequential write with `conv=fsync` | 4,000 WRITEs and an FSYNC | 500 WRITEs and an FSYNC |
+
+The package's size is an estimate: B1b grepped x/sys's `unix` package as sandbox-init vendors it, and the figures here
+are those of `golang.org/x/sys@v0.50.0/unix` without tests (291 Go files, 6.5 MB). B1c counts its own (B1c.2).
+
+**The local cost.** A request the daemon answers still passes through gVisor and the daemon (gVisor caches neither
+data nor negative entries), at a cost per request called c here. B1b bounds it from above: its `grep -r`, extrapolated
+to no injected wait, would take about 1.4 s for about 2,800 requests, so c was under 0.5 ms there, its loopback's own
+disk calls included. B1c.1 measures c for a daemon that answers from memory. For `grep -r` it is the deciding term.
+
+#### 6.8.3 Predicted figures, Cloud and Mac separately
+
+Arithmetic, not measurement: each workload's time on the sandbox's volume (B1b's median), plus its round trips at
+B1a.1's p95, plus its bytes at B1a.3's rate (1 MiB frames), plus c per request the daemon answers. The thresholds are
+the project's: within 5× from a Cloud session, within 20× from the Mac. B1c.3 and B1c.4 replace these with
+measurements.
+
+**From a Cloud session:** round trip 22.08 ms; 33.8 MB/s to the sandbox and 47.7 MB/s to the runner; bar 5×.
+
+| Workload | Volume | B1b at 1 ms | This design, under F6 | Ratio | Before B1c |
+| --- | --- | --- | --- | --- | --- |
+| `grep -r` | 0.08 s | 4.2 s (55×) | cold: one round trip and 6.5 MB, ≈ 0.21 s more, so ≈ 0.29 s + 2,800 c; warm: 0.08 s + 2,800 c | cold ≈ 3.7×, warm ≈ 1×, each + 2,800 c | Within 5× if c ≤ 0.04 ms cold and ≤ 0.11 ms warm |
+| `go build`, caches and binary on the volume | 8.99 s | failed (4.5× with the module index off) | about 5 round trips and 7 MB, ≈ 0.32 s more: ≈ 9.3 s + c per request | ≈ 1.04× | Within 5× unless c is several ms |
+| 5,000 small files | 0.37 s | over 60 s (over 164×) | 10,000 round trips: ≈ 221 s | ≈ 600× | **Misses.** F6's floor; within 5× would need a round trip under 0.19 ms |
+| 500 MB write | 2.51 s | 8.2 s (3.3×) | 500 × (22.08 ms + 22.0 ms for 1 MiB) ≈ 22 s, plus the runner's disk | ≈ 8.8× | **Misses.** Within 5× would need a round trip under 3.1 ms |
+
+**From the registered Mac:** round trip 36.06 ms; 46.9 MB/s to the sandbox and 28.9 MB/s to the runner; bar 20×.
+
+| Workload | Volume | This design, under F6 | Ratio | Before B1c |
+| --- | --- | --- | --- | --- |
+| `grep -r` | 0.08 s | cold: ≈ 0.18 s more, so ≈ 0.26 s + 2,800 c; warm: 0.08 s + 2,800 c | cold ≈ 3.2×, warm ≈ 1×, each + 2,800 c | Within 20× if c ≤ 0.48 ms |
+| `go build`, caches and binary on the volume | 8.99 s | ≈ 0.33 s more: ≈ 9.3 s + c per request | ≈ 1.04× | Within 20× |
+| 5,000 small files | 0.37 s | 10,000 round trips: ≈ 361 s | ≈ 975× | **Misses.** Within 20× would need a round trip under 0.74 ms |
+| 500 MB write | 2.51 s | 500 × (36.06 ms + 36.3 ms) ≈ 36 s | ≈ 14.4× | Within 20× for a round trip up to about 64 ms |
+
+The volume's own times vary (B1b: `grep -r` 0.04–0.21 s, the write 1.5–3.0 s), and B1c reports each ratio against its
+own baselines' median and range. **What this says:** under F6, at B1a's latencies, reading can come within both bars
+once c is small, but creating many small files cannot, from either side, and a large write cannot from a Cloud
+session, whatever the daemon does: those costs are round trips F6 requires. A miss in B1c goes to the owner before
+build tasks are filed (project instructions), with §6.8.4 beside it.
+
+#### 6.8.4 Write-behind: what it would buy (an option for the owner, not adopted)
+
+F6 says the kernel's reply follows the runner's acknowledgement; relaxing it is the owner's call. Two relaxations,
+each keeping "at most once" (the id table is unchanged, so nothing is applied twice) and every check on the runner:
+
+- **W1, writes behind within an open file.** A WRITE is answered once the daemon has queued it, and the queue goes to
+  the runner in order, pipelined, up to 8 MiB ahead. `close` (FLUSH), `fsync` and any other request on the same file
+  wait until its writes are applied and return their error. CREATE, RENAME, UNLINK, SETATTR and the rest stay as F6
+  has them.
+- **W2, everything behind, drained at the end of each command.** Every mutating request is answered once the daemon
+  has queued it, and the queue goes to the runner in batches, in order, pipelined. `fsync`, the end of each command
+  (the runner's job service waits for the drain before it reports the exit), unmount and stop wait for it.
+
+| | 5,000 small files, Cloud | 5,000 small files, Mac | 500 MB write, Cloud | 500 MB write, Mac |
+| --- | --- | --- | --- | --- |
+| **F6** (the design) | ≈ 221 s, ≈ 600× | ≈ 361 s, ≈ 975× | ≈ 22 s, ≈ 8.8× | ≈ 36 s, ≈ 14.4× |
+| **W1** | unchanged: CREATE still waits for the runner, and `close` for the WRITE | unchanged | ≈ 11 s (524 MB at 47.7 MB/s), ≈ 4.4× | ≈ 18 s (at 28.9 MB/s), ≈ 7.2× |
+| **W2** | about 50,000 requests × c, the runner's apply beside it, and a round trip: ≈ 1.5 s (≈ 4×) at c = 0.03 ms. §4's 1,000 operations a second hold it at ≈ 8 s (≈ 22×) unless raised to about 10,000 | the same | as W1 | as W1 |
+
+So W1 brings the Cloud write within 5×, by a thin margin (3.7–7.3× over the volume's range of 1.5–3.0 s), and only W2
+reaches the small files, and only with a small c and a higher operation rate.
+
+What each gives up:
+
+- **W1:** a `write(2)` that returned success may not be on the runner yet, and may never be if the runner is lost
+  before `close`. The program learns at `close` or `fsync` (`EIO`); one that ignores `close`'s result (many do) never
+  learns. The runner sees the bytes later, at `close` at the latest. A refusal only a WRITE meets (E25, E43 after a
+  mode switch, E46, E47) also arrives at `close`.
+- **W2:** every change, not only data, may be reported done before it is on the runner. The runner's refusals of
+  creates, renames and deletes (E4, E6, E31–E33, E40, E43, E46, E47) and `ESTALE` races can no longer reach the call
+  that caused them: they are reported to the session as a mount error, and the files they touched answer `EIO` from
+  then on. After a runner restart or past L, changes the sandbox was told were made are lost, and the session is told
+  how many. The runner and the agent see the sandbox's changes only after the drain; draining at each command's end
+  keeps the agent's own flow (run a command, then read what it wrote) exact.
+
+B1c.10 measures W1 and W2 on the two workloads they touch, at both profiles, labelled in every table as needing the
+owner's decision. §7 C6 puts the choice to the owner with B1c's figures.
+
+#### 6.8.5 The `mmap` limit and its workaround
+
+- **The limit** (B1b.5). gVisor answers every `mmap` of a FUSE file with `ENOSYS`: shared or private, read-only or
+  writable, with or without `direct_io`. No mount option or daemon change alters that; only a change to gVisor could,
+  which the project's limits rule out. So, on the mount:
+  - a binary or shared library cannot be run or loaded (`execve` fails with "Function not implemented");
+  - whatever maps the files it reads fails or must fall back to reads: Go's module index in a build cache (B1b's
+    `go build` failed with `GOCACHE` in the tree), native Node addons and tools under `node_modules` (`esbuild`,
+    `swc`), Python extension modules in a virtualenv, sqlite in WAL mode (its `-shm` file);
+  - what only reads and writes works: sources, scripts (the kernel reads a script and runs its interpreter from the
+    sandbox's root; B1c.11 checks it) and outputs written with `write(2)`. B1b's build wrote its binary into the mount,
+    since Go's linker fell back when it could not map it; that binary cannot then run from there.
+- **The workaround: binaries, module and build caches, and outputs stay on the sandbox's volume.** Two ways:
+  - **Where tools already put them.** `GOCACHE` and `GOMODCACHE` default under `$HOME` (`/root`, on the volume), and
+    `go test` builds and runs its test binaries under `$TMPDIR`, so `go test ./...` in `/mnt/worktree` needs nothing
+    set; `go build -o /work/bin/…`; `CARGO_TARGET_DIR=/work/target`; `python -m venv /work/venv`. The exclude list
+    hides the runner's own copies (`node_modules/`, `.venv/`, `target/`).
+  - **Local directories, in place.** A mount may name up to 16 directories of the worktree (`mountLocal`, `local`,
+    `--local`; §6.2.3) that the sandbox keeps on its own volume. The runner treats each like an excluded path, the
+    daemon shows an empty directory there, and `ctl mount` binds a directory of the sandbox's root
+    (`/var/lib/orbit-mount/local/<path>`) onto it (§6.2.2 step 9). Inside, it is the volume: binaries run, files map,
+    and many small files cost what they cost on the volume, with nothing sent to the runner. A local directory starts
+    empty and stays on the sandbox's volume across mounts, stops and wakes, so with `node_modules/` local, `npm ci` in
+    `/mnt/worktree` installs Linux packages once, beside the runner's sources, without touching the runner's own
+    `node_modules` (answer f). Unmounting detaches them first.
+
+  **Settled by B1c.11** (under gVisor, a bind mount over a directory inside the FUSE mount: made, used to run a binary
+  and map a file, and detached with the mount). **Fallback:** no local directories, only the first way.
+- **The guide says**, beside answer f's advice: run nothing built into the mount; keep caches and build outputs on the
+  volume or in a local directory; from a Mac or Windows runner, make `node_modules/`, `.venv/` and `target/` local.
+
+### 6.9 Spike B1c: the design in the lab
+
+Task `358hiRICMe7MLqguVoNw2` follows this section; where it is silent, the task's own list applies. B1c runs in B1b's
+k3s lab only, under gVisor release-20261123.2 with B1b's runsc flags (the defaults, the same as .3's), and changes
+nothing on .3 and no runtime setting. Its code is spike code, outside `src/`, beside B1b's kit.
+
+**The prototype.** Only what decides the figures, built on B1b's kit:
+
+- the daemon of §6.3.4–§6.3.8, started from `pods/exec` as B1b's was: the tree and the contents cache with §6.3.7's
+  budgets, TREE at mount, BULKREAD and read-ahead, the change-stream client and the barrier, the local answers, and
+  F6's write path with max_write 1 MiB in two fragments;
+- a stand-in for the runner, **outside gVisor** on the lab VM, serving a directory there: TREE and the operations of
+  §6.3.5, an inotify watcher feeding CHANGE and TRUST, and one `openat2` walk per request (`RESOLVE_NO_SYMLINKS`,
+  `RESOLVE_BENEATH`, `RESOLVE_NO_XDEV`), so that the runner's own work per request is in the times;
+- between them, the `pods/exec` stream (`kubectl exec` stdin and stdout; the product's relay ends in `pods/exec` too)
+  through a **link model** on the lab VM: one ordered stream each way, a fixed one-way delay of half the profile's
+  round trip, and the profile's throughput each way as a token bucket. Unlike B1b's fixed wait per request, this lets
+  pipelined requests overlap and makes bulk transfers pay for their bytes.
+
+**Profiles.**
+
+| Profile | Round trip | Runner to sandbox | Sandbox to runner |
+| --- | --- | --- | --- |
+| 0 | none | unlimited | unlimited |
+| 1, 10, 50 and 150 ms (B1b's columns) | as named | unlimited | unlimited |
+| **Cloud** | 22.08 ms (B1a.1's p95) | 33.8 MB/s | 47.7 MB/s (B1a.3, 1 MiB frames) |
+| **Mac** | 36.06 ms (B1a.1's p95) | 46.9 MB/s | 28.9 MB/s |
+
+**The Pod and the tree.** A run Pod of B1b's shape with v1's default 4 GiB of memory. The runner's directory is a
+checkout of this repository at this plan's commit, with B1b's workload inputs inside it (`pkg/`, sandbox-init with x/sys
+vendored, as B1b's kit builds it) and one installed `node_modules` tree copied in, so that it holds at least 100,000
+entries; the report states the count and the size.
+
+**Workloads.** B1b's scripts (`w/*.sh`), so the results sit beside B1b's:
+
+1. `grep -r` over one package.
+2. `go build` writing outputs, with the `mmap` workaround (§6.8.5): `GOCACHE` and `GOMODCACHE` at their defaults on the
+   volume and `-o` to the volume. A second row writes `-o` into the mount and is reported, not judged. B1b's build
+   with `GOCACHE` in the tree is not run again: B1b.5 answers it.
+3. 5,000 small files.
+4. One 500 MB sequential write.
+
+`grep -r` and `go build` run cold (the first run after the mount reports ready: the tree in, no contents) and warm
+(again on the same mount); the thresholds are judged on the cold runs. Each baseline is the same workload on the
+sandbox's own volume in the same Pod, 3 runs, median and range. The caps are B1b's: 25× the baseline, at least 60 s,
+at most 900 s.
+
+**Variants.** **D**, the design (F6), at every profile. **W1** and **W2** (§6.8.4) on the small-file and write
+workloads, at 1 ms and at the Cloud and Mac profiles, each row labelled "relaxes F6: needs the owner's decision" and
+never presented as the design.
+
+| Item | What B1c measures | Settles |
+| --- | --- | --- |
+| B1c.1 | At profile 0: the time of a request the daemon answers from memory (c), and the requests per opcode in each workload, with t_k at 1 s and at 5 s | t_k; whether c decides `grep -r` (§6.8.3) |
+| B1c.2 | D at 1, 10, 50 and 150 ms, beside B1b's table; round trips per operation and per workload, beside B1b's counts and §6.8.2's | The comparison with B1b |
+| B1c.3 | D at the Cloud profile: the four workloads against 5×, in a table of their own | The Cloud threshold |
+| B1c.4 | D at the Mac profile: the four workloads against 20×, in a table of their own | The Mac threshold |
+| B1c.5 | `grep -r` and `go build` cold with BULKREAD and without it, and warm | Directory read-ahead; the background prefetch fallback (§6.3.7) |
+| B1c.6 | The 500 MB write at max_write 128 KiB, 512 KiB and 1 MiB, at both profiles | max_write and the fragments (§6.3.6) |
+| B1c.7 | Staleness: a writer on the runner's side changes, creates and deletes files, once each and in a burst of 10,000, while a process in the sandbox watches them by `stat`, listing and reading; the time from each change to the sandbox seeing it (p50, p95, maximum) at each profile; the barrier's wait; a forced inotify overflow and its rescan | The bound (2 s) and t_k (§6.3.8) |
+| B1c.8 | The time to load the tree at each profile; the daemon's memory (tree, contents, requests) after each workload; the Pod's peak; the contents' hit rate at the default budgets and at half | The tree's cap and the budgets (§6.3.7) |
+| B1c.9 | `grep -r` beside a running 500 MB write, at both profiles | One stream or two (§6.3.1) |
+| B1c.10 | W1 and W2 on the two workloads, labelled; for each variant, how many requests were answered but not applied when the link is cut once mid-run | The owner's figures (§6.8.4, §7 C6); nothing in the design |
+| B1c.11 | What gVisor does that this plan assumes: whether requests from two processes overlap at the daemon; a bind mount over a directory inside the FUSE mount, running a binary and mapping a file there, and detached with the mount; whether a `#!/bin/sh` script on the mount runs; whether `FOPEN_KEEP_CACHE` on OPEN makes gVisor cache data; whether answering ACCESS with `ENOSYS` stops gVisor sending it | Local directories (§6.8.5); the guide; the inputs of §6.8.3 |
+
+**The report**, uploaded and cited as FILE, gives: the lab's runsc flags; the job id of every run; separate Cloud and
+Mac tables (B1c.3, B1c.4), each workload beside its baseline and its threshold; the 0–150 ms table beside B1b's; round
+trips per operation before and after; the measured staleness bound; the write-behind rows in a table of their own,
+labelled; and what F6 still guarantees in each row (D: a reply only after the runner applied; W1 and W2: §6.8.4).
+
+If B1c misses a threshold, the coordinator asks the owner again before build tasks are filed (project instructions).
+§6.10 gives each fork's fallback, and §7 C6 the write-behind question.
+
+### 6.10 Forks a measurement settles
+
+Settled by B1a and B1b:
+
+| Fork | Answer | What the plan does |
+| --- | --- | --- |
+| A FUSE mount from a `pods/exec` process with no runtime change (§6.2.2) | B1b.1: yes | As designed |
+| The daemon outlives its `pods/exec` session; a dead mount is detached and replaced (§6.2.2, §6.5) | B1b.8: yes, and yes | As designed; the fallbacks are dropped |
+| The write opcodes (§6.3.4) | B1b.2: yes, except `RENAME_EXCHANGE`, FALLOCATE's other modes and `O_TMPFILE` | Those fail with gVisor's error, named in the guide; `UTIME_NOW`, `RENAME_NOREPLACE` and `O_APPEND` as §6.3.4 and §6.3.5 say |
+| Invalidation notices (§6.3.8) | B1b.3: no | The change stream to the daemon, t_k for what gVisor caches, and a bound of 2 s |
+| Interrupts (§6.4.4) | B1b.4: yes | The `EINTR` paths; a killed writer is released at once |
+| `mmap` (§6.8.5) | B1b.5: `ENOSYS` | A stated limit; caches, binaries and outputs on the volume or in local directories |
+| The writeback cache and max_write (§6.3.6) | B1b.6: none; up to 1 MiB honoured | Write-through under F6; max_write 1 MiB |
+| Memory with a stalled backend; the drain at stop (§6.6.5, §6.6.6) | B1b.7: it blocks, not `OOMKilled`; stops took 3.2–4.4 s | No `direct_io` fallback; the 5 s drain stays |
+| ptrace of the daemon, its `/proc/<pid>/fd` (§6.5) | B1b.9: no | `PR_SET_DUMPABLE` 0 stays; no rule rests on the daemon anyway |
+| A v1 command can `unshare` and mount (§6.2.2) | B1b.10: only the chroot stops it | The owner's seccomp seal, in the v1 project |
+| Every request across the link (§6.8.1) | B1b.11: far over the thresholds | The cache, the change stream and prefetch (§6.3.6–§6.3.8) |
+
+Still open, each with its default and its fallback:
 
 | Fork | Default | Settled by | Fallback |
 | --- | --- | --- | --- |
-| A FUSE mount from a `pods/exec` process with no runtime change (§6.2.2) | it works | B1b.1 | None inside the project's limits: the mount cannot work, and the coordinator asks the owner |
-| The daemon outlives its `pods/exec` session (§6.2.2) | it does | B1b.8 | The mount lives as long as its exec stream; a deploy ends it with `EIO`, and the runner mounts again; criterion 3's exactly-once clause goes to the owner |
-| A dead mount can be detached and replaced (§6.5) | it can | B1b.8 | Stop and wake to use `/mnt/worktree` again |
-| The write path (§6.3.6) | page cache, no `direct_io` | B1b.5, B1b.6, B1b.7 | `direct_io` on opens for writing; shared writable `mmap` of those only if B1b.5 allows it; an OOM in both modes goes to the owner |
-| max_write (§6.3.6) | 128 KiB | B1b.6, B1a.3, B1a.2 | 128 KiB; 512 KiB only when all three allow it |
-| The write opcodes (§6.3.4) | all pass through | B1b.2 | An unsupported one fails with gVisor's error, named in the guide; a missing core one goes to the owner |
-| Invalidation notices (§6.3.7) | used for generation changes and the barrier | B1b.3 | Changes wait out T; the barrier waits up to T |
-| T and the open round trip (§6.3.7) | T = 1 s; every OPEN asks the runner | B1b.11 at B1a.1's p95 | T up to 5 s; then local opens within T; then the owner |
-| Interrupts (§6.4.4) | the `EINTR` paths | B1b.4 | A signal ends a request only when its answer comes |
-| The drain at stop (§6.6.5) | 5 s | B1b.7 | 1 s, or `EIO` at SIGTERM |
-| The reattach limit L (§6.5) | 120 s | B1a.4 | 120 s |
-| ptrace of the daemon, its `/proc/<pid>/fd` (§6.5) | assumed possible | B1b.9 | None needed: no rule rests on the daemon (§2.3) |
-| A v1 command can `unshare` and mount (§6.2.2) | — | B1b.10 | None needed here: a v1 finding for the owner |
-| The thresholds: 5× from a Cloud session, 20× from the Mac | — | B1b.11 at B1a.1's p95 from each side | A miss goes to the owner before build tasks are filed (project instructions). At most once sets the floor of the cost: two round trips per small file (CREATE, WRITE), and one per max_write of a sequential write |
+| The local cost per request, and t_k (§6.3.7) | t_k = 1 s | B1c.1, B1c.7 | t_k up to 5 s, and the bound with it; ACCESS answered `ENOSYS` if B1c.11 shows gVisor then stops sending it; past that, a miss goes to the owner |
+| Directory read-ahead for cold reads (§6.3.7) | BULKREAD per directory | B1c.5 | Also a background prefetch of small files after the tree |
+| The tree's cap and the cache budgets (§6.3.7, §6.6.6) | 500,000 entries; 1/16 and 1/16 of the Pod's memory | B1c.8 | Half of each, directories loaded on use |
+| max_write (§6.3.6) | 1 MiB, in two fragments | B1c.6 | 512 KiB, in one frame |
+| The staleness bound (§6.3.8) | 2 s | B1c.7; FSEvents' delay by RUN-MAC's spec | The worst case measured, rounded up to the next second |
+| One stream for bulk and small requests (§6.3.1) | one | B1c.9 | A second exec attachment for READ and WRITE data, so that a mount holds two of the sandbox's 8 |
+| Local directories (§6.8.5) | offered | B1c.11 | Not offered: tool settings and the exclude list only |
+| The Cloud threshold: 5× at 22.08 ms | — | B1c.3 | Predicted misses (§6.8.3): 5,000 small files and the 500 MB write. A miss goes to the owner before build tasks are filed, with write-behind (§6.8.4, B1c.10) as the option beside it |
+| The Mac threshold: 20× at 36.06 ms | — | B1c.4 | Predicted miss: 5,000 small files; as above |
+| Write-behind (§6.8.4) | not adopted: F6 holds | The owner, with B1c.10's figures (§7 C6) | — |
+| The reattach limit L (§6.5) | 120 s | B1a.4 (task `358howE6d2O965E0VC2RY`) | 120 s |
 
-### 6.9 Build tasks for criteria 3–5 (task section 7)
+### 6.11 Build tasks for criteria 3–5 (task section 7)
 
 The coordinator holds three placeholders until v3 is reviewed: "Build the read-write mount (Cloud and Mac)"
 (`358aN3ljR9B2Gh76i3Aiz`, criterion 3), "Windows: escape table in runner-go CI and refusal until release"
 (`358aN3n66BomLAf2gdxJS`, criterion 4) and "Docs: S22 and the mount as built…" (`358aN3nyPitW66qRrJjOQ`, criterion
 5). This split replaces the first with P, SUP, API, RUN, CI-MAC, RUN-MAC and WALK, and narrows the other two to WIN
 and DOCS. A spec named here is new unless it names an existing file; "CI" is the job that already runs that module's
-tests, unless the task adds one.
+tests, unless the task adds one. None of them is filed before B1c has reported and, where it misses a threshold, the
+owner has answered (project instructions).
 
 | Task | Scope | Specs | Criterion | After |
 | --- | --- | --- | --- | --- |
-| **P. Protocol** | §6.3.1–§6.3.5 and §6.5's handshake as a byte-level contract: every layout, the errnos, the MAC inputs; golden vectors in `contracts/sandbox-mount/v1/` | `TestMountProtocolVectors` in `sandbox-init` and in runner-go's `mountfs`: every vector decodes and re-encodes byte for byte; one vector per protocol error | 3 | — |
-| **SUP. Supervisor and base image** (`src/sandbox-init`) | `ctl mount`, `ctl mount-attach`, `ctl unmount` and `__mountd` (§6.2.2, §6.3.4, §6.4.3, §6.4.4, §6.5, §6.6.5); records and `status.mounts` (§6.6.2); the detach before `sync`; a new base image, released and admitted through the .3 webhook the normal way (not a webhook exception) | On `go-sandbox-init` (`-race`), the daemon against a fake `/dev/fuse` and a fake runner: no kernel reply before the runner's REPLY; resend in id order after a reattach; the handshake both ways, wrong MACs, a stale epoch; a command dialling the rendezvous without K cannot attach; the SIGTERM drain; `EIO` and exit at L; the local opcodes of §6.3.4; `ctl` re-frames and passes no other kind; the target checks (symlink, file, non-empty, swapped); the `/dev/fuse` device check; the control socket refuses `mount`, `mount-attach` and `unmount`; a live mount leaves `commandsRunning` at 0; `live` and `dead` in `status`. In the k3s lab (gVisor release-20261123.2): a mount, a reattach after the exec stream ends, a stop with a stalled backend within stopGrace | 3 | P |
+| **P. Protocol** | §6.3.1–§6.3.5, §6.3.8's messages and §6.5's handshake as a byte-level contract: fragments, the 40-byte header, every layout (CHANGE, TRUST, MODE, BARRIER, TREE and BULKREAD chunks included), the errnos, the MAC inputs; golden vectors in `contracts/sandbox-mount/v1/` | `TestMountProtocolVectors` in `sandbox-init` and in runner-go's `mountfs`: every vector decodes and re-encodes byte for byte; a 1 MiB WRITE as two fragments; one vector per protocol error | 3 | — |
+| **SUP. Supervisor and base image** (`src/sandbox-init`) | `ctl mount`, `ctl mount-attach`, `ctl unmount` and `__mountd` (§6.2.2, §6.3.4, §6.4.3, §6.4.4, §6.5, §6.6.5); the daemon's cache and budgets (§6.3.7); the change-stream client and the barrier (§6.3.8); BULKREAD and read-ahead; local directories (§6.2.2 step 9, §6.8.5); records and `status.mounts` (§6.6.2); the detach before `sync`; a new base image, released and admitted through the .3 webhook the normal way (not a webhook exception) | On `go-sandbox-init` (`-race`), the daemon against a fake `/dev/fuse` and a fake runner: no kernel reply to a mutation before the runner's REPLY; the requests §6.3.7 lists answered with no round trip (counted); a CHANGE drops cached contents and the next read, in an open file too, has the new bytes; TRUST off sends requests to the runner until TRUST on; after a reattach, the changes after seq are applied, or the tree is walked again; the barrier waits only for nodes gVisor may still hold, at most t_k; budgets evict the least recently used; prefetch never holds more than 16 slots; resend in id order after a reattach; the handshake both ways, wrong MACs, a stale epoch; a command dialling the rendezvous without K cannot attach; the SIGTERM drain; `EIO` and exit at L; `ctl` re-frames and passes no other kind; the target checks (symlink, file, non-empty, swapped); the `/dev/fuse` device check; local directories bound, never sent to the runner, detached before the FUSE mount; the control socket refuses `mount`, `mount-attach` and `unmount`; a live mount leaves `commandsRunning` at 0; `live` and `dead` in `status`. In the k3s lab (gVisor release-20261123.2): a mount; `TestMountStalenessBound` (a change on the runner's side seen within 2 s by `stat`, listing and read); a binary run from a local directory; a reattach after the exec stream ends; a stop with a stalled backend within stopGrace | 3 | P |
 | **API. Apiserver** | The three ops and their checks (§6.2.3, §6.6.3); kind 4 relayed and counted; `mount_mode` and the partial unique index (one migration); settle and idle; the sweep's unmount for ended sessions; the older image's refusal; the 1000, 1011 and 1012 closes | pg specs: one live mount per sandbox (another session's → 409 naming it; the same session's in the other mode → 409); attach only by the mounting session, refused to another session and to the owner's path; unmount by another session and by the owner; the owner's path cannot mount; a mount counts toward the 8; settle keeps a `live` mount across a simulated deploy, and ends `dead` (with `ctl unmount`) and absent ones `LOST`; idle ignores a live mount; the sweep unmounts an ended session's mount; a stop ends the mount's row with the stop's state; exit 2 gives the refusal's words. Unit: kind 4 passes both ways byte for byte; a message over `MAX_FRAME + 1` is refused | 3 | P |
-| **RUN. Runner-go: the file server on Linux, the mount client, the tools** | §6.7 on Linux; §6.4 and §6.5 on the runner's side; the mode gate; the barrier; the remount after a restart; clock skew; §6.2.3's inputs and tools (`sandbox_create`, `sandbox_wake`, `sandbox_mount`, `sandbox_unmount`, `sandbox_list`, `bg_run {mount}`, `orbit sandbox mount`, `unmount` and `exec --mount`), the new tools in the operation catalog; the Windows refusal; each description carrying S22's "What this exposes" paragraph word for word (§1.1) | On `go-runner` (Linux): `TestMountEscapeTable` (every row); `TestMountAtMostOnce` (§6.4.6); bounds (`ENOSPC` at the floor, `EDQUOT` at each cap, rates that delay and never refuse, 32 parallel requests that cannot pass a cap); the handshake (K never sent after OPEN, a bad MAC refused, the epoch moving only on a proof, 3 bad proofs ending the mount); retries (the first at once, the 1 s cap, stopping at L and on 404, 409 and 403); the mode gate (each mode, both sources, the stricter winning, an unknown mode `EROFS`, a switch applying at the next request); git's configuration (an include or `core.hooksPath` changed between two writes governs the second); excludes (hidden, uncreatable, canonical form, `!` refused); the barrier, with and without notices, against a fake daemon; a restart (records without K, unmount, remount); the tools' inputs and the descriptions pinned to §1.1's paragraph; the existing catalog specs (`agent_primer_test.go`, `agent_guide_test.go`) with the new tools | 3 | P |
+| **RUN. Runner-go: the file server on Linux, the mount client, the tools** | §6.7 on Linux, the inotify watcher (§6.7.9) included; TREE, BULKREAD, the change log, TRUST, MODE and the barrier's drain (§6.3.8); §6.4 and §6.5 on the runner's side; the mode gate; the remount after a restart; clock skew; §6.2.3's inputs and tools (`sandbox_create`, `sandbox_wake`, `sandbox_mount`, `sandbox_unmount`, `sandbox_list`, `bg_run {mount}`, `orbit sandbox mount`, `unmount` and `exec --mount`, with excludes and local directories), the new tools in the operation catalog; the Windows refusal; each description carrying S22's "What this exposes" paragraph word for word (§1.1) | On `go-runner` (Linux): `TestMountEscapeTable` (every row); `TestMountAtMostOnce` (§6.4.6); `TestMountChangeStream` (each kind of change arrives with its attributes; hidden, excluded and local paths never; a burst coalesced; `IN_Q_OVERFLOW` and the watch limit send TRUST off, then the differences and TRUST on; the log resent after a reattach, and past the log a walk); BULKREAD's and TREE's bounds (256 files, 4 MiB, 500,000 entries, each file counted against the rate); the staleness bound against a fake daemon; bounds (`ENOSPC` at the floor, `EDQUOT` at each cap, rates that delay and never refuse, 32 parallel requests that cannot pass a cap); the handshake (K never sent after OPEN, a bad MAC refused, the epoch moving only on a proof, 3 bad proofs ending the mount); retries (the first at once, the 1 s cap, stopping at L and on 404, 409 and 403); the mode gate (each mode, both sources, the stricter winning, an unknown mode `EROFS`, a switch applying at the next request, MODE sent on each change); git's configuration (an include or `core.hooksPath` changed between two writes governs the second); excludes and local directories (hidden, uncreatable, canonical form, `!` refused); the barrier against a fake daemon; a restart (records without K, unmount, remount); the tools' inputs and the descriptions pinned to §1.1's paragraph; the existing catalog specs (`agent_primer_test.go`, `agent_guide_test.go`) with the new tools | 3 | P |
 | **CI-MAC. runner-go on macOS** (F11) | A `go-runner-macos` job on `macos-latest` in `ci.yml` that runs `mountfs` and the mount specs by name; not the whole module, which is not green on macOS today (no CI has run it there) | The job itself, green, running RUN-MAC's specs | 3 | RUN |
-| **RUN-MAC. Runner-go on macOS** | `walk_darwin.go`; the macOS column of §3.5, and §5 on macOS (APFS only, the stored-name check, dataless files E24, `F_FULLFSYNC`, `renameatx_np`) | On `go-runner-macos`: `TestMountEscapeTable` (every row), `TestMountAtMostOnce`, the §5 specs (modes, times, xattrs refused, create and rename on case-insensitive APFS) | 3 | RUN, CI-MAC |
-| **WIN. Runner-go on Windows** (narrows `358aN3n66BomLAf2gdxJS`) | `walk_windows.go`; the Windows column; the refusal until the release; a walk task filed for after it | On `go-runner-windows` (`ci.yml:339`): `TestMountEscapeTable` (every row), `TestMountAtMostOnce`, the §5.2 and §5.5 specs (modes and the exec bit, a sharing violation `EBUSY` after 3 tries, POSIX delete and rename, `RENAME_EXCHANGE` `EINVAL`); a spec that a Windows runner refuses with the stated reason; the filed walk task's link | 4 | RUN |
-| **DOCS** (narrows `358aN3nyPitW66qRrJjOQ`) | S22 as S26 in `docs/sandbox-design.md`, and the mount as built; the runbook (records, `status.mounts`, unmounting by hand, a dead mount); the agent guide (opt-in, read-only, excludes, the barrier, building in `/work`, answer f); the tool descriptions; all in English | Review against the built code; the catalog and description specs of RUN stay green | 5 | SUP, API, RUN |
-| **WALK. The .3 walk** | After the build lands, from a Cloud session and from the Mac: read and write through an opt-in mount; files created, changed, renamed and deleted both ways, with checksums; a writer appending numbered lines across a scheduled deploy (or one the owner OKs), then counting them; hostile probes from inside the sandbox (§3.5's rows by hand, the control socket, killing the daemon, taking its name, a forged HELLO); a Plan-mode session's mount answering `EROFS`; a stop with the mount attached within 20 s; idle with a mount | An uploaded report cited as FILE, each step with its job id | 3 | SUP, API, RUN, CI-MAC, RUN-MAC |
+| **RUN-MAC. Runner-go on macOS** | `walk_darwin.go` and the FSEvents watcher (§6.7.9); the macOS column of §3.5, and §5 on macOS (APFS only, the stored-name check, dataless files E24, `F_FULLFSYNC`, `renameatx_np`) | On `go-runner-macos`: `TestMountEscapeTable` (every row), `TestMountAtMostOnce`, `TestMountChangeStream` with FSEvents (its delay at p99 on the CI runner, which sets the stream's term of the bound, §6.3.8; a forced rescan sends TRUST off), the §5 specs (modes, times, xattrs refused, create and rename on case-insensitive APFS) | 3 | RUN, CI-MAC |
+| **WIN. Runner-go on Windows** (narrows `358aN3n66BomLAf2gdxJS`) | `walk_windows.go` and the `ReadDirectoryChangesW` watcher; the Windows column; the refusal until the release; a walk task filed for after it | On `go-runner-windows` (`ci.yml:339`): `TestMountEscapeTable` (every row), `TestMountAtMostOnce`, `TestMountChangeStream` (an overflow sends TRUST off for the tree), the §5.2 and §5.5 specs (modes and the exec bit, a sharing violation `EBUSY` after 3 tries, POSIX delete and rename, `RENAME_EXCHANGE` `EINVAL`); a spec that a Windows runner refuses with the stated reason; the filed walk task's link | 4 | RUN |
+| **DOCS** (narrows `358aN3nyPitW66qRrJjOQ`) | S22 as S26 in `docs/sandbox-design.md`, and the mount as built; the runbook (records, `status.mounts`, unmounting by hand, a dead mount); the agent guide (opt-in, read-only, excludes, local directories, the `mmap` limit and building on the volume, the staleness bound and the barrier, answer f); the tool descriptions; all in English | Review against the built code; the catalog and description specs of RUN stay green | 5 | SUP, API, RUN |
+| **WALK. The .3 walk** | After the build lands, from a Cloud session and from the Mac: read and write through an opt-in mount; files created, changed, renamed and deleted both ways, with checksums; a change on the runner seen in the sandbox within 2 s; a writer appending numbered lines across a scheduled deploy (or one the owner OKs), then counting them; a binary on the mount failing with `ENOSYS` and one in a local directory running; hostile probes from inside the sandbox (§3.5's rows by hand, the control socket, killing the daemon, taking its name, a forged HELLO); a Plan-mode session's mount answering `EROFS`; a stop with the mount attached within 20 s; idle with a mount | An uploaded report cited as FILE, each step with its job id | 3 | SUP, API, RUN, CI-MAC, RUN-MAC |
 
 Order: P first, since every other task reads its vectors; then SUP, API and RUN side by side; CI-MAC with RUN; RUN-MAC
 and WIN after RUN; DOCS and WALK last. No task changes .3's runtime, its webhook, the NetworkPolicy or a Pod's
-capabilities: the base image goes through the webhook as any release does.
+capabilities: the base image goes through the webhook as any release does, and the bind mounts of local directories
+are made inside the sandbox by `ctl`, which already holds `CAP_SYS_ADMIN` from `pods/exec`.
 
 ## 7. Open questions
 
 ### For part 2 (each names the spike item that settles it, where one does)
 
+Each is answered in §6; the pointer follows the question.
+
 1. **Frames and operations.** The opcode set for a read-write mount, the frame format inside the exec stream (v2:
    256 KiB frames), node ids and how they map to paths, `READDIR` chunking. Which opcodes work under gVisor: B1b
-   "every write opcode".
+   "every write opcode". **Answered:** §6.3.1–§6.3.5; B1b.2 (§6.1).
 2. **At most once (F6).** No write-behind; the kernel's reply follows the runner's acknowledgement; "acknowledged"
    means applied to the runner's OS, `fsync` only on `FSYNC`; after a runner restart or past the reattach limit the
    mount answers `EIO` and no mutating request is replayed, unless part 2 persists the id table, with reasons. The
-   fault-injection spec that drops the acknowledgement after apply, per opcode.
+   fault-injection spec that drops the acknowledgement after apply, per opcode. **Answered:** §6.4; what relaxing it
+   would buy: §6.8.4.
 3. **Reattach (F8).** The challenge-response in which the daemon proves it knows the per-mount secret and the runner
    never sends it first; the attach epoch; its own immediate-retry reattach rather than the CLI's 1–15 s backoff
-   (`sandbox_cli.go`), sized by B1a's restart stall.
+   (`sandbox_cli.go`), sized by B1a's restart stall. **Answered:** §6.5; L waits for B1a.4.
 4. **Who mounts (F8).** Only the `ctl` process `pods/exec` starts; the fixed target, mounted from inside the chroot;
    no mount operation on the control socket (v2 §3.2). Whether a v1 command can already `unshare` and mount: B1b.
+   **Answered:** §6.2.2; B1b.10.
 5. **Lifecycle (F12).** The daemon out of `commandsRunning` (`serve.go`), reaped and killed at stop, a stop with the
    mount attached within `stopGrace` (20 s); idle and settle from the supervisor's `status`; the records; the old
    base image's refusal. B1b: the daemon surviving its `pods/exec` session, a dead mount detached and remounted.
+   **Answered:** §6.6; B1b.7, B1b.8.
 6. **Staleness.** What the sandbox sees of changes made on the runner, and how soon: FUSE invalidation notices (B1b);
-   if they do not work, the bound v3 states and criterion 3 uses.
+   if they do not work, the bound v3 states and criterion 3 uses. **Answered:** §6.3.8 (2 s, by the change stream;
+   B1c.7).
 7. **Memory.** A stalled backend with writes of twice the Pod's memory must block, not `OOMKill` (B1b); the daemon's
-   queue bound.
-8. **mmap.** Shared writable `mmap` with `msync`, with and without `direct_io` (B1b).
+   queue bound. **Answered:** §6.4.3, §6.6.6; B1b.7.
+8. **mmap.** Shared writable `mmap` with `msync`, with and without `direct_io` (B1b). **Answered:** §6.8.5 (`ENOSYS`,
+   B1b.5: a stated limit, with its workaround).
 9. **The opt-in's surface.** The input on `sandbox_create` and on the call (answer a), read-only as a mode; the
    per-mount exclude list's syntax and who sets it (answer f); how the runner learns the session's current mode at
-   each request (answer c).
+   each request (answer c). **Answered:** §6.2.3, §6.7.4.
 10. **The computed denied paths.** How the runner watches git's configuration for changes during a mount.
-11. **Clock skew.** How it is measured at mount (§5.3).
-12. **Counts across a runner restart** (§4).
+    **Answered:** §6.7.7.
+11. **Clock skew.** How it is measured at mount (§5.3). **Answered:** §6.7.8.
+12. **Counts across a runner restart** (§4). **Answered:** §6.4.5.
 13. **macOS CI (F11).** runner-go has no macOS CI job today; a build task adds one, or the macOS column of §3.5 has no
-    home. Windows already runs (`ci.yml:341`).
+    home. Windows already runs (`ci.yml:341`). **Answered:** §6.11, CI-MAC.
 14. **F3–F5 and F10.** The project instructions quote F1, F2, F6–F9, F11 and F12 of the project-plan review (SubAgent
     run `358PXKLn2gTHh2UpkmZ3X`), not F3–F5 or F10. Part 2 reads them from the review and folds them in.
+    **Answered in part:** §8. F3 and F4 are folded in where §6 names them; the review's own record of F5 and F10 could
+    not be read from part 2's session, so the Fable review checks where they land.
 
 ### For the coordinator, to put to the owner
 
-- **C1.** S22's number collides with S22 on `main` (the kept limit). Proposed: record it as **S26** in
+C1–C5 were answered by the owner on 2026-12-04 (ruling `358cUgJGlWXqhSAHfLmWE`, "as written"):
+
+- **C1.** S22's number collides with S22 on `main` (the kept limit). **Answer:** record it as **S26** in
   `sandbox-design.md`, keeping "S22" as this project's working name.
 - **C2.** S22 adds two disclosure sentences beyond the ones the owner listed: that a readable secret can be sent over
-  the public internet, and that written files can carry instructions to the agent. Both follow from the design; the
-  owner may strike them.
-- **C3.** Answer b: should a later version let the owner lift the denied paths per mount by card? v1.1: no.
-- **C4.** ReFS (Windows Dev Drive) worktrees: refused in v1.1 (§5.1). Supporting them needs its own rows (no 8.3
-  names, different reparse behaviour).
-- **C5.** The reading of answer c: Default and Don't Ask count as approval modes (read-only); Accept Edits, Auto and
-  Bypass get read-write.
+  the public internet, and that written files can carry instructions to the agent. **Answer:** both kept.
+- **C3.** Answer b: should a later version let the owner lift the denied paths per mount by card? **Answer:** no, now
+  or later.
+- **C4.** ReFS (Windows Dev Drive) worktrees. **Answer:** refused in v1.1 (§5.1).
+- **C5.** The reading of answer c. **Answer:** as proposed: Default and Don't Ask count as approval modes (read-only);
+  Accept Edits, Auto and Bypass get read-write.
+
+Raised by part 2, for after B1c:
+
+- **C6. Write-behind** (§6.8.4). Under F6, creating many small files misses both bars, and a large write misses the
+  Cloud bar, whatever the daemon does (§6.8.3). Keep F6 and state those misses, or relax it as W1 (writes within an
+  open file, errors at `close`) or W2 (everything, drained at each command's end), with B1c.10's figures.
+- **C7. Local directories** (§6.8.5) show the sandbox's own directory at a worktree path and hide the runner's, as an
+  exclude does. Part 2 reads this as within S22 ("a per-mount exclude list can hide more"); if the owner reads it as a
+  change to S22's substance, it goes back to the owner before the build.
 
 ## 8. Where the review findings land
 
 | Finding | Where in v3 |
 | --- | --- |
-| F1 (no-follow walk per OS, `.git` at any depth, aliases, portable names, identity check, one table) | §3.1–§3.5 |
-| F2 (hard links, LINK, mount points) | §3.5 E25–E28 |
-| F6 (at most once) | Part 2 (§7 item 2) |
-| F7 (runner disk, caps, rates) | §4; §3.5 E45–E47 |
-| F8 (enforcement on the runner; reattach; who mounts) | §2.3; part 2 (§7 items 3–4) |
-| F9 (per-OS semantics) | §5 |
-| F11 (macOS CI) | §7 item 13 |
-| F12 (daemon lifecycle) | Part 2 (§7 item 5) |
-| Owner answers a–g | §1 |
+| F1 (no-follow walk per OS, `.git` at any depth, aliases, portable names, identity check, one table) | §3.1–§3.5; §6.7.2, §6.7.3 |
+| F2 (hard links, LINK, mount points) | §3.5 E25–E28; §6.3.4 (LINK) |
+| F3 (as §6.2.1 cites it: v2's two mounts per sandbox no longer fit a fixed target) | §6.2.1, §6.2.3 (one mount per sandbox) |
+| F4 (as §6.3.1 cites it: `MAX_FRAME` is 1 MiB, not v2's 256 KiB) | §6.3.1 |
+| F5, F10 | Not quoted in the project instructions, and their text could not be read from part 2's session (§7 item 14); the Fable review checks where they land |
+| F6 (at most once) | §6.4; §6.3.6; the write-behind option for the owner, §6.8.4 |
+| F7 (runner disk, caps, rates) | §4; §3.5 E45–E47; §6.7.5 |
+| F8 (enforcement on the runner; reattach; who mounts) | §2.3; §6.2.2; §6.3.7 (the cache enforces nothing); §6.5 |
+| F9 (per-OS semantics) | §5; §6.7.9 (the watchers) |
+| F11 (macOS CI) | §6.11, CI-MAC |
+| F12 (daemon lifecycle) | §6.6 |
+| Owner answers a–g | §1; §6.2.3; §6.7.4; §6.7.5 |
+| B1b, and the owner's ruling after it (`358heNT0EXWWZQnZj9lfH`) | §6.1; §6.3.6–§6.3.8; §6.8; §6.9 |
 
 ## 9. Review record carried from v2 (Fable 5.2, on v1 of this plan)
 
