@@ -45,6 +45,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND, settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
+import { canonicalRepoUrl } from '../projects/project-criterion-landing';
 import { configureProjectIntegration } from '../projects/project-integration-line';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
 import { ProjectPromotionService } from '../projects/project-promotion.service';
@@ -498,7 +499,7 @@ async function codebase(stack: Stack, w: World, projectId: string, slot: string,
   const row = await stack.db.projectCodebase.upsert({
     where: { projectId_slot: { projectId, slot } },
     create: {
-      ownerId: w.ownerId, projectId, slot, canonicalRepoUrl: repoUrl, upstreamRef: 'refs/heads/main',
+      ownerId: w.ownerId, projectId, slot, canonicalRepoUrl: canonicalRepoUrl(repoUrl)!, upstreamRef: 'refs/heads/main',
       integrationRef: 'refs/heads/main', refAuthority: 'REMOTE',
     },
     update: {},
@@ -574,7 +575,7 @@ test('(d) a workspace that names no repository: the receipt reaches the codebase
       assert.deepEqual(await reached(stack, w.spaceId, b.spaceId), [0, 0], 'two repositories and nothing between them: neither is told');
 
       await mergedTaskSession(stack, w, projectId, 'A change made from B\'s source', {
-        sourceState: 'SELECTED', sourceKind: 'PROJECT_UPSTREAM', sourceCodebaseId: second, sourceRepoUrl: b.repoUrl,
+        sourceState: 'SELECTED', sourceKind: 'PROJECT_UPSTREAM', sourceCodebaseId: second, sourceRepoUrl: canonicalRepoUrl(b.repoUrl),
         sourceRef: 'refs/heads/main', sourceConfigRevision: 0n, sourceRefAuthority: 'REMOTE',
       });
       assert.deepEqual(await reached(stack, w.spaceId, b.spaceId), [0, 1], 'the source\'s codebase alone');
