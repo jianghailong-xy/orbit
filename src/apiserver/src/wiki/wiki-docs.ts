@@ -1817,6 +1817,13 @@ export class WikiDocs {
       const confirmed = await requireConfirmedPlan(tx, { ownerId, spaceId });
       throw staleWrite(plan.version, confirmed.version);
     }
+    // The isolation cleanup can delete a version after restoreIn read it, before this plan lock.
+    if (restoring && !(await tx.wikiDocSectionVersion.findFirst({
+      where: { id: restoring.versionId, ownerId, spaceId },
+      select: { id: true },
+    }))) {
+      throw new NotFoundException('no such version of a section');
+    }
 
     const now = new Date();
     await tx.$queryRaw(Prisma.sql`

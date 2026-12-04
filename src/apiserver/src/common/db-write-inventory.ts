@@ -3200,6 +3200,28 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None inside, and none after: `wiki.changed` is not published, because the one caller is the operator\'s command, a process of its own with no hub, and a client re-reads on focus and on reconnect.',
     answer: 'The operator\'s command prints the error and exits 1; the batches before it stand, and running it again writes the rest.',
   },
+  {
+    at: 'wiki/wiki-isolation-cleanup.ts#reportWikiIsolation',
+    shape: 'TX_BARE',
+    locks: 'A read-only snapshot, with no row locks. SET TRANSACTION READ ONLY is the only executeRaw.',
+    identity: 'Every live space or the one the operator specified.',
+    isolation: 'RepeatableRead',
+    attempts: 1,
+    replay: 'Every invocation reads one snapshot and writes no rows.',
+    effects: 'None.',
+    answer: 'The command reports the error and exits 1.',
+  },
+  {
+    at: 'wiki/wiki-isolation-cleanup.ts#applyWikiIsolation',
+    shape: 'TX_RETRIED',
+    locks: 'One live wiki_space and its confirmed plan FOR NO KEY UPDATE, then the affected wiki_docs FOR NO KEY UPDATE in id order. No entries are touched. The cleanup redacts the sentences, drops footnotes and kept versions, marks sections stale, versions the plan, queues its build and records the reason in Activity.',
+    identity: 'The selected space and citations and plan sections found under its locks.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Rescan under the space and plan locks. A rolled-back attempt leaves every row as it was. A second apply after commit finds nothing to clean.',
+    effects: 'The build is visible to the worker only after commit.',
+    answer: 'The command reports the refusal or error and exits 1.',
+  },
   // The plan's jobs (contracts/wiki.contract.json `plan.jobs`, `plan.jobs.server`, migrations 0338 and 0404): a job's
   // wiki_job made with it, and no task.
   {
@@ -4204,6 +4226,8 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'wiki/wiki-docs-follow.ts#joinFact', under: 'wiki.followDocs, and a chat\'s press (C6, contract `docs.follow.triggers.press`) after the documents it marked — the wiki_space row (rank 60) FOR NO KEY UPDATE, then the space\'s newest queued docs_follow wiki_job (60) FOR UPDATE and one UPDATE of it, or one INSERT of a new one; it takes no lock above rank 60 and none its caller did not state' },
   { at: 'wiki/wiki-docs-follow.ts#markWikiDocSectionsStale', under: 'wiki.followDocsMarkStale, and a chat\'s press after the entries it wrote (entries first, documents after) — the sections\' wiki_doc rows (rank 60) FOR NO KEY UPDATE in id order, then their wiki_doc_section rows (60) by one UPDATE of stale_at where it is NULL, the order wiki.writeDoc and the entry withdrawal take them in; it takes no lock above rank 60 and none its caller did not state' },
   // A wiki chat's cards (0483): written inside the units that state them.
+  { at: 'wiki/wiki-plan-job.ts#queueIsolationBuildIn', under: 'wiki.isolationCleanup, after the replacement confirmed plan, upserting the waiting build before making it or holding it for the maintenance workspace' },
+  { at: 'wiki/wiki-plan-job.ts#makePlanJobIn', under: 'wiki.planJobOnServer or wiki.isolationCleanup: the waiting plan job is updated before its wiki_job is inserted' },
   { at: 'wiki/wiki-plan.ts#storeIn', under: 'wiki.storePlanVersion (#store), and wiki.pressChatDraft and wiki.undoChatDraft for a plan card (#applyCardChangeIn, #undoCardChangeIn) — the space\'s wiki_space row FOR NO KEY UPDATE, only while it is in use (#lockSpaceInUse: one moved to Trash is the 404), then its wiki_plan rows, the new version\'s documents and sections; for a plan card\'s press or Undo after the card (rank 60), as every press takes it first' },
   { at: 'wiki/wiki-plan.ts#confirmIn', under: 'wiki.confirmPlan (#confirm), and wiki.pressChatDraft and wiki.undoChatDraft for a plan card (#applyCardChangeIn, #undoCardChangeIn) — the space\'s wiki_space row FOR NO KEY UPDATE, only while it is in use (#lockSpaceInUse: one moved to Trash is the 404), the version in force superseded and the draft confirmed; a document write holding the version in force FOR SHARE (wiki/wiki-docs.ts#store) is waited for' },
   { at: 'wiki/wiki-chat-drafts.ts#writeEntryCard', under: 'wiki.draftChatOps — after the ops were checked, which writes nothing, the card it replaces FOR UPDATE (#lockCard) and one INSERT of the card; it takes no lock above rank 60 and none its caller did not state' },
