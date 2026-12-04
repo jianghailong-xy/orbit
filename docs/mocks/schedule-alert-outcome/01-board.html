@@ -1,0 +1,247 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../../../src/web/src/components/Scheduled.css">
+<style>
+body { margin: 0; background: #eef0f3; padding: 0; width: 1440px; }
+.b-part { font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; padding: 28px; box-sizing: border-box; width: 1440px; }
+.b-title { font-size: 22px; font-weight: 700; margin: 0 0 4px; }
+.b-sub { color: #555; font-size: 14px; margin: 0 0 18px; line-height: 1.5; }
+.b-cols { display: flex; gap: 24px; align-items: flex-start; }
+.b-panel { flex: 1; min-width: 0; }
+.b-cap { font-size: 15px; font-weight: 700; margin: 0 0 8px; }
+.b-cap small { font-weight: 400; color: #666; font-size: 13px; }
+.b-win { background: var(--bg-base); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12); overflow: hidden; }
+.b-win .sched-list { padding: 22px 28px 26px; overflow: visible; }
+.b-chat { padding: 18px 24px 22px; font-size: 14px; color: var(--text-1); }
+.b-bubble { color: var(--text-2); font-size: 13.5px; line-height: 1.55; margin: 0 0 4px; }
+.b-note { font-size: 13px; color: #444; line-height: 1.55; margin: 10px 2px 0; }
+.b-note b.b-red { color: var(--error); }
+.b-dec { background: #fff; border-radius: 10px; padding: 16px 20px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.b-dec h3 { margin: 0 0 8px; font-size: 16px; }
+.b-dec table { border-collapse: collapse; width: 100%; font-size: 13.5px; line-height: 1.5; }
+.b-dec td, .b-dec th { border-top: 1px solid #e6e8eb; padding: 7px 8px; text-align: left; vertical-align: top; }
+.b-dec th { font-size: 12.5px; color: #666; font-weight: 600; border-top: 0; }
+.b-rec { color: #1a7f37; font-weight: 600; }
+.b-mark { outline: 2px dashed #e5484d; outline-offset: 3px; border-radius: 4px; position: relative; }
+.b-num { position: absolute; top: -12px; left: -14px; width: 20px; height: 20px; border-radius: 50%; background: #e5484d; color: #fff; font: 700 12px/20px Inter, sans-serif; text-align: center; z-index: 2; }
+/* last-run line (shipped as .sched-row-last; same look as docs/mocks/schedule-last-run) */
+.b-last { display: flex; align-items: center; gap: 6px; }
+.b-last i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-4); }
+.b-last[data-tone='new'] i { background: var(--success-solid); }
+.b-last[data-tone='new'] b { color: var(--success); }
+.b-last[data-tone='fail'] i { background: var(--error); }
+.b-last[data-tone='fail'] b { color: var(--error); }
+.b-last b { font-weight: 600; color: var(--text-2); }
+.b-last span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-icon { width: 16px; height: 16px; flex: none; }
+/* Waiting on you item, drawn after the shipped owner-request rows */
+.b-item { border: 1px solid var(--border-subtle); border-radius: 10px; padding: 12px 14px; background: var(--bg-base); display: flex; gap: 10px; align-items: flex-start; }
+.b-item + .b-item { margin-top: 10px; }
+.b-item .b-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--error); margin-top: 8px; flex: none; }
+.b-item .b-it { font-weight: 600; font-size: 14px; }
+.b-item .b-il { color: var(--text-2); font-size: 13px; line-height: 1.45; }
+.b-item .b-ia { margin-left: auto; font-size: 13px; color: var(--brand); white-space: nowrap; padding-top: 2px; }
+/* push banners */
+.b-push { background: rgba(250,250,252,.96); border-radius: 18px; box-shadow: 0 2px 10px rgba(0,0,0,.14); padding: 11px 14px; font-size: 13.5px; line-height: 1.4; width: 360px; }
+.b-push .b-ph { display: flex; justify-content: space-between; color: #777; font-size: 12px; margin-bottom: 2px; }
+.b-push .b-pt { font-weight: 600; }
+.b-push.b-none { background: transparent; box-shadow: none; border: 1.5px dashed #bbb; color: #888; text-align: center; padding: 18px 14px; }
+/* run strip */
+.b-strip { display: flex; gap: 8px; margin: 4px 0 12px; }
+.b-strip > div { flex: 1; background: #fff; border-radius: 10px; padding: 10px 10px 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); font-size: 12.5px; line-height: 1.45; }
+.b-strip .b-sd { font-weight: 700; font-size: 13px; display: flex; gap: 6px; align-items: center; }
+.b-strip .sched-circle { width: 16px; height: 16px; font-size: 10px; }
+.b-strip .b-sp { margin-top: 8px; padding-top: 6px; border-top: 1px dashed #ddd; color: #444; }
+.b-strip .b-sp.b-yes { color: var(--error); font-weight: 600; }
+/* phone */
+.b-phone { width: 393px; background: var(--bg-base); border-radius: 36px; box-shadow: 0 1px 6px rgba(0,0,0,.18); padding: 20px 0 18px; flex: none; }
+.b-phone .sched-list { padding: 4px 16px 0; overflow: visible; }
+.b-phone .b-chat { padding: 6px 16px 4px; }
+.b-strike { text-decoration: line-through; color: var(--text-3); }
+</style></head>
+<body>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="i-check" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m5.2 8.2 2 2 3.8-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 1.8 15 14H1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 6.2v3.6M8 11.6v.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+</defs></svg>
+
+<!-- ============ PART 1: the run's report card ============ -->
+<section class="b-part" id="part-1">
+<h1 class="b-title">Scheduled runs can report bad news: the <span style="color:var(--error)">Alert</span> outcome</h1>
+<p class="b-sub">docs/schedule-alert-outcome-design.md rev 2. Drawn on the shipped <code>index.css</code> tokens and <code>Scheduled.css</code> classes (<code>.sched-report</code>, <code>.sched-row</code>, <code>.sched-circle</code>, <code>.sched-tag</code>). Sample data is made up; "now" is Fri Dec 4, 09:20.<br>
+<b>1 · The run's session: its report card.</b> The check worked, and what it found is broken. Today the only words a run has for that are "Changed" (a green tick, counted as a success) or "Failed" (meaning Orbit could not check, which is not true).</p>
+<div class="b-cols">
+  <div class="b-panel">
+    <div class="b-cap">① Today <small>— the run reports CHANGED; the card is green</small></div>
+    <div class="b-win"><div class="b-chat">
+      <p class="b-bubble">…read the five staging tables. Four are loading on schedule; job ingest-07 is still stopped by the 10B row-count gate (input 10.06B rows), its 8th failure in a row.</p>
+      <div class="sched-report b-mark" data-schedule-report=""><span class="b-num">1</span>
+        <div class="sched-report-head"><svg class="sched-icon b-icon"><use href="#i-check"/></svg>Reported: Changed · ingest-07@row-gate · you were notified</div>
+        <span>4 of 5 staging tables on schedule; ingest-07 is still blocked by the 10B row-count gate and fails every day.</span>
+      </div>
+    </div></div>
+    <p class="b-note"><b>1</b> A green rule and a ✓: this reads as the best result a run can have. The schedule's failure count is reset to 0, and an open "failed" item is withdrawn with "A later run succeeded." The same key the next day tells nobody.</p>
+  </div>
+  <div class="b-panel">
+    <div class="b-cap">② Proposed <small>— the run reports ALERT; the card turns red and keeps its words</small></div>
+    <div class="b-win"><div class="b-chat">
+      <p class="b-bubble">…read the five staging tables. Four are loading on schedule; job ingest-07 is still stopped by the 10B row-count gate (input 10.06B rows), its 8th failure in a row.</p>
+      <div class="sched-report is-failed b-mark" data-schedule-report=""><span class="b-num">2</span>
+        <div class="sched-report-head"><svg class="sched-icon b-icon"><use href="#i-warn"/></svg>Reported: Alert · ingest-07@row-gate · you were notified</div>
+        <span>4 of 5 staging tables on schedule; ingest-07 is still blocked by the 10B row-count gate and fails every day.</span>
+      </div>
+    </div></div>
+    <p class="b-note"><b>2</b> The shipped red variant (<code>.is-failed</code>: red rule, warning icon), but unlike Failed it keeps the "Reported: …" title, the key and the summary: the check worked, and this is what it found. A day it is still broken says <i>Alert</i> again, never a grey <i>Known</i>.</p>
+  </div>
+  <div class="b-panel">
+    <div class="b-cap">③ For comparison: Failed, unchanged <small>— Orbit could not check</small></div>
+    <div class="b-win"><div class="b-chat">
+      <p class="b-bubble">The warehouse endpoint refused the connection three times (timeout after 30 s). I could not read any table.</p>
+      <div class="sched-report is-failed" data-schedule-report="">
+        <div class="sched-report-head"><svg class="sched-icon b-icon"><use href="#i-warn"/></svg>Reported a failure: The warehouse endpoint timed out; no table was read</div>
+      </div>
+    </div></div>
+    <p class="b-note">Failed is still only "the check could not be done": it counts toward "failed 3 runs in a row". Alert does not count there: the check worked.</p>
+  </div>
+</div>
+</section>
+
+<!-- ============ PART 2: Scheduled list ============ -->
+<section class="b-part" id="part-2">
+<p class="b-sub"><b>2 · The Scheduled page.</b> Today's ended run, the schedule's next row, and the last-run line all say Alert in red, until a run finds it fixed.</p>
+<div class="b-cols">
+  <div class="b-panel">
+    <div class="b-cap">① Today</div>
+    <div class="b-win"><div class="sched-list">
+      <header class="sched-head"><h1>Scheduled</h1><span class="sched-total">4</span></header>
+      <section class="sched-group"><h2>Today <small>Fri, Dec 4</small></h2>
+        <div class="sched-row is-past b-mark"><span class="b-num">1</span><span class="sched-circle" data-circle="new">✓</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly pipeline check</span><div class="sched-row-line">4 of 5 staging tables on schedule; ingest-07 is still blocked by the 10B row-count gate… · you were notified</div></span><span class="sched-tag" data-tone="mute">Known</span><span class="sched-row-time">01:30</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Engine version bump</span><div class="sched-row-line">↻ Every day at 10:00 · orbit · Open a PR</div></span><span class="sched-row-time">10:00</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Tomorrow <small>Sat, Dec 5</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly pipeline check</span><div class="sched-row-line">↻ Every day at 01:30 · data · Check only</div></span><span class="sched-row-time">01:30</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly e2e check</span><div class="sched-row-line">↻ Every day at 02:00 · orbit · Check only</div></span><span class="sched-tag" data-tone="fail">Failed 2 in a row</span><span class="sched-row-time">02:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Runner image skew check</span><div class="sched-row-line">↻ Every day at 09:00 · orbit · Check only</div><div class="sched-row-line b-last" data-tone="new"><i></i><span>Last run yesterday 09:00 · <b>Passed</b> · All 6 runners on image 2026.12.01</span></div></span><span class="sched-row-time">09:00</span></span></div>
+      </section>
+    </div></div>
+    <p class="b-note"><b>1</b> The 8th day of the same broken job: a green ✓ and a grey <i>Known</i>, the quietest a row can be. Tomorrow's row says nothing at all; the drawer counts only the e2e check as needing you.</p>
+  </div>
+  <div class="b-panel">
+    <div class="b-cap">② Proposed</div>
+    <div class="b-win"><div class="sched-list">
+      <header class="sched-head"><h1>Scheduled</h1><span class="sched-total">4</span></header>
+      <section class="sched-group"><h2>Today <small>Fri, Dec 4</small></h2>
+        <div class="sched-row is-past b-mark"><span class="b-num">2</span><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly pipeline check</span><div class="sched-row-line">4 of 5 staging tables on schedule; ingest-07 is still blocked by the 10B row-count gate…</div></span><span class="sched-tag" data-tone="fail">Alert</span><span class="sched-row-time">01:30</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Engine version bump</span><div class="sched-row-line">↻ Every day at 10:00 · orbit · Open a PR</div></span><span class="sched-row-time">10:00</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Tomorrow <small>Sat, Dec 5</small></h2>
+        <div class="sched-row b-mark"><span class="b-num">3</span><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly pipeline check</span><div class="sched-row-line">↻ Every day at 01:30 · data · Check only</div></span><span class="sched-tag" data-tone="fail">Alert · 8 in a row</span><span class="sched-row-time">01:30</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly e2e check</span><div class="sched-row-line">↻ Every day at 02:00 · orbit · Check only</div></span><span class="sched-tag" data-tone="fail">Failed 2 in a row</span><span class="sched-row-time">02:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Runner image skew check</span><div class="sched-row-line">↻ Every day at 09:00 · orbit · Check only</div><div class="sched-row-line b-last" data-tone="new"><i></i><span>Last run yesterday 09:00 · <b>Passed</b> · All 6 runners on image 2026.12.01</span></div></span><span class="sched-row-time">09:00</span></span></div>
+      </section>
+    </div></div>
+    <p class="b-note"><b>2</b> Today's ended run: red circle, <b class="b-red">Alert</b> tag, the summary as its line.<br>
+    <b>3</b> The next occurrence carries <b class="b-red">Alert · 8 in a row</b> where a failing schedule's tag sits, and the drawer's "needs you" count goes from 1 to 2. A run under way hides the tag, as it hides Failed.</p>
+  </div>
+  <div class="b-panel" style="flex:.78">
+    <div class="b-cap">③ Phone, and the last-run line</div>
+    <div class="b-phone"><div class="sched-list">
+      <section class="sched-group" style="margin-top:0"><h2>Tomorrow <small>Sat, Dec 5</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly pipeline check</span><div class="sched-row-line">↻ Every day at 01:30 · data</div></span><span class="sched-tag" data-tone="fail">Alert · 8 in a row</span><span class="sched-row-time">01:30</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Monday <small>Dec 7</small></h2>
+        <div class="sched-row b-mark"><span class="b-num">4</span><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Weekly quota audit</span><div class="sched-row-line">↻ Every Monday at 08:00 · data</div><div class="sched-row-line b-last" data-tone="fail"><i></i><span>Nov 30 08:00 · <b>Alert</b> · Team B is at 97% of its quota</span></div></span><span class="sched-tag" data-tone="fail">Alert</span><span class="sched-row-time">08:00</span></span></div>
+        <div class="sched-row b-mark"><span class="b-num">5</span><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Ceph capacity watch</span><div class="sched-row-line">↻ Every Monday at 09:00 · infra</div><div class="sched-row-line b-last" data-tone="fail"><i></i><span>Nov 30 09:00 · <b>Failed</b> · Could not reach the cluster</span></div></span><span class="sched-tag" data-tone="fail">Failed</span><span class="sched-row-time">09:00</span></span></div>
+      </section>
+    </div></div>
+    <p class="b-note"><b>4</b> The last-run line: a red dot, then <b class="b-red">Alert</b>, then what it found.<br>
+    <b>5</b> When an alert is followed by a run that could not check, the row says <i>Failed</i>, the newer fact. The alert count is kept, because a run that did not check cannot say the problem is gone.</p>
+  </div>
+</div>
+</section>
+
+<!-- ============ PART 3: who hears ============ -->
+<section class="b-part" id="part-3">
+<p class="b-sub"><b>3 · Who hears, over a week of one schedule.</b> One push when it goes wrong, quiet while it stays wrong (it waits in <i>Waiting on you</i> and on the row), and one push when it is fixed.</p>
+<div class="b-strip">
+  <div><div class="b-sd"><span class="sched-circle" data-circle="new">✓</span>Mon · Passed</div>All 5 tables on schedule<div class="b-sp">No push</div></div>
+  <div class="b-mark"><span class="b-num">1</span><div class="b-sd"><span class="sched-circle" data-circle="failed">!</span>Tue · Alert</div>ingest-07 blocked by the row-count gate<div class="b-sp b-yes">Push: alert (first one)</div></div>
+  <div><div class="b-sd"><span class="sched-circle" data-circle="failed">!</span>Wed · Alert</div>same key, still blocked<div class="b-sp">No push · item now says "2 runs in a row"</div></div>
+  <div class="b-mark"><span class="b-num">2</span><div class="b-sd"><span class="sched-circle" data-circle="failed">!</span>Thu · Alert</div>new key: ingest-03 also blocked<div class="b-sp b-yes">Push: new problem</div></div>
+  <div class="b-mark"><span class="b-num">3</span><div class="b-sd"><span class="sched-circle" data-circle="failed">!</span>Fri · Failed</div>could not reach the warehouse<div class="b-sp b-yes">Push: failed (as today) · item now says "could not check"</div></div>
+  <div><div class="b-sd"><span class="sched-circle" data-circle="failed">!</span>Sat · Alert</div>ingest-03 still blocked<div class="b-sp">No push · item says alert again, "4 in a row"</div></div>
+  <div class="b-mark"><span class="b-num">4</span><div class="b-sd"><span class="sched-circle" data-circle="new">✓</span>Sun · Passed</div>all 5 on schedule<div class="b-sp b-yes">Push: clear again (D3) · item closes</div></div>
+</div>
+<div class="b-cols">
+  <div class="b-panel">
+    <div class="b-cap">Waiting on you <small>— the existing "schedule failed" item, with Alert words</small></div>
+    <div class="b-item b-mark"><span class="b-num">5</span><span class="b-dot"></span><div><div class="b-it">Nightly pipeline check: alert, 4 runs in a row</div><div class="b-il">ingest-03 is still blocked by the 10B row-count gate and fails every day.</div></div><span class="b-ia">Open run ›</span></div>
+    <div class="b-item"><span class="b-dot"></span><div><div class="b-it">Nightly e2e check failed 2 runs in a row</div><div class="b-il">The last run reported a failure: The releases page returned 503</div></div><span class="b-ia">Open run ›</span></div>
+    <p class="b-note"><b>5</b> One item per schedule, the newest run's, opening that run's session: the shipped SCHEDULE_FAILED item, so phones that are already installed draw it as they do today. Only its words change. A Passed or Changed run closes it ("A later run found it fixed."); dismissing it hides this alert only.</p>
+  </div>
+  <div class="b-panel" style="flex:1.1">
+    <div class="b-cap">The pushes</div>
+    <div class="b-cols" style="gap:14px;flex-wrap:wrap">
+      <div class="b-push"><div class="b-ph"><span>ORBIT · ①</span><span>Tue 01:41</span></div><div class="b-pt">Nightly pipeline check: alert</div>ingest-07 is blocked by the 10B row-count gate and failed tonight.</div>
+      <div class="b-push"><div class="b-ph"><span>ORBIT · ②</span><span>Thu 01:44</span></div><div class="b-pt">Nightly pipeline check: new alert</div>ingest-03 is blocked by the row-count gate too.</div>
+      <div class="b-push"><div class="b-ph"><span>ORBIT · ④</span><span>Sun 01:39</span></div><div class="b-pt">Nightly pipeline check is clear again</div>All 5 staging tables on schedule.</div>
+      <div class="b-push b-none">Wed, Sat: no push.<br>The same problem, still there, is on the row and in Waiting on you.</div>
+    </div>
+    <p class="b-note"><b>4</b> "Clear again" is sent only when an alert item was open and you had not dismissed it. When the clearing run has a push of its own (a Changed run with a new key, or a condition firing), the two are combined into one push: a run never sends two.</p>
+  </div>
+</div>
+</section>
+
+<!-- ============ PART 4: shipped clients ============ -->
+<section class="b-part" id="part-4">
+<p class="b-sub"><b>4 · Phones still on an older build.</b> They read the state as a word they don't know. Left alone, they would draw exactly what the owner complained about, so the server translates for them.</p>
+<div class="b-cols">
+  <div class="b-panel">
+    <div class="b-cap">① An older iOS / Android build, with nothing done</div>
+    <div class="b-phone"><div class="sched-list">
+      <section class="sched-group" style="margin-top:0"><h2>Today <small>Fri, Dec 4</small></h2>
+        <div class="sched-row is-past b-mark"><span class="b-num">1</span><span class="sched-circle" data-circle="muted">✓</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly pipeline check</span><div class="sched-row-line">4 of 5 staging tables on schedule; ingest-07…</div></span><span class="sched-tag" data-tone="mute">ALERT</span><span class="sched-row-time">01:30</span></span></div>
+      </section>
+      <div class="b-chat"><p class="b-bubble">…its 8th failure in a row.</p>
+        <div class="b-mark" style="border:1.5px dashed #bbb;border-radius:8px;padding:10px;color:#888;font-size:13px;text-align:center;margin-top:8px"><span class="b-num">2</span>(no report card at all)</div></div>
+    </div></div>
+    <p class="b-note"><b>1</b> An unknown state falls to the default: a grey ✓ and the raw word "ALERT" (<code>ScheduleDisplay.swift:433</code>, <code>ScheduleDisplay.kt:295</code>).<br><b>2</b> The run is not counted as ended, so its session shows no report card (<code>runEnded</code>).</p>
+  </div>
+  <div class="b-panel">
+    <div class="b-cap">② Proposed: the server sends them "Failed" with the alert's own words</div>
+    <div class="b-phone"><div class="sched-list">
+      <section class="sched-group" style="margin-top:0"><h2>Today <small>Fri, Dec 4</small></h2>
+        <div class="sched-row is-past b-mark"><span class="b-num">3</span><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly pipeline check</span><div class="sched-row-line">Reported a failure: 4 of 5 staging tables on schedule; ingest-07…</div></span><span class="sched-tag" data-tone="fail">Failed</span><span class="sched-row-time">01:30</span></span></div>
+      </section>
+      <div class="b-chat"><p class="b-bubble">…its 8th failure in a row.</p>
+        <div class="sched-report is-failed" style="margin-top:8px"><div class="sched-report-head"><svg class="sched-icon b-icon"><use href="#i-warn"/></svg>Reported a failure: 4 of 5 staging tables on schedule; ingest-07 is still blocked…</div></div></div>
+    </div></div>
+    <p class="b-note"><b>3</b> The server reads the <code>X-Orbit-Client</code> header. Builds older than the first one that knows Alert get the run as <i>Failed · reported a failure</i>, which they already draw red with the agent's words. Nothing is stored as Failed, and the web and agents always get Alert.</p>
+  </div>
+  <div class="b-panel" style="flex:1.2">
+    <div class="b-dec">
+      <h3>To decide <small style="font-weight:400;color:#666">(recommended in green)</small></h3>
+      <table>
+        <tr><th>#</th><th>Question</th><th>Options</th></tr>
+        <tr><td>D1</td><td>A new outcome, or a flag on Changed?</td><td><span class="b-rec">A: a fourth outcome, ALERT.</span> One word for the agent to pick, and one case in every switch.<br>B: <code>attention: true</code> on Changed. Older phones keep showing green, and every reader must check two fields.</td></tr>
+        <tr><td>D2</td><td>Alert vs Failed colour</td><td><span class="b-rec">A: both red; the word says which.</span><br>B: Failed turns amber. That changes what a shipped colour means.</td></tr>
+        <tr><td>D3</td><td>Tell you when it is fixed?</td><td><span class="b-rec">A: once, only if the alert item was still open, combined into that run's own push.</span><br>B: no push; the item just closes.</td></tr>
+        <tr><td>D4</td><td>Push every day it is still broken?</td><td><span class="b-rec">A: no. The row and the item carry it.</span><br>B: push every Alert run.</td></tr>
+      </table>
+    </div>
+    <div class="b-dec" style="margin-top:14px">
+      <h3>Build order (cheapest first)</h3>
+      <table>
+        <tr><td>P1</td><td>Server: the ALERT state and its alert count; the report, late-report and landing paths (today a LAND run's landing step only accepts Changed and No change); item and push words; condition-firing words; the Failed translation for older builds; tests</td></tr>
+        <tr><td>P2</td><td>Runner and agent words: <code>schedule_run_report</code>'s outcome list, its key rule and when to use ALERT; <code>schedule_create</code>'s advice; the next run's "Last run: ALERT"</td></tr>
+        <tr><td>P3</td><td>Web: shared functions, report card, row tag, last-run line, drawer count</td></tr>
+        <tr><td>P4–P5</td><td>Apple, then Android: the same, pinned by the contract</td></tr>
+      </table>
+      <p class="b-note" style="margin-top:8px">After it ships, the owner's own pipeline schedule needs one prompt change ("report ALERT when a job fails"). Its agent can make it.</p>
+    </div>
+  </div>
+</div>
+</section>
+</body></html>
