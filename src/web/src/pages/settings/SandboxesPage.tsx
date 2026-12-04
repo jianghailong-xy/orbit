@@ -52,7 +52,7 @@ function SessionLink({ id, title }: { id: string; title: string }) {
  * Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink board 02): what the account uses,
  * first. This month's core-hours as the page's figure, with what is adding to it now; this month's share per sandbox,
  * summing to the Total; earlier months, each opening to its shares; the account's switch under Access; and every
- * sandbox the account has had, with its history, folded under Troubleshooting. The switch is the preference
+ * sandbox the account has had, with its history, folded under All sandboxes. The switch is the preference
  * `sandboxesEnabled`: off stops every running sandbox, which the question before it says, and on wakes nothing.
  */
 export function SandboxesSettingsPage() {
@@ -224,7 +224,7 @@ export function SandboxesSettingsPage() {
         onConfirm={() => save.mutateAsync({ sandboxesEnabled: false }).then(refresh)}
       />
 
-      <SettingsSection title="Troubleshooting">
+      <SettingsSection title="All sandboxes">
         <SettingsCard>
           {rows.length === 0 ? (
             <div className="settings-row settings-empty">{list.isFetched ? 'No sandbox yet. An agent creates one when a check needs it.' : 'Loading…'}</div>
@@ -232,7 +232,7 @@ export function SandboxesSettingsPage() {
             <>
               <button type="button" data-row-focus className="settings-row sandbox-fold" aria-expanded={troubleOpen} onClick={() => setTroubleOpen((o) => !o)}>
                 <RightOutlined className="sandbox-fold-chevron" data-open={troubleOpen || undefined} />
-                <span>Every sandbox and its history</span>
+                <span>State, disk and history</span>
                 <span className="sandbox-fold-count">{rows.length}</span>
               </button>
               {troubleOpen &&
@@ -263,7 +263,7 @@ function BillRow({ row, now, coreHours, onStop }: { row?: AccountSandboxView; no
     );
   }
   const live = row.state === 'RUNNING';
-  // The bill says what a sandbox is doing, not why it stopped: that is Troubleshooting's.
+  // The bill says what a sandbox is doing, not why it stopped: that is All sandboxes'.
   const state = live ? ['Running', timeLine(row, now)].filter(Boolean).join(' · ') : row.state === 'STOPPED' ? 'Stopped' : stateLine(row);
   return (
     <div className="settings-row sandbox-account-row sandbox-bill-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
@@ -301,7 +301,7 @@ function BillRow({ row, now, coreHours, onStop }: { row?: AccountSandboxView; no
   );
 }
 
-/** One sandbox under Troubleshooting: its state with its reason, its disk and image; History and ⋯ → Delete. */
+/** One sandbox under All sandboxes: its state with its reason, its disk and image; History and ⋯ → Delete. */
 function SandboxRow({ row, now, onDelete }: { row: AccountSandboxView; now: number; onDelete: () => Promise<unknown> }) {
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);

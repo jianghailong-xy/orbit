@@ -182,7 +182,7 @@ usage and billing; tracking history is only needed when troubleshooting." The bo
 | # | What | Decision |
 | --- | --- | --- |
 | S26 | Usage first | The page opens with **this month's core-hours** as its one large figure, what is adding to it now (the sandboxes running, their cores, the core-hours they add an hour), and last month beside it. Then **this month by sandbox**: each sandbox's share of this month, running ones first, then the largest; five, then "N more" with their sum, then a Total the column adds up to. **Stop** is the one action there. Earlier months follow, each opening to its shares. The switch (S19) comes after, under Access. |
-| S27 | History is troubleshooting | S20's list of every sandbox, with its state and reason, disk, image and history, is folded under **Troubleshooting**. It is ordered running, stopped, failed, deleted; a failure says why on its row; **Delete** is behind ⋯ and still asks first. Core-hours are not repeated there. |
+| S27 | History is troubleshooting | S20's list of every sandbox, with its state and reason, disk, image and history, is folded under **All sandboxes** (renamed from "Troubleshooting" the same day: the owner found that name wrong for a list of every sandbox), its fold row "State, disk and history". It is ordered running, stopped, failed, deleted; a failure says why on its row; **Delete** is behind ⋯ and still asks first. Core-hours are not repeated there. |
 | S28 | Core-hours, not money | Until there is a price, the page shows core-hours only; it names no amount. Only CPU-hours of runs are metered: a stopped sandbox's kept disk adds nothing, and the page says so. |
 
 ## 3. The switch
@@ -929,7 +929,7 @@ secret.
   - **Earlier months**: one row per earlier month with any usage, its total; opened, its sandboxes and their shares.
   - **Access**: the switch (§3), with the line a setting changed from a conversation gets. Turning it off asks first
     and names how many running sandboxes will stop; turning it on saves at once.
-  - **Troubleshooting**, folded: every sandbox the account has had on this deployment, a purged one included
+  - **All sandboxes**, folded behind "State, disk and history": every sandbox the account has had on this deployment, a purged one included
     (`GET /sandboxes/account`), ordered running (and on their way), stopped, failed, deleted, newest first within
     each. Each row has its purpose, its state with its reason (a failed one its failure, without the state or code it
     starts with; a deleted one the date and reason its storage went), the time left or the purge date, its disk and
