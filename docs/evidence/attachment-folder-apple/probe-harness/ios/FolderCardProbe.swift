@@ -54,10 +54,14 @@ enum FolderCardProbePayload {
     }()
 
     /// A portrait phone screenshot's shape: light page, grey lines, a coloured bar at its foot.
+    /// Drawn at scale 1: at the device's own scale the nine of them would overrun the store's
+    /// decoded-bytes budget and evict each other back into placeholders.
     static func screenshotPNG(_ id: String) -> Data {
         let seed = CGFloat(Int(id.dropFirst()) ?? 0)
         let size = CGSize(width: 540, height: 1170)
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
         return renderer.pngData { context in
             UIColor(white: 0.98, alpha: 1).setFill()
             context.fill(CGRect(origin: .zero, size: size))

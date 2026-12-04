@@ -15,8 +15,9 @@ final class FolderCardShotTests: XCTestCase {
             XCTAssertTrue(app.staticTexts["Before/after screenshots"].waitForExistence(timeout: 20),
                           "the card's head is on screen")
             XCTAssertTrue(app.staticTexts["11 files"].exists)
-            XCTAssertTrue(app.staticTexts["Show all 9 pictures"].waitForExistence(timeout: 20))
-            XCTAssertTrue(app.staticTexts["console.json"].exists)
+            // "Show all" and the file rows are buttons in the tree, not static text.
+            XCTAssertTrue(app.buttons["Show all 9 pictures"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.buttons["console.json"].exists)
             XCTAssertTrue(app.staticTexts["00-page.png"].exists)
             Thread.sleep(forTimeInterval: 1.5)   // let the thumbnails settle
             save(XCUIScreen.main.screenshot().pngRepresentation,
