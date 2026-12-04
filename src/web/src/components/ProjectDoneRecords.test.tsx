@@ -19,18 +19,15 @@ import {
   CRITERION_HIDE_CHANGES,
   CRITERION_WHAT_CHANGED,
   CRITERION_WORDING_NOT_KEPT,
-  NON_CODE_MARKED_BY_COORDINATOR,
   confirmationLine,
   movedByLine,
-  nonCodeReasonLine,
   type CriterionConfirmationStanding,
   type CriterionConfirmationView,
   type ProjectDoneDocument,
 } from '../lib/projectDone';
 
 /**
- * The four details the follow-up boards draw on top of the first pass: the non-code mark's reason
- * (01 B), the move record on both projects (02 G/I), the Confirm sheet's screenshot (03 ④ D) and
+ * The three details the follow-up boards draw on top of the first pass: the move record on both projects (02 G/I), the Confirm sheet's screenshot (03 ④ D) and
  * the stale row's What changed (03 J).
  */
 
@@ -50,7 +47,7 @@ const ORIGIN = '34w1originProject0000';
 const byReason = { IN_FLIGHT: 0, ON_PROJECT_BRANCH: 0, NOTHING_TO_LAND: 0, NO_RECEIPT: 0, NO_BRANCH: 0, CODELESS: 0 };
 
 function check(): ProjectDoneCheck {
-  return { criteria: [], tasks: [], ownerItems: [], jobs: [], criteriaDigest: 'd', stateDigest: 's', nonCode: true, findings: [] };
+  return { criteria: [], tasks: [], ownerItems: [], jobs: [], criteriaDigest: 'd', stateDigest: 's', findings: [] };
 }
 
 /** CBAI after the move: three criteria, all met, criterion 4 gone to the follow-up. */
@@ -62,16 +59,12 @@ function afterMove(over: Partial<ProjectDoneDocument> = {}): ProjectDoneDocument
     title: 'CBAI Phase 0',
     status: 'OPEN',
     acceptanceCriteriaItems: items,
-    nonCode: true,
-    nonCodeSetBy: 'COORDINATOR',
-    nonCodeSetAt: '2026-11-11T10:20:00.000Z',
-    nonCodeReason: 'All work is documents and vendor accounts; no repository.',
     criteriaMovedOut: [{
       criterionKey: 'k4', definitionId: 'c4', ordinal: 4, text: 'External prerequisites settled',
       toProjectId: FOLLOW_UP, toProjectTitle: 'CBAI Phase 0 · follow-up', movedAt: '2026-11-11T11:40:00.000Z',
     }],
     derivedDone: {
-      status: 'OPEN', done: false, withheld: [], confirmation: 'CONFIRMED', nonCode: true,
+      status: 'OPEN', done: false, withheld: [], confirmation: 'CONFIRMED',
       criteria: items.map((item) => ({ definitionId: item.id, satisfied: true, landing: 'UNKNOWN', landingReason: null })),
       counts: { criteria: 3, met: 3, landed: 0, onMain: 0, byReason },
     },
@@ -132,22 +125,6 @@ const button = (label: string): HTMLButtonElement => {
   if (!found) throw new Error(`no button ${label}`);
   return found as HTMLButtonElement;
 };
-
-describe('board 01 B — the non-code mark\'s reason', () => {
-  it('the done card banner quotes it under who and when', () => {
-    const html = renderToStaticMarkup(
-      <MemoryRouter><ProjectDoneCard project={afterMove()} doneCheck={check()} onRecordDone={() => {}} /></MemoryRouter>,
-    );
-    expect(html).toContain(`${NON_CODE_MARKED_BY_COORDINATOR} · Nov 11`);
-    expect(html).toContain('<span class="project-done-non-code-reason">“All work is documents and vendor accounts; no repository.”</span>');
-  });
-
-  it('is only drawn for a marked project with a reason', () => {
-    expect(nonCodeReasonLine({ nonCode: true, nonCodeReason: '  ' })).toBeNull();
-    expect(nonCodeReasonLine({ nonCode: false, nonCodeReason: 'stale reason' })).toBeNull();
-    expect(nonCodeReasonLine({ nonCode: true, nonCodeReason: null })).toBeNull();
-  });
-});
 
 describe('board 02 G/I — the move record', () => {
   it('the source\'s done card says where criterion 4 went, by you and when, with a link', () => {
