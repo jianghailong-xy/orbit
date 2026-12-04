@@ -135,6 +135,11 @@ const older = await makeSession(webWs, studio, {
     ],
   }],
 });
+// Run 1 ended a day ago. Its `finished_at` releases the task's one execution claim
+// (session_task_execution_claim_idx_finished_at) BEFORE Run 2's INSERT: turnComplete ends a turn,
+// not the run, and the index is read from the release column.
+await db.session.update({ where: { id: older.id }, data: { createdAt: ago(DAY), finishedAt: ago(23 * 3600_000) } });
+await db.runEvent.updateMany({ where: { sessionId: older.id }, data: { ts: ago(DAY) } });
 const live = await makeSession(webWs, studio, {
   title: 'Switch the write path to ledger v2',
   prompt: 'Point the write path at the v2 ledger and keep the dual-read comparison green.',
@@ -148,11 +153,7 @@ const live = await makeSession(webWs, studio, {
     ],
   }],
 });
-// Run 1 ended a day ago, Run 2 started minutes ago — the shots read "Run 2 · Dec 2 · this conversation".
-// Run 1's `finished_at` releases the task's one execution claim (session_task_execution_claim_idx_finished_at):
-// without it Run 2's INSERT meets the unique index, since turnComplete ends a turn, not the run.
-await db.session.update({ where: { id: older.id }, data: { createdAt: ago(DAY), finishedAt: ago(23 * 3600_000) } });
-await db.runEvent.updateMany({ where: { sessionId: older.id }, data: { ts: ago(DAY) } });
+// Run 2 started minutes ago — the shots read "Run 2 · Dec 2 · this conversation".
 
 // ── a failed task with one run and its disagreeing acceptance round ──────────────────────────────
 const failed = await http('POST', '/tasks', {
