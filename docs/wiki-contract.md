@@ -1142,6 +1142,14 @@ JSON 里是 `space.settings.maintenance` 与 `maintenance`；实现在 `src/apis
 - `settings.maintenance = { enabled, workspaceId, provider, dailyRunLimit, lookbackDays, listId }`，默认
   `{ false, null, 'local-vllm', 8, 14, null }`。只能经用户门 `PATCH /api/wiki/spaces/:id` 改，带会话头一律 `WIKI_OWNER_CHANNEL_ONLY`；
   runner 门没有改设置的路由。只写 `maintenance` 这一个键，在 SQL 里合并，其他设置的并发写不会互相覆盖。
+- `platformKnowledge`（可选，只有 `'off_topic'` 一个取值，不在 `default` 里）：这个 space 不是 Orbit 自己的，Orbit 平台本身的规则
+  （工具、hook、落地、证据）不算它仓库的知识。没有这个键就保留，所以上线时没有任何已有 space 变化，Orbit 的 space 永远不被代码标记，
+  代码里也没有写死任何仓库地址。标了之后：抽取提示多一段「不要抽取 Orbit 平台本身的规则」；条目的标题、摘要和字段同时带「锚词」
+  （词 orbit、`mcp__orbit__` 工具、Orbit 工具名）和「话题词」（hook、tool、landing、evidence 等，见 `wikiMaintain.ts` 的锚词表和话题词表，不调模型）就丢弃，计入运行报告的 `entries.platform`（大于 0 才出现），与 `dropped`、`foreign` 分开。
+  `POST /api/wiki/spaces` 建出的 space 写入这个标记（`createSpaceRow`）；属主的维护设置写入保留已存的值；没有请求能设它，客户端也不显示。
+  只有命令 `wiki-platform-knowledge.cli.ts`（`ops:wiki-platform-knowledge`）能改：`list [--space <id>]` 只读，列出生效条目里读起来像平台规则的
+  （id、标题、kind、为什么命中，JSON 加 Markdown 表）；`mark --space <id>` / `--all-except <id>` 默认只演练、打印前后的值，`--apply`
+  （要 `--reason`）才写，只写这一个键。两者都不改任何条目。
 - `lookbackDays`：打开维护时游标从多少天前起读，整数 0–365（`bounds.lookbackDays`），默认 14；0 只读打开之后的事实，
   `null` 是「全部历史」，从最早的事实读起。`null` 是一个取值，不是没传：请求里不带这个键才是不改。存着的值越界或不是整数，
   读出来是默认的 14。怎么写起点见 16.2。

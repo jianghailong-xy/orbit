@@ -162,6 +162,45 @@ class MaintenanceSettingsWriter {
       loggedRetry(this.logger, 'wiki.setMaintenance'),
     );
   }
+
+  async setPlatformKnowledge(spaceId: string, value: 'off_topic' | 'keep'): Promise<{ before: string; after: string }> {
+    return withTransactionRetry(
+      this.prisma,
+      async (tx) => {
+        const [locked] = await tx.$queryRaw<Array<{ settings: unknown }>>`
+          SELECT "settings" FROM "wiki_space" WHERE "id" = ${spaceId}::uuid AND "deleted_at" IS NULL FOR UPDATE`;
+        if (!locked) throw new NotFoundException('no such wiki space');
+        const before = storedMaintenance(locked.settings).platformKnowledge ?? 'keep';
+        if (before !== value) {
+          const change = JSON.stringify({ maintenance: { ...rawMaintenance(locked.settings), platformKnowledge: value === 'off_topic' ? 'off_topic' : undefined } });
+          await tx.$executeRaw`
+            UPDATE "wiki_space" SET "settings" = "settings" || ${change}::jsonb, "updated_at" = now() WHERE "id" = ${spaceId}::uuid`;
+        }
+        return { before, after: value };
+      },
+      loggedRetry(this.logger, 'wiki.setPlatformKnowledge'),
+    );
+  }
+}
+
+/**
+ * Mark a space's platform knowledge `off_topic` (or take the mark off), for the operator's `ops:wiki-platform-knowledge`
+ * and nothing else: only that one key of `settings.maintenance` is written, in SQL, so a concurrent write of another
+ * setting survives it. Returns the value before and after; touches no entry.
+ */
+export function setWikiPlatformKnowledge(
+  prisma: PrismaService,
+  spaceId: string,
+  value: 'off_topic' | 'keep',
+): Promise<{ before: string; after: string }> {
+  return new MaintenanceSettingsWriter(prisma).setPlatformKnowledge(spaceId, value);
+}
+
+function rawMaintenance(settings: unknown): Record<string, unknown> {
+  const raw = settings !== null && typeof settings === 'object' && !Array.isArray(settings)
+    ? (settings as Record<string, unknown>).maintenance
+    : undefined;
+  return raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
 }
 
 function storedMaintenance(settings: unknown): WikiMaintenanceSettings {
@@ -180,6 +219,8 @@ function merged(current: WikiMaintenanceSettings, input: WikiMaintenanceInput): 
     dailyRunLimit: input.dailyRunLimit ?? current.dailyRunLimit,
     lookbackDays: input.lookbackDays === undefined ? current.lookbackDays : input.lookbackDays,
     listId: current.listId,
+    // Kept as stored: the owner's request cannot set it, and the write replaces the whole `maintenance` key.
+    ...(current.platformKnowledge ? { platformKnowledge: current.platformKnowledge } : {}),
   };
 }
 

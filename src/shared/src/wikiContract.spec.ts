@@ -1177,7 +1177,17 @@ describe('wiki contract', () => {
     const setting = CONTRACT.space.settings.maintenance;
     expect(setting.default).toEqual(WIKI_DEFAULT_MAINTENANCE_SETTINGS);
     expect(WIKI_DEFAULT_MAINTENANCE_SETTINGS.enabled).toBe(false);
-    expect(keysOf(setting.keys)).toEqual(Object.keys(WIKI_DEFAULT_MAINTENANCE_SETTINGS));
+    // platformKnowledge is the one key with no default: absent keeps, and only 'off_topic' is a value.
+    expect(keysOf(setting.keys)).toEqual([...Object.keys(WIKI_DEFAULT_MAINTENANCE_SETTINGS), 'platformKnowledge']);
+    expect(setting.keys.platformKnowledge).toMatch(/off_topic/u);
+    expect(setting.keys.platformKnowledge).toMatch(/entries\.platform/u);
+    expect(setting.keys.platformKnowledge).toMatch(/createSpaceRow/u);
+    expect(wikiMaintenanceSettings({ platformKnowledge: 'off_topic' }).platformKnowledge).toBe('off_topic');
+    for (const stored of ['keep', 'on', true, null, undefined]) {
+      expect(wikiMaintenanceSettings({ platformKnowledge: stored }), String(stored)).toEqual(WIKI_DEFAULT_MAINTENANCE_SETTINGS);
+    }
+    expect(CONTRACT.maintenance.job['offTopic.platform'].tool).toMatch(/ops:wiki-platform-knowledge/u);
+    expect(CONTRACT.maintenance.job.report).toMatch(/platform\?/u);
     expect(setting.channel).toMatch(/WIKI_OWNER_CHANNEL_ONLY/u);
     expect(WIKI_DEFAULT_SPACE_SETTINGS.maintenance).toEqual(WIKI_DEFAULT_MAINTENANCE_SETTINGS);
     expect(CONTRACT.space.settings.reservedForPhase2).not.toContain('maintenance');
