@@ -218,6 +218,44 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertNil(RunnerPageFormat.listTone(offline), "an offline row has no third line to colour")
     }
 
+    /// machines-list-quiet-attention: red only for a machine nothing can run on; an engine signed out
+    /// beside others that still run is amber in the list.
+    func testTheListLineIsRedOnlyWhenNothingCanRun() throws {
+        let nowMs = RunnerPageFormat.nowMs(now)
+        let claudeOut = try runner(Self.wikovaJSON, ["planUsage": NSNull(), "engines": [
+            ["engine": "claude", "installed": true, "auth": "no"],
+            ["engine": "kimi", "installed": true, "auth": "yes"]]])
+        let some = RunnerAttention.runnerAttention(runner: claudeOut, workspaces: try workspaces(), nowMs: nowMs, latestVersion: "0.1.197")
+        XCTAssertEqual(some.first?.kind, .engineSignedOut)
+        XCTAssertEqual(some.first?.tone, .bad, "the machine's own page keeps it red")
+        XCTAssertEqual(RunnerPageFormat.listTone(some), .warn)
+
+        let allOut = try runner(Self.wikovaJSON, ["planUsage": NSNull(), "engines": [
+            ["engine": "claude", "installed": true, "auth": "no"],
+            ["engine": "kimi", "installed": true, "auth": "no"]]])
+        let none = RunnerAttention.runnerAttention(runner: allOut, workspaces: [], nowMs: nowMs, latestVersion: "0.1.197")
+        XCTAssertTrue(none.contains { $0.kind == .noCliSignedIn })
+        XCTAssertEqual(RunnerPageFormat.listTone(none), .bad)
+    }
+
+    /// machines-list-quiet-attention, A: the first thing in place of the engines' summary, "+1" for the rest.
+    func testTheAttentionTakesTheSummarysPlaceOnTheSecondLine() throws {
+        let wikova = try wikova()
+        let items = RunnerAttention.runnerAttention(runner: wikova, workspaces: try workspaces(),
+                                                    nowMs: RunnerPageFormat.nowMs(now), latestVersion: "0.1.197")
+        let line = try XCTUnwrap(MachinesAndModels.attentionLine(wikova, items: items))
+        XCTAssertEqual(line.lead, "4 / 12 running · ")
+        XCTAssertEqual(line.attention, items[0].short)
+        XCTAssertEqual(line.more, "+1")
+        XCTAssertNil(MachinesAndModels.attentionLine(wikova, items: []))
+        XCTAssertNil(MachinesAndModels.attentionLine(wikova, items: Array(items.prefix(1)))?.more)
+
+        let mini = try macMini()
+        let offline = RunnerAttention.runnerAttention(runner: mini, workspaces: [],
+                                                      nowMs: RunnerPageFormat.nowMs(now), latestVersion: "0.1.197")
+        XCTAssertNil(MachinesAndModels.attentionLine(mini, items: offline), "an offline row keeps its summary")
+    }
+
     // MARK: Needs Attention
 
     func testANearlySpentQuotaSaysWhenItResetsInTheReadersZone() throws {
