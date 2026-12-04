@@ -2,14 +2,17 @@ import { createHash } from 'node:crypto';
 import {
   AgentProvider,
   ENGINE_CLI_NAMES,
+  PLAN_USAGE_LONG_WINDOW_MINS,
   PermissionMode,
   antigravityBaseModel,
   autoAvailable,
   credentialIsAnthropicBound,
+  modelLongBuckets,
   runnerCatalogRow,
   settingLink,
   type AnthropicBoundCredential,
   type PlanUsage,
+  type PlanUsageLongBucket,
   type RunnerModelCatalog,
   type RunnerModelInfo,
   type RuntimeDefaultModels,
@@ -33,8 +36,10 @@ import type { ModelTierCellStanding, ModelTierRow } from './model-tier-table';
  *  §6.4, §6.10). Version 7: one eligible first run in five at an explored tier goes to that tier's exploration queue,
  *  ahead of the Agent's own engine (§6.2, §6.8, §6.9). Version 8: one eligible first run in ten at a tier a row is
  *  being tried at runs on that row, one tier below, at the effort the promotion would write, and the runs no draw can
- *  take are its control arm (§6.1 to §6.6). */
-export const MODEL_ROUTING_POLICY_VERSION = 8;
+ *  take are its control arm (§6.1 to §6.6). Version 9: a task's first run that would stay on the Agent's own engine
+ *  goes instead to a subscription whose weekly or monthly quota is at least PACE_MARGIN_POINTS behind pace, so that
+ *  quota is spent before it resets unused (owner, 2026-12-04; docs/model-routing-design.md §6.1). */
+export const MODEL_ROUTING_POLICY_VERSION = 9;
 export const MODEL_ROUTING_LEVELS = ['S', 'M', 'L', 'XL'] as const;
 export type ModelRoutingLevel = (typeof MODEL_ROUTING_LEVELS)[number];
 
@@ -370,6 +375,10 @@ export interface ModelRoutingEngineState {
   fableUtilization?: number | null;
   /** What account health says of that account (docs/routing-account-health-design.md §7.1); absent: healthy. */
   health?: readonly RoutingHealthEntry[];
+  /** That account's weekly and monthly quotas (longBuckets), each with its own share, reset and length, and the
+   *  account they are, as account health keys it (subjectKey): what a task run's pace reads (docs/model-routing-design.md §6.1). Absent: none read. */
+  paceBuckets?: readonly PlanUsageLongBucket[];
+  paceSubject?: string;
 }
 
 export interface ModelRoutingSelection {
@@ -514,6 +523,10 @@ export interface ModelRoutingInput {
     /** The tier trial runs of each row on trial, by row id: every owner's, and the picks this batch has already
      *  made. Absent: the server's Tier trials switch is off, and no run is tried or counted as control. */
     trialRuns?: ReadonlyMap<string, TierTrialRuns>;
+    /** The hourly cap's count (docs/model-routing-design.md §6.1), before this run, with the picks this batch has
+     *  already made: the owner's first runs in the last hour that could have been sent to a subscription behind pace
+     *  (`quotaPaceEligible`), and of them the ones that were, by account (QuotaPaceReading.subject). Absent: no run is. */
+    paceRuns?: { eligible: number; bySubject: ReadonlyMap<string, number> };
   };
 }
 
@@ -538,6 +551,11 @@ export interface ModelRoutingDecision extends ModelRoutingSelection {
   /** The run belongs to a tier trial episode (§6.6): the row tried, whether this run tries it or is its control, and
    *  the draw's value. */
   tierTrial?: { rowId: string; arm: 'trial' | 'control'; draw: number };
+  /** The run left the Agent's own engine for a subscription behind pace (docs/model-routing-design.md §6.1). */
+  quotaPace?: QuotaPaceDiversion;
+  /** A first run that could have been sent to a subscription behind pace, sent or not (§6.1): what the hourly cap
+   *  counts its share against. Not pinned, not a verification, in neither arm of a draw. */
+  quotaPaceEligible?: true;
 }
 
 /**
@@ -746,7 +764,13 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
   const tried = trial?.arm === 'trial' ? trial : null;
   const explore = normal ? exploreRun(input, pool, level, own, credential, runnable, normal) : null;
   const drawn = tried ?? explore;
-  const pick = drawn?.candidate ?? normal;
+  // Only then, and only for a first run in neither arm of a draw that would stay on the Agent's own engine: a
+  // subscription well behind pace for its week or month takes it first (owner, 2026-12-04; docs/model-routing-design.md §6.1).
+  const paceable = !trial && !explore && paceEligible(input);
+  const diverted = paceable && ownPick && normal === ownPick
+    ? paceDiversion(input, pool, level, own, runnable, ownPick)
+    : null;
+  const pick = drawn?.candidate ?? diverted?.candidate ?? normal;
   // The router's own words, less what only a SubAgent says: the caller that set the tier, and its refusal.
   const [ranked] = candidates;
   // The router's line on why its own first candidate is outside the tier is not said of a run that goes elsewhere
@@ -787,6 +811,10 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     reasons.push(drawn.metered
       ? `${runsOn}, a metered key: no subscription on this runner offers it${short}`
       : `${runsOn}${pick.note ? `, ${pick.note}` : ''}`);
+  } else if (diverted) {
+    reasons.push(diverted.line);
+    reasons.push(...lines.filter((r) => !r.startsWith('Picked ')));
+    reasons.push(`${runsOn}${pick.note ? `, ${pick.note}` : ''}`);
   } else if (pick !== candidates[0]) {
     // The router's "Picked …" names the candidate it ranked first, not this one.
     reasons.push(...lines.filter((r) => !r.startsWith('Picked ')));
@@ -798,7 +826,7 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
   // was chosen by its queue, not among them.
   const among = (c: SubagentFallback) => (fresh ? c.engine !== verified
     : pick === ownPick ? c.engine === own && c.provider === credential && c.level === level : true);
-  if (!drawn) reasons.push(...passedOverLines(input, pool, route, level, pick, justFailed, among));
+  if (!drawn && !diverted) reasons.push(...passedOverLines(input, pool, route, level, pick, justFailed, among));
   return {
     policyVersion: MODEL_ROUTING_POLICY_VERSION,
     level,
@@ -811,6 +839,8 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     ...(pick.trial ? { trial: { subject: pick.trial.subject, scopeModel: '', provider: pick.provider } } : {}),
     ...(explore ? { explore: { rowId: explore.row.id, part: explore.part, draw: explore.draw } } : {}),
     ...(trial ? { tierTrial: { rowId: trial.row.id, arm: trial.arm, draw: trial.draw } } : {}),
+    ...(diverted ? { quotaPace: diverted.marker } : {}),
+    ...(paceable ? { quotaPaceEligible: true as const } : {}),
   };
 }
 
@@ -1086,6 +1116,139 @@ function exploreLine(run: ExploreRun, level: ModelRoutingLevel): string {
     ? `${row.name} holds its own at tier ${level} (${cell.passes} of ${cell.samples} first runs passed)`
     : `${row.name} has ${counted} first runs at tier ${level} and ${cell.open} more still open`;
   return `[explore] Own-tier share: ${holds} and ${fewest}; it takes this task (${share}). ${fails}`;
+}
+
+// ───────────── Quota behind pace (docs/model-routing-design.md §6.1, owner 2026-12-04) ─────────────
+
+/** What a run sent to a subscription behind pace records on its decision (task_route_decision.features.quotaPace):
+ *  the account and the quota it was behind on, by how much, and the Agent's own credential's score beside it. */
+export interface QuotaPaceDiversion {
+  /** The account, as account health keys it (QuotaPaceReading.subject): what the hourly cap counts by. */
+  subject: string;
+  provider: string;
+  engine: string;
+  model: string;
+  /** The quota (PlanUsageLongBucket.id) and the reading it was judged on. */
+  bucket: string;
+  utilization: number;
+  /** Share of the window still to run, 0..1. */
+  left: number;
+  windowMins: number;
+  resetsAt: string;
+  observedAt: string;
+  /** Points behind pace against the ENGINE_QUOTA_LIMIT ceiling (paceDeficit), and the own credential's (0 unread). */
+  deficit: number;
+  ownDeficit: number;
+}
+
+/** Points behind pace of one reading at `now`: (ceiling − used) − (share of the window left × ceiling), the ceiling
+ *  being ENGINE_QUOTA_LIMIT, the share at which routing stops sending runs to an account. Positive: the account has
+ *  used less than an even spend to the ceiling would have by now. Null when the reading names no reset ahead. */
+export function paceDeficit(reading: QuotaPaceReading, now: number): number | null {
+  if (reading.resetsAt === null || reading.resetsAt <= now) return null;
+  const length = reading.windowMins * 60_000;
+  const left = Math.min(reading.resetsAt - now, length) / length;
+  return (ENGINE_QUOTA_LIMIT - reading.utilization) - left * ENGINE_QUOTA_LIMIT;
+}
+
+/**
+ * A candidate's pace, when it can have one: a subscription on a sign-in (not a pool, not a key, not a subscription
+ * token), whose reading names the account dispatch spends, read within PACE_READING_MAX_AGE_MS, of a weekly or monthly
+ * window with a reset ahead, and the account still in the pool (engineVerdict). Null otherwise: no readable score.
+ */
+function paceScore(
+  pool: SubagentRoutingInput,
+  c: SubagentFallback,
+  now: number,
+): { deficit: number; reading: QuotaPaceReading; nearLimit: boolean; utilization: number } | null {
+  const provider = pool.providers.find((p) => p.slug === c.provider);
+  const reading = c.pace;
+  if (!provider || !reading?.subject || provider.billing !== 'subscription' || provider.credential.kind !== 'login'
+    || provider.pool) return null;
+  if (reading.observedAt === null || now - reading.observedAt > PACE_READING_MAX_AGE_MS) return null;
+  if (reading.windowMins < PLAN_USAGE_LONG_WINDOW_MINS) return null;
+  const deficit = paceDeficit(reading, now);
+  if (deficit === null) return null;
+  const verdict = engineVerdict(pool, provider, c.engine);
+  if ('reason' in verdict) return null;
+  return { deficit, reading, nearLimit: verdict.nearLimit, utilization: verdict.quota?.utilization ?? 0 };
+}
+
+/** The reason line of a run sent to a subscription behind pace (docs/model-routing-design.md §6.1). */
+function paceLine(d: QuotaPaceDiversion, name: string, own: string): string {
+  const unit = d.windowMins >= 28 * 24 * 60 ? 'month' : 'week';
+  return `Quota: ${d.provider}${name ? ` ${name}` : ''} is ${Math.round(d.deficit)} points behind pace for its ${unit} ` +
+    `(${Math.round(d.utilization)}% used, ${Math.round(d.left * 100)}% of the ${unit} left), ` +
+    `so ${d.model} runs before ${own}, this agent's own engine`;
+}
+
+/**
+ * A run the hourly cap counts (docs/model-routing-design.md §6.1), whether it is sent to a subscription behind pace
+ * or not: a dispatch's (`draw.paceRuns`), the task's first run (no run of it before: not a retry, a reopen or a
+ * follow-up), with no engine, provider or model pin, and no verification. The caller also leaves out a drawn run
+ * (a tier trial, its control arm, an exploration run).
+ */
+function paceEligible({ draw, task, features, engines, history }: ModelRoutingInput): boolean {
+  return !!draw?.paceRuns && history.length === 0 && !task.engine && !task.provider && !task.model
+    && !features?.verifiesTask && !engines?.verifiedRunEngine;
+}
+
+/**
+ * Where a task's first run goes instead of the Agent's own engine (`ownPick`, owner 2026-11-20) when quota would
+ * otherwise reset unused (owner, 2026-12-04): the candidate of the asked tier exactly whose subscription is furthest
+ * behind pace, then the soonest reset, then the router's order. Null keeps the run on its own engine.
+ *
+ * Only for a run paceEligible lets through. The candidate: of the asked tier, its row neither benched nor shown worse
+ * there, not suspect and not due a trial, behind pace (paceScore, not near its limit, below ENGINE_QUOTA_LIMIT, at
+ * least PACE_MARGIN_POINTS) and further behind than the Agent's own credential, which counts 0 when it has no readable
+ * score; and its account holds at most one in two of the owner's eligible first runs in the last hour, counting this
+ * one (2 × the runs it was sent ≤ the eligible runs before this one). With one account behind pace, every other
+ * eligible first run goes to it; with two, they take turns.
+ */
+function paceDiversion(
+  input: ModelRoutingInput,
+  pool: SubagentRoutingInput,
+  level: ModelRoutingLevel,
+  own: string,
+  runnable: readonly SubagentFallback[],
+  ownPick: SubagentFallback,
+): { candidate: SubagentFallback; marker: QuotaPaceDiversion; line: string } | null {
+  const now = pool.now;
+  if (!input.draw?.paceRuns || now === undefined) return null;
+  const ownDeficit = paceScore(pool, ownPick, now)?.deficit ?? 0;
+  const { eligible, bySubject } = input.draw.paceRuns;
+  const [best] = runnable
+    .flatMap((candidate, index) => {
+      if (candidate === ownPick || candidate.level !== level || candidate.suspect || candidate.trial) return [];
+      const row = modelTierRowOf(candidate.model, pool.modelTiers, candidate.engine);
+      if (row?.benchedAt || shownWorse(row, level)) return [];
+      const score = paceScore(pool, candidate, now);
+      if (!score || score.nearLimit || score.utilization >= ENGINE_QUOTA_LIMIT || score.reading.utilization >= ENGINE_QUOTA_LIMIT
+        || score.deficit < PACE_MARGIN_POINTS || score.deficit <= ownDeficit) return [];
+      // At most one in two of the eligible first runs: an account that has had half of the hour's already lets this
+      // one stay. The first goes, the second stays, the third goes.
+      if (2 * (bySubject.get(score.reading.subject!) ?? 0) > eligible) return [];
+      return [{ candidate, score, index }];
+    })
+    .sort((a, b) => b.score.deficit - a.score.deficit || a.score.reading.resetsAt! - b.score.reading.resetsAt! || a.index - b.index);
+  if (!best) return null;
+  const { candidate, score: { deficit, reading } } = best;
+  const length = reading.windowMins * 60_000;
+  const marker: QuotaPaceDiversion = {
+    subject: reading.subject!,
+    provider: candidate.provider,
+    engine: candidate.engine,
+    model: candidate.model,
+    bucket: reading.bucket,
+    utilization: reading.utilization,
+    left: Math.min(reading.resetsAt! - now, length) / length,
+    windowMins: reading.windowMins,
+    resetsAt: new Date(reading.resetsAt!).toISOString(),
+    observedAt: new Date(reading.observedAt!).toISOString(),
+    deficit,
+    ownDeficit,
+  };
+  return { candidate, marker, line: paceLine(marker, reading.name, own) };
 }
 
 /**
@@ -1436,6 +1599,7 @@ function taskRunPool(
     // change was not asked for (owner, 2026-11-22).
     rankTogether: true,
     readStanding: input.adaptive !== false,
+    readPace: true,
     runnerLabel: "this agent's runner",
   };
 }
@@ -1447,6 +1611,7 @@ function fallbackOrder(route: SubagentRoutingDecision): SubagentFallback[] {
       engine: route.engine, provider: route.provider, model: route.model, effort: route.effort, level: route.pickLevel ?? null,
       ...(route.note ? { note: route.note } : {}),
       ...(route.trial ? { trial: route.trial } : {}), ...(route.suspect ? { suspect: true } : {}),
+      ...(route.pace ? { pace: route.pace } : {}),
     }]
     : [];
   return [...first, ...route.fallbacks];
@@ -1540,6 +1705,8 @@ export interface SubagentProvider {
     quota?: ModelRoutingEngineState['quota']; paused?: boolean; refused?: boolean; unreadable?: boolean;
     expiresAt?: number | null; expiryWindowMins?: number | null; nearLimit?: boolean; opusUtilization?: number | null;
     fableUtilization?: number | null; health?: readonly RoutingHealthEntry[];
+    /** A sign-in's weekly and monthly quotas (engineState's paceBuckets) and the account they are (paceSubject). */
+    paceBuckets?: readonly PlanUsageLongBucket[]; subject?: string;
   } | null;
   /** An account pool: a subscription on its members' own credentials, whose headroom is its best member's. */
   pool?: { members: readonly SubagentPoolMember[] };
@@ -1592,6 +1759,9 @@ export interface SubagentRoutingInput {
   /** A task run's: ranked together, a cell shown worse comes after the others of its fit
    *  (docs/model-tier-adaptive-design.md §6.10). Absent: no standing is read, as for every SubAgent. */
   readStanding?: boolean;
+  /** A task run's: each candidate carries the reading of the weekly or monthly quota its model spends (`pace`), which
+   *  routeTaskRun reads pace from (docs/model-routing-design.md §6.1). Absent: none is carried, as for every SubAgent. */
+  readPace?: boolean;
 }
 
 /** A candidate taken out of the pool, and why. Null model: the whole provider or engine went. */
@@ -1637,6 +1807,8 @@ export interface SubagentRoutingDecision {
   suspect?: boolean;
   /** With `readStanding`: the candidates of the pool ranked as shown worse. */
   shownWorse?: Array<SubagentFallback & { worse: ShownWorse }>;
+  /** With `readPace`: the pick's quota reading, as its fallbacks carry theirs. */
+  pace?: QuotaPaceReading;
 }
 
 /** One candidate a SubAgent may move to after a usage-limit or capacity failure (§4.3). */
@@ -1653,6 +1825,8 @@ export interface SubagentFallback {
   trial?: RoutingHealthEntry;
   /** Its account failed its last run at no cost (§7.2). */
   suspect?: boolean;
+  /** With `readPace`: the weekly or monthly quota its model spends on its account (paceReadingOf). */
+  pace?: QuotaPaceReading;
 }
 
 const levelIndex = (level: ModelRoutingLevel): number => MODEL_ROUTING_LEVELS.indexOf(level);
@@ -1717,6 +1891,8 @@ interface SubagentCandidate extends SubagentModelRow {
   suspect: boolean;
   /** Its account's trial is due: ranked as healthy, so that a trial happens (§7.2). */
   trial: RoutingHealthEntry | null;
+  /** With `readPace`: the reading of the quota its model spends (paceReadingOf). */
+  pace?: QuotaPaceReading;
 }
 
 /** The order the fits are tried in, best first. A lower tier is one tier below, never further (SUBAGENT_BELOW_REASON). */
@@ -1735,6 +1911,51 @@ type SubagentTierOrigin = (typeof SUBAGENT_TIER_ORIGINS)[number];
  * 5-hour one always resets within it, and gives its quota back every few hours anyway.
  */
 export const SUBAGENT_WASTE_WINDOW_MS = 24 * 3_600_000;
+
+/**
+ * How far behind pace a subscription's weekly or monthly quota has to be for a task's first run to leave the Agent's
+ * own engine for it (docs/model-routing-design.md §6.1, owner 2026-12-04): in points of the ENGINE_QUOTA_LIMIT ceiling.
+ * Unlike SUBAGENT_WASTE_WINDOW_MS, which only sees the last day of a window, pace is read across the whole window: a
+ * quota 20 points behind an even spend to the ceiling is one that would otherwise reset unused.
+ */
+export const PACE_MARGIN_POINTS = 20;
+/** How old a quota reading may be for a pace to be read from it: older, it says nothing of the account now. */
+export const PACE_READING_MAX_AGE_MS = 30 * 60_000;
+
+/** The reading of the one weekly or monthly quota a candidate's model spends (modelLongBuckets), times in ms: of the
+ *  ones it spends, the least behind pace, since that is the one that runs out first. What a task run's pace reads. */
+export interface QuotaPaceReading {
+  bucket: string;
+  /** What a reason line calls it after the provider ('' for the account's own). */
+  name: string;
+  utilization: number;
+  resetsAt: number | null;
+  windowMins: number;
+  observedAt: number | null;
+  /** The account the reading is of, the one dispatch spends (subjectKey); null when none was named. */
+  subject: string | null;
+}
+
+/** The reading a candidate's model spends on its account, when the route reads pace: of the quotas the model spends,
+ *  the one with the smallest deficit at `now` (one with no reset ahead first, since its pace is unknown). */
+function paceReadingOf(
+  account: NonNullable<SubagentProvider['account']>,
+  engine: string,
+  model: string,
+  now: number | undefined,
+): QuotaPaceReading | null {
+  const readings = modelLongBuckets(engine, account.paceBuckets ?? [], model).map((b): QuotaPaceReading => {
+    const resets = Date.parse(b.resetsAt ?? '');
+    const observed = Date.parse(b.observedAt ?? '');
+    return {
+      bucket: b.id, name: b.name, utilization: b.utilization, resetsAt: Number.isNaN(resets) ? null : resets,
+      windowMins: b.windowMins, observedAt: Number.isNaN(observed) ? null : observed, subject: account.subject ?? null,
+    };
+  });
+  if (readings.length === 0) return null;
+  const score = (r: QuotaPaceReading) => (now === undefined ? 0 : paceDeficit(r, now) ?? -Infinity);
+  return readings.reduce((a, b) => (score(b) < score(a) ? b : a));
+}
 
 /** Quota left on a subscription's account, in percent; a key has no quota to run out of. */
 const headroom = (c: SubagentCandidate): number =>
@@ -2338,11 +2559,16 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
         if (spec.models) return row.source === 'owner' ? 'owner' : 'rule';
         return row.level && input.builtinModelTiers?.[engine]?.[row.model] === row.level ? 'owner' : 'rule';
       };
-      const join = (row: SubagentModelRow, ceiling: ModelRoutingLevel, fit: SubagentFit, distance: number) => pool.push({
-        ...row, provider, providerIndex, engine, engineIndex, rowIndex: Math.max(rows.indexOf(row), 0), origin: origin(row),
-        ceiling, quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, ...(poolMember ? { poolMember } : {}), fit, distance,
-        suspect, trial,
-      });
+      // A sign-in's account, not a pool's member nor a key's: the one account dispatch would spend (docs/model-routing-design.md §6.1).
+      const paceAccount = input.readPace && !provider.pool && provider.credential.kind === 'login' ? provider.account : null;
+      const join = (row: SubagentModelRow, ceiling: ModelRoutingLevel, fit: SubagentFit, distance: number) => {
+        const pace = paceAccount ? paceReadingOf(paceAccount, engine, row.model, input.now) : null;
+        pool.push({
+          ...row, provider, providerIndex, engine, engineIndex, rowIndex: Math.max(rows.indexOf(row), 0), origin: origin(row),
+          ceiling, quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, ...(poolMember ? { poolMember } : {}), fit, distance,
+          suspect, trial, ...(pace ? { pace } : {}),
+        });
+      };
       // A model's own health entry removes that model's rows only, as the Opus window does; the rest of the account
       // stays (§7.1). For a model whose row serves several tiers, that is each of them.
       const modelOut = (row: SubagentModelRow) => modelHealth.get(row.model);
@@ -2429,7 +2655,7 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
   if (removed.length > 0) reasons.push(`${removed.length} candidate${removed.length === 1 ? '' : 's'} removed, each with its reason`);
   const fallbacks = rest.map((c) => ({
     engine: c.engine, provider: c.provider.slug, model: c.model, effort: c.effort, note: candidateNote(c), level: c.level,
-    ...(c.trial ? { trial: c.trial } : {}), ...(c.suspect ? { suspect: true } : {}),
+    ...(c.trial ? { trial: c.trial } : {}), ...(c.suspect ? { suspect: true } : {}), ...(c.pace ? { pace: c.pace } : {}),
   }));
   const shownWorse = input.readStanding ? pool.flatMap((c) => (c.worse
     ? [{ engine: c.engine, provider: c.provider.slug, model: c.model, effort: c.effort, level: c.level, worse: c.worse }]
@@ -2439,5 +2665,6 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
     note: candidateNote(best), pickLevel: best.level, reasons, fallbacks,
     ...(shownWorse.length ? { shownWorse } : {}),
     ...(best.trial ? { trial: best.trial } : {}), ...(best.suspect ? { suspect: true } : {}),
+    ...(best.pace ? { pace: best.pace } : {}),
   };
 }
