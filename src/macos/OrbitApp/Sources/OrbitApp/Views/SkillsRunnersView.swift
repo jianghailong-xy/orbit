@@ -1710,7 +1710,7 @@ private struct EngineKeysFootView: View {
         let foot = EngineKeysFooter.make(keys: model.agents?.ownKeys ?? [], runner: runner)
         HStack(alignment: .center, spacing: 14) {
             Text(foot.tag)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.orbitCaps)
                 .textCase(.uppercase)
                 .tracking(0.66)
                 .foregroundStyle(Color.secondary)
