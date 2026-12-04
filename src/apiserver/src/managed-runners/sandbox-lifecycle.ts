@@ -580,12 +580,14 @@ export class SandboxLifecycle {
       try {
         claim = await this.kube.persistentVolumeClaims.create(this.claimOf(row));
       } catch (error) {
-        if (quotaRefused(error)) {
+        if (!quotaRefused(error) && !(error instanceof KubeApiError && error.status === 409)) throw error;
+        // Made by another apiserver's step of this row in the meantime, it is there under its name, whichever the
+        // answer was; a quota refusal with no claim there is one for want of room.
+        claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
+        if (!claim && quotaRefused(error)) {
           await this.refusedRoom(row, `its volume ${row.pvcName}`, error, false);
           return false;
         }
-        if (!(error instanceof KubeApiError && error.status === 409)) throw error;
-        claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
       }
       if (!claim) return true;
     }
@@ -1314,6 +1316,10 @@ export class SandboxLifecycle {
     } catch (error) {
       if (error instanceof KubeApiError && error.status === 409) return this.kube.pods.get(pod.metadata.name);
       if (quotaRefused(error)) {
+        // Two apiservers may step one row at once: the Pod the other has just made under this name is what the quota
+        // counted, and it is this sandbox's. Only a name that is still free was refused for want of room.
+        const there = await this.kube.pods.get(pod.metadata.name);
+        if (there) return there;
         await this.refusedRoom(row, `its ${pod.metadata.name} Pod`, error, true);
         return null;
       }
