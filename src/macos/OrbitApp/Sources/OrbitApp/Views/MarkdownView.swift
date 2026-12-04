@@ -887,6 +887,9 @@ private struct MarkdownFileLinkView: View {
     @State private var localImage: PlatformImage?
     @State private var fetching = false
     @State private var textPreview: TextFilePreview?
+    /// The bundle this link opens, once the folder route has said so; nil while unread, for a single
+    /// file, and wherever the route cannot be read — the chip below in every one of those, as on web.
+    @State private var folder: AttachmentFolder?
 
     private var attachmentID: String? { AttachmentLink.attachmentID(source: ref.href) }
     private var artifactPath: String? {
@@ -909,7 +912,9 @@ private struct MarkdownFileLinkView: View {
 
     var body: some View {
         Group {
-            if let image {
+            if let folder {
+                AttachmentFolderCard(folder: folder, linkText: ref.label)
+            } else if let image {
                 #if os(iOS)
                 card
                     .imageTap({ openImage(image) }, sourceID: previewKey, ns: sessionPreview?.ns ?? previewNS)
@@ -941,6 +946,7 @@ private struct MarkdownFileLinkView: View {
             }
         }
         .task(id: ref) { await loadThumbnail() }
+        .task(id: ref) { await loadFolder() }
         .imagePreview($previewTarget, images: previewImages, ns: previewNS)
         .monospaceOutputViewer(
             isPresented: Binding(
@@ -1042,6 +1048,15 @@ private struct MarkdownFileLinkView: View {
         }
     }
 
+    /// Ask whether this link opens a folder bundle. Only a link whose name is not a picture asks —
+    /// a picture's reader meant the picture, as on web (its `AttachmentLink`) — and only through the
+    /// owner's store: a guest view keeps the chip without calling the route.
+    private func loadFolder() async {
+        folder = nil
+        guard !ref.isImage, let id = attachmentID else { return }
+        folder = await store.folder(for: id)
+    }
+
     private func loadThumbnail() async {
         localImage = nil
         guard ref.shouldLoadImage else { return }
@@ -1111,6 +1126,122 @@ private struct MarkdownFileLinkView: View {
                 app?.showToast("Couldn't open that file", detail: fileName, tone: .error)
             }
         }
+    }
+}
+
+/// A link to a folder bundle (web's `.md-folder` card): its pictures in a grid of 4:3 thumbnails
+/// cropped from the top, eight before "Show all N pictures", each opening the session's image
+/// viewer; its other files — documents and pictures whose bytes have gone — as the ordinary file
+/// chips under the grid. Android follows this layout.
+struct AttachmentFolderCard: View {
+    let folder: AttachmentFolder
+    /// The link's own words, the card's first title candidate.
+    let linkText: String
+
+    @Environment(AttachmentImageStore.self) private var store
+    @Environment(\.sessionImagePreview) private var sessionPreview
+    @Environment(\.previewOwnerID) private var ownerID
+    @Namespace private var previewNS
+    @State private var all = false
+    @State private var previewTarget: ImagePreviewTarget?
+
+    private var shown: [AttachmentFolder.File] { folder.shownPictures(all: all) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "folder").foregroundStyle(.secondary)
+                Text(folder.title(linkText: linkText))
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(folder.countLine)
+                    .foregroundStyle(.secondary)
+            }
+            .font(.orbitLabel)
+            if !shown.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 8)], spacing: 8) {
+                    ForEach(shown, id: \.id) { file in cell(file) }
+                }
+            }
+            if let showAll = folder.showAllLine, !all {
+                Button(showAll) { all = true }
+                    .buttonStyle(.plain)
+                    .font(.orbitMeta)
+                    .foregroundStyle(Color.accentColor)
+            }
+            let others = folder.others
+            if !others.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(others, id: \.id) { file in
+                        // The ordinary chip, with its own preview and expiry handling; naming the
+                        // path as the name keeps a document out of the image path and a dead
+                        // picture in it, where its chip can say its bytes are gone.
+                        MarkdownFileLinkView(ref: MarkdownFileRef(href: "orbit-attachment:\(file.id)",
+                                                                  label: file.path, name: file.path))
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: 760, alignment: .leading)
+        .background(Color.editorSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.13)) }
+        .imagePreview($previewTarget, images: pages, ns: previewNS, store: store)
+    }
+
+    /// One grid cell: the picture cropped from the top at 4:3, its path under it.
+    private func cell(_ file: AttachmentFolder.File) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Color.clear
+                .aspectRatio(4 / 3, contentMode: .fit)
+                .overlay {
+                    GeometryReader { geo in
+                        if let image = store.image(for: file.id) {
+                            Image(platformImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                                .clipped()
+                        } else {
+                            RoundedRectangle(cornerRadius: 6).fill(.quaternary)
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.08)) }
+                .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+                .imageTap({ open(file) }, sourceID: pageKey(file), ns: sessionPreview?.ns ?? previewNS)
+                .loadsAttachmentImage(file.id, from: store)
+            Text(file.path)
+                .font(.orbitMeta)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+    }
+
+    /// Every picture as a pager page, so a tap pages the folder's grid, not just the one cell.
+    private var pages: [PreviewImage] {
+        folder.pictures.map { PreviewImage.attachment(id: pageKey($0), attachmentID: $0.id) }
+    }
+
+    private func open(_ file: AttachmentFolder.File) {
+        guard let index = folder.pictures.firstIndex(where: { $0.id == file.id }) else { return }
+        if let sessionPreview {
+            sessionPreview.open(pageKey(file), pages, index)
+        } else {
+            previewTarget = ImagePreviewTarget(index: index, id: pageKey(file))
+        }
+    }
+
+    private func pageKey(_ file: AttachmentFolder.File) -> String {
+        let base = ownerID.map {
+            SessionPreviewImages.markdownKey(itemID: $0, source: "orbit-attachment:\(folder.id)")
+        } ?? "folder:\(folder.id)"
+        return base + "#" + file.id
     }
 }
 

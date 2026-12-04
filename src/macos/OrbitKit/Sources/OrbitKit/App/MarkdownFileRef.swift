@@ -7,6 +7,12 @@ public struct MarkdownFileRef: Equatable, Sendable {
     public let label: String
     public let name: String?
 
+    public init(href: String, label: String, name: String?) {
+        self.href = href
+        self.label = label
+        self.name = name
+    }
+
     public var fileName: String {
         if AttachmentLink.attachmentID(source: href) != nil {
             if let name, !name.isEmpty { return name }
