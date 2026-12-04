@@ -110,8 +110,9 @@ func mutate(args []string) {
 	}
 }
 
-// watch polls files in the sandbox and prints "view<TAB>name<TAB>state<TAB>ns<TAB>previous ns" each time a view of a
-// file changes:
+// watch polls files in the sandbox and prints "view<TAB>name<TAB>state<TAB>ns<TAB>previous ns<TAB>asked ns<TAB>previous
+// asked ns" each time a view of a file changes: ns is when the answer came back, asked ns when the call was made (a
+// call the daemon holds can return long after it was made). The views:
 // stat (lstat by name), list (the directory's listing), read (pread on a descriptor held open), open (open, read,
 // close each round).
 func watch(args []string) {
@@ -138,22 +139,22 @@ func watch(args []string) {
 	// runner, that is the last moment the sandbox was still given the old answer.
 	type seen struct {
 		state string
-		t     int64
+		t, t0 int64
 	}
 	last := map[string]*seen{}
-	note := func(view, name, state string, t int64) {
+	note := func(view, name, state string, t0, t int64) {
 		k := view + "\x00" + name
 		l := last[k]
 		if l == nil {
-			last[k] = &seen{state, t}
-			fmt.Fprintf(out, "%s\t%s\t%s\t%d\t0\n", view, name, state, t)
+			last[k] = &seen{state, t, t0}
+			fmt.Fprintf(out, "%s\t%s\t%s\t%d\t0\t%d\t0\n", view, name, state, t, t0)
 			return
 		}
 		if l.state != state {
-			fmt.Fprintf(out, "%s\t%s\t%s\t%d\t%d\n", view, name, state, t, l.t)
+			fmt.Fprintf(out, "%s\t%s\t%s\t%d\t%d\t%d\t%d\n", view, name, state, t, l.t, t0, l.t0)
 			l.state = state
 		}
-		l.t = t
+		l.t, l.t0 = t, t0
 	}
 	version := func(b []byte) string {
 		s := string(b)
@@ -180,16 +181,18 @@ func watch(args []string) {
 		if *doStat {
 			for i, p := range paths {
 				var st syscall.Stat_t
+				t0 := now()
 				err := syscall.Lstat(p, &st)
 				t := now()
 				if err != nil {
-					note("stat", names[i], "absent", t)
+					note("stat", names[i], "absent", t0, t)
 				} else {
-					note("stat", names[i], fmt.Sprintf("size=%d", st.Size), t)
+					note("stat", names[i], fmt.Sprintf("size=%d", st.Size), t0, t)
 				}
 			}
 		}
 		if *doList {
+			t0 := now()
 			f, err := os.Open(*dir)
 			if err == nil {
 				got, _ := f.Readdirnames(-1)
@@ -201,9 +204,9 @@ func watch(args []string) {
 				}
 				for _, name := range names {
 					if seen[name] {
-						note("list", name, "present", t)
+						note("list", name, "present", t0, t)
 					} else {
-						note("list", name, "absent", t)
+						note("list", name, "absent", t0, t)
 					}
 				}
 			}
@@ -213,25 +216,27 @@ func watch(args []string) {
 				if f == nil {
 					continue
 				}
+				t0 := now()
 				nr, err := f.ReadAt(buf, 0)
 				t := now()
 				if nr > 0 {
-					note("read", names[i], version(buf[:nr]), t)
+					note("read", names[i], version(buf[:nr]), t0, t)
 				} else if err != nil {
-					note("read", names[i], "error", t)
+					note("read", names[i], "error", t0, t)
 				}
 			}
 		}
 		if *doOpen {
 			for i, p := range paths {
+				t0 := now()
 				f, err := os.Open(p)
 				if err != nil {
-					note("open", names[i], "absent", now())
+					note("open", names[i], "absent", t0, now())
 					continue
 				}
 				nr, _ := f.ReadAt(buf, 0)
 				f.Close()
-				note("open", names[i], version(buf[:nr]), now())
+				note("open", names[i], version(buf[:nr]), t0, now())
 			}
 		}
 		rounds++

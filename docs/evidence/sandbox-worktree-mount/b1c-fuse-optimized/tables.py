@@ -193,7 +193,7 @@ def t_roundtrips():
         return last(section="d", profile="cloud", workload=w, phase=phase)
     body = []
     g, gw = pick("grep"), pick("grep", "warm")
-    body.append(["`grep -r` (322 files, 1.9 MB)", "about 2,800: one per FUSE request", "1 to 2 cold, 0 warm",
+    body.append(["`grep -r` (322 files, 6.8 MB)", "about 2,800: one per FUSE request", "1 to 2 cold, 0 warm",
                  f"cold: {rt_total(g)} ({rt_text(g)}) for {(g or {}).get('daemon', {}).get('fuseRequestsTotal', '-'):,} FUSE requests; warm: {rt_total(gw)}"])
     b, bw = pick("buildvol"), pick("buildvol", "warm")
     body.append(["`go build` (cache and binary on the volume)", "one per FUSE request (failed at 1 ms; 37.5 s with goindex=0)", "a few per package directory",
@@ -226,42 +226,53 @@ def t_opcodes():
     return table(["Workload at 0 ms", "FUSE requests with t_k = 1 s", "Time", "FUSE requests with t_k = 5 s", "Time"], out)
 
 
+def stale_rows():
+    """The latest staleness row of each profile and part, in profile order (an earlier job's rows of the same part
+    were measured before the watcher recorded when each call was made)."""
+    latest = {}
+    for r in rows(section="stale"):
+        latest[(r["profile"], r["phase"], r["workload"])] = r
+    order = list(PROFILE_NAMES)
+    return sorted(latest.values(), key=lambda r: order.index(r["profile"]))
+
+
 def t_stale():
     body = []
-    for r in rows(section="stale"):
+    for r in stale_rows():
         lags = r.get("lags") or {}
-        flat = {}
+        if not lags:
+            body.append([PROFILE_NAMES[r["profile"]], r["workload"], "-", "-", "-", "-", "-", r["status"] + ": " + r.get("note", "")])
         for k, v in lags.items():
-            if isinstance(v, dict) and "n" not in v:
-                for k2, v2 in v.items():
-                    flat[f"{k}: {k2}"] = v2
-            else:
-                flat[k] = v
-        if not flat:
-            body.append([PROFILE_NAMES[r["profile"]], r["workload"], "-", "-", "-", "-", r["status"] + ": " + r.get("note", "")])
-        for k, v in flat.items():
             three = lambda pre: " / ".join(str(v.get(pre + x, "-")) for x in (("p50Ms", "p95Ms", "maxMs") if not pre else ("P50Ms", "P95Ms", "MaxMs")))
-            body.append([PROFILE_NAMES[r["profile"]], r["workload"], k, v.get("n", 0), three("stale"), three(""),
+            body.append([PROFILE_NAMES[r["profile"]], r["workload"], k, v.get("n", 0), three("stale"), v.get("staleRetMaxMs", "-"), three(""),
                          (f"{v['missed']} never seen" if v.get("missed") else "")])
     return table(["Profile", "What the runner's side did", "Change / how the sandbox looked", "Changes seen",
-                  "Last old answer after the change: p50 / p95 / max ms", "First new answer after the change: p50 / p95 / max ms", "Note"], body)
+                  "Staleness: the last call made after the change that still got the old answer, p50 / p95 / max ms",
+                  "Last old answer to come back, whenever its call was made: max ms",
+                  "First new answer after the change: p50 / p95 / max ms", "Note"], body)
 
 
-def stale_max(key="staleMaxMs", skip=("stall",)):
-    """The largest lag over every staleness row except the stalled link (where requests wait, by design)."""
+def stale_max(key="staleMaxMs", skip=("stall",), view=None):
+    """The largest lag over the latest staleness rows, except the stalled link (where requests wait, by design)."""
     worst = (0, None)
-    def walk(v, r, name):
-        nonlocal worst
-        if isinstance(v, dict):
-            if key in v and v[key] > worst[0]:
-                worst = (v[key], f"{PROFILE_NAMES[r['profile']]}, {r['phase']}, {name}")
-            for k, x in v.items():
-                if isinstance(x, dict):
-                    walk(x, r, k)
-    for r in rows(section="stale"):
-        if r["phase"] not in skip:
-            walk(r.get("lags") or {}, r, "")
+    for r in stale_rows():
+        if r["phase"] in skip:
+            continue
+        for k, v in (r.get("lags") or {}).items():
+            if view and not k.endswith("seen by " + view):
+                continue
+            if v.get(key, 0) > worst[0]:
+                worst = (v[key], f"{PROFILE_NAMES[r['profile']]}, {r['phase']}, {k}")
     return worst
+
+
+def t_stalesum():
+    """The worst case of each way of looking, over every profile and part but the stalled link."""
+    body = []
+    for view, bound in (("stat", "2 s: the view's 750 ms, t_k and the stream"), ("list", "2 s"), ("read", "2 s (no t_k: gVisor caches no data)"), ("open", "2 s")):
+        a, b, c = stale_max(view=view), stale_max("staleRetMaxMs", view=view), stale_max("maxMs", skip=("stall", "overflow"), view=view)
+        body.append([view, f"{a[0]:,.0f} ms ({a[1]})", f"{b[0]:,.0f} ms ({b[1]})", f"{c[0]:,.0f} ms ({c[1]})", bound])
+    return table(["The sandbox looks by", "Largest staleness measured", "Latest an old answer came back", "Latest first new answer (bursts and single changes)", "The design's bound"], body)
 
 
 def t_elide():

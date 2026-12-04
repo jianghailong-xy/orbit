@@ -448,15 +448,18 @@ def _popen_cmd(script):
 
 def _lags(mut_log, watch_log, views):
     """Match each change the runner-side writer finished to the sandbox's views of it. `views` maps a way of looking
-    (stat, list, read, open) to the name prefix and the number of files its watcher watched. Two lags per change:
+    (stat, list, read, open) to the name prefix and the number of files its watcher watched. Three lags per change:
     seen: from the change to the first time the view showed it (includes the watcher's polling gap and any wait);
-    stale: from the change to the last time the view still showed the state before it (0 if never after the change).
-    The second is the staleness: an old answer given that long after the change had finished on the runner."""
+    stale: from the change to the last call that was MADE after it and still answered with the state before it (0 if
+      none). This is the staleness: a call made that long after the change had finished on the runner got the old
+      answer;
+    staleRet: from the change to the last time an old answer CAME BACK, whenever its call was made. A call made before
+      the change and held by the daemon can return the old state long after it, and that is not a stale answer."""
     seen = {}
     for line in watch_log.splitlines():
         f = line.split("\t")
-        if len(f) == 5:
-            seen.setdefault((f[0], f[1], f[2]), []).append((int(f[3]), int(f[4])))
+        if len(f) == 7:
+            seen.setdefault((f[0], f[1], f[2]), []).append((int(f[3]), int(f[4]), int(f[6])))
     out = {}
     for line in mut_log.splitlines():
         f = line.split("\t")
@@ -475,11 +478,12 @@ def _lags(mut_log, watch_log, views):
             if want is None:
                 continue
             ts = [x for x in seen.get((view, name, want), []) if x[0] >= t - 2_000_000]
-            o = out.setdefault(f"{kind}, seen by {view}", {"seen": [], "stale": [], "missed": 0})
+            o = out.setdefault(f"{kind}, seen by {view}", {"seen": [], "stale": [], "ret": [], "missed": 0})
             if ts:
-                first, prev = min(ts)
+                first, prev, prev_asked = min(ts)
                 o["seen"].append(max(0.0, (first - t) / 1e6))
-                o["stale"].append(max(0.0, (prev - t) / 1e6))
+                o["stale"].append(max(0.0, (prev_asked - t) / 1e6))
+                o["ret"].append(max(0.0, (prev - t) / 1e6))
             else:
                 o["missed"] += 1
     q = lambda v, p: round(sorted(v)[int((len(v) - 1) * p)], 1)
@@ -488,7 +492,8 @@ def _lags(mut_log, watch_log, views):
         res[key] = {"n": len(v["seen"]), "missed": v["missed"]}
         if v["seen"]:
             res[key].update({"p50Ms": q(v["seen"], 0.5), "p95Ms": q(v["seen"], 0.95), "maxMs": q(v["seen"], 1),
-                             "staleP50Ms": q(v["stale"], 0.5), "staleP95Ms": q(v["stale"], 0.95), "staleMaxMs": q(v["stale"], 1)})
+                             "staleP50Ms": q(v["stale"], 0.5), "staleP95Ms": q(v["stale"], 0.95), "staleMaxMs": q(v["stale"], 1),
+                             "staleRetP95Ms": q(v["ret"], 0.95), "staleRetMaxMs": q(v["ret"], 1)})
     return res
 
 
