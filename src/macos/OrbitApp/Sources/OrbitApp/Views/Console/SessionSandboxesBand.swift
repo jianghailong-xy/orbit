@@ -107,9 +107,9 @@ struct SandboxListCard: View {
                         Text(row.purposeLine ?? row.imageLine).font(.orbitLabel.weight(.semibold))
                         Spacer(minLength: 0)
                         if let detail = row.deletionDetail {
-                            Text(row.stateLine(now: now)).help(detail)
+                            Text(row.stateLine(now: now)).foregroundStyle(Color.secondary).help(detail)
                         } else {
-                            Text(row.stateLine(now: now))
+                            Text(row.stateLine(now: now)).foregroundStyle(Color.secondary)
                         }
                         if row.state == "RUNNING" { actionButton(row, .stop) }
                         if !row.deleted { actionButton(row, .delete) }
@@ -125,6 +125,6 @@ struct SandboxListCard: View {
 
     private func actionButton(_ row: SessionSandbox, _ action: SandboxAction) -> some View {
         Button(action.rawValue) { question = Question(row: row, action: action) }
-            .buttonStyle(.borderless).fixedSize()
+            .buttonStyle(.borderless).foregroundStyle(.tint).fixedSize()
     }
 }
