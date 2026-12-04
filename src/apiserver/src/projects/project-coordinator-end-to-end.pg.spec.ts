@@ -221,11 +221,15 @@ suite('T8 replays create → auto-dispatch → failed attempt → judgment work 
       },
       { sessionId: seedSessionId, workspaceId },
     );
-    // A project is created un-started: `create` does not write `coordinator_enabled`, so it lands
-    // on the column default and the coordinator may do nothing. What turns it on is the owner
-    // confirming what would settle the project — so T8 replays the product's order, which now has
+    // A project is created un-started. Every project is Automatic (2210), so what keeps the
+    // coordinator idle is the start, not `coordinator_enabled`: nothing moves until the owner
+    // confirms what would settle the project — so T8 replays the product's order, which now has
     // that confirmation in front of the first dispatch rather than behind the last task.
-    assert.equal(project.coordinatorEnabled, false, 'a project nobody has confirmed coordinates nothing');
+    const created = await stack.db.project.findUniqueOrThrow({
+      where: { id: project.id },
+      select: { startedAt: true },
+    });
+    assert.equal(created.startedAt, null, 'a project nobody has confirmed is not started');
     assert.equal(project.coordinatorWorkspaceId, workspaceId);
     const standing = await stack.acceptance.standardSetConfirmation(ownerId, project.id);
     await stack.acceptance.confirmStandardSet(ownerId, project.id, {
@@ -233,10 +237,10 @@ suite('T8 replays create → auto-dispatch → failed attempt → judgment work 
     });
     const started = await stack.db.project.findUniqueOrThrow({
       where: { id: project.id },
-      select: { coordinatorEnabled: true },
+      select: { coordinatorEnabled: true, startedAt: true },
     });
-    assert.equal(started.coordinatorEnabled, true,
-      'confirming the standard set is what authorises the work below');
+    assert.ok(started.startedAt, 'confirming the standard set is what starts the work below');
+    assert.equal(started.coordinatorEnabled, true, 'every project is Automatic');
     await establishProjectContractForPgTest(db, ownerId, project.id, 'T8 integrated replay');
 
     // Create the edge before releasing it. The production signoff service owns the instant
