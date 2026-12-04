@@ -269,6 +269,14 @@ final class AgentsModel {
         try await api.subagentRoutingReport(since: period.since(now: Date()), agentId: agentID)
     }
 
+    #if os(macOS)
+    /// The task runs' report for the same period and workspace, which the Mac's Model routing page reads its count of
+    /// runs sent to a subscription behind pace from.
+    func taskRoutingReport(_ period: ModelRoutingPeriod, agentID: String? = nil) async throws -> TaskRoutingReport {
+        try await api.taskRoutingReport(since: period.since(now: Date()), agentId: agentID)
+    }
+    #endif
+
     /// What a workspace's sessions no longer ask about (its "always allow" answers); nil when it can't be read.
     func permissionRules(_ id: String) async -> [WorkspacePermissionRule]? {
         try? await api.workspacePermissionRules(id)

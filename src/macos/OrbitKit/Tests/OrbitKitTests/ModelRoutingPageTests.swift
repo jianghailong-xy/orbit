@@ -245,6 +245,38 @@ final class ModelRoutingPageTests: XCTestCase {
         XCTAssertTrue(source.contains(literal), "\(file) no longer says \(literal)", line: line)
     }
 
+    /// The line over the tabs (web `quotaPaceSentence`): one run and its own words, none or several in the plural,
+    /// and no period on All time. The web draws it at zero too, once the task runs' report is read.
+    func testTheQuotaPaceSentenceIsTheWebs() throws {
+        func say(_ runs: Int, _ period: ModelRoutingPeriod) -> String {
+            ModelRouting.quotaPaceSentence(runs: runs, period: period)
+        }
+        XCTAssertEqual(say(0, .last30), "0 task runs went to a subscription behind pace for its week or month, "
+            + "ahead of their agent's own engine in the last 30 days, to spend quota that would otherwise reset unused.")
+        XCTAssertEqual(say(1, .last7), "1 task run went to a subscription behind pace for its week or month, "
+            + "ahead of its agent's own engine in the last 7 days, to spend quota that would otherwise reset unused.")
+        XCTAssertEqual(say(3, .all), "3 task runs went to a subscription behind pace for its week or month, "
+            + "ahead of their agent's own engine, to spend quota that would otherwise reset unused.")
+
+        let logicPath = "src/web/src/lib/routingReport.ts"
+        let logic = try web(logicPath)
+        assertSays(logic, "const when = period === 'all' ? '' : ` ${periodPhrase(period)}`;", in: logicPath)
+        assertSays(logic, "return `${plural(runs, 'task run')} went to a subscription behind pace for its week or month, ahead of ` + "
+            + "`${runs === 1 ? 'its' : 'their'} agent's own engine${when}, to spend quota that would otherwise reset unused.`;",
+                   in: logicPath)
+        let pagePath = "src/web/src/pages/settings/ModelRoutingPage.tsx"
+        assertSays(try web(pagePath), "{taskReport.data && ( <p className=\"routing-report-totals routing-report-pace\">"
+            + "{quotaPaceSentence(taskReport.data.quotaPaceRuns, period)}</p> )}", in: pagePath)
+        assertSays(try web("src/web/src/api.ts"), "`/tasks/model-routing/report${query ? `?${query}` : ''}`", in: "api.ts")
+    }
+
+    /// Only the count is read from the task runs' report; the rest of it is the admin's.
+    func testTheTaskReportReadsItsQuotaPaceCount() throws {
+        let report = try JSONDecoder().decode(TaskRoutingReport.self,
+                                              from: Data(#"{"shadow":[],"applied":[],"quotaPaceRuns":3}"#.utf8))
+        XCTAssertEqual(report.quotaPaceRuns, 3)
+    }
+
     func testTheWordsAreTheWebs() throws {
         let pagePath = "src/web/src/pages/settings/ModelRoutingPage.tsx"
         let page = try web(pagePath)

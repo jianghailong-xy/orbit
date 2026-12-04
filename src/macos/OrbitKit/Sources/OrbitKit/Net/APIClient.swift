@@ -2078,6 +2078,14 @@ public final class APIClient: @unchecked Sendable {
         if let agentId { query.append(URLQueryItem(name: "agentId", value: agentId)) }
         return try await get("tasks/model-routing/report/subagents", query: query)
     }
+    /// The task runs' report for the same period and workspace (GET /tasks/model-routing/report): the Model routing
+    /// page's count of runs sent to a subscription behind pace.
+    public func taskRoutingReport(since: String?, agentId: String? = nil) async throws -> TaskRoutingReport {
+        var query: [URLQueryItem] = []
+        if let since { query.append(URLQueryItem(name: "since", value: since)) }
+        if let agentId { query.append(URLQueryItem(name: "agentId", value: agentId)) }
+        return try await get("tasks/model-routing/report", query: query)
+    }
     /// Set or clear (nil) the owner's tier for one model, at the path SubagentSettings.tierPath names: a key of
     /// their own, or a built-in engine's catalogue.
     public func setModelTier(path: String, model: String, tier: String?) async throws {

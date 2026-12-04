@@ -127,6 +127,12 @@ public struct SubagentRoutingReport: Decodable, Equatable, Sendable {
     }
 }
 
+/// `GET /tasks/model-routing/report?since=&agentId=`, the task runs' report, of which the Model routing page reads how
+/// many first runs went to a subscription behind pace (docs/model-routing-design.md §6.1).
+public struct TaskRoutingReport: Decodable, Equatable, Sendable {
+    public let quotaPaceRuns: Int
+}
+
 /// The report's period: the web's `REPORT_PERIODS`, Last 30 days by default.
 public enum ModelRoutingPeriod: String, CaseIterable, Identifiable, Sendable {
     case last7 = "7d"
@@ -311,6 +317,14 @@ public enum ModelRouting {
     // MARK: figures
 
     public static func plural(_ count: Int, _ word: String) -> String { "\(count) \(word)\(count == 1 ? "" : "s")" }
+
+    /// The line over the tabs: how many task runs went to a subscription behind pace instead of their Agent's own
+    /// engine in the period (web `quotaPaceSentence`). A count of none is said too.
+    public static func quotaPaceSentence(runs: Int, period: ModelRoutingPeriod) -> String {
+        let when = period == .all ? "" : " \(period.phrase)"
+        return "\(plural(runs, "task run")) went to a subscription behind pace for its week or month, ahead of "
+            + "\(runs == 1 ? "its" : "their") agent's own engine\(when), to spend quota that would otherwise reset unused."
+    }
 
     public static func costText(_ usd: Double) -> String { String(format: "$%.2f", usd) }
 
