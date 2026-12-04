@@ -1389,6 +1389,10 @@
   background: var(--success-solid);
   border-color: var(--success-solid);
 }
+/* On its way to running, or out of it: a green ring; filled green is only a sandbox adding core-hours. */
+.sandbox-state-mark:is([data-state='RESOLVING'], [data-state='PROVISIONING'], [data-state='UNPACKING'], [data-state='STARTING'], [data-state='WAKING'], [data-state='STOPPING']) {
+  border-color: var(--success-solid);
+}
 .sandbox-state-mark[data-state='FAILED'] {
   background: var(--error);
   border-color: var(--error);
