@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -68,17 +69,46 @@ func TestWikiFolderStoreKeepsSizesOfLargeFilesAndOddPathsWhole(t *testing.T) {
 }
 
 // A folder holding git worktrees (2026-12-03: 48 of them in one): each has a `.git` file naming its git directory. A
-// git newer than 2.47 refuses a path with a `.git` in it, so a snapshot with one was never kept and every read after
-// an edit failed folder_moved. The file is left out of the tree, and the read is answered from the store.
+// git newer than 2.47 (2.49.1 and 2.54.1 measured) refuses a path with a `.git` in it, so a snapshot with one was never
+// kept and every read after an edit failed folder_moved. git here stands in for such a git whatever the one installed
+// is: its fast-import dies on a `.git` path as they do. `.git` is left out at any depth, as a file or a directory, and
+// the store holds the snapshot.
 func TestWikiFolderStoreKeepsAFolderHoldingWorktrees(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in git is a shell script")
+	}
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git")
+	}
 	dir := newFolder(t)
-	writeFolder(t, dir, map[string]string{"AGENTS.md": "old\n", "wt/.git": "gitdir: /elsewhere/.git/worktrees/wt\n", "wt/a.go": "package a\n"})
-	outcome := runWikiRepoOp(folderCommand(dir, "snapshot", nil), nil)
-	index := folderIndex(t, outcome)
+	bin := t.TempDir()
+	stub := "#!/bin/sh\n" +
+		"for arg in \"$@\"; do [ \"$arg\" = fast-import ] && fi=1; done\n" +
+		"[ -z \"$fi\" ] && exec " + realGit + " \"$@\"\n" +
+		"stream=$(mktemp)\ncat > \"$stream\"\n" +
+		"if grep -aE '^M [0-9]+ [^ ]+ (.*/)?\\.git(/|$)' \"$stream\" >/dev/null; then echo \"fatal: invalid path\" >&2; exit 128; fi\n" +
+		"exec " + realGit + " \"$@\" < \"$stream\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	writeFolder(t, dir, map[string]string{
+		"AGENTS.md":        "old\n",
+		"wt/.git":          "gitdir: /elsewhere/.git/worktrees/wt\n",
+		"wt/a.go":          "package a\n",
+		"deep/sub/.git":    "gitdir: /elsewhere/.git/worktrees/sub\n",
+		"nested/.git/HEAD": "ref: refs/heads/main\n",
+		"nested/b.go":      "package b\n",
+	})
+	index := folderIndex(t, runWikiRepoOp(folderCommand(dir, "snapshot", nil), nil))
 	for _, file := range index.Files {
-		if file.Path == "wt/.git" {
-			t.Fatal("the worktree's .git file is in the snapshot")
+		if strings.Contains("/"+file.Path+"/", "/.git/") {
+			t.Fatalf("%s is in the snapshot", file.Path)
 		}
+	}
+	if _, stored, err := wikiFolderStoredBlob(dir, index.Sha); err != nil || !stored {
+		t.Fatalf("the store does not hold %s (err %v)", index.Sha, err)
 	}
 	writeFolder(t, dir, map[string]string{"AGENTS.md": "new\n"})
 	if text := folderRead(t, dir, index.Sha, map[string]interface{}{"path": "AGENTS.md"}).Items[0].Text; text != "old\n" {

@@ -57,8 +57,8 @@ const wikiRepoFolderBinaryProbe = 8 << 10
 // wikiRepoFolderExclude is `repoOps.folder.exclude`, in .gitignore's spelling: a pattern ending in / names a directory,
 // and every one of them is matched against a name at any depth.
 // `.git` is a file as well as a directory: a git worktree's or submodule's `.git` is a file naming its git directory,
-// and a git newer than 2.47 (2.49 does) refuses a path with a `.git` in it: a store holding one is never written
-// (wiki_repo_folder_store.go).
+// and git's fast-import refuses a path with a `.git` in it from 2.49.1 (2.47.3 accepts one; 2.48 untested), so a store
+// holding one is never written (wiki_repo_folder_store.go).
 var wikiRepoFolderExclude = []string{
 	".git", ".env", ".env.*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_ed25519*", ".ssh/", ".aws/", ".npmrc", ".netrc",
 	"node_modules/", ".venv/", "venv/", "__pycache__/", "target/", "dist/", "build/", ".next/", ".gradle/", "DerivedData/",
