@@ -1,4 +1,4 @@
-import { WIKI_PLAN_SERVER_JOB } from '@orbit/shared';
+import { WIKI_PLAN_SERVER_JOB, WIKI_REPO_SOURCE } from '@orbit/shared';
 import { goTrimSpace } from './wiki-import-extract';
 import { goCompare, goFieldsFunc, goTrim } from './wiki-plan-format';
 
@@ -22,6 +22,12 @@ import { goCompare, goFieldsFunc, goTrim } from './wiki-plan-format';
  * A REFERENCE IS FOUND OR IT IS NOT. A file is a path of the tree (or a directory, or a glob that matches one); a
  * docs section is one of that document's headings; a symbol is one of that file's indexed declarations — or,
  * since the index is regex-level, an identifier every part of which that file spells as a word.
+ *
+ * AN OLDER RUNNER'S SNAPSHOT IS READ TOO. Which files are source is asked here, of the paths (contract
+ * `repoOps.source`, the same table the runner reads by), and never taken from the index. So a snapshot made by a
+ * runner older than a language — it lists no symbol of a Java, Kotlin, Scala, Python or SQL file — still has those
+ * files in the structure, and a symbol named in one is settled by the fallback above: the file's text is read at
+ * the sha, and every part of the name is looked for as a word of it.
  */
 
 /** The snapshot index (`repoOps` snapshot, wiki_repo_ops.go `wikiRepoOpIndex`): the fields the plan reads. */
@@ -47,7 +53,26 @@ export const WIKI_PLAN_OVERVIEW_DOCS = ['docs/README.md', 'docs/architecture.md'
 export const WIKI_PLAN_OVERVIEW_FALLBACK = 'README.md';
 
 /** A test, a fixture or a snapshot: not what a document explains. */
-const TEST_FILE = /(\.spec\.tsx?|\.test\.tsx?|_test\.go|\.fixture\.json|\.snap)$|\/Tests\/|\/test-support\/|\/__tests__\/|\/testdata\//u;
+const TEST_FILE = new RegExp(WIKI_REPO_SOURCE.testFile, 'u');
+
+/**
+ * The languages the index reads, by the extension of their files (contract `repoOps.source`; the runner's table is
+ * `wikiPlanLanguages` in wiki_plan_repo.go): a language's own tests, and the main source sets where nothing is one.
+ */
+const LANGUAGES = new Map<string, { tests?: RegExp; main?: RegExp }>();
+for (const language of WIKI_REPO_SOURCE.languages) {
+  const row = {
+    tests: language.tests === undefined ? undefined : new RegExp(language.tests, 'u'),
+    main: language.main === undefined ? undefined : new RegExp(language.main, 'u'),
+  };
+  for (const ext of language.extensions) LANGUAGES.set(ext, row);
+}
+
+/** The directories that hold no source of a language that names its tests, at any depth. */
+const VENDORED = new RegExp(WIKI_REPO_SOURCE.vendored, 'u');
+
+/** Where a build writes, by the build files one of which sits beside the directory. */
+const BUILD_OUTPUT = new Map(Object.entries(WIKI_REPO_SOURCE.buildOutput));
 
 /** The docs a plan does not draft from: the mockups and the evidence bundles. */
 const EXCLUDED_DOCS = ['docs/mocks/', 'docs/evidence/'];
@@ -71,19 +96,34 @@ export function goDir(file: string): string {
   return i < 0 ? '.' : i === 0 ? '/' : file.slice(0, i);
 }
 
+/**
+ * What a path says of itself: a file of a language the index reads that is no test. What a build wrote takes the
+ * tree to tell (`WikiPlanRepo.isSource`).
+ */
 export function wikiPlanIsSource(file: string): boolean {
   if (TEST_FILE.test(file) || file.includes('node_modules/')) return false;
-  return ['.go', '.ts', '.tsx', '.swift'].includes(goExt(file));
+  const language = LANGUAGES.get(goExt(file));
+  if (!language) return false;
+  // Go, TypeScript and Swift name no tests of their own: they are read as they always were.
+  if (!language.tests) return true;
+  if (language.tests.test(file) && !language.main?.test(file)) return false;
+  return !VENDORED.test(file);
+}
+
+/** Whether a file sits in a build's output directory of a tree: `has` answers for a path of that tree. */
+export function wikiPlanBuilt(file: string, has: (path: string) => boolean): boolean {
+  if (!LANGUAGES.get(goExt(file))?.tests) return false;
+  const parts = file.split('/');
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    const dir = parts.slice(0, i).join('/');
+    if ((BUILD_OUTPUT.get(parts[i]) ?? []).some((build) => has(dir === '' ? build : `${dir}/${build}`))) return true;
+  }
+  return false;
 }
 
 export function wikiPlanIsDoc(file: string): boolean {
   if (!file.toLowerCase().endsWith('.md') || file.includes('node_modules/')) return false;
   return !EXCLUDED_DOCS.some((prefix) => file.startsWith(prefix));
-}
-
-/** The files the runner's index read the text of (docs, sources, contracts): the ones a symbol is looked for in. */
-export function wikiPlanHasText(file: string): boolean {
-  return wikiPlanIsDoc(file) || wikiPlanIsSource(file) || file.startsWith('contracts/');
 }
 
 /** A directory under src/ (or the root) whose files make one program. */
@@ -96,7 +136,7 @@ function packageOf(file: string): string {
 
 const ENTRY_NAMES = new Set([
   'main.go', 'main.ts', 'main.tsx', 'App.tsx', 'app.module.ts', 'index.ts', 'package.json', 'Package.swift', 'project.yml',
-  'schema.prisma', 'go.mod',
+  'schema.prisma', 'go.mod', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'build.sbt', 'pyproject.toml', 'setup.py',
 ]);
 
 /** A text cut to maxChars characters, saying so. */
@@ -105,6 +145,43 @@ export function wikiPlanCut(text: string, maxChars: number): string {
   const runes = [...text];
   if (runes.length <= maxChars) return text;
   return `${runes.slice(0, maxChars).join('')}\n… (rest omitted)\n`;
+}
+
+/** A text's length in characters, as `wikiPlanCut` counts them. */
+function runes(text: string): number {
+  return [...text].length;
+}
+
+/**
+ * What each of `lengths` gets of `room`: an equal share, and what a shorter one does not use goes to the longer
+ * ones. No share is longer than what it is a share for, and together they are no more than the room.
+ */
+export function wikiPlanShares(lengths: readonly number[], room: number): number[] {
+  const shares = lengths.map(() => 0);
+  const shortestFirst = lengths.map((_, i) => i).sort((x, y) => lengths[x] - lengths[y] || x - y);
+  let left = Math.max(room, 0);
+  for (const [done, i] of shortestFirst.entries()) {
+    shares[i] = Math.min(lengths[i], Math.floor(left / (lengths.length - done)));
+    left -= shares[i];
+  }
+  return shares;
+}
+
+/**
+ * A package's listing within `share` characters: whole, or its first lines and a line that says the rest was left
+ * out. Null when the share does not hold its heading and that line.
+ */
+function listingWithin(listing: string, pkg: string, share: number): string | null {
+  if (runes(listing) <= share) return listing;
+  const omitted = `… (rest of ${pkg} omitted)\n`;
+  let kept = '';
+  let room = share - runes(omitted);
+  for (const line of listing.split(/(?<=\n)/u)) {
+    room -= runes(line);
+    if (room < 0) break;
+    kept += line;
+  }
+  return kept.startsWith(`\n### ${pkg}\n`) ? kept + omitted : null;
 }
 
 /** `1 file`, `3 files`: the runner's `wikiCount`. */
@@ -184,11 +261,27 @@ export class WikiPlanRepo {
     return this.sizes.get(file) ?? 0;
   }
 
+  /** Whether a file of this tree is source: what its path says, less what a build of the tree wrote. */
+  isSource(file: string): boolean {
+    return wikiPlanIsSource(file) && !wikiPlanBuilt(file, (path) => this.fileSet.has(path));
+  }
+
+  /** The files the runner's index read the text of (docs, sources, contracts): the ones a symbol is looked for in. */
+  private hasText(file: string): boolean {
+    return wikiPlanIsDoc(file) || this.isSource(file) || file.startsWith('contracts/');
+  }
+
   // ── The materials ───────────────────────────────────────────────────────────────────────────────
 
   /**
    * The repository's structure: its top level, each package with its entry points, and each directory with its
    * source files — tests and fixtures left out (the sample's repo.md, for any repository).
+   *
+   * WITHIN maxChars, EVERY PACKAGE. A structure longer than that is not cut where it ends, which would leave out
+   * every package after the first long one: the source files' listings are what give. Each package's listing gets
+   * an equal share of the room the rest of the text leaves, what a short listing does not use going to the longer
+   * ones, and a listing cut to its share says so. Only where a share could not hold a package's heading and that
+   * line — a cap far below the plan's, or packages by the hundred — is the text cut where it ends.
    */
   layoutText(maxChars: number): string {
     let b = `# Repository structure (origin/main ${shortWikiHash(this.sha)}, committed ${this.date})\n\nSource files only (tests and fixtures `
@@ -210,7 +303,7 @@ export class WikiPlanRepo {
       if (ENTRY_NAMES.has(goBase(file)) && !file.includes('node_modules/') && inside.split('/').length - 1 <= 2) {
         entries.set(pkg, [...(entries.get(pkg) ?? []), file]);
       }
-      if (wikiPlanIsSource(file)) packages.set(pkg, [...(packages.get(pkg) ?? []), file]);
+      if (this.isSource(file)) packages.set(pkg, [...(packages.get(pkg) ?? []), file]);
     }
     const pkgs = [...packages.keys()].sort(goCompare);
     b += '\n## Packages and entry points\n\n';
@@ -220,14 +313,30 @@ export class WikiPlanRepo {
       b += `${line}\n`;
     }
     b += '\n## Source files by directory\n';
-    for (const pkg of pkgs) {
-      b += `\n### ${pkg}\n`;
+    const listings = pkgs.map((pkg) => {
+      let listing = `\n### ${pkg}\n`;
       const byDir = new Map<string, string[]>();
       for (const file of packages.get(pkg)!) byDir.set(goDir(file), [...(byDir.get(goDir(file)) ?? []), goBase(file)]);
+      // Many sibling directories that hold the same files, as a migration a directory does: one line for them all.
+      // Where a directory has such a run of more than forty, the fewer of its children that are alike among
+      // themselves (the migrations that hold a way back as well) are one line too: they are more of the same, and a
+      // line each they use up the package's room.
+      const alike = (dir: string): string => `${goDir(dir)}\0${byDir.get(dir)!.join('\0')}`;
+      const siblings = new Map<string, number>();
+      for (const dir of byDir.keys()) siblings.set(alike(dir), (siblings.get(alike(dir)) ?? 0) + 1);
+      const runs = new Set<string>();
+      for (const dir of byDir.keys()) if (siblings.get(alike(dir))! > 40) runs.add(goDir(dir));
+      const said = new Set<string>();
       for (const dir of [...byDir.keys()].sort(goCompare)) {
         const files = byDir.get(dir)!;
+        const same = siblings.get(alike(dir))!;
+        if (same > 1 && runs.has(goDir(dir))) {
+          if (!said.has(alike(dir))) listing += `- ${goDir(dir)}/*/ (${same} directories): ${files.join(', ')}\n`;
+          said.add(alike(dir));
+          continue;
+        }
         if (files.length <= 40) {
-          b += `- ${dir}/ (${files.length}): ${files.join(', ')}\n`;
+          listing += `- ${dir}/ (${files.length}): ${files.join(', ')}\n`;
           continue;
         }
         // A flat directory of many files, as a Go package is: grouped by the prefix of their names.
@@ -239,16 +348,23 @@ export class WikiPlanRepo {
           groups.set(prefix, [...(groups.get(prefix) ?? []), file]);
         }
         const prefixes = [...groups.keys()].sort((x, y) => groups.get(y)!.length - groups.get(x)!.length || goCompare(x, y));
-        b += `- ${dir}/ (${files.length}, by file name prefix):\n`;
-        for (const prefix of prefixes) b += `  - ${prefix}: ${groups.get(prefix)!.join(', ')}\n`;
+        listing += `- ${dir}/ (${files.length}, by file name prefix):\n`;
+        for (const prefix of prefixes) listing += `  - ${prefix}: ${groups.get(prefix)!.join(', ')}\n`;
       }
-    }
+      return listing;
+    });
+    let model = '';
     for (const file of this.files) {
       if (goBase(file) !== 'schema.prisma') continue;
       const names = [...this.textOf(file).matchAll(PRISMA_MODEL)].map((m) => m[1]);
-      if (names.length > 0) b += `\n## Data model (${file})\n\n${count(names.length, 'model', 'models')}: ${names.join(', ')}\n`;
+      if (names.length > 0) model += `\n## Data model (${file})\n\n${count(names.length, 'model', 'models')}: ${names.join(', ')}\n`;
     }
-    return wikiPlanCut(b, maxChars);
+    const whole = b + listings.join('') + model;
+    if (maxChars <= 0 || runes(whole) <= maxChars) return whole;
+    const room = maxChars - runes(b) - runes(model);
+    const shares = wikiPlanShares(listings.map(runes), room);
+    const kept = listings.map((listing, i) => listingWithin(listing, pkgs[i], shares[i]));
+    return room < 0 || kept.includes(null) ? wikiPlanCut(whole, maxChars) : b + kept.join('') + model;
   }
 
   /** The documents a plan drafts from: docs/ (less the mockups and evidence) first, then every other Markdown file. */
@@ -413,7 +529,7 @@ export class WikiPlanRepo {
     const wanted: string[] = [];
     for (const file of this.filesUnder(where)) {
       if ((this.symbols.get(file) ?? []).some((indexed) => wikiPlanSymbolKey(indexed) === key)) return [];
-      if (wikiPlanHasText(file) && !this.texts.has(file)) wanted.push(file);
+      if (this.hasText(file) && !this.texts.has(file)) wanted.push(file);
     }
     return wanted;
   }
@@ -422,7 +538,7 @@ export class WikiPlanRepo {
   filesUnder(where: string): string[] {
     const pattern = trimDotSlash(goTrim(goTrimSpace(where), '`'));
     if (this.fileSet.has(pattern)) return [pattern];
-    return this.files.filter((file) => wikiPlanIsSource(file) && wikiPlanPathMatches(pattern, file));
+    return this.files.filter((file) => this.isSource(file) && wikiPlanPathMatches(pattern, file));
   }
 
   /** Whether the contracts/ inventory of the snapshot has this file (contract `plan.proposals`, P8). */
