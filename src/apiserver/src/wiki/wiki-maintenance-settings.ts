@@ -162,6 +162,25 @@ class MaintenanceSettingsWriter {
       loggedRetry(this.logger, 'wiki.setMaintenance'),
     );
   }
+
+  async setPlatformKnowledge(spaceId: string, value: 'off_topic' | 'keep'): Promise<{ before: string; after: string }> {
+    return withTransactionRetry(
+      this.prisma,
+      async (tx) => {
+        const [locked] = await tx.$queryRaw<Array<{ settings: unknown }>>`
+          SELECT "settings" FROM "wiki_space" WHERE "id" = ${spaceId}::uuid AND "deleted_at" IS NULL FOR UPDATE`;
+        if (!locked) throw new NotFoundException('no such wiki space');
+        const before = storedMaintenance(locked.settings).platformKnowledge ?? 'keep';
+        if (before !== value) {
+          const change = JSON.stringify({ maintenance: { ...rawMaintenance(locked.settings), platformKnowledge: value === 'off_topic' ? 'off_topic' : undefined } });
+          await tx.$executeRaw`
+            UPDATE "wiki_space" SET "settings" = "settings" || ${change}::jsonb, "updated_at" = now() WHERE "id" = ${spaceId}::uuid`;
+        }
+        return { before, after: value };
+      },
+      loggedRetry(this.logger, 'wiki.setPlatformKnowledge'),
+    );
+  }
 }
 
 /**
@@ -182,25 +201,6 @@ function rawMaintenance(settings: unknown): Record<string, unknown> {
     ? (settings as Record<string, unknown>).maintenance
     : undefined;
   return raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
-
-  async setPlatformKnowledge(spaceId: string, value: 'off_topic' | 'keep'): Promise<{ before: string; after: string }> {
-    return withTransactionRetry(
-      this.prisma,
-      async (tx) => {
-        const [locked] = await tx.$queryRaw<Array<{ settings: unknown }>>`
-          SELECT "settings" FROM "wiki_space" WHERE "id" = ${spaceId}::uuid AND "deleted_at" IS NULL FOR UPDATE`;
-        if (!locked) throw new NotFoundException('no such wiki space');
-        const before = storedMaintenance(locked.settings).platformKnowledge ?? 'keep';
-        if (before !== value) {
-          const change = JSON.stringify({ maintenance: { ...rawMaintenance(locked.settings), platformKnowledge: value === 'off_topic' ? 'off_topic' : undefined } });
-          await tx.$executeRaw`
-            UPDATE "wiki_space" SET "settings" = "settings" || ${change}::jsonb, "updated_at" = now() WHERE "id" = ${spaceId}::uuid`;
-        }
-        return { before, after: value };
-      },
-      loggedRetry(this.logger, 'wiki.setPlatformKnowledge'),
-    );
-  }
 }
 
 function storedMaintenance(settings: unknown): WikiMaintenanceSettings {
