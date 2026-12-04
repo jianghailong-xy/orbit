@@ -1246,20 +1246,24 @@ struct DriveVideoViewer: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
-            Group {
-                if !DriveLogic.playsHere(entry.name) {
-                    card(title: DriveLogic.videoUnplayable(on: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"),
-                         note: DriveLogic.videoUnplayableNote(entry.name), retry: false)
-                } else if failed {
-                    card(title: DriveLogic.videoFailed, note: DriveLogic.videoFailedNote, retry: true)
-                } else if let player {
-                    DrivePlayerController(player: player).ignoresSafeArea()
-                } else {
-                    ProgressView().tint(.white)
+            // The player starts under the bar, not beneath it: AVKit draws its own full-screen and AirPlay buttons at
+            // the player's top leading corner, and under the bar they sat behind ✕ where no tap reached them.
+            VStack(spacing: 8) {
+                bar
+                Group {
+                    if !DriveLogic.playsHere(entry.name) {
+                        card(title: DriveLogic.videoUnplayable(on: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"),
+                             note: DriveLogic.videoUnplayableNote(entry.name), retry: false)
+                    } else if failed {
+                        card(title: DriveLogic.videoFailed, note: DriveLogic.videoFailedNote, retry: true)
+                    } else if let player {
+                        DrivePlayerController(player: player).ignoresSafeArea(edges: [.horizontal, .bottom])
+                    } else {
+                        ProgressView().tint(.white)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            bar
         }
         .statusBarHidden(true)
         .environment(\.colorScheme, .dark)
