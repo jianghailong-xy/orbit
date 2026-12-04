@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,6 +21,8 @@ const (
 	driveRoute     = "/runner/drive"
 	driveChunkSize = 8 * 1024 * 1024
 	driveTimeout   = 35 * time.Second
+	// The most chunks drive_put sends at once, each in an 8 MiB buffer of its own.
+	drivePutInFlight = 4
 )
 
 type driveEntry struct {
@@ -252,9 +255,10 @@ func putDriveFile(ctx context.Context, t *Transport, tool fileToolContext, local
 }
 
 // sendDriveFile writes an open local file to Drive path p, which drive_put and drive_sync share: the
-// folder made first, the file created or overwritten (the previous version kept), its 8 MiB chunks staged, one commit.
-// A non-nil progress counts the bytes as they go up. It answers the commit and the entry's Drive path.
-func sendDriveFile(ctx context.Context, t *Transport, file io.Reader, p string, writer driveWriter, progress *driveProgress) (driveCommitResult, string, error) {
+// folder made first, the file created or overwritten (the previous version kept), its 8 MiB chunks hashed, the ones the
+// account does not hold staged, one commit naming them all. A non-nil progress counts the bytes as they go up, and a
+// chunk that need not be sent as sent. It answers the commit and the entry's Drive path.
+func sendDriveFile(ctx context.Context, t *Transport, file io.ReaderAt, p string, writer driveWriter, progress *driveProgress) (driveCommitResult, string, error) {
 	handleID, err := randomUUID()
 	if err != nil {
 		return driveCommitResult{}, "", err
@@ -284,23 +288,38 @@ func sendDriveFile(ctx context.Context, t *Transport, file io.Reader, p string, 
 	if err := driveWrite(ctx, t, "/stagings", map[string]interface{}{"entryId": entry.ID}, &staging); err != nil {
 		return driveCommitResult{}, "", err
 	}
-	chunks := []driveChunk{}
-	buf := make([]byte, driveChunkSize)
-	for {
-		n, err := io.ReadFull(file, buf)
-		if err == io.EOF {
-			break
+	chunks, err := hashDriveChunks(file)
+	if err != nil {
+		return driveCommitResult{}, "", err
+	}
+	// Ask which chunks the account holds and send only the others; a server without the question is sent them all.
+	held, err := driveHeld(ctx, t, chunks)
+	if isTransportHTTPStatus(err, http.StatusNotFound) {
+		held, err = map[string]bool{}, nil
+	}
+	if err != nil {
+		return driveCommitResult{}, "", err
+	}
+	var send, skipped []driveChunk
+	queued := map[string]bool{}
+	for _, chunk := range chunks {
+		switch {
+		case queued[chunk.SHA256]:
+			// The same bytes again: already going up, or counted as held.
+		case held[chunk.SHA256]:
+			skipped = append(skipped, chunk)
+		default:
+			send = append(send, chunk)
+			queued[chunk.SHA256] = true
+			continue
 		}
-		if err != nil && err != io.ErrUnexpectedEOF {
-			return driveCommitResult{}, "", err
+		queued[chunk.SHA256] = true
+		if progress != nil {
+			progress.add(int64(chunk.Size))
 		}
-		digest := sha256.Sum256(buf[:n])
-		chunk := driveChunk{Index: len(chunks), Size: n, SHA256: hex.EncodeToString(digest[:])}
-		route := fmt.Sprintf("/stagings/%s/chunks/%d", url.PathEscape(staging.ID), chunk.Index)
-		if _, err := t.driveChunkCall(ctx, http.MethodPut, route, buf[:n], chunk.SHA256, 0, progress); err != nil {
-			return driveCommitResult{}, "", err
-		}
-		chunks = append(chunks, chunk)
+	}
+	if err := putDriveChunks(ctx, t, file, staging.ID, send, progress); err != nil {
+		return driveCommitResult{}, "", err
 	}
 	body := map[string]interface{}{
 		"commitId": commitID, "entryId": entry.ID, "handleId": handleID, "mode": mode,
@@ -310,10 +329,84 @@ func sendDriveFile(ctx context.Context, t *Transport, file io.Reader, p string, 
 		body["baseVersionId"] = entry.CurrentVersionID
 	}
 	result, err := commitDriveFile(ctx, t, commitID, body)
+	if driveDoorFailure(err).Code == "DRIVE_CHUNK_NOT_HELD" && len(skipped) > 0 {
+		// Swept between the question and the commit: send what was skipped (already counted) and commit again.
+		if err := putDriveChunks(ctx, t, file, staging.ID, skipped, nil); err != nil {
+			return driveCommitResult{}, "", err
+		}
+		result, err = commitDriveFile(ctx, t, commitID, body)
+	}
 	if err != nil {
 		return driveCommitResult{}, "", err
 	}
 	return result, entry.Path, nil
+}
+
+// hashDriveChunks reads a file once for its 8 MiB chunks' hashes.
+func hashDriveChunks(file io.ReaderAt) ([]driveChunk, error) {
+	chunks := []driveChunk{}
+	buf := make([]byte, driveChunkSize)
+	for {
+		n, err := file.ReadAt(buf, int64(len(chunks))*driveChunkSize)
+		if err != nil && err != io.EOF {
+			return nil, err
+		}
+		if n > 0 {
+			digest := sha256.Sum256(buf[:n])
+			chunks = append(chunks, driveChunk{Index: len(chunks), Size: n, SHA256: hex.EncodeToString(digest[:])})
+		}
+		if n < len(buf) {
+			return chunks, nil
+		}
+	}
+}
+
+// putDriveChunks stages these chunks of a hashed file, up to drivePutInFlight at a time, each sender reading into a
+// buffer of its own. The first failure stops the rest.
+func putDriveChunks(parent context.Context, t *Transport, file io.ReaderAt, stagingID string, chunks []driveChunk, progress *driveProgress) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	next := make(chan driveChunk)
+	failed := make(chan error, drivePutInFlight)
+	var senders sync.WaitGroup
+	for i := 0; i < drivePutInFlight && i < len(chunks); i++ {
+		senders.Add(1)
+		go func() {
+			defer senders.Done()
+			buf := make([]byte, driveChunkSize)
+			for chunk := range next {
+				err := func() error {
+					if n, err := file.ReadAt(buf[:chunk.Size], int64(chunk.Index)*driveChunkSize); n != chunk.Size {
+						return fmt.Errorf("the file changed while it was being sent: %w", err)
+					}
+					route := fmt.Sprintf("/stagings/%s/chunks/%d", url.PathEscape(stagingID), chunk.Index)
+					_, err := t.driveChunkCall(ctx, http.MethodPut, route, buf[:chunk.Size], chunk.SHA256, 0, progress)
+					return err
+				}()
+				if err != nil {
+					failed <- err
+					cancel()
+					return
+				}
+			}
+		}()
+	}
+	for _, chunk := range chunks {
+		select {
+		case next <- chunk:
+			continue
+		case <-ctx.Done():
+		}
+		break
+	}
+	close(next)
+	senders.Wait()
+	select {
+	case err := <-failed:
+		return err
+	default:
+		return ctx.Err()
+	}
 }
 
 func commitDriveFile(ctx context.Context, t *Transport, commitID string, body map[string]interface{}) (driveCommitResult, error) {
