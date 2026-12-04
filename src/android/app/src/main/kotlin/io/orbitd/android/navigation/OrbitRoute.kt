@@ -351,7 +351,7 @@ object OrbitLinks {
             kind = deepLinks[uri.host?.lowercase()]
             if (parts.size == 1) id = parts.first()
         } else if (scheme in setOf("https", "http") && server != null) {
-            val parts = serverPath(uri, server) ?: return null
+            val parts = serverPath(uri, server)?.split('/') ?: return null
             // `/enroll?code=<code>`, the link `orbit register` prints: Machines & models with that machine's approval open over it,
             // in place of the browser's /enroll page (OrbitKit `OrbitLinkParser.enrollCode`).
             if (parts == listOf("enroll")) {
