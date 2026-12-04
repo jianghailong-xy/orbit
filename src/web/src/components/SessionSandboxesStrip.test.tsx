@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SandboxView } from '@orbit/shared';
 import payloads from '../test/sandboxPayloads.json';
 import { routeId } from '../lib/idCodec';
-import { imageLine, purposeLine } from '../lib/sandboxRows';
+import { historyTime, imageLine, purposeLine } from '../lib/sandboxRows';
 import { SessionSandboxesStrip } from './SessionSandboxesStrip';
 
 /**
@@ -246,6 +246,7 @@ describe('the Sandboxes row', () => {
     expect(deleteSandbox).not.toHaveBeenCalled();
     await open();
     await open();
+    expect(rows().map((row) => row.dataset.sandboxState)).toEqual(['STOPPED', 'PURGED']);
     const after = rows().find((row) => row.textContent?.includes('of 10 GB'))!;
     expect(after.dataset.sandboxState).toBe('STOPPED');
     expect(after.textContent).toContain('Stopped: stopped by you');
@@ -254,7 +255,9 @@ describe('the Sandboxes row', () => {
     expect([...after.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Delete']);
   });
 
-  it('Delete names what is deleted, calls the delete route, and the sandbox leaves the list', async () => {
+  it('Delete calls the delete route and leaves a muted history row after the running sandbox', async () => {
+    const deleted = captured.listAfterDelete.find((row) => row.state === 'PURGED')!;
+    vi.setSystemTime(new Date(Date.parse(deleted.purgedAt!) + 60_000));
     await mount();
     await open();
     const row = rows().find((r) => r.dataset.sandboxState === 'STOPPED')!;
@@ -268,8 +271,21 @@ describe('the Sandboxes row', () => {
     await act(async () => [...popup.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Delete')!.click());
     await settle();
     expect(deleteSandbox).toHaveBeenCalledWith(stopped.id);
-    // The one the owner stopped before it is the one left; the deleted one is gone.
-    expect(rows().map((r) => r.dataset.sandboxState)).toEqual(['STOPPED']);
-    expect(rows().some((r) => r.textContent?.includes('of 20 GB'))).toBe(false);
+    expect(rows().map((r) => r.dataset.sandboxState)).toEqual(['RUNNING', 'PURGED']);
+    const [live, history] = rows();
+    expect([...live.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Stop', 'Delete']);
+    expect(history.classList.contains('sandbox-purged')).toBe(true);
+    const state = history.querySelector('.sandbox-state');
+    expect(state?.textContent).toBe('Deleted 1m ago');
+    expect(state?.getAttribute('title')).toBe(historyTime(deleted.purgedAt!));
+    expect(history.querySelector('button, a, [role="button"]')).toBeNull();
+  });
+
+  it('shows the Sandboxes section when only deleted sandboxes remain', async () => {
+    vi.mocked(listSandboxes).mockResolvedValue(captured.listAfterDelete.filter((row) => row.state === 'PURGED'));
+    await mount();
+    expect(container.querySelector('.bg-tray-count')?.textContent).toBe('1 · none running');
+    await open();
+    expect(rows().map((r) => r.dataset.sandboxState)).toEqual(['PURGED']);
   });
 });
