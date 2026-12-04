@@ -2778,7 +2778,7 @@
     "columns": ["id", "job_id", "owner_id", "space_id", "workspace_id", "runner_id", "kind", "input", "state", "lease_owner", "claim_generation", "claimed_at", "heartbeat_at", "result", "error", "created_at", "updated_at", "ended_at"],
     "kinds": ["snapshot", "read", "diff", "anchors", "probe"],
     "kindRuns": {
-      "snapshot": "Everything the server asks of one commit at once: fetch origin/main, resolve the sha, and build the index the pipelines query — every path with its size, every document's title and headings, every source file's symbols, the commits reachable from origin/main, and the README's first paragraph. A sha the server already holds is not sent again (`input.skipSha`). Above `fragments.inlineBytes` it travels in fragments. With `input.allowFolder` — written only for a runner that declares folderCapability — a working directory that is not a git checkout is scanned instead of failing not_git, and the answer is a folder's snapshot (repoOps.folder).",
+      "snapshot": "Everything the server asks of one commit at once: fetch origin/main, resolve the sha, and build the index the pipelines query — every path with its size, every document's title and headings, every source file's symbols (repoOps.source: what a source file is, in eight languages, and what is listed of one), the commits reachable from origin/main, and the README's first paragraph. A sha the server already holds is not sent again (`input.skipSha`). Above `fragments.inlineBytes` it travels in fragments. With `input.allowFolder` — written only for a runner that declares folderCapability — a working directory that is not a git checkout is scanned instead of failing not_git, and the answer is a folder's snapshot (repoOps.folder).",
       "read": "The whole text of named paths at a named sha — the file itself, not a window of it (owner 2026-10-08). One file may be up to `read.wholeFileBytes` (2 MB); a larger one is not read at all: its item answers found: false with reason `too_large` and its size, and the pipelines treat it as missing and say why. An answer larger than `fragments.inlineBytes` travels in fragments as a snapshot's index does, and is reassembled by its sha256 and byte count before anything is cached. What a pipeline gives the model is cut server-side by `read.docSectionChars`, `read.contractChars` and `read.sectionChars`; those are cutting rules, not read limits. A runner that has not declared `readCapability` answers with the old window: at most `read.boundedChars` characters an item, the whole request answering `read.sectionChars`, its end marked `truncated`.",
       "diff": "`git diff --name-status -M` between two commits, and the design documents the range added or copied (`--diff-filter=AR -- docs/`) — what a maintenance run looks for.",
       "anchors": "The anchor checks a maintenance run already makes (`src/runner-go/wiki_anchors.go`), reused: a path exists, a symbol's region hashes as it is held to, a commit is reachable from the snapshot's commit set.",
@@ -2804,6 +2804,43 @@
       "visibility": "The owner's and nobody else's: no route returns it, and what reaches the System model reaches it through the same redactor the notes go through (design section 9)."
     },
     "read": { "docSectionChars": 4200, "contractChars": 2500, "sectionChars": 22000, "wholeFileBytes": 2097152, "boundedChars": 22000, "operationBytes": 4194304 },
+    "source": {
+      "doc": "docs/wiki-contract.md section 26.10; docs/wiki-space-isolation-design.md, plan step 5",
+      "why": "What the index holds of a repository's code is its source files and their declarations, and it held them for Go, TypeScript and Swift only: every symbol a plan named in a Java file was refused by the gate, which listed nothing the file declared. The index reads eight languages now, and what counts as a source file of one is the same on the runner, which reads the declarations, and on the server, which lists the files and checks the references.",
+      "rule": "A file is source when its extension is one of a language's (languages[].extensions), it is no test and no build wrote it. Asked of every language: no path under node_modules/, and none that matches testFile. A language that names tests of its own (languages[].tests) is asked three things more. A path that matches its tests is a test — unless it also matches its main, a build's main source set, where a file is source whatever it is called (JUnit's own Test.java, Spark's WindowSpec.scala). A path that matches vendored is no source. And a file under a directory named in buildOutput, with one of that directory's build files beside the directory, is what a build wrote (buildOutputRule). Go, TypeScript and Swift name no tests of their own: they are read exactly as they were before the other five were added (2026-12-04), and none of the three is asked of them.",
+      "patterns": "testFile, tests, main and vendored are regular expressions over the path from the repository's root, in the syntax Go's regexp and JavaScript's RegExp (flag u) read alike.",
+      "testFile": "(\\.spec\\.tsx?|\\.test\\.tsx?|_test\\.go|\\.fixture\\.json|\\.snap)$|/Tests/|/test-support/|/__tests__/|/testdata/",
+      "languages": [
+        { "name": "Go", "extensions": [".go"] },
+        { "name": "TypeScript", "extensions": [".ts", ".tsx"] },
+        { "name": "Swift", "extensions": [".swift"] },
+        {
+          "name": "Java",
+          "extensions": [".java"],
+          "tests": "(^|/)src/(test|it|test[A-Z][A-Za-z0-9]*|[a-z][A-Za-z0-9]*Test([A-Z][A-Za-z0-9]*)?)/|(Test|Tests|TestCase|ITCase|[a-z0-9]IT)\\.java$",
+          "main": "(^|/)src/(main|[a-z][A-Za-z0-9]*Main)/"
+        },
+        { "name": "Kotlin", "extensions": [".kt", ".kts"], "tests": "(^|/)src/(test|it|test[A-Z][A-Za-z0-9]*|[a-z][A-Za-z0-9]*Test([A-Z][A-Za-z0-9]*)?)/|(Test|Tests)\\.kt$", "main": "(^|/)src/(main|[a-z][A-Za-z0-9]*Main)/" },
+        { "name": "Scala", "extensions": [".scala"], "tests": "(^|/)src/(test|it|test[A-Z][A-Za-z0-9]*|[a-z][A-Za-z0-9]*Test([A-Z][A-Za-z0-9]*)?)/|(Spec|Test|Tests|Suite)\\.scala$", "main": "(^|/)src/(main|[a-z][A-Za-z0-9]*Main)/" },
+        { "name": "Python", "extensions": [".py"], "tests": "(^|/)tests/|(^|/)test_[^/]*\\.py$|_test\\.py$|(^|/)(conftest|tests)\\.py$" },
+        { "name": "SQL", "extensions": [".sql"], "tests": "(^|/)src/(test|it|test[A-Z][A-Za-z0-9]*|[a-z][A-Za-z0-9]*Test([A-Z][A-Za-z0-9]*)?)/|(^|/)tests?/" }
+      ],
+      "vendored": "(^|/)(\\.gradle|__pycache__|\\.venv|venv)/",
+      "buildOutput": { "target": ["pom.xml", "build.sbt"], "build": ["build.gradle", "build.gradle.kts", "setup.py", "pyproject.toml"] },
+      "buildOutputRule": "target/ is Maven's and sbt's, build/ Gradle's and setuptools': a build's only beside its build file — billing/target/ beside billing/pom.xml — because a package is called build or target too (com/google/devtools/build), and that one is source. It takes the tree to tell, so both sides ask it of the snapshot's own file list. A folder's walk leaves directories of these names out at any depth before the question is asked (folder.exclude).",
+      "symbols": {
+        "spelling": "What a file declares is listed the way a plan cites it (plan.schema.codeSource) and the gate compares it: a type by its bare name, a member as Type.member, a function of no type as name(), a constant by its bare name. Regex-level, a line at a time: a declaration is found where its formatter put it — at the top level, or indented directly inside a type — and what is private to its file or its type is not listed.",
+        "Go": "Types, functions as name(), methods as Type.name, and top-level const and var names.",
+        "TypeScript": "Exported classes with their public methods as Class.name — a Nest route beside its handler, Class.name [GET /api/…] — exported functions as name(), and exported constants, interfaces, types and enums.",
+        "Swift": "Structs, classes, enums, protocols and actors, an extension as ext Name, and functions as name() unless private.",
+        "Java": "Classes, interfaces, enums, records and annotation types, nested ones too; each type's methods and its constants — a field named in capitals and given a value — as Type.name. No constructor, and nothing private.",
+        "Kotlin": "Classes, interfaces, objects and type aliases, nested ones too; a type's functions and const values as Type.name, its companion's under the type's own name; an extension as Receiver.name; top-level functions as name() and top-level values by name. Nothing private.",
+        "Scala": "Classes, traits, objects, enums and type aliases, nested ones too; a type's methods as Type.name and its constants — a val named with a capital — the same way; top-level methods as name() and top-level values by name. Nothing private to its own declaration: private[pkg] is listed.",
+        "Python": "Classes with their methods as Class.name, module-level functions as name(), and constants — a name in capitals assigned at module level, or in a class as Class.NAME. Nothing whose name starts with an underscore.",
+        "SQL": "What its CREATE statements name: tables, views (materialized ones too) and indexes by name, functions and procedures as name(), with the schema where one is written and without the quotes."
+      },
+      "skew": "A snapshot made by a runner older than a language lists none of its symbols. The server counts the file as source all the same, so it is in the structure, and a symbol named in it is settled the way one the index does not name always was: as a word of the file's text, read at the sha before the round is gated (plan.jobs.server.repository). A snapshot of a sha the server already holds is not made again (input.skipSha): the symbols come with the next commit the upgraded runner indexes."
+    },
     "looks": ["ready", "no_workspace", "runner_missing", "runner_offline", "runner_upgrade"],
     "tiers": {
       "doc": "docs/wiki-repo-tiers-design.md sections 2 and 3",
