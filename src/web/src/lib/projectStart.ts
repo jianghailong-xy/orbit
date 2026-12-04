@@ -531,7 +531,7 @@ export function runTasksAtATime(count: number | null): string {
 export function runMergeCheckMissing(
   settings: Pick<ProjectStartSettings, 'line' | 'automatic' | 'mergeCheckCommand'>,
 ): boolean {
-  return settings.automatic && settings.line === 'PROJECT_BRANCH' && !settings.mergeCheckCommand?.trim();
+  return settings.automatic !== false && settings.line === 'PROJECT_BRANCH' && !settings.mergeCheckCommand?.trim();
 }
 
 // ── The words: the project page ──────────────────────────────────────────────────────────────
