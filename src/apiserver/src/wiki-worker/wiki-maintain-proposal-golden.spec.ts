@@ -96,7 +96,7 @@ test('a file the read cut short is missing past the cut, and says so — the run
 });
 
 test('a space with no topic yet takes none: a section\'s topic is refused, and the model told to name none, as the gate tells it', () => {
-  // The run's context offers the default topics to a space with none of its own; the gate takes only the space's rows.
+  // The run's context offers no topic to a space with none of its own; the gate takes only the space's rows.
   const draft = parseWikiMaintainProposal("### 1. Pitfalls | pitfalls | 300\nCovers: the pitfalls.\n- Sessions: keywords rebase; topics storage-topic; look for: the owner's words\n").sections[0];
   assert.deepEqual(wikiMaintainProposalSection('section 1', draft, snapshotOf({}), []).problems, [
     'section 1: "storage-topic" is not a topic of this space: (this space has no topics yet: a session condition names no topic)',
