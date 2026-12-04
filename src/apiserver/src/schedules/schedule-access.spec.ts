@@ -26,6 +26,7 @@ import {
   conditionRunHeld,
   conditionRunRunnerRefusal,
   conditionRunShellCommand,
+  conditionRunUnenforceable,
   runTrigger,
   scheduleRunAllowedTools,
   scheduleRunDisallowedTools,
@@ -409,6 +410,17 @@ test('a condition run\'s SubAgent on Codex or DeepSeek Harness needs a runner th
   // Claude Code and Antigravity are held by the claim alone; the others are not held at all.
   for (const engine of ['claude', 'antigravity', 'cursor', 'kimi', 'opencode']) {
     assert.equal(conditionRunRunnerRefusal('CONDITION', engine, []), null, engine);
+  }
+});
+
+test('a condition run on DeepSeek Harness cannot be held at OPEN_PR or LAND, whose deny list it cannot enforce', () => {
+  assert.equal(conditionRunUnenforceable('CHECK_ONLY', 'dsh'), false);
+  for (const level of ['OPEN_PR', 'LAND'] as const) {
+    assert.equal(conditionRunUnenforceable(level, 'dsh'), true, level);
+    assert.ok(scheduleRunDisallowedTools([], level, 'dsh').length > 0, `${level} carries a deny list`);
+    for (const engine of ['claude', 'codex', 'antigravity', 'cursor', 'kimi', 'opencode', null]) {
+      assert.equal(conditionRunUnenforceable(level, engine), false, `${level} ${String(engine)}`);
+    }
   }
 });
 

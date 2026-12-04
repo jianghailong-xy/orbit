@@ -310,7 +310,7 @@ diagnose") and 2026-11-19 (built here, on `WHEN` schedules only; exact commands,
   are claimed in Default with Orbit's own tools and none of the workspace's rules (`conditionRun` set), whatever the
   level and whatever mode was asked for, and the substitution is recorded as `CONDITION_RUN`. What only the runner
   can close, it closes (runner-go `condition_run.go`):
-  - **Codex** asks in Default about every command, `ls` included (measured on 0.173), and every edit, so the door
+  - **Codex** asks in Default about every command, `ls` included (measured on 0.173 and 0.174), and every edit, so the door
     hears all of them. A command an exec-policy rule allows runs with no ask at all: a `.rules` file in the Codex
     home's `rules/` (where Codex's own "always allow" writes) or in `.codex/rules/` of the checkout or a folder above
     it, which Codex reads because it trusts the session's folder. App-server has no switch to leave them out, so a
