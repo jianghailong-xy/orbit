@@ -222,9 +222,15 @@
     },
     {
       "page": "drive",
-      "text": "The Drive head has a gear that opens Settings › Storage; the web’s Drive head has none (the web moved Storage under Settings, web 403012acf8).",
-      "by": "third pass 357xOBtu",
-      "status": "accepted by the owner 2026-12-03"
+      "text": "Finder’s status bar under the list reads “4 items • 302 B used” (items in the folder and the Drive’s size, in binary units); the web’s Drive has none.",
+      "by": "files drive 358hsWIs",
+      "status": "accepted by the owner 2026-12-04 (Files-style Drive ruling, docs/mocks/drive-mac-android-files-native)"
+    },
+    {
+      "page": "drive-full",
+      "text": "From 90% full a “Drive 92% full” pill beside the title opens Settings › Storage, in place of the gear, on both clients (the nearly full seed: 92%). The Mac’s is 24 pt tall in the system orange; the web’s is 26 pt in its warning colour (#c2710c) on a warm fill with a warm border. The status bar reads “4 items • 2 KiB used” here.",
+      "by": "files drive 358hsWIs",
+      "status": "accepted by the owner 2026-12-04 (Files-style Drive ruling, docs/mocks/drive-mac-android-files-native)"
     },
     {
       "page": "scheduled",
@@ -393,13 +399,37 @@
       "by": "tokens 354BJRF4"
     },
     {
+      "page": "settings-storage",
+      "text": "Neither Drive has a gear: Storage is a Settings page after Appearance on both. Open Trash stays inside Settings › Storage on the Mac (the Settings sidebar stays and “Storage /” goes back); the web goes to /drive/trash, a Drive page under the app’s sidebar. The contents are the same.",
+      "by": "files drive 358hsWIs",
+      "status": "accepted by the owner 2026-12-04 (Files-style Drive ruling, docs/mocks/drive-mac-android-files-native), ⑨: Trash opens inside Settings"
+    },
+    {
+      "page": "settings-storage",
+      "text": "The Mac’s column sits on its other Settings pages’ padding: about 4 pt left of the web’s and 7 pt narrower at 1100 (the shell’s narrower sidebar).",
+      "by": "files drive 358hsWIs",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "settings-storage-trash",
+      "text": "The head row (“Storage / Trash”, Empty Trash…) sits 5 pt below the web’s, so its button clears the title bar band, as ruling E’s first rows do; the lines under it are on the web’s.",
+      "by": "files drive 358hsWIs",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "settings-storage-trash",
+      "text": "The folder, agent-session and trash glyphs are SF Symbols, not the web’s; a folder’s “N items” tag sits closer to its name.",
+      "by": "files drive 358hsWIs",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
       "page": "all",
       "text": "Not shot: dark mode on any page but Following’s three tabs (following-active-dark, following-attention-dark, following-history-dark, task 358Gy5Qk); the iPhone (its own check task 354BJRET).",
       "by": "all tasks"
     },
     {
       "page": "all",
-      "text": "The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it, so the top 4 to 5 pt of some first-row controls did not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher and ← Back. Now each of those rows starts lower, by the least that clears the band (Projects, Wiki and ← Back 5 pt, Drive 4 pt), and every one of those controls lies wholly at or below 38 pt: a press at 38.25 pt lands on the page and one at 37.5 on the title bar. A press probe pressed each control at 38.25 pt, and each one answered: History, New project, ← Back, and Drive’s New folder, Upload, the gear and Agents. The Wiki’s switcher answers from 39 pt (see its row). Drive’s search field takes the caret from its box’s left end and middle; over the text field’s own width the box’s top and bottom rows (38.25 and 69.5 pt) take no press, as the field’s AppKit host drops it there, at the bottom as at the top.",
+      "text": "The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it, so the top 4 to 5 pt of some first-row controls did not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher and ← Back. Now each of those rows starts lower, by the least that clears the band (Projects, Wiki and ← Back 5 pt, Drive 4 pt), and every one of those controls lies wholly at or below 38 pt: a press at 38.25 pt lands on the page and one at 37.5 on the title bar. A press probe pressed each control at 38.25 pt, and each one answered: History, New project, ← Back, and Drive’s New folder, Upload, the gear (since removed by main’s Files-style Drive) and Agents. The Wiki’s switcher answers from 39 pt (see its row). Drive’s search field takes the caret from its box’s left end and middle; over the text field’s own width the box’s top and bottom rows (38.25 and 69.5 pt) take no press, as the field’s AppKit host drops it there, at the bottom as at the top.",
       "by": "title bar offset 3589zy4O, title bar leftovers 358Op81Y",
       "status": "fixed 2026-12-04 after the owner’s ruling E+F (task 358Op81Y)"
     },

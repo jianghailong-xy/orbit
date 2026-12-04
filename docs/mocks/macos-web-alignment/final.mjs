@@ -7,11 +7,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, SIZES } = await import(pathToFileURL(join(HERE, 'harness/pages.mjs')).href);
+const { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, STORAGE_PAGES, SIZES } = await import(pathToFileURL(join(HERE, 'harness/pages.mjs')).href);
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // [page key, difference, task that listed it, the owner's ruling when one was given after sign-off]
-const T = { found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9', fol6: 'Following six 35827u7v', folc: 'Following cards 3589zuCV', folu: 'Following unfold 358Gy5Qk', tb: 'title bar offset 3589zy4O', tbl: 'title bar leftovers 358Op81Y' };
+const T = { files: 'files drive 358hsWIs', found: 'foundation 354BJR9z', console: 'console 354BJRAm', pt: 'projects/tasks 354BJRBS', wd: 'wiki/Drive 354BJRC2', sfm: 'scheduled/settings/machines 354BJRCc', set: 'Settings pages 357IEEfG', tok: 'tokens 354BJRF4', sp: 'second pass 357cgCLF', tp: 'third pass 357xOBtu', fol: 'Following alignment 357y9fs9', fol6: 'Following six 35827u7v', folc: 'Following cards 3589zuCV', folu: 'Following unfold 358Gy5Qk', tb: 'title bar offset 3589zy4O', tbl: 'title bar leftovers 358Op81Y' };
 // The owner's ruling of 2026-12-03 on the six Following rows: fix them. Task 35827u7v did.
 const FOLLOWING_FIXED = 'fixed 2026-12-03 after the owner’s ruling (task 35827u7v)';
 // The owner's ruling B of 2026-12-03 on the Following cards no shot compared: fix them. Task 3589zuCV did.
@@ -29,6 +29,9 @@ const LEFTOVERS_FIXED = 'fixed 2026-12-04 after the owner’s ruling E+F (task 3
 const FIRST_ROW_ACCEPTED = 'accepted by the owner 2026-12-03 (ruling E: the first rows sit a few points lower than the web’s)';
 // The owner's ruling of 2026-12-03 on what the third pass left: three differences accepted.
 const ACCEPTED_1203 = 'accepted by the owner 2026-12-03';
+// The owner's ruling of 2026-12-04 on the Files-style Drive (board drive-mac-android-files-native): no gear, a storage
+// pill from 90%, Finder's status bar, and Storage and Trash in Settings. Task 358hsWIs brought the board up to it.
+const FILES_1204 = 'accepted by the owner 2026-12-04 (Files-style Drive ruling, docs/mocks/drive-mac-android-files-native)';
 const DIFFS = [
   ['shell', 'The + on Workspaces stays on the Mac.', T.found],
   ['shell', 'Projects has no ⌘P hint; the Mac has no such shortcut.', T.found],
@@ -64,10 +67,10 @@ const DIFFS = [
   ['wiki', 'Contents tree is 220 pt wide; the web’s is 180 pt.', T.wd],
   ['drive', 'The head row (title, search and buttons) sat 8 pt low. Now on the web’s line (41 pt down the window); the tree and the list did not move.', T.tb, TOP_FIXED],
   ['drive', 'The head row sits 4 pt below the web’s (the search field’s and the buttons’ frames 38–69 pt down the window, Drive’s ink 46 against 42), so it clears the title bar band; the tree and the list did not move.', T.tbl, FIRST_ROW_ACCEPTED],
-  ['drive', 'The gear is tinted.', T.wd],
   ['drive', 'Folders show “N items” where the web shows “—”.', T.wd],
   ['drive', 'The “Last written by” column is dropped.', T.wd],
-  ['drive', 'The Drive head has a gear that opens Settings › Storage; the web’s Drive head has none (the web moved Storage under Settings, web 403012acf8).', T.tp, ACCEPTED_1203],
+  ['drive', 'Finder’s status bar under the list reads “4 items • 302 B used” (items in the folder and the Drive’s size, in binary units); the web’s Drive has none.', T.files, FILES_1204],
+  ['drive-full', 'From 90% full a “Drive 92% full” pill beside the title opens Settings › Storage, in place of the gear, on both clients (the nearly full seed: 92%). The Mac’s is 24 pt tall in the system orange; the web’s is 26 pt in its warning colour (#c2710c) on a warm fill with a warm border. The status bar reads “4 items • 2 KiB used” here.', T.files, FILES_1204],
   ['scheduled', 'No difference left was listed for Scheduled (row time is now 14 pt).', T.sfm],
   ['scheduled', 'The title sat 11 pt low. Now on the web’s line (48 pt down the window); the filter and the rows did not move.', T.tb, TOP_FIXED],
   ['following', 'No difference left was listed for Following (progress bar fixed).', T.sfm],
@@ -106,12 +109,16 @@ const DIFFS = [
   ['settings-workspace', 'The ⋮ menu has no Duplicate: OrbitKit’s create call cannot carry a workspace’s accounts or its worktree setting.', T.sp, NEEDS_ORBITKIT],
   ['settings-workspace', 'No per-engine account pickers.', T.sp, NEEDS_ORBITKIT],
   ['settings-workspace', 'No Import Claude Code history / Imported conversations rows.', T.sp, NEEDS_ORBITKIT],
+  ['settings-storage', 'Neither Drive has a gear: Storage is a Settings page after Appearance on both. Open Trash stays inside Settings › Storage on the Mac (the Settings sidebar stays and “Storage /” goes back); the web goes to /drive/trash, a Drive page under the app’s sidebar. The contents are the same.', T.files, `${FILES_1204}, ⑨: Trash opens inside Settings`],
+  ['settings-storage', 'The Mac’s column sits on its other Settings pages’ padding: about 4 pt left of the web’s and 7 pt narrower at 1100 (the shell’s narrower sidebar).', T.files, AWAITING],
+  ['settings-storage-trash', 'The head row (“Storage / Trash”, Empty Trash…) sits 5 pt below the web’s, so its button clears the title bar band, as ruling E’s first rows do; the lines under it are on the web’s.', T.files, AWAITING],
+  ['settings-storage-trash', 'The folder, agent-session and trash glyphs are SF Symbols, not the web’s; a folder’s “N items” tag sits closer to its name.', T.files, AWAITING],
   ['tokens', 'Session time: Mac 12 pt, web 12.5 (TypeSize.meta).', T.tok],
   ['tokens', 'Session column header: Mac 17 pt, web 15 (TypeSize.header).', T.tok],
   ['tokens', 'Status pill radius: Mac 10, web 999 px (Radius.pill).', T.tok],
   ['tokens', 'Sidebar width: Mac 280, web 264 (Sidebar.width).', T.tok],
   ['all', 'Not shot: dark mode on any page but Following’s three tabs (following-active-dark, following-attention-dark, following-history-dark, task 358Gy5Qk); the iPhone (its own check task 354BJRET).', 'all tasks'],
-  ['all', 'The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it, so the top 4 to 5 pt of some first-row controls did not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher and ← Back. Now each of those rows starts lower, by the least that clears the band (Projects, Wiki and ← Back 5 pt, Drive 4 pt), and every one of those controls lies wholly at or below 38 pt: a press at 38.25 pt lands on the page and one at 37.5 on the title bar. A press probe pressed each control at 38.25 pt, and each one answered: History, New project, ← Back, and Drive’s New folder, Upload, the gear and Agents. The Wiki’s switcher answers from 39 pt (see its row). Drive’s search field takes the caret from its box’s left end and middle; over the text field’s own width the box’s top and bottom rows (38.25 and 69.5 pt) take no press, as the field’s AppKit host drops it there, at the bottom as at the top.', `${T.tb}, ${T.tbl}`, LEFTOVERS_FIXED],
+  ['all', 'The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it, so the top 4 to 5 pt of some first-row controls did not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher and ← Back. Now each of those rows starts lower, by the least that clears the band (Projects, Wiki and ← Back 5 pt, Drive 4 pt), and every one of those controls lies wholly at or below 38 pt: a press at 38.25 pt lands on the page and one at 37.5 on the title bar. A press probe pressed each control at 38.25 pt, and each one answered: History, New project, ← Back, and Drive’s New folder, Upload, the gear (since removed by main’s Files-style Drive) and Agents. The Wiki’s switcher answers from 39 pt (see its row). Drive’s search field takes the caret from its box’s left end and middle; over the text field’s own width the box’s top and bottom rows (38.25 and 69.5 pt) take no press, as the field’s AppKit host drops it there, at the bottom as at the top.', `${T.tb}, ${T.tbl}`, LEFTOVERS_FIXED],
 ];
 
 const ROWS = [
@@ -119,6 +126,7 @@ const ROWS = [
   ...FOLLOWING_CARD_PAGES.map((p) => ({ key: p.key, title: p.title })),
   ...FOLLOWING_STATE_PAGES.map((p) => ({ key: p.key, title: p.title })),
   ...SETTINGS_PAGES.map((p) => ({ key: p.key, title: p.title, macOnly: !p.web, webOnly: false })),
+  ...STORAGE_PAGES.map((p) => ({ key: p.key, title: p.title })),
   { key: 'tokens', title: 'Design-token disagreements (web rule vs Mac value)', noShots: true },
   { key: 'all', title: 'Across all pages', noShots: true },
 // The signed-off board's pages: a page added to the harness later (no shots/final picture) is not on it.
