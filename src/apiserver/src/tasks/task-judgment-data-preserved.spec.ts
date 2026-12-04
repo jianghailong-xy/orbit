@@ -3836,7 +3836,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2208_wiki_topic_own_categories',
       // 2209 raises runner.max_concurrent from 2 to 4 on the runners that are an account's managed runner. Only those
       // runner rows are written; no task, preserved relation, ledger table, trigger, function or DONE fence is named.
-      '2209_managed_runner_max_concurrent_four'],
+      '2209_managed_runner_max_concurrent_four',
+      // 2210 adds only the default branch to wiki_repo_snapshot.
+      '2210_wiki_snapshot_default_branch'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
