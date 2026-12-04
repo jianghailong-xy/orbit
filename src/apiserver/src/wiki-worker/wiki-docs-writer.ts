@@ -385,7 +385,7 @@ export interface WikiDocRepo {
   under(dir: string): string[];
 }
 
-export function wikiPlanDocPaths(docs: ReadonlyArray<{ sections: ReadonlyArray<{ sources: { docs: ReadonlyArray<{ path: string }> | null } }> }>): string[] {
+export function wikiPlanDocPaths(docs: readonly WikiDocsPlanDoc[]): string[] {
   return [...new Set(docs.flatMap((doc) => doc.sections.flatMap((section) =>
     (section.sources.docs ?? []).map((source) => wikiDocCleanPath(source.path)).filter(Boolean))))];
 }

@@ -473,6 +473,7 @@ class WikiPlanDraftRun implements WikiPlanRunState {
       await saveWikiPlanJobMaterials(prisma, { planJobId: this.planJobId, wikiJobId: job.id, materials: frame as unknown as Record<string, unknown> });
     } else {
       this.snapshot = JSON.parse(snapshot!.index) as WikiPlanSnapshotIndex;
+      this.snapshot.defaultBranch = snapshot!.defaultBranch;
       // A replay takes no fresh snapshot (freshSnapshot), so how the runner reads is asked here: a whole-file runner
       // is still asked for whole files.
       const readiness = await readWikiRepoReadiness(prisma, { ownerId: job.ownerId, spaceId: job.spaceId });
