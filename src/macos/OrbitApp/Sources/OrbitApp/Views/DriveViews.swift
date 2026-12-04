@@ -1588,6 +1588,9 @@ struct DriveTrashPane: View {
         var key: String { itemID.map { "\(groupID)/\($0)" } ?? groupID }
     }
 
+    /// The Storage page's side padding, so going a step in and back keeps one left edge, as the web's two pages do.
+    private static let inset = OrbitTokens.Space.paneGutter + 16
+
     private var groups: [DriveTrashGroup] { model.trash ?? [] }
     private var pickedGroup: DriveTrashGroup? { groups.first { $0.id == picked?.groupID } }
 
@@ -1672,7 +1675,7 @@ struct DriveTrashPane: View {
             .disabled(groups.isEmpty)
         }
         .frame(height: 32)
-        .padding(.horizontal, OrbitTokens.Space.paneGutter)
+        .padding(.horizontal, Self.inset)
         .padding(.bottom, 12)
     }
 
@@ -1725,7 +1728,7 @@ struct DriveTrashPane: View {
 
     private var list: some View {
         GeometryReader { proxy in
-            let columns = Columns(width: proxy.size.width - 2 * OrbitTokens.Space.paneGutter, paneOpen: pickedGroup != nil)
+            let columns = Columns(width: proxy.size.width - 2 * Self.inset, paneOpen: pickedGroup != nil)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     Text("Only you see Trash; agents can't. It counts toward Storage until you empty it.")
@@ -1759,7 +1762,7 @@ struct DriveTrashPane: View {
                         }
                     }
                 }
-                .padding(.horizontal, OrbitTokens.Space.paneGutter)
+                .padding(.horizontal, Self.inset)
                 .padding(.bottom, 48)
             }
         }
@@ -2127,7 +2130,7 @@ struct DriveStoragePane: View {
             .frame(minHeight: 44)
             if usage.totalBytes > 0 {
                 bar(parts.map { (Double($0.bytes) / whole, $0.color) }, height: 8)
-                    .padding(.top, 12).padding(.bottom, 8)
+                    .padding(.top, 13).padding(.bottom, 8)
                 HStack(spacing: 18) {
                     ForEach(parts) { part in
                         HStack(spacing: 6) {
@@ -2223,7 +2226,7 @@ struct DriveStoragePane: View {
             }
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.top, 6)
+            .padding(.top, 8)
             .accessibilityIdentifier("drive-open-trash")
         }
         .padding(.vertical, 12)
@@ -2288,7 +2291,7 @@ struct DriveStoragePane: View {
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .frame(maxWidth: 600, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text("\(DriveLogic.storageSize(bytes))\(count)")
