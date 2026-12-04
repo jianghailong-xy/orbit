@@ -420,7 +420,7 @@ def do_maxwrite(args):
     """B1c.6: the 500 MB write at max_write 128 KiB and 512 KiB (1 MiB is section d)."""
     for profile in args:
         for mw in (131072, 524288):
-            mounted_run("maxwrite", profile, "D", "write", daemon=f"-max-write {mw}", extra={"maxWrite": mw})
+            mounted_run("maxwrite", profile, "D", "write", daemon=f"-max-write {mw}", uncapped=True, extra={"maxWrite": mw})
     mount_stop()
 
 
@@ -674,9 +674,18 @@ def do_interfere(args):
     mount_stop()
 
 
+def do_lean(args):
+    """grep at a profile with the request-saving answers B1c.11 probes (ACCESS answered ENOSYS; with t_k 5 s as well):
+    what the cold and warm runs cost when gVisor sends fewer requests."""
+    for profile in args:
+        for flags in ("-access-enosys", "-access-enosys -tk 5s"):
+            mounted_run("lean", profile, "D", "grep", ("cold", "warm"), daemon=flags)
+    mount_stop()
+
+
 def do_probes(args):
     """B1c.11: what gVisor does that the plan assumes."""
-    only = os.environ.get("PARTS", "overlap bind script keepcache access open").split()
+    only = os.environ.get("PARTS", "overlap bind script keepcache access open all").split()
     if "overlap" in only:
         clean_tree()
         mount_stop()
@@ -716,7 +725,8 @@ def do_probes(args):
         record({"section": "probes", "profile": "0", "variant": "D", "workload": "a #!/bin/sh script on the mount",
                 "phase": "script", "secs": None, "status": "OK", "note": out.replace("\n", " | ")[:400]})
     for part, flag, what in (("keepcache", "-keep-cache", "FOPEN_KEEP_CACHE on every open"), ("access", "-access-enosys", "ACCESS answered ENOSYS"),
-                             ("open", "-open-enosys", "OPEN answered ENOSYS")):
+                             ("open", "-open-enosys", "OPEN answered ENOSYS"),
+                             ("all", "-keep-cache -access-enosys -open-enosys -tk 5s", "all three and t_k 5 s")):
         if part not in only:
             continue
         clean_tree()
