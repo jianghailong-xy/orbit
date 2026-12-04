@@ -434,7 +434,7 @@ test('a wiki made by the owner is marked off_topic for platform knowledge, a lat
   const owner = await account(h);
   const created = await call(h, { bearer: owner.bearer }, 'POST', '/wiki/spaces', { title: 'marked at creation', repoUrl: repository() });
   expectStatus(created, 201, 'the owner creates a wiki');
-  const stored = async (id: string) => (await h.prisma.wikiSpace.findFirstOrThrow({ where: { id }, select: { settings: true } })).settings as { maintenance?: Record<string, unknown> };
+  const stored = async (id: string) => (await h.prisma.wikiSpace.findFirstOrThrow({ where: { id: toUuid(id) }, select: { settings: true } })).settings as { maintenance?: Record<string, unknown> };
   assert.equal((await stored(created.body.id)).maintenance?.platformKnowledge, 'off_topic');
 
   // The owner's own maintenance write replaces the whole `maintenance` key, and the mark survives it.

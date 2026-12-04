@@ -40,7 +40,7 @@ async function boot() {
   await verifyCoordinatorPgIdentity(sql);
   const prisma = prismaClientFor(url!);
   prismas.push(prisma);
-  const owner = await prisma.user.create({ data: { id: randomUUID(), email: `pk-${randomUUID()}@example.test` } as never });
+  const owner = await prisma.user.create({ data: { id: randomUUID(), email: `pk-${randomUUID()}@example.test`, name: 'pk' } as never });
   return { prisma: prisma as unknown as PrismaService, raw: prisma, ownerId: owner.id };
 }
 

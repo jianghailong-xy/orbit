@@ -1050,7 +1050,7 @@ test('two spaces, one marked off_topic: the marked run drops and counts the plat
   for (const fx of [marked, plain]) assert.equal((await jobOf(h, fx.jobId)).state, 'succeeded', (await jobOf(h, fx.jobId)).error ?? '');
 
   const reportOf = async (fx: Fixture) => (await runRow(h, fx.runId)).report as { entries: Record<string, number> };
-  assert.equal((await reportOf(marked)).entries.platform, 2, 'one a dossier, two dossiers');
+  assert.equal((await reportOf(marked)).entries.platform, 1, 'the one on-topic dossier made one');
   assert.equal((await reportOf(plain)).entries.platform, undefined, 'an unmarked space reports no such count');
   const titles = async (fx: Fixture) => (await h.prisma.wikiChangesetOp.findMany({ where: { ownerId: h.ownerId, changeset: { spaceId: fx.spaceId } } }))
     .map((op) => JSON.stringify(op.payload));
