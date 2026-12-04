@@ -330,6 +330,6 @@ Other jobs of this session:
 | `bgj_66bbecb59c72` | Booted the lab VM again after the host's OOM killer took it at 11:49Z. |
 | `bgj_c5a224f7a745` | Recreated the Pod on its kept volume, pushed the same binaries, and ran `labfacts.sh` again. |
 | `bgj_0a931d8c392e`, `bgj_d958633d2473`, `bgj_f2028366f45e`, `bgj_7f3a66bada7c` | Queued behind the run the first kill interrupted; stopped before they measured anything, and queued again under the ids above. |
-| `bgj_89631aedf626` | Booted the lab VM a third time after the second kill at 12:31Z, with 2 GB of swap allowed; recreated the Pod and pushed the same binaries. |
+| `bgj_89631aedf626` | Booted the lab VM a third time after the second kill at 12:31Z, with 2 GB of swap allowed, and recreated the Pod. It ended (exit 141, a closed pipe in its own status line) once the Pod reported `confined`, before pushing binaries again; those on the volume and on the VM's disk were the ones pushed before, and every row records their checksums. |
 | `bgj_ba9a39228ce5`, `bgj_d080c1d1c7e4` | Queued behind the run the second kill interrupted; stopped before they measured anything, and queued again under the ids above. |
 
