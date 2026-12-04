@@ -50,8 +50,9 @@ struct SettingsMacSidebar: View {
             .padding(.horizontal, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    group("Personal", pages: [.general, .notifications, .appearance, .profile, .sharedLinks,
-                                              .accessTokens, .secrets, .updates])
+                    // Storage only while the server has Drive on, as the web's nav leaves it out.
+                    group("Personal", pages: [.general, .notifications, .appearance, .storage, .profile, .sharedLinks,
+                                              .accessTokens, .secrets, .updates].filter { $0 != .storage || model.drive?.shown == true })
                     group("Integrations", pages: [.github])
                     machinesGroup
                     providersGroup
@@ -235,6 +236,7 @@ struct SettingsMacContent: View {
         case .apiKeys: SettingsMacKeysPage()
         case .pools: SettingsMacPoolsPage()
         case .routing: ModelRoutingPage(showsDescription: false)
+        case .storage: SettingsMacStoragePage()
         default: SettingsView(macPage: nav.page)
         }
     }
@@ -249,6 +251,22 @@ struct SettingsMacContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
         .padding(.top, 16).padding(.bottom, 6)
+    }
+}
+
+/// Settings → Storage (docs/mocks/drive-mac-android-files-native ③): Drive's Storage, and its Trash a step in.
+private struct SettingsMacStoragePage: View {
+    @Environment(AppModel.self) private var model
+    @State private var inTrash = false
+
+    var body: some View {
+        if let drive = model.drive {
+            if inTrash {
+                DriveTrashPane(model: drive) { inTrash = false }
+            } else {
+                DriveStoragePane(model: drive) { inTrash = true }
+            }
+        }
     }
 }
 

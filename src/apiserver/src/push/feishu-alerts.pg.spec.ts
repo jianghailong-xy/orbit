@@ -126,7 +126,7 @@ test('one stretch of approvals is one Feishu card, between two apiserver process
   const ownerId = randomUUID();
   await db.user.create({ data: { id: ownerId, email: `owner-${RUN}@feishu-alerts.invalid`, name: 'The owner', passwordHash: 'x' } });
   await db.feishuApp.create({
-    data: { ownerId, platform: APP.platform, appId: APP.appId, appSecretEnc: encryptSecret(APP.appSecret), ownerOpenId: OWNER_OPEN_ID },
+    data: { ownerId, platform: APP.platform, appId: APP.appId, appSecretEnc: encryptSecret(APP.appSecret), ownerOpenId: OWNER_OPEN_ID, alertsInFeishu: true },
   });
   const runnerId = randomUUID();
   await db.runner.create({

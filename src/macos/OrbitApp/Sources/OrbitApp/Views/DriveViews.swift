@@ -7,38 +7,31 @@ import UniformTypeIdentifiers
 import OrbitKit
 
 // Drive on the Mac (board docs/mocks/drive/03-mac.png; 01-ios.png for what it does not draw): a Finder-like
-// list with an inspector, the Share Link sheet with the secret warning, Trash and Storage under Drive in the
-// sidebar, and the toolbar's uploads ring and popover with the agents' directory syncs. The words are OrbitKit's
-// `DriveLogic`; the reads and writes are `DriveModel`'s.
+// list with an inspector, the Share Link sheet with the secret warning, and the toolbar's uploads ring and popover
+// with the agents' directory syncs. Storage and Trash are Settings → Storage's (docs/mocks/drive-mac-android-files-native
+// ③): the web's pill beside the title opens it from 90% full. The words are OrbitKit's `DriveLogic`; the reads and
+// writes are `DriveModel`'s.
 
-/// The middle column: the folder's list, Trash's groups or Storage's total, by the sidebar's row.
+/// The middle column: the folder's list.
 struct DriveContentColumn: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
         if let model = app.drive {
-            switch model.place {
-            case .drive: DriveListColumn(model: model)
-            case .trash: DriveTrashColumn(model: model)
-            case .storage: DriveStorageColumn(model: model)
-            }
+            DriveListColumn(model: model)
         } else {
             ContentUnavailableView(DriveLogic.title, systemImage: AppSection.drive.systemImage)
         }
     }
 }
 
-/// The right column: the inspector, Trash's summary or Storage's rankings.
+/// The right column: the inspector.
 struct DriveDetailColumn: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
         if let model = app.drive {
-            switch model.place {
-            case .drive: DriveInspector(model: model)
-            case .trash: DriveTrashSummary(model: model)
-            case .storage: DriveStorageRankings(model: model)
-            }
+            DriveInspector(model: model)
         } else {
             Color.clear
         }
@@ -58,6 +51,8 @@ private struct DriveListColumn: View {
     @State private var sharing: DriveEntry?
     @State private var dropTargeted = false
     @State private var showTray = false
+    /// The sync whose failures a row's amber mark opened.
+    @State private var syncDetails: DriveSync?
     /// The row drag in flight: what it carries, and the folder under the pointer that would take it.
     @State private var rowDrag = DriveDragState()
     @FocusState private var renameFocused: Bool
@@ -72,6 +67,7 @@ private struct DriveListColumn: View {
                 VStack(spacing: 0) {
                     table
                     if dropTargeted { dropBand }
+                    statusBar
                 }
             }
         }
@@ -130,6 +126,8 @@ private struct DriveListColumn: View {
         .sheet(item: $sharing) { entry in
             DriveShareSheet(model: model, entry: entry, moveToCurrent: false)
         }
+        .sheet(item: $syncDetails) { sync in DriveSyncDetailsSheet(model: model, sync: sync) }
+        .task { await model.loadUsage() }
         .accessibilityIdentifier("drive-list")
     }
 
@@ -267,7 +265,7 @@ private struct DriveListColumn: View {
                     .onSubmit { commitRename(entry) }
                     .onExitCommand { renaming = nil }
             } else {
-                Text(entry.name).font(.orbitListTitle).lineLimit(1).truncationMode(.middle)
+                Text(entry.name).font(.orbitListTitle).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                 // What a Drive chat made, moved in or renamed, until the row is opened (board drive-chat 02 ②).
                 if let mark = app.driveChat?.mark(entry.id) { DriveMarkPill(mark: mark) }
                 if model.link(of: entry) != nil {
@@ -279,7 +277,80 @@ private struct DriveListColumn: View {
                 && $0.relativePath == nil && $0.name == entry.name }) {
                 ProgressView(value: Double(upload.percent), total: 100).frame(width: 60)
             }
+            if let path = activityPath(entry), let activity = model.activity(atPath: path) {
+                Spacer(minLength: 8)
+                activityMark(activity, path: path)
+            }
         }
+    }
+
+    /// A folder row's path, for what goes on in it; none while searching (docs/mocks/drive-mac-android-files-native ⑤).
+    private func activityPath(_ entry: DriveEntry) -> String? {
+        guard entry.isFolder, !model.searching, let here = model.folderPath(of: model.folderID) else { return nil }
+        return (here == "/" ? "" : here) + "/" + entry.name
+    }
+
+    /// The end of a folder's Name cell: the iPhone's line and a pie that fills while a sync or upload runs, or the
+    /// red line and an amber ▲ that opens the sync's details while its failures wait (⑤ ⑥).
+    @ViewBuilder
+    private func activityMark(_ activity: DriveLogic.FolderActivity, path: String) -> some View {
+        switch activity {
+        // A narrow column keeps the folder's name whole: the line goes, its pie or ▲ stays (and carries it as help).
+        case .running(let line, let fraction):
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Text(line).font(.orbitMeta).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(1).fixedSize()
+                    runningMark(fraction)
+                }
+                runningMark(fraction)
+            }
+            .help(line)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(line)
+        case .failed(let line):
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Text(line).font(.orbitMeta).foregroundStyle(.red).lineLimit(1).fixedSize()
+                    failedMark(line, path: path)
+                }
+                failedMark(line, path: path)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func runningMark(_ fraction: Double?) -> some View {
+        if let fraction {
+            ZStack {
+                Circle().fill(Color.secondary.opacity(0.2))
+                DrivePie(fraction: max(0.03, fraction)).fill(OrbitTokens.Palette.brand)
+            }
+            .frame(width: 14, height: 14)
+        } else {
+            ProgressView().controlSize(.mini)
+        }
+    }
+
+    private func failedMark(_ line: String, path: String) -> some View {
+        Button { syncDetails = model.syncNeedingHandling(atPath: path) } label: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+        .buttonStyle(.plain)
+        .help("\(line) · \(DriveLogic.activityDetails)")
+        .accessibilityLabel(DriveLogic.activityDetails)
+        .accessibilityIdentifier("drive-activity-\(path)")
+    }
+
+    /// Finder's status bar under the list: what the folder holds and what the account uses (⑦), the iPhone's words.
+    private var statusBar: some View {
+        Text(DriveLogic.folderSummary(model.rows, usage: model.searching ? nil : model.usage))
+            .font(.orbitMeta)
+            .foregroundStyle(OrbitTokens.Palette.text3)
+            .monospacedDigit()
+            .frame(maxWidth: .infinity, minHeight: 26)
+            .background(OrbitTokens.Palette.canvas)
+            .overlay(alignment: .top) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
+            .accessibilityIdentifier("drive-summary")
     }
 
     @ViewBuilder
@@ -308,8 +379,8 @@ private struct DriveListColumn: View {
         }
     }
 
-    /// The page's head, as the web's: "Drive" at 20 semibold, the search field, New folder, Upload, the gear (Trash and
-    /// Storage, which the web keeps in its settings) and the brand Agents button that opens the chat. The keyboard
+    /// The page's head, as the web's: "Drive" at 20 semibold with the storage pill from 90% full, the search field,
+    /// New folder, Upload and the brand Agents button that opens the chat. The keyboard
     /// shortcuts ride on these buttons; Share Link and Move to Trash stay in a row's menu (⌘⌫ deletes the selection).
     private var header: some View {
         HStack(spacing: 8) {
@@ -317,6 +388,8 @@ private struct DriveListColumn: View {
                 .font(.orbitPageTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .accessibilityAddTraits(.isHeader)
+                .fixedSize()
+            storagePill.fixedSize()
             Spacer(minLength: 12)
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
@@ -325,7 +398,8 @@ private struct DriveListColumn: View {
                     .font(.orbitListTitle)
             }
             .padding(.horizontal, 10)
-            .frame(width: 280, height: 32)
+            .frame(minWidth: 120, maxWidth: 280)
+            .frame(height: 32)
             .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                 .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
             if model.trayShown {
@@ -341,29 +415,11 @@ private struct DriveListColumn: View {
                     DriveUploadsPopover(model: model)
                 }
             }
-            headButton("New folder", glyph: "folder.badge.plus") { Task { await newFolder() } }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-                .help("New Folder (⇧⌘N)")
-                .disabled(model.searching)
-            headButton("Upload", glyph: "square.and.arrow.up") { pickUploads() }
-                .keyboardShortcut("u", modifiers: .command)
-                .help("Upload (⌘U)")
-            Menu {
-                Button(DriveLogic.trash) { model.place = .trash }
-                Button(DriveLogic.storage) { model.place = .storage }
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.orbitControl)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                    .frame(width: 32, height: 32)
-                    .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                        .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+            // A narrow column (the chat open) keeps the buttons' glyphs and drops their words.
+            ViewThatFits(in: .horizontal) {
+                headButtons(compact: false)
+                headButtons(compact: true)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Drive settings")
-            agentsButton
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
         .padding(.top, 4)
@@ -378,11 +434,44 @@ private struct DriveListColumn: View {
         }
     }
 
-    private func headButton(_ title: String, glyph: String, _ action: @escaping () -> Void) -> some View {
+    /// The web's pill beside the title (docs/mocks/drive-mac-android-files-native ③): amber "Drive N% full", red "Drive full ·
+    /// uploads stopped"; nothing below 90%. It opens Settings → Storage.
+    @ViewBuilder private var storagePill: some View {
+        if let alert = DriveLogic.storageAlert(model.usage) {
+            let tint: Color = alert.full ? .red : .orange
+            Button { app.openSettings(page: .storage) } label: {
+                Text(alert.text)
+                    .font(.orbitMeta.weight(.medium))
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 10)
+                    .frame(height: 24)
+                    .background(tint.opacity(0.1), in: Capsule())
+                    .overlay(Capsule().strokeBorder(tint.opacity(0.45), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("drive-storage-pill")
+        }
+    }
+
+    private func headButtons(compact: Bool) -> some View {
+        HStack(spacing: 8) {
+            headButton("New folder", glyph: "folder.badge.plus", compact: compact) { Task { await newFolder() } }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .help("New Folder (⇧⌘N)")
+                .disabled(model.searching)
+            headButton("Upload", glyph: "square.and.arrow.up", compact: compact) { pickUploads() }
+                .keyboardShortcut("u", modifiers: .command)
+                .help("Upload (⌘U)")
+            agentsButton(compact: compact)
+        }
+        .fixedSize()
+    }
+
+    private func headButton(_ title: String, glyph: String, compact: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: glyph).font(.orbitSubtext)
-                Text(title).font(.orbitSidebarLabel)
+                if !compact { Text(title).font(.orbitSidebarLabel) }
             }
             .foregroundStyle(OrbitTokens.Palette.text1)
             .padding(.horizontal, 12)
@@ -392,17 +481,18 @@ private struct DriveListColumn: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 
     /// The brand "Agents" button: opens the Drive chat's column, or folds it away again.
-    @ViewBuilder private var agentsButton: some View {
+    @ViewBuilder private func agentsButton(compact: Bool) -> some View {
         if let chat = app.driveChat {
             Button {
                 if chat.presented { chat.closeByOwner() } else { chat.openFromButton(spaceID: DriveChatLogic.scope) }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "ellipsis.bubble").font(.orbitSubtext)
-                    Text("Agents").font(.orbitSidebarLabel.weight(.medium))
+                    if !compact { Text("Agents").font(.orbitSidebarLabel.weight(.medium)) }
                 }
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 14)
@@ -411,6 +501,8 @@ private struct DriveListColumn: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help("Agents")
+            .accessibilityLabel("Agents")
             .accessibilityIdentifier("drive-chat-fab")
         }
     }
@@ -731,6 +823,21 @@ struct DriveWriterLabel: View {
         } else {
             Text(name).foregroundStyle(.secondary).lineLimit(1)
         }
+    }
+}
+
+/// A pie filled to `fraction`, from twelve o'clock: a folder row's sync or upload (docs/mocks/drive-mac-android-files-native ⑤).
+struct DrivePie: Shape {
+    var fraction: Double
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let centre = CGPoint(x: rect.midX, y: rect.midY)
+        path.move(to: centre)
+        path.addArc(center: centre, radius: min(rect.width, rect.height) / 2, startAngle: .degrees(-90),
+                    endAngle: .degrees(-90 + 360 * min(1, fraction)), clockwise: false)
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -1443,14 +1550,33 @@ private struct DriveSyncDetailsSheet: View {
 
 // MARK: - Trash (D6, D11, D17, rule 3)
 
-private struct DriveTrashColumn: View {
+/// Trash, inside Settings → Storage (docs/mocks/drive-mac-android-files-native ③ ⑨): "‹ Storage" back, what it holds
+/// and Empty Trash… over its groups.
+struct DriveTrashPane: View {
     let model: DriveModel
+    let back: () -> Void
     @State private var deleting: DriveTrashGroup?
     @State private var emptying = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Button(action: back) { Label(DriveLogic.storage, systemImage: "chevron.left") }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(OrbitTokens.Palette.brand)
+                        .accessibilityIdentifier("drive-trash-back")
+                    Text(DriveLogic.trash).font(.headline)
+                    if let groups = model.trash {
+                        Text(DriveLogic.trashSummary(groups)).font(.orbitLabel).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Empty Trash…", role: .destructive) { emptying = true }
+                        .foregroundStyle(.red)
+                        .disabled(model.trash?.isEmpty ?? true)
+                }
+                Text(DriveLogic.trashFoot + " Right-click an item to restore it alone, or as a copy for an earlier version.")
+                    .font(.orbitLabel).foregroundStyle(.secondary)
                 if let error = model.trashError, model.trash == nil {
                     Text("Couldn't read Trash: \(error)").foregroundStyle(.red)
                 } else if let groups = model.trash, groups.isEmpty {
@@ -1463,15 +1589,6 @@ private struct DriveTrashColumn: View {
             .padding(12)
         }
         .overlay { if model.trash == nil && model.trashError == nil { ProgressView() } }
-        .navigationTitle(DriveLogic.trash)
-        .navigationSubtitle(model.trash.map(DriveLogic.trashSummary) ?? "")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Empty Trash…", role: .destructive) { emptying = true }
-                    .foregroundStyle(.red)
-                    .disabled(model.trash?.isEmpty ?? true)
-            }
-        }
         .task { await model.loadTrash() }
         .orbitConfirmation({ _ in "Delete for good?" }, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                            presenting: deleting) { group in
@@ -1559,29 +1676,13 @@ private struct DriveTrashColumn: View {
     }
 }
 
-private struct DriveTrashSummary: View {
-    let model: DriveModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(DriveLogic.trash, systemImage: "trash").font(.headline)
-            if let groups = model.trash {
-                Text(DriveLogic.trashSummary(groups)).foregroundStyle(.secondary)
-            }
-            Text(DriveLogic.trashFoot).font(.orbitLabel).foregroundStyle(.secondary)
-            Text("Right-click an item to restore it alone, or as a copy for an earlier version.")
-                .font(.orbitLabel).foregroundStyle(.secondary)
-            Spacer()
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
 // MARK: - Storage (D13, D19)
 
-private struct DriveStorageColumn: View {
+/// Settings → Storage on the Mac (docs/mocks/drive-mac-android-files-native ③): the account's total and its bar, the
+/// Drive's quota, everything else, and "Open Trash ›" (⑨).
+struct DriveStoragePane: View {
     let model: DriveModel
+    let openTrash: () -> Void
 
     var body: some View {
         ScrollView {
@@ -1590,6 +1691,18 @@ private struct DriveStorageColumn: View {
                     total(usage)
                     if let quota = DriveLogic.driveQuota(usage) {
                         card { DriveQuotaBlock(quota: quota).padding(12) }
+                    }
+                    HStack {
+                        Spacer()
+                        Button(action: openTrash) {
+                            HStack(spacing: 4) {
+                                Text("Open Trash")
+                                Image(systemName: "chevron.right").font(.orbitMeta)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(OrbitTokens.Palette.brand)
+                        .accessibilityIdentifier("drive-open-trash")
                     }
                 } else if model.usageError != nil {
                     card { readFailed }
@@ -1611,7 +1724,6 @@ private struct DriveStorageColumn: View {
             }
             .padding(16)
         }
-        .navigationTitle(DriveLogic.storage)
         .task { await model.loadStorage() }
         .task(id: model.usage?.stale) { await model.refreshStaleUsage() }
         .accessibilityIdentifier("drive-storage")
@@ -1693,56 +1805,4 @@ private struct DriveStorageColumn: View {
     }
 }
 
-private struct DriveStorageRankings: View {
-    let model: DriveModel
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let storage = model.storage {
-                    section("Added each week",
-                            storage.weeks.reversed().map { RankRow(id: $0.id, name: DriveLogic.weekLabel($0.weekStart), bytes: $0.bytes) },
-                            open: nil)
-                }
-            }
-            .padding(16)
-        }
-    }
-
-    private struct RankRow: Identifiable {
-        let id: String
-        let name: String
-        let bytes: Int
-    }
-
-    @ViewBuilder
-    private func section(_ title: String, _ rows: [RankRow],
-                         open: ((String) -> Void)?) -> some View {
-        if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.orbitLabel.weight(.semibold)).padding(10)
-                Divider()
-                ForEach(rows) { row in
-                    let line = HStack {
-                        Text(row.name).lineLimit(1)
-                        Spacer()
-                        Text(DriveLogic.storageSize(row.bytes)).foregroundStyle(.secondary).monospacedDigit()
-                        if open != nil { Image(systemName: "chevron.right").foregroundStyle(.tertiary) }
-                    }
-                    .font(.orbitLabel)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .contentShape(Rectangle())
-                    if let open {
-                        Button { open(row.id) } label: { line }.buttonStyle(.plain)
-                    } else {
-                        line
-                    }
-                }
-            }
-            .background(.background, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-        }
-    }
-}
 #endif
