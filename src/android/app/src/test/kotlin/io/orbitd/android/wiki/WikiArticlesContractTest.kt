@@ -12,9 +12,9 @@ import org.robolectric.annotation.Config
 import java.time.ZoneId
 
 /** OrbitKit `WikiArticlesContractTests`, and the `src/shared/src/wiki-articles.fixture.json` half of
- * `WikiArticlesCopyParityTests`: the article vocabulary is `contracts/wiki.contract.json` `articles` — the six categories
- * in the directory's order and in the words every client shows, the three kinds, the user door's routes the reads are on
- * — what the server answers decodes, a value this build has never heard of keeps its word and reads as unknown, and every
+ * `WikiArticlesCopyParityTests`: the article vocabulary is `contracts/wiki.contract.json` `articles` — the three kinds,
+ * the user door's routes the reads are on — what the server answers decodes, a value this build has never heard of keeps
+ * its word, the directory is drawn with the server's category keys and titles in its order, and every
  * word, count, letter and order the article pages draw is the fixture's, which the web and iOS read too. Robolectric for
  * `android.icu`, which files Chinese titles by pinyin. */
 @RunWith(RobolectricTestRunner::class)
@@ -25,8 +25,6 @@ class WikiArticlesContractTest {
     private val fixture by lazy { wikiArticlesFixture() }
     private val zone get() = ZoneId.of(fixture.str("timeZone"))
 
-    /** OrbitKit `WikiArticleCategory`'s cases, in the directory's order; the Kotlin port reads them as raw words. */
-    private val categories = listOf("platform", "runner", "clients", "data", "engineering", "collaboration")
     /** OrbitKit `WikiArticleKind`'s cases. */
     private val kinds = setOf("article", "overview", "subtopic")
 
@@ -34,13 +32,35 @@ class WikiArticlesContractTest {
 
     // MARK: the contract
 
-    /** The six categories, in order, named as the contract names them. */
-    @Test fun categoriesAreTheContractsInItsOrderAndWords() {
+    /** The contract's six categories, sent as the server sends them, keep their titles and order. */
+    @Test fun theContractsCategoriesAreDrawnInTheirOrderAndWords() {
         val declared = articles.arr("categories").objects
-        assertEquals(categories, declared.map { it.str("key") })
-        declared.forEach { assertEquals(it.str("key"), it.str("title"), WikiArticleLogic.categoryTitle(it.str("key"))) }
-        // A category a later server adds is filed under Other, as OrbitKit's `.unknown` is.
-        assertEquals(WikiArticleCopy.other, WikiArticleLogic.categoryTitle("economics"))
+        assertEquals(6, declared.size)
+        val payload = JsonObject(mapOf("categories" to JsonArray(declared.map { category ->
+            JsonObject(category + ("topics" to JsonArray(listOf(JsonObject(mapOf("slug" to JsonPrimitive(category.str("key"))))))))
+        })))
+        val groups = WikiArticleLogic.directoryGroups(payload.toString().decodeAs(WikiArticleDirectory.serializer()))
+        assertEquals(declared.map { it.str("key") }, groups.map { it.key })
+        assertEquals(declared.map { it.str("title") }, groups.map { it.title })
+    }
+
+    /** A category outside those six is the server's too: its title, at its place in the payload. `Other` is only the
+     * topics with no category, even beside a category the server keys `other` — whose group keys stay apart. */
+    @Test fun aCategoryOfTheServersOwnIsDrawnUnderItsTitleInItsPlace() {
+        val directory = """{"categories":[
+          {"key":"clients","title":"Clients & UI","topics":[{"slug":"web","category":"clients"}]},
+          {"key":"pipelines","title":"Data pipelines","topics":[{"slug":"ingest","category":"pipelines"}]},
+          {"key":"other","title":"Odds and ends","topics":[{"slug":"misc","category":"other"}]},
+          {"key":"platform","title":"Platform core","topics":[{"slug":"wiki","category":"platform"}]},
+          {"key":"untitled","topics":[{"slug":"draft","category":"untitled"}]}],
+         "uncategorized":[{"slug":"loose","category":null}]}""".decodeAs(WikiArticleDirectory.serializer())
+        val titles = listOf("Clients & UI", "Data pipelines", "Odds and ends", "Platform core", "untitled", "Other")
+        val groups = WikiArticleLogic.directoryGroups(directory)
+        assertEquals(titles, groups.map { it.title })
+        assertEquals(listOf("clients", "pipelines", "other", "platform", "untitled", ""), groups.map { it.key })
+        assertEquals(listOf("ingest"), groups[1].topics.map { it.slug })
+        assertEquals(listOf("loose"), groups.last().topics.map { it.slug })
+        assertEquals(titles, WikiArticleLogic.browseCategories(directory).map { it.title })
     }
 
     @Test fun kindsAreTheContracts() {
@@ -83,12 +103,12 @@ class WikiArticlesContractTest {
         assertEquals(listOf(1, 2), article.footnotes.map { it.n })
         assertEquals("pitfall", article.footnotes[0].entry?.kind)
         assertNull("an entry that no longer exists is a footnote with no entry", article.footnotes[1].entry)
-        // A kind and a category a later server adds keep their words, read as unknown, and the page still decodes.
+        // A kind and a category a later server adds keep their words, and the page still decodes.
         val later = ARTICLE.replace(""""kind":"article"""", """"kind":"digest"""").replace(""""category":"data"""", """"category":"economics"""")
             .decodeAs(WikiArticle.serializer())
         assertEquals("digest", later.kind)
         assertFalse(later.kind in kinds)
-        assertEquals(WikiArticleCopy.other, WikiArticleLogic.categoryTitle(later.topic.category))
+        assertEquals("economics", later.topic.category)
     }
 
     /** The article read names the entries it was written from (`entryIds`) and carries them as they stand (`entries`, the

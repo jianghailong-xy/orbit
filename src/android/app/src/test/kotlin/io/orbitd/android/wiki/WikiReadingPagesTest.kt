@@ -324,6 +324,21 @@ class WikiReadingPagesTest {
         assertEquals(listOf("sessions" to 10, "tasks" to 0), opened)
     }
 
+    /** A category key this build has never heard of is a heading of its own on Browse, under the server's title and at
+     * its place in the payload; `Other` is not drawn when every topic has a category. */
+    @Test fun browseHeadsACategoryOfTheServersOwnWithItsTitleInItsPlace() {
+        val directory = """{"categories":[
+            {"key":"platform","title":"Platform core","topics":[{"slug":"wiki","title":"Wiki"}]},
+            {"key":"pipelines","title":"Data pipelines","topics":[{"slug":"ingest","title":"Ingest"}]},
+            {"key":"runner","title":"Runner & engines","topics":[{"slug":"claude","title":"Claude"}]}],
+            "uncategorized":[]}""".decodeAs(WikiArticleDirectory.serializer())
+        show { WikiBrowsePage(WikiArticleLogic.browseCategories(directory)) }
+        fun top(text: String) = compose.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().positionInRoot.y
+        val order = listOf("Platform core", "Wiki", "Data pipelines", "Ingest", "Runner & engines", "Claude").map(::top)
+        assertEquals(order.sorted(), order)
+        compose.onNodeWithText(WikiArticleCopy.other).assertDoesNotExist()
+    }
+
     @Test fun browseByDocumentOpensADocumentAtASection() {
         val directory = wikiDocsFixture().obj("docs").obj("directory").obj("read").decodeAs(WikiDocsDirectory.serializer())
         val docs = mutableListOf<String>()
