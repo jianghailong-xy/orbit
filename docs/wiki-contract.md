@@ -1969,7 +1969,7 @@ JSON 里是 `plan.jobs.server`；迁移 `0404_wiki_plan_server_draft`；实现�
 - **材料上限**（字符，沿用 runner 流水线的数）：出目录读概览 14,000、模块结构 32,000、docs 标题树 45,000；按大类补细节读 10,000 / 26,000 /
   30,000；逐篇出大纲读概览 8,000，代码符号摘录 16,000 字节。会话标题照旧按 TF-IDF k-means 聚类，每算 20 毫秒让出一次事件循环。
 - **仓库**：都在作业那个 sha 的快照索引上读：文件和大小（模块结构、`hasPath`）、每篇文档的标题（标题树、
-  `hasDocSection`）、每个源文件的符号（代码摘录、`hasSymbol`）、契约的顶层键（契约清单）。索引里没有的符号，在文件原文里
+  `hasDocSection`）、每个源文件的符号（代码摘录、`hasSymbol`；什么算源文件、列它的什么见 §26.10，八种语言）、契约的顶层键（契约清单）。索引里没有的符号，在文件原文里
   找这个词——原文在这一轮过闸之前按该 sha 读，读的是**整个文件**（`repoOps.read`，owner 2026-10-08）。索引只记对象的键：JSON 是数组或空对象的
   契约读作「非 JSON」（P11 之前这是和 runner 在 checkout 里读的仅剩的一处可能不同）；原文本身不再有窗口。空间的 runner 只声明了 `wiki-repo-op/v1` 时仍是旧窗口，
   写明的缺失会说明这一点（§26.5）。
@@ -2331,7 +2331,7 @@ P11（2026-10-19）删除了这条命令（`orbit wiki docs build --space <id> [
 
 1. **读**：已确认的 plan 与已写的状态（`docs.reads.writerState`）；仓库读 space 快照指向的 origin/main 提交（`repoSha`，22.13 的「仓库」）。
 2. **取材**（`docs.build.repository`）：设计文档章节——从匹配的标题行到下一个同级或更高级标题；代码符号——定义连同上面的注释，到花括号合上
-   为止（Go 方法按接收者、TS 方法按所在类找）；没列符号的代码文件——文件头注释和与本节字眼匹配的至多 3 个声明；目录——其下前 4 个文件；契约
+   为止（Go 方法按接收者、TS 方法按所在类找；Java、Kotlin、Scala、Python、SQL 照索引的写法找，见 §26.10）；没列符号的代码文件——文件头注释和与本节字眼匹配的至多 3 个声明；目录——其下前 4 个文件；契约
    ——整个文件。都在行边界上截到限额，带文件、行号。文件在那个提交上整个读回（runner 的 `read` 仓库操作）：路径里有未转义的 `*`、`?` 或 `[`、
    又不是该提交里的文件或目录时，读作一个空文件，和 `git show` 把它当成 pathspec、退出 0、什么都不打印时一样（22.13）。有会话条件的节再取
    22.10 的服务端材料。
@@ -2932,6 +2932,7 @@ JSON 里是 `repoOps` 一节；设计见 `docs/wiki-server-execution-design.md` 
 `wiki_plan_repo.go` 的索引和 `wiki_anchors.go` 的锚点检查）；共享常量在 `src/shared/src/wikiRepoOps.ts`。
 仓库分档（`docs/wiki-repo-tiers-design.md`，2026-11-11）加了失败的原因（26.7）、文件夹快照（26.8）和探测（26.9），runner 侧在
 `wiki_repo_folder.go` 与 `wiki_repo_probe.go`，迁移 `0521_wiki_repo_snapshot_source` 与 `0530_wiki_repo_probe`。
+什么算源文件、索引里记它的什么（八种语言，2026-12-04）在 26.10。
 
 ### 26.1 表与状态
 
@@ -3119,6 +3120,73 @@ JSON 里是 `repoOps` 一节；设计见 `docs/wiki-server-execution-design.md` 
 - **打开维护**：把维护打开、或维护开着时换 workspace 的 `PATCH /api/wiki/spaces/:id`，先问同一个探测；`canTurnOn` 为 false 时以 409
   `WIKI_MAINTENANCE_WRONG_REPOSITORY` 拒绝，消息就是探测的那一句，什么都不写。`POST /api/wiki/spaces` 不问：要问的 space 还不存在，
   而且它的表单只列这个仓库的 workspace。
+
+### 26.10 什么算源文件，索引里记它的什么（`repoOps.source`，`docs/wiki-space-isolation-design.md` 计划第 5 步）
+
+索引里关于代码的东西，是源文件和它们的声明。原来只读 Go、TypeScript、Swift：plan 在 Java 文件里点名的符号全被检查闸拒绝，而且列不出这个文件
+声明了什么。现在读八种语言。读声明的是 runner（`src/runner-go/wiki_plan_repo.go` 的 `wikiPlanLanguageTable`），列文件、核引用的是服务端
+（`src/apiserver/src/wiki-worker/wiki-plan-repo.ts`）；「什么算源文件」两边按同一张表回答，表在契约里，shared 的 `WIKI_REPO_SOURCE` 照抄。
+
+- **一张表，按扩展名**（`languages`）：
+
+  | 语言 | 扩展名 | 自己的测试（`tests`） | 主源码集（`main`） |
+  |---|---|---|---|
+  | Go | `.go` | — | — |
+  | TypeScript | `.ts`、`.tsx` | — | — |
+  | Swift | `.swift` | — | — |
+  | Java | `.java` | 测试源码集；`*Test.java`、`*Tests.java`、`*TestCase.java`、`*ITCase.java`、`*IT.java` | `src/main/`、`src/*Main/` |
+  | Kotlin | `.kt`、`.kts` | 测试源码集；`*Test.kt`、`*Tests.kt` | 同上 |
+  | Scala | `.scala` | 测试源码集；`*Spec.scala`、`*Test.scala`、`*Tests.scala`、`*Suite.scala` | 同上 |
+  | Python | `.py` | `tests/` 目录；`test_*.py`、`*_test.py`、`conftest.py`、`tests.py` | — |
+  | SQL | `.sql` | 测试源码集；`test/`、`tests/` 目录 | — |
+
+  测试源码集是构建工具的写法：`src/test/`、`src/it/`、`src/testFixtures/` 这样的 `src/test*/`，和 `src/androidTest/`、`src/jvmTest/` 这样的
+  `src/*Test*/`。`testFile`、`tests`、`main`、`vendored` 都是对仓库根起的路径的正则，Go 的 regexp 和 JavaScript 的 RegExp（`u`）读法相同。
+- **规则**（`rule`）：扩展名属于某种语言、不是测试、也不是构建写出来的，才是源文件。对每种语言都问：路径里没有 `node_modules/`，不匹配
+  `testFile`（`.spec.ts`、`_test.go`、`.fixture.json`、`/Tests/`、`/testdata/` 等，原有的）。给自己的测试起了名字的五种语言再问三件：
+  1. 匹配 `tests` 的是测试——除非同时匹配 `main`：主源码集里的文件叫什么都是源文件（JUnit 自己的 `Test.java`、Spark 的 `WindowSpec.scala`）。
+  2. 匹配 `vendored` 的不是源文件：`.gradle/`、`__pycache__/`、`.venv/`、`venv/`，任意深度。
+  3. 在 `buildOutput` 列的目录之下、而且这个目录旁边有它的构建文件的，是构建写出来的（`buildOutputRule`）：`target/` 旁边有 `pom.xml` 或
+     `build.sbt`，`build/` 旁边有 `build.gradle`、`build.gradle.kts`、`setup.py` 或 `pyproject.toml`。只按名字排除不行——包也会叫 build 或
+     target（`com/google/devtools/build`），那是源文件。这一件要看整棵树才答得了，所以两边都拿快照自己的文件清单来问
+     （runner 的 `wikiPlanBuilt`，服务端的 `WikiPlanRepo.isSource`）。文件夹档的走目录在提问之前就按名字把这些目录在任意深度排除了（26.8 的
+     `exclude`），所以文件夹里叫 `target` 的包不进索引。
+
+  Go、TypeScript、Swift 没有自己的测试规则：照加入另外五种之前原样读，这三件一件也不问它们——它们原有的索引逐字节不变
+  （`wiki-plan.fixture.json` 没有改动）。
+- **入口**：模块结构里算作入口（`entry points and wiring`）的文件名加了 `pom.xml`、`build.gradle`、`build.gradle.kts`、`build.sbt`、`pyproject.toml`、`setup.py`。
+- **符号怎么写**（`symbols.spelling`）：照 plan 引用它、检查闸比较它的写法——类型写裸名，成员写 `Type.member`，不属于任何类型的函数写
+  `name()`，常量写裸名。正则级、一次一行：声明在格式化工具放它的地方才认——顶层，或直接缩进在某个类型里面；文件私有或类型私有的不列。
+  Java、Kotlin、Scala、Python 按缩进读嵌套，注释里的、跨行字符串里的和只有括号的行不算声明。
+
+  | 语言 | 列什么 |
+  |---|---|
+  | Go | 类型、函数 `name()`、方法 `Type.name`、顶层的 const 与 var（原有） |
+  | TypeScript | 导出的类及其公开方法 `Class.name`（Nest 路由写在处理方法旁边：`Class.name [GET /api/…]`）、导出的函数 `name()`、导出的常量、接口、类型、枚举（原有） |
+  | Swift | struct、class、enum、protocol、actor，扩展写 `ext Name`，非 private 的函数 `name()`（原有） |
+  | Java | 类、接口、枚举、record、注解类型，嵌套的也算；每个类型的方法和常量（大写命名并赋了值的字段）写 `Type.name`。不列构造器，不列 private |
+  | Kotlin | 类、接口、object、类型别名，嵌套的也算；类型的函数和 `const val` 写 `Type.name`，伴生对象的成员记在类型自己名下；扩展写 `Receiver.name`；顶层函数 `name()`，顶层的 `val` 写名字。不列 private |
+  | Scala | 类、trait、object、枚举、类型别名，嵌套的也算；类型的方法写 `Type.name`，它的常量（大写开头的 `val`）同样；顶层方法 `name()`，顶层的 `val` 写名字。只对自己私有的不列，`private[pkg]` 列 |
+  | Python | 类及其方法 `Class.name`，模块级函数 `name()`，常量——模块级赋值的全大写名字，类里的写 `Class.NAME`。下划线开头的不列 |
+  | SQL | `CREATE` 语句点名的东西：表、视图（物化视图也算）、索引写名字，函数和存储过程写 `name()`；写了 schema 的带上，引号去掉 |
+- **检查闸没有改**：`wiki-plan-gate.ts` 照旧——索引列了的符号接受；索引没列的，读该 sha 上的文件原文，名字的每一段都是原文里的一个词才接受；
+  否则拒绝，并列出这个文件声明了什么。变的只是索引现在装着什么。
+- **版本错位**（`skew`）：比某种语言更老的 runner 做的快照不列这种语言的符号。服务端照样把这些文件算作源文件（它只看路径，不看索引），所以模块
+  结构里有它们；在里面点名的符号照上面「索引没列」的办法定。服务端已经有的 sha 不重做快照（`input.skipSha`），符号随升级后的 runner 索引的
+  下一个提交到来。
+- **文档写作者找符号所在的行**（`writer`；`wiki-docs-writer.ts` 的 `wikiDocSymbolLine`，22.11 第 2 步）：这五种语言照上面的写法找。
+  `Type.member` 从声明这个类型的那一行找起：先看这一行本身（record 的分量、case class 的参数、data class 的属性），再往下，函数先于同名的值；
+  Kotlin 的扩展按接收者找；只有名字的，哪里声明就在哪里，写成 `name()` 的先找函数。SQL 找点名它的 `CREATE` 语句：先按符号写的全名，再只按
+  最后一段（索引带着文件里写的 schema，plan 不一定带）。Go、Swift、TypeScript 的找法没有动。
+  runner 自己的写作者在 P11 就删了，那时还不读这五种语言：冻结的 `src/shared/src/wiki-docs-build.fixture.json` 里没有它们，这次也没有改它。
+  这五种换一个办法由 runner 钉住——写 `wiki-plan-languages.fixture.json` 的那个 Go 测试，把索引里每个符号声明在文件的第几行也写进去
+  （`lines`，`wikiPlanDeclaringLines`），服务端的 `wiki-docs-writer.spec.ts` 要在同一行找到每一个。
+- **钉住它的测试**：契约 ↔ shared 的 `WIKI_REPO_SOURCE`（`wikiContract.spec.ts`）↔ runner 的表（`TestWikiPlanLanguagesAreTheContracts`）。
+  `src/shared/src/wiki-plan-languages.fixture.json` 是八种语言的一棵树：`files` 手写；`sources`、`index`、`lines` 由 runner 写
+  （在 `src/runner-go` 里 `ORBIT_UPDATE_WIKI_LANGUAGES_FIXTURE=1 go test -run TestWikiPlanLanguagesFixtureIsTheRunnersSnapshot .`），`paths` 和
+  `built` 是 runner 自己的路径用例（`wiki_plan_repo_lang_test.go`）。平时那个测试拿 runner 的快照和它逐字节比；服务端的
+  `wiki-plan-golden.spec.ts`（源文件、模块结构、检查闸在五种语言上各接受一个声明了的符号、拒绝一个没声明的）、`wiki-plan-wholefile.spec.ts`
+  （老 runner 的快照）和 `wiki-docs-writer.spec.ts` 读的是同一份。
 
 ## 27. 服务端执行的维护运行：`maintain` 作业（服务端执行 P8）
 
