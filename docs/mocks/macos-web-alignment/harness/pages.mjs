@@ -101,22 +101,24 @@ function following(p) {
 // - task-panel-run-card: the live run's conversation with the task open beside it (G). From 1640 px the web docks
 //   the compact run card; below, and on the Mac before the fix, the full panel lies over the page. The page adds
 //   the 1800×1000 size to the board's two.
-// - task-panel-over: the panel over the Tasks list (H, I): the top bar with ⋮ and ✕, Open the run as the primary
+// - task-panel-over: the panel over a page — the Wiki page here, which is not one of the task homes
+//   the web keeps its own panel rule for (lib/taskInPlace), so `?task=` floats the full panel over it,
+//   as the Mac's over-page panel does (H, I): the top bar with ⋮ and ✕, Open the run as the primary
 //   button, Runs with as chips, the Now box with its clock time.
 // - task-panel-project: a task's own address (J). The web redirects to the task's project page with the panel over
 //   it; the Mac opens it beside the Tasks list before the fix.
-// - task-panel-failed: the failed task's panel over the Tasks list (H, I): Retry the task, the Now block absent.
+// - task-panel-failed: the failed task's panel over the same page (H, I): Retry the task, the Now block absent.
 const TASK_PANEL_SWIFT = ['Views/TasksView.swift', 'Views/TaskDetailParts.swift', 'Views/MainView.swift'];
 export const TASK_PANEL_PAGES = [
   { key: 'task-panel-run-card', title: 'Task panel: the run card beside a conversation',
     sizes: ['1100x720', '1600x1000', '1800x1000'],
     web: (s) => `/sessions/${s.pub.taskPanel.runs.live}?task=${s.pub.taskPanel.running}` },
-  { key: 'task-panel-over', title: 'Task panel: over the Tasks list',
-    web: (s) => `/tasks?task=${s.pub.taskPanel.running}` },
+  { key: 'task-panel-over', title: 'Task panel: over a page',
+    web: (s) => `/wiki/storefront?task=${s.pub.taskPanel.running}` },
   { key: 'task-panel-project', title: 'Task panel: a task’s own address',
     web: (s) => `/tasks/${s.pub.taskPanel.running}` },
-  { key: 'task-panel-failed', title: 'Task panel: a failed task over the Tasks list',
-    web: (s) => `/tasks?task=${s.pub.taskPanel.failed}` },
+  { key: 'task-panel-failed', title: 'Task panel: a failed task over a page',
+    web: (s) => `/wiki/storefront?task=${s.pub.taskPanel.failed}` },
 ].map((p) => ({ ...p, swift: TASK_PANEL_SWIFT }));
 
 /** `more`: the first "+N more"; `details`: every Details whose button is on screen. Pressed as DOM clicks, so no

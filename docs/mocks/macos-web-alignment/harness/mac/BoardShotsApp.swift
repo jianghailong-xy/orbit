@@ -376,12 +376,11 @@ enum Board {
             try? await Task.sleep(for: .seconds(2))
             model.openTaskOverPage(taskID)
         case "task-panel-over":
-            // The running task's panel over the Tasks list (H, I), as a link on the list opens it (`?task=`).
+            // The running task's panel over the Wiki page (H, I), as a link on it opens it (`?task=`).
             guard let taskID = seed.id("taskPanel.running") else { return false }
             model.closeTaskOverPage()
             model.selectedTaskID = nil
-            model.selectedSection = .tasks
-            model.tasks?.viewMode = .tasks
+            model.selectedSection = .wiki
             try? await Task.sleep(for: .seconds(1))
             model.openTaskOverPage(taskID)
         case "task-panel-project":
@@ -394,12 +393,11 @@ enum Board {
             // The route lands beside the Tasks list at once; the rehome to the project's page follows the row read.
             try? await Task.sleep(for: .seconds(3))
         case "task-panel-failed":
-            // The failed task's panel over the Tasks list (H, I): Retry the task in the top bar, no Now block.
+            // The failed task's panel over the Wiki page (H, I): Retry the task in the top bar, no Now block.
             guard let taskID = seed.id("taskPanel.failed") else { return false }
             model.closeTaskOverPage()
             model.selectedTaskID = nil
-            model.selectedSection = .tasks
-            model.tasks?.viewMode = .tasks
+            model.selectedSection = .wiki
             try? await Task.sleep(for: .seconds(1))
             model.openTaskOverPage(taskID)
         default: log("unknown page \(page)"); return false

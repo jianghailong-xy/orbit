@@ -167,28 +167,30 @@ const failed = await http('POST', '/tasks', {
   acceptanceExpectedExitCode: 0,
 });
 const failedId = toUuid(failed.id);
+// The brief's turn, then the acceptance shell turn, queued by the server's own resume door exactly as
+// a run's check is, and completed with exit 1 against the expected 0 — the turn-complete door writes
+// the FAILED task, the FAILED session, the acceptance round and its output tail, as a real round's.
 const failedRun = await makeSession(webWs, studio, {
   title: 'Smoke-test the ledger v2 write path',
   prompt: 'Write the smoke test for the v2 write path and run it.',
   taskId: failedId,
   turns: [{
-    complete: 'FAILED',
-    result: 'acceptance command exited 1; expected 0',
     events: [
       ['assistant', { text: 'The smoke test fails: the v2 writer drops the second record of a batch.' }],
     ],
   }],
 });
-await db.taskAcceptanceRound.create({
-  data: {
-    ownerId, taskId: failedId, sessionId: failedRun.id, turnId: failedRun.turnIds[0],
-    exitCode: 1, expectedExitCode: 0, outputTail: 'FAIL\tgithub.com/example/payments/ledger/smoke\t0.210s\n',
-    finishedAt: ago(35 * 60_000),
-  },
+const checkKey = `system:task-acceptance:v1:rerun:${randomUUID()}:0`;
+const check = await sessions.resume(ownerId, failedRun.id,
+  { clientTurnId: checkKey, kind: 'shell', content: 'go test ./ledger/smoke' });
+const delivered = await runnerApi.inbox({ id: studio.id }, failedRun.id, await sessionLease(failedRun.id));
+if (delivered?.turnId !== check.turnId) throw new Error(`inbox handed ${delivered?.turnId} instead of the check turn`);
+await runnerApi.turnComplete({ id: studio.id }, failedRun.id, {
+  turnId: check.turnId, status: 'SUCCEEDED', shellExitCode: 1,
+  shellOutput: 'FAIL\tgithub.com/example/payments/ledger/smoke\t0.210s\n',
 });
-await db.task.update({ where: { id: failedId }, data: { status: 'FAILED', createdAt: ago(3 * DAY) } });
-// The failed run needs no release of its own: it is the task's only run, and its failed turn-complete
-// already settles it (phase IDLE, last turn FAILED) — the panel reads it as ended, not live.
+// Filed three days ago; the run ran forty minutes ago. The settle wrote FAILED itself.
+await db.task.update({ where: { id: failedId }, data: { createdAt: ago(3 * DAY) } });
 await db.session.update({ where: { id: failedRun.id }, data: { createdAt: ago(40 * 60_000) } });
 await http('POST', `/tasks/${failed.id}/comments`, {
   body: 'The batch writer drops every record after the first — fix that before re-running the check.',
