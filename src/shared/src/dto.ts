@@ -5662,12 +5662,22 @@ export interface SandboxCoreHours {
  * The account's sandbox usage (`GET /sandboxes/usage`, §9): core-hours are CPU cores requested × hours running,
  * summed from each run's recorded interval, a run still going counted up to `asOf`. `months` are calendar months in
  * UTC (`YYYY-MM`), the current one first and always present, then each earlier month with any usage; each has the
- * account's total and each sandbox's share. `sandboxes` is each sandbox's total over all its runs.
+ * account's total and each sandbox's share. `sandboxes` is each sandbox's total over all its runs; `days` splits the
+ * current month by UTC day.
  */
 export interface SandboxUsageView {
   asOf: string;
   months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[] }>;
   sandboxes: SandboxCoreHours[];
+  /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
+  days: SandboxDayUsage[];
+}
+
+/** One UTC day of this month in `SandboxUsageView.days`. */
+export interface SandboxDayUsage {
+  day: string;
+  coreHours: number;
+  sandboxes: number;
 }
 
 /** A deployment that never set "Largest sandbox (CPU cores)" has this one, in cores. */

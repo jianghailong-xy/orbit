@@ -323,7 +323,8 @@ func TestSubagentStoppedBeforeFinalizeAndItsFileNotCommitted(t *testing.T) {
 // subagentOpenCodeChildScript is an OpenCode child (`opencode run`): it writes the first half of half.txt, says
 // so, and waits for $SUBAGENT_MARKS/finish. It notes the stop's SIGINT and goes on, so only the kill after the grace
 // ends it.
-const subagentOpenCodeChildScript = `trap 'touch "$SUBAGENT_MARKS/sigint"' INT
+const subagentOpenCodeChildScript = `if [ "$1" = "--version" ]; then echo 1.4.3; exit 0; fi
+trap 'touch "$SUBAGENT_MARKS/sigint"' INT
 cat > /dev/null
 echo "$$" > "$SUBAGENT_MARKS/pid"
 printf '%s\n' '{"type":"step_start","sessionID":"ses_child","part":{"type":"step-start"}}'

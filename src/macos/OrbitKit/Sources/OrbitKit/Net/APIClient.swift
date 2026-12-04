@@ -530,6 +530,22 @@ public final class APIClient: @unchecked Sendable {
         return try decoder.decode(Completed.self, from: data).completed
     }
     public func restoreSession(_ id: String) async throws { _ = try await postRaw("sessions/\(id)/restore", body: Optional<Empty>.none) }
+    /// A missing route means sandbox support is off. The caller stops polling this server.
+    public func sessionSandboxes(_ sessionID: String) async throws -> [SessionSandbox]? {
+        do {
+            let rows: [SessionSandbox] = try await getCancellable("sandboxes", query: [
+                URLQueryItem(name: "runsForSessionId", value: sessionID)
+            ])
+            return SessionSandbox.ordered(rows, for: sessionID)
+        } catch APIError.http(status: 404, body: _) {
+            return nil
+        }
+    }
+
+    public func stopSandbox(_ id: String) async throws {
+        let _: SessionSandbox = try await postEmpty("sandboxes/\(id)/stop")
+    }
+
     public func deleteSession(_ id: String) async throws { try await deleteRaw("sessions/\(id)") }
     /// Hard-delete a trashed session and all its data — irreversible (the Trash tab's "Delete
     /// Permanently"). Server: `DELETE /sessions/:id/purge`.
@@ -792,6 +808,13 @@ public final class APIClient: @unchecked Sendable {
         try await post("guest-sessions/\(sessionID)/turns",
                        body: GuestTurnRequest(clientTurnId: clientTurnId, content: content,
                                               attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds))
+    }
+
+    /// Withdraw one of the guest's own messages still waiting in the queue (only before the runner
+    /// picks it up). Web parity: `cancelGuestTurn`.
+    public func cancelGuestTurn(_ sessionID: String, turnId: String) async throws {
+        _ = try await send(makeRequest("guest-sessions/\(sessionID)/turns/\(turnId)", method: "DELETE",
+                                       body: Optional<Empty>.none))
     }
 
     // MARK: personal access tokens — listed and revoked here, issued only on the web
