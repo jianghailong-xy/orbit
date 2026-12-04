@@ -65,9 +65,6 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
         body = buildJsonObject { put("note", note); if (sendAsWritten) put("sendAsWritten", true) })
     suspend fun setStatus(id: String, status: String, revision: String) = send(revision, listOf("projects", id), HttpMethod.PATCH, buildJsonObject { put("status", status) })
     suspend fun authorize(id: String, body: JsonObject) = send(body.text("expectedConfigRevision").orEmpty(), listOf("projects", id), HttpMethod.PATCH, body)
-    /** The owner's non-code mark (Delivers on How it runs): written at the press, who and when kept by the server. */
-    suspend fun setNonCode(id: String, nonCode: Boolean) = send("non-code:$nonCode", listOf("projects", id), HttpMethod.PATCH,
-        buildJsonObject { put("nonCode", nonCode) })
     /** How one criterion is met: the whole set restated (`DoneFollowUps.modeBody`); the server may hold it for a decision and
      * answers `acceptanceCriteriaHold.notice` then. */
     suspend fun setCriteria(id: String, body: JsonObject) = send("criteria:$body", listOf("projects", id), HttpMethod.PATCH, body) as? JsonObject

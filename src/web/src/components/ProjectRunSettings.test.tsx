@@ -25,14 +25,6 @@ import {
   runLineLocked,
 } from '../lib/projectStart';
 import { ProjectRunSettings, type RunSettingsProject } from './ProjectRunSettings';
-import {
-  NON_CODE_ANCHOR,
-  NON_CODE_MARKED_BY_COORDINATOR,
-  NON_CODE_MARKED_BY_YOU,
-  RUN_DELIVERS,
-  RUN_TO_CODE,
-  RUN_TO_NOT_CODE,
-} from '../lib/projectDone';
 
 /**
  * "How it runs" — the settings a start card set, in one block once the project is started (mock
@@ -232,7 +224,7 @@ describe('How it runs — what the block says', () => {
     expect(node.querySelector('.project-open-items-title')?.textContent).toBe('How it runs');
     expect(node.querySelector('.project-open-items-hint')?.textContent).toBe(RUN_APPLIES_FROM_NEXT_TASK);
     expect(RUN_APPLIES_FROM_NEXT_TASK).toBe('applies from the next task');
-    expect(labels(node)).toEqual(['Delivers', 'Tasks land on', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
+    expect(labels(node)).toEqual(['Tasks land on', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
     // The lines by their start-card names, the branch shortened the way every line names one.
     expect(settingRow(node, 'Tasks land on').textContent).toContain('A project branch · project/34Wvw…');
     expect(settingRow(node, 'Tasks land on').textContent).toContain('Directly into main');
@@ -478,7 +470,7 @@ describe('How it runs — the main branch', () => {
   it('draws Main branch under Tasks land on, says a save there is the repository’s next default, and names it everywhere', async () => {
     server.view = onMaster();
     const node = await mount();
-    expect(labels(node)).toEqual(['Delivers', 'Tasks land on', 'Main branch', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
+    expect(labels(node)).toEqual(['Tasks land on', 'Main branch', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
     expect(shown(node)).toBe('master');
     expect(field(node).disabled).toBe(false);
     expect(settingRow(node, 'Main branch').querySelector('.project-integration-setting-hint')?.textContent).toBe(
@@ -561,7 +553,7 @@ describe('How it runs — the main branch', () => {
   it('draws no Main branch for a project with no repository, and keeps why the line is locked under the line', async () => {
     server.view = viewOf({ repository: null, branches: null });
     const node = await mount();
-    expect(labels(node)).toEqual(['Delivers', 'Tasks land on', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
+    expect(labels(node)).toEqual(['Tasks land on', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
     expect(settingRow(node, 'Tasks land on').textContent).toContain(runLineLocked('2h ago'));
     expect(node.querySelector('.main-branch-select')).toBeNull();
   });
@@ -576,7 +568,7 @@ describe('How it runs — how the work reaches main', () => {
   it('offers the agent pushing on a main line, even once it started, and writes the choice alone', async () => {
     server.view = viewOf({ line: 'MAIN', ref: 'main', deliveryMode: 'PLATFORM', deliveryModeChosenAt: null });
     const node = await mount();
-    expect(labels(node)).toEqual(['Delivers', 'Tasks land on', 'Delivery', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
+    expect(labels(node)).toEqual(['Tasks land on', 'Delivery', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
     expect(deliveryInput(node, 'PLATFORM').checked).toBe(true);
     // The line is locked; the delivery mode is not (O-L1).
     expect(lineInput(node, 'MAIN').disabled).toBe(true);
@@ -669,7 +661,7 @@ describe('How it runs — how the work reaches main', () => {
     });
     const node = await mount();
     expect(labels(node)).toEqual(
-      ['Delivers', 'Tasks land on', 'Delivery', 'Main branch', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
+      ['Tasks land on', 'Delivery', 'Main branch', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
     expect(settingRow(node, 'Delivery').id).toBe(RUN_DELIVERY_ANCHOR);
   });
 
@@ -918,78 +910,11 @@ describe('Landing check settings', () => {
   });
 });
 
-describe('How it runs — Delivers (board 01)', () => {
-  const deliversInput = (node: ParentNode, value: 'CODE' | 'NOT_CODE'): HTMLInputElement =>
-    settingRow(node, RUN_DELIVERS).querySelector<HTMLInputElement>(`input[value="${value}"]`)!;
-
-  it('says the mark is a label: both hints defer to the commits each task delivers (P-M3)', async () => {
+describe('How it runs — no Delivers row', () => {
+  it('draws no Code / Not code choice: landing follows the commits each task delivers', async () => {
     const node = await mount();
-    const text = settingRow(node, RUN_DELIVERS).textContent ?? '';
-    expect(text).toContain('The default. Landing follows the commits each task delivers.');
-    expect(text).toContain('A label only: Orbit no longer reads it. Landing follows the commits each task delivers.');
-    expect(text).not.toContain('nothing lands');
-    expect(text).not.toContain('checks the work reached');
-  });
-
-  it('draws a coordinator-marked project as Not code with who and when, and draws the integration rows as it does for code (P-M3)', async () => {
-    const node = await mount(projectOf({ nonCode: true, nonCodeSetBy: 'COORDINATOR', nonCodeSetAt: '2026-11-11T10:20:00.000Z' }));
-    const drawn = labels(node);
-    expect(drawn).toContain('Landing check');
-    expect(drawn).toContain('Merge check');
-    expect(drawn).toContain('Tasks land on');
-    expect(drawn).not.toContain('Landing');
-    expect(node.textContent).not.toContain('Landing · Off');
-    expect(node.textContent).not.toContain('Off for a non-code project');
-    expect(deliversInput(node, 'NOT_CODE').checked).toBe(true);
-    expect(settingRow(node, RUN_DELIVERS).id).toBe(NON_CODE_ANCHOR);
-    expect(settingRow(node, RUN_DELIVERS).textContent).toContain(`${NON_CODE_MARKED_BY_COORDINATOR} · Nov 11`);
-    expect(node.querySelector('.project-run-settings-summary')?.textContent).toContain('Non-code · 3 tasks at a time');
-  });
-
-  it('names the server’s default project branch for a line on main', async () => {
-    server.view = viewOf({ line: 'MAIN', ref: 'main', locked: false, defaultProjectBranch: 'project/payments-api-34WvwUS8' });
-    const node = await mount();
-    await press(deliversInput(node, 'NOT_CODE'));
-    expect(node.querySelector('.project-run-non-code-consequence')?.textContent)
-      .toBe(RUN_TO_NOT_CODE.replace('{branch}', 'project/payments-api-34WvwUS8'));
-  });
-
-  it('names project/<id> for a line on main from a server that sends no default', async () => {
-    server.view = viewOf({ line: 'MAIN', ref: 'main', locked: false });
-    const node = await mount();
-    await press(deliversInput(node, 'NOT_CODE'));
-    expect(node.querySelector('.project-run-non-code-consequence')?.textContent)
-      .toBe(RUN_TO_NOT_CODE.replace('{branch}', 'project/34Wvw…'));
-  });
-
-  it('quotes the reason the coordinator gave under who and when (board 01 B)', async () => {
-    const node = await mount(projectOf({
-      nonCode: true, nonCodeSetBy: 'COORDINATOR', nonCodeSetAt: '2026-11-11T10:20:00.000Z',
-      nonCodeReason: 'All work is documents and vendor accounts; no repository.',
-    }));
-    const by = settingRow(node, RUN_DELIVERS).querySelector('.project-run-non-code-by')!;
-    expect(by.textContent).toContain(`${NON_CODE_MARKED_BY_COORDINATOR} · Nov 11`);
-    expect(by.querySelector('.project-run-non-code-reason')!.textContent)
-      .toBe('“All work is documents and vendor accounts; no repository.”');
-  });
-
-  it('says what switching to Not code does above Save, and writes the mark alone on the owner door', async () => {
-    const node = await mount();
-    expect(deliversInput(node, 'CODE').checked).toBe(true);
-    expect(node.textContent).not.toContain(NON_CODE_MARKED_BY_YOU);
-    await press(deliversInput(node, 'NOT_CODE'));
-    expect(node.querySelector('.project-run-non-code-consequence')?.textContent)
-      .toBe(RUN_TO_NOT_CODE.replace('{branch}', 'project/34Wvw…'));
-    await save(node, 1);
-    expect(writes).toEqual([{ method: 'PATCH', path: `/projects/${PROJECT}`, body: { nonCode: true } }]);
-  });
-
-  it('switching back to Code brings the landing rows back and says branchless work will show', async () => {
-    const node = await mount(projectOf({ nonCode: true, nonCodeSetBy: 'OWNER', nonCodeSetAt: '2026-11-11T10:20:00.000Z' }));
-    await press(deliversInput(node, 'CODE'));
-    expect(labels(node)).toEqual([RUN_DELIVERS, 'Tasks land on', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
-    expect(node.querySelector('.project-run-non-code-consequence')?.textContent).toBe(RUN_TO_CODE);
-    await save(node, 1);
-    expect(writes).toEqual([{ method: 'PATCH', path: `/projects/${PROJECT}`, body: { nonCode: false } }]);
+    expect(labels(node)).not.toContain('Delivers');
+    expect(node.querySelector('input[value="NOT_CODE"]')).toBeNull();
+    expect(node.textContent).not.toContain('Not code');
   });
 });
