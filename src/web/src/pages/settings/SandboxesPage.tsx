@@ -34,6 +34,7 @@ import { useToast } from '../../lib/toast';
 import { linkId } from '../../lib/watches';
 import { usePreferences } from './preferences';
 import { PERSONAL_SETTINGS as S } from './settingsIndex';
+import { DailyChart, MonthChart, ShareBar } from './SandboxUsageCharts';
 
 /** The session panel's Sandboxes row reads under the same first key, so a Stop or Delete on either refreshes both. */
 const QUERY_KEY = 'sandboxes';
@@ -49,9 +50,10 @@ function SessionLink({ id, title }: { id: string; title: string }) {
 }
 
 /**
- * Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink board 02): what the account uses,
- * first. This month's core-hours as the page's figure, with what is adding to it now; this month's share per sandbox,
- * summing to the Total; earlier months, each opening to its shares; the account's switch under Access; and every
+ * Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink boards 02 and 03): what the account
+ * uses, first. This month's core-hours as the page's figure, with what is adding to it now and a chart of it by UTC day;
+ * this month's share per sandbox, each with a bar, summing to the Total; the months as a chart, the earlier ones each
+ * opening to its shares; the account's switch under Access; and every
  * sandbox the account has had, with its history, folded under All sandboxes. The switch is the preference
  * `sandboxesEnabled`: off stops every running sandbox, which the question before it says, and on wakes nothing.
  */
@@ -95,6 +97,7 @@ export function SandboxesSettingsPage() {
   // This month's bill, by sandbox: the ones still adding first, then the largest share first.
   const adding = (id: string) => Number(METERED.has(byId.get(id)?.state ?? ''));
   const shares = [...(current?.sandboxes ?? [])].sort((a, b) => adding(b.sandboxId) - adding(a.sandboxId) || b.coreHours - a.coreHours);
+  const largest = Math.max(0, ...shares.map((share) => share.coreHours));
   const shownShares = allShown ? shares : shares.slice(0, SHOWN);
   const ordered = rows.map((row, index) => ({ row, index })).sort((a, b) => groupRank(a.row) - groupRank(b.row) || a.index - b.index).map(({ row }) => row);
 
@@ -120,7 +123,14 @@ export function SandboxesSettingsPage() {
             )}
             {earlier[0] && <span className="sandbox-hero-last">{`${monthLabel(earlier[0].month)}: ${coreHoursLine(earlier[0].coreHours)}`}</span>}
           </div>
-          <div className="sandbox-hero-note">A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Calendar months in UTC.</div>
+          {current && usage.data && (
+            <DailyChart
+              month={current.month}
+              days={(usage.data.days ?? []).filter((d) => d.day.startsWith(current.month))}
+              today={new Date(usage.data.asOf).getUTCDate()}
+            />
+          )}
+          <div className="sandbox-hero-note">A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC.</div>
         </div>
       </SettingsCard>
 
@@ -133,7 +143,7 @@ export function SandboxesSettingsPage() {
               {shownShares.map((share) => {
                 const row = byId.get(share.sandboxId);
                 return (
-                  <BillRow key={share.sandboxId} row={row} now={now} coreHours={share.coreHours} onStop={() => row && stop.mutateAsync(row.id)} />
+                  <BillRow key={share.sandboxId} row={row} now={now} coreHours={share.coreHours} largest={largest} onStop={() => row && stop.mutateAsync(row.id)} />
                 );
               })}
               {shares.length > SHOWN && (
@@ -156,9 +166,10 @@ export function SandboxesSettingsPage() {
         </SettingsCard>
       </SettingsSection>
 
-      {earlier.length > 0 && (
-        <SettingsSection title="Earlier months">
+      {earlier.length > 0 && current && (
+        <SettingsSection title="By month">
           <SettingsCard>
+            <MonthChart months={usage.data?.months ?? []} current={current.month} open={openMonth} onOpen={(m) => setOpenMonth((o) => (o === m ? null : m))} />
             {earlier.map((month) => (
               <div key={month.month} className="sandbox-month">
                 <button
@@ -246,7 +257,19 @@ export function SandboxesSettingsPage() {
 }
 
 /** One sandbox's share of this month: what it is, what it is doing now, the session it worked for; Stop while it runs. */
-function BillRow({ row, now, coreHours, onStop }: { row?: AccountSandboxView; now: number; coreHours: number; onStop: () => unknown }) {
+function BillRow({
+  row,
+  now,
+  coreHours,
+  largest,
+  onStop,
+}: {
+  row?: AccountSandboxView;
+  now: number;
+  coreHours: number;
+  largest: number;
+  onStop: () => unknown;
+}) {
   // A share is never dropped, so the column always sums to the Total: one the list has not read yet is "A sandbox".
   if (!row) {
     return (
@@ -256,6 +279,7 @@ function BillRow({ row, now, coreHours, onStop }: { row?: AccountSandboxView; no
           <div className="settings-row-title sandbox-account-name">A sandbox</div>
         </div>
         <div className="settings-row-control sandbox-account-side">
+          <ShareBar coreHours={coreHours} largest={largest} />
           <span className="sandbox-bill-hours">{coreHoursLine(coreHours)}</span>
           <span className="sandbox-account-stop" />
         </div>
@@ -283,6 +307,7 @@ function BillRow({ row, now, coreHours, onStop }: { row?: AccountSandboxView; no
         </div>
       </div>
       <div className="settings-row-control sandbox-account-side">
+        <ShareBar coreHours={coreHours} largest={largest} />
         <span className="sandbox-bill-hours">{coreHoursLine(coreHours)}</span>
         <span className="sandbox-account-stop">
           {live && (

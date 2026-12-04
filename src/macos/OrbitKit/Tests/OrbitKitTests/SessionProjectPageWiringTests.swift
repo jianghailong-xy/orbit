@@ -92,7 +92,11 @@ final class SessionProjectPageWiringTests: XCTestCase {
         // The entry builder is the one place the project/session split lives, so both lists share it.
         let entry = try slice(code(try appSource("Views/SessionListRow.swift")),
                               from: "struct SessionListEntryRow: View {", to: "\n}\n")
-        XCTAssertTrue(entry.contains("if let project = projects[session.id]"))
+        XCTAssertTrue(entry.contains("if let project {"))
+        // Each row holds only its own project row and mark: SwiftUI compares a row's inputs on every
+        // list update, and the whole dictionaries made that rows × projects × members (a watchdog kill).
+        XCTAssertTrue(entry.contains("let project: SessionProjectRow?"))
+        XCTAssertFalse(entry.contains("[String: SessionProjectRow]") || entry.contains("[String: SessionProjectMark]"))
         XCTAssertTrue(entry.contains("SessionProjectListRow(row: project"),
                       "the recency projection is rendered as a project, never as a session")
         XCTAssertTrue(entry.contains("SessionRow("))

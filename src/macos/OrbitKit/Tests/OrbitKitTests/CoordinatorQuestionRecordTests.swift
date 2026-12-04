@@ -312,6 +312,46 @@ final class CoordinatorQuestionRecordTests: XCTestCase {
                        "the exhaustive switch names the record too")
     }
 
+    // MARK: files the question links (the browser's `linkQuestionFiles`)
+
+    func testABareIdBecomesALinkTheCardDrawsAsTheFile() {
+        XCTAssertEqual(CoordinatorQuestions.linkingFiles(asked: "报告第\"v1 finding\"节：orbit-attachment:att-1"),
+                       "报告第\"v1 finding\"节：[Attached file](orbit-attachment:att-1)")
+    }
+
+    func testAFlattenedLinkIsNamedByTheFileTheQuestionAsAskedLinked() {
+        let asked = "See [the v1 report](orbit-attachment:att-1 \"sandbox-v1.md\")."
+        XCTAssertEqual(CoordinatorQuestions.linkingFiles(asked: asked, shown: "见报告：orbit-attachment:att-1。"),
+                       "见报告：[sandbox-v1.md](orbit-attachment:att-1)。")
+    }
+
+    func testALinkThatIsStillALinkAndCodeAreLeftAlone() {
+        let shown = "[报告](orbit-attachment:att-1) and `orbit-attachment:att-2`"
+        XCTAssertEqual(CoordinatorQuestions.linkingFiles(asked: shown), shown)
+    }
+
+    /// The folded card's opening line is plain text, so no file card can stand there — but the raw
+    /// id must not either. An id inside code stays what it is.
+    func testTheFoldedLeadNamesALinkedFileNeverItsId() {
+        XCTAssertEqual(CoordinatorQuestions.lead(.init(question: "报告：orbit-attachment:att-1")),
+                       "报告：Attached file")
+        XCTAssertTrue(CoordinatorQuestions.lead(.init(question: "code: `orbit-attachment:att-2`"))
+                        .contains("orbit-attachment:att-2"))
+    }
+
+    /// Both places that render the question's words — the open card and the record's replay — hand
+    /// them to the Markdown renderer linkified, so a linked file draws as its file card.
+    func testTheCardAndTheReplayDrawALinkedFileAsTheFile() throws {
+        let cards = try source(Self.cardPath)
+        let askedView = try section(cards,
+                                    from: "private func asked(_ row: ProjectOpenItemRow, _ question: CoordinatorQuestion) -> some View {",
+                                    to: "private func optionRow(")
+        XCTAssertTrue(askedView.contains("MarkdownView(source: CoordinatorQuestions.linkingFiles(asked:"),
+                      "the open question's words draw a linked file as the file, not its id")
+        XCTAssertTrue(askedView.contains("shown: question.question"),
+                      "a translation that flattened the link still names the file as asked")
+    }
+
     // MARK: the console's wiring (compiled only on macOS and iOS, so asserted over its source)
 
     private static let consolePath = "src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift"
@@ -394,7 +434,7 @@ final class CoordinatorQuestionRecordTests: XCTestCase {
                      "CoordinatorQuestions.footerLine(record)", "CoordinatorQuestions.footerDetail(record)",
                      "CoordinatorQuestions.yourNote", "CoordinatorQuestions.otherOption",
                      "CoordinatorQuestions.freeAnswerPrompt", "CoordinatorQuestions.viewDetails",
-                     "MarkdownView(source: record.question.question)", "checkmark.circle.fill"] {
+                     "CoordinatorQuestions.linkingFiles(asked: source.question.question,", "checkmark.circle.fill"] {
             XCTAssertTrue(view.contains(line), "the record view draws \(line)")
         }
         XCTAssertFalse(view.contains("detailLine"),
