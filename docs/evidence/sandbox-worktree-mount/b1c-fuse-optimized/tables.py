@@ -308,7 +308,10 @@ def t_wb():
         for w in ("files", "write"):
             d = last(section="uncapped", profile=p, workload=w) or last(section="d", profile=p, workload=w)
             body.append([PROFILE_NAMES[p], NAMES[w], "D, the design (F6 as designed)", cell(d), "-", "a reply only after the runner applied the change"])
+            latest = {}  # one row per variant and runner setting: the last run of it
             for r in rows(section="wb", profile=p, workload=w):
+                latest[(r["variant"], r.get("runnerFlags") or "")] = r
+            for r in latest.values():
                 lim = " with the runner's 1,000 operations/s bound raised to 10,000" if "ops-per-s" in (r.get("runnerFlags") or "") else ""
                 body.append([PROFILE_NAMES[p], NAMES[w], f"**{r['variant']}{lim}: relaxes F6, needs the owner's decision**", cell(r),
                              f"{((r.get('runner') or {}).get('limiterWaitMs') or 0) / 1000:.1f} s", f6[r["variant"]]])
