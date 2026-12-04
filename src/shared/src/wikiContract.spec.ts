@@ -2127,6 +2127,11 @@ describe('wiki contract', () => {
     expect(runner.importRoutes).toEqual([imports.note.route]);
     for (const route of runner.importRoutes) expect(route).toMatch(/^POST \/api\/runner\/wiki\/spaces\/:id\/notes$/u);
     expect(imports.note.redaction).toMatch(/BEFORE anything is stored or hashed/u);
+    // A session imports into its own workspace's space, on every import route, and is refused anywhere else.
+    expect(imports.note.who).toMatch(/into the space its workspace is bound to and no other/u);
+    expect(imports.note.who).toMatch(/WIKI_SPACE_UNBOUND whatever space it names/u);
+    expect(imports.note.who).toMatch(/another space WIKI_SPACE_MISMATCH/u);
+    expect(CONTRACT.refusals.find((r: { code: string }) => r.code === 'WIKI_SPACE_MISMATCH')?.httpStatus).toBe(409);
     // A CLI verb with no tool beside it, whose description leads with what its reader must not do.
     expect(imports.cli.command).toMatch(/^orbit wiki import --from <dir\|file> --space <id>/u);
     expect(imports.cli.tool).toMatch(/^none/u);
@@ -2153,6 +2158,10 @@ describe('wiki contract', () => {
     const runner = CONTRACT.agentSurface.doors.runner;
     expect(runner.importJobRoutes).toEqual([WIKI_IMPORT_JOB.routes.executor, WIKI_IMPORT_JOB.routes.create, WIKI_IMPORT_JOB.routes.read]);
     expect([server.executor.route, server.create.route, server.read.route]).toEqual(runner.importJobRoutes);
+    expect(server.executor.who).toMatch(/As import\.note\.who/u);
+    expect(server.create.who).toMatch(/whose workspace is bound to the space \(else WIKI_SPACE_UNBOUND or WIKI_SPACE_MISMATCH, and no job is made\)/u);
+    expect(server.read.who).toMatch(/a later run in another session collects a job an earlier one left/u);
+    expect(server.read.who).toMatch(/one bound to another space WIKI_SPACE_MISMATCH/u);
     for (const route of runner.importJobRoutes) expect(route).toMatch(/^(GET|POST) \/api\/runner\/wiki\/spaces\/:id\/import(-jobs(\/:jobId)?)?$/u);
     // The note route takes only a note the server reads: a command that would read it with the session's own model is
     // refused before anything is registered.

@@ -238,6 +238,7 @@ export interface WikiAuthor {
 const WIKI_HTTP_STATUS: Readonly<Record<WikiRefusalCode, number>> = {
   WIKI_DISABLED: 404,
   WIKI_SPACE_UNBOUND: 409,
+  WIKI_SPACE_MISMATCH: 409,
   WIKI_SCHEMA: 400,
   WIKI_KIND_OWNER_ONLY: 403,
   WIKI_SOURCE_UNRESOLVED: 422,

@@ -202,6 +202,12 @@ recommended there.
 
 ### 3.1 A sample is a task's first counted work run
 
+**A run sent to a subscription behind pace is a sample like any other first run** (owner, 2026-12-04;
+`model-routing-design.md` §6.1). It runs at the asked tier, on that tier's row, at the row's effort, so it measures
+that cell as a normal pick would. Its decision carries `features.quotaPace`, so a later analysis can tell those runs
+apart (or leave them out) without changing what the job counts now. The difference from the SubAgents' last-day
+`wastesSoon` rule is in that section: pace is read across the whole window.
+
 A work run is a session that starts the task's work (`session.starts_task_work`). A run is **counted** unless
 `runNotCounted` (`common/run-not-counted.ts`) names it: `usage-limit`, `capacity`, `account`, `transport` or
 `admission`. Those failures say nothing about the model, and the router already leaves them out of escalation. The
@@ -721,7 +727,10 @@ where `drawn` is the candidate of a tier trial (§6.3) or of an exploration run,
 the eligibility tests and whose `u` fell in that band. This is the whole exception to the owner's ruling of
 2026-11-20: for a drawn run, and for no other, the draw outranks the Agent's own engine. Every other run (at least
 seven eligible first runs in ten, and every run that is not eligible) computes and applies `ownPick` exactly as
-today. `fresh` and `drawn` never meet, because a verification task is not eligible. The exception is needed for the
+today, save for the second exception, which came later (owner, 2026-12-04; `model-routing-design.md` §6.1): a task's
+first run that would go to `ownPick` and is in neither arm of a draw goes instead to a subscription at least 20 points
+behind pace for its week or month. It is decided after the draw and never touches a drawn run, so a trial's control
+arm is the same set of runs it was. `fresh` and `drawn` never meet, because a verification task is not eligible. The exception is needed for the
 reason §1.5 gives: on most Agents the own engine holds a model at every tier, so without it no row outside that
 engine would ever be explored.
 

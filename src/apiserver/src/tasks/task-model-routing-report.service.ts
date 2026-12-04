@@ -225,10 +225,27 @@ export class TaskModelRoutingReportService {
          AND t.level IS NOT DISTINCT FROM r.level AND t.model IS NOT DISTINCT FROM r.model
        ORDER BY r.applied, r.policy_version, r.level NULLS FIRST, r.provider, r.model NULLS FIRST
     `);
-    const report: { shadow: ModelRoutingReportGroup[]; applied: ModelRoutingReportGroup[] } = {
-      shadow: [], applied: [],
+    const report: { shadow: ModelRoutingReportGroup[]; applied: ModelRoutingReportGroup[]; quotaPaceRuns: number } = {
+      shadow: [], applied: [], quotaPaceRuns: await this.quotaPaceRuns(ownerId, sinceDate, agentId),
     };
     for (const { applied, ...group } of rows) report[applied ? 'applied' : 'shadow'].push(group);
     return report;
+  }
+
+  /**
+   * The task runs in the period that went to a subscription behind pace instead of their Agent's own engine
+   * (docs/model-routing-design.md §6.1): the decisions that carry the marker (features.quotaPace), of the Agent's runs
+   * when one is asked. Settings → Model routing shows the count.
+   */
+  private async quotaPaceRuns(ownerId: string, since: Date | null, agentId?: string): Promise<number> {
+    const [row] = await this.prisma.$queryRaw<Array<{ runs: number }>>(Prisma.sql`
+      SELECT count(*)::int AS runs
+        FROM task_route_decision d
+        ${agentId ? Prisma.sql`JOIN session s ON s.id = d.session_id AND s.owner_id = ${ownerId}::uuid
+                                AND s.workspace_id = ${agentId}::uuid` : Prisma.empty}
+       WHERE d.owner_id = ${ownerId}::uuid AND d.features->'quotaPace' IS NOT NULL
+         ${since ? Prisma.sql`AND d.created_at >= ${since}` : Prisma.empty}
+    `);
+    return row?.runs ?? 0;
   }
 }

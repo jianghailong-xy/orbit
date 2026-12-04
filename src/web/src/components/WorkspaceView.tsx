@@ -386,7 +386,6 @@ import {
   enableWorkspaceIsolation,
   setWorkspaceWorktree,
   getSession,
-  interruptSession,
   listApprovals,
   completeProjectSessions,
   mergeSessionToMain,
@@ -735,7 +734,7 @@ import {
   STOP_NOT_ANSWERED,
   withPendingSend,
 } from '../lib/pendingSend';
-import { STOP_ANSWER_CEILING_MS, STOP_SETTLE_GRACE_MS, stopAnswer } from '../lib/stopAnswer';
+import { STOP_ANSWER_CEILING_MS, STOP_SETTLE_GRACE_MS, stopAnswer, stopSession } from '../lib/stopAnswer';
 import { compatibleUuid } from '../lib/uuid';
 import {
   TASK_RUN_RESEND_AFTER_MS,
@@ -8144,7 +8143,7 @@ export function WorkspaceView({
     mutationFn: async (id: string) => {
       const deadline = answerDeadline();
       try {
-        return await interruptSession(id, undefined, { stopBackgroundWork: true, signal: deadline.signal });
+        return await stopSession(id, deadline.signal);
       } catch (e) {
         if (deadline.signal.aborted && isSendNotAnswered(e)) throw new Error(STOP_NOT_ANSWERED);
         throw e;

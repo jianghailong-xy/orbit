@@ -6,6 +6,7 @@ import {
   accountCapWindows,
   cursorUsageRead,
   isEngine,
+  longBuckets,
   runnerCatalogRow,
   quotaExpiry,
   quotaNearLimit,
@@ -158,6 +159,28 @@ export function taskRouteReads(prisma: PrismaService, ownerId: string, now: Date
         if (row.trialRowId && level) recorded.set(exploreCellKey(row.trialRowId, level), row._count._all);
       }
       return { recorded, picked: new Map<string, string>() };
+    }),
+    /**
+     * The hourly cap's count (docs/model-routing-design.md §6.1): the owner's eligible first runs of the last hour
+     * (features.quotaPaceEligible), sent to a subscription behind pace or kept, and by account the ones that were sent
+     * (features.quotaPace.subject), counted from their decisions, which are written when the run is assigned: a run
+     * still running counts as much as one that ended. And the eligible runs this set of reads has routed since, by
+     * task, with the account each was sent to or null, so a batch counts its own. Read, not locked.
+     */
+    paceRuns: () => once('pace-runs', async () => {
+      const rows = await prisma.$queryRaw<Array<{ subject: string | null; runs: number }>>`
+        SELECT "features"->'quotaPace'->>'subject' AS "subject", count(*)::int AS "runs"
+          FROM "task_route_decision"
+         WHERE "owner_id" = ${ownerId}::uuid AND "created_at" > ${new Date(now.getTime() - 3_600_000)}
+           AND "features"->'quotaPaceEligible' IS NOT NULL
+         GROUP BY 1`;
+      let eligible = 0;
+      const recorded = new Map<string, number>();
+      for (const row of rows) {
+        eligible += row.runs;
+        if (row.subject) recorded.set(row.subject, row.runs);
+      }
+      return { eligible, recorded, picked: new Map<string, string | null>() };
     }),
     /** The owner's live account health by subject key (docs/routing-account-health-design.md §7.1): one batched read. */
     health: () => once('health', () => routingHealthIndex(prisma, ownerId, now)),
@@ -427,12 +450,17 @@ export function engineState(
   const paused = runnerAccountPausedUntil(runner.accountPauses, engine, account, now) !== null;
   // What account health learned of that account on this runner (§6.1, §7.1): the subject the ingest records it under.
   const subjectAccount = runnerSubjectAccount(account);
-  const entries = health && subjectAccount !== null && 'id' in runner && runner.id
-    ? health.get(subjectKey({ type: 'runner', runnerId: runner.id, engine, account: subjectAccount }))
-    : undefined;
+  const subject = subjectAccount !== null && 'id' in runner && runner.id
+    ? subjectKey({ type: 'runner', runnerId: runner.id, engine, account: subjectAccount })
+    : null;
+  const entries = health && subject ? health.get(subject) : undefined;
+  // The weekly and monthly quotas of that very account, each with its own share, reset and length (docs/model-routing-design.md §6.1): what a
+  // task run's pace is read from, per model. Only with the account named, so the reading is the one a run spends.
+  const paceBuckets = subject ? longBuckets(engine, snapshot) : [];
   return {
     signedOut, quota, ...quotaTiming(snapshot, now), ...(quotaUnread ? { quotaUnread } : {}), ...(regionBlocked ? { regionBlocked } : {}), ...(paused ? { paused } : {}),
     ...(entries?.length ? { health: entries } : {}),
+    ...(paceBuckets.length ? { paceBuckets, paceSubject: subject! } : {}),
   };
 }
 
@@ -638,10 +666,21 @@ export async function planTaskRunRoute(
     const batch = [...tried!].filter(([taskId, rowId]) => taskId !== task.id && rowId === row.id).length;
     trialRuns!.set(row.id, { day: recorded.day + batch, episode: recorded.episode + batch });
   }
+  // The hourly cap's count (docs/model-routing-design.md §6.1): eligible first runs and, by account, the ones sent to
+  // a subscription behind pace, with this batch's own.
+  const paced = await reads.paceRuns();
+  let eligible = paced.eligible;
+  const bySubject = new Map(paced.recorded);
+  for (const [taskId, subject] of paced.picked) {
+    if (taskId === task.id) continue;
+    eligible += 1;
+    if (subject) bySubject.set(subject, (bySubject.get(subject) ?? 0) + 1);
+  }
+  const paceRuns = { eligible, bySubject };
   const input: ModelRoutingInput = {
     optimizeFor,
     adaptive: adaptive.enabled,
-    draw: { taskId: task.id, exploration: adaptive.exploration, exploreRuns, ...(trialRuns ? { trialRuns } : {}) },
+    draw: { taskId: task.id, exploration: adaptive.exploration, exploreRuns, paceRuns, ...(trialRuns ? { trialRuns } : {}) },
     relaxBlockedPins: relaxBlockedPinsOf(await reads.owner()),
     features: structuralFeatures,
     task: {
@@ -670,6 +709,8 @@ export async function planTaskRunRoute(
   else explored?.picked.delete(task.id);
   if (decision.tierTrial?.arm === 'trial') tried?.set(task.id, decision.tierTrial.rowId);
   else tried?.delete(task.id);
+  if (decision.quotaPaceEligible) paced.picked.set(task.id, decision.quotaPace?.subject ?? null);
+  else paced.picked.delete(task.id);
   const tierSource = routedTierSource(input, decision.level);
   // The run the router compared against: the newest one that is counted (§7.4).
   const skipped = history.findIndex((run) => !run.notCounted);
@@ -722,6 +763,12 @@ export async function planTaskRunRoute(
         : {}),
       // The tier explored, the draw's value and the part of the queue that gave the run (§6.12): no id.
       ...(decision.explore ? { tierExplore: { tier: decision.level, draw: decision.explore.draw, part: decision.explore.part } } : {}),
+      // A run sent to a subscription behind pace (docs/model-routing-design.md §6.1): the account, the quota and its
+      // reading, and both deficits. It stays a normal first run of its tier for the adaptive tiers (owner, 2026-12-04);
+      // this is what tells it apart, and what the hourly cap counts.
+      ...(decision.quotaPace ? { quotaPace: decision.quotaPace } : {}),
+      // A first run that could have been sent so, sent or kept: the cap's share is of these (§6.1).
+      ...(decision.quotaPaceEligible ? { quotaPaceEligible: true } : {}),
       ...structuralFeatures,
       optimizeFor,
       priorRuns: history.length,

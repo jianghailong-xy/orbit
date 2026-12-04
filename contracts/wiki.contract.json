@@ -506,7 +506,7 @@
       "redaction": "The text and the path go through src/apiserver/src/common/secret-redaction.ts, with the owner's workspace.env values as literals, BEFORE anything is stored or hashed. Only the redacted text, its sha256 and the redacted path are kept: never the text as it was sent.",
       "dedup": "One content is one note in a space: UNIQUE (space_id, content_sha256), the sha256 of the redacted text. Registering a text the space already holds — the same file imported again, or the same text under another name — answers the note already there with created false, and makes no row.",
       "answer": "{ id, spaceId, path, contentSha256, chars, redacted, created }: no text — the server reads it (import.server), and no session's model does.",
-      "who": "A session this runner hosts for its owner (X-Orbit-Session-Id; a headless call is refused 400), into one of that owner's spaces (another owner's is a plain 404). A verifier, foreman or judgment session is refused WIKI_SESSION_EXCLUDED."
+      "who": "A session this runner hosts for its owner (X-Orbit-Session-Id; a headless call is refused 400), into the space its workspace is bound to and no other: a workspace in no wiki is refused WIKI_SPACE_UNBOUND whatever space it names (space.binding.unbound), one bound to another space WIKI_SPACE_MISMATCH, and another owner's space is a plain 404. A verifier, foreman or judgment session is refused WIKI_SESSION_EXCLUDED."
     },
     "source": "A note is cited as { kind: note, ref: <the note's id>, quote? }. It resolves only among its owner's notes — another owner's note is WIKI_SOURCE_UNRESOLVED, as their turn or task is — and its text is the stored, redacted text: what a quote is checked against (sourceRules.quote) and what an automatic space's verifier reads. Its locator is { path }, the file it came from. A note is second-hand content an agent wrote, never the owner's own words (reviewModes.tiered), and a verdict that read nothing else is capped at unreviewed (reviewModes.verification.evidence.secondHand).",
     "propose": {
@@ -532,18 +532,19 @@
       "executor": {
         "route": "GET /api/runner/wiki/spaces/:id/import",
         "answer": "{ executor: server, model, modelState }: the path this account's import takes — the server's, always, since P11 (2026-10-19), where a server before it could answer runner — and the System model's name and state as systemModel.read says them, never its address or key.",
+        "who": "As import.note.who, refused the same way, so a command that may not import into the space stops here, before it registers anything.",
         "olderServer": "Any answer but server — runner, from a server that left the account's wiki on its runners, or a 404 that names no refusal and no space, from a server without this route — is a server too old for the command, which says so and registers nothing: it has no model of its own to read with. Another 404 (a space that is not the caller's, a wiki that is off) or any other refusal is reported as it is, and nothing is registered either."
       },
       "create": {
         "route": "POST /api/runner/wiki/spaces/:id/import-jobs",
         "body": "{ id, maxOps, concurrency?, checkoutRoot?, notes: [{ noteId, file, date, ops?: [{ index, body }] }] }. id is the job's, named by the command (a uuid or a public id), so a request sent again after a lost answer is answered with the job it already made; maxOps is 1 to rules.opsPerRun; concurrency is the notes read at once, 1 to maxConcurrency (defaultConcurrency when left out); checkoutRoot is the git root of the directory the command ran in, if any; notes are in the order the run would read them, at most maxNotes, each the note's id as import.note answered it, the file's path as the command names it, its date (YYYY-MM-DD: the frontmatter's modified, else the file's time) and — for a note an earlier run read — the ops it found and did not propose, each at its index in that run's list.",
         "rules": "Every note must be one of this space's (another space's, or another owner's, is a WIKI_SCHEMA field error naming it); a body that is not this shape is WIKI_SCHEMA with every field named. The job is made with kind import, priority `priority`, the calling session in its input.",
-        "who": "As import.note.who: a session this runner hosts for its owner; the calling session is what the job proposes as."
+        "who": "As import.note.who: a session this runner hosts for its owner, whose workspace is bound to the space (else WIKI_SPACE_UNBOUND or WIKI_SPACE_MISMATCH, and no job is made); the calling session is what the job proposes as."
       },
       "read": {
         "route": "GET /api/runner/wiki/spaces/:id/import-jobs/:jobId",
         "answer": "{ id, spaceId, state, waitingFor, attempts, error, failureKind, progress, report, createdAt, startedAt, endedAt, model: { name, state } } — the job row as jobs says it, and the System model's name and state so a command waiting on it can say why it waits.",
-        "who": "Any session this runner hosts for the space's owner — a later run in another session collects a job an earlier one left — and a 404 for another owner's job or another space's."
+        "who": "Any session this runner hosts for the space's owner whose workspace is bound to the space — a later run in another session collects a job an earlier one left. A session of a workspace in no wiki is refused WIKI_SPACE_UNBOUND and one bound to another space WIKI_SPACE_MISMATCH (import.note.who); another owner's space, and a job that is not the space's, are a 404."
       },
       "priority": 1,
       "steps": {
@@ -2942,6 +2943,7 @@
   "refusals": [
     { "code": "WIKI_DISABLED", "httpStatus": 404, "scope": "request", "when": "The wiki is off for this account (ORBIT_WIKI rollout)." },
     { "code": "WIKI_SPACE_UNBOUND", "httpStatus": 409, "scope": "request", "when": "The calling session's workspace has no wiki (space.binding.unbound), or the owner left it out. The message says which in one sentence. A write is the 409; GET /api/runner/wiki/entries/:id answers the same code as a 404, and search answers 200 with unavailable rather than this." },
+    { "code": "WIKI_SPACE_MISMATCH", "httpStatus": 409, "scope": "request", "addedByThisContract": true, "when": "A session's orbit wiki import named a space of its owner that is not the one the session's workspace is bound to (import.note.who), on any of the import's routes. Nothing is read or written." },
     { "code": "WIKI_SCHEMA", "httpStatus": 400, "scope": "op", "when": "The op, its entry, its anchors or its sources do not have the shape this contract gives them: a kind's fields (KIND_SPECS), a limit, a phase-3 kind, an amend of a decision, a baseRevision where one is required or forbidden, a source ref of a kind in sourceInput.rowIdKinds that is neither spelling of an id, or an amend whose answersChallenge names anything but a pending challenge of the same entry (reviewModes.challenge). errors[] names every field that failed." },
     { "code": "WIKI_KIND_OWNER_ONLY", "httpStatus": 403, "scope": "op", "when": "A non-owner op adds, amends or supersedes a kind only the owner writes (kinds.<kind>.ownerOnlyOps)." },
     { "code": "WIKI_SOURCE_UNRESOLVED", "httpStatus": 422, "scope": "op", "when": "A source does not resolve among the owner's own rows (errors[] names it by its path), cites a wiki entry or view or a call that reads the wiki, or an op that must cite a source cites none." },
@@ -3183,13 +3185,13 @@
         "verificationRoutes": ["GET /api/runner/wiki/spaces/:id/verifications", "POST /api/runner/wiki/spaces/:id/verifications/request"],
         "verificationNote": "The session that proposed the ops, and no other (reviewModes.verification.who.runner): X-Orbit-Session-Id is required, and another session's op or another owner's anything is a 404.",
         "importRoutes": ["POST /api/runner/wiki/spaces/:id/notes"],
-        "importNote": "phase 2 (import): orbit wiki import's registration of a file as a note, for a session of the space's owner — X-Orbit-Session-Id is required, and another owner's space is a 404. It takes only readBy server (import.server.door).",
+        "importNote": "phase 2 (import): orbit wiki import's registration of a file as a note, for a session of the space's owner whose workspace is bound to the space (import.note.who) — X-Orbit-Session-Id is required, and another owner's space is a 404. It takes only readBy server (import.server.door).",
         "importJobRoutes": [
           "GET /api/runner/wiki/spaces/:id/import",
           "POST /api/runner/wiki/spaces/:id/import-jobs",
           "GET /api/runner/wiki/spaces/:id/import-jobs/:jobId"
         ],
-        "importJobNote": "server execution, P5 (import.server): which path an import takes, the notes handed to an import job, and the job read back — for a session of the space's owner, X-Orbit-Session-Id required, another owner's space or job a 404."
+        "importJobNote": "server execution, P5 (import.server): which path an import takes, the notes handed to an import job, and the job read back — for a session of the space's owner whose workspace is bound to the space (import.note.who), X-Orbit-Session-Id required, another owner's space or job a 404."
       }
     },
     "verify": {

@@ -6,7 +6,8 @@
  * Invariant (D1a): a project belongs to a space when one of its codebases' normalized URL is the space's
  * repository (`repo_url_norm`), or one of its tasks' sessions ran in a workspace bound to the space.
  *
- * A merge receipt and a proposal are held to the same boundary (`docs.follow.space`, `space.binding.unbound`).
+ * A merge receipt, a proposal and an import are held to the same boundary (`docs.follow.space`, `space.binding.unbound`,
+ * `import.note.who`).
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki/wiki-space-isolation.pg.spec.ts
  */
@@ -23,12 +24,15 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import type { PushService } from '../push/push.service';
 import type { RealtimeService } from '../realtime/realtime.service';
+import { RunnerWikiController } from '../runner-api/runner-wiki.controller';
 import { wikiPlanProjectsText } from '../wiki-worker/wiki-plan-materials';
 import { followWikiDocsAfterReceipts } from './wiki-docs-follow';
 import { gatherDocMaterial, type StoredSessionCondition } from './wiki-docs-material';
+import { registerWikiNote } from './wiki-import';
 import { spaceProjectIds, spaceScope } from './wiki-maintenance';
 import { WikiPlans } from './wiki-plan';
 import { wikiPlanMaterials } from './wiki-plan-job';
+import type { WikiRetrieval } from './wiki-retrieval';
 import { normalizeRepoUrl, WikiService } from './wiki.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -529,4 +533,76 @@ test('a session in a workspace bound to no space is refused WIKI_SPACE_UNBOUND w
   const inA = await createSession(h, ownerId, wsA, runnerId, null, 'In A');
   assert.equal(await h.wiki.resolveSpaceForCall(ownerId, inA, spaceB.spaceId), spaceA.spaceId, 'a bound session stays in its own');
   assert.equal(await h.wiki.resolveSpaceForCall(ownerId, null, spaceB.spaceId), spaceB.spaceId, 'a headless call');
+});
+
+test('an import by a session reaches only the space its workspace is bound to, on every import route; a later session there collects the job', { skip }, async () => {
+  const h = await boot();
+  const ownerId = await createOwner(h);
+  const runnerId = await createRunner(h, ownerId);
+  const tag = randomUUID().slice(0, 8);
+  const repoA = `https://github.com/org/import-a-${tag}`;
+  const repoB = `https://github.com/org/import-b-${tag}`;
+  const wsA = await createWorkspace(h, ownerId, runnerId, 'ws-a', repoA);
+  const wsB = await createWorkspace(h, ownerId, runnerId, 'ws-b', repoB);
+  const spaceA = await createSpace(h, ownerId, 'Space A', repoA, wsA);
+  const spaceB = await createSpace(h, ownerId, 'Space B', repoB, wsB);
+  const unbound = await createWorkspace(h, ownerId, runnerId, 'ws-none', null);
+  const inA = await createSession(h, ownerId, wsA, runnerId, null, 'In A');
+  const loose = await createSession(h, ownerId, unbound, runnerId, null, 'Unbound');
+  const inB = await createSession(h, ownerId, wsB, runnerId, null, 'In B');
+  const laterInB = await createSession(h, ownerId, wsB, runnerId, null, 'Later in B');
+
+  const door = new RunnerWikiController(h.db, h.wiki, undefined as unknown as WikiRetrieval);
+  const runner = { id: runnerId, ownerId } as Parameters<RunnerWikiController['registerNote']>[0];
+  const register = (sessionId: string | undefined, spaceId: string, text: string) =>
+    served(() => door.registerNote(runner, sessionId, spaceId, { path: 'memory/a.md', text, readBy: 'server' }));
+  const jobBody = (noteId: string, id: string = randomUUID()) => ({ id, maxOps: 5, notes: [{ noteId, file: 'memory/a.md', date: '2026-10-19' }] });
+
+  // B's own session imports into B, and leaves a job there.
+  const own = await register(inB, spaceB.spaceId, `B's own note ${tag}`);
+  assert.equal(own.status, 200, JSON.stringify(own.body));
+  const jobId = randomUUID();
+  const made = await served(() => door.createImportJob(runner, inB, spaceB.spaceId, jobBody(own.body.id, jobId)));
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+
+  const inSpaceB = async () => ({
+    notes: await h.prisma.wikiNote.count({ where: { spaceId: spaceB.spaceId } }),
+    importJobs: await h.prisma.wikiJob.count({ where: { spaceId: spaceB.spaceId, kind: 'import' } }),
+  });
+  const before = await inSpaceB();
+
+  // A session of A's workspace, or of one in no wiki, naming B: refused on every route, and B is as it was.
+  const answers: Record<string, unknown> = {};
+  for (const [who, sessionId] of [['bound to A', inA], ['bound to none', loose]] as const) {
+    const calls = {
+      'POST notes': await register(sessionId, spaceB.spaceId, `a note from a session ${who} ${tag}`),
+      'POST import-jobs': await served(() => door.createImportJob(runner, sessionId, spaceB.spaceId, jobBody(own.body.id))),
+      'GET import-jobs/:jobId': await served(() => door.readImportJob(runner, sessionId, spaceB.spaceId, jobId)),
+      'GET import': await served(() => door.importExecutor(runner, sessionId, spaceB.spaceId)),
+    };
+    for (const [route, answer] of Object.entries(calls)) answers[`${who}: ${route}`] = [answer.status, answer.body.code];
+  }
+  assert.deepEqual(
+    { written: await inSpaceB(), answers },
+    {
+      written: before,
+      answers: Object.fromEntries(
+        [['bound to A', 'WIKI_SPACE_MISMATCH'], ['bound to none', 'WIKI_SPACE_UNBOUND']].flatMap(([who, code]) =>
+          ['POST notes', 'POST import-jobs', 'GET import-jobs/:jobId', 'GET import'].map((route) => [`${who}: ${route}`, [409, code]])),
+      ),
+    },
+  );
+
+  // A later session of the same space collects the job, and a session of A imports into A.
+  const collected = await served(() => door.readImportJob(runner, laterInB, spaceB.spaceId, jobId));
+  assert.deepEqual([collected.status, collected.body.id], [200, jobId], JSON.stringify(collected.body));
+  const intoA = await register(inA, spaceA.spaceId, `A's own note ${tag}`);
+  assert.deepEqual([intoA.status, intoA.body.spaceId], [200, spaceA.spaceId], JSON.stringify(intoA.body));
+
+  // A call with no session: the import routes ask for one, as before; what takes a headless call still reaches the space it names.
+  const headless = await register(undefined, spaceB.spaceId, `a headless note ${tag}`);
+  assert.equal(headless.status, 400, JSON.stringify(headless.body));
+  assert.equal(await h.wiki.resolveSpaceForCall(ownerId, null, spaceB.spaceId), spaceB.spaceId);
+  const byTheServer = await registerWikiNote(h.db, h.wiki, ownerId, spaceB.spaceId, { path: 'memory/h.md', text: `a note with no session ${tag}` });
+  assert.equal(byTheServer.spaceId, spaceB.spaceId);
 });
