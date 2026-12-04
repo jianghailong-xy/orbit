@@ -1317,57 +1317,210 @@
 .landing-setting-body { font-size: 12px; color: var(--text-secondary, #6b7280); line-height: 1.45; }
 .landing-setting-notice { margin: 0 16px 12px; padding: 10px 12px; font-size: 12px; border-radius: 8px; background: #fff7e6; color: #b45309; border: 1px solid #fcd9a0; }
 
-/* Settings → Sandboxes (docs/sandbox-design.md §9): a month of usage with each sandbox's share under it, and one row
-   per sandbox with its facts, its actions and, opened, its history. */
-.sandbox-usage-month,
+/* Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink boards 02 and 03): this month's
+   core-hours as the page's figure with a chart by day, this month's share per sandbox (each with a bar) summing to a
+   Total, the months as a chart over rows that open to their shares, and every sandbox with its history folded under
+   All sandboxes. */
+.sandbox-hero {
+  padding: 20px 0 18px;
+}
+.sandbox-hero-label {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.sandbox-hero-figure {
+  margin-top: 2px;
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+.sandbox-hero-unit {
+  margin-left: 8px;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text-2);
+}
+.sandbox-hero-now {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--text-1);
+}
+.sandbox-hero-now .sandbox-state-mark {
+  display: inline-block;
+  margin: 0 8px 1px 0;
+  vertical-align: middle;
+}
+.sandbox-hero-last {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.sandbox-hero-note {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* A sandbox's row, on the bill and under All sandboxes: its state mark, two lines, and a right-hand column. */
 .sandbox-account-row {
   align-items: flex-start;
+  gap: 12px;
 }
-.sandbox-usage-share {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
+.sandbox-state-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  border: 1.5px solid var(--text-3);
 }
-.sandbox-usage-name {
+.sandbox-state-mark[data-state='RUNNING'],
+.sandbox-state-mark[data-state='SEEDING'] {
+  background: var(--success-solid);
+  border-color: var(--success-solid);
+}
+.sandbox-state-mark[data-state='FAILED'] {
+  background: var(--error);
+  border-color: var(--error);
+}
+.sandbox-state-mark[data-state='PURGED'] {
+  border-style: dashed;
+  opacity: 0.6;
+}
+.sandbox-account-name,
+.sandbox-account-facts {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sandbox-usage-total {
-  font-variant-numeric: tabular-nums;
-  color: var(--text-1);
-  white-space: nowrap;
-}
-.sandbox-account-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-}
-.sandbox-account-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sandbox-account-state {
-  flex-shrink: 0;
-  font-size: 12.5px;
-  color: var(--text-2);
+.sandbox-account-facts {
+  max-width: none;
 }
 .sandbox-account-row[data-sandbox-state='PURGED'] .sandbox-account-name {
   color: var(--text-2);
 }
-.sandbox-account-session a {
+.sandbox-account-failure {
+  color: var(--error);
+}
+.sandbox-account-facts a,
+.sandbox-history-what a {
   color: inherit;
   text-decoration: underline;
+  text-decoration-color: var(--border);
 }
-.sandbox-account-actions {
+.sandbox-account-facts a:hover,
+.sandbox-history-what a:hover {
+  text-decoration-color: currentColor;
+}
+.sandbox-account-side {
   display: flex;
+  align-items: center;
   gap: 4px;
-  margin: 6px 0 0 -8px;
+  margin-top: -3px;
 }
+.sandbox-account-stop {
+  display: inline-flex;
+  min-width: 60px;
+  justify-content: flex-end;
+}
+
+/* The bill: one column of core-hours, right-aligned, never wrapping, the same on every row and the Total. */
+.sandbox-bill-hours {
+  min-width: 124px;
+  text-align: right;
+  font-size: 13px;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sandbox-bill-total {
+  justify-content: space-between;
+  padding-right: 64px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.sandbox-bill-total .sandbox-bill-hours {
+  font-size: 14px;
+}
+
+/* A row that opens what is under it: "N more", a month, All sandboxes. */
+.sandbox-fold {
+  width: 100%;
+  gap: 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+}
+.sandbox-fold:hover {
+  color: var(--text-1);
+}
+.sandbox-fold + .settings-row,
+.settings-row + .sandbox-fold,
+.sandbox-month + .sandbox-month {
+  border-top: 1px solid var(--border-subtle);
+}
+.sandbox-fold-chevron {
+  font-size: 10px;
+  transition: transform 0.15s;
+}
+.sandbox-fold-chevron[data-open] {
+  transform: rotate(90deg);
+}
+.sandbox-fold-hours {
+  margin-left: auto;
+  margin-right: 64px;
+  color: var(--text-2);
+}
+.sandbox-fold-count {
+  margin-left: auto;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.sandbox-month-row {
+  padding-right: 64px;
+  font-size: 14px;
+  color: var(--text-1);
+}
+.sandbox-month-name {
+  flex: 1;
+}
+.sandbox-month-shares {
+  padding: 0 64px 12px 18px;
+}
+.sandbox-month-share {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 3px 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.sandbox-month-share .sandbox-bill-hours {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.sandbox-month-share-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .sandbox-history {
   margin: 8px 0 0;
   padding: 8px 12px;
@@ -1388,7 +1541,185 @@
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
-.sandbox-history-what a {
-  color: inherit;
-  text-decoration: underline;
+
+/* The charts: one series in the accent; what is still adding (today, this month) is the accent mixed into the card.
+   Columns at most 14 px (24 for months), rounded at the top and square at the baseline; hairline solid grid; every
+   number in the text tokens. */
+.sandbox-chart {
+  margin: 16px 0 4px;
+}
+.sandbox-chart-title {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.sandbox-chart-plot,
+.sandbox-chart-axis {
+  display: grid;
+  margin-left: 28px;
+}
+.sandbox-chart-plot {
+  position: relative;
+  height: 96px;
+  align-items: end;
+}
+.sandbox-chart-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sandbox-chart-grid > span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.sandbox-chart-grid > span:last-child {
+  border-top-color: var(--border);
+}
+.sandbox-chart-grid i {
+  position: absolute;
+  right: calc(100% + 6px);
+  top: -7px;
+  font-size: 11px;
+  font-style: normal;
+  line-height: 14px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.sandbox-chart-slot {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 4px 4px 0 0;
+  background: none;
+  font: inherit;
+  outline: none;
+}
+button.sandbox-chart-slot {
+  cursor: pointer;
+}
+.sandbox-chart-slot:not([data-future]):hover,
+.sandbox-chart-slot:focus-visible {
+  background: var(--bg-hover);
+}
+.sandbox-chart-col {
+  position: relative;
+  width: min(14px, 70%);
+  border-radius: 4px 4px 0 0;
+  background: var(--brand);
+}
+.sandbox-month-chart .sandbox-chart-col {
+  width: min(24px, 60%);
+}
+.sandbox-chart-col[data-now] {
+  background: color-mix(in srgb, var(--brand) 40%, var(--bg-raised));
+}
+/* On the dark card 40% sinks into the background: dark's own step is stronger. */
+:root[data-theme='dark'] .sandbox-chart-col[data-now] {
+  background: color-mix(in srgb, var(--brand) 60%, var(--bg-raised));
+}
+.sandbox-chart-slot[data-open] .sandbox-chart-col {
+  box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 3px var(--brand);
+}
+.sandbox-chart-value {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sandbox-chart-axis {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.sandbox-chart-axis > span {
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+}
+.sandbox-chart-days > span {
+  justify-content: flex-start;
+}
+.sandbox-chart-axis > span[data-now] {
+  font-weight: 600;
+  color: var(--text-1);
+}
+.sandbox-chart-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sandbox-chart-tip b {
+  font-variant-numeric: tabular-nums;
+}
+.sandbox-month-chart {
+  margin: 0;
+  padding: 26px 0 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.sandbox-month-chart .sandbox-chart-plot {
+  height: 72px;
+}
+.sandbox-share {
+  flex: none;
+  width: 96px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--fill-muted);
+}
+.sandbox-share > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--brand);
+}
+
+/* A phone: the title and its facts take the full width; core-hours and Stop go on a line under them. */
+@media (max-width: 600px) {
+  .sandbox-share {
+    width: 56px;
+    margin-right: 8px;
+  }
+  .sandbox-chart-plot,
+  .sandbox-chart-axis {
+    margin-left: 24px;
+  }
+  .sandbox-account-row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .sandbox-account-row > .settings-row-text {
+    flex-basis: calc(100% - 20px);
+  }
+  .sandbox-account-facts {
+    white-space: normal;
+  }
+  .sandbox-account-row > .sandbox-account-side {
+    width: calc(100% - 20px);
+    margin: 0 0 -4px 20px;
+  }
+  .sandbox-account-row .sandbox-bill-hours {
+    min-width: 0;
+    margin-right: auto;
+    text-align: left;
+  }
+  .sandbox-bill-total,
+  .sandbox-month-row,
+  .sandbox-month-shares {
+    padding-right: 0;
+  }
+  .sandbox-fold-hours {
+    margin-right: 0;
+  }
 }

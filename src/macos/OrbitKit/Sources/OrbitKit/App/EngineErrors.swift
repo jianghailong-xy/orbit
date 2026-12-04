@@ -59,7 +59,20 @@ public enum EngineErrors {
         "selected model is at capacity",  // Codex's serverOverloaded: OpenAI shedding load on one model
         // Codex's rate-limit retry budget: "exceeded retry limit, last status: 429 Too Many Requests".
         "exceeded retry limit, last status: 429 too many requests",
+        // Antigravity losing the connection to Google before the model answered (droppedConnectionErrorPrefix).
+        "agent executor error: generating and executing: request failed: ",
     ]
+
+    /// Antigravity's wrapper around a model request whose connection broke before Google answered
+    /// (web `DROPPED_CONNECTION_ERROR_PREFIX`): nothing ran, so it is retried, and the card says the
+    /// connection dropped rather than that the provider's API could not answer.
+    static let droppedConnectionErrorPrefix = "agent executor error: generating and executing: request failed: "
+
+    /// Is this a request the runner's own connection dropped before the provider answered?
+    static func isDroppedConnectionErrorText(_ text: String?) -> Bool {
+        guard let text else { return false }
+        return text.drop(while: { $0.isWhitespace }).lowercased().hasPrefix(droppedConnectionErrorPrefix)
+    }
 
     /// Wording of a failure in the *connection* to the API rather than a credential it rejected:
     /// Cloudflare's block page at the edge, and a socket the request died on. Claude Code wraps both

@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountSandboxView, SandboxEventView, SandboxUsageView } from '@orbit/shared';
 import payloads from '../../test/sandboxSettingsPayloads.json';
-import { coreHoursLine, historyTime, monthLabel } from '../../lib/sandboxRows';
+import { chartNumber, coreHoursLine, dayLabel, historyTime, imageLine, monthLabel } from '../../lib/sandboxRows';
 import type { Me } from '../../lib/queries';
 
 /**
@@ -72,7 +72,9 @@ const mount = async () => {
   });
   await settle();
 };
-const rowOf = (sandbox: AccountSandboxView) => container.querySelector<HTMLElement>(`.sandbox-account-row[data-sandbox-id="${sandbox.id}"]`)!;
+/** A sandbox's row on this month's bill, and its row under All sandboxes. */
+const billOf = (sandbox: AccountSandboxView) => container.querySelector<HTMLElement>(`.sandbox-bill-row[data-sandbox-id="${sandbox.id}"]`)!;
+const rowOf = (sandbox: AccountSandboxView) => container.querySelector<HTMLElement>(`.sandbox-trouble-row[data-sandbox-id="${sandbox.id}"]`)!;
 const text = (el: Element | null | undefined) => el?.textContent ?? '';
 const button = (within: Element, label: string) => [...within.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label);
 const click = async (el: Element | null | undefined) => {
@@ -81,10 +83,16 @@ const click = async (el: Element | null | undefined) => {
   await settle();
 };
 const popup = () => document.body.querySelector<HTMLElement>('.orbit-popconfirm');
+const fold = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('.sandbox-fold')].find((b) => text(b).includes(label));
+const openAllSandboxes = () => click(fold('State, disk and history'));
+/** The buttons a row offers, by their words (the hidden one that keeps the column straight has none). */
+const offered = (row: Element) => [...row.querySelectorAll('button')].filter((b) => !b.hasAttribute('aria-hidden')).map((b) => b.getAttribute('aria-label') ?? text(b));
 const theSwitch = () => container.querySelector<HTMLElement>('[role="switch"]')!;
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // The ⋯ menu measures its trigger; jsdom has no ResizeObserver.
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.useFakeTimers({ toFake: ['Date'] });
   // The capture's own clock: times left and "this month" are read against it, not today's.
   vi.setSystemTime(new Date(captured.usage.asOf));
@@ -113,69 +121,215 @@ afterEach(() => {
   container.remove();
   document.body.innerHTML = '';
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
-describe('Settings → Sandboxes: every sandbox of the account', () => {
-  it('lists every sandbox, the deleted one included, newest first, by its purpose', async () => {
+const dec = captured.usage.months[0];
+const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+describe('Settings → Sandboxes: this month\'s usage', () => {
+  it('leads with this month\'s core-hours, what is adding to it now, and last month beside it', async () => {
     await mount();
-    const names = [...container.querySelectorAll('.sandbox-account-name')].map(text);
-    expect(names).toEqual(captured.sandboxes.map((row) => row.purpose));
-    expect(names).toHaveLength(5);
-    expect(names[names.length - 1]).toBe(purged.purpose);
+    const hero = container.querySelector<HTMLElement>('.sandbox-hero')!;
+    expect(hero.dataset.usageMonth).toBe(dec.month);
+    expect(text(hero.querySelector('.sandbox-hero-label'))).toBe(`${monthLabel(dec.month)} so far`);
+    expect(text(hero.querySelector('.sandbox-hero-figure'))).toBe('2core-hours');
+    // Two run for two sessions, one core and two: three cores, three core-hours an hour.
+    expect(text(hero.querySelector('.sandbox-hero-now'))).toContain('2 running now · 3 cores · adds 3 core-hours an hour');
+    expect(text(hero.querySelector('.sandbox-hero-last'))).toBe(`${monthLabel(captured.usage.months[1].month)}: 1.5 core-hours`);
+    expect(text(hero.querySelector('.sandbox-hero-note'))).toBe(
+      'A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC.',
+    );
   });
 
-  it('says each one\'s image in its short form, its state, its disk and its core-hours', async () => {
+  it('lists this month\'s share of each sandbox, running ones first, and the column sums to the Total', async () => {
     await mount();
-    expect(text(rowOf(live).querySelector('.sandbox-account-state'))).toBe('Running');
-    expect(text(rowOf(live).querySelector('.sandbox-account-image'))).toMatch(/^orbit-sandbox @[0-9a-f]{12}$/);
-    expect(text(rowOf(live).querySelector('.sandbox-account-facts'))).toContain(' · 1.2 GB of 10 GB · ');
-    const total = captured.usage.sandboxes.find((row) => row.sandboxId === live.id)!.coreHours;
-    expect(text(rowOf(live).querySelector('.sandbox-account-facts'))).toContain(` · ${coreHoursLine(total)} · `);
-    expect(text(rowOf(live).querySelector('.sandbox-account-facts'))).toMatch(/ · \dh \d+m left$/);
-
-    expect(text(rowOf(other).querySelector('.sandbox-account-image'))).toMatch(/^web-builder:2 @[0-9a-f]{12}$/);
-    expect(text(rowOf(kept).querySelector('.sandbox-account-state'))).toBe('Stopped: its time ran out');
-    expect(text(rowOf(kept).querySelector('.sandbox-account-image'))).toMatch(/^ubuntu:24\.04 @/);
-    expect(text(rowOf(kept).querySelector('.sandbox-account-facts'))).toContain(' · 50 MB of 5 GB · 1.5 core-hours · Disk kept until ');
-    expect(text(rowOf(kept).querySelector('.sandbox-account-facts'))).not.toContain('Deleted on');
-    expect(text(rowOf(failed).querySelector('.sandbox-account-state'))).toBe('Failed');
-    expect(text(rowOf(failed).querySelector('.sandbox-account-facts'))).toContain(' · 0 core-hours');
+    const bill = [...container.querySelectorAll<HTMLElement>('.sandbox-bill-row')];
+    expect(bill.map((row) => row.dataset.sandboxId)).toEqual(dec.sandboxes.map((share) => share.sandboxId));
+    expect(bill.map((row) => text(row.querySelector('.sandbox-account-name')))).toEqual([live.purpose, other.purpose]);
+    // This month's share, not the sandbox's total over all months.
+    expect(bill.map((row) => text(row.querySelector('.sandbox-bill-hours')))).toEqual(['1.67 core-hours', '0.33 core-hours']);
+    expect(text(container.querySelector('.sandbox-bill-total .sandbox-bill-hours'))).toBe(coreHoursLine(dec.coreHours));
+    expect(dec.sandboxes.reduce((sum, share) => sum + share.coreHours, 0)).toBeCloseTo(dec.coreHours, 6);
   });
 
-  it('keeps a deleted sandbox, with when and why its storage went, and nothing to press but its history', async () => {
+  it('says what each is doing and the session it works for, and offers Stop, which says it stops the core-hours', async () => {
     await mount();
-    const row = rowOf(purged);
-    expect(row.dataset.sandboxState).toBe('PURGED');
-    expect(text(row.querySelector('.sandbox-account-state'))).toBe('Deleted');
-    const day = new Date(purged.purgedAt!).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    expect(text(row.querySelector('.sandbox-account-facts'))).toBe(`postgres:17 @${purged.imageDigest!.slice(7, 19)} · 10 GB disk · 2.5 core-hours · Deleted on ${day}: 30 days after its last stop`);
-    expect([...row.querySelectorAll('button')].map(text)).toEqual(['History']);
-  });
+    expect(text(billOf(live).querySelector('.sandbox-account-facts'))).toMatch(/^Running · \dh \d+m left · for Fix the flaky migration test$/);
+    expect(billOf(live).querySelector('a')!.getAttribute('href')).toBe(`/sessions/${live.runsForSessionId}`);
+    expect(offered(billOf(live))).toEqual(['Stop']);
+    expect(offered(billOf(other))).toEqual(['Stop']);
 
-  it('links the session each one runs for by its title, and says the owner\'s own terminal', async () => {
-    await mount();
-    const link = rowOf(live).querySelector<HTMLAnchorElement>('.sandbox-account-session a')!;
-    expect(text(link)).toBe('Fix the flaky migration test');
-    expect(link.getAttribute('href')).toBe(`/sessions/${live.runsForSessionId}`);
-    expect(text(rowOf(other).querySelector('.sandbox-account-session'))).toBe('Runs for Build the web client in a sandbox');
-    expect(text(rowOf(kept).querySelector('.sandbox-account-session'))).toBe('Runs for your own terminal');
-    expect(rowOf(kept).querySelector('.sandbox-account-session a')).toBeNull();
-  });
-
-  it('offers Stop on a running one and Delete on every one that is kept, as the session panel does', async () => {
-    await mount();
-    const offered = (sandbox: AccountSandboxView) => [...rowOf(sandbox).querySelectorAll('button')].map(text);
-    expect(offered(live)).toEqual(['History', 'Stop', 'Delete']);
-    expect(offered(kept)).toEqual(['History', 'Delete']);
-    expect(offered(failed)).toEqual(['History', 'Delete']);
-
-    await click(button(rowOf(live), 'Stop'));
+    await click(button(billOf(live), 'Stop'));
+    expect(text(popup())).toContain('It stops adding core-hours.');
     expect(text(popup())).toContain('Its disk is kept for 30 days');
     await click(button(popup()!, 'Stop'));
     expect(stopSandbox).toHaveBeenCalledWith(live.id);
     expect(vi.mocked(listAccountSandboxes).mock.calls.length).toBeGreaterThan(1);
+  });
 
-    await click(button(rowOf(kept), 'Delete'));
+  it('shows five, folds the rest under "N more" with their sum, and keeps a share whose sandbox the list lacks', async () => {
+    // A month with seven shares: the account's five and two the list has not read yet.
+    const shares = [
+      ...captured.sandboxes.map((row, index) => ({ sandboxId: row.id, coreHours: 1 + index })),
+      { sandboxId: 'notInTheList00000000001', coreHours: 0.25 },
+      { sandboxId: 'notInTheList00000000002', coreHours: 0.5 },
+    ];
+    const total = shares.reduce((sum, share) => sum + share.coreHours, 0);
+    vi.mocked(sandboxUsage).mockResolvedValue({ ...captured.usage, months: [{ month: dec.month, coreHours: total, sandboxes: shares }, ...captured.usage.months.slice(1)] });
+    await mount();
+    expect(container.querySelectorAll('.sandbox-bill-row')).toHaveLength(5);
+    // The running ones lead, whatever their size; then the largest.
+    const names = () => [...container.querySelectorAll('.sandbox-bill-row .sandbox-account-name')].map(text);
+    expect(names().slice(0, 2)).toEqual([live.purpose, other.purpose]);
+    expect(text(fold('more'))).toBe(`2 more${coreHoursLine(0.75)}`);
+    await click(fold('more'));
+    expect(container.querySelectorAll('.sandbox-bill-row')).toHaveLength(7);
+    expect(names().slice(-2)).toEqual(['A sandbox', 'A sandbox']);
+    expect(text(fold('Show fewer'))).toBe('Show fewer');
+    expect(text(container.querySelector('.sandbox-bill-total .sandbox-bill-hours'))).toBe(coreHoursLine(total));
+  });
+
+  it('draws this month by UTC day: a slot for every day, today the lighter step, the days adding up to the month', async () => {
+    await mount();
+    const days = captured.usage.days;
+    const today = new Date(captured.usage.asOf).getUTCDate();
+    expect(days.length).toBeGreaterThan(0);
+    expect(days.every((d) => d.day.startsWith(dec.month))).toBe(true);
+    expect(days.reduce((sum, d) => sum + d.coreHours, 0)).toBeCloseTo(dec.coreHours, 2);
+
+    const chart = container.querySelector<HTMLElement>('.sandbox-hero .sandbox-chart')!;
+    expect(chart.getAttribute('aria-label')).toBe(`Core-hours by day, ${monthLabel(dec.month)}`);
+    const slots = [...chart.querySelectorAll<HTMLElement>('.sandbox-chart-plot > .sandbox-chart-slot')];
+    expect(slots).toHaveLength(31);
+    // Every day up to today names its value; the days still to come are empty and take no focus.
+    slots.forEach((slot, index) => {
+      const n = index + 1;
+      const usage = days.find((d) => Number(d.day.slice(8)) === n);
+      if (n > today) {
+        expect(slot.hasAttribute('data-future')).toBe(true);
+        expect(slot.getAttribute('tabindex')).toBeNull();
+        return;
+      }
+      const sandboxes = usage ? ` · ${usage.sandboxes} sandbox${usage.sandboxes === 1 ? '' : 'es'}` : '';
+      expect(slot.getAttribute('aria-label')).toBe(`${dayLabel(dec.month, n)}${n === today ? ', so far' : ''}${sandboxes}: ${coreHoursLine(usage?.coreHours ?? 0)}`);
+      expect(Boolean(slot.querySelector('.sandbox-chart-col'))).toBe(Boolean(usage && usage.coreHours > 0));
+    });
+    const lighter = [...chart.querySelectorAll<HTMLElement>('.sandbox-chart-col[data-now]')];
+    expect(lighter.every((col) => col.parentElement === slots[today - 1])).toBe(true);
+    // Only the busiest day and today print a value.
+    const busiest = [...days].sort((a, b) => b.coreHours - a.coreHours)[0];
+    const printed = new Set([chartNumber(busiest.coreHours), ...days.filter((d) => Number(d.day.slice(8)) === today).map((d) => chartNumber(d.coreHours))]);
+    expect(new Set([...chart.querySelectorAll('.sandbox-chart-value')].map(text))).toEqual(printed);
+    expect(text(chart.querySelector('.sandbox-chart-axis span[data-now]'))).toBe('Today');
+  });
+
+  it('gives each sandbox on the bill a bar of its share against the largest', async () => {
+    await mount();
+    const largest = Math.max(...dec.sandboxes.map((share) => share.coreHours));
+    for (const share of dec.sandboxes) {
+      const bar = container.querySelector<HTMLElement>(`.sandbox-bill-row[data-sandbox-id="${share.sandboxId}"] .sandbox-share > span`)!;
+      expect(parseFloat(bar.style.width)).toBeCloseTo((share.coreHours / largest) * 100, 3);
+    }
+  });
+
+  it('draws the months from the first with any usage, six at least, this month last; a column opens its month', async () => {
+    await mount();
+    const chart = container.querySelector<HTMLElement>('.sandbox-month-chart')!;
+    expect(text(chart.closest('.settings-section')?.querySelector('.settings-section-title') ?? null)).toBe('By month');
+    const slots = [...chart.querySelectorAll<HTMLElement>('.sandbox-chart-plot > .sandbox-chart-slot')];
+    // The capture's months are this one and the two before it: six slots, ending with this month.
+    expect(slots).toHaveLength(6);
+    const labels = slots.map((slot) => slot.getAttribute('aria-label'));
+    expect(labels[5]).toBe(`${monthLabel(dec.month)}, so far: ${coreHoursLine(dec.coreHours)}`);
+    for (const month of captured.usage.months.slice(1)) expect(labels).toContain(`${monthLabel(month.month)}: ${coreHoursLine(month.coreHours)}`);
+    expect(slots[5].tagName).toBe('SPAN');
+    const last = captured.usage.months[1];
+    const column = slots.find((slot) => slot.getAttribute('aria-label') === `${monthLabel(last.month)}: ${coreHoursLine(last.coreHours)}`)!;
+    expect(column.tagName).toBe('BUTTON');
+    await click(column);
+    expect(column.getAttribute('aria-expanded')).toBe('true');
+    const row = [...container.querySelectorAll<HTMLButtonElement>('.sandbox-month-row')].find((r) => text(r).startsWith(monthLabel(last.month)))!;
+    expect(row.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelectorAll('.sandbox-month-share')).toHaveLength(last.sandboxes.length);
+  });
+
+  it('lists earlier months, each opening to its sandboxes\' shares', async () => {
+    await mount();
+    const months = [...container.querySelectorAll<HTMLButtonElement>('.sandbox-month-row')];
+    expect(months.map((month) => [text(month.querySelector('.sandbox-month-name')), text(month.querySelector('.sandbox-bill-hours'))])).toEqual(
+      captured.usage.months.slice(1).map((month) => [monthLabel(month.month), coreHoursLine(month.coreHours)]),
+    );
+    expect(container.querySelector('.sandbox-month-shares')).toBeNull();
+    // The month two months back holds the deleted sandbox's one core for two and a half hours, and nothing else.
+    await click(months[months.length - 1]);
+    expect([...container.querySelectorAll('.sandbox-month-share')].map((share) => [...share.querySelectorAll('span')].map(text))).toEqual([
+      [purged.purpose, '2.5 core-hours'],
+    ]);
+    await click(months[0]);
+    expect([...container.querySelectorAll('.sandbox-month-share')].map((share) => [...share.querySelectorAll('span')].map(text))).toEqual([
+      [kept.purpose, '1.5 core-hours'],
+    ]);
+  });
+
+  it('shows the month at zero, nothing running and no sandbox, for an account that has used none', async () => {
+    vi.mocked(listAccountSandboxes).mockResolvedValue([]);
+    vi.mocked(sandboxUsage).mockResolvedValue(captured.emptyUsage);
+    await mount();
+    expect(text(container.querySelector('.sandbox-hero-figure'))).toBe('0core-hours');
+    expect(text(container.querySelector('.sandbox-hero-now'))).toBe('Nothing running now');
+    expect(container.querySelector('.sandbox-hero-last')).toBeNull();
+    expect(container.querySelector('.sandbox-month-row')).toBeNull();
+    expect([...container.querySelectorAll('.settings-empty')].map(text)).toEqual([
+      'No sandbox has run this month.',
+      'No sandbox yet. An agent creates one when a check needs it.',
+    ]);
+  });
+});
+
+describe('Settings → Sandboxes: All sandboxes', () => {
+  it('is folded until opened, then lists every sandbox: running, stopped, failed, deleted last', async () => {
+    await mount();
+    expect(text(fold('State, disk and history'))).toBe('State, disk and history5');
+    expect(container.querySelector('.sandbox-trouble-row')).toBeNull();
+    await openAllSandboxes();
+    expect([...container.querySelectorAll('.sandbox-trouble-row .sandbox-account-name')].map(text)).toEqual([
+      other.purpose,
+      live.purpose,
+      kept.purpose,
+      failed.purpose,
+      purged.purpose,
+    ]);
+  });
+
+  it('says each one\'s state with its reason, its disk and its image in the short form', async () => {
+    await mount();
+    await openAllSandboxes();
+    const facts = (sandbox: AccountSandboxView) => text(rowOf(sandbox).querySelector('.sandbox-account-facts'));
+    const image = (sandbox: AccountSandboxView) => {
+      const { image: name, digest } = imageLine(sandbox);
+      return `${name}${digest ? ` @${digest}` : ''}`;
+    };
+    expect(facts(live)).toMatch(/^Running · \dh \d+m left · 1\.2 GB of 10 GB · orbit-sandbox @[0-9a-f]{12}$/);
+    expect(facts(other)).toMatch(/ · web-builder:2 @[0-9a-f]{12}$/);
+    expect(facts(kept)).toBe(`Stopped: its time ran out · Disk kept until ${day(kept.purgeAt!)} · 50 MB of 5 GB · ${image(kept)}`);
+    expect(facts(failed)).toBe(`Failed: stopped (AGENT) before it first ran · ${image(failed)}`);
+    expect(text(rowOf(failed).querySelector('.sandbox-account-failure'))).toBe('Failed: stopped (AGENT) before it first ran');
+    expect(facts(purged)).toBe(`Deleted on ${day(purged.purgedAt!)}: 30 days after its last stop · 10 GB disk · postgres:17 @${purged.imageDigest!.slice(7, 19)}`);
+    // Core-hours are the bill's: none here.
+    expect(rowOf(live).querySelector('.sandbox-bill-hours')).toBeNull();
+  });
+
+  it('offers History on every one and Delete behind ⋯ on every one that is kept, asking first', async () => {
+    await mount();
+    await openAllSandboxes();
+    expect(offered(rowOf(live))).toEqual(['History', `More for ${live.purpose}`]);
+    expect(offered(rowOf(failed))).toEqual(['History', `More for ${failed.purpose}`]);
+    expect(offered(rowOf(purged))).toEqual(['History']);
+
+    await click(rowOf(kept).querySelector(`[aria-label="More for ${kept.purpose}"]`));
+    const item = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => text(el) === 'Delete…');
+    await click(item);
     expect(text(popup())).toContain('Delete this sandbox (ubuntu:24.04)?');
     expect(text(popup())).toContain('It cannot be undone.');
     await click(button(popup()!, 'Delete'));
@@ -193,6 +347,7 @@ describe('Settings → Sandboxes: a sandbox\'s history', () => {
 
   it('is read when the row is opened, and says every line in order with its date', async () => {
     await mount();
+    await openAllSandboxes();
     expect(sandboxHistory).not.toHaveBeenCalled();
     expect(rowOf(purged).querySelector('.sandbox-history')).toBeNull();
     await click(button(rowOf(purged), 'History'));
@@ -214,6 +369,7 @@ describe('Settings → Sandboxes: a sandbox\'s history', () => {
 
   it('says a stop by its TTL, a failure in the server\'s words, and no session for the owner\'s terminal', async () => {
     await mount();
+    await openAllSandboxes();
     await click(button(rowOf(kept), 'History'));
     expect(lines(kept).map((line) => line[2])).toEqual(['Created', 'Stopped: its time ran out']);
     await click(button(rowOf(failed), 'History'));
@@ -221,38 +377,6 @@ describe('Settings → Sandboxes: a sandbox\'s history', () => {
     expect(said[0]).toBe('Created by Build the web client in a sandbox');
     expect(said[1]).toBe(`Failed: ${captured.history[failed.id][1].detail}`);
     expect(said[1]).toMatch(/before it first ran/);
-  });
-});
-
-describe('Settings → Sandboxes: usage', () => {
-  it('shows core-hours per calendar month, this month first, with the account\'s total and each sandbox\'s share', async () => {
-    await mount();
-    const months = [...container.querySelectorAll<HTMLElement>('.sandbox-usage-month')];
-    expect(months.map((month) => month.dataset.usageMonth)).toEqual(captured.usage.months.map((month) => month.month));
-    expect(months.length).toBeGreaterThanOrEqual(2);
-    expect(text(months[0].querySelector('.settings-row-title'))).toBe(`${monthLabel(captured.usage.months[0].month)} (this month)`);
-    months.forEach((month, index) => {
-      const answered = captured.usage.months[index];
-      expect(text(month.querySelector('.sandbox-usage-total'))).toBe(coreHoursLine(answered.coreHours));
-      expect([...month.querySelectorAll('.sandbox-usage-share')].map((share) => [...share.querySelectorAll('span')].map(text))).toEqual(
-        answered.sandboxes.map((share) => [captured.sandboxes.find((row) => row.id === share.sandboxId)!.purpose, coreHoursLine(share.coreHours)]),
-      );
-    });
-    // The month two months back holds the deleted sandbox's one core for two and a half hours, and nothing else.
-    const oldest = months[months.length - 1];
-    expect(text(oldest.querySelector('.settings-row-title'))).toBe(monthLabel(captured.usage.months[captured.usage.months.length - 1].month));
-    expect(text(oldest.querySelector('.sandbox-usage-total'))).toBe('2.5 core-hours');
-    expect(text(oldest.querySelector('.sandbox-usage-name'))).toBe(purged.purpose);
-  });
-
-  it('shows the current month at zero for an account that has used none', async () => {
-    vi.mocked(listAccountSandboxes).mockResolvedValue([]);
-    vi.mocked(sandboxUsage).mockResolvedValue(captured.emptyUsage);
-    await mount();
-    const months = [...container.querySelectorAll<HTMLElement>('.sandbox-usage-month')];
-    expect(months).toHaveLength(1);
-    expect(text(months[0].querySelector('.sandbox-usage-total'))).toBe('0 core-hours');
-    expect(text(container.querySelector('.settings-empty'))).toBe('No sandbox yet. An agent creates one when a check needs it.');
   });
 });
 
@@ -289,13 +413,19 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     expect(patches).toEqual([{ sandboxesEnabled: false }]);
     expect(theSwitch().getAttribute('aria-checked')).toBe('false');
     expect(popup()).toBeNull();
+    // On the bill they are stopped, with nothing left to stop; All sandboxes says why.
+    expect(text(container.querySelector('.sandbox-hero-now'))).toContain('Nothing running now');
     for (const sandbox of [live, other]) {
-      expect(text(rowOf(sandbox).querySelector('.sandbox-account-state'))).toBe('Stopped: turned off in Settings');
-      expect([...rowOf(sandbox).querySelectorAll('button')].map(text)).toEqual(['History', 'Delete']);
-      expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toContain(' · Disk kept until ');
+      expect(text(billOf(sandbox).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped · for /);
+      expect(offered(billOf(sandbox))).toEqual([]);
+    }
+    await openAllSandboxes();
+    for (const sandbox of [live, other]) {
+      expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped: turned off in Settings · Disk kept until /);
+      expect(offered(rowOf(sandbox))).toEqual(['History', `More for ${sandbox.purpose}`]);
     }
     // One stopped earlier keeps its own reason.
-    expect(text(rowOf(kept).querySelector('.sandbox-account-state'))).toBe('Stopped: its time ran out');
+    expect(text(rowOf(kept).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped: its time ran out · /);
 
     vi.mocked(sandboxHistory).mockImplementation(async (id: string) => captured.historyOff[id]);
     await click(button(rowOf(live), 'History'));
@@ -308,8 +438,9 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
   it('shows a sandbox on its way down as Stopping until the list reads it stopped', async () => {
     vi.mocked(listAccountSandboxes).mockResolvedValue(captured.sandboxesStopping);
     await mount();
-    expect(text(rowOf(live).querySelector('.sandbox-account-state'))).toBe('Stopping');
-    expect(button(rowOf(live), 'Stop')).toBeUndefined();
+    expect(text(billOf(live).querySelector('.sandbox-account-facts'))).toBe('Stopping · for Fix the flaky migration test');
+    expect(button(billOf(live), 'Stop')).toBeUndefined();
+    expect(text(container.querySelector('.sandbox-hero-now'))).toContain('Nothing running now');
   });
 
   it('turns on without asking, and says nothing will stop when none runs', async () => {
@@ -322,7 +453,8 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     expect(patches).toEqual([{ sandboxesEnabled: true }]);
     expect(theSwitch().getAttribute('aria-checked')).toBe('true');
     // Turning it on woke nothing: the list is as it was, and turning it off again has nothing to stop.
-    expect(text(rowOf(live).querySelector('.sandbox-account-state'))).toBe('Stopped: turned off in Settings');
+    await openAllSandboxes();
+    expect(text(rowOf(live).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped: turned off in Settings · /);
     await click(theSwitch());
     expect(text(popup()!.querySelector('.orbit-popconfirm-description'))).toBe(
       'No sandbox is running. Agents cannot create or wake a sandbox until you turn this on again.',

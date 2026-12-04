@@ -173,6 +173,19 @@ example 16 cores, and it should support configuration in Admin."
 | S24 | The largest sandbox | **No ceiling is fixed in the profile or the code.** The most CPU one sandbox may ask for is **"Largest sandbox (CPU cores)" in Admin → Sandboxes**, **16** by default, which an administrator raises, lowers or clears (no limit). It holds from the next create and the next wake, with no restart (§5). Disk is as it was: 10 GiB, at most 20. |
 | S25 | .3's memory total | The quota's memory on .3 is **32 GiB**, raised from 24 GiB (§5, §13 Q8). Its CPU is still 4 cores of requests. |
 
+## Owner decision (2026-12-04): Settings → Sandboxes leads with usage
+
+S19–S21 stand; S20's place on the page changes. The owner's words: "The core message this page needs to convey is
+usage and billing; tracking history is only needed when troubleshooting." The boards are
+`docs/mocks/sandboxes-page-rethink` (01: today's page and its problems; 02: the page as built).
+
+| # | What | Decision |
+| --- | --- | --- |
+| S26 | Usage first | The page opens with **this month's core-hours** as its one large figure, what is adding to it now (the sandboxes running, their cores, the core-hours they add an hour), and last month beside it. Then **this month by sandbox**: each sandbox's share of this month, running ones first, then the largest; five, then "N more" with their sum, then a Total the column adds up to. **Stop** is the one action there. Earlier months follow, each opening to its shares. The switch (S19) comes after, under Access. |
+| S27 | History is troubleshooting | S20's list of every sandbox, with its state and reason, disk, image and history, is folded under **All sandboxes** (renamed from "Troubleshooting" the same day: the owner found that name wrong for a list of every sandbox), its fold row "State, disk and history". It is ordered running, stopped, failed, deleted; a failure says why on its row; **Delete** is behind ⋯ and still asks first. Core-hours are not repeated there. |
+| S28 | Core-hours, not money | Until there is a price, the page shows core-hours only; it names no amount. Only CPU-hours of runs are metered: a stopped sandbox's kept disk adds nothing, and the page says so. |
+| S29 | Usage as charts | Board 03, the owner's choice of its recommendations (2026-12-04). The figure stays a number; three charts answer what it cannot: **when** (this month's core-hours by UTC day, a column per day of the month, today the lighter step), **which sandbox** (a bar beside each share, against the largest), and **compared with other months** (a column per month from the first with any usage, six to twelve, this month the lighter step, a press opening that month's row; the section is "By month"). The bill keeps running sandboxes first (Stop stays in reach); phones get the same charts; days are UTC days, like the months. One series in the accent, no chart library. |
+
 ## 3. The switch
 
 Two switches decide whether an account's sessions get a sandbox. The deployment's is the operator's; the account's is
@@ -896,24 +909,41 @@ secret.
 
   A purged sandbox leaves this list. Its row is kept with the session it ran for and its reasons, and Settings →
   Sandboxes, below, shows it with its history.
-- **Settings → Sandboxes** (S19–S21, web; `/settings/sandboxes`, a page only where the deployment has sandboxes:
-  `GET /users/me` answers `sandboxesAvailable`). Three parts:
-  - **The switch** (§3), with the line a setting changed from a conversation gets. Turning it off asks first and
-    names how many running sandboxes will stop; turning it on saves at once.
-  - **Usage**, in **core-hours**: the CPU cores a sandbox asked for, times the hours it ran. One row per calendar
-    month (UTC), the current month first and always there, then each earlier month with any usage; each shows the
-    account's total and, under it, each sandbox's share. `GET /sandboxes/usage`.
+- **Settings → Sandboxes** (S19–S21, S26–S29, web; `/settings/sandboxes`, a page only where the deployment has
+  sandboxes: `GET /users/me` answers `sandboxesAvailable`). It reads as a statement of what the account uses, history
+  last (boards `docs/mocks/sandboxes-page-rethink/02` and `03`):
+  - **This month's figure**, in **core-hours**: the CPU cores a sandbox asked for, times the hours it ran, for the
+    calendar month (UTC) so far. Under it, what is adding to it now: "2 running now · 3 cores · adds 3 core-hours an
+    hour" (the sandboxes in `RUNNING` or `SEEDING`, and their `cpuMillis`), or "Nothing running now"; last month's
+    total beside it. Then **by day**: a column for each UTC day of the month, the days to come empty, today the lighter
+    step; only the busiest day and today print a value, and every day names its core-hours and how many sandboxes ran
+    on hover, on focus and to a screen reader (the answer's `days`, this month only). A footnote says what a core-hour
+    is, that a stopped sandbox adds nothing, and that days and months are UTC's. `GET /sandboxes/usage`.
     - It is **metered from recorded runs, not sampled**: a run is recorded when the sandbox becomes `RUNNING` (or
       `SEEDING`), with the cores of that run, and ended when its stop is recorded (or it is deleted while running).
       A stop and a wake are two runs; the time stopped counts for nothing; a wake at another size counts at that size.
-    - A run still going counts up to the moment of the read. A run across a month's end is split there.
-    - The figure is what was asked for, not what was used, and is a usage figure, not a bill.
-  - **All sandboxes**: every sandbox the account has had on this deployment, newest first, a purged one included
-    (`GET /sandboxes/account`). Each row has its purpose, its image in the short form, its state (a stopped one with
-    its reason, a deleted one with the date and reason its storage went), the session it runs for, linked by its
-    title, its disk, its core-hours, **Stop** (running) and **Delete** (while it is kept) as in the session panel,
-    and **History**: created (and by which session), each stop with its reason, each wake (and for which session), a
-    failure in the words recorded, and its delete (`GET /sandboxes/:id/history`, oldest first).
+    - A run still going counts up to the moment of the read. A run across a month's end is split there, and this
+      month's runs at each midnight (UTC) for `days`.
+    - The figure is what was asked for, not what was used, and is a usage figure, not a bill (S28).
+  - **This month by sandbox**: each sandbox's share of the current month (the answer's `months[0].sandboxes`), the
+    ones still adding first, then the largest. A row names the sandbox by its purpose (one from before purposes by its
+    image and the day it was made, "orbit-sandbox, made Dec 3"), says what it is doing ("Running · 1h 50m left",
+    "Stopped", "Deleted") and the session it works for, linked by title, and has **Stop** while it runs. Five show,
+    then "N more" with their sum; a Total closes the column, which always adds up to the month. A share whose sandbox
+    the list has not read yet is still shown, as "A sandbox", so the column never drops one. Each share has a thin bar
+    against the largest share, so the rows compare at a glance.
+  - **By month**: a column per month from the first with any usage (at least six, at most twelve), this month last and
+    the lighter step, each printing its total; then one row per earlier month with any usage, its total; opened (by
+    the row or its column), its sandboxes and their shares.
+  - **Access**: the switch (§3), with the line a setting changed from a conversation gets. Turning it off asks first
+    and names how many running sandboxes will stop; turning it on saves at once.
+  - **All sandboxes**, folded behind "State, disk and history": every sandbox the account has had on this deployment, a purged one included
+    (`GET /sandboxes/account`), ordered running (and on their way), stopped, failed, deleted, newest first within
+    each. Each row has its purpose, its state with its reason (a failed one its failure, without the state or code it
+    starts with; a deleted one the date and reason its storage went), the time left or the purge date, its disk and
+    its image in the short form; **History**: created (and by which session), each stop with its reason, each wake
+    (and for which session), a failure in the words recorded, and its delete (`GET /sandboxes/:id/history`, oldest
+    first); and **Delete** behind ⋯ while it is kept, with the confirmation that names what is deleted.
   - Another account's sandbox is `404 sandbox not found` on the history route, as on every sandbox route; the list
     and the usage read only the caller's own.
 - **Admin → Sandboxes (S24), for an administrator,** on the web, where the server has sandboxes: one field, "Largest

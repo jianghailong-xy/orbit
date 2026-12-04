@@ -127,7 +127,7 @@ test('a drawn eligible first run tries the row one tier below, ahead of the Agen
   assert.equal(d.reasons.at(-1), `Runs on ${TERRA} · high on codex, subscription with 80% quota left`);
   assert.equal(d.reasons.includes(OWN_ENGINE_LINE), false);
   assert.equal(d.reasons.some((r) => r.startsWith('Picked ')), false);
-  assert.equal(d.policyVersion, 8);
+  assert.equal(d.policyVersion, 9);
 });
 
 test('an eligible run the draw leaves alone is the control: the normal pick, recorded with the row, with no line of its own', () => {

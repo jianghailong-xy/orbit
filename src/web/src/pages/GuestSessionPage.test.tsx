@@ -279,6 +279,42 @@ describe('the guest page', { timeout: 30_000 }, () => {
     expect([...container.querySelectorAll('.chat-user-from')].map((el) => el.textContent)).toEqual(['You', 'From Ravi Kumar', 'You']);
   });
 
+  it('draws a pasted image in the sent bubble at once, and keeps it there when the echo lands', async () => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING'));
+    vi.mocked(uploadGuestAttachment).mockImplementation(async (_id, file) => ({ id: `id-${file.name}` }));
+    vi.mocked(fetchGuestAttachmentObjectUrl).mockReset();
+    vi.mocked(fetchGuestAttachmentObjectUrl).mockReturnValue(new Promise(() => {}));
+    URL.createObjectURL = vi.fn((f: Blob) => `blob:${(f as File).name}`);
+    URL.revokeObjectURL = vi.fn();
+    let accept!: (answer: { turnId: string; revived: boolean }) => void;
+    vi.mocked(sendGuestTurn).mockReturnValue(new Promise((resolve) => { accept = resolve; }));
+    await visit();
+    const pasted = new File([new Uint8Array([1])], 'pasted.png', { type: 'image/png' });
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: { items: [{ kind: 'file', getAsFile: () => pasted }] } });
+    await act(async () => {
+      q('textarea.guest-composer-input')!.dispatchEvent(paste);
+    });
+    await settle();
+    const sentImages = () => [...container.querySelectorAll('.chat-images img')].map((img) => img.getAttribute('src'));
+    await typeAndSend('Wrong picture, add ALL here');
+    // Before the door answers: the bubble has the picture, from the local preview.
+    expect(sentImages()).toEqual(['blob:pasted.png']);
+    vi.mocked(getGuestEventsAfter).mockImplementation(async (_id, { after }) =>
+      now('RUNNING', [{
+        ...user(5, 'Wrong picture, add ALL here', 'Alice Chen'),
+        turnId: 't9',
+        payload: { text: 'Wrong picture, add ALL here', attachments: [{ id: 'id-pasted.png', mime: 'image/png' }], externalSender: { source: 'ORBIT_GUEST', name: 'Alice Chen' } },
+      }].filter((e) => e.seq > after)),
+    );
+    accept({ turnId: 't9', revived: false });
+    await settle();
+    // The echo is drawn with the same preview, not fetched back blank; and the preview is not freed under it.
+    expect(page().split('Wrong picture, add ALL here').length - 1).toBe(1);
+    expect(sentImages()).toEqual(['blob:pasted.png']);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalledWith('blob:pasted.png');
+  });
+
   it('asks again within half a second while its echo is not there yet, not four seconds later', async () => {
     vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING'));
     vi.mocked(sendGuestTurn).mockResolvedValue({ turnId: 't9', revived: false });
@@ -334,6 +370,32 @@ describe('the guest page', { timeout: 30_000 }, () => {
     expect(q<HTMLTextAreaElement>('textarea.guest-composer-input')!.value).toBe('Ship it on Friday');
     expect([...container.querySelectorAll('.chat-user-from')].map((el) => el.textContent)).toEqual(['You', 'From Ravi Kumar']);
     expect(hint()).toBe('The runner is offline.');
+  });
+
+  it('a sent image leaves the composer at the press, so it cannot be removed from under its bubble, and comes back if the send fails', async () => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING'));
+    vi.mocked(uploadGuestAttachment).mockImplementation(async (_id, file) => ({ id: `id-${file.name}` }));
+    URL.createObjectURL = vi.fn((f: Blob) => `blob:${(f as File).name}`);
+    URL.revokeObjectURL = vi.fn();
+    let refuse!: (e: Error) => void;
+    vi.mocked(sendGuestTurn).mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
+    await visit();
+    const input = q<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [new File([new Uint8Array([1])], 'shot.png', { type: 'image/png' })], configurable: true });
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle();
+    await typeAndSend('See this');
+    // On its way: in the bubble, not in the composer.
+    expect(container.querySelectorAll('.composer-attach')).toHaveLength(0);
+    expect([...container.querySelectorAll('.chat-images img')].map((img) => img.getAttribute('src'))).toEqual(['blob:shot.png']);
+    refuse(new ApiError('The runner is offline.', 409));
+    await settle();
+    // Refused: the chip is back with its preview intact, and the bubble is gone.
+    expect([...container.querySelectorAll('.composer-attach img')].map((img) => img.getAttribute('src'))).toEqual(['blob:shot.png']);
+    expect(container.querySelectorAll('.chat-images img')).toHaveLength(0);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   });
 
   it('follows a running session on the public page’s clock: asked again after four seconds, the new reply below', async () => {

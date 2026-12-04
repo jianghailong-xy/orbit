@@ -191,3 +191,79 @@ export function turnOffQuestion(running: number): { title: string; description: 
     description: `${stops} Agents cannot create or wake a sandbox until you turn this on again.`,
   };
 }
+
+/** Settings → Sandboxes' All sandboxes order: running and on their way first, then stopped, then failed, deleted
+ *  last; the list's own order (newest first) within each. */
+export function groupRank(row: Pick<SandboxView, 'state'>): number {
+  if (row.state === 'PURGED') return 3;
+  if (row.state === 'FAILED') return 2;
+  if (row.state === 'STOPPED') return 1;
+  return 0;
+}
+
+/** A failed sandbox's own line: "Failed: <its failure, without the state it failed in>". */
+export function failureLine(row: SandboxView): string {
+  const why = (row.failure ?? row.seedFailure ?? '').replace(/^[A-Z_]+: /, '').trim();
+  return why ? `Failed: ${why.replace(/\.$/, '')}` : 'Failed';
+}
+
+/** A sandbox's name on the bill: its purpose, or, for one made before create asked for a purpose, its image and the
+ *  day it was made, so several of them read apart ("orbit-sandbox, made Dec 3"). */
+export function billName(row: SandboxView): string {
+  const purpose = purposeLine(row);
+  if (purpose) return purpose;
+  const day = new Date(row.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return `${imageLine(row).image}, made ${day}`;
+}
+
+/** What is adding to this month's figure: "2 running now · 3 cores · adds 3 core-hours an hour". */
+export function runningNowLine(count: number, cores: number): string {
+  const n = cores.toLocaleString('en-US', { maximumFractionDigits: 1 });
+  return `${count} running now · ${n} ${cores === 1 ? 'core' : 'cores'} · adds ${n} ${cores === 1 ? 'core-hour' : 'core-hours'} an hour`;
+}
+
+/** The large figure's number, "7.23": coreHoursLine's number without its unit. */
+export function coreHoursNumber(coreHours: number): string {
+  return (Math.round(coreHours * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
+
+/** A chart's top: the smallest of 1, 1.5, 2, 3, 4, 5, 6 or 8 × 10^k at or above the largest value, so its two ticks
+ *  (the top and its half) read as round numbers. 1 for an empty chart. */
+export function chartTop(largest: number): number {
+  if (largest <= 0) return 1;
+  const k = 10 ** Math.floor(Math.log10(largest));
+  return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map((m) => m * k).find((top) => top >= largest * (1 - 1e-9)) ?? 10 * k;
+}
+
+/** A value printed on a chart: whole from 10, one decimal from 1, two below ("0.69"), no trailing zero. */
+export function chartNumber(value: number): string {
+  const text = value >= 10 ? String(Math.round(value)) : value >= 1 ? value.toFixed(1) : value.toFixed(2);
+  return text.includes('.') ? text.replace(/\.?0+$/, '') : text;
+}
+
+/** "Dec 14" for a UTC day of the month "2026-12". */
+export function dayLabel(month: string, day: number): string {
+  const [year, index] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, index - 1, day)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+/** The days in a month "2026-12": 31. */
+export function daysInMonth(month: string): number {
+  const [year, index] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, index, 0)).getUTCDate();
+}
+
+/**
+ * The months the month chart draws, oldest first and ending at `current`: from the first month with any usage, at
+ * least six and at most twelve, so a new account is not a row of empty slots and an old one shows its last year.
+ */
+export function monthSlots(months: ReadonlyArray<{ month: string; coreHours: number }>, current: string): string[] {
+  const index = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
+  const used = months.filter((m) => m.coreHours > 0).map((m) => index(m.month));
+  const span = index(current) - Math.min(index(current), ...used) + 1;
+  const count = Math.min(12, Math.max(6, span));
+  return Array.from({ length: count }, (_, i) => {
+    const at = index(current) - count + 1 + i;
+    return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`;
+  });
+}
