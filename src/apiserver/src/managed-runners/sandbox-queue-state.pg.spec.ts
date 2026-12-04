@@ -6,9 +6,10 @@
  *   bash scripts/run-pg-spec.sh src/apiserver/src/managed-runners/sandbox-queue-state.pg.spec.ts
  *
  *   (1) a create whose unpack Pod the quota refuses is QUEUED from UNPACKING: it holds its volume and no Pod, keeps its
- *       reservation as its place, has no stop time, no run and no core-hours; `orbit_sandbox_reserved` and the
- *       runner's SANDBOX reason leave it out; when a stop frees room it returns to UNPACKING with a fresh deadline,
- *       and its TTL is counted from RUNNING; its history has one QUEUED line and one QUEUE_ENDED (STARTED) with the wait;
+ *       reservation as its place, has no stop time, no run and no core-hours, and takes no command, in words that
+ *       say it is queued; `orbit_sandbox_reserved` and the runner's SANDBOX reason leave it out; when a stop frees
+ *       room it returns to UNPACKING with a fresh deadline, and its TTL is counted from RUNNING; its history has one
+ *       QUEUED line and one QUEUE_ENDED (STARTED) with the wait;
  *   (2) a create whose volume the quota refuses is QUEUED from PROVISIONING with no volume and no Pod, and returns
  *       there when a delete frees the storage;
  *   (3) a create whose run Pod the quota refuses is QUEUED from STARTING; queued a second time in one request it
@@ -28,6 +29,7 @@ import type { PersistentVolumeClaim } from './kube-client';
 import { managedRunnerWork } from './managed-runner-work';
 import { sandboxRunPodName, sandboxUnpackPodName } from './managed-sandbox-pods';
 import { deadlineOf, sandboxDeadlines } from './sandbox-deadlines';
+import { attachExec, type ExecAttachRefused, SANDBOX_NOT_RUNNING } from './sandbox-exec-records';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const GIB = 2 ** 30;
@@ -66,6 +68,11 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     assert.equal(await db.managedSandboxRun.count({ where: { sandboxId: queued.id } }), 0, 'no run is recorded for the wait');
     assert.deepEqual(await w.history(queued.id), ['CREATED', 'QUEUED']);
     assert.equal((await w.lifecycle.due(100)).includes(queued.id), false, 'nothing for the worker to do with it before its limit');
+    // It takes no command, and the refusal says why: it is waiting for room, not broken.
+    await assert.rejects(attachExec(db, { accountId: b, sandboxId: queued.id, sessionId, tty: false }, w.clock.now), (error: ExecAttachRefused) => {
+      assert.deepEqual([error.status, error.code, error.message], [409, SANDBOX_NOT_RUNNING, 'The sandbox is queued for room on Orbit Cloud: only a running sandbox takes commands.']);
+      return true;
+    });
 
     // Every reader that means "holds compute in the cluster" leaves it out; the disk it holds is counted.
     const during = await gauges();
