@@ -526,8 +526,19 @@ var openCodeCountRe = regexp.MustCompile(`(?i)\b(\d+)\s+(?:credentials?|environm
 // unknown with noKey false. (Before 2026-11-17 a "0 credentials" anywhere made it unknown, so a
 // key found in the environment, listed under its own "0 credentials" store, never read as one.)
 func probeOpenCodeAuth(ctx context.Context, binPath string, env []string) (auth authState, noKey bool) {
-	cmd := engineCommandContext(ctx, binPath, "auth", "list")
-	cmd.Env = env
+	// No repository plugin runs for a probe: OpenCode loads the .opencode/ of the directory it starts
+	// in and of any above it up to the home directory, and OpenCode 2 (no --pure) runs their
+	// plugins. Measured on 2.4.4, a plain `auth list` ran ~/.opencode/plugin and left a background
+	// `opencode serve --service` behind; --standalone keeps the question in this process.
+	args := []string{"auth", "list"}
+	if openCodeMajorVersion(ctx, binPath) >= 2 {
+		args = append(args, "--standalone")
+	}
+	if env == nil {
+		env = os.Environ()
+	}
+	cmd := engineCommandContext(ctx, binPath, args...)
+	cmd.Env = replaceEnv(env, map[string]string{"OPENCODE_DISABLE_PROJECT_CONFIG": "1"})
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		// A provider may be local/no-auth, and older OpenCode builds may not

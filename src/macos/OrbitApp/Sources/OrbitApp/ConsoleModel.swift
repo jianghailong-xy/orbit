@@ -1396,7 +1396,7 @@ final class ConsoleModel {
 
     private var reducer = TranscriptReducer()
     private let stream: EventStreaming
-    private let api: APIClient
+    let api: APIClient
     /// Shared image cache (owned by the registry) — seeded on send so the sent bubble shows its
     /// image instantly, and read by the transcript's `ChatAttachmentImage`.
     let attachments: AttachmentImageStore

@@ -142,9 +142,6 @@ struct ProjectDoneCard: View {
             }
             TranslationFootView(parts: translationFoot) { _ in onFlipTranslation() }
         }
-        if subject.nonCode {
-            NonCodeBanner(mark: subject.nonCodeMark, onChange: followUps.openDelivers)
-        }
         doneWhen
         if request != nil { ProjectDoneGapList(subject: subject, gaps: gaps) }
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -228,7 +225,7 @@ struct ProjectDoneCard: View {
     /// by confirmation.
     private func criterionRow(_ criterion: ProjectDoneCriterion, index: Int) -> some View {
         let item = subject.criterion(criterion.definitionId)
-        let state = ProjectDone.criterionRowState(criterion, nonCode: subject.nonCode, main: subject.main)
+        let state = ProjectDone.criterionRowState(criterion, main: subject.main)
         let confirmed = criterion.satisfiedBy == .confirmation && criterion.satisfied
             ? ProjectDone.confirmationLine(criterion.confirmation?.current) : nil
         let canConfirm = criterion.satisfiedBy == .confirmation && !criterion.satisfied

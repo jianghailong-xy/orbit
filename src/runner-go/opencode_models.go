@@ -1,13 +1,19 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -40,21 +46,188 @@ func fetchOpenCodeModelCatalog(ctx context.Context, dir string) ([]ModelInfo, er
 	cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	// Model discovery is metadata-only; never execute project/global plugins while
-	// probing a runner heartbeat catalog.
-	cmd := engineCommandContext(cctx, providerOpenCode, "--pure", "models", "--verbose")
-	cmd.Dir = dir
+	// probing a runner heartbeat catalog. OpenCode 2 has no --pure (the disabled project
+	// config below keeps plugins out).
+	binPath, err := exec.LookPath(providerOpenCode)
+	if err != nil {
+		binPath = providerOpenCode
+	}
 	// Match session isolation so providers defined only in global config stay out of
 	// the catalog. Keep the inherited data directory so auth-store sign-ins still work.
-	cmd.Env = replaceEnv(os.Environ(), map[string]string{
+	env := replaceEnv(os.Environ(), map[string]string{
 		"OPENCODE_DISABLE_AUTOUPDATE":     "1",
 		"OPENCODE_DISABLE_PROJECT_CONFIG": "1",
 		"XDG_CONFIG_HOME":                 dir,
 	})
+	if openCodeMajorVersion(cctx, binPath) >= 2 {
+		return fetchOpenCode2ModelCatalog(cctx, binPath, dir, env)
+	}
+	cmd := engineCommandContext(cctx, binPath, "--pure", "models", "--verbose")
+	cmd.Dir = dir
+	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("opencode models --verbose: %w", err)
 	}
 	return parseOpenCodeModelCatalog(out)
+}
+
+// openCode2ListenRe finds the address `opencode serve` prints as it starts:
+// "server listening on http://127.0.0.1:46295".
+var openCode2ListenRe = regexp.MustCompile(`http://127\.0\.0\.1:\d+`)
+
+// openCode2ModelPoll is how often fetchOpenCode2ModelCatalog asks a starting server for its models.
+var openCode2ModelPoll = 500 * time.Millisecond
+
+// fetchOpenCode2ModelCatalog asks OpenCode 2 for its models with their names, context windows and
+// variants. Its `models` command prints bare ids, and `api --standalone model.list` answers before
+// the catalog has loaded (an empty list, every time, on 2.4.4), so this starts a private server of
+// its own — on a free loopback port, behind a one-time password, with this probe's environment —
+// asks it until the list is there and has stopped growing, and stops it. Measured on 2.4.4: the
+// catalog starts loading on the first request and is complete about 5 s later.
+func fetchOpenCode2ModelCatalog(ctx context.Context, binPath, dir string, env []string) ([]ModelInfo, error) {
+	secret := make([]byte, 16)
+	if _, err := rand.Read(secret); err != nil {
+		return nil, fmt.Errorf("opencode serve password: %w", err)
+	}
+	password := hex.EncodeToString(secret)
+	cmd := engineCommandContext(ctx, binPath, "serve", "--hostname", "127.0.0.1", "--port", "0")
+	cmd.Dir = dir
+	cmd.Env = replaceEnv(env, map[string]string{"OPENCODE_SERVER_PASSWORD": password})
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("opencode serve: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("opencode serve: %w", err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+	listening := make(chan string, 1)
+	go func() {
+		scanner := bufio.NewScanner(stdout)
+		for scanner.Scan() {
+			if url := openCode2ListenRe.FindString(scanner.Text()); url != "" {
+				select {
+				case listening <- url:
+				default:
+				}
+			}
+		}
+		// Keep reading to the end so the server never blocks on a full pipe.
+		_, _ = io.Copy(io.Discard, stdout)
+	}()
+	var base string
+	select {
+	case base = <-listening:
+	case <-ctx.Done():
+		return nil, fmt.Errorf("opencode serve did not start: %w", ctx.Err())
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	previous := -1
+	for {
+		models, err := openCode2Models(ctx, client, base+"/api/model", password)
+		if err == nil && len(models) > 0 && len(models) == previous {
+			rememberOpenCode2Catalog(models, openCode2DefaultModel(ctx, client, base+"/api/model/default", password))
+			return models, nil
+		}
+		if err == nil {
+			previous = len(models)
+		}
+		select {
+		case <-ctx.Done():
+			if previous > 0 {
+				return nil, fmt.Errorf("opencode serve: model list still changing when the probe ran out of time")
+			}
+			return nil, fmt.Errorf("opencode serve returned no models: %w", ctx.Err())
+		case <-time.After(openCode2ModelPoll):
+		}
+	}
+}
+
+// openCode2DefaultModel is the model OpenCode 2 runs when it is given none (GET /api/model/default),
+// as provider/model; "" when it does not say.
+func openCode2DefaultModel(ctx context.Context, client *http.Client, url, password string) string {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return ""
+	}
+	req.SetBasicAuth("opencode", password)
+	resp, err := client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Data *struct {
+			ID         string `json:"id"`
+			ProviderID string `json:"providerID"`
+		} `json:"data"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&body) != nil || body.Data == nil ||
+		body.Data.ID == "" || body.Data.ProviderID == "" {
+		return ""
+	}
+	return body.Data.ProviderID + "/" + body.Data.ID
+}
+
+// openCode2Models reads one answer of OpenCode 2's GET /api/model.
+func openCode2Models(ctx context.Context, client *http.Client, url, password string) ([]ModelInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.SetBasicAuth("opencode", password)
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET /api/model: %s", resp.Status)
+	}
+	var body struct {
+		Data []struct {
+			ID         string `json:"id"`
+			ProviderID string `json:"providerID"`
+			Name       string `json:"name"`
+			Enabled    *bool  `json:"enabled"`
+			Limit      struct {
+				Context int `json:"context"`
+			} `json:"limit"`
+			Variants []struct {
+				ID string `json:"id"`
+			} `json:"variants"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return nil, fmt.Errorf("decode GET /api/model: %w", err)
+	}
+	var models []ModelInfo
+	for _, m := range body.Data {
+		if m.ID == "" || m.ProviderID == "" || (m.Enabled != nil && !*m.Enabled) {
+			continue
+		}
+		label := strings.TrimSpace(m.Name)
+		if label == "" {
+			label = m.ID
+		}
+		variants := map[string]json.RawMessage{}
+		for _, v := range m.Variants {
+			variants[v.ID] = json.RawMessage(`{}`)
+		}
+		priority := len(models)
+		models = append(models, ModelInfo{
+			Value:           m.ProviderID + "/" + m.ID,
+			Label:           m.ProviderID + " · " + label,
+			Priority:        &priority,
+			ContextWindow:   m.Limit.Context,
+			ReasoningLevels: sortedOpenCodeVariants(variants),
+		})
+	}
+	return models, nil
 }
 
 // OpenCode merges project config by walking up from the current directory. A runner heartbeat has

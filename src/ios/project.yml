@@ -113,6 +113,21 @@ targets:
         SKIP_INSTALL: YES
         PROVISIONING_PROFILE_SPECIFIER: $(ORBIT_SHARE_PROFILE)
 
+  OrbitPanelTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ../macos/OrbitApp/Tests/OrbitAppTests/SessionSandboxShotsTests.swift
+      - path: ../web/src/test/sandboxPayloads.json
+        buildPhase: resources
+    dependencies:
+      - target: Orbit
+      - package: OrbitKit
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: io.orbitd.app.panel-tests
+
 # Explicit shared scheme so `xcodebuild -scheme Orbit` resolves the SwiftPM dependencies
 # (OrbitKit + swift-markdown) reliably — `-target` can miss package resolution.
 schemes:
@@ -120,3 +135,5 @@ schemes:
     build:
       targets:
         Orbit: all
+    test:
+      targets: [OrbitPanelTests]

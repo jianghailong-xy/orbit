@@ -494,6 +494,9 @@ struct ConsoleView: View {
                 CreatedTasksCard(console: console)
                 // Every Agent this session started: one line that opens their list.
                 AgentsBandRow(console: console)
+                SessionSandboxesBand(sessionID: console.sessionID, api: console.api,
+                                     paused: foldsChrome(console) || foldsBand(console))
+                    .id(ObjectIdentifier(console))
                 WorktreeBar(console: console)
                 // Where a forked task's run took its checkout from (SR18), beside the branch the
                 // bar above names: the server's sentence, as it is.

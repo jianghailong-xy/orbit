@@ -622,7 +622,7 @@ struct SessionFolderPage: View {
     @ViewBuilder private func listRow(_ s: Session, projects: [String: SessionProjectRow],
                                       marks: [String: SessionProjectMark]) -> some View {
         SessionListEntryRow(
-            session: s, projects: projects, marks: marks, view: view, agentID: address.agentID,
+            session: s, project: projects[s.id], mark: marks[s.id], view: view, agentID: address.agentID,
             navigation: rowNavigation, drag: drag,
             // Somewhere to drop a row: the page's head, in the wide shell that draws a back button there.
             dropTargets: !address.isScheduledRuns && !isSearching,
