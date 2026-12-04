@@ -688,3 +688,5 @@ until the T2 release is on every deployment. T10 last; it does not wait for T9.
 | D6 | An old client or agent that sends off: refuse, or ignore silently | Refuse with 409 `PROJECT_ALWAYS_AUTOMATIC`; accept on and absent |
 | D7 | Exception items already open on formerly Manual projects: leave them with the owner, or hand them to the coordinators at migration | Leave them. Each card has "Ask the coordinator again" |
 | D8 | Legacy pauses (`LEGACY_AUTOMATIC_OFF`) become the owner's pause, lifted only by Resume project | Yes |
+
+**Decided 2026-12-04.** The owner chose the recommended default on D1, D2, D4 and D6, all asked directly. D3, D5, D7 and D8 follow the recommended default: each is technical, and no answer to the owner's questions bears on it.
