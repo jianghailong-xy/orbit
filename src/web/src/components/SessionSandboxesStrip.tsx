@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CloudServerOutlined } from '@ant-design/icons';
+import {
+  CloseCircleFilled,
+  CloudServerOutlined,
+  LoadingOutlined,
+  MinusCircleOutlined,
+  StopOutlined,
+} from '@ant-design/icons';
 import type { SandboxView } from '@orbit/shared';
 import { ApiError, deleteSandbox, listSandboxes, stopSandbox } from '../api';
 import {
@@ -26,8 +32,10 @@ const SETTLED = new Set(['STOPPED', 'FAILED', 'PURGED']);
  * open session, running first, then stopped, then deleted. Each is headed by its purpose, with its image's short name and digest,
  * its disk used of its size and the time left or the purge date under it, and its state beside it; one made before
  * create asked for a purpose is headed by its image. Stop is on a running one and Delete on kept sandboxes, which asks first and
- * names what is deleted. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`). Hidden while the
- * session has none and while the server has sandboxes off (the route is a 404).
+ * names what is deleted. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
+ * as the Background row folds: the label, the first sandbox's headline and its mark at the right edge, with "N running"
+ * only when it lists more than one and any is running. Hidden while the session has none and while the server has
+ * sandboxes off (the route is a 404).
  */
 export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
@@ -55,17 +63,30 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   // The server narrows the list to this session; an apiserver from before that parameter answers the whole account's.
   const rows = orderSandboxes((query.data ?? []).filter((row) => row.runsForSessionId === sessionId));
   if (rows.length === 0) return null;
-  const running = rows.filter((row) => row.state === 'RUNNING').length;
-  const summary = running > 0 ? `${running} running` : 'none running';
+  const running = rows.filter((row) => !SETTLED.has(row.state)).length;
+  const count = rows.length > 1 && running > 0 ? `${running} running` : null;
+  const first = rows[0];
+  const name = purposeLine(first) ?? imageLine(first).image;
   return (
     <div className={`bg-tray sandbox-strip${open ? ' bg-open' : ''}`}>
       <div className="bg-tray-row" onClick={() => setOpen((o) => !o)}>
         <CloudServerOutlined className="bg-tray-ico" />
-        <span className="bg-tray-title bg-tray-label">Sandboxes</span>
+        {open ? (
+          <>
+            <span className="bg-tray-title">Sandboxes</span>
+            {count && <span className="bg-tray-count">{count}</span>}
+          </>
+        ) : (
+          <>
+            <span className="bg-tray-title bg-tray-label">Sandboxes</span>
+            <span className="bg-tray-name" title={name}>
+              {name}
+            </span>
+          </>
+        )}
         <span className="wt-spacer" />
-        <span className="bg-tray-count">
-          {rows.length} · {summary}
-        </span>
+        {!open && count && <span className="bg-tray-count">{count}</span>}
+        {!open && <SandboxMark state={first.state} />}
         <button
           type="button"
           className="wt-expand"
@@ -74,7 +95,7 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
             setOpen((o) => !o);
           }}
           aria-expanded={open}
-          aria-label={open ? 'Hide sandboxes' : `Show ${rows.length} sandboxes`}
+          aria-label={open ? 'Hide sandboxes' : `Sandboxes, ${count ?? name}`}
         >
           {open ? '▾' : '▸'}
         </button>
@@ -94,6 +115,14 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
       )}
     </div>
   );
+}
+
+/** The folded row's mark, in the Background row's icons: a spinner until it settles, then stopped, failed or deleted. */
+function SandboxMark({ state }: { state: SandboxView['state'] }) {
+  if (state === 'FAILED') return <CloseCircleFilled className="chat-tool-status err" />;
+  if (state === 'STOPPED') return <StopOutlined className="chat-tool-status pending" />;
+  if (state === 'PURGED') return <MinusCircleOutlined className="chat-tool-status pending" />;
+  return <LoadingOutlined spin className="chat-tool-status running" />;
 }
 
 function SandboxRow({

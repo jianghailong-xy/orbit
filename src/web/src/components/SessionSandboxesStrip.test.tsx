@@ -94,7 +94,7 @@ describe('the Sandboxes row', () => {
   it('lists the session\'s sandboxes, running first, each with its disk, state and time', async () => {
     await mount();
     expect(listSandboxes).toHaveBeenCalledWith(sessionId);
-    expect(container.querySelector('.bg-tray-count')?.textContent).toBe('2 · 1 running');
+    expect(container.querySelector('.bg-tray-count')?.textContent).toBe('1 running');
     await open();
     const shown = rows();
     expect(shown.map((row) => row.dataset.sandboxState)).toEqual(['RUNNING', 'STOPPED']);
@@ -191,7 +191,7 @@ describe('the Sandboxes row', () => {
     expect([others.runsForSessionId, terminal.runsForSessionId]).toEqual([otherSessionId, null]);
     vi.mocked(listSandboxes).mockResolvedValue(captured.accountList);
     await mount();
-    expect(container.querySelector('.bg-tray-count')?.textContent).toBe('2 · 1 running');
+    expect(container.querySelector('.bg-tray-count')?.textContent).toBe('1 running');
     await open();
     expect(rows().map((row) => row.querySelector('.sandbox-facts')!.textContent!.match(/[\d.]+ GB of \d+ GB/)![0])).toEqual(['1.2 GB of 10 GB', '4 GB of 20 GB']);
     expect(rows().map((row) => row.querySelector('.bg-shell-cmd')!.textContent)).toEqual([running.purpose, 'postgres:17 @e711be2c7ff6']);
@@ -281,10 +281,27 @@ describe('the Sandboxes row', () => {
     expect(history.querySelector('button, a, [role="button"]')).toBeNull();
   });
 
-  it('shows the Sandboxes section when only deleted sandboxes remain', async () => {
-    vi.mocked(listSandboxes).mockResolvedValue(captured.listAfterDelete.filter((row) => row.state === 'PURGED'));
+  it('folds as the Background row does: the first sandbox named, its mark, and the count only beside others', async () => {
     await mount();
-    expect(container.querySelector('.bg-tray-count')?.textContent).toBe('1 · none running');
+    const head = container.querySelector<HTMLElement>('.bg-tray-row')!;
+    expect(head.querySelector('.bg-tray-label')?.textContent).toBe('Sandboxes');
+    expect(head.querySelector('.bg-tray-name')?.textContent).toBe(running.purpose);
+    expect(head.querySelector('.chat-tool-status.running')).not.toBeNull();
+    expect(head.querySelector('.wt-expand')?.getAttribute('aria-label')).toBe('Sandboxes, 1 running');
+    await open();
+    expect(head.querySelector('.bg-tray-name')).toBeNull();
+    expect(head.querySelector('.bg-tray-title')?.textContent).toBe('Sandboxes');
+    expect(head.querySelector('.chat-tool-status')).toBeNull();
+  });
+
+  it('shows the Sandboxes section when only deleted sandboxes remain, named with no count', async () => {
+    const deleted = captured.listAfterDelete.filter((row) => row.state === 'PURGED');
+    vi.mocked(listSandboxes).mockResolvedValue(deleted);
+    await mount();
+    expect(container.querySelector('.bg-tray-count')).toBeNull();
+    expect(container.textContent).not.toContain('none running');
+    expect(container.querySelector('.bg-tray-name')?.textContent).toBe(purposeLine(deleted[0]) ?? imageLine(deleted[0]).image);
+    expect(container.querySelector('.bg-tray-row .chat-tool-status.pending')).not.toBeNull();
     await open();
     expect(rows().map((r) => r.dataset.sandboxState)).toEqual(['PURGED']);
   });
