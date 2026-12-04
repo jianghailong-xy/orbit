@@ -161,6 +161,15 @@ public enum GuestFollow {
     }
 }
 
+/// The queue's line under a message the guest sent (web `QueuedTurnMeta`, Android `GuestCopy`).
+public enum GuestQueuedCopy {
+    public static let queued = "Queued for next turn"
+    public static let cancel = "Cancel"
+    /// A message on its way into the running turn, which cannot be taken back (web `steerDeliveryState`).
+    public static let sending = "Sending\u{2026}"
+    public static let couldNotCancel = "Couldn\u{2019}t cancel your message."
+}
+
 /// The messages a guest view sent, drawn the moment Send is pressed until the runner's own `user`
 /// event for each turn is read (web `GuestConversation`'s `sent`, Android `GuestConversation`). The
 /// runner writes that echo a moment after the send is accepted (production 11-16: ~0.7 s), so the read
@@ -180,6 +189,14 @@ public struct GuestSentTurns: Equatable, Sendable {
         let text: String
         let ts: String
         var askUntil: Date?
+        var placement: String?
+    }
+
+    /// The queue's line under a drawn message (web `QueuedTurnMeta`): queued behind the running turn,
+    /// which can take minutes and can be cancelled, or on its way into it (`steer`).
+    public struct Queued: Equatable, Sendable {
+        public let turnId: String
+        public let steer: Bool
     }
 
     private(set) var turns: [Turn] = []
@@ -197,15 +214,31 @@ public struct GuestSentTurns: Equatable, Sendable {
     }
 
     /// The door took it: its echo will carry `turnId`, asked for often until `echoWindow` has passed.
-    public mutating func accepted(_ key: Int, turnId: String?, at now: Date = Date()) {
+    /// `placement` is where the door put it: `queued`, `steer` or `accepted`.
+    public mutating func accepted(_ key: Int, turnId: String?, placement: String? = nil, at now: Date = Date()) {
         guard let i = turns.firstIndex(where: { $0.key == key }) else { return }
         turns[i].turnId = turnId
+        turns[i].placement = placement
         turns[i].askUntil = turnId == nil ? nil : now.addingTimeInterval(Self.echoWindow)
     }
 
     /// The door refused it: it is no longer drawn.
     public mutating func refused(_ key: Int) {
         turns.removeAll { $0.key == key }
+    }
+
+    /// The queue's line for the drawn message of `turnId`: none before the door answers, nor for one
+    /// that started a turn of its own.
+    public func queued(turnId: String?) -> Queued? {
+        guard let turnId, let turn = turns.first(where: { $0.turnId == turnId }),
+              turn.placement == "queued" || turn.placement == "steer" else { return nil }
+        return Queued(turnId: turnId, steer: turn.placement == "steer")
+    }
+
+    /// The guest took a queued message back: it is no longer drawn, and its words are returned.
+    public mutating func cancelled(turnId: String) -> String? {
+        guard let i = turns.firstIndex(where: { $0.turnId == turnId }) else { return nil }
+        return turns.remove(at: i).text
     }
 
     /// Events read from the door: a `user` event for a turn drawn here replaces the drawing.
