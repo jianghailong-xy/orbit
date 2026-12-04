@@ -264,6 +264,10 @@ internal object WikiDocLogic {
             }
             Mark.WITHDRAWN -> {
                 val withdrawn = sentence.withdrawn ?: return null
+                if (withdrawn.reason == "out_of_scope") {
+                    return MarkNote("${WikiDocCopy.withdrawn}.",
+                        "This sentence cited a record outside this wiki space. §$number is written again at the next maintenance run.", null, null)
+                }
                 val entry = doc.entries.orEmpty().firstOrNull { it.id == withdrawn.entryId }
                 val name = entry?.let { "「${it.title}」" } ?: "an entry"
                 val day = withdrawn.at?.let { WikiModeLogic.monthDay(it, zone) }

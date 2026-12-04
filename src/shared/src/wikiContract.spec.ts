@@ -1739,6 +1739,8 @@ describe('wiki contract', () => {
     // The withdrawal hangs on the entry's single state writer, not on a writer of its own.
     expect(docs.withdrawal).toMatch(/recomputeFlags/u);
     expect(docs.withdrawal).toMatch(/applyOp/u);
+    expect(docs.withdrawal).toMatch(/outside the space as out_of_scope/u);
+    expect(WIKI_DOC_WITHDRAW_REASONS).toContain('out_of_scope');
     // A repository file gone from origin/main withdraws what cites it, as its anchor gone missing, naming the path.
     expect(docs.withdrawalPaths).toMatch(/anchor_missing/u);
     expect(WIKI_DOC_WITHDRAW_REASONS).toContain('anchor_missing');

@@ -58,7 +58,7 @@ export type WikiDocChecker = (typeof WIKI_DOC_CHECKERS)[number];
  * Why a sentence was withdrawn: what happened to the entry it came through — or, as anchor_missing, that
  * the repository file it cites was deleted or renamed on origin/main.
  */
-export const WIKI_DOC_WITHDRAW_REASONS = ['rejected', 'retired', 'superseded', 'anchor_changed', 'anchor_missing'] as const;
+export const WIKI_DOC_WITHDRAW_REASONS = ['rejected', 'retired', 'superseded', 'anchor_changed', 'anchor_missing', 'out_of_scope'] as const;
 export type WikiDocWithdrawReason = (typeof WIKI_DOC_WITHDRAW_REASONS)[number];
 
 /**

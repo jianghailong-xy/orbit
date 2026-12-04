@@ -333,7 +333,7 @@ export function wikiRecordName(note: Pick<WikiDocFootnoteView, 'kind' | 'seq' | 
   }
 }
 
-const WITHDRAW_CLAUSES: Record<WikiDocWithdrawReason, string> = {
+const WITHDRAW_CLAUSES: Record<Exclude<WikiDocWithdrawReason, 'out_of_scope'>, string> = {
   rejected: 'which you rejected',
   retired: 'which was retired',
   superseded: 'which was superseded',
@@ -383,6 +383,14 @@ export function wikiMarkNote(
     return { title: `${WIKI_MARK_NOT_VERIFIED}.`, text, see: failed?.n ?? null, entryId: null };
   }
   if (mark === 'withdrawn' && sentence.withdrawn) {
+    if (sentence.withdrawn.reason === 'out_of_scope') {
+      return {
+        title: `${WIKI_MARK_WITHDRAWN}.`,
+        text: `This sentence cited a record outside this wiki space. §${section.number} is written again at the next maintenance run.`,
+        see: null,
+        entryId: null,
+      };
+    }
     const entry = doc.entries.find((row) => row.id === sentence.withdrawn!.entryId);
     const name = entry ? `「${entry.title}」` : 'an entry';
     const day = wikiMonthDay(sentence.withdrawn.at);

@@ -316,7 +316,7 @@ public enum WikiDocLogic {
         case .superseded: return "which was superseded"
         case .anchorChanged: return "whose anchor changed"
         case .anchorMissing: return "whose anchor went missing"
-        case .unknown: return "which left the wiki"
+        case .outOfScope, .unknown: return "which left the wiki"
         }
     }
 
@@ -355,6 +355,11 @@ public enum WikiDocLogic {
             return MarkNote(title: "\(WikiDocCopy.notVerified).", text: text, see: failed?.n, entryId: nil)
         case .withdrawn?:
             guard let withdrawn = sentence.withdrawn else { return nil }
+            if withdrawn.reason == .outOfScope {
+                return MarkNote(title: "\(WikiDocCopy.withdrawn).",
+                                text: "This sentence cited a record outside this wiki space. §\(number) is written again at the next maintenance run.",
+                                see: nil, entryId: nil)
+            }
             let entry = (doc.entries ?? []).first { $0.id == withdrawn.entryId }
             let name = entry.map { "「\($0.title)」" } ?? "an entry"
             let day = withdrawn.at.flatMap { WikiModeLogic.monthDay($0, timeZone: timeZone) }
