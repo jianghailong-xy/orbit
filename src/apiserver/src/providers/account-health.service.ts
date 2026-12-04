@@ -1,7 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { Prisma, RunnerStatus } from '@prisma/client';
-import { isEngine, planUsageReported, RunEventType, runFailureKind, type PlanUsage } from '@orbit/shared';
+import { isEngine, planUsageReported, quotaLimitModel, RunEventType, runFailureKind, type PlanUsage } from '@orbit/shared';
 import { engineKeepsAccounts } from '../common/runner-engines';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -357,7 +357,7 @@ export class AccountHealthService {
       await this.recordFailure(args.ownerId, subject, {
         sessionId: args.runId,
         kind,
-        scope: (args.failure?.scope as AccountHealthFailure['scope']) ?? null,
+        scope: (args.failure?.scope as AccountHealthFailure['scope']) ?? (!args.failure?.kind && kind === 'USAGE_LIMIT' && quotaLimitModel(args.error) ? 'model' : null),
         model: attempt.model,
         until: until && Number.isFinite(until.getTime()) ? until : null,
         said: args.failure?.said ?? null,
