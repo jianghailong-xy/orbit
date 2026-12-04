@@ -74,4 +74,4 @@ export const HISTORY = (sid) => {
   return ev;
 };
 // A sandbox still on its way to running (pending): no core-hours yet.
-SANDBOXES.push(row({ state: 'SEEDING', purpose: 'Run the wiki pg specs for the space import', runsForSessionId: S2, runsForSessionTitle: 'Clearer error messages', createdAt: at(0.02) }));
+SANDBOXES.push(row({ state: 'STARTING', purpose: 'Run the wiki pg specs for the space import', runsForSessionId: S2, runsForSessionTitle: 'Clearer error messages', createdAt: at(0.02) }));
