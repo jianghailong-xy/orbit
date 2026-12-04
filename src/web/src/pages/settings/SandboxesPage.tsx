@@ -54,7 +54,7 @@ function SessionLink({ id, title }: { id: string; title: string }) {
  * uses, first. This month's core-hours as the page's figure, with what is adding to it now and a chart of it by UTC day;
  * the sandboxes running or on their way to it, each with its share of this month and a bar; the months as a chart, the earlier ones each
  * opening to its shares; and every
- * sandbox the account has had, with its history, folded under All sandboxes. The switch is the preference
+ * sandbox the account has had, with its history, folded under History as All sandboxes. The switch is the preference
  * `sandboxesEnabled`: off stops every running sandbox, which the question before it says, and on wakes nothing.
  */
 export function SandboxesSettingsPage() {
@@ -217,7 +217,7 @@ export function SandboxesSettingsPage() {
         onConfirm={() => save.mutateAsync({ sandboxesEnabled: false }).then(refresh)}
       />
 
-      <SettingsSection title="All sandboxes">
+      <SettingsSection title="History">
         <SettingsCard>
           {rows.length === 0 ? (
             <div className="settings-row settings-empty">{list.isFetched ? 'No sandbox yet. An agent creates one when a check needs it.' : 'Loading…'}</div>
@@ -225,7 +225,7 @@ export function SandboxesSettingsPage() {
             <>
               <button type="button" data-row-focus className="settings-row sandbox-fold" aria-expanded={troubleOpen} onClick={() => setTroubleOpen((o) => !o)}>
                 <RightOutlined className="sandbox-fold-chevron" data-open={troubleOpen || undefined} />
-                <span>State, disk and history</span>
+                <span>All sandboxes</span>
                 <span className="sandbox-fold-count">{rows.length}</span>
               </button>
               {troubleOpen &&

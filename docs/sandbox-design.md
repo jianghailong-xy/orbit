@@ -187,6 +187,7 @@ usage and billing; tracking history is only needed when troubleshooting." The bo
 | S29 | Usage as charts | Board 03, the owner's choice of its recommendations (2026-12-04). The figure stays a number; three charts answer what it cannot: **when** (this month's core-hours by UTC day, a column per day of the month, today the lighter step), **which sandbox** (a bar beside each share, against the largest), and **compared with other months** (a column per month from the first with any usage, six to twelve, this month the lighter step, a press opening that month's row; the section is "By month"). The bill keeps running sandboxes first (Stop stays in reach); phones get the same charts; days are UTC days, like the months. One series in the accent, no chart library. |
 | S30 | Only what is live is listed | The owner, 2026-12-04: the by-sandbox list shows only Running and pending sandboxes. Stopped ones (most of a month's rows) leave it, with its "N more" and its Total: what they used is in the figure and the charts, and the sandboxes themselves under All sandboxes. The section is "Running and pending". Its mark: filled green for a sandbox adding core-hours (running, copying its checkout), a green ring for one starting, waking or stopping (board 04). |
 | S31 | Enable sandboxes first | The owner, 2026-12-04: the switch is an **Enable** toggle at the very top. It leads the page as "Enable sandboxes", in its own card under the heading, with no Access section: whether agents may use sandboxes at all comes before what they used. Search and the other clients' settings cards still call the setting Sandboxes (PERSONAL_SETTINGS), so only the page's row is renamed. Board 05. |
+| S32 | The fold is History | The owner, 2026-12-05: the list of every sandbox reads as history. Its section is **History**, and its fold row "All sandboxes" with their count (it was the section "All sandboxes" with the fold row "State, disk and history"). The rows in it are as S27 says. |
 
 ## 3. The switch
 
@@ -911,7 +912,7 @@ secret.
 
   A purged sandbox leaves this list. Its row is kept with the session it ran for and its reasons, and Settings →
   Sandboxes, below, shows it with its history.
-- **Settings → Sandboxes** (S19–S21, S26–S31, web; `/settings/sandboxes`, a page only where the deployment has
+- **Settings → Sandboxes** (S19–S21, S26–S32, web; `/settings/sandboxes`, a page only where the deployment has
   sandboxes: `GET /users/me` answers `sandboxesAvailable`). It reads as a statement of what the account uses, history
   last (boards `docs/mocks/sandboxes-page-rethink/02` to `05`):
   - **Enable sandboxes** (S31), first, in a card of its own under the page's heading: the switch (§3), with the line a
@@ -940,7 +941,7 @@ secret.
   - **By month**: a column per month from the first with any usage (at least six, at most twelve), this month last and
     the lighter step, each printing its total; then one row per earlier month with any usage, its total; opened (by
     the row or its column), its sandboxes and their shares.
-  - **All sandboxes**, folded behind "State, disk and history": every sandbox the account has had on this deployment, a purged one included
+  - **History** (S32), folded behind "All sandboxes" with their count: every sandbox the account has had on this deployment, a purged one included
     (`GET /sandboxes/account`), ordered running (and on their way), stopped, failed, deleted, newest first within
     each. Each row has its purpose, its state with its reason (a failed one its failure, without the state or code it
     starts with; a deleted one the date and reason its storage went), the time left or the purge date, its disk and
