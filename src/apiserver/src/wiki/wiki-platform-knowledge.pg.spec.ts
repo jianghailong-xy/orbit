@@ -51,7 +51,7 @@ async function space(h: Awaited<ReturnType<typeof boot>>, settings: object) {
 async function entry(h: Awaited<ReturnType<typeof boot>>, spaceId: string, title: string, status = 'active') {
   return h.raw.wikiEntry.create({
     data: {
-      ownerId: h.ownerId, spaceId, kind: 'pitfall', title, summary: 'x', status, trust: 'auto', currentRevision: 1,
+      ownerId: h.ownerId, spaceId, kind: 'pitfall', title, summary: 'x', status, trust: 'auto', currentRevision: 1, ...(status === 'retired' ? { retiredAt: new Date() } : {}),
       fields: { symptom: 's', cause: 'c', fix: 'f' }, topics: [], anchors: [],
     },
   });
