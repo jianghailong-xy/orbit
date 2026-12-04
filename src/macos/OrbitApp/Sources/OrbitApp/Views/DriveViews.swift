@@ -1681,7 +1681,7 @@ struct DriveTrashPane: View {
 
     private var emptyState: some View {
         VStack(spacing: 4) {
-            Image(systemName: "trash").font(.system(size: 32)).foregroundStyle(OrbitTokens.Palette.text3)
+            Image(systemName: "trash").font(.orbitEmptyGlyph).foregroundStyle(OrbitTokens.Palette.text3)
             Text("Trash is empty").font(.orbitCardTitle).foregroundStyle(OrbitTokens.Palette.text1).padding(.top, 8)
             Text("Deleted and overwritten Drive files land here.")
                 .font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
@@ -1823,7 +1823,7 @@ struct DriveTrashPane: View {
                             if open.contains(group.id) { open.remove(group.id) } else { open.insert(group.id) }
                         } label: {
                             Image(systemName: open.contains(group.id) ? "chevron.down" : "chevron.right")
-                                .font(.system(size: 10)).foregroundStyle(OrbitTokens.Palette.text3)
+                                .font(.orbitDisclosure).foregroundStyle(OrbitTokens.Palette.text3)
                                 .frame(width: 16, height: 16).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -1926,17 +1926,18 @@ struct DriveTrashPane: View {
 
     private func glyph(folder: Bool) -> some View {
         Image(systemName: folder ? "folder.fill" : "doc")
-            .font(.system(size: 16))
+            .font(.orbitFileGlyph)
             .foregroundStyle(folder ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
             .frame(width: 18)
     }
 
-    /// A tag gives way before the name does.
+    /// A tag gives way before the name does, down to a letter and its ellipsis, as the web's does.
     private func tag(_ text: String) -> some View {
         Text(text)
             .font(.orbitFine.weight(.medium))
             .foregroundStyle(OrbitTokens.Palette.text2)
             .lineLimit(1)
+            .frame(minWidth: 18)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(OrbitTokens.Palette.bgSubtle, in: RoundedRectangle(cornerRadius: 4))
     }
@@ -2003,7 +2004,7 @@ struct DriveTrashPane: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
-                    Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(OrbitTokens.Palette.text1)
+                    Text(title).font(.orbitProjectCardTitle).foregroundStyle(OrbitTokens.Palette.text1)
                     Spacer(minLength: 8)
                     Button { picked = nil } label: { Image(systemName: "xmark").foregroundStyle(OrbitTokens.Palette.text3) }
                         .buttonStyle(.plain)
@@ -2218,7 +2219,7 @@ struct DriveStoragePane: View {
             Button(action: openTrash) {
                 HStack(spacing: 4) {
                     Text("Open Trash").font(.orbitListSubtitle)
-                    Image(systemName: "chevron.right").font(.system(size: 10))
+                    Image(systemName: "chevron.right").font(.orbitDisclosure)
                 }
                 .foregroundStyle(OrbitTokens.Palette.brand)
                 .frame(minHeight: 20)
@@ -2244,7 +2245,7 @@ struct DriveStoragePane: View {
     /// The web's `Badge`, warning or error (components/ui/foundation.css).
     private func badge(_ text: String, full: Bool) -> some View {
         Text(text)
-            .font(.system(size: 12))
+            .font(.orbitLabel)
             .foregroundStyle(full ? OrbitTokens.Palette.error : OrbitTokens.Palette.badgeWarning)
             .padding(.horizontal, 7)
             .frame(height: 20)
