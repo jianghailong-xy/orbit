@@ -49,7 +49,7 @@ final class SessionSandboxShotsTests: XCTestCase {
                     let (name, rows, opened) = cases[index]
                     Text(name).font(.caption).foregroundStyle(.secondary)
                     SandboxListCard(rows: SessionSandbox.ordered(rows ?? [], for: session), now: now, paused: true,
-                                    action: { _, _ in }, open: opened)
+                                    stop: { _ in }, open: opened)
                 }
             }
             .padding(12)

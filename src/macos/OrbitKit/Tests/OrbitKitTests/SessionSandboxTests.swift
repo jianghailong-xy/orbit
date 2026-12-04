@@ -24,11 +24,10 @@ private final class SandboxRoute: URLProtocol, @unchecked Sendable {
         } else {
             do {
                 let capture = try XCTUnwrap(JSONSerialization.jsonObject(with: captureData()) as? [String: Any])
-                let stop = request.httpMethod == "POST"
-                let reply = try XCTUnwrap(capture[stop ? "stopReply" : "deleteReply"] as? [String: Any])
+                let reply = try XCTUnwrap(capture["stopReply"] as? [String: Any])
                 let id = try XCTUnwrap(reply["id"] as? String)
-                XCTAssertEqual(request.httpMethod, stop ? "POST" : "DELETE")
-                XCTAssertEqual(request.url?.path, "/api/sandboxes/" + id + (stop ? "/stop" : ""))
+                XCTAssertEqual(request.httpMethod, "POST")
+                XCTAssertEqual(request.url?.path, "/api/sandboxes/" + id + "/stop")
                 body = try JSONSerialization.data(withJSONObject: reply)
             } catch { XCTFail(error.localizedDescription) }
             status = 200
@@ -44,7 +43,7 @@ private final class SandboxRoute: URLProtocol, @unchecked Sendable {
 final class SessionSandboxTests: XCTestCase {
     private struct Capture: Decodable {
         let accountList, list, listAfterDelete, listAfterStop: [SessionSandbox]
-        let stopReply, deleteReply: SessionSandbox
+        let stopReply: SessionSandbox
     }
     private func capture() throws -> Capture {
         try JSONDecoder().decode(Capture.self, from: captureData())
@@ -103,18 +102,23 @@ final class SessionSandboxTests: XCTestCase {
         return APIClient(baseURL: URL(string: "https://orbit.test")!, tokenStore: InMemoryTokenStore(),
                          session: URLSession(configuration: config))
     }
-    func testActionsAndConfirmationCopy() async throws {
+    func testStopRouteAndDeletedRow() async throws {
         let data = try capture()
-        let kept = try XCTUnwrap(data.list.first { $0.state == "STOPPED" })
-        XCTAssertEqual(kept.deleteTitle, "Delete this sandbox (postgres:17)?")
-        XCTAssertEqual(kept.deleteDescription,
-                       "This deletes its disk (4 GB of 20 GB used) and everything on it now, not after 30 days. It cannot be undone.")
         let deleted = try XCTUnwrap(data.listAfterDelete.first(where: \.deleted))
         let now = try XCTUnwrap(deleted.purgedAt.flatMap(RelativeTime.parse)).addingTimeInterval(60)
         XCTAssertEqual(deleted.stateLine(now: now), "Deleted 1m ago")
+        XCTAssertTrue(deleted.deleted)
         let api = client()
         try await api.stopSandbox(data.stopReply.id)
-        try await api.deleteSandbox(data.deleteReply.id)
+    }
+    func testNoRowOffersDelete() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<4 { root.deleteLastPathComponent() }
+        let band = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/SessionSandboxesBand.swift"), encoding: .utf8)
+        XCTAssertFalse(band.contains("Delete"))
+        XCTAssertFalse(band.contains("deleteSandbox"))
+        XCTAssertTrue(band.contains("row.state == \"RUNNING\" { stopButton(row) }"))
+        XCTAssertTrue(band.contains("row.deleted ? Color.secondary : Color.primary"))
     }
     func testMissingRouteDisablesPolling() async throws {
         let api = client()

@@ -546,8 +546,6 @@ public final class APIClient: @unchecked Sendable {
         let _: SessionSandbox = try await postEmpty("sandboxes/\(id)/stop")
     }
 
-    public func deleteSandbox(_ id: String) async throws { try await deleteRaw("sandboxes/\(id)") }
-
     public func deleteSession(_ id: String) async throws { try await deleteRaw("sessions/\(id)") }
     /// Hard-delete a trashed session and all its data — irreversible (the Trash tab's "Delete
     /// Permanently"). Server: `DELETE /sessions/:id/purge`.

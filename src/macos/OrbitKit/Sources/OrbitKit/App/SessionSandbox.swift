@@ -93,12 +93,6 @@ public struct SessionSandbox: Decodable, Identifiable, Sendable {
         return timestamp + ": " + (Self.purgeWords[reason] ?? reason)
     }
 
-    public var deleteTitle: String { "Delete this sandbox (\(image))?" }
-    public var deleteDescription: String {
-        let used = diskUsedBytes == nil ? "its \(diskGiB) GB disk" : "its disk (\(diskLine) used)"
-        return "This deletes \(used) and everything on it now, not after 30 days. It cannot be undone."
-    }
-
     private static let stateWords = [
         "RESOLVING": "Starting",
         "PROVISIONING": "Starting",
