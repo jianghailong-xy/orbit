@@ -187,7 +187,9 @@ await db.taskAcceptanceRound.create({
   },
 });
 await db.task.update({ where: { id: failedId }, data: { status: 'FAILED', createdAt: ago(3 * DAY) } });
-await db.session.update({ where: { id: failedRun.id }, data: { createdAt: ago(40 * 60_000), finishedAt: ago(38 * 60_000) } });
+// The failed run needs no release of its own: it is the task's only run, and its failed turn-complete
+// already settles it (phase IDLE, last turn FAILED) — the panel reads it as ended, not live.
+await db.session.update({ where: { id: failedRun.id }, data: { createdAt: ago(40 * 60_000) } });
 await http('POST', `/tasks/${failed.id}/comments`, {
   body: 'The batch writer drops every record after the first — fix that before re-running the check.',
 });
