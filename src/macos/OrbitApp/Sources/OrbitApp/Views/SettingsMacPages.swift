@@ -1085,9 +1085,6 @@ struct SettingsMacKeysPage: View {
             }
         }
         .padding(.vertical, 12)
-        // The web's row takes its 1 px top line into its height; the Mac's line is an overlay, so with the web's
-        // line heights it gets that point as padding.
-        .padding(.top, webLineHeights && !first ? 1 : 0)
         .overlay(alignment: .top) {
             if !first { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
         }
