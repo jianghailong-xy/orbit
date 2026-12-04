@@ -85,12 +85,16 @@ stopped). Every run records the host's load and memory pressure before and after
 host's memory pressure to fall below 25% before it starts. The absolute times are still those of a busy host; each
 ratio is between runs minutes apart.
 
-**The lab VM was killed once.** At 11:49Z the host ran out of memory when another service started, and its OOM killer
-took the lab VM, which the lab marks as the first to go. One run was in flight (W1, the 500 MB write at 1 ms); its
-failed row is in `attic/results-vm-killed.jsonl` and used nowhere. The VM was booted again with the lab's own
-`start.sh` (job **bgj_66bbecb59c72**), the Pod recreated from the same manifest on its kept volume, and the lab facts
-read again (job **bgj_c5a224f7a745**: the same runsc release, file and Pod shape). Everything queued behind the kill
-was stopped and queued again; the rows before and after are told apart by their job ids (§12).
+**The lab VM was killed twice.** At 11:49Z and again at 12:31Z the host ran out of memory, and its OOM killer took
+the lab VM, which the lab marks as the first to go; keeping the VM out of swap had made it the largest thing the
+host could not move. One run was in flight each time (W1's 500 MB write at 1 ms; `go build` warm at t_k 5 s); their
+failed rows are in `attic/results-vm-killed.jsonl` and used nowhere. Each time the VM was booted again with the
+lab's own `start.sh`, the Pod recreated from the same manifest on its kept volume, and the same binaries pushed
+(jobs **bgj_66bbecb59c72** and **bgj_c5a224f7a745**, which also read the lab facts again: the same runsc release,
+file and Pod shape; then **bgj_89631aedf626**). After the second kill the VM was allowed 2 GB of swap
+(`MemorySwapMax=2G`) and booted only once the host had 6.5 GB available. Every run records how much of the VM was in
+swap when it started. Everything queued behind a kill was stopped and queued again; rows before and after are told
+apart by their job ids (§12).
 
 ## 3. Cloud sessions: the four workloads against 5× (B1c.3)
 
@@ -176,9 +180,108 @@ reply. Measured with `-elide-create-trunc` (job **bgj_7696bb66ac9d**):
 
 It is a third off, and nowhere near a threshold. It is not in the plan; it is offered as a change inside F6.
 
-@@BODY2@@
+## 7. Staleness: the measured bound (B1c.7)
 
-@@MID@@
+**How it was measured.** A writer on the runner's side (the lab VM, writing straight into the served directory)
+changes files and logs when each change finished. In the sandbox, as v1 commands, one watcher per way of looking
+polls every millisecond and logs every change of what it sees: `stat` (lstat by name), the directory's listing,
+`read` (pread on descriptors opened beforehand) and `open` (open, read, close). Each watcher has files of its own,
+because an open refreshes what a later stat of the same file sees. The two clocks are compared in §9.1.
+
+Two times are kept for each change. **Staleness** is the last call *made after* the change had finished on the
+runner that still got the state before it. The second is the last old answer to *come back*, whenever its call was
+made: a call made before the change and held by the daemon may return the old state later, which is an answer to a
+question asked before the change, not a stale one.
+
+**The result, over every profile and every part except the stalled link** (the full table is §13):
+
+{{stalesum}}
+
+- **The measured bound is @@STALEMAX@@**, set by `stat`: gVisor keeps attributes for t_k (1 s) and no notice can
+  shorten that (B1b.3). A changed file's size is seen at most t_k plus one delivery of the change stream after the
+  change. The design's bound of 2 s was never exceeded.
+- **`read` and `open` see a change within tens of milliseconds** (gVisor caches no data), once the stream's CHANGE
+  has arrived: one link delay and the watcher's 10 ms.
+- **The barrier works**: in 12 of 12 rounds at each profile, a command started after the barrier saw the change made
+  just before it, and the barrier cost @@BARRIER@@.
+- **A forced inotify overflow** (the watcher held for 3 s while 20,000 files were created) was answered as designed:
+  TRUST off, a rescan of the tree (@@RESCAN@@), TRUST on. While the stream said nothing, the daemon went on
+  answering only until its view was 750 ms old, and then held requests (one request waited up to 3.8 s). The listing
+  was stale by at most 572 ms.
+- **A link stalled for 5 s** gave no stale answer at all: with no PONG, the daemon held every request once its view
+  was 750 ms old (the oldest view it answered from was 749.99 ms) and answered when the link came back, with the new
+  state. The cost is the wait: up to 4.4 s for a `stat`.
+- **What the worst case would need.** The bound's two terms can add up: a file changed just after the daemon's last
+  confirmed view, and just after gVisor cached its attributes, could be stale for 750 ms plus t_k, 1.75 s. No run
+  here produced that; the figures above are what was observed.
+
+**One observation is not explained.** In the first staleness job (**bgj_2d460558f11e**), whose watcher recorded only
+when an answer came back, one read in the Mac burst returned old contents 1,838 ms after the file's last change.
+That watcher could not tell whether the call had been made before the change. It was changed to record both times,
+and the bursts were run again three times at these two profiles (**bgj_c648af36e1e3**, **bgj_56134187245a**): old
+contents again came back up to 1,193 ms after a change, every time to a call made before the change and held behind
+the runner's rate bound, and never to a call made after it. The first run's logs were not kept, so its case is not
+proven to be the same. Either way it is under 2 s.
+
+**A finding beside the bound: reads held for seconds behind prefetch.** After 10,000 small files appeared in one
+directory, the first read there started BULKREADs for the whole directory, and §4 charges BULKREAD one operation
+per file. The runner's 1,000 operations a second were spent for the next several seconds (the limiter held requests
+for 43 to 58 s in sum), and every request that needed the runner waited behind them: the first new contents of a
+changed file reached a reader up to 5.6 s after the change, and an `open` up to 2.1 s. None of these answers was
+stale; they were late. §10 proposes a change.
+
+
+## 8. Write-behind: two variants that relax F6. They need the owner's decision and are not the design (B1c.10)
+
+The misses that remain in D are round trips F6 requires: one per change, each waiting for the runner. §6.8.4 of the plan
+names two relaxations, and §6.9 asks for them to be measured apart from the design. Nothing in §3 to §7 uses them.
+Both keep "at most once" (the runner's id table is unchanged); what they give up is "the program is told only after
+the runner applied it". Job **bgj_b617bc9bedc5**; the first row of the kind, before the lab VM was killed, is from
+**bgj_07091609069b**.
+
+- **W1**: a WRITE is answered once the daemon has queued it (up to 8 MiB ahead); `close`, `fsync` and any other
+  request on that file wait for the runner. CREATE, RENAME, UNLINK and SETATTR stay as in D.
+- **W2**: every change is answered once queued; `fsync` and the end of the command wait for the runner.
+
+### 8.1 Times
+
+Each time includes the drain: the run ends when the runner has applied everything.
+
+{{wb}}
+
+- **W1 brings the 500 MB write under the Cloud line and does nothing for small files.** The Cloud write falls from
+  25 s to 15.3 s, near the cost of the bytes alone (500 MiB at 47.7 MB/s is 11 s); the Mac write from 38.6 s to
+  18.3 s (500 MiB at 28.9 MB/s is 18.1 s). Small files are unchanged, because each file's CREATE still waits for the
+  runner and its `close` waits for its WRITE.
+- **W2 takes the link out of the small files, and the runner's rate bound takes its place.** 13.0 s at 1 ms, at the
+  Cloud profile and at the Mac profile alike: 15,000 operations against §4's 1,000 a second with a burst of 2,000
+  (the bound held requests for 6.7 to 7.0 s of it).
+- **With that bound raised to 10,000 a second, W2 creates the 5,000 files in 2.1 to 2.2 s: about 8×.** That is
+  inside the Mac's 20× and still outside the Cloud's 5× (1.3 s). What is left is not the link: 50,000 FUSE requests
+  pass through gVisor at about 40 µs each. Raising §4's bound is a second decision of its own.
+- **No variant measured here brings 5,000 small files within 5× at the Cloud profile.**
+
+### 8.2 What the program had been told when the link was cut
+
+The link was cut once, mid-run (1.5 s into the small files, 3.0 s into the write), and the daemon's count of changes
+it had answered with success was compared with the runner's count of changes applied:
+
+{{cut}}
+
+- **D: nothing answered that was not applied**, in all four runs. In one run the runner had applied one request
+  whose reply the cut destroyed; the program had not been told, and the resend after a reattach is what the id table
+  is for (§6.4.2).
+- **W1: 7 WRITEs** (7 MiB) of the large file had been reported written and were not on the runner. For small files
+  nothing was lost, since each `close` waited.
+- **W2: 779 to 950 creates, truncates and writes** had been reported done and were not on the runner, and 7 to
+  8 MiB of the large file. (The W2 runs here had the runner's operation bound at 10,000 a second; at 1,000 the queue
+  behind the bound, and so the loss, would be larger.)
+
+What a program can no longer rely on is §6.8.4's list: under W1 an error arrives at `close` or `fsync`, or never
+for a program that ignores `close`; under W2 a refused create or rename cannot reach the call that made it, and
+after a lost runner the session is told how many changes it was promised and did not get.
+
+@@SEC9@@
 
 ## 11. Departures from §6.9, and what this report does not show
 
@@ -226,5 +329,7 @@ Other jobs of this session:
 | `bgj_50c10578537d` | Pushed the watcher that records when each call was made (§7), then stopped on the kit's checksum line, since fixed, before measuring anything. |
 | `bgj_66bbecb59c72` | Booted the lab VM again after the host's OOM killer took it at 11:49Z. |
 | `bgj_c5a224f7a745` | Recreated the Pod on its kept volume, pushed the same binaries, and ran `labfacts.sh` again. |
-| `bgj_0a931d8c392e`, `bgj_d958633d2473`, `bgj_f2028366f45e`, `bgj_7f3a66bada7c` | Queued behind the run the kill interrupted; stopped before they measured anything, and queued again under the ids above. |
+| `bgj_0a931d8c392e`, `bgj_d958633d2473`, `bgj_f2028366f45e`, `bgj_7f3a66bada7c` | Queued behind the run the first kill interrupted; stopped before they measured anything, and queued again under the ids above. |
+| `bgj_89631aedf626` | Booted the lab VM a third time after the second kill at 12:31Z, with 2 GB of swap allowed; recreated the Pod and pushed the same binaries. |
+| `bgj_ba9a39228ce5`, `bgj_d080c1d1c7e4` | Queued behind the run the second kill interrupted; stopped before they measured anything, and queued again under the ids above. |
 
