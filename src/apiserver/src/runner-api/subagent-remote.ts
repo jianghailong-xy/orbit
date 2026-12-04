@@ -25,7 +25,7 @@ import { claimPermissionMode } from '../queue/claim-permission-mode';
 import { isBuiltinProvider, resolveProviderExec } from '../providers/custom-provider';
 import { dispatchKeyRow } from '../providers/engine-provider';
 import {
-  conditionRunAllowedTools, runAccessLevel, runTrigger, scheduleRunAgentFields, scheduleRunDisallowedTools,
+  conditionRunAllowedTools, conditionRunRunnerRefusal, runAccessLevel, runTrigger, scheduleRunAgentFields, scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
 import type { PrismaService } from '../prisma/prisma.service';
 import { RUNNER_PRESENCE, runnerIsOnline, runnerOfflineSql } from '../runners/runner-presence';
@@ -352,7 +352,7 @@ export async function remoteSubagentExec(
       runner: {
         select: {
           runtimeDefaultModels: true, modelCatalog: true, engines: true, defaultRemoved: true, accountPauses: true,
-          planUsage: true, runsAsRoot: true,
+          planUsage: true, runsAsRoot: true, capabilities: true,
         },
       },
     },
@@ -428,6 +428,8 @@ export async function remoteSubagentExec(
   // as that run is: Default on Claude Code, none of the workspace's Always-allow rules, no settings files.
   const level = runAccessLevel(parent.scheduleRun);
   const trigger = runTrigger(parent.scheduleRun);
+  const unheld = conditionRunRunnerRefusal(trigger, provider, workspace.runner.capabilities);
+  if (unheld) return { refusal: unheld };
   // The child's mode as a claim hands a session's (claim-permission-mode.ts): Auto stays Auto on a model whose catalogue
   // row lists none; only a scheduled run, Bypass on a root runner and DeepSeek Harness's and Cursor's refusals remain.
   const handed = claimPermissionMode(provider, childMode, level, workspace.runner.runsAsRoot, trigger);

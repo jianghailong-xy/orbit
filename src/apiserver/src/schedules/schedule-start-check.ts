@@ -6,7 +6,8 @@
  *   * the agent, when the schedule names one, exists, is the owner's and is enabled;
  *   * the schedule is inside its envelope;
  *   * its access level has a mode on the engine the run will use (schedule-access.ts), and that mode is no wider
- *     than the account's default mode;
+ *     than the account's default mode; a run its condition started on Codex or DeepSeek Harness also needs a runner
+ *     that holds it to its diagnostic commands (CONDITION_RUN_HELD_CAPABILITY), else it is ACCESS_NOT_ENFORCEABLE too;
  *   * for OPEN_PR, the workspace still has a repository.
  *
  * The first that fails is the reason the run and its schedule are HELD with. Resuming a HELD schedule runs the same
@@ -17,7 +18,12 @@ import type { Prisma, Schedule } from '@prisma/client';
 
 import { isWiderThanStarter, resolvePermissionMode } from '../common/permission-mode';
 import { agentProviderSeed } from '../workspaces/workspace-provider';
-import { scheduleRunMode, scheduleRunPermissionMode } from './schedule-access';
+import {
+  CONDITION_RUN_HELD_CAPABILITY,
+  CONDITION_RUN_RUNNER_HELD_ENGINES,
+  scheduleRunMode,
+  scheduleRunPermissionMode,
+} from './schedule-access';
 import { widenedParts, type AccessLevel, type Envelope } from './schedule-envelope';
 import { instantOfLocal, offsetAt, parseRule, ruleCommandHash, ruleDiagnosticCommands, runsPerWeek } from './schedule-time';
 
@@ -70,7 +76,7 @@ async function engineOf(db: Db, schedule: Schedule): Promise<{ engine: string | 
 export async function scheduleStartCheck(db: Db, schedule: Schedule, trigger?: string | null): Promise<StartCheck> {
   const workspace = await db.workspace.findUnique({
     where: { id: schedule.workspaceId },
-    select: { ownerId: true, deletedAt: true, enabled: true, repoUrl: true, workDirIsGit: true, enableWorktree: true },
+    select: { ownerId: true, deletedAt: true, enabled: true, repoUrl: true, workDirIsGit: true, enableWorktree: true, runnerId: true },
   });
   if (!workspace || workspace.ownerId !== schedule.ownerId) return { ok: false, reason: 'WORKSPACE_NOT_OWNED' };
   if (workspace.deletedAt) return { ok: false, reason: 'WORKSPACE_DELETED' };
@@ -105,6 +111,14 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule, trigger?: s
   const { engine, provider, judged } = await engineOf(db, schedule);
   const mode = scheduleRunMode(schedule.accessLevel as AccessLevel, judged);
   if (!mode) return { ok: false, reason: 'ACCESS_NOT_ENFORCEABLE' };
+  // A condition run on Codex or DeepSeek Harness is held to its diagnostic commands only by a runner that closes what
+  // only it can (CONDITION_RUN_HELD_CAPABILITY); on an older one a command would run without the approval door.
+  if (trigger === 'CONDITION' && judged && CONDITION_RUN_RUNNER_HELD_ENGINES.includes(judged)) {
+    const runner = workspace.runnerId
+      ? await db.runner.findUnique({ where: { id: workspace.runnerId }, select: { capabilities: true } })
+      : null;
+    if (!runner?.capabilities.includes(CONDITION_RUN_HELD_CAPABILITY)) return { ok: false, reason: 'ACCESS_NOT_ENFORCEABLE' };
+  }
 
   const owner = await db.user.findUnique({ where: { id: schedule.ownerId }, select: { preferences: true } });
   const accountMode = resolvePermissionMode(null, owner);

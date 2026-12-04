@@ -220,9 +220,55 @@ export function runTrigger(run: { trigger?: string | null } | null | undefined):
   return run?.trigger ?? null;
 }
 
-/** Whether this is a run its schedule's condition started, on Claude Code (an engine nobody named is Claude Code). */
-export function conditionRunOnClaude(trigger: string | null | undefined, provider: string | null | undefined): boolean {
-  return trigger === 'CONDITION' && (provider ?? AgentProvider.CLAUDE) === AgentProvider.CLAUDE;
+/**
+ * The engines a run its schedule's condition started is held to its diagnostic commands on, by being claimed in Default
+ * with none of the workspace's Always-allow rules (docs/condition-triggers-design.md §7): on each of them every command
+ * the engine does not run by itself asks, and the approval door answers it. Claude Code since G4; Codex, Antigravity and
+ * DeepSeek Harness since G6, where Codex and DeepSeek Harness also need a runner that closes what only it can
+ * (CONDITION_RUN_HELD_CAPABILITY). Kimi, OpenCode and Cursor CLI keep the mode their level gives (owner, 2026-12-03 and
+ * 2026-12-04).
+ */
+export const CONDITION_RUN_HELD_ENGINES: readonly string[] = [
+  AgentProvider.CLAUDE,
+  AgentProvider.CODEX,
+  AgentProvider.ANTIGRAVITY,
+  AgentProvider.DSH,
+];
+
+/**
+ * What a runner advertises when it closes, for a condition run, what only it can: on DeepSeek Harness Orbit's tool
+ * gate asks before every shell command, and on Codex the run does not start while an exec-policy rules file Codex would
+ * apply itself is present (runner-go condition_run.go). A condition run on Codex or DeepSeek Harness whose workspace's
+ * runner does not advertise it is held, ACCESS_NOT_ENFORCEABLE (scheduleStartCheck): an older runner leaves a command
+ * running there without the approval door being asked.
+ */
+export const CONDITION_RUN_HELD_CAPABILITY = 'condition-run-held/v1';
+
+/** The engines on which only a runner that advertises CONDITION_RUN_HELD_CAPABILITY holds a condition run. */
+export const CONDITION_RUN_RUNNER_HELD_ENGINES: readonly string[] = [AgentProvider.CODEX, AgentProvider.DSH];
+
+/**
+ * Why a SubAgent of a condition run may not run on `provider` on a runner that advertises `capabilities`, or null: on
+ * Codex and DeepSeek Harness only a runner that advertises CONDITION_RUN_HELD_CAPABILITY holds it to the run's
+ * diagnostic commands. The run itself is held at its start instead (scheduleStartCheck).
+ */
+export function conditionRunRunnerRefusal(
+  trigger: string | null | undefined,
+  provider: string,
+  capabilities: readonly string[] | null | undefined,
+): string | null {
+  if (trigger !== 'CONDITION' || !CONDITION_RUN_RUNNER_HELD_ENGINES.includes(provider)) return null;
+  if (capabilities?.includes(CONDITION_RUN_HELD_CAPABILITY)) return null;
+  return `This runner cannot hold a run started by its schedule's condition to its diagnostic commands on ${provider}: `
+    + 'update the runner, or run the SubAgent on another engine.';
+}
+
+/**
+ * Whether this is a run its schedule's condition started, on an engine it is held to its diagnostic commands on
+ * (CONDITION_RUN_HELD_ENGINES; an engine nobody named is Claude Code).
+ */
+export function conditionRunHeld(trigger: string | null | undefined, provider: string | null | undefined): boolean {
+  return trigger === 'CONDITION' && CONDITION_RUN_HELD_ENGINES.includes(provider ?? AgentProvider.CLAUDE);
 }
 
 /**
@@ -243,6 +289,12 @@ export function conditionRunOnClaude(trigger: string | null | undefined, provide
  * ran unlisted). In Default a command Claude Code does not judge read-only asks, and the door answers it at once
  * (conditionRunApproval): no card, so nothing waits on a person either. Not Plan or Accept Edits: Claude Code's
  * headless Plan never permission-checks a shell command, and Accept Edits writes files unasked.
+ *
+ * The same on Codex, Antigravity and DeepSeek Harness (G6, CONDITION_RUN_HELD_ENGINES), whose level modes let a
+ * command run without the door: Codex's CHECK_ONLY runs every command unasked in its read-only sandbox and its Accept
+ * Edits takes file changes unasked; Antigravity's Plan is agy's own, with no Orbit hook; DeepSeek Harness's Don't Ask
+ * refuses without asking, a listed command too. In Default each asks about every command (Codex 0.173 about `ls` too),
+ * and every edit.
  */
 export function scheduleRunPermissionMode(
   mode: PermissionMode,
@@ -250,7 +302,7 @@ export function scheduleRunPermissionMode(
   provider: string | null | undefined,
   trigger?: string | null,
 ): PermissionMode {
-  if (conditionRunOnClaude(trigger, provider)) return PermissionMode.DEFAULT;
+  if (conditionRunHeld(trigger, provider)) return PermissionMode.DEFAULT;
   if (accessLevel && (provider ?? AgentProvider.CLAUDE) === AgentProvider.CLAUDE) return PermissionMode.AUTO;
   return mode;
 }
@@ -289,17 +341,18 @@ export function scheduleRunAllowedTools(
 }
 
 /**
- * The allow list of a run its schedule's condition started, and of its SubAgents, on Claude Code: Orbit's own tools
- * and none of the workspace's Always-allow rules (docs/condition-triggers-design.md §7). Claude Code applies an allow
- * rule itself, before it asks anybody, so a rule exported to it would run a command the schedule does not list
- * without the approval door ever hearing of it. Every other session keeps `base`.
+ * The allow list of a run its schedule's condition started, and of its SubAgents, on an engine it is held on
+ * (conditionRunHeld): Orbit's own tools and none of the workspace's Always-allow rules (docs/condition-triggers-design.md
+ * §7). Claude Code applies an allow rule itself, and Antigravity's approval hook does (runner-go
+ * decideAntigravityToolCall), before anybody is asked, so a rule exported to them would run a command the schedule does
+ * not list without the approval door ever hearing of it. Every other session keeps `base`.
  */
 export function conditionRunAllowedTools(
   base: string[],
   trigger: string | null | undefined,
   provider: string | null | undefined,
 ): string[] {
-  return conditionRunOnClaude(trigger, provider) ? [...ALWAYS_ALLOWED_TOOLS] : base;
+  return conditionRunHeld(trigger, provider) ? [...ALWAYS_ALLOWED_TOOLS] : base;
 }
 
 /** Refused when a client asks to remember anything other than the card's command. */
@@ -478,13 +531,26 @@ export function conditionRunApproval(
   backgroundJobId: string | null | undefined,
 ): { status: 'ALLOWED'; message: string } | { status: 'DENIED'; message: string; refused: string } {
   const card = input as { command?: unknown; env?: unknown } | null;
-  const command = toolName === 'Bash' && typeof card?.command === 'string' ? card.command.trim() : null;
+  const command = conditionRunShellCommand(toolName, input);
   const env = card?.env;
   const plain = env == null || (typeof env === 'object' && Object.keys(env as object).length === 0);
   if (command && plain && !backgroundJobId?.trim() && diagnosticCommands.includes(command)) {
     return { status: 'ALLOWED', message: CONDITION_RUN_ALLOWED_MESSAGE };
   }
   return { status: 'DENIED', message: conditionRunRefusedMessage(diagnosticCommands), refused: command || toolName };
+}
+
+/**
+ * The tool names a shell command reaches the door under: Claude Code's, Codex's and Antigravity's `Bash`, and DeepSeek
+ * Harness's `bash`. A Codex command arrives as the command its shell wrapper runs: a runner that holds a condition run
+ * (CONDITION_RUN_HELD_CAPABILITY) sends it so (runner-go codexConditionRunCommand).
+ */
+const CONDITION_RUN_SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'bash']);
+
+/** The command line, trimmed, a condition run's request asks to run, or null when the request is no shell command. */
+export function conditionRunShellCommand(toolName: string, input: unknown): string | null {
+  const command = (input as { command?: unknown } | null)?.command;
+  return CONDITION_RUN_SHELL_TOOLS.has(toolName) && typeof command === 'string' ? command.trim() : null;
 }
 
 /** What an approval a condition run's diagnostic command was answered with records. */
