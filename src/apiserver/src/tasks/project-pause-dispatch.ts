@@ -125,9 +125,7 @@ export function projectPausedRefusal(
       + 'project page).',
     ]
     : [
-      `${project.reason === 'LEGACY_AUTOMATIC_OFF'
-        ? 'Its owner switched Automatic off on an app that pauses the project that way'
-        : 'Its owner paused it (Pause project)'} at ${at}`,
+      `Its owner paused it (Pause project) at ${at}`,
       'Do not work around this: tell the owner what is waiting and leave resuming it to them '
       + '(Resume project, on the project page).',
     ];

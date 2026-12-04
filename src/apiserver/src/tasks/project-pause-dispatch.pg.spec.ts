@@ -1149,7 +1149,7 @@ test('(6) the backfill pauses a started project whose Automatic is off, and noth
 
 // ═══ (7)(8) the owner's doors: the older Automatic switch, pause and resume ════════════════════════
 
-test('the owner\'s doors: the older Automatic switch keeps its meaning, and pause and resume are the owner\'s',
+test('the owner\'s doors: the older Automatic switch leaves the pause alone, and pause and resume are the owner\'s',
 { skip, concurrency: 1, timeout: 300_000 }, async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL!);
   const s = connect();
@@ -1229,82 +1229,28 @@ test('the owner\'s doors: the older Automatic switch keeps its meaning, and paus
     return (await runs(s.db, task)) === 1;
   }
 
-  await t.test('(7) the older switch: off pauses a started project, on lifts that pause', async () => {
+  // Every project is Automatic (migration 2210): the older switch no longer pauses a project or lifts
+  // a pause. Whether its off is accepted at all is the door rule of design §3.4.
+  await t.test('(7) the older switch neither pauses a started project nor lifts the owner\'s pause', async () => {
     const projectId = await project(s, ids, 'legacy-switch', 'MOVING');
     assert.equal(await sweepStarts(projectId, 'before'), true, 'CONTROL: the project did not move to begin with');
-    const before = await row(projectId);
 
-    const off = await patch(projectId, { coordinatorEnabled: false });
-    assert.equal(off.status, 200, JSON.stringify(off.json));
-    const paused = await row(projectId);
-    assert.equal(paused.automatic, false);
-    assert.ok(paused.pausedAt, 'switching Automatic off on an older client did not pause the project');
-    assert.equal(paused.reason, 'LEGACY_AUTOMATIC_OFF');
-    assert.equal(paused.revision, before.revision + 1n, 'Automatic is an authorization field: one bump');
-    assert.equal(off.json.pausedReason, 'LEGACY_AUTOMATIC_OFF', 'the answer does not say it paused');
-    assert.equal(changedPublishes(projectId), 1, 'the pause was not announced');
-    assert.equal(await sweepStarts(projectId, 'switched-off'), false,
-      'switched off on an older client, the project still started a task on its own');
+    await patch(projectId, { coordinatorEnabled: false });
+    const notPaused = await row(projectId);
+    assert.equal(notPaused.pausedAt, null, 'the older switch\'s off paused the project');
+    assert.equal(notPaused.reason, null);
+    assert.equal(changedPublishes(projectId), 0, 'a pause was announced');
+    assert.equal(await sweepStarts(projectId, 'switched-off'), true, 'the older switch\'s off stopped the project');
 
-    const on = await patch(projectId, { coordinatorEnabled: true });
-    assert.equal(on.status, 200, JSON.stringify(on.json));
-    const lifted = await row(projectId);
-    assert.equal(lifted.automatic, true);
-    assert.equal(lifted.pausedAt, null, 'switching it back on did not lift the pause its off wrote');
-    assert.equal(lifted.reason, null);
-    assert.equal(changedPublishes(projectId), 2, 'the resume was not announced');
-    assert.equal(await sweepStarts(projectId, 'switched-on'), true, 'switched back on, the project did not move');
-  });
-
-  await t.test('(7) the older switch never lifts the owner\'s own pause, and does not pause what was never started', async () => {
-    const projectId = await project(s, ids, 'legacy-owner-pause', 'MOVING');
     const pressed = await pause(projectId);
     assert.equal(pressed.status, 201, JSON.stringify(pressed.json));
     const ownerPause = await row(projectId);
     assert.equal(ownerPause.reason, 'OWNER');
-
-    await patch(projectId, { coordinatorEnabled: false });
-    const stillOwner = await row(projectId);
-    assert.equal(stillOwner.automatic, false);
-    assert.deepEqual([stillOwner.pausedAt, stillOwner.reason], [ownerPause.pausedAt, 'OWNER'],
-      'the older switch rewrote the owner\'s pause');
     await patch(projectId, { coordinatorEnabled: true });
     const stillPaused = await row(projectId);
-    assert.equal(stillPaused.automatic, true);
     assert.deepEqual([stillPaused.pausedAt, stillPaused.reason], [ownerPause.pausedAt, 'OWNER'],
       'the older switch lifted a pause the owner pressed');
     assert.equal(await sweepStarts(projectId, 'owner-paused'), false, 'the owner\'s pause did not hold');
-
-    const unstarted = await project(s, ids, 'legacy-unstarted', 'UNSTARTED');
-    await patch(unstarted, { coordinatorEnabled: false });
-    const notStarted = await row(unstarted);
-    assert.equal(notStarted.automatic, false);
-    assert.equal(notStarted.pausedAt, null, 'a project nobody started was paused');
-  });
-
-  await t.test('(7) the newer field says who decides and leaves the pause alone', async () => {
-    const projectId = await project(s, ids, 'automatic-field', 'MOVING');
-    const before = await row(projectId);
-    const off = await patch(projectId, { automatic: false });
-    assert.equal(off.status, 200, JSON.stringify(off.json));
-    const manual = await row(projectId);
-    assert.equal(manual.automatic, false);
-    assert.equal(manual.pausedAt, null, '`automatic: false` paused the project');
-    assert.equal(manual.revision, before.revision + 1n);
-    assert.equal(await sweepStarts(projectId, 'automatic-off'), true,
-      'Automatic off stopped a started, unpaused project from releasing its task');
-
-    // A pause the older switch wrote is not lifted by the newer field either.
-    await patch(projectId, { coordinatorEnabled: true });
-    await patch(projectId, { coordinatorEnabled: false });
-    assert.equal((await row(projectId)).reason, 'LEGACY_AUTOMATIC_OFF');
-    await patch(projectId, { automatic: true });
-    const stillPaused = await row(projectId);
-    assert.equal(stillPaused.automatic, true);
-    assert.equal(stillPaused.reason, 'LEGACY_AUTOMATIC_OFF', '`automatic: true` lifted a pause');
-
-    const both = await patch(projectId, { automatic: true, coordinatorEnabled: true });
-    assert.equal(both.status, 400, 'both spellings of Automatic in one request were accepted');
   });
 
   await t.test('(8) pause and resume refuse a request from a session, 403, and write nothing', async () => {

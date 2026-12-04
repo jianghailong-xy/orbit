@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import {
@@ -1103,6 +1105,83 @@ test('evidence the coordinator would not have been handed stays the owner\'s car
         assert.deepEqual(await ownerAsked(stack, w), [w.taskId]);
       }
     } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
+// Migration 2210 (docs/all-projects-automatic-design.md §3.2, D2): a formerly Manual project whose coordinator
+// conversation is over gets the sweep's own ledger row, paused or not, so becoming Automatic pauses nothing. Here
+// the project was paused by the older switch, so it is the owner who resumes it. Last in this file on purpose:
+// the shipped file runs over every project in this database, and the cases above are done with theirs.
+test('2210: a paused formerly Manual project with an ended coordinator gets its row, and after the owner\'s Resume is not paused again',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    const sql = new Client({ connectionString: URL, connectionTimeoutMillis: 10_000 });
+    await sql.connect();
+    try {
+      const w = await world(stack, 'manual-2210');
+      const legacyPausedAt = new Date(Date.now() - 1_800_000);
+      await stack.db.project.update({
+        where: { id: w.projectId },
+        data: { coordinatorEnabled: false, pausedAt: legacyPausedAt, pausedReason: 'LEGACY_AUTOMATIC_OFF' },
+      });
+      await endCoordinator(stack, w, 'END');
+      await submit(stack, w);
+      const revisionBefore = (await stack.db.project.findUniqueOrThrow({
+        where: { id: w.projectId }, select: { configRevision: true },
+      })).configRevision;
+
+      await sql.query(readFileSync(
+        path.resolve(__dirname, '../../prisma/migrations/2210_all_projects_automatic/migration.sql'), 'utf8'));
+
+      const migrated = await stack.db.project.findUniqueOrThrow({
+        where: { id: w.projectId },
+        select: { coordinatorEnabled: true, configRevision: true, pausedAt: true, pausedReason: true },
+      });
+      assert.deepEqual(migrated, {
+        coordinatorEnabled: true,
+        configRevision: revisionBefore + 1n,
+        pausedAt: legacyPausedAt,
+        pausedReason: 'OWNER',
+      }, 'the older switch\'s pause did not become the owner\'s, same instant');
+      assert.deepEqual(await ledger(stack.db, w.projectId), [{
+        orphanKey: coordinatorEndedKey(w.coordinatorSessionId), kind: 'EVIDENCE', recipient: 'OWNER',
+        taskId: w.taskId, ownerId: w.ownerId, sessionId: w.coordinatorSessionId,
+      }], 'the migration did not write the sweep\'s ledger row');
+
+      // Paused by its owner, the revision is their card: nothing waits for the ended conversation.
+      assert.deepEqual(await waitingFor(stack, w), []);
+      assert.deepEqual(await ownerAsked(stack, w), [w.taskId]);
+      assert.deepEqual(await pass(stack, w), []);
+
+      const resumed = await stack.projects.resume(w.ownerId, w.projectId);
+      assert.deepEqual([resumed.pausedAt, resumed.pausedReason], [null, null]);
+      assert.deepEqual(await pass(stack, w), []);
+      assert.deepEqual(await pass(stack, w, new Date(Date.now() + 3 * ESCALATION_SECONDS * 1_000)), []);
+      assert.deepEqual(await stack.sweep.sweepProject(w.ownerId, w.projectId), []);
+      assert.deepEqual(await pause(stack.db, w.projectId).then((row) => [row.pausedAt, row.pausedReason]), [null, null],
+        'the sweep paused a formerly Manual project on the way in');
+      assert.deepEqual(await ownerAsked(stack, w), [w.taskId]);
+
+      // A revision submitted now, with the project Automatic and running, waits for nobody either: it is
+      // the owner's card, and the sweep still pauses nothing.
+      const later = await judgedTask(stack.db, w, 'manual-2210-later');
+      await submit(stack, w, later);
+      assert.deepEqual(await waitingFor(stack, w), []);
+      assert.deepEqual(await ownerAsked(stack, w), [w.taskId, later.taskId].sort());
+      assert.deepEqual(await pass(stack, w), []);
+      assert.deepEqual(await pause(stack.db, w.projectId).then((row) => [row.pausedAt, row.pausedReason]), [null, null]);
+      assert.deepEqual(pushes(stack, w), []);
+
+      // CONTROL: the row is what holds the sweep back. Without it, the revision submitted after the
+      // migration waits for the ended conversation and the same project is paused at once.
+      await stack.db.projectOrphanNotice.deleteMany({ where: { projectId: w.projectId } });
+      assert.ok((await waitingFor(stack, w)).some(([taskId, sessionId]) => (
+        taskId === later.taskId && sessionId === w.coordinatorSessionId)), 'CONTROL: nothing waits for the ended conversation');
+      assert.equal((await pass(stack, w)).length, 1, 'without the row the sweep did not pause the project');
+      assert.equal((await pause(stack.db, w.projectId)).pausedReason, 'COORDINATOR_ENDED');
+    } finally {
+      await sql.end().catch(() => undefined);
       await stack.db.$disconnect();
     }
   });
