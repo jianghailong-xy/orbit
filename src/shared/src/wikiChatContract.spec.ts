@@ -390,6 +390,13 @@ describe('wiki chat contract', () => {
     expect(BOARD.replace(/<[^>]+>/gu, '').replace(/\s+/gu, ' ')).toContain('Wiki updated · 3.1 §3 — 1 sentence · 7.1 §2 — reads the same');
   });
 
+  it('follows a receipt into the repository its commits are in, and no other of its project\'s', () => {
+    const space: string = CONTRACT.docs.follow.space;
+    expect(space).toMatch(/the one its commits are in, normalized as space\.repoUrlNorm normalizes it\. That is its session's workspace's repository\./u);
+    expect(space).toMatch(/Only where the workspace names none is it a codebase of the receipt's project, and only one the range can be in/u);
+    expect(space).toMatch(/Where nothing says which, the receipt is no fact: a project may span repositories, and one's commits are never queued for another's wiki\./u);
+  });
+
   it('lets a follow job run beside the jobs that write no document, and nothing else beside anything', () => {
     const follow = CONTRACT.docs.follow;
     expect(follow.kind).toMatch(/^docs_follow, /u);

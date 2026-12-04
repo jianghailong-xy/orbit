@@ -269,10 +269,33 @@ function rangeOf(receipt: ReceiptRow): { from: string; sha: string } | null {
 }
 
 /**
+ * The repository a receipt's commits are in (contract `docs.follow.space`), normalized as a space's is: its session's
+ * workspace's. Only where the workspace names none, the codebase of its project the range can be in — the one a landing's
+ * integration job landed in, else the one the session's source was taken from, else the project's only repository. Null
+ * where nothing says which: a project may span repositories, and a range of one is no fact of another's wiki.
+ */
+async function receiptRepo(
+  prisma: PrismaService,
+  ownerId: string,
+  projectId: string | null,
+  workspaceRepoUrl: string | null,
+  codebaseId: string | null,
+): Promise<string | null> {
+  const own = workspaceRepoUrl ? normalizeRepoUrl(workspaceRepoUrl) : null;
+  if (own || !projectId) return own;
+  const codebases = await prisma.projectCodebase.findMany({
+    where: { ownerId, projectId, ...(codebaseId ? { id: codebaseId } : {}) },
+    select: { canonicalRepoUrl: true },
+  });
+  const repos = new Set(codebases.map((codebase) => normalizeRepoUrl(codebase.canonicalRepoUrl)).filter((repo) => repo !== null));
+  return repos.size === 1 ? [...repos][0]! : null;
+}
+
+/**
  * The fact a committed receipt is, and the spaces it is for (contract `docs.follow.triggers`, `docs.follow.space`): a
  * landed result into main with a range of commits; a session's merge, or — written by an integration job — a landing
  * of a task on a MAIN line or a project's promotion. The spaces are the session owner's whose repository is the
- * receipt's: its session's workspace's, or its project's codebase's, normalized as a space's is.
+ * receipt's (`receiptRepo`).
  */
 async function receiptFact(prisma: PrismaService, receipt: ReceiptRow): Promise<{ ownerId: string; fact: WikiDocsFollowFact; spaceIds: string[] } | null> {
   if (receipt.result !== 'MERGED' && receipt.result !== 'ALREADY_MERGED') return null;
@@ -281,17 +304,19 @@ async function receiptFact(prisma: PrismaService, receipt: ReceiptRow): Promise<
   if (!range) return null;
   const session = await prisma.session.findUnique({
     where: { id: receipt.sessionId },
-    select: { ownerId: true, title: true, workspace: { select: { repoUrl: true } } },
+    select: { ownerId: true, title: true, sourceCodebaseId: true, workspace: { select: { repoUrl: true } } },
   });
   if (!session) return null;
   const ownerId = session.ownerId;
   const detail = (receipt.detail ?? {}) as { source?: unknown; integrationJobId?: unknown };
   const landing = detail.source === 'integration-job';
   let title: string | null;
+  let jobCodebaseId: string | null = null;
   if (landing) {
     const job = typeof detail.integrationJobId === 'string'
-      ? await prisma.projectIntegrationJob.findUnique({ where: { id: detail.integrationJobId }, select: { kind: true, promotionId: true } }).catch(() => null)
+      ? await prisma.projectIntegrationJob.findUnique({ where: { id: detail.integrationJobId }, select: { kind: true, promotionId: true, codebaseId: true } }).catch(() => null)
       : null;
+    jobCodebaseId = job?.codebaseId ?? null;
     const promotion = job?.promotionId
       ? await prisma.projectPromotion.findUnique({ where: { id: job.promotionId }, select: { sourceKind: true } }).catch(() => null)
       : null;
@@ -304,20 +329,11 @@ async function receiptFact(prisma: PrismaService, receipt: ReceiptRow): Promise<
   } else {
     title = titleOf(session.title);
   }
-  const repos = new Set<string>();
-  const own = session.workspace?.repoUrl ? normalizeRepoUrl(session.workspace.repoUrl) : null;
-  if (own) repos.add(own);
-  if (receipt.projectId) {
-    const codebases = await prisma.projectCodebase.findMany({ where: { ownerId, projectId: receipt.projectId }, select: { canonicalRepoUrl: true } });
-    for (const codebase of codebases) {
-      const repo = normalizeRepoUrl(codebase.canonicalRepoUrl);
-      if (repo) repos.add(repo);
-    }
-  }
-  if (repos.size === 0) return null;
+  const repo = await receiptRepo(prisma, ownerId, receipt.projectId, session.workspace?.repoUrl ?? null, jobCodebaseId ?? session.sourceCodebaseId);
+  if (!repo) return null;
   // A space with no confirmed plan writes no document, and none is made for it.
   const spaces = await prisma.wikiSpace.findMany({
-    where: { ownerId, repoUrlNorm: { in: [...repos] }, plans: { some: { status: 'confirmed' } } },
+    where: { ownerId, repoUrlNorm: repo, plans: { some: { status: 'confirmed' } } },
     select: { id: true },
     orderBy: { id: 'asc' },
   });

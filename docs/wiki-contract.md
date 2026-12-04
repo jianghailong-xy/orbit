@@ -3576,7 +3576,9 @@ JSON 里是 `docs.follow`；设计 `docs/wiki-chat-design.md` §8.1–§8.3、§
 
 - 别的都不排：没有时钟、没有定时、没有扫（硬约束 5），没有事实就没有作业。Orbit 之外直接推到 main 的提交没有事实，下一次跟进或维护比到当时的 main 时一并带上；
   合进别的分支的，等落地线把它带进 main 才算。
-- 哪些 space：回执所属 owner、仓库与回执相同的 space（会话的 workspace、或项目 codebase 的仓库，按 `repo_url_norm` 规范化）；没有已确认 plan 的 space 不写文档，不排。
+- 哪些 space：回执所属 owner、仓库与回执相同的 space——回执的仓库是它的提交所在的那个，按 `repo_url_norm` 规范化。先看会话 workspace 的仓库；只有 workspace 没有仓库时才看回执项目的
+  codebase，而且只看这段提交可能在的那个：落地作业（integration job）落进的 codebase，否则会话取源的 codebase，否则项目各 codebase 只指一个仓库时的那个仓库。说不清是哪个时这条回执不算事实：
+  项目可以跨仓库，一个仓库的提交从不排给另一个仓库的 wiki。没有已确认 plan 的 space 不写文档，不排。
 - **每个 space 最多排一个**：排队中再来的事实在一次写里并进去——强制节和它们的按压、合并都追加，优先级取所带最高——运行中再来的等它结束后再排一个。
   并入在 space 行锁（`wiki_space FOR NO KEY UPDATE`，space 的 plan 与维护写入方取的同一把锁）下做，同时来的两个事实只建一个作业；同一次 main 的改动
   ——重复送达的回执，或一次晋升为它的每个任务各写的回执，都是同一段提交——只带一次。
