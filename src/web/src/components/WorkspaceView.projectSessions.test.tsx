@@ -866,6 +866,24 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(column()).toBeNull();
   });
 
+  it('stays on a conversation in no project when the page reloads with a project page kept for the tab', async () => {
+    // The tab's kept page (sessionStorage) names the project, read back by a reload of a conversation outside it.
+    setConversationProjectPage({ project: PROJECT_ID, completed: false });
+    await mount();
+    for (let i = 0; i < 5; i += 1) await settle();
+    expect(address).toBe(`/sessions/${LOOSE.id}`);
+    expect(column()).toBeNull();
+    expect(conversationProjectPage()).toBeNull();
+  });
+
+  it('keeps the column beside its project’s conversation across a reload', async () => {
+    setConversationProjectPage({ project: PROJECT_ID, completed: false });
+    await mount(undefined, `/sessions/${TASK.id}`);
+    await until(() => expect(column()).not.toBeNull());
+    for (let i = 0; i < 5; i += 1) await settle();
+    expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`);
+  });
+
   it('opens the column when the workspace lands on its coordinator, even one it had open without it', async () => {
     // The coordinator opened by its address alone: no column beside it.
     await mount(undefined, `/sessions/${COORDINATOR.id}`);
