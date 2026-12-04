@@ -533,7 +533,10 @@ Ceph's disks are the fix: SSD OSDs, more OSDs, and keeping RGW's pool off the OS
    **4b.** Step 4 measured the direct path under the bar: every new chunk was written twice, by the writer's PUT
    to `incoming/` and by the confirm's CopyObject. The owner chose to write a new chunk once, at its own name
    (§9.8). A spike on RGW first (§4.1), then the grant, confirm, probe and cleanup of §3.1 and §4.3, the runner and
-   the mount daemon following a 412, and step 4's walk again.
+   the mount daemon following a 412, and step 4's walk again. The walk also found `drive_put` hashing a whole file
+   on one core before its first PUT (2.7 s of a 13.2 s put of 1 GiB from the Pod, where a core hashes 0.42 GB/s);
+   it now hashes a run of chunks ahead of the ones being sent, as §3.4 describes, and asks `chunks/held` a run at a
+   time.
 5. **Production**: the signing RGW user (which now needs `PutObject` on `files/*` as well, §4.2), the lifecycle
    rule on `incoming/`, `ORBIT_DRIVE_S3_DIRECT_ENDPOINT`, and the runner Pods' and nodes' reach to RGW written into
    the deployment doc. Then run the measurements again.
