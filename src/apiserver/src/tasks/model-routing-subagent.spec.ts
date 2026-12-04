@@ -848,6 +848,23 @@ test("Fable's own weekly limit at the limit takes Fable out on that account; Opu
   assert.equal(pooled.model, OPUS, "a pool is judged by its best member's Fable limit too");
 });
 
+test("a named Fable or Opus is not offered on an account whose own weekly window is at the limit", () => {
+  const FABLE = 'claude-fable-5-2';
+  const modelCatalog: RunnerModelCatalog = { ...CATALOG, claude: [...CATALOG.claude!, { value: FABLE, label: 'Fable 5.2', priority: 1 }] };
+  for (const [model, field, name] of [[FABLE, 'fableUtilization', 'Fable'], [OPUS, 'opusUtilization', 'Opus']] as const) {
+    const at = (slug: string, utilization: number | null) => claude({ slug, account: { quota: null, [field]: utilization } });
+    const named = (...providers: SubagentProvider[]) => route(input({ caller: { model }, modelCatalog, providers }));
+    const spent = named(at('claude', 100));
+    assert.deepEqual([spent.provider, spent.model], [null, null]);
+    assert.deepEqual(spent.candidates.map((c) => [c.provider, c.model, c.reason]),
+      [['claude', model, `${name}'s weekly quota is at 100% on this account`]]);
+    const moved = named(at('claude', 100), at('claude-other', 20));
+    assert.deepEqual([moved.provider, moved.model, moved.fallbacks], ['claude-other', model, []]);
+    const unread = named(at('claude', null));
+    assert.deepEqual([unread.provider, unread.model, unread.candidates], ['claude', model, []]);
+  }
+});
+
 test("a runner's signed-out sign-in removes only that sign-in, not a subscription key that runs on its own token", () => {
   const token: SubagentProvider = {
     slug: 'team-token', billing: 'subscription', inScope: true, credential: { kind: 'key', presetSlug: 'anthropic' },
@@ -1074,8 +1091,8 @@ test('a SubAgent asked at L with only tier S usable is refused, naming the neare
   assert.deepEqual(decision.candidates, [
     { provider: 's-only', engine: 'claude', model: 'tiny', effort: null, reason: 'More than one tier below the asked tier', below: 'S' },
   ]);
-  assert.equal(decision.policyVersion, 'p9-one-tier-below-1');
-  assert.equal(SUBAGENT_ROUTING_POLICY_VERSION, 'p9-one-tier-below-1');
+  assert.equal(decision.policyVersion, 'p10-named-model-windows-1');
+  assert.equal(SUBAGENT_ROUTING_POLICY_VERSION, 'p10-named-model-windows-1');
 });
 
 test('one tier below still runs, and nothing further down is a fallback', () => {

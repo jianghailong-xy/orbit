@@ -183,7 +183,7 @@ test('a drawn eligible first run goes to the head of its tier\'s queue, ahead of
   assert.equal(d.reasons[0], '[coordinator] Tier L: suggested by the coordinator');
   assert.equal(d.reasons.includes(OWN_ENGINE_LINE), false);
   assert.equal(d.reasons.some((r) => r.startsWith('Picked ')), false, 'the router\'s own first candidate is not named as the pick');
-  assert.equal(d.policyVersion, 9);
+  assert.equal(d.policyVersion, 10);
 });
 
 test('a run outside exploration\'s band keeps the Agent\'s own engine, and nothing is recorded: the trial band is not handed to exploration', () => {
@@ -270,7 +270,7 @@ test('ineligible kinds are never drawn, whatever their draw', () => {
 });
 
 test('a SubAgent run is not drawn: its router takes no draw, reads no queue, and keeps its policy version', () => {
-  assert.equal(SUBAGENT_ROUTING_POLICY_VERSION, 'p9-one-tier-below-1');
+  assert.equal(SUBAGENT_ROUTING_POLICY_VERSION, 'p10-named-model-windows-1');
   const subagent = (table: readonly ModelTierRow[]) => routeSubagent(pool(EVERY, table, { type: 'general', definitionName: 'general', caller: { size: 'L' } }));
   const withQueue = subagent(QUEUE_L);
   assert.deepEqual(withQueue, subagent(STARTING_MODEL_TIERS));

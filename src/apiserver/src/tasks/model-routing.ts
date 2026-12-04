@@ -38,8 +38,9 @@ import type { ModelTierCellStanding, ModelTierRow } from './model-tier-table';
  *  being tried at runs on that row, one tier below, at the effort the promotion would write, and the runs no draw can
  *  take are its control arm (§6.1 to §6.6). Version 9: a task's first run that would stay on the Agent's own engine
  *  goes instead to a subscription whose weekly or monthly quota is at least PACE_MARGIN_POINTS behind pace, so that
- *  quota is spent before it resets unused (owner, 2026-12-04; docs/model-routing-design.md §6.1). */
-export const MODEL_ROUTING_POLICY_VERSION = 9;
+ *  quota is spent before it resets unused (owner, 2026-12-04; docs/model-routing-design.md §6.1). Version 10: a model
+ *  pin moved to another provider (§7.5) skips a Claude account whose Opus or Fable weekly window is at the limit. */
+export const MODEL_ROUTING_POLICY_VERSION = 10;
 export const MODEL_ROUTING_LEVELS = ['S', 'M', 'L', 'XL'] as const;
 export type ModelRoutingLevel = (typeof MODEL_ROUTING_LEVELS)[number];
 
@@ -1627,7 +1628,7 @@ function autoEligible(c: SubagentFallback, environment: ModelRoutingInput['envir
 // ─────────────────────────── SubAgent routing (docs/subagent-design.md §4.1, §4.2) ───────────────────────────
 
 /** What a recorded SubAgent decision was made under: bump when a rule below changes what it picks. */
-export const SUBAGENT_ROUTING_POLICY_VERSION = 'p9-one-tier-below-1';
+export const SUBAGENT_ROUTING_POLICY_VERSION = 'p10-named-model-windows-1';
 
 /** Which row of §4.1 set the tier — or, for the first two, the model; `not-routed`: smart model selection is off. */
 export type SubagentTierSource =
@@ -2336,6 +2337,22 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
 }
 
 /**
+ * Why `model` cannot run on the account `verdict` judged, by the weekly window Opus and Fable each have of their own
+ * on a Claude account: at the limit that model is not run there, and the rest still are. Null when it can.
+ */
+function modelWindowRefusal(verdict: Exclude<EngineVerdict, { reason: string }>, engine: string, model: string): string | null {
+  if (engine !== AgentProvider.CLAUDE) return null;
+  for (const [prefix, name, utilization] of [
+    ['claude-opus-', 'Opus', verdict.opusUtilization], ['claude-fable-', 'Fable', verdict.fableUtilization],
+  ] as const) {
+    if (model.startsWith(prefix) && utilization !== null && utilization >= ENGINE_QUOTA_LIMIT) {
+      return `${name}'s weekly quota is at ${utilization}% on this account`;
+    }
+  }
+  return null;
+}
+
+/**
  * Why a provider on one engine cannot run a SubAgent on the runner `engines` reports (§4.2 filters 1 to 4), or null
  * when it can — or when the owner has no such provider, which only building its run can tell. What a remote
  * SubAgent asks of its target workspace's default engine before running on it (§10.3).
@@ -2434,10 +2451,13 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       }
       for (const engine of listing) {
         const verdict = engineVerdict(input, provider, engine.engine);
+        const windowOut = 'reason' in verdict ? null : modelWindowRefusal(verdict, engine.engine, model);
         const modelOut = 'reason' in verdict ? undefined : verdict.modelHealth.get(model);
         if ('reason' in verdict) {
           removed.push({ provider: provider.slug, engine: engine.engine, model, effort: null, reason: verdict.reason,
             ...(verdict.health ? { health: verdict.health } : {}) });
+        } else if (windowOut) {
+          removed.push({ provider: provider.slug, engine: engine.engine, model, effort: null, reason: windowOut });
         } else if (modelOut) {
           removed.push({ provider: provider.slug, engine: engine.engine, model, effort: null, reason: healthLine(modelOut, engine.engine), health: modelOut });
         } else {
@@ -2538,17 +2558,10 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       const verdict = engineVerdict(input, provider, engine);
       if ('reason' in verdict) return drop(slug, engine, null, null, verdict.reason, verdict.health);
       const {
-        quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, opusUtilization, fableUtilization, poolMember, suspect,
-        trial, modelHealth,
+        quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, poolMember, suspect, trial, modelHealth,
       } = verdict;
-      // Opus has a weekly window of its own on a Claude account: at the limit, Opus is not run there; Sonnet still is.
-      const opusOut = (row: SubagentModelRow) => engine === AgentProvider.CLAUDE && row.model.startsWith('claude-opus-')
-        && opusUtilization !== null && opusUtilization >= ENGINE_QUOTA_LIMIT;
-      const opusReason = `Opus's weekly quota is at ${opusUtilization}% on this account`;
-      // Fable's weekly limit the same way: at the limit Fable is not run there, and Opus takes its tier.
-      const fableOut = (row: SubagentModelRow) => engine === AgentProvider.CLAUDE && row.model.startsWith('claude-fable-')
-        && fableUtilization !== null && fableUtilization >= ENGINE_QUOTA_LIMIT;
-      const fableReason = `Fable's weekly quota is at ${fableUtilization}% on this account`;
+      // Fable at its limit is not run there, and Opus takes its tier.
+      const windowOut = (row: SubagentModelRow) => modelWindowRefusal(verdict, engine, row.model);
       // A benched row gives no candidate (docs/model-tier-adaptive-design.md §4.6). Its rows go first, so that the
       // model does not come back as the untiered default of an engine it was the only tiered model of.
       const every = subagentEngineRows(spec, input);
@@ -2605,16 +2618,13 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
         const away = levelIndex(row.level) - levelIndex(level);
         if (away < -1) {
           // Its tier is recorded when nothing else rules the row out: the nearest tier that can run.
-          const runs = !opusOut(row) && !fableOut(row) && !modelOut(row);
+          const runs = !windowOut(row) && !modelOut(row);
           drop(slug, engine, row.model, row.effort, SUBAGENT_BELOW_REASON, undefined, runs ? row.level : undefined);
           continue;
         }
-        if (opusOut(row)) {
-          drop(slug, engine, row.model, row.effort, opusReason);
-          continue;
-        }
-        if (fableOut(row)) {
-          drop(slug, engine, row.model, row.effort, fableReason);
+        const spentWindow = windowOut(row);
+        if (spentWindow) {
+          drop(slug, engine, row.model, row.effort, spentWindow);
           continue;
         }
         const out = modelOut(row);
