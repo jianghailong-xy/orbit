@@ -304,7 +304,8 @@ diagnose") and 2026-11-19 (built here, on `WHEN` schedules only; exact commands,
 - **Codex, Antigravity and DeepSeek Harness are held the same way (condition guards G6, 2026-12-04).** Each let an
   unlisted command run without the door: Codex ran every command unasked in its read-only sandbox at `CHECK_ONLY`
   and accepted file changes unasked at `OPEN_PR` and `LAND`; Antigravity's `CHECK_ONLY` mode (Plan) is agy's own,
-  with no Orbit hook, and the workspace's Always-allow rules were exported to Orbit's hook, which applies them itself;
+  with no Orbit hook, and the workspace's Always-allow rules were exported to Orbit's hook, which applies a whole-shell
+  rule (`Bash`) itself, so at `OPEN_PR` and `LAND` every command ran unasked under one (measured on agy 1.5.23);
   DeepSeek Harness ran a command in its file sandbox unasked, and that sandbox confines no command's network.
   `CONDITION_RUN_HELD_ENGINES` now names them beside Claude Code: on every path above the run, and its SubAgents,
   are claimed in Default with Orbit's own tools and none of the workspace's rules (`conditionRun` set), whatever the
