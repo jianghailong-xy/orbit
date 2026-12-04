@@ -438,6 +438,12 @@ client sends its next request on a new one. One it sends at the very moment its 
 on any keep-alive connection a server closes (on 10.66.0.4, 2 of 7,852 requests at 200 a second over 160
 reloads; a release reloads the gateway five times).
 
+**Sandbox exec WebSockets.** What cuts a command or copy open on the stopping apiserver is the apiserver's own
+stop, never the gateway's reload: the old workers keep serving what they carry until it ends. A command's socket
+closes 1012 and its client reattaches through the gateway on the apiserver that answers now. A copy (a checkout
+seed's, `orbit sandbox cp`'s) cannot reattach, so the stopping apiserver lets one in flight finish, up to 15 s,
+and only then closes it 1012 with "retry the copy", which a runner's seed copy does on its own.
+
 **Which way the plan says.** The plan's line under its table is `Replacing the apiserver and web: without a
 gap`, or `stop, then start` with the reason, one of these:
 

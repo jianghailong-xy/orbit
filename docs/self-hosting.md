@@ -1881,6 +1881,10 @@ stops by itself and loses nothing that is in flight (`src/apiserver/src/common/g
    stream picks up after the last stored event it had. The long polls end too, with the answer they give when their
    wait runs out: a runner's approval long poll says the card is still pending, and its reader asks again at once,
    of another apiserver; a merge called with `waitSeconds` says it has no outcome yet, and the merge goes on.
+   Its sandbox exec WebSockets end the same way: a command's socket closes 1012 and its client reattaches on
+   another apiserver, while a copy in flight (a checkout seed's, `orbit sandbox cp`'s) cannot reattach, so it is
+   let to finish for up to 15 seconds (`ORBIT_SANDBOX_COPY_DRAIN_MS`) before its socket closes 1012 with
+   "retry the copy" — which a runner's seed copy does on its own.
 3. It finishes the requests in flight, for up to 23 seconds. Each answer tells the caller to close the connection, and
    the apiserver closes it once the answer is sent. It closes idle connections at once.
 4. It then stops its background work and closes NATS, its coordination connection and the database. The leader's lock
