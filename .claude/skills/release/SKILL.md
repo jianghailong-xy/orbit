@@ -56,7 +56,7 @@ Then:
    `origin/main` with nothing uncommitted. Read the notes, then merge the release commit into `main`.
 2. **Tag and watch**, in the background: `delegate({ description: "Tag and watch release <version>", size: "S",
    background: true, prompt: <the tag brief> })`. End the turn: Orbit wakes this session with the result.
-3. **Publish the Orbit Cloud runner image** on orbit-ws04, in the background, once the tag is pushed, then pull it
+3. **Publish the Orbit Cloud runner image** on orbit-ws03, in the background, once the tag is pushed, then pull it
    onto the k3s node through orbit-ws03 (see [Orbit Cloud runner image](#orbit-cloud-runner-image)).
 4. **Report** the tag, the run's link, each job's outcome, the TestFlight and Android state, the Orbit Cloud runner
    image, and any job that failed with its log lines. A failed job is reported, not retried: re-running or deleting a tag is the
@@ -110,11 +110,11 @@ and report at the first step that fails; do not retry, re-run, delete a tag or p
 
 The tag also publishes the Orbit Cloud (managed) runners' image, `10.66.0.3:30500/orbit-cloud-runner:<version>`, whose
 runner reports the release version (docs/release-process.md, "Orbit Cloud runner image comes from the release tag").
-It is built and pushed on the build host, workspace **orbit-ws04** (wikova): the registry is reached only over
+It is built and pushed on the build host, workspace **orbit-ws03** (`10.66.0.3`, where the registry runs): the registry is reached only over
 WireGuard, so `release.yml` cannot. Once the tag is on `origin`, start it beside the tag brief, in the background:
 
-`delegate({ description: "Publish Orbit Cloud runner <version>", size: "S", workspace: "orbit-ws04", background: true,
-prompt: <the publish brief> })`
+`delegate({ description: "Publish Orbit Cloud runner <version>", size: "S", workspace: "orbit-ws03", background: true,
+model: "deepseek-flash", prompt: <the publish brief> })`
 
 It is idempotent: a tag whose image is in the registry already is skipped, so a failed or repeated run is simply run
 again. A two-stage deploy of the tag's commit, or of a later one, uses this image and builds none; until it is
@@ -204,7 +204,7 @@ no k3s setting. Stop and report at the first step that fails.
    .claude/skills/release/release.sh 0.2.0-beta.3    # the version package.json already carries
    ```
 
-4. **Publish the Orbit Cloud runner image** on the build host (orbit-ws04), from the tag just pushed; from another
+4. **Publish the Orbit Cloud runner image** on the build host (orbit-ws03), from the tag just pushed; from another
    workspace through the SubAgent in [Orbit Cloud runner image](#orbit-cloud-runner-image):
 
    ```bash
