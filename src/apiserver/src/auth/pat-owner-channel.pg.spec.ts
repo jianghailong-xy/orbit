@@ -145,9 +145,11 @@ test('the owner channel refuses a personal access token door by door and field b
     maxConcurrentTasks: 2,
     mergeCheckCommand: null,
   });
+  // Every project is Automatic, and a start opens its coordinator: these have somewhere to open one.
+  await db.project.updateMany({
+    where: { id: { in: [toStart, toPause, toFinish] } }, data: { coordinatorWorkspaceId: workspaceId },
+  });
   for (const started of [toPause, toFinish]) {
-    // Every project is Automatic, and a start opens its coordinator: these have somewhere to open one.
-    await db.project.update({ where: { id: started }, data: { coordinatorWorkspaceId: workspaceId } });
     ok(await api('POST', `/projects/${started}/start`, login, await startBody(started)), 'starting a project');
   }
   const spaceId = toUuid(ok(await api('POST', '/wiki/spaces', login, { title: `space ${RUN}` }), 'creating a wiki space').json.id);
