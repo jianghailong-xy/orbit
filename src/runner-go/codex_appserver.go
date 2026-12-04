@@ -387,10 +387,15 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	// inject_items band is itself a narrow compatibility window, so prefer the
 	// bounded transcript over a per-generation copy.
 	resumedThread := job.RuntimeSessionID != ""
-	threadID, err := app.startOrResumeThread(ctx, job, execDir, upDir)
+	requestedThread := job.RuntimeSessionID
+	threadID, replaced, err := app.startOrResumeThread(ctx, job, execDir, upDir)
 	if err != nil {
 		emit(evError, map[string]interface{}{"message": "failed to start codex thread: " + err.Error()})
 		return stFailed, true, false
+	}
+	if replaced {
+		resumedThread = false
+		emit(evSystem, codexConversationLostNotice(requestedThread))
 	}
 	if !resumedThread && app.currentInstructionMode() == codexInstructionsInjectItems {
 		if err := app.injectAgentContext(ctx, threadID, job.Agent, job.sessionShape(app.orbitExecutable)); err != nil {
@@ -1518,7 +1523,10 @@ func (a *codexAppServer) initialize(ctx context.Context) error {
 	return a.notify("initialized", map[string]interface{}{})
 }
 
-func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSession, execDir, upDir string) (string, error) {
+// startOrResumeThread starts the session's thread, or resumes the one it ran on. replaced reports that the thread asked
+// for was one codex will not reopen under this session's provider (codexThreadProviderGone) and a new one was started in
+// its place: the caller says so in the transcript and gives the new thread the agent's context.
+func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSession, execDir, upDir string) (threadID string, replaced bool, err error) {
 	params := codexThreadParams(job, execDir, upDir)
 	method := "thread/start"
 	if job.RuntimeSessionID != "" {
@@ -1526,19 +1534,47 @@ func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSe
 		params["threadId"] = job.RuntimeSessionID
 	}
 	result, err := a.request(ctx, method, params)
-	if err != nil {
-		return "", err
+	if method == "thread/resume" && codexThreadProviderGone(err) {
+		logln("codex thread", job.RuntimeSessionID, "of session", job.SessionID, "cannot be resumed here, starting a new one:", err)
+		delete(params, "threadId")
+		method, replaced = "thread/start", true
+		result, err = a.request(ctx, method, params)
 	}
-	if method == "thread/resume" {
+	if err != nil {
+		return "", false, err
+	}
+	if method == "thread/resume" || replaced {
 		a.resetNotePending.Store(true)
 	}
 	if id := threadIDFromResult(result); id != "" {
-		return id, nil
+		return id, replaced, nil
 	}
-	if job.RuntimeSessionID != "" {
-		return job.RuntimeSessionID, nil
+	if method == "thread/resume" {
+		return job.RuntimeSessionID, false, nil
 	}
-	return "", fmt.Errorf("%s response did not include thread.id", method)
+	return "", false, fmt.Errorf("%s response did not include thread.id", method)
+}
+
+// codexThreadProviderGone reports codex's refusal to resume a thread recorded under a model provider this process does
+// not configure. A thread keeps the provider it was started on, and codex reopens it under that one only: a session
+// that started on a configured provider (codexProviderArgs' "orbit") and runs on the built-in one now is refused on
+// every resume, and no thread/resume override gets past it — measured on codex-cli 0.174.0, `modelProvider: "openai"`
+// on the resume is refused with the same words. The conversation cannot be carried over; a new thread can.
+func codexThreadProviderGone(err error) bool {
+	var call *codexRPCCallError
+	return errors.As(err, &call) && strings.Contains(call.message, "model provider") &&
+		strings.Contains(call.message, "no longer configured")
+}
+
+// codexConversationLostNotice is what the transcript says when startOrResumeThread replaced the thread it was asked for.
+func codexConversationLostNotice(lostThreadID string) map[string]interface{} {
+	return map[string]interface{}{
+		"noticeKind": "codex-conversation-lost",
+		"provider":   providerCodex,
+		"notice": "Codex could not reopen this session's earlier conversation (" + lostThreadID + "): it was recorded " +
+			"under a model provider this session no longer runs on. A new conversation started; what was said before " +
+			"is not in its context.",
+	}
 }
 
 func (a *codexAppServer) startTurn(ctx context.Context, threadID string, job *ClaimedSession, execDir, upDir, orbitTurnID, prompt string, imagePaths []string) (string, error) {
