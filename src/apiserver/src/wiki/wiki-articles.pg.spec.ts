@@ -18,8 +18,11 @@
  * "sessions"); an article past 900 characters is cut back to it; a topic is split into an overview
  * and subtopic parts; a space that has topics (Orbit's, as the old seeding wrote them) keeps every row
  * through a plan and a derivation, while a space with none gets only the topics derived from the slugs
- * its own entries name, each with its own category key and title (space isolation, D2a and D3a); and
- * only the server's own articles job, or its import, writes.
+ * its own entries name, each with its own category key and title (space isolation, D2a and D3a); a text
+ * match under the contract's floor files an entry in no topic, and a derived-topic space claims no file
+ * through an Orbit default pattern; an absolute path is stripped of any checkout root — one of the
+ * space's workspaces' work directories, the worktree form or /root/orbit/; and only the server's own
+ * articles job, or its import, writes.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki/wiki-articles.pg.spec.ts
  *
@@ -49,7 +52,7 @@ import type { RealtimeService } from '../realtime/realtime.service';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
 import { RunnerWikiController } from '../runner-api/runner-wiki.controller';
 import { ORBIT_SPACE_CATEGORIES, ORBIT_SPACE_TOPICS, orbitSpaceTopicRows } from '../test-support/wiki-orbit-space-topics';
-import { assignTopics, pathClaim, splitSentences, WikiArticles, wikiArticlesJobPrincipal } from './wiki-articles';
+import { assignTopics, pathClaim, splitSentences, WikiArticles, wikiArticlesJobPrincipal, wikiRepoPath } from './wiki-articles';
 import { WikiArticlesController } from './wiki-articles.controller';
 import { appendWikiContext } from './wiki-push';
 import type { WikiRollout } from './wiki-rollout';
@@ -214,9 +217,9 @@ async function runner(h: Harness, ownerId: string): Promise<{ id: string; token:
   return { id, token };
 }
 
-async function workspace(h: Harness, ownerId: string): Promise<string> {
+async function workspace(h: Harness, ownerId: string, workDir: string | null = null): Promise<string> {
   const id = randomUUID();
-  await h.sql.query(`INSERT INTO "workspace"("id","name","owner_id") VALUES ($1,'spec',$2)`, [id, ownerId]);
+  await h.sql.query(`INSERT INTO "workspace"("id","name","owner_id","work_dir") VALUES ($1,'spec',$2,$3)`, [id, ownerId, workDir]);
   return id;
 }
 
@@ -635,6 +638,24 @@ test('a space with no topics gets none of Orbit\'s: its topics are derived from 
   ]);
   assert.deepEqual(directory.body.uncategorized, []);
 
+  // A derived-topic space claims no file through an Orbit default pattern (membership.patterns): its
+  // topics carry no path patterns, so an anchor at docs/wiki, package.json, test/ or a *.sql file
+  // votes for nothing — and with no slug named and a weak text score, the entry is in no topic.
+  const unclaimed = await ownerAdds(h, owner, spaceId, [
+    convention('A migration is reversible', 'Migrations carry a down step beside the up step.', 'db/001_init.sql'),
+    pitfall('Foreign keys are named', 'A foreign key is named fk_table_column.', 'db/002_fk.sql'),
+    concept('Node scripts go through npm', 'Run repository scripts through npm, never node directly.', { anchors: [{ type: 'path', path: 'package.json' }] }),
+    pitfall('Rendered pages need a clean checkout', 'A dirty checkout makes the rendered pages lie.', 'docs/wiki/build.md'),
+    pitfall('A fixture is rebuilt per run', 'Fixtures are rebuilt at the start of a run.', 'test/fixtures.spec.ts'),
+  ]);
+  const withAnchors = await articlePlan(h, writer, spaceId);
+  assert.equal(withAnchors.body.entries, 10);
+  assert.equal(withAnchors.body.unassigned, 6, 'the pottery entry and the five anchored ones: no Orbit default pattern claims a path here');
+  const claimed = new Set(
+    (await Promise.all(['release-notes', 'build-cache', 'flaky-tests'].map((slug) => input(h, writer, spaceId, slug)))).flatMap(inputIds),
+  );
+  for (const id of unclaimed) assert.ok(!claimed.has(id), `no topic claims ${id}`);
+
   // A slug that appears later becomes a topic; the topics derived already are never renamed or removed.
   const kept = await topicRows(h, spaceId);
   await ownerAdds(h, owner, spaceId, [concept('The docs site builds from main', 'The docs site is rebuilt on every push to main.', { topics: ['docs-site', 'release-notes'] })]);
@@ -647,6 +668,60 @@ test('a space with no topics gets none of Orbit\'s: its topics are derived from 
   const after = JSON.parse(await topicRows(h, spaceId)) as Array<Record<string, unknown>>;
   assert.equal(JSON.stringify(after.filter((row) => row.slug !== 'docs-site')), kept, 'the derived topics kept every byte');
   assert.equal(after.find((row) => row.slug === 'docs-site')?.category_title, 'Shipping', 'the category in use keeps its title');
+});
+
+// ── 1b. membership: the text floor, and any checkout root ──────────────────────────────────────
+
+test('an entry under the text floor is in no topic, one above joins as before, and a workspace work directory is stripped like the Orbit forms', { skip }, async () => {
+  const h = await boot();
+
+  // The floor in isolation, on the fixture the demo misfiled (design B, "Membership"): SQL DDL
+  // conventions whose weak text scores joined "Wiki" when any positive score won. Under the floor
+  // none of them is in a topic; a genuine fit is above it and joins as before.
+  const orbitTopics = ORBIT_SPACE_TOPICS.map((topic) => ({ slug: topic.slug, title: topic.title, description: topic.description, pathPrefixes: [...topic.pathPrefixes] }));
+  const below = ['ddl-review', 'ddl-down', 'ddl-fk', 'ddl-timestamps'];
+  const fixture = [
+    { id: 'ddl-review', revision: 1, title: 'DDL review before a merge', summary: 'A schema change is reviewed before it merges.', aliases: [], topics: [], paths: [] },
+    { id: 'ddl-down', revision: 1, title: 'Migrations carry a down step', summary: 'A migration ships a down step beside its up step.', aliases: [], topics: [], paths: [] },
+    { id: 'ddl-fk', revision: 1, title: 'Foreign keys are named', summary: 'A foreign key is named fk_table_column.', aliases: [], topics: [], paths: [] },
+    { id: 'ddl-timestamps', revision: 1, title: 'Tables carry created_at', summary: 'A table carries created_at and updated_at.', aliases: [], topics: [], paths: [] },
+    { id: 'genuine-wiki', revision: 1, title: 'Wiki entries are reviewed before they go live', summary: 'The wiki holds entries, and a review decides what is pushed.', aliases: [], topics: [], paths: [] },
+  ];
+  const scored = assignTopics(fixture, orbitTopics);
+  for (const id of below) assert.equal(scored.topicOf.has(id), false, `${id} is under the floor: in no topic`);
+  assert.equal(scored.topicOf.get('genuine-wiki'), 'wiki', 'a genuine fit is above the floor and joins as before');
+  assert.equal(scored.unassigned, below.length);
+
+  // wikiRepoPath: a workspace's work directory is a checkout root, beside the worktree form and
+  // /root/orbit/; a sibling prefix and a path under no root are left alone.
+  assert.equal(wikiRepoPath('/home/dev/acme-repo/src/x.py', ['/home/dev/acme-repo']), 'src/x.py');
+  assert.equal(wikiRepoPath('/home/dev/acme-repo/src/x.py', ['/home/dev/acme-repo/']), 'src/x.py', 'a trailing slash is not doubled');
+  assert.equal(wikiRepoPath('/home/dev/acme-repo-other/src/x.py', ['/home/dev/acme-repo']), '/home/dev/acme-repo-other/src/x.py', 'a sibling prefix is not stripped');
+  assert.equal(wikiRepoPath('/home/dev/acme-repo/src/x.py'), '/home/dev/acme-repo/src/x.py', 'no root: left absolute');
+  assert.equal(wikiRepoPath('/root/.orbit/worktrees/0a1b2c/src/x.py', ['/home/dev/acme-repo']), 'src/x.py', 'the worktree form still strips');
+  assert.equal(wikiRepoPath('/root/orbit/src/x.py', ['/home/dev/acme-repo']), 'src/x.py', 'the Orbit checkout still strips');
+  assert.equal(wikiRepoPath('./src/x.py'), 'src/x.py', 'a leading ./ still goes');
+
+  // The same through the database: a workspace with workDir /home/dev/acme-repo bound to the space,
+  // and an entry anchored under it, is read as the repository-relative path, so a topic's pattern
+  // files it where no pattern would have claimed the absolute form.
+  const owner = await account(h, 'owner of the acme space');
+  const ws = await workspace(h, owner.id, '/home/dev/acme-repo');
+  const spaceId = await space(h, owner, ws, 'Acme');
+  const writer = wikiArticlesJobPrincipal(owner.id);
+  await h.prisma.wikiTopic.create({ data: {
+    ownerId: owner.id, spaceId, slug: 'python-src', title: 'Python source',
+    description: 'The Python source tree.', category: null, categoryTitle: null, pathPrefixes: ['src/'], derived: true,
+  } });
+  const [absolute] = await ownerAdds(h, owner, spaceId, [
+    pitfall('Calls go through the client module', 'Every call goes through the client module, never a raw request.', '/home/dev/acme-repo/src/x.py'),
+  ]);
+  const planned = await articlePlan(h, writer, spaceId);
+  assert.equal(planned.body.entries, 1);
+  assert.equal(planned.body.unassigned, 0, 'the stripped path is claimed by src/');
+  const inputAnswer = await input(h, writer, spaceId, 'python-src');
+  assert.deepEqual(inputIds(inputAnswer), [absolute]);
+  assert.deepEqual(inputAnswer.body.entries[0].paths, ['src/x.py'], 'the workspace work directory is stripped');
 });
 
 // ── 2. validation ───────────────────────────────────────────────────────────────────────────────
