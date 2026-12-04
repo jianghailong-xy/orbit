@@ -1265,7 +1265,8 @@ struct DriveVideoViewer: View {
         .environment(\.colorScheme, .dark)
         .sheet(item: $shareFile) { file in DriveActivityView(items: [file.url]).ignoresSafeArea() }
         .task(id: "\(entry.id):\(entry.currentVersionId ?? ""):\(attempt)") { await load() }
-        .onDisappear { player?.pause(); player = nil }
+        .onAppear { DriveVideoKeeper.viewers += 1 }
+        .onDisappear { DriveVideoKeeper.left() }
         // Contain, so the close, ⓘ and card buttons keep their own identifiers under the viewer's.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("drive-video-viewer")
@@ -1273,18 +1274,35 @@ struct DriveVideoViewer: View {
 
     private func load() async {
         failed = false
+        let key = "\(entry.id):\(entry.currentVersionId ?? "")"
+        // The page rebuilt (the phone turned): the same player, at the same moment.
+        if let kept = DriveVideoKeeper.kept, kept.key == key, let item = kept.player.currentItem, item.status != .failed {
+            url = kept.url
+            player = kept.player
+            if DriveVideoKeeper.resume { kept.player.play() }
+            DriveVideoKeeper.resume = false
+            await watch(item)
+            return
+        }
+        DriveVideoKeeper.release()
         url = await model.playURL(entry)
         guard DriveLogic.playsHere(entry.name) else { return }
         guard let url else { failed = true; return }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         let item = AVPlayerItem(url: url)
         let next = AVPlayer(playerItem: item)
+        DriveVideoKeeper.kept = (key, url, next)
         player = next
         next.play()
-        // A file AVPlayer can't decode, or bytes that never came, end the item as failed.
+        await watch(item)
+    }
+
+    /// A file AVPlayer can't decode, or bytes that never came, end the item as failed.
+    private func watch(_ item: AVPlayerItem) async {
         for await status in item.publisher(for: \.status).values where status == .failed {
             failed = true
             player = nil
+            DriveVideoKeeper.release()
             return
         }
     }
@@ -1294,7 +1312,7 @@ struct DriveVideoViewer: View {
             Text(title).font(.headline)
             Text(note).font(.orbitSubtext).foregroundStyle(.secondary)
             if retry {
-                Button(DriveLogic.tryAgain) { attempt += 1 }
+                Button(DriveLogic.tryAgain) { DriveVideoKeeper.release(); attempt += 1 }
                     .buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
             }
             if let url {
@@ -1346,6 +1364,36 @@ struct DriveVideoViewer: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
         .padding(.top, 4)
+    }
+}
+
+/// The one video playing, kept outside its page. SwiftUI can rebuild the page as the phone turns (an iPhone 17 Pro Max
+/// on 2026-12-04 started the video again from 0), and a player that lived in the page's state went with it; the
+/// rebuilt page finds this one where it was. The sound stops as soon as no viewer shows it, and the player goes a
+/// second later unless one has come back for it.
+@MainActor
+private enum DriveVideoKeeper {
+    static var kept: (key: String, url: URL, player: AVPlayer)?
+    /// Viewers on screen: a rebuilt page can appear before the old one has gone.
+    static var viewers = 0
+    /// It was playing when the last viewer went, so the one that comes back plays on.
+    static var resume = false
+
+    static func left() {
+        viewers = max(0, viewers - 1)
+        guard viewers == 0, let player = kept?.player else { return }
+        resume = player.rate > 0
+        player.pause()
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            if viewers == 0, kept?.player === player { release() }
+        }
+    }
+
+    static func release() {
+        kept?.player.pause()
+        kept = nil
+        resume = false
     }
 }
 

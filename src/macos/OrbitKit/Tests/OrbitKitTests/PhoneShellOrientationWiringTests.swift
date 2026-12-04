@@ -39,4 +39,20 @@ final class PhoneShellOrientationWiringTests: XCTestCase {
                         .contains("CompactShell().environment(\\.horizontalSizeClass, .compact)"),
                       "an iPhone gets the phone shell, and its pages read a compact width as in portrait")
     }
+
+    /// Turning the phone can rebuild the video page (an iPhone 17 Pro Max, 2026-12-04: the video started again from
+    /// 0). The player is kept outside the page, so the rebuilt one plays on from the same moment.
+    func testAVideoPlaysOnWhenItsPageIsRebuilt() throws {
+        let views = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/DrivePhoneViews.swift")
+        let viewer = try XCTUnwrap(views.range(of: "struct DriveVideoViewer: View {"))
+        let keeper = try XCTUnwrap(views.range(of: "private enum DriveVideoKeeper {"))
+        let page = String(views[viewer.lowerBound..<keeper.lowerBound])
+        XCTAssertTrue(page.contains(".onDisappear { DriveVideoKeeper.left() }"), "a page going hands the player back")
+        XCTAssertFalse(page.contains("player = nil }"), "rather than dropping it with the page")
+        XCTAssertTrue(page.contains("if let kept = DriveVideoKeeper.kept, kept.key == key"),
+                      "a page of the same video takes the kept player")
+        XCTAssertTrue(page.contains("DriveVideoKeeper.kept = (key, url, next)"), "a new player is kept")
+        XCTAssertTrue(page.contains("Button(DriveLogic.tryAgain) { DriveVideoKeeper.release(); attempt += 1 }"),
+                      "Try again starts a fresh player")
+    }
 }
