@@ -80,7 +80,7 @@ export function wikiMaintainTopicsOf(topics: ReadonlyArray<{ slug: string; title
 }
 
 /** A slug a model names for a space with no topics: lowercase words joined by hyphens, at most `slugMaxChars`. */
-function wikiMaintainNamedTopic(slug: string): string {
+export function wikiMaintainNamedTopic(slug: string): string {
   return slug
     .toLowerCase()
     .replace(/[^a-z0-9]+/gu, '-')

@@ -508,7 +508,7 @@ export interface WikiNoteDowngradeReport {
  * `unreviewed` for what a review mode applied (`trust.onApply.undoneByRevertOrSpotCheck`), and for a chat's Apply the
  * trust the entry had before the press (`chat.presses.undo`).
  */
-type Restorations = ReadonlyMap<string, { sources: readonly ResolvedSource[]; trust: WikiTrust }>;
+type Restorations = ReadonlyMap<string, { sources: readonly ResolvedSource[]; trust: WikiTrust; topicsOnly?: true }>;
 
 /** One op of a chat's card, as `draftChatOps` checked it: drafted, or the conflict or refusal it met. */
 export interface CheckedChatOp {
@@ -1769,7 +1769,7 @@ export class WikiService {
             `a changeset holds at most ${WIKI_LIMITS.opsPerChangeset} ops: submit the rest in another one`,
           );
         }
-        const prepared = await this.prepareOp(tx, principal, space.id, seq, ops[seq], budget, literals, lookups);
+        const prepared = await this.prepareOp(tx, principal, space.id, seq, ops[seq], budget, literals, lookups, restorations);
         prepared.promptedBy = promptedBy[seq] ?? null;
         // A note a backfill read again: what was drawn from it is what this op may turn out to repeat, whatever words it says it in.
         if (principal.origin === 'maintenance' && prepared.promptedBy && 'noteId' in prepared.promptedBy) {
@@ -1840,6 +1840,7 @@ export class WikiService {
     budget: ChangesetBudget,
     literals: readonly string[],
     lookups: NeighbourLookups | null,
+    restorations: Restorations | null = null,
   ): Promise<PreparedOp> {
     const op = (raw ?? {}) as Record<string, unknown>;
     const opName = op.op as WikiOp;
@@ -1850,8 +1851,10 @@ export class WikiService {
     const targetKind = target ? (target.kind as WikiEntryKind) : null;
 
     // 1. The shape: the op, the draft, the anchors, the sources, and the revision the op names.
+    // The CLI can refile even an immutable decision while preserving its claim, sources and trust.
+    const topicsOnly = target != null && restorations?.get(target.id)?.topicsOnly === true;
     const shape = shapeErrors(raw, seq);
-    const errors = shape.length > 0 ? shape : amendErrors(targetKind, opName, op);
+    const errors = shape.length > 0 ? shape : amendErrors(targetKind, opName, op, topicsOnly);
     if (errors.length > 0) {
       return refuse('WIKI_SCHEMA', 'the op does not have the shape this contract gives it', errors);
     }
@@ -1898,7 +1901,7 @@ export class WikiService {
     if (redacted.changed) {
       // The same checks, over what will actually be stored: `[redacted]` is longer than what it replaces,
       // so a field that only just fitted can be refused here rather than failing the schema's CHECK later.
-      const after = [...shapeErrors(redacted.value, seq), ...amendErrors(targetKind, opName, redacted.value)];
+      const after = [...shapeErrors(redacted.value, seq), ...amendErrors(targetKind, opName, redacted.value, topicsOnly)];
       if (after.length > 0) {
         return refuse('WIKI_SCHEMA', 'redaction pushed a field past its limit: shorten it and propose again', after);
       }
@@ -2120,7 +2123,7 @@ export class WikiService {
       // An agent's proposal is authored by the session that made it; the owner's own write by the owner;
       // and a write the server makes on its own account says so (`principal.authorKind`).
       authorKind: principal.authorKind ?? (principal.origin === 'owner' ? 'owner' : 'agent'),
-      authorUserId: principal.origin === 'owner' ? principal.userId : null,
+      authorUserId: principal.origin === 'owner' && principal.authorKind !== 'system' ? principal.userId : null,
       authorSessionId: principal.sessionId,
       changesetOpId: opRowId,
     };
@@ -3535,6 +3538,34 @@ export class WikiService {
          AND "owner_id" = ${ownerId}::uuid
          AND "settings"->>'reviewMode' = 'automatic'`;
     return switched === 1 ? { spaceId, title: space.title, unsupported, window } : null;
+  }
+
+  /** Record the operator's topic-only amends inside the restructure transaction. */
+  async refileEntriesForRestructure(
+    tx: Tx,
+    space: { id: string; ownerId: string; settings: unknown },
+    entries: ReadonlyArray<{ id: string; currentRevision: number; trust: string; topics: string[] }>,
+    rationale: string,
+  ): Promise<void> {
+    if (entries.length === 0) return;
+    const { ownerId } = space;
+    const principal: WikiPrincipal = { origin: 'owner', ownerId, userId: ownerId, sessionId: null, authorKind: 'system' };
+    const literals = await this.envLiterals(tx, ownerId);
+    const safeRationale = redactSecrets(rationale, { literals }).text;
+    for (let at = 0; at < entries.length; at += WIKI_LIMITS.opsPerChangeset) {
+      const batch = entries.slice(at, at + WIKI_LIMITS.opsPerChangeset);
+      const restorations = new Map<string, { sources: ResolvedSource[]; trust: WikiTrust; topicsOnly: true }>();
+      const ops = [];
+      for (const entry of batch) {
+        restorations.set(entry.id, { sources: await this.liveSourcesOf(tx, ownerId, entry), trust: entry.trust as WikiTrust, topicsOnly: true });
+        ops.push({ op: 'amend', entryId: entry.id, baseRevision: entry.currentRevision, changes: { topics: entry.topics } });
+      }
+      const result = await this.recordChangeset(tx, principal, space, ops, { ops, rationale: safeRationale }, null, literals, restorations);
+      for (const op of result.ops as WikiOpOutcome[]) {
+        if (op.status === 'refused') throw new WikiRefusalError(op.reasons[0]);
+        if (op.status !== 'applied') throw new Error('An entry moved during wiki restructure. Retry the apply.');
+      }
+    }
   }
 
   // ── The close of a history backfill (contract `maintenance.job.server.backfill.downgrade`) ──────
@@ -6040,12 +6071,12 @@ export function shapeErrors(raw: unknown, seq: number): WikiFieldError[] {
 }
 
 /** The checks that need the entry's kind: what an amend may change, and whether it may change it at all. */
-function amendErrors(kind: WikiEntryKind | null, op: WikiOp, raw: Record<string, unknown>): WikiFieldError[] {
+function amendErrors(kind: WikiEntryKind | null, op: WikiOp, raw: Record<string, unknown>, topicsOnly = false): WikiFieldError[] {
   if (op !== 'amend') return [];
   if (kind === null) return [];
   if (!(kind in KIND_SPECS)) return [{ path: 'ops.entryId', message: 'this entry is not one a phase-1 door writes' }];
   const spec = KIND_SPECS[kind as WikiKind];
-  if (!spec.amendable) return [{ path: 'ops.amend', message: `a ${kind} is only ever superseded, never rewritten` }];
+  if (!spec.amendable && !(topicsOnly && Object.keys(raw.changes as object).every((key) => key === 'topics'))) return [{ path: 'ops.amend', message: `a ${kind} is only ever superseded, never rewritten` }];
   return validateWikiEntryChanges(raw.changes, kind as WikiKind, 'ops.changes');
 }
 

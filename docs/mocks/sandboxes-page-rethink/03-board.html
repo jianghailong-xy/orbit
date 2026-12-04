@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Sandboxes, board 03: usage as charts</title>
+<style>
+  :root {
+    --accent: #3356d6; --text-1: #1f2329; --text-2: #646a73; --text-3: #8f959e;
+    --border: #dee0e3; --border-subtle: #eceef1; --canvas: #f2f3f5; --mark: #e5484d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9eaee; font: 14px/1.45 Inter, 'Noto Sans SC', sans-serif; color: var(--text-1); }
+  code { font: 12px 'JetBrains Mono', monospace; background: var(--canvas); padding: 1px 5px; border-radius: 4px; }
+  .board { width: 2000px; padding: 48px; background: #fafafb; }
+  h1.b-title { font-size: 34px; margin: 0 0 6px; }
+  .b-sub { color: var(--text-2); font-size: 17px; margin-bottom: 32px; max-width: 1600px; }
+  .b-sub b { color: var(--text-1); }
+  .row { display: flex; gap: 36px; align-items: flex-start; margin-bottom: 40px; }
+  .frame { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.04); }
+  .f-label { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; }
+  .f-label .n { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--text-1); color: #fff; align-items: center; justify-content: center; font-size: 14px; flex: none; }
+  .f-label.new .n { background: var(--accent); }
+  .f-cap { color: var(--text-2); font-size: 13px; margin-top: 12px; max-width: 880px; }
+  .shot { position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .shot img { display: block; }
+  .ring { position: absolute; border: 2px solid var(--mark); border-radius: 8px; }
+  .ring.new { border-color: var(--accent); border-style: dashed; }
+  .mk { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: var(--mark); color: #fff; font-size: 12px; font-weight: 700; align-items: center; justify-content: center; position: absolute; box-shadow: 0 0 0 2px #fff; z-index: 5; }
+  .mk.new { background: var(--accent); }
+  .notes { width: 900px; }
+  .notes ol { margin: 0; padding: 0; list-style: none; }
+  .notes li { display: flex; gap: 12px; margin-bottom: 16px; font-size: 14.5px; }
+  .notes li > .mk { position: static; flex: none; margin-top: 1px; }
+  .notes li b { display: block; margin-bottom: 2px; }
+  .notes li div > span { color: var(--text-2); }
+  .notes li div > span b { display: inline; color: var(--text-1); }
+  .stick { position: sticky; top: 0; }
+  h3.t2 { font-size: 19px; margin: 0 0 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: #fff; }
+  th { text-align: left; background: var(--canvas); color: var(--text-2); font-weight: 600; padding: 9px 12px; }
+  td { padding: 9px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+  .q { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .q h4 { margin: 0 0 8px; font-size: 15px; }
+  .q div { margin: 3px 0; font-size: 13.5px; }
+  .q .rec { color: var(--accent); }
+  .q span.g { color: var(--text-2); }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1 class="b-title">Settings → Sandboxes, board 03: usage as charts</h1>
+  <div class="b-sub">Board 03 · web · 2026-12-04. The page as it runs today (board 02, shipped as 166102d5ff) says usage in numbers only. This board adds <b>three charts, each answering one question the numbers can't</b>: <b>when</b> this month's core-hours were used (by day), <b>which sandbox</b> took them (a bar on each row), and <b>how this month compares</b> with earlier ones (by month). The large figure stays a number: it's the one value the page leads with, and a chart of one value is a number with extra ink. Every frame is a screenshot of the real web build of a prototype (<code>prototype-r3.patch</code>) over sample data for <b>Dec 18</b>, mid-month; frame ④ is Dec 4.</div>
+
+  <div class="row">
+    <div class="frame">
+      <div class="f-label new"><span class="n">1</span>Recommended (prototype build, sample data, Dec 18)</div>
+      <div class="shot" style="width:880px">
+        <img src="09-charts.png" style="width:880px">
+        <div class="ring new" style="left:34px;top:238px;width:812px;height:156px"></div><span class="mk new" style="left:20px;top:228px">1</span>
+        <div class="ring new" style="left:480px;top:326px;width:36px;height:44px"></div><span class="mk new" style="left:506px;top:316px">2</span>
+        <div class="ring new" style="left:381px;top:258px;width:40px;height:26px"></div><span class="mk new" style="left:409px;top:252px">3</span>
+        <div class="ring new" style="left:543px;top:520px;width:112px;height:298px"></div><span class="mk new" style="left:645px;top:510px">4</span>
+        <div class="ring new" style="left:34px;top:1008px;width:812px;height:140px"></div><span class="mk new" style="left:20px;top:998px">5</span>
+        <div class="ring new" style="left:740px;top:1030px;width:44px;height:88px"></div><span class="mk new" style="left:774px;top:1020px">6</span>
+        <div class="ring new" style="left:20px;top:972px;width:150px;height:30px"></div><span class="mk new" style="left:160px;top:962px">7</span>
+      </div>
+      <div class="f-cap">About 1,520 px tall, against 1,180 for board 02: the day chart adds about 150 px to the top card, the month chart about 130 to the months card. One colour throughout (the app's accent, <code>--brand</code>); everything still adding (today, this month) is the accent mixed 40% into the card.</div>
+    </div>
+    <div class="frame notes">
+      <div class="f-label">What each chart answers</div>
+      <ol>
+        <li><span class="mk new">1</span><div><b>By day: when were this month's core-hours used?</b><span>One column per UTC day of the month, all 31 slots drawn, so how far into the month we are reads as the empty slots on the right. Hairline grid at 0, half and a round top (here 6); columns 14 px, rounded at the top, square at the baseline. Hover or keyboard focus gives the day, its core-hours and how many sandboxes ran (frame ②).</span></div></li>
+        <li><span class="mk new">2</span><div><b>Today is the lighter column, labelled "Today" on the axis.</b><span>It's still adding: "so far" in its tooltip, its value printed above it (0.69). The light step is the one encoding of "not finished" on the whole page; this month's column in ⑤ uses it too.</span></div></li>
+        <li><span class="mk new">3</span><div><b>Only the peak day carries a number.</b><span>A value on every column goes unread; the axis and the tooltip carry the rest.</span></div></li>
+        <li><span class="mk new">4</span><div><b>Each sandbox's share as a thin bar, against the largest share.</b><span>The rows already list the figures, so the bar adds only proportion: which sandbox took the month at a glance (11.52 of 32.51 here). The bars share one left edge and one width, so they compare as ranked bars. Running sandboxes still come first (board 02's order), so the bars aren't always largest-first: Q2.</span></div></li>
+        <li><span class="mk new">5</span><div><b>By month: is this month more than usual?</b><span>The months card opens with one column per month, from the first month with any usage (at least 6 slots, at most 12), so a new account isn't a row of 12 empty slots. Each column carries its total; the rows under it stay as the readable list and open to their shares, as on board 02.</span></div></li>
+        <li><span class="mk new">6</span><div><b>This month is in it, the lighter step.</b><span>So "December so far: 33" stands next to "November: 35". A press on any earlier column opens that month's row (frame ⑤).</span></div></li>
+        <li><span class="mk new">7</span><div><b>The section is renamed "By month" (was "Earlier months").</b><span>Its chart includes this month, so "Earlier" no longer fits. The rows under it are still the earlier months only.</span></div></li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="frame">
+      <div class="f-label new"><span class="n">2</span>Hover on a day</div>
+      <div class="shot" style="width:560px;height:262px"><img src="10-day-hover.png" style="width:560px;margin:-127px 0 0 0"></div>
+      <div class="f-cap" style="max-width:560px">Value first, then the day and how many sandboxes ran. Same tip on keyboard focus; a future day has none.</div>
+    </div>
+    <div class="frame">
+      <div class="f-label"><span class="n">3</span>Variant for Q1: running total against last month</div>
+      <div class="shot" style="width:560px;height:262px"><img src="11-running-total.png" style="width:560px;margin:-127px 0 0 0"></div>
+      <div class="f-cap" style="max-width:560px">This month's cumulative line in the accent, ending today with its value; last month's in grey, ending at its total. One axis. The line under it says it in words: "Day 18: 32.51 core-hours; by day 18 of November 2026: 17 core-hours".</div>
+    </div>
+    <div class="frame">
+      <div class="f-label new"><span class="n">4</span>Early in the month (Dec 4)</div>
+      <div class="shot" style="width:560px;height:262px"><img src="12-early-month.png" style="width:560px;margin:-127px 0 0 0"></div>
+      <div class="f-cap" style="max-width:560px">Four columns and 27 empty slots: the chart says "early in the month" by itself. The axis top follows the data (5 here).</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="frame">
+      <div class="f-label new"><span class="n">5</span>November pressed in the month chart</div>
+      <div class="shot" style="width:560px;height:250px"><img src="13-month-open.png" style="width:560px;margin:-614px 0 0 0"></div>
+      <div class="f-cap" style="max-width:560px">The pressed column gets a ring, and its row opens to its sandboxes, the same as pressing the row.</div>
+    </div>
+    <div class="frame">
+      <div class="f-label new"><span class="n">6</span>Phone width (420 px)</div>
+      <div class="shot" style="width:420px;height:1100px"><img src="14-phone-charts.png" style="width:420px"></div>
+      <div class="f-cap" style="max-width:420px">31 columns still fit (about 8 px each). The share bar goes to 56 px, before the figure, on the line under each sandbox's facts.</div>
+    </div>
+    <div class="frame">
+      <div class="f-label new"><span class="n">7</span>Dark</div>
+      <div class="shot" style="width:560px;height:262px"><img src="15-dark-charts.png" style="width:560px;margin:-127px 0 0 0"></div>
+      <div class="f-cap" style="max-width:560px">Dark's own accent (<code>--brand</code> #5b8cff) and grid tokens. Today's column is the accent mixed 40% into the card here too: the light tint token is translucent in dark and all but disappeared.</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div style="width:940px">
+      <h3 class="t2">To decide</h3>
+      <div class="q"><h4>Q1 · The top chart: columns by day, or a running total against last month?</h4>
+        <div class="rec"><b>A (recommended): columns by day</b> (frame ①). It answers "when", shows a spike as a spike, and needs only this month's days.</div>
+        <div><b>B:</b> running total vs last month (frame ③). <span class="g">It answers "am I ahead of last month?" well, but the hero already gives both month totals in words, and a flat stretch (no sandbox running) is harder to see than an empty column. Needs last month's days too.</span></div></div>
+      <div class="q"><h4>Q2 · Bill order once the rows carry bars</h4>
+        <div class="rec"><b>A (recommended): keep running first, then largest</b>, as shipped. Stop is the row's action and it's on the running ones; the bars still compare, they just aren't sorted in the first rows.</div>
+        <div><b>B:</b> strictly largest first, with the green mark telling the running ones. <span class="g">Clean ranked bars; a running sandbox with a small share can end up under "7 more", out of reach of its Stop.</span></div></div>
+      <div class="q"><h4>Q3 · Charts on the phone</h4>
+        <div class="rec"><b>A (recommended): the same charts</b>, as frame ⑥. They fit.</div>
+        <div><b>B:</b> hide the day chart under 600 px. <span class="g">Shorter page; the phone loses the "when".</span></div></div>
+      <div class="q"><h4>Q4 · Days: UTC or the viewer's time zone?</h4>
+        <div class="rec"><b>A (recommended): UTC days</b>, as the months already are (the footnote says "Calendar months in UTC"; it would say "Days and months in UTC").</div>
+        <div><b>B:</b> local days. <span class="g">Days would then not add up to UTC months at the month's edges, and the server would need the viewer's zone.</span></div></div>
+    </div>
+    <div style="width:940px">
+      <h3 class="t2">Landing (in order of cost)</h3>
+      <table>
+        <tr><th>Step</th><th>Where</th><th>Cost</th></tr>
+        <tr><td>Share bar on each row of this month by sandbox</td><td><code>SandboxesPage.tsx</code>, <code>Settings.css</code></td><td>small, web only</td></tr>
+        <tr><td>Month chart in "By month" (data is already in <code>months</code>); rename the section</td><td><code>SandboxUsageCharts.tsx</code> (new), <code>SandboxesPage.tsx</code></td><td>small, web only</td></tr>
+        <tr><td>Per-day core-hours in <code>GET /sandboxes/usage</code>: <code>days: [{ day, coreHours, sandboxes }]</code> for this month and last, split at UTC midnight like the month split</td><td><code>sandbox-usage.ts</code>, <code>dto.ts</code>, its spec, the API reference</td><td>small, server</td></tr>
+        <tr><td>Day chart in the top card, tooltip and keyboard focus</td><td><code>SandboxUsageCharts.tsx</code>, <code>SandboxesPage.tsx</code></td><td>medium</td></tr>
+        <tr><td>Tests: the days add up to the month; chart scale, peak label, today's step; share bar widths; month press opens the row</td><td><code>sandbox-usage.spec.ts</code>, <code>SandboxesPage.test.tsx</code></td><td>medium</td></tr>
+      </table>
+      <div class="f-cap" style="max-width:none">The first two can ship alone, with no API change. The prototype (<code>prototype-r3.patch</code>, 5 files, +302 −3, including a sketch of the server's day split) typechecks on the web side; its chart code is hand-drawn HTML and SVG, with no chart library added. Colour: a single series plus the app's de-emphasis grey for last month (variant B); the palette check passes separation (ΔE 22 light, 17 dark) and flags the grey as grey, which is its job here.</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
