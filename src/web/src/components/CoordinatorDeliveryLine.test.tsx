@@ -129,6 +129,8 @@ const EVERY_KIND: Array<{ card: CoordinatorDeliveryCard; says: string }> = [
   { card: { ...CARD, kind: 'MERGED_INTO_MAIN', task: null, revision: null, count: 14 }, says: 'Merged into main: 14 tasks' },
   { card: { ...CARD, kind: 'CRITERIA_APPROVED', task: null, revision: null }, says: 'Criteria proposal approved' },
   { card: { ...CARD, kind: 'CRITERIA_REJECTED', task: null, revision: null }, says: 'Criteria proposal rejected' },
+  { card: { ...CARD, kind: 'NOBODY_HAS_THIS', revision: null }, says: `Nobody has this: ${TITLE}` },
+  { card: { ...CARD, kind: 'EVIDENCE_UNDECIDED', revision: null }, says: `Evidence still undecided: ${TITLE}` },
 ];
 
 describe('a fact told to this session', () => {
