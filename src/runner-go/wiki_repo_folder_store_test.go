@@ -67,6 +67,25 @@ func TestWikiFolderStoreKeepsSizesOfLargeFilesAndOddPathsWhole(t *testing.T) {
 	}
 }
 
+// A folder holding git worktrees (2026-12-03: 48 of them in one): each has a `.git` file naming its git directory. A
+// git newer than 2.47 refuses a path with a `.git` in it, so a snapshot with one was never kept and every read after
+// an edit failed folder_moved. The file is left out of the tree, and the read is answered from the store.
+func TestWikiFolderStoreKeepsAFolderHoldingWorktrees(t *testing.T) {
+	dir := newFolder(t)
+	writeFolder(t, dir, map[string]string{"AGENTS.md": "old\n", "wt/.git": "gitdir: /elsewhere/.git/worktrees/wt\n", "wt/a.go": "package a\n"})
+	outcome := runWikiRepoOp(folderCommand(dir, "snapshot", nil), nil)
+	index := folderIndex(t, outcome)
+	for _, file := range index.Files {
+		if file.Path == "wt/.git" {
+			t.Fatal("the worktree's .git file is in the snapshot")
+		}
+	}
+	writeFolder(t, dir, map[string]string{"AGENTS.md": "new\n"})
+	if text := folderRead(t, dir, index.Sha, map[string]interface{}{"path": "AGENTS.md"}).Items[0].Text; text != "old\n" {
+		t.Fatalf("AGENTS.md read %q, want the snapshot's", text)
+	}
+}
+
 // A busy folder (2026-12-03: 31,612 files with agents' worktrees, a Derby database and logs in it): files change while
 // the snapshot is taken, every time. The snapshot is still kept, each file as the scan read and hashed it, and a read
 // at its tree hash answers that, after the folder has moved on.

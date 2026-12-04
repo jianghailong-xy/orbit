@@ -2886,7 +2886,7 @@
     },
     "folder": {
       "doc": "docs/wiki-repo-tiers-design.md sections 2.3, 4 and 5 (owner 2026-11-11, Q1-A)",
-      "exclude": [".git/", ".env", ".env.*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_ed25519*", ".ssh/", ".aws/", ".npmrc", ".netrc", "node_modules/", ".venv/", "venv/", "__pycache__/", "target/", "dist/", "build/", ".next/", ".gradle/", "DerivedData/"],
+      "exclude": [".git", ".env", ".env.*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_ed25519*", ".ssh/", ".aws/", ".npmrc", ".netrc", "node_modules/", ".venv/", "venv/", "__pycache__/", "target/", "dist/", "build/", ".next/", ".gradle/", "DerivedData/"],
       "excludeRule": "Matched against a name at any depth, a pattern ending in / against a directory only. Applied before any .gitignore, and no .gitignore pattern takes one back. Then every .gitignore from the folder down is read as git reads it, though there is no .git.",
       "walk": "From the working directory down, never through a symbolic link (to a file or a directory, in the folder or out of it) and never out of it; nothing but files and directories is recorded. A file whose first 8 KB have a NUL is binary: its path, size and hash, and no text. One file's text is read up to repoOps.read.wholeFileBytes.",
       "maxFiles": 100000,

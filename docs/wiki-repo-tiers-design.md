@@ -96,7 +96,7 @@
 - 档位是**读的结果，不是设置**。维护设置里仍然只选一个 workspace（Q3）。owner 修好目录，下一次运行自动回到第 2 档。
 - 第 2 档的行为一个字都不改：仍然只读 origin/main，不读没提交的改动；fetch 锁、根提交校验、读缓存都照旧。
 - 文件夹档**只在目录不是 git checkout、或 git checkout 没有 origin 时**启用。有 origin、但 fetch 失败的，不降成扫目录（§6）。
-- 本地 git（没有 origin）只给没有仓库地址的 space，按文件夹档扫工作目录（`.git/` 在排除表里），不读 HEAD、不 fetch：有仓库地址的 space 必须有 origin
+- 本地 git（没有 origin）只给没有仓库地址的 space，按文件夹档扫工作目录（`.git` 在排除表里），不读 HEAD、不 fetch：有仓库地址的 space 必须有 origin
   才能核对身份，否则就是 `wrong_repository`（`<dir> has no origin remote, so it cannot be checked against <repo>`），不重试。
 
 ### 2.2 判断在哪里做
@@ -161,7 +161,7 @@ probe ─► dossiers ─► extract / claims ─► self-check ─► breaker �
 
 - 从 workspace 的工作目录往下走，不跟随符号链接，不出工作目录。
 - 先应用**内置排除表**（`repoOps.folder.exclude`，在 `.gitignore` 之前生效，也不能被它重新包含）：
-  `.git/`、`.env`、`.env.*`、`*.pem`、`*.key`、`*.p12`、`id_rsa*`、`id_ed25519*`、`.ssh/`、`.aws/`、`.npmrc`、`.netrc`、
+  `.git`、`.env`、`.env.*`、`*.pem`、`*.key`、`*.p12`、`id_rsa*`、`id_ed25519*`、`.ssh/`、`.aws/`、`.npmrc`、`.netrc`、
   `node_modules/`、`.venv/`、`venv/`、`__pycache__/`、`target/`、`dist/`、`build/`、`.next/`、`.gradle/`、`DerivedData/`。
 - 再应用目录里的 `.gitignore`（各层都读，规则和 git 一样；没有 `.git` 也读这个文件）。
 - 不是 UTF-8 文本的文件（前 8 KB 里有 NUL）只记路径和大小，不读内容。
