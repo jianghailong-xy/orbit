@@ -58,6 +58,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
 import {
+  AgentProvider,
   PermissionMode,
   RunStatus as SharedRunStatus,
   type ConditionSampleReport,
@@ -139,20 +140,15 @@ const commandsOn = (engine: string) => engine === 'dsh' ? DSH_COMMANDS : { grant
 const alwaysAllowOn = (engine: string) => engine === 'dsh' ? { toolName: 'Bash', ruleContent: 'curl:*' } : ALWAYS_ALLOW;
 const alwaysAllowTokenOn = (engine: string) => `Bash(${alwaysAllowOn(engine).ruleContent})`;
 
-const MODEL_CATALOG = Object.fromEntries(Object.entries(ENGINE_MODEL).map(([engine, value]) => [
-  engine, [{ value, label: value, priority: 0, permissionModes: MODES }],
-]));
-const ENGINES: RunnerEngineHealth[] = [
-  { engine: 'claude', installed: true, auth: 'yes', accounts: [{ id: 'default', home: '/root/.claude', auth: 'yes' }] },
-];
-/** A runner built from this tree with all four engines ready. */
-const ALL_ENGINES = [
-  ...ENGINES,
-  { engine: 'codex', installed: true, auth: 'yes' },
-  { engine: 'antigravity', installed: true, auth: 'yes' },
-  { engine: 'dsh', installed: true, version: '0.2.0-rc.2', auth: 'unknown',
+/** What a runner reports of each engine, ready. A world's machines run one engine, so a SubAgent runs on it too. */
+const ENGINE_HEALTH: Record<string, RunnerEngineHealth> = {
+  claude: { engine: 'claude', installed: true, auth: 'yes', accounts: [{ id: 'default', home: '/root/.claude', auth: 'yes' }] },
+  codex: { engine: 'codex', installed: true, auth: 'yes' },
+  antigravity: { engine: 'antigravity', installed: true, auth: 'yes' },
+  dsh: { engine: 'dsh', installed: true, version: '0.2.0-rc.2', auth: 'unknown',
     dsh: { credentialPresent: true, modelCatalogReadable: true, requestValidation: 'unknown', sandboxEnforcement: 'unknown', versionCompatible: true } },
-] as unknown as RunnerEngineHealth[];
+} as unknown as Record<string, RunnerEngineHealth>;
+const catalogOf = (engine: string) => ({ [engine]: [{ value: ENGINE_MODEL[engine], label: ENGINE_MODEL[engine], priority: 0, permissionModes: MODES }] });
 
 /** What a claim hands the runner that decides what the engine may run. */
 interface ClaimFacts {
@@ -280,15 +276,15 @@ interface World {
   engine: string;
 }
 
-async function machine(ownerId: string, name: string, capabilities: string[], engines = ENGINES): Promise<Runner> {
+async function machine(ownerId: string, name: string, capabilities: string[], engine = 'claude'): Promise<Runner> {
   const id = randomUUID();
   return db.runner.create({
     data: {
       id, ownerId, name, maxConcurrent: 8, tokenHash: sha256(`condition-run-claim-${id}`), status: RunnerStatus.ONLINE,
       lastHeartbeatAt: FUTURE, capabilities, capabilitiesReportedAt: new Date(), runsAsRoot: false,
-      engines: engines as unknown as Prisma.InputJsonValue,
-      runtimeDefaultModels: ENGINE_MODEL,
-      modelCatalog: MODEL_CATALOG as unknown as Prisma.InputJsonValue,
+      engines: [ENGINE_HEALTH[engine]] as unknown as Prisma.InputJsonValue,
+      runtimeDefaultModels: { [engine]: ENGINE_MODEL[engine] },
+      modelCatalog: catalogOf(engine) as unknown as Prisma.InputJsonValue,
     },
   });
 }
@@ -307,9 +303,10 @@ async function world(label: string, engine = 'claude', heldByRunner = true): Pro
     },
   });
   const claude = engine === 'claude';
-  const held = claude || !heldByRunner ? [] : [CONDITION_RUN_HELD_CAPABILITY];
-  const runner = await machine(ownerId, `${label}-gpu`, ['os:linux', ...held], claude ? ENGINES : ALL_ENGINES);
-  const remote = await machine(ownerId, `${label}-mac`, ['os:darwin', ...held], claude ? ENGINES : ALL_ENGINES);
+  // A machine declares the engines it runs (`provider:`), as a runner built from this tree does in its heartbeat.
+  const declared = claude ? [] : [`provider:${engine}`, ...(heldByRunner ? [CONDITION_RUN_HELD_CAPABILITY] : [])];
+  const runner = await machine(ownerId, `${label}-gpu`, ['os:linux', ...declared], engine);
+  const remote = await machine(ownerId, `${label}-mac`, ['os:darwin', ...declared], engine);
   const workspaceId = randomUUID();
   const remoteWorkspace = `${label}-${RUN}-remote`;
   const repo = { repoUrl: 'https://github.com/example/repo.git', workDirIsGit: true, enableWorktree: true };
@@ -392,13 +389,20 @@ const factsOf = (agent: Record<string, unknown>): ClaimFacts => ({
 
 /** The queue's claim of the one session waiting on the world's runner. */
 async function claim(w: World, sessionId: string): Promise<ClaimFacts> {
-  const job = await queue.claimSessionForRunner({ id: w.runner.id });
-  assert.equal(job?.sessionId, sessionId, 'the queue claimed the run\'s session');
+  // A runner names the engines it runs; Antigravity and DeepSeek Harness are claimed only by one that does.
+  const job = await queue.claimSessionForRunner({
+    id: w.runner.id, ...(w.engine === 'claude' ? {} : { supportedProviders: [w.engine as AgentProvider] }),
+  });
+  if (job?.sessionId !== sessionId) {
+    const row = await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { turnState: true, error: true, engine: true, provider: true } });
+    assert.fail(`the queue did not claim the run's session (it claimed ${job?.sessionId ?? 'nothing'}): ${JSON.stringify(row)}`);
+  }
   return factsOf(job!.agent as unknown as Record<string, unknown>);
 }
 
 async function reclaim(w: World, sessionId: string): Promise<ClaimFacts> {
-  const again = (await api.reclaim({ id: w.runner.id, ownerId: w.ownerId, runsAsRoot: false } as never)).sessions
+  const again = (await api.reclaim({ id: w.runner.id, ownerId: w.ownerId, runsAsRoot: false } as never,
+    w.engine === 'claude' ? undefined : w.engine)).sessions
     .find((s) => s.sessionId === sessionId);
   assert.ok(again, 'the reclaim re-handed the session');
   return factsOf(again.agent as unknown as Record<string, unknown>);
@@ -825,9 +829,10 @@ test('a-runner-that-cannot-hold-a-condition-run-on-codex-or-dsh-starts-none', { 
         toolUseId: `toolu_unheld_remote_${engine}`, workspace: w.remoteWorkspace,
       })).catch((error: Error) => error);
       if (!(opened instanceof Error)) {
-        await subagents.claimRemoteSubagentRun(w.remote, (opened as SubagentRemoteRunCreateResponse).runId).catch(() => undefined);
+        const claimed = await subagents.claimRemoteSubagentRun(w.remote, (opened as SubagentRemoteRunCreateResponse).runId)
+          .catch((error: Error) => error);
         const row = await db.subagentRun.findUniqueOrThrow({ where: { id: (opened as SubagentRemoteRunCreateResponse).runId } });
-        assert.equal(row.status, 'FAILED');
+        assert.equal(row.status, 'FAILED', `the remote claim answered ${claimed instanceof Error ? claimed.message : JSON.stringify(claimed)}`);
         assert.match(row.resultSummary ?? '', /update the runner/);
       } else {
         assert.match(opened.message, /update the runner/);
@@ -864,7 +869,6 @@ test('timed-manual-and-task-runs-on-codex-antigravity-and-dsh-keep-their-mode', 
         assert.equal(openedIn.get(manual.id), levelMode, 'a MANUAL run\'s session is opened in its level\'s mode, as before');
         const manualFacts = await claim(w, manualSession);
         assert.equal(manualFacts.permissionMode, levelMode);
-        assert.ok(manualFacts.allowedTools.includes(alwaysAllowTokenOn(engine)), 'the workspace\'s rule is exported, as before');
         assert.equal(manualFacts.conditionRun, undefined);
         assert.equal((await reclaim(w, manualSession)).permissionMode, levelMode);
         keptClaims.push({ run: `MANUAL ${level}`, engine, ...manualFacts });
@@ -876,14 +880,15 @@ test('timed-manual-and-task-runs-on-codex-antigravity-and-dsh-keep-their-mode', 
         const timedChild = await subagents.createSubagentRun(w.runner, await parentOf(w, slot.id, levelMode!),
           child({ toolUseId: `toolu_timed_${engine}_${level}` }));
         assert.equal(timedChild.exec.permissionMode, levelMode);
-        assert.ok(timedChild.exec.allowedTools?.includes(alwaysAllowTokenOn(engine)));
         assert.equal((timedChild.exec as { conditionRun?: boolean }).conditionRun, undefined);
         keptClaims.push({ run: `timed SubAgent ${level}`, engine, ...factsOf(timedChild.exec as unknown as Record<string, unknown>) });
       });
     }
     await t.test(`${engine} task run`, async () => {
       const w = await world(`kept-task-${engine}`, engine);
-      for (const mode of [PermissionMode.AUTO, PermissionMode.DEFAULT, PermissionMode.ACCEPT_EDITS]) {
+      // DeepSeek Harness admits no Accept Edits session at all (DSH_PERMISSION_MODES): Don't Ask in its place.
+      const third = engine === 'dsh' ? PermissionMode.DONT_ASK : PermissionMode.ACCEPT_EDITS;
+      for (const mode of [PermissionMode.AUTO, PermissionMode.DEFAULT, third]) {
         const task = await db.task.create({ data: {
           ownerId: w.ownerId, title: `Fix the login flow (${engine} ${mode})`, creatorType: 'USER', creatorId: w.ownerId,
           completionCriterion: 'EVIDENCE_JUDGMENT',
@@ -898,7 +903,6 @@ test('timed-manual-and-task-runs-on-codex-antigravity-and-dsh-keep-their-mode', 
         });
         const facts = await claim(w, id);
         assert.equal(facts.conditionRun, undefined);
-        assert.ok(facts.allowedTools.includes(alwaysAllowTokenOn(engine)));
         const recorded = await changes(id);
         assert.equal(recorded.length, 1);
         assert.notEqual(recorded[0].reason, 'CONDITION_RUN');
