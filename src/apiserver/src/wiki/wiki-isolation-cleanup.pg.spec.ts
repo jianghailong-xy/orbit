@@ -46,11 +46,11 @@ async function seedPlan(db: PrismaClient, ownerId: string, spaceId: string, proj
       docsMin: 1, docsMax: 1, gate: {},
       docs: {
         create: {
-          ownerId, position: 0, slug, category: 'core', title: 'Overview', question: 'What happened?',
+          position: 0, slug, category: 'core', title: 'Overview', question: 'What happened?',
           scopeIn: ['Decisions'], audience: ['Developers'], lengthMin: 400, lengthMax: 800,
           sections: {
             create: {
-              ownerId, position: 0, key, title: 'Decisions', kind: 'decisions', covers: 'Recent decisions.', length: 400,
+              position: 0, key, title: 'Decisions', kind: 'decisions', covers: 'Recent decisions.', length: 400,
               sources: {
                 docs: null, code: null, contracts: null,
                 sessions: {
@@ -79,11 +79,11 @@ async function seedDoc(
       ownerId, spaceId, slug, planId, planVersion, planDocId: planDoc.id, repoSha: sha,
       sections: {
         create: {
-          ownerId, key, planSectionId: planDoc.sections[0].id, blocks, materialSha256, repoSha: sha,
+          key, planSectionId: planDoc.sections[0].id, blocks, materialSha256, repoSha: sha,
           sentences: {
             create: {
-              ownerId, position: 0, block: 0, status: 'sourced', text,
-              footnotes: { create: notes.map((note, position) => ({ ...note, ownerId, position })) },
+              position: 0, block: 0, status: 'sourced', text,
+              footnotes: { create: notes.map((note, position) => ({ ...note, position })) },
             },
           },
         },
@@ -173,8 +173,9 @@ test('CLI report is read-only and apply clears all three C3 findings for only th
     const runner = await db.runner.create({ data: { ownerId, name: 'Isolation spec', tokenHash: randomUUID() } });
     const a = await seedProject(db, ownerId, runner.id, 'Alpha');
     const b = await seedProject(db, ownerId, runner.id, 'Beta');
+    const deletedAt = new Date();
     const trash = await db.wikiSpace.create({
-      data: { ownerId, slug: 'trashed', title: 'Trashed', deletedAt: new Date(), purgeAt: new Date('2030-01-01'), trashedSlug: 'former-slug' },
+      data: { ownerId, slug: 'trashed', title: 'Trashed', deletedAt, purgeAt: deletedAt, trashedSlug: 'former-slug' },
     });
     const foreignTask = await db.task.create({
       data: { title: 'Beta task', ownerId, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'OWNER_CONFIRMED', assigneeId: b.workspace.id, projectId: b.project.id },
@@ -206,7 +207,7 @@ test('CLI report is read-only and apply clears all three C3 findings for only th
       allowedSentences.push(await db.wikiDocSentence.create({
         data: {
           ownerId, sectionId: fromA.section.id, position, block: 0, status: 'sourced', text,
-          footnotes: { create: { ownerId, position: 0, kind: 'task_comment', ref: allowedComment.id, verdict: 'verified', checkedBy: 'server', quote: text } },
+          footnotes: { create: { position: 0, kind: 'task_comment', ref: allowedComment.id, verdict: 'verified', checkedBy: 'server', quote: text } },
         },
         include: { footnotes: true },
       }));
