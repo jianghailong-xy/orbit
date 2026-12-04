@@ -112,13 +112,18 @@ function cli(...args: string[]) {
 
 /** A whole-row snapshot checks counts and timestamps, and also catches same-timestamp writes via xmin. */
 async function snapshot(sql: Client, ownerId: string) {
-  return Promise.all([
+  const tables = [
     'wiki_space', 'wiki_space_workspace', 'wiki_plan', 'wiki_plan_doc', 'wiki_plan_section', 'wiki_doc',
     'wiki_doc_section', 'wiki_doc_sentence', 'wiki_doc_footnote', 'wiki_doc_section_version', 'wiki_plan_job', 'wiki_job', 'activity',
-  ].map(async (table) => (await sql.query(
-    `SELECT xmin::text, to_jsonb(t) AS row FROM "${table}" t WHERE ${table === 'activity' ? 'actor_id' : 'owner_id'} = $1 ORDER BY id`,
-    [ownerId],
-  )).rows));
+  ];
+  const rows: Record<string, { xmin: string; row: { id: string; updated_at?: string } }[]> = {};
+  for (const table of tables) {
+    rows[table] = (await sql.query(
+      `SELECT xmin::text, to_jsonb(t) AS row FROM "${table}" t WHERE ${table === 'activity' ? 'actor_id' : 'owner_id'} = $1 ORDER BY id`,
+      [ownerId],
+    )).rows;
+  }
+  return rows;
 }
 
 async function c3Counts(sql: Client, spaceId: string, workspaceId: string, projectId: string) {
@@ -243,7 +248,19 @@ test('CLI report is read-only and apply clears all three C3 findings for only th
     assert.deepEqual(cli('report', '--space', a.space.id).body, { spaces: [reportA] });
     assert.equal(cli('apply', '--space', a.space.id).code, 2);
     assert.equal(cli('apply', '--space', b.space.id, '--reason', 'Fixture cleanup').code, 1);
-    assert.deepEqual(await snapshot(sql, ownerId), before, 'dry runs and refusals change no rows or timestamps');
+    const afterReport = await snapshot(sql, ownerId);
+    assert.deepEqual(afterReport, before, 'dry runs and refusals change no rows or timestamps');
+    const rowCountsAndTimestamps = (rows: typeof before) => Object.fromEntries(
+      Object.entries(rows).map(([table, records]) => [
+        table,
+        { count: records.length, updatedAt: records.flatMap(({ row }) => row.updated_at ? [{ id: row.id, at: row.updated_at }] : []) },
+      ]),
+    );
+    console.log(JSON.stringify({
+      report: dryRun.body,
+      beforeReport: rowCountsAndTimestamps(before),
+      afterReport: rowCountsAndTimestamps(afterReport),
+    }));
 
     const applied = cli('apply', '--space', a.space.id, '--reason', 'Fixture cleanup');
     assert.equal(applied.code, 0, applied.stderr);

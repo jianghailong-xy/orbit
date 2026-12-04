@@ -125,8 +125,10 @@ final class WikiDocsContractTests: XCTestCase {
             .replacingOccurrences(of: #""status":"needs_review""#, with: #""status":"archived""#)
             .replacingOccurrences(of: #""kind":"code","verdict""#, with: #""kind":"figure","verdict""#)
             .replacingOccurrences(of: #""status":"unsourced""#, with: #""status":"disputed""#)
+            .replacingOccurrences(of: #""reason":"rejected""#, with: #""reason":"future_reason""#)
         let decoded = try JSONDecoder().decode(WikiDoc.self, from: Data(later.utf8))
         XCTAssertEqual(decoded.status, .unknown)
+        XCTAssertEqual(decoded.sections?.first?.blocks?.first?.sentences?[1].withdrawn?.reason, .unknown)
         XCTAssertEqual(decoded.footnotes?[2].kind, .unknown)
         XCTAssertEqual(decoded.sections?.first?.blocks?.first?.sentences?.last?.status, .unknown)
     }
