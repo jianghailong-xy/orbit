@@ -299,7 +299,7 @@ Health is kept per account, at the grain a run actually spends:
 
 | Subject | Key | Which runs name it |
 |---|---|---|
-| A sign-in on a runner | `runner:<runnerId>:<engine>:<account>` | built-in subscription runs; the account is the one `runAccount` resolves (`src/apiserver/src/providers/plan-usage-accounts.ts:99`), stored on the session |
+| A sign-in on a runner | `runner:<runnerId>:<engine>:<account>` | built-in subscription runs; the account is the one `runAccount` resolves (`src/apiserver/src/providers/plan-usage-accounts.ts:99`), stored on the session; SubAgent attempts use their recorded `account` instead |
 | A key, or a Claude pool member | `provider:<providerId>` | key runs; pool runs through `poolMemberProviderId` |
 | A Codex pool login | `pool-login:<poolId>:<accountId>` | pool runs through `poolCodexAccountId` |
 
@@ -309,7 +309,7 @@ The second runner pays one refused admission, which is replaced at once (§7.3),
 Under each subject there is a **scope**: the whole account, or one model on it. `scope_model` is the empty string for
 the whole account and the model id otherwise. A subject can have one account-level row and any number of model-level
 rows at the same time; they are independent. `CAPACITY` always writes a model-level row; `ACCESS_DENIED` writes one
-when the adapter says the refusal is about one model; everything else writes the account-level row.
+when the adapter says the refusal is about one model. The observed Claude reply “You've hit your Fable limit” is a `USAGE_LIMIT` with scope `model`: it cools only Fable on that attempt’s account, not Opus or Sonnet. Other account-scoped failures write the account-level row.
 
 ### 6.2 Where it lives
 
@@ -516,7 +516,7 @@ decisions say which rule made them.
 
 **SubAgents.** `movableFailure` is rewritten over the kind: a run moves on `USAGE_LIMIT`, `CAPACITY`,
 `CREDENTIAL_REFUSED`, `ACCOUNT_ACTION_REQUIRED`, `ACCESS_DENIED`, and on an unclassified admission failure. The
-existing bounds stay: two moves per delegate call, no move when the caller named the model, each attempt recorded.
+bound is two model/provider moves per delegate call, with each attempt recorded. On a limit or authentication failure, first retry the same model on the next untried eligible Claude account, including for a named model; account moves do not count against `SUBAGENT_MAX_MOVES`. A pinned account remains single-account.
 New attempt outcomes `ACCOUNT_ACTION_REQUIRED`, `ACCESS_DENIED`, `ADMISSION_FAILED`; Why line
 `Moved to <model> after <model>'s account needed action` (or `… could not start`). The runner's
 `subagentLimitFailure` asks the adapter's `engineFailure` first and its text markers second. A refused trial is not
