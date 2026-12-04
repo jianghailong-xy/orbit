@@ -7,7 +7,7 @@ import {
   MinusCircleOutlined,
   StopOutlined,
 } from '@ant-design/icons';
-import type { SandboxView } from '@orbit/shared';
+import { backgroundRow, type BackgroundRowInput, type SandboxView } from '@orbit/shared';
 import { ApiError, deleteSandbox, listSandboxes, stopSandbox } from '../api';
 import {
   deleteQuestion,
@@ -21,6 +21,7 @@ import {
 } from '../lib/sandboxRows';
 import { useToast } from '../lib/toast';
 import { ago } from '../lib/watches';
+import { FoldedName, useRotation } from './BackgroundShellsTray';
 import { Popconfirm } from './ui/Popconfirm';
 import { useNow } from './WatchParts';
 
@@ -33,9 +34,11 @@ const SETTLED = new Set(['STOPPED', 'FAILED', 'PURGED']);
  * its disk used of its size and the time left or the purge date under it, and its state beside it; one made before
  * create asked for a purpose is headed by its image. Stop is on a running one and Delete on kept sandboxes, which asks first and
  * names what is deleted. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
- * as the Background row folds: the label, the first sandbox's headline and its mark at the right edge, with "N running"
- * only when it lists more than one and any is running. Hidden while the session has none and while the server has
- * sandboxes off (the route is a 404).
+ * by the Background row's shared rule (docs/mocks/background-processes-row v2): one running sandbox is named; several
+ * running take turns, newest first; with none running, the one that stopped last is named. Its mark sits at the right
+ * edge, after "N running" when more than one is listed and any runs. Unlike that row, a settled sandbox stays after the
+ * person's next message: the panel keeps every sandbox of the session, deleted ones too. Hidden while the session has
+ * none and while the server has sandboxes off (the route is a 404).
  */
 export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
@@ -62,11 +65,14 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   });
   // The server narrows the list to this session; an apiserver from before that parameter answers the whole account's.
   const rows = orderSandboxes((query.data ?? []).filter((row) => row.runsForSessionId === sessionId));
-  if (rows.length === 0) return null;
-  const running = rows.filter((row) => !SETTLED.has(row.state)).length;
-  const count = rows.length > 1 && running > 0 ? `${running} running` : null;
-  const first = rows[0];
-  const name = purposeLine(first) ?? imageLine(first).image;
+  // No cut-off: a settled sandbox stays named until it leaves the list.
+  const folded = backgroundRow(rows.map(asBackgroundItem), null, true);
+  const rotation = useRotation(folded.hidden ? null : folded.name, open);
+  if (folded.hidden) return null;
+  const { name, countLine: count } = folded;
+  const markState =
+    name.mode === 'rotate' ? 'RUNNING' : (rows.find((row) => row.id === name.item.id)?.state ?? 'RUNNING');
+  const spoken = count ?? (name.mode === 'rotate' ? name.items[0].name : name.item.name);
   return (
     <div className={`bg-tray sandbox-strip${open ? ' bg-open' : ''}`}>
       <div className="bg-tray-row" onClick={() => setOpen((o) => !o)}>
@@ -79,14 +85,12 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
         ) : (
           <>
             <span className="bg-tray-title bg-tray-label">Sandboxes</span>
-            <span className="bg-tray-name" title={name}>
-              {name}
-            </span>
+            <FoldedName name={name} rotation={rotation} />
           </>
         )}
         <span className="wt-spacer" />
         {!open && count && <span className="bg-tray-count">{count}</span>}
-        {!open && <SandboxMark state={first.state} />}
+        {!open && <SandboxMark state={markState} />}
         <button
           type="button"
           className="wt-expand"
@@ -95,7 +99,7 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
             setOpen((o) => !o);
           }}
           aria-expanded={open}
-          aria-label={open ? 'Hide sandboxes' : `Sandboxes, ${count ?? name}`}
+          aria-label={open ? 'Hide sandboxes' : `Sandboxes, ${spoken}`}
         >
           {open ? '▾' : '▸'}
         </button>
@@ -115,6 +119,22 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
       )}
     </div>
   );
+}
+
+/**
+ * A sandbox as an item of the Background row's rule: named by its purpose, else its image; running until it settles.
+ * No stop time is kept, so a stopped one ends at its purge date (always 30 days after its last stop), a deleted one when
+ * it was deleted, and a failed one, which has neither, when it was created.
+ */
+function asBackgroundItem(row: SandboxView): BackgroundRowInput {
+  return {
+    shellId: row.id,
+    command: imageLine(row).image,
+    description: purposeLine(row) ?? undefined,
+    startedSeq: Date.parse(row.createdAt),
+    status: !SETTLED.has(row.state) ? 'running' : row.state === 'FAILED' ? 'failed' : 'killed',
+    endedAt: row.purgedAt ?? row.purgeAt ?? row.createdAt,
+  };
 }
 
 /** The folded row's mark, in the Background row's icons: a spinner until it settles, then stopped, failed or deleted. */

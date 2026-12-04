@@ -294,6 +294,28 @@ describe('the Sandboxes row', () => {
     expect(head.querySelector('.chat-tool-status')).toBeNull();
   });
 
+  it('with several running, the names take turns, newest first, and the count says how many run', async () => {
+    const both = [running, { ...others, runsForSessionId: sessionId }];
+    vi.mocked(listSandboxes).mockResolvedValue(both);
+    await mount();
+    const head = container.querySelector<HTMLElement>('.bg-tray-row')!;
+    const newest = [...both].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    expect(head.querySelector('.bg-rot')?.textContent).toBe(newest.purpose);
+    expect(head.querySelector('.bg-tray-count')?.textContent).toBe('2 running');
+    expect(head.querySelector('.chat-tool-status.running')).not.toBeNull();
+    expect(head.querySelector('.wt-expand')?.getAttribute('aria-label')).toBe('Sandboxes, 2 running');
+  });
+
+  it('with none running, names the sandbox that stopped last, with its mark', async () => {
+    vi.mocked(listSandboxes).mockResolvedValue(captured.listAfterStop);
+    await mount();
+    const head = container.querySelector<HTMLElement>('.bg-tray-row')!;
+    const stoppedNow = captured.listAfterStop.find((row) => row.state === 'STOPPED')!;
+    expect(head.querySelector('.bg-tray-name')?.textContent).toBe(purposeLine(stoppedNow) ?? imageLine(stoppedNow).image);
+    expect(head.querySelector('.bg-tray-count')).toBeNull();
+    expect(head.querySelector('.chat-tool-status.pending')).not.toBeNull();
+  });
+
   it('shows the Sandboxes section when only deleted sandboxes remain, named with no count', async () => {
     const deleted = captured.listAfterDelete.filter((row) => row.state === 'PURGED');
     vi.mocked(listSandboxes).mockResolvedValue(deleted);
