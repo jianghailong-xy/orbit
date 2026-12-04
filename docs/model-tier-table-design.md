@@ -3,6 +3,11 @@
 状态：设计稿（2026-12-02）。看板：`docs/mocks/model-tier-table/board.html`（定档）、`docs/mocks/model-tier-table/admin.html`（Admin 配置）。
 owner 2026-12-02 定了：后继沿用上一版档位；Codex 也按模型表；A2；B1；表进数据库、在 Admin 配置；每日新模型任务直接写表。
 
+> **表会按表现自己调整（见 [`model-tier-adaptive-design.md`](./model-tier-adaptive-design.md)，下称「自适应设计」）。** 一行的档位不再只由人改：每天一次的任务按首次运行的通过情况
+> 给一行加一档或去一档（只有 S 的行改为 benched，不再自动选它），也记录每个「行 × 档」的状态。自动改过的行在 `base_tiers`
+> 里记着人最后设的档位；Admin → Model tiers 上可以撤销、锁定、放回，三个开关是 Adaptive tiers、Tier trials、Own-tier
+> exploration（自适应设计 §4、§7、§8）。
+
 ## 1. 为什么改
 
 今天 `MODEL_FAMILY_TIERS`（`src/apiserver/src/tasks/model-routing.ts`）按**家族**定档：一条正则对一组 id，每档取该家族
@@ -63,6 +68,9 @@ DeepSeek 学到的身份（`model_identity` 表）不参与路由：它是异步
 - 沿用 3 个：`gpt-6.2-sol` ← GPT-5.6 Sol，`gpt-6.1-terra` ← GPT-5.6 Terra，`gpt-6-luna` ← GPT-5.6 Luna。
 - 无档位：`gemini-4-carbon`、`gemini-4-hydrogen`、`gemini-3.1-pro`、`gemini-3.7/3.6-flash`、`gpt-6.2-astra`、
   `kimi-k3.1-pro-highspeed`、`deepseek-v4-*`、Qwen / GLM / MiniMax 等。
+
+**自动调整之后的档位怎么落到各处**：引擎目录读表里的行；key 自己的模型列表只在模型原来就站在被改的那一档时跟着走，
+学到的改动优先于 preset 带的档位；owner 手工设的档位永远不动（自适应设计 §7.3，取代上面第 1 条里 preset 档位的优先级）。
 
 ## 4. 初始表（从今天的规则平移）
 
@@ -152,6 +160,8 @@ Tier 列（web `ModelTiers.tsx` / `subagentTiers.ts`，Mac `SubagentSettings.swi
 - 每日新模型任务**直接写表**：Admin 接口不接受 PAT（`PatForbidden('ADMIN')`），所以给它一个 MCP 工具 `model_tier_add`：只在
   会话的 owner 是 admin 时可用，只能加行（记 `added_by = schedule`、来源链接、未测评），新行放在表的最后。
 - 每个人在 Providers 里给自己定的档（`builtinModelTiers`、key 的 `model_tiers`）仍然优先于这张表。
+- 这张页面上的自适应部分（开关、每个格子的状态、标记、撤销 / 锁定 / 放回 / 历史）和个人视图里的
+  `learned from N runs` 标记见自适应设计 §7.4、§7.6。
 
 ## 8. 落地（按代价排）
 
