@@ -1,0 +1,1031 @@
+package mountfs
+
+import (
+	"context"
+	"encoding/binary"
+	"hash/maphash"
+	"sort"
+	"strings"
+	"time"
+)
+
+// The change stream (plan §6.3.8, §6.7.9): TREE and LISTDIR, what the runner remembers of what it
+// sent, CHANGE, settling, rescans, the sweep and TRUST.
+//
+// Two rules keep the daemon's tree equal to what a request would be answered:
+//
+//   - Order. Whoever shows the daemon an object holds the view from the moment it looks until its
+//     message is queued: request handlers share it, the change loop takes it alone. So a reply
+//     that saw an older state can never follow the CHANGE that carries the newer one.
+//   - Watch first, list second. A directory is watched (or declared untrusted) before any listing
+//     of it is sent, so whatever was made before the watch is in the listing and whatever comes
+//     after raises an event.
+//
+// The plan gives the sweep a 16-byte digest per entry, about 16 MiB at 500,000 entries. This
+// keeps each entry's name beside an 8-byte digest instead, about 50 MiB at that cap: a rescan has
+// to name what vanished, and a digest cannot.
+
+const (
+	changeGone = 3 // a CHANGE record for a path that shows nothing any more
+
+	dirtyCap     = 100000 // paths waiting to be read again; past it the tree is walked instead
+	settleCap    = 100000 // files waiting for their settled attributes
+	refreshChunk = 256    // paths read again in one hold of the view
+	groupTime    = 5 * time.Millisecond
+	countCap     = 100000 // directories counted under one that cannot be watched
+
+	evSeen = 1 << 8 // the path was named by an event, whatever else the event said
+)
+
+// What a watcher's event says happened to a name, as the change stream needs it.
+const (
+	evContents = 1 << iota // a write, a truncate, a close after writing, a create or a move onto the name
+	evEntries              // an entry was made, removed or renamed in the directory
+	evGone                 // the watch itself ended: the directory was removed or unmounted
+	evOverflow             // the watcher dropped events
+)
+
+// An fsEvent is one hint from the watcher: a name in a watched directory, or the directory itself
+// when the name is empty.
+type fsEvent struct {
+	wd    int32
+	name  string
+	flags int
+}
+
+// A dirState is what the runner remembers of one directory the mount shows.
+type dirState struct {
+	wd       int32             // its watch
+	id       FileID            // the directory it is the state of
+	children map[string]uint64 // name → digest of the entry last sent
+	repo     bool              // a hidden repository, watched only to see it stop being one
+}
+
+func keyOf(p Path) string { return strings.Join(p, "/") }
+
+func splitKey(key string) Path {
+	if key == "" {
+		return nil
+	}
+	return strings.Split(key, "/")
+}
+
+func childKey(key, name string) string {
+	if key == "" {
+		return name
+	}
+	return key + "/" + name
+}
+
+func childPath(p Path, name string) Path {
+	return append(append(make(Path, 0, len(p)+1), p...), name)
+}
+
+// digestOf is the digest of an entry as sent: everything of it but the settled mark and the
+// access time.
+func (s *Server) digestOf(v view) uint64 {
+	var buf [80]byte
+	b := buf[:0]
+	b = append(b, byte(v.kind), byte(v.st.typ))
+	b = binary.BigEndian.AppendUint32(b, uint32(v.errno))
+	b = binary.BigEndian.AppendUint32(b, v.st.mode)
+	b = binary.BigEndian.AppendUint32(b, v.st.nlink)
+	b = binary.BigEndian.AppendUint64(b, v.st.size)
+	b = binary.BigEndian.AppendUint64(b, uint64(v.st.mtime))
+	b = binary.BigEndian.AppendUint64(b, uint64(v.st.ctime))
+	b = binary.BigEndian.AppendUint64(b, v.st.id.Dev)
+	b = binary.BigEndian.AppendUint64(b, v.st.id.Ino)
+	b = binary.BigEndian.AppendUint64(b, uint64(v.st.id.Btime))
+	var h maphash.Hash
+	h.SetSeed(s.seed)
+	h.Write(b)
+	h.WriteString(v.target)
+	return h.Sum64()
+}
+
+func (s *Server) itemOf(p Path, v view, mark bool) ChangeItem {
+	it := ChangeItem{Path: p, MayChanged: mark, Type: v.st.typ}
+	if v.kind == viewRefused {
+		it.Kind, it.Errno = EntryRefused, uint32(v.errno)
+		return it
+	}
+	it.Kind, it.Attrs, it.Gen, it.Target = EntryServed, attrsOf(v.st), s.genOf(v.st), v.target
+	return it
+}
+
+// ---- CHANGE and TRUST, numbered and logged ----
+
+type logEntry struct {
+	seq   uint64
+	wire  []byte
+	items int
+}
+
+// emitLocked numbers a CHANGE or TRUST, keeps it for a reattach (§6.3.8: the last 100,000 changes
+// or 16 MiB) and queues it.
+func (s *Server) emitLocked(m *Message, items int) {
+	s.seq++
+	m.Seq = s.seq
+	wire, err := EncodeMessage(m)
+	if err != nil {
+		s.logf("mount: a change could not be encoded: %v", err)
+		return
+	}
+	s.log = append(s.log, logEntry{seq: s.seq, wire: wire, items: items})
+	s.logBytes += len(wire)
+	s.logItems += items
+	for len(s.log) > 1 && (s.logItems > changeLogItems || s.logBytes > changeLogBytes) {
+		s.logBytes -= len(s.log[0].wire)
+		s.logItems -= s.log[0].items
+		s.log[0] = logEntry{}
+		s.log = s.log[1:]
+	}
+	s.enqueueLocked(wire)
+}
+
+func (s *Server) emitTrustLocked(p Path, on bool) {
+	s.emitLocked(&Message{Type: MsgTypeTrust, Body: &TrustBody{Path: p, On: on}}, 1)
+}
+
+// A batch gathers CHANGE records into messages of at most 64 KiB.
+type batch struct {
+	s     *Server
+	items []ChangeItem
+	bytes int
+}
+
+func (b *batch) add(it ChangeItem) {
+	size := 96 + len(it.Target)
+	for _, c := range it.Path {
+		size += 1 + len(c)
+	}
+	if len(b.items) > 0 && b.bytes+size > changeBatchMax {
+		b.flush()
+	}
+	b.items = append(b.items, it)
+	b.bytes += size
+}
+
+func (b *batch) flush() {
+	if len(b.items) == 0 {
+		return
+	}
+	b.s.mu.Lock()
+	b.s.emitLocked(&Message{Type: MsgTypeChange, Body: &ChangeBody{Changes: b.items}}, len(b.items))
+	b.s.mu.Unlock()
+	b.items, b.bytes = nil, 0
+}
+
+func (b *batch) trust(p Path, on bool) {
+	b.flush()
+	b.s.mu.Lock()
+	b.s.emitTrustLocked(p, on)
+	b.s.mu.Unlock()
+}
+
+// ---- what the runner tracks ----
+
+func (s *Server) underUntrustedLocked(key string) bool {
+	if len(s.untrusted) == 0 {
+		return false
+	}
+	for {
+		if _, off := s.untrusted[key]; off {
+			return true
+		}
+		if key == "" {
+			return false
+		}
+		if i := strings.LastIndexByte(key, '/'); i >= 0 {
+			key = key[:i]
+		} else {
+			key = ""
+		}
+	}
+}
+
+// dropLocked forgets a path and everything the runner tracks under it.
+func (s *Server) dropLocked(key string) {
+	if st := s.dirs[key]; st != nil {
+		for name := range st.children {
+			s.dropLocked(childKey(key, name))
+		}
+		s.tracked -= len(st.children)
+		if s.wds[st.wd] == key {
+			s.w.remove(st.wd)
+			delete(s.wds, st.wd)
+		}
+		s.watches--
+		s.cfg.Runner.releaseWatches(1)
+		delete(s.dirs, key)
+	}
+	if n, ok := s.untrusted[key]; ok && key != "" {
+		s.unwatched -= n
+		delete(s.untrusted, key)
+	}
+	delete(s.pending, key)
+}
+
+// untrustLocked makes a directory untrusted for the mount's life (§6.3.8): the daemon sends every
+// request under it to the runner, and the runner keeps nothing of it. dirs is how many directories
+// it stands for in the count the mount's result gives.
+func (s *Server) untrustLocked(key string, p Path, dirs int) {
+	s.dropLocked(key)
+	if s.underUntrustedLocked(key) {
+		return
+	}
+	s.untrusted[key] = dirs
+	s.unwatched += dirs
+	s.emitTrustLocked(p, false)
+}
+
+// prepare is "watch first": it gives a directory its watch, or declares it untrusted, before a
+// listing of it is sent. It returns false for a directory the runner does not track.
+func (s *Server) prepare(key string, d *dir) bool {
+	s.mu.Lock()
+	if st := s.dirs[key]; st != nil {
+		if !st.repo && st.wd >= 0 && st.id == d.st.id {
+			s.mu.Unlock()
+			return true
+		}
+		s.dropLocked(key) // another directory has taken the name, or its watch ended
+	}
+	if s.underUntrustedLocked(key) {
+		s.mu.Unlock()
+		return false
+	}
+	if s.tracked < s.tune.treeCap && s.watches < s.watchCap && s.cfg.Runner.takeWatch() {
+		wd, err := s.w.add(d)
+		if err == nil {
+			s.watches++
+			s.dirs[key] = &dirState{wd: wd, id: d.st.id, children: map[string]uint64{}}
+			s.wds[wd] = key
+			s.mu.Unlock()
+			return true
+		}
+		s.cfg.Runner.releaseWatches(1)
+	}
+	s.mu.Unlock()
+	dirs := 1 + s.countDirs(d)
+	s.mu.Lock()
+	s.untrustLocked(key, d.comps, dirs)
+	s.mu.Unlock()
+	return false
+}
+
+// countDirs counts the directories under one that cannot be watched, by their directory entries
+// alone, for "N of M directories are not watched".
+func (s *Server) countDirs(top *dir) int {
+	count := 0
+	queue := []*dir{top}
+	for len(queue) > 0 && count < countCap {
+		d := queue[0]
+		queue = queue[1:]
+		dcanon := canonicalPath(d.comps)
+		for _, name := range d.subdirs(s.tune.listingCap) {
+			v := s.look(d, dcanon, name)
+			if v.kind != viewServed || v.st.typ != ObjTypeDir {
+				continue
+			}
+			count++
+			if sub, e := d.openDir(name, v.st); e == OK {
+				queue = append(queue, sub)
+			}
+		}
+		if d != top {
+			d.close()
+		}
+	}
+	for _, d := range queue {
+		if d != top {
+			d.close()
+		}
+	}
+	return count
+}
+
+// watchRepo keeps one watch on a hidden repository, so that the runner sees it lose its HEAD, its
+// objects or its refs and can send it as a new directory (§6.3.8).
+func (s *Server) watchRepo(key string, d *dir, name string, st objStat) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur := s.dirs[key]; cur != nil {
+		if cur.repo && cur.id == st.id {
+			return
+		}
+		s.dropLocked(key)
+	}
+	if s.underUntrustedLocked(key) || s.watches >= s.watchCap || !s.cfg.Runner.takeWatch() {
+		return // found again by the sweep instead
+	}
+	sub, e := d.openDir(name, st)
+	if e != OK {
+		s.cfg.Runner.releaseWatches(1)
+		return
+	}
+	defer sub.close()
+	wd, err := s.w.add(sub)
+	if err != nil {
+		s.cfg.Runner.releaseWatches(1)
+		return
+	}
+	s.watches++
+	s.dirs[key] = &dirState{wd: wd, id: st.id, repo: true}
+	s.wds[wd] = key
+}
+
+// A listed is one entry of a directory as the mount shows it.
+type listed struct {
+	name   string
+	v      view
+	digest uint64
+}
+
+// loadDir reads a tracked directory in full and makes it the runner's record of that directory:
+// each entry by §6.7.2's steps, served or "listed, refused", and what is hidden left out. It
+// returns the entries and the record it replaced. The caller holds the view.
+func (s *Server) loadDir(key string, d *dir) (now []listed, old map[string]uint64, e Errno) {
+	names, e := d.names(s.tune.listingCap)
+	if e != OK {
+		return nil, nil, e
+	}
+	dcanon := canonicalPath(d.comps)
+	fresh := make(map[string]uint64, len(names))
+	now = make([]listed, 0, len(names))
+	for _, name := range names {
+		v := s.look(d, dcanon, name)
+		switch v.kind {
+		case viewServed, viewRefused:
+			digest := s.digestOf(v)
+			fresh[name] = digest
+			now = append(now, listed{name, v, digest})
+		case viewHidden:
+			if v.repo {
+				s.watchRepo(childKey(key, name), d, name, v.st)
+			}
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.dirs[key]
+	if st == nil || st.repo {
+		return now, nil, OK
+	}
+	old = st.children
+	for name := range old {
+		if _, still := fresh[name]; !still {
+			s.dropLocked(childKey(key, name))
+		}
+	}
+	for _, l := range now {
+		ck := childKey(key, l.name)
+		isDir := l.v.kind == viewServed && l.v.st.typ == ObjTypeDir
+		if sub := s.dirs[ck]; sub != nil && (!isDir || sub.repo || sub.id != l.v.st.id) {
+			s.dropLocked(ck)
+		}
+		if l.v.kind == viewServed && l.v.st.typ == ObjTypeFile && !s.settled(l.v.st.ctime) {
+			s.noteUnsettledLocked(ck, l.v.st.ctime)
+		}
+	}
+	s.tracked += len(fresh) - len(old)
+	st.children = fresh
+	return now, old, OK
+}
+
+// ---- TREE and LISTDIR ----
+
+// treeEntry is one record of TREE's reply.
+func (s *Server) treeEntry(p Path, v view) PathEntry {
+	e := s.entryOf("", v)
+	return PathEntry{Path: p, Kind: e.Kind, Type: e.Type, Attrs: e.Attrs, Gen: e.Gen, Target: e.Target, Errno: e.Errno}
+}
+
+func pathEntrySize(pe PathEntry) int {
+	size := 100 + len(pe.Target)
+	for _, c := range pe.Path {
+		size += 1 + len(c)
+	}
+	return size
+}
+
+// opTree walks the tree once (§4), breadth-first from the root so that the shallow directories get
+// the watches (§6.7.9). The root's own record comes first; a directory's children come together,
+// under one hold of the view, after its watch is in place. A directory that cannot be watched, or
+// is past a cap, gets TRUST off and no children: the daemon asks the runner about it each time.
+func (s *Server) opTree(ctx context.Context, epoch uint64, m *Message) {
+	var recs []PathEntry
+	size := 0
+	flush := func(more bool) {
+		s.reply(epoch, m, &ReplyBody{Tree: recs}, more)
+		recs, size = nil, 0
+	}
+	queue := []Path{nil}
+	first := true
+	for len(queue) > 0 {
+		if ctx.Err() != nil {
+			return
+		}
+		s.listMu.Lock()
+		if s.waitRoom(ctx, epoch) != nil {
+			s.listMu.Unlock()
+			return
+		}
+		walked := 0
+		began := s.clk.now()
+		s.viewMu.RLock()
+		for len(queue) > 0 && size < replyChunkBytes && s.clk.now().Sub(began) < groupTime {
+			comps := queue[0]
+			queue = queue[1:]
+			d, e := s.root.walk(comps)
+			if e != OK {
+				continue // gone since its parent was listed: the change stream says so
+			}
+			if first {
+				first = false
+				recs = append(recs, s.treeEntry(nil, view{kind: viewServed, st: d.st}))
+			}
+			key := keyOf(comps)
+			if s.prepare(key, d) {
+				now, _, e := s.loadDir(key, d)
+				if e != OK {
+					s.mu.Lock()
+					s.untrustLocked(key, comps, 1) // over the listing cap (§4): LISTDIR answers EFBIG
+					s.mu.Unlock()
+				}
+				walked += len(now) + 1
+				for _, l := range now {
+					pe := s.treeEntry(childPath(comps, l.name), l.v)
+					if len(recs) > 0 && size+pathEntrySize(pe) > replyChunkBytes {
+						flush(true)
+					}
+					recs = append(recs, pe)
+					size += pathEntrySize(pe)
+					if l.v.kind == viewServed && l.v.st.typ == ObjTypeDir {
+						queue = append(queue, pe.Path)
+					}
+				}
+			}
+			d.close()
+		}
+		flush(len(queue) > 0)
+		s.viewMu.RUnlock()
+		s.listMu.Unlock()
+		if s.lim.walked(ctx, walked) != nil {
+			return
+		}
+	}
+	s.mu.Lock()
+	if !s.treeDone {
+		s.treeDone = true
+		close(s.treeCh)
+	}
+	s.mu.Unlock()
+}
+
+// opListdir lists one directory. One the runner tracks is watched first and recorded; one under
+// an untrusted directory is read and answered, and nothing of it is kept.
+func (s *Server) opListdir(ctx context.Context, epoch uint64, m *Message) {
+	_ = s.lim.walked(ctx, s.listdir(ctx, epoch, m))
+}
+
+func (s *Server) listdir(ctx context.Context, epoch uint64, m *Message) (walked int) {
+	b := m.Body.(*RequestBody)
+	s.listMu.Lock()
+	defer s.listMu.Unlock()
+	if s.waitRoom(ctx, epoch) != nil {
+		return 0
+	}
+	s.viewMu.RLock()
+	defer s.viewMu.RUnlock()
+	t, v, e := s.object(b.Path, forRead, b.ID, nil)
+	if e != OK {
+		s.reply(epoch, m, fail(e), false)
+		return 0
+	}
+	defer t.close()
+	if e := notDir(v); e != OK {
+		s.reply(epoch, m, fail(e), false)
+		return 0
+	}
+	d := t.d
+	if t.name != "" {
+		sub, e := t.d.openDir(t.name, v.st)
+		if e != OK {
+			s.reply(epoch, m, fail(e), false)
+			return 0
+		}
+		defer sub.close()
+		d = sub
+	}
+	key := keyOf(b.Path)
+	var now []listed
+	if s.prepare(key, d) {
+		if now, _, e = s.loadDir(key, d); e != OK {
+			s.mu.Lock()
+			s.untrustLocked(key, b.Path, 1)
+			s.mu.Unlock()
+		}
+	} else {
+		var names []string
+		names, e = d.names(s.tune.listingCap)
+		dcanon := canonicalPath(b.Path)
+		for _, name := range names {
+			if cv := s.look(d, dcanon, name); cv.kind == viewServed || cv.kind == viewRefused {
+				now = append(now, listed{name: name, v: cv})
+			}
+		}
+	}
+	if e != OK {
+		s.reply(epoch, m, fail(e), false) // EFBIG past 100,000 entries (§4)
+		return 0
+	}
+	walked = len(now) + 1
+	var entries []Entry
+	size := 0
+	for _, l := range now {
+		ent := s.entryOf(l.name, l.v)
+		if entSize := 100 + len(ent.Name) + len(ent.Target); size+entSize > replyChunkBytes {
+			s.reply(epoch, m, &ReplyBody{Entries: entries}, true)
+			entries, size = nil, 0
+		}
+		entries = append(entries, ent)
+		size += 100 + len(ent.Name) + len(ent.Target)
+	}
+	s.reply(epoch, m, &ReplyBody{Entries: entries}, false)
+	return walked
+}
+
+// notDir is the errno for an object that should be a directory and is not.
+func notDir(v view) Errno {
+	switch {
+	case v.kind == viewRefused:
+		return v.errno
+	case v.st.typ != ObjTypeDir:
+		return ENOTDIR
+	}
+	return OK
+}
+
+// ---- events ----
+
+// applyEvents turns the watcher's events into paths to read again. Events are hints (§6.7.9):
+// what the sandbox sees is decided when the path is read, by the walk and §3's rules.
+func (s *Server) applyEvents(events []fsEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, ev := range events {
+		if ev.flags&evOverflow != 0 {
+			s.wantRescan = true
+			continue
+		}
+		key, ok := s.wds[ev.wd]
+		if !ok {
+			continue
+		}
+		st := s.dirs[key]
+		switch {
+		case st == nil:
+		case ev.flags&evGone != 0:
+			delete(s.wds, ev.wd)
+			st.wd = -1
+			s.dirty[key] |= evSeen
+		case st.repo:
+			s.dirty[key] |= evSeen // a repository is tested again at each change in it
+		case ev.name == "":
+			s.dirty[key] |= evSeen
+		default:
+			s.dirty[childKey(key, ev.name)] |= ev.flags | evSeen
+			if ev.flags&evEntries != 0 {
+				s.dirty[key] |= evSeen // the directory's own times moved, and it may have become a repository
+			}
+		}
+	}
+	if len(s.dirty) > dirtyCap {
+		s.dirty = map[string]int{}
+		s.wantRescan = true
+	}
+}
+
+// takeDirty hands out the paths to read again, parents before their children.
+func (s *Server) takeDirty() ([]string, map[string]int) {
+	s.mu.Lock()
+	dirty := s.dirty
+	s.dirty = map[string]int{}
+	s.mu.Unlock()
+	keys := make([]string, 0, len(dirty))
+	for k := range dirty {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys, dirty
+}
+
+// refreshAll reads every path again and sends what it finds, holding the view a chunk of paths
+// at a time so that requests are not held behind a burst. It returns the paths it left for later
+// because the stream stopped taking what is queued.
+func (s *Server) refreshAll(keys []string, flags map[string]int) []string {
+	budget := s.tune.inline
+	for len(keys) > 0 {
+		s.mu.Lock()
+		room := s.cur != nil && s.outBytes < outHighWater
+		s.mu.Unlock()
+		if !room {
+			return keys
+		}
+		n := min(len(keys), refreshChunk)
+		s.viewMu.Lock()
+		b := &batch{s: s}
+		var held *dir
+		heldKey := "\x00"
+		for _, key := range keys[:n] {
+			comps := splitKey(key)
+			if len(comps) == 0 {
+				s.refreshRoot(b)
+				continue
+			}
+			pkey := keyOf(comps[:len(comps)-1])
+			if pkey != heldKey {
+				if held != nil {
+					held.close()
+				}
+				held, heldKey = nil, pkey
+				if d, e := s.root.walk(comps[:len(comps)-1]); e == OK {
+					held = d
+				}
+			}
+			if held != nil {
+				s.refresh(held, pkey, comps, flags[key], b, &budget)
+			}
+		}
+		if held != nil {
+			held.close()
+		}
+		b.flush()
+		s.viewMu.Unlock()
+		keys = keys[n:]
+	}
+	return nil
+}
+
+// refreshRoot sends the root's own attributes, which move when an entry is made or removed in it.
+func (s *Server) refreshRoot(b *batch) {
+	d, e := s.root.walk(nil)
+	if e != OK {
+		return
+	}
+	b.add(s.itemOf(nil, view{kind: viewServed, st: d.st}, false))
+}
+
+// refresh reads one path again through its directory's handle and sends its entry, or "gone". A
+// new directory brings its subtree; a path the mount hides is never named.
+func (s *Server) refresh(d *dir, pkey string, comps Path, flags int, b *batch, budget *int) {
+	name := comps[len(comps)-1]
+	key := childKey(pkey, name)
+	s.mu.Lock()
+	pst := s.dirs[pkey]
+	tracked := pst != nil && !pst.repo && pst.id == d.st.id
+	s.mu.Unlock()
+	if !tracked {
+		return // its directory is not one the runner has shown
+	}
+	v := s.look(d, canonicalPath(d.comps), name)
+	if v.kind == viewAbsent || v.kind == viewHidden {
+		s.mu.Lock()
+		_, known := pst.children[name]
+		if known {
+			delete(pst.children, name)
+			s.tracked--
+		}
+		if cur := s.dirs[key]; !(cur != nil && v.repo && cur.repo && cur.wd >= 0 && cur.id == v.st.id) {
+			s.dropLocked(key) // with its subtree, its watches and any mark it had
+		}
+		s.mu.Unlock()
+		if v.repo {
+			s.watchRepo(key, d, name, v.st)
+		}
+		if v.kind == viewHidden && !v.repo && !known {
+			return
+		}
+		b.add(ChangeItem{Path: comps, Kind: changeGone})
+		return
+	}
+	isDir := v.kind == viewServed && v.st.typ == ObjTypeDir
+	isFile := v.kind == viewServed && v.st.typ == ObjTypeFile
+	s.mu.Lock()
+	if _, known := pst.children[name]; !known {
+		s.tracked++
+	}
+	pst.children[name] = s.digestOf(v)
+	cur := s.dirs[key]
+	if !isDir || (cur != nil && (cur.repo || cur.wd < 0 || cur.id != v.st.id)) {
+		s.dropLocked(key)
+		cur = nil
+	}
+	waiting := s.pending[key] || s.underUntrustedLocked(key)
+	if isFile && !s.settled(v.st.ctime) {
+		s.noteUnsettledLocked(key, v.st.ctime)
+	}
+	s.mu.Unlock()
+	b.add(s.itemOf(comps, v, isFile && flags&evContents != 0))
+	if isDir && cur == nil && !waiting {
+		s.expandFrom(comps, b, budget)
+	}
+}
+
+// expandFrom sends a new directory's subtree (§6.3.8), breadth-first. What does not fit in this
+// drain's budget is declared untrusted and sent when the walk budget allows: the daemon asks the
+// runner about it until then, so a large tree on the runner cannot hold a PONG back.
+func (s *Server) expandFrom(start Path, b *batch, budget *int) {
+	queue := []Path{start}
+	for len(queue) > 0 {
+		comps := queue[0]
+		queue = queue[1:]
+		if *budget <= 0 {
+			key := keyOf(comps)
+			b.flush()
+			s.mu.Lock()
+			if !s.pending[key] && !s.underUntrustedLocked(key) {
+				s.pending[key] = true
+				s.expandQ = append(s.expandQ, key)
+				s.emitTrustLocked(comps, false)
+			}
+			s.mu.Unlock()
+			continue
+		}
+		queue = append(queue, s.expandOne(comps, b, budget)...)
+	}
+}
+
+// expandOne watches one new directory, lists it and sends its entries; it returns the directories
+// found inside.
+func (s *Server) expandOne(comps Path, b *batch, budget *int) []Path {
+	d, e := s.root.walk(comps)
+	if e != OK {
+		return nil // gone again: its directory's event says so
+	}
+	defer d.close()
+	key := keyOf(comps)
+	b.flush()
+	if !s.prepare(key, d) {
+		return nil
+	}
+	now, _, e := s.loadDir(key, d)
+	if e != OK {
+		s.mu.Lock()
+		s.untrustLocked(key, comps, 1)
+		s.mu.Unlock()
+		return nil
+	}
+	*budget -= len(now) + 1
+	s.walkDebt(len(now)+1, false)
+	var subdirs []Path
+	for _, l := range now {
+		p := childPath(comps, l.name)
+		isFile := l.v.kind == viewServed && l.v.st.typ == ObjTypeFile
+		b.add(s.itemOf(p, l.v, isFile))
+		if l.v.kind == viewServed && l.v.st.typ == ObjTypeDir {
+			subdirs = append(subdirs, p)
+		}
+	}
+	return subdirs
+}
+
+// expandWaiting sends one directory that waited for the walk budget, then trusts it again.
+func (s *Server) expandWaiting() {
+	s.mu.Lock()
+	if len(s.expandQ) == 0 {
+		s.mu.Unlock()
+		return
+	}
+	key := s.expandQ[0]
+	s.expandQ = s.expandQ[1:]
+	waiting := s.pending[key]
+	s.mu.Unlock()
+	if !waiting {
+		return // gone, with its mark, before its turn came
+	}
+	comps := splitKey(key)
+	s.viewMu.Lock()
+	defer s.viewMu.Unlock()
+	b := &batch{s: s}
+	budget := s.tune.inline
+	subdirs := s.expandOne(comps, b, &budget)
+	for _, sub := range subdirs {
+		s.expandFrom(sub, b, &budget)
+	}
+	b.flush()
+	s.mu.Lock()
+	if s.pending[key] {
+		delete(s.pending, key)
+		s.emitTrustLocked(comps, true)
+	}
+	s.mu.Unlock()
+}
+
+// ---- rescans and the sweep ----
+
+// A scan walks the tracked tree again and sends what differs from what was last sent: a rescan
+// after the watcher lost events, between TRUST {root, off} and TRUST {root, on}, or the sweep,
+// which finds the changes no event tells of (§6.3.8).
+type scan struct {
+	queue  []string
+	rescan bool
+}
+
+// startScan begins a rescan or a sweep; a rescan takes over a sweep that is under way.
+func (s *Server) startScan(rescan bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.scan != nil && (s.scan.rescan || !rescan) {
+		if rescan {
+			s.scan.queue = []string{""} // events were lost again: from the root once more
+		}
+		return
+	}
+	if rescan {
+		s.emitTrustLocked(nil, false)
+	}
+	s.scan = &scan{queue: []string{""}, rescan: rescan}
+}
+
+// scanStep compares one tracked directory with what was sent of it.
+func (s *Server) scanStep() {
+	s.mu.Lock()
+	job := s.scan
+	if job == nil {
+		s.mu.Unlock()
+		return
+	}
+	if len(job.queue) == 0 {
+		s.scan = nil
+		if job.rescan {
+			s.emitTrustLocked(nil, true)
+		}
+		s.mu.Unlock()
+		return
+	}
+	key := job.queue[0]
+	job.queue = job.queue[1:]
+	st := s.dirs[key]
+	s.mu.Unlock()
+	if st == nil || st.repo {
+		return
+	}
+	comps := splitKey(key)
+	s.viewMu.Lock()
+	defer s.viewMu.Unlock()
+	d, e := s.root.walk(comps)
+	if e != OK {
+		return // gone: its own directory's step, or its event, says so
+	}
+	defer d.close()
+	if d.st.id != st.id {
+		return
+	}
+	b := &batch{s: s}
+	now, old, e := s.loadDir(key, d)
+	if e != OK {
+		s.mu.Lock()
+		s.untrustLocked(key, comps, 1)
+		s.mu.Unlock()
+		return
+	}
+	s.walkDebt(len(now)+1, !job.rescan)
+	budget := s.tune.inline
+	seen := make(map[string]bool, len(now))
+	for _, l := range now {
+		seen[l.name] = true
+		p := childPath(comps, l.name)
+		isDir := l.v.kind == viewServed && l.v.st.typ == ObjTypeDir
+		was, known := old[l.name]
+		if !known || was != l.digest {
+			b.add(s.itemOf(p, l.v, l.v.kind == viewServed && l.v.st.typ == ObjTypeFile))
+		}
+		if !isDir {
+			continue
+		}
+		ck := childKey(key, l.name)
+		s.mu.Lock()
+		sub := s.dirs[ck]
+		waiting := s.pending[ck] || s.underUntrustedLocked(ck)
+		if sub != nil {
+			job.queue = append(job.queue, ck)
+		}
+		s.mu.Unlock()
+		if sub == nil && !waiting {
+			s.expandFrom(p, b, &budget)
+		}
+	}
+	for name := range old {
+		if !seen[name] {
+			b.add(ChangeItem{Path: childPath(comps, name), Kind: changeGone})
+		}
+	}
+	b.flush()
+}
+
+// walkDebt charges the change stream's own walks to the walk budget (§6.7.5) without holding the
+// loop: the debt delays the next subtree, rescan step or sweep step instead.
+func (s *Server) walkDebt(entries int, sweep bool) {
+	n := float64(entries)
+	wait := max(s.lim.walks.debt(n), s.cfg.Runner.walks.debt(n))
+	if sweep {
+		wait = max(wait, s.lim.sweep.debt(n))
+	}
+	if until := s.clk.now().Add(wait); until.After(s.walkAt) {
+		s.walkAt = until
+	}
+}
+
+// ---- settling ----
+
+type settleItem struct {
+	key string
+	due int64
+}
+
+// noteUnsettledLocked remembers a file whose generation was sent unsettled (§6.3.3): its
+// attributes are read again once W has passed, and sent settled.
+func (s *Server) noteUnsettledLocked(key string, ctime int64) {
+	if len(s.settleDue) >= settleCap {
+		return // the sweep still finds it
+	}
+	w := settleW
+	if ctime%1e9 == 0 {
+		w = settleCoarse
+	}
+	due := s.clk.now().Add(w + 5*time.Millisecond).UnixNano()
+	s.settleDue[key] = due
+	// Two queues, one per wait, so that each stays in the order of its due times.
+	if w == settleW {
+		s.settleQ = append(s.settleQ, settleItem{key, due})
+	} else {
+		s.settleSlowQ = append(s.settleSlowQ, settleItem{key, due})
+	}
+}
+
+// settleTake pops the items of one queue whose time has come.
+func (s *Server) settleTake(q *[]settleItem, now int64, keys *[]string, next *time.Time) {
+	for len(*q) > 0 {
+		head := (*q)[0]
+		if s.settleDue[head.key] != head.due {
+			*q = (*q)[1:] // an earlier note that a later event replaced
+			continue
+		}
+		if head.due > now {
+			if at := time.Unix(0, head.due); next.IsZero() || at.Before(*next) {
+				*next = at
+			}
+			return
+		}
+		*q = (*q)[1:]
+		delete(s.settleDue, head.key)
+		*keys = append(*keys, head.key)
+	}
+}
+
+// settleDueNow reads again the files whose time has come, and reports when the next is due.
+func (s *Server) settleDueNow() (next time.Time) {
+	now := s.clk.now().UnixNano()
+	var keys []string
+	s.mu.Lock()
+	s.settleTake(&s.settleQ, now, &keys, &next)
+	s.settleTake(&s.settleSlowQ, now, &keys, &next)
+	s.mu.Unlock()
+	if len(keys) == 0 {
+		return next
+	}
+	sort.Strings(keys)
+	s.viewMu.Lock()
+	b := &batch{s: s}
+	for _, key := range keys {
+		comps := splitKey(key)
+		if len(comps) == 0 {
+			continue
+		}
+		pkey := keyOf(comps[:len(comps)-1])
+		d, e := s.root.walk(comps[:len(comps)-1])
+		if e != OK {
+			continue
+		}
+		s.mu.Lock()
+		pst := s.dirs[pkey]
+		tracked := pst != nil && !pst.repo && pst.id == d.st.id
+		s.mu.Unlock()
+		v := s.look(d, canonicalPath(d.comps), comps[len(comps)-1])
+		d.close()
+		if !tracked || v.kind != viewServed || v.st.typ != ObjTypeFile {
+			continue // gone or changed in kind: its event says so
+		}
+		s.mu.Lock()
+		pst.children[comps[len(comps)-1]] = s.digestOf(v)
+		if !s.settled(v.st.ctime) && v.st.ctime <= now {
+			s.noteUnsettledLocked(key, v.st.ctime) // it changed again meanwhile
+		}
+		s.mu.Unlock()
+		b.add(s.itemOf(comps, v, false))
+	}
+	b.flush()
+	s.viewMu.Unlock()
+	return next
+}
