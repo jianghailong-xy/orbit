@@ -181,6 +181,8 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
     const bill = [...container.querySelectorAll<HTMLElement>('.sandbox-bill-row')];
     expect(bill.map((row) => row.dataset.sandboxId)).toEqual([...dec.sandboxes.map((share) => share.sandboxId), kept.id]);
     expect(text(billOf(kept).querySelector('.sandbox-bill-hours'))).toBe(coreHoursLine(0));
+    // No share yet, no bar: the track is empty.
+    expect(billOf(kept).querySelector<HTMLElement>('.sandbox-share > span')!.style.width).toBe('0%');
     expect(billOf(failed)).toBeNull();
   });
 
