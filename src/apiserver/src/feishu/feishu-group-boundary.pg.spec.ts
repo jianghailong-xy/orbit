@@ -114,7 +114,7 @@ test('Feishu: a group session asks the owner in private and answers the group wi
   await db.feishuApp.create({
     data: {
       ownerId, platform: X.platform, appId: X.appId, appSecretEnc: encryptSecret(X.appSecret), ownerOpenId: ALICE, ownerName: 'Alice',
-      botName: X.botName, defaultWorkspaceId: personal.id, messageDetail: 'FULL',
+      botName: X.botName, defaultWorkspaceId: personal.id, messageDetail: 'FULL', alertsInFeishu: true,
     },
   });
   const route = await db.feishuChatRoute.create({

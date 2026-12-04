@@ -3824,7 +3824,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2202_sandbox_deployment_setting',
       // 2203 re-declares the check on session_permission_mode_change (1807, 1811) to allow the reason CONDITION_RUN.
       // No row is rewritten, and no task, preserved relation, trigger, function or DONE fence changes.
-      '2203_permission_mode_change_condition_run'],
+      '2203_permission_mode_change_condition_run',
+      // 2204 adds feishu_app.alerts_in_feishu (BOOLEAN NOT NULL DEFAULT false), the "Send alerts to Feishu" switch.
+      // One ADD COLUMN with a constant default, catalog-only on a table this file does not preserve: no row is written,
+      // and no task, preserved relation, ledger table, constraint, trigger, function, type or DONE fence is named.
+      '2204_feishu_alerts_in_feishu'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

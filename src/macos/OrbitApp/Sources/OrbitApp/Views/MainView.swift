@@ -89,6 +89,12 @@ struct MainView: View {
                 let was = old == .settings || old == .runners
                 if (now == .settings || now == .runners) && !was { settingsNav.back = old }
             }
+            .onChange(of: model.settingsPageAsked) { _, page in
+                guard let page else { return }
+                settingsNav.page = page
+                settingsNav.workspaceID = nil
+                model.settingsPageAsked = nil
+            }
             .orbitWebWindowChrome()
             // The web's brand blue, not the reader's system accent, for links, controls and the selection.
             .tint(OrbitTokens.Palette.brand)

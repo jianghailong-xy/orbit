@@ -54,16 +54,16 @@ import kotlinx.serialization.json.*
 @Composable
 fun SettingsScreen(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
-    notifications: @Composable () -> Unit, about: @Composable () -> Unit) {
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String? = null) {
     // An `orbit-settings:` link names the row it opened Settings for (route.recordId): its page scrolls to it and flashes it.
     CompositionLocalProvider(LocalSettingsAnchor provides route.recordId) { SettingsPages(api, route, revision, open, back, logout, changed,
-        workspaceDeleted, deviceAlerts, notifications, about) }
+        workspaceDeleted, deviceAlerts, notifications, about, driveStorage) }
 }
 
 @Composable
 private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
-    notifications: @Composable () -> Unit, about: @Composable () -> Unit) {
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String?) {
     when (route.id) {
         "profile" -> EditProfile(api, revision, back)
         "account" -> ProfileSettingsPage(api, revision, open)
@@ -94,7 +94,7 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
             about()
             TextButton(onClick = { open(OrbitRoute(Destination.BUILD)) }) { Text("Build information") }
         }
-        else -> SettingsHome(api, revision, open, logout, deviceAlerts)
+        else -> SettingsHome(api, revision, open, logout, deviceAlerts, driveStorage)
     }
 }
 
@@ -130,6 +130,7 @@ internal const val GENERAL = "General"
 internal const val SETTINGS_PERSONAL = "Personal"
 /** SettingsHome.title(.profile): the row opening the email and Change password, and that page's title. */
 internal const val SETTINGS_PROFILE = "Profile"
+internal const val SETTINGS_STORAGE = "Storage"
 /** SettingsHome.title(.providers): the row opening the pools' half of the Machines & models page, and that page's title. */
 internal const val SETTINGS_PROVIDERS = "Providers"
 
@@ -202,7 +203,7 @@ internal fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord)
  * (GitHub), then Providers — then About (Android only: its updates) and Sign out: iOS's Settings list. */
 @Composable
 private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit, logout: () -> Unit,
-    deviceAlerts: () -> Boolean?) {
+    deviceAlerts: () -> Boolean?, driveStorage: String?) {
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val preference = rememberPreferenceWrite(api, record)
@@ -297,6 +298,11 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 listOf("system" to "System", "light" to "Light", "dark" to "Dark"), record.ready,
                 Modifier.settingRow("theme")) { preference("theme", JsonPrimitive(it)) }
             SettingChangedLine("theme", user, preference)
+            // Drive's Storage, with Trash a step in, after Appearance as on the web and the iPhone; only while the server has Drive on
+            // (docs/mocks/drive-mac-android-files-native ⑱).
+            driveStorage?.let { value ->
+                SettingsLink(SETTINGS_STORAGE, R.drawable.ic_chart, value.ifEmpty { null }) { open(OrbitRoute(Destination.DRIVE_STORAGE)) }
+            }
             SettingsLink(SETTINGS_PROFILE, R.drawable.ic_person) { page("account") }
             SettingsLink("Shared links", R.drawable.ic_link, sharedLinks) { page("sharing") }
             SettingsLink(AccessTokens.TITLE, R.drawable.ic_key, accessTokens) { page("access-tokens") }

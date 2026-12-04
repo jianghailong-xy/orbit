@@ -31,7 +31,12 @@ import io.orbitd.android.navigation.ObjectId
  * one folder, then closes.
  */
 @Composable
-internal fun MoveDialog(store: DriveStore, entry: DriveEntry, actions: DriveActions, onDismiss: () -> Unit) {
+internal fun MoveDialog(store: DriveStore, entry: DriveEntry, actions: DriveActions, onDismiss: () -> Unit) =
+    MoveDialog(store, listOf(entry), actions, onDismiss)
+
+/** The same for a selection (⋮ → Select): the folders being moved are left out, and the button moves them all. */
+@Composable
+internal fun MoveDialog(store: DriveStore, entries: List<DriveEntry>, actions: DriveActions, onDismiss: () -> Unit) {
     // The trail from the root down, as (id, name); the root's id is learnt from its listing.
     var trail by remember { mutableStateOf(listOf<Pair<String?, String>>(null to DriveLogic.TITLE)) }
     var folders by remember { mutableStateOf<List<DriveEntry>?>(null) }
@@ -45,7 +50,7 @@ internal fun MoveDialog(store: DriveStore, entry: DriveEntry, actions: DriveActi
         folders = null
         runCatching { store.api.folder(here.first) }.onSuccess { listing ->
             if (here.first == null) rootId = listing.folder.id
-            folders = DriveLogic.sorted(listing.entries.filter { it.isFolder && !ObjectId.same(it.id, entry.id) })
+            folders = DriveLogic.sorted(listing.entries.filter { folder -> folder.isFolder && entries.none { ObjectId.same(folder.id, it.id) } })
             error = null
         }.onFailure { error = store.failure("read the folder", it) }
     }
@@ -53,14 +58,14 @@ internal fun MoveDialog(store: DriveStore, entry: DriveEntry, actions: DriveActi
     val targetId = picked?.id ?: here.first ?: rootId
     val targetName = picked?.name ?: here.second
     val ancestors = listOfNotNull(rootId) + trail.mapNotNull { it.first } + listOfNotNull(picked?.id)
-    val allowed = targetId != null && DriveLogic.canMove(entry, targetId, ancestors, ObjectId::same)
+    val allowed = targetId != null && entries.all { DriveLogic.canMove(it, targetId, ancestors, ObjectId::same) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BackHandler { up() }
         Surface(Modifier.fillMaxSize().testTag("drive-move"), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), DriveLogic.CANCEL) }
-                    Text(DriveLogic.moveTitle(entry.name), Modifier.weight(1f).padding(start = 6.dp), fontSize = 19.sp, maxLines = 1,
+                    Text(DriveLogic.moveTitle(entries.map { it.name }), Modifier.weight(1f).padding(start = 6.dp), fontSize = 19.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
                 Crumb(buildAnnotatedString {
@@ -95,7 +100,7 @@ internal fun MoveDialog(store: DriveStore, entry: DriveEntry, actions: DriveActi
                                 tint = MaterialTheme.colorScheme.primary) }, onClick = { naming = true })
                     }
                 }
-                Button(onClick = { targetId?.let { actions.move(entry, it, targetName, onDismiss) } }, enabled = allowed,
+                Button(onClick = { targetId?.let { actions.move(entries, it, targetName, onDismiss) } }, enabled = allowed,
                     modifier = Modifier.fillMaxWidth().padding(16.dp).height(44.dp).testTag("drive-move-confirm")) {
                     Text(DriveLogic.moveButton(targetName))
                 }

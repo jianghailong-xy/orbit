@@ -206,11 +206,16 @@ data class DriveSync(
     val startedAt: String = "",
     val updatedAt: String = "",
     val endedAt: String? = null,
+    /** When the owner dealt with its failures; null until then. */
+    val handledAt: String? = null,
 ) {
     @Serializable data class Session(val id: String, val title: String = "")
     @Serializable data class Failure(val path: String, val error: String = "")
 
     val running get() = status == "CHECKING" || status == "UPLOADING"
+
+    /** It ended with files it could not send, and the owner has not dealt with them: its folder's row stays red. */
+    val needsHandling get() = !running && handledAt == null && (failedCount > 0 || status == "FAILED")
 }
 
 @Serializable
