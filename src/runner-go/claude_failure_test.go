@@ -28,7 +28,7 @@ var claudeFailureSamples = []failureSample{
 		// A limit on one model, verbatim from a Claude Code session on 2026-12-04 (events.ts quotaLimitModel).
 		where: "events.ts quotaLimitModel (2026-12-04)",
 		said:  "You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.",
-		kind:  failureUsageLimit,
+		kind:  failureUsageLimit, scope: failureScopeModel,
 	},
 	{
 		// Verbatim from FAILED sessions on 2026-11-13, all signed in (claude_test.go TestIsAPIErrorAndIsAuthError).

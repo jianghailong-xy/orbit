@@ -199,9 +199,10 @@ export function failureScopeModel(failure: AccountHealthFailure): string | null 
       return model;
     case 'ACCESS_DENIED':
       return failure.scope === 'model' ? model : failure.scope === 'request' ? null : '';
+    case 'USAGE_LIMIT':
+      return failure.scope === 'request' ? null : failure.scope === 'model' ? model : '';
     case 'ACCOUNT_ACTION_REQUIRED':
     case 'CREDENTIAL_REFUSED':
-    case 'USAGE_LIMIT':
       return failure.scope === 'request' ? null : '';
     case 'TRANSPORT':
     case 'REQUEST_REFUSED':
