@@ -31,7 +31,7 @@ interface Subject {
 /** One decision as its event records it, reduced to what its text reads. */
 export type ModelTierNotice =
   | (Subject & { kind: 'PROMOTE'; evidence: TierNoticeCounts })
-  | (Subject & { kind: 'DEMOTE'; tiersAfter: Tiers; evidence: TierNoticeCounts })
+  | (Subject & { kind: 'DEMOTE'; tiersBefore: Tiers; tiersAfter: Tiers; evidence: TierNoticeCounts & { readTier?: ModelTierSize } })
   | (Subject & { kind: 'BENCH'; evidence: TierNoticeCounts })
   | (Subject & { kind: 'SKIPPED_ENGINES_DISAGREE'; evidence: { engines: Array<{ engine: string; runs: number; passes: number }> } })
   | (Subject & {
@@ -70,12 +70,22 @@ export function modelTierNoticeText(notice: ModelTierNotice): { title: string; m
           + 'Undo or lock it in Admin → Model tiers.',
       };
     }
-    case 'DEMOTE':
+    case 'DEMOTE': {
+      // A row that served this tier alone was given the one below (§4.6): it serves that now, not still.
+      const left = sizesOf(notice.tiersAfter);
+      const serves = left.every((size) => notice.tiersBefore[size] !== undefined)
+        ? `It still serves ${list(left)}.` : `It now serves tier ${list(left)} instead.`;
+      // Too few runs at the tier removed: the row was read at the highest tier with enough, and the presumption is
+      // that a model that fails a tier's work is not better at the tier above (§12).
+      const read = notice.evidence.readTier;
+      const reason = read
+        ? `Tier ${tier} has too few runs of its own, so the row was read at tier ${read}: ${againstTier(read, notice.evidence, `first runs at tier ${read}`)}`
+        : againstTier(tier, notice.evidence, `first runs at tier ${tier}`);
       return {
         title: `${rowName} no longer serves tier ${tier}`,
-        message: `${againstTier(tier, notice.evidence, `first runs at tier ${tier}`)}. `
-          + `It still serves ${list(sizesOf(notice.tiersAfter))}. Undo or lock it in Admin → Model tiers.`,
+        message: `${reason}. ${serves} Undo or lock it in Admin → Model tiers.`,
       };
+    }
     case 'BENCH':
       return {
         title: `${rowName} is no longer routed automatically`,

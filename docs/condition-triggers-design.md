@@ -267,6 +267,51 @@ diagnose") and 2026-11-19 (built here, on `WHEN` schedules only; exact commands,
   about, any other tool) is DENIED at once. The workspace's Always-allow rules are not read for it, so they never
   widen a condition run. The run is told the list in its run block, goes on without what was refused, and reports;
   the run record keeps what was refused (`schedule_run.refused_commands`, `refusedCommands` on the run's view).
+- **On Claude Code the run is claimed in Default, so that its commands reach that door.** Found by the second
+  production proof (2026-12-03): a guard listing `ceph df`, `ceph osd df` and `ceph -s` also ran
+  `ceph health detail`, with no card and nothing recorded as refused. Every scheduled run on Claude Code was claimed
+  in Auto (docs/scheduled-tasks-design.md §6.2), where the runner's hook answers "allow" for a shell command and
+  Claude Code's classifier approves most of the rest, so the door was never asked and the list restricted nothing.
+  Owner ruling 2026-12-03 ("Guard runs ask again"): a run its condition started gets no automatic allow.
+  `scheduleRunPermissionMode` gives it `default`, at every level and whatever mode was asked for, on each path that
+  sets the engine's mode: the claim, the resume or retry of the same run, a config change, and the spawn of a
+  SubAgent on this runner or another (`claimPermissionMode`, which records the substitution with the reason
+  `CONDITION_RUN`, migration 2203). In Default the hook gives no verdict, a command Claude Code does not judge
+  read-only asks, and the door answers at once, so nothing waits on a person. A model with no Auto started in Default
+  already. The timed, catch-up and run-now runs of the same schedule, and task runs, keep Auto.
+- **Nothing else on Claude Code lets a command past the door.** The claim of such a run, and of its SubAgents,
+  carries Orbit's own tools as its allow list and none of the workspace's Always-allow rules
+  (`conditionRunAllowedTools`): Claude Code applies an allow rule itself, before it asks anybody. The claim also says
+  `conditionRun`, and the runner then starts Claude Code with none of its own settings files
+  (`--setting-sources ""`), so neither a `permissions.allow` rule nor a hook in the checkout's or the user's
+  settings runs a command unasked; the runner's own settings file still applies, with what of the user's settings
+  the engine needs to reach its endpoint (as for a `CHECK_ONLY` run, `checkOnlyUserSettings`). A runner-hosted job
+  (`bg_run`) asks before it starts in Default and the door refuses it; a `CHECK_ONLY` run is denied the tool by
+  name. A runner released before `conditionRun` ignores the field: the mode and the allow list are the server's, so
+  its `CHECK_ONLY` condition runs are closed all the same (such a run has loaded no settings file since S2e), while
+  its `OPEN_PR` and `LAND` ones still load the settings files until the runner is updated.
+- **What still runs without being listed.** The list is the commands that would otherwise ask, not everything the
+  run does. Claude Code runs a shell command it judges read-only itself with no ask (`ls`, `cat`, `grep`,
+  `git log`, `git status`), reads files with its own tools, and calls Orbit's tools within the level's denials; at
+  `OPEN_PR` and `LAND` the runner also allows its own Orbit CLI. A command that reads another system
+  (`ceph health detail`) is not one Claude Code judges read-only: it asks, and is refused unless it is listed
+  (measured on Claude Code 2.1.335 with a stand-in that writes:
+  `TestRealClaudeConditionRunIsHeldToItsDiagnosticCommands`). At `OPEN_PR` and `LAND` the same holds for what the
+  level would otherwise let the run do: `git commit` and `git push` are such commands, and a file edit asks in
+  Default too and the door refuses every tool that is not a listed command, so a condition run on Claude Code no
+  longer changes its checkout either. A create Orbit would put on a card (a task, a session) asks the same door
+  and is refused.
+- **Other engines are as they were (2026-12-03, read from the runner; not changed).** The door answers any engine's
+  request the same way; what differs is which commands an engine asks about at all.
+
+  | Engine | `CHECK_ONLY` | `OPEN_PR`, `LAND` |
+  | --- | --- | --- |
+  | Codex | Every command runs unasked in Codex's read-only sandbox (no writes, no network; on Orbit Cloud the Pod is the sandbox), so an unlisted command runs and a listed one that needs the network fails. The door is not asked | Codex runs what it judges read-only itself; every other command asks and the door refuses an unlisted one. File changes are accepted by the runner unasked |
+  | Kimi | Every shell command asks: an unlisted one is refused | The runner accepts file edits unasked; a command Kimi does not deem safe asks and an unlisted one is refused (shell in this mode not measured) |
+  | OpenCode | No command runs, listed or not: it cannot ask, and rejects every command itself | Refused when the schedule is created (`SCHEDULE_ACCESS_NOT_ENFORCEABLE`) |
+  | Antigravity | Plan: agy's own, with only Orbit's tools allowed (not measured) | Every command asks through Orbit's hook and an unlisted one is refused, except under a workspace Always-allow rule: those are still exported to agy (`dispatchAllowedTools`), where a rule for the whole shell allows any command (not measured) |
+  | DeepSeek Harness | A command runs unasked in its read-only file sandbox, which does not confine the network, so an unlisted command runs; only one Orbit's tool gate names (it acts on another system) asks (not measured) | The same in its workspace-write sandbox: an unlisted command runs unasked unless it leaves the file sandbox or the tool gate names it, and then it is refused (not measured) |
+  | Cursor CLI | The runner refuses every request in Plan, so no command Cursor asks about runs, listed or not; one on Cursor's own allowlist runs unasked (not measured) | A write inside the workspace and a command on Cursor's own allowlist run unasked; any other command asks and an unlisted one is refused (not measured) |
 - **Changing the outside system is the owner's.** A guard whose run wants to act names the step in its report; the
   owner acts, or widens the schedule. Timed schedules and task runs are unchanged: their commands ask as before.
 - A `startWhen` task runs in its workspace's permission mode like any task. The agent files it so that the changing

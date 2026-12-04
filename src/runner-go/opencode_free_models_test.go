@@ -31,7 +31,7 @@ func openCodeErrorTurn(t *testing.T, model, line string) (openCodeTurnResult, ma
 		t.Fatal(err)
 	}
 	writeFakeBin(t, dir, providerOpenCode, `cat "$RECORDED_PATH"; exit 1`)
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	var failure map[string]interface{}
 	job := &ClaimedSession{SessionID: "s1", Agent: AgentExecConfig{Model: model, Env: map[string]string{"RECORDED_PATH": recorded}}}
 	result := runOpenCodeTurn(context.Background(), job, dir, dir, "hello", nil, func(typ string, payload map[string]interface{}) {

@@ -91,6 +91,12 @@ struct MainView: View {
             }
             // A workspace's Environment variables and Instructions drawers, over the whole window as the web's.
             .overlay { WorkspaceDrawerHost() }
+            .onChange(of: model.settingsPageAsked) { _, page in
+                guard let page else { return }
+                settingsNav.page = page
+                settingsNav.workspaceID = nil
+                model.settingsPageAsked = nil
+            }
             .orbitWebWindowChrome()
             // The web's brand blue, not the reader's system accent, for links, controls and the selection.
             .tint(OrbitTokens.Palette.brand)
@@ -251,8 +257,7 @@ struct SectionSidebar: View {
             // Documents under the Wiki, no count (board 03-mac ①), only while the server has it on.
             drive: model.drive?.shown == true)
         // Trash and Storage, the rows under Drive (③): data too, one flat row array.
-        // The web has no rows for them: the Drive page's gear opens Storage (`DriveListColumn.header`), and Trash
-        // is opened from Storage.
+        // The web has no rows for them: Trash and Storage are the Drive page's own gear menu (`DriveListColumn.header`).
         let drivePlaces: [DrivePlace] = []
         let openProjects = model.projects?.drawerProjects(coordinators: model.projectCoordinators) ?? []
         let projects = AgentListLogic.sidebarProjects(openProjects, coordinators: model.projectCoordinators)
@@ -1104,14 +1109,10 @@ private struct MacPageHeader: View {
         // Following heads itself too, at the web's side padding (`FollowingMacPage.head`).
         case .following: return nil
         case .settings: return AppSection.settings.title
-        // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Storage and Trash are headed
-        // here, by their own names.
+        // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Trash and Storage keep this one.
         case .drive:
-            switch model.drive?.place {
-            case .storage: return DriveLogic.storage
-            case .trash: return DriveLogic.trash
-            case .drive, nil: return nil
-            }
+            guard let drive = model.drive, drive.place != .drive else { return nil }
+            return drive.folderTitle
         case .admin: return AppSection.admin.title
         case .skills: return AppSection.skills.title
         case .scheduled, .wiki, .runners: return nil

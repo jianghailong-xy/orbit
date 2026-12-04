@@ -111,8 +111,8 @@ export function testSandboxProfile(): ManagedRunnerSandboxProfile {
     },
     // Today's per-sandbox sizes, written out as an operator would (sandbox-sizes.ts).
     sizes: {
-      cpuMillis: { default: 1000, ceiling: 2000 },
-      memoryMiB: { default: 4096, ceiling: 8192 },
+      cpuMillis: { default: 1000 },
+      memoryGiBPerCore: 4,
       diskGiB: { default: 10, ceiling: 20 },
       ephemeralMiB: 1024,
       cpuLimitFactor: 2,

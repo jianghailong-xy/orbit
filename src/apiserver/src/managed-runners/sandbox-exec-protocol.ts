@@ -40,9 +40,11 @@ import { SANDBOX_INIT } from './managed-sandbox-pods';
 export const SANDBOX_EXEC_PROTOCOL = '1';
 /**
  * The runner release whose `orbit sandbox` speaks SANDBOX_EXEC_PROTOCOL, named in the refusal of any other version
- * (§8). The CLI's task (T14) sets it to the release its client ships in.
+ * (§8): the first tag containing the T14 CLI commit 684f6fd4bb.
  */
-export const SANDBOX_EXEC_RELEASE = '0.1.262';
+export const SANDBOX_EXEC_RELEASE = '0.1.261-beta.136';
+/** The first runner release whose sandbox_create sends `purpose`, named in the refusal of an older runner: the first tag containing 39b4998dda. */
+export const SANDBOX_PURPOSE_RELEASE = '0.1.261-beta.145';
 export const SANDBOX_EXEC_VERSION_REFUSED = 'SANDBOX_EXEC_VERSION';
 export const SANDBOX_EXEC_BAD_REQUEST = 'SANDBOX_EXEC_BAD_REQUEST';
 

@@ -120,6 +120,8 @@ internal fun DriveRow(
     trailing: String? = null,
     selected: Boolean = false,
     progress: Float? = null,
+    /** Work under way with no [progress] known yet: the bar runs without a figure. */
+    busy: Boolean = false,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     end: (@Composable () -> Unit)? = null,
@@ -149,7 +151,7 @@ internal fun DriveRow(
             }
             if (line != null && line.isNotEmpty()) Text(line, fontSize = DriveMetrics.line, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (progress != null) ThinBar(progress, Modifier.padding(top = 8.dp))
+            if (progress != null || busy) ThinBar(progress, Modifier.padding(top = 8.dp))
         }
         if (trailing != null) Text(trailing, fontSize = DriveMetrics.line, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         end?.invoke()

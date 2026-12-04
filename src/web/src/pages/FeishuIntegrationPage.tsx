@@ -66,6 +66,11 @@ export const FEISHU_SCOPE_PURPOSES: Readonly<Record<(typeof FEISHU_APP_SCOPES)[n
   'application:application:self_manage': "Check that a person is in the app's availability before the bot answers them",
 };
 
+/** What the alerts switch says. Off by default. */
+export const ALERTS_IN_FEISHU_HINT =
+  'Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you as cards in Feishu. '
+  + 'Off, Orbit sends no alert cards there; you can still chat with the bot.';
+
 /** §6.4: what the detail switch says, off (the default) and on. Feishu keeps whatever a card carries. */
 export const MESSAGE_DETAIL_HINT =
   "On by default: alerts carry tool inputs, recaps, failure reasons, the agent's messages and questions, and owner item text, "
@@ -80,7 +85,7 @@ export const APPROVALS_IN_FEISHU_HINT =
 /** §15.2: what the Show Orbit in Feishu switch says (board 01-hide-orbit ①). On by default. */
 export const SHOW_ORBIT_HINT =
   'Off, cards have no Open in Orbit button and the bot sends nobody a link to Orbit. '
-  + 'Your alerts still arrive and approvals can still be answered on the card; open Orbit yourself for anything else.';
+  + 'Alert cards, when sent, can still be answered there; open Orbit yourself for anything else.';
 
 /** §7.3: what the default workspace is for. */
 export const DEFAULT_WORKSPACE_HINT =
@@ -122,6 +127,7 @@ function AppSummary({
   const qc = useQueryClient();
   const message = useToast();
   const switchId = useId();
+  const alertsId = useId();
   const detailId = useId();
   const approvalsId = useId();
   const showOrbitId = useId();
@@ -196,32 +202,51 @@ function AppSummary({
         </div>
         <div className="admin-signin-row">
           <div>
-            <div className="admin-signin-label" id={detailId}>
-              Include details in alerts
+            <div className="admin-signin-label" id={alertsId}>
+              Send alerts to Feishu
             </div>
-            <div className="admin-signin-hint">{MESSAGE_DETAIL_HINT}</div>
+            <div className="admin-signin-hint">{ALERTS_IN_FEISHU_HINT}</div>
           </div>
           <Switch
-            aria-labelledby={detailId}
-            checked={app.messageDetail === 'FULL'}
-            loading={change.isPending && change.variables?.messageDetail !== undefined}
-            onCheckedChange={(on) => change.mutate({ messageDetail: on ? 'FULL' : 'TITLES_ONLY' })}
+            aria-labelledby={alertsId}
+            checked={app.alertsInFeishu}
+            loading={change.isPending && change.variables?.alertsInFeishu !== undefined}
+            onCheckedChange={(alertsInFeishu) => change.mutate({ alertsInFeishu })}
           />
         </div>
-        <div className="admin-signin-row">
-          <div>
-            <div className="admin-signin-label" id={approvalsId}>
-              Answer approvals in Feishu
+        {/* These two only shape alert cards, so they are shown only while alerts are sent; their values are kept. */}
+        {app.alertsInFeishu && (
+          <>
+            <div className="admin-signin-row">
+              <div>
+                <div className="admin-signin-label" id={detailId}>
+                  Include details in alerts
+                </div>
+                <div className="admin-signin-hint">{MESSAGE_DETAIL_HINT}</div>
+              </div>
+              <Switch
+                aria-labelledby={detailId}
+                checked={app.messageDetail === 'FULL'}
+                loading={change.isPending && change.variables?.messageDetail !== undefined}
+                onCheckedChange={(on) => change.mutate({ messageDetail: on ? 'FULL' : 'TITLES_ONLY' })}
+              />
             </div>
-            <div className="admin-signin-hint">{APPROVALS_IN_FEISHU_HINT}</div>
-          </div>
-          <Switch
-            aria-labelledby={approvalsId}
-            checked={app.approvalsInFeishu}
-            loading={change.isPending && change.variables?.approvalsInFeishu !== undefined}
-            onCheckedChange={(approvalsInFeishu) => change.mutate({ approvalsInFeishu })}
-          />
-        </div>
+            <div className="admin-signin-row">
+              <div>
+                <div className="admin-signin-label" id={approvalsId}>
+                  Answer approvals in Feishu
+                </div>
+                <div className="admin-signin-hint">{APPROVALS_IN_FEISHU_HINT}</div>
+              </div>
+              <Switch
+                aria-labelledby={approvalsId}
+                checked={app.approvalsInFeishu}
+                loading={change.isPending && change.variables?.approvalsInFeishu !== undefined}
+                onCheckedChange={(approvalsInFeishu) => change.mutate({ approvalsInFeishu })}
+              />
+            </div>
+          </>
+        )}
         <div className="admin-signin-row">
           <div>
             <div className="admin-signin-label" id={showOrbitId}>

@@ -92,6 +92,8 @@ type codexAppServer struct {
 	orbitMCP bool
 	// consentScope tells this process's JSON-RPC ids from another's (mcpConsentToolUseID).
 	consentScope string
+	// windowsSandbox is the sandbox this process runs commands in on Windows (codex_windows_sandbox.go).
+	windowsSandbox codexWindowsSandbox
 
 	orbitExecutable string
 	// resetNotePending says the conversation was compacted or resumed since the last turn/start: the next one leads
@@ -328,6 +330,11 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	if state.Layout == codexStateLayoutLegacy {
 		initTimeout = codexStateInitTimeout
 	}
+	if state.Layout == codexStateLayoutIsolated {
+		// A home of the session's own shares the runner's Windows sandbox SIDs (codex_windows_sandbox.go).
+		seedCodexSandboxSIDs(state.CodexHome)
+		defer keepCodexSandboxSIDs(state.CodexHome)
+	}
 	app, err := startReadyCodexAppServer(ctx, state, initTimeout, func() (*codexAppServer, error) {
 		return startCodexAppServer(ctx, job, execDir, state.Dir, processEnv, emit,
 			func(approvalCtx context.Context, request codexApprovalRequest, params map[string]interface{}) bool {
@@ -390,7 +397,7 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	}
 	job.RuntimeSessionID = threadID
 	writeSessionMetaWithCodexState(scratchDir, job, execDir, state.Layout, state.Partition, state.CodexHome)
-	emit(evSystem, map[string]interface{}{"subtype": "init", "sessionId": threadID, "provider": providerCodex, "runtime": "app-server"})
+	emit(evSystem, app.windowsSandbox.record(map[string]interface{}{"subtype": "init", "sessionId": threadID, "provider": providerCodex, "runtime": "app-server"}))
 	agentTools.carrier(app.currentInstructionMode())
 
 	var activeMu sync.Mutex
@@ -880,7 +887,13 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 					logln("shell turn-complete failed for", job.SessionID+":", err)
 				}
 			} else {
-				req, shellErr := runSynchronousShellTurn(ctx, t, job, execDir, resp, emit)
+				// Off this goroutine, which goes on reading the inbox meanwhile: an interrupt stops the
+				// command (shell_turn_stop.go). Whatever else is read waits for this turn to settle.
+				var req TurnCompleteRequest
+				var shellErr error
+				inbox.readWhile(pollCtx, func() {
+					req, shellErr = runSynchronousShellTurn(ctx, t, job, execDir, resp, emit, inbox)
+				})
 				if shellErr != nil {
 					logln("executable shell start failed for", job.SessionID+":", shellErr)
 					req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: shellErr.Error(), Subtype: "shell"}
@@ -908,6 +921,8 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			// take says so instead.
 			plan := planCodexStop(&activeMu, &active, &stop)
 			switch {
+			case plan.idle && inbox.stoppedShellTurn(resp):
+				// The Stop ended a `!` shell command, and that turn carries its marker (shell_turn_stop.go).
 			case plan.idle:
 				// Nothing was stopped, which is not the Interrupted marker's to say — but the
 				// person who pressed Stop still gets an answer.
@@ -1364,6 +1379,14 @@ func startCodexAppServer(ctx context.Context, job *ClaimedSession, execDir, stat
 		exe = ""
 	}
 	args := codexAppServerCommandArgs(job, stateDir, exe)
+	var windowsSandbox codexWindowsSandbox
+	if codexHome, err := effectiveCodexHome(processEnv, execDir); err == nil {
+		windowsSandbox = codexWindowsSandboxFor(codexHome)
+	}
+	args = windowsSandbox.appendConfig(args)
+	if windowsSandbox.Mode != "" {
+		logln("session", job.SessionID, "— Codex Windows sandbox:", windowsSandbox.Mode)
+	}
 	cmd := engineCommandContext(procCtx, "codex", args...)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = execDir
@@ -1420,6 +1443,7 @@ func startCodexAppServer(ctx context.Context, job *ClaimedSession, execDir, stat
 		orbitExecutable: orbitCLIExecutable(),
 		orbitMCP:        exe != "",
 		consentScope:    consentScope,
+		windowsSandbox:  windowsSandbox,
 	}
 	if err := startSessionEngine(cmd, job.SessionID); err != nil {
 		cancel()
@@ -1509,9 +1533,10 @@ func (a *codexAppServer) startTurn(ctx context.Context, threadID string, job *Cl
 	result, err := a.request(ctx, "turn/start", codexTurnParams(
 		threadID, job, execDir, upDir, orbitTurnID, prompt, imagePaths,
 		codexTurnContextOptions{
-			Executable: a.orbitExecutable,
-			Mode:       mode,
-			Generation: generation,
+			Executable:     a.orbitExecutable,
+			Mode:           mode,
+			Generation:     generation,
+			WindowsSandbox: a.windowsSandbox,
 		},
 	))
 	if err != nil {
@@ -1564,6 +1589,8 @@ type codexTurnContextOptions struct {
 	Executable string
 	Mode       codexInstructionMode
 	Generation uint64
+	// WindowsSandbox is the sandbox the turn's commands run in on Windows (codex_windows_sandbox.go).
+	WindowsSandbox codexWindowsSandbox
 }
 
 func (a *codexAppServer) setInstructionMode(mode codexInstructionMode) {
@@ -1785,6 +1812,12 @@ func codexTurnParams(threadID string, job *ClaimedSession, execDir, upDir, orbit
 		if additional := codexAgentAdditionalContext(
 			job.instructionAgent(), job.sessionShape(contextOptions.Executable), contextOptions.Generation,
 		); len(additional) > 0 {
+			if note := contextOptions.WindowsSandbox.gitNote(codexPermissionMode(job)); note != "" {
+				additional[fmt.Sprintf("orbit_%08d_windows_sandbox_git", contextOptions.Generation)] = map[string]interface{}{
+					"kind":  "application",
+					"value": note,
+				}
+			}
 			// Application context becomes developer-role fragments without replacing
 			// local/project developer_instructions. Keys stay stable across ordinary
 			// turns and advance a generation after history compaction so the context

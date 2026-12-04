@@ -417,7 +417,7 @@ test('the quota, the StorageClass and the RuntimeClass are the ones the profile 
   for (const [key, value] of Object.entries(quota.spec.hard as Record<string, string>)) {
     assert.match(value, /^__QUOTA_[A-Z_]+__$/, `${key} is the operator's to set`);
   }
-  assert.match(quota.metadata.annotations['orbit.dev/totals'], /The cluster operator sets every value here directly; Orbit neither writes nor reads this object.*On \.3, requests\.memory and limits\.memory are 24Gi\./);
+  assert.match(quota.metadata.annotations['orbit.dev/totals'], /The cluster operator sets every value here directly; Orbit neither writes nor reads this object.*On \.3, requests\.memory and limits\.memory are 32Gi \(owner, 2026-12-04\)\./);
   const rbac = json(`${SANDBOX_DIR}/manager-rbac.json`).items as any[];
   const rules = rbac.flatMap((item) => (item.rules ?? []) as Array<{ resources: string[] }>);
   assert.ok(rules.length > 0);

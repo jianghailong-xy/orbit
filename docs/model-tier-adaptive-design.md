@@ -346,7 +346,7 @@ Every rule needs a bar (§4.1) and reads a row that is neither locked nor benche
 | **Promote** | the episode's trial samples, at least 30 and at most 50, against its control arm | `lower(d)` at one-sided 90 % ≥ −10 points | T+1 is added to the row |
 | **Trial failed** | the episode's trial samples, at least 10 | `upper(d)` at one-sided 90 % < −10 points | the episode ends; nothing changes |
 | **Trial not proven** | the episode | 50 trial samples, or 60 days, with neither of the two above | the episode ends; nothing changes |
-| **Demote** | all samples at the row's top tier T, at least 15 | `upper(d)` at one-sided 95 % < −10 points | T is removed from the row (§4.6); a row whose only tier is S is benched instead |
+| **Demote** | all samples at the row's top tier T, at least 15; when T has fewer, all samples at the highest tier of the row that has 15 (§12) | `upper(d)` at one-sided 95 % < −10 points | T is removed from the row (§4.6); a row whose only tier is S is benched instead |
 | **Bench** | all samples of a row whose only tier is S, at least 20 | `upper(d)` at one-sided 95 % < −10 points | the row is no longer routed automatically (§4.6) |
 
 Why each number:
@@ -436,7 +436,8 @@ exploration's where the router does not pick it, §6.7) go on being tested every
   efforts differ by tier) is flagged on the Admin page and left alone: that is a question about the tier's effort, for
   a person. Own-tier exploration measures the lower tiers too, so it will show this case: the cell leaves its tier's
   share and the row ranks last there (§6.10), the admins are told once (§7.5), and the row's tiers stay as they are.
-  The case in which the top tier itself cannot be measured is decided in §12.
+  When the top tier itself cannot be measured, the Demote rule reads the highest tier with 15 samples and removes the
+  top tier on that evidence (§12).
 - **Ceiling.** A row that serves XL is never tried. **Floor.** S.
 - **A row whose lowest tier fails is dropped from automatic routing: benched.** Decided by the owner (§2 d). A row
   that fails at S, and has nowhere lower to go, would otherwise keep taking S tasks, each of which then needs a
@@ -801,8 +802,8 @@ fit → a healthy account before a suspect one → a subscription before a meter
   Agent, Opus in place of Fable at L, should Fable ever be shown worse there).
 - **A cell shown worse at T counts as shown worse at each higher tier the row holds**, until the row has 15 samples
   of its own there. A row that fails tier L work is not put ahead of others for XL work on the strength of no
-  evidence, and XL is where evidence is scarcest (§6.11). This is a presumption about order only; it removes no tier
-  (§12).
+  evidence, and XL is where evidence is scarcest (§6.11). The presumption is also why the Demote rule removes the top
+  tier of such a row, one tier per change (§12).
 - **Among candidates not shown worse the order stays what it is**, down to the table position. Ranking them by pass
   rate was considered and rejected: by definition their differences lie inside the margin, so the order would follow
   noise, and "best first" gives the whole tier to one row again, which is the starvation this amendment removes. What
@@ -955,14 +956,37 @@ Each evaluation, inside one transaction holding the advisory lock Admin's writes
 Whether an evaluation is due is read inside that transaction, from the date the last one wrote, so two processes that
 both believe they lead evaluate once: the second waits for the lock, finds the date and stops. The notifications of
 step 5 are sent after the commit, each at most once. The job is `providers/model-tier-job.ts`; what one evaluation
-finds is a pure function of the table, the stored standings and the evidence (`tasks/model-tier-evaluation.ts`). Task
-8 of §14 built steps 1, 4 and 6 and, of step 5, the `SHOWN_WORSE` event; steps 2 and 3 are task 11's.
+finds is a pure function of what the job read (`tasks/model-tier-evaluation.ts`): the table, the stored standings and
+the evidence, and for the rules the job's own decisions of the window that were not undone (the waits of §4.5 count
+from them), the SubAgent ratings (§3.5), and for each open episode the trial runs it has started, counted as dispatch
+counts them for its cap (§6.5). Task 8 of §14 built steps 1, 4 and 6 and, of step 5, the `SHOWN_WORSE` event; task 11
+built steps 2 and 3 and the rest of step 5.
+
+How step 2 reads the rules where §4 leaves a choice:
+
+- **One change per row, in the order of §4.3.** A row shown worse at its top tier on the day its episode would promote
+  it is demoted (or benched), which ends the episode; the demotion's entry says so (`endedTrial`). A row that was
+  changed is not put through the gate that day.
+- **An episode ends as not proven** at 50 trial samples, at 60 days, when its 50 trial runs are all started and
+  settled with fewer than 50 of them counted, or when fewer than 5 were started in its first 14 days (§6.3). The entry
+  says which (`endedBy`: `runs`, `days` or `unreached`).
+- **"Samples from after it"** (§4.5) is read to the day, as the evidence is: a sample counts from after an instant when
+  its day began after it. A demotion from T, a failed trial at T and a trial at T not proven each start that count
+  for the row at T, and a person's change starts it for the whole row.
+- **An undone change starts no wait of its own.** The undo is a person's change, and its 30 days hold the row.
+- **The engines check** (§5) is made before a demotion, a bench and a promotion. A change it holds back is one
+  `SKIPPED_ENGINES_DISAGREE` entry and one notification when the state begins, and none while it lasts: the cell's
+  standing keeps a mark (`skipped`) for that. An episode whose promotion is held back goes on to its end, and ends as
+  not proven.
+- **A single-tier row that loses its tier** is given the tier below at that tier's effort (§4.6); its notification
+  says which tier it serves now.
 
 There are three switches, set on Admin → Model tiers and kept in a one-row table (as the server's mail settings are,
 in `EmailSettings`). **Adaptive tiers** is the main one. Off, the job does not evaluate, dispatch draws nothing and
 reads no standing, and routing is what it was before this design, with the table as it stands. **Tier trials** and
 **Own-tier exploration** each stop their own draw and nothing else: with one of them off the job still measures, and
-still applies what the evidence it already has supports. All three are on from the moment their code is deployed
+still applies what the evidence it already has supports. With Tier trials off the job opens no episode, since no run
+would be drawn for it and it could only run out; an episode already open is still judged on the runs it has. All three are on from the moment their code is deployed
 (the owner, §2 e). They are emergency stops, not stages: the job has no mode that evaluates without applying, and it
 writes no event for a change it did not make.
 
@@ -1063,6 +1087,8 @@ only a person can act on it: a cell shown worse at a tier the rules cannot remov
 |---|---|---|
 | Promote | DeepSeek V4.1 Flash now also serves tier L | In its tier trial, 27 of 32 tier L tasks passed first time (84 %), against 80 % for the other models on the same kind of task (96 of 120). Undo or lock it in Admin → Model tiers. |
 | Demote | Kimi K3 no longer serves tier XL | 8 of 16 first runs at tier XL passed (50 %), against 82 % for the other tier XL models (90 of 110). It still serves S, M and L. Undo or lock it in Admin → Model tiers. |
+| Demote, read at a lower tier | Gemini 4 Carbon no longer serves tier XL | Tier XL has too few runs of its own, so the row was read at tier L: 7 of 16 first runs at tier L passed (44 %), against 83 % for the other tier L models (400 of 480). It still serves L. Undo or lock it in Admin → Model tiers. |
+| Demote, of a row that served one tier | Claude Opus 5.5 no longer serves tier L | 7 of 16 first runs at tier L passed (44 %), against 83 % for the other tier L models (100 of 120). It now serves tier M instead. Undo or lock it in Admin → Model tiers. |
 | Bench | Claude Haiku 5.5 is no longer routed automatically | At tier S, its only tier, 6 of 21 first runs passed (29 %), against 83 % for the other tier S models (250 of 300). It can still be chosen by name. Put it back in Admin → Model tiers. |
 | Skipped | DeepSeek V4.1 Flash was not moved: its results differ by engine | At tier M, 4 of 14 first runs passed on opencode and 31 of 36 on claude. Lock the row, or change which engines its provider runs on. |
 | Shown worse | Gemini 4 Carbon is below the other tier L models | 7 of 16 first runs at tier L passed (44 %), against 83 % for the other tier L models (400 of 480). It keeps tiers L and XL: only a model's top tier is changed automatically, and tier XL has too few runs to judge it there. It now ranks last at both and gets no more exploration runs at L. Change its tiers or lock it in Admin → Model tiers. |
@@ -1210,7 +1236,7 @@ subscription, offers six of them, so their exploration runs spend no key.
   of its 16 runs have passed: −39.6 points, upper bound at 95 % −19.6. It is shown worse at L: no more exploration
   runs, last at L and by presumption at XL, nine tasks were re-run at XL, and the admins get the Shown worse text.
   Its tiers stay L and XL, because the rule moves only the top tier and XL has no samples. This is the case §12
-  decides: once task 15 is deployed the row loses XL, and three days later L.
+  decides: from task 15 the row loses XL, and three days later L.
 - **The three Orchestrator rows** (L, XL) are fifth, seventh and eighth in L's queue: days 23, 32 and 36.
 - **At XL** none of the six is explored (§6.11).
 - **Quota.** Antigravity's quotas are per model. An exploration run never goes to a model or an account near its
@@ -1468,21 +1494,18 @@ case, so nothing in it changed with the decision.
    one-click return.
 4. **Admins are who is notified** (§7.5), since the table is the server's.
 
-**Decided by the owner (2026-12-03, §2 g): the one point the amendment raised.** The answer is yes, as recommended
-below. The pure rule is in the evidence module (`demoteReadsTier`, task 2 of §14); task 15 makes the job act on it and
-brings §4.3, §4.6, §6.10, §7.5 and §9 into line, which still describe the rule as it was.
+**Decided by the owner (2026-12-03, §2 g): the one point the amendment raised.** The answer is yes, and task 15
+implements it (`demoteReadsTier` picks the tier; the daily job reads it; §4.3, §4.6, §6.10, §7.5 and §9 follow it).
 
-- **A row whose top tier cannot be measured.** Ten of the nineteen rows have XL as their top tier, XL is not explored
-  at today's traffic (§6.11), and the Demote rule reads a row's top tier only. So a row that own-tier exploration
-  shows worse at L keeps L and XL: it leaves L's share and ranks last at L and XL (§6.10), the admins are told, and
-  that is all. It is never moved down to M, which is what the owner's first request asks for ("when it performs
-  poorly, give it lower-level tasks afterwards"). **Recommended:** when a row's top tier has fewer than 15 samples,
-  the Demote rule reads the highest tier at which it has 15, and a row shown worse there loses its top tier, one tier
-  per change as always (Gemini 4 Carbon: L, XL → L, then three days later → M, where it is measured again). The
-  reasoning is the presumption of §6.10: a model that fails a tier's work is not better at the tier above. The
-  alternatives are to leave it to a person, as the design does now, or to measure XL itself, which at today's
-  traffic takes a third to a half of XL's eligible first runs and ten to sixteen months for its eight rows (§6.11).
-  It is a change to a rule of §4.3 that the owner had read, so it was asked and not assumed.
+- **A row whose top tier cannot be measured.** Ten of the nineteen rows have XL as their top tier, and XL is not
+  explored at today's traffic (§6.11). When a row's top tier has fewer than 15 samples, the Demote rule reads the
+  highest tier of the row at which it has 15, and a row shown worse there loses its top tier, one tier per change
+  as always (Gemini 4 Carbon: L, XL → L, then three days later → M, where it is measured again). Everything else
+  stays as before: the cooldowns (3 days between demotions, 30 days after a person's change, 7 days after a
+  promotion of the top tier, which waits for 15 own-tier samples only when the top tier is the one read), the
+  engines check, and one change a row a day. The event is a `DEMOTE` at the tier removed, and its numbers carry
+  `readTier` when that is another tier; the notification says so (§7.5). The reasoning is the presumption of §6.10:
+  a model that fails a tier's work is not better at the tier above. A row with no tier of 15 samples is left alone.
 
 **Known limits.**
 

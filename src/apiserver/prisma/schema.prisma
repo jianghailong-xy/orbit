@@ -3286,7 +3286,7 @@ model RunEvent {
 /// (the runner switched the engine itself), RESPAWN (the engine came back from a re-spawn in this mode) or ORBIT_CHANGE
 /// (a config change Orbit made). Append-only, but for a refused correction written onto the report it answers
 /// (migration 1821); the CHECKs live in the migrations. A CLAIM, OWNER_PICK or ORBIT_CHANGE that handed another mode than the one asked for carries the mode asked for and why (`requestedMode`,
-/// `reason`: ROOT_RUNNER or SCHEDULED_RUN, migrations 1807 and 1811); both are null on every other row. `seq` is the
+/// `reason`: ROOT_RUNNER, SCHEDULED_RUN or CONDITION_RUN, migrations 1807, 1811 and 2203); both are null on every other row. `seq` is the
 /// order the rows were inserted in (migration 1810): `createdAt` has milliseconds only, so two changes can share it,
 /// and the detail and the page of older changes order and continue by `seq`.
 model SessionPermissionModeChange {
@@ -10642,6 +10642,8 @@ model FeishuApp {
   /// "Show Orbit in Feishu" (migration 1150, §15.2): off, the owner's cards and replies carry no Open in Orbit button
   /// and no Orbit link.
   showOrbit          Boolean    @default(true) @map("show_orbit")
+  /// "Send alerts to Feishu" (migration 2204): off, the default, no alert card is sent to the owner in Feishu.
+  alertsInFeishu     Boolean    @default(false) @map("alerts_in_feishu")
   createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   inboundEvents      FeishuInboundEvent[]
@@ -11828,6 +11830,22 @@ model ManagedSandbox {
   @@index([state, stateDeadlineAt])
   @@index([runsForSessionId])
   @@map("managed_sandbox")
+}
+
+/// The administrators' "Largest sandbox (CPU cores)" (docs/sandbox-design.md §5, migration 2202): at most one row,
+/// id 1, written only by an administrator through PUT /api/admin/sandboxes (sandbox-admin-setting.ts) and read at
+/// the admission of every create and wake. No row is the default, 16 cores; a row whose `largestCpuMillis` is null
+/// is no limit. `sandbox_deployment_setting_one_row_chk` (`id` = 1) and `sandbox_deployment_setting_largest_chk`
+/// (a positive whole number of half cores) live only in the migration.
+model SandboxDeploymentSetting {
+  id               Int      @id @default(1) @db.SmallInt
+  /// The most CPU one sandbox may ask for, in millicores; null: no limit.
+  largestCpuMillis Int?     @map("largest_cpu_millis")
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// The administrator who set it. An id rather than a relation, so deleting them writes nothing here.
+  updatedById      String?  @map("updated_by_id") @db.Uuid
+
+  @@map("sandbox_deployment_setting")
 }
 
 /// One command run in a sandbox by its supervisor (docs/sandbox-design.md §8, §10).

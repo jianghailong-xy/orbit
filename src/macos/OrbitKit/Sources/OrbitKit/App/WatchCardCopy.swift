@@ -280,7 +280,7 @@ extension WatchProjection {
     /// hour and minute at two digits ("Dec 9, 08:19 AM"). Put together here rather than from one template:
     /// which word joins a date to a time ("Dec 9 at 8:19 AM") and how wide the hour is differ from one
     /// system's ICU to the next, and the browser's own formatter fixes both.
-    static func cardMoment(_ date: Date, locale: Locale, timeZone: TimeZone) -> String {
+    public static func cardMoment(_ date: Date, locale: Locale, timeZone: TimeZone) -> String {
         let day = DateFormatter()
         day.locale = locale
         day.timeZone = timeZone

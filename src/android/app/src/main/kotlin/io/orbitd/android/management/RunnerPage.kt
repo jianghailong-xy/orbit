@@ -266,9 +266,7 @@ internal object AccountCopy {
     const val UNIT_DAYS = "days"
     const val ENV_KEY = "env key"
     const val ENV_KEY_LINE = "env key · runs on your Gemini key"
-    const val NOT_SUPPORTED_YET = "Not supported yet"
     const val UPDATE_RUNNER = "Update runner"
-    const val HINT_UNSUPPORTED = "Google sign-in is not supported on this runner's operating system. Use a Gemini API key."
     const val HINT_UPDATE = "Update this runner to sign in with Google."
     const val GOOGLE_TERMS_WARNING = "Google terms restrict personal account sign-in through third-party tools; your account may be suspended."
     const val GOOGLE_TERMS = "Google terms"
@@ -1306,10 +1304,10 @@ internal object RunnerPage {
     fun runsOnEnvKey(health: JsonObject, account: String, auth: String?) = health.str("engine") == "antigravity" &&
         account == EngineAccounts.DEFAULT && auth != "yes" && health.str("auth") == "yes" && health.str("authSource") != "google"
 
-    /** EngineAuth.antigravityLoginHint: why Google sign-in can't be started on this runner, or null where it can. */
-    fun antigravityLoginHint(googleLogin: String?): String? = when (googleLogin) {
-        "available" -> null; "unsupported_platform" -> AccountCopy.HINT_UNSUPPORTED; else -> AccountCopy.HINT_UPDATE
-    }
+    /** EngineAuth.antigravityLoginHint: why Google sign-in can't be started on this runner, or null where it can.
+     * Anything but `available` is a runner an update fixes: so is the `unsupported_platform` a server from before
+     * the Windows sign-in still answers for a Windows runner. */
+    fun antigravityLoginHint(googleLogin: String?): String? = if (googleLogin == "available") null else AccountCopy.HINT_UPDATE
     /** Why the engine page cannot sign [engine] in here, where a sentence says it: only Antigravity's Google sign-in. */
     fun signInHint(runner: JsonObject, engine: String) = when (engine) {
         "antigravity" -> antigravityLoginHint(runner.obj("antigravity")?.str("googleLogin"))
@@ -1385,11 +1383,7 @@ internal object RunnerPage {
             if (state.blocksRow) return state.label!! to "warn"
         }
         if (health.text("engine") == "antigravity" && runner != null && health.bool("installed") != false && health.str("auth") != "yes") {
-            when (runner.obj("antigravity")?.str("googleLogin")) {
-                "unsupported_platform" -> return AccountCopy.NOT_SUPPORTED_YET to "muted"
-                "available" -> Unit
-                else -> return AccountCopy.UPDATE_RUNNER to "muted"
-            }
+            if (runner.obj("antigravity")?.str("googleLogin") != "available") return AccountCopy.UPDATE_RUNNER to "muted"
         }
         if (health.bool("installed") != true) return RunnerCopy.NOT_INSTALLED to "muted"
         if (!isLoginEngine(health.text("engine"))) return null

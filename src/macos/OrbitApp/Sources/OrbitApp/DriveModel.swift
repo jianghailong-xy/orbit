@@ -29,6 +29,8 @@ final class DriveModel {
     private(set) var changes = 0
     /// Every entry a phone page has read, by id: a pushed page draws from here before its own read answers.
     private(set) var known: [String: DriveEntry] = [:]
+    /// The phone's Select (a folder's ⋯ menu) is on: the chat button steps aside for the Move and Trash bar.
+    var selecting = false
 
     // MARK: the folder
 
@@ -150,6 +152,7 @@ final class DriveModel {
             guard id == folderID else { return }
             listing = read
             if read.folder.parentId == nil { rootID = read.folder.id }
+            for entry in [read.folder] + read.entries { known[entry.id] = entry }
             loadError = nil
             selection = selection.filter { sel in read.entries.contains { $0.id == sel } }
             learnSessions(read.entries.map(\.lastWriter))
@@ -531,6 +534,7 @@ final class DriveModel {
     func folders(in parent: String?) async -> (folder: DriveEntry, children: [DriveEntry])? {
         guard let read = try? await api.driveFolder(parent) else { return nil }
         if read.folder.parentId == nil { rootID = read.folder.id }
+        for entry in [read.folder] + read.entries where entry.isFolder { known[entry.id] = entry }
         return (read.folder, DriveLogic.sorted(read.entries.filter(\.isFolder)))
     }
 
@@ -733,6 +737,38 @@ final class DriveModel {
 
     // MARK: Storage
 
+    // MARK: what goes on in a folder (docs/mocks/drive-ios-files-native ③)
+
+    /// A folder's path under the drive's root, "/" for the root, walked up the folders read so far; nil when one on
+    /// the way has not been read.
+    func folderPath(of id: String?) -> String? {
+        guard var current = id else { return "/" }
+        var names: [String] = []
+        for _ in 0..<64 {
+            guard let entry = known[current] else { return nil }
+            guard let parent = entry.parentId else { return "/" + names.reversed().joined(separator: "/") }
+            names.append(entry.name)
+            current = parent
+        }
+        return nil
+    }
+
+    /// What a folder row says about the syncs and uploads going into the folder at `path`, or a sync into it that left
+    /// files behind; the syncs are the tray's, so one cleared on this device is gone here too.
+    func activity(atPath path: String) -> DriveLogic.FolderActivity? {
+        let sending = uploads.compactMap { item -> (path: String, item: DriveUploadItem)? in
+            guard let base = folderPath(of: item.parentID) else { return nil }
+            let dirs = (item.relativePath ?? "").split(separator: "/").dropLast().joined(separator: "/")
+            return ((base == "/" ? "" : base) + "/" + dirs, item)
+        }
+        return DriveLogic.folderActivity(folderPath: path, syncs: syncs, uploads: sending)
+    }
+
+    /// The sync into the folder at `path` whose failures still need the owner, for its Details.
+    func syncNeedingHandling(atPath path: String) -> DriveSync? {
+        syncs.first { $0.needsHandling && DriveLogic.path($0.destPath, isIn: path) }
+    }
+
     func loadStorage() async {
         await loadUsage()
         do {
@@ -743,7 +779,8 @@ final class DriveModel {
         }
     }
 
-    private func loadUsage() async {
+    /// The account's figures alone: Storage's, and the summary at the end of the drive's top level.
+    func loadUsage() async {
         do {
             usage = try await api.driveUsage()
             usageError = nil
@@ -837,8 +874,11 @@ final class DriveModel {
         publishSyncs()
     }
 
-    /// The toolbar's ring and popover have something to show.
-    var trayShown: Bool { !uploads.isEmpty || !syncs.isEmpty }
+    /// The toolbar's ring and popover have something to show: an upload not yet in, or a sync running or with
+    /// failures not yet handled. A finished sync no longer keeps it up (docs/mocks/drive-mac-android-files-native ④).
+    var trayShown: Bool {
+        uploads.contains { $0.state != .done } || syncs.contains { $0.running || $0.needsHandling }
+    }
 
     private func uploadsMoved() {
         uploads = queue.items

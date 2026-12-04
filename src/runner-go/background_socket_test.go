@@ -434,6 +434,21 @@ func TestBgGuardHookDecisions(t *testing.T) {
 			t.Fatalf("%q: deny reason = %q, want it to name the tool to use instead", mode, reason)
 		}
 
+		// Claude Code's PowerShell tool on Windows starts the same engine-owned shell, and is refused the
+		// same way, in words that name it.
+		decision, reason = decisionFor(hookInput{ToolName: "PowerShell", PermissionMode: mode, ToolInput: map[string]interface{}{
+			"command": "ping -n 30 127.0.0.1", "run_in_background": true,
+		}})
+		if decision != "deny" || !strings.Contains(reason, "mcp__orbit__bg_run") || !strings.Contains(reason, "PowerShell's run_in_background") ||
+			!strings.Contains(reason, `powershell -Command "..."`) || strings.Contains(reason, "same command string") {
+			t.Fatalf("%q: PowerShell(run_in_background) = %q/%q, want deny naming PowerShell, bg_run and how it takes a PowerShell command", mode, decision, reason)
+		}
+		if decision, _ := decisionFor(hookInput{ToolName: "PowerShell", PermissionMode: mode, ToolInput: map[string]interface{}{
+			"command": "Get-ChildItem",
+		}}); decision != noObjection(mode) {
+			t.Fatalf("%q: foreground PowerShell decision = %q, want %q", mode, decision, noObjection(mode))
+		}
+
 		// An ordinary Bash call, the same path's Monitor, and a background sub-agent: engine-internal
 		// work the runner cannot host and must not block.
 		if decision, _ := decisionFor(hookInput{ToolName: "Bash", PermissionMode: mode, ToolInput: map[string]interface{}{
@@ -534,6 +549,9 @@ func TestClaudeSpawnInstallsTheBackgroundGuardHook(t *testing.T) {
 	}
 	if got := matchers["Bash"]; got != orbitHookCommandWord("/usr/local/bin/orbit")+" hook bg-guard" {
 		t.Fatalf("Bash matcher runs %q", got)
+	}
+	if got := matchers["PowerShell"]; got != matchers["Bash"] {
+		t.Fatalf("PowerShell matcher runs %q, want the Bash matcher's guard", got)
 	}
 	if _, ok := matchers["BashOutput|KillShell|TaskOutput|TaskStop"]; !ok {
 		t.Fatalf("no matcher for the background-task readers: %v", matchers)

@@ -13,7 +13,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export SHOTS="${SHOTS:-$HERE/out/shots}"
 REPORT="${REPORT:-$HERE/out/report}"
-ALL=$(node --input-type=module -e "import { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES } from '$HERE/../harness/pages.mjs'; console.log([...PAGES, ...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES].map((p) => p.key).join(','))")
+ALL=$(node --input-type=module -e "import { PAGES, SETTINGS_PAGES, FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES } from '$HERE/../harness/pages.mjs'; console.log([...PAGES, ...SETTINGS_PAGES, ...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES].map((p) => p.key).join(','))")
 export PAGES="${PAGES:-$ALL}"
 export SEED_CLOCK="${SEED_CLOCK-$(node -e "console.log(require('$HERE/baseline.json').clock ?? '')")}"
 

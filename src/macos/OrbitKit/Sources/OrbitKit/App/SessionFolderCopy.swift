@@ -22,6 +22,9 @@ public enum SessionFolderCopy {
     /// session goes in with this one.
     public static let newFolder = SessionMoveCopy.newFolder
     public static let newFolderMessage = "It appears at the top of this list."
+    /// Under Trash in a folder page's ≡ menu: Trash has no folders, so picking it leaves the folder
+    /// for the workspace's Trash (docs/mocks/ios-folder-page-scope, web's rule).
+    public static let trashLeaves = "Opens the workspace’s Trash"
 
     // MARK: Rename…
 

@@ -16,8 +16,10 @@
  * real CLIs, is §6.2's and §12's in the design.
  *
  * Claude Code is the exception for CHECK_ONLY: its level resolves to Default, not Plan, since its headless Plan never
- * permission-checks Bash (`touch` and `date > file` ran there, measured on 2.1.325). Every run on Claude Code, whatever
- * its level, is then claimed in Auto (`scheduleRunPermissionMode`, owner 2026-11-18). What a check may not do is
+ * permission-checks Bash (`touch` and `date > file` ran there, measured on 2.1.325). A run on Claude Code, whatever
+ * its level, is then claimed in Auto (`scheduleRunPermissionMode`, owner 2026-11-18), unless its schedule's condition
+ * started it: that run is claimed in Default, so that a command reaches the approval door (owner 2026-12-03,
+ * `conditionRunApproval`). What a check may not do is
  * denied rather than asked: the file tools and the Orbit CLI outright, every Orbit tool outside a short allow list
  * (`bg_run` would start a shell outside Claude's check), and any tool but a shell command that still asks is answered
  * DENY by the server before it becomes a card (`checkOnlyRefusesApproval`). Of the workspace's "Always allow" rules only
@@ -37,6 +39,7 @@ import {
   derivePermissionSemantics,
 } from '@orbit/shared';
 
+import { ALWAYS_ALLOWED_TOOLS } from '../common/permission-mode';
 import type { AccessLevel } from './schedule-envelope';
 import { parseRule, ruleDiagnosticCommands } from './schedule-time';
 
@@ -212,8 +215,18 @@ export const CHECK_ONLY_CLAUDE_DISALLOWED_TOOLS: readonly string[] = [
   ...CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS,
 ];
 
+/** The trigger of the run a session serves; null for a session that serves none. */
+export function runTrigger(run: { trigger?: string | null } | null | undefined): string | null {
+  return run?.trigger ?? null;
+}
+
+/** Whether this is a run its schedule's condition started, on Claude Code (an engine nobody named is Claude Code). */
+export function conditionRunOnClaude(trigger: string | null | undefined, provider: string | null | undefined): boolean {
+  return trigger === 'CONDITION' && (provider ?? AgentProvider.CLAUDE) === AgentProvider.CLAUDE;
+}
+
 /**
- * The permission mode the claim hands the runner, and a scheduled run's SubAgents get: Auto for every run on Claude
+ * The permission mode the claim hands the runner, and a scheduled run's SubAgents get: Auto for a run on Claude
  * Code, whatever its level (owner 2026-11-18: "scheduled runs use Auto", all schedules), so that no command an
  * unattended run needs waits on a card nobody is there to answer. Measured 2026-11-17, a LAND run waited 278 minutes
  * on them and timed out; on 2026-11-18 an OPEN_PR run's SubAgent, which then took the session's stored mode, waited
@@ -222,12 +235,22 @@ export const CHECK_ONLY_CLAUDE_DISALLOWED_TOOLS: readonly string[] = [
  * engine's Auto has a classifier (permissionSemantics.ts), so every other engine keeps the session's mode. On a model
  * with no Auto the run's engine starts in Default and says so (the claim, a config change and a SubAgent's spawn hand
  * it Auto all the same, queue/claim-permission-mode.ts).
+ *
+ * The exception is a run its schedule's condition started (trigger CONDITION; owner 2026-12-03, "Guard runs ask
+ * again"): Default on Claude Code, at every level and whatever mode was asked for. In Auto the runner's hook answers
+ * "allow" for a shell command and Claude Code's classifier approves most of the rest, so nothing reached the approval
+ * door and the schedule's diagnostic commands restricted nothing (production proof 2026-12-03: `ceph health detail`
+ * ran unlisted). In Default a command Claude Code does not judge read-only asks, and the door answers it at once
+ * (conditionRunApproval): no card, so nothing waits on a person either. Not Plan or Accept Edits: Claude Code's
+ * headless Plan never permission-checks a shell command, and Accept Edits writes files unasked.
  */
 export function scheduleRunPermissionMode(
   mode: PermissionMode,
   accessLevel: AccessLevel | null | undefined,
   provider: string | null | undefined,
+  trigger?: string | null,
 ): PermissionMode {
+  if (conditionRunOnClaude(trigger, provider)) return PermissionMode.DEFAULT;
   if (accessLevel && (provider ?? AgentProvider.CLAUDE) === AgentProvider.CLAUDE) return PermissionMode.AUTO;
   return mode;
 }
@@ -257,11 +280,26 @@ export function scheduleRunAllowedTools(
   provider: string | null | undefined,
   rules: readonly CarriedRule[] = [],
   runnerCapabilities: readonly string[] | null | undefined = [],
+  trigger?: string | null,
 ): string[] {
-  if (!claudeCheckOnly(accessLevel, provider)) return base;
+  if (!claudeCheckOnly(accessLevel, provider)) return conditionRunAllowedTools(base, trigger, provider);
   // Commands are matched literally by the approval door, never parsed as Claude permission patterns.
   // This also stops old prefix grants from earlier scheduled cards reaching the engine.
   return [...CHECK_ONLY_CLAUDE_ALLOWED_TOOLS];
+}
+
+/**
+ * The allow list of a run its schedule's condition started, and of its SubAgents, on Claude Code: Orbit's own tools
+ * and none of the workspace's Always-allow rules (docs/condition-triggers-design.md §7). Claude Code applies an allow
+ * rule itself, before it asks anybody, so a rule exported to it would run a command the schedule does not list
+ * without the approval door ever hearing of it. Every other session keeps `base`.
+ */
+export function conditionRunAllowedTools(
+  base: string[],
+  trigger: string | null | undefined,
+  provider: string | null | undefined,
+): string[] {
+  return conditionRunOnClaude(trigger, provider) ? [...ALWAYS_ALLOWED_TOOLS] : base;
 }
 
 /** Refused when a client asks to remember anything other than the card's command. */
@@ -401,9 +439,21 @@ export function scheduleRunDisallowedTools(
  * runner that this Plan session is a CHECK_ONLY run, which on Codex then runs in Codex's own read-only sandbox with
  * no approvals, so it can read the checkout (design §6.2; record §8). Absent on every other session, and an older
  * runner ignores it: both keep Codex's ordinary Plan, which declines every command.
+ *
+ * `conditionRun` tells the runner that the session, or the SubAgent, serves a run its schedule's condition started
+ * (docs/condition-triggers-design.md §7): Claude Code is then started with none of its own settings files, whose
+ * permissions.allow rules and hooks would run a command without the approval door hearing of it (runner-go
+ * condition_run.go). A CHECK_ONLY run loads none already; this is what closes them at OPEN_PR and LAND. Absent on
+ * every other session.
  */
-export function scheduleRunAgentFields(accessLevel: AccessLevel | null | undefined): { scheduledCheckOnly?: true } {
-  return accessLevel === 'CHECK_ONLY' ? { scheduledCheckOnly: true } : {};
+export function scheduleRunAgentFields(
+  accessLevel: AccessLevel | null | undefined,
+  trigger?: string | null,
+): { scheduledCheckOnly?: true; conditionRun?: true } {
+  return {
+    ...(accessLevel === 'CHECK_ONLY' ? { scheduledCheckOnly: true as const } : {}),
+    ...(trigger === 'CONDITION' ? { conditionRun: true as const } : {}),
+  };
 }
 
 /**

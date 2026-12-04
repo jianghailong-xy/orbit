@@ -391,7 +391,14 @@ struct AgentPanes: View {
     /// How the rows navigate — see `SessionRowNavigation`. Passed down from the column, which got it
     /// from the shell that put this list in a container.
     let rowNavigation: SessionRowNavigation
-    @State private var view: SessionView = .open
+    /// Open / Completed / Trash: the workspace's, shared with its folders' pages (`AppModel.sessionListView`).
+    private var view: SessionView {
+        get { app.sessionListView(for: agent.id) }
+        nonmutating set { app.setSessionListView(newValue, for: agent.id) }
+    }
+    private var viewSelection: Binding<SessionView> {
+        Binding(get: { view }, set: { view = $0 })
+    }
     @State private var showSettings = false
     #if os(macOS)
     /// Rows picked with Shift/⌘-click, when more than one is (docs/mocks/session-multi-select-trash). One
@@ -880,11 +887,12 @@ struct AgentPanes: View {
 
     #if os(iOS)
     /// The workspace name over the list, with the Open list's freshness line under it while the rows
-    /// may still be the previous run's (docs/mocks/ios-launch-updating). Completed / Trash read for
-    /// themselves, so they draw the name alone.
+    /// may still be the previous run's (docs/mocks/ios-launch-updating). Completed / Trash say so
+    /// under the name instead (docs/mocks/ios-folder-page-scope Q3): those lists look like Open's.
     private var listTitle: some View {
         WorkspaceTitle(name: agent.name,
                        status: view == .open ? app.openListStatus : nil,
+                       scope: view,
                        empty: agents.agentSessions.isEmpty,
                        retry: { app.retryOpenList() })
     }
@@ -963,7 +971,7 @@ struct AgentPanes: View {
     /// and the workspace's settings.
     private var scopeMenu: some View {
         Menu {
-            Picker("View", selection: $view) {
+            Picker("View", selection: viewSelection) {
                 ForEach(SessionView.pickerCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.inline)
@@ -996,7 +1004,7 @@ struct AgentPanes: View {
     /// content-width, not fixed-width, so it continues to fit the middle column at larger Dynamic
     /// Type sizes.
     private var scopePicker: some View {
-        Picker("Session scope", selection: $view) {
+        Picker("Session scope", selection: viewSelection) {
             ForEach(SessionView.pickerCases) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
@@ -1189,8 +1197,9 @@ struct AgentPanes: View {
                 Label("Settings", systemImage: "gearshape")
             }
         } label: {
-            // Filled variant keeps an active (otherwise hidden) tag filter visible at a glance.
-            Image(systemName: tagFilter == nil
+            // Filled variant keeps an active (otherwise hidden) tag filter — or a view other than
+            // Open, where this menu is what picks it — visible at a glance.
+            Image(systemName: tagFilter == nil && (view == .open || !includesScope)
                   ? "line.3.horizontal.decrease"
                   : "line.3.horizontal.decrease.circle.fill")
         }
@@ -2073,7 +2082,20 @@ struct NewSessionView: View {
     private func pick(_ workspaceID: String, folder: String?) {
         guard workspaceID != agent.id || folder != folderID else { return }
         carryDraftText(to: workspaceID)
+        carryDraftAttachments(to: workspaceID)
         app.composeInFolder(folder, of: workspaceID)
+    }
+
+    /// The files staged here go with the words: the new draft takes them as it appears, through the
+    /// same hand-off a share uses (`pendingDraftStaging`).
+    private func carryDraftAttachments(to agentID: String) {
+        guard !draft.pendingAttachments.isEmpty, let registry = app.consoleRegistry else { return }
+        let left = draft
+        let earlier = registry.pendingDraftStaging[agentID]
+        registry.pendingDraftStaging[agentID] = { next in
+            earlier?(next)
+            next.adoptStagedAttachments(from: left)
+        }
     }
 
     /// The draft the pick opens is a new one (its identity names the workspace and the folder), so

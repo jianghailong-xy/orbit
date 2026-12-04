@@ -33,7 +33,7 @@ import {
   SANDBOX_EPHEMERAL_MIB,
   SANDBOX_KEPT_CAP,
   SANDBOX_RUNNING_CAP,
-  SANDBOX_SIZE_DEFAULTS,
+  sandboxSizes,
 } from '../managed-runners/managed-sandbox-capacity';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -140,7 +140,7 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
       await releaseSandboxCompute(tx, id);
     });
 
-    const { cpuMillis, memoryMiB, diskGiB } = SANDBOX_SIZE_DEFAULTS;
+    const { cpuMillis, memoryMiB, diskGiB } = sandboxSizes(undefined).defaults;
     // A: two running, which is the running cap. B: a thousand kept, the kept limit: one stopped as a stop leaves it,
     // 998 more written as such rows are, and one still resolving.
     const a = await account();

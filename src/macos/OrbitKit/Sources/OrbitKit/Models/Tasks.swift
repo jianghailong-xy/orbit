@@ -346,8 +346,6 @@ public struct SessionRef: Codable, Equatable, Sendable, Identifiable {
     /// says what it used. Nil before it was claimed, and on `creatorSession`.
     public let model: String?
     public let effort: String?
-    /// What the run has cost so far, in US dollars. Nil from a server that does not send it.
-    public let costUsd: Double?
     /// The routing decision this run was planned with (§7.5); nil on any other session.
     public let route: TaskRunRoute?
     /// The session facts beside `status` (contracts/session-state.contract.json); absent from an older server.
