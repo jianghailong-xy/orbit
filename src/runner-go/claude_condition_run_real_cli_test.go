@@ -47,15 +47,13 @@ type conditionRunDoorAnswer struct {
 }
 
 type conditionRunClaimFixture struct {
-	DiagnosticCommands []string `json:"diagnosticCommands"`
-	Commands           struct {
-		Granted  string `json:"granted"`
-		Unlisted string `json:"unlisted"`
-		ReadOnly string `json:"readOnly"`
-	} `json:"commands"`
+	DiagnosticCommands   []string                     `json:"diagnosticCommands"`
+	Commands             conditionRunCommands         `json:"commands"`
 	WorkspaceAlwaysAllow string                       `json:"workspaceAlwaysAllow"`
 	Claims               map[string]conditionRunClaim `json:"claims"`
 	Door                 []conditionRunDoorAnswer     `json:"door"`
+	// Engines is the same for Codex, Antigravity and DeepSeek Harness (condition_run_engines_real_cli_test.go).
+	Engines map[string]conditionRunEngineFixture `json:"engines"`
 }
 
 func loadConditionRunClaimFixture(t *testing.T) conditionRunClaimFixture {

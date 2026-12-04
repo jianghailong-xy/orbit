@@ -33709,6 +33709,15 @@ td > .routing-report-tier + .model-routing-flag {
 .sandbox-row .sandbox-facts {
   padding-left: 10px;
 }
+.sandbox-purged .bg-shell-cmd {
+  color: var(--text-3);
+}
+.sandbox-purged .bg-shell-head {
+  cursor: default;
+}
+.sandbox-purged .bg-shell-head:hover {
+  background: transparent;
+}
 
 /* The model chip where nothing can run here (board free-model-trial/04 ②): dashed, and it opens Connect a model. */
 .composer-model-chip.is-no-model {

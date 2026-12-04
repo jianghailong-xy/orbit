@@ -66,6 +66,7 @@ function settingsOf(row: FeishuApp, connectedReplicas: number): FeishuAppSetting
     messageDetail: row.messageDetail as FeishuMessageDetail,
     approvalsInFeishu: row.approvalsInFeishu,
     showOrbit: row.showOrbit,
+    alertsInFeishu: row.alertsInFeishu,
     defaultWorkspaceId: row.defaultWorkspaceId,
     ownerOpenId: row.ownerOpenId,
     ownerName: row.ownerName,
@@ -182,7 +183,7 @@ export class FeishuAppService {
    * keeps its row and takes the new secret: the owner's identity and the status stand, and the last failure is
    * cleared. Another app replaces the row: open_ids are per app (§4.1), so the owner's identity and the status go
    * with the old one, and so will whatever later hangs off it; the account's own choices — the switch, the detail,
-   * approvals in Feishu, Show Orbit in Feishu, the default workspace, the settings of others' sessions — carry over. Who can use the bot does
+   * approvals in Feishu, Show Orbit in Feishu, Send alerts to Feishu, the default workspace, the settings of others' sessions — carry over. Who can use the bot does
    * not (§14.1): another app is available to other people, so it starts as Only you. An App ID another account holds
    * fails the insert on its unique key, and the old row stays.
    */
@@ -202,6 +203,7 @@ export class FeishuAppService {
             messageDetail: current.messageDetail,
             approvalsInFeishu: current.approvalsInFeishu,
             showOrbit: current.showOrbit,
+            alertsInFeishu: current.alertsInFeishu,
             defaultWorkspaceId: current.defaultWorkspaceId,
             openWorkspaceId: current.openWorkspaceId,
             openPermissionMode: current.openPermissionMode,
@@ -236,6 +238,7 @@ export class FeishuAppService {
       ...(change.messageDetail !== undefined ? { messageDetail: change.messageDetail } : {}),
       ...(change.approvalsInFeishu !== undefined ? { approvalsInFeishu: change.approvalsInFeishu } : {}),
       ...(change.showOrbit !== undefined ? { showOrbit: change.showOrbit } : {}),
+      ...(change.alertsInFeishu !== undefined ? { alertsInFeishu: change.alertsInFeishu } : {}),
       ...(change.defaultWorkspaceId !== undefined ? { defaultWorkspaceId: change.defaultWorkspaceId } : {}),
     };
     if (Object.keys(data).length > 0) {

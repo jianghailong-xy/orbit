@@ -152,6 +152,134 @@ object DriveLogic {
         else compareNames(a.name, b.name).takeIf { it != 0 } ?: a.id.compareTo(b.id)
     }
 
+    // ---- the list's order, its end and what goes on in a folder (docs/mocks/drive-mac-android-files-native ⑤-⑦)
+
+    /** What ⋮ → Sort by orders a folder by; folders stay above files whatever the key. */
+    enum class SortKey(val title: String, val startsAscending: Boolean) {
+        NAME("Name", true), TYPE("Type", true), MODIFIED("Modified", false), SIZE("Size", false)
+    }
+
+    /** A sort and its direction; [raw] ("modified.desc") is how the choice is kept between launches. */
+    data class Sort(val key: SortKey, val ascending: Boolean) {
+        val raw: String get() = "${key.name.lowercase()}.${if (ascending) "asc" else "desc"}"
+
+        /** Picking [key] again flips the order; another key starts in its first direction. */
+        fun picking(key: SortKey) = if (key == this.key) Sort(key, !ascending) else Sort(key, key.startsAscending)
+
+        companion object {
+            val BY_NAME = Sort(SortKey.NAME, true)
+
+            fun of(raw: String?): Sort {
+                val parts = raw?.split(".") ?: return BY_NAME
+                val key = SortKey.entries.firstOrNull { it.name.lowercase() == parts.getOrNull(0) } ?: return BY_NAME
+                return if (parts.size == 2) Sort(key, parts[1] == "asc") else BY_NAME
+            }
+        }
+    }
+
+    /** A folder's entries in [sort]'s order: folders first, then files; ties by name, then by id. */
+    fun sorted(entries: List<DriveEntry>, sort: Sort): List<DriveEntry> {
+        if (sort == Sort.BY_NAME) return sorted(entries)
+        return entries.sortedWith { a, b ->
+            if (a.isFolder != b.isFolder) return@sortedWith if (a.isFolder) -1 else 1
+            val order = when (sort.key) {
+                SortKey.NAME -> compareNames(a.name, b.name)
+                SortKey.TYPE -> if (a.isFolder) 0 else ext(a.name).compareTo(ext(b.name))
+                SortKey.MODIFIED -> compareValues(instant(a.mtime), instant(b.mtime))
+                SortKey.SIZE -> a.sizeBytes.compareTo(b.sizeBytes)
+            }
+            if (order != 0) (if (sort.ascending) order else -order)
+            else compareNames(a.name, b.name).takeIf { it != 0 } ?: a.id.compareTo(b.id)
+        }
+    }
+
+    const val SELECT = "Select"
+    const val SORT_BY = "Sort by"
+    const val SELECT_ALL = "Select all"
+    const val REFRESH = "Refresh"
+
+    /** The selection bar's title: "2 selected". */
+    fun selectedCount(n: Int) = "${count(n.toLong())} selected"
+
+    const val DRIVE_FOOT = "Agents on Orbit Cloud see this drive as ~/Drive. What is here is kept until someone deletes it."
+
+    /** The grey line that ends a folder's list: "22 folders", "3 files", "25 items", and on the top level what the account uses,
+     * "22 folders · 2.6 TiB used". The iPhone's words. */
+    fun folderSummary(entries: List<DriveEntry>, usage: DriveUsage? = null): String {
+        val folders = entries.count { it.isFolder }
+        val counted = when {
+            folders == entries.size -> plural(folders, "folder", "folders")
+            folders == 0 -> files(entries.size)
+            else -> items(entries.size)
+        }
+        return if (usage == null) counted else "$counted · ${storageSize(usage.totalBytes)} used"
+    }
+
+    /** What takes the summary's place from 90% of a limit, as the web's storage pill: amber near the Drive's quota or the store's, red
+     * ([full]) at either; null with room to spare. It opens Settings → Storage. */
+    data class StorageAlert(val text: String, val full: Boolean)
+
+    fun storageAlert(usage: DriveUsage?): StorageAlert? {
+        if (usage == null) return null
+        val quota = usage.quotaBytes?.takeIf { it > 0 }
+        val quotaPercent = quota?.let { usage.driveBytes * 100 / it }
+        val quotaFull = quota != null && usage.driveBytes >= quota
+        val store = usage.storeQuotaBytes?.takeIf { it > 0 }
+        val used = usage.storeUsedBytes
+        val storePercent = if (store != null && used != null) used * 100 / store else null
+        val storeFull = store != null && used != null && used >= store
+        if (quotaFull || storeFull) return StorageAlert("Drive full · uploads stopped", true)
+        if (quotaPercent != null && quotaPercent >= 90) return StorageAlert("Drive $quotaPercent% full", false)
+        if (usage.nearQuota == true || (storePercent ?: 0) >= 90) return StorageAlert("Drive storage ${storePercent ?: 90}% full", false)
+        return null
+    }
+
+    /** What a folder row says while an agent's sync or an upload goes into it, or after a sync into it left files behind. */
+    sealed interface FolderActivity {
+        /** "Syncing · 12 of 42 files", with how far along it is when the bytes are known. */
+        data class Running(val line: String, val fraction: Double?) : FolderActivity
+        /** "1 file didn't sync": until it is dealt with. */
+        data class Failed(val line: String) : FolderActivity
+    }
+
+    /** Whether [path] is the folder at [folder] or under it: "/Books/out" is under "/Books"; "/Bookshelf" is not. */
+    fun isIn(path: String, folder: String): Boolean {
+        val p = "/" + path.split("/").filter { it.isNotEmpty() }.joinToString("/")
+        val f = "/" + folder.split("/").filter { it.isNotEmpty() }.joinToString("/")
+        return p == f || p.startsWith(if (f == "/") "/" else "$f/")
+    }
+
+    /** The activity of the folder at [folderPath]: the syncs whose destination is in it, and the uploads, each with the folder path it
+     * goes into. Running work wins over a failure; with nothing running and nothing failed, null. */
+    fun folderActivity(folderPath: String, syncs: List<DriveSync>, uploads: List<Pair<String, DriveUploadItem>>): FolderActivity? {
+        val here = syncs.filter { isIn(it.destPath, folderPath) }
+        val running = here.filter { it.running }
+        val sending = uploads.filter { (path, item) -> isIn(path, folderPath) && item.state != DriveUploadState.DONE &&
+            item.state != DriveUploadState.FAILED }.map { it.second }
+        if (running.isNotEmpty() || sending.isNotEmpty()) {
+            val total = running.sumOf { it.bytesTotal ?: 0 } + sending.sumOf { it.size }
+            val sent = running.sumOf { it.bytesSent } + sending.sumOf { it.sentBytes }
+            val known = running.all { it.bytesTotal != null }
+            return FolderActivity.Running(runningLine(running, sending), if (known && total > 0) minOf(1.0, sent.toDouble() / total) else null)
+        }
+        val failed = here.filter { it.needsHandling }
+        if (failed.isEmpty()) return null
+        val failedFiles = failed.sumOf { it.failedCount }
+        return FolderActivity.Failed(if (failedFiles > 0) "${files(failedFiles)} didn't sync" else "Sync failed")
+    }
+
+    private fun runningLine(syncs: List<DriveSync>, uploads: List<DriveUploadItem>): String {
+        if (uploads.isEmpty() && syncs.size == 1) {
+            val sync = syncs.single()
+            val total = sync.filesTotal
+            if (sync.status != "UPLOADING" || total == null) return "Syncing · checking files"
+            return "Syncing · ${count(sync.filesDone.toLong())} of ${files(total)}"
+        }
+        if (syncs.isEmpty()) return "Uploading ${files(uploads.size)}"
+        val folders = plural(syncs.size, "folder", "folders")
+        return if (uploads.isEmpty()) "Syncing $folders" else "Syncing $folders · uploading ${files(uploads.size)}"
+    }
+
     /** A folder's name in the bar: the drive's root is "Drive". */
     fun folderTitle(folder: DriveEntry?): String = if (folder == null || folder.parentId == null) TITLE else folder.name
 
@@ -284,6 +412,8 @@ object DriveLogic {
     const val SHARE_LINK = "Share link…"
     const val RENAME = "Rename"
     const val MOVE_TO = "Move to…"
+    /** The selection bar's button (⋮ → Select). */
+    const val MOVE = "Move"
     const val MOVE_TO_TRASH = "Move to Trash"
     /** Only the start of a long text is shown. */
     fun previewCut(bytes: Int) = "Showing the first ${formatSize(bytes.toLong())}. Download the file to read all of it."
@@ -311,6 +441,9 @@ object DriveLogic {
 
     /** The Move dialog's title: Move "migration-notes.md". */
     fun moveTitle(name: String) = "Move “$name”"
+
+    /** The same for a selection: Move "notes.md", or Move 3 items. */
+    fun moveTitle(names: List<String>) = if (names.size == 1) moveTitle(names[0]) else "Move ${items(names.size)}"
     /** Its button: "Move to Notes", "Move here" at the folder the file already sits in. */
     fun moveButton(folder: String) = "Move to $folder"
 

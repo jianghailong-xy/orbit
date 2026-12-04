@@ -180,8 +180,11 @@ public enum AutoRetryLogic {
         } else if quota {
             let on = runnerName.map { $0.isEmpty ? "" : " on “\($0)”" } ?? ""
             let whose = cursor.map { "\($0.account) (\(CursorRuntime.name))" } ?? provider
+            // A model's own limit is answered by switching model, so its switch starts off and saying so is noise.
+            let model = EngineErrors.quotaLimitModel(notice.message) != nil
             body = "\(window.what) for \(whose)\(on) is used up."
-                + (continues ? " \(nothingToSend)" : needsYou ? " Auto-retry is off." : "")
+                + (model ? " Other models still have quota." : "")
+                + (continues ? " \(nothingToSend)" : needsYou && !model ? " Auto-retry is off." : "")
         } else {
             body = "The \(provider) API could not answer — nothing about your message caused it."
                 + (continues ? " \(nothingToSend)" : needsYou ? " Auto-retry is off." : "")
@@ -299,6 +302,8 @@ public enum AutoRetryLogic {
     /// Orbit session the card sits in — the one noun this product uses for something else entirely.
     /// Titled by its length instead; the runtime's own phrasing survives in the body.
     static func quotaWindow(_ message: String) -> (title: String, what: String) {
+        // A model's own limit ("You've hit your Fable limit") leaves the account's other models running.
+        if let model = EngineErrors.quotaLimitModel(message) { return ("\(model) limit reached", "The \(model) quota") }
         switch quotaWindowKind(message) {
         case .fiveHour: return ("5-hour limit reached", "The 5-hour quota")
         case .weekly:   return ("Weekly limit reached", "The weekly quota")

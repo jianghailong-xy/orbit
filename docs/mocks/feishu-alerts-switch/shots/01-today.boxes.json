@@ -1,0 +1,41 @@
+{
+  "w": 752,
+  "h": 688.4375,
+  "rows": [
+    {
+      "label": "Use this app",
+      "x": 33,
+      "y": 225,
+      "w": 686,
+      "h": 40.84375
+    },
+    {
+      "label": "Include details in alerts",
+      "x": 33,
+      "y": 285.84375,
+      "w": 686,
+      "h": 78.53125
+    },
+    {
+      "label": "Answer approvals in Feishu",
+      "x": 33,
+      "y": 384.375,
+      "w": 686,
+      "h": 59.6875
+    },
+    {
+      "label": "Show Orbit in Feishu",
+      "x": 33,
+      "y": 464.0625,
+      "w": 686,
+      "h": 59.6875
+    },
+    {
+      "label": "Default workspace",
+      "x": 33,
+      "y": 543.75,
+      "w": 686,
+      "h": 59.6875
+    }
+  ]
+}

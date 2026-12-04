@@ -300,8 +300,8 @@ class SessionListPageShellTest {
         await { exists(hasRowMenu("Options for Waiting row")) }
     }
 
-    /** A folder's row says what the sessions it hides would have said. Its page: its name over its workspace's, ⋯ and ✎, and the scope it was
-     * opened from: no ≡, search or capsule of its own. */
+    /** A folder's row says what the sessions it hides would have said. Its page: its name over its workspace's, the list's ≡ with the
+     * folder's actions at its end (iOS `SessionFolderPage.folderMenu`) and ✎, and the scope it was opened from: no search or capsule. */
     @Test fun aFolderHasARowAndAPageOfItsOwn() {
         NavShell.folders = """[{"id":"34A05cFolderResearch1","workspaceId":"${NavShell.ALPHA}","name":"Research"},
             {"id":"34A05cFolderEmpty0001","workspaceId":"${NavShell.ALPHA}","name":"Empty one"}]"""
@@ -321,12 +321,46 @@ class SessionListPageShellTest {
         compose.onAllNodesWithTag("session-search").assertCountEquals(0)
         compose.onAllNodes(hasContentDescription("Session scope", substring = true)).assertCountEquals(0)
         compose.onAllNodesWithTag("needs-you-toast").assertCountEquals(0)
-        // Its ⋯ opens the folder's dialog, which holds a text field and never settles in Robolectric: DirectoryDeviceTest presses it.
-        compose.onNodeWithContentDescription("Folder actions").assertExists()
+        // Its ≡ ends with the folder's Rename… and Delete Folder…; Rename… opens a dialog holding a text field, which never settles in
+        // Robolectric: DirectoryDeviceTest presses it.
+        compose.onNodeWithContentDescription("Folder view, filters and actions, Open").performClick()
+        compose.onNode(hasText("Rename…") and hasAnyAncestor(isPopup())).assertExists()
+        compose.onNode(hasText("Delete Folder…") and hasAnyAncestor(isPopup())).assertExists()
+        compose.onNode(hasText("New Folder…") and hasAnyAncestor(isPopup())).assertDoesNotExist()
+        compose.onNode(hasText("Opens the workspace’s Trash") and hasAnyAncestor(isPopup())).assertExists()
+        compose.onNode(hasText("Open") and hasAnyAncestor(isPopup())).performClick()   // the view it is in: closes the menu
         compose.onNodeWithContentDescription("Back").performClick()
         await { exists(hasTestTag("folder-row:34A05cFolderEmpty0001")) }
         compose.onNodeWithTag("folder-row:34A05cFolderEmpty0001").performClick()
         await { exists(hasText("Nothing in this folder")) }
+    }
+
+    /** Open / Completed is one choice for a workspace's list and its folders' pages (iOS, docs/mocks/ios-folder-page-scope Q2), named
+     * under the title outside Open; Trash, which has no folders, leaves a folder's page for the workspace's Trash. */
+    @Test fun aFolderSharesItsListsViewAndTrashLeavesIt() {
+        NavShell.folders = """[{"id":"34A05cFolderResearch1","workspaceId":"${NavShell.ALPHA}","name":"Research"}]"""
+        NavShell.extra = mapOf("open" to listOf(NavShell.row("34A05cSessionFiled001", "Filed row", fields = ""","folderId":"34A05cFolderResearch1"""")))
+        signIn()
+        val row = hasTestTag("folder-row:34A05cFolderResearch1")
+        await { exists(row) }
+        compose.onNode(row).performClick()
+        await { exists(hasRowMenu("Options for Filed row")) }
+        compose.onNodeWithContentDescription("Folder view, filters and actions, Open").performClick()
+        compose.onNode(hasText("Completed") and hasAnyAncestor(isPopup())).performClick()
+        await { exists(hasContentDescription("Folder view, filters and actions, Completed")) }
+        compose.onNode(hasText("Alpha · Completed") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        await { exists(hasContentDescription("Session scope, Completed")) }
+        compose.onNode(hasText("Completed") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
+
+        compose.pickFromSessionOptions("Open")
+        await { exists(row) }
+        compose.onNode(row).performClick()
+        await { exists(hasContentDescription("Folder view, filters and actions, Open")) }
+        compose.onNodeWithContentDescription("Folder view, filters and actions, Open").performClick()
+        compose.onNode(hasText("Trash") and hasAnyAncestor(isPopup())).performClick()
+        await { exists(hasContentDescription("Session scope, Trash")) }
+        compose.onAllNodes(hasContentDescription("Folder view", substring = true)).assertCountEquals(0)
     }
 
     @Test fun scheduledRunsKeepTheirFolderAndViewWhenReturningFromTheSession() {
@@ -345,8 +379,11 @@ class SessionListPageShellTest {
         compose.onNode(folder).assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick)).performClick()
         await { exists(session) }
         compose.onNode(hasText("Scheduled runs") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
-        compose.onNode(hasText("Alpha") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
-        compose.onNodeWithContentDescription("Folder actions").assertDoesNotExist()
+        compose.onNode(hasText("Alpha · Completed") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
+        // Scheduled runs' menu is the view alone (iOS): nobody renames or tags it.
+        compose.onNodeWithContentDescription("Session view, Completed").performClick()
+        compose.onNode(hasText("Rename…") and hasAnyAncestor(isPopup())).assertDoesNotExist()
+        compose.onNode(hasText("Completed") and hasAnyAncestor(isPopup())).performClick()   // the view it is in: closes the menu
         compose.onNode(session).performClick()
         await { exists(hasContentDescription("Session actions")) }
         compose.onNodeWithContentDescription("Back").performClick()
