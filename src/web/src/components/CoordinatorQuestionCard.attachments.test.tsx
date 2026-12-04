@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CoordinatorQuestionCard,
+  linkQuestionFiles,
   questionAttachments,
   type ProjectOpenItemRow,
 } from './CoordinatorQuestionCard';
@@ -134,6 +135,35 @@ describe('the card with pictures', () => {
     const plain = row('Which one starts first?');
     const html = markup(<CoordinatorQuestionCard projectId={PROJECT_ID} row={plain} now={NOW} />);
     expect(html).not.toContain('coordinator-question-images');
+  });
+});
+
+describe('files the question links', () => {
+  it('turns a bare id into a link the card can open', () => {
+    expect(linkQuestionFiles(`报告第"v1 finding"节：orbit-attachment:${A}`)).toBe(
+      `报告第"v1 finding"节：[Attached file](orbit-attachment:${A})`,
+    );
+  });
+
+  it('names a flattened link by the file the question as asked linked', () => {
+    const asked = `See [the v1 report](orbit-attachment:${A} "sandbox-v1.md").`;
+    expect(linkQuestionFiles(asked, `见报告：orbit-attachment:${A}。`)).toBe(
+      `见报告：[sandbox-v1.md](orbit-attachment:${A})。`,
+    );
+  });
+
+  it('leaves a link that is still a link, and code, as they are', () => {
+    const shown = `[报告](orbit-attachment:${A}) and \`orbit-attachment:${B}\``;
+    expect(linkQuestionFiles(shown)).toBe(shown);
+  });
+
+  it('draws the file as a chip, not as its id', () => {
+    const html = markup(
+      <CoordinatorQuestionCard projectId={PROJECT_ID} row={row(`Section "v1 finding" of the report: orbit-attachment:${A}`)} now={NOW} />,
+    );
+    expect(html).toContain('chat-file');
+    expect(html).toContain('Attached file');
+    expect(html).not.toContain(`orbit-attachment:${A}`);
   });
 });
 
