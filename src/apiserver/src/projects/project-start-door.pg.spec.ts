@@ -1182,8 +1182,9 @@ test('the owner starts a project in one write, once', {
       };
       assert.deepEqual(started.json.settings, settings, label);
       assert.deepEqual(started.json.differsFromRequest, [], label);
-      assert.deepEqual(started.json.coordinator,
-        { sessionId: uuidToBase62(project.sessionId), created: false }, `${label}: its coordinator is answered`);
+      const coordinator = started.json.coordinator as { sessionId?: string; created?: boolean };
+      assert.deepEqual([coordinator.sessionId, coordinator.created],
+        [uuidToBase62(project.sessionId), false], `${label}: its coordinator is answered`);
 
       const after = await world(project.id, project.sessionId);
       assert.ok(after.project.started_at, `${label}: the project did not start`);

@@ -67,6 +67,11 @@ import { TaskCheckpointService } from './task-checkpoint.service';
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
 
+// What main.ts installs before the app serves anything: the project read carries BIGINT columns.
+(BigInt.prototype as unknown as { toJSON: () => string }).toJSON = function toJSON(this: bigint) {
+  return this.toString();
+};
+
 /** The two names a client could write the switch with. */
 const NAMES = ['coordinatorEnabled', 'automatic'] as const;
 

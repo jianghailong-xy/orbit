@@ -581,6 +581,8 @@ test('the owner confirms one version of a project’s acceptance standard set, a
         id,
         ownerId,
         title: `${label} 的项目`,
+        // Off, as a project created before 2210 is, so the start is what turns it on.
+        coordinatorEnabled: false,
         coordinatorWorkspaceId: workspaceId,
         coordinatorSessionId: sessionId,
       },
