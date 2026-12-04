@@ -85,10 +85,10 @@ func TestWikiFolderStoreKeepsAFolderHoldingWorktrees(t *testing.T) {
 	bin := t.TempDir()
 	stub := "#!/bin/sh\n" +
 		"for arg in \"$@\"; do [ \"$arg\" = fast-import ] && fi=1; done\n" +
-		"[ -z \"$fi\" ] && exec " + realGit + " \"$@\"\n" +
-		"stream=$(mktemp)\ncat > \"$stream\"\n" +
+		"[ -z \"$fi\" ] && exec '" + realGit + "' \"$@\"\n" +
+		"stream=$(mktemp '" + bin + "/stream.XXXXXX')\ncat > \"$stream\"\n" +
 		"if grep -aE '^M [0-9]+ [^ ]+ (.*/)?\\.git(/|$)' \"$stream\" >/dev/null; then echo \"fatal: invalid path\" >&2; exit 128; fi\n" +
-		"exec " + realGit + " \"$@\" < \"$stream\"\n"
+		"exec '" + realGit + "' \"$@\" < \"$stream\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
