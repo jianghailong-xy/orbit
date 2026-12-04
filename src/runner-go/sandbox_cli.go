@@ -605,8 +605,10 @@ type sandboxExecState struct {
 	stdin     chan sandboxStdinChunk
 	carry     *sandboxStdinChunk // a chunk a lost connection did not take
 	eofSent   bool
-	lastSeen  atomic.Int64 // unix nanoseconds of the last message or ping
-	conn      atomic.Pointer[websocket.Conn]
+	// restart is why the server said it closed, when it closed 1012 (a deploy's apiserver handover).
+	restart  string
+	lastSeen atomic.Int64 // unix nanoseconds of the last message or ping
+	conn     atomic.Pointer[websocket.Conn]
 }
 
 // sandboxSessionEnd is how one connection ended: the command's end (done, with the status to exit with), or lost.
@@ -667,7 +669,7 @@ func runSandboxExec(c *sandboxExecClient, opts sandboxExecOptions) int {
 		}
 		if s.commandID == "" {
 			// Lost before the command was named: there is nothing to reattach to.
-			return c.fail(sandboxExecLostMessage)
+			return c.fail(s.lostMessage())
 		}
 		var code int
 		if conn, code = c.reattach(ctx, s); conn == nil {
@@ -693,6 +695,15 @@ func (c *sandboxExecClient) refusalMessage(ctx context.Context, err error, reatt
 	return refused.Error()
 }
 
+// lostMessage is what a lost connection means, with the server's own words when it said why it closed: a deploy's
+// apiserver handover closes 1012, "The apiserver is stopping: reattach".
+func (s *sandboxExecState) lostMessage() string {
+	if s.restart != "" {
+		return sandboxExecLostMessage + " (the server restarted: " + s.restart + ")"
+	}
+	return sandboxExecLostMessage
+}
+
 // stoppedMessage is what a client says of a command its sandbox stopped under: out of memory has its own words.
 func (c *sandboxExecClient) stoppedMessage(ctx context.Context, stopReason string) string {
 	if stopReason == "" && c.stopReason != nil {
@@ -711,7 +722,7 @@ func (c *sandboxExecClient) reattach(ctx context.Context, s *sandboxExecState) (
 	for attempt := 0; ; attempt++ {
 		left := c.window - c.now().Sub(lostAt)
 		if left <= 0 {
-			return nil, c.fail(sandboxExecLostMessage)
+			return nil, c.fail(s.lostMessage())
 		}
 		c.sleep(min(c.backoff(attempt), left))
 		q := url.Values{"v": {sandboxExecProtocol}, "op": {"attach"}, "id": {s.commandID}, "offset": {strconv.FormatInt(s.offset, 10)}}
@@ -760,6 +771,10 @@ func (c *sandboxExecClient) session(ctx context.Context, conn *websocket.Conn, s
 		if err != nil {
 			if refusal != "" && websocket.CloseStatus(err) == websocket.StatusNormalClosure {
 				return sandboxSessionEnd{done: true, code: c.fail(refusal)}
+			}
+			var cerr websocket.CloseError
+			if errors.As(err, &cerr) && cerr.Code == websocket.StatusServiceRestart {
+				s.restart = strings.TrimSpace(cerr.Reason)
 			}
 			return sandboxSessionEnd{}
 		}
