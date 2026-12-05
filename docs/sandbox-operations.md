@@ -216,6 +216,44 @@ After switching on, and after any change to the node, the policy or the profile:
 
   Until step 1, a sandbox can reach a service the host exposes on its new public address.
 
+## Worktree mounts
+
+An opt-in mount exposes the mounting session's worktree at `/mnt/worktree` over the exec relay. Commands in
+the sandbox can change or delete the runner's files on a read-write mount. Ignored files are visible unless
+excluded. See [S33](sandbox-design.md#s33-worktree-mount) for hidden paths, write protections and data exposure.
+Use the mount for source reads and modest edits. Bulk work belongs on the sandbox volume, and binaries and
+shared libraries need to be there because gVisor cannot memory-map FUSE files.
+
+- Start with `orbit sandbox list --json` and inspect the sandbox's `mount` for the mounting session, mode,
+  start time, attachment, unwatched count, daemon memory and any unexpected end reason. The apiserver tracks
+  a mount as a `managed_sandbox_exec` row with `mount_mode` set, the mount ID in `command_id`, and the
+  mounting session in `session_id`. The runner keeps its mount intent in the session scratch directory at
+  `sandbox-mounts/<sandbox-id>.json`. Inside the run Pod, the supervisor's record is
+  `/.orbit/vol/orbit/mounts/<mount-id>.json`. It holds the ID, daemon PID, mode, start time and memory figures
+  and is cleared at the next run's startup. Use these records for diagnosis.
+- To inspect the supervisor, run `$S exec sandbox-<sandbox-id>-run -- /.orbit/init ctl status` from the operator
+  context above. Read `status.mounts`, the `mounts` array in the result, for `id`, `mode`, `since`, `state`
+  and `memory.budgetBytes` and `memory.heldBytes`. `live` means the FUSE target and its daemon are both present.
+  `dead` means FUSE is still mounted and the daemon is gone. The apiserver's settle pass detaches a dead mount
+  and marks it `LOST`. It also marks a mount missing from the supervisor's status `LOST`.
+- To unmount by hand, run `orbit sandbox unmount <sandbox-id>` as the owner or from any session of the account.
+  If the apiserver is unavailable, use the mount ID from `ctl status` with
+  `$S exec sandbox-<sandbox-id>-run -- /.orbit/init ctl unmount <mount-id>`. The supervisor checks the daemon
+  identity, signals it if it is alive, detaches the local binds and FUSE mount, and removes the record.
+  A direct Pod unmount leaves the apiserver to reconcile its row on the next settle.
+- A mount ends on explicit unmount, when its last per-call holder exits, when the run stops (including idle
+  or TTL), when the mounting session ends, when the runner restarts or updates, when the daemon dies, or when
+  relay reattach fails for 60 s. An attached mount alone does not keep a sandbox from idling. Programs with
+  open files can get `EIO` or `ENOTCONN` and must reopen those files. While the run and mounting session are
+  still active, the runner can recreate a standing mount after an unexpected loss, up to three attempts in
+  ten minutes. Per-call mounts do not recover this way. Request the mount again when waking a stopped sandbox.
+- On Linux, a nonzero `mount.unwatched` in `sandbox_list` counts directories that the runner could not watch.
+  Requests under those directories go to the runner each time and can be slow. The mount result includes the
+  unwatched count and, when nonzero, the total directories and the inotify limit. Exclude directories you do not
+  need or mark generated directories as local. To raise the limit, check `sysctl fs.inotify.max_user_watches`
+  on the Linux runner host and tune it there. Each mount can use up to 65,536 watches and at most one quarter of
+  the limit, and the runner's mounts together can use at most half. Remount to apply the new watch budget.
+
 ## Turn off
 
 1. Set `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=false` in `.env` (or delete the line), and `docker compose up -d
