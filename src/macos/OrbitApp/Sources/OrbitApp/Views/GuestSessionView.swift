@@ -88,7 +88,16 @@ final class GuestConversationModel {
         // Folded by a copy of the reducer, so a drawn message reads as the echo will, and the real window is never touched.
         var copy = reducer
         copy.appendNewer(EventPage(events: extra, hasMore: false))
-        return copy.state.items
+        var items = copy.state.items
+        guard !heldIDs.isEmpty else { return items }
+        // A held message is not delivered yet, so its bubble is pending exactly as the owner's held
+        // one is: the time stays out of its foot row, which carries the chip or the failure line.
+        for i in items.indices {
+            guard case .user(var bubble) = items[i], let id = bubble.turnId, heldIDs.contains(id) else { continue }
+            bubble.pending = true
+            items[i] = .user(bubble)
+        }
+        return items
     }
     var hasMoreOlder: Bool { reducer.state.hasMoreOlder }
 

@@ -39,6 +39,8 @@ xcrun simctl bootstatus "$IPHONE_UDID" -b >/dev/null 2>&1 || true
 xcrun simctl status_bar "$IPHONE_UDID" override --time "9:41" --batteryState charged --batteryLevel 100 2>/dev/null || true
 serve "$OUT/ios/requests.log"
 xcodebuild test -project GuestProbe.xcodeproj -scheme GuestProbe -destination "id=$IPHONE_UDID" \
+  -only-testing:GuestProbeUITests/GuestShotTests/test7HeldTranslating \
+  -only-testing:GuestProbeUITests/GuestShotTests/test8HeldFailed \
   -derivedDataPath .dd-ios -resultBundlePath results/ios.xcresult \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- > build-ios.log 2>&1 || STATUS=1
 grep -E "Test Case|Executed|error:|\*\* TEST|never showed" build-ios.log | tail -100 || true

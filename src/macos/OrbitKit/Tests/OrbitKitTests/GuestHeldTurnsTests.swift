@@ -233,6 +233,8 @@ final class GuestHeldTurnsTests: XCTestCase {
                       "the stream's guest_turns_changed no longer reads the list again")
         XCTAssertTrue(view.contains("case .apply(let event): draw(event)"),
                       "the transcript events are no longer folded")
+        XCTAssertTrue(view.contains("bubble.pending = true"),
+                      "a held message is drawn as still pending, so its time stays out of the foot row")
     }
 
     func testTheGuestViewOffersBothPressesThroughTheGuestDoor() throws {
