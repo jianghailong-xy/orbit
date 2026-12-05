@@ -114,20 +114,20 @@ export interface StarterInput {
   runSource?: string | null;
   parentSessionId?: string | null;
   coordinatorForProject?: { id: string } | null;
-  task?: { project: { coordinatorEnabled: boolean } | null } | null;
+  task?: { projectId: string | null } | null;
 }
 
 /**
  * Whether the session's owner started it themselves — the only kind whose settling is worth their
  * phone by default. A session another session's agent spawned is read by that agent; a task run a
- * task list or a coordinator dispatched, a coordinator itself, and any task run in a project with a
- * coordinator are read by the coordinator, and the project ending is told once by `notifyProjectDone`.
+ * task list or a coordinator dispatched, a coordinator itself, and any task run in a project — every
+ * project is Automatic (owner, 2026-12-04) — are read by the coordinator, and the project ending is told once by `notifyProjectDone`.
  * Ten task runs in a project were ten banners for one thing the owner was waiting on.
  */
 export function ownerStarted(s: StarterInput): boolean {
   if (s.runSource === 'TASK_LIST_AUTO' || s.runSource === 'PROJECT_COORDINATOR' || s.runSource === 'SCHEDULE') return false;
   if (s.parentSessionId) return false;
   if (s.coordinatorForProject) return false;
-  if (s.task?.project?.coordinatorEnabled) return false;
+  if (s.task?.projectId) return false;
   return true;
 }

@@ -15,7 +15,7 @@ import {
 import { conversationIsOver } from './project-open-item';
 
 /**
- * Hands an Automatic project's coordinator the evidence revisions that WAITED for it
+ * Hands a project's coordinator the evidence revisions that WAITED for it
  * (`coordinator-evidence-queue.ts`), oldest submission first, once it can read them.
  *
  * A revision is delivered when it is submitted and when a confirmed move hands it to a project; a
@@ -69,7 +69,7 @@ export class CoordinatorEvidenceQueueService {
   }
 
   /**
-   * The tick's half: every Automatic project whose coordinator conversation is live and idle — between
+   * The tick's half: every project whose coordinator conversation is live and idle — between
    * turns, not parked on a retry, not ended — and that has evidence nobody has settled. A project with
    * nothing waiting reads its queue and writes nothing.
    */
@@ -77,7 +77,6 @@ export class CoordinatorEvidenceQueueService {
     await this.guarded('deliverToIdleCoordinators', async () => {
       const idle = await this.prisma.project.findMany({
         where: {
-          coordinatorEnabled: true,
           coordinatorSession: {
             // Held and idle: parked, or its turn abandoned (plan §2.1: AI).
             ...turnStateFilter([null, 'ABANDONED']),
@@ -108,12 +107,11 @@ export class CoordinatorEvidenceQueueService {
       where: { id: projectId },
       select: {
         ownerId: true,
-        coordinatorEnabled: true,
         coordinatorSession: { select: COORDINATOR_PAUSE_SELECT },
       },
     });
     const coordinator = project?.coordinatorSession;
-    if (!project?.coordinatorEnabled || !coordinator) return;
+    if (!project || !coordinator) return;
     if (conversationIsOver(coordinator) || conversationIsPaused(coordinator)) return;
     for (const waiting of await readEvidenceWaitingForCoordinator(this.prisma, project.ownerId, projectId)) {
       const fact = completionEvidenceRevisedFact({

@@ -14,7 +14,7 @@ import {
 } from './project-open-item';
 
 /**
- * An Automatic project's evidence revision while its coordinator is PAUSED: it waits for the
+ * A project's evidence revision while its coordinator is PAUSED: it waits for the
  * coordinator instead of becoming the account owner's card
  * (`docs/evidence-waits-for-coordinator-design.md`, owner's decision of 2026-10-09).
  *
@@ -35,8 +35,8 @@ import {
  * the project, its coordinator conversation, the revision's wake rows and the turn each delivery
  * wrote — every time it is asked, exactly as the hold it extends always was:
  *
- *  - WAITING: owed to the project's coordinator. The project is Automatic, no fuse holds it, the
- *    coordinator conversation has not ended, took no part in the work, and the evidence quotes a live
+ *  - WAITING: owed to the project's coordinator. No fuse holds it, the coordinator conversation
+ *    has not ended, took no part in the work, and the evidence quotes a live
  *    standard — and the coordinator is paused, or nothing has reached it yet (no delivery to it, or
  *    the last attempt was refused because it was paused or had ended), or the turn that carried it
  *    was taken off its queue unread (answered with nothing delivered: the drain a failed run does, or
@@ -55,8 +55,8 @@ import {
  *    (`HELD.takenAt`; `project-orphan-sweep.service.ts`, REMINDERS), never to a paused conversation
  *    and never once the revision is decided or replaced. A delivery that WAITED first says so
  *    (`WakeDeliveryRecord.waited`), which is what the owner's "Sent to the coordinator" line is drawn from.
- *  - otherwise: the owner's card, as it is today — a project that is not Automatic, a fuse, a
- *    coordinator that did the work, one that ended in a project nobody started or that its owner
+ *  - otherwise: the owner's card, as it is today — a project with no coordinator conversation, a
+ *    fuse, a coordinator that did the work, one that ended in a project nobody started or that its owner
  *    resumed without it, a revision only recorded, or a delivery refused for any reason but a pause
  *    or an ended coordinator.
  *
@@ -77,7 +77,7 @@ import {
  *    pause their own — : the owner's card. They chose to go on without a coordinator.
  *
  * Only for a revision the coordinator would have been handed: the same questions as for a live one
- * (Automatic, no fuse, a live standard, a conversation that took no part), and a last attempt that
+ * (no fuse, a live standard, a conversation that took no part), and a last attempt that
  * was not turned away for another reason. A delivery the conversation was handed before it ended holds
  * nothing (HELD asks for a conversation that is not over), so it waits as well, and is held again by
  * that conversation once it is revived, or re-sent to the one that replaces it. A project nobody
@@ -179,7 +179,7 @@ export interface UnansweredEvidenceRevision {
   };
 }
 
-/** Where one unanswered revision of an Automatic project's task is, when it is not simply the owner's. */
+/** Where one unanswered revision of a project's task is, when it is not simply the owner's. */
 export type CoordinatorEvidencePlace =
   | {
       place: 'WAITING';
@@ -242,8 +242,6 @@ const ATTEMPT_SELECT = {
  *     key or by the key a confirmed move handed it over under (`completionEvidenceRevisedFact`'s
  *     `movedFromProjectId`), under the project the task is filed under now (a delivery to the
  *     project it was moved out of holds nothing);
- *   * that project is still Automatic: switched off, it is the owner's card again, as it is for
- *     every project that is not (2026-09-10's behaviour, kept for them unchanged);
  *   * the conversation it was delivered to has not ended (`conversationIsOver`): a conversation that
  *     is over will not decide anything, and one that is only paused will once it is back (until
  *     2026-10-09 a FAILED run counted as over, `sessionHasEnded`);
@@ -268,7 +266,6 @@ export async function coordinatorHolds(
     where: { id: { in: projectIds }, ownerId },
     select: {
       id: true,
-      coordinatorEnabled: true,
       startedAt: true,
       pausedAt: true,
       pausedReason: true,
@@ -279,10 +276,10 @@ export async function coordinatorHolds(
     where: { projectId: { in: projectIds }, resumedAt: null },
     select: { projectId: true },
   })).map((episode) => episode.projectId));
-  // The started Automatic projects whose coordinator conversation is over, and which of them the
+  // The started projects whose coordinator conversation is over, and which of them the
   // sweep has already paused for that conversation (the header, WHEN THE COORDINATOR HAS ENDED).
   const ended = [...projects.values()].filter((project) => (
-    project.coordinatorEnabled && project.startedAt !== null
+    project.startedAt !== null
     && project.coordinatorSession !== null && conversationIsOver(project.coordinatorSession)
   ));
   const pausedOnce = new Set(ended.length === 0 ? [] : (await tx.projectOrphanNotice.findMany({
@@ -357,7 +354,7 @@ export async function coordinatorHolds(
     // that is only paused still holds what it was handed, a delivery whose turn was taken off the
     // queue unread holds nothing — it was never read — and no clock ends it (2026-12-03).
     const held = (): CoordinatorEvidencePlace | null => {
-      if (!delivery || !record || !delivery.session || !project.coordinatorEnabled) return null;
+      if (!delivery || !record || !delivery.session) return null;
       if (conversationIsOver(delivery.session) || unread(delivery.sessionId!, record)) return null;
       return {
         place: 'HELD',
@@ -373,8 +370,7 @@ export async function coordinatorHolds(
     // questions the producer asks before it delivers (`CompletionEvidenceProducer`), and the fuse the
     // producer's authorizer refuses on. The two the door asks of the evidence cost a query each, so
     // they are asked last, and only where the answer can change the place (below).
-    const reachable = project.coordinatorEnabled && coordinator !== null && !fused.has(projectId)
-      && !conversationIsOver(coordinator);
+    const reachable = coordinator !== null && !fused.has(projectId) && !conversationIsOver(coordinator);
     // A started project's coordinator conversation that is over is waited for all the same, until
     // the owner resumes the project the sweep paused over it: the three-way read of the header.
     const awaited = !reachable && ended.includes(project) && !fused.has(projectId) && !(

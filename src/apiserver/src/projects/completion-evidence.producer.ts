@@ -30,14 +30,10 @@ import { conversationIsOver } from './project-open-item';
 export const COMPLETION_EVIDENCE_WAKE_PROJECT_GONE = 'PROJECT_GONE';
 
 /**
- * The project still exists and its automation switch is off at authorization time — spelled as the
- * sibling producers spell it, because it is the same refusal about the same column.
- */
-export const COMPLETION_EVIDENCE_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
-
-/**
- * In an Automatic project, the evidence revision a task submits goes to the project's standing
- * coordinator conversation, which decides it; the account owner's card is the fallback.
+ * In a project, the evidence revision a task submits goes to the project's standing coordinator
+ * conversation, which decides it; the account owner's card is the fallback. Every project is
+ * Automatic (owner, 2026-12-04; docs/all-projects-automatic-design.md §2): no project has the owner
+ * as its ordinary decider.
  *
  * WHY THE COORDINATOR, AND WHY THE OWNER'S CARD STAYS
  * ===================================================
@@ -55,8 +51,7 @@ export const COMPLETION_EVIDENCE_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABL
  * WHICH REVISIONS
  * ===============
  * Only the ones the standing conversation could actually settle, asked through the decision
- * door's own predicates: the project is Automatic; the task declared EVIDENCE_JUDGMENT and has not
- * settled; the revision this fact names is still its latest and still unanswered; the evidence
+ * door's own predicates: the task declared EVIDENCE_JUDGMENT and has not settled; the revision this fact names is still its latest and still unanswered; the evidence
  * quotes a live stated standard (`criterionStandingRefusal`); and the conversation took no part in
  * the work (`decidingSessionDisqualification`). Anything else is recorded exactly as it was before this
  * producer existed (`CompletionInputRouter.routeCompletionEvidence`) and is the owner's question
@@ -66,7 +61,7 @@ export const COMPLETION_EVIDENCE_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABL
  *
  * WHY THE AUTHORIZER IS THIS UNIT'S
  * =================================
- * The switch is read again at authorization — the router's read is not a permission — then the
+ * The project is read again at authorization — the router's read is not a permission — then the
  * fuse (`refusingWhileFusePaused`: a coordinator paused for over-spending is not handed more to
  * decide, and the owner's card covers the pause), then whether the coordinator conversation is
  * paused or, in a started project, over, and `convergence.authorizeWake` LAST, because it records a
@@ -120,7 +115,7 @@ export class CompletionEvidenceProducer {
    *
    * A revision nothing reached is claimed and queued as any delivery is. One whose delivery did not
    * reach this conversation — taken off the queue unread, or made to a conversation since replaced —
-   * still holds its key, and is re-sent (`CoordinatorDeliveryService.requeue`) on the switch and the
+   * still holds its key, and is re-sent (`CoordinatorDeliveryService.requeue`) on the project and the
    * fuse alone: the convergence ledger already holds this fact's judgment from its first delivery.
    *
    * Null, as `deliver` answers it, when the revision is no longer one the coordinator decides.
@@ -146,14 +141,13 @@ export class CompletionEvidenceProducer {
     return this.deliveries.requeue(waited, waiting.resend);
   }
 
-  /** The switch and the fuse, asked of a re-sent delivery the way `authorize` asks a fresh one. */
+  /** The project and the fuse, asked of a re-sent delivery the way `authorize` asks a fresh one. */
   private async resendRefusal(projectId: string): Promise<string | null> {
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
-      select: { coordinatorEnabled: true },
+      select: { id: true },
     });
     if (!project) return COMPLETION_EVIDENCE_WAKE_PROJECT_GONE;
-    if (!project.coordinatorEnabled) return COMPLETION_EVIDENCE_WAKE_COORDINATOR_DISABLED;
     return (await openFuseEpisodeId(this.prisma, projectId)) ? PROJECT_FUSE_PAUSED : null;
   }
 
@@ -167,12 +161,11 @@ export class CompletionEvidenceProducer {
       where: { id: fact.projectId },
       select: {
         ownerId: true,
-        coordinatorEnabled: true,
         exceptionEscalationSeconds: true,
         coordinatorSession: { select: { id: true, taskId: true } },
       },
     });
-    if (!project?.coordinatorEnabled) return null;
+    if (!project) return null;
 
     const task = await this.prisma.task.findFirst({
       where: {
@@ -247,12 +240,9 @@ export class CompletionEvidenceProducer {
   readonly authorize: WakeAuthorizer = async (fact, claim): Promise<WakeAuthorization> => {
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },
-      select: { coordinatorEnabled: true },
+      select: { id: true },
     });
     if (!project) return { allowed: false, refusalCode: COMPLETION_EVIDENCE_WAKE_PROJECT_GONE };
-    if (!project.coordinatorEnabled) {
-      return { allowed: false, refusalCode: COMPLETION_EVIDENCE_WAKE_COORDINATOR_DISABLED };
-    }
     return refusingWhileFusePaused(
       this.authorizeUnlessPaused,
       () => openFuseEpisodeId(this.prisma, fact.projectId),

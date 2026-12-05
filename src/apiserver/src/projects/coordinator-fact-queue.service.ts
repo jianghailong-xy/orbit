@@ -39,7 +39,6 @@ export class CoordinatorFactQueueService {
     try {
       const projects = await this.prisma.project.findMany({
         where: {
-          coordinatorEnabled: true,
           status: 'OPEN',
           ...(sessionId ? { coordinatorSessionId: sessionId } : {
             coordinatorSession: {
