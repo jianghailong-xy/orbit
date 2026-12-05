@@ -5574,7 +5574,9 @@ export interface IntegrationJobResultResponse {
 /** A sandbox's state (docs/sandbox-design.md §6), as `GET /sandboxes` answers it. */
 export type SandboxState =
   | 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'RUNNING'
-  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED';
+  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED'
+  /** Waiting for room on Orbit Cloud (§16): it starts when room frees, or stops waiting at `queueEndsAt`. */
+  | 'QUEUED';
 
 /** Why a sandbox stopped (§6); the stop always keeps the storage. */
 export type SandboxStopReason =
@@ -5598,6 +5600,11 @@ export type SandboxPurgeReason =
  * sandbox the owner made or woke from their own terminal (S17); `stopsAt` is set while it runs, `purgeAt` once it
  * has stopped. `purpose` is what its creator said it is for, in one short sentence (at most 200 characters): null on a
  * sandbox made before create asked for one, and absent from an apiserver that predates it.
+ *
+ * While it is `QUEUED` (§16.5) it carries `queuePosition` (its place in the order of asking, from 1; a smaller request
+ * behind may still start first), `queuedAt` (when it last joined the queue) and `queueEndsAt` (when it stops
+ * waiting); all three are null in any other state and absent from an apiserver that predates the queue. `message` is
+ * on the receipt of a create or a wake that was queued at the call, and says so.
  */
 export interface SandboxView {
   id: string;
@@ -5620,6 +5627,10 @@ export interface SandboxView {
   failure: string | null;
   seedFailure: string | null;
   createdAt: string;
+  queuePosition?: number | null;
+  queuedAt?: string | null;
+  queueEndsAt?: string | null;
+  message?: string;
 }
 
 /**
@@ -5634,12 +5645,18 @@ export interface AccountSandboxView extends SandboxView {
 }
 
 /** What a line of a sandbox's history says happened (§9). */
-export type SandboxEventKind = 'CREATED' | 'STOPPED' | 'WOKEN' | 'FAILED' | 'PURGED';
+export type SandboxEventKind = 'CREATED' | 'STOPPED' | 'WOKEN' | 'FAILED' | 'PURGED' | 'QUEUED' | 'QUEUE_ENDED';
+
+/** How a request's wait for room ended (§16.1): on a `QUEUE_ENDED` line of history. */
+export type SandboxQueueOutcome = 'STARTED' | 'TIMED_OUT' | 'CANCELLED' | 'CANNOT_FIT';
 
 /**
  * One line of a sandbox's history (`GET /sandboxes/:id/history`, oldest first): it was created, stopped (`stopReason`),
  * woken, failed (`detail`, the failure's words) or had its storage deleted (`purgeReason`). `sessionId` is the session
  * that created or woke it, null for the owner's own terminal; `sessionTitle` is null when there is none or it is gone.
+ * A request that waited for room has a `QUEUED` line from the first time it was queued and a `QUEUE_ENDED` line when
+ * its waiting was over, with how it ended (`queueOutcome`) and how long it waited in all (`waitedMs`); both are
+ * absent from an apiserver that predates the queue.
  */
 export interface SandboxEventView {
   id: string;
@@ -5650,6 +5667,8 @@ export interface SandboxEventView {
   sessionId: string | null;
   sessionTitle: string | null;
   detail: string | null;
+  queueOutcome?: SandboxQueueOutcome | null;
+  waitedMs?: number | null;
 }
 
 /** One sandbox's core-hours in a month, or over all its runs. */
@@ -5687,11 +5706,12 @@ export const SANDBOX_LARGEST_CPU_DEFAULT = 16;
  * Admin → Sandboxes (`GET` and `PUT /api/admin/sandboxes`, docs/sandbox-design.md §5), an administrator's only.
  * `largestCpu` is the most CPU one sandbox may ask for, in cores (a whole number of half cores), read at the admission
  * of every create and wake; null is no limit, and the cluster's own quota is then the only bound. A sandbox's memory
- * follows its CPU at `memoryGiBPerCore`, the server's profile value.
+ * follows its CPU at `memoryGiBPerCore`, and its disk at `diskGiBPerCore`: the server's profile values.
  */
 export interface SandboxAdminSettings {
   largestCpu: number | null;
   memoryGiBPerCore: number;
+  diskGiBPerCore: number;
 }
 
 /** `PUT /api/admin/sandboxes`'s body: a number of cores in steps of 0.5, or null for no limit. */

@@ -232,8 +232,9 @@ internal object RunnerCopy {
     const val ENROLL_EXPIRED_DETAIL =
         "A register link works once, for 10 minutes. Run orbit register on the machine again — it prints a new one."
     fun installCommandUnix(origin: String) = "curl -fsSL $origin/install.sh | bash"
-    /** Under the Windows tab, outside the command box: the command is for a Linux shell inside WSL. */
-    const val WINDOWS_NOTE = "Windows isn’t supported yet. Use WSL, and run this Linux command inside it."
+    fun installCommandWindows(origin: String) = "irm $origin/install.ps1 | iex"
+    /** Under the Windows tab, outside the command box: where to run it, and the Git for Windows requirement. */
+    const val WINDOWS_NOTE = "Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing."
     const val REPAIR = "Repair"
     const val SET_A_RESERVE = "Set a Reserve…"
     const val COPY_COMMAND = "Copy Command"
@@ -1902,7 +1903,7 @@ internal object RunnerPage {
     }.getOrNull()?.takeIf { !it.contains("null") } ?: server.trimEnd('/')
 
     fun installCommand(platform: String, origin: String) =
-        RunnerCopy.installCommandUnix(origin) // Windows: the same command, for WSL (RunnerCopy.WINDOWS_NOTE)
+        if (platform == "Windows") RunnerCopy.installCommandWindows(origin) else RunnerCopy.installCommandUnix(origin)
 
     /** The first runner online now that wasn't when the wait began. */
     fun newlyOnline(runners: List<JsonObject>, baseline: Set<String>) = runners.firstOrNull { it.bool("online") == true && it.text("id") !in baseline }
