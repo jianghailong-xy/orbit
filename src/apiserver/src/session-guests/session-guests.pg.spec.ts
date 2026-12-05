@@ -13,7 +13,11 @@
  *       the owner's own doors still act. Throughout, the guest reads that held message and its translation state on
  *       `GET /guest-sessions/:id/turns`, and the guest's stream says `guest_turns_changed` each time it changes; the
  *       other guest reads none of it and is told nothing, a session link's stream is told nothing, and the owner's own
- *       held message is in no guest's read and tells no guest's stream anything.
+ *       held message is in no guest's read and tells no guest's stream anything;
+ *   (4) removing a guest, and a guest leaving, withdraw that guest's HELD turns — TRANSLATING and FAILED — and a
+ *       translation that answers afterwards delivers nothing;
+ *   (5) the guest's `DELETE /guest-sessions/:id/turns/:turnId` withdraws their own held message, TRANSLATING and
+ *       FAILED, and another guest's DELETE of it is the guest door's 404.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/session-guests/session-guests.pg.spec.ts
  *
@@ -50,8 +54,13 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
   const db: PrismaClient = prismaClientFor(url);
   let server: Apiserver | undefined;
   // DeepSeek, stubbed: the apiserver is its own process, so it is pointed here (DEEPSEEK_BASE_URL). The translator is
-  // refused (400: one try, nothing counted toward its circuit breaker) until `translation` is set.
+  // refused (400: one try, nothing counted toward its circuit breaker) until `translation` is set. While
+  // `translationGate` stands, a translator request the stub has taken waits on it before answering — a translation
+  // in flight the test can hold across an invitation's end and let answer afterwards.
   let translation: string | undefined;
+  let translationGate: Promise<void> | null = null;
+  let translationsTaken = 0;
+  let translationsAnswered = 0;
   const deepSeek = createServer((req, res) => {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
@@ -60,8 +69,12 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
         res.writeHead(400).end();
         return;
       }
-      res.writeHead(200, { 'Content-Type': 'application/json' })
-        .end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: translation } }] }));
+      translationsTaken += 1;
+      void (translationGate ?? Promise.resolve()).then(() => {
+        translationsAnswered += 1;
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: translation } }] }));
+      });
     });
   });
   await new Promise<void>((resolve) => deepSeek.listen(0, '127.0.0.1', resolve));
@@ -123,6 +136,40 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
     where: { sessionId_clientTurnId: { sessionId, clientTurnId } },
     select: { id: true, kind: true, content: true, externalSenderSource: true, externalSenderId: true, externalSenderName: true },
   });
+  /** The turn row once its translation reaches `state`, as (3)'s `until` reads it. */
+  const untilTurnState = async (id: string, state: string) => {
+    const deadline = Date.now() + 30_000;
+    for (;;) {
+      const row = await db.conversationTurn.findUniqueOrThrow({
+        where: { id }, select: { status: true, translationState: true },
+      });
+      if (row.translationState === state) return row;
+      assert.ok(Date.now() < deadline, `the turn stayed ${row.translationState}, not ${state}`);
+      await sleep(50);
+    }
+  };
+  /** The stub once it has taken (or answered) `n` translator requests, or a failure saying it never did. */
+  const untilStub = async (read: () => number, n: number, what: string) => {
+    const deadline = Date.now() + 30_000;
+    while (read() < n) {
+      assert.ok(Date.now() < deadline, what);
+      await sleep(50);
+    }
+  };
+  /**
+   * A withdrawn held turn stays withdrawn as the translator's late answer lands: two seconds of the row staying
+   * gone, and nothing queued for the runner (releaseHeldTurn only acts on a HELD row, so there is nothing to release).
+   */
+  const assertStaysWithdrawn = async (sessionId: string, id: string) => {
+    for (let i = 0; i < 40; i++) {
+      await sleep(50);
+      assert.equal(await db.conversationTurn.count({ where: { id } }), 0, 'the late translation did not resurrect the withdrawn turn');
+    }
+    assert.equal(
+      await db.conversationTurn.count({ where: { sessionId, status: { in: ['PENDING', 'IN_FLIGHT'] } } }), 0,
+      'nothing was delivered to the runner',
+    );
+  };
 
   await t.test('(1) the owner invites by email; the guest turn is ORBIT_GUEST with the guest name, on the turn and the row; Shared with me lists it', async () => {
     const sessionId = await session('a live conversation', RunStatus.AWAITING_INPUT);
@@ -438,11 +485,122 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
     assert.ok(signals(guestStream).every((f) => JSON.stringify(f) === '{"seq":0,"type":"guest_turns_changed","payload":{}}'),
       'the signal carries nothing');
 
-    // Removed while a message of theirs is held.
+    // Removed while a message of theirs is held: the held message goes with them (§6 rule 6; (4) covers the
+    // withdrawal), and their door on it is the one 404 from then on.
     const left = await guestHeld();
     ok(await api('DELETE', `/sessions/${sessionId}/guests/${guest.id}`, ownerLogin), 'removing');
-    await refused(left, guestLogin, GUEST_SESSION_NOT_SHARED, 'a removed guest');
+    assert.equal(await db.conversationTurn.count({ where: { id: left } }), 0, 'the removed guest’s held message goes with them');
+    for (const action of doors) {
+      const reply = await door(left, action, guestLogin);
+      assert.equal(reply.status, 404, `a removed guest, ${action}: ${reply.status} ${reply.text}`);
+      assert.equal(reply.json.message, GUEST_SESSION_NOT_SHARED, `a removed guest, ${action}`);
+    }
     const removedRead = await api('GET', `/guest-sessions/${sessionId}/turns`, guestLogin);
     assert.equal(removedRead.status, 404, `a removed guest reads its turns: ${removedRead.text}`);
+  });
+
+  await t.test('(4) removing a guest, and a guest leaving, withdraw that guest\'s held turns; a late translation delivers nothing', async () => {
+    const original = '把登录页的 Google 按钮修好';
+    const english = 'Fix the Google button on the login page';
+    // Both ends of an invitation, the owner's removal and the guest's own leaving, withdraw the same (§6 rule 6).
+    for (const ending of ['removed', 'left'] as const) {
+      const endIt = async (sessionId: string, what: string) =>
+        ending === 'removed'
+          ? ok(await api('DELETE', `/sessions/${sessionId}/guests/${guest.id}`, ownerLogin), what)
+          : ok(await api('POST', `/guest-sessions/${sessionId}/leave`, guestLogin), what);
+
+      // TRANSLATING: the invitation ends while the translator's answer is still held at the stub.
+      const translatingSession = await session(`a translated conversation, ${ending} while translating`, RunStatus.AWAITING_INPUT);
+      ok(await api('POST', `/sessions/${translatingSession}/guests`, ownerLogin, { email: guest.email }), 'inviting');
+      translation = english;
+      let openGate!: () => void;
+      translationGate = new Promise<void>((resolve) => { openGate = resolve; });
+      const takenBefore = translationsTaken;
+      const sent = ok(
+        await api('POST', `/guest-sessions/${translatingSession}/turns`, guestLogin, { clientTurnId: randomUUID(), content: original }),
+        'a held message',
+      );
+      const id = toUuid(sent.json.turnId);
+      await untilStub(() => translationsTaken, takenBefore + 1, 'the translator was never asked');
+      assert.deepEqual(await untilTurnState(id, 'TRANSLATING'), { status: 'HELD', translationState: 'TRANSLATING' });
+
+      await endIt(translatingSession, ending === 'removed' ? 'removing' : 'leaving');
+      assert.equal(await db.conversationTurn.count({ where: { id } }), 0, `the TRANSLATING held turn goes with the invitation (${ending})`);
+
+      // The answer arrives after the withdrawal: it releases nothing, and the runner is handed nothing.
+      const answeredBefore = translationsAnswered;
+      openGate();
+      translationGate = null;
+      await untilStub(() => translationsAnswered, answeredBefore + 1, 'the held translation never answered');
+      await assertStaysWithdrawn(translatingSession, id);
+
+      // FAILED: the translation already failed when the invitation ends.
+      const failedSession = await session(`a translated conversation, ${ending} while failed`, RunStatus.AWAITING_INPUT);
+      ok(await api('POST', `/sessions/${failedSession}/guests`, ownerLogin, { email: guest.email }), 'inviting');
+      translation = undefined;
+      const failedSent = ok(
+        await api('POST', `/guest-sessions/${failedSession}/turns`, guestLogin, { clientTurnId: randomUUID(), content: original }),
+        'a held message',
+      );
+      const failedId = toUuid(failedSent.json.turnId);
+      assert.deepEqual(await untilTurnState(failedId, 'FAILED'), { status: 'HELD', translationState: 'FAILED' });
+
+      await endIt(failedSession, ending === 'removed' ? 'removing' : 'leaving');
+      assert.equal(await db.conversationTurn.count({ where: { id: failedId } }), 0, `the FAILED held turn goes with the invitation (${ending})`);
+      assert.equal(
+        await db.conversationTurn.count({ where: { sessionId: failedSession, status: { in: ['PENDING', 'IN_FLIGHT'] } } }), 0,
+        'nothing was delivered to the runner',
+      );
+    }
+  });
+
+  await t.test('(5) a guest\'s DELETE withdraws their own held message, TRANSLATING and FAILED; another guest\'s is 404', async () => {
+    const original = '把登录页的 Google 按钮修好';
+    const english = 'Fix the Google button on the login page';
+    const other = await person('carol');
+    const otherLogin = await loginOf(other);
+    const sessionId = await session('a translated conversation, a guest\'s Cancel', RunStatus.AWAITING_INPUT);
+    for (const who of [guest, other]) ok(await api('POST', `/sessions/${sessionId}/guests`, ownerLogin, { email: who.email }), 'inviting');
+    const cancel = (turnId: string, bearer: string) => api('DELETE', `/guest-sessions/${sessionId}/turns/${turnId}`, bearer);
+
+    // TRANSLATING: the guest's own Cancel withdraws it, and the answer that arrives afterwards delivers nothing.
+    translation = english;
+    let openGate!: () => void;
+    translationGate = new Promise<void>((resolve) => { openGate = resolve; });
+    const takenBefore = translationsTaken;
+    const sent = ok(await api('POST', `/guest-sessions/${sessionId}/turns`, guestLogin, { clientTurnId: randomUUID(), content: original }), 'a held message');
+    const id = toUuid(sent.json.turnId);
+    await untilStub(() => translationsTaken, takenBefore + 1, 'the translator was never asked');
+    assert.deepEqual(await untilTurnState(id, 'TRANSLATING'), { status: 'HELD', translationState: 'TRANSLATING' });
+
+    // Another guest's Cancel of it is the guest door's 404, and the turn is untouched.
+    const denied = await cancel(id, otherLogin);
+    assert.equal(denied.status, 404, denied.text);
+    assert.equal(denied.json.message, 'turn not found');
+    assert.deepEqual(await untilTurnState(id, 'TRANSLATING'), { status: 'HELD', translationState: 'TRANSLATING' }, 'untouched by another guest');
+
+    ok(await cancel(id, guestLogin), 'the guest\'s Cancel of their TRANSLATING held message');
+    assert.equal(await db.conversationTurn.count({ where: { id } }), 0, 'the guest\'s own Cancel withdraws it');
+
+    const answeredBefore = translationsAnswered;
+    openGate();
+    translationGate = null;
+    await untilStub(() => translationsAnswered, answeredBefore + 1, 'the held translation never answered');
+    await assertStaysWithdrawn(sessionId, id);
+
+    // FAILED: the same door on a message whose translation already failed.
+    translation = undefined;
+    const failedSent = ok(await api('POST', `/guest-sessions/${sessionId}/turns`, guestLogin, { clientTurnId: randomUUID(), content: original }), 'a held message');
+    const failedId = toUuid(failedSent.json.turnId);
+    assert.deepEqual(await untilTurnState(failedId, 'FAILED'), { status: 'HELD', translationState: 'FAILED' });
+    const deniedFailed = await cancel(failedId, otherLogin);
+    assert.equal(deniedFailed.status, 404, deniedFailed.text);
+    assert.equal(deniedFailed.json.message, 'turn not found');
+    ok(await cancel(failedId, guestLogin), 'the guest\'s Cancel of their FAILED held message');
+    assert.equal(await db.conversationTurn.count({ where: { id: failedId } }), 0, 'the guest\'s own Cancel withdraws it');
+    assert.equal(
+      await db.conversationTurn.count({ where: { sessionId, status: { in: ['PENDING', 'IN_FLIGHT'] } } }), 0,
+      'nothing was delivered to the runner',
+    );
   });
 });
