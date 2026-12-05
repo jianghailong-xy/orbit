@@ -649,6 +649,16 @@ const APPROVED_APISERVER_BLOCKS = [
     '      ORBIT_DRIVE_S3_REGION: "${ORBIT_DRIVE_S3_REGION:-${ORBIT_DOCUMENTS_S3_REGION:-${ORBIT_FILES_S3_REGION:-}}}"',
     '      ORBIT_DRIVE_S3_MIRROR: "${ORBIT_DRIVE_S3_MIRROR:-${ORBIT_DOCUMENTS_S3_MIRROR:-${ORBIT_FILES_S3_MIRROR:-0}}}"',
   ],
+  // Direct chunk transfer (2026-12-04; project 358OsKReFbvmRoMQ6dFw3, step 3, task 358Ou7EgHyuzscv6MBDZ6; the account
+  // owner decided that day that any deployment turns it on by setting ORBIT_DRIVE_S3_DIRECT_ENDPOINT, design section 9
+  // items 5 and 6): the endpoint runners reach the bucket at and the key pair that signs their URLs, each empty unless
+  // the host's .env sets it. New names, with no older ones. No service, mount or port is added, and a deployment whose
+  // .env names none of them sends every chunk through the apiserver, as before. Right after the store's lines.
+  [
+    '      ORBIT_DRIVE_S3_DIRECT_ENDPOINT: "${ORBIT_DRIVE_S3_DIRECT_ENDPOINT:-}"',
+    '      ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID: "${ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID:-}"',
+    '      ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY: "${ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY:-}"',
+  ],
   // Drive' quota and grace period (2026-11-03, the top of this file): the quota, empty unless the host's .env sets it,
   // and pgbackup's two retention values with its own defaults. They come right after the store's lines in the file.
   // Amended on 2026-11-24 like the store's lines: ORBIT_DRIVE_*, falling back to ORBIT_FILES_*. On 2026-12-01 the quota
