@@ -1219,6 +1219,12 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     }
                 }
                 Box(Modifier.conversationCard().typingFold(foldsChrome)) { SessionTasksCard(app, handle, route.id!!, cards, openLink) }
+                // The session's sandboxes with Stop on a running one (docs/sandbox-design.md §9; web
+                // SessionSandboxesStrip, OrbitKit SessionSandboxesBand), after the tasks card, where the Agents row
+                // stands on the other clients. A 404 says this server has sandboxes off: it then draws nothing and
+                // does not retry.
+                val sandboxDoor = remember(handle, route.id) { SandboxApi(app.session, handle, route.id!!) }
+                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { SandboxesTray(sandboxDoor, route.id!!, folded = foldsChrome) }
                 // The composer's send in flight holds Merge as a queued turn does (A06-14, iOS `console.sending`).
                 Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { Column(Modifier.padding(horizontal = 16.dp)) {
                     // The main checkout's standing state, in Worktree and Shared sessions alike (board 01⑤, 02④).

@@ -483,13 +483,6 @@ final class ProjectDetailModel {
         return (notice, error)
     }
 
-    /// How it runs' Delivers: the owner's non-code mark.
-    func setNonCode(_ nonCode: Bool) async -> String? {
-        await runWrite(ProjectDone.runMarkNotSaved) {
-            try await self.api.setProjectNonCode(self.projectID, nonCode: nonCode)
-        }
-    }
-
     /// A follow-up's write: the page and the done card's check read again either way, and a
     /// refusal in the door's own words.
     private func followUpWrite(_ body: @escaping () async throws -> Void) async -> String? {

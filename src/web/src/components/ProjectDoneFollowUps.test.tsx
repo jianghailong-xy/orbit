@@ -19,20 +19,16 @@ import {
   DONE_CARD_OPEN,
   LANDING_NO_CODE_TO_LAND,
   LANDING_RAN_WITHOUT_BRANCH,
-  NON_CODE_BODY,
-  NON_CODE_LEAD,
-  NON_CODE_MARKED_BY_COORDINATOR,
   doneFindingLine,
   projectDoneCardTally,
-  projectWhyNotDoneTally,
   type CriterionConfirmationStanding,
   type ProjectDoneDocument,
 } from '../lib/projectDone';
 
 /**
  * The done card and the acceptance rows as the boards draw them: the decided board ③ (one blocker
- * for an unmet criterion, with Open and Move to a follow-up…; a non-code project with no landing),
- * ④ (Ran without a branch) and the follow-up boards 01–03 (the mark's provenance, confirmer rows).
+ * for an unmet criterion, with Open and Move to a follow-up…), ④ (Ran without a branch) and the
+ * follow-up boards 01–03 (confirmer rows).
  */
 
 const PROJECT = '34vfv0OR79IojfYntb8SA';
@@ -48,8 +44,8 @@ function finding(over: Partial<ProjectDoneFinding>): ProjectDoneFinding {
   };
 }
 
-function check(findings: ProjectDoneFinding[], nonCode = false): ProjectDoneCheck {
-  return { criteria: [], tasks: [], ownerItems: [], jobs: [], criteriaDigest: 'd', stateDigest: 's', nonCode, findings };
+function check(findings: ProjectDoneFinding[]): ProjectDoneCheck {
+  return { criteria: [], tasks: [], ownerItems: [], jobs: [], criteriaDigest: 'd', stateDigest: 's', findings };
 }
 
 /** The CBAI shape: four criteria, three met, the fourth held by one open task, nothing landed. */
@@ -98,24 +94,6 @@ describe('the done card, decided board ③', () => {
     expect(html).not.toContain('is not on main');
     expect(html).not.toContain('project-done-findings');
     expect(html).toContain('>not met<');
-  });
-
-  it('a non-code project shows the mark with who and when and Change, and no landing anywhere', () => {
-    const project = cbai({ nonCode: true, nonCodeSetBy: 'COORDINATOR', nonCodeSetAt: '2026-11-11T10:20:00.000Z' });
-    project.derivedDone = {
-      ...project.derivedDone!,
-      nonCode: true,
-      criteria: project.derivedDone!.criteria.map((criterion) => ({ ...criterion, landingReason: null })),
-      counts: { criteria: 4, met: 3, landed: 0, onMain: 0, byReason: byReason() },
-    };
-    const html = card(project, [unmet4]);
-    expect(html).toContain(NON_CODE_LEAD);
-    expect(html).toContain(NON_CODE_BODY);
-    expect(html).toContain(`${NON_CODE_MARKED_BY_COORDINATOR} · Nov 11`);
-    expect(html).toContain(`href="/projects/${PROJECT}#delivers"`);
-    expect(html).toContain('3 of 4 met');
-    expect(html.replace(NON_CODE_BODY, '')).not.toMatch(/landed|nothing to land|No code to land|Landed on/u);
-    expect(projectWhyNotDoneTally(project.derivedDone)).toBe('4 criteria · 3 met · 1 not met');
   });
 });
 

@@ -323,7 +323,7 @@ func TestSubagentStoppedBeforeFinalizeAndItsFileNotCommitted(t *testing.T) {
 // subagentOpenCodeChildScript is an OpenCode child (`opencode run`): it writes the first half of half.txt, says
 // so, and waits for $SUBAGENT_MARKS/finish. It notes the stop's SIGINT and goes on, so only the kill after the grace
 // ends it.
-const subagentOpenCodeChildScript = `if [ "$1" = "--version" ]; then echo 1.4.3; exit 0; fi
+const subagentOpenCodeChildScript = `case "$1" in --version) echo "1.19.6"; exit 0 ;; esac
 trap 'touch "$SUBAGENT_MARKS/sigint"' INT
 cat > /dev/null
 echo "$$" > "$SUBAGENT_MARKS/pid"
@@ -352,7 +352,12 @@ func TestSubagentNonClaudeChildStoppedBeforeFinalize(t *testing.T) {
 	s.subagentProvider = providerOpenCode
 	s.mu.Unlock()
 	r.delegate(true)
-
+	// The child must be at its run before the session ends: a stop that arrives first is the kill
+	// without the SIGINT, and this case is about the SIGINT the OpenCode child gets.
+	waitUntil(t, func() bool {
+		_, err := os.Stat(filepath.Join(r.marks, "started"))
+		return err == nil
+	}, "the OpenCode child never started")
 	s.live.cancel() // the session ends
 	stopped := r.awaitReport(subagentStatusStopped)
 	if _, err := os.Stat(filepath.Join(r.marks, "sigint")); err != nil {
