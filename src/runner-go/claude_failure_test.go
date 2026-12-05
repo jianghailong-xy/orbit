@@ -31,6 +31,11 @@ var claudeFailureSamples = []failureSample{
 		kind:  failureUsageLimit, scope: failureScopeModel,
 	},
 	{
+		// The same sentence for another model (events.ts quotaLimitModel's own example).
+		where: "events.spec.ts quotaLimitModel (Opus 5.5)", said: "You've hit your Opus 5.5 limit · resets 1pm (Europe/Berlin)",
+		kind: failureUsageLimit, scope: failureScopeModel,
+	},
+	{
 		// Verbatim from FAILED sessions on 2026-11-13, all signed in (claude_test.go TestIsAPIErrorAndIsAuthError).
 		where: "claude_test.go 2026-11-13 ECONNRESET",
 		said:  "Failed to authenticate. API Error: 403 ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",

@@ -299,9 +299,12 @@ export const USAGE_LIMIT_ERROR_MARKERS = [
   // Claude Code, 7-day window: "You've hit your weekly limit · resets 1pm (Europe/Berlin)".
   // The date is present only when the reset is not today ("resets Aug 3, 1pm (…)").
   'hit your weekly limit',
-  // Claude Code, Fable's model allowance: "You've hit your Fable limit · resets Dec 9, 6am
-  // (Asia/Shanghai). Switch to another model, or manage usage credits at …".
-  'hit your fable limit',
+  // Claude Code, one model's own allowance: "You've hit your Fable limit · resets Dec 9, 6am
+  // (Asia/Shanghai). Switch to another model, or manage usage credits at …". The name in it is the
+  // model's and changes with every model, so the marker is the part that doesn't: the limit and its
+  // reset. It covers the session, 5-hour and weekly sentences too, which keep their own entries for
+  // runtimes that word those differently.
+  'limit · resets',
 ];
 
 /** The windows Claude Code names by length rather than by model (quotaLimitModel). */

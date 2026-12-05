@@ -379,10 +379,10 @@ describe('quotaLimitModel', () => {
   // Matched by none of the window markers, it rendered as an ordinary reply: no quota card, no reset.
   it('reads a model’s own limit as a spent quota and names the model', () => {
     expect(isUsageLimitErrorText(fableLimit)).toBe(true);
+    // A quote past the opening window is an ordinary reply.
     expect(isUsageLimitErrorText(`The run stopped, and the last thing the CLI printed was: "${fableLimit}"`)).toBe(false);
     expect(quotaLimitModel(fableLimit)).toBe('Fable');
-    // Only wording observed in the wild is a marker: another model's limit is not guessed at.
-    expect(quotaLimitModel("You've hit your Opus 5.5 limit · resets 1pm (Europe/Berlin)")).toBeNull();
+    expect(quotaLimitModel("You've hit your Opus 5.5 limit · resets 1pm (Europe/Berlin)")).toBe('Opus 5.5');
   });
   it('names no model for the account’s own windows', () => {
     expect(quotaLimitModel("You've hit your weekly limit · resets 1pm (Europe/Berlin)")).toBeNull();
@@ -391,7 +391,7 @@ describe('quotaLimitModel', () => {
     expect(quotaLimitModel("You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage")).toBeNull();
   });
   it('names none in a reply that only quotes one', () => {
-    expect(quotaLimitModel(`The run stopped, and the last thing the CLI printed was: "${fableLimit}"`)).toBeNull();
+    expect(quotaLimitModel(`The run stopped with this: "${fableLimit}"`)).toBeNull();
     expect(quotaLimitModel('API Error: 500')).toBeNull();
     expect(quotaLimitModel(null)).toBeNull();
   });

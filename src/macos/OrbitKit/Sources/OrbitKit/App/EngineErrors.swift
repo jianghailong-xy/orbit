@@ -130,7 +130,7 @@ public enum EngineErrors {
         "hit your session limit",   // Claude Code, rolling 5-hour window
         "hit your 5-hour limit",    // Claude Code 2.1.312+, the same window renamed
         "hit your weekly limit",    // Claude Code, 7-day window
-        "hit your fable limit",     // Claude Code, Fable model allowance
+        "limit · resets",           // Claude Code, one model's own limit ("hit your Fable limit · resets …")
     ]
 
     /// How far in the quota sentence may begin. Every phrasing leads with "You've " and nothing

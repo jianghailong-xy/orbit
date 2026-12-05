@@ -78,7 +78,7 @@ internal object EngineErrors {
         return retryableMarkers.any { lower.contains(it) }
     }
 
-    internal val usageLimitMarkers = listOf("hit your usage limit", "hit your session limit", "hit your 5-hour limit", "hit your weekly limit", "hit your fable limit")
+    internal val usageLimitMarkers = listOf("hit your usage limit", "hit your session limit", "hit your 5-hour limit", "hit your weekly limit", "limit · resets")
 
     /** How far in the quota sentence may begin; past it the reply is quoting one, not being one. */
     internal const val USAGE_LIMIT_MAX_OFFSET = 40
