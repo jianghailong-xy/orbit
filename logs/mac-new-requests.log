@@ -1,0 +1,128 @@
+2026-12-05T23:08:51Z logger installed
+2026-12-05T23:13:32Z logger installed
+2026-12-05T23:13:32Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T23:13:32Z RESPONSE POST /api/auth/login HTTP 201 BODY <token withheld>
+2026-12-05T23:13:32Z REQUEST POST /api/auth/refresh BODY {"refreshToken":"<redacted>"}
+2026-12-05T23:13:32Z login: signedIn=true error=-
+2026-12-05T23:13:32Z RESPONSE POST /api/auth/refresh HTTP 201 BODY {"accessToken":"<redacted>","refreshToken":"<redacted>","user":{"id":"359dWPxbpf3DQUCAG45Pt","email":"owner@a11.test","name":"A11 Owner","publicId":"359dWPxbpf3DQUCAG45Pt"}}
+2026-12-05T23:13:38Z routed
+2026-12-05T23:13:48Z already signed in
+2026-12-05T23:13:48Z MAC window (0.0, 0.0, 1200.0, 1900.0) windows=1
+2026-12-05T23:13:48Z MAC light find "No merge check: the branch merges into main with nothing run on the combined tree.": MISSING
+2026-12-05T23:13:48Z MAC light seen "A project branch ·": absent
+2026-12-05T23:13:48Z MAC light shot mac-03-no-merge-check-light: 1 window(s); elements labelled exactly "Automatic": []
+2026-12-05T23:13:48Z MAC light steps done
+2026-12-05T23:13:50Z logger installed
+2026-12-05T23:19:13Z logger installed
+2026-12-05T23:19:14Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T23:19:16Z RESPONSE POST /api/auth/login HTTP 502 BODY <token withheld>
+2026-12-05T23:19:16Z login: signedIn=false error=The server ran into an error. Try again in a moment.
+2026-12-05T23:19:22Z routed
+2026-12-05T23:19:32Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T23:19:32Z RESPONSE POST /api/auth/login HTTP 502 BODY <token withheld>
+2026-12-05T23:19:32Z MAC window (0.0, 0.0, 1200.0, 1900.0) windows=1
+2026-12-05T23:19:32Z login: signedIn=false error=The server ran into an error. Try again in a moment.
+2026-12-05T23:19:38Z routed
+2026-12-05T23:20:32Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "A project branch · project/t10-clean"
+2026-12-05T23:20:32Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "tasks at a time"
+2026-12-05T23:20:32Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "Coordinator"
+2026-12-05T23:20:32Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "The coordinator runs it for you"
+2026-12-05T23:20:32Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "test -f A11_STACK_NOTES.md"
+2026-12-05T23:20:32Z MAC light mac-01-how-it-runs-clean-light OCR lines exactly "Automatic": 0; lines containing it: []
+2026-12-05T23:20:32Z MAC light shot mac-01-how-it-runs-clean-light: 1 window(s); elements labelled exactly "Automatic": []
+2026-12-05T23:20:32Z MAC light steps done
+2026-12-05T23:20:32Z MAC window (0.0, 0.0, 1200.0, 1900.0) windows=1
+2026-12-05T23:20:40Z logger installed
+2026-12-05T23:20:41Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T23:20:41Z RESPONSE POST /api/auth/login HTTP 502 BODY <token withheld>
+2026-12-05T23:20:41Z login: signedIn=false error=The server ran into an error. Try again in a moment.
+2026-12-05T23:20:47Z routed
+2026-12-05T23:20:56Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T23:20:56Z RESPONSE POST /api/auth/login HTTP 502 BODY <token withheld>
+2026-12-05T23:20:56Z MAC window (0.0, 0.0, 1200.0, 1900.0) windows=1
+2026-12-05T23:20:56Z login: signedIn=false error=The server ran into an error. Try again in a moment.
+2026-12-05T23:21:02Z routed
+2026-12-05T23:21:08Z MAC light mac-02-how-it-runs-main-line-light OCR MISSING "Directly into main"
+2026-12-05T23:21:08Z MAC light mac-02-how-it-runs-main-line-light OCR MISSING "The agent pushes it"
+2026-12-05T23:21:08Z MAC light mac-02-how-it-runs-main-line-light OCR MISSING "Merging into main always asks you"
+2026-12-05T23:21:08Z MAC light mac-02-how-it-runs-main-line-light OCR lines exactly "Automatic": 0; lines containing it: []
+2026-12-05T23:21:08Z MAC light shot mac-02-how-it-runs-main-line-light: 1 window(s); elements labelled exactly "Automatic": []
+2026-12-05T23:21:08Z MAC light steps done
+2026-12-05T23:21:14Z logger installed
+2026-12-05T23:21:15Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T23:21:15Z RESPONSE POST /api/auth/login HTTP 502 BODY <token withheld>
+2026-12-05T23:21:15Z login: signedIn=false error=The server ran into an error. Try again in a moment.
+2026-12-05T23:21:21Z routed
+2026-12-05T23:21:30Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T23:21:30Z RESPONSE POST /api/auth/login HTTP 502 BODY <token withheld>
+2026-12-05T23:21:30Z MAC window (0.0, 0.0, 1200.0, 1900.0) windows=1
+2026-12-05T23:21:30Z login: signedIn=false error=The server ran into an error. Try again in a moment.
+2026-12-05T23:21:37Z routed
+2026-12-05T23:21:42Z MAC light mac-03-no-merge-check-light OCR MISSING "No merge check: the branch merges into main with nothing run on the combined tree."
+2026-12-05T23:21:42Z MAC light mac-03-no-merge-check-light OCR lines exactly "Automatic": 0; lines containing it: []
+2026-12-05T23:21:42Z MAC light shot mac-03-no-merge-check-light: 1 window(s); elements labelled exactly "Automatic": []
+2026-12-05T23:21:42Z MAC light steps done
+2026-12-05T23:21:49Z logger installed
+2026-12-05T23:25:07Z logger installed
+2026-12-05T23:28:26Z logger installed
+2026-12-05T23:31:54Z logger installed
+2026-12-05T23:31:54Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T23:31:54Z RESPONSE POST /api/auth/login HTTP 502 BODY <token withheld>
+2026-12-05T23:31:54Z login: signedIn=false error=The server ran into an error. Try again in a moment.
+2026-12-05T23:32:00Z routed
+2026-12-05T23:32:10Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T23:32:10Z RESPONSE POST /api/auth/login HTTP 502 BODY <token withheld>
+2026-12-05T23:32:10Z MAC window (0.0, 0.0, 1200.0, 1900.0) windows=1
+2026-12-05T23:32:10Z login: signedIn=false error=The server ran into an error. Try again in a moment.
+2026-12-05T23:32:16Z routed
+2026-12-05T23:32:26Z MAC window (0.0, 0.0, 1200.0, 1900.0) windows=1
+2026-12-05T23:32:39Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "A project branch · project/t10-clean"
+2026-12-05T23:32:39Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "tasks at a time"
+2026-12-05T23:32:39Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "Coordinator"
+2026-12-05T23:32:39Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "The coordinator runs it for you"
+2026-12-05T23:32:39Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "test -f A11_STACK_NOTES.md"
+2026-12-05T23:32:39Z MAC light mac-01-how-it-runs-clean-light OCR lines exactly "Automatic": 0; lines containing it: []
+2026-12-05T23:32:39Z MAC light shot mac-01-how-it-runs-clean-light: 1 window(s); elements labelled exactly "Automatic": []
+2026-12-05T23:32:39Z MAC light steps done
+2026-12-05T23:33:29Z logger installed
+2026-12-05T23:33:29Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T23:33:29Z RESPONSE POST /api/auth/login HTTP 502 BODY <token withheld>
+2026-12-05T23:33:29Z login: signedIn=false error=The server ran into an error. Try again in a moment.
+2026-12-05T23:33:35Z routed
+2026-12-05T23:33:36Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T23:33:36Z RESPONSE POST /api/auth/login HTTP 502 BODY <token withheld>
+2026-12-05T23:33:36Z MAC window (0.0, 0.0, 1200.0, 1900.0) windows=1
+2026-12-05T23:33:36Z login: signedIn=false error=The server ran into an error. Try again in a moment.
+2026-12-05T23:33:37Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "A project branch · project/t10-clean"
+2026-12-05T23:33:37Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "tasks at a time"
+2026-12-05T23:33:37Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "Coordinator"
+2026-12-05T23:33:37Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "The coordinator runs it for you"
+2026-12-05T23:33:37Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "test -f A11_STACK_NOTES.md"
+2026-12-05T23:33:37Z MAC light mac-01-how-it-runs-clean-light OCR lines exactly "Automatic": 0; lines containing it: []
+2026-12-05T23:33:37Z MAC light shot mac-01-how-it-runs-clean-light: 1 window(s); elements labelled exactly "Automatic": []
+2026-12-05T23:33:37Z MAC light steps done
+2026-12-05T23:34:24Z logger installed
+2026-12-05T23:34:24Z MAC window (0.0, 0.0, 1200.0, 1900.0) windows=1
+2026-12-05T23:34:24Z MAC window (0.0, 0.0, 1200.0, 1900.0) windows=1
+2026-12-05T23:34:24Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T23:34:24Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T23:34:25Z RESPONSE POST /api/auth/login HTTP 502 BODY <token withheld>
+2026-12-05T23:34:25Z RESPONSE POST /api/auth/login HTTP 502 BODY <token withheld>
+2026-12-05T23:34:25Z login: signedIn=false error=The server ran into an error. Try again in a moment.
+2026-12-05T23:34:25Z login: signedIn=false error=The server ran into an error. Try again in a moment.
+2026-12-05T23:34:25Z routed
+2026-12-05T23:34:27Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "A project branch · project/t10-clean"
+2026-12-05T23:34:27Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "tasks at a time"
+2026-12-05T23:34:27Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "Coordinator"
+2026-12-05T23:34:27Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "The coordinator runs it for you"
+2026-12-05T23:34:27Z MAC light mac-01-how-it-runs-clean-light OCR MISSING "test -f A11_STACK_NOTES.md"
+2026-12-05T23:34:27Z MAC light mac-01-how-it-runs-clean-light OCR lines exactly "Automatic": 0; lines containing it: []
+2026-12-05T23:34:27Z MAC light shot mac-01-how-it-runs-clean-light: 1 window(s); elements labelled exactly "Automatic": []
+2026-12-05T23:34:27Z MAC light steps done
+2026-12-05T22:35:51Z logger installed
+2026-12-05T22:48:05Z logger installed
+2026-12-05T22:53:05Z logger installed
+2026-12-05T22:56:57Z logger installed
+2026-12-05T23:00:28Z logger installed
+2026-12-05T23:03:47Z logger installed
+2026-12-05T23:05:31Z logger installed

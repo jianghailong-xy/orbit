@@ -1,0 +1,16 @@
+06-light: launch 359dZwn5M4ydpIehcWjkf session=- sessions=359dZwn5M4ydpIehcWjkf dark=false
+06-light: FOUND "Merge "
+06-light: in view after 0 move(s) at (38.0, 386.0, 316.6666666666667, 26.333333333333314)
+06-light: FOUND "Asks you because this project lands directly on main, where no merge happens by itself."
+06-light: FOUND "into main?"
+06-light: FOUND "Let the agent push instead"
+06-light: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-06-main-line-merge-card-light.png
+06-dark: launch 359dZwn5M4ydpIehcWjkf session=- sessions=359dZwn5M4ydpIehcWjkf dark=true
+06-dark: FOUND "Merge "
+06-dark: in view after 0 move(s) at (38.0, 386.0, 316.6666666666667, 26.333333333333314)
+06-dark: FOUND "Asks you because this project lands directly on main, where no merge happens by itself."
+06-dark: FOUND "into main?"
+06-dark: FOUND "Let the agent push instead"
+06-dark: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-06-main-line-merge-card-dark.png

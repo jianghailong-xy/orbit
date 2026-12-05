@@ -1,0 +1,41 @@
+CMD: xcodebuild build-for-testing -scheme AutoOffProbe (new, iOS) -> exit=0 (first attempt exit=65: ProbeURLProtocol 'task' name clash, fixed)
+CMD: test01 first attempt exit=65 (headline lazy-row timing; pictures kept, rerun)
+CMD: xcodebuild build-for-testing -scheme AutoOffProbe -destination id=5DC6920A-2A6D-45BA-84E4-EAAD1A637CD6 -only-testing:AutoOffProbeUITests/RealStackShotTests/test02HowItRunsMainLine -> exit=0 (log logs/xc-ios-new-1796508709.log)
+CMD: xcodebuild test-without-building -scheme AutoOffProbe -destination id=5DC6920A-2A6D-45BA-84E4-EAAD1A637CD6 -only-testing:AutoOffProbeUITests/RealStackShotTests/test02HowItRunsMainLine -> exit=0 (log logs/xc-ios-new-1796508722.log)
+CMD: xcodebuild test-without-building -scheme AutoOffProbe -destination id=5DC6920A-2A6D-45BA-84E4-EAAD1A637CD6 -only-testing:AutoOffProbeUITests/RealStackShotTests/test03NoMergeCheckWarning -> exit=0 (log logs/xc-ios-new-1796508883.log)
+CMD: xcodebuild test-without-building -scheme AutoOffProbe -destination id=5DC6920A-2A6D-45BA-84E4-EAAD1A637CD6 -only-testing:AutoOffProbeUITests/RealStackShotTests/test06MainLineMergeCard -> exit=0 (log logs/xc-ios-new-1796509075.log)
+CMD: xcodebuild test-without-building -scheme AutoOffProbe -destination id=5DC6920A-2A6D-45BA-84E4-EAAD1A637CD6 -only-testing:AutoOffProbeUITests/RealStackShotTests/test07ReceiptAndStartedCard -> exit=0 (log logs/xc-ios-new-1796509121.log)
+CMD: xcodebuild test-without-building -scheme AutoOffProbe -destination id=5DC6920A-2A6D-45BA-84E4-EAAD1A637CD6 -only-testing:AutoOffProbeUITests/RealStackShotTests/test04StartCardAndStart -> exit=0 (log logs/xc-ios-new-1796509449.log)
+CMD: xcodebuild build-for-testing -scheme AutoOffProbe -destination id=5DC6920A-2A6D-45BA-84E4-EAAD1A637CD6 -only-testing:AutoOffProbeUITests/RealStackShotTests/test09LandingTrigger -> exit=0 (log logs/xc-ios-new-1796509651.log)
+CMD: xcodebuild test-without-building -scheme AutoOffProbe -destination id=5DC6920A-2A6D-45BA-84E4-EAAD1A637CD6 -only-testing:AutoOffProbeUITests/RealStackShotTests/test09LandingTrigger -> exit=0 (log logs/xc-ios-new-1796509657.log)
+CMD: xcodebuild build-for-testing -scheme AutoOffProbe -destination id=5DC6920A-2A6D-45BA-84E4-EAAD1A637CD6 -only-testing:AutoOffProbeUITests/RealStackShotTests/test09LandingTrigger -> exit=0 (log logs/xc-ios-new-1796509786.log)
+CMD: xcodebuild test-without-building -scheme AutoOffProbe -destination id=5DC6920A-2A6D-45BA-84E4-EAAD1A637CD6 -only-testing:AutoOffProbeUITests/RealStackShotTests/test09LandingTrigger -> exit=65 (log logs/xc-ios-new-1796509793.log)
+CMD: xcodebuild build-for-testing -scheme AutoOffMacProbe -destination platform=macOS  -> exit=0 (log logs/xc-mac-new-1796509991.log)
+CMD: xcodebuild test-without-building -scheme AutoOffMacProbe -destination platform=macOS -only-testing:AutoOffMacProbeUITests/RealStackShotTests/test03NoMergeCheckWarning -> exit=65 (log logs/xc-mac-new-1796510140.log)
+CMD: xcodebuild build-for-testing -scheme AutoOffProbe -destination id=5DC6920A-2A6D-45BA-84E4-EAAD1A637CD6  -> exit=0 (log logs/xc-ios-old-1796510249.log)
+CMD: xcodebuild test-without-building -scheme AutoOffProbe -destination id=5DC6920A-2A6D-45BA-84E4-EAAD1A637CD6 -only-testing:AutoOffProbeUITests/OldSwitchOffTests/testOldSwitchOffIsRefused -> exit=0 (log logs/xc-ios-old-1796510377.log)
+CMD: xcodebuild build-for-testing -scheme AutoOffMacProbe -destination platform=macOS  -> exit=65 (log logs/xc-mac-new-1796510789.log)
+CMD: xcodebuild build-for-testing -scheme AutoOffMacProbe -destination platform=macOS  -> exit=0 (log logs/xc-mac-new-1796510807.log)
+CMD: macrun.sh new light -probe.project 359dZav2b9CPUErcyViIz -- find:No merge check: the branch merges into main with nothing run on the combined tree.|seen:A project branch ·|shot:03-no-merge-check -> exit=124
+CMD: xcodebuild build-for-testing -scheme AutoOffMacProbe -destination platform=macOS  -> exit=0 (log logs/xc-mac-new-1796511087.log)
+CMD: macrun.sh new light -probe.project 359dZav2b9CPUErcyViIz -- find:No merge check: the branch merges into main with nothing run on the combined tree.|seen:A project branch ·|shot:03-no-merge-check -> exit=124
+CMD: xcodebuild build-for-testing -scheme AutoOffMacProbe -destination platform=macOS  -> exit=0 (log logs/xc-mac-new-1796511383.log)
+CMD: macrun.sh new light -probe.project 359dZav2b9CPUErcyViIz -- find:No merge check: the branch merges into main with nothing run on the combined tree.|seen:A project branch ·|shot:03-no-merge-check -> exit=124
+CMD: macrun.sh new light -probe.project 359dZav2b9CPUErcyViIz -- find:No merge check: the branch merges into main with nothing run on the combined tree.|seen:A project branch ·|shot:03-no-merge-check -> exit=124
+CMD: macrun.sh new light -probe.project 359dZav2b9CPUErcyViIz -- wait:30 -> exit=143
+CMD: macrun.sh new light -probe.project 359dZav2b9CPUErcyViIz -- find:No merge check: the branch merges into main with nothing run on the combined tree.|seen:A project branch ·|shot:03-no-merge-check -> exit=124
+CMD: macrun.sh new light -probe.project 359dZav2b9CPUErcyViIz -- find:No merge check: the branch merges into main with nothing run on the combined tree.|seen:A project branch ·|shot:03-no-merge-check -> exit=124
+CMD: macrun.sh new light -probe.project 359dZav2b9CPUErcyViIz -- find:No merge check: the branch merges into main with nothing run on the combined tree.|seen:A project branch ·|shot:03-no-merge-check -> exit=0
+CMD: macrun.sh new dark -probe.project 359dZav2b9CPUErcyViIz -- find:No merge check: the branch merges into main with nothing run on the combined tree.|seen:A project branch ·|shot:03-no-merge-check -> exit=124
+CMD: xcodebuild build-for-testing -scheme AutoOffMacProbe -destination platform=macOS  -> exit=0 (log logs/xc-mac-new-1796512650.log)
+CMD: macrun.sh new light -probe.project 359dZwd90Wgqa5VlUUW6C -- wait:8|expect:A project branch · project/t10-clean|expect:tasks at a time|expect:Coordinator|expect:The coordinator runs it for you|expect:test -f A11_STACK_NOTES.md|shot:01-how-it-runs-clean -> exit=0
+CMD: macrun.sh new light -probe.project 359dZwn5M4ydpIehcWjkf -- wait:8|expect:Directly into main|expect:The agent pushes it|expect:Merging into main always asks you|shot:02-how-it-runs-main-line -> exit=0
+CMD: macrun.sh new light -probe.project 359dZav2b9CPUErcyViIz -- wait:8|expect:No merge check: the branch merges into main with nothing run on the combined tree.|shot:03-no-merge-check -> exit=0
+CMD: macrun.sh new dark -probe.project 359dZwd90Wgqa5VlUUW6C -- wait:8|expect:A project branch · project/t10-clean|expect:tasks at a time|expect:Coordinator|expect:The coordinator runs it for you|expect:test -f A11_STACK_NOTES.md|shot:01-how-it-runs-clean -> exit=124
+CMD: macrun.sh new dark -probe.project 359dZwn5M4ydpIehcWjkf -- wait:8|expect:Directly into main|expect:The agent pushes it|expect:Merging into main always asks you|shot:02-how-it-runs-main-line -> exit=124
+CMD: macrun.sh new dark -probe.project 359dZav2b9CPUErcyViIz -- wait:8|expect:No merge check: the branch merges into main with nothing run on the combined tree.|shot:03-no-merge-check -> exit=124
+CMD: macrun.sh new light -probe.project 359dZwd90Wgqa5VlUUW6C -- wait:25|expect:A project branch · project/t10-clean|expect:tasks at a time|expect:Coordinator|expect:The coordinator runs it for you|expect:test -f A11_STACK_NOTES.md|shot:01-how-it-runs-clean -> exit=0
+CMD: xcodebuild build-for-testing -scheme AutoOffMacProbe -destination platform=macOS  -> exit=0 (log logs/xc-mac-new-1796513573.log)
+CMD: macrun.sh new light -probe.project 359dZwd90Wgqa5VlUUW6C -- expect:A project branch · project/t10-clean|expect:tasks at a time|expect:Coordinator|expect:The coordinator runs it for you|expect:test -f A11_STACK_NOTES.md|shot:01-how-it-runs-clean -> exit=0
+CMD: xcodebuild build-for-testing -scheme AutoOffMacProbe -destination platform=macOS  -> exit=0 (log logs/xc-mac-new-1796513631.log)
+CMD: macrun.sh new light -probe.project 359dZwd90Wgqa5VlUUW6C -- expect:A project branch · project/t10-clean|expect:tasks at a time|expect:Coordinator|expect:The coordinator runs it for you|expect:test -f A11_STACK_NOTES.md|shot:01-how-it-runs-clean -> exit=0

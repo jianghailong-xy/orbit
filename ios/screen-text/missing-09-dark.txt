@@ -1,0 +1,241 @@
+Attributes: Application, 0x10565f840, pid: 8802, label: 'AutoOffProbe'
+Element subtree:
+ →Application, 0x10565f840, pid: 8802, label: 'AutoOffProbe'
+    Window (Main), 0x10565f980, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x10565fac0, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x10565f5c0, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x10565fc00, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x10565fd40, {{0.0, 0.0}, {402.0, 874.0}}
+              CollectionView, 0x10565fe80, {{0.0, 0.0}, {305.5, 874.0}}
+                Other, 0x10565ee40, {{0.0, -1620.0}, {305.7, 4758.0}}
+                Cell, 0x10565ef80, {{0.0, 128.0}, {305.3, 44.3}}
+                  Other, 0x10565f0c0, {{0.0, 128.0}, {305.3, 44.3}}
+                    Other, 0x10565f200, {{0.0, 128.0}, {305.3, 44.3}}
+                      Other, 0x10565f480, {{0.0, 128.0}, {305.3, 44.3}}
+                  Other, 0x10565f340, {{0.0, 128.0}, {305.3, 44.3}}
+                    Other, 0x10565ed00, {{0.0, 128.0}, {305.3, 44.3}}
+                      Other, 0x108e19180, {{0.0, 128.0}, {305.3, 44.3}}
+                        Button, 0x108e192c0, {{0.0, 128.0}, {305.3, 44.3}}, label: 'Projects, 5 waiting on you'
+                          Image, 0x108e19400, {{26.3, 142.3}, {15.3, 15.3}}, identifier: 'square.grid.2x2', label: 'Grid View'
+                          StaticText, 0x108e19540, {{58.0, 140.0}, {62.3, 20.3}}, label: 'Projects'
+                          StaticText, 0x108e19680, {{276.0, 143.5}, {7.3, 13.3}}, label: '5 waiting on you'
+                Cell, 0x108e197c0, {{0.0, 172.3}, {305.3, 44.3}}
+                  Other, 0x108e1b480, {{0.0, 172.3}, {305.3, 44.3}}
+                    Other, 0x108e1a300, {{0.0, 172.3}, {305.3, 44.3}}
+                      Other, 0x108e19b80, {{0.0, 172.3}, {305.3, 44.3}}
+                  Other, 0x108e19cc0, {{0.0, 172.3}, {305.3, 44.3}}
+                    Other, 0x108e19e00, {{0.0, 172.3}, {305.3, 44.3}}
+                      Other, 0x108e19900, {{0.0, 172.3}, {305.3, 44.3}}
+                        Button, 0x108e1a6c0, {{0.0, 172.3}, {305.3, 44.3}}, label: 'Tasks'
+                          Image, 0x108e1a580, {{24.7, 186.0}, {18.7, 17.0}}, identifier: 'checklist', label: 'checklist'
+                          StaticText, 0x108e1a440, {{58.0, 184.3}, {43.0, 20.3}}, label: 'Tasks'
+                Cell, 0x108e1b0c0, {{0.0, 216.7}, {305.3, 44.3}}
+                  Other, 0x108e1aa80, {{0.0, 216.7}, {305.3, 44.3}}
+                    Other, 0x108e1abc0, {{0.0, 216.7}, {305.3, 44.3}}
+                      Other, 0x108e19a40, {{0.0, 216.7}, {305.3, 44.3}}
+                  Other, 0x108e19f40, {{0.0, 216.7}, {305.3, 44.3}}
+                    Other, 0x108e1a1c0, {{0.0, 216.7}, {305.3, 44.3}}
+                      Other, 0x108e1a080, {{0.0, 216.7}, {305.3, 44.3}}
+                        Button, 0x108e1b340, {{0.0, 216.7}, {305.3, 44.3}}, identifier: 'drawer-scheduled', label: 'Scheduled'
+                          Image, 0x108e1b200, {{25.7, 231.0}, {16.7, 15.3}}, identifier: 'calendar', label: 'Calendar'
+                          StaticText, 0x108e1a940, {{58.0, 228.7}, {81.0, 20.3}}, label: 'Scheduled'
+                Cell, 0x108e1bac0, {{0.0, 261.0}, {305.3, 44.3}}
+                  Other, 0x108e1b5c0, {{0.0, 261.0}, {305.3, 44.3}}
+                    Other, 0x108e1b700, {{0.0, 261.0}, {305.3, 44.3}}
+                      Other, 0x108e1b840, {{0.0, 261.0}, {305.3, 44.3}}
+                  Other, 0x108e1a800, {{0.0, 261.0}, {305.3, 44.3}}
+                    Other, 0x108e1af80, {{0.0, 261.0}, {305.3, 44.3}}
+                      Other, 0x108e1ae40, {{0.0, 261.0}, {305.3, 44.3}}
+                        Button, 0x108e1ad00, {{0.0, 261.0}, {305.3, 44.3}}, label: 'Wiki'
+                          Image, 0x108e1bc00, {{27.0, 274.3}, {14.0, 18.0}}, identifier: 'book.closed', label: 'book.closed'
+                          StaticText, 0x108e1bd40, {{58.0, 273.0}, {32.7, 20.3}}, label: 'Wiki'
+                Cell, 0x108e1be80, {{0.0, 305.3}, {305.3, 48.7}}
+                  Other, 0x108e1b980, {{0.0, 305.3}, {305.3, 48.7}}
+                    Other, 0x108e18500, {{0.0, 305.3}, {305.3, 48.7}}
+                      Other, 0x108e18000, {{0.0, 305.3}, {305.3, 48.7}}
+                  Other, 0x108e18140, {{0.0, 305.3}, {305.3, 48.7}}
+                    Other, 0x108e18b40, {{0.0, 305.3}, {305.3, 48.7}}
+                      Other, 0x108e18a00, {{0.0, 305.3}, {305.3, 48.7}}
+                        StaticText, 0x108e18640, {{22.0, 329.8}, {87.7, 18.0}}, label: 'Workspaces'
+                        Button, 0x108e18780, {{263.3, 328.0}, {24.0, 22.0}}, identifier: 'new-workspace', label: 'New workspace'
+                Cell, 0x108e183c0, {{0.0, 354.0}, {305.3, 44.3}}
+                  Other, 0x108e18280, {{0.0, 354.0}, {305.3, 44.3}}
+                    Other, 0x108e188c0, {{0.0, 354.0}, {305.3, 44.3}}
+                      Other, 0x108e18dc0, {{0.0, 354.0}, {305.3, 44.3}}
+                  Other, 0x108e18f00, {{0.0, 354.0}, {305.3, 44.3}}
+                    Other, 0x108e18c80, {{0.0, 354.0}, {305.3, 44.3}}
+                      Other, 0x1154d8000, {{0.0, 354.0}, {305.3, 44.3}}
+                        Button, 0x1154d8140, {{0.0, 354.0}, {305.3, 44.3}}, label: 'a11-sandbox,  · a11-stack-runner, 5 waiting for you'
+                          Other, 0x1154d8280, {{24.7, 368.3}, {19.0, 15.3}}, label: 'Low disk space'
+                            Image, 0x1154d83c0, {{24.7, 368.3}, {19.0, 15.3}}, identifier: 'folder', label: 'Move'
+                          StaticText, 0x1154d8500, {{58.0, 366.0}, {95.7, 20.3}}, label: 'a11-sandbox'
+                          StaticText, 0x1154d8640, {{153.7, 366.0}, {71.7, 20.3}}, label: ' · a11-stack-runner'
+                          StaticText, 0x1154d8780, {{262.0, 367.7}, {21.3, 17.3}}, label: '5 waiting for you'
+                Cell, 0x1154d88c0, {{0.0, 398.3}, {305.3, 36.0}}
+                  Other, 0x1154d8a00, {{0.0, 398.3}, {305.3, 36.0}}
+                    Other, 0x1154d8b40, {{0.0, 398.3}, {305.3, 36.0}}
+                      Other, 0x1154d8c80, {{0.0, 398.3}, {305.3, 36.0}}
+                  Other, 0x1154d8dc0, {{0.0, 398.3}, {305.3, 36.0}}
+                    Other, 0x1154d8f00, {{0.0, 398.3}, {305.3, 36.0}}
+                      Other, 0x1154d9040, {{0.0, 398.3}, {305.3, 36.0}}
+                        StaticText, 0x1154d9180, {{22.0, 412.3}, {59.0, 18.0}}, label: 'Projects'
+                        StaticText, 0x1154d92c0, {{89.0, 414.7}, {14.0, 13.3}}, label: '20'
+                Cell, 0x1154d9400, {{0.0, 434.3}, {305.3, 44.3}}
+                  Other, 0x1154d9540, {{0.0, 434.3}, {305.3, 44.3}}
+                    Other, 0x1154d9680, {{0.0, 434.3}, {305.3, 44.3}}
+                      Other, 0x1154d97c0, {{0.0, 434.3}, {305.3, 44.3}}
+                  Other, 0x1154d9900, {{0.0, 434.3}, {305.3, 44.3}}
+                    Other, 0x1154d9a40, {{0.0, 434.3}, {305.3, 44.3}}
+                      Other, 0x1154d9b80, {{0.0, 434.3}, {305.3, 44.3}}
+                        Button, 0x1154d9cc0, {{0.0, 434.3}, {305.3, 44.3}}, label: 'T10 Main line, 1 waiting for you'
+                          StaticText, 0x1154d9e00, {{22.0, 446.3}, {100.0, 20.3}}, label: 'T10 Main line'
+                          StaticText, 0x1154d9f40, {{262.0, 448.0}, {21.3, 17.3}}, label: '1 waiting for you'
+                Cell, 0x1154da080, {{0.0, 478.7}, {305.3, 44.3}}
+                  Other, 0x1154da1c0, {{0.0, 478.7}, {305.3, 44.3}}
+                    Other, 0x1154da300, {{0.0, 478.7}, {305.3, 44.3}}
+                      Other, 0x1154da440, {{0.0, 478.7}, {305.3, 44.3}}
+                  Other, 0x1154da580, {{0.0, 478.7}, {305.3, 44.3}}
+                    Other, 0x1154da6c0, {{0.0, 478.7}, {305.3, 44.3}}
+                      Other, 0x1154da800, {{0.0, 478.7}, {305.3, 44.3}}
+                        Button, 0x1154da940, {{0.0, 478.7}, {305.3, 44.3}}, label: 'A11 Android release, 1 waiting for you'
+                          StaticText, 0x1154daa80, {{22.0, 490.7}, {149.0, 20.3}}, label: 'A11 Android release'
+                          StaticText, 0x1154dabc0, {{262.0, 492.3}, {21.3, 17.3}}, label: '1 waiting for you'
+                Cell, 0x1154dad00, {{0.0, 523.0}, {305.3, 44.3}}
+                  Other, 0x1154dae40, {{0.0, 523.0}, {305.3, 44.3}}
+                    Other, 0x1154daf80, {{0.0, 523.0}, {305.3, 44.3}}
+                      Other, 0x1154db0c0, {{0.0, 523.0}, {305.3, 44.3}}
+                  Other, 0x1154db200, {{0.0, 523.0}, {305.3, 44.3}}
+                    Other, 0x1154db340, {{0.0, 523.0}, {305.3, 44.3}}
+                      Other, 0x1154db480, {{0.0, 523.0}, {305.3, 44.3}}
+                        Button, 0x1154db5c0, {{0.0, 523.0}, {305.3, 44.3}}, label: 'A11b Reminders everywhere (asked), 1 waiting for you'
+                          StaticText, 0x1154db700, {{22.0, 535.0}, {202.7, 20.3}}, label: 'A11b Reminders everywhere (asked)'
+                          StaticText, 0x1154db840, {{262.0, 536.7}, {21.3, 17.3}}, label: '1 waiting for you'
+                Cell, 0x1154db980, {{0.0, 567.3}, {305.3, 44.3}}
+                  Other, 0x1154dbac0, {{0.0, 567.3}, {305.3, 44.3}}
+                    Other, 0x1154dbc00, {{0.0, 567.3}, {305.3, 44.3}}
+                      Other, 0x1154dbd40, {{0.0, 567.3}, {305.3, 44.3}}
+                  Other, 0x1154dbe80, {{0.0, 567.3}, {305.3, 44.3}}
+                    Other, 0x108de4000, {{0.0, 567.3}, {305.3, 44.3}}
+                      Other, 0x108de4140, {{0.0, 567.3}, {305.3, 44.3}}
+                        Button, 0x108de4280, {{0.0, 567.3}, {305.3, 44.3}}, label: 'A11c Release notes (asked to close), 1 waiting for you'
+                          StaticText, 0x108de43c0, {{22.0, 579.3}, {204.0, 20.3}}, label: 'A11c Release notes (asked to close)'
+                          StaticText, 0x108de4500, {{262.0, 581.0}, {21.3, 17.3}}, label: '1 waiting for you'
+                Cell, 0x108de4640, {{0.0, 611.7}, {305.3, 44.3}}
+                  Other, 0x108de4780, {{0.0, 611.7}, {305.3, 44.3}}
+                    Other, 0x108de48c0, {{0.0, 611.7}, {305.3, 44.3}}
+                      Other, 0x108de4a00, {{0.0, 611.7}, {305.3, 44.3}}
+                  Other, 0x108de4b40, {{0.0, 611.7}, {305.3, 44.3}}
+                    Other, 0x108de4c80, {{0.0, 611.7}, {305.3, 44.3}}
+                      Other, 0x108de4dc0, {{0.0, 611.7}, {305.3, 44.3}}
+                        Button, 0x108de4f00, {{0.0, 611.7}, {305.3, 44.3}}, label: 'A11c Release notes (not yet), 1 waiting for you'
+                          StaticText, 0x108de5040, {{22.0, 623.7}, {206.7, 20.3}}, label: 'A11c Release notes (not yet)'
+                          StaticText, 0x108de5180, {{262.0, 625.3}, {21.3, 17.3}}, label: '1 waiting for you'
+                Cell, 0x108de52c0, {{0.0, 656.0}, {305.3, 44.3}}
+                  Other, 0x108de5400, {{0.0, 656.0}, {305.3, 44.3}}
+                    Other, 0x108de5540, {{0.0, 656.0}, {305.3, 44.3}}
+                      Other, 0x108de5680, {{0.0, 656.0}, {305.3, 44.3}}
+                  Other, 0x108de57c0, {{0.0, 656.0}, {305.3, 44.3}}
+                    Other, 0x108de5900, {{0.0, 656.0}, {305.3, 44.3}}
+                      Other, 0x108de5a40, {{0.0, 656.0}, {305.3, 44.3}}
+                        Button, 0x108de5b80, {{0.0, 656.0}, {305.3, 44.3}}, label: 'T10 Start from iPhone'
+                Cell, 0x108de5cc0, {{0.0, 700.3}, {305.3, 44.3}}
+                  Other, 0x108de5e00, {{0.0, 700.3}, {305.3, 44.3}}
+                    Other, 0x108de5f40, {{0.0, 700.3}, {305.3, 44.3}}
+                      Other, 0x108de6080, {{0.0, 700.3}, {305.3, 44.3}}
+                  Other, 0x108de61c0, {{0.0, 700.3}, {305.3, 44.3}}
+                    Other, 0x108de6300, {{0.0, 700.3}, {305.3, 44.3}}
+                      Other, 0x108de6440, {{0.0, 700.3}, {305.3, 44.3}}
+                        Button, 0x108de6580, {{0.0, 700.3}, {305.3, 44.3}}, label: 'T10 Start from Android'
+                Cell, 0x108de66c0, {{0.0, 744.7}, {305.3, 44.3}}
+                  Other, 0x108de6800, {{0.0, 744.7}, {305.3, 44.3}}
+                    Other, 0x108de6940, {{0.0, 744.7}, {305.3, 44.3}}
+                      Other, 0x108de6a80, {{0.0, 744.7}, {305.3, 44.3}}
+                  Other, 0x108de6bc0, {{0.0, 744.7}, {305.3, 44.3}}
+                    Other, 0x108de6d00, {{0.0, 744.7}, {305.3, 44.3}}
+                      Other, 0x108de6e40, {{0.0, 744.7}, {305.3, 44.3}}
+                        Button, 0x108de6f80, {{0.0, 744.7}, {305.3, 44.3}}, label: 'A11c Run queue'
+                Cell, 0x108de70c0, {{0.0, 789.0}, {305.3, 44.3}}
+                  Other, 0x108de7200, {{0.0, 789.0}, {305.3, 44.3}}
+                    Other, 0x108de7340, {{0.0, 789.0}, {305.3, 44.3}}
+                      Other, 0x108de7480, {{0.0, 789.0}, {305.3, 44.3}}
+                  Other, 0x108de75c0, {{0.0, 789.0}, {305.3, 44.3}}
+                    Other, 0x108de7700, {{0.0, 789.0}, {305.3, 44.3}}
+                      Other, 0x108de7840, {{0.0, 789.0}, {305.3, 44.3}}
+                        Button, 0x108de7980, {{0.0, 789.0}, {305.3, 44.3}}, label: 'A11c Runner hardening'
+                Cell, 0x108de7ac0, {{0.0, 833.3}, {305.3, 44.3}}
+                  Other, 0x108de7c00, {{0.0, 833.3}, {305.3, 44.3}}
+                    Other, 0x108de7d40, {{0.0, 833.3}, {305.3, 44.3}}
+                      Other, 0x108de7e80, {{0.0, 833.3}, {305.3, 44.3}}
+                  Other, 0x108de8000, {{0.0, 833.3}, {305.3, 44.3}}
+                    Other, 0x108de8140, {{0.0, 833.3}, {305.3, 44.3}}
+                      Other, 0x108de8280, {{0.0, 833.3}, {305.3, 44.3}}
+                        Button, 0x108de83c0, {{0.0, 833.3}, {305.3, 44.3}}, label: 'A11b Reminders everywhere (own)'
+                Other, 0x108de8500, {{272.2, 128.0}, {30.0, 746.0}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                  Other, 0x108de8640, {{299.2, 605.3}, {3.0, 265.7}}
+                Other, 0x108de8780, {{272.2, 128.0}, {30.0, 746.0}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                  Other, 0x108de88c0, {{299.2, 605.3}, {3.0, 265.7}}
+              StaticText, 0x108de8a00, {{22.0, 84.8}, {52.3, 26.3}}, label: 'Orbit'
+              Button, 0x108de8b40, {{251.7, 76.0}, {44.0, 44.0}}, identifier: 'magnifyingglass', label: 'Search sessions'
+              Button, 0x108de8c80, {{10.0, 788.7}, {165.0, 43.0}}, label: 'New session'
+                Image, 0x108de8dc0, {{31.0, 801.0}, {18.3, 18.3}}, identifier: 'square.and.pencil', label: 'Compose'
+                StaticText, 0x108de8f00, {{57.0, 799.8}, {100.0, 20.3}}, label: 'New session'
+              Button, 0x108de9040, {{251.7, 788.0}, {44.0, 44.0}}, identifier: 'gearshape', label: 'Settings'
+              Other, 0x108de9180, {{0.0, 0.0}, {402.0, 874.0}}
+                NavigationBar, 0x108de92c0, {{0.0, 62.0}, {402.0, 54.0}}, identifier: '_TtGC7SwiftUI32NavigationStackHosting'
+                  Button, 0x108de9400, {{16.0, 62.0}, {44.0, 44.0}}, identifier: 'BackButton', label: 'Back'
+                  Other, 0x108de9540, {{346.0, 66.0}, {36.0, 36.0}}, identifier: 'ellipsis', label: 'Session actions'
+                    Other, 0x108de9680, {{346.0, 66.0}, {36.0, 36.0}}
+                      Button, 0x108de97c0, {{350.0, 66.0}, {28.0, 36.0}}, identifier: 'ellipsis', label: 'Session actions', Disabled
+                Other, 0x108de9900, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x108de9a40, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x108de9b80, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x108de9cc0, {{0.0, 0.0}, {402.0, 874.0}}
+                        Other, 0x108de9e00, {{0.0, 116.0}, {402.0, 575.3}}
+                        CollectionView, 0x108de9f40, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x108dea080, {{0.0, -1632.0}, {402.0, 3517.0}}
+                          Other, 0x108dea1c0, {{0.0, 0.0}, {402.0, 874.0}}
+                            Other, 0x108dea300, {{0.0, 0.0}, {402.0, 170.8}}
+                            Other, 0x108dea440, {{0.0, 626.5}, {402.0, 247.5}}
+                          Other, 0x108dea580, {{0.0, 0.0}, {402.0, 874.0}}
+                          Cell, 0x108dea6c0, {{0.0, 116.0}, {402.0, 21.0}}
+                            Other, 0x108dea800, {{0.0, 116.0}, {402.0, 21.0}}
+                              Other, 0x108dea940, {{0.0, 116.0}, {402.0, 21.0}}
+                                Other, 0x108deaa80, {{0.0, 116.0}, {402.0, 21.0}}
+                            Other, 0x108deabc0, {{0.0, 116.0}, {402.0, 21.0}}
+                              Other, 0x108dead00, {{0.0, 116.0}, {402.0, 21.0}}
+                                Other, 0x108deae40, {{0.0, 116.0}, {402.0, 21.0}}
+                                  Other, 0x108deaf80, {{0.0, 116.0}, {402.0, 21.0}}
+                          Other, 0x108deb0c0, {{369.0, 116.0}, {30.0, 575.3}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                            Other, 0x108deb200, {{396.0, 673.3}, {3.0, 15.0}}
+                          Other, 0x108deb340, {{369.0, 116.0}, {30.0, 575.3}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                            Other, 0x108deb480, {{396.0, 673.3}, {3.0, 15.0}}
+                        Other, 0x108deb5c0, {{0.0, 0.0}, {0.0, 0.0}}
+                        Image, 0x108deb700, {{25.3, 703.7}, {17.0, 17.0}}, identifier: 'exclamationmark.circle', label: 'Error'
+                        StaticText, 0x108deb840, {{49.7, 695.3}, {300.7, 33.7}}, label: 'This session never started, so there is no context to resume.'
+                        TextView, 0x108deb980, {{32.0, 754.0}, {338.0, 22.0}}
+                          StaticText, 0x108debac0, {{32.0, 754.0}, {338.0, 20.3}}, label: 'Message…'
+                          Other, 0x108debc00, {{337.0, 754.0}, {30.0, 22.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                            Other, 0x108debd40, {{364.0, 737.0}, {3.0, 36.0}}
+                          Other, 0x108debe80, {{32.0, 762.0}, {338.0, 11.0}}, label: 'Horizontal scroll bar, 1 page', value: 0%
+                            Other, 0x108e04000, {{35.0, 770.0}, {332.0, 3.0}}
+                        Button, 0x108e04140, {{24.0, 790.0}, {32.0, 32.0}}, label: 'Add'
+                          Button, 0x108e04280, {{24.0, 790.0}, {32.0, 32.0}}
+                            Image, 0x108e043c0, {{24.0, 790.0}, {32.0, 32.0}}, identifier: 'plus', label: 'Add'
+                        Button, 0x108e04500, {{64.0, 797.0}, {132.7, 18.0}}, label: 'Mode: Mode unconfirmed'
+                          Button, 0x108e04640, {{64.0, 797.0}, {132.7, 18.0}}
+                            StaticText, 0x108e04780, {{64.0, 797.0}, {132.7, 18.0}}, label: 'Mode unconfirmed'
+                        Button, 0x108e048c0, {{247.0, 797.0}, {51.0, 18.0}}, label: 'Model Opus 5, effort Default'
+                          Button, 0x108e04a00, {{247.0, 797.0}, {51.0, 18.0}}
+                            StaticText, 0x108e04b40, {{247.0, 797.0}, {51.0, 18.0}}, label: 'Opus 5'
+                        Button, 0x108e04c80, {{306.0, 790.0}, {32.0, 32.0}}, label: 'Context window not reported yet · 1M window'
+                        Button, 0x108e04dc0, {{346.0, 790.0}, {32.0, 32.0}}, identifier: 'arrow.up.circle.fill', label: 'Arrow Up Circle', Disabled
+                        Other, 0x108e04f00, {{0.0, 0.0}, {0.0, 0.0}}
+                Other, 0x108e05040, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x108e05180, {{0.0, 0.0}, {402.0, 874.0}}
+Path to element:
+ →Application, 0x10565f840, pid: 8802, label: 'AutoOffProbe'
+Query chain:
+ →Find: Target Application 'io.orbitd.autooffprobe'
+  Output: {
+    Application, 0x108e052c0, pid: 8802, label: 'AutoOffProbe'
+  }

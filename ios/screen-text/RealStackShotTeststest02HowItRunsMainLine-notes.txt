@@ -1,0 +1,16 @@
+02-light: launch 359dZwn5M4ydpIehcWjkf session=- sessions=- dark=false
+02-light: absent "Open coordinator"
+02-light: in view after 9 move(s) at (32.0, 537.0000000000001, 338.0, 73.99999999999989)
+02-light: FOUND "Directly into main"
+02-light: FOUND "The agent pushes it"
+02-light: FOUND "Merging into main always asks you"
+02-light: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-02-how-it-runs-main-line-light.png
+02-dark: launch 359dZwn5M4ydpIehcWjkf session=- sessions=- dark=true
+02-dark: absent "Open coordinator"
+02-dark: in view after 9 move(s) at (32.0, 537.0000000000001, 338.0, 73.99999999999989)
+02-dark: FOUND "Directly into main"
+02-dark: FOUND "The agent pushes it"
+02-dark: FOUND "Merging into main always asks you"
+02-dark: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-02-how-it-runs-main-line-dark.png

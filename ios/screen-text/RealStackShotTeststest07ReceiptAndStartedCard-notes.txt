@@ -1,0 +1,52 @@
+07-light: launch 359dZwd90Wgqa5VlUUW6C session=359dZwetm6Lcogh9ocHod sessions=- dark=false
+07-light: receipt line label "✓ Merged into main · 0cb516f · 1 task · automatically"
+07-light: in view after 0 move(s) at (0.0, 501.3333333333333, 402.0, 39.666666666666686)
+07-light: FOUND "automatically"
+07-light: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-07-receipt-line-in-conversation-light.png
+07-light-sheet: FOUND "Merged into main automatically"
+07-light-sheet: FOUND "by Orbit"
+07-light-sheet: FOUND "FROM ORBIT"
+07-light-sheet: absent "From Orbit"
+07-light-sheet: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-07b-merge-receipt-light.png
+09-light: landing link "Open landing"
+09-light: never between 100.0 and 800.0; last frame (23.363183975219727, 878.1625366210938, 87.69818115234375, 15.0430908203125)
+09-light: absent "From Orbit"
+09-light: absent "Run by Orbit"
+09-light: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-09-landing-trigger-light.png
+08-light: launch 359dZwd90Wgqa5VlUUW6C session=359dZwetm6Lcogh9ocHod sessions=- dark=false
+08-light: found after 0 scroll(s) up
+08-light: in view after 1 move(s) at (45.0, 169.5, 94.33333333333331, 15.666666666666657)
+08-light: FOUND "Project started"
+08-light: started label "Project started"
+08-light: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+08-light: labels containing "Automatic": ["A11 Automatic project (blocker)"]
+PICTURE ios-08-started-card-light.png
+07-dark: launch 359dZwd90Wgqa5VlUUW6C session=359dZwetm6Lcogh9ocHod sessions=- dark=true
+07-dark: receipt line label "✓ Merged into main · 0cb516f · 1 task · automatically"
+07-dark: in view after 0 move(s) at (0.0, 501.3333333333333, 402.0, 39.666666666666686)
+07-dark: FOUND "automatically"
+07-dark: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-07-receipt-line-in-conversation-dark.png
+07-dark-sheet: FOUND "Merged into main automatically"
+07-dark-sheet: FOUND "by Orbit"
+07-dark-sheet: FOUND "FROM ORBIT"
+07-dark-sheet: absent "From Orbit"
+07-dark-sheet: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-07b-merge-receipt-dark.png
+09-dark: landing link "Open landing"
+09-dark: never between 100.0 and 800.0; last frame (23.363183975219727, 878.1625366210938, 87.69818115234375, 15.0430908203125)
+09-dark: absent "From Orbit"
+09-dark: absent "Run by Orbit"
+09-dark: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-09-landing-trigger-dark.png
+08-dark: launch 359dZwd90Wgqa5VlUUW6C session=359dZwetm6Lcogh9ocHod sessions=- dark=true
+08-dark: found after 0 scroll(s) up
+08-dark: in view after 1 move(s) at (45.0, 169.5, 94.33333333333331, 15.666666666666657)
+08-dark: FOUND "Project started"
+08-dark: started label "Project started"
+08-dark: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+08-dark: labels containing "Automatic": ["A11 Automatic project (blocker)"]
+PICTURE ios-08-started-card-dark.png

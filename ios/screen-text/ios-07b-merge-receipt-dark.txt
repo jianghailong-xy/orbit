@@ -1,0 +1,436 @@
+Attributes: Application, 0x1180d0140, pid: 6888, label: 'AutoOffProbe'
+Element subtree:
+ →Application, 0x1180d0140, pid: 6888, label: 'AutoOffProbe'
+    Window (Main), 0x1180d0280, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x1180d03c0, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x1180d0500, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x1180d0640, {{-402.0, -874.0}, {1206.0, 2622.0}}, identifier: 'PopoverDismissRegion', label: 'dismiss popup'
+          Other, 0x1180d0780, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x1180d08c0, {{0.0, 0.0}, {402.0, 874.0}}
+              CollectionView, 0x1180d0a00, {{0.0, 0.0}, {305.5, 874.0}}
+                Other, 0x1180d0b40, {{0.0, -1620.0}, {305.7, 4758.0}}
+                Cell, 0x1180d0c80, {{0.0, 128.0}, {305.3, 44.3}}
+                  Other, 0x1180d0dc0, {{0.0, 128.0}, {305.3, 44.3}}
+                    Other, 0x1180d0f00, {{0.0, 128.0}, {305.3, 44.3}}
+                      Other, 0x1180d1040, {{0.0, 128.0}, {305.3, 44.3}}
+                  Other, 0x1180d1180, {{0.0, 128.0}, {305.3, 44.3}}
+                    Other, 0x1180d12c0, {{0.0, 128.0}, {305.3, 44.3}}
+                      Other, 0x1180d1400, {{0.0, 128.0}, {305.3, 44.3}}
+                        Button, 0x1180d1540, {{0.0, 128.0}, {305.3, 44.3}}, label: 'Projects, 5 waiting on you'
+                          Image, 0x1180d1680, {{26.3, 142.3}, {15.3, 15.3}}, identifier: 'square.grid.2x2', label: 'Grid View'
+                          StaticText, 0x1180d17c0, {{58.0, 140.0}, {62.3, 20.3}}, label: 'Projects'
+                          StaticText, 0x1180d1900, {{276.0, 143.5}, {7.3, 13.3}}, label: '5 waiting on you'
+                Cell, 0x1180d1a40, {{0.0, 172.3}, {305.3, 44.3}}
+                  Other, 0x1180d1b80, {{0.0, 172.3}, {305.3, 44.3}}
+                    Other, 0x1180d1cc0, {{0.0, 172.3}, {305.3, 44.3}}
+                      Other, 0x1180d1e00, {{0.0, 172.3}, {305.3, 44.3}}
+                  Other, 0x1180d1f40, {{0.0, 172.3}, {305.3, 44.3}}
+                    Other, 0x1180d2080, {{0.0, 172.3}, {305.3, 44.3}}
+                      Other, 0x1180d21c0, {{0.0, 172.3}, {305.3, 44.3}}
+                        Button, 0x1180d2300, {{0.0, 172.3}, {305.3, 44.3}}, label: 'Tasks'
+                          Image, 0x1180d2440, {{24.7, 186.0}, {18.7, 17.0}}, identifier: 'checklist', label: 'checklist'
+                          StaticText, 0x1180d2580, {{58.0, 184.3}, {43.0, 20.3}}, label: 'Tasks'
+                Cell, 0x1180d26c0, {{0.0, 216.7}, {305.3, 44.3}}
+                  Other, 0x1180d2800, {{0.0, 216.7}, {305.3, 44.3}}
+                    Other, 0x1180d2940, {{0.0, 216.7}, {305.3, 44.3}}
+                      Other, 0x1180d2a80, {{0.0, 216.7}, {305.3, 44.3}}
+                  Other, 0x1180d2bc0, {{0.0, 216.7}, {305.3, 44.3}}
+                    Other, 0x1180d2d00, {{0.0, 216.7}, {305.3, 44.3}}
+                      Other, 0x1180d2e40, {{0.0, 216.7}, {305.3, 44.3}}
+                        Button, 0x1180d2f80, {{0.0, 216.7}, {305.3, 44.3}}, identifier: 'drawer-scheduled', label: 'Scheduled'
+                          Image, 0x1180d30c0, {{25.7, 231.0}, {16.7, 15.3}}, identifier: 'calendar', label: 'Calendar'
+                          StaticText, 0x1180d3200, {{58.0, 228.7}, {81.0, 20.3}}, label: 'Scheduled'
+                Cell, 0x1180d3340, {{0.0, 261.0}, {305.3, 44.3}}
+                  Other, 0x1180d3480, {{0.0, 261.0}, {305.3, 44.3}}
+                    Other, 0x1180d35c0, {{0.0, 261.0}, {305.3, 44.3}}
+                      Other, 0x1180d3700, {{0.0, 261.0}, {305.3, 44.3}}
+                  Other, 0x1180d3840, {{0.0, 261.0}, {305.3, 44.3}}
+                    Other, 0x1180d3980, {{0.0, 261.0}, {305.3, 44.3}}
+                      Other, 0x1180d3ac0, {{0.0, 261.0}, {305.3, 44.3}}
+                        Button, 0x1180d3c00, {{0.0, 261.0}, {305.3, 44.3}}, label: 'Wiki'
+                          Image, 0x1180d3d40, {{27.0, 274.3}, {14.0, 18.0}}, identifier: 'book.closed', label: 'book.closed'
+                          StaticText, 0x1180d3e80, {{58.0, 273.0}, {32.7, 20.3}}, label: 'Wiki'
+                Cell, 0x1174e5680, {{0.0, 305.3}, {305.3, 48.7}}
+                  Other, 0x1174e52c0, {{0.0, 305.3}, {305.3, 48.7}}
+                    Other, 0x1174e5f40, {{0.0, 305.3}, {305.3, 48.7}}
+                      Other, 0x1174e6440, {{0.0, 305.3}, {305.3, 48.7}}
+                  Other, 0x1174e6300, {{0.0, 305.3}, {305.3, 48.7}}
+                    Other, 0x1174e5a40, {{0.0, 305.3}, {305.3, 48.7}}
+                      Other, 0x1174e5b80, {{0.0, 305.3}, {305.3, 48.7}}
+                        StaticText, 0x1174e57c0, {{22.0, 329.8}, {87.7, 18.0}}, label: 'Workspaces'
+                        Button, 0x1174e5cc0, {{263.3, 328.0}, {24.0, 22.0}}, identifier: 'new-workspace', label: 'New workspace'
+                Cell, 0x1174e6080, {{0.0, 354.0}, {305.3, 44.3}}
+                  Other, 0x1174e61c0, {{0.0, 354.0}, {305.3, 44.3}}
+                    Other, 0x1174e6580, {{0.0, 354.0}, {305.3, 44.3}}
+                      Other, 0x1174e6d00, {{0.0, 354.0}, {305.3, 44.3}}
+                  Other, 0x1174e70c0, {{0.0, 354.0}, {305.3, 44.3}}
+                    Other, 0x1174e6800, {{0.0, 354.0}, {305.3, 44.3}}
+                      Other, 0x1174e6940, {{0.0, 354.0}, {305.3, 44.3}}
+                        Button, 0x1174e5540, {{0.0, 354.0}, {305.3, 44.3}}, label: 'a11-sandbox,  · a11-stack-runner, 5 waiting for you'
+                          Other, 0x1180d4000, {{24.7, 368.3}, {19.0, 15.3}}, label: 'Low disk space'
+                            Image, 0x1180d4140, {{24.7, 368.3}, {19.0, 15.3}}, identifier: 'folder', label: 'Move'
+                          StaticText, 0x1180d4280, {{58.0, 366.0}, {95.7, 20.3}}, label: 'a11-sandbox'
+                          StaticText, 0x1180d43c0, {{153.7, 366.0}, {71.7, 20.3}}, label: ' · a11-stack-runner'
+                          StaticText, 0x1180d4500, {{262.0, 367.7}, {21.3, 17.3}}, label: '5 waiting for you'
+                Cell, 0x1180d4640, {{0.0, 398.3}, {305.3, 36.0}}
+                  Other, 0x1180d4780, {{0.0, 398.3}, {305.3, 36.0}}
+                    Other, 0x1180d48c0, {{0.0, 398.3}, {305.3, 36.0}}
+                      Other, 0x1180d4a00, {{0.0, 398.3}, {305.3, 36.0}}
+                  Other, 0x1180d4b40, {{0.0, 398.3}, {305.3, 36.0}}
+                    Other, 0x1180d4c80, {{0.0, 398.3}, {305.3, 36.0}}
+                      Other, 0x1180d4dc0, {{0.0, 398.3}, {305.3, 36.0}}
+                        StaticText, 0x1180d4f00, {{22.0, 412.3}, {59.0, 18.0}}, label: 'Projects'
+                        StaticText, 0x1180d5040, {{89.0, 414.7}, {14.0, 13.3}}, label: '20'
+                Cell, 0x1180d5180, {{0.0, 434.3}, {305.3, 44.3}}
+                  Other, 0x1180d52c0, {{0.0, 434.3}, {305.3, 44.3}}
+                    Other, 0x1180d5400, {{0.0, 434.3}, {305.3, 44.3}}
+                      Other, 0x1180d5540, {{0.0, 434.3}, {305.3, 44.3}}
+                  Other, 0x1180d5680, {{0.0, 434.3}, {305.3, 44.3}}
+                    Other, 0x1180d57c0, {{0.0, 434.3}, {305.3, 44.3}}
+                      Other, 0x1180d5900, {{0.0, 434.3}, {305.3, 44.3}}
+                        Button, 0x1180d5a40, {{0.0, 434.3}, {305.3, 44.3}}, label: 'T10 Main line, 1 waiting for you'
+                          StaticText, 0x1180d5b80, {{22.0, 446.3}, {100.0, 20.3}}, label: 'T10 Main line'
+                          StaticText, 0x1180d5cc0, {{262.0, 448.0}, {21.3, 17.3}}, label: '1 waiting for you'
+                Cell, 0x1180d5e00, {{0.0, 478.7}, {305.3, 44.3}}
+                  Other, 0x1180d5f40, {{0.0, 478.7}, {305.3, 44.3}}
+                    Other, 0x1180d6080, {{0.0, 478.7}, {305.3, 44.3}}
+                      Other, 0x1180d61c0, {{0.0, 478.7}, {305.3, 44.3}}
+                  Other, 0x1180d6300, {{0.0, 478.7}, {305.3, 44.3}}
+                    Other, 0x1180d6440, {{0.0, 478.7}, {305.3, 44.3}}
+                      Other, 0x1180d6580, {{0.0, 478.7}, {305.3, 44.3}}
+                        Button, 0x1180d66c0, {{0.0, 478.7}, {305.3, 44.3}}, label: 'A11 Android release, 1 waiting for you'
+                          StaticText, 0x1180d6800, {{22.0, 490.7}, {149.0, 20.3}}, label: 'A11 Android release'
+                          StaticText, 0x1180d6940, {{262.0, 492.3}, {21.3, 17.3}}, label: '1 waiting for you'
+                Cell, 0x1180d6a80, {{0.0, 523.0}, {305.3, 44.3}}
+                  Other, 0x1180d6bc0, {{0.0, 523.0}, {305.3, 44.3}}
+                    Other, 0x1180d6d00, {{0.0, 523.0}, {305.3, 44.3}}
+                      Other, 0x1180d6e40, {{0.0, 523.0}, {305.3, 44.3}}
+                  Other, 0x1180d6f80, {{0.0, 523.0}, {305.3, 44.3}}
+                    Other, 0x1180d70c0, {{0.0, 523.0}, {305.3, 44.3}}
+                      Other, 0x1180d7200, {{0.0, 523.0}, {305.3, 44.3}}
+                        Button, 0x1180d7340, {{0.0, 523.0}, {305.3, 44.3}}, label: 'A11b Reminders everywhere (asked), 1 waiting for you'
+                          StaticText, 0x1180d7480, {{22.0, 535.0}, {202.7, 20.3}}, label: 'A11b Reminders everywhere (asked)'
+                          StaticText, 0x1180d75c0, {{262.0, 536.7}, {21.3, 17.3}}, label: '1 waiting for you'
+                Cell, 0x1180d7700, {{0.0, 567.3}, {305.3, 44.3}}
+                  Other, 0x1180d7840, {{0.0, 567.3}, {305.3, 44.3}}
+                    Other, 0x1180d7980, {{0.0, 567.3}, {305.3, 44.3}}
+                      Other, 0x1180d7ac0, {{0.0, 567.3}, {305.3, 44.3}}
+                  Other, 0x1180d7c00, {{0.0, 567.3}, {305.3, 44.3}}
+                    Other, 0x1180d7d40, {{0.0, 567.3}, {305.3, 44.3}}
+                      Other, 0x1180d7e80, {{0.0, 567.3}, {305.3, 44.3}}
+                        Button, 0x116f98000, {{0.0, 567.3}, {305.3, 44.3}}, label: 'A11c Release notes (asked to close), 1 waiting for you'
+                          StaticText, 0x116f98140, {{22.0, 579.3}, {204.0, 20.3}}, label: 'A11c Release notes (asked to close)'
+                          StaticText, 0x116f98280, {{262.0, 581.0}, {21.3, 17.3}}, label: '1 waiting for you'
+                Cell, 0x116f983c0, {{0.0, 611.7}, {305.3, 44.3}}
+                  Other, 0x116f98500, {{0.0, 611.7}, {305.3, 44.3}}
+                    Other, 0x116f98640, {{0.0, 611.7}, {305.3, 44.3}}
+                      Other, 0x116f98780, {{0.0, 611.7}, {305.3, 44.3}}
+                  Other, 0x116f988c0, {{0.0, 611.7}, {305.3, 44.3}}
+                    Other, 0x116f98a00, {{0.0, 611.7}, {305.3, 44.3}}
+                      Other, 0x116f98b40, {{0.0, 611.7}, {305.3, 44.3}}
+                        Button, 0x116f98c80, {{0.0, 611.7}, {305.3, 44.3}}, label: 'A11c Release notes (not yet), 1 waiting for you'
+                          StaticText, 0x116f98dc0, {{22.0, 623.7}, {206.7, 20.3}}, label: 'A11c Release notes (not yet)'
+                          StaticText, 0x116f98f00, {{262.0, 625.3}, {21.3, 17.3}}, label: '1 waiting for you'
+                Cell, 0x116f99040, {{0.0, 656.0}, {305.3, 44.3}}
+                  Other, 0x116f99180, {{0.0, 656.0}, {305.3, 44.3}}
+                    Other, 0x116f992c0, {{0.0, 656.0}, {305.3, 44.3}}
+                      Other, 0x116f99400, {{0.0, 656.0}, {305.3, 44.3}}
+                  Other, 0x116f99540, {{0.0, 656.0}, {305.3, 44.3}}
+                    Other, 0x116f99680, {{0.0, 656.0}, {305.3, 44.3}}
+                      Other, 0x116f997c0, {{0.0, 656.0}, {305.3, 44.3}}
+                        Button, 0x116f99900, {{0.0, 656.0}, {305.3, 44.3}}, label: 'A11c Run queue'
+                Cell, 0x116f99a40, {{0.0, 700.3}, {305.3, 44.3}}
+                  Other, 0x116f99b80, {{0.0, 700.3}, {305.3, 44.3}}
+                    Other, 0x116f99cc0, {{0.0, 700.3}, {305.3, 44.3}}
+                      Other, 0x116f99e00, {{0.0, 700.3}, {305.3, 44.3}}
+                  Other, 0x116f99f40, {{0.0, 700.3}, {305.3, 44.3}}
+                    Other, 0x116f9a080, {{0.0, 700.3}, {305.3, 44.3}}
+                      Other, 0x116f9a1c0, {{0.0, 700.3}, {305.3, 44.3}}
+                        Button, 0x116f9a300, {{0.0, 700.3}, {305.3, 44.3}}, label: 'A11c Runner hardening'
+                Cell, 0x116f9a440, {{0.0, 744.7}, {305.3, 44.3}}
+                  Other, 0x116f9a580, {{0.0, 744.7}, {305.3, 44.3}}
+                    Other, 0x116f9a6c0, {{0.0, 744.7}, {305.3, 44.3}}
+                      Other, 0x116f9a800, {{0.0, 744.7}, {305.3, 44.3}}
+                  Other, 0x116f9a940, {{0.0, 744.7}, {305.3, 44.3}}
+                    Other, 0x116f9aa80, {{0.0, 744.7}, {305.3, 44.3}}
+                      Other, 0x116f9abc0, {{0.0, 744.7}, {305.3, 44.3}}
+                        Button, 0x116f9ad00, {{0.0, 744.7}, {305.3, 44.3}}, label: 'A11b Reminders everywhere (own)'
+                Cell, 0x116f9ae40, {{0.0, 789.0}, {305.3, 44.3}}
+                  Other, 0x116f9af80, {{0.0, 789.0}, {305.3, 44.3}}
+                    Other, 0x116f9b0c0, {{0.0, 789.0}, {305.3, 44.3}}
+                      Other, 0x116f9b200, {{0.0, 789.0}, {305.3, 44.3}}
+                  Other, 0x116f9b340, {{0.0, 789.0}, {305.3, 44.3}}
+                    Other, 0x116f9b480, {{0.0, 789.0}, {305.3, 44.3}}
+                      Other, 0x116f9b5c0, {{0.0, 789.0}, {305.3, 44.3}}
+                        Button, 0x116f9b700, {{0.0, 789.0}, {305.3, 44.3}}, label: 'A11 Automatic project (blocker)'
+                Cell, 0x116f9b840, {{0.0, 833.3}, {305.3, 44.3}}
+                  Other, 0x116f9b980, {{0.0, 833.3}, {305.3, 44.3}}
+                    Other, 0x116f9bac0, {{0.0, 833.3}, {305.3, 44.3}}
+                      Other, 0x116f9bc00, {{0.0, 833.3}, {305.3, 44.3}}
+                  Other, 0x116f9bd40, {{0.0, 833.3}, {305.3, 44.3}}
+                    Other, 0x116f9be80, {{0.0, 833.3}, {305.3, 44.3}}
+                      Other, 0x116f9c000, {{0.0, 833.3}, {305.3, 44.3}}
+                        Button, 0x116f9c140, {{0.0, 833.3}, {305.3, 44.3}}, label: 'T10 Start from web'
+                Other, 0x116f9c280, {{272.2, 128.0}, {30.0, 746.0}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                  Other, 0x116f9c3c0, {{299.2, 605.3}, {3.0, 265.7}}
+                Other, 0x116f9c500, {{272.2, 128.0}, {30.0, 746.0}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                  Other, 0x116f9c640, {{299.2, 605.3}, {3.0, 265.7}}
+              StaticText, 0x116f9c780, {{22.0, 84.8}, {52.3, 26.3}}, label: 'Orbit'
+              Button, 0x116f9c8c0, {{251.7, 76.0}, {44.0, 44.0}}, identifier: 'magnifyingglass', label: 'Search sessions'
+              Button, 0x116f9ca00, {{10.0, 788.7}, {165.0, 43.0}}, label: 'New session'
+                Image, 0x116f9cb40, {{31.0, 801.0}, {18.3, 18.3}}, identifier: 'square.and.pencil', label: 'Compose'
+                StaticText, 0x116f9cc80, {{57.0, 799.8}, {100.0, 20.3}}, label: 'New session'
+              Button, 0x116f9cdc0, {{251.7, 788.0}, {44.0, 44.0}}, identifier: 'gearshape', label: 'Settings'
+              Other, 0x116f9cf00, {{0.0, 0.0}, {402.0, 874.0}}
+                NavigationBar, 0x116f9d040, {{0.0, 62.0}, {402.0, 54.0}}, identifier: '_TtGC7SwiftUI29PresentationHosting'
+                  Button, 0x116f9d180, {{16.0, 62.0}, {44.0, 44.0}}, identifier: 'BackButton', label: 'Back'
+                  Other, 0x116f9d2c0, {{274.0, 66.0}, {54.0, 36.0}}, identifier: 'project-sessions-button', label: 'Project sessions', value: 2 sessions
+                    Other, 0x116f9d400, {{274.0, 66.0}, {54.0, 36.0}}
+                      Button, 0x116f9d540, {{274.0, 66.0}, {54.0, 36.0}}, identifier: 'project-sessions-button', label: 'Project sessions', value: 2 sessions
+                        Image, 0x116f9d680, {{274.0, 66.0}, {54.0, 36.0}}, identifier: 'square.grid.2x2', label: 'Grid View'
+                        StaticText, 0x116f9d7c0, {{310.5, 73.8}, {10.3, 20.3}}, label: '2'
+                  Other, 0x116f9d900, {{344.0, 66.0}, {38.0, 36.0}}, label: 'Session actions'
+                    Other, 0x116f9da40, {{344.0, 66.0}, {38.0, 36.0}}
+                      Button, 0x116f9db80, {{344.0, 66.0}, {38.0, 36.0}}, label: 'Session actions'
+                        Button, 0x116f9dcc0, {{344.0, 66.0}, {38.0, 36.0}}
+                          Image, 0x116f9de00, {{353.0, 82.0}, {20.0, 4.3}}, identifier: 'ellipsis', label: 'More'
+                Other, 0x116f9df40, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x116f9e080, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x116f9e1c0, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x116f9e300, {{0.0, 0.0}, {402.0, 874.0}}
+                        Other, 0x116f9e440, {{0.0, 116.0}, {402.0, 585.0}}
+                        CollectionView, 0x116f9e580, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x116f9e6c0, {{0.0, -1939.0}, {402.0, 4388.0}}
+                          Cell, 0x116f9e800, {{0.0, -33.3}, {402.0, 62.0}}
+                            Other, 0x116f9e940, {{0.0, -33.3}, {402.0, 62.0}}
+                              Other, 0x116f9ea80, {{0.0, -33.3}, {402.0, 62.0}}
+                                Other, 0x116f9ebc0, {{0.0, -33.3}, {402.0, 62.0}}
+                            Other, 0x116f9ed00, {{0.0, -33.3}, {402.0, 62.0}}
+                              Other, 0x116f9ee40, {{0.0, -33.3}, {402.0, 62.0}}
+                                Other, 0x116f9ef80, {{0.0, -33.3}, {402.0, 62.0}}
+                                  TextView, 0x116f9f0c0, {{16.0, 0.0}, {351.0, 22.7}}, value: a11-stack fake eng...
+                                    TextView, 0x116f9f200, {{16.0, -27.3}, {351.0, 49.3}}, label: 'a11-stack fake engine: appended a line to A11_STACK_NOTES.md. No model was called.'
+                                    Other, 0x116f9f340, {{334.0, -15.7}, {30.0, 38.3}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                      Other, 0x116f9f480, {{361.0, -16.3}, {3.0, 36.0}}
+                                    Other, 0x116f9f5c0, {{16.0, -5.3}, {351.0, 25.0}}, label: 'Horizontal scroll bar, 1 page', value: 0%
+                                      Other, 0x116f9f700, {{19.0, 16.7}, {345.0, 3.0}}
+                          Other, 0x116f9f840, {{0.0, 0.0}, {402.0, 874.0}}
+                            Other, 0x116f9f980, {{0.0, 0.0}, {402.0, 170.8}}
+                            Other, 0x116f9fac0, {{0.0, 636.2}, {402.0, 237.8}}
+                          Other, 0x116f9fc00, {{0.0, 0.0}, {402.0, 874.0}}
+                          Cell, 0x116f9fd40, {{0.0, 28.7}, {402.0, 252.0}}
+                            Other, 0x116f9fe80, {{0.0, 28.7}, {402.0, 252.0}}
+                              Other, 0x116fa0000, {{0.0, 28.7}, {402.0, 252.0}}
+                                Other, 0x116fa0140, {{0.0, 28.7}, {402.0, 252.0}}
+                            Other, 0x116fa0280, {{0.0, 28.7}, {402.0, 252.0}}
+                              Other, 0x116fa03c0, {{0.0, 28.7}, {402.0, 252.0}}
+                                Other, 0x116fa0500, {{0.0, 28.7}, {402.0, 252.0}}
+                                  Image, 0x116fa0640, {{27.0, 46.0}, {11.0, 11.0}}, identifier: 'play.circle.fill', label: 'Play'
+                                  StaticText, 0x116fa0780, {{45.0, 43.5}, {94.3, 15.7}}, label: 'Project started'
+                                  StaticText, 0x116fa08c0, {{274.0, 44.7}, {95.0, 13.3}}, label: 'Criteria confirmed'
+                                  StaticText, 0x116fa0a00, {{26.0, 66.0}, {199.0, 20.3}}, label: 'T10 Clean project branch'
+                                  StaticText, 0x116fa0b40, {{26.0, 92.3}, {301.3, 38.0}}, label: 'project/t10-clean · 2 tasks at a time · merge check set'
+                                  StaticText, 0x116fa0c80, {{26.0, 136.3}, {321.3, 38.0}}, label: '1 task is set to start by hand, so it waits for the coordinator:'
+                                  Button, 0x116fa0dc0, {{34.0, 182.3}, {334.0, 30.0}}, label: 'Write the release notes'
+                                    StaticText, 0x116fa0f00, {{34.0, 188.3}, {158.3, 18.0}}, label: 'Write the release notes'
+                                    Image, 0x116fa1040, {{362.0, 194.0}, {5.3, 9.3}}, identifier: 'chevron.right', label: 'Forward'
+                                  StaticText, 0x116fa1180, {{26.0, 220.3}, {315.0, 26.3}}, label: 'Started by you, confirming 1 criterion · a notification, not an interruption · 21m ago'
+                                  Button, 0x116fa12c0, {{26.0, 252.7}, {350.0, 14.0}}, label: 'What the coordinator was told'
+                                    StaticText, 0x116fa1400, {{26.0, 253.0}, {158.3, 13.3}}, label: 'What the coordinator was told'
+                                    Button, 0x116fa1540, {{365.7, 252.7}, {10.3, 14.0}}
+                                      Image, 0x116fa1680, {{365.7, 252.7}, {10.3, 14.0}}, identifier: 'collapsed'
+                          Cell, 0x116fa17c0, {{0.0, 280.7}, {402.0, 19.7}}
+                            Other, 0x116fa1900, {{0.0, 280.7}, {402.0, 19.7}}
+                              Other, 0x116fa1a40, {{0.0, 280.7}, {402.0, 19.7}}
+                                Other, 0x116fa1b80, {{0.0, 280.7}, {402.0, 19.7}}
+                            Other, 0x116fa1cc0, {{0.0, 280.7}, {402.0, 19.7}}
+                              Other, 0x116fa1e00, {{0.0, 280.7}, {402.0, 19.7}}
+                                Other, 0x116fa1f40, {{0.0, 280.7}, {402.0, 19.7}}
+                                  StaticText, 0x116fa2080, {{0.0, 280.7}, {402.0, 19.7}}, label: 'Worked for 1s'
+                          Cell, 0x116fa21c0, {{0.0, 300.3}, {402.0, 62.0}}
+                            Other, 0x116fa2300, {{0.0, 300.3}, {402.0, 62.0}}
+                              Other, 0x116fa2440, {{0.0, 300.3}, {402.0, 62.0}}
+                                Other, 0x116fa2580, {{0.0, 300.3}, {402.0, 62.0}}
+                            Other, 0x116fa26c0, {{0.0, 300.3}, {402.0, 62.0}}
+                              Other, 0x116fa2800, {{0.0, 300.3}, {402.0, 62.0}}
+                                Other, 0x116fa2940, {{0.0, 300.3}, {402.0, 62.0}}
+                                  TextView, 0x116fa2a80, {{16.0, 306.3}, {351.0, 50.0}}, value: a11-stack fake eng...
+                                    TextView, 0x116fa2bc0, {{16.0, 306.3}, {351.0, 49.3}}, label: 'a11-stack fake engine: appended a line to A11_STACK_NOTES.md. No model was called.'
+                                    Other, 0x116fa2d00, {{334.0, 306.3}, {30.0, 50.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                      Other, 0x116fa2e40, {{361.0, 309.3}, {3.0, 44.0}}
+                                    Other, 0x116fa2f80, {{16.0, 328.3}, {351.0, 25.0}}, label: 'Horizontal scroll bar, 1 page', value: 0%
+                                      Other, 0x116fa30c0, {{19.0, 350.3}, {345.0, 3.0}}
+                          Cell, 0x116fa3200, {{0.0, 362.3}, {402.0, 57.3}}
+                            Other, 0x116fa3340, {{0.0, 362.3}, {402.0, 57.3}}
+                              Other, 0x116fa3480, {{0.0, 362.3}, {402.0, 57.3}}
+                                Other, 0x116fa35c0, {{0.0, 362.3}, {402.0, 57.3}}
+                            Other, 0x116fa3700, {{0.0, 362.3}, {402.0, 57.3}}
+                              Other, 0x116fa3840, {{0.0, 362.3}, {402.0, 57.3}}
+                                Other, 0x116fa3980, {{0.0, 362.3}, {402.0, 57.3}}
+                                  Button, 0x116fa3ac0, {{0.0, 362.3}, {402.0, 57.3}}, label: 'Work not on main yet: 1 task · Sent to the coordinator · 06:00'
+                                    Image, 0x116fa3c00, {{29.7, 386.3}, {12.0, 9.7}}, identifier: 'arrow.right', label: 'Right'
+                                    StaticText, 0x116fa3d40, {{49.3, 374.3}, {170.7, 15.7}}, label: 'Work not on main yet: 1 task'
+                                    StaticText, 0x116fa3e80, {{49.3, 392.0}, {187.3, 15.7}}, label: 'Sent to the coordinator · 06:00'
+                                    Image, 0x116fa4000, {{367.7, 386.3}, {5.7, 9.7}}, identifier: 'chevron.right', label: 'Forward'
+                          Cell, 0x116fa4140, {{0.0, 419.7}, {402.0, 19.7}}
+                            Other, 0x116fa4280, {{0.0, 419.7}, {402.0, 19.7}}
+                              Other, 0x116fa43c0, {{0.0, 419.7}, {402.0, 19.7}}
+                                Other, 0x116fa4500, {{0.0, 419.7}, {402.0, 19.7}}
+                            Other, 0x116fa4640, {{0.0, 419.7}, {402.0, 19.7}}
+                              Other, 0x116fa4780, {{0.0, 419.7}, {402.0, 19.7}}
+                                Other, 0x116fa48c0, {{0.0, 419.7}, {402.0, 19.7}}
+                                  StaticText, 0x116fa4a00, {{0.0, 419.7}, {402.0, 19.7}}, label: 'Worked for 1s'
+                          Cell, 0x116fa4b40, {{0.0, 439.3}, {402.0, 62.0}}
+                            Other, 0x116fa4c80, {{0.0, 439.3}, {402.0, 62.0}}
+                              Other, 0x116fa4dc0, {{0.0, 439.3}, {402.0, 62.0}}
+                                Other, 0x116fa4f00, {{0.0, 439.3}, {402.0, 62.0}}
+                            Other, 0x116fa5040, {{0.0, 439.3}, {402.0, 62.0}}
+                              Other, 0x116fa5180, {{0.0, 439.3}, {402.0, 62.0}}
+                                Other, 0x116fa52c0, {{0.0, 439.3}, {402.0, 62.0}}
+                                  TextView, 0x116fa5400, {{16.0, 445.3}, {351.0, 50.0}}, value: a11-stack fake eng...
+                                    TextView, 0x116fa5540, {{16.0, 445.3}, {351.0, 49.3}}, label: 'a11-stack fake engine: appended a line to A11_STACK_NOTES.md. No model was called.'
+                                    Other, 0x116fa5680, {{334.0, 445.3}, {30.0, 50.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                      Other, 0x116fa57c0, {{361.0, 448.3}, {3.0, 44.0}}
+                                    Other, 0x116fa5900, {{16.0, 467.3}, {351.0, 25.0}}, label: 'Horizontal scroll bar, 1 page', value: 0%
+                                      Other, 0x116fa5a40, {{19.0, 489.3}, {345.0, 3.0}}
+                          Cell, 0x116fa5b80, {{0.0, 501.3}, {402.0, 39.7}}
+                            Other, 0x116fa5cc0, {{0.0, 501.3}, {402.0, 39.7}}
+                              Other, 0x116fa5e00, {{0.0, 501.3}, {402.0, 39.7}}
+                                Other, 0x116fa5f40, {{0.0, 501.3}, {402.0, 39.7}}
+                            Other, 0x116fa6080, {{0.0, 501.3}, {402.0, 39.7}}
+                              Other, 0x116fa61c0, {{0.0, 501.3}, {402.0, 39.7}}
+                                Other, 0x116fa6300, {{0.0, 501.3}, {402.0, 39.7}}
+                                  Button, 0x116fa6440, {{0.0, 501.3}, {402.0, 39.7}}, label: '✓ Merged into main · 0cb516f · 1 task · automatically'
+                                    StaticText, 0x116fa6580, {{34.5, 513.3}, {318.7, 15.7}}, label: '✓ Merged into main · 0cb516f · 1 task · automatically'
+                                    Image, 0x116fa66c0, {{361.3, 516.3}, {5.7, 9.7}}, identifier: 'chevron.right', label: 'Forward'
+                          Cell, 0x116fa6800, {{0.0, 541.0}, {402.0, 57.3}}
+                            Other, 0x116fa6940, {{0.0, 541.0}, {402.0, 57.3}}
+                              Other, 0x116fa6a80, {{0.0, 541.0}, {402.0, 57.3}}
+                                Other, 0x116fa6bc0, {{0.0, 541.0}, {402.0, 57.3}}
+                            Other, 0x116fa6d00, {{0.0, 541.0}, {402.0, 57.3}}
+                              Other, 0x116fa6e40, {{0.0, 541.0}, {402.0, 57.3}}
+                                Other, 0x116fa6f80, {{0.0, 541.0}, {402.0, 57.3}}
+                                  Button, 0x116fa70c0, {{0.0, 541.0}, {402.0, 57.3}}, label: 'Merged into main: 1 task · Sent to the coordinator · 06:02'
+                                    Image, 0x116fa7200, {{29.7, 565.0}, {12.0, 9.7}}, identifier: 'arrow.right', label: 'Right'
+                                    StaticText, 0x116fa7340, {{49.3, 553.0}, {148.0, 15.7}}, label: 'Merged into main: 1 task'
+                                    StaticText, 0x116fa7480, {{49.3, 570.7}, {187.0, 15.7}}, label: 'Sent to the coordinator · 06:02'
+                                    Image, 0x116fa75c0, {{367.7, 565.0}, {5.7, 9.7}}, identifier: 'chevron.right', label: 'Forward'
+                          Cell, 0x116fa7700, {{0.0, 598.3}, {402.0, 19.7}}
+                            Other, 0x116fa7840, {{0.0, 598.3}, {402.0, 19.7}}
+                              Other, 0x116fa7980, {{0.0, 598.3}, {402.0, 19.7}}
+                                Other, 0x116fa7ac0, {{0.0, 598.3}, {402.0, 19.7}}
+                            Other, 0x116fa7c00, {{0.0, 598.3}, {402.0, 19.7}}
+                              Other, 0x116fa7d40, {{0.0, 598.3}, {402.0, 19.7}}
+                                Other, 0x116fa7e80, {{0.0, 598.3}, {402.0, 19.7}}
+                                  StaticText, 0x116fac000, {{0.0, 598.3}, {402.0, 19.7}}, label: 'Worked for 1s'
+                          Cell, 0x116fac140, {{0.0, 618.0}, {402.0, 62.0}}
+                            Other, 0x116fac280, {{0.0, 618.0}, {402.0, 62.0}}
+                              Other, 0x116fac3c0, {{0.0, 618.0}, {402.0, 62.0}}
+                                Other, 0x116fac500, {{0.0, 618.0}, {402.0, 62.0}}
+                            Other, 0x116fac640, {{0.0, 618.0}, {402.0, 62.0}}
+                              Other, 0x116fac780, {{0.0, 618.0}, {402.0, 62.0}}
+                                Other, 0x116fac8c0, {{0.0, 618.0}, {402.0, 62.0}}
+                                  TextView, 0x116faca00, {{16.0, 624.0}, {351.0, 50.0}}, value: a11-stack fake eng...
+                                    TextView, 0x116facb40, {{16.0, 624.0}, {351.0, 49.3}}, label: 'a11-stack fake engine: appended a line to A11_STACK_NOTES.md. No model was called.'
+                                    Other, 0x116facc80, {{334.0, 624.0}, {30.0, 50.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                      Other, 0x116facdc0, {{361.0, 627.0}, {3.0, 44.0}}
+                                    Other, 0x116facf00, {{16.0, 646.0}, {351.0, 25.0}}, label: 'Horizontal scroll bar, 1 page', value: 0%
+                                      Other, 0x116fad040, {{19.0, 668.0}, {345.0, 3.0}}
+                          Cell, 0x116fad180, {{0.0, 680.0}, {402.0, 21.0}}
+                            Other, 0x116fad2c0, {{0.0, 680.0}, {402.0, 21.0}}
+                              Other, 0x116fad400, {{0.0, 680.0}, {402.0, 21.0}}
+                                Other, 0x116fad540, {{0.0, 680.0}, {402.0, 21.0}}
+                            Other, 0x116fad680, {{0.0, 680.0}, {402.0, 21.0}}
+                              Other, 0x116fad7c0, {{0.0, 680.0}, {402.0, 21.0}}
+                                Other, 0x116fad900, {{0.0, 680.0}, {402.0, 21.0}}
+                                  Other, 0x116fada40, {{0.0, 680.0}, {402.0, 21.0}}
+                          Other, 0x116fadb80, {{369.0, 116.0}, {30.0, 585.0}}, label: 'Vertical scroll bar, 2 pages', value: 100%
+                            Other, 0x116fadcc0, {{396.0, 269.7}, {3.0, 428.3}}
+                          Other, 0x116fade00, {{369.0, 116.0}, {30.0, 585.0}}, label: 'Vertical scroll bar, 2 pages', value: 100%
+                            Other, 0x116fadf40, {{396.0, 269.7}, {3.0, 428.3}}
+                        Button, 0x116fae080, {{26.0, 706.3}, {272.7, 19.7}}, label: 'project/t10-clean, Uncommitted · 1 file  +4 −0'
+                          Image, 0x116fae1c0, {{33.3, 711.0}, {10.3, 10.3}}, identifier: 'arrow.triangle.branch', label: 'Divide'
+                          StaticText, 0x116fae300, {{49.0, 708.2}, {48.3, 15.7}}, label: 'project/t10-clean'
+                          StaticText, 0x116fae440, {{111.3, 708.2}, {172.0, 15.7}}, label: 'Uncommitted · 1 file  +4 −0'
+                        Button, 0x116fae580, {{306.7, 705.3}, {69.3, 21.7}}, label: 'Commit'
+                        TextView, 0x116fae6c0, {{32.0, 754.0}, {338.0, 22.0}}
+                          StaticText, 0x116fae800, {{32.0, 754.0}, {338.0, 20.3}}, label: 'Message…'
+                          Other, 0x116fae940, {{337.0, 754.0}, {30.0, 22.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                            Other, 0x116faea80, {{364.0, 737.0}, {3.0, 36.0}}
+                          Other, 0x116faebc0, {{32.0, 762.0}, {338.0, 11.0}}, label: 'Horizontal scroll bar, 1 page', value: 0%
+                            Other, 0x116faed00, {{35.0, 770.0}, {332.0, 3.0}}
+                        Button, 0x116faee40, {{24.0, 790.0}, {32.0, 32.0}}, label: 'Add'
+                          Button, 0x116faef80, {{24.0, 790.0}, {32.0, 32.0}}
+                            Image, 0x116faf0c0, {{24.0, 790.0}, {32.0, 32.0}}, identifier: 'plus', label: 'Add'
+                        Button, 0x116faf200, {{64.0, 797.0}, {33.0, 18.0}}, label: 'Mode: Auto'
+                          Button, 0x116faf340, {{64.0, 797.0}, {33.0, 18.0}}
+                            StaticText, 0x116faf480, {{64.0, 797.0}, {33.0, 18.0}}, label: 'Auto'
+                        Button, 0x116faf5c0, {{133.7, 797.0}, {164.3, 18.0}}, label: 'Model Opus (a11 fake), effort Default'
+                          Button, 0x116faf700, {{133.7, 797.0}, {164.3, 18.0}}
+                            StaticText, 0x116faf840, {{133.7, 797.0}, {110.0, 18.0}}, label: 'Opus (a11 fake)'
+                            StaticText, 0x116faf980, {{248.7, 797.0}, {49.3, 18.0}}, label: 'Default'
+                        Button, 0x116fafac0, {{306.0, 790.0}, {32.0, 32.0}}, label: 'Context window not reported yet'
+                        Button, 0x116fafc00, {{346.0, 790.0}, {32.0, 32.0}}, identifier: 'arrow.up.circle.fill', label: 'Arrow Up Circle', Disabled
+                        Other, 0x116fafd40, {{0.0, 0.0}, {0.0, 0.0}}
+                Other, 0x116fafe80, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x116fb0000, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x116fb0140, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x116fb0280, {{-402.0, -874.0}, {1206.0, 2622.0}}, identifier: 'PopoverDismissRegion', label: 'dismiss popup'
+        Other, 0x116fb03c0, {{8.0, 415.0}, {386.0, 451.0}}
+          Button, 0x116fb0500, {{164.5, 410.2}, {73.0, 24.0}}, label: 'Sheet Grabber', value: Half screen
+          Other, 0x116fb0640, {{8.0, 415.0}, {386.0, 451.0}}
+            Other, 0x116fb0780, {{8.0, 415.0}, {386.0, 451.0}}
+              Other, 0x116fb08c0, {{8.0, 415.0}, {386.0, 451.0}}
+                Other, 0x116fb0a00, {{8.0, 415.0}, {386.0, 451.0}}
+                  Other, 0x116fb0b40, {{8.0, 415.0}, {386.0, 451.0}}
+                    NavigationBar, 0x116fb0c80, {{8.0, 430.4}, {386.0, 51.9}}, identifier: '✓ Merged into main automatically'
+                      StaticText, 0x116fb0dc0, {{23.4, 441.6}, {257.7, 19.8}}, label: '✓ Merged into main automatically'
+                      Button, 0x116fb0f00, {{340.2, 434.2}, {34.6, 34.6}}, identifier: 'xmark', label: 'Close'
+                    Other, 0x116fb1040, {{8.0, 415.0}, {386.0, 451.0}}
+                      Other, 0x116fb1180, {{8.0, 415.0}, {386.0, 451.0}}
+                        Other, 0x116fb12c0, {{8.0, 415.0}, {386.0, 451.0}}
+                          Other, 0x116fb1400, {{8.0, 415.0}, {386.0, 451.0}}
+                            ScrollView, 0x116fb1540, {{8.0, 415.0}, {386.0, 451.0}}
+                              Other, 0x116fb1680, {{8.0, 415.0}, {386.0, 451.0}}
+                                Other, 0x116fb17c0, {{8.0, 415.0}, {386.0, 119.8}}
+                              Other, 0x116fb1900, {{8.0, 415.0}, {386.0, 451.0}}
+                              Other, 0x116fb1a40, {{8.0, 482.2}, {386.0, 426.3}}
+                                StaticText, 0x116fb1b80, {{23.4, 497.6}, {76.2, 15.0}}, label: 'FROM ORBIT'
+                                StaticText, 0x116fb1cc0, {{23.4, 524.2}, {45.4, 15.0}}, label: 'Commit'
+                                StaticText, 0x116fb1e00, {{23.4, 540.2}, {343.4, 40.6}}, label: '0cb516f · merge of project/t10-clean · by Orbit · 19m'
+                                StaticText, 0x116fb1f40, {{23.4, 586.6}, {75.2, 15.0}}, label: 'Now on main'
+                                StaticText, 0x116fb2080, {{23.4, 602.6}, {42.2, 19.5}}, label: '1 task'
+                                StaticText, 0x116fb21c0, {{23.4, 623.1}, {6.1, 15.0}}, label: '•'
+                                StaticText, 0x116fb2300, {{35.2, 623.1}, {134.4, 15.0}}, label: 'Write the release notes'
+                                StaticText, 0x116fb2440, {{23.4, 643.9}, {43.2, 15.0}}, label: 'Checks'
+                                StaticText, 0x116fb2580, {{23.4, 659.9}, {292.5, 40.6}}, label: '✓ Passed on the combined tree · test -f A11_STACK_NOTES.md · 0s'
+                                StaticText, 0x116fb26c0, {{23.4, 706.3}, {43.5, 15.0}}, label: 'Landed'
+                                StaticText, 0x116fb2800, {{23.4, 722.3}, {280.4, 40.6}}, label: 'exactly the tested tree 9dc62e9 · as a merge commit'
+                                StaticText, 0x116fb2940, {{23.4, 768.7}, {51.2, 15.0}}, label: 'Changes'
+                                StaticText, 0x116fb2a80, {{23.4, 784.7}, {112.0, 19.5}}, label: '1 commit · 1 file'
+                                StaticText, 0x116fb2bc0, {{23.4, 810.0}, {31.4, 15.0}}, label: 'Undo'
+                                StaticText, 0x116fb2d00, {{23.4, 826.0}, {342.8, 40.6}}, label: 'git revert -m 1 0cb516f3cda5628f7162be5fd91c27e4a1fa48ff'
+                                Button, 0x116fb2e40, {{23.4, 878.2}, {87.7, 15.0}}, label: 'Open landing'
+                                  StaticText, 0x116fb2f80, {{23.4, 878.2}, {77.5, 15.0}}, label: 'Open landing'
+                                  Image, 0x116fb30c0, {{105.0, 880.4}, {6.1, 10.9}}, identifier: 'chevron.right', label: 'Forward'
+                              Other, 0x116fb3200, {{362.3, 482.2}, {28.8, 329.8}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                                Other, 0x116fb3340, {{388.2, 485.1}, {2.9, 284.5}}
+                              Other, 0x116fb3480, {{362.3, 482.2}, {28.8, 329.8}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                                Other, 0x116fb35c0, {{388.2, 485.1}, {2.9, 284.5}}
+                    Other, 0x116fb3700, {{8.0, 415.0}, {386.0, 451.0}}
+                      Other, 0x116fb3840, {{8.0, 415.0}, {386.0, 451.0}}
+          Other, 0x116fb3980, {{8.0, 415.0}, {386.0, 451.0}}
+            Other, 0x116fb3ac0, {{8.0, 415.0}, {386.0, 451.0}}
+              Other, 0x116fb3c00, {{8.0, 415.0}, {386.0, 451.0}}
+                Other, 0x116fb3d40, {{8.0, 415.0}, {386.0, 451.0}}
+                  Other, 0x116fb3e80, {{8.0, 415.0}, {386.0, 451.0}}
+                    Other, 0x1180d8000, {{8.0, 415.0}, {386.0, 451.0}}
+                Other, 0x1180d8140, {{8.0, 415.0}, {386.0, 451.0}}
+                  Other, 0x1180d8280, {{8.0, 415.0}, {386.0, 451.0}}
+Path to element:
+ →Application, 0x1180d0140, pid: 6888, label: 'AutoOffProbe'
+Query chain:
+ →Find: Target Application 'io.orbitd.autooffprobe'
+  Output: {
+    Application, 0x1180d83c0, pid: 6888, label: 'AutoOffProbe'
+  }

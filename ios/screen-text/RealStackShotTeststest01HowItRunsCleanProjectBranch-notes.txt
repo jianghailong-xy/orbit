@@ -1,0 +1,28 @@
+01-light: launch 359dZwd90Wgqa5VlUUW6C session=- sessions=- dark=false
+01-light: MISSING "A project branch ·"
+01-light: in view after 7 move(s) at (16.0, 266.33333333333326, 370.0, 69.66666666666669)
+01-light: FOUND "tasks at a time"
+01-light: FOUND "Coordinator"
+01-light: FOUND "The coordinator runs it for you"
+01-light: absent "Merge check"
+01-light: absent "test -f A11_STACK_NOTES.md"
+01-light: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-01-how-it-runs-clean-light.png
+01-light-mergecheck: in view after 3 move(s) at (32.0, 604.8333333333333, 303.0, 15.666666666666629)
+01-light-mergecheck: FOUND "test -f A11_STACK_NOTES.md"
+01-light-mergecheck: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-01b-merge-check-row-light.png
+01-dark: launch 359dZwd90Wgqa5VlUUW6C session=- sessions=- dark=true
+01-dark: MISSING "A project branch ·"
+01-dark: in view after 7 move(s) at (16.0, 266.33333333333326, 370.0, 69.66666666666669)
+01-dark: FOUND "tasks at a time"
+01-dark: FOUND "Coordinator"
+01-dark: FOUND "The coordinator runs it for you"
+01-dark: absent "Merge check"
+01-dark: absent "test -f A11_STACK_NOTES.md"
+01-dark: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-01-how-it-runs-clean-dark.png
+01-dark-mergecheck: in view after 3 move(s) at (32.0, 604.8333333333333, 303.0, 15.666666666666629)
+01-dark-mergecheck: FOUND "test -f A11_STACK_NOTES.md"
+01-dark-mergecheck: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-01b-merge-check-row-dark.png

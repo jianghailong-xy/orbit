@@ -1,0 +1,55 @@
+04-light: launch 359dZa3iZW0tyhZ0lvGvM session=- sessions=- dark=false
+04-light-start-row: in view after 0 move(s) at (16.0, 350.3333333333333, 370.0, 69.66666666666674)
+04-light: FOUND "Tasks land on"
+04-light: in view after 0 move(s) at (28.0, 332.0, 333.3333333333333, 33.666666666666686)
+04-light: FOUND "The coordinator decides when each task is done"
+04-light: FOUND "This project has no coordinator yet."
+04-light: FOUND "Comes to you"
+04-light: absent "COMES TO YOU"
+04-light: FOUND "you confirm it"
+04-light: FOUND "Any change to the criteria"
+04-light: FOUND "Opens a coordinator"
+04-light: absent "opens a coordinator"
+04-light: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-04-start-card-light.png
+04-light: in view after 1 move(s) at (16.0, 651.9999999999998, 330.3333333333333, 15.666666666666629)
+04-light-footnote: absent "These settings are the coordinator’s suggestion. You can change any of them later on the project page."
+04-light-footnote: FOUND "You can change any of these later on the project page."
+04-light-footnote: absent "pening a coordinator"
+04-light-footnote: FOUND "pens a coordinator"
+04-light-footnote: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-04b-start-card-footnote-light.png
+04-dark: launch 359dZa3iZW0tyhZ0lvGvM session=- sessions=- dark=true
+04-dark-start-row: in view after 0 move(s) at (16.0, 350.3333333333333, 370.0, 69.66666666666674)
+04-dark: FOUND "Tasks land on"
+04-dark: in view after 0 move(s) at (28.0, 332.0, 333.3333333333333, 33.666666666666686)
+04-dark: FOUND "The coordinator decides when each task is done"
+04-dark: FOUND "This project has no coordinator yet."
+04-dark: FOUND "Comes to you"
+04-dark: absent "COMES TO YOU"
+04-dark: FOUND "you confirm it"
+04-dark: FOUND "Any change to the criteria"
+04-dark: FOUND "Opens a coordinator"
+04-dark: absent "opens a coordinator"
+04-dark: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-04-start-card-dark.png
+04-dark: in view after 1 move(s) at (16.0, 651.9999999999998, 330.3333333333333, 15.666666666666629)
+04-dark-footnote: absent "These settings are the coordinator’s suggestion. You can change any of them later on the project page."
+04-dark-footnote: FOUND "You can change any of these later on the project page."
+04-dark-footnote: absent "pening a coordinator"
+04-dark-footnote: FOUND "pens a coordinator"
+04-dark-footnote: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-04b-start-card-footnote-dark.png
+04-dark-press: in view after 0 move(s) at (16.0, 760.3333333333334, 370.0, 50.33333333333326)
+04-dark: PRESSING Start the project
+05-dark: absent "The coordinator runs it for you"
+05-dark: absent "A project branch ·"
+05-dark: absent "Directly into main"
+05-dark: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-05-after-start-dark.png
+05-light: launch 359dZa3iZW0tyhZ0lvGvM session=- sessions=- dark=false
+05-light: absent "The coordinator runs it for you"
+05-light: absent "A project branch ·"
+05-light: absent "Start…"
+05-light: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-05-after-start-light.png

@@ -1,0 +1,26 @@
+10-light: launch 359dZaaBI6cLbA4nPzkXR session=- sessions=- dark=false
+10-light: in view after 13 move(s) at (309.0, 457.0000000000002, 61.0, 28.0)
+10-light: Automatic switch value 1
+PICTURE ios-10-old-switch-on-light.png
+11-light: pressed the switch
+11-light: value right after press 1
+11-light: value after 4s 1
+11-light: texts mentioning automatic/always/couldn/409: ["Couldn\'t do that", "These settings were not saved — Every project is Automatic now: its coordinator decides when tasks are done, handles failed checks and merges a project branch into main. To stop a project, pause it. Update the app if it still shows an Automatic switch..", "Automatic"]
+PICTURE ios-11-old-switch-off-refused-light.png
+12-light: launch 359dZaaBI6cLbA4nPzkXR session=- sessions=- dark=false
+12-light: in view after 13 move(s) at (309.0, 457.0000000000002, 61.0, 28.0)
+12-light: Automatic switch value after reopening 1
+PICTURE ios-12-old-after-reload-light.png
+10-dark: launch 359dZaaBI6cLbA4nPzkXR session=- sessions=- dark=true
+10-dark: in view after 13 move(s) at (309.0, 457.0000000000002, 61.0, 28.0)
+10-dark: Automatic switch value 1
+PICTURE ios-10-old-switch-on-dark.png
+11-dark: pressed the switch
+11-dark: value right after press 1
+11-dark: value after 4s 1
+11-dark: texts mentioning automatic/always/couldn/409: ["Couldn\'t do that", "These settings were not saved — Every project is Automatic now: its coordinator decides when tasks are done, handles failed checks and merges a project branch into main. To stop a project, pause it. Update the app if it still shows an Automatic switch..", "Automatic"]
+PICTURE ios-11-old-switch-off-refused-dark.png
+12-dark: launch 359dZaaBI6cLbA4nPzkXR session=- sessions=- dark=true
+12-dark: in view after 13 move(s) at (309.0, 457.0000000000002, 61.0, 28.0)
+12-dark: Automatic switch value after reopening 1
+PICTURE ios-12-old-after-reload-dark.png

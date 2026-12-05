@@ -1,0 +1,16 @@
+2026-12-05T22:39:45Z logger installed
+2026-12-05T22:39:46Z already signed in
+2026-12-05T22:39:53Z routed
+2026-12-05T22:41:01Z REQUEST PATCH /api/projects/359dZaaBI6cLbA4nPzkXR BODY {"automatic":false,"expectedConfigRevision":"0"}
+2026-12-05T22:41:01Z RESPONSE PATCH /api/projects/359dZaaBI6cLbA4nPzkXR HTTP 409 BODY {"code":"PROJECT_ALWAYS_AUTOMATIC","message":"Every project is Automatic now: its coordinator decides when tasks are done, handles failed checks and merges a project branch into main. To stop a project, pause it. Update the app if it still shows an Automatic switch."}
+2026-12-05T22:41:16Z logger installed
+2026-12-05T22:41:17Z already signed in
+2026-12-05T22:41:24Z routed
+2026-12-05T22:42:33Z logger installed
+2026-12-05T22:42:34Z already signed in
+2026-12-05T22:42:41Z routed
+2026-12-05T22:43:48Z REQUEST PATCH /api/projects/359dZaaBI6cLbA4nPzkXR BODY {"automatic":false,"expectedConfigRevision":"0"}
+2026-12-05T22:43:48Z RESPONSE PATCH /api/projects/359dZaaBI6cLbA4nPzkXR HTTP 409 BODY {"code":"PROJECT_ALWAYS_AUTOMATIC","message":"Every project is Automatic now: its coordinator decides when tasks are done, handles failed checks and merges a project branch into main. To stop a project, pause it. Update the app if it still shows an Automatic switch."}
+2026-12-05T22:44:05Z logger installed
+2026-12-05T22:44:06Z already signed in
+2026-12-05T22:44:13Z routed

@@ -1,0 +1,18 @@
+09-light: launch 359dZwd90Wgqa5VlUUW6C session=c60135f1-0cfe-45ac-a420-5df89b6c2c1d sessions=- dark=false
+09-light: absent "From Orbit"
+09-light: absent "FROM ORBIT"
+09-light: absent "Run by Orbit"
+09-light: absent "Landing"
+09-light: absent "automatically"
+09-light: absent "Merged into"
+09-light: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-09-landing-session-light.png
+09-dark: launch 359dZwd90Wgqa5VlUUW6C session=c60135f1-0cfe-45ac-a420-5df89b6c2c1d sessions=- dark=true
+09-dark: absent "From Orbit"
+09-dark: absent "FROM ORBIT"
+09-dark: absent "Run by Orbit"
+09-dark: absent "Landing"
+09-dark: absent "automatically"
+09-dark: absent "Merged into"
+09-dark: no Automatic switch/checkbox/text (0 switch(es), 0 checkbox(es) on screen)
+PICTURE ios-09-landing-session-dark.png

@@ -1,0 +1,59 @@
+2026-12-05T22:08:32Z logger installed
+2026-12-05T22:08:33Z REQUEST POST /api/auth/login BODY <login body withheld>
+2026-12-05T22:08:33Z RESPONSE POST /api/auth/login HTTP 201 BODY <token withheld>
+2026-12-05T22:08:34Z login: signedIn=true error=-
+2026-12-05T22:08:40Z routed
+2026-12-05T22:09:49Z logger installed
+2026-12-05T22:09:50Z already signed in
+2026-12-05T22:09:57Z routed
+2026-12-05T22:12:12Z logger installed
+2026-12-05T22:12:13Z already signed in
+2026-12-05T22:12:20Z routed
+2026-12-05T22:13:17Z logger installed
+2026-12-05T22:13:18Z already signed in
+2026-12-05T22:13:25Z routed
+2026-12-05T22:14:49Z logger installed
+2026-12-05T22:14:50Z already signed in
+2026-12-05T22:14:57Z routed
+2026-12-05T22:16:13Z logger installed
+2026-12-05T22:16:14Z already signed in
+2026-12-05T22:16:21Z routed
+2026-12-05T22:18:02Z logger installed
+2026-12-05T22:18:03Z already signed in
+2026-12-05T22:18:11Z logger installed
+2026-12-05T22:18:11Z already signed in
+2026-12-05T22:18:47Z logger installed
+2026-12-05T22:18:48Z already signed in
+2026-12-05T22:18:55Z routed
+2026-12-05T22:20:56Z logger installed
+2026-12-05T22:20:57Z already signed in
+2026-12-05T22:21:04Z routed
+2026-12-05T22:21:13Z logger installed
+2026-12-05T22:21:14Z already signed in
+2026-12-05T22:21:21Z routed
+2026-12-05T22:23:22Z logger installed
+2026-12-05T22:23:23Z already signed in
+2026-12-05T22:23:30Z routed
+2026-12-05T22:24:17Z logger installed
+2026-12-05T22:24:18Z already signed in
+2026-12-05T22:24:25Z routed
+2026-12-05T22:24:51Z logger installed
+2026-12-05T22:24:52Z already signed in
+2026-12-05T22:24:59Z routed
+2026-12-05T22:25:23Z REQUEST POST /api/projects/359dZa3iZW0tyhZ0lvGvM/start BODY {"deliveryMode":"PLATFORM","criteriaDigest":"02cfcd367a64aa3ae7a40a27534e0f55c5dff80f7df5cbb135b6ffd3d43107cb","requestId":null,"mergeCheckCommand":null,"maxConcurrentTasks":2,"mergeCheckTimeoutSeconds":null,"line":"MAIN"}
+2026-12-05T22:25:23Z RESPONSE POST /api/projects/359dZa3iZW0tyhZ0lvGvM/start HTTP 201 BODY {"projectId":"359dZa3iZW0tyhZ0lvGvM","startedAt":"2026-12-05T22:25:23.701Z","criteriaDigest":"02cfcd367a64aa3ae7a40a27534e0f55c5dff80f7df5cbb135b6ffd3d43107cb","criteriaCount":1,"lineLocked":false,"settings":{"line":"MAIN","automatic":true,"maxConcurrentTasks":2,"mergeCheckCommand":null,"mergeCheckTimeoutSeconds":null},"differsFromRequest":[],"coordinator":{"sessionId":"359eDC6AxbyLDPn1zgxAh","created":true,"sessionPublicId":"359eDC6AxbyLDPn1zgxAh"},"projectPublicId":"359dZa3iZW0tyhZ0lvGvM"}
+2026-12-05T22:26:09Z logger installed
+2026-12-05T22:26:10Z already signed in
+2026-12-05T22:26:17Z routed
+2026-12-05T22:27:44Z logger installed
+2026-12-05T22:27:45Z already signed in
+2026-12-05T22:27:53Z routed
+2026-12-05T22:28:26Z logger installed
+2026-12-05T22:28:27Z already signed in
+2026-12-05T22:28:34Z routed
+2026-12-05T22:30:00Z logger installed
+2026-12-05T22:30:01Z already signed in
+2026-12-05T22:30:08Z routed
+2026-12-05T22:31:24Z logger installed
+2026-12-05T22:31:25Z already signed in
+2026-12-05T22:31:32Z routed
