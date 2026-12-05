@@ -772,7 +772,7 @@ type IntegrationJobCommand struct {
 	// must be checked again before anything lands.
 	UpstreamShaChecked string `json:"upstreamShaChecked,omitempty"`
 	MergeTreeSha       string `json:"mergeTreeSha,omitempty"`
-	// LAND_PROMOTION queued by the project's Automatic setting rather than the owner's press
+	// LAND_PROMOTION queued by the platform itself rather than the owner's press
 	// (§3.3 M-T11). It is authorized onto UpstreamShaChecked and nowhere else: if the upstream has
 	// moved, the job merges nothing, checks nothing and reports READY, and the owner is asked
 	// (M-T12). Only sent to a process that declared promotionAutomaticLandCapabilityV1.
