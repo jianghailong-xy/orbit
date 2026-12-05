@@ -825,6 +825,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | NATS has no client while runners are online | NATS has no connection at all, neither the apiserver's nor the link gateway's, while a runner is `online`. | 5 min |
 | Database proxy backend down | HAProxy's `postgres` backend has no healthy server. | 2 min |
 | Gateway, NATS or database proxy metrics unreachable | The `nginx`, `nats` or `db-proxy` target does not answer, or nginx-exporter cannot read the gateway. | 5 min |
+| Internal gateway certificate expires within 14 days | The certificate of the web gateway's [internal TLS listener](../gateway/internal-listener/README.md) ends within 14 days, so its renewal has failed for two weeks. Quiet where the deployment has no such listener. | 1 h |
 | High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes and provider key checks, which can hold for minutes on request, are left out. | 10 min |
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
 | Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |

@@ -1,0 +1,16 @@
+# Puts the internal TLS listener's firewall rules back as the host starts (firewall.sh; README.md, "Who may reach it").
+# The values are orbit-prod's: the WireGuard interface, the host's address on it, and the one k3s node allowed in.
+# Install as /etc/systemd/system/orbit-gateway-internal-firewall.service, with firewall.sh copied to
+# /usr/local/sbin/orbit-gateway-internal-firewall, then `systemctl enable --now` it.
+[Unit]
+Description=Only the managed runners' node reaches the web gateway's internal TLS listener (10.66.0.4:443 on wg1)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/orbit-gateway-internal-firewall wg1 10.66.0.4 10.66.0.3
+
+[Install]
+WantedBy=multi-user.target
