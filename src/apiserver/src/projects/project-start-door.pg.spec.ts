@@ -359,7 +359,6 @@ test('the owner starts a project in one write, once', {
         title: `${label} 的项目`,
         coordinatorWorkspaceId: workspaceId,
         coordinatorSessionId: sessionId,
-        coordinatorEnabled: true,
         ...(options.maxConcurrentTasks ? { maxConcurrentTasks: options.maxConcurrentTasks } : {}),
       },
     });

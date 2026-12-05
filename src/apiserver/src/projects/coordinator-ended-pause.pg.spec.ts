@@ -398,7 +398,6 @@ async function world(stack: Stack, label: string, options: { started?: boolean }
       id: projectId,
       ownerId: ids.ownerId,
       title: projectTitle,
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: ids.workspaceId,
       coordinatorSessionId,
       startedAt: options.started === false ? null : new Date(Date.now() - 3_600_000),
@@ -1077,13 +1076,6 @@ test('evidence the coordinator would not have been handed stays the owner\'s car
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      // Automatic switched off: the owner decides evidence, ended coordinator or not.
-      const manual = await world(stack, 'not-automatic');
-      await endCoordinator(stack, manual);
-      await stack.db.project.update({ where: { id: manual.projectId }, data: { coordinatorEnabled: false } });
-      await submit(stack, manual);
-      assert.deepEqual(await ownerAsked(stack, manual), [manual.taskId]);
-
       // A delivery the conversation itself turned away — what a project nobody had started records,
       // and what a replica from before this change records for any ended coordinator — is the
       // owner's card it always was, also once the project is started.
@@ -1096,14 +1088,12 @@ test('evidence the coordinator would not have been handed stays the owner\'s car
       assert.deepEqual(await ownerAsked(stack, older), [older.taskId]);
       assert.deepEqual(await waitingFor(stack, older), []);
 
-      for (const w of [manual, older]) {
-        assert.deepEqual(await pass(stack, w), []);
-        assert.deepEqual(await stack.sweep.sweepProject(w.ownerId, w.projectId), []);
-        assert.equal((await pause(stack.db, w.projectId)).pausedAt, null);
-        assert.deepEqual(await ledger(stack.db, w.projectId), []);
-        assert.deepEqual(pushes(stack, w), []);
-        assert.deepEqual(await ownerAsked(stack, w), [w.taskId]);
-      }
+      assert.deepEqual(await pass(stack, older), []);
+      assert.deepEqual(await stack.sweep.sweepProject(older.ownerId, older.projectId), []);
+      assert.equal((await pause(stack.db, older.projectId)).pausedAt, null);
+      assert.deepEqual(await ledger(stack.db, older.projectId), []);
+      assert.deepEqual(pushes(stack, older), []);
+      assert.deepEqual(await ownerAsked(stack, older), [older.taskId]);
     } finally {
       await stack.db.$disconnect();
     }
