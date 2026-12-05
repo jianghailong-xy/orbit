@@ -416,17 +416,8 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         app.realtime.refreshDirectory()
         if (state.attached) load(settled = true)
     }
-    /** How it runs, brought into view: Change on the done card's non-code banner (web `#delivers`). */
-    fun revealRuns() = scope.launch {
-        delay(300)
-        for (index in 0 until listState.layoutInfo.totalItemsCount) {
-            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "runs" }?.let { listState.animateScrollToItem(it.index); return@launch }
-            listState.scrollToItem(index)
-        }
-    }
     val criteriaActions = remember(handle, id) { CriteriaActions(id, openTask,
         openProject = { open(OrbitRoute(Destination.PROJECT, it)) }, openSession = { open(OrbitRoute(Destination.SESSION, it)) },
-        changeMark = { dialog = null; revealRuns() },
         projects = { api.index() },
         move = { key, body -> criteriaWrite { api.moveCriterion(id, key, body) } },
         confirm = { criterion, body -> criteriaWrite { api.confirmCriterion(id, criterion, body) } },
@@ -542,7 +533,6 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                 },
                 stepConcurrency = { stepConcurrency(it) },
                 pause = { next -> write("${if (next) RunSettings.notPaused else RunSettings.notResumed} — ") { api.pause(id, next, revision(doc)) } },
-                nonCode = { next -> write("${RunSettings.notSaved} — ") { api.setNonCode(id, next) } },
                 // Read at the press: a merge still live asks before the agent takes over. One that cannot be read asks too.
                 mergeLive = {
                     try { RunSettings.mergeLive(api.currentPromotion(id)) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { true }
@@ -715,7 +705,6 @@ private fun Header(state: ProjectPageState, doc: JsonObject, now: Instant, conne
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val running = ProjectDoc.status(doc) == "OPEN" && ProjectDoc.started(doc) != false
             Chip(ProjectDoc.statusLabel(doc), if (running) TagTone.BRAND else TagTone.NEUTRAL, Modifier.testTag("project-status"))
-            if (doc.flag("nonCode")) Chip(DoneCopy.NON_CODE_BADGE, TagTone.NEUTRAL, Modifier.testTag("project-non-code"))
             if (ProjectDone.readyToClose(ProjectDoc.status(doc), state.openItems)) Chip(ProjectDone.readyToClose, TagTone.WARNING, Modifier.testTag("project-ready-to-close"))
             val count = ProjectDoc.taskCount(doc)
             Text("$count task${if (count == 1) "" else "s"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -725,9 +714,6 @@ private fun Header(state: ProjectPageState, doc: JsonObject, now: Instant, conne
         val view = state.integration
         val facts = view?.let { ProjectPage.integrationFacts(it, now) }
         when {
-            // A non-code project reads no landing (board 01 G): the mark, where the branch would be.
-            doc.flag("nonCode") -> Text(DoneCopy.NON_CODE_PROJECT_LINE, Modifier.testTag("project-non-code-line"),
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             facts != null -> Text("${if (view.text("line") == "PROJECT_BRANCH") "⎇" else "↓"} ${facts.joinToString(" · ")}", Modifier.testTag("project-integration-facts"),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             view != null && view["line"].let { it == null || it is JsonNull } && ProjectDoc.started(doc) == false -> {

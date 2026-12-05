@@ -79,8 +79,9 @@ data class GuestSessionNow(val title: String?, val state: GuestState, val events
 /** An older page of the guest's transcript (`events?before=`). */
 data class GuestEventPage(val events: List<RunEvent>, val hasMore: Boolean)
 
-/** What a guest's message answers: its turn, and whether it restarted an ended session. */
-data class GuestTurnAccepted(val turnId: String?, val revived: Boolean)
+/** What a guest's message answers: its turn, whether it restarted an ended session, and where the server put it — `queued` behind the
+ * running turn, `steer` into it, or `accepted` to start one (null from a server that does not say). */
+data class GuestTurnAccepted(val turnId: String?, val revived: Boolean, val placement: String? = null)
 
 /** Reads the door's answers field by field, so a missing or mistyped field is a default, never a failed read. */
 object GuestWire {
@@ -124,7 +125,7 @@ object GuestWire {
     /** A `head` frame's payload: the title, when it has one, and the state as `events?after=` states it. */
     fun head(obj: JsonObject): Pair<String?, GuestState> = obj.string("title") to state(obj)
 
-    fun accepted(bytes: ByteArray): GuestTurnAccepted = root(bytes).let { GuestTurnAccepted(it.string("turnId"), it.bool("revived") ?: false) }
+    fun accepted(bytes: ByteArray): GuestTurnAccepted = root(bytes).let { GuestTurnAccepted(it.string("turnId"), it.bool("revived") ?: false, it.string("placement")) }
 }
 
 /** The largest payload a listed event carries before it comes back `truncated` (the reader's own `maxPayload`). */
@@ -184,6 +185,12 @@ suspend fun OrbitApi.sendGuestTurn(handle: SessionHandle, id: String, clientTurn
             put("clientTurnId", clientTurnId); put("content", content)
             if (attachmentIds.isNotEmpty()) putJsonArray("attachmentIds") { attachmentIds.forEach { add(it) } }
         }.toString().encodeToByteArray())).body)
+
+/** Withdraws one of the guest's own messages still waiting in the queue (only before the runner picks it up). Web parity:
+ * `cancelGuestTurn`. */
+suspend fun OrbitApi.cancelGuestTurn(handle: SessionHandle, id: String, turnId: String) {
+    request(handle, ApiRequest(guestPath(id, "turns", turnId), HttpMethod.DELETE)).requireSuccess()
+}
 
 /** The guest stream (`GET /guest-sessions/:id/stream`, docs/session-viewer-stream-design.md §3): the events after [sinceSeq] — the
  * newest page when it is 0 — then live ones, deltas included, `head` frames for the state, and a `gone` frame when access ends.

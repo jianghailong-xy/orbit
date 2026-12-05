@@ -236,7 +236,6 @@ func TestContractStrictInputIsRefusedBeforeAnyRequest(t *testing.T) {
 		{"task_update", map[string]interface{}{"taskId": "t1", "priority": 1.5}, "priority", violationWrongType},
 		{"task_create_batch", map[string]interface{}{"tasks": map[string]interface{}{"title": "a"}}, "tasks", violationWrongType},
 		{"project_create", map[string]interface{}{"title": 7}, "title", violationWrongType},
-		{"project_update", map[string]interface{}{"projectId": "p1", "nonCode": "yes"}, "nonCode", violationWrongType},
 		{"tasklist_create", map[string]interface{}{"title": []interface{}{"L"}}, "title", violationWrongType},
 		{"tasklist_update", map[string]interface{}{"listId": "l1", "paused": "true"}, "paused", violationWrongType},
 		{"session_create", map[string]interface{}{"prompt": "go", "worktree": "false"}, "worktree", violationWrongType},

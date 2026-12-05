@@ -36,6 +36,7 @@ import io.orbitd.android.core.guests.GuestConversation
 import io.orbitd.android.core.guests.guestStream
 import io.orbitd.android.core.guests.GuestCopy
 import io.orbitd.android.core.guests.GuestImage
+import io.orbitd.android.core.guests.GuestQueuedTurn
 import io.orbitd.android.core.guests.GuestSession
 import io.orbitd.android.core.guests.GuestState
 import io.orbitd.android.core.guests.GuestTone
@@ -135,13 +136,36 @@ private fun GuestConversationView(model: GuestConversation) {
                     }
                 }
                 // A guest page names nothing outside the conversation: its links are drawn as their words.
-                items(rows, key = { it.key }) { row -> TranscriptRowView(row, full, null, {}) }
+                items(rows, key = { it.key }) { row ->
+                    val queued = view.queued[row.event.seq]
+                    if (queued == null) TranscriptRowView(row, full, null, {})
+                    else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                        TranscriptRowView(row, full, null, {})
+                        GuestQueuedLine(queued) { model.cancelQueued(queued.turnId) }
+                    }
+                }
                 // The reply as the stream types it out, drawn as the owner's reader draws its live drafts.
                 items(view.thinkingDrafts.entries.toList(), key = { "thinking:${it.key}" }) { LiveMessage("Thinking", it.key, it.value) {} }
                 items(view.textDrafts.entries.toList(), key = { "assistant:${it.key}" }) { LiveMessage("Assistant", it.key, it.value) {} }
             }
         }
         GuestComposer(model, owner)
+    }
+}
+
+/** The queue's line under a message the guest sent that the runner has not taken yet (web `QueuedTurnMeta`): `Queued for next turn`
+ * and its Cancel, or `Sending…` for one on its way into the running turn, which cannot be taken back. */
+@Composable
+private fun GuestQueuedLine(turn: GuestQueuedTurn, cancel: () -> Unit) {
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.testTag("guest-queued"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (turn.steer) Text(GuestCopy.SENDING_INTO_TURN, style = MaterialTheme.typography.labelSmall, color = secondary)
+        else {
+            Text(GuestCopy.QUEUED_FOR_NEXT_TURN, style = MaterialTheme.typography.labelSmall, color = secondary)
+            TextButton(onClick = cancel, modifier = Modifier.testTag("guest-queued-cancel")) {
+                Text(GuestCopy.CANCEL_QUEUED, style = MaterialTheme.typography.labelSmall)
+            }
+        }
     }
 }
 

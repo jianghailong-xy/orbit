@@ -826,6 +826,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | NATS has no client while runners are online | NATS has no connection at all, neither the apiserver's nor the link gateway's, while a runner is `online`. | 5 min |
 | Database proxy backend down | HAProxy's `postgres` backend has no healthy server. | 2 min |
 | Gateway, NATS or database proxy metrics unreachable | The `nginx`, `nats` or `db-proxy` target does not answer, or nginx-exporter cannot read the gateway. | 5 min |
+| Internal gateway certificate expires within 14 days | The certificate of the web gateway's [internal TLS listener](../gateway/internal-listener/README.md) ends within 14 days, so its renewal has failed for two weeks. Quiet where the deployment has no such listener. | 1 h |
 | High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes and provider key checks, which can hold for minutes on request, are left out. | 10 min |
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
 | Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
@@ -1881,6 +1882,10 @@ stops by itself and loses nothing that is in flight (`src/apiserver/src/common/g
    stream picks up after the last stored event it had. The long polls end too, with the answer they give when their
    wait runs out: a runner's approval long poll says the card is still pending, and its reader asks again at once,
    of another apiserver; a merge called with `waitSeconds` says it has no outcome yet, and the merge goes on.
+   Its sandbox exec WebSockets end the same way: a command's socket closes 1012 and its client reattaches on
+   another apiserver, while a copy in flight (a checkout seed's, `orbit sandbox cp`'s) cannot reattach, so it is
+   let to finish for up to 15 seconds (`ORBIT_SANDBOX_COPY_DRAIN_MS`) before its socket closes 1012 with
+   "retry the copy" — which a runner's seed copy does on its own.
 3. It finishes the requests in flight, for up to 23 seconds. Each answer tells the caller to close the connection, and
    the apiserver closes it once the answer is sent. It closes idle connections at once.
 4. It then stops its background work and closes NATS, its coordination connection and the database. The leader's lock
@@ -2166,7 +2171,7 @@ runner reclaims checkouts before that:
   nothing in them would be lost; each comes back at its session's next message.
 - **A checkout is never refused,** and a session at work, or whose engine is still warm (up to four hours after
   its turn), keeps its checkout. So the volume has to hold the workspace and its runner's Max Concurrent + 1
-  session checkouts, with what they install and build. The default profile (20 GiB, Max Concurrent 2) holds that
+  session checkouts, with what they install and build. The default profile (20 GiB, Max Concurrent 4) holds that
   for a repository the size of Orbit's, whose checkout is about 1.75 GiB, or 0.93 GiB with the paths it leaves out.
 - **Clones count at full size.** Docker sizes a volume by adding up its files' apparent sizes, so the channel's
   limit counts a cloned file as much as a copy. Putting Docker's data root on XFS (`reflink=1`) or btrfs saves this
@@ -2449,7 +2454,7 @@ Copy the channel host's `data/channel-host/token` into the server's `data/manage
   "runner": {
     "image": "channel",
     "serverUrl": "https://orbit.example.com",
-    "maxConcurrent": 2,
+    "maxConcurrent": 4,
     "tmpSizeLimit": "1Gi",
     "resources": { "cpu": "2", "memory": "4Gi", "pids": 4096 }
   },

@@ -281,7 +281,7 @@ final class GuestConversationModel {
             }
             let accepted = try await api.sendGuestTurn(sessionID, clientTurnId: PublicID.newToken(), content: content,
                                                        attachmentIds: attachmentIds)
-            if let key { sent.accepted(key, turnId: accepted.turnId) }
+            if let key { sent.accepted(key, turnId: accepted.turnId, placement: accepted.placement) }
             images.removeAll { chip in staged.contains { $0.id == chip.id } }
             expecting = true
             kicked = true
@@ -297,6 +297,24 @@ final class GuestConversationModel {
             default:
                 sendError = "Couldn\u{2019}t send your message."
             }
+        }
+    }
+
+    /// Take back a message still on the queue: it leaves the conversation and its words go back to the
+    /// composer, unless something new was typed meanwhile. One the runner took first stays, with the
+    /// server's word why under the box (web `cancelQueued`).
+    func cancelQueued(_ turnId: String) async {
+        sendError = nil
+        do {
+            try await api.cancelGuestTurn(sessionID, turnId: turnId)
+            if let text = sent.cancelled(turnId: turnId),
+               draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = text }
+        } catch APIError.http(let status, _) where status == 404 {
+            phase = .notShared
+        } catch APIError.http(_, let body) {
+            sendError = Self.message(body) ?? GuestQueuedCopy.couldNotCancel
+        } catch {
+            sendError = GuestQueuedCopy.couldNotCancel
         }
     }
 
@@ -594,9 +612,7 @@ private struct GuestConversationPage: View {
                     case .loadOlder:
                         loadOlderRow
                     case .item(let item):
-                        TranscriptItemView(item: item, fullPayload: { seq in await conversation.fullPayload(seq) })
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
+                        transcriptItemRow(item)
                     case .bottom(let id):
                         Color.clear.frame(height: 1).id(id)
                             .listRowSeparator(.hidden)
@@ -610,6 +626,39 @@ private struct GuestConversationPage: View {
                 DispatchQueue.main.async { proxy.scrollTo(bottomID, anchor: .bottom) }
             }
         }
+    }
+
+    /// One transcript row. A helper rather than the List's closure: the queued line is drawn only for
+    /// a message still waiting, and a branch inside a List's ForEach closure is the shape that aborted
+    /// the outline list's row reload (ListRowShapeTests).
+    private func transcriptItemRow(_ item: TranscriptItem) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            TranscriptItemView(item: item, fullPayload: { seq in await conversation.fullPayload(seq) })
+            if case .user(let bubble) = item, let queued = conversation.sent.queued(turnId: bubble.turnId) {
+                queuedLine(queued)
+            }
+        }
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
+    /// The queue's line under a message the guest sent that the runner has not taken yet (web
+    /// `QueuedTurnMeta`): `Queued for next turn` and its Cancel, or `Sending…` for one on its way into
+    /// the running turn, which cannot be taken back.
+    private func queuedLine(_ queued: GuestSentTurns.Queued) -> some View {
+        HStack(spacing: 6) {
+            if queued.steer {
+                Text(GuestQueuedCopy.sending)
+            } else {
+                Text(GuestQueuedCopy.queued)
+                Button(GuestQueuedCopy.cancel) { Task { await conversation.cancelQueued(queued.turnId) } }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("guest-queued-cancel")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("guest-queued")
     }
 
     // MARK: Composer
