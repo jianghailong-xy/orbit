@@ -1215,8 +1215,8 @@ Accepted when:
       order, and none is left behind.
     - **No limit (S35).** A request still queued after 3 hours is `QUEUED`, with no deadline, and starts when room
       frees; nothing ends it for its time in the queue. A stop, a delete, the end of its session and either switch
-      take a sandbox out of the queue as they take one out of any state before `RUNNING`. A request refused twice,
-      30 s apart, while no other Pod of the deployment is in the namespace ends at once: a create `FAILED` with
+      take a sandbox out of the queue as they take one out of any state before `RUNNING`. A request the quota
+      refuses twice, 30 s apart, while no other Pod of the deployment is in the namespace ends at once: a create `FAILED` with
       `SANDBOX_NO_CAPACITY`, its reservation released and no PVC left; a wake `STOPPED` with `NO_CAPACITY`, its PVC
       kept and a new purge date. A profile that names `sandbox.deadlines.queuedSeconds` is refused with the words of
       §16.4.
@@ -1236,8 +1236,8 @@ Accepted when:
       `Unschedulable` for 30 seconds is deleted, and its sandbox becomes `QUEUED` with that state as `queuedFrom`, its
       volume kept, one `QUEUED` line (cause `SCHEDULER`) and one notice; when the node has room it starts, and its
       `QUEUE_ENDED` line's wait includes the time its Pod waited unscheduled. A Pod reported `Unschedulable` and then
-      scheduled within 30 seconds is not queued. An unschedulable Pod with no other Pod of the deployment in the
-      namespace counts toward cannot-fit as a lone quota refusal does. A canary Pod the scheduler cannot place is
+      scheduled within 30 seconds is not queued. An unschedulable Pod never ends its request by cannot-fit, even
+      with no other Pod of the deployment in the namespace: it waits until room frees or it is cancelled. A canary Pod the scheduler cannot place is
       waiting for room, not failed. In the lab (§16.11), with the node's CPU filled outside the sandboxes' namespace
       and the quota not full, a create is `QUEUED` within a minute and `RUNNING` within a minute of the filler going.
     - **A stuck Pod's reason (S34).** At its state's deadline, a scheduled Pod stuck in `ContainerCreating` fails
@@ -1499,7 +1499,8 @@ Orbit retries by asking again, on two triggers, both kept in the database.
     out of `manager-profile-sandbox.example.json` and out of .3's profile in the same change, before the release.
     - *Why removed:* nothing asked for a cap, and a cap off by default is one more value an operator must know is
       there. Turned on, it would bring back the failure the owner removed. The one case a cap would really guard,
-      a request that can never fit, already ends by the cannot-fit rule; for a pool that is too small the remedy is
+      a request that can never fit, already ends by the cannot-fit rule (larger than the quota) or is refused at the
+      call by the largest-sandbox setting (larger than the node, below); for a pool that is too small the remedy is
       the quota, which §16.7's oldest wait shows.
     - *Why refused rather than ignored:* an operator who set it would believe requests end at it.
   - `queuedMs` stays. It no longer bounds anything; it is the "waited 12 min" of the running notice and the
@@ -1513,7 +1514,8 @@ Orbit retries by asking again, on two triggers, both kept in the database.
     - A canary that never gets room (§16.6) holds new requests in the queue, not refused; they wait with it.
     - Room does free in the end without anyone's act: every running sandbox stops at its TTL (8 hours a run at
       most) or after 15 idle minutes (§6). Where the node is full of something else (the scheduler's cause, §16.11),
-      it frees only when that does, which §16.7 shows the operator.
+      it frees only when that does, which §16.7 shows the operator; a sandbox too large for the node is bounded by
+      the largest-sandbox setting, below.
   - *Why no limit:* the owner's decision. An agent that asked for a test environment would rather have it late than
     be told to ask again, and asking again only takes a place at the back of the queue.
 - **A request that cannot fit ends at once.** If a queued request is refused a Pod while the namespace holds no
@@ -1525,13 +1527,27 @@ Orbit retries by asking again, on two triggers, both kept in the database.
   - *Why twice:* the first refusal may be the quota counting a Pod that has just gone.
   - Where another deployment shares the namespace, its Pods are not seen, and a request may end this way that
     would have fitted later. That is the outcome it had before S29.
-  - **Since S33, a lone unschedulable Pod is a lone refusal.** A Pod the scheduler cannot place (§16.11), with no
-    other Pod of this deployment in the namespace but itself, sets `queueEmptyRefusedAt` as a lone quota refusal
-    does, and either kind of lone refusal 30 seconds or more after the first ends the request. *Why the same:* with
-    no other sandbox to wait for, nothing Orbit started will make room for it, and without the rule a sandbox larger
-    than the node would wait forever now that S35 has no limit. *What it costs:* the node also holds the runners and
-    the cluster's own Pods, which Orbit does not see; a request may end this way that would have fitted once a
-    runner slept. That is the outcome it had before S33 (a failure at its state's deadline), minutes sooner.
+  - **Since S33, cannot-fit stays a quota-only rule.** An unschedulable Pod (§16.11) never counts toward it, alone
+    in the namespace or not: a request whose refusal is the scheduler's waits like any queued request, until room
+    frees, it is stopped or deleted, its session ends, the account is disabled or a switch is turned off.
+    - *Why:* on .3 the node is shared with the Cloud runners, so the usual way the scheduler has no room is no other
+      sandbox running and the node full of runners. Counted toward cannot-fit, that first sandbox would end within
+      about a minute, which is the very failure the owner asked to queue (S33, S35). A runner that sleeps, or a
+      Pod that goes, gives the node back, and Orbit cannot tell that from a node too small without reading the
+      node, which it does not.
+    - *The mixed case:* a request refused alone by the quota (`queueEmptyRefusedAt` set) whose next try is admitted
+      by the quota and then found unschedulable does not end. The unschedulable result is an outcome other than a
+      lone quota refusal, so it clears `queueEmptyRefusedAt` as §16.9 says any other outcome does, and cannot-fit
+      needs two lone quota refusals again, 30 seconds apart. *Why:* the quota admitting the Pod disproves "larger
+      than the whole quota", the one thing the rule exists to catch; what is left is the node's room, which waits.
+  - **What bounds a sandbox too large for the node,** without reading the node's figures: the largest sandbox
+    (S24), set in Admin → Sandboxes, with memory following CPU (S23). The operator keeps that setting, and the
+    quota, within what the node holds beside the runners (§5), so a sandbox the administrator allows can fit once
+    the runners' requests above their share are gone. *Why there:* it is the one figure about a single sandbox's
+    size that Orbit has, it is the operator's, and it refuses at the call, before anything waits. If the operator
+    sets it above what the node can ever hold, such a request waits until it is stopped or its session ends, and
+    the operator sees it on Grafana (§16.7): `orbit_sandbox_queue_length{cause="scheduler"}` above 0 and the
+    oldest wait climbing past 20 minutes while CPU reserved stays below the quota.
 - **Cancelling.** Everything that stops or deletes a sandbox before it runs does the same to a queued one, with the
   same reasons and records as today:
   - `sandbox_stop`, or Stop on a row: a queued wake is `STOPPED` (`AGENT` / `OWNER`) with its volume kept; a queued
@@ -1705,7 +1721,8 @@ nothing, and the dashboard takes `max by`.
 - **Grafana:** the "Sandbox queue" row draws queue length by cause, and its "timeouts an hour" panel is removed
   (with `timed_out`'s other panel folded into the outcomes). An oldest wait that stays above 20 minutes is still the
   sign of too little room: with cause `quota` the quota is too small; with cause `scheduler` the node is fuller than
-  the quota allows for, and the operator frees the node or lowers the quota to what it holds. Each unschedulable
+  the quota allows for, and the operator frees the node, lowers the quota to what it holds, or lowers the largest
+  sandbox (S24) when one request waits that the node can never hold (§16.4). Each unschedulable
   requeue also logs the scheduler's whole message for the operator (§16.11).
   - *Why a cause on the gauge and no new counter:* the operator's remedy differs by cause, so the dashboard must
     tell them apart. A counter of unschedulable refusals would need a history line for each attempt, and the table
@@ -1800,7 +1817,7 @@ refuse it 403; and to honour a delete's `uid` precondition.
 
 | Spec | Proves |
 | --- | --- |
-| `sandbox-queue-unschedulable.pg.spec.ts` (new) | §16.11: the fake reports the unpack Pod `Unschedulable` ("0/1 nodes are available: 1 Insufficient cpu."); at 10 s the row is still `UNPACKING`; at 30 s the Pod is deleted with its `uid` as precondition and the row is `QUEUED` with `queuedFrom` `UNPACKING`, `queueCause` `SCHEDULER`, its volume and reservation kept, one `QUEUED` line with that cause and one notice; the fake then places the next Pod, and the sandbox goes on to `RUNNING` with a `QUEUE_ENDED` line `STARTED` whose wait includes the unscheduled 30 s. The same for the run Pod in `STARTING` and in `WAKING` (a wake keeps its volume and is not purged). A Pod `Unschedulable` and placed at 20 s is never queued; `SchedulingGated` is not queued and fails at the deadline quoting it. The requeue sets no `retryAt`. In one pass, a `SCHEDULER` request given its Pod skips later requests no smaller and not smaller ones. A pass that finds a queued row's leftover Pod unschedulable deletes it and leaves the row queued. Two workers judging one Pod delete it once and move the row once; a worker killed between the delete and the move leaves a row that makes its Pod again. A lone unschedulable Pod twice, 30 s apart, ends `CANNOT_FIT`, and a lone unschedulable Pod then a lone quota refusal does too. A canary Pod unschedulable for 30 s leaves readiness "waiting for room", and creates are queued. No notice, receipt or list names the cause |
+| `sandbox-queue-unschedulable.pg.spec.ts` (new) | §16.11: the fake reports the unpack Pod `Unschedulable` ("0/1 nodes are available: 1 Insufficient cpu."); at 10 s the row is still `UNPACKING`; at 30 s the Pod is deleted with its `uid` as precondition and the row is `QUEUED` with `queuedFrom` `UNPACKING`, `queueCause` `SCHEDULER`, its volume and reservation kept, one `QUEUED` line with that cause and one notice; the fake then places the next Pod, and the sandbox goes on to `RUNNING` with a `QUEUE_ENDED` line `STARTED` whose wait includes the unscheduled 30 s. The same for the run Pod in `STARTING` and in `WAKING` (a wake keeps its volume and is not purged). A Pod `Unschedulable` and placed at 20 s is never queued; `SchedulingGated` is not queued and fails at the deadline quoting it. The requeue sets no `retryAt`. In one pass, a `SCHEDULER` request given its Pod skips later requests no smaller and not smaller ones. A pass that finds a queued row's leftover Pod unschedulable deletes it and leaves the row queued. Two workers judging one Pod delete it once and move the row once; a worker killed between the delete and the move leaves a row that makes its Pod again. A lone unschedulable Pod twice, 30 s apart, does not end the request, and it is still `QUEUED` at 10 minutes; a lone quota refusal, then a lone unschedulable Pod, then a lone quota refusal 30 s later does not end it either (the unschedulable result cleared `queueEmptyRefusedAt`), while two lone quota refusals 30 s apart still end it `CANNOT_FIT`. A canary Pod unschedulable for 30 s leaves readiness "waiting for room", and creates are queued. No notice, receipt or list names the cause |
 | `sandbox-stuck-reason.pg.spec.ts` (new) | §16.12: a placed unpack Pod stuck in `ContainerCreating` with a `FailedAttachVolume` warning fails at its deadline with "Kubernetes' latest warning was FailedAttachVolume: …", the volume named "its volume"; the same for a run Pod in `WAKING`, which keeps its PVC; an unpack container in `ErrImagePull` fails at the pull ceiling quoting `ErrImagePull` and its message, with the deployment's registry address taken out and a public image's reference kept; a Pod with only a `Pulling` event quotes that event; a Pod with no condition, status or event says Kubernetes gave no reason, and so does one whose events `list` is refused 403, without delay; the failure is written the same by an apiserver that never stepped the row before; no failure says "pulling its image" otherwise; a 1,000-character message is cut to 300 with "…" |
 | `sandbox-stuck-reason.spec.ts` (new) | §16.12's cleaning function on messages captured in the lab: no IP address, `host:port`, node name, cluster DNS name or volume handle survives, the agent's own `imageRef` does, and the length rule holds |
 | `sandbox-queue-limit.pg.spec.ts` (changed) | §16.4 since S35: a create and a wake queued for 3 hours are still `QUEUED` with a null `stateDeadlineAt`, and start when room frees; nothing writes `TIMED_OUT`; a row queued before the migration loses its deadline; a profile naming `sandbox.deadlines.queuedSeconds` is refused in §16.4's words. Its cancel, cannot-fit, cap and recycle cases stay |
@@ -1821,9 +1838,9 @@ refuse it 403; and to honour a delete's `uid` precondition.
    long it waited; its history has `QUEUED` (cause `SCHEDULER`) and `QUEUE_ENDED` `STARTED`.
 4. Fill the node again, and wake a stopped sandbox: it is `QUEUED` from `WAKING` with its volume, and runs once the
    filler goes.
-5. With nothing else of Orbit's in the namespace, fill the node so that not even 1 core is left, and create a sandbox
-   of 1 core: it ends `FAILED` with the cannot-fit words within about two minutes of its first Pod (two lone
-   refusals 30 s apart, §16.4), and leaves no PVC.
+5. With no other sandbox in the namespace, fill the node so that not even 1 core is left, and create a sandbox
+   of 1 core: it is `QUEUED` and stays `QUEUED` past 2 minutes (no cannot-fit ending for the scheduler's refusals,
+   §16.4), with `orbit_sandbox_queue_length{cause="scheduler"}` at 1, and it runs when the filler goes.
 
 The evidence is each step's `sandbox_list`, `kubectl get pod -o yaml` of the pending Pod, and the history lines, cited
 as tool calls.
@@ -1913,14 +1930,20 @@ it is, and the 30-second pass tries again.
   queued request whose Pod is already there (the handover case of §16.3) moves the row only if that Pod is not
   unschedulable by the reading above; if it is, the pass deletes it as in step 1, leaves the row queued, and counts
   it a refusal for the skip. The webhook and the sweep already treat a queued row's Pod as expected.
-- **Cannot fit** (§16.4): a lone unschedulable Pod (no other Pod of the deployment in the namespace but itself) is a
-  lone refusal, as §16.4 says.
+- **Cannot fit** (§16.4) stays a quota-only rule: an unschedulable Pod never counts toward it, even alone in the
+  namespace, and it clears a lone quota refusal noted before it. A request the scheduler refuses waits until room
+  frees or it is cancelled. *Why:* on .3 the node is shared with the runners, so a lone sandbox with no room on the
+  node is the common case, and ending it would be the failure S33 queues. A sandbox too large for the node is
+  bounded by the largest-sandbox setting (S24), which the operator keeps within the node, and shows on Grafana as
+  queue length with cause `scheduler` and a climbing oldest wait (§16.4, §16.7).
 - **The canary** (§16.6): an unschedulable canary is waiting for room, as §16.6 says.
 - **What callers see** (§16.5, §16.8): the same as for a quota refusal. Only the operator sees the cause (§16.7).
 
 **The incident it answers.** Under S33, sandbox `660217e1` of 2026-12-04 would have been `QUEUED` 30 seconds after
 its unpack Pod was made, with its volume kept, and would have started when .3 had room, with the scheduler's message
-in the operator's log.
+in the operator's log. That holds whether or not another sandbox's Pod was in the namespace: an unschedulable Pod
+never ends its request by cannot-fit (§16.4), so it waits however long the runners hold the node, until it is
+stopped or its session ends.
 
 ### 16.12 A stuck Pod's reason (S34)
 
