@@ -224,7 +224,8 @@ export function escalatesAt(alias: string): Prisma.Sql {
     THEN NULL
     -- Taken up: the project's coordinator took one of this item's own ITEM delivery
     -- turns since the item last became its own ("Ask the coordinator again" moves waiting_since), and
-    -- that conversation can still act on it — not filed, trashed or asked to end, and not down. It keeps the item until it closes it, asks the owner or hands it over.
+    -- that conversation can still act on it — not filed, trashed or asked to end, and not down. It
+    -- keeps the item until it closes it, asks the owner or hands it over.
     WHEN EXISTS (
       SELECT 1
         FROM "project" owning

@@ -111,7 +111,7 @@ async function readStartsTasks(
 }
 
 /**
- * How a DONE's work reaches main, given the project's delivery mode and whether Automatic would merge
+ * How a DONE's work reaches main, given the project's delivery mode and whether the platform would merge
  * the candidate it leads to (M-T11): an AGENT_PUSH project builds no candidate at all — its agents push
  * to main themselves and the observation records it (§10.5 O-L2) — so no merge card follows the
  * confirmation; otherwise the line's own route.

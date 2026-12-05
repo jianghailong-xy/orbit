@@ -5523,9 +5523,9 @@ export class ProjectsService {
       error: 'Conflict',
       code: START_COORDINATOR_UNAVAILABLE,
       message: landing
-        ? 'Automatic needs a coordinator, and the workspace this project’s tasks run in cannot '
+        ? 'A project starts with a coordinator, and the workspace this project’s tasks run in cannot '
           + 'open one: it is disabled, deleted or not on a runner. Nothing was started.'
-        : 'Automatic needs a coordinator, and this project has nowhere to open one: none of its '
+        : 'A project starts with a coordinator, and this project has nowhere to open one: none of its '
           + 'tasks is assigned to a workspace. Nothing was started.',
       requiredAction: 'Assign the project’s tasks to a workspace on a runner.',
     });

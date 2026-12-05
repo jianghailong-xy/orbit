@@ -73,8 +73,7 @@ export function completionEvidenceRevisedFact(input: CompletionEvidenceRevision 
 /**
  * The key the wake of one evidence revision is claimed under: the key of the fact above, computed
  * without building it — for a READ that looks a revision's delivery back up
- * (`tasks/pending-evidence-judgments.ts`), which is not a producer of the fact and should not be
- * counted as one by the census of producers (`coordinator-disabled-negatives.spec.ts`).
+ * (`tasks/pending-evidence-judgments.ts`), which is not a producer of the fact.
  * `completion-input.spec.ts` holds the two spellings to one key. `movedInto` is the project a moved
  * task's revision was handed over to, as the fact's `projectId` is when `movedFromProjectId` is set.
  */

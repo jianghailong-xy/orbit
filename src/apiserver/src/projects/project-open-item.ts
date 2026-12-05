@@ -2914,7 +2914,7 @@ function workAlreadyOnUpstream(doors: Pick<OpenItemDoorMessageNames, 'mergeRecei
  * by a project branch that changed, and a red that is not the work's is checked again through
  * `integration_retry` with the candidate's id. What that door brings back is the QUESTION — a
  * candidate that passed its checks — and never the answer: the merge stays the account owner's card,
- * or the Automatic setting's own rule over a clean result, exactly as it was before the red.
+ * or the platform's own rule over a clean result, exactly as it was before the red.
  *
  * That is a PROJECT_BRANCH candidate. A TASK_BRANCH one, on a MAIN line, is said differently once its
  * payload names that source (§10.5 O-L8): no project branch can change there, and its merge always asks.
@@ -2955,7 +2955,7 @@ function promotionNextStep(
   const candidate = promotionId ? uuidToBase62(promotionId) : 'this candidate’s id';
   const retry = ` (projectId: ${projectId}, promotionId: ${candidate}, reason: why this time will be different)`;
   const afterPass = 'Once the check passes, the merge is still confirmed by the account owner on the card, '
-    + (taskBranch ? 'whatever the Automatic setting says' : 'or done automatically by the Automatic setting under its usual rule')
+    + (taskBranch ? 'as every merge into main from a MAIN line is' : 'or done by the platform itself under its usual rule')
     + ': this door only brings the candidate back to a state where it can be merged, and merges nothing for anybody.';
   const timedOut = stoppedAtItsLimit(payload);
   const rerun = timedOut

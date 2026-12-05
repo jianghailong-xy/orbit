@@ -245,7 +245,7 @@ export function describeWakeFact(fact: WakeFact): string {
         `This project’s integration line was merged into ${branch} as ${String(detail.mergedSha ?? '').slice(0, 10)}, `
         + `carrying ${count === 1 ? '1 task' : `${count} tasks`}. `
         + (detail.automatic === true
-          ? 'Nobody pressed Merge: the project’s Automatic setting confirmed it.'
+          ? 'Nobody pressed Merge: Orbit confirmed it after a clean merge check.'
           : 'The account owner confirmed it.')
       );
     }
@@ -757,8 +757,8 @@ export function buildCoordinatorDeliveryMessage(
           + `“${String(criterion.text)}”\n\n`
         : '')
       + (detail.files?.length ? `${citedFilesBlock(detail.files)}\n\n` : '')
-      + 'This project has Automatic on: whether a task is done is yours to decide from its evidence, and it is '
-      + 'not handed to the account owner first. '
+      + 'Whether a task is done is yours to decide from its evidence, and it is not handed to the account owner '
+      + 'first. '
       + `First read revision ${revision} of the evidence with task_evidence_list (taskId: ${taskId}) — what it `
       + 'claims it achieved (claim), which checks it cites (checks), and what it admits it did not prove (gaps); '
       + `when you need to, read the task’s description and comments with task_get (taskId: ${taskId}). `
