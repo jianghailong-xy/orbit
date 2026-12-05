@@ -26,11 +26,12 @@ import test from 'node:test';
  * stays the surface as it stands. Specs are scanned like the rest: a spec that writes the column
  * to make a project Manual proves a path that does not exist.
  *
- * The refusal codes Manual mode wrote go with it. `COORDINATOR_DISABLED` (a wake refused because
- * the switch was off) and `INTEGRATION_RETRY_NOT_AUTOMATIC` (a coordinator's rerun refused in a
- * Manual project) are named nowhere. `AUTOMATIC_OFF`, the reason a confirmation was not reviewed
- * while the switch was off, is no longer written either, but rows that carry it are read as
- * stored, so the files that read it are listed like the column's.
+ * The refusal codes Manual mode wrote go with it, and none is written any more.
+ * `INTEGRATION_RETRY_NOT_AUTOMATIC` (a coordinator's rerun refused in a Manual project) is named
+ * nowhere. `COORDINATOR_DISABLED` (a wake refused because the switch was off) and `AUTOMATIC_OFF` (a
+ * run item or a confirmation not reviewed because the switch was off) are still carried by rows
+ * written before 2210, and those rows are read as stored, so the files that read them are listed
+ * like the column's.
  *
  * This file names all of them, so it does not scan itself.
  */
@@ -141,6 +142,14 @@ const COLUMN_ALLOWED: Readonly<Record<string, Allowed>> = {
   },
 };
 
+/** Where the retired wake refusal may be named: read as stored, written by nothing. */
+const COORDINATOR_DISABLED_ALLOWED: Readonly<Record<string, Allowed>> = {
+  'projects/project-looks-finished.ts': {
+    mentions: 1,
+    why: 'a settled-task fact refused while the project was Manual leaves "Record as done…" with the owner',
+  },
+};
+
 /** Where the retired not-reviewed reason may be named: read as stored, written by nothing. */
 const AUTOMATIC_OFF_ALLOWED: Readonly<Record<string, Allowed>> = {
   'projects/run-item-hold.ts': {
@@ -187,11 +196,17 @@ test('nothing outside the compatibility surface names the Automatic switch', () 
     + 'other, and take a file that no longer names it off the list');
 });
 
-test('the refusal codes Manual mode wrote are named nowhere', () => {
-  for (const code of ['COORDINATOR_DISABLED', 'INTEGRATION_RETRY_NOT_AUTOMATIC']) {
-    // No word boundary: a code built on it (`REVIEW_DELIVERY_…`) is the same code.
-    assert.deepEqual(census(new RegExp(code, 'g')), {}, `${code} is still named`);
-  }
+// No word boundary for these two: a code built on one (`REVIEW_DELIVERY_…`) is the same code.
+test('INTEGRATION_RETRY_NOT_AUTOMATIC is named nowhere', () => {
+  assert.deepEqual(census(/INTEGRATION_RETRY_NOT_AUTOMATIC/g), {});
+});
+
+test('COORDINATOR_DISABLED is only read, as stored', () => {
+  const found = census(/COORDINATOR_DISABLED/g);
+  assert.deepEqual(outside(found, COORDINATOR_DISABLED_ALLOWED), [],
+    'these files name COORDINATOR_DISABLED; nothing writes it any more, and only a stored row is read with it');
+  assert.deepEqual(found, countsOf(COORDINATOR_DISABLED_ALLOWED),
+    'a file that reads COORDINATOR_DISABLED names it a different number of times');
 });
 
 test('AUTOMATIC_OFF is only read, as stored', () => {

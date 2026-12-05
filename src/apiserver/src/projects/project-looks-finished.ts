@@ -166,6 +166,14 @@ export async function readProjectFinish(
   return { state: 'LOOKS_FINISHED', reading };
 }
 
+/**
+ * The refusal a project's settled-task fact was written down with while its Automatic switch was off,
+ * before every project was Automatic (migration 2210). Nothing writes it any more. Such a project was
+ * the owner's to record done from the moment of that refusal, and its coordinator was never told, so
+ * it stays the owner's (docs/all-projects-automatic-design.md §6.3): read as stored.
+ */
+export const REFUSED_WHILE_MANUAL = 'COORDINATOR_DISABLED';
+
 /** The delegates `projectsToRecordAsDone` reads. */
 type EscalationClient = FinishClient & Pick<PrismaService, 'projectCoordinatorWake' | 'projectOpenItem' | 'conversationTurn'>;
 
@@ -181,7 +189,8 @@ type EscalationClient = FinishClient & Pick<PrismaService, 'projectCoordinatorWa
  *   * the project's `exceptionEscalationSeconds` have run out since its delivery turn was taken up,
  *     with no deadline while unread or while the coordinator is paused — or
  *     the conversation it was delivered to has ended, since a conversation that is over will not
- *     choose anything (`pending-evidence-judgments.ts` holds evidence on the same terms);
+ *     choose anything (`pending-evidence-judgments.ts` holds evidence on the same terms), or the
+ *     fact was refused while the project was Manual (`REFUSED_WHILE_MANUAL`) and nobody was told;
  *   * and it STILL looks finished (`readProjectFinish`): new work, an open item or a landing in
  *     flight takes it back off the owner's list by itself.
  *
@@ -220,6 +229,8 @@ export async function projectsToRecordAsDone(
     select: {
       projectId: true,
       sessionId: true,
+      status: true,
+      refusalCode: true,
       delivery: true,
       updatedAt: true,
       project: { select: { exceptionEscalationSeconds: true,
@@ -241,7 +252,8 @@ export async function projectsToRecordAsDone(
     const asked = requests.filter((request) => request.projectId === projectId);
     if (asked.some((request) => request.state === 'OPEN')) continue;
     const coordinator = delivery.project.coordinatorSession;
-    const ended = !coordinator || conversationIsOver(coordinator);
+    const ended = !coordinator || conversationIsOver(coordinator)
+      || (delivery.status === 'REFUSED' && delivery.refusalCode === REFUSED_WHILE_MANUAL);
     let escalatesAt = delivery.updatedAt.getTime();
     if (!ended) {
       if (conversationIsPaused(coordinator)) continue;
