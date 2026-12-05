@@ -111,9 +111,10 @@ function workSql(runner: Prisma.Sql) {
     // An Orbit Cloud sandbox running for one of the runner's sessions (docs/sandbox-design.md §6): one that holds compute
     // (managed-sandbox-capacity.ts), whatever its state on the way. The sleep decision only, never WAKING_WORK: a stopped
     // sandbox holds nothing, and one running for a registered machine's session or for the owner (no session) holds no
-    // managed runner awake.
+    // managed runner awake. Nor does one queued for room (§16.1): its reservation is its place, not compute in the
+    // cluster, and the notice that it runs wakes its session as any notice does.
     SANDBOX: Prisma.sql`EXISTS (SELECT 1 FROM "managed_sandbox" sb JOIN "session" s ON s."id" = sb."runs_for_session_id"
-      WHERE ${onRunner} AND sb."reserved_pods" > 0)`,
+      WHERE ${onRunner} AND sb."reserved_pods" > 0 AND sb."state" <> 'QUEUED')`,
   } satisfies Record<ManagedRunnerWork, Prisma.Sql>;
 }
 

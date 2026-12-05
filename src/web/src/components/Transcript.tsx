@@ -17,6 +17,7 @@ import {
   FileTextOutlined,
   FolderAddOutlined,
   FolderOpenOutlined,
+  FolderOutlined,
   GlobalOutlined,
   LoadingOutlined,
   MessageFilled,
@@ -76,14 +77,14 @@ import {
 } from '@orbit/shared';
 import { DELEGATE_TOOL, delegateResultText, delegateRunId, delegateStatusesOf, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
 import type { LoginEngine } from '@orbit/shared';
-import { fetchSessionArtifactObjectUrl } from '../api';
+import { fetchSessionArtifactObjectUrl, type AttachmentFolder } from '../api';
 import {
   EVIDENCE_FILE_EXPIRED,
   ExpiredAttachmentError,
   evidenceExpiryDate,
   evidenceFileExpiredLine,
 } from '../lib/evidenceFiles';
-import { saveUserFile } from '../lib/userFile';
+import { isRasterImage, saveUserFile } from '../lib/userFile';
 import { stripAnsi } from '../lib/ansi';
 import { Diff, ExportCtx, KeyVals, Pre, relPath, safeJson, type ExportMode } from './ToolBlocks';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
@@ -201,8 +202,8 @@ import { SessionReplyCards } from './SessionReplyCard';
 // How a surface fetches an attachment's bytes (as an object URL), defined in its own module so the
 // cards that draw attachments need not import the transcript. Re-exported here because the pages
 // and tests import it with the transcript's other contexts.
-import { AttachmentResolverContext } from '../lib/attachmentResolver';
-export { AttachmentResolverContext };
+import { AttachmentFolderContext, AttachmentResolverContext } from '../lib/attachmentResolver';
+export { AttachmentFolderContext, AttachmentResolverContext };
 
 export const ArtifactResolverContext =
   createContext<((artifactPath: string) => Promise<string>) | null>(null);
@@ -448,7 +449,7 @@ export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: 
               ? `${machine} runs Orbit runner ${help.runnerVersion || 'an unknown version'}, which predates DeepSeek Harness. The runner updates itself when no session is running on it.`
               : repair === 'notInstalled'
                 ? 'Install it from the Machines & models page, then send your message again.'
-                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only. Move this work to a runner that can.'}
+                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only. Move this work to a runner that can.'}
       </div>
       <div className="chat-authfix-actions">
         {keyProblem && help.onEditDshKey && (
@@ -4335,6 +4336,78 @@ export function AttachmentFile({ id, name }: { id: string; name?: string }) {
   );
 }
 
+// How many of a folder's pictures show before "Show all": two rows of the grid at its widest.
+const FOLDER_PICTURES_SHOWN = 8;
+
+// A link to an attachment that is not a picture. A folder bundle draws what is in it, its pictures in a grid that joins
+// the transcript's preview pager, because a reader who linked a folder of screenshots meant them to be seen: downloading
+// it gives only its manifest. Until the read says it is a folder, and wherever it cannot be read, it is the file chip.
+function AttachmentLink({ id, name }: { id: string; name?: string }) {
+  const readFolder = useContext(AttachmentFolderContext);
+  const exp = useContext(ExportCtx);
+  const [folder, setFolder] = useState<AttachmentFolder | null>(null);
+  useEffect(() => {
+    if (!readFolder || exp) return;
+    let active = true;
+    readFolder(id)
+      .then((read) => {
+        if (active) setFolder(read);
+      })
+      .catch(() => {}); // the chip stays, and a click still downloads
+    return () => {
+      active = false;
+    };
+  }, [id, readFolder, exp]);
+  if (!folder || exp) return <AttachmentFile id={id} name={name} />;
+  return <AttachmentFolderView folder={folder} title={name || folder.label || folder.name || 'Folder'} />;
+}
+
+function AttachmentFolderView({ folder, title }: { folder: AttachmentFolder; title: string }) {
+  const [all, setAll] = useState(false);
+  const pictures = folder.files.filter((file) => !file.expiredAt && isRasterImage(file.mimeType));
+  const others = folder.files.filter((file) => !pictures.includes(file));
+  const shown = all ? pictures : pictures.slice(0, FOLDER_PICTURES_SHOWN);
+  const count = folder.files.length;
+  return (
+    <span className="md-folder" data-folder-id={folder.id}>
+      <span className="md-folder-head">
+        <FolderOutlined />
+        <span className="md-folder-title">{title}</span>
+        <span className="md-folder-count">{count === 1 ? '1 file' : `${count} files`}</span>
+      </span>
+      {shown.length > 0 && (
+        <span className="md-folder-grid">
+          {shown.map((file) => (
+            <span key={file.id} className="md-folder-cell">
+              <ResolvedAttachmentImage
+                id={file.id}
+                className="md-folder-image"
+                alt={file.path}
+                loadingClassName="md-folder-image md-image-loading"
+              />
+              <Tooltip content={file.path} truncatedOnly>
+                <span className="md-folder-path">{file.path}</span>
+              </Tooltip>
+            </span>
+          ))}
+        </span>
+      )}
+      {pictures.length > shown.length && (
+        <button type="button" className="md-folder-more" onClick={() => setAll(true)}>
+          {`Show all ${pictures.length} pictures`}
+        </button>
+      )}
+      {others.length > 0 && (
+        <span className="md-folder-files">
+          {others.map((file) => (
+            <AttachmentFile key={file.id} id={file.id} name={file.path} />
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
 // A user-sent image: click to open the full-screen preview (zoom/rotate, ESC to close).
 // The displayed src is already the full-resolution image (just CSS-constrained to 220px),
 // so the lightbox shows it at native size with no extra fetch. The hover mask is the
@@ -4798,7 +4871,7 @@ function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
         />
       );
     }
-    return <AttachmentFile id={id} name={name} />;
+    return <AttachmentLink id={id} name={name} />;
   }
   if (typeof href === 'string' && isLegacyArtifactSrc(href)) {
     // Older replies used ordinary links for generated images. Treat those the same as the image

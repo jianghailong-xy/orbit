@@ -6,6 +6,7 @@ import type { PrismaClient } from '@prisma/client';
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { buildSandboxCanaryPod, SANDBOX_CANARY_DEADLINE_SECONDS } from './managed-sandbox-pods';
+import { quotaRefused } from './sandbox-queue';
 
 /**
  * Runtime readiness (docs/sandbox-design.md §3): a live fact of this apiserver, checked by behaviour and not only by
@@ -26,6 +27,12 @@ import { buildSandboxCanaryPod, SANDBOX_CANARY_DEADLINE_SECONDS } from './manage
  * A breach is read from the database as well as from memory: a sandbox of this deployment whose `networkBreachAt` is
  * later than this process's last pass refuses here too, so a breach one apiserver found holds on every apiserver of
  * the deployment until each one's own canary passes after it.
+ *
+ * The canary Pod counts in the namespace's ResourceQuota like any Pod, so a full pool refuses it (§16.6). That is
+ * "waiting for room", not a failure: nothing was tested, so nothing was disproved. It stays due and logs nothing a
+ * failure logs. While it waits, creates and wakes are queued at the call (`waitingForRoom`), and a queue pass runs the
+ * canary before it tries any queued sandbox (sandbox-lifecycle.ts). SANDBOX_NETWORK_UNPROVEN keeps what it means: a
+ * canary that ran and failed, a breach, or an apiserver whose first canary has not been asked for yet. Those refuse.
  */
 
 export const SANDBOX_RUNTIME_MISSING = 'SANDBOX_RUNTIME_MISSING';
@@ -34,6 +41,8 @@ export const SANDBOX_NETWORK_UNPROVEN = 'SANDBOX_NETWORK_UNPROVEN';
 
 /** How often the canary runs while nothing calls for it sooner. */
 export const SANDBOX_CANARY_EVERY_MS = 10 * 60_000;
+/** A queue pass runs a canary that is due for a failure or a breach no sooner than this after the last one began: the sweep's own pace. */
+const CANARY_RETRY_MS = 60_000;
 /** How often the canary Pod is read while it runs. */
 const CANARY_POLL_MS = 2_000;
 /** How long the manager waits for a canary to end: its own deadline, and the kubelet's time to report it. */
@@ -54,6 +63,10 @@ export class SandboxReadiness {
   private canaryStartedAt: Date | null = null;
   private breachSeenAt: Date | null = null;
   private canaryDue = true;
+  /** The quota refused the canary's Pod, and no canary has been given one since: there is no room (§16.6). */
+  private waiting = false;
+  /** No canary has ended and no breach was seen since this process started: nothing says the network is unconfined. */
+  private untested = true;
   private running?: Promise<void>;
   /** The canary Pod this process is running now: not an orphan to the sweep. */
   currentCanaryPod: string | null = null;
@@ -85,6 +98,9 @@ export class SandboxReadiness {
       return { code: SANDBOX_STORAGE_MISSING, message: `Sandboxes cannot start now: the StorageClass ${this.sandbox.storageClass} is not ready (${this.storage.why}).` };
     }
     if (!this.network.ok) {
+      // A first canary the quota refused has tested nothing: with no room, no sandbox starts either, so requests are
+      // queued, not refused (§16.6).
+      if (this.untested && this.waiting) return null;
       return { code: SANDBOX_NETWORK_UNPROVEN, message: `Sandboxes cannot start now: their network is not proven confined (${this.network.why}).` };
     }
     const breach = await this.prisma.managedSandbox.findFirst({
@@ -99,6 +115,11 @@ export class SandboxReadiness {
       };
     }
     return null;
+  }
+
+  /** Whether the canary is waiting for room: the quota refused its Pod, so there is room for no sandbox either (§16.6). */
+  waitingForRoom(): boolean {
+    return this.waiting;
   }
 
   /** The RuntimeClass and StorageClass checks (§3, every minute). An API that does not answer proves neither. */
@@ -126,6 +147,7 @@ export class SandboxReadiness {
     this.network = { ok: false, why: `sandbox ${sandboxId}'s supervisor reached ${targets.join(', ')} at its re-probe` };
     this.breachSeenAt = this.now();
     this.canaryDue = true;
+    this.untested = false;
   }
 
   /** Whether a canary is due: at start, after a breach or a failed run, and 10 minutes after the last one began. */
@@ -133,6 +155,16 @@ export class SandboxReadiness {
     if (this.running) return false;
     if (this.canaryDue || !this.canaryStartedAt) return true;
     return this.now().getTime() - this.canaryStartedAt.getTime() >= SANDBOX_CANARY_EVERY_MS;
+  }
+
+  /**
+   * Whether a queue pass runs a canary before it tries the queue (§16.6): one is due, and it is waiting for room, has
+   * never begun, or the last one began a minute ago or more, so a canary that keeps failing is run at the sweep's pace
+   * and not at every pass.
+   */
+  canaryIsDueForQueue(): boolean {
+    if (!this.canaryIsDue()) return false;
+    return this.waiting || !this.canaryStartedAt || this.now().getTime() - this.canaryStartedAt.getTime() >= CANARY_RETRY_MS;
   }
 
   /** Start a canary unless one runs; the promise ends with it. Never rejects: a failure is the network unproven. */
@@ -155,11 +187,13 @@ export class SandboxReadiness {
     const pod = buildSandboxCanaryPod(randomUUID(), this.deploymentId, this.sandbox);
     const name = pod.metadata.name;
     let outcome: Check;
+    let noRoom = false;
     try {
       this.currentCanaryPod = name;
       await this.kube.pods.create(pod);
       outcome = await this.awaitCanary(name);
     } catch (error) {
+      noRoom = quotaRefused(error);
       const refused = error instanceof KubeApiError ? ` (HTTP ${error.status})` : '';
       outcome = { ok: false, why: `the canary Pod could not be run${refused}: ${(error as Error).message}` };
     } finally {
@@ -172,6 +206,15 @@ export class SandboxReadiness {
       }
       this.currentCanaryPod = null;
     }
+    if (noRoom) {
+      // Waiting, not failed (§16.6): what the network was found to be stands, and the canary stays due.
+      if (!this.waiting) this.log.log('sandbox readiness: the canary is waiting for room in the namespace; creates and wakes are queued');
+      this.waiting = true;
+      this.canaryDue = true;
+      return;
+    }
+    this.waiting = false;
+    this.untested = false;
     // A breach found while this canary ran stands: the canary began before it, so the next one has to pass.
     if (outcome.ok && this.breachSeenAt && this.breachSeenAt >= startedAt) {
       this.canaryDue = true;

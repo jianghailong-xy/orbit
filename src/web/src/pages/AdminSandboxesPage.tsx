@@ -20,14 +20,14 @@ export const LARGEST_SANDBOX_LABEL = 'Largest sandbox (CPU cores)';
 /** "16 cores", "1 core", "0.5 cores". */
 const cores = (cpu: number): string => (cpu === 1 ? '1 core' : `${cpu} cores`);
 
-/** What the limit in the field means: the memory that comes with it, or that nothing but the cluster bounds a sandbox. */
-export function largestSandboxText(largestCpu: number | null, memoryGiBPerCore: number): string {
-  const ratio = `Memory follows CPU at ${memoryGiBPerCore} GiB per core`;
+/** What the limit in the field means: the memory and disk that come with it, or that nothing but the cluster bounds a sandbox. */
+export function largestSandboxText(largestCpu: number | null, memoryGiBPerCore: number, diskGiBPerCore: number): string {
+  const ratio = `Memory follows CPU at ${memoryGiBPerCore} GiB per core, and disk at ${diskGiBPerCore} GiB per core`;
   if (largestCpu === null) {
     return `No limit: a sandbox may ask for as much CPU as the cluster's quota has room for. ${ratio}.`;
   }
   return `The most CPU one sandbox may ask for, in steps of 0.5. ${ratio}, so a sandbox of ${cores(largestCpu)} has `
-    + `${largestCpu * memoryGiBPerCore} GiB. Leave it empty for no limit.`;
+    + `${largestCpu * memoryGiBPerCore} GiB of memory and a ${Math.ceil(largestCpu * diskGiBPerCore)} GiB disk. Leave it empty for no limit.`;
 }
 
 /**
@@ -80,7 +80,7 @@ export function AdminSandboxesPage() {
       <SettingsCard>
         <SettingsRow
           title={<label htmlFor={fieldId}>{LARGEST_SANDBOX_LABEL}</label>}
-          description={largestSandboxText(largestCpu, settings.data.memoryGiBPerCore)}
+          description={largestSandboxText(largestCpu, settings.data.memoryGiBPerCore, settings.data.diskGiBPerCore)}
           control={
             <NumberInput
               id={fieldId}

@@ -161,6 +161,26 @@ preset 自带的档位（价格取自 models.dev，preset 列表本来就从那�
 2. **选账号**：能跑这个模型的所有凭据（引擎自己的登录、号池、key）里，订阅先于计费 key；订阅里额度已知的先，再**先过期的先**，
    再余量多的先；key 里便宜的先；最后按 owner 的顺序。
 
+内置 `claude` 始终是一个 Provider（`provider_list` 只有一行）。对每个模型行，从该 runner 已登录、未暂停且健康的 Claude 账号中按上面的先过期规则选账号，理由写明账号；Claude 号池也按模型选成员。账号固定时（`workspaceLeavesAccountToOrbit: false` 或会话选了 `ACCOUNT_PINNED`），只判断并使用那个固定账号。
+
+具体做法（策略版本 `p11-account-per-model-1`，只对本机 SubAgent：创建 SubAgent 时把父会话的账号和是否固定传给路由，
+任务 run、远程 SubAgent、`provider_list` 都不传，照旧只判断一个账号）：
+
+- runner 上 Claude 账号不到两个，或账号固定：只判断一个账号，没有 `account` 字段，子进程照旧按会话 / workspace 的账号起；
+  会话固定的账号现在也是路由判断的账号（以前只看 workspace 的选择或 Automatic 的选择）。
+- 否则 `claude` 带 `accounts[]`（runner 报的每个账号）。整个账号去掉的：未登录、某个窗口 ≥ `ENGINE_QUOTA_LIMIT`、暂停、
+  被账号健康拿掉；都去掉时整个 `claude` 记为去掉，理由逐个写账号（`No Claude account on … can run: A: paused; B: signed out`）。
+- 每个模型行取剩下账号里**第一个**能跑它的（自己的 Opus / Fable 周窗口未满、该模型没被健康拿掉）。顺序：上次失败过的最后、
+  额度没读到的其次；其余里 **Automatic 的选择**（以前路由判断的那个账号，按同一条先过期规则选出）排最前，再先过期的、余量多的、
+  runner 的顺序。所以 Automatic 的选择能跑的模型，排序数字和以前一模一样——多几个账号**不会改变选哪个模型**：Cost 的一起排、
+  Balance 的两个接手规则读到的都是同一个账号（由 `model-routing-subagent-accounts.spec.ts` 按三种模式钉住）。
+  它跑不了的模型（例如 Fable 周额度已满）才落到下一个账号上。Cost 仍按"先过期的先"一起排：别的账号比 Automatic 的选择晚过期，
+  所以 Cost 下分档的 L 仍先跑 Automatic 选择上的 Opus，另一个账号上的 Fable 排在它后面；点名的 Fable 在每种模式下都去另一个账号。
+- 一个模型只有一行、一个账号（不是每个账号一行），选中项和 `fallbacks` 带 `account`（runner 的账号 id），子进程就建在它上面
+  （`sessionProviderExec` 的 `target.account`）；Why 行写 `subscription account <名字或 id> with N% quota left`，
+  理由写 `Runs on Claude account B, not A: Fable's weekly quota is at 100% on this account`，有被去掉的账号时再写一行
+  `Claude accounts passed over: …`。
+
 严格程度跟 Optimize For（Settings › General，`optimizeForOf`）走：
 
 | Optimize For | 规则 |
@@ -181,9 +201,9 @@ account codex-pool: its quota resets first, a subscription pool whose account �
 
 **候选（fallbacks）按同一个顺序**：选中模型的所有账号 → 同档下一个模型的账号 → 下一个贴合度。额度 / 容量失败后换的就是这个顺序（§4.3）。
 
-**任务 run 不变**（`routeTaskRun` 借用这个路由器选候选）：它传 `rankTogether`，在每种模式下都照旧把所有候选一起排
+**任务 run 保持单账号**（`routeTaskRun` 借用这个路由器选候选）：它传 `rankTogether`，在每种模式下都照旧把所有候选一起排
 （Balance 等同 Cost，Intelligence 是上限高的先、再额度、再价格）。原因：默认的 Balance 下两步会改变 Agent 自己的引擎接不了时
-任务 run 拿到的模型，这次没有要这个改变。由 `model-routing-two-step.spec.ts` 钉住。
+任务 run 拿到的模型，这次没有要这个改变。由 `model-routing-two-step.spec.ts` 钉住。唯一的例外是点名且固定的模型移到另一个 Provider 时，也跳过自身 Fable / Opus 周窗口已耗尽的账号（`MODEL_ROUTING_POLICY_VERSION` 10）。
 
 **先过期的先**（owner，2026-11-19）：和 runner 上选账号同一条规则（`planUsage.ts` `rankAccounts`）——快用完的
 （`quotaNearLimit`：5 小时窗口 ≥ 80%，更长的 ≥ 90%）排最后，其余按额度作废的时刻（`quotaExpiresAt`：最长那个窗口的重置，
@@ -195,20 +215,23 @@ account codex-pool: its quota resets first, a subscription pool whose account �
 第一个是选中的，其余是它的候选；跑不起来的都记为去掉。有人列出但都跑不起来：调用被拒（`No usable provider on … offers …`），
 定义文件里写的则按 auto 路由。没人列出：照旧在父会话的 Provider 上按名字跑。
 
-**续跑**（`resume`）：在它上次跑的引擎、Provider、模型和 effort 上接着跑，不再路由——对话是那个引擎的，换引擎只会拿到模型却没有对话。
-那个目标现在起不来就拒绝（`SUBAGENT_RESUME_CANNOT_START`），不换到别处；runner 把 `resumeOf` 带上，服务端据此识别本机续跑。
+**续跑**（`resume`）：在它上次尝试记录的账号、引擎、Provider、模型和 effort 上接着跑，不再路由——对话是那个引擎的，换引擎只会拿到模型却没有对话。
+Claude 对话保存在该账号的 `CLAUDE_CONFIG_DIR` 下；那个账号或目标现在起不来就拒绝（`SUBAGENT_RESUME_CANNOT_START`），不换到别处；runner 把 `resumeOf` 带上，服务端据此识别本机续跑。
 
-**Opus 的周窗口**：Claude 账号的 Opus 周额度 ≥ 90% 时，该账号上的 Opus 行去掉（`Opus's weekly quota is at …`），Sonnet 照常；
+**Opus 的周窗口**（分档和点名都检查各账号自己的窗口，阈值为 `ENGINE_QUOTA_LIMIT`）：Claude 账号的 Opus 周额度 ≥ 90% 时，该账号上的 Opus 行去掉（`Opus's weekly quota is at …`），Sonnet 照常；
 Fable 的周额度（用量接口 `limits[]` 里 `weekly_scoped`、显示名 `Fable` 的那一项）≥ 90% 时同样去掉该账号上的 Fable 行
 （`Fable's weekly quota is at …`），L/XL 由 Opus 接上（2026-12-02）；
 Opus、Fable 各自的周窗口不算进账号的「快用完」和过期时刻。runner 自己的登录报「未登录」只去掉那个登录，订阅 token 的 key 用自己的 token，不受影响。
 
 ### 4.3 失败
 
+Claude 的额度或登录失败先在下一个未尝试且合格的账号上重试同一模型，点名模型也一样；每个账号只尝试一次，固定账号不换号。换账号不计入 `SUBAGENT_MAX_MOVES`：上限 2 只计模型或 Provider 的切换。Fable 的实际回复 “You've hit your Fable limit” 是 scope 为 `model` 的 `USAGE_LIMIT`，只冷却该账号的 Fable，不影响 Opus 或 Sonnet。runner 的模型范围规则针对这条 Fable 原话；现有通用 “You've hit your <model> limit · resets” 仍识别为额度停止，会话的处理不变。
+
+
 - **额度 / 容量失败**（`USAGE_LIMIT_ERROR_MARKERS`、`MODEL_AT_CAPACITY_ERROR_MARKER`）：同档下一个候选重开，
-  Why 追加 `Moved to <model> after <model>'s account hit its limit`（容量：`… was at capacity`）。同一次 `delegate` 最多换 2 次。
+  Why 追加 `Moved to <model> after <model>'s account hit its limit`（容量：`… was at capacity`）。同一次 `delegate` 最多换模型或 Provider 2 次。
   runner 问 `POST /runner/sessions/:id/subagents/:runId/fallback`（带子进程的原话）；服务端从开跑时存下的决策里取
-  候选（选中的那个 + `decision.fallbacks`，同档按排序剩下的），跳过已经撞过限额的 Provider，所以影子模式下同样生效。
+  候选（选中的那个 + `decision.fallbacks`，同档按排序剩下的），跳过已在该 Provider 上撞过限额的账号，所以影子模式下同样生效。
   每次尝试记进 `subagent_run.attempts`（引擎、Provider、模型、结果、原话）。自己的账号池（Claude 或 Codex）可以是选中项，
   也可以是换去的目标：SubAgent 自己选池成员（`subagentPoolMember`；Claude 池规则同 claim 的 `choosePoolMember`，
   Codex 池同 claim 的 `choosePoolCredential`：先选能跑的 ChatGPT 账号，没有再用池里的 API key），记在那次尝试的 `poolMember` 上
@@ -219,9 +242,9 @@ Opus、Fable 各自的周窗口不算进账号的「快用完」和过期时刻�
   换第 3 次时回 `SUBAGENT_FALLBACK_SPENT`，不是额度 / 容量 / 登录失败回 `SUBAGENT_NOT_A_LIMIT_FAILURE`。
 - **登录失败**（2026-11-16 追加；`isAuthErrorText` 的 `Failed to authenticate`，例如 `OAuth session expired and could not be
   refreshed`，以及开头是 `Not logged in` / `OAuth session expired` 的原话；Cloudflare 拦截、断连不算）：和额度失败同一条路，
-  同档下一个候选、最多换 2 次、每次记进 `attempts`（结果 `AUTH_FAILED`），Why 追加 `Moved to <model> after <model>'s login failed`。
+  先换账号，再按规则换候选；模型或 Provider 最多换 2 次，每次记进 `attempts`（结果 `AUTH_FAILED`），Why 追加 `Moved to <model> after <model>'s login failed`。
   runner 在 `subagentLimitFailure` 里同样认这些原话（`isSubagentLoginFailure`，和服务端的 `isLoginFailureText` 保持一致）。
-  **调用方点名了模型**（`decision.tierSource = named-model`）时不换：回 `SUBAGENT_NAMED_MODEL_NOT_MOVED`，失败原样交回父 Agent。
+  **调用方点名了模型**时也先换账号；不能换模型时回 `SUBAGENT_NAMED_MODEL_NOT_MOVED`，失败原样交回父 Agent。
 - **开跑时选中项起不来**（例如账号池里没有能跑的账号、凭证缺失）：按排序取同档下一个，被跳过的记进 `candidates` 并带原因，
   Why 里计入被去掉的数目。
 - **活本身失败**：不升档、不重跑，交回父 Agent，结果里写明。父 Agent 决定加档再派，还是自己做。
@@ -310,7 +333,7 @@ Opus、Fable 各自的周窗口不算进账号的「快用完」和过期时刻�
 | `background` | bool |
 | `status` | `RUNNING` / `DONE` / `FAILED` / `INTERRUPTED` / `STOPPED` |
 | `decision` | Json：`level`、`tierSource`、`optimizeFor`、`engine`、`provider`、`model`、`effort`、`reasons[]`（英文）、`candidates`（被去掉的各自原因）、`policyVersion` |
-| `attempts` | Json：额度失败换候选的记录 |
+| `attempts` | Json：每次尝试的引擎、Provider、模型、`account`、结果和原话；子进程运行在记录的账号上，健康状态也记在该账号下 |
 | `result_summary` | 交回的结果（截断） |
 | `changed_files` | text[] |
 | `cost_usd`、`usage` | 子进程自己的用量 |
@@ -479,6 +502,12 @@ P1 不路由，所以可以先把最难的部分（同 cwd 子进程、事件内
 
 ### 10.3 路由、显示、生命周期
 
+远程 SubAgent 保持单账号，运行在路由判断的目标 runner 账号上；判断和执行使用同一个账号。
+内置 Claude 的这个账号是目标 workspace 的固定账号，Automatic 时是路由判断的那一个；它记在尝试的 `account` 上，claim 按它
+建 `exec`（那台 runner 不再报告它就失败），成功时账号健康记在目标 runner 的这个账号下。续跑只判断并使用上次尝试记录的账号
+（旧记录没有 `account`：workspace 自己的固定账号），起不来就 `SUBAGENT_RESUME_CANNOT_START`；增加的账号上的对话只能用内置
+Claude 续。账号不是 Default 时 `reasons` 末尾写明。
+
 - 路由（§4）的候选池按**目标 runner** 的引擎、登录、额度算；`decision` 记 `workspaceId` 和选中它的理由。
   实现（2026-11-16，`planRemoteSubagent`）：
   - **点名模型**（`delegate(model=…)`）：在目标 runner 上找提供它的 Provider × 引擎，过 §4.2 的 1–4 条（屏蔽、范围、
@@ -505,6 +534,7 @@ P1 不路由，所以可以先把最难的部分（同 cwd 子进程、事件内
   - 定义文件里的 `model` 在父会话那台机器上读，跨 workspace 时不参与选择。
   - 领取（claim）按开跑时记下的候选建 `exec`；记的是默认引擎的，按默认引擎重建。
   - 目标 runner 上的跑没有 §4.3 的换候选回路：开跑前已经跳过没登录的引擎，跑起来再撞上登录失败或额度，失败交回父 Agent。
+  - 失败结束时，目标 runner 在结束报告里带上子进程的原话、适配器的分类和 admission（`error` / `failure` / `admission`），服务端把失败记在这次尝试的账号下、目标 runner 和 workspace 上，和本机失败走回路时一样；仍不换账号、不换候选。
 - 事件由目标 runner 发给服务端，服务端以父会话的 `sessionId`、`parentToolUseId` = `delegate` 调用写进父会话的事件流；
   只有被派到的那台 runner 能为这次运行写事件（按 `subagent_run` 的 `target_runner_id` 鉴权）。
 - 块头多一项：`general · M · Claude Sonnet 5.5 · on orbit-macos`；Why 里写 workspace 是怎么选出来的。
