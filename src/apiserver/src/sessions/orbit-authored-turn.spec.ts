@@ -36,6 +36,9 @@ test('every turn the control plane files on its own account is recognised', () =
     ['an acceptance round', `${TASK_ACCEPTANCE_CLIENT_TURN_PREFIX}${ID}:0`],
     ["a coordinator's wake delivery", coordinatorDeliveryTurnId('wake-key-1')],
     ["a criteria decision's reply", criteriaDecisionReplyTurnId(ID)],
+    // The keys sandbox-sweep.ts and the owner-request delivery write (watch-delivery.service.ts).
+    ["a sandbox's lifecycle", `sandbox:${ID}:running:1764947793000`],
+    ["an owner request's end", `owner-request:${ID}:resolved`],
   ];
   for (const [what, key] of written) assert.equal(isOrbitAuthoredTurn(key), true, what);
 });

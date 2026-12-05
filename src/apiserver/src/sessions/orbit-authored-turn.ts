@@ -34,7 +34,8 @@ import { PULL_REQUEST_FIX_TURN_KEY_PREFIX } from './pull-request-fix-turn';
  * run that submitted the revision, a coordinator asked for its handoff note (`coordinator-handoff:v1:`),
  * a failed landing handed to its task's own work session (`landing-fix:v1:`), a session Merge's failed
  * pull request check handed back to that session (`pull-request-fix:v1:`), a reply's files the runner could not
- * attach handed back to the agent that linked them (`reply-file-wake:v1:`),
+ * attach handed back to the agent that linked them (`reply-file-wake:v1:`), a sandbox's lifecycle told to
+ * the session it runs for (`sandbox:`), the end of a session's owner request handed back to it (`owner-request:`),
  * and the re-send of any of those after a failed turn
  * (`auto-retry:orbit:`; a re-send of somebody's own words keeps the bare `auto-retry:` key). A coordinator's
  * wake delivery and a criteria decision's reply are keyed by `derivedUuid`, which no client mints.
@@ -70,6 +71,10 @@ export function isOrbitAuthoredTurn(clientTurnId: string | null | undefined): bo
     PULL_REQUEST_FIX_TURN_KEY_PREFIX,
     UPDATE_NOW_CONTINUATION_TURN_PREFIX,
     REPLY_FILE_WAKE_TURN_PREFIX,
+    // A sandbox's lifecycle told to the session it runs for (managed-runners/sandbox-sweep.ts), and the
+    // end of a session's owner request handed back to it (owner-requests).
+    'sandbox:',
+    'owner-request:',
   ];
   return prefixes.some((prefix) => clientTurnId.startsWith(prefix)) || isDerivedUuid(clientTurnId);
 }

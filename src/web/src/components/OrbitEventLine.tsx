@@ -16,6 +16,21 @@ export function orbitEventName(note: string): string {
 }
 
 /**
+ * What the line names for a turn Orbit wrote in words of its own (`authoredByOrbit`): its first line,
+ * less the frame Orbit's words open with — `[…]`, `From Orbit · `, `[Orbit] ` — so the line says what
+ * happened, and the rest is under Details.
+ */
+export function orbitWrittenName(text: string): string {
+  const first = text.trim().split('\n', 1)[0]!.trim();
+  const name = first
+    .replace(/^\[Orbit\]\s*/, '')
+    .replace(/^From Orbit · /, '')
+    .replace(/^\[(?:Orbit:\s*)?(.*?)\]?$/, '$1')
+    .trim();
+  return name || 'context';
+}
+
+/**
  * A turn Orbit opened whose note is a block no dedicated line knows (owner rule 2026-11-16: the
  * right side of a conversation is only for words the person typed). Before this, such a turn fell
  * through to the reader's own bubble: an empty bubble on their side with only `⊕ Orbit attached:
@@ -27,6 +42,7 @@ export function orbitEventName(note: string): string {
  */
 export function OrbitEventLine({
   note,
+  name,
   seq,
   ts,
   undelivered,
@@ -35,6 +51,8 @@ export function OrbitEventLine({
 }: {
   /** The recorded note: the blocks the agent read. */
   note: string;
+  /** What the line names, when it is not the note's blocks (`orbitWrittenName`). */
+  name?: string;
   /** Unset while the turn is still queued: it is no event yet. */
   seq?: number;
   ts?: string;
@@ -50,7 +68,7 @@ export function OrbitEventLine({
         <summary className="bgwake-row">
           <span className="bgwake-mark orbitwake-mark">{ORBIT_EVENT_MARK}</span>
           <span className="bgwake-title">{ORBIT_EVENT_TITLE}</span>
-          <span className="bgwake-name">{orbitEventName(note)}</span>
+          <span className="bgwake-name">{name ?? orbitEventName(note)}</span>
           {ts && <span className="bgwake-time">{relTime(ts)}</span>}
           <span className="bgwake-details-label">
             Details

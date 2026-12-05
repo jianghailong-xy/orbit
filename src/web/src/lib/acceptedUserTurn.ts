@@ -242,6 +242,8 @@ export function queuedTurnEvent(turn: QueuedTurnRow): UserTurnEvent {
       ...(listedWithItsBlock(turn) ? { controlPlaneNote: turn.content } : {}),
       ...(turn.shell ? { shell: true } : {}),
       ...(turn.translation ? { translation: turn.translation } : {}),
+      // That Orbit wrote it, as its echo will say (apiserver runner-api ingest `authoredByOrbit`).
+      ...(turn.authoredByOrbit ? { authoredByOrbit: true } : {}),
       ...turnCardsOf(turn),
     },
   };
