@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException, Optional } from '@n
 import type { Prisma } from '@prisma/client';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
 import type { FileUpload } from '../files/file-upload-storage';
-import { FilesService, type FileView, type OpenedFile, type StorageUsage, type StoredFilesPage, type StoredFilesScope } from '../files/files.service';
+import { FilesService, type FileView, type FolderView, type OpenedFile, type StorageUsage, type StoredFilesPage, type StoredFilesScope } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertEngineSession } from '../sessions/engine-session';
 import { assertValidUpload } from './attachments.media';
@@ -106,6 +106,13 @@ export class AttachmentsService {
     const file = await this.files.open({ id, ownerId });
     if (!file) throw new NotFoundException('attachment not found');
     return file;
+  }
+
+  /** The folder a link to `id` opens, or null when it is one file; another account's is the same 404 as none. */
+  async folderForOwner(ownerId: string, id: string): Promise<{ folder: FolderView | null }> {
+    const folder = await this.files.folderOf(ownerId, id);
+    if (folder === undefined) throw new NotFoundException('attachment not found');
+    return { folder };
   }
 
   /** What this account keeps (§2.10), for its Settings. */
