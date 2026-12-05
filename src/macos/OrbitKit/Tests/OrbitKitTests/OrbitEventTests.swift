@@ -109,4 +109,77 @@ final class OrbitEventTests: XCTestCase {
         XCTAssertFalse(OrbitEvent.draws(b))
         XCTAssertFalse(OrbitEvent.draws(text: "", note: nil))
     }
+
+    // MARK: 4. a turn Orbit wrote in words of its own (owner 2026-12-05)
+
+    private static let sandbox = "Sandbox a0c354d6-fe4a-4421-a843-d7f60b9054d5 is running, registry/orbit-sandbox@sha256:afc5 "
+        + "(sha256:afc5), until 2026-12-05T16:14:09.507Z. Its checkout is in /work."
+    private static let orphan = "[Nobody has this: a pending item of task “Fix the claim”]\n\nNobody can move it now."
+
+    private func echo(_ text: String, authoredByOrbit: Bool) throws -> RunEvent {
+        let mark = authoredByOrbit ? ", \"authoredByOrbit\": true" : ""
+        let quoted = String(decoding: try JSONEncoder().encode(text), as: UTF8.self)
+        let json = """
+            {"seq": 9, "type": "user", "turnId": "turn-sandbox", "ts": "2026-12-05T15:16:33.486Z",
+             "payload": {"text": \(quoted)\(mark)}}
+            """
+        return try JSONDecoder().decode(RunEvent.self, from: Data(json.utf8))
+    }
+
+    private func onlyUser(_ reducer: TranscriptReducer) throws -> UserBubble {
+        let users = reducer.state.items.compactMap { item -> UserBubble? in
+            guard case .user(let b) = item else { return nil }
+            return b
+        }
+        XCTAssertEqual(users.count, 1)
+        return try XCTUnwrap(users.first)
+    }
+
+    func testAnEchoOrbitWroteIsTheFromOrbitLine() throws {
+        var reducer = TranscriptReducer()
+        reducer.apply(try echo(Self.sandbox, authoredByOrbit: true))
+        let b = try onlyUser(reducer)
+        XCTAssertTrue(b.authoredByOrbit)
+        XCTAssertTrue(OrbitEvent.drawsWritten(b))
+        XCTAssertEqual(OrbitEvent.writtenName(b.text), Self.sandbox)
+    }
+
+    func testTheSameWordsWithoutTheMarkStayTheReadersBubble() throws {
+        var reducer = TranscriptReducer()
+        reducer.apply(try echo(Self.sandbox, authoredByOrbit: false))
+        let b = try onlyUser(reducer)
+        XCTAssertFalse(b.authoredByOrbit)
+        XCTAssertFalse(OrbitEvent.drawsWritten(b))
+    }
+
+    func testAnOrbitWrittenTurnWithAnAttachmentIsNotTheLine() {
+        let b = UserBubble(id: "u4", text: Self.sandbox,
+                           attachments: [TurnAttachment(id: "a1", mime: "image/png", name: "x.png")],
+                           pending: false, authoredByOrbit: true)
+        XCTAssertFalse(OrbitEvent.drawsWritten(b))
+    }
+
+    func testTheWrittenLineIsNamedByItsFirstLineLessOrbitsFrame() {
+        XCTAssertEqual(OrbitEvent.writtenName(Self.orphan), "Nobody has this: a pending item of task “Fix the claim”")
+        XCTAssertEqual(OrbitEvent.writtenName("From Orbit · handoff note\n\nThe owner is handing this project over."), "handoff note")
+        XCTAssertEqual(OrbitEvent.writtenName("[Orbit] The runner update interrupted this turn; continue."),
+                       "The runner update interrupted this turn; continue.")
+        XCTAssertEqual(OrbitEvent.writtenName("[Orbit: your last reply linked a file the user cannot open.]"),
+                       "your last reply linked a file the user cannot open.")
+    }
+
+    func testTheRowAsksTheWrittenLineAfterTheGenericOneAndBeforeTheBubble() throws {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        var code: String?
+        for _ in 0..<12 {
+            let url = dir.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/UserTurnRow.swift")
+            if FileManager.default.fileExists(atPath: url.path) { code = try String(contentsOf: url, encoding: .utf8); break }
+            dir = dir.deletingLastPathComponent()
+        }
+        let row = try XCTUnwrap(code, "UserTurnRow.swift was not found above this test file")
+        func at(_ s: String) throws -> String.Index { try XCTUnwrap(row.range(of: s), s).lowerBound }
+        let written = try at("} else if queued == nil, OrbitEvent.drawsWritten(b) {")
+        XCTAssertLessThan(try at("} else if queued == nil, OrbitEvent.draws(b) {"), written)
+        XCTAssertLessThan(written, try at("} else if let sender = b.externalSender {"))
+    }
 }

@@ -78,6 +78,10 @@ internal object StickySummary {
         if (event.card(cards, "ownerAnswer") != null) return false
         // A turn carrying only Orbit's blocks is a line in the answer too (OrbitEvent), whatever block.
         if (cards.isEmpty() && SteerDelivery.orbitOnly(event)) return false
+        // A turn Orbit wrote in words of its own is its From Orbit line, inside the answer (web: no round, OrbitKit `namesAQuestion`).
+        if (cards.isEmpty() && io.orbitd.android.core.cards.OrbitEvent.drawsWritten(
+                event.fields["authoredByOrbit"] == kotlinx.serialization.json.JsonPrimitive(true), event.fields.string("text"),
+                (event.fields["attachments"] as? kotlinx.serialization.json.JsonArray).orEmpty().isNotEmpty())) return false
         // A SubAgent's end is inside the answer too (it draws nothing; its card is the end), as a background job's news is.
         if (event.card(cards, "wake") == null && event.card(cards, "subagent") == null) {
             // A turn that is only a note this reader cannot read draws no row of the reader's, so it heads no round (OrbitKit).

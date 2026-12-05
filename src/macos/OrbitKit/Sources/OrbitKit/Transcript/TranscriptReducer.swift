@@ -1880,6 +1880,9 @@ public struct TranscriptReducer: Sendable, Codable {
         // And when somebody outside Orbit sent it — a Feishu group's member (`externalSender`,
         // `ExternalSender.parse`), by the same rule.
         let externalSender = ExternalSender.parse(ev.payload["externalSender"])
+        // And that Orbit wrote it (`authoredByOrbit`, apiserver runner-api ingest, by the turn's key):
+        // a turn no card or line of its own knows is then Orbit's line, never the reader's bubble.
+        let echoedByOrbit = ev.payload["authoredByOrbit"] == .bool(true)
         // And the outcomes of this session's own requests a turn handed back (`sessionReplies`,
         // `SessionReply.parse`), by the same rule.
         let sessionReplies = SessionReply.parse(ev.payload)
@@ -1993,6 +1996,7 @@ public struct TranscriptReducer: Sendable, Codable {
                 b.runNotice = runNotice
                 b.sessionOpening = sessionOpening
                 b.scheduledRun = scheduledRun
+                b.authoredByOrbit = b.authoredByOrbit || echoedByOrbit
                 b.translation = translation
                 if !atts.isEmpty { b.attachments = atts }   // durable refs carry mime; keep ids if absent
                 b.ts = ev.ts ?? b.ts
@@ -2036,6 +2040,7 @@ public struct TranscriptReducer: Sendable, Codable {
                                 sessionMessage: sessionMessage,
                                 externalSender: externalSender,
                                 sessionReplies: sessionReplies,
+                                authoredByOrbit: echoedByOrbit || acceptedHead?.authoredByOrbit == true,
                                 reviewRequest: reviewRequest,
                                 reviewReturn: reviewReturn,
                                 reviewAnswers: reviewAnswers,

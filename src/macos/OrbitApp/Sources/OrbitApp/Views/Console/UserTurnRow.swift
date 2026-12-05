@@ -316,6 +316,14 @@ struct UserTurnRow: View {
             OrbitEventLineView(note: b.note ?? "", ts: b.ts, undelivered: undelivered,
                                steerState: BackgroundWakeCard.steerState(steer: b.steer, delivery: b.delivery,
                                                                          undelivered: b.undelivered))
+        } else if queued == nil, OrbitEvent.drawsWritten(b) {
+            // Orbit wrote it in words of its own (a sandbox's state, a reply's unreachable files, a
+            // platform notice) and no line above knew it: still nobody's message (owner 2026-12-05), so
+            // the same generic line, opening to its words (web parity: `orbitWrittenTurn`).
+            OrbitEventLineView(note: told(b), name: OrbitEvent.writtenName(b.text), ts: b.ts,
+                               undelivered: undelivered,
+                               steerState: BackgroundWakeCard.steerState(steer: b.steer, delivery: b.delivery,
+                                                                         undelivered: b.undelivered))
         } else if let sender = b.externalSender {
             // Somebody other than the owner — a connected Feishu group's member, or a guest the owner
             // invited — sent it (`externalSender`, `ExternalSender.parse`): still their words in a bubble,
