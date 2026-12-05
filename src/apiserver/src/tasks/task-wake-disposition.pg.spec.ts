@@ -32,7 +32,6 @@ import { ProjectAcceptanceService } from '../projects/project-acceptance.service
 import { ProjectTasksSettledProducer } from '../projects/project-tasks-settled.producer';
 import { ProjectsService } from '../projects/projects.service';
 import {
-  EXCEPTION_WAKE_COORDINATOR_DISABLED,
   TASK_EXCEPTION_CONSUMER,
   TaskExceptionInputProducer,
 } from '../projects/task-exception-input.producer';
@@ -167,7 +166,6 @@ interface Fixture {
 async function fixture(
   stack: Stack,
   label: string,
-  options: { coordinatorEnabled?: boolean } = {},
 ): Promise<Fixture> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -202,7 +200,6 @@ async function fixture(
       ownerId,
       title: `${label} 唤醒项目`,
       goal: '唤醒不等于开会话',
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: workspaceId,
     },
   });
@@ -442,70 +439,6 @@ test('the same failure is recorded when its criterion still has work, and judged
 
       await assertProjectNeverSettled(stack, f);
       assert.equal((await exceptionWakes(stack.db, f.projectId)).length, 2);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('a switched-off coordinator records both kinds of event and opens neither',
-  { skip, timeout: 240_000 }, async () => {
-    const stack = await connect();
-    try {
-      // ── the control, and it is what makes the negative mean anything ─────────────────────────
-      // "Nobody was woken" is true of a switched-off project, of a broken rule, and of a delivery
-      // that never happened. So the same shape runs first with the switch ON: if the decisive
-      // failure below does not open a session HERE, the assertions after it are asserting nothing.
-      const on = await fixture(stack, 'switch-on');
-      const [onlyOn] = await state(stack, on, ['开关开着时这条标准只有一件活']);
-      const onWork = await serve(stack, on, onlyOn!.key, '开关开着时唯一的一件活');
-      await failByAcceptance(stack, on, onWork, 'switched-on');
-
-      assert.equal((await wakeOf(stack.db, on.projectId, onWork)).status, 'SESSION_OPENED');
-      assert.equal(
-        (await judgmentSessions(stack.db, on.ownerId)).length, 1,
-        'the control never opened a session, so the negative below proves nothing',
-      );
-      await assertProjectNeverSettled(stack, on);
-
-      // ── and now the same two shapes with the switch off ──────────────────────────────────────
-      const off = await fixture(stack, 'switch-off', { coordinatorEnabled: false });
-      const [covered, alone] = await state(stack, off, [
-        '开关关着时这条标准有两件活', '开关关着时这条标准只有一件活',
-      ]);
-      const withSibling = await serve(stack, off, covered!.key, '开关关着时先失败的那一件');
-      await serve(stack, off, covered!.key, '开关关着时还没跑的那一件');
-      const onlyWork = await serve(stack, off, alone!.key, '开关关着时唯一的一件活');
-
-      await failByAcceptance(stack, off, withSibling, 'switched-off-covered');
-      await failByAcceptance(stack, off, onlyWork, 'switched-off-alone');
-
-      // Not "zero rows": the ledger claims before it authorizes, so a fact that travelled the whole
-      // way and was refused leaves EXACTLY ONE row saying so. Both kinds of event travelled — the
-      // one that would have been recorded and the one that would have been judged — and the switch
-      // refused both on the same terms, which is what proves the terminal chooser runs BESIDE
-      // authorization rather than in front of it.
-      for (const [taskId, kind] of [[withSibling, 'covered'], [onlyWork, 'alone']] as const) {
-        const row = await wakeOf(stack.db, off.projectId, taskId);
-        assert.equal(row.status, 'REFUSED', `the ${kind} failure was not refused`);
-        assert.equal(row.refusalCode, EXCEPTION_WAKE_COORDINATOR_DISABLED);
-        assert.equal(row.sessionId, null);
-        assert.equal(row.consumerType, null);
-        assert.notEqual(row.status, 'SESSION_OPENED');
-      }
-      assert.deepEqual(
-        await judgmentSessions(stack.db, off.ownerId), [],
-        'a switched-off coordinator was woken',
-      );
-
-      // The switch is not read by the door that delivers: the work failed exactly as it would have
-      // with the switch on, and only the wake was refused.
-      for (const taskId of [withSibling, onlyWork]) {
-        assert.equal(
-          (await stack.db.task.findUniqueOrThrow({ where: { id: taskId } })).status,
-          TaskStatus.FAILED,
-        );
-      }
-      await assertProjectNeverSettled(stack, off);
     } finally {
       await stack.db.$disconnect();
     }

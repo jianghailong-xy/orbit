@@ -6,7 +6,6 @@ import { test } from 'node:test';
 
 import { uuidToBase62 } from '@orbit/shared';
 
-import { buildCoordinatorOpening } from './coordinator-opening';
 import {
   buildCoordinatorDeliveryMessage,
   buildJudgmentOpening,
@@ -389,21 +388,6 @@ test('a confirmed standard set the projection still holds back is not reported D
 test('a judgment session is filed under a different title from the conversation', () => {
   assert.equal(judgmentSessionTitle('协调重做'), 'Judgment: 协调重做');
   assert.ok(judgmentSessionTitle('x'.repeat(200)).length <= 80);
-});
-
-/**
- * The other half of "keep the person's coordinator untouched": this unit did not edit that opening
- * to make one file serve both. If a later change makes the conversational opening say something a
- * judgment needs, the answer is a second sentence here, not a shared one there. (With the project's
- * Automatic switch on it says what the switch automates instead, and `coordinator-opening.spec.ts`
- * holds that text.)
- */
-test('the conversation a person opens still opens the way 60dece5e restored it', () => {
-  const conversational = buildCoordinatorOpening('协调重做', PROJECT, false);
-  assert.match(conversational, /No automatic loop decides for you when to act/);
-  assert.match(conversational, /Progress comes from talking with people/);
-  assert.match(conversational, /Read first/);
-  assert.doesNotMatch(conversational, /What happened: /);
 });
 
 /** The reducer owns no clock; a separately supervised courier may re-deliver its durable fact. */

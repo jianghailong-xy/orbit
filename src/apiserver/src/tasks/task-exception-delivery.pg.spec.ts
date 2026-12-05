@@ -18,7 +18,6 @@ import { RunEventType, RunStatus as SharedRunStatus, TaskStatus as DeclaredTaskS
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AttemptBudgetMeterService } from '../projects/attempt-budget-meter.service';
-import { COORDINATOR_DISABLED } from '../projects/attempt-budget-meter';
 import { CompletionInputRouter } from '../projects/completion-input-router.service';
 import { ConvergenceLedgerService } from '../projects/convergence-ledger.service';
 import { EMPTY_PROGRESS_VECTOR, scopeHash } from '../projects/convergence-progress';
@@ -36,7 +35,6 @@ import { CriterionUnlandedProducer } from '../projects/criterion-unlanded.produc
 import { ProjectTasksSettledProducer } from '../projects/project-tasks-settled.producer';
 import { SessionAttemptService } from '../projects/session-attempt.service';
 import {
-  EXCEPTION_WAKE_COORDINATOR_DISABLED,
   TASK_EXCEPTION_CONSUMER,
   TaskExceptionInputProducer,
 } from '../projects/task-exception-input.producer';
@@ -178,7 +176,6 @@ async function fixture(
   stack: Stack,
   label: string,
   options: {
-    coordinatorEnabled?: boolean;
     acceptance?: { command: string; expectedExitCode: number };
   } = {},
 ): Promise<Fixture> {
@@ -225,7 +222,6 @@ async function fixture(
           contentHash: '0'.repeat(64),
         }],
       },
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: workspaceId,
     },
   });
@@ -707,74 +703,6 @@ test('the exception path does not eat route()\'s default authorizer',
         'the sentinel is not armed, so the assertion above proves nothing',
       );
       assert.equal(defaulted, 1);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('a failed task under a switched-off coordinator produces nothing and wakes nobody',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const f = await fixture(stack, 'exception-disabled-failed', {
-        coordinatorEnabled: false,
-        acceptance: { command: 'exit 7', expectedExitCode: 0 },
-      });
-      await deriveFailedByExitCode(stack, f);
-
-      // No judgment session, and no wake holding the fact's key. What IS written is the refusal:
-      // the ledger claims before it authorizes, so "it silently did nothing" is not a state this
-      // path can be in — and the one row is the only proof the fact reached the ledger at all.
-      assert.deepEqual(await judgmentSessions(stack.db, f.ownerId), []);
-      const wakes = await exceptionWakes(stack.db, f.projectId);
-      assert.equal(wakes.length, 1, 'the failed task never reached the wake ledger');
-      assert.equal(wakes[0]!.status, 'REFUSED');
-      assert.equal(wakes[0]!.refusalCode, EXCEPTION_WAKE_COORDINATOR_DISABLED);
-      assert.equal(wakes[0]!.sessionId, null);
-      assert.equal(wakes[0]!.consumerType, null);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('an attempt that ended over an open task wakes nobody either, when the switch is off',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const f = await fixture(stack, 'exception-disabled-unsettled', {
-        coordinatorEnabled: false,
-        acceptance: { command: 'true', expectedExitCode: 0 },
-      });
-      await endAttemptWithoutSettling(stack, f);
-
-      assert.deepEqual(await judgmentSessions(stack.db, f.ownerId), []);
-      const wakes = await exceptionWakes(stack.db, f.projectId);
-      assert.equal(wakes.length, 1, 'the ended attempt never reached the wake ledger');
-      assert.equal(wakes[0]!.status, 'REFUSED');
-      assert.equal(wakes[0]!.refusalCode, EXCEPTION_WAKE_COORDINATOR_DISABLED);
-      assert.equal(wakes[0]!.sessionId, null);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('a spent budget under a switched-off coordinator wakes nobody',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const f = await fixture(stack, 'budget-disabled', { coordinatorEnabled: false });
-      await spendContext(stack, f);
-      await stack.api.turnComplete({ id: f.runnerId }, f.sessionId, {
-        turnId: f.messageTurnId,
-        status: SharedRunStatus.SUCCEEDED,
-      });
-
-      assert.deepEqual(await judgmentSessions(stack.db, f.ownerId), []);
-      const wakes = await budgetWakes(stack.db, f.projectId);
-      assert.equal(wakes.length, 1, 'the spent budget never reached the wake ledger');
-      assert.equal(wakes[0]!.status, 'REFUSED');
-      assert.equal(wakes[0]!.refusalCode, COORDINATOR_DISABLED);
-      assert.equal(wakes[0]!.sessionId, null);
     } finally {
       await stack.db.$disconnect();
     }

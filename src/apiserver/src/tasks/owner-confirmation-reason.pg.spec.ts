@@ -1,5 +1,5 @@
 /**
- * Outside an Automatic project, a session that hands a task to the account owner names why only the
+ * Outside a project, a session that hands a task to the account owner names why only the
  * owner can settle it — or is pointed at EVIDENCE_JUDGMENT (the B line's rule of 2026-10-03,
  * `owner-confirmation-reason.ts`).
  *
@@ -9,12 +9,12 @@
  *
  *  - pointed elsewhere, with nothing written: a single create, a batch (whole — the item that was
  *    fine is not written either), and an update that lands on OWNER_CONFIRMED by changing the
- *    criterion or by moving the task — in no project, and in a project whose Automatic is off. The
- *    409 names EVIDENCE_JUDGMENT, the field that would have let it through, and the four reasons;
+ *    criterion — in no project. The 409 names EVIDENCE_JUDGMENT, the field that would have let it
+ *    through, and the four reasons;
  *  - let through: each of the four reasons, with and without its sentence, at every door, and
- *    `task_get` reads both back; a write with no session header (the owner); an Automatic project,
- *    which keeps the 09-29 rule (`owner-confirmed-automatic-delegation.pg.spec.ts`) and is not asked
- *    for a reason;
+ *    `task_get` reads both back; a write with no session header (the owner); a project, which keeps
+ *    the 09-29 rule (`owner-confirmed-automatic-delegation.pg.spec.ts`) and is not asked for a
+ *    reason;
  *  - rows that already stand are not re-judged by an edit that declares nothing new, and the reason
  *    belongs to OWNER_CONFIRMED: refused beside another criterion, its sentence refused without it,
  *    and both cleared by the write that takes the task off OWNER_CONFIRMED.
@@ -71,7 +71,7 @@ interface Stored {
   updated_at: Date;
 }
 
-suite('outside an Automatic project a session names why only the owner can settle what it hands them',
+suite('outside a project a session names why only the owner can settle what it hands them',
   async (t) => {
     assertCoordinatorPgUrlIsIsolated(URL);
     const sql = new Client({ connectionString: URL, connectionTimeoutMillis: 5_000 });
@@ -122,14 +122,14 @@ suite('outside an Automatic project a session names why only the owner can settl
       return id;
     }
 
-    /** A project coordinated from a conversation of its own, Automatic on or off. */
-    async function project(title: string, coordinatorEnabled: boolean) {
+    /** A project coordinated from a conversation of its own. */
+    async function project(title: string) {
       const id = randomUUID();
       const coordinator = await conversation(`${title} coordinator`);
       await sql.query(
-        `INSERT INTO "project" ("id","owner_id","title","coordinator_enabled","coordinator_session_id",
-           "updated_at") VALUES ($1,$2,$3,$4,$5,now())`,
-        [id, ownerId, title, coordinatorEnabled, coordinator],
+        `INSERT INTO "project" ("id","owner_id","title","coordinator_session_id","updated_at")
+         VALUES ($1,$2,$3,$4,now())`,
+        [id, ownerId, title, coordinator],
       );
       return { id, coordinator };
     }
@@ -147,8 +147,7 @@ suite('outside an Automatic project a session names why only the owner can settl
     }
 
     const dispatcher = await conversation('a conversation that files work');
-    const manual = await project('manual', false);
-    const automatic = await project('automatic', true);
+    const automatic = await project('automatic');
     const automaticPlain = await criterion(automatic.id, 1, 'EXECUTABLE：跑 spec，退出 0');
     const automaticAsks = await criterion(automatic.id, 2, 'OWNER_CONFIRMED：owner 在自己的手机上装好看过');
 
@@ -180,7 +179,7 @@ suite('outside an Automatic project a session names why only the owner can settl
     }
 
     /** The 409 this rule answers with, and everything a caller needs to act on it. */
-    function assertPointedAtJudgment(body: RefusalView, itemIndex: number | null, inProject: boolean) {
+    function assertPointedAtJudgment(body: RefusalView, itemIndex: number | null) {
       assert.equal(body.code, REASON_REQUIRED);
       assert.equal(body.kind, 'REFUSAL');
       assert.equal(body.requiredAction, REASON_ACTION);
@@ -199,13 +198,9 @@ suite('outside an Automatic project a session names why only the owner can settl
       ]) {
         assert.match(message, words);
       }
-      if (inProject) {
-        assert.match(message, /Automatic is off/);
-      } else {
-        assert.match(message, /delivered to the session that dispatched the work/);
-        assert.match(message, /30 minutes/);
-        assert.match(message, /acceptanceCriteria/);
-      }
+      assert.match(message, /delivered to the session that dispatched the work/);
+      assert.match(message, /30 minutes/);
+      assert.match(message, /acceptanceCriteria/);
     }
 
     async function titled(title: string): Promise<number> {
@@ -234,7 +229,7 @@ suite('outside an Automatic project a session names why only the owner can settl
         const single = await refusalOf(() => createFrom(dispatcher, {
           title: 'unfiled-no-reason', completionCriterion: 'OWNER_CONFIRMED',
         }));
-        assertPointedAtJudgment(single, null, false);
+        assertPointedAtJudgment(single, null);
         assert.equal(await titled('unfiled-no-reason'), 0, 'no row');
 
         // A note alone is not a reason.
@@ -252,7 +247,7 @@ suite('outside an Automatic project a session names why only the owner can settl
           },
           { title: 'batch-handed-to-owner', completionCriterion: 'OWNER_CONFIRMED' },
         ]));
-        assertPointedAtJudgment(batch, 1, false);
+        assertPointedAtJudgment(batch, 1);
         assert.equal(await titled('batch-judged'), 0, 'the item that was fine is not written either');
         assert.equal(await titled('batch-handed-to-owner'), 0);
 
@@ -266,26 +261,8 @@ suite('outside an Automatic project a session names why only the owner can settl
         assertPointedAtJudgment(await refusalOf(() => updateFrom(dispatcher, judged.id, {
           completionCriterion: 'OWNER_CONFIRMED',
           completionCriterionOverrideReason: 'the owner should look at this one',
-        })), null, false);
+        })), null);
         assert.deepEqual(await stored(judged.id), before, 'the refused update changed nothing');
-      });
-
-    await t.test('in a project whose Automatic is off, the same — and moving a task there is judged too',
-      async () => {
-        const single = await refusalOf(() => createFrom(manual.coordinator, {
-          title: 'manual-no-reason', projectId: manual.id, completionCriterion: 'OWNER_CONFIRMED',
-        }));
-        assertPointedAtJudgment(single, null, true);
-        assert.equal(await titled('manual-no-reason'), 0);
-
-        // Work the owner filed under nothing, OWNER_CONFIRMED with no reason, moved in by a session:
-        // the write moves the project, so the task as it would be left is judged.
-        const owners = await createFrom(undefined, { title: 'owners-unfiled', completionCriterion: 'OWNER_CONFIRMED' });
-        const before = await stored(owners.id);
-        assertPointedAtJudgment(await refusalOf(() => updateFrom(manual.coordinator, owners.id, {
-          projectId: manual.id,
-        })), null, true);
-        assert.deepEqual(await stored(owners.id), before, 'still filed under nothing');
       });
 
     // ═══ let through ═══════════════════════════════════════════════════════════════════════════
@@ -306,12 +283,6 @@ suite('outside an Automatic project a session names why only the owner can settl
           assert.equal(read.ownerConfirmationReason, reason, 'task_get reads the reason back');
           assert.equal(read.ownerConfirmationReasonNote, index % 2 === 0 ? `why ${reason}` : null);
         }
-
-        const inManual = await createFrom(manual.coordinator, {
-          title: 'manual-deploy', projectId: manual.id, completionCriterion: 'OWNER_CONFIRMED',
-          ownerConfirmationReason: 'DEPLOY', ownerConfirmationReasonNote: 'ships 1.4 to the App Store',
-        });
-        assert.equal((await stored(inManual.id)).owner_confirmation_reason, 'DEPLOY');
 
         const batch = await createManyFrom(dispatcher, [
           { title: 'batch-ok-judged', completionCriterion: 'EVIDENCE_JUDGMENT', acceptanceCriteria: 'it passes' },
@@ -341,10 +312,10 @@ suite('outside an Automatic project a session names why only the owner can settl
     await t.test('the owner, writing with no session header, is not asked', async () => {
       const single = await createFrom(undefined, { title: 'owner-single', completionCriterion: 'OWNER_CONFIRMED' });
       assert.equal((await stored(single.id)).owner_confirmation_reason, null);
-      const inManual = await createFrom(undefined, {
-        title: 'owner-manual', projectId: manual.id, completionCriterion: 'OWNER_CONFIRMED',
+      const inProject = await createFrom(undefined, {
+        title: 'owner-in-project', projectId: automatic.id, completionCriterion: 'OWNER_CONFIRMED',
       });
-      assert.equal((await stored(inManual.id)).completion_criterion, 'OWNER_CONFIRMED');
+      assert.equal((await stored(inProject.id)).completion_criterion, 'OWNER_CONFIRMED');
       const batch = await createManyFrom(undefined, [{ title: 'owner-batch', completionCriterion: 'OWNER_CONFIRMED' }]);
       assert.equal((await stored(batch[0].id)).completion_criterion, 'OWNER_CONFIRMED');
       const judged = await createFrom(dispatcher, {
@@ -357,7 +328,7 @@ suite('outside an Automatic project a session names why only the owner can settl
       assert.equal((await stored(judged.id)).completion_criterion, 'OWNER_CONFIRMED');
     });
 
-    await t.test('an Automatic project keeps the 09-29 rule and is not asked for a reason', async () => {
+    await t.test('a project keeps the 09-29 rule and is not asked for a reason', async () => {
       // The criterion asks for the owner: through, with no reason named.
       const asked = await createFrom(automatic.coordinator, {
         title: 'automatic-asked', projectId: automatic.id,

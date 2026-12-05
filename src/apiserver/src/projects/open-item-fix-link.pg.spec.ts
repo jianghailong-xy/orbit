@@ -141,7 +141,6 @@ async function world(stack: Stack, label: string): Promise<World> {
       ownerId,
       title: `${label} project`,
       goal: 'fixes are explicit work',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -239,10 +238,11 @@ test('fix links validate every authority and are visible as handledBy', { skip, 
     }));
     assert.equal(wrongKind.code, 'FIXES_OPEN_ITEM_KIND_REFUSED');
 
-    // A live coordinator keeps a taken item; switch off Automatic to exercise escalation.
-    await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
+    // A live coordinator keeps an item it took (§4.6); the clock reaches it once that conversation
+    // is down, as it is here for the one sweep.
+    await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { finishedAt: new Date() } });
     await makeDue(stack, item.id);
-    await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: true } });
+    await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { finishedAt: null } });
     const closed = await stack.openItems.resolveOpenItem(
       w.ownerId, w.projectId, item.id, { note: 'closed before fixing' }, { kind: 'OWNER' },
     );

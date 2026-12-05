@@ -80,8 +80,8 @@ import { WakeDispositionService } from './wake-disposition.service';
  *   (f) a branch git refused is the coordinator's too, and ends when the work lands;
  *   (g) a failed landing under a path warning is the coordinator's to rerun, with a reason — the
  *       hang above is gone, and the legacy owner blocker still holds it, as a control;
- *   (h) the same failure in a project that is not Automatic is the owner's, and the coordinator is
- *       refused with codes that say so;
+ *   (h) the same failure once the coordinator conversation is over is the owner's, and that
+ *       conversation is refused with codes that say so;
  *   (i) an OWNER_CONFIRMED task keeps its owner gate in an Automatic project.
  *
  * Every question is raised by the production path: a task settled through the database's DONE
@@ -175,11 +175,7 @@ interface Fixture {
 }
 
 /** One owner, one runner, one project with a standing coordinator conversation. */
-async function fixture(
-  stack: Stack,
-  label: string,
-  options: { automatic?: boolean } = {},
-): Promise<Fixture> {
+async function fixture(stack: Stack, label: string): Promise<Fixture> {
   const db = stack.db;
   const ownerId = randomUUID();
   const runnerId = randomUUID();
@@ -247,7 +243,6 @@ async function fixture(
       id: projectId,
       ownerId,
       title: `${label} 的项目`,
-      coordinatorEnabled: options.automatic ?? true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
       exceptionEscalationSeconds: ESCALATION_SECONDS,
@@ -693,17 +688,18 @@ test('a review ends when its task is sent back, cancelled or replaced, and one n
       assert.equal(row.resolvedBy, 'PLATFORM');
     });
 
-    await t.test('a review goes to the owner after its window when Automatic is switched off', async () => {
+    await t.test('a review goes to the owner after its window once its coordinator is down', async () => {
       const before = await reviewOf(silent);
       assert.equal(before.state, 'OPEN');
       // Not yet: the window is ten minutes, and nothing has moved the clock.
       assert.deepEqual((await stack.escalation.sweep()).filter((one) => one.itemId === before.id), []);
       await receiveOpenItem(stack.db, before.id);
       await age(stack, before.id, 20);
-      // Receipt now means taken up; Automatic must be off for this review to escalate.
-      await stack.db.project.update({ where: { id: f.projectId }, data: { coordinatorEnabled: false } });
+      // Receipt now means taken up: a live coordinator keeps an ITEM it took (§4.6), so the clock
+      // reaches this review once that conversation is down, as it is here for the one sweep.
+      await stack.db.session.update({ where: { id: f.coordinatorSessionId }, data: { finishedAt: new Date() } });
       const escalated = await stack.escalation.sweep();
-      await stack.db.project.update({ where: { id: f.projectId }, data: { coordinatorEnabled: true } });
+      await stack.db.session.update({ where: { id: f.coordinatorSessionId }, data: { finishedAt: null } });
       assert.ok(escalated.some((one) => one.itemId === before.id), 'the silent review did not escalate');
       const after = await reviewOf(silent);
       assert.equal(after.state, 'OPEN');
@@ -1000,30 +996,27 @@ test('a failed landing under a path warning is the coordinator’s to rerun with
   });
 
 // (h) ----------------------------------------------------------------------------------------
-test('in a project that is not Automatic the failed landing is the owner’s, the coordinator is '
-  + 'refused with codes that say so, and a path warning reaches nobody',
+test('once the coordinator conversation is over the failed landing is the owner’s, and that '
+  + 'conversation is refused with codes that say so',
   { skip, timeout: 300_000 }, async () => {
     const stack = await connect();
     try {
-      const f = await fixture(stack, 'manual', { automatic: false });
-      const [landingKey] = await state(stack, f, ['manual 的那条标准']);
+      const f = await fixture(stack, 'ended');
+      const [landingKey] = await state(stack, f, ['ended 的那条标准']);
       const codebaseId = await projectBranch(stack, f);
-      const title = 'manual：落地检查没过的交付';
+      const title = 'ended：落地检查没过的交付';
       const taskId = await fileWork(stack, f, landingKey!, title, { description: DECLARATION });
-      // A delivery outside its declaration reaches nobody automatically: the switch refuses the
-      // fact before any question is asked.
-      const { sessionId, spent } = await deliver(stack, f, taskId, landingKey!, 'manual', [IN_SCOPE, STRAY]);
-      assert.equal(spent?.outcome, 'REFUSED');
-      assert.equal(spent?.review, undefined);
-      assert.equal(spent?.blockerKind, undefined);
-      assert.equal((await itemsOf(stack, f.projectId, 'DELIVERY_REVIEW')).length, 0);
-      assert.equal(await stack.db.projectBlocker.count({ where: { projectId: f.projectId } }), 0);
+      await settle(stack, taskId);
+      const sessionId = await attempt(stack, f, taskId, 'ended', [IN_SCOPE]);
+      // No live coordinator is left to take it: the conversation the project is coordinated from
+      // was completed, so the item falls back to the owner.
+      await stack.db.session.update({ where: { id: f.coordinatorSessionId }, data: { completedAt: new Date() } });
 
-      const jobId = await failedLandingJob(stack, f, { codebaseId, taskId, sessionId, generation: 1, label: 'manual' });
+      const jobId = await failedLandingJob(stack, f, { codebaseId, taskId, sessionId, generation: 1, label: 'ended' });
       const itemId = await openCheckFailure(stack, f, { taskId, sessionId, jobId, title });
       const item = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: itemId } });
       assert.equal(item.assignee, 'OWNER');
-      assert.equal(item.assigneeReason, 'NO_COORDINATOR');
+      assert.equal(item.assigneeReason, 'COORDINATOR_ENDED');
       assert.equal(item.escalateAt, null, 'an item that is the owner’s from birth has a clock');
       await refusedWith(
         stack.openItems.retryIntegration(f.ownerId, f.projectId, taskId, { reason: 'x' }, f.coordinatorSessionId),
@@ -1040,7 +1033,7 @@ test('in a project that is not Automatic the failed landing is the owner’s, th
       assert.equal(await stack.db.projectIntegrationJob.count({ where: { taskId } }), 1,
         'a refused rerun queued a landing anyway');
       assert.deepEqual(await turnsTo(stack, f.coordinatorSessionId), [],
-        'a switched-off coordinator was handed something about a landing');
+        'a coordinator conversation that is over was handed something about a landing');
     } finally {
       await disconnect(stack);
     }

@@ -25,11 +25,8 @@ import {
   readPendingEvidenceJudgments,
 } from '../tasks/pending-evidence-judgments';
 import { TaskCompletionEvidenceService } from '../tasks/task-completion-evidence.service';
-import {
-  COMPLETION_EVIDENCE_WAKE_COORDINATOR_DISABLED,
-  CompletionEvidenceProducer,
-} from './completion-evidence.producer';
-import { completionEvidenceRevisedFact, completionEvidenceWakeKey } from './completion-input';
+import { CompletionEvidenceProducer } from './completion-evidence.producer';
+import { completionEvidenceWakeKey } from './completion-input';
 import { CompletionInputRouter } from './completion-input-router.service';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
 import {
@@ -68,10 +65,11 @@ import { seedToolCalls } from '../test-support/tool-call-events';
  * From 2026-09-10 a submitted evidence revision was recorded and told to nobody, and the account
  * owner's card was drawn straight from `readPendingEvidenceJudgments`, on the premise that only the
  * owner could answer it. In Automatic projects that had the owner pressing 96 of 100 evidence cards
- * between 09-14 and 09-29, although deciding evidence is COORDINATOR_BOUNDED. Now a project whose
- * coordinator switch is on has the revision queued on its standing conversation to DECIDE, and the
- * owner's read and the "Needs you" count leave the revision out while the coordinator holds it:
- * delivered, the project still Automatic and the conversation not ended — with no deadline since
+ * between 09-14 and 09-29, although deciding evidence is COORDINATOR_BOUNDED. Now a project has the
+ * revision queued on its standing conversation to DECIDE — every project since 2026-12-04, when the
+ * Automatic switch was retired (docs/all-projects-automatic-design.md §2); until then only one whose
+ * switch was on — and the owner's read and the "Needs you" count leave the revision out while the
+ * coordinator holds it: delivered and the conversation not ended — with no deadline since
  * 2026-12-03 (docs/evidence-undecided-to-coordinator-design.md §3 D2; until then the hold ran out
  * the project's `exceptionEscalationSeconds` after the delivery was taken up). Since 2026-10-09 a
  * conversation that is only paused — its run FAILED and nobody ended it, or it is parked on a
@@ -80,23 +78,21 @@ import { seedToolCalls } from '../test-support/tool-call-events';
  *
  * WHAT EACH CASE HOLDS
  * ====================
- *    (1) Automatic, a live coordinator: one queued turn, the wake DELIVERED under the revision's
+ *    (1) A live coordinator: one queued turn, the wake DELIVERED under the revision's
  *        own key, a message asking for a decision rather than a relay — and neither the owner's
  *        read nor either count holds the revision. A replayed submission says nothing twice.
  *    (2) No clock ends the hold: a live coordinator that took the delivery up keeps it at
  *        `exceptionEscalationSeconds` after that and long past it — by a later read, with the
  *        setting lowered, and through the production reads once the delivery is that old — and the
- *        same reads ask the owner the moment the project is no longer Automatic.
- *    (3) Not Automatic: recorded as before, nobody told, the owner asked — and the same fixture,
- *        switched on, delivers the next revision.
- *    (4) The switch is the producer's own authorizer too: a claim made after it went off is refused
- *        on it and nothing is written to anybody.
+ *        same reads ask the owner the moment the conversation is over.
+ *    (3), (4) Retired with the Automatic switch: a project that was not Automatic, and a claim the
+ *        producer refused on the switch. Every project is Automatic now.
  *    (5) A paused fuse: refused, the owner asked; after the resume the same revision is delivered.
  *    (6) An ended coordinator conversation is neither written to nor revived; the owner is asked.
  *    (7) No coordinator conversation at all: the owner is asked.
  *    (8) The coordinator's CONFIRM settles the task, and nobody is asked any more, then or later.
- *    (9) The hold ends the moment the coordinator cannot act: switched off, or its conversation
- *        over — and not while that conversation is only paused (FAILED, or parked on a retry).
+ *    (9) The hold ends the moment the coordinator cannot act: its conversation over — and not
+ *        while that conversation is only paused (FAILED, or parked on a retry).
  *   (10) A revision the coordinator could not decide is only recorded, and is the owner's at once.
  *   (11) The hold decides where the question is asked, not who may answer it: the owner's own
  *        answer to a held revision is taken at the same door, and settles the task.
@@ -141,10 +137,6 @@ interface Stack {
   prisma: PrismaService;
   /** The evidence ledger holding the router with every door, the way the module wires it. */
   evidence: TaskCompletionEvidenceService;
-  /** The same ledger with no router: writes a revision and routes it nowhere. */
-  unrouted: TaskCompletionEvidenceService;
-  producer: CompletionEvidenceProducer;
-  deliveries: CoordinatorDeliveryService;
 }
 
 /** The production wiring, over one client. The notification transports are the only stand-ins. */
@@ -179,9 +171,6 @@ async function connect(): Promise<Stack> {
     evidence: new TaskCompletionEvidenceService(
       prisma, undefined, router, undefined, new EvidenceReviewService(prisma, sessions),
     ),
-    unrouted: new TaskCompletionEvidenceService(prisma),
-    producer,
-    deliveries,
   };
 }
 
@@ -298,7 +287,7 @@ async function judgedTask(
 async function world(
   stack: Stack,
   label: string,
-  options: { coordinator?: Coordinator; coordinatorEnabled?: boolean } = {},
+  options: { coordinator?: Coordinator } = {},
 ): Promise<World> {
   const db = stack.db;
   const ids: Ids = { ownerId: randomUUID(), runnerId: randomUUID(), workspaceId: randomUUID() };
@@ -345,7 +334,6 @@ async function world(
       id: projectId,
       ownerId: ids.ownerId,
       title: `${label} 由协调者判证据`,
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: ids.workspaceId,
       coordinatorSessionId,
     },
@@ -484,11 +472,11 @@ async function badge(stack: Stack, w: World): Promise<number> {
 const convergenceDecisions = (db: PrismaClient, projectId: string) =>
   db.projectConvergenceDecision.count({ where: { projectId } });
 
-/** Change the project's switch or clock, the two columns these cases turn. */
+/** Change the project's clock, the column these cases turn. */
 const setProject = (
   stack: Stack,
   w: World,
-  data: { coordinatorEnabled?: boolean; exceptionEscalationSeconds?: number },
+  data: { exceptionEscalationSeconds?: number },
 ) => stack.db.project.update({ where: { id: w.projectId }, data });
 
 /** The card's read as the app makes it (`GET /tasks/evidence-decisions/pending`), at "now". */
@@ -625,91 +613,16 @@ test('(2) exceptionEscalationSeconds after pickup, and long after, the coordinat
       assert.deepEqual(await cardNow(stack, w), [], 'the delivery is past the window and the owner is asked');
       assert.equal(await badge(stack, w), badgeBefore, 'the badge lit for a revision the coordinator holds');
 
-      // The same reads do ask the owner once nobody holds it: the project is no longer Automatic.
-      await setProject(stack, w, { coordinatorEnabled: false });
+      // The same reads do ask the owner once nobody holds it: the conversation is over, filed as
+      // Completed by its owner.
+      await stack.db.session.update({
+        where: { id: w.coordinatorSessionId! },
+        data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date(), completedAt: new Date() },
+      });
       assert.deepEqual(await ownerAsked(stack, w, new Date(deliveredAt + 300_000)), [w.taskId]);
       assert.equal(await ownerCount(stack, w, new Date(deliveredAt + 300_000)), 1);
       assert.deepEqual(await cardNow(stack, w), [w.taskId]);
       assert.equal(await badge(stack, w), badgeBefore + 1, 'the badge did not light with the card');
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('(3) a project that is not Automatic records the revision, tells its coordinator nothing, and asks the owner',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'manual', { coordinatorEnabled: false });
-      const badgeBefore = await badge(stack, w);
-      await submit(stack, w);
-
-      // Recorded exactly as every revision was from 2026-09-10: consumed against the consumer these
-      // rows have always named, reaching no session, and told to nobody.
-      const wakes = await evidenceWakes(stack.db, w.taskId);
-      assert.equal(wakes.length, 1, 'the revision never reached the wake ledger');
-      const [row] = wakes;
-      assert.equal(row!.status, 'CONSUMED');
-      assert.equal(row!.consumerType, 'JUDGMENT_REQUEST_DERIVER');
-      assert.equal(row!.sessionId, null);
-      assert.deepEqual(await messagesOn(stack.db, w.coordinatorSessionId), [],
-        'a coordinator whose switch is off was told about the evidence');
-      assert.deepEqual(await judgmentSessions(stack.db, w.ownerId), []);
-      assert.equal(await convergenceDecisions(stack.db, w.projectId), 0);
-
-      // The owner is asked, at once, through all three reads.
-      assert.deepEqual(await ownerAsked(stack, w), [w.taskId]);
-      assert.equal(await ownerCount(stack, w), 1);
-      assert.equal(await badge(stack, w), badgeBefore + 1);
-
-      // The paired positive, in this fixture: switched on, the next revision is delivered — so the
-      // silence above was the switch, not a conversation nothing could be written to.
-      await setProject(stack, w, { coordinatorEnabled: true });
-      const next = await submit(stack, w, { key: 'manual-2', claim: 're-ran it; it still holds' });
-      assert.equal(next.revision, '2');
-      const [, delivered] = await evidenceWakes(stack.db, w.taskId);
-      assert.equal(delivered!.status, 'DELIVERED', `refused with ${delivered!.refusalCode}`);
-      assert.equal((await messagesOn(stack.db, w.coordinatorSessionId)).length, 1);
-      assert.deepEqual(await ownerAsked(stack, w), []);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('(4) a claim made after the switch went off is refused on it by the producer, tells nobody, and opens nothing',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      // The router reads the switch before it asks the producer; this is the claim that lost that
-      // race — the revision is written with no router, and its fact delivered with the switch off.
-      const w = await world(stack, 'raced', { coordinatorEnabled: false });
-      const receipt = await submit(stack, w, { service: stack.unrouted });
-      assert.deepEqual(await evidenceWakes(stack.db, w.taskId), []);
-      const fact = completionEvidenceRevisedFact({
-        projectId: w.projectId,
-        taskId: w.taskId,
-        revision: receipt.revision,
-        criterionRevision: receipt.criterionRevision,
-        evidenceDigest: receipt.evidenceDigest,
-      });
-
-      const answer = await stack.deliveries.queue(fact, stack.producer.authorize);
-      assert.equal(answer.outcome, 'REFUSED');
-
-      assert.deepEqual(await judgmentSessions(stack.db, w.ownerId), []);
-      // Exactly one row, and not zero: the ledger claims before it authorizes, so a fact refused on
-      // the switch travelled the whole way — zero would also be a producer nobody calls.
-      const wakes = await evidenceWakes(stack.db, w.taskId);
-      assert.equal(wakes.length, 1);
-      const [row] = wakes;
-      assert.equal(row!.status, 'REFUSED');
-      assert.equal(row!.refusalCode, COMPLETION_EVIDENCE_WAKE_COORDINATOR_DISABLED);
-      assert.equal(row!.sessionId, null);
-      assert.deepEqual(await messagesOn(stack.db, w.coordinatorSessionId), [],
-        'the switched-off coordinator was told anyway');
-      // Refused before the convergence ledger: the switch is the cheapest refusal, asked first.
-      assert.equal(await convergenceDecisions(stack.db, w.projectId), 0);
-      assert.deepEqual(await ownerAsked(stack, w), [w.taskId]);
     } finally {
       await stack.db.$disconnect();
     }
@@ -866,13 +779,6 @@ test('(9) the hold ends the moment the coordinator cannot act on it, and not whi
       const [row] = await evidenceWakes(stack.db, w.taskId);
       assert.equal(row!.status, 'DELIVERED', `refused with ${row!.refusalCode}`);
       assert.deepEqual(await ownerAsked(stack, w), []);
-
-      // Switched off: the project is the owner's to judge again, as every non-Automatic one is.
-      await setProject(stack, w, { coordinatorEnabled: false });
-      assert.deepEqual(await ownerAsked(stack, w), [w.taskId]);
-      assert.equal(await ownerCount(stack, w), 1);
-      await setProject(stack, w, { coordinatorEnabled: true });
-      assert.deepEqual(await ownerAsked(stack, w), [], 'switched back on, it is held again');
 
       // The conversation it was delivered to FAILED — a usage limit, nobody ended it. Until
       // 2026-10-09 that ended the hold at once; it is only paused, so the coordinator keeps it, with no

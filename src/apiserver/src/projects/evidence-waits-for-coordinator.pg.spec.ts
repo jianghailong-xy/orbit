@@ -304,7 +304,7 @@ async function judgedTask(
 async function world(
   stack: Stack,
   label: string,
-  options: { coordinator?: 'PARKED' | 'RUNNING'; coordinatorEnabled?: boolean } = {},
+  options: { coordinator?: 'PARKED' | 'RUNNING' } = {},
 ): Promise<World> {
   const db = stack.db;
   const ids: Ids = { ownerId: randomUUID(), runnerId: randomUUID(), workspaceId: randomUUID() };
@@ -385,7 +385,6 @@ async function world(
       id: projectId,
       ownerId: ids.ownerId,
       title: `${label}: the coordinator decides its evidence`,
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: ids.workspaceId,
       coordinatorSessionId,
     },
@@ -813,8 +812,8 @@ test('once the coordinator is back, waiting evidence is delivered and held with 
           [w.taskId],
         );
       }
-      // The same read asks the owner once the project is no longer Automatic.
-      await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
+      // The same read asks the owner once its coordinator conversation is over.
+      await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { completedAt: new Date() } });
       assert.deepEqual(await ownerAsked(stack, w, new Date(deliveredAt + ESCALATION_SECONDS * 1_000)), [w.taskId]);
     } finally {
       await stack.db.$disconnect();
@@ -992,39 +991,6 @@ test('a coordinator that was ended or put in Trash leaves the revision with the 
       assert.deepEqual(await ownerAsked(stack, trashed), [trashed.taskId]);
       assert.equal(await ownerCount(stack, trashed), 1);
       assert.deepEqual(await waitingFor(stack, trashed), []);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('switched off, a waiting revision goes to the owner, and the coordinator is not handed it when it is back',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'switched-off', { coordinator: 'RUNNING' });
-      await knockDown(stack, w);
-      await submit(stack, w);
-      assert.deepEqual(await ownerAsked(stack, w), []);
-
-      await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
-      assert.deepEqual(await ownerAsked(stack, w), [w.taskId]);
-      assert.equal(await ownerCount(stack, w), 1);
-      assert.deepEqual(await waitingFor(stack, w), []);
-
-      // Back, and its turn ends: nothing is handed over, nothing is opened, nothing new is claimed.
-      const turnId = await revive(stack, w);
-      await runToTheEnd(stack, w, turnId);
-      await stack.waiting.deliverToIdleCoordinators();
-      assert.deepEqual(await evidenceMessages(stack.db, w.coordinatorSessionId, w.taskId), []);
-      assert.deepEqual(await judgmentSessions(stack.db, w.ownerId), []);
-      const wakes = await evidenceWakes(stack.db, w.taskId);
-      assert.equal(wakes.length, 1);
-      assert.equal(wakes[0]!.status, 'REFUSED');
-      assert.equal(wakes[0]!.sessionId, null);
-      assert.deepEqual(await ownerAsked(stack, w), [w.taskId]);
-      // Asked directly, the door that hands waiting revisions over claims nothing either.
-      await stack.waiting.deliverOwed(w.projectId);
-      assert.equal((await evidenceWakes(stack.db, w.taskId)).length, 1);
     } finally {
       await stack.db.$disconnect();
     }

@@ -90,10 +90,10 @@ import {
 } from './coordinator-pg-test-safety';
 import { ProjectAcceptanceService } from './project-acceptance.service';
 import {
+  PROJECT_STARTED_TURN_PREFIX,
   projectStartOfTurn,
   projectStartedTurnId,
   readProjectStartedCard,
-  tellCoordinatorProjectStarted,
 } from './project-started';
 import { ProjectsService } from './projects.service';
 
@@ -756,20 +756,21 @@ test('the owner confirms one version of a project’s acceptance standard set, a
     assert.equal((await turns(project.sessionId)).length, 1, 'a refused off told the coordinator');
 
     // History is served as stored: a "switched on" message a coordinator was sent before the switch
-    // was retired is still drawn as its own kind of start, with its card. Written here the way the
-    // update door used to write it.
-    await tellCoordinatorProjectStarted(prisma as unknown as PrismaService, sessions, {
-      ownerId, projectId: project.id, start: { by: 'SWITCH', configRevision: '1', at: new Date() },
+    // was retired is still drawn as its own kind of start, with its card. Nothing writes one any
+    // more, so it is written here the way the update door used to: through the same turn door, on
+    // the key it used.
+    const switchedOn = `${PROJECT_STARTED_TURN_PREFIX}switch:${project.id}:1`;
+    await sessions.createTurn(ownerId, project.sessionId, {
+      clientTurnId: switchedOn,
+      content: 'From Orbit · project switched on\n\nThe account owner switched this project on (Automatic). '
+        + 'From now on Orbit starts this project’s tasks that are set to run on their own '
+        + '(autoRunWhenReady), within its concurrency limit.',
+      intent: 'NEXT_TURN',
     });
     const told = await turns(project.sessionId);
     assert.equal(told.length, 2);
-    assert.equal(told[1].client_turn_id, projectStartedTurnId(project.id, {
-      by: 'SWITCH', configRevision: '1', at: new Date(),
-    }));
-    assert.match(told[1].content, /^From Orbit · project switched on/);
-    assert.ok(told[1].content.includes(`- ${HELD} (${uuidToBase62(project.heldId)})`),
-      'the task nothing starts but the coordinator is named');
-    assert.ok(!told[1].content.includes(AUTOMATIC), 'a task Orbit starts by itself is not');
+    assert.equal(told[1].client_turn_id, switchedOn);
+    assert.deepEqual(projectStartOfTurn(switchedOn), { by: 'SWITCH', projectId: project.id, configRevision: '1' });
     assert.deepEqual(await queuedCard(project.sessionId), {
       by: 'SWITCH',
       projectId: project.id,

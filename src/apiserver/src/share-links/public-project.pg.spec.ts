@@ -76,6 +76,7 @@ import { ProjectAttributionService } from '../projects/project-attribution.servi
 import { ProjectFuseService } from '../projects/project-fuse.service';
 import { ProjectHandoffService } from '../projects/project-handoff.service';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
+import { ALWAYS_AUTOMATIC_READ } from '../projects/project-always-automatic';
 import { ProjectsController } from '../projects/projects.controller';
 import { ProjectsService } from '../projects/projects.service';
 import { SessionAttemptService } from '../projects/session-attempt.service';
@@ -154,7 +155,8 @@ const RED_LINE_FIELDS = [
   ...SHARED_RED_LINE_FIELDS,
   // A project's own.
   'blockers', 'openItems', 'crossings', 'handoffs', 'coordinatorWorkspaceId', 'coordinatorSessionId',
-  'coordinatorEnabled', 'coordinatorAgentId', 'coordinatorGeneration', 'maxConcurrentTasks',
+  // The constant every project read still carries for installed clients (project-always-automatic.ts).
+  ...Object.keys(ALWAYS_AUTOMATIC_READ), 'coordinatorAgentId', 'coordinatorGeneration', 'maxConcurrentTasks',
   'sessionBudgetPerDay', 'configRevision', 'convergenceThresholds', 'attemptBudget', 'derivedDone',
   'unmet', 'clause', 'handler', 'openItemId', 'jobId', 'checksRunningForMs', 'ref', 'upstreamRef',
   'integrationRef', 'canonicalRepoUrl', 'mergeReceipts', 'targetBranch', 'sourceSha', 'receipts',

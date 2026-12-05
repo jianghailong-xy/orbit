@@ -27,7 +27,7 @@
  *       EXECUTABLE work, so the exact warning lists below are also its control — code work is not
  *       warned about;
  *   (3) a session that does not coordinate the project is refused 403 and files nothing — and the
- *       one that does is not refused for the Automatic switch being off;
+ *       one that does may ask;
  *   (4) a project that has started is 409 PROJECT_ALREADY_STARTED;
  *   (5) a newer request supersedes the open one, and the same request again writes nothing;
  *   (6) a task filed before the start supersedes the open request, and so does a criteria edit: the
@@ -36,7 +36,7 @@
  *       asked for is the coordinator's suggestion, so the owner's change is the difference marked;
  *   (3b) a request that says Automatic off is refused 409 PROJECT_ALWAYS_AUTOMATIC and files
  *       nothing; on, or the field left out, files it with `automatic: true` in its settings;
- *   (8) ask_owner works before the start, with the Automatic switch off, and the answer comes back;
+ *   (8) ask_owner works before the start, and the answer comes back;
  *   (9) an open start request is an item waiting on the owner, so the coordinator cannot ask to record
  *       the project done over it (`project_request_done`); the start answers it, and it holds
  *       nothing back after;
@@ -304,7 +304,7 @@ test('a coordinator asks its owner to start the project, and the plan is checked
   /**
    * A project nobody has started, coordinated from a parked conversation in a workspace on the
    * runner, stating two criteria, with one task serving each — the plan a coordinator would ask to
-   * start. Every option takes one piece of that away. Automatic is off, as `project_create` leaves it.
+   * start. Every option takes one piece of that away.
    */
   async function planned(label: string, options: {
     criteria?: boolean;
@@ -321,8 +321,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
         id,
         ownerId,
         title: `${label} 的项目`,
-        // Off, as a project created before 2210 is: the column's default is on since then.
-        coordinatorEnabled: false,
         coordinatorWorkspaceId: coordinationWorkspaceId,
         coordinatorSessionId: sessionId,
       },
@@ -350,10 +348,9 @@ test('a coordinator asks its owner to start the project, and the plan is checked
       });
       await prisma.taskDependency.create({ data: { taskId: tasks[1].id, dependsOnTaskId: tasks[0].id } });
     }
-    const [row] = (await sql.query<{ coordinator_enabled: boolean; started_at: Date | null }>(
-      `SELECT "coordinator_enabled", "started_at" FROM "project" WHERE "id" = $1::uuid`, [id],
+    const [row] = (await sql.query<{ started_at: Date | null }>(
+      `SELECT "started_at" FROM "project" WHERE "id" = $1::uuid`, [id],
     )).rows;
-    assert.equal(row.coordinator_enabled, false, 'the fixture project has Automatic off');
     assert.equal(row.started_at, null, 'the fixture project is not started');
     return { id, sessionId, coordinationWorkspaceId, criteria, tasks };
   }
@@ -649,7 +646,7 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     assert.equal(stored.payload.settings.landingCheckTimeoutSeconds, 180);
   });
 
-  await t.test('(3) only the coordinating conversation may ask; the Automatic switch is not asked', async () => {
+  await t.test('(3) only the coordinating conversation may ask', async () => {
     const project = await planned('who-may-ask');
     const stranger = await conversation(project.coordinationWorkspaceId, '一个别的会话');
     for (const [label, session] of [
@@ -663,8 +660,7 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     }
     assert.deepEqual(await requests(project.id), [], 'and the refusals filed nothing');
 
-    // The conversation the project points at asks with Automatic off — the switch is one of the
-    // settings being asked for, not a condition of asking.
+    // The conversation the project points at may ask.
     const filed = await ask(project.id, ` ${project.sessionId} `);
     assert.equal(filed.state, 'OPEN');
   });
@@ -859,7 +855,7 @@ test('a coordinator asks its owner to start the project, and the plan is checked
 
   // ═══ (8) ask_owner before the start ═══════════════════════════════════════════════════════════
 
-  await t.test('(8) before the start, with Automatic off, the coordinator can ask and hears back', async () => {
+  await t.test('(8) before the start, the coordinator can ask and hears back', async () => {
     const project = await planned('asks-first');
     const asked = await openItems.askOwner(ownerId, project.id, project.sessionId, {
       question: 'Should B wait for A to land, or start beside it?',
@@ -867,7 +863,7 @@ test('a coordinator asks its owner to start the project, and the plan is checked
       recommendedOption: 0,
       clientQuestionId: 'before-start',
     });
-    assert.equal(asked.state, 'OPEN', 'filed, although nothing has started and Automatic is off');
+    assert.equal(asked.state, 'OPEN', 'filed, although nothing has started');
     const stranger = await conversation(project.coordinationWorkspaceId, '不是协调会话');
     const refusal = await refused(() => openItems.askOwner(ownerId, project.id, stranger, {
       question: 'May I?',
@@ -878,7 +874,7 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     const answered = await openItems.answerOpenItem(ownerId, project.id, asked.itemId, { option: 0 });
     assert.equal(answered.resolution, 'ANSWERED');
     assert.equal(answered.delivery?.sessionId, project.sessionId,
-      'the answer reaches the coordinator with the switch off');
+      'the answer reaches the coordinator before the start');
     const { rows: turns } = await sql.query<{ client_turn_id: string; content: string }>(
       `SELECT "client_turn_id", "content" FROM "conversation_turn"
         WHERE "session_id" = $1::uuid AND "client_turn_id" LIKE 'owner-answer:v1:%'`,

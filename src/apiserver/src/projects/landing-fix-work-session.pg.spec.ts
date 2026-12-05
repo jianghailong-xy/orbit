@@ -181,7 +181,7 @@ async function world(stack: Stack, label: string, line: Line): Promise<World> {
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, goal: 'a landing failure goes to the work that caused it',
-      coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
+      coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });

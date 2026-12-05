@@ -117,16 +117,28 @@ test('what a run answers for', { skip: !URL, concurrency: 1, timeout: 900_000 },
     });
     return id;
   };
-  const projectOf = async (title: string, coordinatorEnabled = true) => {
+  /** `fused`: the coordinator's spend fuse has tripped, so no evidence is handed to it and every revision is on
+   *  the pending read at once. */
+  const projectOf = async (title: string, fused = false) => {
     const id = randomUUID();
     const coordinator = await sessionOf(`coordinating ${title}`);
     await db.project.create({
       data: {
-        id, ownerId, title, coordinatorEnabled, coordinatorWorkspaceId: workspaceId, coordinatorSessionId: coordinator,
+        id, ownerId, title, coordinatorWorkspaceId: workspaceId, coordinatorSessionId: coordinator,
         startedAt: new Date(),
       },
     });
     await db.projectRuntime.upsert({ where: { projectId: id }, create: { projectId: id }, update: {} });
+    if (fused) {
+      await db.projectFuseEpisode.create({
+        data: {
+          projectId: id, ownerId, generation: 1, dimension: 'SELF_STARTED_TURNS', observed: 31, limitValue: 30,
+          windowStart: new Date(Date.now() - 3_600_000),
+          spend: { selfStartedTurns: 31, sessionsOpened: 0, successorRetries: 0 },
+          crossingFact: { kind: 'SELF_STARTED_TURN' },
+        },
+      });
+    }
     const definitionId = randomUUID();
     const secondDefinitionId = randomUUID();
     for (const [ordinal, definition, text] of [[1, definitionId, STANDARD], [2, secondDefinitionId, `${STANDARD}, too`]] as const) {
@@ -356,7 +368,7 @@ test('what a run answers for', { skip: !URL, concurrency: 1, timeout: 900_000 },
   });
 
   await t.test('(3) the pending read does not ask a run what the door would refuse it', async () => {
-    const quiet = await projectOf('a project nobody is handed evidence in', false);
+    const quiet = await projectOf('a project nobody is handed evidence in', true);
     const peer = await workOf('a peer reading', quiet);
     const conversation = await sessionOf('a conversation reading');
     const work = await withEvidence('waiting', quiet);

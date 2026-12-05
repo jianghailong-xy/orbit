@@ -262,7 +262,7 @@ test('what a session answers about a run reaches the run only as the table says'
   async function projectCoordinatedBy(coordinator: string | null): Promise<string> {
     const projectId = randomUUID();
     await prisma.project.create({
-      data: { id: projectId, ownerId, title: `project ${projectId.slice(-6)}`, coordinatorWorkspaceId: workspaceId, coordinatorEnabled: true },
+      data: { id: projectId, ownerId, title: `project ${projectId.slice(-6)}`, coordinatorWorkspaceId: workspaceId },
     });
     await establishProjectContractForPgTest(prisma, ownerId, projectId, projectId.slice(-6));
     if (coordinator) await prisma.project.update({ where: { id: projectId }, data: { coordinatorSessionId: coordinator } });
@@ -913,15 +913,6 @@ test('what a session answers about a run reaches the run only as the table says'
     await RETURN.bind(stop, reviewer);
     answer = await RETURN.call(stop, reviewer);
     assert.equal(answer.json.code, 'CONFIRMATION_RETURN_RUN_ENDED', answer.text);
-
-    // Automatic is off for the project.
-    const coordinator = await sessionIn('plan');
-    const projectId = await projectCoordinatedBy(coordinator);
-    stop = await RETURN.stage('auto', { projectId });
-    await RETURN.bind(stop, coordinator);
-    await prisma.project.update({ where: { id: projectId }, data: { coordinatorEnabled: false } });
-    answer = await RETURN.call(stop, coordinator);
-    assert.equal(answer.json.code, 'COORDINATOR_DISABLED', answer.text);
   });
 
   await t.test('task_confirmation_return: a return retried in its own turn is answered with its receipt, whatever the mode is now', async () => {

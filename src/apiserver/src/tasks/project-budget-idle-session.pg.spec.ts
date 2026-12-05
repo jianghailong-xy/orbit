@@ -134,7 +134,7 @@ async function world(db: PrismaClient, label: string, cap: number): Promise<Worl
   });
   await db.project.create({
     data: {
-      id: w.projectId, ownerId: w.ownerId, title: label, coordinatorEnabled: true,
+      id: w.projectId, ownerId: w.ownerId, title: label,
       maxConcurrentTasks: cap, startedAt: new Date(),
     },
   });

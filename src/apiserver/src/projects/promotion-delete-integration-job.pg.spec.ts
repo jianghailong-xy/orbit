@@ -246,7 +246,6 @@ async function world(stack: Stack, label: string, line: 'PROJECT_BRANCH' | 'MAIN
       ownerId,
       title: `${label} project`,
       goal: 'a promotion outlives the task and the session it was about',
-      coordinatorEnabled: false,
       coordinatorWorkspaceId: workspaceId,
     },
   });

@@ -79,8 +79,8 @@ import '../test-support/dequeue-under-lease';
  *      (and it is never marked handled in the coordinator's name merely because the clock ran);
  *  H5  the read model says all of it — `handling` while it runs, `settled` with each `outcome` after.
  * And the owner-only edges around it: an escalated item refuses the coordinator's rerun and close, a
- * project that is not Automatic keeps its failures the owner's until the owner hands one back, and the
- * merge into main stays the owner's card or the Automatic setting's own rule — this door never
+ * failure opened while the project had no coordinator stays the owner's until the owner hands it back,
+ * and the merge into main stays the owner's card or the platform's own rule — this door never
  * confirms one.
  *
  * WHAT DRIVES EACH CASE. The doors a runner knocks on, through the production wiring of
@@ -110,6 +110,8 @@ function verifyDisposableDatabase(): Promise<void> {
 /** A runner of this build: it claims integration jobs, and lands an automatic merge only onto the
  *  checked tip. */
 const CAPABLE = [INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND];
+/** A runner from before promotion-automatic-land/v1: a clean check it ran opens the owner's card. */
+const OLDER = [INTEGRATION_JOB_CLAIM];
 
 const TASK_BRANCH_TIP = 'a'.repeat(40);
 const LINE_BEFORE = 'c'.repeat(40);
@@ -268,8 +270,17 @@ interface World {
   coordinatorSessionId: string;
 }
 
-/** One project integrating on a branch of its own, its coordinator between turns, Automatic as given. */
-async function world(stack: Stack, label: string, automatic = true): Promise<World> {
+/**
+ * One project integrating on a branch of its own, its coordinator between turns. `coordinated: false`
+ * names no coordinator conversation (the session is opened all the same, for `bindCoordinator`), and
+ * `capabilities` is what the runner's row declares (CAPABLE unless given): the promotion decision
+ * reads that row.
+ */
+async function world(
+  stack: Stack,
+  label: string,
+  options: { coordinated?: boolean; capabilities?: string[] } = {},
+): Promise<World> {
   const db = stack.db;
   const ownerId = randomUUID();
   const runnerId = randomUUID();
@@ -286,7 +297,7 @@ async function world(stack: Stack, label: string, automatic = true): Promise<Wor
       name: `${label}-runner`,
       tokenHash: `hash-${runnerId}`,
       status: RunnerStatus.ONLINE,
-      capabilities: CAPABLE,
+      capabilities: options.capabilities ?? CAPABLE,
       capabilitiesReportedAt: new Date(),
       lastHeartbeatAt: new Date(),
     },
@@ -336,9 +347,8 @@ async function world(stack: Stack, label: string, automatic = true): Promise<Wor
       ownerId,
       title: `${label} project`,
       goal: 'every failure in front of somebody until something real answers it',
-      coordinatorEnabled: automatic,
       coordinatorWorkspaceId: workspaceId,
-      coordinatorSessionId,
+      coordinatorSessionId: options.coordinated === false ? null : coordinatorSessionId,
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
@@ -573,12 +583,21 @@ async function makeDue(stack: Stack, itemId: string): Promise<void> {
 
 async function escalate(stack: Stack, itemId: string): Promise<void> {
   await makeDue(stack, itemId);
-  // A live coordinator retains a taken ITEM. Switching off Automatic makes this fixture eligible.
+  // A live coordinator keeps an ITEM it took (§4.6); the clock reaches it once that conversation is
+  // down, as it is here for the one sweep.
   const target = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: itemId } });
-  await stack.db.project.update({ where: { id: target.projectId }, data: { coordinatorEnabled: false } });
+  const { coordinatorSessionId } = await stack.db.project.findUniqueOrThrow({
+    where: { id: target.projectId }, select: { coordinatorSessionId: true },
+  });
+  await stack.db.session.update({ where: { id: coordinatorSessionId! }, data: { finishedAt: new Date() } });
   const swept = await stack.escalation.sweep();
-  await stack.db.project.update({ where: { id: target.projectId }, data: { coordinatorEnabled: true } });
+  await stack.db.session.update({ where: { id: coordinatorSessionId! }, data: { finishedAt: null } });
   assert.ok(swept.some((row) => row.itemId === itemId), 'the clock handed the item to the owner');
+}
+
+/** Name the world's conversation as the project's coordinator: one opened after the fact. */
+async function bindCoordinator(stack: Stack, w: World): Promise<void> {
+  await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: w.coordinatorSessionId } });
 }
 
 /** The coordinator's own turns about an item, newest last. */
@@ -1033,18 +1052,20 @@ test('escalated before anything was done: the owner\'s item refuses the coordina
     }
   });
 
-test('not Automatic: a blocked merge is the owner\'s from birth; handed back, the coordinator re-checks it, and the merge still waits on the owner\'s card',
+test('with no coordinator a blocked merge is the owner\'s from birth; handed to a coordinator opened later, it re-checks it, and the clean check merges by itself',
   { skip, timeout: 240_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'promo-manual', false);
+      const w = await world(stack, 'promo-uncoordinated', { coordinated: false });
       const blocked = await blockedCandidate(stack, w);
       const born = await item(stack.db, blocked.itemId);
       assert.equal(born.assignee, 'OWNER');
       assert.equal(born.assigneeReason, 'NO_COORDINATOR');
+      // A coordinator conversation is opened after the item: the item stays the owner's until handed over.
+      await bindCoordinator(stack, w);
       const refused = await denied(() => retryCandidate(stack, w, blocked.promotionId));
       assert.equal(refused.code, 'INTEGRATION_RETRY_OWNER_ITEM');
-      assert.match(refused.message, /not Automatic/);
+      assert.match(refused.message, /no coordinator conversation/);
 
       await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, blocked.itemId);
       const retried = await retryCandidate(stack, w, blocked.promotionId);
@@ -1053,13 +1074,12 @@ test('not Automatic: a blocked merge is the owner\'s from birth; handed back, th
       const row = await item(stack.db, blocked.itemId);
       assert.equal(row.resolution, 'HANDLED', 'the item handed to the coordinator is handled by it');
       assert.equal(row.resolvedByJobId, retried.jobId);
-      const candidate = await stack.db.projectPromotion.findUniqueOrThrow({
+      assert.equal(checked.openItemId, null, 'no owner card is opened');
+      assert.deepEqual(await stack.db.projectPromotion.findUniqueOrThrow({
         where: { id: blocked.promotionId },
-        select: { state: true, confirmedAutomatically: true, openItemId: true },
-      });
-      assert.equal(candidate.state, 'READY', 'without Automatic the merge is the owner\'s card');
-      assert.equal(candidate.confirmedAutomatically, false);
-      assert.equal(checked.openItemId, candidate.openItemId);
+        select: { state: true, confirmedAutomatically: true, confirmedByUserId: true },
+      }), { state: 'CONFIRMED', confirmedAutomatically: true, confirmedByUserId: null },
+      'a clean project-branch candidate is confirmed by the platform');
     } finally {
       await stack.db.$disconnect();
     }
@@ -1208,17 +1228,20 @@ test('escalated merge into main: the owner\'s card offers "Ask the coordinator a
     }
   });
 
-test('not Automatic: asked again, the coordinator re-checks the blocked merge, and the merge card that follows keeps "Review" alone and stays the owner\'s to merge',
+test('asked again, the coordinator re-checks the blocked merge, and the merge card that follows keeps "Review" alone and stays the owner\'s to merge',
   { skip, timeout: 240_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'promo-ask-manual', false);
+      // The owner's from birth (no coordinator yet), and checked by a runner whose clean result is the
+      // owner's card to merge.
+      const w = await world(stack, 'promo-ask-owner', { coordinated: false, capabilities: OLDER });
       const blocked = await blockedCandidate(stack, w);
+      await bindCoordinator(stack, w);
       let read = await stack.openItems.list(w.ownerId, w.projectId);
       const born = read.needsYou.find((row) => row.itemId === blocked.itemId);
       assert.equal(born?.assigneeReason, 'NO_COORDINATOR', 'the owner\'s from birth');
       assert.deepEqual(born?.actions, ['ASK_COORDINATOR_AGAIN', 'RETRY', 'REVIEW', 'OPEN_LANDING'],
-        'the conversation exists, so the press is offered whatever the switch says');
+        'a coordinator conversation exists now, so the press is offered');
 
       await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, blocked.itemId);
       const retried = await retryCandidate(stack, w, blocked.promotionId);

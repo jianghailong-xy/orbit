@@ -55,7 +55,7 @@ import {
  *  (1) §10.7: `LANDING_UNOBSERVED` opens for an Automatic project's live coordinator, once per
  *      delivered commit, with the title, key and payload the contract spells, and is delivered to it
  *      as a turn that names the doors its cell holds;
- *  (2) §10.7: it is the owner's at birth when Automatic is off or the conversation ended — an
+ *  (2) §10.7: it is the owner's at birth when there is no coordinator conversation or it ended — an
  *      escalation as far as the owner's surfaces are concerned — and an unknown identity keys by
  *      `identity`;
  *  (3) §10.7 O-R1: a landing receipt on the line closes it RESOLVED / LANDED in the receipt's own
@@ -144,7 +144,7 @@ async function connect(): Promise<Stack> {
   return { db, sessions, openItems, tasks, receipts, pushed, warned };
 }
 
-type Coordinator = 'LIVE' | 'OFF' | 'ENDED';
+type Coordinator = 'LIVE' | 'NONE' | 'ENDED';
 
 interface World {
   ownerId: string;
@@ -214,8 +214,8 @@ async function world(
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, goal: 'every wait has somebody behind it',
-      coordinatorEnabled: coordinator !== 'OFF', coordinatorWorkspaceId: workspaceId,
-      coordinatorSessionId,
+      coordinatorWorkspaceId: workspaceId,
+      coordinatorSessionId: coordinator === 'NONE' ? null : coordinatorSessionId,
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
@@ -498,13 +498,13 @@ test('(1) §10.7: LANDING_UNOBSERVED opens for an Automatic project\'s live coor
 
 // ═══ (2) …or the owner's at birth ════════════════════════════════════════════════════════════════
 
-test('(2) §10.7: with Automatic off or the conversation ended it is the owner\'s at birth — told as an escalation — and an unknown identity keys by identity',
+test('(2) §10.7: with no coordinator or the conversation ended it is the owner\'s at birth — told as an escalation — and an unknown identity keys by identity',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const off = await world(stack, 'lu-automatic-off', { coordinator: 'OFF' });
-      const offTask = await doneTask(stack, off, 'automatic-off');
-      const unknown = await openUnobserved(stack, offTask, {
+      const none = await world(stack, 'lu-no-coordinator', { coordinator: 'NONE' });
+      const noneTask = await doneTask(stack, none, 'no-coordinator');
+      const unknown = await openUnobserved(stack, noneTask, {
         reason: 'IDENTITY_UNKNOWN', deliveredSha: null, baseSha: null, observedUpstreamSha: null,
         observedLineSha: null, observedAt: null,
       });
@@ -513,12 +513,12 @@ test('(2) §10.7: with Automatic off or the conversation ended it is the owner\'
       const row = await item(stack.db, unknown.itemId);
       assert.equal(row.assigneeReason, 'NO_COORDINATOR');
       assert.equal(row.escalateAt, null, 'an item already the owner\'s has no clock');
-      assert.equal(row.dedupeKey, `LU:${offTask.taskId}:identity`);
-      assert.equal(row.title, `Not on ${off.line} yet: automatic-off`);
+      assert.equal(row.dedupeKey, `LU:${noneTask.taskId}:identity`);
+      assert.equal(row.title, `Not on ${none.line} yet: no-coordinator`);
       assert.equal((row.payload as { reason?: string }).reason, 'IDENTITY_UNKNOWN');
       assert.equal((row.payload as { deliveredSha?: unknown }).deliveredSha, null);
       // An unknown identity is one item however often it is reported.
-      assert.equal(await openUnobserved(stack, offTask, {
+      assert.equal(await openUnobserved(stack, noneTask, {
         reason: 'IDENTITY_UNKNOWN', deliveredSha: null, baseSha: null,
       }), null);
 
@@ -530,13 +530,13 @@ test('(2) §10.7: with Automatic off or the conversation ended it is the owner\'
       assert.equal((await item(stack.db, endedItem.itemId)).assigneeReason, 'COORDINATOR_ENDED');
 
       // The owner is told the way every item that became theirs is told (§7.6 V12).
-      await stack.openItems.deliverForTasks([offTask.taskId, endedTask.taskId]);
+      await stack.openItems.deliverForTasks([noneTask.taskId, endedTask.taskId]);
       assert.deepEqual(stack.pushed.sort(), [unknown.itemId, endedItem.itemId].sort());
       assert.equal(ownerItemKind(row), 'ESCALATED');
-      assert.deepEqual(await coordinatorTurns(stack, off), [], 'a switched-off coordinator was handed it');
-      const list = await stack.openItems.list(off.ownerId, off.projectId);
+      assert.deepEqual(await coordinatorTurns(stack, none), [], 'a conversation that coordinates nothing was handed it');
+      const list = await stack.openItems.list(none.ownerId, none.projectId);
       assert.ok(list.needsYou.some((candidate) => candidate.itemId === unknown.itemId));
-      assert.deepEqual(await counted(stack, off), {
+      assert.deepEqual(await counted(stack, none), {
         coordinatorLead: null, ownerItems: [['ESCALATED', 1]], needsYou: [unknown.itemId],
       }, 'the owner\'s surfaces do not count it the way they count every item that became theirs');
     } finally {
