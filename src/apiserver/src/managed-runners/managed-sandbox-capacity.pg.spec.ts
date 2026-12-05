@@ -6,7 +6,8 @@
  *
  *   (1) a sandbox holds its own size, and Orbit keeps no pool for the sandboxes: no capacity row is written, and the
  *       one migration 2111 deleted is not made again;
- *   (2) a third running sandbox is refused with the running ones listed, a create or a wake;
+ *   (2) a third running sandbox is refused with the running ones listed, a create or a wake; a sandbox queued for
+ *       room (§16) counts among the running;
  *   (3) a sixth kept one is not refused: the kept limit is 1000, and a create at the limit (a small one, set by the
  *       case) recycles the account's oldest stopped sandbox, by its last stop, in the create's transaction, and
  *       never one that holds compute;
@@ -217,6 +218,21 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
 
     // Another account's cap is its own.
     await w.create(await w.account());
+
+    // A sandbox queued for room counts among the running (§16.4, §12.7): one running and one queued refuse a third
+    // create and a wake at once, and the refusal lists the queued one as queued.
+    const other = await w.account();
+    const asleep = await w.create(other);
+    await w.stop(other, asleep.id);
+    const running = await w.create(other);
+    const queued = await w.create(other);
+    await db.managedSandbox.update({ where: { id: queued.id }, data: { state: 'QUEUED', queuedFrom: 'UNPACKING', queuedAt: new Date() } });
+    const fourth = await refusal(w.create(other));
+    assert.equal(fourth.code, 'SANDBOX_RUNNING_LIMIT');
+    assert.equal(fourth.message, 'An account runs at most 2 sandboxes at once, and 2 are running or queued. Stop one first.');
+    assert.deepEqual(Object.fromEntries(fourth.sandboxes!.map((s) => [s.id, s.state])), { [running.id]: 'RESOLVING', [queued.id]: 'QUEUED' });
+    assert.equal((await refusal(w.wake(other, asleep.id))).code, 'SANDBOX_RUNNING_LIMIT');
+    assert.deepEqual(await w.counts(other), { running: 2, kept: 3, rows: 3 }, 'neither refusal wrote anything');
   });
 
   await t.test('(3) a sixth kept sandbox is not refused; at the kept limit a create recycles the oldest stopped one', async () => {

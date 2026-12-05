@@ -70,7 +70,11 @@ export class SandboxWorker {
     this.tick();
   }
 
-  /** One pass: the sweep when a minute has passed, the purges that are due, then one step of each sandbox that has one to take. */
+  /**
+   * One pass: the sweep when a minute has passed, the purges that are due, a pass over the no-room queue when one is
+   * due, then one step of each sandbox that has one to take. `stop` waits for it, so an apiserver that is draining
+   * finishes its queue pass and clears the lease before its worker stops (§16.3).
+   */
   async drain(): Promise<void> {
     if (this.sweep && Date.now() - this.lastSweepAt >= this.sweepEveryMs) {
       this.lastSweepAt = Date.now();
@@ -84,6 +88,12 @@ export class SandboxWorker {
       await this.lifecycle.purgeExpired();
     } catch (error) {
       this.log.error(`sandbox purge pass failed: ${(error as Error).message}`);
+    }
+    try {
+      // The no-room queue (§16.3): a pass over the queued sandboxes when one is due and no other apiserver is making one.
+      await this.lifecycle.queuePass();
+    } catch (error) {
+      this.log.error(`sandbox queue pass failed, tried again on the next pass: ${(error as Error).message}`);
     }
     const ids = await this.lifecycle.due(SANDBOX_PASS_BATCH);
     let next = 0;

@@ -31,6 +31,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * The Sandboxes row of the session panel as it is drawn (docs/sandbox-design.md §9; web `SessionSandboxesStrip.test.tsx`,
@@ -122,7 +125,7 @@ class SandboxesTrayTest {
         compose.onNodeWithText("orbit-sandbox @eeeeeeeeeeee · 1.2 GB of 10 GB · 1h 50m left").assertExists()
         compose.onNodeWithText("Running").assertExists()
         compose.onNodeWithText("Stopped: idle for 15 minutes").assertExists()
-        compose.onNodeWithText("4 GB of 20 GB · Disk kept until Jan 1, 2027", substring = true).assertExists()
+        compose.onNodeWithText("4 GB of 20 GB · Disk kept until ${keptUntil(stopped)}", substring = true).assertExists()
         // Stop on the running one, and nothing else: no row offers Delete (owner ruling 2026-12-04 — a stopped
         // sandbox is deleted by itself 30 days after its last stop; Settings keeps Delete).
         compose.onNodeWithTag("sandbox-row:${running.id()}:stop").assertExists()
@@ -213,7 +216,7 @@ class SandboxesTrayTest {
         // The list is read again right after the stop.
         frames(1_000)
         compose.onNodeWithText("Stopped: stopped by you").assertExists()
-        compose.onNodeWithText("1.2 GB of 10 GB · Disk kept until Jan 3, 2027", substring = true).assertExists()
+        compose.onNodeWithText("1.2 GB of 10 GB · Disk kept until ${keptUntil(byDisk("listAfterStop", 10))}", substring = true).assertExists()
     }
 
     @Test fun noRowOffersDeleteNotEvenAKeptOne() {
@@ -227,6 +230,50 @@ class SandboxesTrayTest {
         compose.onNodeWithTag("sandbox-row:${byDisk("listAfterDelete", 20).id()}:delete").assertDoesNotExist()
         compose.onNodeWithText("Deleted 1m ago").assertExists()
         compose.onAllNodesWithText("Delete").assertCountEquals(0)
+    }
+
+    // MARK: a sandbox waiting for room (§16.8), as a real apiserver answered it (sandbox-queue-wire.pg.spec.ts)
+
+    @Test fun aQueuedRowSaysItsPlaceAndUntilWhenAndStopWaitingStopsItAtOnce() {
+        val file = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { File(it, QUEUE_FIXTURE) }.first { it.isFile }
+        val queue = Wire.json.parseToJsonElement(file.readText()).jsonObject
+        val answered = queue["listRunningAndQueued"]!!.jsonArray.map { it.jsonObject }
+        val waiting = answered.single { it["state"]!!.jsonPrimitive.content == "QUEUED" }
+        val session = waiting["runsForSessionId"]!!.jsonPrimitive.content
+        val queuedAt = Instant.parse(waiting["queuedAt"]!!.jsonPrimitive.content)
+        val until = DateTimeFormatter.ofPattern("HH:mm")
+            .format(Instant.parse(waiting["queueEndsAt"]!!.jsonPrimitive.content).atZone(ZoneId.systemDefault()))
+        val door = FakeDoor(answered)
+        setTray(door, openId = session, clock = { queuedAt.plusSeconds(360) })
+        row().performClick(); settle()
+        compose.onNodeWithText("Queued").assertExists()
+        compose.onNodeWithText("Waiting for room · position 2 · until $until", substring = true).assertExists()
+        compose.onNodeWithTag("sandbox-row:${waiting.id()}:stop").assertDoesNotExist()
+        compose.onNodeWithText("Stop waiting").assertExists()
+        compose.onAllNodesWithText("Delete").assertCountEquals(0)
+        compose.onNodeWithTag("sandbox-row:${waiting.id()}:stop-waiting").performClick(); settle()
+        compose.onNodeWithTag("sandbox-stop-dialog").assertDoesNotExist()
+        assertEquals(listOf(waiting.id()), door.stoppedIds)
+        assertTrue("the list is read again right after", door.listCalls >= 2)
+    }
+
+    @Test fun theFoldedHeaderCountsAQueuedOneApartFromTheRunningAndKeepsTheSpinner() {
+        val file = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { File(it, QUEUE_FIXTURE) }.first { it.isFile }
+        val answered = Wire.json.parseToJsonElement(file.readText()).jsonObject["listRunningAndQueued"]!!.jsonArray.map { it.jsonObject }
+        val session = answered.first { it["state"]!!.jsonPrimitive.content == "QUEUED" }["runsForSessionId"]!!.jsonPrimitive.content
+        val door = FakeDoor(answered)
+        setTray(door, openId = session)
+        compose.onNodeWithContentDescription("Sandboxes, 1 running · 1 queued").assertExists()
+        spinner().assertCountEquals(1)
+        // With none running the queued one is counted alone, and the spinner stays as it was.
+        door.answer = answered.filter { it["state"]!!.jsonPrimitive.content != "RUNNING" }
+        frames(31_000)
+        compose.onNodeWithContentDescription("Sandboxes, 1 queued").assertExists()
+        spinner().assertCountEquals(1)
+        row().performClick(); settle()
+        compose.onNodeWithText("1 queued").assertExists()
     }
 
     // MARK: its place in the band
@@ -244,8 +291,13 @@ class SandboxesTrayTest {
 
     private fun JsonObject.id() = this["id"]!!.jsonPrimitive.content
 
+    /** The captured purge date as the row says it, in whatever zone the tests run. */
+    private fun keptUntil(row: JsonObject) = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+        .format(Instant.parse(row["purgeAt"]!!.jsonPrimitive.content).atZone(ZoneId.systemDefault()))
+
     private companion object {
         const val FIXTURE = "src/web/src/test/sandboxPayloads.json"
+        const val QUEUE_FIXTURE = "src/web/src/test/sandboxQueuePayloads.json"
         const val ASSET = "src/android/app/src/androidTest/assets/sandboxPayloads.json"
     }
 }

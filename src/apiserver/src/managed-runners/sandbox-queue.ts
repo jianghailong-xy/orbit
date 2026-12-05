@@ -1,0 +1,156 @@
+import type { ManagedSandbox, ManagedSandboxState, Prisma } from '@prisma/client';
+
+import { KubeApiError } from './kube-client';
+import { spokenDuration } from './sandbox-deadlines';
+
+/**
+ * The no-room queue's rules that are not a state change (docs/sandbox-design.md §16): its order, its retry row and
+ * its words. The state changes are the lifecycle's (sandbox-lifecycle.ts).
+ *
+ * Orbit never learns how much room the namespace has: "no room" is Kubernetes refusing a volume or a Pod (§5). So the
+ * order is kept without a figure, by two rules over what the queued sandboxes ask for:
+ *
+ *   the gate   a sandbox about to ask for a volume or a Pod joins the queue without asking when an earlier request is
+ *              queued for the same kind of room and is no larger than it (`queuedAheadNoLarger`);
+ *   the skip   a pass tries the queued requests in order, and once one is refused, later ones that are no smaller in
+ *              that kind are not tried in that pass (`noSmallerThanAny`).
+ *
+ * A later, smaller request may therefore start while an earlier, larger one cannot fit, and a request never passes
+ * one that is no larger than it.
+ *
+ * `managed_sandbox_queue` (one row per deployment) holds when the next pass is due and who is making one. A release
+ * of compute or disk sets `retryAt` in the transaction that releases (`sandboxQueuePassDue`), so the apiserver that
+ * makes the passes finds it whichever apiserver released; a pass takes the lease with one conditional UPDATE.
+ */
+
+/** A pass is due this long after a release: Kubernetes takes a moment to count a deleted Pod out of the quota. */
+export const SANDBOX_QUEUE_RELEASE_RETRY_MS = 3_000;
+/** A pass is also due this often while anything is queued: it finds room no Orbit event announced. */
+export const SANDBOX_QUEUE_PASS_EVERY_MS = 30_000;
+/** How long a pass's lease lasts; it is renewed before each request, and a killed holder's runs out. */
+export const SANDBOX_QUEUE_LEASE_MS = 60_000;
+/** A request refused twice this far apart, with no other Pod of the deployment in the namespace, cannot fit (§16.4). */
+export const SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS = 30_000;
+
+/** The namespace's ResourceQuota refused the object: 403 Forbidden, "exceeded quota: …" (Kubernetes' quota admission). */
+export function quotaRefused(error: unknown): error is KubeApiError {
+  return error instanceof KubeApiError && error.status === 403 && /exceeded quota/.test(error.message);
+}
+
+/** The two kinds of room the quota bounds for a sandbox: its volume's storage, and a Pod's CPU and memory. */
+export type SandboxRoom = 'compute' | 'volume';
+
+/** The states a sandbox waiting for compute was queued from; one queued at the call (RESOLVING) has asked for nothing yet. */
+const COMPUTE_FROM: ManagedSandboxState[] = ['RESOLVING', 'UNPACKING', 'STARTING', 'WAKING'];
+
+/** The kind of room a sandbox queued from `from` waits for. */
+export function roomQueuedFor(from: ManagedSandboxState | null): SandboxRoom {
+  return from === 'PROVISIONING' ? 'volume' : 'compute';
+}
+
+/** What a request asks for, in the columns its Pods and its volume are sized from. */
+export type SandboxAsk = Pick<ManagedSandbox, 'reservedCpu' | 'reservedMemoryMiB' | 'diskGiB'>;
+
+/** Whether `ask` is no smaller than `than` in `room`: as much CPU and memory or more; for a volume, as many GiB or more. */
+export function noSmaller(room: SandboxRoom, ask: SandboxAsk, than: SandboxAsk): boolean {
+  return room === 'volume' ? ask.diskGiB >= than.diskGiB : ask.reservedCpu >= than.reservedCpu && ask.reservedMemoryMiB >= than.reservedMemoryMiB;
+}
+
+/**
+ * The gate (§16.2): whether a request queued earlier for `room` is no larger than `ask`. `before` is the asking
+ * sandbox's own place in the order; absent, at a create or wake call, every queued request was asked for earlier.
+ */
+export async function queuedAheadNoLarger(
+  db: Pick<Prisma.TransactionClient, 'managedSandbox'>,
+  deploymentId: string,
+  room: SandboxRoom,
+  ask: SandboxAsk,
+  before?: Pick<ManagedSandbox, 'id' | 'requestedAt'>,
+): Promise<boolean> {
+  const found = await db.managedSandbox.findFirst({
+    where: {
+      deploymentId,
+      state: 'QUEUED',
+      ...(room === 'volume'
+        ? { queuedFrom: 'PROVISIONING', diskGiB: { lte: ask.diskGiB } }
+        : { queuedFrom: { in: COMPUTE_FROM }, reservedCpu: { lte: ask.reservedCpu }, reservedMemoryMiB: { lte: ask.reservedMemoryMiB } }),
+      ...(before ? { OR: [{ requestedAt: { lt: before.requestedAt } }, { requestedAt: before.requestedAt, id: { lt: before.id } }] } : {}),
+    },
+    select: { id: true },
+  });
+  return found !== null;
+}
+
+/** A queued sandbox's position (§16.5): the queued requests of its deployment asked for earlier, plus one. */
+export async function sandboxQueuePosition(
+  db: Pick<Prisma.TransactionClient, 'managedSandbox'>,
+  row: Pick<ManagedSandbox, 'id' | 'deploymentId' | 'requestedAt'>,
+): Promise<number> {
+  const ahead = await db.managedSandbox.count({
+    where: {
+      deploymentId: row.deploymentId,
+      state: 'QUEUED',
+      OR: [{ requestedAt: { lt: row.requestedAt } }, { requestedAt: row.requestedAt, id: { lt: row.id } }],
+    },
+  });
+  return ahead + 1;
+}
+
+/**
+ * A release makes a pass due (§16.3): in the transaction that gives back a sandbox's compute or its disk, `retryAt`
+ * becomes `at` + 3 s unless it is already sooner. Two statements, each safe beside any other writer of the row: the
+ * row is made if the deployment has none, and an existing later time is brought forward.
+ */
+export async function sandboxQueuePassDue(tx: Prisma.TransactionClient, deploymentId: string, at: Date, afterMs = SANDBOX_QUEUE_RELEASE_RETRY_MS): Promise<void> {
+  const retryAt = new Date(at.getTime() + afterMs);
+  await tx.managedSandboxQueue.createMany({ data: [{ deploymentId, retryAt }], skipDuplicates: true });
+  await tx.managedSandboxQueue.updateMany({ where: { deploymentId, retryAt: { gt: retryAt } }, data: { retryAt } });
+}
+
+/**
+ * A sandbox joins the queue: its deployment's retry row exists from then on. A row already there keeps its time, so a
+ * pass that a release made due is not put off by a newcomer.
+ */
+export async function sandboxQueueJoined(tx: Prisma.TransactionClient, deploymentId: string, at: Date): Promise<void> {
+  await tx.managedSandboxQueue.createMany({ data: [{ deploymentId, retryAt: new Date(at.getTime() + SANDBOX_QUEUE_PASS_EVERY_MS) }], skipDuplicates: true });
+}
+
+// ---- words (§16.5): English, with no figure of the quota, times ISO 8601 in UTC ------------------------------------------
+
+export const SANDBOX_QUEUE_NO_CAPACITY = 'SANDBOX_NO_CAPACITY';
+
+/** A time as the queue's sentences say it: ISO 8601 in UTC, to the second. */
+export function queueTime(at: Date): string {
+  return at.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+/** The queue's limit as a sentence says it: "30 minutes". */
+export function queueLimitWords(limitMs: number): string {
+  const minutes = limitMs / 60_000;
+  if (Number.isInteger(minutes) && minutes >= 1) return minutes === 1 ? '1 minute' : `${minutes} minutes`;
+  return spokenDuration(limitMs);
+}
+
+/** The receipt's message for a create or a wake queued at the call. */
+export function queuedReceiptMessage(position: number, endsAt: Date): string {
+  return `Orbit Cloud has no room for this sandbox right now, so it is queued: position ${position}. It starts when room frees, and this session is told. `
+    + `If there is still no room at ${queueTime(endsAt)}, it ends with ${SANDBOX_QUEUE_NO_CAPACITY}. Nothing is stopped to make room.`;
+}
+
+/** The notice to a session whose receipt said RESOLVING or WAKING, when its sandbox joins the queue after the call. */
+export function queuedNotice(sandboxId: string, position: number, endsAt: Date): string {
+  return `Sandbox ${sandboxId} is queued: Orbit Cloud has no room for it right now. Position ${position}. It starts when room frees, and you are told. `
+    + `If there is still no room at ${queueTime(endsAt)}, it ends with ${SANDBOX_QUEUE_NO_CAPACITY}. Nothing was stopped to make room.`;
+}
+
+/** A sandbox's `failure` when it reached the queue's limit: the code it starts with is §5's. */
+export function queueLimitFailure(limitMs: number): string {
+  return `${SANDBOX_QUEUE_NO_CAPACITY}: Orbit Cloud had no room for this sandbox for ${queueLimitWords(limitMs)}. Nothing was stopped to make room.`;
+}
+
+/** A sandbox's `failure` when it cannot fit (§16.4): refused twice with nothing else of the deployment in the namespace. */
+export const SANDBOX_CANNOT_FIT_FAILURE =
+  `${SANDBOX_QUEUE_NO_CAPACITY}: Orbit Cloud has no room for a sandbox of this size, even with nothing else running. Ask for less cpu.`;
+
+/** What `exec`, `cp` and `bg_run {sandbox}` answer a queued sandbox (409 SANDBOX_NOT_RUNNING). */
+export const SANDBOX_QUEUED_NOT_RUNNING = 'The sandbox is queued for room on Orbit Cloud: only a running sandbox takes commands.';
