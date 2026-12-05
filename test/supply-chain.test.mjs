@@ -473,6 +473,10 @@ test('surface names follow the artifact names the release publishes', () => {
   assert.equal(surfaceOf(`Orbitd-v${VERSION}-arm64.dmg`), 'macos');
   assert.equal(surfaceOf(`Orbitd-v${VERSION}-arm64.zip`), 'macos');
   assert.equal(surfaceOf('orbit-darwin-arm64.gz'), 'runner');
+  assert.equal(surfaceOf('orbit-windows-x64.gz'), 'runner');
+  assert.equal(surfaceOf('orbit-windows-arm64.gz'), 'runner');
+  assert.equal(surfaceOf('orbit-launcher-windows-x64.gz'), 'runner');
+  assert.equal(surfaceOf('orbit-launcher-windows-arm64.gz'), 'runner');
   assert.equal(surfaceOf('version.json'), 'runner');
   assert.equal(surfaceOf(`orbit-android-${VERSION}.apk`), 'android');
   assert.equal(surfaceOf(`orbit-android-${VERSION}.apk.sha256`), 'android');
