@@ -817,6 +817,24 @@ public final class APIClient: @unchecked Sendable {
                                        body: Optional<Empty>.none))
     }
 
+    /// The caller's own messages not delivered yet — queued, or held for their translation — oldest
+    /// first. Web parity: `getGuestTurns`.
+    public func guestTurns(_ sessionID: String) async throws -> [GuestQueuedTurn] {
+        try await get("guest-sessions/\(sessionID)/turns")
+    }
+
+    /// Translate one of the guest's own held messages again (FAILED or lost TRANSLATING → TRANSLATING),
+    /// as the owner's Retry does. Web parity: `retryGuestTurnTranslation`.
+    public func retryGuestTurnTranslation(_ sessionID: String, turnId: String) async throws -> TranslationActionResponse {
+        try await postEmpty("guest-sessions/\(sessionID)/turns/\(turnId)/translation/retry")
+    }
+
+    /// Deliver one of the guest's own held messages as they wrote it, untranslated (SENT_AS_WRITTEN),
+    /// as the owner's Send as written does. Web parity: `sendGuestTurnAsWritten`.
+    public func sendGuestTurnAsWritten(_ sessionID: String, turnId: String) async throws -> TranslationActionResponse {
+        try await postEmpty("guest-sessions/\(sessionID)/turns/\(turnId)/translation/send-as-written")
+    }
+
     // MARK: personal access tokens — listed and revoked here, issued only on the web
     // (docs/personal-access-token-design.md §6.5, §9)
 
