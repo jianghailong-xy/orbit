@@ -148,7 +148,6 @@ object TaskRunCardLogic {
     /** The line beside the pill: the run's date. A running task's pill already carries its elapsed time. */
     fun meta(state: TaskRunCardState?, run: JsonObject?, day: (String?) -> String?): String? =
         if (state == TaskRunCardState.RUNNING) null else run?.let { day(it.text("createdAt")) }
-    }
 
     /** The round that judges the command row: this run's newest, else the newest any run ran. */
     fun newestRound(task: JsonObject, run: JsonObject?): JsonObject? =
