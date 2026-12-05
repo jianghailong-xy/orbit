@@ -61,7 +61,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     assert.deepEqual([queued.state, queued.queuedFrom, queued.failure, queued.stopReason], ['QUEUED', 'UNPACKING', null, null]);
     assert.deepEqual([queued.queuedAt?.toISOString(), queued.stateDeadlineAt?.toISOString()], [at(w), at(w, QUEUE_LIMIT_MS)], 'queued now, until the limit');
     assert.deepEqual([queued.requestedAt.toISOString(), queued.queuedMs], [asked.createdAt.toISOString(), 0]);
-    assert.deepEqual([queued.reservedPods, queued.reservedCpu, queued.reservedMemoryMiB, queued.reservedDiskGiB], [1, 1000, 4096, 1], 'its reservation is its place');
+    assert.deepEqual([queued.reservedPods, queued.reservedCpu, queued.reservedMemoryMiB, queued.reservedDiskGiB], [1, 1000, 4096, 10], 'its reservation is its place');
     assert.deepEqual([queued.stopsAt, queued.purgeAt, queued.hasRun, queued.runStartedAt], [null, null, false, null], 'no stop time, no purge date, no run');
     assert.ok(pvcOf(w, queued.id), 'it keeps the volume it made');
     assert.deepEqual(podsOf(w, queued.id), [], 'and holds no Pod');
@@ -109,14 +109,14 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
   await t.test('(2) refused its volume: QUEUED from PROVISIONING with no volume and no Pod, then back when storage frees', async () => {
     const w = await queueWorld(db);
     const [a, b] = [await w.account(), await w.account()];
-    w.quota({ 'requests.storage': '1Gi' });
+    w.quota({ 'requests.storage': '10Gi' });
     const first = await w.made(a);
     assert.equal(first.state, 'RUNNING');
     const queued = await w.made(b);
     assert.deepEqual([queued.state, queued.queuedFrom, queued.stateDeadlineAt?.toISOString()], ['QUEUED', 'PROVISIONING', at(w, QUEUE_LIMIT_MS)]);
     assert.equal(pvcOf(w, queued.id), undefined, 'refused its volume, it has none');
     assert.deepEqual(podsOf(w, queued.id), []);
-    assert.deepEqual([queued.reservedPods, queued.reservedDiskGiB], [1, 1]);
+    assert.deepEqual([queued.reservedPods, queued.reservedDiskGiB], [1, 10]);
     assert.deepEqual(await w.history(queued.id), ['CREATED', 'QUEUED']);
 
     w.later(10 * SECOND);
@@ -188,7 +188,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     const queued = await w.settle(kept.id);
     assert.deepEqual([queued.state, queued.queuedFrom, queued.stateDeadlineAt?.toISOString()], ['QUEUED', 'WAKING', at(w, QUEUE_LIMIT_MS)]);
     assert.deepEqual([queued.purgeAt, queued.stopsAt, queued.hasRun], [null, null, true], 'a queued wake is not purged, and has no stop time');
-    assert.deepEqual([queued.reservedPods, queued.reservedCpu, queued.reservedDiskGiB], [1, 1000, 1]);
+    assert.deepEqual([queued.reservedPods, queued.reservedCpu, queued.reservedDiskGiB], [1, 1000, 10]);
     assert.ok(pvcOf(w, kept.id), 'its volume is kept, as a stopped sandbox\'s is');
     assert.deepEqual(podsOf(w, kept.id), []);
     assert.deepEqual(await w.history(kept.id), ['CREATED', 'STOPPED', 'WOKEN', 'QUEUED']);

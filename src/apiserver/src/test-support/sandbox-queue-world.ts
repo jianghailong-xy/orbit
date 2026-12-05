@@ -51,9 +51,9 @@ export async function queueWorld(db: PrismaClient, options: SandboxWorldOptions 
   const quota = (hard: NonNullable<typeof w.cluster.resourceQuota>['hard'] | null) => {
     w.cluster.resourceQuota = hard ? { name: 'sandbox-budget', hard } : undefined;
   };
-  /** A create, of 1 core and a 1 GiB disk unless `over` says otherwise, for no session. */
+  /** A create, of 1 core and the 10 GiB disk that follows it unless `over` says otherwise, for no session. */
   const ask = (accountId: string, over: Partial<SandboxCreateRequest> = {}) =>
-    w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1, ...over });
+    w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17', ...over });
   /** The worker's steps for one sandbox until it rests: its unpack Pod ends as soon as it is there. */
   const settle = async (id: string, steps = 20): Promise<ManagedSandbox> => {
     for (let i = 0; i < steps; i += 1) {
