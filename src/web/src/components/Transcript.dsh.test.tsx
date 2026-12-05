@@ -88,7 +88,7 @@ describe('DeepSeek Harness transcript', () => {
 
     const platform = render([{ seq: 1, type: 'error', payload: { message: 'DSH_PLATFORM_UNSUPPORTED: darwin/arm64' } }]);
     expect(platform).toContain('DeepSeek Harness can&#x27;t run on HPC');
-    expect(platform).toContain('Linux and macOS runners with Node 26 only');
+    expect(platform).toContain('Linux, macOS and Windows runners with Node 26 only');
   });
 
   it('leaves other runtimes and context-free views to the plain error line', () => {

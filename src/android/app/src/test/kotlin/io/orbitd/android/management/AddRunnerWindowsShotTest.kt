@@ -23,8 +23,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Add Runner's sheet on its Windows tab: Windows isn't supported yet, said on the page outside the command box, and the box keeps
- * the Linux command for WSL. Drawn natively to `src/android/build/evidence/add-runner-windows/`.
+ * Add Runner's sheet on its Windows tab: the PowerShell command in the box, and the Git for Windows note outside it. Drawn natively to `src/android/build/evidence/add-runner-windows/`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = ManagementShellApplication::class, qualifiers = "w411dp-h891dp")
@@ -41,7 +40,7 @@ class AddRunnerWindowsShotTest {
 
     @Before fun start() { fixture.reset() }
 
-    @Test fun theWindowsTabSaysWindowsIsNotSupportedYetOutsideTheCommandBox() {
+    @Test fun theWindowsTabGivesThePowerShellCommandAndNotesGitForWindowsOutsideTheCommandBox() {
         val session = fixture.session()
         runBlocking { fixture.signIn(session) }
         val api = ManagementApi(session, (session.state.value as AuthState.SignedIn).handle)
@@ -50,8 +49,8 @@ class AddRunnerWindowsShotTest {
         compose.onNodeWithText("Windows").performClick()
         compose.waitUntil(60_000) { compose.onAllNodesWithTag("windows-note").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("windows-note").assertTextEquals(RunnerCopy.WINDOWS_NOTE)
-        compose.onNodeWithText("curl -fsSL", substring = true).assertExists()
-        assertTrue(compose.onAllNodesWithText("install.ps1", substring = true).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("install.ps1", substring = true).assertExists()
+        assertTrue(compose.onAllNodesWithText("curl -fsSL", substring = true).fetchSemanticsNodes().isEmpty())
     }
 
     /** The same tab on a new account's welcome card, which is a plain window a native frame can be drawn from. */
@@ -69,7 +68,7 @@ class AddRunnerWindowsShotTest {
         compose.waitUntil(60_000) { compose.onAllNodesWithText("Windows").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Windows").performClick()
         compose.waitUntil(60_000) { compose.onAllNodesWithText(RunnerCopy.WINDOWS_NOTE).fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(compose.onAllNodesWithText("install.ps1", substring = true).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("install.ps1", substring = true).assertExists()
         compose.waitForIdle()
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }.first { File(it, "src/android/settings.gradle.kts").isFile }
         val out = File(root, "src/android/build/evidence/add-runner-windows").also { it.mkdirs() }
