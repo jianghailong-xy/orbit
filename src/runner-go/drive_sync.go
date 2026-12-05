@@ -564,6 +564,9 @@ func uploadDriveSyncFile(ctx context.Context, t *Transport, opts driveSyncOption
 			}
 			defer file.Close()
 			if _, _, err := sendDriveFile(ctx, t, file, target, writer, counter); err != nil {
+				if errors.Is(err, errDriveFileChanged) {
+					return driveSyncChangedReason, false, true
+				}
 				return driveSyncReason(err), driveSyncTransient(err), false
 			}
 			after, err := os.Stat(local.path)

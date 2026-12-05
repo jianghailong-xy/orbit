@@ -41,7 +41,7 @@ import {
 import { FileUploadCleanupInterceptor } from './file-upload-cleanup.interceptor';
 import { fileUploadStorage } from './file-upload-storage';
 import { FilesService, streamable } from './files.service';
-import { S3FileStore, sigV4Authorization, sigV4Encode } from './s3-file-store';
+import { S3DirectSigner, S3FileStore, sigV4Authorization, sigV4Encode, sigV4PresignedQuery } from './s3-file-store';
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
@@ -105,6 +105,75 @@ test('the S3 signature is AWS\'s own for its PUT Object example, a key that need
 test('a key is encoded the way the signature reads it: unreserved characters kept, the rest percent-encoded', () => {
   assert.equal(sigV4Encode('test$file.text'), 'test%24file.text');
   assert.equal(sigV4Encode("a b!'()*~-._"), 'a%20b%21%27%28%29%2A~-._');
+});
+
+// ── Presigned URLs, against the two presigned requests AWS publishes with their signatures ─────────
+test('a presigned URL carries AWS\'s own signature for its presigned GET Object example', () => {
+  // docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html, "Example": 86,400 seconds, host signed,
+  // UNSIGNED-PAYLOAD as the payload line.
+  assert.equal(
+    sigV4PresignedQuery({ method: 'GET', path: '/test.txt', headers: { host: 'examplebucket.s3.amazonaws.com' } }, AWS_EXAMPLE, '20130524T000000Z', 86400),
+    'X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Fus-east-1%2Fs3%2Faws4_request'
+      + '&X-Amz-Date=20130524T000000Z&X-Amz-Expires=86400&X-Amz-SignedHeaders=host'
+      + '&X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404',
+  );
+});
+
+test('a presigned URL carries AWS\'s own signature for its IAM ListUsers example: its own query and two signed headers', () => {
+  // The Signature Version 4 guide's query-string example (docs.aws.amazon.com/general/latest/gr/sigv4-add-signature-to-request.html
+  // as first published): the request's own parameters sorted in with the X-Amz-* ones, a second signed header, and the
+  // empty payload's hash as the payload line.
+  assert.equal(
+    sigV4PresignedQuery({
+      method: 'GET',
+      path: '/',
+      query: { Version: '2010-05-08', Action: 'ListUsers' },
+      headers: { Host: 'iam.amazonaws.com', 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' },
+      payload: EMPTY,
+    }, { accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY', region: 'us-east-1', service: 'iam' }, '20150830T123600Z', 60),
+    'Action=ListUsers&Version=2010-05-08&X-Amz-Algorithm=AWS4-HMAC-SHA256'
+      + '&X-Amz-Credential=AKIDEXAMPLE%2F20150830%2Fus-east-1%2Fiam%2Faws4_request&X-Amz-Date=20150830T123600Z&X-Amz-Expires=60'
+      + '&X-Amz-SignedHeaders=content-type%3Bhost&X-Amz-Signature=37ac2f4fde00b0ac9bd9eadeb459b1bbee224158d66e7ae5fcadb70b2d181d02',
+  );
+});
+
+test('a direct PUT signs the host of the direct endpoint, the length, the checksum and the algorithm header that makes Ceph check it', () => {
+  const signer = new S3DirectSigner(
+    { endpoint: 'http://10.66.0.2:7480', accessKeyId: AWS_EXAMPLE.accessKeyId, secretAccessKey: AWS_EXAMPLE.secretAccessKey },
+    'orbit-files', 'default', () => new Date('2026-12-04T01:02:03.456Z'),
+  );
+  const body = Buffer.from('Welcome to Amazon S3.');
+  const put = signer.presignPut('incoming/abc', body.length, sha256(body), 300);
+  const url = new URL(put.url);
+  assert.equal(`${url.protocol}//${url.host}${url.pathname}`, 'http://10.66.0.2:7480/orbit-files/incoming/abc');
+  assert.equal(url.searchParams.get('X-Amz-SignedHeaders'), 'content-length;host;x-amz-checksum-sha256;x-amz-sdk-checksum-algorithm');
+  assert.equal(url.searchParams.get('X-Amz-Expires'), '300');
+  assert.equal(url.searchParams.get('X-Amz-Date'), '20261204T010203Z');
+  assert.deepEqual(put.headers, {
+    'x-amz-checksum-sha256': createHash('sha256').update(body).digest('base64'),
+    'x-amz-sdk-checksum-algorithm': 'SHA256',
+  });
+  // The same signature as signing those four headers by hand, UNSIGNED-PAYLOAD as the payload line.
+  assert.equal(url.search.slice(1), sigV4PresignedQuery({
+    method: 'PUT',
+    path: '/orbit-files/incoming/abc',
+    headers: { host: '10.66.0.2:7480', 'content-length': String(body.length), ...put.headers },
+  }, { ...AWS_EXAMPLE, region: 'default' }, '20261204T010203Z', 300));
+  // A PUT that may only create its key signs the condition and the grant its object will carry as well (design §3.1).
+  const grant = 'ab'.repeat(48);
+  const create = signer.presignPut('files/ab/abcd', body.length, sha256(body), 300, grant);
+  assert.equal(
+    new URL(create.url).searchParams.get('X-Amz-SignedHeaders'),
+    'content-length;host;if-none-match;x-amz-checksum-sha256;x-amz-meta-orbit-grant;x-amz-sdk-checksum-algorithm',
+  );
+  assert.deepEqual(create.headers, { ...put.headers, 'if-none-match': '*', 'x-amz-meta-orbit-grant': grant });
+  assert.equal(new URL(create.url).search.slice(1), sigV4PresignedQuery({
+    method: 'PUT',
+    path: '/orbit-files/files/ab/abcd',
+    headers: { host: '10.66.0.2:7480', 'content-length': String(body.length), ...create.headers },
+  }, { ...AWS_EXAMPLE, region: 'default' }, '20261204T010203Z', 300));
+  // A GET signs the host alone, so a reader's Range is its own.
+  assert.equal(new URL(signer.presignGet('files/ab/abcd', 300)).searchParams.get('X-Amz-SignedHeaders'), 'host');
 });
 
 /** Until `condition` holds; a test fails on one that never does. */
@@ -234,6 +303,41 @@ test('s3 takes the endpoint, bucket, key pair and region, and refuses to start w
     ORBIT_DRIVE_S3_SECRET_ACCESS_KEY: 'secret',
   }), /must be an http:\/\/ or https:\/\/ URL/);
   assert.throws(() => filesConfigFrom({ ORBIT_DRIVE_BACKEND: 'gcs' }), /must be local or s3, not "gcs"/);
+});
+
+test('direct chunk transfer is one setting, with the store\'s key pair unless a signing user\'s is given, and only with s3', () => {
+  const s3 = {
+    ORBIT_DRIVE_BACKEND: 's3',
+    ORBIT_DRIVE_S3_ENDPOINT: 'http://minio:9000',
+    ORBIT_DRIVE_S3_BUCKET: 'orbit',
+    ORBIT_DRIVE_S3_ACCESS_KEY_ID: 'id',
+    ORBIT_DRIVE_S3_SECRET_ACCESS_KEY: 'secret',
+  };
+  assert.equal(filesConfigFrom(s3).s3Direct, undefined, 'unset: no direct transfer');
+  assert.equal(filesConfigFrom({ ...s3, ORBIT_DRIVE_S3_DIRECT_ENDPOINT: ' ' }).s3Direct, undefined, 'blank, as Compose passes it: unset');
+  assert.deepEqual(
+    filesConfigFrom({ ...s3, ORBIT_DRIVE_S3_DIRECT_ENDPOINT: 'http://10.66.0.2:7480' }).s3Direct,
+    { endpoint: 'http://10.66.0.2:7480', accessKeyId: 'id', secretAccessKey: 'secret' },
+  );
+  assert.deepEqual(
+    filesConfigFrom({
+      ...s3,
+      ORBIT_DRIVE_S3_DIRECT_ENDPOINT: 'http://10.66.0.2:7480',
+      ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID: 'signer',
+      ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY: 'signer-secret',
+    }).s3Direct,
+    { endpoint: 'http://10.66.0.2:7480', accessKeyId: 'signer', secretAccessKey: 'signer-secret' },
+  );
+  assert.throws(
+    () => filesConfigFrom({ ...s3, ORBIT_DRIVE_S3_DIRECT_ENDPOINT: 'http://10.66.0.2:7480', ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID: 'signer' }),
+    /are set together, or neither/,
+  );
+  assert.throws(
+    () => filesConfigFrom({ ...s3, ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID: 'signer', ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY: 'x' }),
+    /ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID needs ORBIT_DRIVE_S3_DIRECT_ENDPOINT/,
+  );
+  assert.throws(() => filesConfigFrom({ ...s3, ORBIT_DRIVE_S3_DIRECT_ENDPOINT: '10.66.0.2:7480' }), /must be an http:\/\/ or https:\/\/ URL/);
+  assert.throws(() => filesConfigFrom({ ORBIT_DRIVE_S3_DIRECT_ENDPOINT: 'http://10.66.0.2:7480' }), /ORBIT_DRIVE_S3_DIRECT_ENDPOINT needs ORBIT_DRIVE_BACKEND=s3/);
 });
 
 test('every setting is still read by its older names (ORBIT_DOCUMENTS_*, then ORBIT_FILES_*) when ORBIT_DRIVE_* is unset', () => {
