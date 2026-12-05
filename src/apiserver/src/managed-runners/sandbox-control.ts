@@ -21,6 +21,7 @@ import {
 } from './managed-runner-eligibility';
 import { inSandboxAccount } from './managed-sandbox-capacity';
 import { SANDBOX_PURPOSE_RELEASE } from './sandbox-exec-protocol';
+import { queuedReceiptMessage } from './sandbox-queue';
 import { sandboxUsage, type SandboxUsage } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
@@ -44,6 +45,10 @@ import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
  *
  * Settings → Sandboxes reads three more routes at the owner's door (§9): every sandbox the account has had, one
  * sandbox's history, and the account's core-hours.
+ *
+ * A sandbox waiting for room (§16.5) answers `state: "QUEUED"` with `queuePosition`, `queuedAt` and `queueEndsAt` at
+ * both doors, in a receipt and in every list. A create or a wake queued at the call also carries `message`, the
+ * sentence that says so. None of it carries a figure of the quota.
  */
 
 export const SANDBOX_REFUSED_IN_MODE = 'SANDBOX_REFUSED_IN_MODE';
@@ -56,8 +61,8 @@ export const SANDBOX_PURPOSE_TOO_LONG = 'SANDBOX_PURPOSE_TOO_LONG';
 export const SANDBOX_PURPOSE_MAX = 200;
 export { SANDBOXES_TURNED_OFF } from './managed-sandbox-capacity';
 
-/** What turning the account's switch off stops: every sandbox that holds compute or is on its way to. */
-const TURN_OFF_STOPS: ManagedSandbox['state'][] = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING'];
+/** What turning the account's switch off stops: every sandbox that holds compute, is on its way to, or is queued for room. */
+const TURN_OFF_STOPS: ManagedSandbox['state'][] = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING', 'QUEUED'];
 
 /** The modes a session cannot make or wake a sandbox in: what runs in one is not reviewable there (S4). */
 const REFUSED_MODES: readonly string[] = [PermissionMode.PLAN, PermissionMode.DONT_ASK];
@@ -121,9 +126,17 @@ export interface SandboxView {
   failure: string | null;
   seedFailure: string | null;
   createdAt: string;
+  /** While QUEUED (§16.5): its place in the order of asking, when it last joined the queue, and when it stops waiting. */
+  queuePosition: number | null;
+  queuedAt: string | null;
+  queueEndsAt: string | null;
+  /** On the receipt of a create or a wake that was queued at the call: the sentence that says so. */
+  message?: string;
 }
 
-export function sandboxView(row: ManagedSandbox): SandboxView {
+/** `queuePosition` is the caller's to read (sandbox-queue.ts): it is another row's business, not this one's. */
+export function sandboxView(row: ManagedSandbox, queuePosition: number | null = null): SandboxView {
+  const queued = row.state === 'QUEUED';
   return {
     id: row.id,
     state: row.state,
@@ -143,6 +156,9 @@ export function sandboxView(row: ManagedSandbox): SandboxView {
     failure: row.failure,
     seedFailure: row.seedFailure,
     createdAt: row.createdAt.toISOString(),
+    queuePosition: queued ? queuePosition : null,
+    queuedAt: queued ? row.queuedAt?.toISOString() ?? null : null,
+    queueEndsAt: queued ? row.stateDeadlineAt?.toISOString() ?? null : null,
   };
 }
 
@@ -163,6 +179,9 @@ export interface SandboxEventView {
   sessionId: string | null;
   sessionTitle: string | null;
   detail: string | null;
+  /** A QUEUE_ENDED line's: how the wait for room ended, and how long the request waited in all. */
+  queueOutcome: ManagedSandboxEvent['queueOutcome'];
+  waitedMs: number | null;
 }
 
 /**
@@ -285,7 +304,7 @@ export class SandboxControl {
       ttlMinutes: dto.ttlMinutes,
       seed: dto.seed === 'checkout',
     });
-    return sandboxView(row);
+    return this.receipt(row);
   }
 
   async wake(caller: SandboxCaller, sandboxId: string, dto: SandboxWakeDto): Promise<SandboxView> {
@@ -301,7 +320,19 @@ export class SandboxControl {
       memoryMiB: toMiB(dto.memoryGiB),
       ttlMinutes: dto.ttlMinutes,
     });
-    return sandboxView(row);
+    return this.receipt(row);
+  }
+
+  /** A sandbox with its place in the queue, when it is in it. */
+  private async view(row: ManagedSandbox): Promise<SandboxView> {
+    return sandboxView(row, row.state === 'QUEUED' ? await this.lifecycle().queuePosition(row) : null);
+  }
+
+  /** A create's or a wake's receipt (§16.5): queued at the call, it says so in `message`, with its position and the time it stops waiting. */
+  private async receipt(row: ManagedSandbox): Promise<SandboxView> {
+    const view = await this.view(row);
+    if (row.state !== 'QUEUED' || view.queuePosition === null || !row.stateDeadlineAt) return view;
+    return { ...view, message: queuedReceiptMessage(view.queuePosition, row.stateDeadlineAt) };
   }
 
   /**
@@ -322,8 +353,9 @@ export class SandboxControl {
       orderBy: { createdAt: 'desc' },
     });
     const mine = (row: ManagedSandbox) => (session && row.runsForSessionId === session.id ? 0 : 1);
-    return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row }) => ({
-      ...sandboxView(row),
+    const views = await Promise.all(rows.map((row) => this.view(row)));
+    return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row, index }) => ({
+      ...views[index],
       ...(scoped && row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
     }));
   }
@@ -347,8 +379,9 @@ export class SandboxControl {
       orderBy: { createdAt: 'desc' },
     });
     const titles = await this.sessionTitles(caller.accountId, rows.map((row) => row.runsForSessionId));
-    return rows.map((row) => ({
-      ...sandboxView(row),
+    const views = await Promise.all(rows.map((row) => this.view(row)));
+    return rows.map((row, index) => ({
+      ...views[index],
       runsForSessionTitle: row.runsForSessionId === null ? null : titles.get(row.runsForSessionId) ?? null,
       purgeReason: row.purgeReason,
       purgedAt: row.purgedAt?.toISOString() ?? null,
@@ -374,6 +407,8 @@ export class SandboxControl {
       sessionId: event.sessionId,
       sessionTitle: event.sessionId === null ? null : titles.get(event.sessionId) ?? null,
       detail: event.detail,
+      queueOutcome: event.queueOutcome,
+      waitedMs: event.waitedMs,
     }));
   }
 
@@ -417,19 +452,19 @@ export class SandboxControl {
     const lifecycle = this.lifecycle();
     await this.callingSession(caller);
     await this.refuseIneligible(caller.accountId);
-    return sandboxView(await lifecycle.extend(caller.accountId, sandboxId, dto.minutes));
+    return this.view(await lifecycle.extend(caller.accountId, sandboxId, dto.minutes));
   }
 
   async stop(caller: SandboxCaller, sandboxId: string): Promise<SandboxView> {
     const lifecycle = this.lifecycle();
     const session = await this.callingSession(caller);
-    return sandboxView(await lifecycle.stop(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER'));
+    return this.view(await lifecycle.stop(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER'));
   }
 
   async delete(caller: SandboxCaller, sandboxId: string): Promise<SandboxView> {
     const lifecycle = this.lifecycle();
     const session = await this.callingSession(caller);
-    return sandboxView(await lifecycle.delete(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER'));
+    return this.view(await lifecycle.delete(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER'));
   }
 
   /** The seed moved a byte (§6, T16): SEEDING's stall allowance starts again. */
@@ -441,7 +476,7 @@ export class SandboxControl {
   /** The seed is in, or failed with `failure` (§6, T16): RUNNING either way, the failure recorded and the session told. */
   async seedEnded(caller: SandboxCaller, sandboxId: string, dto: SandboxSeedEndDto): Promise<SandboxView> {
     await this.seedingSandbox(caller, sandboxId);
-    return sandboxView(await this.lifecycle().seedEnded(caller.accountId, sandboxId, dto.failure ?? null));
+    return this.view(await this.lifecycle().seedEnded(caller.accountId, sandboxId, dto.failure ?? null));
   }
 
   /**

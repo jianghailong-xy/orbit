@@ -81,6 +81,11 @@ const sandboxLimitsAdvice = "An account runs at most 2 sandboxes at once: a thir
 	"at 1000 kept, sandbox_create deletes the account's oldest stopped sandbox (by its last stop) with its files to make room, " +
 	"never a running one, and sandbox_wake deletes nothing. So a stopped sandbox is kept for its 30 days only while the account stays under 1000."
 
+// sandboxQueueAdvice is what a caller is told about the no-room queue (docs/sandbox-design.md §16.5): in both tools'
+// descriptions and the guide's sandbox topic.
+const sandboxQueueAdvice = "When Orbit Cloud is full, a create or a wake is queued for up to 30 minutes and you are told when it starts. " +
+	"A queued sandbox counts as one of your 2, so do not create another while you wait; stop it if you no longer need it."
+
 // sandboxKeptLimitNote is the same, in one sentence, in sandbox_create's description.
 const sandboxKeptLimitNote = "An account keeps at most 1000 sandboxes: at that limit a create deletes the account's oldest stopped one to make room, never a running one."
 
@@ -117,13 +122,17 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		return map[string]interface{}{"type": "integer", "description": desc}
 	}
 	view := map[string]interface{}{
-		"id":          str,
-		"purpose":     map[string]interface{}{"type": []string{"string", "null"}, "description": "What the sandbox is for, as whoever created it said; null on one made before create asked."},
-		"state":       map[string]interface{}{"type": "string", "description": "RESOLVING, STARTING, SEEDING, RUNNING, STOPPING, STOPPED, WAKING, FAILED, LOST or DELETING."},
-		"stopsAt":     map[string]interface{}{"type": []string{"string", "null"}, "description": "When this run stops by its TTL."},
-		"purgeAt":     map[string]interface{}{"type": []string{"string", "null"}, "description": "When a stopped sandbox's storage is deleted."},
-		"failure":     map[string]interface{}{"type": []string{"string", "null"}},
-		"seedFailure": map[string]interface{}{"type": []string{"string", "null"}, "description": "Why seeding the checkout failed; the sandbox still runs and you can copy files in."},
+		"id":            str,
+		"purpose":       map[string]interface{}{"type": []string{"string", "null"}, "description": "What the sandbox is for, as whoever created it said; null on one made before create asked."},
+		"state":         map[string]interface{}{"type": "string", "description": "RESOLVING, QUEUED, STARTING, SEEDING, RUNNING, STOPPING, STOPPED, WAKING, FAILED, LOST or DELETING. QUEUED: Orbit Cloud has no room for it yet."},
+		"stopsAt":       map[string]interface{}{"type": []string{"string", "null"}, "description": "When this run stops by its TTL."},
+		"purgeAt":       map[string]interface{}{"type": []string{"string", "null"}, "description": "When a stopped sandbox's storage is deleted."},
+		"failure":       map[string]interface{}{"type": []string{"string", "null"}},
+		"seedFailure":   map[string]interface{}{"type": []string{"string", "null"}, "description": "Why seeding the checkout failed; the sandbox still runs and you can copy files in."},
+		"queuePosition": map[string]interface{}{"type": []string{"integer", "null"}, "description": "A queued sandbox's place in the order of asking; a smaller request behind it may still start first."},
+		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue."},
+		"queueEndsAt":   map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox stops waiting and ends with SANDBOX_NO_CAPACITY."},
+		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call: that it is queued, its position and when it stops waiting."},
 	}
 	sandboxOut := obj(view, "id", "state")
 	return []map[string]interface{}{
@@ -136,7 +145,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"title, so write what tells this sandbox from another. seed 'checkout' copies this session's checkout (HEAD as one commit on its branch, without " +
 				"its history, then the uncommitted changes and untracked files, at most 2 GiB) into /work once it runs. WARNING: whatever the checkout holds, a .env included, " +
 				"goes into the sandbox and stays there for up to 30 days after it stops. seed 'none' (the default) copies nothing. " +
-				"Stop it when you are done. " + sandboxKeptLimitNote + " " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes.",
+				"Stop it when you are done. " + sandboxQueueAdvice + " " + sandboxKeptLimitNote + " " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes.",
 			"inputSchema": obj(map[string]interface{}{
 				"purpose": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": sandboxPurposeMax,
 					"description": "Required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's title. At most 200 characters."},
@@ -153,7 +162,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"description": "Wake a stopped sandbox: its storage is kept for 30 days after it stops, and a wake brings it back as it was. " +
 				"Returns at once with state WAKING; this session is woken when it is RUNNING. A wake does NOT reseed: /work is as the " +
 				"sandbox left it, so copy newer changes in with `orbit sandbox cp`. Its services are not running: start them again. " +
-				"The sandbox then runs for this session. cpu changes its size for this run, and its memory with it; " + sandboxMemoryAdvice +
+				"The sandbox then runs for this session. " + sandboxQueueAdvice + " cpu changes its size for this run, and its memory with it; " + sandboxMemoryAdvice +
 				" Refused in Plan and Don't Ask modes.",
 			"inputSchema": obj(map[string]interface{}{
 				"id":         idProp,
