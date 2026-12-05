@@ -17,6 +17,8 @@ import { codexPoolUnavailableReason } from '../providers/codex-login';
 import { choosePoolCredential } from '../providers/pool-credential-select';
 import { isPoolCandidate, poolUnavailableReason } from '../providers/pool-admission';
 import { choosePoolMember } from '../providers/pool-select';
+import { modelWindowRefusal } from '../tasks/model-routing';
+import { quotaTiming } from '../tasks/task-route-decision';
 import { mintSubagentPoolLoginToken, sharedPoolExecRow, sharedPoolKeyCandidates } from '../providers/shared-pool';
 import { sessionEngine } from '../providers/session-engine';
 import type { QueueService } from '../queue/queue.service';
@@ -125,7 +127,7 @@ export async function sessionProviderExec(
   let poolMember: SubagentPoolMemberChoice | undefined;
   let memberRow: ModelProviderRow | null = null;
   if (target && !keyRow && !isBuiltinProvider(session.provider, session.providerBuiltin)) {
-    const chosen = await subagentPoolMember(tx, session.ownerId, target.provider, planUsage ?? null, engine);
+    const chosen = await subagentPoolMember(tx, session.ownerId, target.provider, planUsage ?? null, engine, target.model);
     if ('refusal' in chosen) return { refusal: chosen.refusal };
     if ('row' in chosen) {
       memberRow = chosen.row;
@@ -228,6 +230,7 @@ export async function subagentPoolMember(
   slug: string,
   planUsage: PoolMemberUsageReader | null,
   engine: string,
+  model: string | null = null,
   now = new Date(),
 ): Promise<{ row: ModelProvider } | { codex: SubagentCodexCredential } | { refusal: string }> {
   const pool = await tx.providerPool.findFirst({
@@ -259,8 +262,14 @@ export async function subagentPoolMember(
       usageUnreadable: standing === 'USAGE_UNKNOWN',
     };
   });
-  const row = choosePoolMember(candidates, null, now);
+  // A Claude pool's member is chosen per model, as the router does (rowAccount): one whose own Fable or Opus window is
+  // spent does not run that model. Filtered before choosePoolMember, which claims share and which knows nothing of models.
+  const fits = candidates.filter((c) => !model || !modelWindowRefusal(quotaTiming(c.usage, now), engine, model));
+  const row = choosePoolMember(fits, null, now);
   if (row) return { row };
+  if (fits.length < candidates.length && choosePoolMember(candidates, null, now)) {
+    return { refusal: `every account in the pool "${pool.label}" that can run is at its weekly ${model} quota` };
+  }
   return {
     refusal: candidates.some((c) => c.pausedUntil && c.pausedUntil > now)
       ? `every account in the pool "${pool.label}" that can run is paused`

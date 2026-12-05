@@ -2265,7 +2265,7 @@ export function subagentBelowLine(
  * ENGINE_QUOTA_LIMIT — the one with the most quota left, else one whose quota was not read. Otherwise why the
  * pool can't run, in words that name its accounts.
  */
-function bestPoolMember(members: readonly SubagentPoolMember[]): { member: SubagentPoolMember } | { reason: string; health?: RoutingHealthEntry } {
+function bestPoolMember(members: readonly SubagentPoolMember[]): { member: SubagentPoolMember; ordered: SubagentPoolMember[] } | { reason: string; health?: RoutingHealthEntry } {
   if (members.length === 0) return { reason: 'The pool has no account that can run' };
   // A member health removes is out with the refused and paused ones (§7.1); a suspect one ranks after the rest.
   const live = members.filter((m) => !m.refused && !m.paused && !accountRemoval(m.health));
@@ -2277,9 +2277,11 @@ function bestPoolMember(members: readonly SubagentPoolMember[]): { member: Subag
       || Number(a.nearLimit === true) - Number(b.nearLimit === true)
       || (expires(a) === expires(b) ? 0 : expires(a) < expires(b) ? -1 : 1)
       || (a.quota?.utilization ?? 0) - (b.quota?.utilization ?? 0));
-  if (eligible.length > 0) return { member: eligible[0] };
-  const unreadable = [...live].sort((a, b) => suspect(a) - suspect(b)).find((m) => m.unreadable);
-  if (unreadable) return { member: unreadable };
+  // `ordered` is every member that can run, best first: each model row takes the first whose own window allows it.
+  const unread = [...live].sort((a, b) => suspect(a) - suspect(b)).filter((m) => m.unreadable);
+  const ordered = [...eligible, ...unread];
+  if (eligible.length > 0) return { member: eligible[0], ordered };
+  if (unread.length > 0) return { member: unread[0], ordered };
   const each = members.map((m) => `${m.label} ${m.refused ? 'refused its key' : m.paused ? 'paused'
     : accountRemoval(m.health) ? 'needs action'
       : `at ${m.quota!.utilization}% of its ${m.quota!.window} quota`}`);
@@ -2462,14 +2464,16 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
     if ('reason' in best) {
       return best.health ? { reason: best.reason, health: best.health } : { reason: best.reason };
     }
-    return {
-      quota: best.member.quota, quotaUnknown: best.member.unreadable === true,
-      expiresAt: best.member.expiresAt ?? null, expiryWindowMins: best.member.expiryWindowMins ?? null,
-      nearLimit: best.member.nearLimit === true,
-      opusUtilization: best.member.opusUtilization ?? null, fableUtilization: best.member.fableUtilization ?? null,
-      poolMember: best.member.label,
-      ...healthStanding(best.member.health),
-    };
+    const figures = (m: SubagentPoolMember): AccountFigures => ({
+      quota: m.quota, quotaUnknown: m.unreadable === true,
+      expiresAt: m.expiresAt ?? null, expiryWindowMins: m.expiryWindowMins ?? null, nearLimit: m.nearLimit === true,
+      opusUtilization: m.opusUtilization ?? null, fableUtilization: m.fableUtilization ?? null,
+      ...healthStanding(m.health),
+    });
+    // Each model row takes the first member, best first, whose own Fable or Opus window allows it (rowAccount); a
+    // member's label is its id, and the pool's row names it as poolMember rather than as a Claude account.
+    const accounts = best.ordered.map((m): AccountVerdict => ({ ...figures(m), id: m.label, label: m.label, primary: false }));
+    return { ...figures(best.member), poolMember: best.member.label, accounts, passedOver: [] };
   }
   const quota = provider.account?.quota;
   // What account health says of the account, after the owner's pause and the endpoint's refusal (§7.1): on a
@@ -2507,7 +2511,9 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
  * Why `model` cannot run on the account `verdict` judged, by the weekly window Opus and Fable each have of their own
  * on a Claude account: at the limit that model is not run there, and the rest still are. Null when it can.
  */
-function modelWindowRefusal(verdict: AccountFigures, engine: string, model: string): string | null {
+export function modelWindowRefusal(
+  verdict: { opusUtilization: number | null; fableUtilization: number | null }, engine: string, model: string,
+): string | null {
   if (engine !== AgentProvider.CLAUDE) return null;
   for (const [prefix, name, utilization] of [
     ['claude-opus-', 'Opus', verdict.opusUtilization], ['claude-fable-', 'Fable', verdict.fableUtilization],
@@ -2630,7 +2636,7 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
           const { figures, account } = at;
           offers.push({
             engine: engine.engine, provider: provider.slug, model, effort: null,
-            ...(account ? { account: account.id, note: accountNote(account.label, figures) } : {}),
+            ...(account ? { ...(provider.pool ? {} : { account: account.id }), note: accountNote(account.label, figures) } : {}),
             ...(figures.trial ? { trial: figures.trial } : {}),
           });
           accountNotes.push(account ? accountLines(account) : []);
@@ -2751,10 +2757,12 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       ) => {
         const pace = paceAccount ? paceReadingOf(paceAccount, engine, row.model, input.now) : null;
         const { quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, suspect, trial } = figures;
+        // A pool's row runs on the member rowAccount chose, which the Why line names as the pool's account.
+        const member = provider.pool && account ? account.label : poolMember;
         pool.push({
           ...row, provider, providerIndex, engine, engineIndex, rowIndex: Math.max(rows.indexOf(row), 0), origin: origin(row),
-          ceiling, quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, ...(poolMember ? { poolMember } : {}),
-          ...(account ? { account } : {}), fit, distance, suspect, trial, ...(pace ? { pace } : {}),
+          ceiling, quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, ...(member ? { poolMember: member } : {}),
+          ...(account && !provider.pool ? { account } : {}), fit, distance, suspect, trial, ...(pace ? { pace } : {}),
         });
       };
       // A model's own health entry removes that model's rows only, as the Opus window does; the rest of the account

@@ -845,7 +845,25 @@ test("Fable's own weekly limit at the limit takes Fable out on that account; Opu
     account: undefined, credential: { kind: 'pool', engine: 'claude' },
     pool: { members: [{ label: 'a', quota: null, fableUtilization: 95 }] },
   });
-  assert.equal(pooled.model, OPUS, "a pool is judged by its best member's Fable limit too");
+  assert.equal(pooled.model, OPUS, "a pool whose every member is at the Fable limit runs Opus");
+  // Each model takes the member whose own window allows it: Fable on bob, Sonnet on the general best, alice.
+  const two = (caller: { size: 'M' } | { model: string }) => route(input({
+    caller, modelCatalog,
+    providers: [claude({
+      account: undefined, credential: { kind: 'pool', engine: 'claude' },
+      pool: { members: [
+        { label: 'alice', quota: { utilization: 10, window: 'weekly' }, fableUtilization: 100 },
+        { label: 'bob', quota: { utilization: 40, window: 'weekly' }, fableUtilization: 20 },
+      ] },
+    })],
+  }));
+  const fable = two({ model: FABLE });
+  assert.deepEqual([fable.provider, fable.model], ['claude', FABLE]);
+  assert.ok(fable.reasons.join('\n').includes('bob'), 'the Why line names member bob');
+  assert.ok(fable.reasons.join('\n').includes("not alice: Fable's weekly quota is at 100%"), 'and says why not alice');
+  const sonnet = two({ size: 'M' });
+  assert.equal(sonnet.model, SONNET);
+  assert.ok(sonnet.reasons.join('\n').includes('alice'), 'Sonnet runs on the general best, alice');
 });
 
 test("a named Fable or Opus is not offered on an account whose own weekly window is at the limit", () => {
