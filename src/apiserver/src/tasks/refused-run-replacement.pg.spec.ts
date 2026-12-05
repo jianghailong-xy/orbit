@@ -106,7 +106,7 @@ async function fixture(
   });
   await db.workspace.create({ data: { id: f.agentId, ownerId: f.ownerId, runnerId: f.runnerId, name: `${label}-agent`, enabled: true } });
   await db.project.create({
-    data: { id: f.projectId, ownerId: f.ownerId, title: label, coordinatorEnabled: false, maxConcurrentTasks: 10, startedAt: started ? new Date() : null },
+    data: { id: f.projectId, ownerId: f.ownerId, title: label, maxConcurrentTasks: 10, startedAt: started ? new Date() : null },
   });
   if (started) await establishProjectContractForPgTest(db, f.ownerId, f.projectId, label);
   await db.session.create({

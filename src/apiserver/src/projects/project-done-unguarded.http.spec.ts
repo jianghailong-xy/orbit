@@ -65,7 +65,6 @@ function realProjectsService(): ProjectsService {
   };
   const tx = {
     $queryRaw: async () => [{
-      coordinator_enabled: false,
       config_revision: 0,
       status: 'OPEN',
       coordinator_session_id: null,
@@ -81,7 +80,7 @@ function realProjectsService(): ProjectsService {
   const prisma = {
     project: {
       findFirst: async () => ({
-        id: PROJECT_ID, coordinatorEnabled: false, coordinatorSessionId: null,
+        id: PROJECT_ID, coordinatorSessionId: null,
       }),
     },
     $transaction: async (run: (client: unknown) => Promise<unknown>) => run(tx),

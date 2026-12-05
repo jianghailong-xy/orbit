@@ -207,7 +207,6 @@ test('Pause and Resume tell the coordinator once per changed pause episode', {
         ownerId,
         title,
         startedAt: new Date(),
-        coordinatorEnabled: true,
         coordinatorWorkspaceId: workspaceId,
         coordinatorSessionId: sessionId,
       },

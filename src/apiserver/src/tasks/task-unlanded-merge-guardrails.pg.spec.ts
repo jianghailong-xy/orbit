@@ -33,7 +33,6 @@ import { criterionSubjectId } from '../projects/coordinator-wake';
 import { CoordinatorWakeService } from '../projects/coordinator-wake.service';
 import { CriterionReadyProducer } from '../projects/criterion-ready.producer';
 import {
-  CRITERION_UNLANDED_WAKE_COORDINATOR_DISABLED,
   CriterionUnlandedProducer,
 } from '../projects/criterion-unlanded.producer';
 import { criteriaFromDefinitions, criterionKeyOf } from '../projects/project-acceptance';
@@ -278,7 +277,6 @@ async function fixture(
   stack: Stack,
   home: Space,
   label: string,
-  options: { coordinatorEnabled?: boolean } = {},
 ): Promise<Fixture> {
   const db = stack.db;
   const projectId = randomUUID();
@@ -316,7 +314,6 @@ async function fixture(
       ownerId: home.ownerId,
       title: `${label} 合并护栏`,
       goal: '干完但没落 main 的成果，交给已经在协调的那条会话，并且有个尽头',
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: home.workspaceId,
       coordinatorSessionId,
     },
@@ -593,10 +590,6 @@ function noProgressBlockers(db: PrismaClient, projectId: string) {
     where: { projectId, kind: COORDINATOR_NO_PROGRESS_KIND },
     orderBy: { lifecycleGeneration: 'asc' },
   });
-}
-
-function allBlockers(db: PrismaClient, projectId: string) {
-  return db.projectBlocker.findMany({ where: { projectId }, select: { kind: true } });
 }
 
 function unlandedWakes(db: PrismaClient, projectId: string) {
@@ -912,94 +905,6 @@ test('the same unlanded result is ordered merged once; a different result is ord
       assert.deepEqual(await judgmentSessions(stack.db, f.ownerId), []);
       // Three observations, two of which reached the ledger: the repeat did not record one either.
       assert.equal((await decisions(stack.db, f.projectId)).length, 2);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-// (d) ---------------------------------------------------------------------------------------------
-/**
- * The negative, and the positive that keeps it honest.
- *
- * "No decision rows and no blocker" is true of a project nobody ever delivered anything to, so
- * asserted alone it would survive the delivery point being deleted outright. Both halves are
- * therefore the SAME project driven through the SAME production write path, and the only thing
- * that changes between them is the switch. This case is the one that does NOT silence the router:
- * what it has to show is that a fact travelling the real route from a task's settlement is stopped
- * on the column before anything is recorded.
- *
- * The ledger claims before it authorizes, so the switched-off half leaves exactly ONE row saying
- * so — never an empty table.
- */
-test('a switched-off coordinator records no judgment, raises no blocker, and leaves one refusal',
-  { skip, timeout: 600_000 }, async () => {
-    const stack = await connect();
-    try {
-      const home = await space(stack.db, 'unlanded-switch');
-      const f = await fixture(stack, home, 'switched-off', { coordinatorEnabled: false });
-      const [criterion] = await state(stack, f, ['开关关着，活干完了但还在分支上']);
-
-      const dark = await serve(stack, f, criterion!.key, '开关关着时干完的那件活');
-      await settleByAcceptance(stack, f, dark, 'switched-off');
-
-      const refused = await unlandedWakes(stack.db, f.projectId);
-      assert.equal(refused.length, 1, 'the unlanded criterion never reached the wake ledger');
-      assert.equal(refused[0]!.status, 'REFUSED');
-      assert.equal(refused[0]!.refusalCode, CRITERION_UNLANDED_WAKE_COORDINATOR_DISABLED);
-      assert.equal(refused[0]!.sessionId, null);
-      assert.equal(refused[0]!.consumerType, null);
-      assert.equal(refused[0]!.delivery, null);
-      assert.notEqual(refused[0]!.status, 'DELIVERED');
-
-      // The three things this case adds to its siblings: the switch refuses BEFORE the convergence
-      // ledger is reached, so no judgment is recorded; nothing is raised for a person; and the
-      // standing conversation is told nothing.
-      assert.deepEqual(
-        await decisions(stack.db, f.projectId), [],
-        'a refusal cheaper than convergence must not have been recorded as a judgment',
-      );
-      assert.deepEqual(await allBlockers(stack.db, f.projectId), []);
-      assert.deepEqual(await coordinatorMessages(stack.db, f), []);
-      assert.deepEqual(await judgmentSessions(stack.db, f.ownerId), []);
-      // And the switch is not read by the door that settles work: the task finished exactly as it
-      // would have with the switch on, and only the wake was refused.
-      assert.equal(
-        (await stack.db.task.findUniqueOrThrow({ where: { id: dark } })).status,
-        TaskStatus.DONE,
-      );
-
-      // ── one variable, flipped ────────────────────────────────────────────────────────────────
-      // Everything else about the next write is what the one above was: the same project, the same
-      // criterion, the same declaration, the same settlement route.
-      await stack.db.project.update({
-        where: { id: f.projectId },
-        data: { coordinatorEnabled: true },
-      });
-      const lit = await serve(stack, f, criterion!.key, '开关开着时干完的那件活');
-      await settleByAcceptance(stack, f, lit, 'switched-on');
-
-      // Two, and naming both is the point: the write path derives the readiness fact and the
-      // landing fact from the same committed rows, and BOTH carry a producer-owned authorizer that
-      // ends at the convergence ledger. The switched-off half recorded neither.
-      const judged = await decisions(stack.db, f.projectId);
-      assert.deepEqual(
-        judged.map((row) => row.event),
-        ['CRITERION_READY', 'CRITERION_UNLANDED'],
-        'with the switch on, the same kind of write is judged',
-      );
-      assertNothingCharged(judged, 'switched-on');
-      const both = await unlandedWakes(stack.db, f.projectId);
-      assert.equal(both.length, 2);
-      assert.deepEqual(
-        both.map((wake) => wake.status).sort(),
-        ['DELIVERED', 'REFUSED'],
-        'the switched-off write kept its refusal, and the switched-on one reached the coordinator',
-      );
-      assert.equal(
-        (await coordinatorMessages(stack.db, f)).length, 1,
-        'with the switch on the standing conversation was told nothing either, so the negative '
-          + 'above is a statement about a delivery point that does not work',
-      );
     } finally {
       await stack.db.$disconnect();
     }

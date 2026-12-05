@@ -152,7 +152,6 @@ function runnerController() {
  */
 const PROJECT_ROW = {
   id: PROJECT,
-  coordinatorEnabled: true,
 };
 
 function projectFixture() {
@@ -617,24 +616,21 @@ test('a USER-origin session opens tasks with no criterion and no budget', async 
  * a reader is told is the rendered string.
  */
 test('the conversational opening no longer offers the criteria or DONE as its own tools', () => {
-  // With the project's Automatic switch either way: it changes who settles a TASK, not these two.
-  for (const coordinatorEnabled of [false, true]) {
-    const opening = buildCoordinatorOpening('协调重做', randomUUID(), coordinatorEnabled);
+  const opening = buildCoordinatorOpening('协调重做', randomUUID());
 
-    // It still says what project_update IS for.
-    assert.match(opening, /project_update/);
-    // And no longer sells it as the way to rewrite the exam or to record that the goal was met:
-    // what it sends for a rewrite is held for the owner (since 2026-09-09), and the opening says so.
-    assert.doesNotMatch(opening, /project_update[^.]*acceptance criteria/);
-    assert.match(opening, /is held as a proposal, and the account owner approves or refuses it on a card/);
-    assert.doesNotMatch(opening, /status\s*(?:as|to|=)\s*DONE/);
-    // Naming the two, and naming who decides them, rather than falling silent: a coordinator that
-    // is told nothing goes looking, which is the same wasted turn by another route.
-    assert.match(opening, /acceptance criteria/);
-    assert.match(opening, /DONE/);
-    assert.match(opening, /recorded through the account owner’s channel/);
-    assert.match(opening, /not a cryptographic proof by the server that a real person is present/);
-  }
+  // It still says what project_update IS for.
+  assert.match(opening, /project_update/);
+  // And no longer sells it as the way to rewrite the exam or to record that the goal was met:
+  // what it sends for a rewrite is held for the owner (since 2026-09-09), and the opening says so.
+  assert.doesNotMatch(opening, /project_update[^.]*acceptance criteria/);
+  assert.match(opening, /is held as a proposal, and the account owner approves or refuses it on a card/);
+  assert.doesNotMatch(opening, /status\s*(?:as|to|=)\s*DONE/);
+  // Naming the two, and naming who decides them, rather than falling silent: a coordinator that
+  // is told nothing goes looking, which is the same wasted turn by another route.
+  assert.match(opening, /acceptance criteria/);
+  assert.match(opening, /DONE/);
+  assert.match(opening, /recorded through the account owner’s channel/);
+  assert.match(opening, /not a cryptographic proof by the server that a real person is present/);
 });
 
 test('the judgment opening states the boundaries, and that nothing judges the criteria', () => {

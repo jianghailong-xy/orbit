@@ -32,7 +32,6 @@ import { CriterionReadyProducer } from '../projects/criterion-ready.producer';
 import { CriterionUnlandedProducer } from '../projects/criterion-unlanded.producer';
 import { ProjectTasksSettledProducer } from '../projects/project-tasks-settled.producer';
 import {
-  EXCEPTION_WAKE_COORDINATOR_DISABLED,
   TaskExceptionInputProducer,
 } from '../projects/task-exception-input.producer';
 import { WakeDispositionService } from '../projects/wake-disposition.service';
@@ -172,7 +171,6 @@ async function project(
   db: PrismaClient,
   space: Workspace,
   label: string,
-  coordinatorEnabled = true,
 ): Promise<string> {
   const projectId = randomUUID();
   await db.project.create({
@@ -190,7 +188,6 @@ async function project(
           contentHash: '0'.repeat(64),
         }],
       },
-      coordinatorEnabled,
       coordinatorWorkspaceId: space.workspaceId,
     },
   });
@@ -259,13 +256,6 @@ function exceptionWakes(db: PrismaClient, projectId: string) {
     where: { projectId, event: 'ATTEMPT_ENDED_UNSETTLED' },
     select: { status: true, refusalCode: true, sessionId: true, consumerType: true },
     orderBy: { createdAt: 'asc' },
-  });
-}
-
-function judgmentSessions(db: PrismaClient, ownerId: string) {
-  return db.session.findMany({
-    where: { ownerId, dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR, deletedAt: null },
-    select: { id: true },
   });
 }
 
@@ -412,61 +402,6 @@ test('one real improvement partway through is the one judgment recorded as progr
         assert.deepEqual([...new Set(ledger.map((row) => row.outcome))], ['PROCEED'], `${label} was stopped`);
         assert.deepEqual(await noProgressBlockers(stack.db, projectId), [], `${label} had a blocker raised`);
       }
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-/**
- * The negative, and the positive that keeps it honest.
- *
- * "No decision rows" is true of a project nobody ever delivered anything to, so asserted alone it
- * would survive the delivery being deleted outright. Both halves are therefore the SAME project
- * and the SAME kind of task write, and the only thing that changes between them is the switch:
- * off, the fact goes all the way to the wake ledger and stops there as one REFUSED row with this
- * producer's own code, recording no judgment; on, the very next one is judged and the ledger has a
- * row.
- */
-test('with the coordinator switched off the fact is refused before the ledger, and never recorded',
-  { skip, timeout: 600_000 }, async () => {
-    const stack = await connect();
-    try {
-      const space = await workspace(stack.db, 'budget-disabled');
-      const projectId = await project(stack.db, space, 'switched-off', false);
-
-      await anotherFailedAttempt(stack, space, projectId, 1);
-
-      const refused = await exceptionWakes(stack.db, projectId);
-      assert.equal(refused.length, 1, 'the failed task never reached the wake ledger at all');
-      assert.equal(refused[0]!.status, 'REFUSED');
-      assert.equal(refused[0]!.refusalCode, EXCEPTION_WAKE_COORDINATOR_DISABLED);
-      assert.equal(refused[0]!.sessionId, null);
-      assert.equal(refused[0]!.consumerType, null);
-      assert.deepEqual(
-        await decisions(stack.db, projectId), [],
-        'a refusal cheaper than convergence must not have been recorded as a judgment',
-      );
-      assert.deepEqual(await noProgressBlockers(stack.db, projectId), []);
-      assert.deepEqual(await judgmentSessions(stack.db, space.ownerId), []);
-
-      // One variable, flipped. Everything else about the next write is what the one above was.
-      await stack.db.project.update({
-        where: { id: projectId },
-        data: { coordinatorEnabled: true },
-      });
-      await anotherFailedAttempt(stack, space, projectId, 2);
-
-      const judged = await decisions(stack.db, projectId);
-      assert.equal(judged.length, 1, 'with the switch on, the same kind of write is judged');
-      assert.equal(judged[0]!.event, 'ATTEMPT_ENDED_UNSETTLED');
-      assertNothingCharged(judged, 'switched-on');
-      const both = await exceptionWakes(stack.db, projectId);
-      assert.equal(both.length, 2);
-      assert.deepEqual(
-        [...both].map((wake) => wake.status).sort(),
-        ['CONSUMED', 'REFUSED'],
-        'the switched-off write kept its refusal, and the switched-on one was consumed',
-      );
     } finally {
       await stack.db.$disconnect();
     }

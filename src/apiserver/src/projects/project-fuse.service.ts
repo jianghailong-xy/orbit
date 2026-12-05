@@ -221,9 +221,9 @@ export class ProjectFuseService {
     await this.guarded('afterCoordinatorSpend', async () => {
       const project = await this.prisma.project.findUnique({
         where: { coordinatorSessionId: sessionId },
-        select: { id: true, coordinatorEnabled: true },
+        select: { id: true },
       });
-      if (!project?.coordinatorEnabled) return;
+      if (!project) return;
       const id = spent === 'run_event'
         ? (await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
             SELECT "id" FROM "run_event"

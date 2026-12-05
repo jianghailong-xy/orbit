@@ -105,8 +105,6 @@ function makeService(
   rows: SessionRow[] = [LIVE],
   insertFails?: Error,
   bound?: { id: string; title: string; coordinatorSessionId: string },
-  /** What `coordinator_enabled` holds on the created row: the column's default, which no insert names. */
-  columnDefault = false,
 ) {
   rows = rows.map((row) => ({ ...row }));
   const boundLookups: Record<string, unknown>[] = [];
@@ -142,10 +140,9 @@ function makeService(
         if (insertFails) throw insertFails;
         // Plus the two rows every project response is folded from, in the shape the include asks
         // for (the nested writes above are what CREATES them; this is what reading them back
-        // looks like). `coordinatorEnabled` is the column default the insert does not name.
+        // looks like).
         return {
           id: PROJECT_ID,
-          coordinatorEnabled: columnDefault,
           ...data,
           members: [],
           runtime: { coordinatorGeneration: 0n },
@@ -155,7 +152,6 @@ function makeService(
       // response carries the rows the database normalized rather than the ones it was sent.
       findUniqueOrThrow: async () => ({
         id: PROJECT_ID,
-        coordinatorEnabled: columnDefault,
         ...(creates[creates.length - 1] ?? {}),
         members: [],
         runtime: { coordinatorGeneration: 0n },
@@ -281,29 +277,15 @@ test('promotion tells the current turn its coordinator role without rewriting it
   assert.deepEqual(f.sessionCreates, []);
   assert.equal(f.sessionUpdateSql.length, 1);
   assert.doesNotMatch(f.sessionUpdateSql[0], /"prompt"/i);
-  // Every project is Automatic: the created row is read back with `coordinatorEnabled: true`
-  // whatever the legacy column holds (here its old default, off), so the promotion says so.
+  // Every project is Automatic, so there is one text, rendered under the owner's smart model
+  // selection (an account that never wrote it reads on).
   assert.equal(
     created.coordinatorInstructions,
-    buildCoordinatorInstructions('Crawl', PROJECT_ID, true, true),
+    buildCoordinatorInstructions('Crawl', PROJECT_ID, true),
   );
   assert.match(created.coordinatorInstructions, /not for doing their work yourself/);
   assert.match(created.coordinatorInstructions, /Read first/);
   assert.match(created.coordinatorInstructions, /recorded through the account owner’s channel/);
-});
-
-// No create names `coordinatorEnabled`, so a project recorded from a session holds the column's
-// default. The text is still read off the created project as a client sees it, so it cannot
-// disagree with the project it describes: here the column itself is on too.
-test('promotion describes the Automatic setting the created project actually has', async () => {
-  const f = makeService([LIVE], undefined, undefined, true);
-
-  const created = await f.inSession({ title: 'Crawl' });
-
-  assert.equal(
-    created.coordinatorInstructions,
-    buildCoordinatorInstructions('Crawl', PROJECT_ID, true, true),
-  );
 });
 
 test('a headless project create does not invent a coordinator transition', async () => {
@@ -344,8 +326,8 @@ test('both halves of the binding are part of the insert, not a second write', as
   // `members` and `runtime` are nested writes of the SAME statement, and they are here for the
   // same reason the two columns are: the coordinating identity and the project's runtime row must
   // never be a follow-up write that can fail on its own and leave a project half-bound.
-  // `coordinatorEnabled` is not among them and belongs to no statement here: a project is created
-  // un-started and is turned on by the owner confirming what would settle it.
+  // Nothing about Automatic is among them: a project is created un-started and is set moving by the
+  // owner confirming what would settle it.
   assert.deepEqual(Object.keys(f.creates[0]).sort(), [
     'coordinatorSessionId',
     'coordinatorWorkspaceId',

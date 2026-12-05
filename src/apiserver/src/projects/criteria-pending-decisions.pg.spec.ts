@@ -176,7 +176,6 @@ async function fixture(db: PrismaClient, label: string): Promise<Fixture> {
       id: projectId,
       ownerId,
       title: `${label} 的尺子`,
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },

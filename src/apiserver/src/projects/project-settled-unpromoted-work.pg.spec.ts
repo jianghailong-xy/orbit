@@ -44,10 +44,7 @@ import {
 } from './project-done-derived';
 import { configureProjectIntegration } from './project-integration-line';
 import { ProjectOpenItemService } from './project-open-item.service';
-import {
-  PROJECT_SETTLED_UNMERGED_WAKE_COORDINATOR_DISABLED,
-  ProjectSettledUnmergedProducer,
-} from './project-settled-unmerged.producer';
+import { ProjectSettledUnmergedProducer } from './project-settled-unmerged.producer';
 import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { TaskDispatchRefusalProducer } from './task-dispatch-refusal.producer';
 import { TaskExceptionInputProducer } from './task-exception-input.producer';
@@ -81,8 +78,7 @@ import { WakeDispositionService } from './wake-disposition.service';
  *
  * Every "nothing was delivered" is paired, in the same fixture, with the one change that makes it
  * delivered — the receipt landing on the upstream instead of the line, the project settled instead
- * of open, the coordinator switched off — so a producer nobody calls and a producer that wakes
- * everything both fail.
+ * of open — so a producer nobody calls and a producer that wakes everything both fail.
  *
  *   (1) a settled project whose line gains a commit nothing merged wakes its coordinator once,
  *       naming `d6b55d2d8`, and says the merge is the owner's or the coordinator's to make;
@@ -91,7 +87,7 @@ import { WakeDispositionService } from './wake-disposition.service';
  *   (3) a project that has not settled wakes nobody either — work on the line is the ordinary state
  *       of a project being integrated, and the landing that put it there is what makes the next
  *       candidate;
- *   (4) under a switched-off coordinator the fact is still written down and nobody is woken;
+ *   (4) retired with the Automatic switch: every coordinator is woken (docs/all-projects-automatic-design.md §2);
  *   (5) the incident's own order: the receipt put `d6b55d2d8` on the line while the project was still
  *       open (15:44:50Z) and the project settled afterwards (17:00:12Z), so the edge that has to
  *       speak is the task completion that settles it — told once, naming the commit.
@@ -206,7 +202,6 @@ async function settledProject(
   stack: Stack,
   label: string,
   options: {
-    coordinatorEnabled?: boolean;
     settle?: boolean;
     /**
      * Work of this project's own, settled inside the fixture.
@@ -288,7 +283,6 @@ async function settledProject(
       ownerId,
       title: `${label} project`,
       goal: 'nothing this project made is left behind on a branch',
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -509,14 +503,6 @@ function commitsOf(detail: Prisma.JsonValue): string[] {
   return Array.isArray(named) ? named.map((entry) => String(entry)) : [];
 }
 
-/** Judgment sessions opened for one owner: this fact must open none, whatever it delivers. */
-function judgmentSessions(db: PrismaClient, ownerId: string) {
-  return db.session.findMany({
-    where: { ownerId, dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR, deletedAt: null },
-    select: { id: true },
-  });
-}
-
 // (1) — the incident, as a fixture: a settled project whose line gains a commit nothing merged ────
 test('(1) a settled project whose line carries d6b55d2d8 tells its coordinator, naming that commit',
   { skip, timeout: 240_000 }, async () => {
@@ -629,46 +615,6 @@ test('(3) the same commit on the line of a project that has not settled wakes no
         await turnsAbout(stack.db, w.coordinatorSessionId, LATE_TIP_SHA), [],
         'and this commit reached no conversation either',
       );
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-// (4) — the switched-off control: the fact is written down, and the coordinator is not woken ──────
-test('(4) a settled project whose coordinator is switched off produces the fact and wakes nobody',
-  { skip, timeout: 240_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await settledProject(stack, 'switched-off', {
-        coordinatorEnabled: false,
-        work: { title: 'work left behind under a switched-off coordinator' },
-      });
-
-      await recordMerge(stack, w.ownerId, w.work!.sessionId, {
-        result: 'MERGED',
-        sourceSha: LATE_SOURCE_SHA,
-        targetBranch: w.line.replace('refs/heads/', ''),
-        targetShaBefore: sha('3'),
-        targetShaAfter: LATE_TIP_SHA,
-        rebaseBaseSha: sha('3'),
-      });
-
-      // Not "zero rows": the ledger claims before it authorizes, so a fact that travelled the whole
-      // way and was refused leaves EXACTLY ONE row saying so. Asserting an empty table here would be
-      // green over a producer nobody calls — which is the state this wiring replaced.
-      const wakes = await settledUnmergedWakes(stack.db, w.projectId);
-      assert.equal(wakes.length, 1, 'the leftover never reached the wake ledger');
-      assert.equal(wakes[0]!.status, 'REFUSED');
-      assert.equal(wakes[0]!.refusalCode, PROJECT_SETTLED_UNMERGED_WAKE_COORDINATOR_DISABLED);
-      assert.equal(wakes[0]!.sessionId, null);
-      assert.deepEqual(commitsOf(wakes[0]!.detail), [LATE_TIP_SHA],
-        'the record still names the commit: the switch stops the waking, not the trace');
-      assert.deepEqual(
-        await judgmentSessions(stack.db, w.ownerId), [],
-        'a switched-off coordinator was woken',
-      );
-      assert.equal((await turns(stack.db, w.coordinatorSessionId)).length, 1,
-        'and nothing was written on its conversation');
     } finally {
       await stack.db.$disconnect();
     }

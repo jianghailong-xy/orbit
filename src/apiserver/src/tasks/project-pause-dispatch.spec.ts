@@ -294,7 +294,6 @@ test('a paused project is not merged into main by Automatic', () => {
   const clean: AutomaticConfirmationFacts = {
     sourceKind: 'PROJECT_BRANCH',
     line: 'PROJECT_BRANCH',
-    coordinatorEnabled: true,
     projectPaused: false,
     conflicts: [],
     checks: [],

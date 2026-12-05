@@ -891,7 +891,7 @@ suite('OWNER_CONFIRMED: the owner settles it, no session can, and a send-back go
     await t.test('an Automatic project\'s run under review stays as dark as its coordinator\'s row', async () => {
       const automaticId = randomUUID();
       await db.project.create({
-        data: { id: automaticId, ownerId, title: 'automatic', coordinatorEnabled: true, coordinatorSessionId },
+        data: { id: automaticId, ownerId, title: 'automatic', coordinatorSessionId },
       });
       const filedTaskId = randomUUID();
       const filedSessionId = randomUUID();

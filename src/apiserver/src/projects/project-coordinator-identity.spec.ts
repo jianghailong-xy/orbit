@@ -492,8 +492,8 @@ test('a base62 coordinatorAgentId arrives as the uuid the column keys by', async
 test('the budgets refuse the value nobody meant', async () => {
   assert.deepEqual(await validateDto({ maxConcurrentTasks: 1 }), []);
   assert.deepEqual(await validateDto({ maxConcurrentTasks: 100 }), []);
-  // Zero is not a budget: "run nothing" is already spelled by coordinatorEnabled false, which a
-  // reader can tell apart from a cap that silently admits nothing.
+  // Zero is not a budget: "run nothing" is already spelled by a pause, which a reader can tell
+  // apart from a cap that silently admits nothing.
   assert.deepEqual(await validateDto({ maxConcurrentTasks: 0 }), ['maxConcurrentTasks']);
   assert.deepEqual(await validateDto({ maxConcurrentTasks: 101 }), ['maxConcurrentTasks']);
   assert.deepEqual(await validateDto({ maxConcurrentTasks: 2.5 }), ['maxConcurrentTasks']);

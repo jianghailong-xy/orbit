@@ -179,7 +179,7 @@ test('a waiting turn is listed with the cards its echo is stored with, in both v
     const projectId = randomUUID();
     await prisma.project.create({
       data: {
-        id: projectId, ownerId, title, coordinatorEnabled: true,
+        id: projectId, ownerId, title,
         coordinatorSessionId: coordinator, coordinatorWorkspaceId: workspaceId,
       },
     });
@@ -428,8 +428,13 @@ test('a waiting turn is listed with the cards its echo is stored with, in both v
     // One task nothing starts but the coordinator: the card names it.
     await task('held for the coordinator', { projectId, autoRunWhenReady: false });
     const ahead = await ownerSays(coordinator, 'the owner goes first');
+    // The owner's confirmation of the standard set is what starts a project, and its row is what the
+    // card is read from.
+    const confirmation = await db.projectStandardSetConfirmation.create({
+      data: { projectId, ownerId, criteriaDigest: '0'.repeat(64), criteriaMaterial: [], confirmedById: ownerId },
+    });
     const told = await tellCoordinatorProjectStarted(db, sessions, {
-      ownerId, projectId, start: { by: 'SWITCH', configRevision: '2', at: new Date() },
+      ownerId, projectId, start: { by: 'CONFIRMATION', confirmationId: confirmation.id, criteriaCount: 0, at: new Date() },
     });
     assert.ok(told, 'the coordinator was not told');
     const started = await turnKeyed(coordinator, PROJECT_STARTED_TURN_PREFIX);

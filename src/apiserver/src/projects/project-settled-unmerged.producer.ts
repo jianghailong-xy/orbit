@@ -25,10 +25,6 @@ import {
 /** The project disappeared between the committed read and the wake's authorization. */
 export const PROJECT_SETTLED_UNMERGED_WAKE_PROJECT_GONE = 'PROJECT_GONE';
 
-/** The project still exists and its automation switch is off at authorization time — the same
- *  refusal about the same column its siblings spell this way. */
-export const PROJECT_SETTLED_UNMERGED_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
-
 /** What one settled project's delivery answered, for a caller that has to say what happened. */
 export interface SettledUnmergedDelivery {
   projectId: string;
@@ -79,8 +75,8 @@ export interface SettledUnmergedDelivery {
  *
  * WHY THE AUTHORIZER IS THIS UNIT'S
  * =================================
- * The fact is derived from the project's rows, so it answers to the project's coordinator switch,
- * composed cheapest refusal first with `convergence.authorizeWake` LAST — that one records a
+ * The fact is derived from the project's rows, so it answers to the project as it is at authorization
+ * (still there), composed cheapest refusal first with `convergence.authorizeWake` LAST — that one records a
  * judgment, so no refusal may follow it and leave a record of a wake that never happened.
  */
 @Injectable()
@@ -212,12 +208,9 @@ export class ProjectSettledUnmergedProducer {
     // Claim first, authorize second, so permission cannot decide who wins the idempotency key.
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },
-      select: { coordinatorEnabled: true },
+      select: { id: true },
     });
     if (!project) return { allowed: false, refusalCode: PROJECT_SETTLED_UNMERGED_WAKE_PROJECT_GONE };
-    if (!project.coordinatorEnabled) {
-      return { allowed: false, refusalCode: PROJECT_SETTLED_UNMERGED_WAKE_COORDINATOR_DISABLED };
-    }
     return this.convergence.authorizeWake(fact, claim);
   };
 }

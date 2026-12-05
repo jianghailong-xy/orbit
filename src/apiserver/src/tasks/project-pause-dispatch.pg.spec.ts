@@ -7,8 +7,8 @@ import { seedPromotionRequest } from '../test-support/promotion-request';
  * (`project-pause-dispatch.ts`): the release of a task that depends on nothing, a prerequisite
  * finishing — the instant path and the sweep — a schedule coming due, and the retry policy; an
  * agent's `task_start` is refused, and Automatic merges nothing into main. The owner's own Run is
- * not held, and Automatic (`coordinator_enabled`) is no longer the switch: a started project that
- * is not paused releases its independent tasks whichever way Automatic is set.
+ * not held, and the older Automatic switch is not what holds anything: every project is Automatic
+ * (migration 2210), and the switch's PATCH pauses nothing (7).
  *
  * WHAT DRIVES EACH CASE. The doors themselves, never a SQL fragment: a DONE is written by the
  * owner's Confirm done (`TaskOwnerConfirmationService.decide`), which is a production completion
@@ -18,7 +18,7 @@ import { seedPromotionRequest } from '../test-support/promotion-request';
  * owner's HTTP doors, through the real controller, pipe and interceptor.
  *
  * EVERY REFUSAL HAS A TWIN THAT MOVES. The projects of one case differ in the one fact under test —
- * not started, paused, moving with Automatic on, moving with Automatic off — and are driven through
+ * not started, paused, moving — and are driven through
  * the same door in the same run, so a door that started everything and one that started nothing
  * both fail. And every held fixture is then started or resumed and driven again: the same tasks
  * start, so what held them was the project and nothing else.
@@ -210,14 +210,11 @@ async function world(db: PrismaClient, label: string): Promise<World> {
   return ids;
 }
 
-/**
- * How a project stands. Automatic is ON in the two held ones: whatever holds them back, it is not
- * the Automatic switch — and the fourth one is moving with Automatic OFF.
- */
-type Motion = 'UNSTARTED' | 'PAUSED' | 'MOVING' | 'MOVING_AUTOMATIC_OFF';
+/** How a project stands. */
+type Motion = 'UNSTARTED' | 'PAUSED' | 'MOVING';
 
 const HELD: readonly Motion[] = ['UNSTARTED', 'PAUSED'];
-const MOVES: readonly Motion[] = ['MOVING', 'MOVING_AUTOMATIC_OFF'];
+const MOVES: readonly Motion[] = ['MOVING'];
 
 /**
  * A project with a real completion contract (one criterion, so an unstarted one is waiting on its
@@ -229,7 +226,6 @@ async function project(s: Services, ids: World, label: string, motion: Motion): 
   await s.db.project.create({
     data: {
       id: projectId, ownerId: ids.ownerId, title: `${label}-${RUN}`,
-      coordinatorEnabled: motion !== 'MOVING_AUTOMATIC_OFF',
       maxConcurrentTasks: 8,
       ...(motion === 'UNSTARTED' ? {} : { startedAt: new Date() }),
     },
@@ -242,13 +238,12 @@ async function project(s: Services, ids: World, label: string, motion: Motion): 
   return projectId;
 }
 
-/** Four projects, one per motion. */
+/** Three projects, one per motion. */
 async function projects(s: Services, ids: World, label: string): Promise<Record<Motion, string>> {
   return {
     UNSTARTED: await project(s, ids, `${label}-unstarted`, 'UNSTARTED'),
     PAUSED: await project(s, ids, `${label}-paused`, 'PAUSED'),
     MOVING: await project(s, ids, `${label}-moving`, 'MOVING'),
-    MOVING_AUTOMATIC_OFF: await project(s, ids, `${label}-automatic-off`, 'MOVING_AUTOMATIC_OFF'),
   };
 }
 
@@ -343,7 +338,7 @@ async function refusalOf(action: () => Promise<unknown>): Promise<{ status: numb
 // ═══ (1) a prerequisite finishing: the completion edge ═════════════════════════════════════════════
 
 test('(1) a DONE releases nothing in a project that is not started or is paused, and releases its '
-  + 'dependents and independent tasks in one that moves, Automatic on or off',
+  + 'dependents and independent tasks in one that moves',
 { skip, timeout: 300_000 }, async () => {
   assertCoordinatorPgUrlIsIsolated(URL!);
   const s = connect();
@@ -372,8 +367,7 @@ test('(1) a DONE releases nothing in a project that is not started or is paused,
       assert.equal(await runs(s.db, fx[motion].dependent), 1,
         `CONTROL ${motion}: a prerequisite finishing did not start its dependent`);
       assert.equal(await runs(s.db, fx[motion].independent), 1,
-        `CONTROL ${motion}: a DONE did not release the independent task — ${motion === 'MOVING_AUTOMATIC_OFF'
-          ? 'Automatic off still held it back' : 'the fixture shows nothing'}`);
+        `CONTROL ${motion}: a DONE did not release the independent task — the fixture shows nothing`);
       assert.equal(await origin(s.db, fx[motion].dependent), SessionDispatchOrigin.LEGACY_SWEEP,
         'the dependent was started by something other than the automatic door');
     }
@@ -890,7 +884,7 @@ async function lineWorld(stack: Stack, label: string): Promise<LineWorld> {
     data: {
       id: ids.projectId, ownerId: ids.ownerId, title: `${label} project`,
       goal: 'a paused project merges nothing into main by itself',
-      coordinatorEnabled: true, coordinatorWorkspaceId: ids.workspaceId, coordinatorSessionId,
+      coordinatorWorkspaceId: ids.workspaceId, coordinatorSessionId,
       startedAt: new Date(),
     },
   });
@@ -1090,7 +1084,7 @@ test('(6) the backfill pauses a started project whose Automatic is off, and noth
       return id;
     };
     const startedOff = await seed('started, Automatic off', { startedAt: at, coordinatorEnabled: false });
-    const startedOn = await seed('started, Automatic on', { startedAt: at, coordinatorEnabled: true });
+    const startedOn = await seed('started, Automatic on', { startedAt: at });
     const unstartedOff = await seed('not started, Automatic off', { coordinatorEnabled: false });
     const unstartedOn = await seed('not started, Automatic on', { coordinatorEnabled: true });
     const alreadyPaused = await seed('already paused by its owner', {
@@ -1215,9 +1209,9 @@ test('the owner\'s doors: the older Automatic switch leaves the pause alone, and
   async function row(projectId: string) {
     const p = await s.db.project.findUniqueOrThrow({
       where: { id: projectId },
-      select: { coordinatorEnabled: true, pausedAt: true, pausedReason: true, configRevision: true },
+      select: { pausedAt: true, pausedReason: true, configRevision: true },
     });
-    return { automatic: p.coordinatorEnabled, pausedAt: p.pausedAt, reason: p.pausedReason, revision: p.configRevision };
+    return { pausedAt: p.pausedAt, reason: p.pausedReason, revision: p.configRevision };
   }
   const changedPublishes = (projectId: string) =>
     s.published.filter((event) => event.type === RunEventType.PROJECT_CHANGED && event.id === projectId).length;

@@ -195,7 +195,7 @@ async function fixture(
   // LEGACY dispatch authority: no coordinator.
   await db.project.create({
     data: {
-      id: projectId, ownerId, title: label, coordinatorEnabled: false, maxConcurrentTasks: 10,
+      id: projectId, ownerId, title: label, maxConcurrentTasks: 10,
       startedAt: started ? new Date() : null,
     },
   });

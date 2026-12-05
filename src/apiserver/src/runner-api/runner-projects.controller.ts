@@ -766,7 +766,7 @@ export class RunnerProjectsController {
    * the project's coordinator pointer (a missing or blank header is NOT read as the account owner),
    * refused for a conflict, while anything about the candidate is in flight, and when an item about it
    * is the owner's. What it queues is the candidate's next check and nothing past it: the merge stays
-   * the owner's card or the Automatic setting's own rule.
+   * the owner's card or the platform's own rule.
    */
   @Post('projects/:id/promotions/:promotionId/integration/retry')
   retryPromotionCheck(
