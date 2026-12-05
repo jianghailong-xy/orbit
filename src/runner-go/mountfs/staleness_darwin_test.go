@@ -34,11 +34,30 @@ type changeSeen struct {
 }
 
 // listen reads every message the runner sends, from now on, and records each CHANGE item with
-// the time it arrived. The link has no latency, so that is when the runner sent it.
+// the time it arrived. The link has no latency, so that is when the runner sent it. It also keeps
+// the stream up: the runner takes one that brings nothing for its liveness limit as lost, and the
+// test relay gives up a read after 8 s, so a GETATTR of the root goes every 2 s. A PING would
+// drain the watcher and so cut D short; a GETATTR drains nothing. From here on listen owns d.
 func listen(d *fakeDaemon) *changeLog {
 	l := &changeLog{seen: map[string][]changeSeen{}}
 	link := d.link
+	stop := make(chan struct{})
 	go func() {
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+				if writeMessage(link, d.makeRequest(OpGetattr, RequestBody{})) != nil {
+					return
+				}
+			}
+		}
+	}()
+	go func() {
+		defer close(stop)
 		for {
 			w, err := readWire(link)
 			if err != nil {
@@ -266,13 +285,7 @@ func TestMountMacSweepCost(t *testing.T) {
 	if len(tree) < dirs*(files+1) {
 		t.Fatalf("the tree has %d entries", len(tree))
 	}
-	go func() { // keep the link drained; nothing is sent while nothing changes
-		for {
-			if _, err := readWire(d.link); err != nil {
-				return
-			}
-		}
-	}()
+	listen(d)                   // keep the stream up and drained; nothing is sent while nothing changes
 	time.Sleep(3 * time.Second) // past every settle, and the walk budget's debt from TREE
 	var before, after unix.Rusage
 	mustOK(t, unix.Getrusage(unix.RUSAGE_SELF, &before))
