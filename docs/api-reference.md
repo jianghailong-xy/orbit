@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 42 |
-| `user` | 609 |
+| `user` | 611 |
 | `admin` | 45 |
 | `runner` | 271 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **971** |
+| **Total** | **973** |
 
 ## Public routes
 
@@ -280,6 +280,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/guest-sessions/:id/turns` | body `Object`; path `id` | `GuestSessionsController.turn` |
 | `DELETE` | `/api/guest-sessions/:id/turns/:turnId` | path `id`, `turnId` | `GuestSessionsController.cancelTurn` |
 | `POST` | `/api/guest-sessions/:id/turns/:turnId/steer` | path `id`, `turnId` | `GuestSessionsController.steerTurn` |
+| `POST` | `/api/guest-sessions/:id/turns/:turnId/translation/retry` | path `id`, `turnId` | `GuestSessionsController.retryTurnTranslation` |
+| `POST` | `/api/guest-sessions/:id/turns/:turnId/translation/send-as-written` | path `id`, `turnId` | `GuestSessionsController.sendTurnAsWritten` |
 | `POST` | `/api/help/ask` | body `Object` | `HelpAskController.create` |
 | `GET` | `/api/help/ask/:id` | path `id` | `HelpAskController.get` |
 | `POST` | `/api/help/ask/:id/admin` | path `id` | `HelpAskController.askAdmin` |
