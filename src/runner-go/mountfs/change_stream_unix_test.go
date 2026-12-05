@@ -1,4 +1,4 @@
-//go:build linux || darwin
+//go:build linux
 
 package mountfs
 
@@ -8,7 +8,6 @@ import (
 	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -36,23 +35,13 @@ func TestMountSweep(t *testing.T) {
 	d.ping()
 	d.events = nil
 	mustOK(t, os.WriteFile(other, []byte("new bytes"), 0644))
-	before, err := os.Stat(filepath.Join(root, "mapped"))
-	mustOK(t, err)
 	copy(mem, "new")
 	mustOK(t, unix.Msync(mem, unix.MS_SYNC))
-	after, err := os.Stat(filepath.Join(root, "mapped"))
-	mustOK(t, err)
-	// §6.3.8's second exception: a store through a shared mapping is seen by the sweep when it moved
-	// the file's times. Linux moves them at msync; when macOS does not, nothing can see the store.
-	mapped := runtime.GOOS == "linux" || !after.ModTime().Equal(before.ModTime())
-	if !mapped {
-		t.Log("the store through the shared mapping did not move the file's times on this system: only the hard link is asserted")
-	}
 	start := time.Now()
 	for {
 		d.ping()
 		got := changes(d.events)
-		if got["shared"].MayChanged && (got["mapped"].MayChanged || !mapped) {
+		if got["shared"].MayChanged && got["mapped"].MayChanged {
 			break
 		}
 		if time.Since(start) > time.Second {

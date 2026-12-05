@@ -1,4 +1,4 @@
-//go:build linux || windows || darwin
+//go:build linux || windows
 
 package mountfs
 
@@ -14,7 +14,7 @@ import (
 // TestMountEscapeTable is §3.5's table as one spec (§6.7.3), on every runner OS that serves a
 // mount: each row by its number, with the setup it needs and the answer of the OS it runs on. The
 // rows and their setup are per OS (escape_unix_test.go with escape_linux_test.go and
-// escape_darwin_test.go, and escape_windows_test.go); this file holds
+// and escape_windows_test.go); this file holds
 // what every OS asserts the same way, through every path that can show an object: TREE, LOOKUP,
 // GETATTR, READ, LISTDIR, BULKREAD, a CHANGE, a rescan and the sweep.
 

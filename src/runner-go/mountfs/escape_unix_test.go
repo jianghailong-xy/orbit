@@ -1,4 +1,4 @@
-//go:build linux || darwin
+//go:build linux
 
 package mountfs
 
@@ -11,9 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The Linux and macOS columns of §3.5, which differ only where the OS does: E24 (a dataless file
-// exists only on a Mac), E27 and E28 (how a mount point is made), and the cases the stored-name
-// check adds on a Mac (escape_linux_test.go, escape_darwin_test.go).
+// The Linux column of §3.5.
 
 // A symlink asked for as a directory itself (LISTDIR, BULKREAD of it) is served as a link, which is
 // not a directory: ELOOP (E17).
