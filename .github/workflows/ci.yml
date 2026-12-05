@@ -345,6 +345,17 @@ jobs:
         with:
           go-version: '1.27.x'
           cache-dependency-path: src/runner-go/go.sum
+      - name: Check both macOS runner dependency graphs
+        working-directory: src/runner-go
+        shell: bash
+        run: |
+          for arch in arm64 amd64; do
+            deps=$(CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go list -deps .)
+            if grep -Ei 'purego|fakecgo' <<< "$deps"; then
+              exit 1
+            fi
+            echo "darwin/$arch runner has neither dependency"
+          done
       - name: Test the mountfs package
         working-directory: src/runner-go
         run: go test -timeout 20m -v ./mountfs/...

@@ -1,19 +1,23 @@
-//go:build !linux && !windows && !darwin
+//go:build !linux && !windows
 
 package mountfs
 
 import (
 	"errors"
 	"os"
+	"runtime"
 	"time"
 )
 
-// The walk and the watcher exist on Linux, macOS and Windows. On any other system this file gives
+// The walk and the watcher exist on Linux and Windows. On any other system this file gives
 // the package its shape, and every mount is refused before anything of it runs (§6.2.3).
 
 // Supported reports whether this machine can serve a mount.
 func Supported() error {
-	return errors.New("Mounts from this machine wait for its runner's release: a mount is served from a Linux machine or a Mac.")
+	if runtime.GOOS == "darwin" {
+		return errors.New("Mounts from a Mac are not supported yet.")
+	}
+	return errors.New("Mounts from this machine wait for its runner's release: a mount is served from a Linux machine.")
 }
 
 func canServe() error { return Supported() }
