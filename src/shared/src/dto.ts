@@ -3204,6 +3204,8 @@ export interface SubagentDecision {
   note?: string;
   /** One short line per move after a usage limit or capacity (§4.3), e.g. `Moved to glm-5 after …`. */
   moves?: string[];
+  /** The Claude account the pick runs on, when routing chose one of the runner's several (§4.2). Absent otherwise. */
+  account?: string;
   /** The workspace a remote SubAgent runs on (§10.1) and why it was chosen. Absent for one on the parent's machine. */
   workspace?: SubagentWorkspaceChoice;
   /** The definition's read-only flag, as the start sent it, which the block marks `Read-only`. Absent on older rows. */
@@ -3230,6 +3232,9 @@ export interface SubagentCandidateTarget {
   /** A fallback's own tier, null for an untiered default model; absent on the pick and on decisions before
    *  p4-every-provider-2. Never on an attempt. */
   level?: SubagentSize | null;
+  /** The Claude account it runs on, when routing chose one of the runner's several (p11-account-per-model-1): the
+   *  child's exec is built on it. Absent where the provider has one account, and on older decisions. */
+  account?: string;
 }
 
 /** How one attempt of a SubAgent run ended: still running, a failure it moved on from (a usage limit, capacity, a

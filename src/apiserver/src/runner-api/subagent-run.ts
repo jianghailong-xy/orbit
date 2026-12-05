@@ -324,11 +324,12 @@ export function attemptsOf(value: unknown): SubagentAttempt[] {
 
 /** The candidates a run may move to, in rank order, from the decision it opened with: the pick, then the rest of its tier. */
 export function fallbackCandidates(
-  decision: Pick<SubagentDecision, 'engine' | 'provider' | 'model' | 'effort' | 'fallbacks' | 'note'>,
+  decision: Pick<SubagentDecision, 'engine' | 'provider' | 'model' | 'effort' | 'fallbacks' | 'note' | 'account'>,
 ): SubagentCandidateTarget[] {
   const pick = decision.engine && decision.provider && decision.model
     ? [{
       engine: decision.engine, provider: decision.provider, model: decision.model, effort: decision.effort,
+      ...(decision.account ? { account: decision.account } : {}),
       ...(decision.note ? { note: decision.note } : {}),
     }]
     : [];
@@ -375,19 +376,22 @@ export function appliedDecision(
   passedOver: ReadonlyArray<{ target: SubagentCandidateTarget; reason: string }> = [],
 ): SubagentDecision {
   const ranked = fallbackCandidates(route);
-  const at = ranked.findIndex((c) => c.engine === runsOn.engine && c.provider === runsOn.provider && c.model === runsOn.model);
+  const at = ranked.findIndex((c) => c.engine === runsOn.engine && c.provider === runsOn.provider && c.model === runsOn.model
+    && c.account === runsOn.account);
   const fallbacks = at >= 0 ? ranked.slice(at + 1) : route.fallbacks;
   // A candidate further down that runs because the ones before it could not start: say when it is not of the asked tier.
   const ran = at > 0 ? ranked[at] : null;
   const fit = ran && route.level && ran.level !== undefined
     ? subagentFitLine(route.level, { level: ran.level, model: ran.model, provider: ran.provider, engine: ran.engine })
     : null;
+  const { account: _account, ...decided } = route;
   return {
-    ...route,
+    ...decided,
     engine: runsOn.engine,
     provider: runsOn.provider,
     model: runsOn.model,
     effort: runsOn.effort,
+    ...(runsOn.account ? { account: runsOn.account } : {}),
     ...(at > 0 ? { note: runsOn.note } : {}),
     reasons: [
       ...route.reasons,

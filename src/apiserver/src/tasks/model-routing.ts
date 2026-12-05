@@ -1628,7 +1628,7 @@ function autoEligible(c: SubagentFallback, environment: ModelRoutingInput['envir
 // ─────────────────────────── SubAgent routing (docs/subagent-design.md §4.1, §4.2) ───────────────────────────
 
 /** What a recorded SubAgent decision was made under: bump when a rule below changes what it picks. */
-export const SUBAGENT_ROUTING_POLICY_VERSION = 'p10-named-model-windows-1';
+export const SUBAGENT_ROUTING_POLICY_VERSION = 'p11-account-per-model-1';
 
 /** Which row of §4.1 set the tier — or, for the first two, the model; `not-routed`: smart model selection is off. */
 export type SubagentTierSource =
@@ -1711,6 +1711,20 @@ export interface SubagentProvider {
   } | null;
   /** An account pool: a subscription on its members' own credentials, whose headroom is its best member's. */
   pool?: { members: readonly SubagentPoolMember[] };
+  /** A SubAgent's built-in Claude sign-in on a runner with several accounts whose workspace and session leave the
+   *  account to Orbit (claudeAccountStates): every account the runner reports. Each model row runs on one of them
+   *  (rowAccount), and the provider stays one (§4.2). Absent: `account` is the one account judged. */
+  accounts?: readonly SubagentAccount[];
+}
+
+/** One of the runner's Claude accounts, as a SubAgent's route judges it (§4.2). */
+export interface SubagentAccount extends SubagentPoolMember {
+  /** The runner's slot id: what the child's exec is built on (SubagentFallback.account). */
+  id: string;
+  /** The account the route judged before there were several: Automatic's pick. Each model runs on it while it can. */
+  primary?: boolean;
+  /** The runner reports it signed out. */
+  signedOut?: boolean;
 }
 
 /** The parent's runner's word on one engine. An engine absent from `SubagentRoutingInput.engines` was not reported. */
@@ -1810,6 +1824,8 @@ export interface SubagentRoutingDecision {
   shownWorse?: Array<SubagentFallback & { worse: ShownWorse }>;
   /** With `readPace`: the pick's quota reading, as its fallbacks carry theirs. */
   pace?: QuotaPaceReading;
+  /** The Claude account the pick runs on, when the provider has several (SubagentProvider.accounts). */
+  account?: string;
 }
 
 /** One candidate a SubAgent may move to after a usage-limit or capacity failure (§4.3). */
@@ -1818,6 +1834,8 @@ export interface SubagentFallback {
   provider: string;
   model: string;
   effort: string | null;
+  /** The Claude account it runs on, when its provider has several (SubagentProvider.accounts). */
+  account?: string;
   /** Its billing and headroom in a few words, as the Why line says it once it runs there. */
   note?: string;
   /** Its own tier, null for an untiered default model: what says so when it runs instead of the asked tier. */
@@ -1884,6 +1902,8 @@ interface SubagentCandidate extends SubagentModelRow {
   expiryWindowMins: number | null;
   nearLimit: boolean;
   poolMember?: string;
+  /** The Claude account it runs on, of several (rowAccount): its id and what the Why line calls it. */
+  account?: RowAccount;
   /** How it fits the asked tier (§4.2): the tier itself, a higher one, an untiered default model, a lower one. */
   fit: SubagentFit;
   /** For a higher or lower tier: how many tiers away. */
@@ -2123,16 +2143,25 @@ function modelFirstOrder(
 
 /** A candidate's billing and headroom, in the few words the Why line gives it. */
 function candidateNote(c: SubagentCandidate): string {
+  if (c.account) return accountNote(c.account.label, c);
   if (c.poolMember) return `subscription pool, ${c.poolMember} with ${c.quotaUnknown ? 'quota unknown' : `${headroom(c)}% quota left`}`;
   if (c.provider.billing === 'subscription') return c.quotaUnknown ? 'subscription, quota unknown' : `subscription with ${headroom(c)}% quota left`;
   return c.outputPricePerMTok != null ? `key at $${c.outputPricePerMTok}/M output tokens` : 'key, price unknown';
 }
 
+/** One of several Claude accounts in the Why line's few words: which, and its headroom. */
+function accountNote(label: string, figures: { quota?: AccountFigures['quota']; quotaUnknown: boolean }): string {
+  return figures.quotaUnknown ? `subscription account ${label}, quota unknown`
+    : `subscription account ${label} with ${100 - (figures.quota?.utilization ?? 0)}% quota left`;
+}
+
 const minuteOf = (ms: number): string => `${new Date(ms).toISOString().slice(0, 16)}Z`;
 
-/** The pick as the Why line names it: its model and effort, the provider once, and the engine only when it is another name. */
+/** The pick as the Why line names it: its model and effort, the provider once, the engine only when it is another name,
+ *  and the account when the provider has several. */
 const pickWhat = (c: SubagentCandidate): string =>
-  `${c.model}${c.effort ? ` · ${c.effort}` : ''} on ${c.provider.slug}${c.engine === c.provider.slug ? '' : ` (${c.engine})`}`;
+  `${c.model}${c.effort ? ` · ${c.effort}` : ''} on ${c.provider.slug}${c.engine === c.provider.slug ? '' : ` (${c.engine})`}` +
+  (c.account ? ` account ${c.account.label}` : '');
 
 /** A candidate's account in a clause: its billing, and a subscription's headroom and reset. */
 function accountWhy(c: SubagentCandidate): string {
@@ -2187,7 +2216,7 @@ function modelFirstLine(mode: ModelRoutingOptimizeFor, models: readonly Subagent
         `${minuteOf(reason.account.expiresAt!)}, within a day, and would otherwise go to waste`
       : model[reason.kind];
   return `Picked ${pickWhat(best)} (${OPTIMIZE_LABEL[mode]}): model ${chosen.model}, ${why}; ` +
-    `account ${best.provider.slug}: ${accountStep(best, chosen.accounts[1])}, ${accountWhy(best)}`;
+    `account ${best.account ? `${best.account.label} on ${best.provider.slug}` : best.provider.slug}: ${accountStep(best, chosen.accounts[1])}, ${accountWhy(best)}`;
 }
 
 /**
@@ -2273,12 +2302,118 @@ function providerRefusal(input: SubagentRoutingInput, provider: SubagentProvider
  * One engine of a provider against §4.2 filters 3 and 4 on the runner `engines` reports: why it cannot run there,
  * or the quota (and, for a pool, the account) a run there would spend.
  */
-type EngineVerdict = { reason: string; health?: RoutingHealthEntry } | {
+type AccountFigures = {
   quota: ModelRoutingEngineState['quota']; quotaUnknown: boolean; expiresAt: number | null; expiryWindowMins: number | null;
-  nearLimit: boolean; opusUtilization: number | null; fableUtilization: number | null; poolMember?: string;
+  nearLimit: boolean; opusUtilization: number | null; fableUtilization: number | null;
   /** What account health leaves of the account (§7.1, §7.2). */
   suspect: boolean; trial: RoutingHealthEntry | null; modelHealth: Map<string, RoutingHealthEntry>;
 };
+/** One of a provider's several accounts that can run (accountsVerdict), with what the Why line calls it. */
+type AccountVerdict = AccountFigures & { id: string; label: string; primary: boolean };
+type EngineVerdict = { reason: string; health?: RoutingHealthEntry } | (AccountFigures & {
+  poolMember?: string;
+  /** Of a provider with several accounts: those that can run, in the order each model takes them (accountsVerdict),
+   *  and why each of the rest cannot. The figures above are the first's. */
+  accounts?: AccountVerdict[];
+  passedOver?: string[];
+});
+
+const compareNumbers = (x: number, y: number): number => (x === y ? 0 : x < y ? -1 : 1);
+
+/**
+ * A provider's several Claude accounts against §4.2 filter 4, each on its own (owner, 2026-12-04): out when it is
+ * signed out, at ENGINE_QUOTA_LIMIT, paused or taken out by health. Those left are in the order each model takes them
+ * (rowAccount): one whose last run failed at no cost last, then one whose quota was not read; ahead of the rest, the
+ * account the route judged before there were several (Automatic's pick), so that a model it can run is judged as it
+ * was and adding accounts does not change which model runs; then the soonest reset with room, the most quota left, and
+ * the runner's order. None left: why, naming each account, and when health is the reason for every one, its earliest end.
+ */
+function accountsVerdict(accounts: readonly SubagentAccount[], engine: string, where: string): EngineVerdict {
+  const eligible: AccountVerdict[] = [];
+  const passedOver: string[] = [];
+  const removals: RoutingHealthEntry[] = [];
+  for (const a of accounts) {
+    const removal = accountRemoval(a.health);
+    if (removal && !a.signedOut && !a.paused) removals.push(removal);
+    const reason = a.signedOut ? 'signed out'
+      : a.quota && a.quota.utilization >= ENGINE_QUOTA_LIMIT ? `at ${a.quota.utilization}% of its ${a.quota.window} quota`
+        : a.paused ? 'paused'
+          : removal ? healthLine(removal, engine) : null;
+    if (reason) {
+      passedOver.push(`${a.label}: ${reason}`);
+      continue;
+    }
+    eligible.push({
+      id: a.id, label: a.label, primary: a.primary === true,
+      quota: a.quota ?? null, quotaUnknown: a.unreadable === true,
+      expiresAt: a.expiresAt ?? null, expiryWindowMins: a.expiryWindowMins ?? null, nearLimit: a.nearLimit === true,
+      opusUtilization: a.opusUtilization ?? null, fableUtilization: a.fableUtilization ?? null,
+      ...healthStanding(a.health),
+    });
+  }
+  if (eligible.length === 0) {
+    const health = removals.length === accounts.length ? removals.reduce((x, y) => (y.until < x.until ? y : x)) : undefined;
+    return { reason: `No Claude account on ${where} can run: ${passedOver.join('; ')}`, ...(health ? { health } : {}) };
+  }
+  const order = eligible.map((a, index) => ({ a, index })).sort(({ a, index: i }, { a: b, index: j }) =>
+    Number(a.suspect) - Number(b.suspect)
+    || Number(a.quotaUnknown) - Number(b.quotaUnknown)
+    || Number(b.primary) - Number(a.primary)
+    || Number(a.nearLimit) - Number(b.nearLimit)
+    || compareNumbers(a.expiresAt ?? Infinity, b.expiresAt ?? Infinity)
+    || (a.quota?.utilization ?? 0) - (b.quota?.utilization ?? 0)
+    || i - j).map(({ a }) => a);
+  const { id: _id, label: _label, primary: _primary, ...first } = order[0];
+  return { ...first, accounts: order, passedOver };
+}
+
+/** The Claude account a row runs on, of a provider's several (§4.2): its id and label, the accounts ahead of it that
+ *  cannot run the model (`skipped`), and the ones that cannot run at all (`passedOver`). */
+interface RowAccount {
+  id: string;
+  label: string;
+  skipped: string[];
+  passedOver: string[];
+}
+
+/**
+ * Whether `model` runs on what `verdict` judged, and on which account's figures: on one account, unless its own
+ * window (modelWindowRefusal; `windows` false skips it, as an untiered default model always has) or its health
+ * rules the model out; of several, the first in accountsVerdict's order that neither rules out, so that Fable spent
+ * on one account runs on the next. Otherwise why, naming each account, with the health entry when that alone is why.
+ */
+function rowAccount(
+  verdict: Exclude<EngineVerdict, { reason: string }>,
+  engine: string,
+  model: string,
+  windows = true,
+): { figures: AccountFigures; account?: RowAccount } | { reason: string; health?: RoutingHealthEntry } {
+  const outOf = (figures: AccountFigures): { reason: string; health?: RoutingHealthEntry } | null => {
+    const windowOut = windows ? modelWindowRefusal(figures, engine, model) : null;
+    if (windowOut) return { reason: windowOut };
+    const out = figures.modelHealth.get(model);
+    return out ? { reason: healthLine(out, engine), health: out } : null;
+  };
+  if (!verdict.accounts) return outOf(verdict) ?? { figures: verdict };
+  const skipped: string[] = [];
+  const healthOuts: RoutingHealthEntry[] = [];
+  for (const a of verdict.accounts) {
+    const out = outOf(a);
+    if (!out) return { figures: a, account: { id: a.id, label: a.label, skipped, passedOver: verdict.passedOver ?? [] } };
+    skipped.push(`${a.label}: ${out.reason}`);
+    if (out.health) healthOuts.push(out.health);
+  }
+  const health = healthOuts.length === verdict.accounts.length ? healthOuts.reduce((x, y) => (y.until < x.until ? y : x)) : undefined;
+  return { reason: skipped.join('; '), ...(health ? { health } : {}) };
+}
+
+/** What the reasons say of a row's account when it runs on one of several: which, and why not the ones ahead of it. */
+function accountLines(account: RowAccount): string[] {
+  return [
+    `Runs on Claude account ${account.label}${account.skipped.length ? `, not ${account.skipped.join('; ')}` : ''}`,
+    ...(account.passedOver.length ? [`Claude accounts passed over: ${account.passedOver.join('; ')}`] : []),
+  ];
+}
 
 function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, engine: string): EngineVerdict {
   const where = input.runnerLabel ?? "the parent's runner";
@@ -2289,6 +2424,8 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
   if (engine === AgentProvider.CLAUDE && report?.regionBlocked && credentialIsAnthropicBound(provider.credential)) {
     return { reason: `${engine} can’t use Anthropic on ${where}` };
   }
+  // Several accounts of Claude's own sign-in: each judged on its own, the runner's word on the one it would use aside.
+  if (provider.accounts?.length && provider.credential.kind === 'login') return accountsVerdict(provider.accounts, engine, where);
   if (provider.pool) {
     // A pool runs on its members' own credentials, not the runner's sign-in: its best member decides.
     const best = bestPoolMember(provider.pool.members);
@@ -2340,7 +2477,7 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
  * Why `model` cannot run on the account `verdict` judged, by the weekly window Opus and Fable each have of their own
  * on a Claude account: at the limit that model is not run there, and the rest still are. Null when it can.
  */
-function modelWindowRefusal(verdict: Exclude<EngineVerdict, { reason: string }>, engine: string, model: string): string | null {
+function modelWindowRefusal(verdict: AccountFigures, engine: string, model: string): string | null {
   if (engine !== AgentProvider.CLAUDE) return null;
   for (const [prefix, name, utilization] of [
     ['claude-opus-', 'Opus', verdict.opusUtilization], ['claude-fable-', 'Fable', verdict.fableUtilization],
@@ -2441,6 +2578,8 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
   const offersOf = (model: string) => {
     const removed: SubagentRemovedCandidate[] = [];
     const offers: SubagentFallback[] = [];
+    // What the reasons say of each offer's account, when it runs on one of several (accountLines).
+    const accountNotes: string[][] = [];
     for (const provider of input.providers) {
       const listing = provider.engines.filter((engine) => offersModel(input, engine, model));
       if (listing.length === 0) continue;
@@ -2451,26 +2590,29 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       }
       for (const engine of listing) {
         const verdict = engineVerdict(input, provider, engine.engine);
-        const windowOut = 'reason' in verdict ? null : modelWindowRefusal(verdict, engine.engine, model);
-        const modelOut = 'reason' in verdict ? undefined : verdict.modelHealth.get(model);
-        if ('reason' in verdict) {
-          removed.push({ provider: provider.slug, engine: engine.engine, model, effort: null, reason: verdict.reason,
-            ...(verdict.health ? { health: verdict.health } : {}) });
-        } else if (windowOut) {
-          removed.push({ provider: provider.slug, engine: engine.engine, model, effort: null, reason: windowOut });
-        } else if (modelOut) {
-          removed.push({ provider: provider.slug, engine: engine.engine, model, effort: null, reason: healthLine(modelOut, engine.engine), health: modelOut });
+        // Its own Opus or Fable window, and its health of the model, on the account it runs on: of several, the
+        // first that can run it (rowAccount).
+        const at = 'reason' in verdict ? verdict : rowAccount(verdict, engine.engine, model);
+        if ('reason' in at) {
+          removed.push({ provider: provider.slug, engine: engine.engine, model, effort: null, reason: at.reason,
+            ...(at.health ? { health: at.health } : {}) });
         } else {
-          offers.push({ engine: engine.engine, provider: provider.slug, model, effort: null, ...(verdict.trial ? { trial: verdict.trial } : {}) });
+          const { figures, account } = at;
+          offers.push({
+            engine: engine.engine, provider: provider.slug, model, effort: null,
+            ...(account ? { account: account.id, note: accountNote(account.label, figures) } : {}),
+            ...(figures.trial ? { trial: figures.trial } : {}),
+          });
+          accountNotes.push(account ? accountLines(account) : []);
         }
       }
     }
-    return { removed, offers };
+    return { removed, offers, accountNotes };
   };
   const { caller, definition } = input;
   if (caller.model) {
     const model = caller.model;
-    const { removed, offers } = offersOf(model);
+    const { removed, offers, accountNotes } = offersOf(model);
     const [pick, ...rest] = offers;
     const where = input.runnerLabel ?? "the parent's runner";
     // Nobody lists it at all: off the remote path, the parent's own provider runs it as named, as it always has.
@@ -2487,7 +2629,7 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       fallbacks: rest,
       reasons: [
         `Model named by the caller: ${model}`,
-        ...(pick ? [] : [`No usable provider on ${where} offers ${model}`]),
+        ...(pick ? accountNotes[0] : [`No usable provider on ${where} offers ${model}`]),
       ],
     };
   }
@@ -2498,11 +2640,11 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       reasons: [`Model set by ${input.definitionName}: inherit, the parent's ${input.parent.model}`] };
   }
   if (definitionModel && definitionModel !== 'auto') {
-    const { removed, offers } = offersOf(definitionModel);
+    const { removed, offers, accountNotes } = offersOf(definitionModel);
     const [found, ...rest] = offers;
     if (found) {
       return { ...base, level: null, tierSource: 'definition-model', tierNote: `Model set by ${input.definitionName}`, ...found,
-        candidates: removed, fallbacks: rest, reasons: [`Model set by ${input.definitionName}: ${definitionModel}`] };
+        candidates: removed, fallbacks: rest, reasons: [`Model set by ${input.definitionName}: ${definitionModel}`, ...accountNotes[0]] };
     }
     autoNotes.push(removed.length > 0
       ? `${input.definitionName} names ${definitionModel}, which no usable provider can run — routed as auto`
@@ -2557,11 +2699,10 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       const { engine } = spec;
       const verdict = engineVerdict(input, provider, engine);
       if ('reason' in verdict) return drop(slug, engine, null, null, verdict.reason, verdict.health);
-      const {
-        quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, poolMember, suspect, trial, modelHealth,
-      } = verdict;
-      // Fable at its limit is not run there, and Opus takes its tier.
-      const windowOut = (row: SubagentModelRow) => modelWindowRefusal(verdict, engine, row.model);
+      const { poolMember } = verdict;
+      // The account each row runs on, and whether it can: Fable at its limit is not run there, and Opus takes its tier
+      // — unless another of several accounts can run it (rowAccount).
+      const standing = (row: SubagentModelRow, windows = true) => rowAccount(verdict, engine, row.model, windows);
       // A benched row gives no candidate (docs/model-tier-adaptive-design.md §4.6). Its rows go first, so that the
       // model does not come back as the untiered default of an engine it was the only tiered model of.
       const every = subagentEngineRows(spec, input);
@@ -2574,17 +2715,20 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       };
       // A sign-in's account, not a pool's member nor a key's: the one account dispatch would spend (docs/model-routing-design.md §6.1).
       const paceAccount = input.readPace && !provider.pool && provider.credential.kind === 'login' ? provider.account : null;
-      const join = (row: SubagentModelRow, ceiling: ModelRoutingLevel, fit: SubagentFit, distance: number) => {
+      const join = (
+        row: SubagentModelRow, ceiling: ModelRoutingLevel, fit: SubagentFit, distance: number,
+        { figures, account }: { figures: AccountFigures; account?: RowAccount },
+      ) => {
         const pace = paceAccount ? paceReadingOf(paceAccount, engine, row.model, input.now) : null;
+        const { quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, suspect, trial } = figures;
         pool.push({
           ...row, provider, providerIndex, engine, engineIndex, rowIndex: Math.max(rows.indexOf(row), 0), origin: origin(row),
-          ceiling, quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, ...(poolMember ? { poolMember } : {}), fit, distance,
-          suspect, trial, ...(pace ? { pace } : {}),
+          ceiling, quota, quotaUnknown, expiresAt, expiryWindowMins, nearLimit, ...(poolMember ? { poolMember } : {}),
+          ...(account ? { account } : {}), fit, distance, suspect, trial, ...(pace ? { pace } : {}),
         });
       };
       // A model's own health entry removes that model's rows only, as the Opus window does; the rest of the account
       // stays (§7.1). For a model whose row serves several tiers, that is each of them.
-      const modelOut = (row: SubagentModelRow) => modelHealth.get(row.model);
       if (!rows.some((row) => row.level)) {
         // No tiers at all: its default model runs, untiered; the rest of what it lists is reachable by name.
         // A list of the provider's own is its model space, even empty; only an engine on its catalogue reads the runner's.
@@ -2598,9 +2742,9 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
         // The runner's default for the engine, else the provider's own, each only if it is listed; else the first listed.
         const listedAs = (model: string | null | undefined) => (model ? listed.find((row) => row.model === model) : undefined);
         const chosen = listedAs(input.runtimeDefaultModels?.[engine as AgentProvider]) ?? listedAs(spec.defaultModel) ?? listed[0];
-        const out = modelOut(chosen);
-        if (out) drop(slug, engine, chosen.model, chosen.effort, healthLine(out, engine), out);
-        else join(chosen, level, 'untiered', 0);
+        const at = standing(chosen, false);
+        if ('reason' in at) drop(slug, engine, chosen.model, chosen.effort, at.reason, at.health);
+        else join(chosen, level, 'untiered', 0, at);
         for (const row of listed) if (row !== chosen) drop(slug, engine, row.model, row.effort, `The model has no tier; ${slug} runs ${chosen.model}`);
         return;
       }
@@ -2616,23 +2760,17 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
           continue;
         }
         const away = levelIndex(row.level) - levelIndex(level);
+        const at = standing(row);
         if (away < -1) {
           // Its tier is recorded when nothing else rules the row out: the nearest tier that can run.
-          const runs = !windowOut(row) && !modelOut(row);
-          drop(slug, engine, row.model, row.effort, SUBAGENT_BELOW_REASON, undefined, runs ? row.level : undefined);
+          drop(slug, engine, row.model, row.effort, SUBAGENT_BELOW_REASON, undefined, 'reason' in at ? undefined : row.level);
           continue;
         }
-        const spentWindow = windowOut(row);
-        if (spentWindow) {
-          drop(slug, engine, row.model, row.effort, spentWindow);
+        if ('reason' in at) {
+          drop(slug, engine, row.model, row.effort, at.reason, at.health);
           continue;
         }
-        const out = modelOut(row);
-        if (out) {
-          drop(slug, engine, row.model, row.effort, healthLine(out, engine), out);
-          continue;
-        }
-        join(row, ceilings.get(row.model)!, away === 0 ? 'exact' : away > 0 ? 'higher' : 'lower', Math.abs(away));
+        join(row, ceilings.get(row.model)!, away === 0 ? 'exact' : away > 0 ? 'higher' : 'lower', Math.abs(away), at);
       }
     });
   });
@@ -2651,6 +2789,7 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
   const away = subagentFitLine(level, { level: best.level, model: best.model, provider: best.provider.slug, engine: best.engine });
   if (away) reasons.push(away);
   reasons.push(twoStep ? modelFirstLine(mode, twoStep.models, twoStep.reason) : pickLine(mode, best));
+  if (best.account) reasons.push(...accountLines(best.account));
   // An account whose block ran out ranks as healthy so that its trial happens (§7.2): the run says it is that trial.
   if (best.trial) reasons.push(`Trying ${best.provider.slug} again: it last refused a run at ${minuteOf(best.trial.last)}`);
   const priceless = new Set(pool
@@ -2664,7 +2803,8 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
   }
   if (removed.length > 0) reasons.push(`${removed.length} candidate${removed.length === 1 ? '' : 's'} removed, each with its reason`);
   const fallbacks = rest.map((c) => ({
-    engine: c.engine, provider: c.provider.slug, model: c.model, effort: c.effort, note: candidateNote(c), level: c.level,
+    engine: c.engine, provider: c.provider.slug, model: c.model, effort: c.effort, ...(c.account ? { account: c.account.id } : {}),
+    note: candidateNote(c), level: c.level,
     ...(c.trial ? { trial: c.trial } : {}), ...(c.suspect ? { suspect: true } : {}), ...(c.pace ? { pace: c.pace } : {}),
   }));
   const shownWorse = input.readStanding ? pool.flatMap((c) => (c.worse
@@ -2672,6 +2812,7 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
     : [])) : [];
   return {
     ...decision, engine: best.engine, provider: best.provider.slug, model: best.model, effort: best.effort,
+    ...(best.account ? { account: best.account.id } : {}),
     note: candidateNote(best), pickLevel: best.level, reasons, fallbacks,
     ...(shownWorse.length ? { shownWorse } : {}),
     ...(best.trial ? { trial: best.trial } : {}), ...(best.suspect ? { suspect: true } : {}),

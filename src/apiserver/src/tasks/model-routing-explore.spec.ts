@@ -270,7 +270,7 @@ test('ineligible kinds are never drawn, whatever their draw', () => {
 });
 
 test('a SubAgent run is not drawn: its router takes no draw, reads no queue, and keeps its policy version', () => {
-  assert.equal(SUBAGENT_ROUTING_POLICY_VERSION, 'p10-named-model-windows-1');
+  assert.equal(SUBAGENT_ROUTING_POLICY_VERSION, 'p11-account-per-model-1');
   const subagent = (table: readonly ModelTierRow[]) => routeSubagent(pool(EVERY, table, { type: 'general', definitionName: 'general', caller: { size: 'L' } }));
   const withQueue = subagent(QUEUE_L);
   assert.deepEqual(withQueue, subagent(STARTING_MODEL_TIERS));

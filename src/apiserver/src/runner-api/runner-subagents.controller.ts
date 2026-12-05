@@ -166,6 +166,10 @@ const SUBAGENT_PARENT_SELECT = {
   workspaceId: true,
   assignedRunnerId: true,
   provider: true,
+  // The parent's own Claude account and whether it was picked by hand: a SubAgent's route judges every account of
+  // the runner unless the session or its workspace pins one (docs/subagent-design.md §4.2).
+  claudeAccount: true,
+  claudeAccountPinned: true,
   effort: true,
   permissionMode: true,
   actualPermissionMode: true,
@@ -507,7 +511,7 @@ export class RunnerSubagentsController {
       if (opened) {
         // A retry: the run as it stands, on the candidate its last attempt runs on.
         const last = attemptsOf(opened.attempts).at(-1);
-        const built = last ? await build(last) : parentBuilt;
+        const built = last ? await build(last, last.account) : parentBuilt;
         return {
           runId: opened.id, status: opened.status as SubagentRunStatus,
           decision: opened.decision as unknown as SubagentDecision, exec: built.exec,
@@ -525,6 +529,7 @@ export class RunnerSubagentsController {
             dto,
             planUsage: this.planUsage,
             parent,
+            parentClaudeAccount: { account: session.claudeAccount, pinned: session.claudeAccountPinned },
           });
           // The pick, else the first of the tier's next candidates this runner can start. One whose account is due
           // its trial (§6.5) claims it, the SubAgent run's id standing in for a session's; one another run claimed
@@ -535,7 +540,8 @@ export class RunnerSubagentsController {
           for (const [index, target] of fallbackCandidates(route).entries()) {
             let built: ChildExec;
             try {
-              built = await build(target);
+              // On the Claude account routing chose for it, when it chose one of several (§4.2).
+              built = await build(target, target.account);
             } catch (error) {
               if (!(error instanceof HttpException)) throw error;
               passedOver.push({ target, reason: refusalText(error) });
