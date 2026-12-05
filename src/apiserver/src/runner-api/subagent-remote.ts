@@ -335,8 +335,9 @@ export interface RemoteSubagentExec {
  * How the target runner runs a remote SubAgent (§10.2): by default the target workspace's own default engine and
  * credential — the provider its last session ran on — on the runtime's default model; with `target`, the candidate
  * planRemoteSubagent chose on that runner instead (§10.3). A built-in Claude run is launched on `account`, the one
- * routing judged, or refused when the runner no longer reports it; absent, on the workspace's pick. Its effort and tool rules, in the permission mode the
- * parent's allows. The shape a session claim hands the runner. `refusal` when nothing can run it there.
+ * routing judged, or refused when the runner no longer reports it; absent, on the workspace's pick. Its effort and
+ * tool rules, in the permission mode the parent's allows. The shape a session claim hands the runner. `refusal` when
+ * nothing can run it there.
  */
 export async function remoteSubagentExec(
   tx: Prisma.TransactionClient,
