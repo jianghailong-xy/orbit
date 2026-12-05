@@ -16,11 +16,13 @@ Usage: sandbox-unschedulable-walk.py node|wait|stuck ...   (each named case, in 
 Needs what sandbox-queue-walk.py needs: the lab VM up, `test-server.sh start --managed --sandbox` with
 LAB_TEST_SERVER_DIR set, and the owner's token in LAB_TEST_SERVER_DIR/state/owner.json. Since S35 the profile must not
 name `sandbox.deadlines.queuedSeconds`. For `stuck`, the profile's `sandbox.deadlines.unpacking` is
-{"pullSeconds": 1, "megabytesPerSecond": 1000} and the image is one the node has not pulled.
+{"pullSeconds": 20, "megabytesPerSecond": 1000}, long enough for the unpack Pod to be made, and LAB_STUCK_IMAGE an
+image the node has not pulled and cannot pull in that time (node:22, about 400 MB).
 """
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -281,7 +283,8 @@ def case_wait(ahead):
 
 def case_stuck():
     say('== stuck (S34): an unpack Pod still pulling at the pull ceiling fails quoting Kubernetes')
-    image = 'python:3.13-slim'
+    # An image the node has not pulled and cannot pull within the profile's ceiling, once its Pod exists.
+    image = os.environ.get('LAB_STUCK_IMAGE', 'python:3.13-slim')
     logged = log_size()
     c = create('s34 walk: still pulling at the ceiling', 0.5, image)
     PURPOSES[c['id']] = 's34 walk: still pulling at the ceiling'
