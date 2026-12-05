@@ -344,6 +344,8 @@ how the deployment is reached:
   - Unknown counts as allowed. A self-hosted deployment without Cloudflare can't tell the region and never blocks.
     Production (orbitd.io) is behind Cloudflare.
   - A runner too old to run the check is not blocked until it updates itself.
+  - Managed runners on [an internal route](self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes) reach
+    the API without Cloudflare, so their checks read unknown.
   - Who controls the account. Anthropic's terms also restrict companies controlled from unsupported regions; that is
     not a property of a network connection.
   - Anthropic's list is copied into Orbit by hand, with its date and source, and changes with an Orbit release.

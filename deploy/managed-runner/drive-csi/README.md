@@ -76,6 +76,16 @@ sed -e "s/__KUBE_APISERVER_ADDRESS__/$address/" -e "s/__KUBE_APISERVER_PORT__/$p
 kubectl apply -f network-policy.yaml
 ```
 
+**With an internal route** (the profile's `runner.hostAliases`,
+[docs/self-hosting.md](../../../docs/self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes)), the
+daemons take it too: uncomment `hostAliases` in daemonset.yaml with the profile's address and name, and give this
+policy the same one hole the runners' policy gets
+([../network/README.md](../network/README.md#the-deployments-internal-address)): that address as a `/32`, TCP 443,
+as its own rule. Apply the policy first, then the DaemonSet, then roll the plugin Pod as in
+[Restart and upgrade](#restart-and-upgrade-review-a8-row-55): a change of `hostAliases` is a template change like an
+image, and nothing restarts until you delete the Pod. To switch it off, apply the DaemonSet without the block, delete
+the Pod again, then take the rule out.
+
 A private destination the owner has agreed to is a named exception, added as for the runners
 ([../network/README.md](../network/README.md#a-named-exception)): `kubectl create --dry-run=client -o json -f
 network-policy.yaml` gives the JSON that recipe edits.
@@ -102,7 +112,7 @@ for a deleted plugin Pod, and 6.8 s for a plugin killed with `SIGKILL` and resta
 **Upgrade** with `updateStrategy: OnDelete`, one node at a time, when the node's runners are asleep or in a stated
 maintenance window:
 
-1. Apply the DaemonSet with the new image digest. Nothing restarts.
+1. Apply the DaemonSet with the new image digest (or the new `hostAliases`, [Network](#network)). Nothing restarts.
 2. On one node: `kubectl -n orbit-drive-system delete pod <orbit-drive-csi pod of that node>`. The DaemonSet starts the
    new image there, and it adopts that node's drives.
 3. Check its log (`adopted N drives`) and one runner's `/run/orbit-drive/status.json`, then go on to the next node.

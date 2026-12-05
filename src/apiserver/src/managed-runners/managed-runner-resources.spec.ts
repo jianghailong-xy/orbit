@@ -191,6 +191,21 @@ test('the drive adds one CSI volume and one mount to the runner, and changes not
   assert.ok(!JSON.stringify(withDrive).includes('mrf-'), 'the mount credential never enters the runner Pod');
 });
 
+test('host aliases add exactly spec.hostAliases, as the profile states them, and change nothing else', () => {
+  const hostAliases = [{ ip: '10.66.0.4', hostnames: ['orbit.invalid', 'c1.link.orbit.invalid'] }];
+  const aliased = { ...profile, runner: { ...profile.runner, hostAliases } };
+  const withAliases = buildManagedPod(identity, PVC_UID, aliased);
+  const without = buildManagedPod(identity, PVC_UID, profile);
+  assert.equal('hostAliases' in without.spec, false, 'a profile without the field builds the Pod it always built');
+  assert.deepEqual(withAliases.spec.hostAliases, hostAliases);
+  assert.notEqual((withAliases.spec.hostAliases as unknown[])[0], hostAliases[0], 'the Pod holds its own copy, not the profile\'s object');
+  const rest = structuredClone(withAliases);
+  delete rest.spec.hostAliases;
+  assert.deepEqual(rest, without);
+  // The kubelet ignores hostAliases on a host-network Pod.
+  assert.equal(withAliases.spec.hostNetwork, false);
+});
+
 test("the mount Secret carries the generation's mount credential, in the files namespace", () => {
   const secret = buildDriveMountSecret({ ...identity, generation: 3 }, 'orbit-drive-test', 'orbit_drive_mount_x');
   assert.equal(secret.metadata.name, driveMountSecretName(RUNNER));

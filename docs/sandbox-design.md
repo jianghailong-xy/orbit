@@ -1233,6 +1233,10 @@ Closed questions:
 - Q9, runner Pods on .3 with no NetworkPolicy: closed on 2026-12-04. Runner egress is limited by
   [deploy/managed-runner/network](../deploy/managed-runner/network/README.md), applied to `orbit-cloud` and to the
   Drive plugin's namespace on .3 that day ([deployment record](managed-runner-k3s-xfs-deployment.md#runner-egress-2026-12-04)).
+  Since 2026-12-05 the policy of both namespaces has one more rule, for the web gateway's internal listener (10.66.0.4,
+  TCP 443) that runner Pods and the Drive plugin reach the server through
+  ([an internal route](self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes)); every other port of that
+  address stays refused.
 
 ## 14. Build plan (v1)
 

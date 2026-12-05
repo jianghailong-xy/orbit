@@ -546,6 +546,42 @@ and the Drive plugin's log of the last 24 hours had no `secret`, `forbidden`, `t
 **Not established:** nothing runs the canary on a schedule, and the inventory did not cover a whole working day.
 A session that needs another private address is refused it until the owner names an exception.
 
+### The internal route (2026-12-05)
+
+Runner Pods and the Drive plugin now reach orbit-prod over the overlay, through the gateway's internal listener
+`10.66.0.4:443`, instead of through the CDN. The owner chose this on 2026-12-04 whatever the speed difference; how
+it works is in [An internal route for managed runners on Kubernetes](self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes).
+Times in UTC:
+
+| When | What |
+| --- | --- |
+| 15:35 | Both policies gained one rule, `10.66.0.4/32` TCP 443 (annotation `orbit.dev/internal-route`). The canary then refused 19 targets in `orbit-cloud` and 17 in `orbit-drive-system`, and reached `10.66.0.4:443`. |
+| 15:48 | `runner.hostAliases` set in the production profile: `orbitd.io` and `c1.link.orbitd.io` to `10.66.0.4`. |
+| 15:50 | Release `2d43d85cb7` deployed (apiservers handed over without a gap). The internal listener started serving the link host and proxying it to the link gateway. |
+| 15:52 | The Drive plugin's DaemonSet got the same host entries; its Pod was replaced by hand (OnDelete) and adopted the 4 mounted drives. |
+| 16:05 | The owner's runner, put to sleep and woken, started in the first aliased runner Pod. |
+
+**The link (branch B, as amended after D2).** D2 had already given the link gateway the public address alone, so
+the internal listener's `443` belongs to nginx. A second server block there answers the link host and proxies it to
+the link gateway over TLS ([gateway/internal-listener](../gateway/internal-listener/README.md#the-runner-link)).
+The link gateway was not restarted. It sees these connections as coming from nginx's container address.
+
+**Measured** from the owner's runner Pod, 1 GiB of random data each, the same Pod size and node:
+
+| | Before (CDN) | After (internal) |
+| --- | --- | --- |
+| `orbit drive put` | 63.40 s (16.9 MB/s) | 53.15 s (20.2 MB/s) |
+| `cp` into `~/Drive` then `sync` | 51.21 s (21.0 MB/s) | 26.98 s (39.8 MB/s) |
+
+**Checked from that Pod:** both names resolve to `10.66.0.4` and answer with a verified certificate (web 200, link
+426 to a plain request). `10.66.0.4:5432`, `:2086` and `:22`, `10.66.0.3:6443` and `:10250`, `10.66.0.1:22`,
+`192.168.1.12:6789` and `192.168.1.1:80` are refused. The gateway's access log showed the runner's API calls,
+the Drive's chunk uploads, a key-gateway turn (`POST /api/gw/codex/responses`) and a sandbox exec WebSocket (101)
+arriving from `10.66.0.3`. The region check answered `unknown` to a request carrying forged `CF-IPCountry` and
+`X-Forwarded-For` headers, and the runner kept its last decided region, as O2 decided.
+
+**Not yet moved:** runner Pods started before 15:48 keep the CDN route until their next start.
+
 ## Monitoring (2026-12-03)
 
 Production's Prometheus on `10.66.0.4` watches this cluster ([self-hosting, Kubernetes](self-hosting.md#kubernetes))
