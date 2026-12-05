@@ -6,6 +6,7 @@ import {
   MANAGED_RUNNER_INSTANCE_CAPABILITY,
   MANAGED_RUNNER_POD_UID_HEADER,
   RunnerStatus,
+  RUNNER_BURST_UNBOUNDED,
 } from '@orbit/shared';
 
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
@@ -158,6 +159,8 @@ test('a self-registered runner\'s answer is unchanged: its owner\'s floor, no bu
       agentDirs: [],
       // A word about this server on every answer (a full runner's claim scope and its returned claims).
       capacityClaims: true,
+      // 7050d3fed7: Run now adds no ceiling over the owner's limit, so every answer says unbounded.
+      burstConcurrent: RUNNER_BURST_UNBOUNDED,
     }, 'the members a runner with nothing to do has always been answered with, and no other');
     assert.deepEqual(w.mappingReads, []);
   }

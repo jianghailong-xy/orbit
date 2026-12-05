@@ -11,10 +11,15 @@
 # `go run ./cmd/windows-tests run`, which runs every other test and fails when one it ran did not pass.
 
 # Not built on Windows: the file the test is in has a linux or darwin build constraint.
+TestRemoteSubagentDoneEndCarriesNoFailure | not Windows | not built on Windows: a remote SubAgent is hosted by the Linux runner that took it [subagent_remote_test.go]
+TestRemoteSubagentFailedEndCarriesTheFailureClassification | not Windows | not built on Windows: a remote SubAgent is hosted by the Linux runner that took it [subagent_remote_test.go]
 TestSelfHostedWatchdogOnlyRaisesToolOOMScores | not Windows | not built on Windows: the watchdog reads the host's tool processes and their OOM scores, which Windows does not have [self_hosted_watchdog_linux_test.go]
 TestSelfHostedWatchdogRaisesARealEngineChild | not Windows | not built on Windows: the watchdog reads the host's tool processes and their OOM scores, which Windows does not have [self_hosted_watchdog_linux_test.go]
 
 # Built on Windows, and not passing there.
+TestCodexResumeOnAProviderThatIsGoneStartsANewThread | engines | skips itself on Windows: no codex on PATH; this check needs the real engine [codex_thread_provider_gone_test.go]
+TestCodexResumeOnTheBuiltInProviderForAConfiguredOneStartsANewThread | engines | skips itself on Windows: no codex on PATH; this check needs the real engine [codex_thread_provider_gone_test.go]
+TestInstalledOpenCodeModelCatalog | engines | skips itself on Windows: OpenCode is not installed [opencode_models_test.go]
 TestCursorKeyCheckWithoutThePinnedCLIIsUnreachable | engines | fails on Windows: the API key was written to disk: [<path> [cursor_key_check_test.go]
 TestFailedTurnUnderTheReleaseProtocolIsReportedThenReleased | engines | fails on Windows: turn turn-1 was never reported failed: [] [session_release_test.go]
 TestFailedTurnWithoutTheOfferIsTodays | engines | fails on Windows: turn turn-1 was never reported failed: [] [session_release_test.go]

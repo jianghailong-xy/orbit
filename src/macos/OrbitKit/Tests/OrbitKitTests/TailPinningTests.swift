@@ -137,11 +137,33 @@ final class TailPinningTests: XCTestCase {
                              wasPinned: false))
     }
 
-    func testTheEndItselfRepinsEvenWhileTheReaderDragsUpward() {
-        // 80pt of slack, web's threshold: a small drag inside it doesn't count as leaving the tail.
+    func testAScrollUpInsideTheSlackUnpinsTheTail() {
+        // A trackpad's first readings of a scroll up all land within the 80pt slack. Read as pinned,
+        // each was undone by the next publish's follow, so the reader could never leave the tail.
         let justInsideTheSlack = TailScrollSample(offset: 3240, contentHeight: 4000, bottomGap: 60)
 
-        XCTAssertTrue(pinned(justInsideTheSlack, readerDriven: true))
+        XCTAssertFalse(pinned(justInsideTheSlack, readerDriven: true))
+        XCTAssertFalse(pinned(justInsideTheSlack, readerDriven: true, evidence: .reported))
+    }
+
+    func testATrackpadStepWhileTheReplyStreamsUnpinsTheTail() {
+        let step = TailScrollSample(offset: 3294, contentHeight: 4030, bottomGap: 36)
+
+        XCTAssertFalse(pinned(step, readerDriven: true))
+    }
+
+    func testAReaderPausingInsideTheSlackStaysLetGo() {
+        // The next reading after they let go, with no new movement: the slack must not take them back.
+        let paused = TailScrollSample(offset: 3294, contentHeight: 4030, bottomGap: 36)
+
+        XCTAssertFalse(pinned(paused, from: paused, readerDriven: true, wasPinned: false))
+    }
+
+    func testAClampToTheEndUnderTheReadersHandKeepsTheTailPinned() {
+        // A row the reader folded: their input, but the clamp leaves them at the very end.
+        let clamped = TailScrollSample(offset: 3100, contentHeight: 3800, bottomGap: 0)
+
+        XCTAssertTrue(pinned(clamped, readerDriven: true))
     }
 
     // MARK: - The reported bug, third time round: the viewport changes size under a pinned reader

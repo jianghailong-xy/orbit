@@ -292,6 +292,13 @@ scenario('a new session whose opening message is held is not claimed until it is
   assert.equal(opening.status, 'HELD');
   assert.equal(opening.translationState, 'FAILED');
   assert.equal(created.prompt, ORIGINAL, 'the title and the prompt are the owner\'s words');
+  // The scenarios above leave sessions running on this one runner (maxConcurrent 4), and 2d72d3199d
+  // added the fourth: settle them so its capacity is free and the claim answers only whether this
+  // session's work is held (scenario 8 settles the same way).
+  await prisma.session.updateMany({
+    where: { ownerId, id: { not: created.id }, ...turnStateFilter(['IN_FLIGHT', 'QUEUED', null]) },
+    data: { turnState: null, finishedAt: new Date() },
+  });
   assert.equal(await queue.claimSessionForRunner({ id: runnerId }), null, 'a session whose only work is held is not claimed');
   // The queue is where its chip is drawn from, though it is the opening.
   const [listed] = await sessions.listQueuedTurns(ownerId, created.id);
