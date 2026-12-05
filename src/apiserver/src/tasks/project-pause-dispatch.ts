@@ -7,12 +7,12 @@ import { projectPauseReasonOf } from '../projects/project-pause';
  * A project's tasks start by themselves only while the project is started and not paused.
  *
  * "Does this project move" is two facts on the project row: its owner started it (`started_at`,
- * migration 0331) and has not paused it (`paused_at`, 0334). Until then it was read off
- * `coordinator_enabled`, the Automatic switch — and only by the release of tasks that depend on
- * nothing, so switching Automatic off stopped that release and nothing else: a prerequisite
- * finishing, a schedule coming due and the retry policy went on starting the project's tasks.
- * Automatic now says who decides for the owner (its coordinator, or the owner), not whether the
- * project moves; this is the one answer to that, read by every door that starts a task on its own:
+ * migration 0331) and has not paused it (`paused_at`, 0334). Until then it was read off the
+ * Automatic switch — and only by the release of tasks that depend on nothing, so switching
+ * Automatic off stopped that release and nothing else: a prerequisite finishing, a schedule coming
+ * due and the retry policy went on starting the project's tasks. The switch is gone (every project
+ * is Automatic); this is the one answer to whether a project moves, read by every door that starts
+ * a task on its own:
  *
  *   - the release of a task that depends on nothing (the completion edge and the sweep),
  *   - a prerequisite finishing (the completion edge `dispatchDependentsOf` and the sweep),

@@ -7140,7 +7140,7 @@ export class RunnerApiController {
     // what makes an automatic allow tellable from a human one afterwards.
     const autoAllowed = existing || refused || conditionRun ? false : await this.standingGrantCovers(session, dto, checkOnly);
     // The same shape for a coordinator's task creates in its own project when nobody has started it
-    // (the start card reviews them) or its Automatic is on (the coordinator decides them): none of
+    // (the start card reviews them) or once it has started (the coordinator decides them): none of
     // them is a question on its own (`unstarted-project-create.ts`).
     const allowedMessage = conditionAnswer?.status === 'ALLOWED'
       ? conditionAnswer.message

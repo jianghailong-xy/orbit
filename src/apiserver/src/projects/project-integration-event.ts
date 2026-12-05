@@ -191,7 +191,7 @@ export function enqueuedText(input: {
     return `Merge check queued · ${branchNameOf(input.sourceRef)} → ${target}`;
   }
   if (input.kind === 'LAND_PROMOTION') {
-    if (input.automatic) return `Merging into ${target} on its own — Automatic is on`;
+    if (input.automatic) return `Merging into ${target} on its own — the merge check passed`;
     return input.cause === 'RETRY' ? `Queued to merge into ${target} again` : `Queued to merge into ${target}`;
   }
   // §10.6: an observation lands nothing; it looks for finished work on the line.

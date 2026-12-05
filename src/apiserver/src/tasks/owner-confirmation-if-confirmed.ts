@@ -148,13 +148,12 @@ async function readLanding(
   const { line } = await defaultStartLine(db, ownerId, handed.projectId);
   const project = await db.project.findFirst({
     where: { id: handed.projectId, ownerId },
-    select: { coordinatorEnabled: true, pausedAt: true },
+    select: { pausedAt: true },
   });
   const automatic = automaticAuthorizationRefusal({
     // The candidate a DONE leads to: the project's branch on its own line, the task's branch on main.
     sourceKind: line === 'PROJECT_BRANCH' ? 'PROJECT_BRANCH' : 'TASK_BRANCH',
     line,
-    coordinatorEnabled: project?.coordinatorEnabled === true,
     projectPaused: project?.pausedAt != null,
   }) === null;
   const codebase = await readProjectCodebase(db, handed.projectId);
