@@ -6,7 +6,7 @@ import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeles
 import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { runFailureColumns } from './run-failure-columns';
-import { BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
+import { BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -3128,7 +3128,7 @@ export class RunnerApiController {
       ? memoryCeiling?.ceiling
       : Math.min(managedBeat.concurrencyCap, memoryCeiling?.ceiling ?? Infinity);
     const maxConcurrent = Math.min(clampManagedConcurrency(updated.maxConcurrent, memoryCeiling), managedCeiling ?? Infinity);
-    // Run now can use spare permits within the managed memory or recovery ceiling.
+    // Run now is not capped past maxConcurrent, except by a managed runner's memory or recovery ceiling.
     const answer: RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints } = {
       cancelSessionIds,
       ...(keepWorkSessionIds.length > 0 ? { keepWorkSessionIds } : {}),
@@ -3139,9 +3139,7 @@ export class RunnerApiController {
       // its shape.
       ...(attachSessionIds.length > 0 ? { attachSessionIds } : {}),
       maxConcurrent,
-      burstConcurrent: managedCeiling === undefined
-        ? updated.burstConcurrent
-        : Math.min(updated.burstConcurrent, Math.max(0, managedCeiling - maxConcurrent)),
+      burstConcurrent: managedCeiling === undefined ? RUNNER_BURST_UNBOUNDED : Math.max(0, managedCeiling - maxConcurrent),
       minFreeDiskMb: managedStorage ? managedStorage.minFreeDiskMb : updated.minFreeDiskMb,
       mergeRequests,
       commitRequests,

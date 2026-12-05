@@ -5595,10 +5595,6 @@ export class SessionsService {
       queuedActive: number | null;
       queuedLimit: number | null;
       queuedHeldByJobs: number | bigint | null;
-      queuedRunnerActive: number | bigint | null;
-      queuedRunnerHeld: number | bigint | null;
-      queuedRunnerLimit: number | null;
-      queuedRunnerBurst: number | null;
       queuedRunnerOverflow: boolean | null;
       queuedPassPending: boolean | null;
       runnerLabel: string | null;
@@ -5835,12 +5831,8 @@ export class SessionsService {
         q.active  AS "queuedActive",
         q."limit" AS "queuedLimit",
         q.held    AS "queuedHeldByJobs",
-        -- Run now (docs/mocks/queued-run-now): what the runner's counts, burst and capability say about starting
-        -- this queued message over the limit (runNowOf), and the name its sentences use.
-        q."runnerActive" AS "queuedRunnerActive",
-        q."runnerHeld"   AS "queuedRunnerHeld",
-        q."runnerLimit"  AS "queuedRunnerLimit",
-        q."runnerBurst"  AS "queuedRunnerBurst",
+        -- Run now (docs/mocks/queued-run-now): what the runner's capability says about starting this queued message
+        -- over the limit (runNowOf), and the name its sentences use.
         q."runnerOverflow" AS "queuedRunnerOverflow",
         q."passPending"  AS "queuedPassPending",
         COALESCE(NULLIF(btrim(r.display_name), ''), r.name) AS "runnerLabel",
@@ -6009,7 +6001,7 @@ export class SessionsService {
         queuedHeldByJobs: r.queuedHeldByJobs == null ? null : Number(r.queuedHeldByJobs),
         // Only beside queuedReason 'runner_updating'; null on every other row.
         queuedRunnerUpdate: queuedRunnerUpdateOf(r),
-        // Run now (docs/mocks/queued-run-now) beside a slot gate, and how far over the runner may go.
+        // Run now (docs/mocks/queued-run-now) beside a slot gate.
         ...queuedRunNowOf(r),
         // Beside enginePhase waiting_for_slot only: what holds the runner's slots, the part background jobs hold, the limit.
         slotWait: r.slotWaitActive == null || r.slotWaitHeld == null || r.slotWaitLimit == null
