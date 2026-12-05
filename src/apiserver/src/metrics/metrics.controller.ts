@@ -3,6 +3,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { renderDbConflictMetrics } from '../common/db-conflict-metrics';
 import { renderHttpRequestMetrics } from '../common/http-request-metrics';
+import { renderDriveDirectMetrics } from '../drive/drive-direct-metrics';
 import { FilesService } from '../files/files.service';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { MANAGED_RUNNER_SANDBOX_GATE, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
@@ -72,6 +73,7 @@ export class MetricsController {
 export async function renderMetrics(prisma?: PrismaService, capacity?: CapacitySources): Promise<string> {
   return renderDbConflictMetrics() + renderCodexResetMetrics() + renderLinkHeartbeatMetrics() + renderRunEventSeqConflictMetrics()
     + renderHttpRequestMetrics()
+    + renderDriveDirectMetrics()
     + (await renderWatchMetrics(prisma))
     + (await renderWikiModelMetrics(prisma))
     + (await renderFleetMetrics(prisma))

@@ -163,6 +163,9 @@ upgrade, and can rename the line at its own pace.
 | `ORBIT_DRIVE_S3_ACCESS_KEY_ID` | `secret` | Required with `s3`; otherwise empty | Access key ID for the bucket. | Yes | Recreate API |
 | `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` | `secret` | Required with `s3`; otherwise empty | Secret access key for the bucket. | Yes | Recreate API |
 | `ORBIT_DRIVE_S3_MIRROR` | `0` or `1` | Optional; `0` | Set to `1` to copy the bucket's `files/` prefix to `<ORBIT_BACKUP_SYNC_TARGET>-bucket` and schedule S3 mirror pruning. The sidecar uses the same S3 endpoint, bucket, region and key pair listed above. | No | Recreate `pgbackup` and `apiserver` |
+| `ORBIT_DRIVE_S3_DIRECT_ENDPOINT` | `URL` | Optional, with `s3` only; empty means off | Turns on direct chunk transfer: the bucket's endpoint as runners and mount daemons reach it, which need not be the address the API uses. Runners that support it then PUT and GET Drive chunks of 1 MiB and more straight to and from the bucket through presigned URLs valid for five minutes, and the API stops carrying those bytes. Give it exactly as callers will send it: the signature covers its host and port. Any S3 store may set it, self-hosted ones included; see the notes below this table. Set with `ORBIT_DRIVE_BACKEND=local`, it stops the API at start. | No; avoid credential-bearing URLs | Recreate API |
+| `ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID` | `secret` | Optional; the store's key pair when empty | Access key ID that signs the direct-transfer URLs. It appears in every URL, so use a user of its own, allowed only the bucket's `incoming/` and `files/` prefixes, which can be rotated without touching the store's key. Set together with its secret, or not at all. | Yes | Recreate API |
+| `ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY` | `secret` | Optional; the store's key pair when empty | Secret access key of the signing user. | Yes | Recreate API |
 | `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES` | `integer` (bytes) | Optional; empty means no limit | The most one account's Drive may keep — current files, older versions, Trash and uploads in progress, each content counted once — unless an administrator set the account's own quota on Admin → Users. Past it a Drive upload or mount write is refused with `507` and the code `DRIVE_STORAGE_FULL`. Attachments are never limited. A self-hosted deployment needs none. | No | Recreate API |
 | `ORBIT_DRIVE_STORE_QUOTA_BYTES` | `integer` (bytes) | Optional with `s3` | The S3 store's configured capacity across all accounts. Drive → Storage warns at 80% based on S3 blob bytes recorded by Orbit, cached for three minutes. The storage backend enforces its own limit. | No | Recreate API |
 | `ORBIT_DOCUMENTS_BACKEND` | as `ORBIT_DRIVE_BACKEND` | Deprecated; read only while `ORBIT_DRIVE_BACKEND` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_BACKEND`. | As `ORBIT_DRIVE_BACKEND` | As `ORBIT_DRIVE_BACKEND` |
@@ -186,6 +189,34 @@ With `local`, `./data/files` is the only copy of those bytes: it is not in Postg
 off-host mirror copies it to `<target>-files` beside the archive; with `s3`, the bucket's versioning or replication
 is what protects them. See [File retention and quota](self-hosting.md#file-retention-and-quota) for expiry and
 [Attachment files](postgres-backup-restore.md#attachment-files) for the restore order.
+
+**Direct chunk transfer** (`ORBIT_DRIVE_S3_DIRECT_ENDPOINT`; design in
+[drive-direct-s3-transfer-design.md](drive-direct-s3-transfer-design.md)). Unset, nothing changes: every Drive chunk
+goes through the API. Set, on any S3 store, Orbit Cloud's or a self-hosted one:
+
+- Runners and mount daemons must reach the endpoint on the network. It can be plain HTTP on an internal network; chunk
+  bytes and the signed URLs then cross that network in clear. Browsers do not use it.
+- With direct writes the bucket, not the API, checks that a chunk's bytes hash to its name, and that a PUT signed
+  `If-None-Match: *` only ever creates its key. So the API probes the endpoint at start and every hour, under
+  `incoming/`: a body with one byte changed, a checksum other than the signed one and a missing checksum must each be
+  refused; an accepted body must come back on `HEAD` with the SHA-256 the bucket computed and the metadata the URL
+  signed; a second PUT to that key must be refused and leave the object as it is, and a changed body must be answered
+  exactly as it was before the key existed; a copy source the URL did not sign must copy nothing. While the last probe
+  has not passed, chunks go through the API as if the setting were unset. The result is a log line
+  (`direct chunk transfer is on` / `is off … the integrity probe failed: <why>`) and the metric
+  `orbit_drive_direct_probe_passed`. A store that fails any of these never gets direct transfer. Ceph RGW 20.2 passes.
+  VersityGW 1.10 does not: it says that a key exists before it has checked the body, which would tell a caller that
+  has no bytes what the bucket keeps.
+- Writers PUT each chunk straight to its name under `files/`, and nothing is copied. A chunk whose name is already
+  taken goes to a key of its own under `incoming/`, which the API copies under `files/` inside the bucket when the
+  bytes are not kept yet, and deletes. Add a lifecycle rule to the bucket that expires `incoming/` objects after
+  1 day, for PUTs that are never confirmed, and **none on `files/`**: an unconfirmed PUT there is found by the API's
+  hourly sweep and deleted with the bytes nothing holds, after the grace period of
+  [file retention](self-hosting.md#file-retention-and-quota).
+- What an account's direct PUTs may still write counts against its Drive quota from the grant until the chunk is
+  confirmed or its URL closes.
+- The signing user needs `PutObject` and `GetObject` on `incoming/*` and on `files/*`. The store's own key pair still
+  does every `HEAD`, copy and delete.
 
 ### Wiki worker and System model
 
@@ -313,6 +344,8 @@ how the deployment is reached:
   - Unknown counts as allowed. A self-hosted deployment without Cloudflare can't tell the region and never blocks.
     Production (orbitd.io) is behind Cloudflare.
   - A runner too old to run the check is not blocked until it updates itself.
+  - Managed runners on [an internal route](self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes) reach
+    the API without Cloudflare, so their checks read unknown.
   - Who controls the account. Anthropic's terms also restrict companies controlled from unsupported regions; that is
     not a property of a network connection.
   - Anthropic's list is copied into Orbit by hand, with its date and source, and changes with an Orbit release.

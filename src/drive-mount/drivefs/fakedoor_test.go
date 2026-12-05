@@ -44,6 +44,10 @@ type fakeDoor struct {
 	loseCommitAnswers int
 	// usage is what /usage answers; nil answers no drive bytes and no quota.
 	usage *door.Usage
+	// bucket is where a grant sends a chunk of 1 MiB and more, as a door with direct transfer does. Empty, the door
+	// has no grant route, as an apiserver without direct transfer has none.
+	bucket string
+	grants int
 }
 
 type fakeEntry struct {
@@ -267,6 +271,18 @@ func (f *fakeDoor) serve(w http.ResponseWriter, r *http.Request) {
 		f.stagings[id] = map[int]string{}
 		w.WriteHeader(201)
 		reply(map[string]string{"id": id})
+	case strings.HasPrefix(route, "/stagings/") && strings.HasSuffix(route, "/chunk-grants"):
+		if f.bucket == "" {
+			http.NotFound(w, r)
+			return
+		}
+		f.grants++
+		asked, _ := body["chunks"].([]interface{})
+		chunk, _ := asked[0].(map[string]interface{})
+		reply(map[string]interface{}{"chunks": []interface{}{map[string]interface{}{
+			"idx": chunk["idx"], "status": "DIRECT", "grant": "g", "url": f.bucket + "/incoming/g?X-Amz-Signature=5ecre7",
+			"headers": map[string]string{"x-amz-sdk-checksum-algorithm": "SHA256"},
+		}}})
 	case strings.HasPrefix(route, "/stagings/") && strings.HasSuffix(route, "/keepalive"):
 		reply(map[string]bool{"ok": true})
 	case strings.HasPrefix(route, "/stagings/"):

@@ -89,10 +89,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 42 |
 | `user` | 613 |
 | `admin` | 45 |
-| `runner` | 271 |
+| `runner` | 275 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **975** |
+| **Total** | **979** |
 
 ## Public routes
 
@@ -844,6 +844,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/documents/mkdir` | body `RunnerDriveMkdirDto` | `RunnerDriveController.mkdir` |
 | `POST` | `/api/runner/documents/rename` | body `RunnerDriveRenameDto` | `RunnerDriveController.rename` |
 | `POST` | `/api/runner/documents/stagings` | body `RunnerDriveStagingDto` | `RunnerDriveController.openStaging` |
+| `POST` | `/api/runner/documents/stagings/:id/chunk-confirms` | body `RunnerDriveChunkConfirmsDto`; path `id` | `RunnerDriveController.chunkConfirms` |
+| `POST` | `/api/runner/documents/stagings/:id/chunk-grants` | body `RunnerDriveChunkGrantsDto`; path `id` | `RunnerDriveController.chunkGrants` |
 | `GET` | `/api/runner/documents/stagings/:id/chunks/:idx` | path `id`, `idx` | `RunnerDriveController.readChunk` |
 | `PUT` | `/api/runner/documents/stagings/:id/chunks/:idx` | path `id`, `idx` | `RunnerDriveController.putChunk` |
 | `POST` | `/api/runner/documents/stagings/:id/keepalive` | body `RunnerDriveKeepaliveDto`; path `id` | `RunnerDriveController.keepalive` |
@@ -865,6 +867,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/drive/mkdir` | body `RunnerDriveMkdirDto` | `RunnerDriveController.mkdir` |
 | `POST` | `/api/runner/drive/rename` | body `RunnerDriveRenameDto` | `RunnerDriveController.rename` |
 | `POST` | `/api/runner/drive/stagings` | body `RunnerDriveStagingDto` | `RunnerDriveController.openStaging` |
+| `POST` | `/api/runner/drive/stagings/:id/chunk-confirms` | body `RunnerDriveChunkConfirmsDto`; path `id` | `RunnerDriveController.chunkConfirms` |
+| `POST` | `/api/runner/drive/stagings/:id/chunk-grants` | body `RunnerDriveChunkGrantsDto`; path `id` | `RunnerDriveController.chunkGrants` |
 | `GET` | `/api/runner/drive/stagings/:id/chunks/:idx` | path `id`, `idx` | `RunnerDriveController.readChunk` |
 | `PUT` | `/api/runner/drive/stagings/:id/chunks/:idx` | path `id`, `idx` | `RunnerDriveController.putChunk` |
 | `POST` | `/api/runner/drive/stagings/:id/keepalive` | body `RunnerDriveKeepaliveDto`; path `id` | `RunnerDriveController.keepalive` |

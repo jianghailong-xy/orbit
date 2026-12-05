@@ -7260,6 +7260,17 @@ button.toast--pill:focus-visible {
   flex-direction: column;
   min-width: 0;
 }
+/* A folder's `N waiting` sits beside its title, as it does beside the workspace's; Open keeps the right edge
+   by its own auto margin. While the name is being edited, the field keeps the whole row. */
+.session-folder-titles:has(+ .session-waiting-chip):not(:has(.folder-name-input)) {
+  flex: 0 1 auto;
+}
+.session-folder-titles + .session-waiting-chip {
+  margin-left: 6px;
+}
+.session-folder-head .session-scope-menu ~ .session-folder-head-more {
+  margin-left: 0;
+}
 .session-folder-title {
   font-size: 15px;
   font-weight: 600;

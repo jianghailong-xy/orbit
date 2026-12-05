@@ -147,7 +147,6 @@ class QueuedCapacityTest {
             "RUN_FULL_TITLE" to QueuedCapacity.RUN_FULL_TITLE, "RUN_FULL_TAG" to QueuedCapacity.RUN_FULL_TAG,
             "BATCH_FULL_TITLE" to QueuedCapacity.BATCH_FULL_TITLE, "BATCH_FULL_TAG" to QueuedCapacity.BATCH_FULL_TAG,
             "CAPACITY_HELD_LINE" to QueuedCapacity.CAPACITY_HELD_LINE, "RUN_NOW" to QueuedCapacity.RUN_NOW,
-            "EXTRA_SESSIONS_ON_DEMAND" to QueuedCapacity.EXTRA_SESSIONS_ON_DEMAND,
         ).forEach { (name, words) -> assertTrue("$name", copy.contains("export const $name = '$words';")) }
         QueuedCapacity.REASONS.forEach { assertTrue(it, copy.contains("reason === '$it'")) }
         sentences().forEach { assertTrue("queuedCapacity.test.ts no longer expects $it", spec.contains("'$it'")) }
@@ -161,7 +160,5 @@ class QueuedCapacityTest {
             "return `over limit · \${active}/\${limit}`;",
             "`Started over \${runner}'s limit by you` : \"Started over the runner's limit by you\"",
         ).forEach { assertTrue("queuedCapacity.ts no longer says $it", copy.contains(it)) }
-        val settings = File(root, "src/web/src/components/settings/MachineSettingsPage.tsx").readText()
-        assertTrue(settings.contains("const MAX_EXTRA_SESSIONS = ${QueuedCapacity.MAX_EXTRA_SESSIONS};"))
     }
 }

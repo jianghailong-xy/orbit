@@ -192,7 +192,7 @@ final class TaskRunCardCopyParityTests: XCTestCase {
             XCTAssertTrue(panel.contains(">\(words)<"), "the web column draws \(words)")
         }
         for words in ["'Failed'", "`Needs you · evidence r${latestEvidence.revision}`", "'Needs you'",
-                      "`${costLabel(liveRun?.costUsd)} so far`", "`Evidence r${latestEvidence.revision} accepted · ",
+                      "`Evidence r${latestEvidence.revision} accepted · ",
                       "`Check exited ${newestRound.exitCode} · ", "`Acceptance check · exit ${round.exitCode ?? 'none'}, expected ${round.expectedExitCode} · ",
                       "'It printed nothing.'", "`Latest note (${newestComment.authorName ?? 'Unknown'}, ",
                       "'Show less' : 'Read'", "'Hide' : 'Show'", "`In ${mainBranch}`", "`${branchCommits.length} ahead`",

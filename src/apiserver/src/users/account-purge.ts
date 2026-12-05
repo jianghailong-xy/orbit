@@ -58,14 +58,16 @@ export interface AccountPurgeResult {
 
 /**
  * Columns on rows that are not the account's own and can still name it once everything it owned is gone:
- * another account's session approval it answered or image it sent as a guest, and the server's settings it
- * changed as an administrator. Cleared to NULL. Who decided something on the account's own projects, wiki or
- * schedules is on rows that go with those objects.
+ * another account's session approval it answered or image it sent as a guest, the server's settings it changed
+ * as an administrator, and a direct-transfer grant of its own that the retention sweep has not settled yet, which
+ * stays to point at the bytes its PUT may have left in the bucket. Cleared to NULL. Who decided something on the
+ * account's own projects, wiki or schedules is on rows that go with those objects.
  */
 const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = [
   ['approval', 'decided_by_id'],
   ['attachment', 'uploaded_by_guest_id'],
   ['dispatch_pause', 'updated_by_id'],
+  ['drive_direct_grant', 'owner_id'],
   ['email_outbox', 'created_by_id'],
   ['email_settings', 'updated_by_id'],
   ['feishu_deployment_setting', 'updated_by_id'],

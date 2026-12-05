@@ -814,6 +814,21 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
     'PUT /runner/drive/stagings/:id/chunks/:idx': { as: RUNNER, request: (of) => ({ params: { id: of.runner.driveStagingId, idx: '1' } }) },
     'GET /runner/drive/stagings/:id/chunks/:idx': { as: RUNNER, request: (of) => ({ params: { id: of.runner.driveStagingId, idx: '0' } }) },
     'POST /runner/drive/stagings/:id/keepalive': { as: RUNNER, request: (of) => ({ params: { id: of.runner.driveStagingId }, body: { dirty: false } }) },
+    // Direct chunk transfer (docs/drive-direct-s3-transfer-design.md §3.1): a grant and a confirm only for a staging of
+    // the caller's runner. The grant names content nobody holds, under 1 MiB, so its own account is answered DOOR.
+    'POST /runner/drive/stagings/:id/chunk-grants': {
+      as: RUNNER,
+      request: (of) => ({ params: { id: of.runner.driveStagingId }, body: { chunks: [{ idx: 7, sha256: 'c'.repeat(64), size: 1 }] } }),
+    },
+    // No case can hold a grant, which only the server signs: the staging's own account reaches the grant check and is
+    // answered 400 DRIVE_CHUNK_GRANT_INVALID, another account 404 for the staging before any grant is looked at.
+    'POST /runner/drive/stagings/:id/chunk-confirms': {
+      as: RUNNER,
+      request: (of) => ({
+        params: { id: of.runner.driveStagingId },
+        body: { chunks: [{ idx: 0, sha256: 'c'.repeat(64), size: 6, grant: 'c'.repeat(96) }] },
+      }),
+    },
     'GET /runner/drive/commits/:commitId': { as: RUNNER, request: (of) => ({ params: { commitId: of.runner.driveCommitId } }) },
     // A sync is reported into only by the runner that opened it, in the caller's account.
     'PATCH /runner/drive/syncs/:id': { as: RUNNER, request: (of) => ({ params: { id: of.runner.driveSyncId }, body: { status: 'UPLOADING', filesDone: 1 } }) },
