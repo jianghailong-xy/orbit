@@ -449,8 +449,8 @@ def do_local(_):
     mount fails (gVisor answers mmap of a FUSE file with ENOSYS); the local directory never reaches the runner."""
     fresh_tree()
     mount_start("-local localbin")
-    out = cmd(f"ls -la {S}/localbin; cp /usr/local/go/bin/gofmt {S}/localbin/gofmt && {S}/localbin/gofmt -l /dev/null; echo local-rc=$?; "
-              f"cp /usr/local/go/bin/gofmt {S}/gofmt-on-mount; {S}/gofmt-on-mount -l /dev/null; echo mount-rc=$?; "
+    out = cmd(f"ls -la {S}/localbin; cp /usr/local/go/bin/gofmt {S}/localbin/gofmt && echo 'package p' | {S}/localbin/gofmt; echo local-rc=$?; "
+              f"cp /usr/local/go/bin/gofmt {S}/gofmt-on-mount; echo 'package p' | {S}/gofmt-on-mount; echo mount-rc=$?; "
               f"echo '#!/bin/sh' > {S}/s.sh; echo 'echo script-ran' >> {S}/s.sh; chmod +x {S}/s.sh; {S}/s.sh")
     runner = vm(f"sudo sh -c 'ls -la {TREE}; ls {TREE}/localbin 2>&1'")
     checks = [check("local: a binary copied into the local directory runs", "local-rc=0" in out, out.strip()[-400:]),
