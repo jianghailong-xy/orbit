@@ -12,7 +12,7 @@
 # Run it from the repository checkout (src/android/scripts/a11-stack/setup.sh): it installs itself, the node
 # helpers and the fake engine into the stack directory. Overrides (the same for every command and helper):
 #   A11_STACK_DIR (/var/tmp/a11-stack)  A11_STACK_API_PORT (3711)  A11_STACK_PG_PORT (5711)
-#   A11_STACK_PG_CONTAINER (a11-stack-pg)  NM_SRC (a checkout with node_modules from the same lockfile; found if unset)
+#   A11_STACK_PG_CONTAINER (a11-stack-pg)  A11_STACK_LINK_PORT / _LINK_INTERNAL_PORT / _LINK_METRICS_PORT (API_PORT+100/+200/+300)  NM_SRC (a checkout with node_modules from the same lockfile; found if unset)
 #   A11_STACK_REV + A11_STACK_API_TREE + A11_STACK_SHARED_TREE + A11_STACK_LOCK_SHA256 (another server version; all four)
 #
 # usage: setup.sh build | db | start | stop | seed | status | reset | clean | verify | snapshot | stuck | unstick
@@ -37,6 +37,10 @@ LOG=$S/logs
 PG=${A11_STACK_PG_CONTAINER:-a11-stack-pg}
 PG_PORT=${A11_STACK_PG_PORT:-5711}
 API_PORT=${A11_STACK_API_PORT:-3711}
+# The runner link (a server from 2026-11 on): runners work only over it, through a link gateway beside the apiserver.
+LINK_PORT=${A11_STACK_LINK_PORT:-$((API_PORT + 100))}            # the gateway's runner port (plain ws://, loopback)
+LINK_INTERNAL_PORT=${A11_STACK_LINK_INTERNAL_PORT:-$((API_PORT + 200))}  # the apiserver's internal listener for the gateway
+LINK_METRICS_PORT=${A11_STACK_LINK_METRICS_PORT:-$((API_PORT + 300))}
 API=http://127.0.0.1:$API_PORT/api
 BASE_PATH=/usr/local/bin:/usr/bin:/bin
 RUNNER_HOME=$S/runner-home          # ORBIT_HOME of the stack's runner
@@ -148,6 +152,14 @@ build_runner() {
   (cd "$S/runner-src/src/runner-go" && CGO_ENABLED=0 go build -trimpath -buildvcs=false \
      -ldflags "-s -w -X main.version=$ver -X main.sourceSHA=$sha" -o "$RUNNER_BIN/orbit" .) > "$LOG/build-runner.log" 2>&1
   "$RUNNER_BIN/orbit" --version | tee -a "$LOG/build-runner.log"
+  # A server that has the runner link needs its gateway: built from the same revision.
+  rm -f "$RUNNER_BIN/link-gateway"
+  if git -C "$WT" cat-file -e "$REV:src/link-gateway" 2>/dev/null; then
+    git -C "$WT" archive "$REV" src/link-gateway | tar -x -C "$S/runner-src"
+    (cd "$S/runner-src/src/link-gateway" && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$RUNNER_BIN/link-gateway" .) \
+      > "$LOG/build-link-gateway.log" 2>&1 || { tail -20 "$LOG/build-link-gateway.log"; die "link gateway did not build"; }
+    echo "link gateway built"
+  fi
 }
 
 # Random per stack and never in the repository: the apiserver's JWT/provider keys and the database password.
@@ -159,6 +171,14 @@ load_secrets() {
   # shellcheck disable=SC1091
   set -a; . "$S/secrets.env"; set +a
   DB_URL=postgresql://orbit:$PG_PASSWORD@127.0.0.1:$PG_PORT/orbit
+  LINK_ENV=()
+  if [ -x "$RUNNER_BIN/link-gateway" ]; then
+    [ -f "$S/link.env" ] || (umask 077; "$RUNNER_BIN/link-gateway" secrets > "$S/link.env")
+    # shellcheck disable=SC1091
+    set -a; . "$S/link.env"; set +a
+    LINK_ENV=(RUNNER_LINK_SIGNING_KEY="$RUNNER_LINK_SIGNING_KEY" RUNNER_LINK_GATEWAY_TOKEN="$RUNNER_LINK_GATEWAY_TOKEN"
+      RUNNER_LINK_URL="ws://127.0.0.1:$LINK_PORT" RUNNER_LINK_INTERNAL_PORT="$LINK_INTERNAL_PORT" RUNNER_LINK_INTERNAL_HOST=127.0.0.1)
+  fi
 }
 
 cmd_db() {
@@ -180,7 +200,7 @@ start_api() {
   env -i PATH="$BASE_PATH" HOME="$S" LANG=C.UTF-8 \
     DATABASE_URL="$DB_URL" PORT="$API_PORT" JWT_SECRET="$JWT_SECRET" PROVIDER_SECRET_KEY="$PROVIDER_SECRET_KEY" \
     PUBLIC_ORIGIN="http://127.0.0.1:$API_PORT" CORS_ORIGINS="http://127.0.0.1:$API_PORT" \
-    ${ACCESS_TOKEN_TTL:+ACCESS_TOKEN_TTL=$ACCESS_TOKEN_TTL} \
+    ${ACCESS_TOKEN_TTL:+ACCESS_TOKEN_TTL=$ACCESS_TOKEN_TTL} "${LINK_ENV[@]}" \
     setsid -f node --max-old-space-size=1024 --require "$S/loopback-only.cjs" src/apiserver/dist/main.js >> "$LOG/apiserver.log" 2>&1 < /dev/null
   cd - >/dev/null
   local pid=""
@@ -191,6 +211,26 @@ start_api() {
   [ -n "$pid" ] || { tail -20 "$LOG/apiserver.log"; die "apiserver did not listen on $API_PORT"; }
   echo "$pid" > "$S/api.pid"
   echo "apiserver pid $pid on 127.0.0.1:$API_PORT"
+  start_gateway
+}
+
+# The link gateway, plain ws:// on loopback with no NATS: no hints are relayed, so a runner hears of new work on its next
+# heartbeat rather than at once.
+start_gateway() {
+  [ -x "$RUNNER_BIN/link-gateway" ] || return 0
+  if pid_alive "$S/gateway.pid"; then echo "link gateway already running (pid $(cat "$S/gateway.pid"))"; return; fi
+  env -i PATH="$BASE_PATH" HOME="$S" LINK_PUBLIC_KEYS="$RUNNER_LINK_PUBLIC_KEY" LINK_GATEWAY_TOKEN="$RUNNER_LINK_GATEWAY_TOKEN" \
+    LINK_API_URL="http://127.0.0.1:$API_PORT" LINK_INTERNAL_API_URLS="http://127.0.0.1:$LINK_INTERNAL_PORT" \
+    LINK_LISTEN_ADDR="127.0.0.1:$LINK_PORT" LINK_METRICS_ADDR="127.0.0.1:$LINK_METRICS_PORT" LINK_TLS_MODE=off \
+    setsid -f "$RUNNER_BIN/link-gateway" serve >> "$LOG/link-gateway.log" 2>&1 < /dev/null
+  local pid=""
+  for _ in $(seq 1 30); do
+    pid=$(ss -ltnpH "sport = :$LINK_PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 || true)
+    [ -n "$pid" ] && break; sleep 1
+  done
+  [ -n "$pid" ] || { tail -20 "$LOG/link-gateway.log"; die "link gateway did not listen on $LINK_PORT"; }
+  echo "$pid" > "$S/gateway.pid"
+  echo "link gateway pid $pid on ws://127.0.0.1:$LINK_PORT"
 }
 
 # Runs a command as the stack runner. The runner resolves engine CLIs from the passwd home's
@@ -271,6 +311,7 @@ stop_pidfile() {
 
 cmd_stop() {
   stop_pidfile "$S/runner.pid" runner
+  stop_pidfile "$S/gateway.pid" "link gateway"
   stop_pidfile "$S/api.pid" apiserver
 }
 
@@ -304,7 +345,7 @@ cmd_clean() {
   cmd_stop || true
   docker rm -f -v "$PG" >/dev/null 2>&1 && echo "removed $PG" || true
   rm -rf "$SRC" "$S/runner-src" "$RUNNER_BIN" "$RUNNER_HOME" "$RUNNER_USERHOME" "$RUNNER_WORK" "$RUNNER_ORIGIN" "$S/runner-tmp" \
-    "$S/secrets.env" "$S/seed.json" "$S/accounts.json" "$S/SOURCE_SHA" "$LOG" "$S/.cache" "$S/.config" \
+    "$S/secrets.env" "$S/link.env" "$S/seed.json" "$S/accounts.json" "$S/SOURCE_SHA" "$LOG" "$S/.cache" "$S/.config" \
     "$S/runner-path" "${INSTALLED[@]/#/$S/}" "$S/.a11-stack"
   rmdir "$S" 2>/dev/null || true
   echo cleaned

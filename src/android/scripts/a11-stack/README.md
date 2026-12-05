@@ -16,7 +16,14 @@ on this host, on loopback, at the fixed server SHA `d621e29aaa0178ecf6656c56656b
   protocol without a model, an account or the network. A task run whose prompt contains `A11-FAIL` fails on
   purpose. In any session, the first message carrying `A07C-QUOTA` is answered with Claude Code's weekly-limit
   sentence, and the first carrying `A07C-FAIL` fails its turn; the same message sent again is answered. Any other
-  task run appends a line to `A11_STACK_NOTES.md` in its worktree.
+  task run appends a line to `A11_STACK_NOTES.md` in its worktree and commits it, so its landing has a commit to land.
+  Every init frame names the permission mode the run started in, as the CLI's does: the runner's capability probe
+  reads Auto from it, and today's server starts task runs only on a model with Auto.
+- **link gateway** (a server from 2026-11 on, whose revision has `src/link-gateway`): runners work only over the runner
+  link. `build` builds the gateway from the same revision; `start` gives the apiserver a fresh key set (`link.env`,
+  mode 600) and runs the gateway on `ws://127.0.0.1:<API_PORT+100>` with TLS off and no NATS, so a runner hears of new
+  work on its next heartbeat rather than at once. The apiserver's internal listener for it is on `API_PORT+200`.
+  The build also archives `docs/help`, which that server reads at boot.
 - **seed**: `seed.mjs` and then `seed-blocker.mjs` create everything through the real HTTP API, with no
   direct database writes. They create two accounts, the runner, a workspace with a local bare origin, and
   tasks in every state. They also create three projects: a started project with a failed task, a
@@ -75,6 +82,7 @@ Overrides, the same for every command and helper (export them before running any
 | `A11_STACK_API_PORT` | `3711` |
 | `A11_STACK_PG_PORT` | `5711` |
 | `A11_STACK_PG_CONTAINER` | `a11-stack-pg` |
+| `A11_STACK_LINK_PORT`, `A11_STACK_LINK_INTERNAL_PORT`, `A11_STACK_LINK_METRICS_PORT` | `API_PORT` + 100, + 200, + 300 |
 | `NM_SRC` | a worktree with `node_modules` installed (`npm ci`) from the SHA's `package-lock.json`. If unset, the first one in `git worktree list` that passes `scripts/worktree-dependencies.mjs` is used |
 | `A11_STACK_REV`, `A11_STACK_API_TREE`, `A11_STACK_SHARED_TREE`, `A11_STACK_LOCK_SHA256` | another server version, all four together; `build` still checks the archived trees and lockfile against them. A11b ran main `f37505ec1626e972159494c86cb8da13499fb1b4` (`adc2cdcc5b3f0ee982d06b48b922c80544799a83`, `30b9e894c9a7d8aa78b0c820602740baade9c9e8`, lockfile `f0554c0375b5b06f71c47088d1b504a383639934b286f73f1b7f19272460c501`) on ports 3712/5712 |
 
