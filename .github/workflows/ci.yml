@@ -419,9 +419,20 @@ jobs:
         with:
           go-version: '1.27.x'
           cache-dependency-path: src/sandbox-init/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - name: Install the worktree measured by the mount cache spec
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test the sandbox supervisor
         working-directory: src/sandbox-init
-        run: go vet ./... && go test -race ./...
+        run: |
+          go vet ./...
+          # Keep the CI user unprivileged and remove its bounding bits for the real daemon launch.
+          sudo setpriv --bounding-set=-all --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            env HOME="$HOME" PATH="$PATH" ORBIT_MOUNT_REQUIRE_LAUNCH=1 ORBIT_MEASURE_INSTALLED_TREE=1 \
+            go test -race ./...
 
   swift-core:
     name: Swift core

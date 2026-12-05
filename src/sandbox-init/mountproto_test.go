@@ -490,6 +490,9 @@ func entryKindsOf(m *mountMessage) map[string]bool {
 		for _, e := range b.Entries {
 			mark(e.Kind)
 		}
+		for _, pe := range b.Tree {
+			mark(pe.Kind)
+		}
 		if b.Entry != nil {
 			mark(b.Entry.Kind)
 		}
@@ -510,6 +513,11 @@ func firstGeneration(m *mountMessage) (mountGeneration, bool) {
 		for _, e := range b.Entries {
 			if e.Kind == entryServed {
 				return e.Gen, true
+			}
+		}
+		for _, pe := range b.Tree {
+			if pe.Kind == entryServed {
+				return pe.Gen, true
 			}
 		}
 		if b.Entry != nil && b.Entry.Kind == entryServed {

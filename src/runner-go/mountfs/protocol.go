@@ -253,6 +253,19 @@ type StatfsBody struct {
 	Namelen       uint32
 }
 
+// A PathEntry is one record of a TREE reply (contract §6.4, amended 2026-12-05): the entry named
+// by its path from the root, with the entry's own name field empty. A flat list of named entries
+// could not rebuild a hierarchy; the path is what the daemon places in its tree.
+type PathEntry struct {
+	Path   Path
+	Kind   int
+	Type   int
+	Attrs  Attrs
+	Gen    Generation
+	Target string
+	Errno  uint32
+}
+
 type ReplyBody struct {
 	Errno     uint32
 	Entry     *Entry    // LOOKUP; also ESTALE replies that carry what the runner saw
@@ -263,7 +276,8 @@ type ReplyBody struct {
 	Count     uint32         // WRITE
 	GenBefore Generation // WRITE
 	GenAfter  Generation // WRITE
-	Entries   []Entry   // TREE, LISTDIR chunks
+	Tree      []PathEntry    // TREE chunks (path-carrying entries)
+	Entries   []Entry   // LISTDIR chunks
 	Bulk      []BulkResult   // BULKREAD
 	Statfs    *StatfsBody    // STATFS
 }
@@ -1137,7 +1151,27 @@ func decodeReplyBody(c *cursor, op uint16) (*ReplyBody, error) {
 		return b, nil
 	}
 	switch op {
-	case OpTree, OpListdir:
+	case OpTree:
+		var n uint32
+		if n, err = c.u32("tree entry count"); err != nil {
+			return nil, err
+		}
+		for i := 0; i < int(n); i++ {
+			var pe PathEntry
+			if pe.Path, err = c.path(); err != nil {
+				return nil, err
+			}
+			e, err := c.entry()
+			if err != nil {
+				return nil, err
+			}
+			if e.Name != "" {
+				return nil, newProtocolError(ProtoMalformed, "a tree entry carries a name %q beside its path", e.Name)
+			}
+			pe.Kind, pe.Type, pe.Attrs, pe.Gen, pe.Target, pe.Errno = e.Kind, e.Type, e.Attrs, e.Gen, e.Target, e.Errno
+			b.Tree = append(b.Tree, pe)
+		}
+	case OpListdir:
 		if b.Entries, err = c.entries(); err != nil {
 			return nil, err
 		}
@@ -1494,7 +1528,13 @@ func encodeReplyBody(w *writer, op uint16, b *ReplyBody) error {
 		return nil
 	}
 	switch op {
-	case OpTree, OpListdir:
+	case OpTree:
+		w.u32(uint32(len(b.Tree)))
+		for _, pe := range b.Tree {
+			w.path(pe.Path)
+			w.entry(Entry{Kind: pe.Kind, Type: pe.Type, Attrs: pe.Attrs, Gen: pe.Gen, Target: pe.Target, Errno: pe.Errno})
+		}
+	case OpListdir:
 		w.u32(uint32(len(b.Entries)))
 		for _, e := range b.Entries {
 			w.entry(e)

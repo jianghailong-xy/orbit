@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"unicode/utf8"
 )
 
 // Message types (contract §3).
@@ -250,6 +251,19 @@ type statfsBody struct {
 	Namelen       uint32
 }
 
+// A pathEntry is one record of a TREE reply (contract §6.4, amended 2026-12-05): the entry named
+// by its path from the root, with the entry's own name field empty. A flat list of named entries
+// could not rebuild a hierarchy; the path is what the daemon places in its tree.
+type pathEntry struct {
+	Path   mountPath
+	Kind   int
+	Type   int
+	Attrs  mountAttrs
+	Gen    mountGeneration
+	Target string
+	Errno  uint32
+}
+
 type replyBody struct {
 	Errno     uint32
 	Entry     *mountProtoEntry    // LOOKUP; also ESTALE replies that carry what the runner saw
@@ -260,7 +274,8 @@ type replyBody struct {
 	Count     uint32         // WRITE
 	GenBefore mountGeneration // WRITE
 	GenAfter  mountGeneration // WRITE
-	Entries   []mountProtoEntry   // TREE, LISTDIR chunks
+	Tree      []pathEntry    // TREE chunks (path-carrying entries)
+	Entries   []mountProtoEntry   // LISTDIR chunks
 	Bulk      []bulkResult   // BULKREAD
 	Statfs    *statfsBody    // STATFS
 }
@@ -409,7 +424,7 @@ func (c *cursor) u16str(what string) (string, error) {
 
 // checkComponent applies §3.3's lexical rules to one component (contract §5.1).
 func checkComponent(s string) error {
-	if s == "" || s == "." || s == ".." {
+	if !utf8.ValidString(s) || s == "" || s == "." || s == ".." {
 		return protoErr(protoMalformedPath, "the component %q is not a name", s)
 	}
 	if bytes.IndexByte([]byte(s), '/') >= 0 || bytes.IndexByte([]byte(s), 0) >= 0 {
@@ -556,6 +571,10 @@ func (c *cursor) entries() ([]mountProtoEntry, error) {
 	n, err := c.u32("entry count")
 	if err != nil {
 		return nil, err
+	}
+	// Even the shortest refused entry occupies seven bytes. Bound allocation by the actual frame.
+	if uint64(n) > uint64(len(c.b)-c.off)/7 {
+		return nil, protoErr(protoMalformed, "entry count exceeds the reply length")
 	}
 	out := make([]mountProtoEntry, 0, n)
 	for i := 0; i < int(n); i++ {
@@ -1134,7 +1153,27 @@ func decodeReplyBody(c *cursor, op uint16) (*replyBody, error) {
 		return b, nil
 	}
 	switch op {
-	case opTree, opListdir:
+	case opTree:
+		var n uint32
+		if n, err = c.u32("tree entry count"); err != nil {
+			return nil, err
+		}
+		for i := 0; i < int(n); i++ {
+			var pe pathEntry
+			if pe.Path, err = c.path(); err != nil {
+				return nil, err
+			}
+			e, err := c.entry()
+			if err != nil {
+				return nil, err
+			}
+			if e.Name != "" {
+				return nil, protoErr(protoMalformed, "a tree entry carries a name %q beside its path", e.Name)
+			}
+			pe.Kind, pe.Type, pe.Attrs, pe.Gen, pe.Target, pe.Errno = e.Kind, e.Type, e.Attrs, e.Gen, e.Target, e.Errno
+			b.Tree = append(b.Tree, pe)
+		}
+	case opListdir:
 		if b.Entries, err = c.entries(); err != nil {
 			return nil, err
 		}
@@ -1491,7 +1530,13 @@ func encodeReplyBody(w *writer, op uint16, b *replyBody) error {
 		return nil
 	}
 	switch op {
-	case opTree, opListdir:
+	case opTree:
+		w.u32(uint32(len(b.Tree)))
+		for _, pe := range b.Tree {
+			w.path(pe.Path)
+			w.entry(mountProtoEntry{Kind: pe.Kind, Type: pe.Type, Attrs: pe.Attrs, Gen: pe.Gen, Target: pe.Target, Errno: pe.Errno})
+		}
+	case opListdir:
 		w.u32(uint32(len(b.Entries)))
 		for _, e := range b.Entries {
 			w.entry(e)
