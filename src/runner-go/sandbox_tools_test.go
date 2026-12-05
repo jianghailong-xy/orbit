@@ -401,3 +401,65 @@ func TestSandboxListShowsThePurpose(t *testing.T) {
 		t.Errorf("the text an agent reads has no purpose: %s", text)
 	}
 }
+
+// §16.5: a create or a wake queued at the call answers QUEUED with its position, when it stops waiting and the
+// message, as the server sent them; the schema names QUEUED and the queue's fields; both descriptions and the guide's
+// topic say what the queue asks of an agent.
+func TestSandboxToolsCarryTheQueue(t *testing.T) {
+	const message = "Orbit Cloud has no room for this sandbox right now, so it is queued: position 2. It starts when room frees, and this session is told. " +
+		"If there is still no room at 2026-12-05T14:32:00Z, it ends with SANDBOX_NO_CAPACITY. Nothing is stopped to make room."
+	receipt := map[string]interface{}{"id": "sb1", "state": "QUEUED", "queuePosition": 2, "queuedAt": "2026-12-05T14:02:00.000Z", "queueEndsAt": "2026-12-05T14:32:00.000Z", "message": message}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode([]interface{}{receipt})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(receipt)
+	}))
+	defer srv.Close()
+	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true}
+	for name, args := range map[string]map[string]interface{}{
+		"sandbox_create": {"purpose": "Run the pg specs"},
+		"sandbox_wake":   {"id": "sb1"},
+		"sandbox_list":   {},
+	} {
+		result := s.callTool(name, args)
+		text := sandboxResultText(result)
+		if result["isError"] == true {
+			t.Errorf("%s: a queued sandbox is not an error: %s", name, text)
+		}
+		for _, part := range []string{`"state": "QUEUED"`, `"queuePosition": 2`, `"queuedAt": "2026-12-05T14:02:00.000Z"`, `"queueEndsAt": "2026-12-05T14:32:00.000Z"`, message} {
+			if !strings.Contains(text, part) {
+				t.Errorf("%s does not show %s: %s", name, part, text)
+			}
+		}
+	}
+
+	const advice = "When Orbit Cloud is full, a create or a wake is queued for up to 30 minutes and you are told when it starts. " +
+		"A queued sandbox counts as one of your 2, so do not create another while you wait; stop it if you no longer need it."
+	for _, tool := range toolDescriptors(true, true) {
+		name := tool["name"].(string)
+		if !sandboxToolNames[name] {
+			continue
+		}
+		if says := strings.Contains(tool["description"].(string), advice); says != (name == "sandbox_create" || name == "sandbox_wake") {
+			t.Errorf("%s says the queue's advice: %v", name, says)
+		}
+		out := tool["outputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
+		if name == "sandbox_list" {
+			out = out["sandboxes"].(map[string]interface{})["items"].(map[string]interface{})["properties"].(map[string]interface{})
+		}
+		if state := out["state"].(map[string]interface{})["description"].(string); !strings.Contains(state, "QUEUED") {
+			t.Errorf("%s's schema does not name QUEUED among the states: %s", name, state)
+		}
+		for _, field := range []string{"queuePosition", "queuedAt", "queueEndsAt"} {
+			if _, ok := out[field]; !ok {
+				t.Errorf("%s's schema has no %s", name, field)
+			}
+		}
+	}
+	topic := guideTopicByID("sandbox")
+	if topic == nil || !strings.Contains(strings.Join(topic.Rules, "\n"), advice) {
+		t.Errorf("the sandbox topic does not say the queue's advice")
+	}
+}
