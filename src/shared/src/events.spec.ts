@@ -379,6 +379,8 @@ describe('quotaLimitModel', () => {
   // Matched by none of the window markers, it rendered as an ordinary reply: no quota card, no reset.
   it('reads a model’s own limit as a spent quota and names the model', () => {
     expect(isUsageLimitErrorText(fableLimit)).toBe(true);
+    // A quote past the opening window is an ordinary reply.
+    expect(isUsageLimitErrorText(`The run stopped, and the last thing the CLI printed was: "${fableLimit}"`)).toBe(false);
     expect(quotaLimitModel(fableLimit)).toBe('Fable');
     expect(quotaLimitModel("You've hit your Opus 5.5 limit · resets 1pm (Europe/Berlin)")).toBe('Opus 5.5');
   });
