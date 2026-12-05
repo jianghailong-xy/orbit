@@ -203,9 +203,6 @@ func (d *mountDaemon) read(k *fuseCall, h *mountHandle, b *requestBody, trusted 
 	}
 	reply := r.reply
 	if e := runnerErrno(reply.Errno); e != 0 {
-		if e == unix.ESTALE && reply.Entry != nil {
-			d.cache.put(b.Path, *reply.Entry, true, false)
-		}
 		return nil, e
 	}
 	return reply.Data[:min(len(reply.Data), int(want))], 0

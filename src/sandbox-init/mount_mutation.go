@@ -23,33 +23,31 @@ func (d *mountDaemon) reservedPath(p mountPath) bool {
 
 // P sends an observed entry on SETATTR/ESTALE. UNLINK, RMDIR and RENAME have an empty error
 // body, so resolve their name by LOOKUP before the single retry. Never retarget an open handle.
-func (d *mountDaemon) pathMutation(k *fuseCall, op uint16, b *requestBody, p mountPath, handle bool, apply func(*replyBody)) (*replyBody, unix.Errno) {
-	r, e := d.request(k, op, b, rpcOptions{chunk: apply})
+func (d *mountDaemon) pathMutation(k *fuseCall, op uint16, b *requestBody, p mountPath, handle bool, apply func(*replyBody, mountFileID)) (*replyBody, unix.Errno) {
+	request := func(req *requestBody) (*replyBody, unix.Errno) {
+		return d.request(k, op, req, rpcOptions{chunk: func(r *replyBody) { apply(r, req.ID) }})
+	}
+	r, e := request(b)
 	if e != unix.ESTALE {
 		return r, e
-	}
-	var n *mountNode
-	if r.Entry != nil {
-		n = d.cache.put(p, *r.Entry, true, false)
 	}
 	if handle {
 		return r, e
 	}
-	if r.Entry == nil {
-		n, e = d.remoteLookup(k, p)
+	retry := *b
+	if r.Entry != nil {
+		if r.Entry.Kind == entryRefused {
+			return nil, runnerErrno(r.Entry.Errno)
+		}
+		retry.ID = r.Entry.Gen.ID
+	} else {
+		n, e := d.remoteLookup(k, p)
 		if e != 0 {
 			return nil, e
 		}
+		retry.ID = n.Gen.ID
 	}
-	if n == nil || n.gone {
-		return nil, unix.ESTALE
-	}
-	if n.Kind == entryRefused {
-		return nil, runnerErrno(n.Errno)
-	}
-	retry := *b
-	retry.ID = n.Gen.ID
-	return d.request(k, op, &retry, rpcOptions{chunk: apply})
+	return request(&retry)
 }
 
 func fuseTime(valid *uint32, bit uint32, now bool, sec uint64, nsec uint32) (uint8, int64) {
@@ -113,7 +111,7 @@ func (d *mountDaemon) setattr(k *fuseCall, n *mountNode, p []byte) ([]byte, unix
 	b.AtimeKind, b.Atime = fuseTime(&b.Valid, setattrAtime, mask&128 != 0, native.Uint64(p[32:]), native.Uint32(p[56:]))
 	b.MtimeKind, b.Mtime = fuseTime(&b.Valid, setattrMtime, mask&256 != 0, native.Uint64(p[40:]), native.Uint32(p[60:]))
 	var updated *mountNode
-	_, e := d.pathMutation(k, opSetattr, b, path, handle, func(r *replyBody) {
+	_, e := d.pathMutation(k, opSetattr, b, path, handle, func(r *replyBody, _ mountFileID) {
 		entry := n.mountProtoEntry
 		entry.Attrs, entry.Gen = *r.Attrs, *r.Gen
 		updated = d.cache.put(path, entry, b.Valid&setattrSize != 0, false)
@@ -220,11 +218,11 @@ func (d *mountDaemon) namedMutation(k *fuseCall, parent *mountNode, p []byte) ([
 			return nil, e
 		}
 		b.ID = child.Gen.ID
-		_, e = d.pathMutation(k, op, b, path, false, func(r *replyBody) {
+		_, e = d.pathMutation(k, op, b, path, false, func(_ *replyBody, id mountFileID) {
 			n := d.cache.find(path)
-			if n == nil {
+			if n == nil || n.Gen.ID != id {
 				return
-			} // watcher already reported it
+			} // A watcher already reported the removal or a replacement at this name.
 			if op == opRename {
 				to := d.cache.find(b.ToParent)
 				if to != nil && (n.parent != to || n.Name != b.ToName) {

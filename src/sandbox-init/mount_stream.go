@@ -476,7 +476,8 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 	case msgTypeChange, msgTypeTrust:
 		if m.Seq != d.seq+1 {
 			c.resetTree()
-			clear(c.untrusted)
+			c.forgetTrust(nil)
+			c.trustOverflow = false
 			c.addLocals(d.open.Locals)
 		}
 		d.seq = m.Seq
@@ -488,13 +489,9 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 		} else {
 			b := m.Body.(*trustBody)
 			p := strings.Join(b.Path, "/")
-			if b.On {
-				delete(c.untrusted, p)
-				if len(b.Path) == 0 && c.rebuilding {
-					c.finishTree()
-				}
-			} else {
-				c.untrusted[p] = true
+			c.setTrust(p, b.On)
+			if b.On && len(b.Path) == 0 && c.rebuilding {
+				c.finishTree()
 			}
 		}
 	case msgTypeMode:
@@ -531,6 +528,15 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 			return fmt.Errorf("Reply %d has the wrong operation.", m.ID)
 		}
 		b := m.Body.(*replyBody)
+		d.invalidateCreateReply(r, b)
+		if b.Errno == errnoStale && b.Entry != nil {
+			req := r.msg.Body.(*requestBody)
+			p := req.Path
+			if m.Op == opCreate {
+				p = append(slices.Clone(req.Parent), req.Name)
+			}
+			c.put(p, *b.Entry, true, false)
+		}
 		if b.Errno == 0 && r.chunk != nil {
 			r.chunk(b)
 		}
@@ -551,6 +557,37 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 		return fmt.Errorf("Unexpected mount message type %d.", m.Type)
 	}
 	return nil
+}
+
+// Only the matching watcher echo may intervene between CREATE(O_TRUNC) and its one
+// redundant SETATTR. Even a data-less FSYNC reply or a failed request consumes the mark.
+func (d *mountDaemon) invalidateCreateReply(r *mountRPC, reply *replyBody) {
+	b := r.msg.Body.(*requestBody)
+	clearNode := func(n *mountNode) {
+		if n != nil {
+			n.createTrunc = false
+		}
+	}
+	switch r.msg.Op {
+	case opTree, opListdir, opStatfs: // successful entry-bearing chunks update the named nodes
+	case opLookup, opCreate, opMkdir, opSymlink, opUnlink, opRmdir, opRename:
+		if p := d.cache.find(b.Parent); p != nil {
+			clearNode(p.children[b.Name])
+		}
+	case opBulkread:
+		if p := d.cache.find(b.Path); p != nil {
+			if reply.Errno != 0 {
+				for _, x := range b.Names {
+					clearNode(p.children[x.Name])
+				}
+			}
+			for _, x := range reply.Bulk {
+				clearNode(p.children[x.Name])
+			}
+		}
+	default:
+		clearNode(d.cache.find(b.Path))
+	}
 }
 
 func (d *mountDaemon) loadTree() {

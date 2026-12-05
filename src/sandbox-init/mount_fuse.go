@@ -56,6 +56,8 @@ const (
 	fRename2     = 45
 )
 
+const disableFuseOpcode unix.Errno = 1 << 16
+
 var native = binary.NativeEndian
 
 func fuseNames(b []byte, count int) ([]string, unix.Errno) {
@@ -178,6 +180,12 @@ func (d *mountDaemon) forget(ino, count uint64) {
 }
 
 func kernelReply(w io.Writer, id uint64, b []byte, e unix.Errno) error {
+	switch e {
+	case disableFuseOpcode:
+		e = unix.ENOSYS
+	case unix.ENOSYS:
+		e = unix.EIO
+	}
 	if e != 0 {
 		b = nil
 	}
@@ -191,16 +199,22 @@ func kernelReply(w io.Writer, id uint64, b []byte, e unix.Errno) error {
 }
 
 func (d *mountDaemon) canReadFuse() bool {
-	writes, waiting := 0, 0
+	if len(d.active) >= 64 {
+		return false
+	}
+	writes, waiting, waitingWrites := 0, 0, 0
 	for _, k := range d.active {
-		if k.rpc == nil {
+		if k.op == fWrite {
+			writes++
+		}
+		if k.rpc == nil || k.rpc.done {
 			waiting++
 			if k.op == fWrite {
-				writes++
+				waitingWrites++
 			}
 		}
 	}
-	return waiting < 32 && writes < 8
+	return waiting < 32 && waitingWrites < 8 && writes < 16
 }
 
 func (d *mountDaemon) serveFuse(dev *os.File) {
@@ -258,16 +272,16 @@ func (d *mountDaemon) serveFuse(dev *os.File) {
 				return
 			}
 			d.active[k.unique] = k
-			go d.kernelCall(dev, k, ino, slices.Clone(p))
+			go d.kernelCall(dev, k, ino, slices.Clone(p), d.dispatch)
 		}
 		d.mu.Unlock()
 	}
 }
 
-func (d *mountDaemon) kernelCall(dev io.Writer, k *fuseCall, ino uint64, p []byte) {
+func (d *mountDaemon) kernelCall(dev io.Writer, k *fuseCall, ino uint64, p []byte, handle func(*fuseCall, uint64, []byte) ([]byte, unix.Errno)) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	b, e := d.dispatch(k, ino, p)
+	b, e := handle(k, ino, p)
 	err := kernelReply(dev, k.unique, b, e)
 	for _, id := range k.mutations {
 		d.retire(id)
@@ -320,7 +334,7 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 		}
 	case fWrite, fFsync, fFsyncdir, fCreate, fMknod, fMkdir, fSymlink, fUnlink, fRmdir, fRename, fRename2:
 	default:
-		return nil, unix.ENOSYS // only the deliberately unsupported opcodes switch off
+		return nil, disableFuseOpcode // only the deliberately unsupported opcodes switch off
 	}
 	n := d.cache.nodes[ino]
 	if n == nil {
@@ -352,7 +366,7 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 		return d.attributes(child, true), 0
 	case fGetattr, fAccess:
 		if k.op == fAccess && d.accessEnosys {
-			return nil, unix.ENOSYS
+			return nil, disableFuseOpcode
 		}
 		if !trusted {
 			_, e := d.attrsRequest(k, opGetattr, b, n)
@@ -492,9 +506,6 @@ func (d *mountDaemon) attrsRequest(k *fuseCall, op uint16, b *requestBody, n *mo
 			d.cache.put(b.Path, entry, op == opOpen && b.OpenTruncate, false)
 		}
 	}})
-	if e == unix.ESTALE && r.Entry != nil {
-		d.cache.put(b.Path, *r.Entry, true, false)
-	}
 	return r, e
 }
 
@@ -508,7 +519,6 @@ func (d *mountDaemon) remoteLookup(k *fuseCall, p mountPath) (*mountNode, unix.E
 		}
 	}})
 	if e != 0 {
-
 		return nil, e
 	}
 	if n == nil {
@@ -536,8 +546,8 @@ func (d *mountDaemon) lookup(k *fuseCall, parent *mountNode, cp mountPath) (*mou
 		if e != 0 {
 			return nil, e
 		}
-	case parent.partial || (!d.cache.complete && !parent.listed):
-		if e := d.loadDir(k, parent); e != 0 {
+	case parent.loading > 0 || parent.partial || (!d.cache.complete && !parent.listed):
+		if e := d.loadDir(k, parent, nil); e != 0 {
 			return nil, e
 		}
 		child = parent.children[name]
@@ -555,20 +565,66 @@ func (d *mountDaemon) lookup(k *fuseCall, parent *mountNode, cp mountPath) (*mou
 	return child, 0
 }
 
-func (d *mountDaemon) loadDir(k *fuseCall, n *mountNode) unix.Errno {
+func (d *mountDaemon) loadDir(k *fuseCall, n *mountNode, listing *mountHandle) unix.Errno {
 	if n.local {
 		return 0
 	}
+	// Concurrent name lookups can use the same LISTDIR, including its final chunk.
+	if listing == nil && n.loading > 0 {
+		for n.loading > 0 && !d.ended && !k.interrupted {
+			d.cond.Wait()
+		}
+		if d.ended {
+			return unix.EIO
+		}
+		if k.interrupted {
+			return unix.EINTR
+		}
+		return 0
+	}
+	n.loading++
+	defer func() { n.loading--; d.cond.Broadcast() }()
 	path := n.path()
-	var missing map[string]*mountNode
+	var missing map[*mountNode]uint64
+	var evictions uint64
+	var snapshotErr unix.Errno
+	var seenLocal map[string]bool
+	// A directory may have more attributes than fit in the tree. Its open handle only
+	// needs names, inode numbers and types. Charge these as the chunks arrive.
+	add := func(entry dirName) {
+		if listing == nil || snapshotErr != 0 {
+			return
+		}
+		charge := int64(80 + ((len(entry.name) + 15) &^ 15))
+		if !d.cache.room(charge, n) {
+			snapshotErr = unix.ENOMEM
+			return
+		}
+		d.cache.treeBytes += charge
+		listing.dirBytes += charge
+		listing.dir = append(listing.dir, entry)
+	}
 	reset := func() {
-		missing = make(map[string]*mountNode, len(n.children))
-		for name, child := range n.children {
+		evictions = n.evictions
+		n.partial = true
+		missing = make(map[*mountNode]uint64, len(n.children))
+		for _, child := range n.children {
 			if !child.local && !child.localParent {
-				missing[name] = child
+				missing[child] = child.revision
 			}
 		}
-		n.partial = false
+		if listing != nil {
+			d.cache.treeBytes -= listing.dirBytes
+			listing.dir, listing.dirBytes = nil, 0
+			seenLocal = make(map[string]bool)
+			snapshotErr = 0
+			parent := n.parent
+			if parent == nil {
+				parent = n
+			}
+			add(dirName{".", n.statIno(), unix.DT_DIR})
+			add(dirName{"..", parent.statIno(), unix.DT_DIR})
+		}
 	}
 	reset()
 	_, e := d.request(k, opListdir, &requestBody{Path: path, ID: n.Gen.ID}, rpcOptions{restart: reset, chunk: func(r *replyBody) {
@@ -578,22 +634,43 @@ func (d *mountDaemon) loadDir(k *fuseCall, n *mountNode) unix.Errno {
 				d.endLocked(3, "Invalid directory entry in LISTDIR.")
 				return
 			}
-			delete(missing, entry.Name)
-			d.cache.put(cp, entry, false, false)
+			delete(missing, n.children[entry.Name])
+			child := d.cache.put(cp, entry, false, false)
+			if listing != nil {
+				ino := entry.Gen.ID.Ino
+				if child != nil {
+					ino = child.statIno()
+					if child.local || child.localParent {
+						seenLocal[entry.Name] = true
+					}
+				}
+				add(dirName{entry.Name, ino, dirType(entry.Type)})
+			}
 		}
 	}, finish: func(r *replyBody) {
 		if r.Errno != 0 {
 			n.partial = true
 			return
 		}
-		for name, old := range missing {
-			if old == n.children[name] {
+		for old, rev := range missing {
+			if !old.gone && old.parent == n && old.revision == rev {
 				d.cache.remove(old)
 			}
 		}
+		if listing != nil {
+			for name, child := range n.children {
+				if (child.local || child.localParent) && !seenLocal[name] {
+					add(dirName{name, child.statIno(), dirType(child.Type)})
+				}
+			}
+		}
+		n.partial = n.evictions != evictions
 		n.listed = true
 	}})
-	return e
+	if e != 0 {
+		return e
+	}
+	return snapshotErr
 }
 
 func dirType(t int) uint32 {
@@ -634,25 +711,33 @@ func (d *mountDaemon) directory(k *fuseCall, n *mountNode, p []byte) ([]byte, un
 		off, count = native.Uint64(p[8:]), native.Uint32(p[16:])
 	}
 	if off == 0 {
+		var listing mountHandle
+		defer func() { d.cache.treeBytes -= listing.dirBytes }()
 		if !n.local && (n.partial || (!d.cache.complete && !n.listed) || !d.cache.trusted(n.path())) {
-			if e := d.loadDir(k, n); e != 0 {
+			if e := d.loadDir(k, n, &listing); e != 0 {
 				return nil, e
-			}
-			if n.partial {
-				return nil, unix.ENOMEM
 			}
 		}
 		d.cache.touch(n)
+		var id uint64
+		var opened []byte
 		if k.op == fOpendir {
-			id, out := d.newHandle(n, 0)
-			if e := d.snapshot(d.handles[id]); e != 0 {
-				d.release(id)
-				return nil, e
-			}
-			return out, 0
+			id, opened = d.newHandle(n, 0)
+			h = d.handles[id]
 		}
-		if e := d.snapshot(h); e != 0 {
+		if listing.dir != nil {
+			slices.SortFunc(listing.dir[2:], func(a, b dirName) int { return strings.Compare(a.name, b.name) })
+			d.cache.treeBytes -= h.dirBytes
+			h.dir, h.dirBytes = listing.dir, listing.dirBytes
+			listing.dirBytes = 0
+		} else if e := d.snapshot(h); e != 0 {
+			if k.op == fOpendir {
+				d.release(id)
+			}
 			return nil, e
+		}
+		if k.op == fOpendir {
+			return opened, 0
 		}
 	}
 	var out []byte
@@ -686,7 +771,10 @@ func (d *mountDaemon) snapshot(h *mountHandle) unix.Errno {
 		names = append(names, dirName{name, child.statIno(), dirType(child.Type)})
 	}
 	slices.SortFunc(names[2:], func(a, b dirName) int { return strings.Compare(a.name, b.name) })
-	charge := int64(cap(names) * 40)
+	charge := int64(cap(names) * 32)
+	for _, entry := range names {
+		charge += int64((len(entry.name) + 15) &^ 15)
+	}
 	if !d.cache.room(charge-h.dirBytes, n) {
 		return unix.ENOMEM
 	}

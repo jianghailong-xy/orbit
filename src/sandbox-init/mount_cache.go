@@ -12,8 +12,10 @@ import (
 // A path is represented by its parent and one name. Only kernel-referenced nodes need a second
 // index by number. Directories, hard-link groups and cached extents allocate their indexes lazily.
 type mountNode struct {
-	dataHeld int
-	revision uint64
+	dataHeld  int
+	revision  uint64
+	evictions uint64
+	loading   int
 	mountProtoEntry
 	parent                                                             *mountNode
 	ino, refs                                                          uint64
@@ -42,6 +44,7 @@ type extent struct {
 
 type mountCache struct {
 	rebuilding                                   bool
+	trustOverflow                                bool
 	unseen                                       map[*mountNode]bool
 	root                                         *mountNode
 	nextIno                                      uint64
@@ -100,6 +103,9 @@ func (c *mountCache) touch(n *mountNode) {
 }
 
 func (c *mountCache) trusted(p mountPath) bool {
+	if c.trustOverflow {
+		return false
+	}
 	if len(c.untrusted) == 0 {
 		return true
 	}
@@ -114,11 +120,38 @@ func (c *mountCache) trusted(p mountPath) bool {
 	}
 }
 
+func (c *mountCache) setTrust(path string, on bool) {
+	if c.trustOverflow {
+		return
+	}
+	charge := int64(64 + len(path))
+	if on {
+		if c.untrusted[path] {
+			delete(c.untrusted, path)
+			c.treeBytes -= charge
+		}
+		return
+	}
+	if c.untrusted[path] {
+		return
+	}
+	if c.room(charge, c.root) {
+		c.untrusted[path] = true
+		c.treeBytes += charge
+	} else {
+		// An unrecorded off must never become a cache hit. A new full tree can
+		// re-establish trust even if its predecessor exhausted the metadata budget.
+		c.forgetTrust(nil)
+		c.trustOverflow = true
+	}
+}
+
 func (c *mountCache) forgetTrust(p mountPath) {
 	s := strings.Join(p, "/")
 	for k := range c.untrusted {
 		if s == "" || k == s || strings.HasPrefix(k, s+"/") {
 			delete(c.untrusted, k)
+			c.treeBytes -= int64(64 + len(k))
 		}
 	}
 }
@@ -260,6 +293,10 @@ func (c *mountCache) remove(n *mountNode) {
 	delete(n.parent.children, n.Name)
 	if len(n.parent.children) == 0 {
 		n.parent.children = nil
+		if el := n.parent.dirLRU; el != nil {
+			c.dirs.Remove(el)
+			n.parent.dirLRU = nil
+		}
 	}
 	n.parent = nil
 	delete(c.unseen, n)
@@ -272,40 +309,36 @@ func (c *mountCache) remove(n *mountNode) {
 
 // Keep kernel references, local mountpoints and the ancestry needed by the request that caused
 // eviction. Mark a partially evicted directory for LISTDIR, including negative lookups in it.
-func (c *mountCache) evict(n, protect *mountNode) bool {
+func (c *mountCache) evict(n, protect *mountNode) {
 	if n == protect || n.local || n.localParent {
-		return false
+		return
 	}
 	for _, child := range n.children {
-		if c.evict(child, protect) {
-			n.partial = true
-		}
+		c.evict(child, protect)
 	}
 	if len(n.children) != 0 || n.refs != 0 || n.open != 0 {
-		return false
+		return
 	}
+	n.parent.partial = true
+	n.parent.evictions++
 	c.remove(n)
-	return true
 }
 
 func (c *mountCache) room(bytes int64, protect *mountNode) bool {
 	if c.treeBytes+bytes <= c.treeBudget {
 		return true
 	}
-	// Removing descendants can unlink other elements from the LRU, so take the candidates first.
-	var dirs []*mountNode
-	for el := c.dirs.Back(); el != nil; el = el.Prev() {
-		dirs = append(dirs, el.Value.(*mountNode))
-	}
-	for _, dir := range dirs {
+	// Eviction may also unlink descendant directories. Rotate a pinned candidate to the
+	// front so finding the next oldest never needs a second index or a copy of the tree.
+	for remaining := c.dirs.Len(); remaining > 0 && c.dirs.Len() > 0; remaining-- {
+		dir := c.dirs.Back().Value.(*mountNode)
 		for _, child := range dir.children {
-			if c.evict(child, protect) {
-				dir.partial = true
-			}
+			c.evict(child, protect)
 		}
 		if c.treeBytes+bytes <= c.treeBudget {
 			return true
 		}
+		c.touch(dir)
 	}
 	return false
 }
@@ -318,7 +351,7 @@ func (c *mountCache) update(n *mountNode, e mountProtoEntry, mark, echo bool) {
 	if changed || mark || !e.Gen.Settled {
 		c.discard(n)
 	}
-	if !echo || n.createEcho || changed || n.Attrs != e.Attrs || n.Kind != e.Kind {
+	if !echo || !mark || n.createEcho || changed || n.Attrs != e.Attrs || n.Kind != e.Kind {
 		n.createTrunc = false
 	}
 	if n.createTrunc && echo {
@@ -354,6 +387,7 @@ func (c *mountCache) put(p mountPath, e mountProtoEntry, mark, echo bool) *mount
 	if n == nil {
 		if !c.room(nodeBytes(e), parent) {
 			parent.partial = true
+			parent.evictions++
 			return nil
 		}
 		c.nextIno++
@@ -371,6 +405,7 @@ func (c *mountCache) put(p mountPath, e mountProtoEntry, mark, echo bool) *mount
 		if extra := nodeBytes(e) - nodeBytes(n.mountProtoEntry); extra > 0 && !c.room(extra, n) {
 			c.remove(n)
 			parent.partial = true
+			parent.evictions++
 			return nil
 		}
 		c.update(n, e, mark, echo)
