@@ -1492,7 +1492,15 @@ excluded name and, on macOS, a dataless file are left out and named, and never o
   seccomp profile; a refusal there (`ENOSYS` or `EPERM`) falls back to the macOS-style walk, one
   `openat(O_NOFOLLOW|O_DIRECTORY)` per component with the device and mount-id check (`statx` `STATX_MNT_ID`) after
   each. That is a check at mount, not a spike item.
-- **macOS:** `O_NOFOLLOW_ANY` (macOS 11) and `fgetattrlist(ATTR_CMN_NAME)`, as §3.1 gives them.
+- **macOS:** `O_NOFOLLOW_ANY` (macOS 11) and `fgetattrlist(ATTR_CMN_NAME)`, as §3.1 gives them. As built (RUN-MAC):
+  every `fstatat` of a name is followed by `getattrlistat(ATTR_CMN_NAME, FSOPT_NOFOLLOW)` in the same directory, so a
+  lookup, a listing's entry and a walk's component all answer `ENOENT` for a spelling APFS matched to an object
+  stored under another (case, normalization: E8, E14). Each component is looked at before it is opened, so a
+  dataless directory or file (`SF_DATALESS`) is refused unopened (E24). A file with more than one link is one object
+  with several names, and `F_GETPATH` and `fgetattrlist` may report any of them: for it the final-path check is the
+  stored name in the directory before the open and the file id after it. A plain RENAME onto a name APFS matches to
+  another object stored under another spelling is `EEXIST`, not a replacement of a file the sandbox was not shown
+  at that name; a rename that changes only case or normalization is made in place (§5.6).
 - **Windows:** `NtCreateFile` with handle-relative object names, through `golang.org/x/sys/windows`, as §3.1 gives it.
   Until the Windows runner is released, a Windows runner refuses before any of it runs (§6.2.3); its CI proves the
   table meanwhile (criterion 4).
@@ -1580,7 +1588,14 @@ and other tools that compare file times may rebuild or skip files." (§5.3.)
   every watched directory is untrusted until the runner has walked it again.
 - **macOS:** one FSEvents stream on the root, with file events, no defer and a latency of 50 ms. `MustScanSubDirs`,
   `UserDropped` and `KernelDropped` make the subtree untrusted. The watcher opens nothing, so a dataless file stays
-  `EACCES` (E24) and is never downloaded.
+  `EACCES` (E24) and is never downloaded. As built (RUN-MAC): the stream is on the root's final path (`F_GETPATH`),
+  and as on Windows a directory's "watch" is the server's name for it, an event's path being matched to the
+  directory it names. Each of the three flags, and `RootChanged`, makes the **whole tree** untrusted and walked
+  again (TRUST {root, off}), as inotify's overflow does: slower, never staler. A drain first calls
+  `FSEventStreamFlushSync`, so what the 50 ms latency still held is in it. FSEvents' flags for a path accumulate
+  over the events it coalesces, so a `chmod` just after a create may carry "contents may have changed": that costs
+  the daemon a cached copy, never a stale one. FSEvents is reached through purego, since the release builds have
+  no cgo (`docs/dependency-security.md`).
 - **Windows:** `ReadDirectoryChangesW` on the root's handle, with its subtree, into a 64 KiB buffer; an overflow makes
   the whole tree untrusted. (A Windows runner refuses the mount until its release, §6.2.3; its CI proves the watcher
   meanwhile.)
