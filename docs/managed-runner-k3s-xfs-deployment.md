@@ -270,10 +270,22 @@ Runners and the Drive mount daemon PUT and GET chunk bytes straight to RGW throu
 keeps only the decisions ([design](drive-direct-s3-transfer-design.md), step 5 of §7). Browsers stay on the door path
 (§9, decision 7): RGW has no public name, TLS or CORS rule.
 
+**State: off since 2026-12-05 14:24Z.** The signing user, its bucket policy and the lifecycle rule below are in
+place, but the three `ORBIT_DRIVE_S3_DIRECT_*` lines in production's env file are commented out. The first probe
+on production (81040b5273, 14:21Z) failed: `S3 HEAD incoming/probe-… answered 403`. An object PUT through a URL
+that `orbit-drive-direct` signed is owned by `orbit-drive-direct`, and RGW 20.2.5 refuses HEAD, GET and `?acl` on it
+to the bucket owner `orbit-apiserver`, whose key the confirm, the door and the retention sweep use. Only DELETE
+works, by the bucket's own permission. RGW has no S3 Object Ownership (`?ownershipControls` answers with a bucket
+listing), so the bucket cannot make the owner take such objects over. The probe caught it before any grant: no
+`drive_direct_grant` row was written, and every chunk went through the apiserver. Turning direct on needs one of
+these first: a signed `x-amz-acl: bucket-owner-full-control` on the direct PUT, then the probe and the confirm
+checked against an object written that way; or a signer whose objects the bucket owner owns. Lines may be commented
+out, but not set one at a time: a signing key without the endpoint stops the apiserver from starting.
+
 - **Endpoint.** `ORBIT_DRIVE_S3_DIRECT_ENDPOINT=http://10.66.0.2:7480`, plain HTTP on the internal network (§9,
   decision 4), in production's private Compose env file beside the store's own settings. The URL's signature covers
-  this host and port, so callers must reach RGW by exactly this address. Unset it and redeploy to send every chunk
-  through the apiserver again.
+  this host and port, so callers must reach RGW by exactly this address. Comment out the three
+  `ORBIT_DRIVE_S3_DIRECT_*` lines and redeploy to send every chunk through the apiserver again.
 - **Signing user.** The RGW user `orbit-drive-direct` (`--max-buckets -1`: it owns no bucket and cannot create one)
   signs the URLs. Its keys are `ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID` and `ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY` in
   the same env file. Its access ends at `orbit-files`' bucket policy, which `orbit-apiserver`, the bucket's owner,
