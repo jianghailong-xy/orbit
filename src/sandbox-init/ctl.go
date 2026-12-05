@@ -50,6 +50,15 @@ func ctlMain(args []string) int {
 	op, args := args[0], args[1:]
 	switch {
 	case op == "mount" || op == "mount-attach" || op == "unmount":
+		// OPEN carries the attach key. Protect ctl before reading any of its input.
+		if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+			if op == "unmount" {
+				fmt.Fprintln(os.Stderr, err)
+			} else {
+				_ = mountControl(os.Stdout, map[string]string{"error": err.Error()})
+			}
+			return exitRefused
+		}
 		return ctlMountCommand(op, args, os.Stdin, os.Stdout, os.Stderr, systemMountCtl{})
 	case (op == "status" || op == "df") && len(args) == 0:
 		return ctlQuery(ctlSocket, ctlRequest{Op: op}, os.Stdout, os.Stderr)

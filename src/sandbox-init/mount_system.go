@@ -16,12 +16,11 @@ import (
 
 type systemMountCtl struct{}
 
-func protectMountCtl() error { return unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0) }
-
 func (systemMountCtl) attach(id string) (net.Conn, error) {
-	if err := protectMountCtl(); err != nil {
-		return nil, err
-	}
+	return dialMountDaemon(volRoot, id)
+}
+
+func dialMountDaemon(vol, id string) (net.Conn, error) {
 	c, err := net.DialUnix("unix", nil, &net.UnixAddr{Net: "unix", Name: "@orbit-mount/" + id})
 	if errors.Is(err, unix.ECONNREFUSED) || errors.Is(err, unix.ENOENT) {
 		return nil, errMountGone
@@ -31,7 +30,7 @@ func (systemMountCtl) attach(id string) (net.Conn, error) {
 	}
 	// Kind 3 belongs to ctl. Only the recorded daemon can provide the END that ctl translates
 	// on this public socket, even if another process has claimed the abstract name.
-	dir, err := recordsDir(volRoot, false)
+	dir, err := recordsDir(vol, false)
 	if err != nil {
 		c.Close()
 		if os.IsNotExist(err) {
@@ -102,9 +101,6 @@ func detachWorktree() error {
 }
 
 func (systemMountCtl) start(id string, o *openBody, wire []byte) (_ *ctlMountStream, err error) {
-	if err = protectMountCtl(); err != nil {
-		return nil, err
-	}
 	dir, err := openRecords(volRoot)
 	if err != nil {
 		return nil, err
@@ -264,9 +260,6 @@ func (systemMountCtl) start(id string, o *openBody, wire []byte) (_ *ctlMountStr
 }
 
 func (systemMountCtl) unmount(id string) error {
-	if err := protectMountCtl(); err != nil {
-		return err
-	}
 	dir, err := openRecords(volRoot)
 	if err != nil {
 		return err
