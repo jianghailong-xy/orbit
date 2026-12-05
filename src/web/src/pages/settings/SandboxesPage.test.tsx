@@ -315,7 +315,7 @@ describe('Settings → Sandboxes: All sandboxes', () => {
       const { image: name, digest } = imageLine(sandbox);
       return `${name}${digest ? ` @${digest}` : ''}`;
     };
-    expect(facts(live)).toMatch(/^Running · \dh \d+m left · 1\.2 GB of 10 GB · orbit-sandbox @[0-9a-f]{12}$/);
+    expect(facts(live)).toMatch(/^Running · \dh \d+m left · 1\.2 GB of 20 GB · orbit-sandbox @[0-9a-f]{12}$/);
     expect(facts(other)).toMatch(/ · web-builder:2 @[0-9a-f]{12}$/);
     expect(facts(kept)).toBe(`Stopped: its time ran out · Disk kept until ${day(kept.purgeAt!)} · 50 MB of 5 GB · ${image(kept)}`);
     expect(facts(failed)).toBe(`Failed: stopped (AGENT) before it first ran · ${image(failed)}`);

@@ -33,12 +33,14 @@ export class SandboxAdminSettingsService {
     @Optional() @Inject(SANDBOX_RUNTIME) private readonly runtime: SandboxRuntime | null,
   ) {}
 
-  /** `GET /admin/sandboxes`: the limit, and the ratio the server's profile gives a sandbox's memory. */
+  /** `GET /admin/sandboxes`: the limit, and the ratios the server's profile gives a sandbox's memory and disk. */
   async settings(): Promise<SandboxAdminSettings> {
     const largest = await largestSandboxCpuMillis(this.prisma);
+    const sizes = sandboxSizes(this.runtime?.lifecycle.sandbox);
     return {
       largestCpu: largest === null ? null : largest / 1000,
-      memoryGiBPerCore: sandboxSizes(this.runtime?.lifecycle.sandbox).memoryGiBPerCore,
+      memoryGiBPerCore: sizes.memoryGiBPerCore,
+      diskGiBPerCore: sizes.diskGiBPerCore,
     };
   }
 
