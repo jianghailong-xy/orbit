@@ -208,6 +208,8 @@ TestRunLoopSweepsTmpAtStartAndAtSessionEnd | not Windows | managed runner only (
 TestSandboxJobScriptKeepsTheImagePathOverAProfile | not Windows | the script runs inside the sandbox's Linux image, never on the runner [sandbox_job_test.go]
 TestSandboxJobScriptRunsTheCommandVerbatimInWork | not Windows | the script runs inside the sandbox's Linux image, never on the runner [sandbox_job_test.go]
 TestSelfManagedRunnerKeepsItsWaysWithADamagedRepository | not Windows | managed runner only (a Linux Pod and its volume); a Windows runner is self-registered [managed_repo_recovery_test.go]
+TestSelfHostedWatchdogOnlyRaisesToolOOMScores | not Windows | not built on Windows: the watchdog reads the host's tool processes and their OOM scores, which Windows does not have [memory_watchdog_linux_test.go]
+TestSelfHostedWatchdogRaisesARealEngineChild | not Windows | not built on Windows: the watchdog reads the host's tool processes and their OOM scores, which Windows does not have [memory_watchdog_linux_test.go]
 TestSandboxJobArgvAndBgKillKillsTheCommandInTheSandboxFirst | shells/process | Unix-only file: bg_run {sandbox} with a /bin/sh fake of the orbit CLI, ended by signal [sandbox_job_test.go]
 TestSandboxJobCardShowsTheInnerCommandAndTheSandbox | shells/process | Unix-only file: bg_run {sandbox} with a /bin/sh fake of the orbit CLI, ended by signal [sandbox_job_test.go]
 TestSandboxJobKillWithNoCommandIDCallsNothing | shells/process | Unix-only file: bg_run {sandbox} with a /bin/sh fake of the orbit CLI, ended by signal [sandbox_job_test.go]
