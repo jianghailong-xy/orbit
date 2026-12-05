@@ -10,6 +10,13 @@ Section references like §6.3.5 name the plan. All integers are big-endian, as i
 (`src/sandbox-init/protocol.go`). All times are signed 64-bit nanoseconds since the Unix epoch. A "u8 string" is a
 u8 length (1–255) followed by that many bytes of UTF-8; a "u16 string" is a u16 length followed by the bytes.
 
+**Amendment 2026-12-05 (SUP, task 358t9GBX0uy42uCdocFUp): TREE records carry paths.** As first landed, a TREE
+reply's body was `count u32, then that many entries (§5.5)` — a flat list whose entries each carry only a name.
+That cannot rebuild a hierarchy (whether `main.go` sits in `pkg/` or beside it is undecidable; B1c's prototype
+carried an explicit parent-directory index per record, which v1 dropped). §6.4's TREE row now gives each record
+its path from the root, in CHANGE's record shape. LISTDIR replies are unchanged: their request names the
+directory. The vectors and both codecs were regenerated together; every other layout is byte-identical.
+
 ## 1. Fragments (§6.3.1)
 
 A mount message travels in kind-4 frames. Each kind-4 payload is one **fragment**:
@@ -208,7 +215,7 @@ name empty), so the daemon can refresh the node (§6.3.7); on every other op EST
 
 | Op | Success body |
 | --- | --- |
-| TREE | count u32, then that many entries (§5.5). A tree longer than one message comes as chunks: more REPLYs with the same id, MORE set in the header on all but the last, each chunk holding a whole number of entries |
+| TREE | count u32, then that many **path entries**: each the path (§5.1) from the root, then the §5.5 entry with its name empty, since the path names it — the same shape as a CHANGE record (§6.5), without the may-have-changed mark. Parents come before their children. A tree longer than one message comes as chunks: more REPLYs with the same id, MORE set in the header on all but the last, each chunk holding a whole number of path entries |
 | LOOKUP | one entry |
 | GETATTR | attributes; generation |
 | READLINK | target u16 string (≤ 4,095 bytes) |
