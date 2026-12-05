@@ -89,9 +89,10 @@ class StartProjectCardCopyTest {
     @Test fun theNoLineRequestUsesTheWebsCopyAndRules() {
         val words = File(root, "src/web/src/lib/projectStart.ts").readText()
         assertTrue(words.contains("export const START_NO_LINE = '${LandingMeasuredCopy.landsWhenATaskCommits}';"))
-        assertTrue(words.contains("return automatic ? '${RunSettings.automaticSays(true, null, true)}' : '${RunSettings.automaticSays(false, null, true)}';"))
-        assertTrue(words.contains("if (line === null) {"))
-        assertTrue(words.contains("input.line === null ? [] : input.line === 'MAIN'"))
+        // Every project is Automatic: the web says only the On sentence for a request with no line; the Off one is this end's until T7.
+        assertTrue(words.contains("export const RUN_AUTOMATIC_ON_NO_LINE = '${RunSettings.automaticSays(true, null, true)}';"))
+        assertTrue(words.contains("if (line === null) return RUN_AUTOMATIC_ON_NO_LINE;"))
+        assertTrue(words.contains("input.line === 'MAIN' && input.deliveryMode !== 'AGENT_PUSH'"))
         assertEquals(RunSettings.automaticSays(true, null, true), RunSettings.automaticSays(true, null, true, "trunk"))
         assertEquals(RunSettings.automaticSays(false, null, true), RunSettings.automaticSays(false, null, true, "trunk"))
         for (automatic in listOf(true, false)) {
