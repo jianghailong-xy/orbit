@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.attachments.AttachmentActions
 import io.orbitd.android.core.cards.EvidenceFiles
 import kotlinx.coroutines.*
+import org.commonmark.node.Image
 import org.commonmark.node.Link
 
 /**
@@ -67,6 +68,16 @@ internal data class MarkdownFileRef(val href: String, val label: String, val nam
             if (resourceRequest(link.destination, sessionId) == null) return null
             val label = plainText(link).trim()
             return MarkdownFileRef(link.destination, label, link.title?.ifEmpty { null }).takeIf { it.shouldLoadImage }
+        }
+
+        /** A link to an attachment that is not a picture: it leaves the prose as its file row, which
+         * the folder route may then turn into a folder card (iOS's `MarkdownFileLinkView`). An
+         * extensionless link matches too — its fallback keeps the decoder-decides row. */
+        fun attachmentLink(link: Link): MarkdownFileRef? {
+            if (!link.destination.startsWith("orbit-attachment:")) return null
+            if (link.children().any { it is Image }) return null
+            val label = plainText(link).trim()
+            return MarkdownFileRef(link.destination, label, link.title?.ifEmpty { null }).takeIf { !it.isImage }
         }
 
         private fun plainText(node: org.commonmark.node.Node): String = when (node) {
