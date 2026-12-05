@@ -500,8 +500,18 @@ def do_stop(_):
     runner_ctl("stall")
     w = subprocess.Popen(cmd_argv(f"dd if=/dev/zero of={S}/big bs=1M count=4096 2>&1; echo dd-rc=$?"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     time.sleep(5)
-    st = status()
-    blocked = st.get("commandsRunning", 0) >= 1
+    blocked = w.poll() is None
+    # A new process in the sandbox (ctl status is one) may itself wait on the stalled mount: record whether it answers.
+    t1 = time.time()
+    try:
+        st = status()
+    except subprocess.TimeoutExpired:
+        st = {"timedOut": True}
+    statusSecs = time.time() - t1
+    say("ctl status during the stall:", json.dumps(st)[:300], f"after {statusSecs:.1f} s")
+    stacks = vm("sudo sh -c 'C=$(k3s crictl ps --name sbx -q | head -1); P=$(k3s crictl inspect $C | grep -m1 sandboxID | cut -d\\\" -f4); "
+                "runsc --root=/run/containerd/runsc/k8s.io debug --stacks $P 2>&1 | head -c 2000000 > /srv/sup-lab/stall-stacks.txt; wc -l /srv/sup-lab/stall-stacks.txt'")
+    say("sentry stacks during the stall:", stacks.strip())
     uid = K("get", "pod", "sbx", "-o", "jsonpath={.metadata.uid}")[1].strip()
     t0 = time.time()
     rc, out = K("delete", "pod", "sbx", "--wait=true", "--timeout=120s", timeout=180)
@@ -513,10 +523,10 @@ def do_stop(_):
     events = K("get", "events", "--field-selector", f"involvedObject.uid={uid}", "-o", "custom-columns=T:.lastTimestamp,R:.reason,M:.message")[1]
     oom = "OOM" in events
     vm(f"sudo sh -c 'test -S {RUN}/ctl.sock && {RUN}/bin/mountlab ctl {RUN}/ctl.sock unstall; pkill -x mountlab; true'")
-    checks = [check("stop: a writer was blocked on the stalled mount when the stop began", blocked, f"commandsRunning {st.get('commandsRunning')}"),
+    checks = [check("stop: a writer was blocked on the stalled mount when the stop began", blocked, f"ctl status {json.dumps(st)[:120]} after {statusSecs:.1f} s"),
               check("stop: the Pod was gone within stopGrace (20 s) of the stop", rc == 0 and secs <= STOP_GRACE, f"{secs:.1f} s; {out.strip()[:200]}"),
               check("stop: no OOM kill", not oom, events.strip()[-500:])]
-    record("stop", checks, stopSeconds=round(secs, 2), events=events[-1500:])
+    record("stop", checks, stopSeconds=round(secs, 2), statusDuringStall=st, statusSeconds=round(statusSecs, 1), events=events[-1500:])
 
 
 ROWS = {"setup": do_setup, "pod": do_pod, "bins": do_bins, "mount": do_mount, "stale": do_stale, "access": do_access,
