@@ -17,6 +17,9 @@ TestSelfHostedWatchdogOnlyRaisesToolOOMScores | not Windows | not built on Windo
 TestSelfHostedWatchdogRaisesARealEngineChild | not Windows | not built on Windows: the watchdog reads the host's tool processes and their OOM scores, which Windows does not have [self_hosted_watchdog_linux_test.go]
 
 # Built on Windows, and not passing there.
+TestCodexResumeOnAProviderThatIsGoneStartsANewThread | engines | skips itself on Windows: no codex on PATH; this check needs the real engine [codex_thread_provider_gone_test.go]
+TestCodexResumeOnTheBuiltInProviderForAConfiguredOneStartsANewThread | engines | skips itself on Windows: no codex on PATH; this check needs the real engine [codex_thread_provider_gone_test.go]
+TestInstalledOpenCodeModelCatalog | engines | skips itself on Windows: OpenCode is not installed [opencode_models_test.go]
 TestCursorKeyCheckWithoutThePinnedCLIIsUnreachable | engines | fails on Windows: the API key was written to disk: [<path> [cursor_key_check_test.go]
 TestFailedTurnUnderTheReleaseProtocolIsReportedThenReleased | engines | fails on Windows: turn turn-1 was never reported failed: [] [session_release_test.go]
 TestFailedTurnWithoutTheOfferIsTodays | engines | fails on Windows: turn turn-1 was never reported failed: [] [session_release_test.go]
