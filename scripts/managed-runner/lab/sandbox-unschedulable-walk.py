@@ -154,8 +154,13 @@ def create(purpose, cpu, image=None):
     body = {'purpose': purpose, 'cpu': cpu, 'ttlMinutes': 120}
     if image:
         body['image'] = image
-    status, answer = call('POST', '/sandboxes', body)
-    say(f'POST /sandboxes ({purpose}) -> {status} {json.dumps(answer)}')
+    for _ in range(36):
+        status, answer = call('POST', '/sandboxes', body)
+        say(f'POST /sandboxes ({purpose}) -> {status} {json.dumps(answer)}')
+        # Just after the server starts, its canary has not proven the network yet (§16.6): wait for it.
+        if not (status == 503 and isinstance(answer, dict) and answer.get('code') == 'SANDBOX_NETWORK_UNPROVEN'):
+            break
+        time.sleep(5)
     assert status == 202, answer
     return answer
 
