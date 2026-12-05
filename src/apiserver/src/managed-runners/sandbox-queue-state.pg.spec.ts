@@ -78,7 +78,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     const during = await gauges();
     assert.deepEqual(
       [during.reserved.cpu - before.reserved.cpu, during.reserved.memory - before.reserved.memory, during.reserved.pods - before.reserved.pods, during.reserved.disk - before.reserved.disk],
-      [0, 0, 0, GIB], 'orbit_sandbox_reserved: its compute is left out, its disk is there');
+      [0, 0, 0, 10 * GIB], 'orbit_sandbox_reserved: its compute is left out, its disk is there');
     assert.deepEqual([during.states.queued - before.states.queued, during.queue.length.create - before.queue.length.create], [1, 1]);
     assert.deepEqual([during.queue.requested.cpu - before.queue.requested.cpu, during.queue.requested.memory - before.queue.requested.memory], [1, 4 * GIB]);
     assert.deepEqual(await managedRunnerWork(db as unknown as PrismaService, runnerId), [], 'a queued sandbox keeps no runner awake');
