@@ -63,6 +63,31 @@ func TestMountStreamTrustAndRescan(t *testing.T) {
 	r.call(t, fLookup, 1, []byte("d\x00"), unix.ENOENT)
 }
 
+func TestMountRootGetattrUsesCacheWhenRunnerStalls(t *testing.T) {
+	f := fixture("f", 2, unix.S_IFREG|0644, 3)
+	r := newRig(t, testOpen(), f)
+	ino := r.lookup(t, 1, "f")
+	r.trust(t, nil, false)
+	r.autoPong.Store(false)
+	r.d.mu.Lock()
+	r.d.confirmed = time.Time{}
+	r.d.mu.Unlock()
+
+	start := time.Now()
+	root := r.call(t, fGetattr, 1, nil, 0)
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("root GETATTR waited %s for the stalled runner", elapsed)
+	}
+	if got := native.Uint32(root[76:]); got&unix.S_IFMT != unix.S_IFDIR {
+		t.Fatalf("root GETATTR returned mode %#o, want directory", got)
+	}
+
+	id := r.issue(t, fGetattr, ino, nil)
+	r.held(t)
+	// Leave this request unanswered: the existing freshness wait must remain in force.
+	_ = id
+}
+
 func TestMountTrustMarksRespectMetadataBudget(t *testing.T) {
 	f := fixture("f", 2, unix.S_IFREG|0644, 3)
 	r := newRig(t, testOpen(), f)

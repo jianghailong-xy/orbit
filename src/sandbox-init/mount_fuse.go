@@ -297,6 +297,8 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 	if d.ended || !d.drainUntil.IsZero() {
 		return nil, unix.EIO
 	}
+	rootViewFresh := !d.confirmed.IsZero() && d.now().Sub(d.confirmed) < mountFreshness
+	rootGetattrCached := k.op == fGetattr && ino == d.cache.root.ino && !rootViewFresh
 	switch k.op {
 	case fInit:
 		if len(p) < 16 || native.Uint32(p) != 7 || native.Uint32(p[4:]) < 23 {
@@ -329,8 +331,10 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 		d.release(native.Uint64(p))
 		return nil, 0
 	case fLookup, fGetattr, fReadlink, fAccess, fOpendir, fReaddir, fOpen, fRead, fStatfs, fSetattr:
-		if e := d.fresh(k); e != 0 {
-			return nil, e
+		if !rootGetattrCached {
+			if e := d.fresh(k); e != 0 {
+				return nil, e
+			}
 		}
 	case fWrite, fFsync, fFsyncdir, fCreate, fMknod, fMkdir, fSymlink, fUnlink, fRmdir, fRename, fRename2:
 	default:
@@ -368,7 +372,7 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 		if k.op == fAccess && d.accessEnosys {
 			return nil, disableFuseOpcode
 		}
-		if !trusted {
+		if !trusted && !rootGetattrCached {
 			_, e := d.attrsRequest(k, opGetattr, b, n)
 			if e != 0 {
 				return nil, e
