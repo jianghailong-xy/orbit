@@ -3878,6 +3878,11 @@ export interface SubagentRunUpdateRequest {
   /** The child's own spend; added once to the parent session's cost. */
   costUsd?: number;
   usage?: Record<string, unknown>;
+  /** A remote run's failed end only: the child's words, its adapter's classification and admission, as the fallback ask
+   *  carries them, for account health (docs/subagent-design.md §10.3). */
+  error?: string;
+  failure?: RunFailure;
+  admission?: boolean;
 }
 
 export interface SubagentRunUpdateResponse {

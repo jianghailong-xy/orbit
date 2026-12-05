@@ -860,9 +860,13 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     await report({ engines: engines(B), planUsage: usage(100, 10) });
     await prisma.runner.update({ where: { id: e.mac.id }, data: { capabilities: ['os:darwin', SUBAGENT_REMOTE_RESUME_V1] } });
     const heard: Array<{ runnerId: string | null; workspaceId: string | null; account?: string }> = [];
+    const heardFailed: Array<{ runnerId: string | null; workspaceId: string | null; account?: string; failure: unknown }> = [];
     const door = new RunnerSubagentsController(prisma as never, silent(), silent(), undefined, undefined, {
-      afterSubagentAttempt: async (args: { runnerId: string | null; workspaceId: string | null; attempt: { account?: string } }) => {
-        heard.push({ runnerId: args.runnerId, workspaceId: args.workspaceId, account: args.attempt.account });
+      afterSubagentAttempt: async (args: {
+        runnerId: string | null; workspaceId: string | null; attempt: { account?: string }; failed: boolean; failure: unknown;
+      }) => {
+        if (args.failed) heardFailed.push({ runnerId: args.runnerId, workspaceId: args.workspaceId, account: args.attempt.account, failure: args.failure });
+        else heard.push({ runnerId: args.runnerId, workspaceId: args.workspaceId, account: args.attempt.account });
       },
     } as never);
     const open = (toolUseId: string, fields: Partial<SubagentRunCreateDto> = {}) => door.openSubagentRun(
@@ -882,6 +886,21 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     assert.equal(byName.decision.reasons.at(-1), named);
     assert.equal(await accountOf(byName.runId), B);
     assert.equal((await door.claimRemoteSubagentRun(e.mac, byName.runId)).exec.env?.CLAUDE_CONFIG_DIR, `/home/u/.claude-${B}`);
+
+    // A run ending FAILED on a usage limit tells account health, under B on the target runner — not the parent's
+    // runner (e.hpc), not Default — and never moves account: its attempts stay the one on B.
+    await door.endRemoteSubagentRun(e.mac, byName.runId, update({
+      status: 'FAILED', resultSummary: 'The SubAgent failed.', error: "You've hit your limit · resets 5pm",
+      failure: { kind: 'USAGE_LIMIT', said: "You've hit your limit · resets 5pm" },
+    } as never));
+    assert.deepEqual(heardFailed, [{
+      runnerId: e.mac.id, workspaceId: e.macos, account: B,
+      failure: { kind: 'USAGE_LIMIT', said: "You've hit your limit · resets 5pm" },
+    }]);
+    const failedRow = await prisma.subagentRun.findUniqueOrThrow({ where: { id: byName.runId } });
+    assert.equal(failedRow.status, 'FAILED');
+    assert.deepEqual((failedRow.attempts as Array<{ account?: string }>).map((a) => a.account), [B]);
+    assert.equal(heard.length, 0, 'a failed end is not a success');
 
     // Automatic would now pick Default: the run opened on B is still claimed on B, and so is its resume.
     await report({ planUsage: usage(10, 50) });

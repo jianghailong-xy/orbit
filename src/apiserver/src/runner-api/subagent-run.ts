@@ -169,6 +169,20 @@ export class SubagentRunUpdateDto implements SubagentRunUpdateRequest {
   @IsOptional()
   @IsObject()
   usage?: Record<string, unknown>;
+
+  /** A remote run's failed end: what account health reads of it (docs/subagent-design.md §10.3). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(20_000)
+  error?: string;
+
+  @IsOptional()
+  @IsObject()
+  failure?: RunFailure;
+
+  @IsOptional()
+  @IsBoolean()
+  admission?: boolean;
 }
 
 export class SubagentFallbackDto implements SubagentFallbackRequest {

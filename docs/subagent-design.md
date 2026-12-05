@@ -516,6 +516,7 @@ Claude 续。账号不是 Default 时 `reasons` 末尾写明。
   - 定义文件里的 `model` 在父会话那台机器上读，跨 workspace 时不参与选择。
   - 领取（claim）按开跑时记下的候选建 `exec`；记的是默认引擎的，按默认引擎重建。
   - 目标 runner 上的跑没有 §4.3 的换候选回路：开跑前已经跳过没登录的引擎，跑起来再撞上登录失败或额度，失败交回父 Agent。
+  - 失败结束时，目标 runner 在结束报告里带上子进程的原话、适配器的分类和 admission（`error` / `failure` / `admission`），服务端把失败记在这次尝试的账号下、目标 runner 和 workspace 上，和本机失败走回路时一样；仍不换账号、不换候选。
 - 事件由目标 runner 发给服务端，服务端以父会话的 `sessionId`、`parentToolUseId` = `delegate` 调用写进父会话的事件流；
   只有被派到的那台 runner 能为这次运行写事件（按 `subagent_run` 的 `target_runner_id` 鉴权）。
 - 块头多一项：`general · M · Claude Sonnet 5.5 · on orbit-macos`；Why 里写 workspace 是怎么选出来的。
