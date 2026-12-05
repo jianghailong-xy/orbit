@@ -35,12 +35,13 @@ type visibilityCase struct{ row, name, kind string }
 
 var visibilityCases = []visibilityCase{
 	{"E1", ".git", "hidden"}, {"E2", "nested/.git", "hidden"}, {"E3", "nested/.git/config", "below"},
-	{"E5", "bare", "repo"}, {"E8", ".GiT", "hidden"}, {"E9", ".git. ", "hidden"}, {"E10", "GI7EBA~1", "hidden"}, {"E10", "GIT~1", "hidden"},
+	{"E5", "bare", "repo"}, {"E5", "bare/HEAD", "below"}, {"E8", ".GiT", "hidden"}, {"E9", ".git. ", "hidden"}, {"E10", "GI7EBA~1", "hidden"}, {"E10", "GIT~1", "hidden"},
 	{"E11", ".git::$INDEX_ALLOCATION", "hidden"}, {"E11", "a:b", "file"}, {"E12", "nul.txt", "file"}, {"E13", ".g\u200cit", "hidden"},
 	{"E14", "é", "file"}, {"E14", "e\u0301", "absent"}, {"E15", "..namedfork", "hidden"}, {"E16", "link/member", "throughLink"},
-	{"E17", "link", "link"}, {"E20", "existing", "outsideLink"}, {"E22", "replaced/member", "throughLink"},
-	{"E23", "junction", "absent"}, {"E24", "placeholder", "absent"}, {"E29", "pipe", "refused"},
-	{"E31", "CLAUDE.md", "file"}, {"E34", "desktop.ini", "file"}, {"exclude", "OMIT", "hidden"}, {"local", "cache", "hidden"},
+	{"E17", "link", "link"}, {"E20", "git-link", "link"}, {"E20", "existing", "outsideLink"}, {"E22", "replaced/member", "throughLink"},
+	{"E23", "junction", "absent"}, {"E24", "placeholder", "absent"}, {"E25", "hard", "file"}, {"E29", "pipe", "refused"},
+	{"E31", "CLAUDE.md", "file"}, {"E31", "lefthook.yml", "file"}, {"E31", ".lefthook.yml", "file"},
+	{"E31", "lefthook-local.yml", "file"}, {"E31", ".pre-commit-config.yaml", "file"}, {"E31", ".overcommit.yml", "file"}, {"E34", "desktop.ini", "file"}, {"exclude", "OMIT", "hidden"}, {"local", "cache", "hidden"},
 }
 
 func visibleFixture(t *testing.T, root string) {
@@ -53,6 +54,7 @@ func visibleFixture(t *testing.T, root string) {
 	mkdir(t, root, "target")
 	put(t, root, "target/member", "inside")
 	symlink(t, root, "link", "target")
+	symlink(t, root, "git-link", ".git")
 	symlink(t, root, "existing", "/absent-test-target")
 	mkdir(t, root, "replaced")
 	mustOK(t, os.Rename(filepath.Join(root, "replaced"), filepath.Join(root, "old")))
@@ -67,6 +69,7 @@ func visibleFixture(t *testing.T, root string) {
 			mustOK(t, unix.Mkfifo(filepath.Join(root, c.name), 0600))
 		}
 	}
+	mustOK(t, os.Link(filepath.Join(root, "hard"), filepath.Join(t.TempDir(), "outside-link")))
 }
 func treeEntries(entries []PathEntry) map[string]PathEntry {
 	out := map[string]PathEntry{}
@@ -173,36 +176,8 @@ func TestMountEscapeTable(t *testing.T) {
 			}
 		})
 	}
-	// Lose the cached digests for a directory and exercise both recovery walks. They
-	// must independently enumerate and classify the same fixtures, including refused entries.
 	for _, rescan := range []bool{true, false} {
-		d.s.viewMu.Lock()
-		d.s.mu.Lock()
-		for _, st := range d.s.dirs {
-			for k := range st.children {
-				st.children[k] = 0
-			}
-		}
-		d.s.mu.Unlock()
-		d.s.viewMu.Unlock()
-		d.events = nil
-		d.s.startScan(rescan)
-		d.s.kick()
-		deadline := time.Now().Add(4 * time.Second)
-		for {
-			d.ping()
-			d.s.mu.Lock()
-			done := d.s.scan == nil
-			d.s.mu.Unlock()
-			if done {
-				d.ping()
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("scan did not finish")
-			}
-		}
-		after := changes(d.events)
+		after := replayVisibleTree(t, d, rescan)
 		for _, c := range visibilityCases {
 			ce, ok := after[c.name]
 			checkEntry(t, c, ok, ce.Kind, ce.Errno)
@@ -210,6 +185,40 @@ func TestMountEscapeTable(t *testing.T) {
 	}
 	testMutations(t, d)
 }
+
+// Retain the real directory handles, watches and metadata. Invalidate only
+// the remembered digests so every entry goes through the selected walk.
+func replayVisibleTree(t *testing.T, d *fakeDaemon, rescan bool) map[string]ChangeItem {
+	t.Helper()
+	d.s.viewMu.Lock()
+	d.s.mu.Lock()
+	for _, st := range d.s.dirs {
+		for k := range st.children {
+			st.children[k] = 0
+		}
+	}
+	d.s.mu.Unlock()
+	d.s.viewMu.Unlock()
+	d.events = nil
+	d.s.startScan(rescan)
+	d.s.kick()
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		d.ping()
+		d.s.mu.Lock()
+		done := d.s.scan == nil
+		d.s.mu.Unlock()
+		if done {
+			d.ping()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("scan did not finish")
+		}
+	}
+	return changes(d.events)
+}
+
 func testMutations(t *testing.T, d *fakeDaemon) {
 	root := d.s.cfg.Root
 	create := func(name string, want Errno) { d.ask(OpCreate, RequestBody{Name: name, Mode: 0644}, want) }
@@ -383,5 +392,28 @@ func TestMountEscapeTableMountPoint(t *testing.T) {
 	entries := d.ask(OpListdir, RequestBody{}, OK).Entries
 	if !slices.ContainsFunc(entries, func(e Entry) bool { return e.Name == "shm" && e.Errno == uint32(EXDEV) }) {
 		t.Fatal("E28 missing from listing")
+	}
+	// Deliver the kernel watch's name without changing the host's mount table.
+	d.s.mu.Lock()
+	wd := d.s.dirs[""].wd
+	d.s.mu.Unlock()
+	d.events = nil
+	d.s.applyEvents([]fsEvent{{wd: wd, name: "shm", flags: evEntries}})
+	d.ping()
+	check := func(snapshot map[string]ChangeItem) {
+		t.Helper()
+		e := snapshot["shm"]
+		if e.Kind != EntryRefused || e.Errno != uint32(EXDEV) {
+			t.Fatal("mount point on change stream", e)
+		}
+		for path := range snapshot {
+			if strings.HasPrefix(path, "shm/") {
+				t.Fatal("change stream crossed the mount", path)
+			}
+		}
+	}
+	check(changes(d.events))
+	for _, rescan := range []bool{true, false} {
+		check(replayVisibleTree(t, d, rescan))
 	}
 }
