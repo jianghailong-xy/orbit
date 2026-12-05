@@ -32,6 +32,10 @@ const (
 // failing, so the breaker does not count it.
 var errBadBody = errors.New("the bucket refused the chunk's bytes: they do not match its sha256")
 
+// errTaken is the bucket refusing a PUT to a chunk's own name because an object is there already (412): another
+// writer's, or bytes the store keeps. The bucket is working, so the breaker does not count it either.
+var errTaken = errors.New("the bucket already holds an object at the chunk's name")
+
 // direct is the client's direct transfer: the bucket's HTTP client and the breaker.
 type direct struct {
 	client *http.Client
@@ -57,6 +61,9 @@ func newDirect(logf func(string, ...interface{})) *direct {
 				DialContext:         (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 				MaxIdleConnsPerHost: 16,
 				IdleConnTimeout:     90 * time.Second,
+				// A chunk is its bytes as stored. The bucket serves whatever Content-Encoding a writer sent with them,
+				// and a client that had asked for gzip would try to unpack the chunk.
+				DisableCompression: true,
 			},
 			// A presigned URL is for one host; nothing it answers is followed.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -124,8 +131,8 @@ func directError(method string, err error) error {
 // headerTimeout (0: no such bound), as the door's must.
 func (d *direct) do(parent context.Context, method, address string, headers map[string]string, data []byte, limit int64, timeout, headerTimeout time.Duration) (_ []byte, err error) {
 	defer func() {
-		// The caller giving up is not the bucket failing, and neither is a body the bucket rightly refused.
-		if err != nil && parent.Err() == nil && err != errBadBody {
+		// The caller giving up is not the bucket failing, and neither is a PUT the bucket rightly refused.
+		if err != nil && parent.Err() == nil && err != errBadBody && err != errTaken {
 			d.failed(err)
 		}
 	}()
@@ -158,6 +165,9 @@ func (d *direct) do(parent context.Context, method, address string, headers map[
 		if resp.StatusCode == http.StatusBadRequest && bytes.Contains(answer, []byte("<Code>BadDigest</Code>")) {
 			return nil, errBadBody
 		}
+		if method == http.MethodPut && resp.StatusCode == http.StatusPreconditionFailed {
+			return nil, errTaken
+		}
 		return nil, fmt.Errorf("direct %s of a chunk: the bucket answered %d", method, resp.StatusCode)
 	}
 	answer, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
@@ -167,39 +177,69 @@ func (d *direct) do(parent context.Context, method, address string, headers map[
 	return answer, nil
 }
 
-// putDirect sends chunk idx of a staging the direct way, and answers whether the staging names it now: the account
-// held it, or the bucket took it and the door kept it. False sends it through the door, whatever went wrong.
-func (c *Client) putDirect(ctx context.Context, stagingID string, idx int, sha256 string, data []byte) bool {
-	chunk := map[string]interface{}{"idx": idx, "sha256": sha256, "size": len(data)}
-	route := "/stagings/" + url.PathEscape(stagingID)
+// directGrant is the door's answer for one chunk: HELD (the staging names it already), or DIRECT with the PUT to make.
+type directGrant struct {
+	Status  string            `json:"status"`
+	Grant   string            `json:"grant"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers"`
+}
+
+// askDirect asks the door what a chunk does next, and answers the grant when it is HELD or DIRECT. Anything else
+// sends the chunk through the door.
+func (c *Client) askDirect(ctx context.Context, route string, chunk map[string]interface{}) (directGrant, bool) {
 	var granted struct {
-		Chunks []struct {
-			Status  string            `json:"status"`
-			Grant   string            `json:"grant"`
-			URL     string            `json:"url"`
-			Headers map[string]string `json:"headers"`
-		} `json:"chunks"`
+		Chunks []directGrant `json:"chunks"`
 	}
 	if err := c.json(ctx, kindMeta, http.MethodPost, route+"/chunk-grants", nil, map[string]interface{}{"chunks": []interface{}{chunk}}, &granted); err != nil {
 		// A missing route answers 404 as a missing staging does; only the code tells them apart (§3.4).
 		if StatusOf(err) == http.StatusNotFound && CodeOf(err) != CodeStagingNotFound {
 			c.direct.noRoute()
 		}
-		return false
+		return directGrant{}, false
 	}
 	if len(granted.Chunks) != 1 {
-		return false
+		return directGrant{}, false
 	}
 	grant := granted.Chunks[0]
-	switch {
-	case grant.Status == "HELD":
-		return true
-	case grant.Status != "DIRECT" || grant.URL == "" || grant.Grant == "":
+	if grant.Status != "HELD" && (grant.Status != "DIRECT" || grant.URL == "" || grant.Grant == "") {
 		// The server keeps a chunk of this size on the door: direct is off there, or its probe has not passed.
 		c.direct.pause()
+		return directGrant{}, false
+	}
+	return grant, true
+}
+
+// putDirect sends chunk idx of a staging the direct way, and answers whether the staging names it now: the account
+// held it, or the bucket took it and the door kept it. False sends it through the door, whatever went wrong.
+//
+// The granted PUT goes to the chunk's own name in the bucket and can only create it. When the bucket answers that an
+// object is there already, the chunk is asked about once more, naming the refused grant: the account holds those bytes
+// by now, or the chunk gets a key of its own and is sent there (§3.1).
+func (c *Client) putDirect(ctx context.Context, stagingID string, idx int, sha256 string, data []byte) bool {
+	chunk := map[string]interface{}{"idx": idx, "sha256": sha256, "size": len(data)}
+	route := "/stagings/" + url.PathEscape(stagingID)
+	grant, ok := c.askDirect(ctx, route, chunk)
+	if !ok {
 		return false
 	}
-	if _, err := c.direct.do(ctx, http.MethodPut, grant.URL, grant.Headers, data, 0, c.cfg.ChunkTimeout, 0); err != nil {
+	if grant.Status == "HELD" {
+		return true
+	}
+	_, err := c.direct.do(ctx, http.MethodPut, grant.URL, grant.Headers, data, 0, c.cfg.ChunkTimeout, 0)
+	if err == errTaken {
+		chunk["refused"] = grant.Grant
+		grant, ok = c.askDirect(ctx, route, chunk)
+		delete(chunk, "refused")
+		if !ok {
+			return false
+		}
+		if grant.Status == "HELD" {
+			return true
+		}
+		_, err = c.direct.do(ctx, http.MethodPut, grant.URL, grant.Headers, data, 0, c.cfg.ChunkTimeout, 0)
+	}
+	if err != nil {
 		return false
 	}
 	chunk["grant"] = grant.Grant
@@ -208,7 +248,7 @@ func (c *Client) putDirect(ctx context.Context, stagingID string, idx int, sha25
 			Status string `json:"status"`
 		} `json:"chunks"`
 	}
-	err := c.json(ctx, kindMeta, http.MethodPost, route+"/chunk-confirms", nil, map[string]interface{}{"chunks": []interface{}{chunk}}, &confirmed)
+	err = c.json(ctx, kindMeta, http.MethodPost, route+"/chunk-confirms", nil, map[string]interface{}{"chunks": []interface{}{chunk}}, &confirmed)
 	return err == nil && len(confirmed.Chunks) == 1 && confirmed.Chunks[0].Status == "KEPT"
 }
 

@@ -25,9 +25,10 @@ import {
  * held to AWS's published examples (s3-file-store.spec.ts) and the store to a real S3-compatible server
  * (files.pg.spec.ts).
  *
- * Direct chunk transfer (docs/drive-direct-s3-transfer-design.md) adds the `incoming/` prefix, where a writer PUTs a
- * chunk through a presigned URL (S3DirectSigner) before a confirm copies it under its sha256: `headIncoming`,
- * `copyIncoming` and `removeIncoming` are that confirm's three requests.
+ * Direct chunk transfer (docs/drive-direct-s3-transfer-design.md) has a writer PUT a chunk through a presigned URL
+ * (S3DirectSigner): to the chunk's own name when nothing is there, where a confirm looks at it with `headFile`, or to a
+ * key under the `incoming/` prefix, which a confirm copies under its sha256 (`headIncoming`, `copyIncoming` and
+ * `removeIncoming` are that confirm's three requests).
  */
 export class S3FileStore implements FileStore {
   readonly storage = 's3' as const;
@@ -99,18 +100,32 @@ export class S3FileStore implements FileStore {
    * and kept when the PUT named one (`x-amz-checksum-mode: ENABLED`), in hex. Null when there is no such object; no
    * `checksumSha256` when the service kept none, which is what a service that never checked the body answers.
    */
-  async headIncoming(key: string): Promise<IncomingObject | null> {
+  async headIncoming(key: string): Promise<DirectObject | null> {
     assertIncomingKey(key);
+    return this.headDirect(key);
+  }
+
+  /**
+   * The same of the object at `sha256`'s own name, where a direct PUT of bytes nobody keeps yet goes, with the grant
+   * that PUT signed as the object's metadata (`grant`; none on an object the store's own `put` or a copy wrote).
+   */
+  async headFile(sha256: string): Promise<DirectObject | null> {
+    return this.headDirect(this.keyOf(sha256));
+  }
+
+  private async headDirect(key: string): Promise<DirectObject | null> {
     const response = await this.send('HEAD', key, undefined, { 'x-amz-checksum-mode': 'ENABLED' });
     response.resume();
     if (response.statusCode === 404) return null;
     if (response.statusCode !== 200) throw new Error(`S3 HEAD ${key} answered ${response.statusCode}`);
     const checksum = String(response.headers['x-amz-checksum-sha256'] ?? '');
     const decoded = /^[A-Za-z0-9+/]{43}=$/.test(checksum) ? Buffer.from(checksum, 'base64').toString('hex') : '';
+    const grant = response.headers[DIRECT_GRANT_HEADER];
     return {
       sizeBytes: Number(response.headers['content-length'] ?? NaN),
       etag: String(response.headers.etag ?? ''),
       ...(decoded.length === 64 ? { checksumSha256: decoded } : {}),
+      ...(typeof grant === 'string' && grant ? { grant } : {}),
     };
   }
 
@@ -121,7 +136,7 @@ export class S3FileStore implements FileStore {
   async copyIncoming(key: string, etag: string, sha256: string): Promise<void> {
     assertIncomingKey(key);
     const response = await this.send('PUT', this.keyOf(sha256), undefined, {
-      'x-amz-copy-source': `/${[this.config.bucket, ...key.split('/')].map(sigV4Encode).join('/')}`,
+      'x-amz-copy-source': this.copySourceOf(key),
       'x-amz-copy-source-if-match': etag,
       // Without it node sends a bodiless PUT chunked, which a service may refuse.
       'content-length': '0',
@@ -134,6 +149,11 @@ export class S3FileStore implements FileStore {
     }
     const code = /<Error>[\s\S]*?<Code>([^<]*)<\/Code>/.exec(body)?.[1];
     if (code) throw new Error(`S3 COPY ${key} answered 200 ${code}`);
+  }
+
+  /** `key` as `x-amz-copy-source` names an object of this bucket. */
+  copySourceOf(key: string): string {
+    return `/${[this.config.bucket, ...key.split('/')].map(sigV4Encode).join('/')}`;
   }
 
   /** Let the `incoming/` object `key` go. One already gone is no error. */
@@ -235,16 +255,21 @@ export class S3FileStore implements FileStore {
   }
 }
 
-/** An object under `incoming/`, as the service describes it. */
-export interface IncomingObject {
+/** An object a direct PUT wrote, under `incoming/` or at a content's name, as the service describes it. */
+export interface DirectObject {
   sizeBytes: number;
   etag: string;
   /** The sha256 the service computed from the bytes it received, in hex; absent when it kept none. */
   checksumSha256?: string;
+  /** The grant whose PUT created the object (`x-amz-meta-orbit-grant`); absent when its PUT signed none. */
+  grant?: string;
 }
 
-/** Where direct writes arrive: one key per grant, never a content's name (design §3.1). */
+/** Where a direct write of bytes that are already at their name arrives: one key per grant (design §3.1). */
 export const INCOMING_PREFIX = 'incoming/';
+
+/** The metadata a direct PUT to a content's name signs: the grant it was made with, which a HEAD returns. */
+export const DIRECT_GRANT_HEADER = 'x-amz-meta-orbit-grant';
 
 function assertIncomingKey(key: string): void {
   if (!/^incoming\/[A-Za-z0-9._-]+$/.test(key)) throw new Error(`not an incoming key: ${key}`);
@@ -278,11 +303,16 @@ export class S3DirectSigner {
    * A PUT of exactly `sizeBytes` bytes whose sha256 is `sha256`, to `key`. The checksum is signed together with
    * `x-amz-sdk-checksum-algorithm`: Ceph RGW checks and keeps a checksum only when that header names it, and stores a
    * changed body under a signed `x-amz-checksum-sha256` alone (design §4.1). Signed, neither can be left out or changed.
+   *
+   * With `createAs` the PUT can only create `key`: `If-None-Match: *` is signed, so the service refuses it, 412, when an
+   * object is there, and leaves that object as it is. The object it creates carries `createAs` as its metadata
+   * (DIRECT_GRANT_HEADER), signed too, which is how a confirm tells whose PUT wrote it (design §3.1).
    */
-  presignPut(key: string, sizeBytes: number, sha256: string, expiresSeconds: number): PresignedPut {
-    const headers = {
+  presignPut(key: string, sizeBytes: number, sha256: string, expiresSeconds: number, createAs?: string): PresignedPut {
+    const headers: Record<string, string> = {
       'x-amz-checksum-sha256': Buffer.from(sha256, 'hex').toString('base64'),
       'x-amz-sdk-checksum-algorithm': 'SHA256',
+      ...(createAs ? { 'if-none-match': '*', [DIRECT_GRANT_HEADER]: createAs } : {}),
     };
     return { url: this.presign('PUT', key, { ...headers, 'content-length': String(sizeBytes) }, expiresSeconds), headers };
   }

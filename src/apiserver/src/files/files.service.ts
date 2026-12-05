@@ -320,6 +320,9 @@ function assertBundlePath(filePath: string): void {
   if (refused) throw new BadRequestException(`a bundle's paths are relative, with / between their parts: ${JSON.stringify(filePath)}`);
 }
 
+/** `storeAtName` found the object at the name gone, or no longer the one its caller looked at. */
+class NotAtName extends Error {}
+
 /**
  * Drive' storage layer (docs/drive-design.md §2.1): an attachment row describes a file, and
  * its bytes are kept once per content in a file store — the files directory, or an S3-compatible bucket —
@@ -422,7 +425,51 @@ export class FilesService implements OnApplicationBootstrap {
     });
   }
 
-  /** `store` and `storeIncoming`: the stamp, then the bytes unless they are already kept, then the row. */
+  /**
+   * Keep the bytes a writer PUT straight to their own name in the bucket (direct chunk transfer, design §3.1), in
+   * `store`'s order. Nothing is written but the row: the bytes are there. `vouched` asks the bucket whether the object at
+   * the name is still what the caller found, and is asked after the stamp, because only from the stamp on does the
+   * retention sweep leave these bytes alone. False, and no row written, when it is not; nothing is ever deleted here.
+   */
+  async storeAtName(sha256: string, size: number, vouched: () => Promise<boolean>): Promise<boolean> {
+    const bucket = this.s3;
+    if (!bucket) throw new Error('no bucket to keep an object in');
+    try {
+      await this.keep(sha256, size, {
+        alreadyKept: async () => undefined,
+        put: async () => {
+          if (!(await vouched())) throw new NotAtName();
+          return bucket.storage;
+        },
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof NotAtName) return false;
+      throw error;
+    }
+  }
+
+  /**
+   * Give the bytes an unconfirmed direct PUT left at their name a file_blob row (design §4.3). No row holds them, so the
+   * retention sweep lets them go as it lets any released bytes go: after the grace period, under the row's lock, which is
+   * the one place bytes are deleted. Nothing is done, and nothing stamped, when a row has the bytes already; nothing
+   * either when the bucket does not vouch for what is at the name. Answers whether it wrote the row.
+   */
+  async adoptAtName(sha256: string): Promise<boolean> {
+    const bucket = this.s3;
+    if (!bucket) return false;
+    const row = await this.prisma.fileBlob.findUnique({ where: { sha256 }, select: { bytesDeletedAt: true } });
+    if (row && !row.bytesDeletedAt) return false;
+    // The bucket's own checksum, as a confirm asks for it: an object without one is not known to be these bytes.
+    const size = async () => {
+      const found = await bucket.headFile(sha256);
+      return found?.checksumSha256 === sha256 && Number.isSafeInteger(found.sizeBytes) ? found.sizeBytes : null;
+    };
+    const found = await size();
+    return found !== null && this.storeAtName(sha256, found, async () => (await size()) === found);
+  }
+
+  /** `store`, `storeIncoming` and `storeAtName`: the stamp, then the bytes unless they are already kept, then the row. */
   private async keep(
     sha256: string,
     size: number,
