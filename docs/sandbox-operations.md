@@ -220,7 +220,7 @@ After switching on, and after any change to the node, the policy or the profile:
 
 An opt-in mount exposes the mounting session's worktree at `/mnt/worktree` over the exec relay. Commands in
 the sandbox can change or delete the runner's files on a read-write mount. Ignored files are visible unless
-excluded. See [S33](sandbox-design.md#s33-worktree-mount) for hidden paths, write protections and data exposure.
+excluded. See [S36](sandbox-design.md#s36-worktree-mount) for hidden paths, write protections and data exposure.
 Use the mount for source reads and modest edits. Bulk work belongs on the sandbox volume, and binaries and
 shared libraries need to be there because gVisor cannot memory-map FUSE files.
 
