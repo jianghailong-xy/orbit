@@ -50,6 +50,16 @@ const PURGE_WORDS: Record<SandboxPurgeReason, string> = {
   RECYCLED: 'recycled to make room for a new sandbox',
 };
 
+/** The folded Sandboxes header's count while any sandbox waits for room, which it counts apart from those running or on
+ *  their way (§16.8): "1 running · 1 queued", "1 queued" with none running. Null with none queued: the Background row's
+ *  own count then stands. */
+export function queuedCountLine(rows: ReadonlyArray<Pick<SandboxView, 'state'>>): string | null {
+  const queued = rows.filter((row) => row.state === 'QUEUED').length;
+  if (queued === 0) return null;
+  const running = rows.filter((row) => !['QUEUED', 'STOPPED', 'FAILED', 'PURGED'].includes(row.state)).length;
+  return [running > 0 && `${running} running`, `${queued} queued`].filter(Boolean).join(' · ');
+}
+
 /** Running first (those still coming up with them), then stopped and failed, then deleted; each group newest first. */
 export function orderSandboxes(rows: readonly SandboxView[]): SandboxView[] {
   const rank = (row: SandboxView) => {

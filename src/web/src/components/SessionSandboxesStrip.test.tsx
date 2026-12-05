@@ -353,6 +353,26 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
     expect(until(waiting.queueEndsAt!)).toMatch(/^\d\d:\d\d$/);
   });
 
+  it('counts a waiting one apart from the running in the folded header, and keeps the spinner as it was', async () => {
+    const head = () => container.querySelector<HTMLElement>('.bg-tray-row')!;
+    const shows = async (list: SandboxView[]) => {
+      vi.mocked(listSandboxes).mockResolvedValue(list);
+      act(() => root.unmount());
+      root = createRoot(container);
+      await mount(queueSession);
+      expect(head().querySelector('.chat-tool-status.running')).not.toBeNull();
+      const count = head().querySelector('.bg-tray-count')?.textContent;
+      expect(head().querySelector('.wt-expand')?.getAttribute('aria-label')).toBe(`Sandboxes, ${count}`);
+      return count;
+    };
+    expect(await shows(queue.listRunningAndQueued)).toBe('1 running · 1 queued');
+    await open();
+    expect(head().querySelector('.bg-tray-count')?.textContent).toBe('1 running · 1 queued');
+    expect(await shows(queue.listRunningAndQueued.filter((row) => row.state !== 'RUNNING'))).toBe('1 queued');
+    expect(await shows([waiting])).toBe('1 queued');
+    expect(await shows(queue.listQueued)).toBe('2 queued');
+  });
+
   it('offers Stop waiting in Stop\'s place, which calls the same stop at once, and no Delete', async () => {
     await mount(queueSession);
     await open();
