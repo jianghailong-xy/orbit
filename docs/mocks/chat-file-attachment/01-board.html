@@ -1,0 +1,195 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e9ee;font-family:-apple-system,Inter,'Noto Sans SC',sans-serif;color:#1c1c1e}
+.board{width:2440px;padding:48px 56px 64px;background:#f4f4f7}
+h1{font-size:34px;font-weight:700;margin-bottom:10px}
+.lede{font-size:17px;color:#55555c;max-width:2000px;line-height:1.5;margin-bottom:34px}
+code{font-family:'JetBrains Mono',monospace;font-size:.9em;background:#e6e6ec;padding:1px 5px;border-radius:4px}
+.row{display:flex;gap:48px;align-items:flex-start;margin-bottom:44px}
+.fr{width:440px;flex:none}
+.fr h2{font-size:19px;font-weight:650;margin-bottom:6px;display:flex;gap:8px;align-items:center}
+.n{display:inline-flex;width:26px;height:26px;border-radius:13px;border:2px solid #1c1c1e;font-size:14px;align-items:center;justify-content:center;flex:none}
+.tag{font-size:12px;font-weight:600;color:#1f7a3a;background:#dff3e4;border-radius:5px;padding:2px 7px;display:inline-block;margin:0 4px 10px 0}
+.tag.red{color:#b42318;background:#fde4e1}
+.tag.grey{color:#55555c;background:#e6e6ec}
+.cap{font-size:14.5px;line-height:1.5;color:#3a3a40;margin-top:14px}
+.cap b{color:#1c1c1e}
+.cap li{margin-left:18px}
+
+/* phone */
+.ph{position:relative;width:440px;height:760px;border-radius:44px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px #d0d0d6,0 10px 30px rgba(0,0,0,.08);font-size:17px}
+.sb{height:54px;display:flex;justify-content:space-between;align-items:flex-end;padding:0 34px 6px 52px;font-weight:600;font-size:17px}
+.sb i{font-style:normal;font-size:13px;letter-spacing:1px}
+.nav{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 18px}
+.glass{width:48px;height:48px;border-radius:24px;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.14),0 2px 8px rgba(0,0,0,.06);display:flex;align-items:center;justify-content:center;font-size:22px}
+.conv{padding:10px 18px 0 78px;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.bub{background:#dfe7fb;border-radius:18px;padding:9px 14px;font-size:17px;line-height:22px;max-width:300px}
+.bub .en{color:#8a8a8e;border-top:1px dashed #b9bfd0;margin-top:8px;padding-top:6px}
+.meta{font-size:12.5px;color:#8a8a8e;text-align:right;line-height:18px}
+.meta u{text-decoration:underline dotted}
+.comp{position:absolute;left:14px;right:14px;bottom:26px;height:98px;border-radius:24px;box-shadow:0 0 0 1px #e2e2e6,0 4px 14px rgba(0,0,0,.06);background:#fff;padding:12px 16px;font-size:16px;color:#b0b0b5}
+.comp .bt{position:absolute;bottom:12px;left:16px;right:16px;display:flex;justify-content:space-between;color:#555;font-size:15px}
+.home{position:absolute;bottom:8px;left:50%;margin-left:-70px;width:140px;height:5px;border-radius:3px;background:#111}
+.pin{display:inline-flex;width:22px;height:22px;border-radius:11px;background:#e5372b;color:#fff;font-size:12px;font-weight:700;align-items:center;justify-content:center;box-shadow:0 0 0 2px #fff}
+.pinabs{position:absolute}
+
+/* today's chip */
+.old{display:inline-flex;align-items:center;gap:6px;background:#efeff1;border-radius:8px;padding:4px 9px;font-size:15px;color:#1c1c1e}
+.old .clip{color:#8a8a8e;font-size:14px}
+
+/* A: file card */
+.card{display:flex;align-items:center;gap:11px;width:260px;background:#fff;border-radius:14px;padding:9px 12px 9px 9px;box-shadow:0 0 0 1px #e2e2e6}
+.ic{width:38px;height:46px;flex:none;position:relative;border-radius:5px 12px 5px 5px;color:#fff;font:700 10px/1 Inter,sans-serif;letter-spacing:.3px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:7px}
+.ic::after{content:'';position:absolute;right:0;top:0;width:12px;height:12px;background:rgba(255,255,255,.45);border-radius:0 0 0 4px}
+.ic.txt{background:#8e8e93}.ic.pdf{background:#e5483b}.ic.zip{background:#b07a2a}.ic.code{background:#3a7bd5}.ic.sheet{background:#2f9e5b}
+.card .t{min-width:0;flex:1}
+.card .nm{font-size:15.5px;font-weight:550;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .k{font-size:13px;color:#8a8a8e;line-height:18px;margin-top:1px}
+.card .k.warn{color:#c4320a}
+.card.exp{background:#f7f7f8;box-shadow:0 0 0 1px #c9c9ce inset;border:1px dashed #b5b5ba}
+.card.exp .ic{opacity:.45}
+.spin{width:16px;height:16px;border-radius:8px;border:2px solid #d0d0d6;border-top-color:#3478f6;display:inline-block;vertical-align:-3px;margin-right:5px}
+
+/* B: refined chip */
+.chip{display:inline-flex;align-items:center;gap:7px;height:34px;max-width:260px;background:#fff;border-radius:17px;padding:0 12px 0 6px;box-shadow:0 0 0 1px #e2e2e6;font-size:15px}
+.chip .x{flex:none;height:22px;min-width:30px;padding:0 5px;border-radius:11px;color:#fff;font:700 10px/22px Inter,sans-serif;text-align:center;letter-spacing:.3px}
+.chip .x.txt{background:#8e8e93}.chip .x.pdf{background:#e5483b}.chip .x.zip{background:#b07a2a}.chip .x.code{background:#3a7bd5}.chip .x.sheet{background:#2f9e5b}
+.chip .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.chip.exp{background:#f7f7f8;box-shadow:none;border:1px dashed #b5b5ba;color:#8a8a8e}
+
+/* states strip */
+.states{display:flex;gap:28px}
+.st{width:350px;background:#fff;border-radius:20px;padding:18px 18px 20px;box-shadow:0 0 0 1px #dcdce0}
+.st h3{font-size:15px;font-weight:650;margin-bottom:12px}
+.st .lane{display:flex;flex-direction:column;align-items:flex-end;gap:7px;padding:12px;background:#fafafb;border-radius:14px;margin-bottom:10px}
+.st .lbl{font-size:12px;font-weight:600;color:#8a8a8e;margin:2px 0 6px}
+.thumb{width:150px;height:110px;border-radius:8px;background:linear-gradient(135deg,#cdd8ee,#aebfe2);box-shadow:0 0 0 1px rgba(0,0,0,.06)}
+</style></head>
+<body><div class="board">
+<h1>A file sent in the conversation: how its chip reads</h1>
+<p class="lede">A file is drawn above the message it was sent with (<code>ChatAttachmentFile</code>; web <code>.chat-file</code>, Android <code>UserTurnAttachments</code>). Today it is a grey pill with a paperclip and the name, and while the message waits on the queue the name was missing, so it read <b>"file"</b>. That is fixed in <code>e481ef0b4e</code>. This board asks what the chip itself should look like. Both options use only what every client already has: the <b>name</b> and the <b>MIME type</b>. A size line would need the server to send <code>sizeBytes</code> on both the user event and the queue listing.</p>
+
+<div class="row">
+  <!-- ① today -->
+  <div class="fr">
+    <h2><span class="n">1</span>Today</h2>
+    <span class="tag red">reads as a tag, not a file</span>
+    <div class="ph">
+      <div class="sb"><span>11:51</span><i>●●●● 5G 78</i></div>
+      <div class="nav"><div class="glass">‹</div><div class="glass">···</div></div>
+      <div class="conv">
+        <div style="position:relative"><span class="old"><span class="clip">📎</span>file</span><span class="pin pinabs" style="left:-30px;top:4px">a</span></div>
+        <div class="bub">debug it<div class="en">debug it</div></div>
+        <div class="meta">Queued · <u>runner full</u><br>Sent to the agent in English · <u>Hide original</u></div>
+      </div>
+      <div class="comp">Message…<div class="bt"><span>＋ &nbsp;Auto</span><span><b style="color:#1c1c1e">Opus 5.5</b> Default</span></div></div>
+      <div class="home"></div>
+    </div>
+    <div class="cap"><span class="pin">a</span> 15 pt text in an 8 pt-radius grey pill, about as tall as a line of meta text. It doesn't say what kind of file it is or that you can tap it, and on a phone it is the smallest thing in the conversation.</div>
+  </div>
+
+  <!-- ② A card -->
+  <div class="fr">
+    <h2><span class="n">2</span>A · File card</h2>
+    <span class="tag">recommended</span><span class="tag grey">Messages / Files style</span>
+    <div class="ph">
+      <div class="sb"><span>11:51</span><i>●●●● 5G 78</i></div>
+      <div class="nav"><div class="glass">‹</div><div class="glass">···</div></div>
+      <div class="conv">
+        <div class="card"><div class="ic txt">LOG</div><div class="t"><div class="nm">build-2026-12-05.log</div><div class="k">Log file · Tap to preview</div></div></div>
+        <div class="bub">debug it<div class="en">debug it</div></div>
+        <div class="meta">Queued · <u>runner full</u><br>Sent to the agent in English · <u>Hide original</u></div>
+      </div>
+      <div class="comp">Message…<div class="bt"><span>＋ &nbsp;Auto</span><span><b style="color:#1c1c1e">Opus 5.5</b> Default</span></div></div>
+      <div class="home"></div>
+    </div>
+    <div class="cap">
+      <b>A white card, 260 pt wide and 64 pt tall</b>, with the same 1 px hairline as an image thumbnail:
+      <ul>
+        <li>a document icon with the <b>extension</b> on it, coloured by kind: text/log grey, PDF red, archive brown, code blue, sheet green</li>
+        <li>the <b>name</b> on line one, semibold, truncated in the middle so the extension survives</li>
+        <li>line two is the <b>kind</b> plus what a tap does: <i>Tap to preview</i> for text we read in-app, <i>Tap to open</i> for the rest</li>
+      </ul>
+      It is the same width as an image thumbnail, so images and files line up in one column.
+    </div>
+  </div>
+
+  <!-- ③ B chip -->
+  <div class="fr">
+    <h2><span class="n">3</span>B · Sharper chip</h2>
+    <span class="tag grey">smallest change</span>
+    <div class="ph">
+      <div class="sb"><span>11:51</span><i>●●●● 5G 78</i></div>
+      <div class="nav"><div class="glass">‹</div><div class="glass">···</div></div>
+      <div class="conv">
+        <span class="chip"><span class="x txt">LOG</span><span class="nm">build-2026-12-05.log</span></span>
+        <div class="bub">debug it<div class="en">debug it</div></div>
+        <div class="meta">Queued · <u>runner full</u><br>Sent to the agent in English · <u>Hide original</u></div>
+      </div>
+      <div class="comp">Message…<div class="bt"><span>＋ &nbsp;Auto</span><span><b style="color:#1c1c1e">Opus 5.5</b> Default</span></div></div>
+      <div class="home"></div>
+    </div>
+    <div class="cap">
+      <b>A single-line chip that keeps today's footprint</b>, 34 pt tall:
+      <ul>
+        <li>a white capsule with a hairline instead of a grey fill, so it reads as something you can press</li>
+        <li>a coloured <b>extension badge</b> replaces the paperclip</li>
+        <li>the name, truncated in the middle</li>
+      </ul>
+      It is compact, and several files still wrap onto one line. There is no second line, so it can't say what a tap does.
+    </div>
+  </div>
+
+  <!-- ④ states -->
+  <div class="fr" style="width:760px">
+    <h2><span class="n">4</span>States each option has to draw</h2>
+    <span class="tag grey">A above, B below</span>
+    <div class="states" style="flex-wrap:wrap;gap:20px">
+      <div class="st">
+        <h3>Opening (bytes being fetched)</h3>
+        <div class="lane">
+          <div class="card"><div class="ic pdf">PDF</div><div class="t"><div class="nm">Q4 invoice.pdf</div><div class="k"><span class="spin"></span>Opening…</div></div></div>
+          <span class="chip"><span class="spin" style="margin:0 2px 0 4px"></span><span class="nm">Q4 invoice.pdf</span></span>
+        </div>
+      </div>
+      <div class="st">
+        <h3>Expired (its bytes are gone)</h3>
+        <div class="lane">
+          <div class="card exp"><div class="ic zip">ZIP</div><div class="t"><div class="nm" style="color:#8a8a8e">logs-bundle.zip</div><div class="k">Expired 3 days ago</div></div></div>
+          <span class="chip exp"><span class="x zip" style="opacity:.45">ZIP</span><span class="nm">logs-bundle.zip · Expired</span></span>
+        </div>
+      </div>
+      <div class="st">
+        <h3>Several files</h3>
+        <div class="lane">
+          <div class="card"><div class="ic code">TS</div><div class="t"><div class="nm">sessions.service.ts</div><div class="k">TypeScript · Tap to preview</div></div></div>
+          <div class="card"><div class="ic sheet">CSV</div><div class="t"><div class="nm">usage-november.csv</div><div class="k">Spreadsheet · Tap to preview</div></div></div>
+        </div>
+        <div class="lane" style="flex-direction:row;flex-wrap:wrap;justify-content:flex-end">
+          <span class="chip"><span class="x code">TS</span><span class="nm">sessions.service.ts</span></span>
+          <span class="chip"><span class="x sheet">CSV</span><span class="nm">usage-november.csv</span></span>
+        </div>
+      </div>
+      <div class="st">
+        <h3>Image + file, long name, no name</h3>
+        <div class="lane">
+          <div class="thumb"></div>
+          <div class="card"><div class="ic txt">TXT</div><div class="t"><div class="nm">runner-crash…-final.txt</div><div class="k">Text file · Tap to preview</div></div></div>
+          <div class="card"><div class="ic txt">FILE</div><div class="t"><div class="nm">Untitled file</div><div class="k">Tap to open</div></div></div>
+        </div>
+        <div class="lane" style="flex-direction:row;flex-wrap:wrap;justify-content:flex-end">
+          <span class="chip"><span class="x txt">TXT</span><span class="nm">runner-crash-repro…-final.txt</span></span>
+          <span class="chip"><span class="x txt">FILE</span><span class="nm">Untitled file</span></span>
+        </div>
+      </div>
+    </div>
+    <div class="cap" style="margin-top:18px">
+      <b>Same on every client.</b> iPhone, Mac, web and Android draw the same shape. The kind label comes from the MIME type first and the extension second, and an unknown kind just says <i>File</i>.
+      A file sent with no name reads <i>Untitled file</i>, not the bare word "file".
+      In dark mode the card or chip uses the secondary system background with the same hairline.
+    </div>
+  </div>
+</div>
+</div></body></html>
