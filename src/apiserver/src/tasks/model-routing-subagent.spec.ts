@@ -1091,8 +1091,8 @@ test('a SubAgent asked at L with only tier S usable is refused, naming the neare
   assert.deepEqual(decision.candidates, [
     { provider: 's-only', engine: 'claude', model: 'tiny', effort: null, reason: 'More than one tier below the asked tier', below: 'S' },
   ]);
-  assert.equal(decision.policyVersion, 'p10-named-model-windows-1');
-  assert.equal(SUBAGENT_ROUTING_POLICY_VERSION, 'p10-named-model-windows-1');
+  assert.equal(decision.policyVersion, 'p11-account-per-model-1');
+  assert.equal(SUBAGENT_ROUTING_POLICY_VERSION, 'p11-account-per-model-1');
 });
 
 test('one tier below still runs, and nothing further down is a fallback', () => {

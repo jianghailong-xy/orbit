@@ -163,6 +163,24 @@ preset 自带的档位（价格取自 models.dev，preset 列表本来就从那�
 
 内置 `claude` 始终是一个 Provider（`provider_list` 只有一行）。对每个模型行，从该 runner 已登录、未暂停且健康的 Claude 账号中按上面的先过期规则选账号，理由写明账号；Claude 号池也按模型选成员。账号固定时（`workspaceLeavesAccountToOrbit: false` 或会话选了 `ACCOUNT_PINNED`），只判断并使用那个固定账号。
 
+具体做法（策略版本 `p11-account-per-model-1`，只对本机 SubAgent：创建 SubAgent 时把父会话的账号和是否固定传给路由，
+任务 run、远程 SubAgent、`provider_list` 都不传，照旧只判断一个账号）：
+
+- runner 上 Claude 账号不到两个，或账号固定：只判断一个账号，没有 `account` 字段，子进程照旧按会话 / workspace 的账号起；
+  会话固定的账号现在也是路由判断的账号（以前只看 workspace 的选择或 Automatic 的选择）。
+- 否则 `claude` 带 `accounts[]`（runner 报的每个账号）。整个账号去掉的：未登录、某个窗口 ≥ `ENGINE_QUOTA_LIMIT`、暂停、
+  被账号健康拿掉；都去掉时整个 `claude` 记为去掉，理由逐个写账号（`No Claude account on … can run: A: paused; B: signed out`）。
+- 每个模型行取剩下账号里**第一个**能跑它的（自己的 Opus / Fable 周窗口未满、该模型没被健康拿掉）。顺序：上次失败过的最后、
+  额度没读到的其次；其余里 **Automatic 的选择**（以前路由判断的那个账号，按同一条先过期规则选出）排最前，再先过期的、余量多的、
+  runner 的顺序。所以 Automatic 的选择能跑的模型，排序数字和以前一模一样——多几个账号**不会改变选哪个模型**：Cost 的一起排、
+  Balance 的两个接手规则读到的都是同一个账号（由 `model-routing-subagent-accounts.spec.ts` 按三种模式钉住）。
+  它跑不了的模型（例如 Fable 周额度已满）才落到下一个账号上。Cost 仍按"先过期的先"一起排：别的账号比 Automatic 的选择晚过期，
+  所以 Cost 下分档的 L 仍先跑 Automatic 选择上的 Opus，另一个账号上的 Fable 排在它后面；点名的 Fable 在每种模式下都去另一个账号。
+- 一个模型只有一行、一个账号（不是每个账号一行），选中项和 `fallbacks` 带 `account`（runner 的账号 id），子进程就建在它上面
+  （`sessionProviderExec` 的 `target.account`）；Why 行写 `subscription account <名字或 id> with N% quota left`，
+  理由写 `Runs on Claude account B, not A: Fable's weekly quota is at 100% on this account`，有被去掉的账号时再写一行
+  `Claude accounts passed over: …`。
+
 严格程度跟 Optimize For（Settings › General，`optimizeForOf`）走：
 
 | Optimize For | 规则 |

@@ -45,6 +45,7 @@ import {
   type SubagentCatalogInput,
   type SubagentEngineReport,
   type SubagentModelRow,
+  type SubagentAccount,
   type SubagentPoolMember,
   type SubagentProviderEngine,
   type SubagentProvider,
@@ -54,7 +55,7 @@ import {
 } from '../tasks/model-routing';
 import { subjectKey } from '../providers/account-health';
 import { modelTierTableOf, type ModelTierDb, type ModelTierRow } from '../tasks/model-tier-table';
-import { engineState, fullestWindow, quotaTiming, taskRouteReads } from '../tasks/task-route-decision';
+import { claudeAccountStates, engineState, fullestWindow, quotaTiming, taskRouteReads } from '../tasks/task-route-decision';
 import { readModelIdentities, modelRuleKey, type ModelSighting } from './model-identity';
 import { addTally, emptyTally, qualityOf, readModelQuality, type QualityTally } from './model-quality';
 import { RUNNER_BEATS, runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
@@ -210,6 +211,11 @@ export interface SubagentRouteArgs {
   strictNamedModel?: boolean;
   /** The owner's live account health by subject key (routingHealthIndex); absent, it is read here. */
   health?: ReadonlyMap<string, RoutingHealthEntry[]>;
+  /** The parent session's own Claude account and whether it was picked by hand (ACCOUNT_PINNED): a local SubAgent's
+   *  caller passes it, and the built-in `claude` provider is then judged on every account of the runner, each model on
+   *  the best that can run it, or on the one pinned account (claudeAccountStates, §4.2). Absent — a task run, a remote
+   *  SubAgent, provider_list — it is judged on the one account a run there would use, as it always was. */
+  parentClaudeAccount?: { account: string | null; pinned: boolean };
 }
 
 /** A built-in provider's credential, as the region check reads it: the engine's own sign-in, OpenCode's own
@@ -217,6 +223,18 @@ export interface SubagentRouteArgs {
 function builtinCredential(slug: AgentProvider): SubagentProvider['credential'] {
   if (isLoginEngine(slug)) return { kind: 'login', engine: slug };
   return slug === AgentProvider.OPENCODE ? { kind: 'opencode' } : { kind: 'key', presetSlug: null };
+}
+
+/** One account's standing as routeSubagent reads it, from what engineState says of it. */
+function accountOf(state: ModelRoutingEngineState) {
+  return {
+    quota: state.quota ?? null, paused: state.paused === true, unreadable: state.quotaUnread === true,
+    expiresAt: state.expiresAt ?? null, expiryWindowMins: state.expiryWindowMins ?? null,
+    nearLimit: state.nearLimit === true,
+    opusUtilization: state.opusUtilization ?? null,
+    fableUtilization: state.fableUtilization ?? null,
+    ...(state.health ? { health: state.health } : {}),
+  };
 }
 
 /** What planSubagentRoute hands routeSubagent, read the same way: for a remote SubAgent's own checks (§10.3). */
@@ -236,9 +254,21 @@ export async function subagentRouteInput(
   // task run reads it: its sign-in and its quota.
   const health = sanitizeRunnerEngines(runner?.engines);
   const states: Record<string, ModelRoutingEngineState> = {};
+  // A SubAgent's Claude accounts (§4.2): the pinned one alone, else every one the runner reports.
+  let claudeAccounts: SubagentAccount[] | null = null;
   if (agent && runner) {
     for (const engine of ACCOUNT_ENGINES) {
       states[engine] = engineState(engine, agent, runner, reads.now, healthIndex);
+    }
+    const judged = args.parentClaudeAccount
+      ? claudeAccountStates(agent, runner, reads.now, healthIndex, args.parentClaudeAccount)
+      : null;
+    if (judged && 'pinned' in judged) states[AgentProvider.CLAUDE] = judged.pinned;
+    if (judged && 'accounts' in judged) {
+      claudeAccounts = judged.accounts.map(({ id, label, primary, state }) => ({
+        id, label, ...(primary ? { primary } : {}), ...(state.signedOut ? { signedOut: true } : {}),
+        ...accountOf(state),
+      }));
     }
   }
   const engines: Record<string, SubagentEngineReport> | null = health
@@ -262,16 +292,12 @@ export async function subagentRouteInput(
     engines: [{ engine: slug }],
     ...(states[slug] ? {
       account: {
-        quota: states[slug].quota ?? null, paused: states[slug].paused === true, unreadable: states[slug].quotaUnread === true,
-        expiresAt: states[slug].expiresAt ?? null, expiryWindowMins: states[slug].expiryWindowMins ?? null,
-        nearLimit: states[slug].nearLimit === true,
-        opusUtilization: states[slug].opusUtilization ?? null,
-        fableUtilization: states[slug].fableUtilization ?? null,
-        ...(states[slug].health ? { health: states[slug].health } : {}),
+        ...accountOf(states[slug]),
         // The account's weekly and monthly quotas and who it is, for a task run's pace (docs/model-routing-design.md §6.1).
         ...(states[slug].paceBuckets ? { paceBuckets: states[slug].paceBuckets, subject: states[slug].paceSubject } : {}),
       },
     } : {}),
+    ...(slug === AgentProvider.CLAUDE && claudeAccounts ? { accounts: claudeAccounts } : {}),
   }));
 
   const catalog = (runner?.modelCatalog ?? null) as RunnerModelCatalog | null;
