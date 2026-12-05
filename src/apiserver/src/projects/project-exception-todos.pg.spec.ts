@@ -2455,12 +2455,23 @@ async function escalate(stack: Stack, w: World, a: Attempt): Promise<ItemRow> {
                 WHERE "id" = ${opened.id}::uuid`,
   );
   // A live coordinator keeps an ITEM it took (§4.6); the clock reaches it once that conversation is
-  // down, as it is here for the one sweep.
-  await stack.db.session.update({ where: { id: w.coordinatorSessionId! }, data: { finishedAt: new Date() } });
+  // down, as it is here for the one sweep: released by a failed turn, so it holds no turn
+  // (session_turn_state_released_chk), and then held again exactly as it was.
+  const held = await stack.db.session.findUniqueOrThrow({
+    where: { id: w.coordinatorSessionId! },
+    select: { turnState: true, lastTurnOutcome: true },
+  });
+  await stack.db.session.update({
+    where: { id: w.coordinatorSessionId! },
+    data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
+  });
   const swept = await new ProjectOpenItemEscalationService(
     stack.db as unknown as PrismaService,
   ).sweep();
-  await stack.db.session.update({ where: { id: w.coordinatorSessionId! }, data: { finishedAt: null } });
+  await stack.db.session.update({
+    where: { id: w.coordinatorSessionId! },
+    data: { ...held, finishedAt: null },
+  });
   assert.deepEqual(swept.map((row) => row.itemId), [opened.id]);
   const item = (await items(stack.db, w.projectId)).find((row) => row.id === opened.id)!;
   assert.equal(item.assignee, 'OWNER');

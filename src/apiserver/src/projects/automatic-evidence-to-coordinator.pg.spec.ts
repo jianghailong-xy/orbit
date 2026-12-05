@@ -613,11 +613,15 @@ test('(2) exceptionEscalationSeconds after pickup, and long after, the coordinat
       assert.deepEqual(await cardNow(stack, w), [], 'the delivery is past the window and the owner is asked');
       assert.equal(await badge(stack, w), badgeBefore, 'the badge lit for a revision the coordinator holds');
 
-      // The same reads do ask the owner once nobody holds it: the conversation is over, filed as
-      // Completed by its owner.
+      // The same reads do ask the owner once nobody holds it: the conversation is over, ended by its
+      // owner. Ended, not filed as Completed: it stays in the Open list the badge counts, so the
+      // badge has a row to light (a Completed one is in no such list; (9) asks the owner there).
+      const endedAt = new Date();
       await stack.db.session.update({
         where: { id: w.coordinatorSessionId! },
-        data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date(), completedAt: new Date() },
+        data: {
+          turnState: null, lastTurnOutcome: 'ANSWERED', finishedAt: endedAt, endReason: 'ended', cancelRequestedAt: endedAt,
+        },
       });
       assert.deepEqual(await ownerAsked(stack, w, new Date(deliveredAt + 300_000)), [w.taskId]);
       assert.equal(await ownerCount(stack, w, new Date(deliveredAt + 300_000)), 1);

@@ -806,9 +806,11 @@ test('the badge counts evidence waiting on the coordinator’s card, and only wh
   });
 
   await t.test('(6f) a paused coordinator keeps the revision and nobody is pushed; once the fuse trips, the owner is', async () => {
-    // The fuse resumed, with the conversation parked on a retry it armed (a usage limit): PAUSED
-    // (`conversationIsPaused`). The revision waits for it rather than becoming the owner's card.
-    await db.projectFuseEpisode.update({ where: { id: fuse.id }, data: { resumedAt: new Date() } });
+    // The owner resumed the fuse, with the conversation parked on a retry it armed (a usage limit):
+    // PAUSED (`conversationIsPaused`). The revision waits for it rather than becoming the owner's card.
+    await db.projectFuseEpisode.update({
+      where: { id: fuse.id }, data: { resumedAt: new Date(), resumedByUserId: f.ownerId },
+    });
     await db.session.update({
       where: { id: f.coordinatorSessionId }, data: { retryAt: new Date(Date.now() + 3_600_000) },
     });
