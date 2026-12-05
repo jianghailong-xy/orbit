@@ -536,9 +536,11 @@ test('(2) §10.7: with no coordinator or the conversation ended it is the owner\
       assert.deepEqual(await coordinatorTurns(stack, none), [], 'a conversation that coordinates nothing was handed it');
       const list = await stack.openItems.list(none.ownerId, none.projectId);
       assert.ok(list.needsYou.some((candidate) => candidate.itemId === unknown.itemId));
+      // The needs-you signal is drawn in the project's coordinator conversation (owner-decision-signal.ts),
+      // and this project has none: the project's own surfaces count the item, and the signal has nowhere to.
       assert.deepEqual(await counted(stack, none), {
-        coordinatorLead: null, ownerItems: [['ESCALATED', 1]], needsYou: [unknown.itemId],
-      }, 'the owner\'s surfaces do not count it the way they count every item that became theirs');
+        coordinatorLead: null, ownerItems: [['ESCALATED', 1]], needsYou: [],
+      }, 'the project\'s surfaces do not count it the way they count every item that became the owner\'s');
     } finally {
       await stack.db.$disconnect();
     }
