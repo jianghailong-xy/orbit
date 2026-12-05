@@ -206,7 +206,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   };
   /** A sandbox made and RUNNING, for `sessionId` (null: the owner's own, S17). */
   const running = async (accountId: string, sessionId: string | null, over: Partial<Parameters<SandboxLifecycle['create']>[0]> = {}): Promise<ManagedSandbox> => {
-    const made = await lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1, ...over });
+    const made = await lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', ...over });
     await drive(made.id, 'UNPACKING');
     await lifecycle.advance(made.id);
     cluster.stopPod(sandboxUnpackPodName(made.id), 0);

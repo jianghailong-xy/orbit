@@ -10,6 +10,8 @@ import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, sandboxPod
 import { SANDBOX_TTL_MAX_MINUTES, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
 import { ctlUnmount, endMount, noteMountMemory } from './sandbox-mount-records';
 import { sandboxSizes } from './sandbox-sizes';
+import { spokenDuration } from './sandbox-deadlines';
+import { queuedNotice, queueLimitFailure, queueLimitWords } from './sandbox-queue';
 import type { SandboxReadiness } from './sandbox-readiness';
 
 /**
@@ -26,6 +28,9 @@ import type { SandboxReadiness } from './sandbox-readiness';
  *                    Settings (the preference `sandboxesEnabled`) stops, TURNED_OFF_IN_SETTINGS: the write of that
  *                    preference stops them at once (sandbox-control.ts), and this is what holds if that was cut short
  *   session          one whose session has ended (Completed, Trash, or released) stops, SESSION_ENDED
+ *   queued           one waiting for room (§16.4) leaves the queue for the same reasons: the switches above, its
+ *                    account disabled, its session ended. A queued wake stops with its volume kept; a queued create
+ *                    never ran, and nothing of it is kept
  *   re-probe         one whose supervisor reached a probe target at a re-probe (T4: `ctl status` breaches) stops,
  *                    NETWORK_UNCONFINED; the row records when, every apiserver refuses creates and wakes until its own
  *                    canary passes after it (sandbox-readiness.ts), and the operator's log says so
@@ -57,8 +62,8 @@ export const SANDBOX_NOTICE_BEFORE_MS = 5 * 60_000;
 export const SANDBOX_ORPHAN_POD_GRACE_MS = 10 * 60_000;
 
 const RUNNING_STATES = ['RUNNING', 'SEEDING'] as const;
-/** Everything a switch-off stops: what holds compute or is on its way to. */
-const SWITCH_OFF_STOPS = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING'] as const;
+/** Everything a switch-off stops: what holds compute, is on its way to, or is queued for room. */
+const SWITCH_OFF_STOPS = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING', 'QUEUED'] as const;
 
 /** Tells a session something about one of its sandboxes, as a turn of its own, once per `key`. */
 export interface SandboxNotifier {
@@ -115,6 +120,7 @@ export class SandboxSweep {
     }
     if (!this.lifecycle.enabled) await this.switchOff(report);
     await this.turnedOffInSettings(report);
+    await this.queued(report);
     await this.running(report);
     await this.endedSessionMounts(report);
     await this.orphans(report);
@@ -141,6 +147,28 @@ export class SandboxSweep {
       select: { id: true, accountId: true },
     });
     for (const row of rows) await this.stop(row, 'TURNED_OFF_IN_SETTINGS', report);
+  }
+
+  /**
+   * The queued sandboxes (§16.4): one whose account was disabled, or whose session has ended, leaves the queue, as a
+   * running one stops. It would otherwise hold one of its account's two places, and start for no one.
+   */
+  private async queued(report: SandboxSweepReport): Promise<void> {
+    const rows = await this.prisma.managedSandbox.findMany({
+      where: { deploymentId: this.deploymentId, state: 'QUEUED' },
+      include: {
+        account: { select: { disabledAt: true } },
+        runsForSession: { select: { ...TURN_STATE_SELECT, endReason: true, completedAt: true, archivedAt: true, deletedAt: true } },
+      },
+    });
+    for (const row of rows) {
+      try {
+        if (row.account.disabledAt) await this.stop(row, 'ACCOUNT_DISABLED', report);
+        else if (row.runsForSession && sessionHasEnded(row.runsForSession)) await this.stop(row, 'SESSION_ENDED', report);
+      } catch (error) {
+        this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);
+      }
+    }
   }
 
   /** The running sandboxes: account, session, re-probe, TTL and idle, and the notices before a stop. */
@@ -285,21 +313,32 @@ export class SandboxSweep {
   }
 
   /**
-   * The lifecycle's events (§6): RUNNING or FAILED after a create or a wake, a stop for memory, and a wake the cluster
-   * had no room for, told to the session.
+   * The lifecycle's events (§6, §16.5): RUNNING or FAILED after a create or a wake, a stop for memory, a sandbox that
+   * joined the queue for room after its receipt said otherwise, and a wake that left the queue without running, told
+   * to the session. Each is sent once.
    */
   private async tellEvent(row: ManagedSandbox, event: SandboxEvent): Promise<void> {
     if (!row.runsForSessionId) return;
+    const limitMs = this.lifecycle.deadlines.queuedSeconds * 1000;
     if (event === 'RUNNING') {
       const seed = row.seedFailure ? ` Its checkout was not copied in: ${row.seedFailure}` : row.seedRequested ? ' Its checkout is in /work.' : '';
+      const waited = row.queuedMs > 0 ? ` It waited ${spokenDuration(row.queuedMs)} for room.` : '';
       await this.tell(row, `running:${row.runStartedAt?.getTime() ?? 0}`,
-        `Sandbox ${row.id} is running, ${row.imageRef}${row.imageDigest ? ` (${row.imageDigest})` : ''}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}`);
+        `Sandbox ${row.id} is running, ${row.imageRef}${row.imageDigest ? ` (${row.imageDigest})` : ''}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}${waited}`);
+    } else if (event === 'QUEUED') {
+      if (row.state !== 'QUEUED' || !row.stateDeadlineAt) return;
+      await this.tell(row, `queued:${row.requestedAt.getTime()}`, queuedNotice(row.id, await this.lifecycle.queuePosition(row), row.stateDeadlineAt));
     } else if (event === 'FAILED') {
-      await this.tell(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${row.id} failed: ${row.failure ?? 'no reason was recorded.'}`);
+      // A create that reached the queue's limit is told what to do next; its `failure` ends at "room." (§16.5).
+      const next = row.failure === queueLimitFailure(limitMs) ? ' Create it again later, or ask for less cpu.' : '';
+      await this.tell(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${row.id} failed: ${row.failure ?? 'no reason was recorded.'}${next}`);
     } else if (event === 'NO_CAPACITY') {
-      await this.tell(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`,
-        `Sandbox ${row.id} was not woken: Orbit Cloud has no room for it right now, and nothing was stopped to make room. `
-        + 'It is still stopped with its files kept; wake it again later.');
+      // A wake that left the queue without running: at the limit, because it cannot fit, or at the limit while this
+      // apiserver's readiness refused for a reason of its own, whose code and sentence its `failure` carries (§16.6).
+      const why = row.failure === null || row.failure === queueLimitFailure(limitMs)
+        ? `Orbit Cloud had no room for it for ${queueLimitWords(limitMs)}, and nothing was stopped to make room. It is still stopped with its files kept; wake it again later, or with less cpu.`
+        : row.failure;
+      await this.tell(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${row.id} was not woken: ${why}`);
     } else {
       await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${row.id} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `

@@ -58,6 +58,13 @@ rm -rf "$s"`
 // variable for the tests.
 var sandboxSeedPollEvery = 5 * time.Second
 
+// sandboxSeedCopyAttempts is how many times one of the seed's copies runs when its connection drops mid-stream: a
+// deploy's apiserver handover cuts it once (close 1012), and the copy starts again whole.
+const sandboxSeedCopyAttempts = 3
+
+// sandboxSeedRetryWait is the backoff before copy attempt n+1. A variable for the tests.
+var sandboxSeedRetryWait = sandboxBackoff
+
 // sandboxSeedProgressEvery is how often a seed that is moving bytes, or cloning them into /work, says so: well inside
 // SEEDING's 120 s stall allowance. A variable for the tests.
 var sandboxSeedProgressEvery = 10 * time.Second
@@ -193,7 +200,7 @@ func (sd *sandboxSeeder) seed(ctx context.Context) string {
 	sd.progress()
 	var stderr bytes.Buffer
 	c := newSandboxExecClientFor(sd.caller.t, sd.id, sd.caller.session, nil, io.Discard, &stderr)
-	if err := streamIntoSandbox(ctx, c, sandboxSeedStaging, sd.counting(material.writeStaging)); err != nil {
+	if err := sd.copy(ctx, c, sandboxSeedStaging, material.writeStaging); err != nil {
 		return "copying the checkout's bundle in: " + err.Error()
 	}
 	code := sd.whileWorking(func() int {
@@ -204,11 +211,34 @@ func (sd *sandboxSeeder) seed(ctx context.Context) string {
 	}
 	sd.progress()
 	if len(material.files) > 0 {
-		if err := streamIntoSandbox(ctx, c, sandboxJobDir, sd.counting(material.writeOverlay)); err != nil {
+		if err := sd.copy(ctx, c, sandboxJobDir, material.writeOverlay); err != nil {
 			return "copying the uncommitted changes into /work: " + err.Error()
 		}
 	}
 	return ""
+}
+
+// copy streams one of the seed's tars in, starting it over when its connection drops mid-stream: a deploy's
+// apiserver handover or a gateway reload cuts the socket (close 1012), and a fresh attempt sends the whole tar
+// again, which the supervisor extracts over what a cut attempt left — staging's bundle and deletions are
+// overwritten by name, the overlay's files are the same ones. A refusal and a non-zero exit in the sandbox end
+// the seed at once: neither is a dropped connection.
+func (sd *sandboxSeeder) copy(ctx context.Context, c *sandboxExecClient, dir string, write func(io.Writer) error) error {
+	for attempt := 1; ; attempt++ {
+		err := streamIntoSandbox(ctx, c, dir, sd.counting(write))
+		var lost *copyConnectionLost
+		if err == nil || !errors.As(err, &lost) || attempt >= sandboxSeedCopyAttempts {
+			return err
+		}
+		wait := sandboxSeedRetryWait(attempt - 1)
+		logln(fmt.Sprintf("sandbox %s: the copy into %s lost its connection (%v); copying it again in %s (attempt %d of %d)",
+			sd.id, dir, lost, wait, attempt+1, sandboxSeedCopyAttempts))
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+	}
 }
 
 // counting wraps a tar writer so the bytes it moves tell the server the seed is alive.

@@ -101,6 +101,7 @@ struct SandboxListCard: View {
                             Text(row.stateLine(now: now)).foregroundStyle(Color.secondary).layoutPriority(1)
                         }
                         if row.state == "RUNNING" { stopButton(row).layoutPriority(1) }
+                        if row.state == "QUEUED" { stopWaitingButton(row).layoutPriority(1) }
                     }
                     Text([row.purposeLine == nil ? nil : row.imageLine, row.diskLine, row.timeLine(now: now)]
                         .compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
@@ -113,6 +114,12 @@ struct SandboxListCard: View {
 
     private func stopButton(_ row: SessionSandbox) -> some View {
         Button("Stop") { question = row }
+            .buttonStyle(.borderless).foregroundStyle(.tint).fixedSize()
+    }
+
+    /// A queued sandbox's Stop (§16.8): the same stop, with nothing running to ask about.
+    private func stopWaitingButton(_ row: SessionSandbox) -> some View {
+        Button("Stop waiting") { Task { await stop(row) } }
             .buttonStyle(.borderless).foregroundStyle(.tint).fixedSize()
     }
 }

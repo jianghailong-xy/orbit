@@ -8,6 +8,10 @@ public struct SessionSandbox: Decodable, Identifiable, Sendable {
     public let purpose, imageDigest, stopReason, purgeReason, purgeAt, purgedAt, stopsAt, diskUsedBytes: String?
     public let imageRef: String
     public let diskGiB: Int
+    /// While `QUEUED` for room (docs/sandbox-design.md §16.5): its place in line, and when it stops waiting. Null in any
+    /// other state, and absent from an apiserver that predates the queue.
+    public var queuePosition: Int?
+    public var queueEndsAt: String?
 
     public var deleted: Bool { state == "PURGED" }
     private var rank: Int {
@@ -46,6 +50,18 @@ public struct SessionSandbox: Decodable, Identifiable, Sendable {
                                     endedAt: row.purgedAt ?? row.purgeAt ?? row.createdAt)
         }
         guard var folded = BackgroundRowRule.row(inputs, clearedAt: nil, sessionLive: true) else { return nil }
+        // A queued one is named and marked with the running ones but counted apart (§16.8): "1 running · 1 queued",
+        // or "1 queued" with none running.
+        let queued = rows.filter { $0.state == "QUEUED" }.count
+        if queued > 0 {
+            let running = rows.filter { $0.rank == 0 }.count - queued
+            var parts = running > 0 ? [BackgroundRowRule.CountPart(kind: "running", text: "\(running) running")] : []
+            parts.append(BackgroundRowRule.CountPart(kind: "queued", text: "\(queued) queued"))
+            let line = parts.map(\.text).joined(separator: " · ")
+            folded.countParts = parts
+            folded.countLine = line
+            folded.accessibilityLabel = BackgroundRowRule.accessibilityPrefix + line
+        }
         folded.label = "Sandboxes"
         folded.accessibilityLabel = "Sandboxes, " + folded.accessibilityLabel.dropFirst(BackgroundRowRule.accessibilityPrefix.count)
         return folded
@@ -59,7 +75,20 @@ public struct SessionSandbox: Decodable, Identifiable, Sendable {
         return "\(size) of \(diskGiB) GB"
     }
 
+    /// "1h 50m left" for a running one; "Waiting for room · position 2 · until 14:32" for a queued one (§16.8); "Disk
+    /// kept until Jan 3, 2027" for a stopped one; nil when it has none of these.
     public func timeLine(now: Date) -> String? {
+        if state == "QUEUED" {
+            var until: String?
+            if let at = queueEndsAt.flatMap(RelativeTime.parse) {
+                let format = DateFormatter()
+                format.locale = Locale(identifier: "en_US_POSIX")
+                format.dateFormat = "HH:mm"
+                until = "until " + format.string(from: at)
+            }
+            return ["Waiting for room", queuePosition.map { "position \($0)" }, until]
+                .compactMap { $0 }.joined(separator: " · ")
+        }
         if state == "RUNNING", let at = stopsAt.flatMap(RelativeTime.parse) {
             let minutes = Int(ceil(at.timeIntervalSince(now) / 60))
             guard minutes > 0 else { return "Stops now" }
@@ -105,6 +134,7 @@ public struct SessionSandbox: Decodable, Identifiable, Sendable {
         "WAKING": "Waking",
         "FAILED": "Failed",
         "PURGED": "Deleted",
+        "QUEUED": "Queued",
     ]
 
     private static let stopWords = [

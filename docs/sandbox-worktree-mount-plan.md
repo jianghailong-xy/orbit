@@ -1057,6 +1057,13 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   PINGs plus a round trip old: about 610 ms at B1a.2's loaded p99 from a Cloud session (360.67 ms), so nothing waits.
   B1c: beside bulk transfers no PING took more than 155 ms and the oldest view answered from was 291 ms (B1c §9.5).
   No clock is compared across the link: P and the 750 ms are both read on the daemon's clock.
+- **Worktree-root GETATTR exception.** GETATTR on the mount root may answer immediately from the daemon's cached root
+  attributes when there is no recent PONG, including while the stream is lost, reattaching, or stalled. CHANGE records
+  and replies continue to refresh those attributes. This answer can be older than the 750 ms freshness bound: gVisor
+  holds the root inode lock while a FUSE GETATTR waits, and every `/proc/self/mountinfo` read stats that root, including
+  every Go 1.25+ process startup. Waiting for the runner would therefore prevent any new sandbox process from starting
+  until the stream is declared lost (up to L). Only this root GETATTR uses the exception; other inodes and operations
+  retain their freshness wait.
 - **Across a reattach** (§6.5): the runner keeps the last 100,000 changes or 16 MiB, whichever is less, and resends
   those after the daemon's seq; if they are gone, it sends TRUST {root, off} and walks again. Until then, freshness
   holds the daemon's answers as above.

@@ -26,6 +26,17 @@ import { SANDBOX_KEPT_CAP, SANDBOX_RUNNING_CAP } from '../managed-runners/manage
  *   ResourceQuota, which it never reads (managed-runners/managed-sandbox-capacity.ts). The limits it does know are
  *   per account, `orbit_sandbox_account_limit{kind}`, and `orbit_sandbox_accounts_at_limit{kind}` counts the accounts
  *   at each.
+ * - The no-room queue (docs/sandbox-design.md §16.7). A sandbox queued for room keeps its reservation as its place
+ *   under the running cap, not as compute in the cluster: `orbit_sandbox_reserved` leaves its compute out, so it
+ *   stays the figure to set against the quota's, and `orbit_sandbox_accounts_at_limit{kind="running"}` counts it, as
+ *   the cap does. `orbit_sandbox_queue_length{kind}` is the sandboxes QUEUED now, creates and wakes;
+ *   `orbit_sandbox_queue_oldest_wait_seconds` how long ago the earliest of them was asked for (0 with none);
+ *   `orbit_sandbox_queue_requested{resource}` what they ask for together, the demand beside the reserved figure.
+ *   `orbit_sandbox_queue_wait_seconds` is a histogram of the queued-to-running wait, and
+ *   `orbit_sandbox_queue_ended_total{outcome}` counts the requests that left the queue by how; timeouts are
+ *   `outcome="timed_out"`. Both count `QUEUE_ENDED` lines of the sandboxes' history, so every apiserver gives the same
+ *   value and a restart loses nothing; they fall only when an account is deleted with its sandboxes, which Prometheus
+ *   reads as a counter reset.
  * - `orbit_drive_store_quota_bytes` and `orbit_drive_store_used_bytes`: the S3 store's configured capacity
  *   (ORBIT_DRIVE_STORE_QUOTA_BYTES) and the bytes Orbit keeps in it, the figures Drive → Storage warns on at 80%
  *   (FilesService.driveUsage).
@@ -54,10 +65,18 @@ export const POOL_RATIO_RESOURCES = [...POOL_RESOURCES, 'storage'] as const;
 export const SANDBOX_STATES = [...Object.values(ManagedSandboxState).map((state) => state.toLowerCase()), 'other'];
 export const SANDBOX_RESOURCES = ['cpu', 'memory', 'ephemeral_storage', 'pods', 'attachments', 'disk'] as const;
 export const SANDBOX_LIMIT_KINDS = ['running', 'kept'] as const;
+export const SANDBOX_QUEUE_KINDS = ['create', 'wake'] as const;
+export const SANDBOX_QUEUE_RESOURCES = ['cpu', 'memory'] as const;
+export const SANDBOX_QUEUE_OUTCOMES = ['started', 'timed_out', 'cancelled', 'cannot_fit'] as const;
+/** The wait histogram's upper bounds in seconds: 10 s, 30 s, 1, 2, 5, 10, 20 and 30 min; `+Inf` is the count. */
+export const SANDBOX_QUEUE_WAIT_BUCKETS = [10, 30, 60, 120, 300, 600, 1200, 1800] as const;
 export const DRIVE_QUOTA_PERCENTS = ['80', '100'] as const;
 
 type PoolResource = (typeof POOL_RESOURCES)[number];
 type PoolRatioResource = (typeof POOL_RATIO_RESOURCES)[number];
+type SandboxQueueKind = (typeof SANDBOX_QUEUE_KINDS)[number];
+type SandboxQueueResource = (typeof SANDBOX_QUEUE_RESOURCES)[number];
+type SandboxQueueOutcome = (typeof SANDBOX_QUEUE_OUTCOMES)[number];
 type SandboxResource = (typeof SANDBOX_RESOURCES)[number];
 type SandboxLimitKind = (typeof SANDBOX_LIMIT_KINDS)[number];
 
@@ -99,6 +118,15 @@ export interface CapacityGauges {
     states: Record<string, number>;
     reserved: Record<SandboxResource, number>;
     accountsAtLimit: Record<SandboxLimitKind, number>;
+    queue: {
+      length: Record<SandboxQueueKind, number>;
+      oldestWaitSeconds: number;
+      /** cpu in cores, memory in bytes. */
+      requested: Record<SandboxQueueResource, number>;
+      /** Queued-to-running waits: how many were at or under each of SANDBOX_QUEUE_WAIT_BUCKETS, their sum and count. */
+      wait: { buckets: number[]; sumSeconds: number; count: number };
+      ended: Record<SandboxQueueOutcome, number>;
+    };
   } | null;
   store: { quotaBytes: number; usedBytes: number } | null;
   drive: { accountsAt80: number; accountsAt100: number; maxUsageRatio: number };
@@ -208,20 +236,43 @@ interface SandboxRow {
   disk_gib: number;
   accounts_running: number;
   accounts_kept: number;
+  queued_creates: number;
+  queued_wakes: number;
+  oldest_wait_seconds: number;
+  queued_cpu_millis: number;
+  queued_memory_mib: number;
 }
 
-/** Every sandbox row: how many in each state, what they hold together, and the accounts at each per-account cap. */
+interface SandboxQueueEndedRow {
+  buckets: number[] | null;
+  wait_sum_ms: number;
+  started: number;
+  timed_out: number;
+  cancelled: number;
+  cannot_fit: number;
+}
+
+/**
+ * Every sandbox row: how many in each state, what they hold together, the accounts at each per-account cap, and the
+ * no-room queue (§16.7). A queued sandbox's compute is its place, not room held in the cluster, so it is left out of
+ * what is reserved and counted as what is waiting; its disk is counted, as its volume's is whenever it has one.
+ */
 async function readSandboxes(db: GaugeReader): Promise<NonNullable<CapacityGauges['sandboxes']>> {
   // Running and kept are counted as admission counts them (managed-sandbox-capacity.ts: refuseAtRunningCap, createSandbox).
   const [row] = await db.$queryRaw<SandboxRow[]>(Prisma.sql`
     SELECT (SELECT jsonb_object_agg(g."state", g.n)
               FROM (SELECT "state"::text AS "state", count(*)::int AS n FROM managed_sandbox GROUP BY "state") g) AS states,
-           COALESCE(sum(reserved_cpu), 0)::float8 AS cpu_millis,
-           COALESCE(sum(reserved_memory_mib), 0)::float8 AS memory_mib,
-           COALESCE(sum(reserved_ephemeral_mib), 0)::float8 AS ephemeral_mib,
-           COALESCE(sum(reserved_pods), 0)::int AS pods,
-           COALESCE(sum(reserved_attachments), 0)::int AS attachments,
+           COALESCE(sum(reserved_cpu) FILTER (WHERE "state" <> 'QUEUED'), 0)::float8 AS cpu_millis,
+           COALESCE(sum(reserved_memory_mib) FILTER (WHERE "state" <> 'QUEUED'), 0)::float8 AS memory_mib,
+           COALESCE(sum(reserved_ephemeral_mib) FILTER (WHERE "state" <> 'QUEUED'), 0)::float8 AS ephemeral_mib,
+           COALESCE(sum(reserved_pods) FILTER (WHERE "state" <> 'QUEUED'), 0)::int AS pods,
+           COALESCE(sum(reserved_attachments) FILTER (WHERE "state" <> 'QUEUED'), 0)::int AS attachments,
            COALESCE(sum(reserved_disk_gib), 0)::float8 AS disk_gib,
+           (count(*) FILTER (WHERE "state" = 'QUEUED' AND queued_from <> 'WAKING'))::int AS queued_creates,
+           (count(*) FILTER (WHERE "state" = 'QUEUED' AND queued_from = 'WAKING'))::int AS queued_wakes,
+           GREATEST(COALESCE(extract(epoch FROM now() - min(requested_at) FILTER (WHERE "state" = 'QUEUED')), 0), 0)::float8 AS oldest_wait_seconds,
+           COALESCE(sum(reserved_cpu) FILTER (WHERE "state" = 'QUEUED'), 0)::float8 AS queued_cpu_millis,
+           COALESCE(sum(reserved_memory_mib) FILTER (WHERE "state" = 'QUEUED'), 0)::float8 AS queued_memory_mib,
            (SELECT count(*) FROM (
               SELECT 1 FROM managed_sandbox WHERE reserved_pods > 0
                GROUP BY account_id HAVING count(*) >= ${SANDBOX_RUNNING_CAP}) a)::int AS accounts_running,
@@ -229,6 +280,16 @@ async function readSandboxes(db: GaugeReader): Promise<NonNullable<CapacityGauge
               SELECT 1 FROM managed_sandbox WHERE reserved_disk_gib > 0 AND NOT ("state" = 'FAILED' AND NOT has_run) AND "state" <> 'PURGED'
                GROUP BY account_id HAVING count(*) >= ${SANDBOX_KEPT_CAP}) a)::int AS accounts_kept
       FROM managed_sandbox`);
+  // The requests that left the queue, from their QUEUE_ENDED lines: how each ended, and for those that ran, how long
+  // they had waited, counted into the histogram's cumulative buckets.
+  const [ended] = await db.$queryRaw<SandboxQueueEndedRow[]>(Prisma.sql`
+    SELECT ARRAY[${Prisma.join(SANDBOX_QUEUE_WAIT_BUCKETS.map((le) => Prisma.sql`(count(*) FILTER (WHERE queue_outcome = 'STARTED' AND waited_ms <= ${le * 1000}))::int`))}] AS buckets,
+           COALESCE(sum(waited_ms) FILTER (WHERE queue_outcome = 'STARTED'), 0)::float8 AS wait_sum_ms,
+           (count(*) FILTER (WHERE queue_outcome = 'STARTED'))::int AS started,
+           (count(*) FILTER (WHERE queue_outcome = 'TIMED_OUT'))::int AS timed_out,
+           (count(*) FILTER (WHERE queue_outcome = 'CANCELLED'))::int AS cancelled,
+           (count(*) FILTER (WHERE queue_outcome = 'CANNOT_FIT'))::int AS cannot_fit
+      FROM managed_sandbox_event WHERE kind = 'QUEUE_ENDED'`);
   const n = (value: unknown) => Number(value ?? 0);
   const states = Object.fromEntries(SANDBOX_STATES.map((state) => [state, 0]));
   for (const [state, count] of Object.entries(row?.states ?? {})) {
@@ -246,6 +307,17 @@ async function readSandboxes(db: GaugeReader): Promise<NonNullable<CapacityGauge
       disk: n(row?.disk_gib) * GIB,
     },
     accountsAtLimit: { running: n(row?.accounts_running), kept: n(row?.accounts_kept) },
+    queue: {
+      length: { create: n(row?.queued_creates), wake: n(row?.queued_wakes) },
+      oldestWaitSeconds: n(row?.oldest_wait_seconds),
+      requested: { cpu: n(row?.queued_cpu_millis) / 1000, memory: n(row?.queued_memory_mib) * MIB },
+      wait: {
+        buckets: SANDBOX_QUEUE_WAIT_BUCKETS.map((_le, index) => n(ended?.buckets?.[index])),
+        sumSeconds: n(ended?.wait_sum_ms) / 1000,
+        count: n(ended?.started),
+      },
+      ended: { started: n(ended?.started), timed_out: n(ended?.timed_out), cancelled: n(ended?.cancelled), cannot_fit: n(ended?.cannot_fit) },
+    },
   };
 }
 
@@ -321,6 +393,19 @@ function gauge(lines: string[], name: string, help: string, samples: Array<[stri
   for (const [labels, value] of samples) lines.push(`${name}${labels} ${value}`);
 }
 
+/** A counter read from the database: its value is a count of rows, which only an account's deletion lowers. */
+function counter(lines: string[], name: string, help: string, samples: Array<[string, number]>): void {
+  lines.push(`# HELP ${name} ${help}`, `# TYPE ${name} counter`);
+  for (const [labels, value] of samples) lines.push(`${name}${labels} ${value}`);
+}
+
+/** A histogram from cumulative bucket counts: one `_bucket` for each upper bound and `+Inf`, then `_sum` and `_count`. */
+function histogram(lines: string[], name: string, help: string, bounds: readonly number[], buckets: number[], sum: number, count: number): void {
+  lines.push(`# HELP ${name} ${help}`, `# TYPE ${name} histogram`);
+  bounds.forEach((le, index) => lines.push(`${name}_bucket{le="${le}"} ${buckets[index]}`));
+  lines.push(`${name}_bucket{le="+Inf"} ${count}`, `${name}_sum ${sum}`, `${name}_count ${count}`);
+}
+
 /**
  * The gauges in Prometheus text exposition format, or only `orbit_capacity_gauges_up 0` when they could not be read.
  * Nothing at all without a database (a module booted without one).
@@ -374,7 +459,7 @@ export async function renderCapacityMetrics(db?: GaugeReader, sources: CapacityS
     gauge(
       lines,
       'orbit_sandbox_reserved',
-      'What all sandboxes hold together: cpu in cores, memory, ephemeral_storage and disk in bytes, pods and attachments counts.',
+      'What all sandboxes hold together: cpu in cores, memory, ephemeral_storage and disk in bytes, pods and attachments counts. The compute of a sandbox queued for room is left out.',
       SANDBOX_RESOURCES.map((resource) => [`{resource="${resource}"}`, sandboxes.reserved[resource]]),
     );
     gauge(
@@ -386,8 +471,37 @@ export async function renderCapacityMetrics(db?: GaugeReader, sources: CapacityS
     gauge(
       lines,
       'orbit_sandbox_accounts_at_limit',
-      'Accounts at their limit of running or kept sandboxes.',
+      'Accounts at their limit of running or kept sandboxes; a sandbox queued for room counts as running, as the cap counts it.',
       SANDBOX_LIMIT_KINDS.map((kind) => [`{kind="${kind}"}`, sandboxes.accountsAtLimit[kind]]),
+    );
+    const { queue } = sandboxes;
+    gauge(
+      lines,
+      'orbit_sandbox_queue_length',
+      'Sandboxes queued for room on Orbit Cloud now: creates and wakes.',
+      SANDBOX_QUEUE_KINDS.map((kind) => [`{kind="${kind}"}`, queue.length[kind]]),
+    );
+    gauge(lines, 'orbit_sandbox_queue_oldest_wait_seconds', 'How long ago the earliest queued request was asked for; 0 with none queued.', [['', queue.oldestWaitSeconds]]);
+    gauge(
+      lines,
+      'orbit_sandbox_queue_requested',
+      'What the queued sandboxes ask for together: cpu in cores, memory in bytes.',
+      SANDBOX_QUEUE_RESOURCES.map((resource) => [`{resource="${resource}"}`, queue.requested[resource]]),
+    );
+    histogram(
+      lines,
+      'orbit_sandbox_queue_wait_seconds',
+      'How long a queued request waited before its sandbox ran, over the requests that left the queue started.',
+      SANDBOX_QUEUE_WAIT_BUCKETS,
+      queue.wait.buckets,
+      queue.wait.sumSeconds,
+      queue.wait.count,
+    );
+    counter(
+      lines,
+      'orbit_sandbox_queue_ended_total',
+      'Requests that left the queue, by how: started, timed_out at the limit, cancelled by a stop or a delete, or cannot_fit.',
+      SANDBOX_QUEUE_OUTCOMES.map((outcome) => [`{outcome="${outcome}"}`, queue.ended[outcome]]),
     );
   }
   if (store) {

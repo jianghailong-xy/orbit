@@ -3204,6 +3204,8 @@ export interface SubagentDecision {
   note?: string;
   /** One short line per move after a usage limit or capacity (§4.3), e.g. `Moved to glm-5 after …`. */
   moves?: string[];
+  /** The Claude account the pick runs on, when routing chose one of the runner's several (§4.2). Absent otherwise. */
+  account?: string;
   /** The workspace a remote SubAgent runs on (§10.1) and why it was chosen. Absent for one on the parent's machine. */
   workspace?: SubagentWorkspaceChoice;
   /** The definition's read-only flag, as the start sent it, which the block marks `Read-only`. Absent on older rows. */
@@ -3230,6 +3232,9 @@ export interface SubagentCandidateTarget {
   /** A fallback's own tier, null for an untiered default model; absent on the pick and on decisions before
    *  p4-every-provider-2. Never on an attempt. */
   level?: SubagentSize | null;
+  /** The Claude account it runs on, when routing chose one of the runner's several (p11-account-per-model-1): the
+   *  child's exec is built on it. Absent where the provider has one account, and on older decisions. */
+  account?: string;
 }
 
 /** How one attempt of a SubAgent run ended: still running, a failure it moved on from (a usage limit, capacity, a
@@ -3245,6 +3250,9 @@ export interface SubagentAttempt extends SubagentCandidateTarget {
   outcome: SubagentAttemptOutcome;
   /** The engine's own words, for an attempt that hit a limit; truncated. */
   error?: string;
+  /** The Claude account its child ran on (the account slot the runner's CLAUDE_CONFIG_DIR names). A resume runs on
+   *  it again and account health judges a failure under it. Absent on older rows and on other engines. */
+  account?: string;
   /** The account of an account pool it ran on, chosen for this SubAgent alone: never written onto the parent
    *  session, whose own pool member stays as it was. A Claude pool's member provider, or a Codex pool's ChatGPT
    *  account or API key. */
@@ -3875,6 +3883,11 @@ export interface SubagentRunUpdateRequest {
   /** The child's own spend; added once to the parent session's cost. */
   costUsd?: number;
   usage?: Record<string, unknown>;
+  /** A remote run's failed end only: the child's words, its adapter's classification and admission, as the fallback ask
+   *  carries them, for account health (docs/subagent-design.md §10.3). */
+  error?: string;
+  failure?: RunFailure;
+  admission?: boolean;
 }
 
 export interface SubagentRunUpdateResponse {
@@ -5574,7 +5587,9 @@ export interface IntegrationJobResultResponse {
 /** A sandbox's state (docs/sandbox-design.md §6), as `GET /sandboxes` answers it. */
 export type SandboxState =
   | 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'RUNNING'
-  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED';
+  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED'
+  /** Waiting for room on Orbit Cloud (§16): it starts when room frees, or stops waiting at `queueEndsAt`. */
+  | 'QUEUED';
 
 /** Why a sandbox stopped (§6); the stop always keeps the storage. */
 export type SandboxStopReason =
@@ -5598,6 +5613,11 @@ export type SandboxPurgeReason =
  * sandbox the owner made or woke from their own terminal (S17); `stopsAt` is set while it runs, `purgeAt` once it
  * has stopped. `purpose` is what its creator said it is for, in one short sentence (at most 200 characters): null on a
  * sandbox made before create asked for one, and absent from an apiserver that predates it.
+ *
+ * While it is `QUEUED` (§16.5) it carries `queuePosition` (its place in the order of asking, from 1; a smaller request
+ * behind may still start first), `queuedAt` (when it last joined the queue) and `queueEndsAt` (when it stops
+ * waiting); all three are null in any other state and absent from an apiserver that predates the queue. `message` is
+ * on the receipt of a create or a wake that was queued at the call, and says so.
  */
 export interface SandboxView {
   id: string;
@@ -5620,6 +5640,10 @@ export interface SandboxView {
   failure: string | null;
   seedFailure: string | null;
   createdAt: string;
+  queuePosition?: number | null;
+  queuedAt?: string | null;
+  queueEndsAt?: string | null;
+  message?: string;
 }
 
 /**
@@ -5634,12 +5658,18 @@ export interface AccountSandboxView extends SandboxView {
 }
 
 /** What a line of a sandbox's history says happened (§9). */
-export type SandboxEventKind = 'CREATED' | 'STOPPED' | 'WOKEN' | 'FAILED' | 'PURGED';
+export type SandboxEventKind = 'CREATED' | 'STOPPED' | 'WOKEN' | 'FAILED' | 'PURGED' | 'QUEUED' | 'QUEUE_ENDED';
+
+/** How a request's wait for room ended (§16.1): on a `QUEUE_ENDED` line of history. */
+export type SandboxQueueOutcome = 'STARTED' | 'TIMED_OUT' | 'CANCELLED' | 'CANNOT_FIT';
 
 /**
  * One line of a sandbox's history (`GET /sandboxes/:id/history`, oldest first): it was created, stopped (`stopReason`),
  * woken, failed (`detail`, the failure's words) or had its storage deleted (`purgeReason`). `sessionId` is the session
  * that created or woke it, null for the owner's own terminal; `sessionTitle` is null when there is none or it is gone.
+ * A request that waited for room has a `QUEUED` line from the first time it was queued and a `QUEUE_ENDED` line when
+ * its waiting was over, with how it ended (`queueOutcome`) and how long it waited in all (`waitedMs`); both are
+ * absent from an apiserver that predates the queue.
  */
 export interface SandboxEventView {
   id: string;
@@ -5650,6 +5680,8 @@ export interface SandboxEventView {
   sessionId: string | null;
   sessionTitle: string | null;
   detail: string | null;
+  queueOutcome?: SandboxQueueOutcome | null;
+  waitedMs?: number | null;
 }
 
 /** One sandbox's core-hours in a month, or over all its runs. */
@@ -5687,11 +5719,12 @@ export const SANDBOX_LARGEST_CPU_DEFAULT = 16;
  * Admin → Sandboxes (`GET` and `PUT /api/admin/sandboxes`, docs/sandbox-design.md §5), an administrator's only.
  * `largestCpu` is the most CPU one sandbox may ask for, in cores (a whole number of half cores), read at the admission
  * of every create and wake; null is no limit, and the cluster's own quota is then the only bound. A sandbox's memory
- * follows its CPU at `memoryGiBPerCore`, the server's profile value.
+ * follows its CPU at `memoryGiBPerCore`, and its disk at `diskGiBPerCore`: the server's profile values.
  */
 export interface SandboxAdminSettings {
   largestCpu: number | null;
   memoryGiBPerCore: number;
+  diskGiBPerCore: number;
 }
 
 /** `PUT /api/admin/sandboxes`'s body: a number of cores in steps of 0.5, or null for no limit. */

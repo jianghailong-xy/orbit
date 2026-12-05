@@ -31,7 +31,7 @@ import (
 const sandboxHelp = `orbit sandbox — Orbit Cloud sandboxes: create, run commands in, copy to and from, stop
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
   orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]...
   orbit sandbox unmount <id>
@@ -56,19 +56,20 @@ var sandboxActionHelp = map[string]string{
 	"create": `orbit sandbox create — create a sandbox
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
 
-Answers at once with the sandbox's id and state RESOLVING; ` + "`orbit sandbox list`" + ` shows when it is RUNNING.
+Answers at once with the sandbox's id and state: RESOLVING (WAKING for a wake), or QUEUED with its position when
+Orbit Cloud has no room. ` + "`orbit sandbox list`" + ` shows when it is RUNNING.
 
 Flags:
   --purpose TEXT       Required. What you will do in the sandbox, in one short sentence (at most 200 characters),
                        for example "Run the apiserver pg specs for the canary fix". The owner sees it as the
                        sandbox's title.
   --image REF          The image to start from (default orbit-sandbox).
-  --cpu N              Cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core: 2 cores have 8 GiB,
-                       which the apiserver pg specs need (specs-only compile). The largest sandbox is set by
-                       this server's administrator (16 cores unless they changed it).
-  --disk GIB           Disk in GiB.
+  --cpu N              Cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 10 GiB
+                       per core: 2 cores have 8 GiB of memory, which the apiserver pg specs need (specs-only
+                       compile), and a 20 GiB disk. The disk is fixed at create; a wake never grows it. The largest
+                       sandbox is set by this server's administrator (16 cores unless they changed it).
   --ttl-minutes N      Minutes before this run stops by itself (default 120; extend adds time up to 8 hours).
   --seed checkout|none checkout copies this session's checkout into /work: whatever it holds, a .env included,
                        stays in the sandbox up to 30 days after it stops. none (the default) copies nothing.
@@ -81,12 +82,13 @@ Refused in Plan and Don't Ask modes.
 Usage:
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
 
-A wake does not reseed /work, and its services are not running: start them again.
+Answers at once with the sandbox's id and state: RESOLVING (WAKING for a wake), or QUEUED with its position when
+Orbit Cloud has no room. A wake does not reseed /work, and its services are not running: start them again.
 
 Flags:
   --ttl-minutes N   Minutes before this run stops by itself.
   --cpu N           Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core (a sandbox that
-                    ran out of memory is woken with more cpu). Absent, as it was.
+                    ran out of memory is woken with more cpu). Its disk stays as it was made. Absent, as it was.
   --json            Compact JSON.
 
 Refused in Plan and Don't Ask modes.
@@ -97,6 +99,9 @@ Refused in Plan and Don't Ask modes.
 
 Usage:
   orbit sandbox list [--json]
+
+A sandbox waiting for room on Orbit Cloud shows QUEUED (position N) as its state, and the time it stops waiting
+where a running sandbox shows its stop time. --json prints the server's fields as they are.
 
 Flags:
   --json   Compact JSON.
@@ -167,8 +172,8 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "sandbox_create",
 		Argv:  []string{"orbit", "sandbox", "create"},
-		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
-		Arguments: []string{"--purpose <text> (required)", "--image <ref>", "--cpu <cores>", "--disk <GiB>", "--ttl-minutes <n>",
+		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
+		Arguments: []string{"--purpose <text> (required)", "--image <ref>", "--cpu <cores>", "--ttl-minutes <n>",
 			"--seed checkout|none", "--mount <mode>", "--mount-exclude <pattern>", "--mount-local <dir>", "--json"},
 		Mutates: true,
 	},
@@ -286,7 +291,6 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	image := fs.String("image", "", "")
 	seed := fs.String("seed", "", "")
 	cpu := fs.Float64("cpu", 0, "")
-	disk := fs.Int("disk", 0, "")
 	ttl := fs.Int("ttl-minutes", 0, "")
 	minutes := fs.Int("minutes", 0, "")
 	mount := fs.String("mount", "", "")
@@ -298,7 +302,7 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	fs.Var(&locals, "mount-local", "")
 	allowed := map[string][]string{
 		"mount": {"json", "read-only", "exclude", "local"}, "unmount": {"json"},
-		"create": {"json", "purpose", "image", "seed", "cpu", "disk", "ttl-minutes", "mount", "mount-exclude", "mount-local"},
+		"create": {"json", "purpose", "image", "seed", "cpu", "ttl-minutes", "mount", "mount-exclude", "mount-local"},
 		"wake":   {"json", "ttl-minutes", "cpu", "mount", "mount-exclude", "mount-local"},
 		"list":   {"json"},
 		"extend": {"json", "minutes"},
@@ -379,9 +383,6 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	if flagWasSet(fs, "cpu") {
 		toolArgs["cpu"] = *cpu
 	}
-	if flagWasSet(fs, "disk") {
-		toolArgs["diskGiB"] = *disk
-	}
 	if flagWasSet(fs, "ttl-minutes") {
 		toolArgs["ttlMinutes"] = *ttl
 	}
@@ -396,11 +397,68 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if !*jsonOut {
+		if line := sandboxQueuedLine(action, data); line != "" {
+			_, err := fmt.Fprintln(out, line)
+			return err
+		}
+		if action == "list" {
+			sandboxListQueuedForReading(data)
+		}
+	}
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
 	return writeCLIRawJSON(out, raw, *jsonOut)
+}
+
+// sandboxQueued reads a sandbox's place in the no-room queue from its view (docs/sandbox-design.md §16.5): whether it
+// is QUEUED, its position, and when it stops waiting.
+func sandboxQueued(view map[string]interface{}) (position int, endsAt string, queued bool) {
+	if state, _ := view["state"].(string); state != "QUEUED" {
+		return 0, "", false
+	}
+	n, _ := view["queuePosition"].(float64)
+	endsAt, _ = view["queueEndsAt"].(string)
+	return int(n), sandboxQueueTime(endsAt), true
+}
+
+// sandboxQueueTime is a time as the queue's sentences say it: ISO 8601 in UTC, to the second.
+func sandboxQueueTime(at string) string {
+	if parsed, err := time.Parse(time.RFC3339Nano, at); err == nil {
+		return parsed.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	return at
+}
+
+// sandboxQueuedLine is what create and wake print for a receipt that says QUEUED, and "" for any other.
+func sandboxQueuedLine(action string, data interface{}) string {
+	view, _ := data.(map[string]interface{})
+	if action != "create" && action != "wake" || view == nil {
+		return ""
+	}
+	position, endsAt, queued := sandboxQueued(view)
+	if !queued {
+		return ""
+	}
+	id, _ := view["id"].(string)
+	return fmt.Sprintf("Sandbox %s is queued (position %d): Orbit Cloud has no room for it right now. It starts when room frees; "+
+		"`orbit sandbox list` shows when it is RUNNING. It stops waiting at %s.", id, position, endsAt)
+}
+
+// sandboxListQueuedForReading rewrites a list for a person: a queued sandbox's state says its position, and its stop
+// time is when it stops waiting. `--json` prints the list as the server sent it.
+func sandboxListQueuedForReading(data interface{}) {
+	list, _ := data.(map[string]interface{})
+	rows, _ := list["sandboxes"].([]interface{})
+	for _, row := range rows {
+		view, _ := row.(map[string]interface{})
+		if position, endsAt, queued := sandboxQueued(view); queued {
+			view["state"] = fmt.Sprintf("QUEUED (position %d)", position)
+			view["stopsAt"] = endsAt
+		}
+	}
 }
 
 // ---- exec -----------------------------------------------------------------------------------------------------------
@@ -659,8 +717,10 @@ type sandboxExecState struct {
 	stdin     chan sandboxStdinChunk
 	carry     *sandboxStdinChunk // a chunk a lost connection did not take
 	eofSent   bool
-	lastSeen  atomic.Int64 // unix nanoseconds of the last message or ping
-	conn      atomic.Pointer[websocket.Conn]
+	// restart is why the server said it closed, when it closed 1012 (a deploy's apiserver handover).
+	restart  string
+	lastSeen atomic.Int64 // unix nanoseconds of the last message or ping
+	conn     atomic.Pointer[websocket.Conn]
 }
 
 // sandboxSessionEnd is how one connection ended: the command's end (done, with the status to exit with), or lost.
@@ -721,7 +781,7 @@ func runSandboxExec(c *sandboxExecClient, opts sandboxExecOptions) int {
 		}
 		if s.commandID == "" {
 			// Lost before the command was named: there is nothing to reattach to.
-			return c.fail(sandboxExecLostMessage)
+			return c.fail(s.lostMessage())
 		}
 		var code int
 		if conn, code = c.reattach(ctx, s); conn == nil {
@@ -747,6 +807,15 @@ func (c *sandboxExecClient) refusalMessage(ctx context.Context, err error, reatt
 	return refused.Error()
 }
 
+// lostMessage is what a lost connection means, with the server's own words when it said why it closed: a deploy's
+// apiserver handover closes 1012, "The apiserver is stopping: reattach".
+func (s *sandboxExecState) lostMessage() string {
+	if s.restart != "" {
+		return sandboxExecLostMessage + " (the server restarted: " + s.restart + ")"
+	}
+	return sandboxExecLostMessage
+}
+
 // stoppedMessage is what a client says of a command its sandbox stopped under: out of memory has its own words.
 func (c *sandboxExecClient) stoppedMessage(ctx context.Context, stopReason string) string {
 	if stopReason == "" && c.stopReason != nil {
@@ -765,7 +834,7 @@ func (c *sandboxExecClient) reattach(ctx context.Context, s *sandboxExecState) (
 	for attempt := 0; ; attempt++ {
 		left := c.window - c.now().Sub(lostAt)
 		if left <= 0 {
-			return nil, c.fail(sandboxExecLostMessage)
+			return nil, c.fail(s.lostMessage())
 		}
 		c.sleep(min(c.backoff(attempt), left))
 		q := url.Values{"v": {sandboxExecProtocol}, "op": {"attach"}, "id": {s.commandID}, "offset": {strconv.FormatInt(s.offset, 10)}}
@@ -814,6 +883,10 @@ func (c *sandboxExecClient) session(ctx context.Context, conn *websocket.Conn, s
 		if err != nil {
 			if refusal != "" && websocket.CloseStatus(err) == websocket.StatusNormalClosure {
 				return sandboxSessionEnd{done: true, code: c.fail(refusal)}
+			}
+			var cerr websocket.CloseError
+			if errors.As(err, &cerr) && cerr.Code == websocket.StatusServiceRestart {
+				s.restart = strings.TrimSpace(cerr.Reason)
 			}
 			return sandboxSessionEnd{}
 		}

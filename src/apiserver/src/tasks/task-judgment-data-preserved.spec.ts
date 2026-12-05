@@ -3832,6 +3832,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2209 raises runner.max_concurrent from 2 to 4 on the runners that are an account's managed runner. Only those
       // runner rows are written; no task, preserved relation, ledger table, trigger, function or DONE fence is named.
       '2209_managed_runner_max_concurrent_four',
+      // 2215 adds the sandboxes' no-room queue (docs/sandbox-design.md §16): the value QUEUED of managed_sandbox_state,
+      // QUEUED and QUEUE_ENDED of managed_sandbox_event_kind, the enum managed_sandbox_queue_outcome, five columns of
+      // managed_sandbox (requested_at filled from created_at) with an index, two nullable columns of
+      // managed_sandbox_event, and the new table managed_sandbox_queue, which has no foreign key. The sandbox tables
+      // only: no task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2215_managed_sandbox_queue',
+      // One partial index on subagent_run (owner_id) where status is RUNNING: no table, column, trigger or fence.
+      '2216_subagent_run_running_idx',
       // 2220 adds the worktree mount to managed_sandbox_exec: the managed_sandbox_mount_mode enum, six nullable or
       // defaulted mount_* columns and a partial unique index on (sandbox_id). No task, preserved relation, ledger
       // table, trigger, function or DONE fence is named.

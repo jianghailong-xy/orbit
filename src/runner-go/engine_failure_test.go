@@ -17,6 +17,7 @@ type failureSample struct {
 	where      string
 	said, code string
 	kind       string
+	scope      string
 	text       string // the sentence Orbit shows; "" leaves it unchecked
 }
 
@@ -29,6 +30,9 @@ func assertEveryRuleSampled(t *testing.T, rules []failureRule, samples []failure
 		got := classify(sample)
 		if got.Kind != sample.kind {
 			t.Errorf("%s: %q classified %q, want %q", sample.where, sample.said, got.Kind, sample.kind)
+		}
+		if got.Scope != sample.scope {
+			t.Errorf("%s: %q scope %q, want %q", sample.where, sample.said, got.Scope, sample.scope)
 		}
 		if sample.text != "" && got.Text != sample.text {
 			t.Errorf("%s: %q shown as %q, want today's %q", sample.where, sample.said, got.Text, sample.text)

@@ -192,8 +192,8 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 		}
 	}
 	for tool, parts := range map[string][]string{
-		"sandbox_create": {"a .env included", "30 days", "8 GiB", "follows cpu at 4 GiB per core", "ask for cpu 2", "set by this server's administrator in Admin (16 cores unless they changed it)"},
-		"sandbox_wake":   {"does NOT reseed", "orbit sandbox cp", "30 days", "follows cpu at 4 GiB per core", "woken with more cpu"},
+		"sandbox_create": {"a .env included", "30 days", "8 GiB", "follows cpu at 4 GiB per core", "disk at 10 GiB per core", "ask for cpu 2", "set by this server's administrator in Admin (16 cores unless they changed it)"},
+		"sandbox_wake":   {"does NOT reseed", "orbit sandbox cp", "30 days", "follows cpu at 4 GiB per core", "never more disk", "woken with more cpu"},
 		"sandbox_stop":   {"30 days"},
 	} {
 		for _, part := range parts {
@@ -207,14 +207,15 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 		t.Fatal("no guide topic sandbox")
 	}
 	rules := strings.Join(topic.Rules, "\n")
-	for _, part := range []string{"30 days", "does not reseed", "8 GiB", "follows cpu at 4 GiB per core", "memory limit", "woken with more cpu", "16 cores unless they changed it"} {
+	for _, part := range []string{"30 days", "does not reseed", "8 GiB", "follows cpu at 4 GiB", "disk at 10 GiB per core", "never more disk", "memory limit", "woken with more cpu", "16 cores unless they changed it"} {
 		if !strings.Contains(rules, part) {
 			t.Errorf("the sandbox topic does not say %q", part)
 		}
 	}
-	// Memory is not an input, and no fixed ceiling is told: neither the tools nor the topic name memoryGiB or a ceiling.
+	// Memory and disk are not inputs, and no fixed ceiling is told: neither the tools nor the topic name memoryGiB,
+	// diskGiB or a ceiling.
 	for name, said := range map[string]string{"sandbox_create": text["sandbox_create"], "sandbox_wake": text["sandbox_wake"], "the sandbox topic": rules} {
-		for _, gone := range []string{"memoryGiB", "ceiling", "more memory, up to"} {
+		for _, gone := range []string{"memoryGiB", "diskGiB", "ceiling", "more memory, up to"} {
 			if strings.Contains(said, gone) {
 				t.Errorf("%s still says %q", name, gone)
 			}
@@ -222,8 +223,8 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 	}
 }
 
-// §7.1: cpu is the one size sandbox_create and sandbox_wake take. memoryGiB is in neither schema, and a call that
-// still names it is refused before anything is sent, with what to set instead.
+// §7.1: cpu is the one size sandbox_create and sandbox_wake take. memoryGiB and diskGiB are in neither schema, and a
+// call that still names one is refused before anything is sent, with what to set instead.
 func TestSandboxToolsTakeCpuAndNoMemory(t *testing.T) {
 	for _, tool := range toolDescriptors(true, true) {
 		name := tool["name"].(string)
@@ -231,8 +232,10 @@ func TestSandboxToolsTakeCpuAndNoMemory(t *testing.T) {
 			continue
 		}
 		props := tool["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
-		if _, ok := props["memoryGiB"]; ok {
-			t.Errorf("%s still offers memoryGiB", name)
+		for _, gone := range []string{"memoryGiB", "diskGiB"} {
+			if _, ok := props[gone]; ok {
+				t.Errorf("%s still offers %s", name, gone)
+			}
 		}
 		cpu, ok := props["cpu"].(map[string]interface{})
 		if !ok || cpu["type"] != "number" || !strings.Contains(cpu["description"].(string), "steps of 0.5") || !strings.Contains(cpu["description"].(string), "4 GiB per core") {
@@ -253,8 +256,18 @@ func TestSandboxToolsTakeCpuAndNoMemory(t *testing.T) {
 			t.Errorf("%s with memoryGiB: %#v", tool, result)
 		}
 	}
+	for tool, args := range map[string]map[string]interface{}{
+		"sandbox_create": {"purpose": "Run the pg specs", "diskGiB": 20},
+		"sandbox_wake":   {"id": "sb1", "diskGiB": 20, "cpu": 2},
+	} {
+		result := s.callTool(tool, args)
+		want := tool + ": diskGiB is not an input: disk follows cpu at 10 GiB per core; set cpu instead"
+		if result["isError"] != true || sandboxResultText(result) != want {
+			t.Errorf("%s with diskGiB: %#v", tool, result)
+		}
+	}
 	if sent != 0 {
-		t.Errorf("a call naming memoryGiB reached the server %d times", sent)
+		t.Errorf("a call naming memoryGiB or diskGiB reached the server %d times", sent)
 	}
 }
 
@@ -399,5 +412,67 @@ func TestSandboxListShowsThePurpose(t *testing.T) {
 	}
 	if text := sandboxResultText(result); !strings.Contains(text, `"purpose": "Run the pg specs for the canary fix"`) {
 		t.Errorf("the text an agent reads has no purpose: %s", text)
+	}
+}
+
+// §16.5: a create or a wake queued at the call answers QUEUED with its position, when it stops waiting and the
+// message, as the server sent them; the schema names QUEUED and the queue's fields; both descriptions and the guide's
+// topic say what the queue asks of an agent.
+func TestSandboxToolsCarryTheQueue(t *testing.T) {
+	const message = "Orbit Cloud has no room for this sandbox right now, so it is queued: position 2. It starts when room frees, and this session is told. " +
+		"If there is still no room at 2026-12-05T14:32:00Z, it ends with SANDBOX_NO_CAPACITY. Nothing is stopped to make room."
+	receipt := map[string]interface{}{"id": "sb1", "state": "QUEUED", "queuePosition": 2, "queuedAt": "2026-12-05T14:02:00.000Z", "queueEndsAt": "2026-12-05T14:32:00.000Z", "message": message}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode([]interface{}{receipt})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(receipt)
+	}))
+	defer srv.Close()
+	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true}
+	for name, args := range map[string]map[string]interface{}{
+		"sandbox_create": {"purpose": "Run the pg specs"},
+		"sandbox_wake":   {"id": "sb1"},
+		"sandbox_list":   {},
+	} {
+		result := s.callTool(name, args)
+		text := sandboxResultText(result)
+		if result["isError"] == true {
+			t.Errorf("%s: a queued sandbox is not an error: %s", name, text)
+		}
+		for _, part := range []string{`"state": "QUEUED"`, `"queuePosition": 2`, `"queuedAt": "2026-12-05T14:02:00.000Z"`, `"queueEndsAt": "2026-12-05T14:32:00.000Z"`, message} {
+			if !strings.Contains(text, part) {
+				t.Errorf("%s does not show %s: %s", name, part, text)
+			}
+		}
+	}
+
+	const advice = "When Orbit Cloud is full, a create or a wake is queued for up to 30 minutes and you are told when it starts. " +
+		"A queued sandbox counts as one of your 2, so do not create another while you wait; stop it if you no longer need it."
+	for _, tool := range toolDescriptors(true, true) {
+		name := tool["name"].(string)
+		if !sandboxToolNames[name] {
+			continue
+		}
+		if says := strings.Contains(tool["description"].(string), advice); says != (name == "sandbox_create" || name == "sandbox_wake") {
+			t.Errorf("%s says the queue's advice: %v", name, says)
+		}
+		out := tool["outputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
+		if name == "sandbox_list" {
+			out = out["sandboxes"].(map[string]interface{})["items"].(map[string]interface{})["properties"].(map[string]interface{})
+		}
+		if state := out["state"].(map[string]interface{})["description"].(string); !strings.Contains(state, "QUEUED") {
+			t.Errorf("%s's schema does not name QUEUED among the states: %s", name, state)
+		}
+		for _, field := range []string{"queuePosition", "queuedAt", "queueEndsAt"} {
+			if _, ok := out[field]; !ok {
+				t.Errorf("%s's schema has no %s", name, field)
+			}
+		}
+	}
+	topic := guideTopicByID("sandbox")
+	if topic == nil || !strings.Contains(strings.Join(topic.Rules, "\n"), advice) {
+		t.Errorf("the sandbox topic does not say the queue's advice")
 	}
 }
