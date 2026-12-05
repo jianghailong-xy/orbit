@@ -1573,7 +1573,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'runner-api/runner-subagents.controller.ts#openRemoteSubagentRun',
     shape: 'TX_RETRIED',
-    locks: "The parent session FOR UPDATE (rank 30) first, which serialises the running count as for a local run; then reads only of the target workspace, its runner, the parent and the target's credential row (remoteSubagentExec writes nothing: an account pool is refused rather than a member chosen); then one subagent_run INSERT (rank 60), whose foreign keys re-check the session row already held and take the target workspace FOR KEY SHARE, which no writer of a workspace takes more than FOR NO KEY UPDATE on.",
+    locks: "The parent session FOR UPDATE (rank 30) first, which serialises the running count as for a local run; then reads only of the target workspace, its runner, the parent, the target's credential row and, on a resume, the continued run (remoteSubagentExec writes nothing: an account pool is refused rather than a member chosen); then one subagent_run INSERT (rank 60), whose foreign keys re-check the session row already held and take the target workspace FOR KEY SHARE, which no writer of a workspace takes more than FOR NO KEY UPDATE on.",
     identity: "The (session, tool_use_id) of the delegate call, under subagent_run's unique index: a re-run, or a retried POST, finds the row it wrote and answers with it.",
     isolation: '',
     attempts: 4,
