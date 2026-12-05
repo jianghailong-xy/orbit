@@ -3919,7 +3919,7 @@ model DriveStagingChunk {
   @@map("drive_staging_chunk")
 }
 
-/// A grant to PUT one chunk straight to its own name in the bucket, `files/<xx>/<sha256>` (2214,
+/// A grant to PUT one chunk straight to its own name in the bucket, `files/<xx>/<sha256>` (2216,
 /// docs/drive-direct-s3-transfer-design.md §3.1 and §4.3). The row is written before the grant's URL is answered and
 /// goes when a confirm keeps the chunk; one whose URL closed unconfirmed is settled by the retention sweep
 /// (files/file-retention-sweep.ts), which gives what the PUT left a file_blob row and removes this one. While

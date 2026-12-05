@@ -22,7 +22,8 @@
 --
 -- NUMBERING, RE-RUNNABILITY
 -- -------------------------
--- 2214: the highest on main was 2209 and on any local worktree 2210 when this was written (2026-12-05).
+-- 2216: first numbered 2214, when the highest on main was 2209 and on any local worktree 2210; moved above
+-- 2215_managed_sandbox_queue when main took that number and deployed it (2026-12-05).
 -- IF NOT EXISTS throughout, so it runs twice.
 -- ══════════════════════════════════════════════════════════════════════════════════════════════
 
