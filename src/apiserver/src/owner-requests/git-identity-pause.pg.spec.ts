@@ -586,6 +586,12 @@ test('a promotion check and a promotion landing pause on a missing identity, and
   });
 
   const w = await projectWorld(s, 'promotion');
+  // A clean check on a project branch merges by itself when the runner that ran it declares
+  // promotion-automatic-land/v1. This runner is from before it, so the check leaves the merge to the
+  // owner, whose confirmation the paused landing must keep.
+  await s.db.runner.update({
+    where: { id: w.runnerId }, data: { capabilities: CAPABLE.filter((one) => one !== PROMOTION_AUTOMATIC_LAND) },
+  });
   const root = '/srv/promotion';
   const { taskId } = await doneCodeTask(s, w, 'promotion');
   await report(s, w, await onlyClaim(s, w), {
