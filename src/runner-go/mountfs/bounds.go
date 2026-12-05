@@ -165,6 +165,7 @@ func (b *bucket) try(n float64) bool {
 // and the inotify watches the runner's mounts may hold together.
 type RunnerLimits struct {
 	walks, writeBytes, readBytes *bucket
+	volumes                      sync.Map // device id to its shared free-space reading and reservations
 
 	mu           sync.Mutex
 	watchesHeld  int
@@ -191,10 +192,10 @@ func newRunnerLimits(clk *clock, watchLimit func() int) *RunnerLimits {
 }
 
 // takeWatch reserves one watch of the runner's half of the user's limit.
-func (l *RunnerLimits) takeWatch() bool {
+func (l *RunnerLimits) takeWatch(limit int) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.watchesHeld >= l.watchesLimit()/2 {
+	if l.watchesHeld >= limit/2 {
 		return false
 	}
 	l.watchesHeld++
@@ -219,16 +220,25 @@ type limits struct {
 
 	growthCap, entryCap int64
 
-	mu          sync.Mutex
-	growth      int64 // net bytes this mount added
-	entries     int64 // net entries this mount created
-	spaceAt     time.Time
-	total, free uint64
-	sinceStat   int64 // bytes reserved since the file system was last read
+	mu       sync.Mutex
+	growth   int64 // net bytes this mount added
+	entries  int64 // net entries this mount created
+	reserved int64 // outstanding for the one mutation applying on this mount
+	disk     *diskSpace
 }
 
-func newLimits(clk *clock, runner *RunnerLimits, space func() (uint64, uint64, error)) *limits {
+type diskSpace struct {
+	mu          sync.Mutex
+	spaceAt     time.Time
+	total, free uint64
+	sinceStat   int64 // completed growth since the latest reading
+	pending     int64 // all mounts' unfinished reservations, including across a reread
+}
+
+func newLimits(clk *clock, runner *RunnerLimits, device uint64, space func() (uint64, uint64, error)) *limits {
+	disk, _ := runner.volumes.LoadOrStore(device, new(diskSpace))
 	return &limits{
+		disk:       disk.(*diskSpace),
 		clk:        clk,
 		runner:     runner,
 		ops:        newBucket(clk, opsPerSecond, opsBurst),
@@ -310,19 +320,22 @@ func floorOf(total uint64) uint64 {
 // request that would add more than 64 MiB.
 func (l *limits) refreshSpace(adding int64) {
 	now := l.clk.now()
-	if !l.spaceAt.IsZero() && now.Sub(l.spaceAt) < floorStatEvery && adding <= floorFreshAbove {
+	d := l.disk
+	if !d.spaceAt.IsZero() && now.Sub(d.spaceAt) < floorStatEvery && adding <= floorFreshAbove {
 		return
 	}
 	total, free, err := l.space()
 	if err != nil {
-		return // keep the last reading; a first reading that fails leaves no room at all
+		d.free = 0 // no growth on a reading we could not verify
+		return
 	}
-	l.total, l.free, l.spaceAt, l.sinceStat = total, free, now, 0
+	d.total, d.free, d.spaceAt, d.sinceStat = total, free, now, 0
 }
 
 // aboveFloor is how many bytes the mount may still add before the file system reaches its floor.
 func (l *limits) aboveFloor() int64 {
-	room := int64(l.free) - int64(floorOf(l.total)) - l.sinceStat
+	d := l.disk
+	room := int64(d.free) - int64(floorOf(d.total)) - d.sinceStat - d.pending
 	if room < 0 {
 		return 0
 	}
@@ -342,16 +355,19 @@ func (l *limits) reserve(bytes, entries int64) Errno {
 	if entries > 0 && l.entries+entries > l.entryCap {
 		return EDQUOT
 	}
-	if l.growth+bytes > l.growthCap {
+	if bytes > l.growthCap-l.growth {
 		return EDQUOT
 	}
+	l.disk.mu.Lock()
+	defer l.disk.mu.Unlock()
 	l.refreshSpace(bytes)
 	if bytes > l.aboveFloor() {
 		return ENOSPC
 	}
 	l.growth += bytes
 	l.entries += entries
-	l.sinceStat += bytes
+	l.reserved += bytes
+	l.disk.pending += bytes
 	return OK
 }
 
@@ -361,10 +377,22 @@ func (l *limits) release(bytes, entries int64) {
 	l.mu.Lock()
 	l.growth -= bytes
 	l.entries -= entries
-	if l.sinceStat -= bytes; l.sinceStat < 0 {
-		l.sinceStat = 0 // freed space shows in the next reading of the file system, not before
-	}
+	l.disk.mu.Lock()
+	undo := min(l.reserved, bytes)
+	l.reserved -= undo
+	l.disk.pending -= undo
+	l.disk.mu.Unlock()
 	l.mu.Unlock()
+}
+
+func (l *limits) finishReservation() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.disk.mu.Lock()
+	l.disk.pending -= l.reserved
+	l.disk.sinceStat += l.reserved
+	l.reserved = 0
+	l.disk.mu.Unlock()
 }
 
 // statfs is what the sandbox can still add (§6.7.5): the lesser of the space above the floor and
@@ -372,6 +400,8 @@ func (l *limits) release(bytes, entries int64) {
 func (l *limits) statfs() StatfsBody {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.disk.mu.Lock()
+	defer l.disk.mu.Unlock()
 	l.refreshSpace(0)
 	free := l.aboveFloor()
 	if left := l.growthCap - l.growth; left < free {
@@ -385,7 +415,7 @@ func (l *limits) statfs() StatfsBody {
 		files = 0
 	}
 	return StatfsBody{
-		Blocks:  l.total / statfsBlock,
+		Blocks:  l.disk.total / statfsBlock,
 		Bfree:   uint64(free) / statfsBlock,
 		Files:   uint64(l.entryCap),
 		Ffree:   uint64(files),

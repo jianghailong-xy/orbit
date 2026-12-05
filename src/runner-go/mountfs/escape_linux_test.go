@@ -286,6 +286,8 @@ func testMutations(t *testing.T, d *fakeDaemon) {
 		put(t, r, "config.inc", "[core]\n hooksPath = second-dir\n")
 		g.ask(OpCreate, RequestBody{Name: "second-dir", Mode: 0644}, EACCES)
 		g.ask(OpCreate, RequestBody{Name: "first", Mode: 0644}, OK)
+		gitIn(t, r, "config", "core.hooksPath", ".")
+		g.ask(OpCreate, RequestBody{Name: "current-root", Mode: 0644}, EACCES)
 	})
 	t.Run("E33", func(t *testing.T) {
 		put(t, root, "with/.husky/example", "x")

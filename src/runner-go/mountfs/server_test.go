@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -17,12 +16,13 @@ type testLink struct {
 	in, out chan []byte
 	done    chan struct{}
 	once    *sync.Once
+	latency time.Duration
 }
 
 func relayPair() (*testLink, *testLink) {
 	a, b := make(chan []byte, 64), make(chan []byte, 64)
 	done, once := make(chan struct{}), new(sync.Once)
-	return &testLink{a, b, done, once}, &testLink{b, a, done, once}
+	return &testLink{in: a, out: b, done: done, once: once}, &testLink{in: b, out: a, done: done, once: once}
 }
 func (l *testLink) ReadFragment() ([]byte, error) {
 	select {
@@ -35,6 +35,9 @@ func (l *testLink) ReadFragment() ([]byte, error) {
 	}
 }
 func (l *testLink) WriteFragment(p []byte) error {
+	if l.latency > 0 {
+		time.Sleep(l.latency)
+	}
 	select {
 	case l.out <- p:
 		return nil
@@ -70,8 +73,12 @@ func put(t *testing.T, root, name, data string) {
 }
 func daemon(t *testing.T, cfg Config) *fakeDaemon {
 	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("Linux file server")
+	return daemonOnLink(t, cfg, 0)
+}
+func daemonOnLink(t *testing.T, cfg Config, latency time.Duration) *fakeDaemon {
+	t.Helper()
+	if err := Supported(); err != nil {
+		t.Skip(err)
 	}
 	if cfg.Root == "" {
 		cfg.Root = t.TempDir()
@@ -87,6 +94,7 @@ func daemon(t *testing.T, cfg Config) *fakeDaemon {
 	t.Cleanup(s.Close)
 	d := &fakeDaemon{t: t, s: s, next: 1, epoch: 1}
 	host, peer := relayPair()
+	host.latency, peer.latency = latency, latency
 	d.link = peer
 	done := make(chan error, 1)
 	go func() { var err error; d.lost, err = s.Open(host); done <- err }()

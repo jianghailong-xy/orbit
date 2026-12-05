@@ -24,7 +24,7 @@ const (
 	watchMask = unix.IN_CREATE | unix.IN_DELETE | unix.IN_MOVED_FROM | unix.IN_MOVED_TO | unix.IN_MODIFY |
 		unix.IN_ATTRIB | unix.IN_CLOSE_WRITE | unix.IN_ONLYDIR | unix.IN_EXCL_UNLINK
 
-	// What one drain reads at most; a larger queue is read by the next.
+	// Bound the scratch buffer even when the host has raised max_queued_events.
 	maxDrainBytes = 4 << 20
 
 	inotifyHeader = 16 // wd, mask, cookie, len
@@ -81,19 +81,32 @@ func (w *watcher) wait() error {
 // a tool that keeps writing cannot hold a drain open.
 func (w *watcher) drain() []fsEvent {
 	n, err := unix.IoctlGetInt(w.fd, unix.TIOCINQ)
-	if err != nil || n <= 0 {
+	if err != nil {
+		return []fsEvent{{flags: evOverflow}}
+	}
+	if n <= 0 {
 		return nil
 	}
-	if n > maxDrainBytes {
-		n = maxDrainBytes
-	}
-	buf := make([]byte, n)
-	got, err := unix.Read(w.fd, buf)
-	if err != nil || got <= 0 {
-		return nil
-	}
-	buf = buf[:got]
+	buf := make([]byte, min(n, maxDrainBytes))
 	var out []fsEvent
+	overflow := false
+	for n > 0 {
+		got, err := unix.Read(w.fd, buf[:min(n, len(buf))])
+		if err != nil || got <= 0 {
+			return []fsEvent{{flags: evOverflow}}
+		}
+		n -= got
+		if !overflow {
+			out = inotifyEvents(out, buf[:got])
+			if len(out) > dirtyCap {
+				overflow, out = true, []fsEvent{{flags: evOverflow}}
+			}
+		}
+	}
+	return out
+}
+
+func inotifyEvents(out []fsEvent, buf []byte) []fsEvent {
 	for len(buf) >= inotifyHeader {
 		wd := int32(binary.NativeEndian.Uint32(buf[0:4]))
 		mask := binary.NativeEndian.Uint32(buf[4:8])

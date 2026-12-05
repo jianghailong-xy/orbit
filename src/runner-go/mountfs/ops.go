@@ -405,23 +405,20 @@ func (s *Server) opWrite(b *RequestBody, computed [][]string) *ReplyBody {
 	if b.Offset > math.MaxInt64-uint64(n) {
 		return fail(EFBIG)
 	}
-	end := int64(b.Offset) + n
-	if b.Append {
-		end = int64(v.st.size) + n // O_APPEND: at the end of the runner's file, whatever the offset says
-	}
-	grow := max(end-int64(v.st.size), 0)
-	if e := s.lim.reserve(grow, 0); e != OK {
-		return fail(e)
-	}
 	f, e := t.d.openFile(t.name, v.st, true, b.Append)
 	if e != OK {
-		s.lim.release(grow, 0)
 		return fail(e)
 	}
 	defer f.Close()
 	before, e := t.d.fstat(f)
 	if e != OK {
-		s.lim.release(grow, 0)
+		return fail(e)
+	}
+	grow := n
+	if !b.Append && n != 0 {
+		grow = max(int64(b.Offset)+n-int64(before.size), 0)
+	}
+	if e := s.lim.reserve(grow, 0); e != OK {
 		return fail(e)
 	}
 	var count int
@@ -433,7 +430,7 @@ func (s *Server) opWrite(b *RequestBody, computed [][]string) *ReplyBody {
 	}
 	after, e := t.d.fstat(f)
 	if e != OK {
-		after = before
+		return fail(e) // retain the reservation when the applied growth cannot be measured
 	}
 	// The counts take what was applied, not what was asked.
 	s.lim.release(grow-max(int64(after.size)-int64(before.size), 0), 0)
@@ -925,9 +922,13 @@ func (s *Server) opBulkread(ctx context.Context, m *Message, emit func(*ReplyBod
 	for i, want := range b.Names {
 		res := BulkResult{Name: want.Name}
 		waited := i == 0 && m.Flags&FlagPrefetch == 0
-		v := s.look(d, dcanon, want.Name)
+		haveToken := waited || s.lim.prefetch.try(1)
+		var v view
+		if haveToken {
+			v = s.look(d, dcanon, want.Name)
+		}
 		switch {
-		case !waited && !s.lim.prefetch.try(1):
+		case !haveToken:
 			res.Outcome = BulkPrefetchEmpty
 		case v.kind == viewAbsent:
 			res.Outcome = BulkChanged

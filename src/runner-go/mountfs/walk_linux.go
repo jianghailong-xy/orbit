@@ -91,7 +91,7 @@ func openRoot(path string, now func() time.Time) (*root, error) {
 			return nil, fmt.Errorf("A mount needs Linux 5.6 or later on the session's machine; this one runs %s.", release)
 		}
 	}
-	fd, err := unix.Open(path, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	fd, err := unix.Open(path, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, fmt.Errorf("The worktree %s could not be opened: %v.", path, err)
 	}
@@ -564,12 +564,25 @@ func (d *dir) rename(name string, to *dir, toName string, flags uint32) Errno {
 // swapped after the stat cannot redirect them. A symlink has no mode to set; its times are set by
 // name, without following.
 func (d *dir) setMode(name string, before objStat, mode uint32) Errno {
-	fd, e := d.openChild(name, before, unix.O_PATH)
+	fd, e := d.attributeHandle(name, before)
 	if e != OK {
 		return e
 	}
 	defer unix.Close(fd)
 	return errnoOf(unix.Chmod("/proc/self/fd/"+strconv.Itoa(fd), mode))
+}
+
+// Keep metadata mutations on the verified object and recheck a regular
+// file's link count after opening it, just as a write of its contents does.
+func (d *dir) attributeHandle(name string, before objStat) (int, Errno) {
+	fd, e := d.openChild(name, before, unix.O_PATH)
+	if e == OK && before.typ == ObjTypeFile {
+		if st, e := d.r.statAt(fd, ""); e != OK || st.nlink != 1 {
+			unix.Close(fd)
+			return -1, ENOENT
+		}
+	}
+	return fd, e
 }
 
 // A time of kind TimeNone is left alone, TimeNow is the runner's now.
@@ -585,14 +598,20 @@ func timespecOf(kind uint8, ns int64) unix.Timespec {
 
 func (d *dir) setTimes(name string, before objStat, atimeKind uint8, atime int64, mtimeKind uint8, mtime int64) Errno {
 	ts := []unix.Timespec{timespecOf(atimeKind, atime), timespecOf(mtimeKind, mtime)}
-	if before.typ == ObjTypeLink {
-		return errnoOf(unix.UtimesNanoAt(d.fd, name, ts, unix.AT_SYMLINK_NOFOLLOW))
-	}
-	fd, e := d.openChild(name, before, unix.O_PATH)
+	fd, e := d.attributeHandle(name, before)
 	if e != OK {
 		return e
 	}
 	defer unix.Close(fd)
+	if before.typ == ObjTypeLink {
+		// AT_EMPTY_PATH addresses the verified link itself, including across a rename.
+		// Kernels before 5.8 only support the relative, no-follow form.
+		err := unix.UtimesNanoAt(fd, "", ts, unix.AT_EMPTY_PATH|unix.AT_SYMLINK_NOFOLLOW)
+		if errors.Is(err, unix.EINVAL) {
+			return errnoOf(unix.UtimesNanoAt(d.fd, name, ts, unix.AT_SYMLINK_NOFOLLOW))
+		}
+		return errnoOf(err)
+	}
 	return errnoOf(unix.UtimesNanoAt(unix.AT_FDCWD, "/proc/self/fd/"+strconv.Itoa(fd), ts, 0))
 }
 

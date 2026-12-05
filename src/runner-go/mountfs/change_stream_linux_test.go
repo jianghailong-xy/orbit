@@ -181,7 +181,7 @@ func TestMountSweep(t *testing.T) {
 }
 func TestMountBound(t *testing.T) {
 	root := t.TempDir()
-	d := daemon(t, Config{Root: root})
+	d := daemonOnLink(t, Config{Root: root}, 5*time.Millisecond)
 	d.ask(OpTree, RequestBody{}, OK)
 	put(t, root, "busy", "x")
 	stop := make(chan struct{})
@@ -205,9 +205,7 @@ func TestMountBound(t *testing.T) {
 	}()
 	defer func() { close(stop); <-finished }()
 	start := time.Now()
-	time.Sleep(15 * time.Millisecond)
 	d.ping()
-	time.Sleep(15 * time.Millisecond)
 	if time.Since(start) > 2*time.Second || changes(d.events)["busy"].Kind != EntryServed {
 		t.Fatal("PONG exceeded freshness bound or overtook change")
 	}

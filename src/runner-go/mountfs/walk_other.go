@@ -36,7 +36,10 @@ type objStat struct {
 	foreign             bool
 }
 
-type root struct{ final string }
+type root struct {
+	final string
+	dev   uint64
+}
 
 type dir struct {
 	comps Path

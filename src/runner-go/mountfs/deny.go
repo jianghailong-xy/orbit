@@ -138,24 +138,29 @@ func (p excludePattern) matches(canon []string, isDir bool) bool {
 }
 
 func matchSegs(segs, comps []string) bool {
-	if len(segs) == 0 {
-		return len(comps) == 0
-	}
-	if segs[0] == "**" {
-		if len(segs) == 1 {
-			return len(comps) > 0 // a trailing "**" matches everything inside, not the directory itself
-		}
-		for i := 0; i <= len(comps); i++ {
-			if matchSegs(segs[1:], comps[i:]) {
-				return true
+	// Track matching prefixes once per segment. Several ** patterns must
+	// not multiply the work of checking a single bounded path.
+	match := make([]bool, len(comps)+1)
+	match[0] = true
+	for i, seg := range segs {
+		if seg == "**" {
+			for j := 1; j <= len(comps); j++ {
+				if i == len(segs)-1 && match[j-1] {
+					return true // a trailing ** needs at least one component
+				}
+				match[j] = match[j] || match[j-1]
 			}
+			if i == len(segs)-1 {
+				return false
+			}
+			continue
 		}
-		return false
+		for j := len(comps); j > 0; j-- {
+			match[j] = match[j-1] && segMatch(seg, comps[j-1])
+		}
+		match[0] = false
 	}
-	if len(comps) == 0 || !segMatch(segs[0], comps[0]) {
-		return false
-	}
-	return matchSegs(segs[1:], comps[1:])
+	return match[len(comps)]
 }
 
 // parseLocals checks the local directories (§6.2.3): relative paths that pass §3.3's rules, none
@@ -328,10 +333,11 @@ func holdsDenied(canon []string, computed [][]string) bool {
 // names. Before every mutating request the file server asks current(), which stats the files that
 // answered and reads again when one changed: there is no watcher and no window.
 type gitConfig struct {
-	root string                 // the worktree's root
-	home string                 // for "~/"
-	list func() ([]byte, error) // `git config --list --show-origin -z`, in the worktree
-	head string                 // the repository's HEAD, on which includeIf "onbranch:" depends
+	root        string                 // the worktree's root
+	home        string                 // for "~/"
+	list        func() ([]byte, error) // `git config --list --show-origin -z`, in the worktree
+	head        string                 // the repository's HEAD, on which includeIf "onbranch:" depends
+	configFiles []string               // include configured paths even while they have no entries
 
 	mu       sync.Mutex
 	loaded   bool
@@ -378,7 +384,7 @@ func (g *gitConfig) current() ([][]string, error) {
 	// Signatures are taken before the read, so a change during it is seen at the next request.
 	watched := map[string]fileSig{}
 	watch := func(name string) {
-		if name != "" {
+		if _, recorded := watched[name]; name != "" && !recorded {
 			watched[name] = sigOf(name)
 		}
 	}
@@ -388,8 +394,8 @@ func (g *gitConfig) current() ([][]string, error) {
 		watch(filepath.Join(g.home, ".gitconfig"))
 		watch(filepath.Join(g.home, ".config", "git", "config"))
 	}
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		watch(filepath.Join(xdg, "git", "config"))
+	for _, file := range g.configFiles {
+		watch(file)
 	}
 	if g.head != "" {
 		watch(filepath.Join(filepath.Dir(g.head), "config.worktree"))
@@ -400,8 +406,26 @@ func (g *gitConfig) current() ([][]string, error) {
 	}
 	var computed [][]string
 	add := func(abs string) {
+		watch(abs)
 		if rel, ok := g.inside(abs); ok {
 			computed = append(computed, rel)
+		}
+		// A configured pathname may traverse a symlink. Protect both the
+		// named location and its target, even when a suffix is still absent.
+		for prefix := abs; ; prefix = filepath.Dir(prefix) {
+			if resolved, err := filepath.EvalSymlinks(prefix); err == nil {
+				if resolved != prefix {
+					suffix, _ := filepath.Rel(prefix, abs)
+					if rel, ok := g.inside(filepath.Join(resolved, suffix)); ok {
+						computed = append(computed, rel)
+					}
+				}
+				break
+			}
+			if filepath.Dir(prefix) == prefix {
+				break
+			}
+			watch(filepath.Dir(prefix))
 		}
 	}
 	fields := bytes.Split(out, []byte{0})
@@ -451,16 +475,12 @@ func (g *gitConfig) abs(p, base string) string {
 
 // inside returns a cleaned absolute path's canonical components below the worktree's root.
 func (g *gitConfig) inside(abs string) ([]string, bool) {
-	// The root is a final path (§3.1), so a configured path is compared by its own final path as
-	// far as it exists.
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = resolved
-	} else if resolved, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
-		abs = filepath.Join(resolved, filepath.Base(abs))
-	}
 	rel, err := filepath.Rel(g.root, abs)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return nil, false
+	}
+	if rel == "." {
+		return nil, true // core.hooksPath may name the root itself
 	}
 	return canonicalPath(strings.Split(filepath.ToSlash(rel), "/")), true
 }
@@ -544,4 +564,14 @@ func firstWord(command string) string {
 		return s[:i]
 	}
 	return s
+}
+
+// ValidateOptions checks the two lists before allocating a sandbox or opening
+// its relay. New also checks local paths against the actual root's path limit.
+func ValidateOptions(excludes, locals []string) error {
+	if _, err := parseExcludes(excludes); err != nil {
+		return err
+	}
+	_, err := parseLocals(locals, 0, 4095)
+	return err
 }

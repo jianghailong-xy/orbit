@@ -70,6 +70,8 @@ type Config struct {
 	// Refuses reports whether the session's mode refuses writes now (§6.7.4). It is read at each
 	// mutating request; nil never refuses.
 	Refuses func() bool
+	// BeforeServe runs once, after the first handshake and before requests are admitted.
+	BeforeServe func() error
 	// GitEnv is the session's environment for `git config` (§6.7.7); nil is the runner's own.
 	GitEnv []string
 	// Runner holds the bounds every mount of this runner process shares (§4).
@@ -158,6 +160,7 @@ type Server struct {
 	ready, resume, kickCh chan struct{}
 
 	mutateMu sync.Mutex   // the namespace and growth checks belong to the mutation they authorize
+	intakeMu sync.Mutex   // finish admitting an old frame before installing its replacement stream
 	viewMu   sync.RWMutex // see changes.go: held from looking at an object until its message is queued
 	listMu   sync.Mutex   // one listing is put together at a time
 
@@ -262,7 +265,7 @@ func New(cfg Config) (*Server, error) {
 	s := &Server{
 		cfg: cfg, clk: clk, root: r, git: git, w: w,
 		pol:    newPolicy(excludes, locals),
-		lim:    newLimits(clk, cfg.Runner, space),
+		lim:    newLimits(clk, cfg.Runner, r.dev, space),
 		tune:   cfg.tune.withDefaults(),
 		ids:    newIDTable(),
 		seed:   maphash.MakeSeed(),
@@ -305,8 +308,14 @@ func newGitConfig(root string, env []string) *gitConfig {
 	}
 	g := &gitConfig{root: root, list: func() ([]byte, error) { return run("config", "--list", "--show-origin", "-z") }}
 	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "HOME="); ok {
-			g.home = v
+		key, value, _ := strings.Cut(kv, "=")
+		switch key {
+		case "HOME":
+			g.home = value
+		case "XDG_CONFIG_HOME":
+			g.configFiles = append(g.configFiles, filepath.Join(value, "git", "config"))
+		case "GIT_CONFIG_SYSTEM", "GIT_CONFIG_GLOBAL":
+			g.configFiles = append(g.configFiles, value)
 		}
 	}
 	if g.home == "" {
@@ -315,6 +324,9 @@ func newGitConfig(root string, env []string) *gitConfig {
 	// The HEAD an includeIf "onbranch:" depends on; a root that is no checkout has none.
 	if out, err := run("rev-parse", "--absolute-git-dir"); err == nil {
 		g.head = filepath.Join(strings.TrimSpace(string(out)), "HEAD")
+		if common, err := run("rev-parse", "--git-common-dir"); err == nil {
+			g.configFiles = append(g.configFiles, filepath.Join(g.abs(strings.TrimSpace(string(common)), root), "config"))
+		}
 	}
 	return g
 }
@@ -469,12 +481,8 @@ func (s *Server) Attach(link Link) (lost <-chan struct{}, err error) {
 		s.mu.Unlock()
 		return nil, ErrEnded
 	}
-	epoch := s.accepted + 1
-	old := s.cur
+	epoch := max(s.accepted, 1) + 1 // OPEN owns epoch 1, even when its READY was lost.
 	s.mu.Unlock()
-	if old != nil {
-		s.detach(old)
-	}
 	var nr [32]byte
 	if _, err := rand.Read(nr[:]); err != nil {
 		return nil, err
@@ -518,10 +526,25 @@ func (s *Server) Attach(link Link) (lost <-chan struct{}, err error) {
 // has not applied, under their own numbers, and then MODE.
 func (s *Server) attach(link Link, epoch, daemonSeq uint64, again bool) (<-chan struct{}, error) {
 	s.mu.Lock()
+	old := s.cur
+	s.mu.Unlock()
+	if old != nil {
+		s.detach(old)
+	}
+	s.intakeMu.Lock()
+	defer s.intakeMu.Unlock()
+	s.mu.Lock()
 	if s.ended {
 		s.mu.Unlock()
 		link.Close()
 		return nil, ErrEnded
+	}
+	if s.accepted == 0 && s.cfg.BeforeServe != nil {
+		if err := s.cfg.BeforeServe(); err != nil {
+			s.mu.Unlock()
+			link.Close()
+			return nil, err
+		}
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	st := &stream{link: link, epoch: epoch, ctx: ctx, cancel: cancel, lost: make(chan struct{})}
@@ -683,10 +706,16 @@ func (s *Server) reader(st *stream) {
 		wire, err := readWire(st.link)
 		if err == nil {
 			live.Reset(s.tune.liveness)
+			s.intakeMu.Lock()
+			if st.ctx.Err() != nil {
+				s.intakeMu.Unlock()
+				return
+			}
 			var m *Message
 			if m, err = DecodeMessage(wire); err == nil {
 				err = s.dispatch(st, m, wire)
 			}
+			s.intakeMu.Unlock()
 		}
 		var pe *ProtocolError
 		switch {
@@ -875,7 +904,9 @@ func (s *Server) tokens(ctx context.Context, m *Message) error {
 	prefetch := m.Flags&FlagPrefetch != 0
 	switch m.Op {
 	case OpFsync, OpFsyncdir:
-		return s.lim.fsync.take(ctx, 1)
+		if err := s.lim.fsync.take(ctx, 1); err != nil {
+			return err
+		}
 	case OpRead:
 		if prefetch {
 			if err := s.lim.prefetch.take(ctx, 1); err != nil {
@@ -942,6 +973,7 @@ func (s *Server) runMutating(ctx context.Context, m *Message) {
 	err := s.tokens(ctx, m)
 	s.mutateMu.Lock()
 	defer s.mutateMu.Unlock()
+	defer s.lim.finishReservation()
 	if err != nil || !s.ids.begin(m.ID, ctx) {
 		finish(fail(EINTR)) // cancelled before it was applied (§6.4.4), or the mount ended
 		return
@@ -1011,6 +1043,12 @@ func (s *Server) Barrier(ctx context.Context) bool {
 	}
 	s.mu.Lock()
 	delete(s.barriers, id)
+	for i, pending := range s.barrierAsk {
+		if pending == id {
+			s.barrierAsk = append(s.barrierAsk[:i], s.barrierAsk[i+1:]...)
+			break
+		}
+	}
 	s.mu.Unlock()
 	return false
 }
@@ -1045,7 +1083,7 @@ func (s *Server) loop() {
 	var (
 		readable   bool
 		coalesceAt time.Time
-		lastAsked  time.Time
+		lastDrain  time.Time
 		nextGate   time.Time
 		nextSettle time.Time
 		nextSweep  = s.clk.now().Add(s.tune.sweepEvery)
@@ -1068,9 +1106,11 @@ func (s *Server) loop() {
 		}
 
 		// A drain: what the watcher has queued now, and no more.
-		if (readable && !now.Before(coalesceAt)) || (produce && asked && !now.Before(lastAsked.Add(drainEvery))) {
-			if produce && asked {
-				lastAsked = now
+		// Finish the previous snapshot before promising a PONG for a newer one.
+		askDrain := produce && asked && len(keys) == 0 && len(owedPings) == 0 && len(owedBars) == 0
+		if !now.Before(lastDrain.Add(drainEvery)) && ((readable && !now.Before(coalesceAt)) || askDrain) {
+			lastDrain = now
+			if askDrain {
 				s.mu.Lock()
 				owedPings, s.pings = append(owedPings, s.pings...), nil
 				owedBars, s.barrierAsk = append(owedBars, s.barrierAsk...), nil
@@ -1149,14 +1189,18 @@ func (s *Server) loop() {
 		more := len(s.dirty) > 0 || s.wantRescan
 		s.mu.Unlock()
 		if readable {
-			soon(coalesceAt)
+			when := coalesceAt
+			if earliest := lastDrain.Add(drainEvery); earliest.After(when) {
+				when = earliest
+			}
+			soon(when)
 		}
 		if attached {
 			soon(nextGate)
 		}
 		if produce {
 			if asked {
-				soon(lastAsked.Add(drainEvery))
+				soon(lastDrain.Add(drainEvery))
 			}
 			if more || len(keys) > 0 {
 				soon(now)

@@ -254,7 +254,7 @@ func (s *Server) prepare(key string, d *dir) bool {
 		s.mu.Unlock()
 		return false
 	}
-	if s.tracked < s.tune.treeCap && s.watches < s.watchCap && s.cfg.Runner.takeWatch() {
+	if s.tracked < s.tune.treeCap && s.watches < s.watchCap && s.cfg.Runner.takeWatch(s.watchLimit) {
 		wd, err := s.w.add(d)
 		if err == nil {
 			s.watches++
@@ -315,7 +315,7 @@ func (s *Server) watchRepo(key string, d *dir, name string, st objStat) {
 		}
 		s.dropLocked(key)
 	}
-	if s.underUntrustedLocked(key) || s.watches >= s.watchCap || !s.cfg.Runner.takeWatch() {
+	if s.underUntrustedLocked(key) || s.watches >= s.watchCap || !s.cfg.Runner.takeWatch(s.watchLimit) {
 		return // found again by the sweep instead
 	}
 	sub, e := d.openDir(name, st)
@@ -889,6 +889,9 @@ func (s *Server) scanStep() {
 	}
 	s.walkDebt(visited, !job.rescan)
 	budget := s.tune.inline
+	if job.full && key == "" {
+		b.add(s.itemOf(nil, view{kind: viewServed, st: d.st}, false))
+	}
 	seen := make(map[string]bool, len(now))
 	for _, l := range now {
 		seen[l.name] = true

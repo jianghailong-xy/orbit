@@ -41,7 +41,7 @@ func TestMountBounds(t *testing.T) {
 		var slept time.Duration
 		clk := &clock{now: func() time.Time { return now }, sleep: func(_ context.Context, d time.Duration) error { now = now.Add(d); slept += d; return nil }}
 		runner := newRunnerLimits(clk, nil)
-		lim := newLimits(clk, runner, nil)
+		lim := newLimits(clk, runner, 0, nil)
 		for _, b := range []*bucket{lim.ops, lim.fsync, lim.walks, lim.prefetch, lim.readBytes, lim.writeBytes, runner.readBytes, runner.writeBytes, runner.walks, lim.sweep} {
 			if !b.try(b.burst) || b.try(1) {
 				t.Fatal("incorrect burst", b.rate)
@@ -52,6 +52,14 @@ func TestMountBounds(t *testing.T) {
 				t.Fatal("rate did not delay for work", slept)
 			}
 		}
+	})
+	t.Run("shared filesystem floor", func(t *testing.T) {
+		runner := NewRunnerLimits(nil)
+		space := func() (uint64, uint64, error) { return 20 << 30, floorMinBytes + entryBytes, nil }
+		a := daemon(t, Config{Runner: runner, space: space})
+		b := daemon(t, Config{Runner: runner, space: space})
+		a.ask(OpCreate, RequestBody{Name: "a", Mode: 0644}, OK)
+		b.ask(OpCreate, RequestBody{Name: "b", Mode: 0644}, ENOSPC)
 	})
 	t.Run("walk", func(t *testing.T) {
 		d := daemon(t, Config{})
