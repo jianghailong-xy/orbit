@@ -121,7 +121,7 @@ final class ProjectRunSettingsTests: XCTestCase {
 
         // A plan whose tasks wait on one another gets a project branch; one whose do not gets main.
         XCTAssertEqual(StartProject.defaultSettings(view: undecided, maxConcurrentTasks: 4, graph: chain),
-                       ProjectStartSettings(line: .projectBranch, automatic: true, maxConcurrentTasks: 4,
+                       ProjectStartSettings(line: .projectBranch, maxConcurrentTasks: 4,
                                             mergeCheckCommand: "make check"))
         XCTAssertEqual(StartProject.defaultSettings(view: undecided, maxConcurrentTasks: 4, graph: loose).line, .main)
         XCTAssertEqual(StartProject.defaultSettings(view: undecided, maxConcurrentTasks: 4, graph: cancelledEdge).line,
@@ -129,17 +129,17 @@ final class ProjectRunSettingsTests: XCTestCase {
         XCTAssertEqual(StartProject.defaultSettings(view: undecided, maxConcurrentTasks: 4, graph: folded).line,
                        .projectBranch, "a run the server folded is a chain")
         XCTAssertEqual(StartProject.defaultSettings(view: undecided, maxConcurrentTasks: nil, graph: nil),
-                       ProjectStartSettings(line: .main, automatic: true, maxConcurrentTasks: 1,
+                       ProjectStartSettings(line: .main, maxConcurrentTasks: 1,
                                             mergeCheckCommand: "make check"))
 
         // A line already decided stays, with the branch it names.
         let decided = ProjectIntegrationView(line: .projectBranch, ref: "project/34Wzv")
         XCTAssertEqual(StartProject.defaultSettings(view: decided, maxConcurrentTasks: 3, graph: loose),
                        ProjectStartSettings(line: .projectBranch, projectBranchName: "refs/heads/project/34Wzv",
-                                            automatic: true, maxConcurrentTasks: 3))
+                                            maxConcurrentTasks: 3))
         XCTAssertEqual(StartProject.defaultSettings(view: ProjectIntegrationView(line: .main, ref: "main"),
                                                     maxConcurrentTasks: 3, graph: chain),
-                       ProjectStartSettings(line: .main, automatic: true, maxConcurrentTasks: 3))
+                       ProjectStartSettings(line: .main, maxConcurrentTasks: 3))
 
         // The card it opens answers no request: no reason, no warnings, the seal standing now.
         let owner = StartProject.ownerRequest(settings: StartProject.defaultSettings(
