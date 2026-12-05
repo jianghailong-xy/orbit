@@ -84,18 +84,18 @@ const beat = { status: RunnerStatus.ONLINE, idleCapacity: 1 } as never;
 const instance = { mappingId: MAPPING_ID, generation: 1, podUid: POD_UID };
 const wire = (answer: unknown) => JSON.parse(JSON.stringify(answer)) as Record<string, unknown>;
 
-test('a managed runner whose row says 8, with a 4 GiB limit, is answered 3', async () => {
+test('a managed runner whose row says 8, with a 4 GiB limit, is answered 4', async () => {
   const w = heartbeatWorld({ maxConcurrent: 8, runtime: runtimeWith('4Gi') });
   const answer = wire(await w.controller.heartbeat(runner, beat, undefined, undefined, undefined, instance));
-  assert.equal(answer.maxConcurrent, 3);
+  assert.equal(answer.maxConcurrent, 4);
   assert.equal(answer.burstConcurrent, 0);
 });
 
 test('a managed runner can use spare permits within its memory ceiling', async () => {
-  const w = heartbeatWorld({ maxConcurrent: 2, runtime: runtimeWith('4Gi') });
+  const w = heartbeatWorld({ maxConcurrent: 3, runtime: runtimeWith('4Gi') });
   const answer = wire(await w.controller.heartbeat(runner, beat, undefined, undefined, undefined, instance));
-  assert.equal(answer.maxConcurrent, 2);
-  assert.equal(answer.burstConcurrent, 1);
+  assert.equal(answer.maxConcurrent, 3);
+  assert.equal(answer.burstConcurrent, 1, 'the row allows 2 more, the 4 GiB ceiling of 4 only 1');
 });
 
 test('an OOM recovery cap of one leaves no spare permits', async () => {
@@ -120,7 +120,7 @@ test('over the runner link a managed runner reconciles in full, and every answer
     const answer = wire(await w.controller.heartbeat(
       { id: RUNNER_ID, version: null }, beat, MANAGED_RUNNER_INSTANCE_CAPABILITY, undefined, undefined, undefined, link, headers,
     ));
-    assert.equal(answer.maxConcurrent, 3, `beat ${i + 1}`);
+    assert.equal(answer.maxConcurrent, 4, `beat ${i + 1}`);
     assert.equal(answer.burstConcurrent, 0, `beat ${i + 1}`);
   }
 });

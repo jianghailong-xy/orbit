@@ -22,13 +22,14 @@ vi.mock('../api', async (importOriginal) => ({
   getGuestEventsAfter: vi.fn(),
   getGuestEventFull: vi.fn(),
   sendGuestTurn: vi.fn(),
+  cancelGuestTurn: vi.fn(),
   uploadGuestAttachment: vi.fn(),
   fetchAttachmentObjectUrl: vi.fn(),
   fetchGuestAttachmentObjectUrl: vi.fn(),
 }));
 const {
-  api, ApiError, fetchAttachmentObjectUrl, fetchGuestAttachmentObjectUrl, getGuestSession, getGuestEventsAfter, sendGuestTurn,
-  uploadGuestAttachment,
+  api, ApiError, cancelGuestTurn, fetchAttachmentObjectUrl, fetchGuestAttachmentObjectUrl, getGuestSession, getGuestEventsAfter,
+  sendGuestTurn, uploadGuestAttachment,
 } = await import('../api');
 const { GUEST_NOT_SHARED, GuestLinkRedirect, GuestSessionView } = await import('./GuestSessionPage');
 const { encodeId } = await import('../lib/idCodec');
@@ -123,7 +124,9 @@ beforeEach(() => {
     if (path === '/users/me') return { id: 'u-alice', name: 'Alice Chen', email: 'alice@example.com' };
     throw new Error(`unexpected ${path}`);
   });
-  for (const fn of [getGuestSession, getGuestEventsAfter, sendGuestTurn, uploadGuestAttachment]) vi.mocked(fn).mockReset();
+  for (const fn of [getGuestSession, getGuestEventsAfter, sendGuestTurn, cancelGuestTurn, uploadGuestAttachment]) {
+    vi.mocked(fn).mockReset();
+  }
   vi.mocked(getGuestEventsAfter).mockImplementation(async () => now('RUNNING', []));
 });
 
@@ -360,6 +363,42 @@ describe('the guest page', { timeout: 30_000 }, () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('a message queued behind the running turn says so under it, and Cancel takes it back to the composer', async () => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING'));
+    vi.mocked(sendGuestTurn).mockResolvedValue({ turnId: 't9', revived: false, placement: 'queued' });
+    vi.mocked(cancelGuestTurn).mockResolvedValue({ ok: true });
+    await visit();
+    await typeAndSend('Is it deployed yet?');
+    expect(q('.chat-queued-tag')?.textContent).toBe('Queued for next turn');
+    const cancel = [...container.querySelectorAll('.chat-queued-meta a')].find((a) => a.textContent === 'Cancel')!;
+    await act(async () => {
+      cancel.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await settle();
+    expect(vi.mocked(cancelGuestTurn)).toHaveBeenCalledWith(encodeId(SESSION), 't9');
+    expect(page()).not.toContain('Queued for next turn');
+    expect([...container.querySelectorAll('.chat-user-from')].map((el) => el.textContent)).toEqual(['You', 'From Ravi Kumar']);
+    expect(q<HTMLTextAreaElement>('textarea.guest-composer-input')!.value).toBe('Is it deployed yet?');
+  });
+
+  it('the queued line leaves once the runner echoes the message', async () => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING'));
+    vi.mocked(sendGuestTurn).mockResolvedValue({ turnId: 't9', revived: false, placement: 'queued' });
+    vi.mocked(getGuestEventsAfter).mockImplementation(async () => now('RUNNING', []));
+    await visit();
+    await typeAndSend('Is it deployed yet?');
+    expect(q('.chat-queued-tag')?.textContent).toBe('Queued for next turn');
+    vi.mocked(getGuestEventsAfter).mockImplementation(async (_id, { after }) =>
+      now('RUNNING', [{ ...user(5, 'Is it deployed yet?', 'Alice Chen'), turnId: 't9' }].filter((e) => e.seq > after)),
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 700));
+    });
+    await settle();
+    expect(q('.chat-queued-tag')).toBeNull();
+    expect(page().split('Is it deployed yet?').length - 1).toBe(1);
   });
 
   it('a send the door refuses takes its bubble away and puts the words back in the composer', async () => {

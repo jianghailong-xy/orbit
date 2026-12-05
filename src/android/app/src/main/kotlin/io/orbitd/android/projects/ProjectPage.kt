@@ -459,7 +459,7 @@ object ProjectPage {
         val satisfied = ProjectDoc.satisfied(c) ?: return null
         var landing: String? = null; var warning: String? = null
         // D2 A: a landing reason read for it decides the half-sentence, in the Done card's words; an unmet criterion says none. Absent
-        // (a public page, an older server, a non-code project) the row keeps the words its `landing` lane gives it.
+        // (a public page, an older server) the row keeps the words its `landing` lane gives it.
         val reasoned = "landingReason" in c
         if (reasoned) landing = criterionLandingHalfSentence(satisfied, c.text("landingReason"), main)
         else if (satisfied) c.text("landing")?.let { raw -> when (raw) {
@@ -481,11 +481,10 @@ object ProjectPage {
      * `criterionLandingHalfSentence`, held to src/shared/src/project-page-labels.fixture.json. */
     fun criterionLandingHalfSentence(satisfied: Boolean?, landingReason: String?, main: String = RunSettings.defaultMainBranch): String? =
         if (satisfied == true) ProjectDone.landingReasonLabel(landingReason, main) else null
-    /** Each criterion with its `landingReason` from the done read, matched by id — the items do not carry it. A non-code project's
-     * reasons are all null by design (it reads no landing), so it keeps the rows it always drew. Web's and OrbitKit's
+    /** Each criterion with its `landingReason` from the done read, matched by id — the items do not carry it. Web's and OrbitKit's
      * `withLandingReasons`. */
     fun withLandingReasons(criteria: List<JsonObject>, derivedDone: JsonObject?): List<JsonObject> {
-        if (derivedDone == null || derivedDone.flag("nonCode")) return criteria
+        if (derivedDone == null) return criteria
         val byId = derivedDone.objects("criteria").filter { it.text("definitionId") != null }
             .associate { it.text("definitionId")!! to (it["landingReason"] ?: JsonNull) }
         if (byId.isEmpty()) return criteria

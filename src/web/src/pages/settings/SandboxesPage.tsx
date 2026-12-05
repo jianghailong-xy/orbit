@@ -41,8 +41,8 @@ const QUERY_KEY = 'sandboxes';
 const SETTLED = new Set(['RUNNING', 'STOPPED', 'FAILED', 'PURGED']);
 /** The states the meter counts (§9: a run is recorded from RUNNING or SEEDING): these are adding core-hours now. */
 const METERED = new Set(['RUNNING', 'SEEDING']);
-/** How many of this month's sandboxes show before "N more". */
-const SHOWN = 5;
+/** The page's own name for the account's switch; search and the other clients' cards call it Sandboxes (PERSONAL_SETTINGS). */
+const ENABLE_TITLE = 'Enable sandboxes';
 
 /** A session by its title, opening it; "Untitled conversation" for one with none. */
 function SessionLink({ id, title }: { id: string; title: string }) {
@@ -50,11 +50,11 @@ function SessionLink({ id, title }: { id: string; title: string }) {
 }
 
 /**
- * Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink boards 02 and 03): what the account
+ * Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink boards 02 to 05): the account's switch, Enable sandboxes, at the top; then what the account
  * uses, first. This month's core-hours as the page's figure, with what is adding to it now and a chart of it by UTC day;
- * this month's share per sandbox, each with a bar, summing to the Total; the months as a chart, the earlier ones each
- * opening to its shares; the account's switch under Access; and every
- * sandbox the account has had, with its history, folded under All sandboxes. The switch is the preference
+ * the sandboxes running or on their way to it, each with its share of this month and a bar; the months as a chart, the earlier ones each
+ * opening to its shares; and every
+ * sandbox the account has had, with its history, folded under History as All sandboxes. The switch is the preference
  * `sandboxesEnabled`: off stops every running sandbox, which the question before it says, and on wakes nothing.
  */
 export function SandboxesSettingsPage() {
@@ -64,7 +64,6 @@ export function SandboxesSettingsPage() {
   const now = useNow(30_000);
   const switchRef = useRef<HTMLDivElement>(null);
   const [asking, setAsking] = useState(false);
-  const [allShown, setAllShown] = useState(false);
   const [troubleOpen, setTroubleOpen] = useState(false);
   const [openMonth, setOpenMonth] = useState<string | null>(null);
   const enabled = prefs.sandboxesEnabled ?? true;
@@ -94,16 +93,39 @@ export function SandboxesSettingsPage() {
   const [current, ...earlier] = usage.data?.months ?? [];
   const running = rows.filter((row) => METERED.has(row.state));
   const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
-  // This month's bill, by sandbox: the ones still adding first, then the largest share first.
-  const adding = (id: string) => Number(METERED.has(byId.get(id)?.state ?? ''));
-  const shares = [...(current?.sandboxes ?? [])].sort((a, b) => adding(b.sandboxId) - adding(a.sandboxId) || b.coreHours - a.coreHours);
-  const largest = Math.max(0, ...shares.map((share) => share.coreHours));
-  const shownShares = allShown ? shares : shares.slice(0, SHOWN);
+  // Only the sandboxes running or on their way to it (starting, copying, waking, stopping): a stopped one is All sandboxes'.
+  // Each with its share of this month; the running ones first, then the largest share.
+  const shareOf = new Map((current?.sandboxes ?? []).map((share) => [share.sandboxId, share.coreHours]));
+  const active = rows
+    .filter((row) => groupRank(row) === 0)
+    .map((row) => ({ row, coreHours: shareOf.get(row.id) ?? 0 }))
+    .sort((a, b) => Number(METERED.has(b.row.state)) - Number(METERED.has(a.row.state)) || b.coreHours - a.coreHours);
+  const largest = Math.max(0, ...active.map((share) => share.coreHours));
   const ordered = rows.map((row, index) => ({ row, index })).sort((a, b) => groupRank(a.row) - groupRank(b.row) || a.index - b.index).map(({ row }) => row);
 
   return (
     <div className="settings-page sandboxes-page">
       <SettingsHeader title="Sandboxes" description="Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service." />
+
+      {/* The switch first, in a card of its own: whether agents may use sandboxes at all (board 05). */}
+      <SettingsCard>
+        <SettingsRow
+          anchor={S.sandboxesEnabled.anchor}
+          title={ENABLE_TITLE}
+          description={S.sandboxesEnabled.description}
+          control={
+            <div ref={switchRef}>
+              <Switch
+                aria-label={ENABLE_TITLE}
+                checked={enabled}
+                // Turning it off stops what runs, so it asks first; turning it on wakes nothing and just saves.
+                onCheckedChange={(on) => (on ? save.mutate({ sandboxesEnabled: true }) : setAsking(true))}
+                loading={save.isPending}
+              />
+            </div>
+          }
+        />
+      </SettingsCard>
 
       <SettingsCard>
         <div className="sandbox-hero" data-usage-month={current?.month}>
@@ -134,34 +156,14 @@ export function SandboxesSettingsPage() {
         </div>
       </SettingsCard>
 
-      <SettingsSection title="This month by sandbox">
+      <SettingsSection title="Running and pending">
         <SettingsCard>
-          {shares.length === 0 ? (
-            <div className="settings-row settings-empty">{usage.isFetched ? 'No sandbox has run this month.' : 'Loading…'}</div>
+          {active.length === 0 ? (
+            <div className="settings-row settings-empty">{list.isFetched ? 'No sandbox is running or starting.' : 'Loading…'}</div>
           ) : (
-            <>
-              {shownShares.map((share) => {
-                const row = byId.get(share.sandboxId);
-                return (
-                  <BillRow key={share.sandboxId} row={row} now={now} coreHours={share.coreHours} largest={largest} onStop={() => row && stop.mutateAsync(row.id)} />
-                );
-              })}
-              {shares.length > SHOWN && (
-                <button type="button" data-row-focus className="settings-row sandbox-fold" aria-expanded={allShown} onClick={() => setAllShown((o) => !o)}>
-                  <RightOutlined className="sandbox-fold-chevron" data-open={allShown || undefined} />
-                  <span>{allShown ? 'Show fewer' : `${shares.length - SHOWN} more`}</span>
-                  {!allShown && (
-                    <span className="sandbox-bill-hours sandbox-fold-hours">
-                      {coreHoursLine(shares.slice(SHOWN).reduce((sum, share) => sum + share.coreHours, 0))}
-                    </span>
-                  )}
-                </button>
-              )}
-              <div className="settings-row sandbox-bill-total">
-                <span>Total</span>
-                <span className="sandbox-bill-hours">{coreHoursLine(current?.coreHours ?? 0)}</span>
-              </div>
-            </>
+            active.map(({ row, coreHours }) => (
+              <BillRow key={row.id} row={row} now={now} coreHours={coreHours} largest={largest} onStop={() => stop.mutateAsync(row.id)} />
+            ))
           )}
         </SettingsCard>
       </SettingsSection>
@@ -202,26 +204,6 @@ export function SandboxesSettingsPage() {
         </SettingsSection>
       )}
 
-      <SettingsSection title="Access">
-        <SettingsCard>
-          <SettingsRow
-            anchor={S.sandboxesEnabled.anchor}
-            title={S.sandboxesEnabled.title}
-            description={S.sandboxesEnabled.description}
-            control={
-              <div ref={switchRef}>
-                <Switch
-                  aria-label={S.sandboxesEnabled.title}
-                  checked={enabled}
-                  // Turning it off stops what runs, so it asks first; turning it on wakes nothing and just saves.
-                  onCheckedChange={(on) => (on ? save.mutate({ sandboxesEnabled: true }) : setAsking(true))}
-                  loading={save.isPending}
-                />
-              </div>
-            }
-          />
-        </SettingsCard>
-      </SettingsSection>
       <Popconfirm
         anchor={switchRef}
         open={asking}
@@ -235,7 +217,7 @@ export function SandboxesSettingsPage() {
         onConfirm={() => save.mutateAsync({ sandboxesEnabled: false }).then(refresh)}
       />
 
-      <SettingsSection title="All sandboxes">
+      <SettingsSection title="History">
         <SettingsCard>
           {rows.length === 0 ? (
             <div className="settings-row settings-empty">{list.isFetched ? 'No sandbox yet. An agent creates one when a check needs it.' : 'Loading…'}</div>
@@ -243,7 +225,7 @@ export function SandboxesSettingsPage() {
             <>
               <button type="button" data-row-focus className="settings-row sandbox-fold" aria-expanded={troubleOpen} onClick={() => setTroubleOpen((o) => !o)}>
                 <RightOutlined className="sandbox-fold-chevron" data-open={troubleOpen || undefined} />
-                <span>State, disk and history</span>
+                <span>All sandboxes</span>
                 <span className="sandbox-fold-count">{rows.length}</span>
               </button>
               {troubleOpen &&
@@ -256,7 +238,7 @@ export function SandboxesSettingsPage() {
   );
 }
 
-/** One sandbox's share of this month: what it is, what it is doing now, the session it worked for; Stop while it runs. */
+/** A sandbox running or on its way to it, with its share of this month: what it is, what it is doing now, the session it worked for; Stop while it runs. */
 function BillRow({
   row,
   now,
@@ -264,31 +246,14 @@ function BillRow({
   largest,
   onStop,
 }: {
-  row?: AccountSandboxView;
+  row: AccountSandboxView;
   now: number;
   coreHours: number;
   largest: number;
   onStop: () => unknown;
 }) {
-  // A share is never dropped, so the column always sums to the Total: one the list has not read yet is "A sandbox".
-  if (!row) {
-    return (
-      <div className="settings-row sandbox-account-row sandbox-bill-row">
-        <span className="sandbox-state-mark" aria-hidden />
-        <div className="settings-row-text">
-          <div className="settings-row-title sandbox-account-name">A sandbox</div>
-        </div>
-        <div className="settings-row-control sandbox-account-side">
-          <ShareBar coreHours={coreHours} largest={largest} />
-          <span className="sandbox-bill-hours">{coreHoursLine(coreHours)}</span>
-          <span className="sandbox-account-stop" />
-        </div>
-      </div>
-    );
-  }
   const live = row.state === 'RUNNING';
-  // The bill says what a sandbox is doing, not why it stopped: that is All sandboxes'.
-  const state = live ? ['Running', timeLine(row, now)].filter(Boolean).join(' · ') : row.state === 'STOPPED' ? 'Stopped' : stateLine(row);
+  const state = live ? ['Running', timeLine(row, now)].filter(Boolean).join(' · ') : stateLine(row);
   return (
     <div className="settings-row sandbox-account-row sandbox-bill-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
       <span className="sandbox-state-mark" data-state={row.state} aria-hidden />

@@ -3829,6 +3829,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // One ADD COLUMN with a constant default, catalog-only on a table this file does not preserve: no row is written,
       // and no task, preserved relation, ledger table, constraint, trigger, function, type or DONE fence is named.
       '2204_feishu_alerts_in_feishu',
+      // 2209 raises runner.max_concurrent from 2 to 4 on the runners that are an account's managed runner. Only those
+      // runner rows are written; no task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2209_managed_runner_max_concurrent_four',
       // 2214 creates `drive_direct_grant` (direct chunk transfer: one row per grant to PUT a chunk to its own name in
       // the bucket) with two indexes and no foreign key. No existing table, row or column is touched, and no task,
       // preserved relation, trigger, function or DONE fence is named.

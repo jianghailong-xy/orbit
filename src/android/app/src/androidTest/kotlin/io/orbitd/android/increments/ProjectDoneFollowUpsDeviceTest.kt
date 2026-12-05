@@ -8,11 +8,10 @@ import org.junit.runner.RunWith
 
 /**
  * The project done card's follow-ups on a device, over the test's own fixture (docs/mocks/project-done-landing-untracked ③④ and
- * docs/mocks/project-done-followups 01–03): the CBAI shape — a project marked non-code by its coordinator whose fourth criterion is
- * held by one open task — drawn by the real project page, its done card and its sheets. Each journey leaves the screenshots set
- * beside the board's frames: the non-code done card with what stands in the way and Move to a follow-up… (③), the move's two steps
- * and the card after it (02), work that ran without a branch (④), Delivers on How it runs and its confirms (01), and the criteria met
- * by confirmation, their menu, the Confirm sheet and the done card that counts them (03).
+ * docs/mocks/project-done-followups 02–03): the CBAI shape — a project whose fourth criterion is held by one open task — drawn by
+ * the real project page, its done card and its sheets. Each journey leaves the screenshots set beside the board's frames: the done
+ * card with what stands in the way and Move to a follow-up… (③), the move's two steps and the card after it (02), work that ran
+ * without a branch (④), and the criteria met by confirmation, their menu, the Confirm sheet and the done card that counts them (03).
  */
 @RunWith(AndroidJUnit4::class)
 class ProjectDoneFollowUpsDeviceTest : IncrementDeviceTest() {
@@ -23,8 +22,8 @@ class ProjectDoneFollowUpsDeviceTest : IncrementDeviceTest() {
     private val task4 = "34DoneFupTaskSettle001"
     override val ids get() = listOf(workspace, runner, cbai, launch, vendor, coord, task4)
 
-    private enum class Scene { NON_CODE, MOVED, BRANCHLESS, CODE, CONFIRM }
-    @Volatile private var scene = Scene.NON_CODE
+    private enum class Scene { OPEN, MOVED, BRANCHLESS, CONFIRM }
+    @Volatile private var scene = Scene.OPEN
     private val title = "CBAI visual content platform Phase 0"
 
     private fun criterion(id: String, ordinal: Int, text: String, extra: String = "", revision: Int = 1, method: String = "") =
@@ -50,16 +49,13 @@ class ProjectDoneFollowUpsDeviceTest : IncrementDeviceTest() {
         Triple(8, "The privacy policy is published at /privacy and names the SMS vendor.", standing("STALE", view("OWNER", null))))
 
     private fun document(): String {
-        val nonCode = scene in setOf(Scene.NON_CODE, Scene.MOVED, Scene.CONFIRM)
-        val mark = if (nonCode) """"nonCode":true,"nonCodeSetBy":"COORDINATOR","nonCodeSetAt":"2026-11-11T10:20:00Z",
-            "nonCodeReason":"All work is documents and vendor accounts; no repository.",""" else """"nonCode":false,"""
-        val reason = if (nonCode) null else "NO_BRANCH"
+        val reason = "NO_BRANCH"
         val (items, criteria, counts, movedOut) = when (scene) {
-            Scene.NON_CODE, Scene.CODE -> listOf(
+            Scene.OPEN -> listOf(
                 listOf(criterion("d1", 1, "Criterion 1 (placeholder text)"), criterion("d2", 2, "Criterion 2 (91 tasks)"), criterion("d3", 3, "Criterion 3 (2 tasks)"),
                     criterion("d4", 4, "External prerequisites settled: SMS provider, WeChat Open Platform app, payment merchant, ICP filing.")),
                 listOf(derived("d1", true, reason), derived("d2", true, reason), derived("d3", true, reason), derived("d4", false, null)),
-                """{"criteria":4,"met":3,"landed":0,"onMain":0,"byReason":{"NO_BRANCH":${if (nonCode) 0 else 3}}}""", "[]")
+                """{"criteria":4,"met":3,"landed":0,"onMain":0,"byReason":{"NO_BRANCH":3}}""", "[]")
             Scene.MOVED -> listOf(
                 listOf(criterion("d1", 1, "Criterion 1 (placeholder text)"), criterion("d2", 2, "Criterion 2 (91 tasks)"), criterion("d3", 3, "Criterion 3 (2 tasks)")),
                 listOf(derived("d1", true, null), derived("d2", true, null), derived("d3", true, null)),
@@ -88,14 +84,14 @@ class ProjectDoneFollowUpsDeviceTest : IncrementDeviceTest() {
         }
         return """{"id":"$cbai","title":"$title","status":"OPEN","goal":"Phase 0 of the platform.","createdAt":"2026-11-01T00:00:00Z",
             "_count":{"tasks":155},"startedAt":"2026-11-02T00:00:00Z","coordinatorSessionId":"$coord","coordinatorEnabled":true,"configRevision":"3",
-            "maxConcurrentTasks":3,"exceptionEscalationSeconds":7200,"pausedAt":null,"updatedAt":"${scene.name}",$mark
+            "maxConcurrentTasks":3,"exceptionEscalationSeconds":7200,"pausedAt":null,"updatedAt":"${scene.name}",
             "integration":{"line":"PROJECT_BRANCH","ref":"project/2zwQZ","upstreamRef":"main","escalationSeconds":7200},
             "acceptanceCriteriaItems":${answered.joinToString(",", "[", "]")},"criteriaMovedOut":$movedOut,
-            "derivedDone":{"nonCode":$nonCode,"done":false,"criteria":${(criteria as List<*>).joinToString(",", "[", "]")},"counts":$counts}}"""
+            "derivedDone":{"done":false,"criteria":${(criteria as List<*>).joinToString(",", "[", "]")},"counts":$counts}}"""
     }
 
     private fun doneCheck() = when (scene) {
-        Scene.NON_CODE, Scene.CODE -> """{"findings":[{"severity":"REFUSE","code":"DONE_CRITERION_UNSATISFIED","message":"m","requiredAction":"r",
+        Scene.OPEN -> """{"findings":[{"severity":"REFUSE","code":"DONE_CRITERION_UNSATISFIED","message":"m","requiredAction":"r",
             "criterion":{"key":"k4","ordinal":4,"text":"External prerequisites settled: SMS provider, WeChat Open Platform app, payment merchant, ICP filing."},
             "reason":null,"tasks":[{"taskId":"$task4","title":"Settle external prerequisites (SMS, WeChat, payment, ICP)"}],"items":[],"jobs":[]}]}"""
         Scene.MOVED -> """{"findings":[]}"""
@@ -118,11 +114,7 @@ class ProjectDoneFollowUpsDeviceTest : IncrementDeviceTest() {
         return when {
             req.path == "projects" || req.path == "projects/sidebar" -> json(projects)
             p.size >= 2 && p[0] == "projects" && p[1] == cbai -> when (val rest = p.drop(2).joinToString("/")) {
-                "" -> if (req.method == "GET") json(document()) else {
-                    // The owner's mark, written at the press.
-                    if (req.body.contains("\"nonCode\":false")) scene = Scene.CODE else if (req.body.contains("\"nonCode\":true")) scene = Scene.NON_CODE
-                    json(document())
-                }
+                "" -> json(document())
                 "integration" -> json(integration)
                 "open-items" -> json("""{"needsYou":[],"withCoordinator":[]}""")
                 "coordinator/status" -> json("""{"projectId":"$cbai","state":"LIVE","coordination":null}""")
@@ -166,25 +158,19 @@ class ProjectDoneFollowUpsDeviceTest : IncrementDeviceTest() {
         node.performClick(); settle()
     }
 
-    /** Board ③ and board 02: the non-code card names what stands in the way, and Move to a follow-up… takes it to a new project. */
-    @Test fun aNonCodeProjectsDoneCardAndItsMove() = journey {
+    /** Board ③ and board 02: the card names what stands in the way, and Move to a follow-up… takes it to a new project. */
+    @Test fun aProjectsDoneCardAndItsMove() = journey {
         openProject()
-        verify("the header carries the mark", exists(hasTestTag("project-non-code"), unmerged = true))
-        verify("and says what it means where the branch would be",
-            textOf("project-non-code-line") == "Non-code project · Orbit checks the criteria only, not where work landed")
-        capture("01-project-header-non-code")
+        verify("the header carries no non-code mark", !exists(hasText("Non-code", substring = true), unmerged = true))
         openDoneCard()
-        verify("the banner says who marked it", says("project-done-non-code", "Marked by the coordinator · Nov 11", substring = true))
-        verify("and quotes the reason", textOf("project-done-non-code-reason") == "“All work is documents and vendor accounts; no repository.”")
-        verify("the tally reads no landing", textOf("project-done-tally") == "3 of 4 met")
-        verify("the rows read met and not met only", textOf("project-done-row:1-state") == "met" && textOf("project-done-row:4-state") == "not met")
+        verify("the tally reads where the work is", textOf("project-done-tally") == "3 met · 0 landed on main · 3 ran without a branch · 1 not met")
+        verify("the rows read where the work is", textOf("project-done-row:1-state") == "met · Ran without a branch" && textOf("project-done-row:4-state") == "not met")
         verify("one thing stands in the way", says("project-done-blockers", "1 thing stands in the way"))
         verify("criterion 4 names its open task", says("project-done-blockers", "Criterion 4 is not met — 1 task is still open"))
-        verify("no landing line anywhere on the card", !exists(hasText("not on main", substring = true) and hasAnyAncestor(hasTestTag("project-done-sheet")), unmerged = true))
-        capture("02-done-card-non-code")
+        capture("02-done-card")
         compose.onNodeWithTag("project-done-record", useUnmergedTree = true).performScrollTo(); settle()
         verify("Record as done anyway keeps criterion 4", textOf("project-done-keeps") == "If you record it done anyway, Orbit keeps criterion 4 as the gap you accepted.")
-        capture("03-done-card-non-code-foot")
+        capture("03-done-card-foot")
         press("project-done-move:4")
         awaitTag("move-criterion")
         verify("the new project is offered by default", says("move-criterion", "$title · follow-up"))
@@ -204,7 +190,7 @@ class ProjectDoneFollowUpsDeviceTest : IncrementDeviceTest() {
         verify("it creates the follow-up", bodies.first { it.first.endsWith("/move") }.second.contains("\"newProject\":{\"title\":\"$title · follow-up\""))
         await("the card after the move") { exists(hasTestTag("project-done-moved-out"), unmerged = true) }
         await("Record as done, not anyway") { exists(hasTestTag("project-done-record") and hasText("Record as done")) }
-        verify("the source keeps three criteria, all met", textOf("project-done-tally") == "3 of 3 met")
+        verify("the source keeps three criteria, all met", textOf("project-done-tally") == "3 met · 0 landed on main")
         capture("07-done-card-after-move")
     }
 
@@ -220,32 +206,6 @@ class ProjectDoneFollowUpsDeviceTest : IncrementDeviceTest() {
             "Criterion 3: 6 tasks ran without a branch, so Orbit can’t see whether their changes reached main. Check main yourself before recording it done."))
         verify("never no code to land", !exists(hasText("No code to land", substring = true), unmerged = true))
         capture("01-done-card-branchless")
-    }
-
-    /** Board 01: Delivers first on How it runs, who set the mark and why, the landing settings folded, and a confirm at each press. */
-    @Test fun deliversOnHowItRuns() = journey {
-        openProject()
-        scrollPage(hasTestTag("project-delivers"))
-        verify("Not code is chosen", says("project-delivers", "Not code"))
-        verify("with who set it and when", says("project-delivers-by", "Marked by the coordinator · Nov 11, ", substring = true))
-        compose.onNode(hasTestTag("project-detail") and hasScrollAction()).performScrollToNode(hasTestTag("project-landing-off")); settle()
-        verify("the landing settings fold into Landing · Off", says("project-landing-off", "Off"))
-        verify("Tasks land on is not drawn", !exists(hasTestTag("project-line-locked"), unmerged = true))
-        capture("01-delivers-not-code")
-        press("project-delivers:CODE")
-        awaitTag("project-delivers-confirm")
-        verify("the confirm asks to treat it as code", says("project-delivers-confirm", "Treat this project as code?"))
-        capture("02-to-code-confirm")
-        press("project-delivers-confirm:yes")
-        await("the mark was written") { bodies.any { it.first == "PATCH projects/$cbai" && it.second.contains("\"nonCode\":false") } }
-        await("the landing settings come back") { !exists(hasTestTag("project-landing-off"), unmerged = true) }
-        scrollPage(hasTestTag("project-delivers"))
-        capture("03-delivers-code")
-        press("project-delivers:NOT_CODE")
-        awaitTag("project-delivers-confirm")
-        verify("the confirm asks to mark it not code", says("project-delivers-confirm", "Mark as not code?"))
-        capture("04-to-not-code-confirm")
-        press("project-delivers-confirm:cancel")
     }
 
     /** Board 03: each confirmer's row, the Met by menu, the Confirm sheet, What changed, and the done card that counts them. */
@@ -287,7 +247,7 @@ class ProjectDoneFollowUpsDeviceTest : IncrementDeviceTest() {
             bodies.first { it.first.endsWith("/confirmations") }.second == """{"note":"Filing no. 2026-0042 shows on the MIIT site","revision":1}""")
         compose.onNode(hasTestTag("project-detail") and hasScrollAction()).performScrollToIndex(0); settle()
         openDoneCard()
-        verify("the tally counts what waits for a confirmation", textOf("project-done-tally") == "5 of 8 met · 3 wait for confirmation")
+        verify("the tally counts what waits for a confirmation", textOf("project-done-tally") == "5 met · 0 landed on main · 3 wait for confirmation")
         verify("a row says who confirmed it", textOf("project-done-row:4-state") == "met · by the coordinator")
         verify("and an Agent check's PASS", textOf("project-done-row:5-state") == "met · Agent check PASS")
         capture("06-done-card-confirmations")
