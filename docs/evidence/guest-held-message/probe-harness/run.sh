@@ -36,6 +36,8 @@ print(best[1] if best else "")')
 echo "==> iPhone $IPHONE_UDID"
 xcrun simctl boot "$IPHONE_UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$IPHONE_UDID" -b >/dev/null 2>&1 || true
+# The board is drawn in light; capture it the way it was approved.
+xcrun simctl ui "$IPHONE_UDID" appearance light 2>/dev/null || true
 xcrun simctl status_bar "$IPHONE_UDID" override --time "9:41" --batteryState charged --batteryLevel 100 2>/dev/null || true
 serve "$OUT/ios/requests.log"
 xcodebuild test -project GuestProbe.xcodeproj -scheme GuestProbe -destination "id=$IPHONE_UDID" \
