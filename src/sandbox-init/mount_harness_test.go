@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -406,7 +408,17 @@ func (r *mountRig) reattach(t *testing.T, epoch uint64) *mountMessage {
 	if !hmac.Equal(b.Macd[:], want[:]) || bytes.Contains(b.Macd[:], r.o.K[:]) {
 		t.Fatal("invalid daemon proof")
 	}
-	p.send(t, &mountMessage{Type: msgTypeAccept, ID: epoch, Body: &acceptBody{Macr: macRunnerProof(r.o.K[:], id[:], epoch, b.Nd[:], nr[:])}})
+	// MACr as contract §7 writes it, HMAC(K, label ‖ id ‖ e ‖ Nd ‖ Nr), not through macRunnerProof: a peer that
+	// shared the daemon's helper would accept the same argument swap (SUP-LAB found one against RUN's runner).
+	macr := hmac.New(sha256.New, r.o.K[:])
+	macr.Write([]byte(macLabelRunner))
+	macr.Write(id[:])
+	macr.Write(binary.BigEndian.AppendUint64(nil, epoch))
+	macr.Write(b.Nd[:])
+	macr.Write(nr[:])
+	var accept acceptBody
+	copy(accept.Macr[:], macr.Sum(nil))
+	p.send(t, &mountMessage{Type: msgTypeAccept, ID: epoch, Body: &accept})
 	r.testPeer = p
 	r.until(t, func() bool { return r.d.epoch == epoch })
 	return m

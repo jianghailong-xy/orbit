@@ -381,7 +381,7 @@ func TestMountDaemonProcessAndStatus(t *testing.T) {
 	if b.Macd != macDaemonProof(o.K[:], id[:], 2, hello.Nr[:], b.Nd[:]) {
 		t.Fatal("wrong daemon proof")
 	}
-	if err = writeMountMsg(backend, &mountMessage{Type: msgTypeAccept, ID: 2, Body: &acceptBody{Macr: macRunnerProof(o.K[:], id[:], 2, b.Nd[:], hello.Nr[:])}}); err != nil {
+	if err = writeMountMsg(backend, &mountMessage{Type: msgTypeAccept, ID: 2, Body: &acceptBody{Macr: macRunnerProof(o.K[:], id[:], 2, hello.Nr[:], b.Nd[:])}}); err != nil {
 		t.Fatal(err)
 	}
 	init := make([]byte, 56)

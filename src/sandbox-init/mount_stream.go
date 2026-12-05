@@ -667,7 +667,7 @@ func (d *mountDaemon) prove(c net.Conn) bool {
 	if err != nil || a.Type != msgTypeAccept || a.ID != m.ID {
 		return false
 	}
-	want := macRunnerProof(d.open.K[:], d.id[:], m.ID, nonce[:], b.Nr[:])
+	want := macRunnerProof(d.open.K[:], d.id[:], m.ID, b.Nr[:], nonce[:])
 	if !hmac.Equal(a.Body.(*acceptBody).Macr[:], want[:]) {
 		return false
 	}
