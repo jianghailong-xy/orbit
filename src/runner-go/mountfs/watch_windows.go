@@ -278,3 +278,6 @@ func (w *watcher) pause() *watchHold {
 
 // systemWatchLimit: one stream watches the whole tree, so no system limit is shared (§4).
 func systemWatchLimit() int { return 1 << 20 }
+
+// fence is a no-op here: a drain takes what the completed reads delivered (pingUntil in the specs).
+func (w *watcher) fence() {}

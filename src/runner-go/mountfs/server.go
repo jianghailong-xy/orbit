@@ -1129,6 +1129,7 @@ func (s *Server) loop() {
 				owedPings, s.pings = append(owedPings, s.pings...), nil
 				owedBars, s.barrierAsk = append(owedBars, s.barrierAsk...), nil
 				s.mu.Unlock()
+				s.w.fence() // macOS: what finished before the PING has reached the watcher (watch_darwin.go)
 			}
 			s.applyEvents(s.w.drain())
 			s.mu.Lock()

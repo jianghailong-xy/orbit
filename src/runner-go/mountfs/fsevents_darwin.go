@@ -70,7 +70,7 @@ var fse struct {
 	create              func(alloc uintptr, cb uintptr, ctx unsafe.Pointer, paths uintptr, since uint64, latency float64, flags uint32) uintptr
 	scheduleWithRunLoop func(stream, runLoop, mode uintptr)
 	start               func(stream uintptr) bool
-	flushSync           func(stream uintptr)
+	flushAsync          func(stream uintptr) uint64
 	stop                func(stream uintptr)
 	invalidate          func(stream uintptr)
 	release             func(stream uintptr)
@@ -115,7 +115,7 @@ func loadFSEvents() error {
 		purego.RegisterLibFunc(&fse.create, cs, "FSEventStreamCreate")
 		purego.RegisterLibFunc(&fse.scheduleWithRunLoop, cs, "FSEventStreamScheduleWithRunLoop")
 		purego.RegisterLibFunc(&fse.start, cs, "FSEventStreamStart")
-		purego.RegisterLibFunc(&fse.flushSync, cs, "FSEventStreamFlushSync")
+		purego.RegisterLibFunc(&fse.flushAsync, cs, "FSEventStreamFlushAsync")
 		purego.RegisterLibFunc(&fse.stop, cs, "FSEventStreamStop")
 		purego.RegisterLibFunc(&fse.invalidate, cs, "FSEventStreamInvalidate")
 		purego.RegisterLibFunc(&fse.release, cs, "FSEventStreamRelease")
@@ -150,9 +150,9 @@ type fseStream struct {
 	done    chan struct{}
 }
 
-// startFSEvents starts a stream on path; deliver is called on the stream's own thread for every
-// event, in order. When it returns, every change made after it is delivered.
-func startFSEvents(path string, deliver func(path string, flags uint32)) (*fseStream, error) {
+// startFSEvents starts one stream on paths; deliver is called on the stream's own thread for every
+// event, in the order of their event ids. When it returns, every change made after it is delivered.
+func startFSEvents(paths []string, deliver func(path string, flags uint32)) (*fseStream, error) {
 	if err := loadFSEvents(); err != nil {
 		return nil, err
 	}
@@ -168,27 +168,34 @@ func startFSEvents(path string, deliver func(path string, flags uint32)) (*fseSt
 		fse.mu.Unlock()
 		return nil, err
 	}
-	cpath, err := unix.BytePtrFromString(path)
-	if err != nil {
-		return fail(err)
+	values := make([]uintptr, 0, len(paths))
+	defer func() {
+		for _, v := range values {
+			fse.cfRelease(v)
+		}
+	}()
+	for _, p := range paths {
+		cpath, err := unix.BytePtrFromString(p)
+		if err != nil {
+			return fail(err)
+		}
+		str := fse.stringCreate(0, cpath)
+		runtime.KeepAlive(cpath)
+		if str == 0 {
+			return fail(errors.New("the worktree's path could not be given to FSEvents"))
+		}
+		values = append(values, str)
 	}
-	str := fse.stringCreate(0, cpath)
-	runtime.KeepAlive(cpath)
-	if str == 0 {
-		return fail(errors.New("the worktree's path could not be given to FSEvents"))
-	}
-	values := []uintptr{str}
-	paths := fse.arrayCreate(0, unsafe.Pointer(&values[0]), 1, fse.arrayCallbacks)
+	array := fse.arrayCreate(0, unsafe.Pointer(&values[0]), len(values), fse.arrayCallbacks)
 	runtime.KeepAlive(values)
-	fse.cfRelease(str)
-	if paths == 0 {
+	if array == 0 {
 		return fail(errors.New("the worktree's path could not be given to FSEvents"))
 	}
 	ctx := &fseContext{info: s.id}
-	s.ref = fse.create(0, fse.callback, unsafe.Pointer(ctx), paths, fseSinceNow, fseLatency,
+	s.ref = fse.create(0, fse.callback, unsafe.Pointer(ctx), array, fseSinceNow, fseLatency,
 		fseCreateNoDefer|fseCreateWatchRoot|fseCreateFileEvents)
 	runtime.KeepAlive(ctx)
-	fse.cfRelease(paths)
+	fse.cfRelease(array)
 	if s.ref == 0 {
 		return fail(errors.New("FSEvents refused a stream on the worktree"))
 	}
@@ -217,9 +224,9 @@ func startFSEvents(path string, deliver func(path string, flags uint32)) (*fseSt
 	return s, nil
 }
 
-// flush is FSEventStreamFlushSync: when it returns, every event that had happened when it was
-// called has been delivered.
-func (s *fseStream) flush() { fse.flushSync(s.ref) }
+// flush is FSEventStreamFlushAsync: what the stream's latency is holding is delivered now, on
+// the stream's thread. (FSEventStreamFlushSync, called from another thread, was seen to hang.)
+func (s *fseStream) flush() { fse.flushAsync(s.ref) }
 
 // close stops the run loop and waits for the stream to be released. A run loop that has not yet
 // entered CFRunLoopRun returns from it at once when stopped before, so stop until it is done.
