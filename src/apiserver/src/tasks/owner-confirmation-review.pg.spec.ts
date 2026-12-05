@@ -128,7 +128,8 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
   const alerts: Array<{ payload: any; collapseId: string }> = [];
   const feishuCards: any[] = [];
   const raisedPush = new PushService(prisma, { get: () => undefined } as unknown as ConfigService, {
-    target: async () => ({ ownerId }),
+    // The account's Feishu target says it takes alerts: PushService.channels drops one that does not (45fdc528a4).
+    target: async () => ({ ownerId, alertsInFeishu: true }),
     post: async (_target: unknown, card: unknown) => { feishuCards.push(card); return true; },
   } as never);
   (raisedPush as any).deliver = async (_tokens: unknown, body: string, _type: string, _priority: string, collapseId: string) => {

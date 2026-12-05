@@ -274,55 +274,66 @@ struct AgentGroupView: View {
     }
 }
 
-/// The composer band's line for the session's Agents (docs/mocks/agents-band-models): what the running one
+/// The composer band's card for the session's Agents (docs/mocks/agents-band-models): what the running one
 /// is doing and where, or with none running where the work went — the machines first, then each model with
 /// how many runs took it. No cost, and no failure count: the owner can do nothing about a failed run (the
-/// agent that started it was told), and its row in the sheet keeps its red mark. Always one line: what does
+/// agent that started it was told), and its row in the list keeps its red mark. Always one line: what does
 /// not fit gives way in order (the title, the models after the first, then the words, then the models), the
-/// machines last. It opens their list
-/// (`AgentsSheet`). Absent until the session has started one.
+/// machines last. It opens in place, as the Sandboxes card does, to every run (`AgentsList`); a row folds the
+/// list and scrolls the conversation to its block, as the web's strip does. Absent until the session has
+/// started one.
 struct AgentsBandRow: View {
     @Environment(AppModel.self) private var app
     let console: ConsoleModel
-    @State private var showing = false
+    @State private var open = false
 
     var body: some View {
         let session = app.session(id: console.sessionID)
         if let summary = SubagentSessionSummary.make(Array(console.subagentRuns.values),
                                                      parentEngine: session?.engine, parentModel: session?.model) {
-            Button { showing = true } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "sparkle").font(.orbitMeta).foregroundStyle(.purple)
-                    // One line, as the Background row's label: never broken into "Ag / ent / s".
-                    Text("Agents").font(.orbitLabel.weight(.semibold)).lineLimit(1).fixedSize()
-                    if summary.running > 0 {
-                        AgentsBandRunning(summary: summary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        Text(summary.band).font(.orbitMeta).monospacedDigit().foregroundStyle(.secondary)
-                            .fixedSize()
-                        if summary.spread { AgentsBandSpread(summary: summary) }
-                        Spacer(minLength: 4)
+            VStack(spacing: 0) {
+                Button { withAnimation(.easeOut(duration: 0.12)) { open.toggle() } } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "sparkle").font(.orbitMeta).foregroundStyle(.purple)
+                        // One line, as the Background row's label: never broken into "Ag / ent / s".
+                        Text("Agents").font(.orbitLabel.weight(.semibold)).lineLimit(1).fixedSize()
+                        if summary.running > 0 {
+                            AgentsBandRunning(summary: summary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Text(summary.band).font(.orbitMeta).monospacedDigit().foregroundStyle(.secondary)
+                                .fixedSize()
+                            if summary.spread { AgentsBandSpread(summary: summary) }
+                            Spacer(minLength: 4)
+                        }
+                        // The app's one running mark, as the Background row draws it (`BackgroundRowMarkView`).
+                        if summary.running > 0 { SpinnerGlyph(color: .accentColor) }
+                        Image(systemName: open ? "chevron.down" : "chevron.right")
+                            .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
                     }
-                    // The app's one running mark, as the Background row draws it (`BackgroundRowMarkView`).
-                    if summary.running > 0 { SpinnerGlyph(color: .accentColor) }
-                    Image(systemName: "chevron.right")
-                        .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 10).padding(.vertical, 3).frame(minHeight: 30)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 10).padding(.vertical, 3).frame(minHeight: 30)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(summary.spoken)
+                .accessibilityHint(open ? "Hides the agents" : "Shows the agents")
+                if open {
+                    // As the Sandboxes card's list: its own height while it fits, else it scrolls.
+                    let list = AgentsList(summary: summary, parentEngine: session?.engine,
+                                          items: { console.state.subagentItems[$0] ?? [] }) { id in
+                        open = false
+                        console.revealAgent(id)
+                    }
+                    ViewThatFits(in: .vertical) {
+                        list.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { list }.frame(maxHeight: 320)
+                    }
+                    .frame(maxHeight: 320, alignment: .top)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .buttonStyle(.plain)
             .composerBandCard()
             .padding(.bottom, .composerBandGap)
-            .accessibilityLabel(summary.spoken)
-            .sheet(isPresented: $showing) {
-                AgentsSheet(summary: summary, parentEngine: session?.engine,
-                            items: { console.state.subagentItems[$0] ?? [] }) { id in
-                    showing = false
-                    console.revealAgent(id)
-                }
-            }
         }
     }
 }
@@ -432,37 +443,27 @@ struct AgentBandChip: View {
     }
 }
 
-/// Every Agent the session started, the running ones first. No cost is shown,
-/// not even a run's own. A row closes the sheet and scrolls the conversation to its block.
+/// Every Agent the session started, the running ones first, in the Agents card opened. No cost is shown,
+/// not even a run's own. A row folds the list and scrolls the conversation to its block.
 /// Each row has one shape (board docs/mocks/agents-sheet-rows): the title with its time on the right,
 /// then the engine's mark, the model and the machine on one line that never wraps; a running row adds
 /// what it is on right now.
-struct AgentsSheet: View {
+struct AgentsList: View {
     let summary: SubagentSessionSummary
     let parentEngine: String?
     /// A run's own transcript, by its call: where the running row's current step comes from.
     var items: (String) -> [TranscriptItem] = { _ in [] }
     let reveal: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            // One list, the running ones first (`summary.rows`' order), with no Running / Done headings:
-            // each row's status mark already tells them apart.
-            List {
-                ForEach(summary.rows) { row($0) }
-            }
-            .navigationTitle("Agents")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        // One list, the running ones first (`summary.rows`' order), with no Running / Done headings:
+        // each row's status mark already tells them apart.
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(summary.rows) { run in
+                Divider()
+                row(run)
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 460, minHeight: 420)
-        #endif
     }
 
     private func row(_ run: SubagentRunView) -> some View {
@@ -483,7 +484,7 @@ struct AgentsSheet: View {
                 .frame(width: 18)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(run.description ?? run.type).font(.body).lineLimit(1)
+                        Text(run.description ?? run.type).font(.orbitLabel.weight(.semibold)).lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         time(block, run)
                     }
@@ -495,6 +496,7 @@ struct AgentsSheet: View {
                 }
                 Image(systemName: "chevron.right").font(.orbitMeta.weight(.semibold)).foregroundStyle(.tertiary)
             }
+            .padding(.horizontal, 10).padding(.vertical, 5)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

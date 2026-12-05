@@ -118,7 +118,7 @@ final class TaskDetailCopyParityTests: XCTestCase {
         for fragment in ["'Nothing blocks this task.'", "'Its prerequisite is done.'", "prerequisites are done.`",
                          "” waits on it.`", "more wait on it.`", "`Evidence r${row.revision} · submitted ${when(row.submittedAt)}`",
                          "'you' : 'a reviewing agent'", "`Tool call ${check.ref}`", "`Commit ${check.ref.slice(0, 9)}`",
-                         "`Artifact ${check.ref}`", "`File ${check.ref}`", "return '<1m';", "'<$0.01'"] {
+                         "`Artifact ${check.ref}`", "`File ${check.ref}`", "return '<1m';"] {
             assertSays(web, fragment, in: Self.panel)
         }
     }

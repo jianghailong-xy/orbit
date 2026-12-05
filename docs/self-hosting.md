@@ -130,6 +130,8 @@ The included gateway serves HTTP. Before exposing Orbit beyond a trusted local h
 - list the proxy's addresses (a CDN's published ranges) in `TRUSTED_PROXIES`, so Orbit sees each visitor's own address
   rather than the proxy's ([configuration](configuration.md));
 - allow long-lived SSE responses without proxy buffering or a short idle timeout;
+- where managed runners on Kubernetes share a private network with this host, they can skip the proxy:
+  [an internal route](#an-internal-route-for-managed-runners-on-kubernetes);
 - pass WebSocket upgrades on to `/runner-link`, which is how runners [reach the link](#how-a-runner-reaches-the-link).
   Cloudflare, Caddy and Traefik do so as they stand. nginx needs it said:
 
@@ -2148,6 +2150,10 @@ while the firewall does not report them in force, so a runner never starts unpro
 check the rules, let runners reach an internal model endpoint, turn the firewall off and remove its rules:
 [the managed runners' firewall](managed-runner-docker-operations.md#the-managed-runners-firewall).
 
+That firewall is the Docker backend's. Managed runners on Kubernetes get the same limit from a NetworkPolicy the
+cluster operator applies to the runner namespace:
+[deploy/managed-runner/network](../deploy/managed-runner/network/README.md).
+
 The firewall needs Docker's iptables (or iptables with firewalld) firewall backend, nft or legacy iptables underneath,
 and Docker run as root. With rootless Docker, Docker's nftables backend, or `"iptables": false`, the install stops
 before it writes anything. A cloud provider's firewall or security groups are neither changed nor needed. The firewall
@@ -2365,6 +2371,58 @@ Each runner's data is on a Docker volume, `mr-data-<runner id>`, on this host's 
 above do not include it, and neither switching managed runners off nor disabling an account deletes it. Back the
 volumes up, restore them, and handle a full disk, a memory limit, a channel or apiserver outage and a host restart as
 [Managed runners on Docker: backup, restore and failure handling](managed-runner-docker-operations.md) describes.
+
+### An internal route for managed runners on Kubernetes
+
+Where managed runners run on a Kubernetes cluster that shares a private network with this deployment, and the public
+route goes through a CDN, the runners can reach the server over that network instead. It is a split horizon: runner
+Pods resolve the **public** host name to a **private** address of this host, where the web gateway serves the same
+routes with a publicly trusted certificate for that name. Nothing else changes: `runner.serverUrl`, `PUBLIC_ORIGIN`
+and every link a runner is given stay the public ones, and runners anywhere else keep the public route.
+
+Four steps, in this order. Each leaves the deployment working if the next never happens.
+
+1. **Limit runner egress** ([deploy/managed-runner/network](../deploy/managed-runner/network/README.md)): without that
+   NetworkPolicy, opening the internal address to runner Pods would be one more private address among many.
+2. **The gateway's internal listener and its certificate**
+   ([gateway/internal-listener](../gateway/internal-listener/README.md)), reachable from the cluster's node only.
+3. **The hole and the profile field.** Give the runner policy its one rule for the listener, the address as a `/32`
+   and TCP 443 ([the deployment's internal address](../deploy/managed-runner/network/README.md#the-deployments-internal-address)),
+   and check it with `verify.sh --reached`. Then add to the manager's profile, under `runner`:
+
+   ```json
+   "hostAliases": [{ "ip": "10.66.0.4", "hostnames": ["orbit.example.com"] }]
+   ```
+
+   The names must include `runner.serverUrl`'s host, and that URL must be `https`: the certificate for the public
+   name is what proves the private address is this deployment. A Docker profile that names the field is refused,
+   as the Docker channel gives a runner no host entries. The apiserver reads the profile at its start; a running
+   runner Pod keeps its route, and each one takes the alias at its next start, which also makes the rollout one
+   runner at a time. Where the runner link has [a host name of its own](#a-link-gateway-of-its-own), add that name
+   to the same entry and render the listener's
+   [link server](../gateway/internal-listener/README.md#the-runner-link), or the link stays on its public route.
+4. **The Drive plugin**: the same alias in [its DaemonSet](../deploy/managed-runner/drive-csi/README.md#network) and
+   the same hole in its policy, so the Drive's uploads take the route too.
+
+What changes for the operator:
+
+- **The region check reads unknown** for those runners: requests on the internal listener carry no `CF-IPCountry`,
+  and unknown counts as allowed ([Claude region check](configuration.md#claude-region-check)). A runner keeps its
+  last decided result for 24 hours, then reads unknown. Only take the route where those runners' current result is
+  allowed: they all leave from the cluster's addresses, so the check tells nothing new about them.
+- **They share one source address**, the node's on the private network. An access token used inside one of them
+  records that address as where it was last used, a device sign-in started there shows it as the visitor's address,
+  and `/shared` links fetched from them share one per-visitor budget. No runner route is limited by address.
+- **`TRUSTED_PROXIES` must not cover the node's private address**, or code in a runner could write its own
+  `X-Forwarded-For` and `CF-IPCountry` and be believed.
+
+**Check** from a runner Pod started after the change: `getent hosts <public name>` prints the private address,
+`curl -sS -o /dev/null -w '%{remote_ip} %{ssl_verify_result}\n' https://<public name>/healthz` prints it and `0`, and
+the gateway's access log shows the node's private address as the source of `/api/runner/` requests.
+
+**Switch it off** in the reverse order: take the field out of the profile and restart the apiservers, then put the
+runners that started in between to sleep and wake them; then the Drive plugin's alias and hole; then the runner
+policy's rule. A Pod with the alias and without the rule has no server.
 
 ### Managed runners on another host
 

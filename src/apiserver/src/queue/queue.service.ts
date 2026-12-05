@@ -506,8 +506,8 @@ export class QueueService {
         const runnerId = Prisma.sql`${runner.id}::uuid`;
         const scopedClaim = runner.onlySessionIds !== undefined;
         // `overflow` is Run now's claim (sessions/run-now.ts): of the sessions holding a pass for a queued message,
-        // one the three slot gates hold back, while the runner stays under max_concurrent + burst_concurrent. Every
-        // other condition below is the same for both, so nothing but the slot gates is lifted.
+        // one the three slot gates hold back. Every other condition below is the same for both, so nothing but the slot
+        // gates is lifted.
         const claimOne = (overflow: boolean) => tx.$queryRaw<Array<{
           id: string; engine: string | null; provider: string; providerBuiltin: boolean; ownerId: string;
         }>>(Prisma.sql`
@@ -783,18 +783,15 @@ export class QueueService {
                 OR ${treeActiveTurns('s')} < ${treeCeiling(runnerId)}
               )
             ))
-            -- Run now (decisions C, D, F): a session whose queued message its owner passed is taken past the three caps
-            -- above, while the runner's turns plus the slots its background jobs hold — what the runner admits against —
-            -- stay under its limit plus its Extra sessions on demand. Only for a runner whose process declares it admits
-            -- such a turn: an older one would refuse it past its own max, or evict nothing and run it anyway.
+            -- Run now (decisions D, F): a session whose queued message its owner passed is taken past the three caps
+            -- above, with no ceiling over the runner's limit. Only for a runner whose process declares it admits such a
+            -- turn: an older one would refuse it past its own max, or evict nothing and run it anyway.
             AND (NOT ${overflow}::boolean OR (
               NOT ${scopedClaim}::boolean
               AND ${overCapacityPassPendingSql('s')}
               AND EXISTS (
                 SELECT 1 FROM "runner" r WHERE r.id = ${runnerId}
                   AND ${OVER_CAPACITY_V1} = ANY(r.capabilities)
-                  AND ${runnerActiveTurns(runnerId)} + ${runnerBackgroundHeldSessions(runnerId, Prisma.sql`s.id`)}
-                      < r."max_concurrent" + r."burst_concurrent"
               )
             ))
             -- A message may be queued behind a merge/commit still executing on this
