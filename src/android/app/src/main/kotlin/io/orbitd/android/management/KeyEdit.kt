@@ -73,7 +73,7 @@ internal fun KeyEditDialog(key: JsonObject, turnOffNote: String?, save: suspend 
     AlertDialog(onDismissRequest = { if (!saving) onDismiss() }, title = { Text(KeyEdit.TITLE) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(name, { name = it }, label = { Text(KeyEdit.NAME) }, singleLine = true, enabled = !saving)
-            OutlinedTextField(apiKey, { apiKey = it }, label = { Text(KeyEdit.API_KEY) }, placeholder = { Text(KeyEdit.API_KEY_PLACEHOLDER) },
+            OutlinedTextField(apiKey, { apiKey = it }, label = { Text(KeyEdit.API_KEY) }, supportingText = { Text(KeyEdit.API_KEY_PLACEHOLDER) },
                 singleLine = true, enabled = !saving, visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
             OutlinedTextField(endpoint, { endpoint = it }, label = { Text(KeyEdit.ENDPOINT) }, singleLine = true, enabled = !saving,
