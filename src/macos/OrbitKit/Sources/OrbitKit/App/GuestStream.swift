@@ -21,6 +21,9 @@ public enum GuestStreamFrame: Equatable, Sendable {
     case head(GuestSessionHead)
     /// The session is no longer shared with this account (`type: "gone"`): the stream ends after it.
     case gone
+    /// The caller's own turn list (`GET :id/turns`) changed (`type: "guest_turns_changed"`): it
+    /// carries nothing, and the view reads that list again.
+    case turnsChanged
     /// The keepalive (~20 s).
     case ping
 
@@ -34,6 +37,7 @@ public enum GuestStreamFrame: Equatable, Sendable {
         switch peek.type {
         case "head": return (try? JSONDecoder().decode(HeadFrame.self, from: data)).map { .head($0.payload) }
         case "gone": return .gone
+        case "guest_turns_changed": return .turnsChanged
         case "ping": return .ping
         default:
             guard let event = try? JSONDecoder().decode(RunEvent.self, from: data), event.type != .unknown else { return nil }
@@ -81,6 +85,8 @@ public struct GuestStreamFollow: Sendable, Equatable {
         case head(GuestSessionHead)
         /// Show the not-shared state.
         case gone
+        /// Read the caller's own not-delivered messages again (`guest_turns_changed`).
+        case turnsChanged
         /// Read the tail page again, then reconnect from its newest seq.
         case reseed
         /// Nothing to draw: a keepalive, or a replay of an event already held.
@@ -122,6 +128,7 @@ public struct GuestStreamFollow: Sendable, Equatable {
         switch frame {
         case .ping: return .skip
         case .gone: return .gone
+        case .turnsChanged: return .turnsChanged
         case .head(let head): return .head(head)
         case .event(let event):
             if event.type == .resync { return .reseed }

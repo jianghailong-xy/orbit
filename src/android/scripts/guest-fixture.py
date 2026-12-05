@@ -14,6 +14,8 @@ from urllib.parse import urlparse, parse_qs
 RUNNING = '01a0cca7-8609-70ed-a0e2-d4b55b8c0001'
 WAITING = '01a0cca7-8609-70ed-a0e2-d4b55b8c0002'
 ENDED = '01a0cca7-8609-70ed-a0e2-d4b55b8c0003'
+TRANSLATING = '01a0cca7-8609-70ed-a0e2-d4b55b8c0004'
+FAILED = '01a0cca7-8609-70ed-a0e2-d4b55b8c0005'
 WORKSPACE = '01a0cca7-8609-70ed-a0e2-d4b55b8c0010'
 RUNNER = '01a0cca7-8609-70ed-a0e2-d4b55b8c0011'
 ME = {'id': 'guest-bo', 'email': 'bo@example.test', 'name': 'Bo'}
@@ -37,6 +39,7 @@ class Session:
     def __init__(self, sid, title, run, minutes, waiting, events):
         self.id, self.title, self.run, self.minutes, self.waiting = sid, title, run, minutes, waiting
         self.shared = True
+        self.turns = []
         self.events = []
         for kind, payload in events: self.append(kind, payload)
 
@@ -56,6 +59,9 @@ class Session:
 lock = threading.RLock()
 sessions = {}
 calls = []
+
+
+HELD_WORDS = '好的，请直接修复，然后跑一遍测试'
 
 
 def reset():
@@ -78,6 +84,16 @@ def reset():
         user('Thanks! Can you add the API changes too?', 'Bo'),
         ('assistant', {'text': 'Added an **API changes** section with the two new endpoints.'}),
     ])
+
+
+    # A message held for its translation (board docs/mocks/guest-held-message, frames 5-6): one still translating, one that failed.
+    for sid, title, state in ((TRANSLATING, 'Translation in progress', 'TRANSLATING'), (FAILED, 'Translation failed', 'FAILED')):
+        sessions[sid] = Session(sid, title, 'AWAITING_INPUT', 3, False, [
+            ('assistant', {'text': 'I found the redirect loop in the sign-in handler. Want me to fix it?'}),
+        ])
+        translation = {'state': state, 'from': 'zh-Hans', 'original': HELD_WORDS}
+        sessions[sid].turns.append({'turnId': 'held-1', 'kind': 'message', 'content': HELD_WORDS, 'attachments': [],
+                                    'translation': translation, 'createdAt': iso(1)})
 
 
 reset()
@@ -133,7 +149,24 @@ class Handler(BaseHTTPRequestHandler):
                 session.run = 'RUNNING'; session.waiting = False; session.minutes = 0
                 threading.Thread(target=reply_later, args=(session,), daemon=True).start()
                 return self.reply({'turnId': f'turn-{len(session.events)}', 'revived': revived}, 201)
+            if len(parts) == 7 and parts[:2] == ['api', 'guest-sessions'] and parts[3] == 'turns' and parts[5] == 'translation':
+                session = sessions.get(parts[2])
+                turn = next((t for t in session.turns if t['turnId'] == parts[4]), None) if session else None
+                if not turn or not session.shared: return self.reply({'code': 'GUEST_SESSION_NOT_SHARED'}, 404)
+                turn['translation']['state'] = 'TRANSLATING' if parts[6] == 'retry' else 'SENT_AS_WRITTEN'
+                turn['translation'].pop('failureReason', None)
+                return self.reply({'turnId': turn['turnId'], 'translation': turn['translation']})
         return self.reply({}, 404)
+
+    def do_DELETE(self):
+        parts = urlparse(self.path).path.strip('/').split('/')
+        if not self.authorized(): return
+        with lock:
+            calls.append({'method': 'DELETE', 'path': self.path})
+            session = sessions.get(parts[2]) if len(parts) == 5 else None
+            if not session or not session.shared: return self.reply({'code': 'GUEST_SESSION_NOT_SHARED'}, 404)
+            session.turns = [t for t in session.turns if t['turnId'] != parts[4]]
+            return self.reply({'ok': True})
 
     def do_GET(self):
         url = urlparse(self.path); path = url.path; query = parse_qs(url.query)
@@ -164,6 +197,8 @@ class Handler(BaseHTTPRequestHandler):
                 session = sessions.get(parts[2])
                 if not session or not session.shared: return self.reply({'statusCode': 404, 'code': 'GUEST_SESSION_NOT_SHARED'}, 404)
                 limit = int(query.get('limit', ['200'])[0])
+                if len(parts) == 4 and parts[3] == 'turns':
+                    return self.reply(session.turns)
                 if len(parts) == 3:
                     return self.reply({**session.head(), 'events': session.events[-limit:], 'hasMore': len(session.events) > limit})
                 if len(parts) == 5:

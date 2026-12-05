@@ -374,7 +374,8 @@ fun TranslationChip(text: String) {
  */
 @Composable
 fun UserTranslationFoot(turn: Translation.Turn, flipped: Boolean, onFlip: () -> Unit, retry: (() -> Unit)?, sendAsWritten: (() -> Unit)?,
-    modifier: Modifier = Modifier, bilingual: Boolean = false, originalHidden: Boolean = false, onHideOriginal: (() -> Unit)? = null, cancel: (() -> Unit)? = null) {
+    modifier: Modifier = Modifier, bilingual: Boolean = false, originalHidden: Boolean = false, onHideOriginal: (() -> Unit)? = null, cancel: (() -> Unit)? = null,
+    stacked: Boolean = false) {
     val muted = footColor()
     // Both languages on: the English is in the message, so there is nothing to flip to (mark C); "Hide original" hides it.
     if (bilingual && turn.state == Translation.TurnState.DONE) {
@@ -388,7 +389,17 @@ fun UserTranslationFoot(turn: Translation.Turn, flipped: Boolean, onFlip: () -> 
         Translation.TurnState.TRANSLATING -> Row(modifier.testTag("translation-foot")) { TranslationChip(TranslationCopy.TRANSLATING) }
         Translation.TurnState.FAILED -> {
             val error = MaterialTheme.colorScheme.error
-            Row(modifier.testTag("translation-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The guest's held message (iOS `TranslationFootView`, board docs/mocks/guest-held-message): the sentence on a line of its own,
+            // the presses on the line under it, both on the bubble's trailing edge.
+            if (stacked) Column(modifier.testTag("translation-foot"), horizontalAlignment = Alignment.End) {
+                Text(TranslationFailureCopy.message(turn.failureReason, turn.httpStatus) ?: TranslationCopy.SEND_FAILED,
+                    color = error, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FootAction(TranslationCopy.RETRY, error, retry)
+                    Sep(error); FootAction(TranslationCopy.SEND_AS_WRITTEN, error, sendAsWritten)
+                    cancel?.let { Sep(error); FootAction(TranslationCopy.CANCEL, error, it) }
+                }
+            } else Row(modifier.testTag("translation-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The reason's sentence wraps on a narrow phone; the presses keep their width beside it.
                 Text(TranslationFailureCopy.message(turn.failureReason, turn.httpStatus) ?: TranslationCopy.SEND_FAILED, Modifier.weight(1f, fill = false),
                     color = error, style = MaterialTheme.typography.labelSmall)

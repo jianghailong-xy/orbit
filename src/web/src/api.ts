@@ -2,6 +2,7 @@ import type {
   ApprovalTranslation,
   BranchCommit,
   LandingPullRequestView,
+  GuestQueuedTurn,
   GuestSessionSummary,
   MainCheckoutActionAnswer,
   MainCheckoutActionPost,
@@ -2045,6 +2046,18 @@ export const sendGuestTurn = (id: string, body: { clientTurnId: string; content:
   api<{ turnId: string; revived: boolean; placement?: SessionTurnPlacement }>(`${guestPath(id)}/turns`, {
     method: 'POST',
     body,
+  });
+/** The guest's own messages not delivered yet, queued or held for their translation, oldest first. */
+export const getGuestTurns = (id: string) => api<GuestQueuedTurn[]>(`${guestPath(id)}/turns`);
+/** A guest's own message held because its translation failed: translate it again. */
+export const retryGuestTurnTranslation = (id: string, turnId: string) =>
+  api<TranslationActionResponse>(`${guestPath(id)}/turns/${encodeURIComponent(turnId)}/translation/retry`, {
+    method: 'POST',
+  });
+/** A guest's own message held because its translation failed: deliver it untranslated. */
+export const sendGuestTurnAsWritten = (id: string, turnId: string) =>
+  api<TranslationActionResponse>(`${guestPath(id)}/turns/${encodeURIComponent(turnId)}/translation/send-as-written`, {
+    method: 'POST',
   });
 /** Withdraw one of the guest's own messages still waiting in the queue (only before the runner picks it up). */
 export const cancelGuestTurn = (id: string, turnId: string) =>
