@@ -170,7 +170,7 @@ class MainBranchTest {
         assertEquals("Directly into master", RunSettings.lineMain("master"))
         assertEquals("For a single task or an urgent fix. Every merge into master asks you.", RunSettings.lineMainHint("master"))
         assertEquals("Runs before merging into master.", RunSettings.mergeCheckHint("master"))
-        assertEquals("No merge check: with Automatic on, the branch merges into master with nothing run on the combined tree.", RunSettings.noMergeCheckWarning("master"))
+        assertEquals("No merge check: the branch merges into master with nothing run on the combined tree.", RunSettings.noMergeCheckWarning("master"))
         assertEquals("Paused 2h ago. Stops new tasks, wake-ups and merges into master. Running tasks finish.",
             RunSettings.pauseFootnote("2026-10-10T10:00:00Z", now, "master"))
         assertEquals("The coordinator runs it for you: it decides when each task is done, handles conflicts and failed checks, and merges the branch " +
@@ -204,18 +204,18 @@ class MainBranchTest {
      * card opens with. */
     @Test fun theStartsRowsSayDirectlyIntoTheBranchTheCardOpensWith() {
         val asked = j("""{"line":"MAIN","automatic":false,"maxConcurrentTasks":2,"upstreamRef":"refs/heads/master"}""")
-        assertEquals("The coordinator asked · directly into master · Automatic off · at most 2 at a time", StartProjectCopy.requestSummary(asked))
-        assertEquals("The coordinator asked · directly into develop · Automatic off · at most 2 at a time",
+        assertEquals("The coordinator asked · directly into master · at most 2 at a time", StartProjectCopy.requestSummary(asked))
+        assertEquals("The coordinator asked · directly into develop · at most 2 at a time",
             StartProjectCopy.requestSummary(asked, StartProjectCopy.startMainBranch(asked.text("upstreamRef"), view(last = "develop"))))
-        assertEquals("The coordinator asked · directly into main · Automatic off · at most 2 at a time",
+        assertEquals("The coordinator asked · directly into main · at most 2 at a time",
             StartProjectCopy.requestSummary(j("""{"line":"MAIN","automatic":false,"maxConcurrentTasks":2}""")))
         assertEquals("Tasks land on: decided when you start — the coordinator suggests directly into master", RunSettings.undecidedLine("MAIN", "master"))
         assertEquals("Tasks land on: decided when you start — the coordinator suggests directly into main", RunSettings.undecidedLine("MAIN"))
-        assertEquals("Directly into master · Automatic on · 2 at a time", SessionProjectCopy.startSuggestion(
+        assertEquals("Directly into master · 2 at a time", SessionProjectCopy.startSuggestion(
             j("""{"line":"MAIN","automatic":true,"maxConcurrentTasks":2,"upstreamRef":"refs/heads/master"}""")))
-        assertEquals("Directly into develop · Automatic on · 2 at a time", SessionProjectCopy.startSuggestion(
+        assertEquals("Directly into develop · 2 at a time", SessionProjectCopy.startSuggestion(
             j("""{"line":"MAIN","automatic":true,"maxConcurrentTasks":2,"upstreamRef":"refs/heads/master"}"""), "develop"))
-        assertEquals("Directly into main · Automatic on · 2 at a time", SessionProjectCopy.startSuggestion(j("""{"line":"MAIN","automatic":true,"maxConcurrentTasks":2}""")))
+        assertEquals("Directly into main · 2 at a time", SessionProjectCopy.startSuggestion(j("""{"line":"MAIN","automatic":true,"maxConcurrentTasks":2}""")))
     }
 
     /** The project page beyond the settings: the integration row, the work overview's lanes, the landing row and its jobs, where met

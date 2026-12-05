@@ -589,7 +589,7 @@ final class LandingObservationTests: XCTestCase {
     func testTheAskingCardSaysWhyOnlyWhenEveryFactSaysSo() {
         let ready = candidate(.ready)
         XCTAssertEqual(PromotionCards.askReason(ready, line: .main, deliveryMode: .platform, automatic: true),
-                       "Asks you because this project lands directly on feature/v1.1.1, where Automatic never merges by itself.")
+                       "Asks you because this project lands directly on feature/v1.1.1, where no merge happens by itself.")
         XCTAssertNil(PromotionCards.askReason(candidate(.checking), line: .main, deliveryMode: .platform, automatic: true))
         XCTAssertNil(PromotionCards.askReason(ready, line: .projectBranch, deliveryMode: .platform, automatic: true))
         XCTAssertNil(PromotionCards.askReason(ready, line: .main, deliveryMode: .agentPush, automatic: true))
@@ -625,10 +625,13 @@ final class LandingObservationTests: XCTestCase {
                    "the press under it")
         let says = RunSettings.automaticSaysAgentPush(automatic: true, main: Self.main)
         let tail = String(says.dropFirst("The coordinator decides".count))
-        assertSays(web, "`${automatic ? 'The coordinator decides' : 'You decide'}\(tail)`;", "the start card's sentence")
+        // Every project is Automatic: the web says only the coordinator's half; "You decide" is this
+        // end's until its switch goes (T6).
+        assertSays(web, "return `\(says)`;", "the start card's sentence")
         XCTAssertEqual(RunSettings.automaticSaysAgentPush(automatic: false, main: Self.main), "You decide\(tail)")
-        assertSays(web, "? input.deliveryMode === 'AGENT_PUSH' ? [] : [{ text: startEachMergeInto(input.main), detail: null }]",
+        assertSays(web, "input.line === 'MAIN' && input.deliveryMode !== 'AGENT_PUSH'",
                    "no merge comes to the owner while the agent pushes")
+        assertSays(web, "? [{ text: startEachMergeInto(input.main), detail: null }]", "a main line's merges do")
         let settings = try self.web(Self.runSettings)
         assertSays(settings, "return draft.line === 'MAIN' ? draft.deliveryMode : 'PLATFORM';",
                    "the agent pushes only on a main line")

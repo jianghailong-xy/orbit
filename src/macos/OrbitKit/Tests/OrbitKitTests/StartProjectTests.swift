@@ -218,10 +218,10 @@ final class StartProjectTests: XCTestCase {
         XCTAssertEqual(StartProject.nobodyAskedLine(hasCoordinator: true), "Nobody asked yet")
         XCTAssertEqual(StartProject.nobodyAskedLine(hasCoordinator: false), "Nobody asked yet · no coordinator yet")
         XCTAssertEqual(StartProject.howItRunsNote(asked: true, suggestedOff: true),
-                       "Automatic is on by default (the coordinator suggested off). The rest is the "
-                           + "coordinator’s suggestion. You can change any of these later on the project page.")
+                       "These settings are the coordinator’s suggestion. You can change any of them later on "
+                           + "the project page.")
         XCTAssertEqual(StartProject.howItRunsNote(asked: false, suggestedOff: false),
-                       "Automatic is on by default. You can change any of these later on the project page.")
+                       "You can change any of these later on the project page.")
         XCTAssertEqual(StartProject.barCaption(opensCoordinator: false, startsNow: ["P1a"], criteria: 7,
                                                seal: "7c1e9a42"),
                        "Starts P1a now · confirms these 7 criteria · seal 7c1e9a42")
@@ -243,20 +243,20 @@ final class StartProjectTests: XCTestCase {
         XCTAssertEqual(RunSettings.shortBranch("refs/heads/release/next"), "release/next")
         XCTAssertEqual(RunSettings.shortBranch("project/short"), "project/short")
         XCTAssertEqual(RunSettings.line(request().settings),
-                       "project/34Wvw… · Automatic on · 3 tasks at a time · merge check set")
+                       "project/34Wvw… · 3 tasks at a time · merge check set")
         XCTAssertEqual(RunSettings.line(ProjectStartSettings(line: .main, automatic: false,
                                                              maxConcurrentTasks: 1)),
-                       "Directly into main · Automatic off · 1 task at a time · no merge check")
+                       "Directly into main · 1 task at a time · no merge check")
         XCTAssertEqual(RunSettings.line(ProjectStartSettings(line: .projectBranch, automatic: true,
                                                              maxConcurrentTasks: 2)),
-                       "A project branch · Automatic on · 2 tasks at a time · no merge check")
+                       "A project branch · 2 tasks at a time · no merge check")
         // What the owner changed is marked where it stands, and said aloud for a reader who cannot
         // see which part is bold.
-        let parts = RunSettings.parts(request().settings, differs: [.automatic])
-        XCTAssertEqual(parts.map(\.differs), [false, true, false, false])
-        XCTAssertEqual(RunSettings.spokenLine(request().settings, differs: [.automatic]),
-                       "project/34Wvw… · Automatic on (Not what the coordinator suggested) · "
-                           + "3 tasks at a time · merge check set")
+        let parts = RunSettings.parts(request().settings, differs: [.maxConcurrentTasks])
+        XCTAssertEqual(parts.map(\.differs), [false, true, false])
+        XCTAssertEqual(RunSettings.spokenLine(request().settings, differs: [.maxConcurrentTasks]),
+                       "project/34Wvw… · 3 tasks at a time (Not what the coordinator suggested) · "
+                           + "merge check set")
     }
 
     func testTheAutomaticSentenceFollowsTheLineAndTheMergeCheck() {
@@ -542,7 +542,7 @@ final class StartProjectTests: XCTestCase {
         XCTAssertEqual(card?.settings?.line, .projectBranch)
         XCTAssertEqual(card?.differsFromRequest, [.line, .maxConcurrentTasks])
         XCTAssertEqual(card.flatMap { $0.settings.map(RunSettings.line) },
-                       "project/34Wvw… · Automatic on · 3 tasks at a time · no merge check")
+                       "project/34Wvw… · 3 tasks at a time · no merge check")
 
         // Settings it cannot read are left off whole, and the card is still the card.
         let odd = ProjectStarted.parseCard(.object([

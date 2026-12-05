@@ -46,7 +46,7 @@ class ProjectMergeCopyTest {
     /** Why the asking card asks although Automatic is on (docs/mocks/agent-push-delivery 01): only while it asks, on a main line that
      * Orbit lands, with Automatic on — and nothing while any of those is unknown. */
     @Test fun theAskingCardSaysWhyOnlyWhenAutomaticWouldHaveMerged() {
-        val reason = "Asks you because this project lands directly on main, where Automatic never merges by itself."
+        val reason = "Asks you because this project lands directly on main, where no merge happens by itself."
         assertEquals(reason, PromotionCards.askReason(candidate("READY"), "MAIN", "PLATFORM", true))
         assertEquals("Let the agent push instead…", PromotionCards.letAgentPushInstead)
         assertNull("Automatic off: asking is what it does", PromotionCards.askReason(candidate("READY"), "MAIN", "PLATFORM", false))

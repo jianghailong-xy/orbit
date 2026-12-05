@@ -352,7 +352,7 @@ object SessionProjectCopy {
     /** …directly into the main branch the start opens with, [main] — the suggestion's own when nothing else is read. */
     fun startSuggestion(settings: JsonObject, main: String = RunSettings.mainBranchName(settings.text("upstreamRef"))) =
         "${if (settings.text("line") == "MAIN") RunSettings.lineMain(main) else "Project branch"} · " +
-        "Automatic ${if (settings.flag("automatic")) "on" else "off"} · ${settings.number("maxConcurrentTasks") ?: 1} at a time"
+        "${settings.number("maxConcurrentTasks") ?: 1} at a time"
     const val startReview = "Review and start"
     /** …and when nobody has, beside the owner's own Start…. */
     const val startNotAsked = "The coordinator hasn’t asked yet"

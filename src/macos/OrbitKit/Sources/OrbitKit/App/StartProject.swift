@@ -459,13 +459,19 @@ public enum StartProject {
     public static let coordinatorSuggestedOff = "the coordinator suggested off"
     public static let restSuggested = "The rest is the coordinator’s suggestion."
     public static let changeLater = "You can change any of these later on the project page."
+    /// The footnote of the approved board (docs/mocks/all-projects-automatic ③), web's
+    /// `START_SETTINGS_SUGGESTED` and `START_CHANGE_THEM_LATER`.
+    public static let settingsSuggested = "These settings are the coordinator’s suggestion."
+    public static let changeThemLater = "You can change any of them later on the project page."
 
-    /// Whose settings these are, and that they can change: Automatic is the owner's default whatever
-    /// a coordinator suggested, and the rest is the coordinator's suggestion when one asked.
+    /// Whose settings these are, and that they can change: the coordinator's suggestion when one
+    /// asked. Every project is Automatic, so the footnote no longer names it, whatever was suggested.
+    public static func howItRunsNote(asked: Bool) -> String {
+        asked ? "\(settingsSuggested) \(changeThemLater)" : changeLater
+    }
+    /// The same, for a caller that still passes what the coordinator suggested: it is not said.
     public static func howItRunsNote(asked: Bool, suggestedOff: Bool) -> String {
-        let automatic = suggestedOff ? "\(automaticByDefault) (\(coordinatorSuggestedOff))."
-                                     : "\(automaticByDefault)."
-        return ([automatic] + (asked ? [restSuggested] : []) + [changeLater]).joined(separator: " ")
+        howItRunsNote(asked: asked)
     }
 
     // MARK: what still comes to the owner
@@ -1385,13 +1391,12 @@ public enum RunSettings {
         "Run by the agent before it pushes, on its work rebased onto \(main). Orbit doesn’t run it."
     }
     public static let mergeCheckPlaceholder = "No check — work lands once it rebases cleanly"
-    /// Said under an empty merge check while Automatic would merge the branch into main unchecked.
+    /// Said under an empty merge check on a project branch, which merges into main by itself
+    /// unchecked (docs/mocks/all-projects-automatic ④).
     public static let noMergeCheckWarning =
-        "No merge check: with Automatic on, the branch merges into main with nothing run on the "
-        + "combined tree."
+        "No merge check: the branch merges into main with nothing run on the combined tree."
     public static func noMergeCheckWarning(_ main: String) -> String {
-        "No merge check: with Automatic on, the branch merges into \(main) with nothing run on the "
-            + "combined tree."
+        "No merge check: the branch merges into \(main) with nothing run on the combined tree."
     }
 
     public static let summaryMergeCheckSet = "merge check set"
@@ -1531,9 +1536,10 @@ public enum RunSettings {
         }
     }
 
-    /// The settings a start left the project running with, in card order: the line, Automatic,
-    /// concurrency and the merge check — "project/34Wvw… · Automatic on · 3 tasks at a time · merge
-    /// check set". Directly into the main branch the start recorded, main when it recorded none.
+    /// The settings a start left the project running with, in card order: the line, concurrency and
+    /// the merge check — "project/34Wvw… · 3 tasks at a time · merge check set". Directly into the
+    /// main branch the start recorded, main when it recorded none. Every project is Automatic, so the
+    /// line says nothing of `automatic`, as web's `runSettingsParts` does not.
     public static func parts(_ settings: ProjectStartSettings,
                              differs: [ProjectStartSettingKey] = []) -> [Part] {
         let tasks = settings.maxConcurrentTasks
@@ -1551,8 +1557,6 @@ public enum RunSettings {
                                                                : summaryMergeCheckSet
         return [
             Part(key: .line, text: line, differs: differs.contains(.line)),
-            Part(key: .automatic, text: "\(automatic) \(settings.automatic ? "on" : "off")",
-                 differs: differs.contains(.automatic)),
             Part(key: .maxConcurrentTasks, text: "\(tasks) \(tasksAtATime(tasks))",
                  differs: differs.contains(.maxConcurrentTasks)),
             Part(key: .mergeCheckCommand, text: check, differs: differs.contains(.mergeCheckCommand)),

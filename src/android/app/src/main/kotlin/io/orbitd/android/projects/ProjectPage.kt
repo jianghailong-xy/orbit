@@ -1011,10 +1011,13 @@ object StartProjectCopy {
     const val coordinatorSuggestedOff = "the coordinator suggested off"
     const val restSuggested = "The rest is the coordinator’s suggestion."
     const val changeLater = "You can change any of these later on the project page."
-    fun howItRunsNote(asked: Boolean, suggestedOff: Boolean): String {
-        val automatic = if (suggestedOff) "$automaticByDefault ($coordinatorSuggestedOff)." else "$automaticByDefault."
-        return (listOf(automatic) + (if (asked) listOf(restSuggested) else emptyList()) + changeLater).joinToString(" ")
-    }
+    // The approved board's footnote (docs/mocks/all-projects-automatic ③), web's START_SETTINGS_SUGGESTED and START_CHANGE_THEM_LATER.
+    const val settingsSuggested = "These settings are the coordinator’s suggestion."
+    const val changeThemLater = "You can change any of them later on the project page."
+    /** Whose settings these are: the coordinator's suggestion when one asked. Every project is Automatic, so it no longer names it. */
+    fun howItRunsNote(asked: Boolean): String = if (asked) "$settingsSuggested $changeThemLater" else changeLater
+    /** The same, for a caller that still passes what the coordinator suggested: it is not said. */
+    fun howItRunsNote(asked: Boolean, @Suppress("UNUSED_PARAMETER") suggestedOff: Boolean): String = howItRunsNote(asked)
     /** How a start's record says what it was pressed with, in one read-only line: "Automatic · project/cards · Main branch: main ·
      * Merge check: Set · At most 2 tasks at a time". [branch] is the project branch, named when tasks land on it. */
     fun settingsLine(draft: Draft, branch: String): String = listOfNotNull(
@@ -1264,7 +1267,7 @@ object StartProjectCopy {
      * card's own sentence ([LandingMeasuredCopy.landsWhenATaskCommits]), never "a project branch". */
     fun requestSummary(settings: JsonObject, main: String = RunSettings.mainBranchName(settings.text("upstreamRef"))) = listOf(rowAsked,
         settings.text("line")?.let { RunSettings.lineInSentence(it, main) } ?: LandingMeasuredCopy.landsWhenATaskCommits,
-        "${RunSettings.automatic} ${if (settings.flag("automatic")) "on" else "off"}", "at most ${settings.number("maxConcurrentTasks") ?: 1} at a time").joinToString(" · ")
+        "at most ${settings.number("maxConcurrentTasks") ?: 1} at a time").joinToString(" · ")
     /** The start's row in Open items (`StartProject.PageRow`): the coordinator's request, answered on its card, or the owner's own Start…. */
     sealed interface PageRow { data class Asked(val row: JsonObject) : PageRow; data object Own : PageRow }
     /** Only an OPEN project nobody has started draws one, and the owner's own Start… only once the open-items read has answered:
@@ -1503,8 +1506,8 @@ object RunSettings {
     const val mergeCheckTimeoutPlaceholder = "3600"
     const val mergeCheckTimeoutHint = "How long the check may run on the combined tree before the landing is stopped. One hour unless set — leave the box empty for that."
     const val mergeCheckPlaceholder = "No check — work lands once it rebases cleanly"
-    const val noMergeCheckWarning = "No merge check: with Automatic on, the branch merges into main with nothing run on the combined tree."
-    fun noMergeCheckWarning(main: String) = "No merge check: with Automatic on, the branch merges into $main with nothing run on the combined tree."
+    const val noMergeCheckWarning = "No merge check: the branch merges into main with nothing run on the combined tree."
+    fun noMergeCheckWarning(main: String) = "No merge check: the branch merges into $main with nothing run on the combined tree."
     const val appliesFromNextTask = "applies from the next task"
     const val escalateAfter = "Escalate after"
     const val escalateHint = "Items the coordinator hasn’t handled by then come to you."

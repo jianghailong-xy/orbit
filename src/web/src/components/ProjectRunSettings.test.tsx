@@ -8,6 +8,7 @@ import type { ProjectIntegrationView, ProjectPromotionView, PromotionState } fro
 import { api, ApiError } from '../api';
 import {
   RUN_APPLIES_FROM_NEXT_TASK,
+  RUN_COORDINATOR,
   RUN_AUTOMATIC_HINT_MAIN,
   RUN_AUTOMATIC_HINT_PROJECT_BRANCH,
   RUN_ESCALATE_HINT,
@@ -15,12 +16,14 @@ import {
   RUN_DELIVERY_ANCHOR,
   RUN_MERGE_CHECK_HINT,
   RUN_NO_MERGE_CHECK_WARNING,
+  RUN_NOT_CODE,
   RUN_NOT_SAVED,
   RUN_PAUSE,
   RUN_PAUSE_HINT,
   RUN_RESUME,
   RUN_SAVE,
   START_HOW_IT_RUNS,
+  START_NO_LINE,
   runAutomaticHintMainNoDelivery,
   runLineLocked,
 } from '../lib/projectStart';
@@ -29,12 +32,13 @@ import { ProjectRunSettings, type RunSettingsProject } from './ProjectRunSetting
 /**
  * "How it runs" — the settings a start card set, in one block once the project is started (mock
  * board3 ③④): the line (choosable until the first landing, read-only with its reason after),
- * Automatic, At most, the merge check, Escalate after, and Pause project / Resume project.
+ * the coordinator's row, At most, the merge check, Escalate after, and Pause project / Resume
+ * project. Every project is Automatic, so the coordinator's row has no switch
+ * (docs/mocks/all-projects-automatic ①) and the summary opens with where the work lands (②).
  *
  * `../api` is stubbed at the function the component calls, so what these assert is the request
  * each press puts on the wire — method, path and body — and, as much, what a Save leaves OFF it:
- * Automatic is written as `automatic`, never as the older `coordinatorEnabled` whose off also
- * pauses the project, and nothing unchanged rides along.
+ * neither `automatic` nor `coordinatorEnabled`, and nothing unchanged rides along.
  */
 
 vi.mock('../api', async (importOriginal) => {
@@ -83,7 +87,6 @@ const undecided = (): ProjectIntegrationView =>
   });
 
 const projectOf = (over: Partial<RunSettingsProject> = {}): RunSettingsProject => ({
-  coordinatorEnabled: true,
   maxConcurrentTasks: 3,
   configRevision: '7',
   pausedAt: null,
@@ -191,8 +194,10 @@ function button(node: ParentNode, label: string): HTMLButtonElement {
 }
 const lineInput = (node: ParentNode, line: 'MAIN' | 'PROJECT_BRANCH'): HTMLInputElement =>
   settingRow(node, 'Tasks land on').querySelector<HTMLInputElement>(`input[value="${line}"]`)!;
-const automaticSwitch = (node: ParentNode): HTMLButtonElement =>
-  settingRow(node, 'Automatic').querySelector<HTMLButtonElement>('[role="switch"]')!;
+const summary = (node: ParentNode): { headline: string; line: string } => ({
+  headline: node.querySelector('.project-run-settings-summary strong')?.textContent ?? '',
+  line: node.querySelector('.project-run-settings-summary span:not(.project-run-settings-summary-dot)')?.textContent ?? '',
+});
 
 /** Types into an input the way the browser does: the native setter, then the event React reads. */
 async function type(input: HTMLInputElement, value: string): Promise<void> {
@@ -224,7 +229,7 @@ describe('How it runs — what the block says', () => {
     expect(node.querySelector('.project-open-items-title')?.textContent).toBe('How it runs');
     expect(node.querySelector('.project-open-items-hint')?.textContent).toBe(RUN_APPLIES_FROM_NEXT_TASK);
     expect(RUN_APPLIES_FROM_NEXT_TASK).toBe('applies from the next task');
-    expect(labels(node)).toEqual(['Tasks land on', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
+    expect(labels(node)).toEqual(['Tasks land on', 'Coordinator', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
     // The lines by their start-card names, the branch shortened the way every line names one.
     expect(settingRow(node, 'Tasks land on').textContent).toContain('A project branch · project/34Wvw…');
     expect(settingRow(node, 'Tasks land on').textContent).toContain('Directly into main');
@@ -242,45 +247,72 @@ describe('How it runs — what the block says', () => {
     expect(RUN_PAUSE_HINT).toBe('Stops new tasks, wake-ups and merges into main. Running tasks finish.');
   });
 
-  it('carries Automatic as the project stores it, with the sentence for the line it is on', async () => {
+  it('draws the coordinator’s row with no switch, only the sentence for the line it is on', async () => {
     const node = await mount();
-    expect(automaticSwitch(node).getAttribute('aria-checked')).toBe('true');
-    expect(settingRow(node, 'Automatic').textContent).toContain('On');
-    expect(settingRow(node, 'Automatic').textContent).toContain(RUN_AUTOMATIC_HINT_PROJECT_BRANCH);
+    expect(RUN_COORDINATOR).toBe('Coordinator');
+    const row = settingRow(node, 'Coordinator');
+    expect(row.querySelector('[role="switch"]')).toBeNull();
+    expect(row.querySelector('.project-integration-setting-hint')?.textContent).toBe(RUN_AUTOMATIC_HINT_PROJECT_BRANCH);
     expect(RUN_AUTOMATIC_HINT_PROJECT_BRANCH).toContain(
       'merges the branch into main once the merge check passes — with a receipt you can revert',
     );
+    // The switch, and every word of it, is gone from the block.
+    expect(node.querySelector('[role="switch"]')).toBeNull();
+    expect(node.textContent).not.toContain('Automatic');
+  });
+
+  it('opens with where the work lands, and how many run at once under it', async () => {
+    const node = await mount();
+    expect(summary(node)).toEqual({ headline: 'A project branch · project/34Wvw…', line: '3 tasks at a time' });
+  });
+
+  it('heads a main line’s summary with its line, and one with no repository with Not code', async () => {
+    server.view = viewOf({ line: 'MAIN', ref: 'main' });
+    let node = await mount(projectOf({ maxConcurrentTasks: 1 }));
+    expect(summary(node)).toEqual({ headline: 'Directly into main', line: '1 task at a time' });
+    await act(async () => root!.unmount());
+    root = null;
+    container!.remove();
+
+    server.view = viewOf({ ...undecided(), repository: null, branches: null });
+    node = await mount();
+    expect(RUN_NOT_CODE).toBe('Not code');
+    expect(summary(node)).toEqual({ headline: RUN_NOT_CODE, line: '3 tasks at a time' });
+  });
+
+  it('heads an undecided line with the sentence the start card says it in', async () => {
+    server.view = undecided();
+    const node = await mount();
+    expect(summary(node).headline).toBe(START_NO_LINE);
   });
 
   it('says the merge half is always asked about on a project that lands on main, and how to skip it', async () => {
     server.view = viewOf({ line: 'MAIN', ref: 'main', deliveryMode: 'PLATFORM', deliveryModeChosenAt: null });
     const node = await mount();
-    expect(settingRow(node, 'Automatic').textContent).toContain(RUN_AUTOMATIC_HINT_MAIN);
+    expect(settingRow(node, 'Coordinator').textContent).toContain(RUN_AUTOMATIC_HINT_MAIN);
     expect(RUN_AUTOMATIC_HINT_MAIN).toBe(
       'The coordinator runs it for you: it decides when each task is done and handles conflicts and failed '
       + 'checks. Merging into main always asks you — to skip that card, choose “The agent pushes it” under '
       + 'Delivery. The criteria and anything irreversible stay yours.');
-    expect(settingRow(node, 'Automatic').textContent).not.toContain(RUN_AUTOMATIC_HINT_PROJECT_BRANCH);
+    expect(settingRow(node, 'Coordinator').textContent).not.toContain(RUN_AUTOMATIC_HINT_PROJECT_BRANCH);
   });
 
   it('keeps the older sentence where the server reports no delivery mode: there is no Delivery to point to', async () => {
     server.view = viewOf({ line: 'MAIN', ref: 'main' });
     const node = await mount();
-    expect(settingRow(node, 'Automatic').textContent).toContain(
+    expect(settingRow(node, 'Coordinator').textContent).toContain(
       'Merging into main always asks you — a project that lands directly on main never merges by itself.');
-    expect(settingRow(node, 'Automatic').textContent).toContain(runAutomaticHintMainNoDelivery('main'));
-    expect(settingRow(node, 'Automatic').textContent).not.toContain(RUN_AUTOMATIC_HINT_MAIN);
+    expect(settingRow(node, 'Coordinator').textContent).toContain(runAutomaticHintMainNoDelivery('main'));
+    expect(settingRow(node, 'Coordinator').textContent).not.toContain(RUN_AUTOMATIC_HINT_MAIN);
   });
 
-  it('marks the merge check amber when Automatic would merge the branch unchecked', async () => {
+  it('marks the merge check amber on a project branch that would merge into main unchecked', async () => {
     server.view = viewOf({ mergeCheckCommand: null, mergeCheckCommandAbsentReason: 'NOT_CONFIGURED' });
     const node = await mount();
     expect(settingRow(node, 'Merge check').classList.contains('is-warn')).toBe(true);
     expect(settingRow(node, 'Merge check').textContent).toContain(RUN_NO_MERGE_CHECK_WARNING);
-
-    // Off, nothing merges by itself, and there is nothing to warn about.
-    await press(automaticSwitch(node));
-    expect(settingRow(node, 'Merge check').classList.contains('is-warn')).toBe(false);
+    expect(RUN_NO_MERGE_CHECK_WARNING).toBe(
+      'No merge check: the branch merges into main with nothing run on the combined tree.');
   });
 });
 
@@ -313,9 +345,9 @@ describe('How it runs — the line', () => {
 
     await press(lineInput(node, 'MAIN'));
     expect(button(node, RUN_SAVE).disabled).toBe(false);
-    // The sentence under Automatic follows the line being chosen (this server reports no delivery
+    // The coordinator's sentence follows the line being chosen (this server reports no delivery
     // mode, so it is the one that does not point to Delivery).
-    expect(settingRow(node, 'Automatic').textContent).toContain(runAutomaticHintMainNoDelivery('main'));
+    expect(settingRow(node, 'Coordinator').textContent).toContain(runAutomaticHintMainNoDelivery('main'));
     await save(node, 1);
 
     expect(writes).toEqual([
@@ -330,35 +362,19 @@ describe('How it runs — what a Save writes', () => {
     expect(button(node, RUN_SAVE).disabled).toBe(true);
   });
 
-  it('turns Automatic on as `automatic`, fenced by the revision it was drawn at, and nothing else', async () => {
-    const node = await mount(projectOf({ coordinatorEnabled: false, configRevision: '42' }));
-    expect(automaticSwitch(node).getAttribute('aria-checked')).toBe('false');
-    await press(automaticSwitch(node));
+  it('writes At most alone, fenced by the revision it was drawn at — never `automatic` or `coordinatorEnabled`', async () => {
+    const node = await mount(projectOf({ configRevision: '42' }));
+    await type(settingRow(node, 'At most').querySelector<HTMLInputElement>('input')!, '4');
     await save(node, 1);
 
     expect(writes).toEqual([
-      {
-        method: 'PATCH',
-        path: `/projects/${PROJECT}`,
-        body: { automatic: true, expectedConfigRevision: '42' },
-      },
+      { method: 'PATCH', path: `/projects/${PROJECT}`, body: { maxConcurrentTasks: 4, expectedConfigRevision: '42' } },
     ]);
-    // The older switch's field pauses a project with its off; this block never writes it.
+    expect(writes[0]!.body).not.toHaveProperty('automatic');
     expect(writes[0]!.body).not.toHaveProperty('coordinatorEnabled');
   });
 
-  it('turns Automatic off the same way — off is not a pause', async () => {
-    const node = await mount();
-    await press(automaticSwitch(node));
-    await save(node, 1);
-
-    expect(writes).toEqual([
-      { method: 'PATCH', path: `/projects/${PROJECT}`, body: { automatic: false, expectedConfigRevision: '7' } },
-    ]);
-    expect(writes.some((write) => write.path.endsWith('/pause'))).toBe(false);
-  });
-
-  it('writes At most with Automatic, and the merge check and escalation window to the integration door', async () => {
+  it('writes At most to the project, and the merge check and escalation window to the integration door', async () => {
     const node = await mount();
     await type(settingRow(node, 'At most').querySelector<HTMLInputElement>('input')!, '5');
     await type(settingRow(node, 'Merge check').querySelector<HTMLInputElement>('input')!, 'npm test');
@@ -373,7 +389,7 @@ describe('How it runs — what a Save writes', () => {
   });
 
   it('clears the merge check as null, not as an empty command', async () => {
-    const node = await mount(projectOf({ coordinatorEnabled: false }));
+    const node = await mount();
     await type(settingRow(node, 'Merge check').querySelector<HTMLInputElement>('input')!, '  ');
     await save(node, 1);
     expect(writes).toEqual([
@@ -396,7 +412,7 @@ describe('How it runs — what a Save writes', () => {
       );
     };
     const node = await mount();
-    await press(automaticSwitch(node));
+    await type(settingRow(node, 'At most').querySelector<HTMLInputElement>('input')!, '5');
     await save(node, 1);
     await until(() => (node.textContent ?? '').includes(RUN_NOT_SAVED), 'the refusal');
 
@@ -470,7 +486,7 @@ describe('How it runs — the main branch', () => {
   it('draws Main branch under Tasks land on, says a save there is the repository’s next default, and names it everywhere', async () => {
     server.view = onMaster();
     const node = await mount();
-    expect(labels(node)).toEqual(['Tasks land on', 'Main branch', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
+    expect(labels(node)).toEqual(['Tasks land on', 'Main branch', 'Coordinator', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
     expect(shown(node)).toBe('master');
     expect(field(node).disabled).toBe(false);
     expect(settingRow(node, 'Main branch').querySelector('.project-integration-setting-hint')?.textContent).toBe(
@@ -479,7 +495,7 @@ describe('How it runs — the main branch', () => {
     expect(settingRow(node, 'Tasks land on').textContent).toContain('Directly into master');
     expect(settingRow(node, 'Tasks land on').textContent).toContain(
       'For a single task or an urgent fix. Every merge into master asks you.');
-    expect(settingRow(node, 'Automatic').textContent).toContain(
+    expect(settingRow(node, 'Coordinator').textContent).toContain(
       'merges the branch into master once the merge check passes — with a receipt you can revert');
     expect(settingRow(node, 'Merge check').textContent).toContain(
       'Runs before merging into master.');
@@ -503,7 +519,7 @@ describe('How it runs — the main branch', () => {
     await pick(node, 'develop');
     expect(shown(node)).toBe('develop');
     // The sentences follow the branch being chosen.
-    expect(settingRow(node, 'Automatic').textContent).toContain('merges the branch into develop');
+    expect(settingRow(node, 'Coordinator').textContent).toContain('merges the branch into develop');
     await save(node, 1);
     expect(writes).toEqual([
       { method: 'PATCH', path: `/projects/${PROJECT}/integration`, body: { upstreamRef: 'refs/heads/develop' } },
@@ -553,7 +569,7 @@ describe('How it runs — the main branch', () => {
   it('draws no Main branch for a project with no repository, and keeps why the line is locked under the line', async () => {
     server.view = viewOf({ repository: null, branches: null });
     const node = await mount();
-    expect(labels(node)).toEqual(['Tasks land on', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
+    expect(labels(node)).toEqual(['Tasks land on', 'Coordinator', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
     expect(settingRow(node, 'Tasks land on').textContent).toContain(runLineLocked('2h ago'));
     expect(node.querySelector('.main-branch-select')).toBeNull();
   });
@@ -568,7 +584,7 @@ describe('How it runs — how the work reaches main', () => {
   it('offers the agent pushing on a main line, even once it started, and writes the choice alone', async () => {
     server.view = viewOf({ line: 'MAIN', ref: 'main', deliveryMode: 'PLATFORM', deliveryModeChosenAt: null });
     const node = await mount();
-    expect(labels(node)).toEqual(['Tasks land on', 'Delivery', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
+    expect(labels(node)).toEqual(['Tasks land on', 'Delivery', 'Coordinator', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
     expect(deliveryInput(node, 'PLATFORM').checked).toBe(true);
     // The line is locked; the delivery mode is not (O-L1).
     expect(lineInput(node, 'MAIN').disabled).toBe(true);
@@ -582,9 +598,9 @@ describe('How it runs — how the work reaches main', () => {
     expect(settingRow(node, 'Merge check').textContent).toContain(RUN_MERGE_CHECK_HINT);
 
     await press(deliveryInput(node, 'AGENT_PUSH'));
-    // Automatic no longer says a merge into main asks you: nothing of Orbit's merges there now.
-    expect(settingRow(node, 'Automatic').textContent).toContain('The agent pushes each task’s work to main itself.');
-    expect(settingRow(node, 'Automatic').textContent).not.toContain(RUN_AUTOMATIC_HINT_MAIN);
+    // The coordinator's row no longer says a merge into main asks you: nothing of Orbit's merges there now.
+    expect(settingRow(node, 'Coordinator').textContent).toContain('The agent pushes each task’s work to main itself.');
+    expect(settingRow(node, 'Coordinator').textContent).not.toContain(RUN_AUTOMATIC_HINT_MAIN);
     // …and the merge check is the agent's to run.
     expect(settingRow(node, 'Merge check').textContent).toContain(
       'Run by the agent before it pushes, on its work rebased onto main. Orbit doesn’t run it.');
@@ -661,7 +677,7 @@ describe('How it runs — how the work reaches main', () => {
     });
     const node = await mount();
     expect(labels(node)).toEqual(
-      ['Tasks land on', 'Delivery', 'Main branch', 'Automatic', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
+      ['Tasks land on', 'Delivery', 'Main branch', 'Coordinator', 'At most', 'Landing check', 'Merge check', 'Escalate after']);
     expect(settingRow(node, 'Delivery').id).toBe(RUN_DELIVERY_ANCHOR);
   });
 

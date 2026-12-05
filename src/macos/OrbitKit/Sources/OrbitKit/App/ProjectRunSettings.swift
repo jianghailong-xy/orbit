@@ -42,7 +42,7 @@ extension StartProject {
     public static let rowNotAsked = "not asked yet"
 
     /// The request's row under its title: who asked, and what it suggests — "The coordinator asked
-    /// · a project branch · Automatic on · at most 3 at a time". Directly into `main`: the main branch
+    /// · a project branch · at most 3 at a time". Directly into `main`: the main branch
     /// the start card opens with (`mainBranch(suggested:standing:)`), or — for a page holding no
     /// integration read — the one the request suggests.
     public static func requestSummary(_ settings: ProjectStartSettings, main: String? = nil) -> String {
@@ -50,7 +50,6 @@ extension StartProject {
         return [
             rowAsked,
             settings.line.map { RunSettings.lineInSentence($0, main: main) } ?? StartProject.landsWhenCommits,
-            "\(RunSettings.automatic) \(settings.automatic ? "on" : "off")",
             "at most \(settings.maxConcurrentTasks) at a time",
         ].joined(separator: " · ")
     }

@@ -8,28 +8,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionLifecycleState, SessionRunState } from '@orbit/shared';
 import { encodeId } from '../lib/idCodec';
 import {
+  RUN_AT_MOST,
   RUN_AUTOMATIC_HINT_PROJECT_BRANCH,
+  RUN_COORDINATOR,
   RUN_NOT_SAVED,
   RUN_SAVE,
 } from '../lib/projectStart';
 import { ProjectDetailPage } from './ProjectsPage';
 
 /**
- * `Automatic` — the project's `coordinatorEnabled`, as the project page's How it runs block sets it.
- *
- * It used to be a switch at the foot of the coordinator card whose off also stopped the project;
- * since Pause project is the one thing that stops a project (D1), Automatic is only whether the
- * coordinator runs it for its owner, and it lives with the other settings the start card set. So it
- * is written as `automatic` — never the older `coordinatorEnabled`, whose off the server still
- * reads as a pause from a client that knows no better — and written by Save, with the rest of the
- * block.
+ * How it runs on the project page, now that every project is Automatic: the coordinator's row is a
+ * sentence with no switch (docs/mocks/all-projects-automatic ①), and the page draws a project read
+ * that carries no `coordinatorEnabled` — the server may stop sending it — as well as one from a
+ * server that still does, whatever it says.
  *
  * `fetch` is stubbed rather than the `api` module, exactly as ProjectsPage.status.test.tsx does it,
  * so what these assert is the REQUEST that leaves the client: the method, the path and the JSON
  * body. Two facts about that body are load-bearing and neither is visible from "the mutation was
  * called". `expectedConfigRevision`, without which two editors silently overwrite each other — and
- * the absence of anything else: the `automationPolicy` the body used to carry went with the column,
- * and `coordinatorEnabled` would pause the project it was only meant to hand to its owner.
+ * the absence of anything else: neither `automatic` nor `coordinatorEnabled` is ever written.
  */
 vi.mock('../components/ProjectDependencyGraph', async () => {
   const { createElement } = await import('react');
@@ -46,11 +43,11 @@ const PROJECT = encodeId(P1);
 const WORKSPACE = encodeId('0195c0de-0000-7000-8000-0000000000a1');
 const SESSION = encodeId('0195c0de-0000-7000-8000-0000000000b1');
 
-/** The revision the switch is drawn at, and therefore the one the write has to fence against. */
+/** The revision the block is drawn at, and therefore the one the write has to fence against. */
 const REVISION = '7';
 
-/** `GET /projects/:id`. `coordinatorEnabled` and `configRevision` are not additions to the payload —
- *  the endpoint reads the row with `include`, so both columns have always been on the wire. */
+/** `GET /projects/:id`, with no `coordinatorEnabled`. `configRevision` is not an addition to the
+ *  payload — the endpoint reads the row with `include`, so the column has always been on the wire. */
 const detail = (over: Record<string, unknown> = {}) => ({
   id: P1,
   title: 'Website Revamp',
@@ -62,7 +59,6 @@ const detail = (over: Record<string, unknown> = {}) => ({
   _count: { tasks: 8 },
   tasksByStatus: { OPEN: 2, DONE: 3 },
   acceptanceCriteriaItems: [],
-  coordinatorEnabled: false,
   maxConcurrentTasks: 3,
   configRevision: REVISION,
   // Started: How it runs is a started project's block — the start card sets it before then.
@@ -72,7 +68,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
 });
 
 /** A LIVE coordinator, so the card draws its body rather than a spinner or an alert. Nothing below
- *  turns on WHICH of the four states it is: the switch is the project's, not the conversation's. */
+ *  turns on WHICH of the four states it is: How it runs is the project's, not the conversation's. */
 const status = () => ({
   projectId: PROJECT,
   readAt: '2026-09-07T07:00:00.000Z',
@@ -170,7 +166,7 @@ const failJson = (statusCode: number, body: unknown) =>
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
-/** The reads the switch depends on, and the project's own PATCH. Every other card on this page gets
+/** The reads How it runs depends on, and the project's own PATCH. Every other card on this page gets
  *  a 500 and says so where it stands — the state the panorama suite already pins. */
 function serve(document: Record<string, unknown>, ready = 0) {
   fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -262,7 +258,7 @@ async function tick(): Promise<void> {
 /** Tick until `ready` holds, for up to twenty seconds rather than a fixed number of ticks. The
  *  project document, the coordinator status and the panorama each land on their own macrotask, and
  *  a loaded host does not deliver them on a schedule this file can count — so the bound is time,
- *  and it sits well inside the cases' timeout below: a switch that never draws fails HERE, by name,
+ *  and it sits well inside the cases' timeout below: a block that never draws fails HERE, by name,
  *  rather than as a case vitest gave up on. */
 async function waitFor(ready: () => boolean, what: string): Promise<void> {
   const deadline = Date.now() + 20_000;
@@ -291,17 +287,21 @@ async function mount(): Promise<void> {
       </QueryClientProvider>,
     );
   });
-  await waitFor(() => toggle() !== undefined, 'the Automatic switch to be drawn');
+  await waitFor(() => coordinatorRow() !== undefined, 'How it runs to be drawn');
 }
 
-/** The switch a reader would press, by the accessible name their screen reader announces. */
-const toggle = (): HTMLElement | undefined =>
-  [...container.querySelectorAll<HTMLElement>('[role="switch"]')].find(
-    (button) => button.getAttribute('aria-label') === 'Automatic',
+/** How it runs' coordinator row, by the label it is drawn with. */
+const coordinatorRow = (): HTMLElement | undefined =>
+  [...container.querySelectorAll<HTMLElement>('section[aria-label="How it runs"] .project-integration-setting')].find(
+    (row) => row.querySelector('.project-integration-setting-label')?.textContent === RUN_COORDINATOR,
   );
+const atMost = (): HTMLInputElement =>
+  [...container.querySelectorAll<HTMLElement>('section[aria-label="How it runs"] .project-integration-setting')]
+    .find((row) => row.querySelector('.project-integration-setting-label')?.textContent === RUN_AT_MOST)!
+    .querySelector<HTMLInputElement>('input')!;
 
-/** The block the switch lives in, so what it says is read where it is drawn and not from some
- *  other sentence elsewhere on the page. */
+/** The block, so what it says is read where it is drawn and not from some other sentence elsewhere
+ *  on the page. */
 const blockText = (): string =>
   container.querySelector('section[aria-label="How it runs"]')?.textContent ?? '';
 const coordinatorText = (): string =>
@@ -311,10 +311,11 @@ const saveButton = (): HTMLButtonElement | undefined =>
     (button) => (button.textContent ?? '').trim() === RUN_SAVE,
   );
 
-/** Move the switch: a change to the block, not yet a write. */
-async function flip(): Promise<void> {
+/** Type into At most the way the browser does: a change to the block, not yet a write. */
+async function setAtMost(value: string): Promise<void> {
   await act(async () => {
-    toggle()!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(atMost(), value);
+    atMost().dispatchEvent(new Event('input', { bubbles: true }));
   });
   await tick();
 }
@@ -333,92 +334,63 @@ async function save(): Promise<void> {
 // and the first mount on a loaded host takes several times that. Running out is not one red: vitest
 // gives up on the case with its body still running, that body's `act()` calls overlap the next
 // case's, and React's act scope is left unbalanced — later cases then queue renders that are never
-// flushed and wait for a switch that is never drawn. That is how one slow mount read as six reds.
-describe('ProjectsPage — the Automatic switch', { timeout: 60_000 }, () => {
-  it('draws it ON in How it runs from a project whose coordinatorEnabled is true', async () => {
-    serve(detail({ coordinatorEnabled: true }));
+// flushed and wait for a block that is never drawn. That is how one slow mount read as six reds.
+describe('ProjectsPage — How it runs with no Automatic switch', { timeout: 60_000 }, () => {
+  it('draws a project read without coordinatorEnabled: the coordinator’s row, its sentence, no switch', async () => {
+    const document = detail();
+    expect(document).not.toHaveProperty('coordinatorEnabled');
+    serve(document);
     await mount();
 
-    expect(toggle()).toBeTruthy();
-    expect(toggle()!.getAttribute('aria-checked')).toBe('true');
+    expect(coordinatorRow()!.textContent).toContain(RUN_AUTOMATIC_HINT_PROJECT_BRANCH);
+    expect(container.querySelector('section[aria-label="How it runs"] [role="switch"]')).toBeNull();
     const body = blockText();
-    expect(body).toContain('Automatic');
-    expect(body).toContain('On');
-    // What Automatic means on a project branch: the coordinator runs it, merges included.
-    expect(body).toContain(RUN_AUTOMATIC_HINT_PROJECT_BRANCH);
-    // …and it is How it runs' alone: the coordinator card no longer carries it.
+    expect(body).not.toContain('Automatic');
+    // The summary opens with where the work lands.
+    expect(container.querySelector('.project-run-settings-summary strong')?.textContent)
+      .toBe(`A project branch · project/${PROJECT.slice(0, 5)}…`);
+    // …and the coordinator card carries no switch either.
     expect(coordinatorText()).not.toContain('Automatic');
   });
 
-  it('draws it OFF from a project whose coordinatorEnabled is false, without saying the project stopped', async () => {
+  it('draws a read that still says coordinatorEnabled false the same way: there is nothing to turn on', async () => {
     serve(detail({ coordinatorEnabled: false }));
     await mount();
 
-    expect(toggle()).toBeTruthy();
-    expect(toggle()!.getAttribute('aria-checked')).toBe('false');
-    expect(blockText()).toContain('Off');
-    // Off is "every step asks you", not "nothing moves": Pause project is the one stop now.
+    expect(coordinatorRow()!.textContent).toContain(RUN_AUTOMATIC_HINT_PROJECT_BRANCH);
+    expect(container.querySelector('section[aria-label="How it runs"] [role="switch"]')).toBeNull();
+    expect(blockText()).not.toContain('Off');
     expect(container.textContent).not.toContain('Nothing here starts or asks on its own');
-    expect(container.textContent).not.toContain('waiting for someone to press Run');
   });
 
   it('writes nothing until Save', async () => {
-    serve(detail({ coordinatorEnabled: false }));
+    serve(detail());
     await mount();
     expect(saveButton()!.disabled).toBe(true);
-    await flip();
+    await setAtMost('4');
 
     expect(writes()).toHaveLength(0);
     expect(saveButton()!.disabled).toBe(false);
   });
 
-  it('turning it ON sends `automatic` and nothing else', async () => {
-    serve(detail({ coordinatorEnabled: false }));
+  it('a Save sends At most and its fence, and never `automatic` or `coordinatorEnabled`', async () => {
+    serve(detail({ configRevision: '42' }));
     await mount();
-    await flip();
+    await setAtMost('4');
     await save();
 
     expect(writes()).toHaveLength(1);
     const write = writes()[0];
     expect(write.method).toBe('PATCH');
     expect(write.url).toBe(`/api/projects/${PROJECT}`);
-    // The whole body, not a subset. `coordinatorEnabled` would be the older client's switch, whose
-    // off the server reads as a pause; `automationPolicy` went with its column.
-    expect(write.body).toEqual({
-      automatic: true,
-      expectedConfigRevision: REVISION,
-    });
+    // The whole body, not a subset.
+    expect(write.body).toEqual({ maxConcurrentTasks: 4, expectedConfigRevision: '42' });
+    expect(write.body).not.toHaveProperty('automatic');
     expect(write.body).not.toHaveProperty('coordinatorEnabled');
-    expect(write.body).not.toHaveProperty('automationPolicy');
-  });
-
-  it('turning it ON fences the write against the revision it was drawn at', async () => {
-    serve(detail({ coordinatorEnabled: false, configRevision: '42' }));
-    await mount();
-    await flip();
-    await save();
-
-    // Not "some revision" — the one the payload this switch was rendered from carried. Deleting
-    // `expectedConfigRevision` from the body turns THIS assertion red.
-    expect(writes()[0].body).toMatchObject({ expectedConfigRevision: '42' });
-  });
-
-  it('turning it OFF writes the same one field, and the fence — and pauses nothing', async () => {
-    serve(detail({ coordinatorEnabled: true }));
-    await mount();
-    await flip();
-    await save();
-
-    expect(writes()).toHaveLength(1);
-    expect(writes()[0].body).toEqual({
-      automatic: false,
-      expectedConfigRevision: REVISION,
-    });
-    expect(writes().some((write) => write.url.endsWith('/pause'))).toBe(false);
   });
 
   it('shows the server’s own words when the project moved under the reader', async () => {
-    serve(detail({ coordinatorEnabled: false }));
+    serve(detail());
     // The read stays as served; only the write is refused, which is the shape of the race this
     // fence exists for: something else wrote the authorization set after this page read it.
     const base = fetchMock.getMockImplementation()!;
@@ -433,7 +405,7 @@ describe('ProjectsPage — the Automatic switch', { timeout: 60_000 }, () => {
       return base(url, init);
     });
     await mount();
-    await flip();
+    await setAtMost('4');
     await save();
 
     await waitFor(
@@ -443,7 +415,7 @@ describe('ProjectsPage — the Automatic switch', { timeout: 60_000 }, () => {
     const page = container.textContent ?? '';
     expect(page).toContain(RUN_NOT_SAVED);
     expect(page).toContain('its coordination settings changed after you read them');
-    // Refused means nothing was written, and the reader's choice is still there to send again once
+    // Refused means nothing was written, and the reader's change is still there to send again once
     // they have seen the project as it now stands.
     expect(saveButton()!.disabled).toBe(false);
   });
