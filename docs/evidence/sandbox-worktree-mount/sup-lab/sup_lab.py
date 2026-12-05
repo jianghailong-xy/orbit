@@ -116,11 +116,11 @@ def do_setup(_):
     say(K("apply", "-f", "-", input=loader.encode())[1].strip())
     say(K("wait", "--for=condition=Ready", "pod/loader", "--timeout=300s")[1].strip())
     # The rootfs: B1b's golang image from the lab's containerd, as B1b and B1c used it.
-    tar = subprocess.Popen(SSH + ["sudo k3s ctr -n k8s.io images unmount --rm /tmp/sup-lab-rootfs >/dev/null 2>&1; "
-                                  "sudo k3s ctr -n k8s.io snapshots rm /tmp/sup-lab-rootfs >/dev/null 2>&1; "
-                                  "sudo mkdir -p /tmp/sup-lab-rootfs && sudo k3s ctr -n k8s.io images mount "
-                                  "docker.io/library/golang:b1b-1.26.11 /tmp/sup-lab-rootfs >/dev/null && "
-                                  "sudo tar -C /tmp/sup-lab-rootfs -cf - . ; sudo k3s ctr -n k8s.io images unmount /tmp/sup-lab-rootfs >/dev/null"],
+    # A fresh mount point each time: ctr frees a removed mount's name lazily, so remounting the same path fails.
+    mnt = f"/tmp/sup-lab-rootfs-{int(time.time())}"
+    tar = subprocess.Popen(SSH + [f"sudo mkdir -p {mnt} && sudo k3s ctr -n k8s.io images mount "
+                                  f"docker.io/library/golang:b1b-1.26.11 {mnt} >/dev/null && "
+                                  f"sudo tar -C {mnt} -cf - . ; sudo k3s ctr -n k8s.io images unmount --rm {mnt} >/dev/null; sudo rmdir {mnt}"],
                            stdout=subprocess.PIPE)
     x = subprocess.run(KUBECTL + ["exec", "-i", "loader", "--", "sh", "-c",
                                   "rm -rf /.orbit/vol/rootfs && mkdir -p /.orbit/vol/rootfs && tar -xf - -C /.orbit/vol/rootfs && "
