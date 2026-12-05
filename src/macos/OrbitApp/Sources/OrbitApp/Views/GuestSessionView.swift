@@ -612,14 +612,7 @@ private struct GuestConversationPage: View {
                     case .loadOlder:
                         loadOlderRow
                     case .item(let item):
-                        VStack(alignment: .trailing, spacing: 2) {
-                            TranscriptItemView(item: item, fullPayload: { seq in await conversation.fullPayload(seq) })
-                            if case .user(let bubble) = item, let queued = conversation.sent.queued(turnId: bubble.turnId) {
-                                queuedLine(queued)
-                            }
-                        }
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
+                        transcriptItemRow(item)
                     case .bottom(let id):
                         Color.clear.frame(height: 1).id(id)
                             .listRowSeparator(.hidden)
@@ -633,6 +626,20 @@ private struct GuestConversationPage: View {
                 DispatchQueue.main.async { proxy.scrollTo(bottomID, anchor: .bottom) }
             }
         }
+    }
+
+    /// One transcript row. A helper rather than the List's closure: the queued line is drawn only for
+    /// a message still waiting, and a branch inside a List's ForEach closure is the shape that aborted
+    /// the outline list's row reload (ListRowShapeTests).
+    private func transcriptItemRow(_ item: TranscriptItem) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            TranscriptItemView(item: item, fullPayload: { seq in await conversation.fullPayload(seq) })
+            if case .user(let bubble) = item, let queued = conversation.sent.queued(turnId: bubble.turnId) {
+                queuedLine(queued)
+            }
+        }
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
     }
 
     /// The queue's line under a message the guest sent that the runner has not taken yet (web

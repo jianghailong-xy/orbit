@@ -266,3 +266,19 @@ func TestMemoryWatchdogSeesToolsThroughTheShellLauncher(t *testing.T) {
 		t.Fatalf("notices = %q, want one starting %q", notices, want)
 	}
 }
+
+// A self-hosted runner's watchdog is score-only and has no cgroup readers.
+// Every bg_run start arms the check, and every launcher report calls into it,
+// so both must be inert here instead of calling a nil function and taking the
+// runner down with a SIGSEGV.
+func TestScoreOnlyWatchdogSkipsKernelOOM(t *testing.T) {
+	w := &memoryWatchdog{
+		scoreOnly: true, processes: readMemoryProcesses, raiseScore: raiseToolOOMScore,
+		roots: make(map[memoryProcessID]memoryRoot), raised: make(map[memoryProcessID]bool),
+	}
+	previous := activeMemoryWatchdog.Swap(w)
+	defer activeMemoryWatchdog.Store(previous)
+
+	watchMemoryTool(context.Background(), "self-hosted-session")(os.Getpid())
+	w.reportKernelOOM("self-hosted-session", os.Getpid(), os.Getpid(), 0)
+}

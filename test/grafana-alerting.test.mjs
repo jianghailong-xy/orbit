@@ -20,7 +20,7 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
     'orbit-apiserver-down', 'orbit-base-backup-old',
     'orbit-ceph-health-err', 'orbit-ceph-health-warn', 'orbit-ceph-osd-down', 'orbit-ceph-pool-80', 'orbit-ceph-raw-80', 'orbit-ceph-target-down',
     'orbit-db-proxy-backend-down', 'orbit-disk-85', 'orbit-drive-accounts-full', 'orbit-drive-store-80', 'orbit-drive-store-95',
-    'orbit-edge-target-down', 'orbit-gateway-5xx', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed',
+    'orbit-edge-target-down', 'orbit-gateway-5xx', 'orbit-gateway-internal-tls-expiring', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed',
     'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting', 'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-machine-down',
     'orbit-machine-unreachable', 'orbit-mirror-failing',
     'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-registry-5xx', 'orbit-registry-failures',
@@ -317,6 +317,14 @@ test('the gateway, NATS and database proxy rules wait as long as they say, and s
     assert.ok(rule.includes(`evaluator: {type: ${op}, params: [${value}]}`), `${uid} does not compare ${op} ${value}`);
     assert.doesNotMatch(rule, /watchdog/, uid);
   }
+  // The internal TLS listener's certificate (gateway/internal-listener/README.md): its end comes from certbot's hook,
+  // only where a deployment runs the listener. 14 days in seconds: certbot renews at 30 days left.
+  const tls = block('orbit-gateway-internal-tls-expiring');
+  assert.match(tls, /^ {8}for: 1h\n {8}noDataState: OK$/m);
+  assert.match(tls, /^ {10}severity: warning$/m);
+  assert.ok(tls.includes("expr: 'min(orbit_gateway_internal_tls_not_after_seconds) - time()', instant: true"));
+  assert.ok(tls.includes(`evaluator: {type: lt, params: [${14 * 86400}]}`));
+  assert.ok(read('gateway/internal-listener/renew-hook.sh').includes('echo "orbit_gateway_internal_tls_not_after_seconds $not_after"'), 'the hook writes the series the rule reads');
   const gateway = block('orbit-gateway-5xx');
   assert.match(gateway, /^ {8}for: 5m\n {8}noDataState: OK$/m);
   assert.match(gateway, /datasourceUid: orbit-loki\n/);
