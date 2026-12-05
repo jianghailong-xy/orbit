@@ -10,6 +10,7 @@ import {
   resolveProviderExec,
   type ModelProviderRow,
 } from '../providers/custom-provider';
+import { accountOnRunner, DEFAULT_ACCOUNT } from '../providers/account';
 import { dispatchKeyRow } from '../providers/engine-provider';
 import { withKeyGatewayToken } from '../providers/key-gateway';
 import { codexPoolUnavailableReason } from '../providers/codex-login';
@@ -49,7 +50,7 @@ export async function sessionProviderExec(
   refusal?: string;
   poolMember?: SubagentPoolMemberChoice;
   envChangedAt?: Date | null;
-  /** The Claude account the child runs on: the target's, else the session's, else the workspace's. Only for a
+  /** The Claude account the child runs on (the target's, else the session's, else the workspace's; 'default' for the runner's own). Only for a
    *  built-in Claude run. */
   account?: string;
 }> {
@@ -186,8 +187,11 @@ export async function sessionProviderExec(
         : await unavailable(customRow),
     };
   }
-  // Only what the exec was handed a directory for: an id the runner does not report runs on Default.
-  const account = engine === AgentProvider.CLAUDE && claudeAccount && exec.env?.CLAUDE_CONFIG_DIR ? claudeAccount : undefined;
+  // The account the child runs on, as the exec resolved it: the runner's own sign-in is 'default', which an id the
+  // runner does not report falls back to as well.
+  const account = engine === AgentProvider.CLAUDE && isBuiltinProvider(session.provider, session.providerBuiltin)
+    ? (accountOnRunner(engine, claudeAccount, session.assignedRunner, session.workspace?.env)?.id ?? DEFAULT_ACCOUNT)
+    : undefined;
   return { exec, customRow, envChangedAt: read.envChangedAt, ...(poolMember ? { poolMember } : {}), ...(account ? { account } : {}) };
 }
 

@@ -83,5 +83,15 @@ test("a target without an account is unchanged: the session's own account", asyn
   assert.equal(resolved.account, 'aaaaaaaa');
   const none = await sessionProviderExec(tx(claudeSession(null)), queue, SESSION_ID, target);
   assert.equal(none.exec?.env?.CLAUDE_CONFIG_DIR, undefined);
-  assert.equal(none.account, undefined);
+  assert.equal(none.account, 'default');
+});
+
+test("a target with account 'default' runs on the runner's own sign-in, and an unreported id records default", async () => {
+  const target = { engine: 'claude', provider: 'claude', model: 'claude-opus-5' };
+  const asked = await sessionProviderExec(tx(claudeSession('aaaaaaaa')), queue, SESSION_ID, { ...target, account: 'default' });
+  assert.equal(asked.exec?.env?.CLAUDE_CONFIG_DIR, undefined);
+  assert.equal(asked.account, 'default');
+  const gone = await sessionProviderExec(tx(claudeSession('cccccccc')), queue, SESSION_ID, target);
+  assert.equal(gone.exec?.env?.CLAUDE_CONFIG_DIR, undefined);
+  assert.equal(gone.account, 'default', 'an id the runner does not report runs on Default, and is recorded as such');
 });

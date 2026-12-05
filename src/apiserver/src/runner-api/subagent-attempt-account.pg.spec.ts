@@ -151,6 +151,29 @@ test('a SubAgent attempt records the Claude account it ran on; a resume and acco
     }
   });
 
+  await t.test('a child on Default records default, resumes on Default after the session moved, and fails under :default', async () => {
+    await prisma.accountHealth.deleteMany({ where: { ownerId } });
+    const sessionId = await parent(null, null);
+    const first = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_default' }));
+    assert.equal(first.exec.env?.CLAUDE_CONFIG_DIR, undefined);
+    assert.equal((await attemptsOf(first.runId))[0].account, 'default');
+    await subagents.updateSubagentRun(runner, sessionId, first.runId, update({ status: 'DONE', resultSummary: 'done' }));
+    await prisma.session.update({ where: { id: sessionId }, data: { claudeAccount: B } });
+    const resumed = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_default_2', resumeOf: first.runId }));
+    assert.equal(resumed.exec.env?.CLAUDE_CONFIG_DIR, undefined, 'Default, not the session\'s B');
+    assert.equal((await attemptsOf(resumed.runId))[0].account, 'default');
+    await subagents.nextSubagentCandidate(runner, sessionId, resumed.runId, limit("You've hit your session limit")).catch(() => undefined);
+    const rows = await prisma.accountHealth.findMany({ where: { ownerId } });
+    assert.deepEqual(rows.map((r) => r.subjectKey), [`runner:${runnerId}:claude:default`]);
+  });
+
+  await t.test('an id the runner does not report runs on Default and records default', async () => {
+    const sessionId = await parent('cccccccc', null);
+    const opened = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_unreported' }));
+    assert.equal(opened.exec.env?.CLAUDE_CONFIG_DIR, undefined);
+    assert.equal((await attemptsOf(opened.runId))[0].account, 'default');
+  });
+
   await t.test('a failure on B writes health under runner:<id>:claude:B', async () => {
     await prisma.accountHealth.deleteMany({ where: { ownerId } });
     const sessionId = await parent(B, A);
