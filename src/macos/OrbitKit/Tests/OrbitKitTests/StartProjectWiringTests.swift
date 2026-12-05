@@ -212,8 +212,13 @@ final class StartProjectWiringTests: XCTestCase {
         XCTAssertTrue(start.contains("branches: console.startIntegration?.branches,"),
                       "the conversation's card offers the branches the integration read reported")
         XCTAssertTrue(start.contains("lastMainBranch: console.startIntegration?.lastMainBranch,"))
-        XCTAssertFalse(start.contains("Text(draft.automaticSays)"),
-                       "nothing is written under the switch but its consequence, Comes to you (section 5)")
+        // Every project is Automatic (docs/mocks/all-projects-automatic ③): How it runs opens with the
+        // coordinator's sentence, with no switch over it.
+        let coordinatorRow = try section(start, from: "private var coordinatorRow: some View {",
+                                         to: "private var comesToYou: some View {")
+        XCTAssertTrue(coordinatorRow.contains("Text(draft.automaticSays)"), "the panel opens with the sentence")
+        XCTAssertFalse(coordinatorRow.contains("Toggle("), "and has no switch")
+        XCTAssertFalse(start.contains("RunSettings.automatic)"), "no Automatic label anywhere on the card")
         XCTAssertTrue(start.contains("escalationSeconds: escalationSeconds, main: draft.main,"),
                       "and so does what still comes to the owner")
         XCTAssertTrue(start.contains("deliveryMode: draft.agentPushes ? .agentPush : .platform,"),
@@ -238,15 +243,16 @@ final class StartProjectWiringTests: XCTestCase {
         // COORDINATOR head over the quote box (section 2, zone B).
         let howItRuns = try section(start, from: "private func howItRunsSection(editable: Bool) -> some View {",
                                     to: "private func update(")
-        XCTAssertTrue(howItRuns.contains("Text(StartProject.howItRunsNote(asked: asked, suggestedOff: asked && !request.settings.automatic))"))
+        XCTAssertTrue(howItRuns.contains("coordinatorRow"), "the panel opens with the coordinator's row")
+        XCTAssertTrue(howItRuns.contains("Text(StartProject.howItRunsNote(asked: asked))"))
         XCTAssertFalse(howItRuns.contains("#if"), "drawn on iPhone, iPad and Mac alike")
         let quote = try section(start, from: "private var coordinatorQuote: some View {", to: "ClampedText(text: request.why")
         XCTAssertTrue(quote.contains("StartSectionHead(title: StartProject.coordinator)\n        VStack("),
                       "the head first, then the quote box")
-        XCTAssertTrue(start.contains("let items = StartProject.comesToYou(automatic: draft.automatic, line: draft.line,"),
-                      "what still comes to the owner is listed under the switch, off the same draft")
-        XCTAssertTrue(start.contains("private var opensCoordinator: Bool { draft.automatic && !hasCoordinator }"),
-                      "a start with Automatic on says it opens the coordinator the project has not got")
+        XCTAssertTrue(start.contains("let items = StartProject.comesToYou(line: draft.line,"),
+                      "what still comes to the owner is listed under the sentence, off the same draft")
+        XCTAssertTrue(start.contains("private var opensCoordinator: Bool { !hasCoordinator }"),
+                      "a start says it opens the coordinator the project has not got
         XCTAssertTrue(start.contains("in: 1...StartProject.maxConcurrentTasks)"),
                       "At most is a stepper bounded where the door bounds it")
         XCTAssertFalse(start.contains("mergeCheckMissing"),

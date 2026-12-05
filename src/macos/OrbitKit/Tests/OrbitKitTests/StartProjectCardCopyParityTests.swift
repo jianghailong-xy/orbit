@@ -138,9 +138,9 @@ final class StartProjectCardCopyParityTests: XCTestCase {
                        [(Self.title, "${title}"), ("\(Self.count) criteria", "${criteria} criteria"),
                         ("24 tasks", "${tasks} tasks")], "the preview's summary line")
         // What still comes to the owner, and whose settings these are.
-        // Every project is Automatic (docs/mocks/all-projects-automatic ③): the web lists only what
-        // still comes to the owner with the coordinator running the project, and its footnote names
-        // no Automatic. The Off list's words are this end's alone until it drops its switch too.
+        // Every project is Automatic (docs/mocks/all-projects-automatic ③): both ends list only what
+        // still comes to the owner with the coordinator running the project, and the footnote names
+        // no Automatic.
         assertDeclares(web, "START_COMES_TO_YOU", StartProject.comesToYou)
         assertDeclares(web, "START_YOU_CONFIRM", StartProject.youConfirm)
         assertDeclares(web, "START_EACH_MERGE_INTO_MAIN", StartProject.eachMergeIntoMain)
@@ -156,7 +156,7 @@ final class StartProjectCardCopyParityTests: XCTestCase {
     func testARequestWithNoLineIsDrawnAndSentAsTheWebDoes() throws {
         let web = try flat(Self.words)
         assertDeclares(web, "START_NO_LINE", StartProject.landsWhenCommits)
-        assertDeclares(web, "RUN_AUTOMATIC_ON_NO_LINE", RunSettings.automaticSaysNoLine(automatic: true))
+        assertDeclares(web, "RUN_AUTOMATIC_ON_NO_LINE", RunSettings.automaticSaysNoLine)
         XCTAssertTrue(web.contains("if (line === null) return RUN_AUTOMATIC_ON_NO_LINE;"),
                       "the web no longer words a request with no line on its own")
         XCTAssertTrue(web.contains("input.line === 'MAIN' && input.deliveryMode !== 'AGENT_PUSH'"),
@@ -212,8 +212,6 @@ final class StartProjectCardCopyParityTests: XCTestCase {
             "return asked ? `${START_SETTINGS_SUGGESTED} ${START_CHANGE_THEM_LATER}` : START_CHANGE_LATER;"))
         XCTAssertEqual(StartProject.howItRunsNote(asked: true),
                        "\(StartProject.settingsSuggested) \(StartProject.changeThemLater)")
-        XCTAssertEqual(StartProject.howItRunsNote(asked: true, suggestedOff: true),
-                       StartProject.howItRunsNote(asked: true))
         XCTAssertEqual(StartProject.howItRunsNote(asked: false), StartProject.changeLater)
         // What pressing Start does, part by part.
         XCTAssertTrue(web.contains("['opens a coordinator']"))
@@ -265,7 +263,10 @@ final class StartProjectCardCopyParityTests: XCTestCase {
         assertDeclares(web, "RUN_LINE_PROJECT_BRANCH_HINT", RunSettings.lineProjectBranchHint)
         assertDeclares(web, "RUN_LINE_MAIN", RunSettings.lineMain)
         assertDeclares(web, "RUN_LINE_MAIN_HINT", RunSettings.lineMainHint)
-        // Every project is Automatic: the web's row is the coordinator's, with no switch.
+        // Every project is Automatic: the row is the coordinator's, with no switch, and a project with
+        // no repository heads the summary with Not code (docs/mocks/all-projects-automatic ①②).
+        assertDeclares(web, "RUN_COORDINATOR", RunSettings.coordinator)
+        assertDeclares(web, "RUN_NOT_CODE", RunSettings.notCode)
         assertDeclares(web, "RUN_AUTOMATIC_HINT_PROJECT_BRANCH", RunSettings.automaticHintProjectBranch)
         assertDeclares(web, "RUN_AUTOMATIC_HINT_MAIN", RunSettings.automaticHintMain)
         assertDeclares(web, "RUN_AT_MOST", RunSettings.atMost)

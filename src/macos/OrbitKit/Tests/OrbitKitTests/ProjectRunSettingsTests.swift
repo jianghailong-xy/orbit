@@ -31,7 +31,7 @@ final class ProjectRunSettingsTests: XCTestCase {
         let nobody = try decode(ProjectDocument.self, #"{"id":"p","startedAt":null}"#)
         XCTAssertEqual(nobody.started, false, "a null is a project nobody has started")
         let older = try decode(ProjectDocument.self, #"{"id":"p","coordinatorEnabled":true}"#)
-        XCTAssertNil(older.started, "no key is a server that did not say — not a no, and not Automatic's yes")
+        XCTAssertNil(older.started, "no key is a server that did not say — not a no, and not coordinatorEnabled's yes")
         let paused = try decode(ProjectDocument.self, #"{"id":"p","startedAt":"s","pausedAt":"2026-09-30T01:00:00.000Z"}"#)
         XCTAssertEqual(paused.pausedAt, "2026-09-30T01:00:00.000Z")
 
@@ -67,8 +67,9 @@ final class ProjectRunSettingsTests: XCTestCase {
         XCTAssertNil(older.defaultProjectBranch)
         XCTAssertEqual(older.projectBranchName(projectID: "p"), "project/p")
         let summary = RunSettings.summary(ProjectIntegrationView(line: .projectBranch, defaultProjectBranch: "project/foo-352xNyEH"),
-                                          projectID: "p", automatic: true, maxConcurrentTasks: 2)
-        XCTAssertEqual(summary.line, "A project branch · project/foo-352xNyEH · 2 tasks at a time")
+                                          projectID: "p", maxConcurrentTasks: 2)
+        XCTAssertEqual(summary, RunSettings.Summary(title: "A project branch · project/foo-352xNyEH",
+                                                    line: "2 tasks at a time"))
     }
 
     // MARK: before the start
@@ -210,15 +211,16 @@ final class ProjectRunSettingsTests: XCTestCase {
                        UpdateProjectIntegrationRequest(exceptionEscalationSeconds: 3600))
     }
 
-    /// Automatic and the concurrency limit, as the project's own PATCH takes them: `automatic`, and
-    /// only what changed, fenced on the revision read.
+    /// The concurrency limit, as the project's own PATCH takes it: only what changed, fenced on the
+    /// revision read. Every project is Automatic, so nothing can send `automatic` or
+    /// `coordinatorEnabled`.
     func testTheAuthorizationWriteSendsOnlyWhatChangedUnderTheRevisionRead() throws {
         func keys(_ body: UpdateProjectAuthorizationRequest) throws -> [String] {
             let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: Any]
             return object?.keys.sorted() ?? []
         }
-        XCTAssertEqual(try keys(UpdateProjectAuthorizationRequest(automatic: false, expectedConfigRevision: "3")),
-                       ["automatic", "expectedConfigRevision"])
+        XCTAssertEqual(try keys(UpdateProjectAuthorizationRequest(expectedConfigRevision: "3")),
+                       ["expectedConfigRevision"])
         XCTAssertEqual(try keys(UpdateProjectAuthorizationRequest(maxConcurrentTasks: 5, expectedConfigRevision: "3")),
                        ["expectedConfigRevision", "maxConcurrentTasks"])
     }
