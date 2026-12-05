@@ -176,13 +176,14 @@ final class ProjectPageParityFixtureTests: XCTestCase {
         XCTAssertEqual(RunSettings.summary(view(nil), projectID: id, automatic: true, maxConcurrentTasks: 2).line, "")
         XCTAssertEqual(RunSettings.summary(view(.main), projectID: id, automatic: true, maxConcurrentTasks: nil).line,
                        "Directly into main")
-        // The template these are web's: Automatic + On/Off over the line, its branch and the count.
+        // The line and the count are web's words. Every project is Automatic
+        // (docs/mocks/all-projects-automatic ②): web's headline is the line itself, the count under
+        // it; this end's Automatic On/Off title goes with its switch (T6).
         let web = String(decoding: try repoFile("src/web/src/components/ProjectRunSettings.tsx"), as: UTF8.self)
         for piece in ["<div className=\"project-run-settings-summary\">",
-                      "<strong>{RUN_AUTOMATIC} {draft.automatic ? RUN_SWITCH_ON : RUN_SWITCH_OFF}</strong>",
                       "? runLineMain(main)",
                       ": `${RUN_LINE_PROJECT_BRANCH} · ${shortBranch(branch)}`}",
-                      "? ` · ${draft.maxConcurrentTasks} ${runTasksAtATime(draft.maxConcurrentTasks)}`"] {
+                      "? `${draft.maxConcurrentTasks} ${runTasksAtATime(draft.maxConcurrentTasks)}`"] {
             XCTAssertTrue(web.contains(piece), "web's summary no longer reads \(piece)")
         }
         // Built from the start receipt's parts: the line and the count are the same words.

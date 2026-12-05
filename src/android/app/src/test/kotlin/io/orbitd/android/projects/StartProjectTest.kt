@@ -201,9 +201,9 @@ class StartProjectTest {
         assertEquals("The coordinator asked 56m ago", StartProjectCopy.askedLine("56m ago"))
         assertEquals("Nobody asked yet", StartProjectCopy.nobodyAskedLine(hasCoordinator = true))
         assertEquals("Nobody asked yet · no coordinator yet", StartProjectCopy.nobodyAskedLine(hasCoordinator = false))
-        assertEquals("Automatic is on by default (the coordinator suggested off). The rest is the coordinator’s suggestion. " +
-            "You can change any of these later on the project page.", StartProjectCopy.howItRunsNote(asked = true, suggestedOff = true))
-        assertEquals("Automatic is on by default. You can change any of these later on the project page.",
+        assertEquals("These settings are the coordinator’s suggestion. " +
+            "You can change any of them later on the project page.", StartProjectCopy.howItRunsNote(asked = true, suggestedOff = true))
+        assertEquals("You can change any of these later on the project page.",
             StartProjectCopy.howItRunsNote(asked = false, suggestedOff = false))
         assertEquals("Starts P1a now · confirms these 7 criteria · seal 7c1e9a42", StartProjectCopy.barCaption(false, listOf("P1a"), 7, "7c1e9a42"))
         assertEquals("Opens a coordinator · starts P1a now · confirms these 7 criteria", StartProjectCopy.barCaption(true, listOf("P1a"), 7, "7c1e9a42"))
