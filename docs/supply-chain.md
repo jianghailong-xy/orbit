@@ -16,7 +16,7 @@ provenance stops the release there, and nothing becomes public.
 | --- | --- |
 | `Orbit-v<version>-arm64.dmg` | Signed, notarized, stapled macOS installer built on the macOS runner |
 | `Orbit-v<version>-arm64.zip` | The Sparkle update payload (`Orbit.app`), the same version and build number |
-| `orbit-<platform>.gz`, `version.json` | Reference runner build from the tag for `linux-x64`, `linux-arm64`, `darwin-x64`, `darwin-arm64`; `version.json` names each file's SHA-256 |
+| `orbit-<platform>.gz`, `orbit-launcher-windows-<arch>.gz`, `version.json` | Reference runner build from the tag for `linux-x64`, `linux-arm64`, `darwin-x64`, `darwin-arm64`, `windows-x64`, `windows-arm64` (unsigned), plus the Windows `orbit-launcher.exe` for both arches; `version.json` names each file's SHA-256 |
 | `android-update.json`, `orbit-android-<version>.apk`, `…apk.sha256` | Attached by the Android publishing job after the Release exists; the manifest is what installed Android apps read |
 | `android-identity.json` | The Android build's identity: application id, versionName/versionCode, APK SHA-256, signing certificate SHA-256, source commit |
 | `appcast.xml` | This release's Sparkle entry: the same version, build and tag. The publish job merges it into the feed on GitHub Pages as that feed stands when the release publishes |

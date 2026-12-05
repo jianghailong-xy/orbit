@@ -94,7 +94,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
   await t.test('(1) readiness: the RuntimeClass, the StorageClass and the canary refuse creates and wakes until they pass', async () => {
     const w = await sandboxWorld(db);
     const accountId = await w.account();
-    const create = () => w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, diskGiB: 1 });
+    const create = () => w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null });
 
     await refused(create(), 503, SANDBOX_RUNTIME_MISSING, /not been checked/);
 
@@ -288,7 +288,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.ok(w.logs.some((l) => l.level === 'error' && l.message.startsWith(`NETWORK_UNCONFINED: sandbox ${breached.id}`) && l.message.includes('10.0.0.1:6443, 192.168.1.5:22')), 'the operator\'s log names the sandbox and the targets');
     await stoppedKeepingStorage(w, breached.id, 'NETWORK_UNCONFINED');
 
-    const create = (lifecycle: SandboxWorld['lifecycle']) => lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, diskGiB: 1 });
+    const create = (lifecycle: SandboxWorld['lifecycle']) => lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null });
     const wake = (lifecycle: SandboxWorld['lifecycle']) => lifecycle.wake({ accountId, sandboxId: kept.id, runsForSessionId: sessionId });
     // This apiserver: its own breach, and its canary (which fails while the policy is gone).
     await refused(create(w.lifecycle), 503, SANDBOX_NETWORK_UNPROVEN);
@@ -400,7 +400,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.equal(oom?.text, `Sandbox ${sandbox.id} ran out of memory at 2 GiB and stopped; its files are kept. Wake it with more cpu (sandbox_wake cpu): memory follows CPU at 4 GiB per core.`);
 
     // A create that fails at its deadline: the session is told why.
-    const stalled = await w.lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 });
+    const stalled = await w.lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17' });
     await w.drive(stalled.id, 'UNPACKING');
     w.later(30 * MINUTE);
     await w.lifecycle.advance(stalled.id);
@@ -475,7 +475,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     const stopped = await on.running(accountId, sessionId);
     await on.lifecycle.stop(accountId, stopped.id, 'AGENT');
     await on.drive(stopped.id, 'STOPPED');
-    const starting = await on.lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 });
+    const starting = await on.lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17' });
     await on.drive(starting.id, 'UNPACKING');
 
     const off = await sandboxWorld(db, { sameDeploymentAs: on, enabled: false });

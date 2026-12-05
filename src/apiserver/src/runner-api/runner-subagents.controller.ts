@@ -243,12 +243,14 @@ export class RunnerSubagentsController {
     @Optional() private readonly accountHealth?: AccountHealthService,
   ) {}
 
-  /** Hand an attempt's end to account health (§6.3), on the parent's runner and workspace; never in the run's way. */
+  /** Hand an attempt's end to account health (§6.3), on the runner and workspace it ran on — the parent's, or a remote
+   *  run's target (`ranOn`); never in the run's way. */
   private async attemptEnded(
     sessionId: string,
     runId: string,
     attempt: SubagentAttempt | undefined,
     end: { failed: boolean; error?: string; failure?: SubagentFallbackDto['failure']; admission?: boolean },
+    ranOn?: { runnerId: string; workspaceId: string | null },
   ): Promise<void> {
     if (!this.accountHealth || !attempt) return;
     const parent = await this.prisma.session.findUnique({
@@ -259,8 +261,8 @@ export class RunnerSubagentsController {
     await this.accountHealth.afterSubagentAttempt({
       ownerId: parent.ownerId,
       runId,
-      runnerId: parent.assignedRunnerId,
-      workspaceId: parent.workspaceId,
+      runnerId: ranOn ? ranOn.runnerId : parent.assignedRunnerId,
+      workspaceId: ranOn ? ranOn.workspaceId : parent.workspaceId,
       attempt: {
         engine: attempt.engine, provider: attempt.provider, model: attempt.model,
         ...(attempt.account ? { account: attempt.account } : {}),
@@ -777,7 +779,7 @@ export class RunnerSubagentsController {
       // Only a read-only run goes in a work dir that is not a git repository (§10.2): nothing would discard its changes.
       if (facts.inPlace && !facts.readonly) throw notGitRefusal(pick.workspace.name);
       // What it runs on, judged on the target runner (§10.3); the refusals are thrown before anything is written.
-      const { decision, target: chosen, built } = await planRemoteSubagent(tx, {
+      const { decision, target: chosen, built, account } = await planRemoteSubagent(tx, {
         ownerId: session.ownerId, sessionId, dto, facts, pick, planUsage: this.planUsage,
       });
       // R3: the mode the parent is actually running in.
@@ -806,7 +808,10 @@ export class RunnerSubagentsController {
           ...(dto.description ? { description: stripNul(dto.description) } : {}),
           status: 'RUNNING',
           decision: decision as unknown as Prisma.InputJsonValue,
-          attempts: [firstAttempt({ ...target, effort: built.effort ?? target.effort })] as unknown as Prisma.InputJsonValue,
+          attempts: [{
+            ...firstAttempt({ ...target, effort: built.effort ?? target.effort }),
+            ...(account ? { account } : {}),
+          }] as unknown as Prisma.InputJsonValue,
           workspaceId: pick.workspace.id,
           targetRunnerId: pick.workspace.runnerId,
           remote: facts as unknown as Prisma.InputJsonValue,
@@ -846,7 +851,10 @@ export class RunnerSubagentsController {
         ? { engine: last.engine, provider: last.provider, model: last.model, effort: last.effort }
         : undefined;
       const built = run.workspaceId
-        ? await remoteSubagentExec(tx, { workspaceId: run.workspaceId, parentSessionId: run.sessionId, facts, ...(target ? { target } : {}) })
+        ? await remoteSubagentExec(tx, {
+          workspaceId: run.workspaceId, parentSessionId: run.sessionId, facts,
+          ...(target ? { target } : {}), ...(last?.account ? { account: last.account } : {}),
+        })
         : { refusal: 'its workspace is gone' };
       if (!built.exec) {
         await tx.subagentRun.update({
@@ -1289,7 +1297,8 @@ export class RunnerSubagentsController {
       // The parent first, as every writer of a session and its children takes them (rank 30, then 60).
       await tx.$queryRaw`SELECT 1 FROM "session" WHERE "id" = ${sessionId}::uuid FOR UPDATE`;
       const open = await tx.subagentRun.findFirst({
-        where: { id: runId, sessionId, status: 'RUNNING' }, select: { attempts: true, ownerId: true },
+        where: { id: runId, sessionId, status: 'RUNNING' },
+        select: { attempts: true, ownerId: true, targetRunnerId: true, workspaceId: true },
       });
       const attempts = open ? attemptsOf(open.attempts) : [];
       const last: TrialAttempt | undefined = attempts.at(-1);
@@ -1317,16 +1326,27 @@ export class RunnerSubagentsController {
       }
       // Its child engine was the only reader of the cards it asked (§5.3), and it has gone.
       await reapApprovalsOfEndedSubagents(tx, sessionId, runId);
-      return { runId, status: dto.status, applied: true, last, ownerId: open?.ownerId };
+      const ranOn = open?.targetRunnerId ? { runnerId: open.targetRunnerId, workspaceId: open.workspaceId } : undefined;
+      return { runId, status: dto.status, applied: true, last, ownerId: open?.ownerId, ranOn };
     }, loggedRetry(this.logger, 'runnerSubagents.updateSubagentRun'));
     // A run that succeeded was admitted on the account of its last attempt (§6.3).
     if (answer.applied && dto.status === 'DONE' && 'last' in answer) {
-      await this.attemptEnded(sessionId, runId, answer.last, { failed: false });
+      await this.attemptEnded(sessionId, runId, answer.last, { failed: false }, 'ranOn' in answer ? answer.ranOn : undefined);
+    }
+    // A remote run has no fallback to classify its failure, so its target runner sends it with the end (§10.3); a local
+    // run's failure was recorded by the fallback ask. Under the account the attempt ran on, on the target runner.
+    // An older runner sends neither, and its failure is recorded as before: not at all.
+    if (answer.applied && dto.status === 'FAILED' && 'ranOn' in answer && answer.ranOn && (dto.failure || dto.error)) {
+      await this.attemptEnded(
+        sessionId, runId, 'last' in answer ? answer.last : undefined,
+        { failed: true, error: dto.error, failure: dto.failure, admission: dto.admission }, answer.ranOn,
+      );
     }
     // A trial its last attempt held ends with the run (§6.5): cleared above when it was admitted, due again otherwise.
     if (answer.applied && 'last' in answer && answer.ownerId) await this.releaseAttemptTrial(answer.ownerId, runId, answer.last);
     if (answer.applied) await this.fileWake(runId);
-    const { last: _last, ownerId: _ownerId, ...reply } = answer as SubagentRunUpdateResponse & { last?: unknown; ownerId?: unknown };
+    const { last: _last, ownerId: _ownerId, ranOn: _ranOn, ...reply } =
+      answer as SubagentRunUpdateResponse & { last?: unknown; ownerId?: unknown; ranOn?: unknown };
     return reply;
   }
 }

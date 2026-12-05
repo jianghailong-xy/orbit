@@ -396,10 +396,10 @@ class RunnerPageTest {
         assertTrue(RunnerPage.updateRelayLines(buildJsonObject { put("mode", "install"); put("status", "pending") }).isEmpty())
     }
 
-    @Test fun theWindowsTabOffersTheLinuxCommandAndSaysWindowsIsNotSupportedYet() {
-        assertEquals("curl -fsSL https://orbitd.io/install.sh | bash", RunnerPage.installCommand("Windows", "https://orbitd.io"))
-        assertEquals(RunnerPage.installCommand("Linux", "https://orbitd.io"), RunnerPage.installCommand("Windows", "https://orbitd.io"))
-        assertEquals("Windows isn’t supported yet. Use WSL, and run this Linux command inside it.", RunnerCopy.WINDOWS_NOTE)
+    @Test fun theWindowsTabOffersThePowerShellCommandAndNamesGitForWindows() {
+        assertEquals("irm https://orbitd.io/install.ps1 | iex", RunnerPage.installCommand("Windows", "https://orbitd.io"))
+        assertEquals("curl -fsSL https://orbitd.io/install.sh | bash", RunnerPage.installCommand("Linux", "https://orbitd.io"))
+        assertEquals("Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing.", RunnerCopy.WINDOWS_NOTE)
     }
 
     @Test fun usageRowsLabelWindowsAsIosDoes() {
