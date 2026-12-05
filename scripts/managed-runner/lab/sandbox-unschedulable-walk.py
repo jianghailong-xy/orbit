@@ -151,7 +151,7 @@ def log_size():
 
 
 def create(purpose, cpu, image=None):
-    body = {'purpose': purpose, 'cpu': cpu, 'diskGiB': 2, 'ttlMinutes': 120}
+    body = {'purpose': purpose, 'cpu': cpu, 'ttlMinutes': 120}
     if image:
         body['image'] = image
     status, answer = call('POST', '/sandboxes', body)
