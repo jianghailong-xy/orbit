@@ -4,7 +4,7 @@ import {
   PayloadTooLargeException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { uuidToBase62, type GuestSessionSummary, type SessionGuestPerson, type SessionGuestSuggestion } from '@orbit/shared';
+import { uuidToBase62, type GuestQueuedTurn, type GuestSessionSummary, type SessionGuestPerson, type SessionGuestSuggestion } from '@orbit/shared';
 import {
   assertValidUpload, COMPOSER_IMAGE_TYPES, GUEST_IMAGE_TOO_LARGE, GUEST_IMAGE_TYPE_REFUSED, imageBytesMatch,
   MAX_COMPOSER_IMAGE_BYTES,
@@ -27,6 +27,7 @@ import { TURN_STATE_SELECT, turnStateOf } from '../sessions/session-turn-state';
 import { readSessionBackgroundFields } from '../sessions/task-work-carrier';
 import { readSessionPhaseFields } from '../sessions/session-phase';
 import { parseMaxPayload } from '../sessions/truncate-payload';
+import { HELD_TURN_STATUS, turnTranslationOf } from '../sessions/turn-translation';
 
 /** The one answer a guest door gives when there is no live invitation: never invited, removed, left, or Trash. */
 export const GUEST_SESSION_NOT_SHARED = 'This conversation is no longer shared with you.';
@@ -234,8 +235,9 @@ export class SessionGuestsService {
   /**
    * Stamp the guest's live invitation removed (REMOVED by the owner, or LEFT), and withdraw in the same transaction
    * the guest's turns still queued and undelivered on the session, matched on `external_sender_id`: PENDING messages
-   * and PENDING steers no runner holds yet. Taken under the session lock createTurn and the runner's claim take, so a
-   * turn is either withdrawn here or already on its way, never both. False when there was no live invitation.
+   * and PENDING steers no runner holds yet, and turns HELD on their translation, which no runner will ever hold.
+   * Taken under the session lock createTurn and the runner's claim take, so a turn is either withdrawn here or
+   * already on its way, never both. False when there was no live invitation.
    */
   private async endInvitation(sessionId: string, guestId: string, reason: 'REMOVED' | 'LEFT'): Promise<boolean> {
     const withdrawn = await withTransactionRetry(this.prisma, async (tx) => {
@@ -276,6 +278,12 @@ export class SessionGuestsService {
       if (take.length > 0) {
         await tx.conversationTurn.deleteMany({ where: { id: { in: take.map((t) => t.id) }, sessionId, status: 'PENDING' } });
       }
+      // A turn HELD for its translation (Settings › Translation) is undelivered too, so it goes with the
+      // invitation (§6 rule 6). A translation that finishes after this commit meets no row: releaseHeldTurn
+      // and the FAILED write both match on status HELD, so the late answer delivers nothing.
+      const held = await tx.conversationTurn.deleteMany({
+        where: { sessionId, externalSenderSource: 'ORBIT_GUEST', externalSenderId: guestId, status: 'HELD' },
+      });
       // The last queued message gone from a session that was only waiting for it: back to waiting for the next.
       if (turn === 'QUEUED') {
         const executable = await tx.conversationTurn.count({
@@ -285,7 +293,7 @@ export class SessionGuestsService {
           await tx.session.update({ where: { id: sessionId }, data: { turnState: null, lastTurnAt: new Date() } });
         }
       }
-      return take.length;
+      return take.length + held.count;
     }, loggedRetry(this.logger, 'sessionGuests.endInvitation'));
     if (withdrawn === null) return false;
     if (withdrawn > 0) {
@@ -387,6 +395,46 @@ export class SessionGuestsService {
     const after = num(query.after);
     if (after === undefined) return this.sessions.getSharedEventPage(sessionId, { ...opts, before: num(query.before) });
     return this.sessions.getSharedEventsAfter(sessionId, { ...opts, after });
+  }
+
+  /**
+   * The caller's own messages not delivered yet — queued, or held for their translation — with each one's
+   * translation state, oldest first (@orbit/shared GuestQueuedTurn). Matched on the turn's external sender, so the
+   * owner's messages and every other guest's are never in it.
+   */
+  async ownTurns(guestId: string, sessionId: string): Promise<GuestQueuedTurn[]> {
+    await this.invitation(guestId, sessionId);
+    return this.readOwnTurns(guestId, sessionId);
+  }
+
+  /** ownTurns without the invitation read: the guest's stream re-reads it on a queue change, its access checked apart. */
+  async readOwnTurns(guestId: string, sessionId: string): Promise<GuestQueuedTurn[]> {
+    const rows = await this.prisma.conversationTurn.findMany({
+      where: {
+        sessionId,
+        externalSenderSource: 'ORBIT_GUEST',
+        externalSenderId: guestId,
+        kind: { in: ['message', 'steer'] },
+        status: { in: ['PENDING', HELD_TURN_STATUS] },
+      },
+      orderBy: { seq: 'asc' },
+      select: {
+        id: true, kind: true, content: true, createdAt: true,
+        displayPrompt: true, translationState: true, translationLang: true, translationFailureReason: true, translationHttpStatus: true,
+        attachments: { select: { id: true, mimeType: true } },
+      },
+    });
+    return rows.map((turn) => {
+      const translation = turnTranslationOf(turn);
+      return {
+        turnId: turn.id,
+        kind: turn.kind as GuestQueuedTurn['kind'],
+        content: turn.content ?? '',
+        attachments: turn.attachments.map((a) => ({ id: a.id, mimeType: a.mimeType })),
+        ...(translation ? { translation } : {}),
+        createdAt: turn.createdAt.toISOString(),
+      };
+    });
   }
 
   /** The guest door's 404 unless the caller has a live invitation to the session: what GuestInvitationGuard asks
@@ -561,7 +609,7 @@ export class SessionGuestsService {
     return isReleased(s) || s.cancelRequestedAt !== null;
   }
 
-  /** The guest's own queued turn, or 404: a guest withdraws and steers only what they sent. */
+  /** The guest's own queued turn, or 404: a guest acts only on what they sent. */
   private async ownTurn(guestId: string, sessionId: string, turnId: string): Promise<LiveInvitation> {
     const invitation = await this.invitation(guestId, sessionId);
     const turn = await this.prisma.conversationTurn.findFirst({
@@ -582,6 +630,18 @@ export class SessionGuestsService {
   async steerTurn(guestId: string, sessionId: string, turnId: string) {
     const invitation = await this.ownTurn(guestId, sessionId, turnId);
     return this.sessions.steerQueuedTurn(invitation.ownerId, sessionId, turnId);
+  }
+
+  /** Translate again one of the guest's own messages held on a translation, as the owner's Retry does. */
+  async retryTurnTranslation(guestId: string, sessionId: string, turnId: string) {
+    const invitation = await this.ownTurn(guestId, sessionId, turnId);
+    return this.sessions.retryTurnTranslation(invitation.ownerId, sessionId, turnId);
+  }
+
+  /** Deliver one of the guest's own held messages as they wrote it, as the owner's Send as written does. */
+  async sendTurnAsWritten(guestId: string, sessionId: string, turnId: string) {
+    const invitation = await this.ownTurn(guestId, sessionId, turnId);
+    return this.sessions.sendTurnAsWritten(invitation.ownerId, sessionId, turnId);
   }
 
   /** The guest leaves: the session leaves their Shared with me, and their door answers 404. */

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GuestQueuedTurn, TurnTranslation } from '@orbit/shared';
 import type { GuestSession, GuestSessionNow, SharedEvent } from '../api';
 
 /**
@@ -23,13 +24,16 @@ vi.mock('../api', async (importOriginal) => ({
   getGuestEventFull: vi.fn(),
   sendGuestTurn: vi.fn(),
   cancelGuestTurn: vi.fn(),
+  getGuestTurns: vi.fn(),
+  retryGuestTurnTranslation: vi.fn(),
+  sendGuestTurnAsWritten: vi.fn(),
   uploadGuestAttachment: vi.fn(),
   fetchAttachmentObjectUrl: vi.fn(),
   fetchGuestAttachmentObjectUrl: vi.fn(),
 }));
 const {
   api, ApiError, cancelGuestTurn, fetchAttachmentObjectUrl, fetchGuestAttachmentObjectUrl, getGuestSession, getGuestEventsAfter,
-  sendGuestTurn, uploadGuestAttachment,
+  sendGuestTurn, uploadGuestAttachment, getGuestTurns, retryGuestTurnTranslation, sendGuestTurnAsWritten,
 } = await import('../api');
 const { GUEST_NOT_SHARED, GuestLinkRedirect, GuestSessionView } = await import('./GuestSessionPage');
 const { encodeId } = await import('../lib/idCodec');
@@ -124,10 +128,14 @@ beforeEach(() => {
     if (path === '/users/me') return { id: 'u-alice', name: 'Alice Chen', email: 'alice@example.com' };
     throw new Error(`unexpected ${path}`);
   });
-  for (const fn of [getGuestSession, getGuestEventsAfter, sendGuestTurn, cancelGuestTurn, uploadGuestAttachment]) {
+  for (const fn of [
+    getGuestSession, getGuestEventsAfter, sendGuestTurn, cancelGuestTurn, uploadGuestAttachment, getGuestTurns,
+    retryGuestTurnTranslation, sendGuestTurnAsWritten,
+  ]) {
     vi.mocked(fn).mockReset();
   }
   vi.mocked(getGuestEventsAfter).mockImplementation(async () => now('RUNNING', []));
+  vi.mocked(getGuestTurns).mockResolvedValue([]);
 });
 
 afterEach(async () => {
@@ -759,6 +767,150 @@ describe('the guest page over the guest stream', { timeout: 30_000 }, () => {
       expect(vi.mocked(getGuestEventsAfter)).toHaveBeenCalledTimes(2);
       expect(page().split('Ship it on Friday').length - 1).toBe(1);
       expect(streams()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('the guest’s held message (board docs/mocks/guest-held-message, web frames 3–4)', { timeout: 30_000 }, () => {
+  // What the guest typed, in a language the agent does not work in: the board's own example, kept as escapes.
+  const WORDS = '\u597d\u7684\uff0c\u8bf7\u76f4\u63a5\u4fee\u590d';
+  const row = (translation?: Partial<TurnTranslation>, over: Partial<GuestQueuedTurn> = {}): GuestQueuedTurn => ({
+    turnId: 't9', kind: 'message', content: WORDS, attachments: [], createdAt: ts,
+    ...(translation ? { translation: { state: 'TRANSLATING', from: 'zh-Hans', original: WORDS, ...translation } } : {}),
+    ...over,
+  });
+  const translating = row({});
+  const failed = row({ state: 'FAILED' });
+  const foot = () => q('.chat-translate-foot')?.textContent;
+  const press = async (label: string) => {
+    const button = [...container.querySelectorAll('button.chat-translate-action')].find((b) => b.textContent === label)!;
+    await act(async () => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await settle();
+  };
+  /** The page on the stream, its list read after the first head. */
+  async function visitHeld(rows: GuestQueuedTurn[]): Promise<FakeEventSource> {
+    vi.mocked(getGuestSession).mockResolvedValue(head('AWAITING_INPUT'));
+    vi.mocked(getGuestTurns).mockResolvedValue(rows);
+    await visit();
+    const es = lastStream();
+    es.open();
+    es.frame({ seq: 0, type: 'head', payload: {} });
+    await settle();
+    return es;
+  }
+  async function changed(es: FakeEventSource, rows: GuestQueuedTurn[]): Promise<void> {
+    vi.mocked(getGuestTurns).mockResolvedValue(rows);
+    es.frame({ seq: 0, type: 'guest_turns_changed', payload: {} });
+    await settle();
+  }
+
+  beforeEach(() => {
+    FakeEventSource.all = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('translating: the guest’s words with the Translating… chip, no queue line and nothing to press', async () => {
+    await visitHeld([translating]);
+    expect(vi.mocked(getGuestTurns)).toHaveBeenCalledWith(encodeId(SESSION));
+    expect(page()).toContain(WORDS);
+    expect(q('.chat-translate-chip')?.textContent).toBe('Translating…');
+    expect(q('.chat-queued-meta')).toBeNull();
+    expect(container.querySelector('button.chat-translate-action')).toBeNull();
+  });
+
+  it('a change frame reads the list again: translating becomes the failure line, saying why when known', async () => {
+    const es = await visitHeld([translating]);
+    await changed(es, [failed]);
+    expect(foot()).toBe('Couldn\'t translate, so it wasn\'t sent·Retry·Send as written·Cancel');
+    await changed(es, [row({ state: 'FAILED', failureReason: 'TIMEOUT' })]);
+    expect(foot()).toContain('The translator didn\'t answer in time, so it wasn\'t sent');
+    expect(q<HTMLTextAreaElement>('textarea.guest-composer-input')!.disabled).toBe(false);
+  });
+
+  it('Retry posts to the guest door and the message is translating again', async () => {
+    await visitHeld([failed]);
+    vi.mocked(retryGuestTurnTranslation).mockImplementation(async () => {
+      vi.mocked(getGuestTurns).mockResolvedValue([translating]);
+      return { turnId: 't9', translation: translating.translation! };
+    });
+    await press('Retry');
+    expect(vi.mocked(retryGuestTurnTranslation)).toHaveBeenCalledWith(encodeId(SESSION), 't9');
+    expect(q('.chat-translate-chip')?.textContent).toBe('Translating…');
+  });
+
+  it('Send as written posts to the guest door, and the message waits its turn as typed until its echo', async () => {
+    const es = await visitHeld([failed]);
+    const asWritten = row({ state: 'SENT_AS_WRITTEN' });
+    vi.mocked(sendGuestTurnAsWritten).mockImplementation(async () => {
+      vi.mocked(getGuestTurns).mockResolvedValue([asWritten]);
+      return { turnId: 't9', translation: asWritten.translation! };
+    });
+    await press('Send as written');
+    expect(vi.mocked(sendGuestTurnAsWritten)).toHaveBeenCalledWith(encodeId(SESSION), 't9');
+    expect(q('.chat-translate-foot')).toBeNull();
+    expect(q('.chat-queued-tag')?.textContent).toBe('Queued for next turn');
+    es.frame({ ...user(5, WORDS, 'Alice Chen'), turnId: 't9' });
+    await settle();
+    expect(q('.chat-queued-tag')).toBeNull();
+    expect(page().split(WORDS).length - 1).toBe(1);
+  });
+
+  it('a refused Retry says why above the composer and reads the list again', async () => {
+    await visitHeld([failed]);
+    vi.mocked(retryGuestTurnTranslation).mockImplementation(async () => {
+      vi.mocked(getGuestTurns).mockResolvedValue([]);
+      throw new ApiError('This message is not waiting on a translation.', 409);
+    });
+    await press('Retry');
+    expect(hint()).toBe('Couldn’t retry the translation: This message is not waiting on a translation.');
+    expect(page()).not.toContain(WORDS);
+  });
+
+  it('Cancel withdraws it and puts the words back in the composer', async () => {
+    await visitHeld([failed]);
+    vi.mocked(cancelGuestTurn).mockImplementation(async () => {
+      vi.mocked(getGuestTurns).mockResolvedValue([]);
+      return { ok: true };
+    });
+    await press('Cancel');
+    expect(vi.mocked(cancelGuestTurn)).toHaveBeenCalledWith(encodeId(SESSION), 't9');
+    expect(q('.chat-translate-foot')).toBeNull();
+    expect(q<HTMLTextAreaElement>('textarea.guest-composer-input')!.value).toBe(WORDS);
+  });
+
+  it('a message sent here is drawn once, even when the list carries it before the send is answered', async () => {
+    const es = await visitHeld([]);
+    let answer!: (v: { turnId: string; revived: boolean; placement: 'queued' }) => void;
+    vi.mocked(sendGuestTurn).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await typeAndSend(WORDS);
+    await changed(es, [translating]);
+    expect(page().split(WORDS).length - 1).toBe(1);
+    await act(async () => answer({ turnId: 't9', revived: false, placement: 'queued' }));
+    await settle();
+    expect(page().split(WORDS).length - 1).toBe(1);
+    expect(q('.chat-translate-chip')?.textContent).toBe('Translating…');
+    expect(q('.chat-queued-meta')).toBeNull();
+  });
+
+  it('without a stream the list is read by polling, an ended session’s translating message included', async () => {
+    vi.unstubAllGlobals();
+    vi.useFakeTimers();
+    try {
+      vi.mocked(getGuestSession).mockResolvedValue(head('ENDED'));
+      vi.mocked(getGuestEventsAfter).mockImplementation(async () => now('ENDED', []));
+      vi.mocked(getGuestTurns).mockResolvedValue([translating]);
+      await visitWithFakeClock();
+      expect(q('.chat-translate-chip')?.textContent).toBe('Translating…');
+      vi.mocked(getGuestTurns).mockResolvedValue([failed]);
+      await tick(4_000);
+      expect(foot()).toContain('Send as written');
     } finally {
       vi.useRealTimers();
     }
