@@ -214,7 +214,7 @@ test('a first run that would stay on the Agent\'s own engine goes to a subscript
     deficit: d.quotaPace!.deficit, ownDeficit: -5,
   });
   assert.ok(Math.abs(d.quotaPace!.deficit - 24.8) < 1e-9);
-  assert.equal(d.policyVersion, 9);
+  assert.equal(d.policyVersion, 10);
   // Pace is against the ENGINE_QUOTA_LIMIT ceiling, not 100: the same reading against 100 would be 28.
   assert.equal(ENGINE_QUOTA_LIMIT, 90);
   assert.equal(PACE_MARGIN_POINTS, 20);

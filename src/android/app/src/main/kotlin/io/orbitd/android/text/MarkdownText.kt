@@ -125,19 +125,23 @@ private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedStri
             // Split images out of inline prose so they remain visible, including images inside links,
             // and a link to an image file the session can serve (a saved screenshot) as its file row.
             val sessionId = LocalReaderResources.current?.sessionId
-            val chunks = remember(node, sessionId) { inlineChunks(node) { MarkdownFileRef.imageFile(it, sessionId) != null } }
+            val chunks = remember(node, sessionId) { inlineChunks(node) {
+                MarkdownFileRef.imageFile(it, sessionId) != null || MarkdownFileRef.attachmentLink(it) != null } }
             val endsInText = chunks.lastOrNull()?.singleOrNull().let { last ->
-                !(last is Image || last is Link && (last.children().any { it is Image } || MarkdownFileRef.imageFile(last, sessionId) != null))
+                !(last is Image || last is Link && (last.children().any { it is Image } || MarkdownFileRef.imageFile(last, sessionId) != null
+                    || MarkdownFileRef.attachmentLink(last) != null))
             }
             chunks.forEachIndexed { index, chunk ->
                 val image = chunk.singleOrNull() as? Image
                 val link = (chunk.singleOrNull() as? Link)?.takeIf { it.children().any { child -> child is Image } }
+                val attachment = (chunk.singleOrNull() as? Link)?.let { MarkdownFileRef.attachmentLink(it) }
                 val file = (chunk.singleOrNull() as? Link)?.let { MarkdownFileRef.imageFile(it, sessionId) }
                 if (image != null) TranscriptImage(image.destination, plain(image), open)
                 else if (link != null) {
                     MarkdownNode(link, open)
                     TextButton(onClick = { open(link.destination) }) { Text("Open link") }
                 }
+                else if (attachment != null) AttachmentLinkRow(attachment, open)
                 else if (file != null) ImageFileRow(file, open)
                 else if (tail != null && endsInText && index == chunks.lastIndex) Text(inlineNodes(chunk, open) + tail, style = MaterialTheme.typography.bodyLarge)
                 else Text(inlineNodes(chunk, open), style = MaterialTheme.typography.bodyLarge)
