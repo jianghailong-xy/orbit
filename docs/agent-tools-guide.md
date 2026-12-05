@@ -1,6 +1,6 @@
 # How agents use Orbit
 
-> Generated from `src/runner-go/agent_tools_guide.go` — do not edit by hand. Guide 1.0.0, written from Agent Contract 1.15.0, operation catalogue 1.12.0 and primer 1.8.1.
+> Generated from `src/runner-go/agent_tools_guide.go` — do not edit by hand. Guide 1.0.0, written from Agent Contract 1.15.0, operation catalogue 1.13.0 and primer 1.8.1.
 
 This is the person's side of the [Orbit Agent Contract](orbit-agent-contract.md): what an agent in an Orbit session does with Orbit, and why. The agent learns the same rules from its primer, its tools' descriptions and the `guide` tool. The web console and the macOS app show this guide in **Agent tools**: a session's More actions → Agent tools, and Workspace settings → Agent environment → Agent tools, beside what that session or workspace is actually given. The same rows make the playbooks skill Orbit gives Claude Code and Codex, and a test holds this file, the apps' copy and the skill to them.
 
@@ -393,10 +393,12 @@ Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Ch
 | 1? | `sandbox_list` | `orbit sandbox list` | none | A sandbox you already made may be running, or stopped and wakeable: read before creating another. |
 | 2 | `sandbox_create` | `orbit sandbox create` | none | A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work. |
 | 3? | `sandbox_wake` | `orbit sandbox wake` | none | Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services. |
-| 4 | `bg_run` | — | none | Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL. |
-| 5? | `sandbox_extend` | `orbit sandbox extend` | none | A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run. |
-| 6 | `sandbox_stop` | `orbit sandbox stop` | none | Stop it when you are done; its files are kept until the purge date. |
-| 7? | `sandbox_delete` | `orbit sandbox delete` | none | Delete it and its storage when nothing in it is worth keeping. |
+| 4? | `sandbox_mount` | `orbit sandbox mount` | none | Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command. |
+| 5 | `bg_run` | — | none | Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL. |
+| 6? | `sandbox_extend` | `orbit sandbox extend` | none | A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run. |
+| 7? | `sandbox_unmount` | `orbit sandbox unmount` | none | End the mount while the sandbox keeps running. |
+| 8 | `sandbox_stop` | `orbit sandbox stop` | none | Stop it when you are done; its files are kept until the purge date. |
+| 9? | `sandbox_delete` | `orbit sandbox delete` | none | Delete it and its storage when nothing in it is worth keeping. |
 
 **Done when:** bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.
 
@@ -482,7 +484,7 @@ Agent tools on a session counts each family as that session's engine lists it. T
 | Questions for you (8) | `ask_owner`, `notify`, `open_item_hand_over`, `request_owner_action`, `settings_get`, `settings_propose`, `task_request_confirmation`, `withdraw_owner_request` |
 | Wiki (6) | `wiki_draft`, `wiki_get`, `wiki_note`, `wiki_propose`, `wiki_read`, `wiki_search` |
 | Orbit Cloud browser (4) | `browser_clear_logins`, `browser_open`, `browser_request_sign_in`, `browser_status` |
-| Orbit Cloud sandboxes (6) | `sandbox_create`, `sandbox_delete`, `sandbox_extend`, `sandbox_list`, `sandbox_stop`, `sandbox_wake` |
+| Orbit Cloud sandboxes (8) | `sandbox_create`, `sandbox_delete`, `sandbox_extend`, `sandbox_list`, `sandbox_mount`, `sandbox_stop`, `sandbox_unmount`, `sandbox_wake` |
 | Providers (6) | `model_tier_add`, `model_tier_list`, `provider_create`, `provider_delete`, `provider_list`, `provider_update` |
 | Merge receipts (3) | `merge_receipt`, `merge_receipts`, `project_merge_evidence` |
 | Guide (1) | `guide` |

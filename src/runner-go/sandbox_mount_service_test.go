@@ -253,10 +253,12 @@ func TestMountToolLifecycle(t *testing.T) {
 	if f.count() != 2 {
 		t.Fatal("standing holder was lost or a second mount was opened", f.count())
 	}
-	_, err = runSandboxTool(control, wt.Session, "sandbox_wake", map[string]any{"id": testSandbox, "mountLocal": []string{"build"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Run("CLI wake options", func(t *testing.T) {
+		configureCLITestRunner(t, manage.URL)
+		if err := cmdSandboxCLI([]string{"wake", testSandbox, "--mount-local", "build", "--mount-exclude", "dist/"}, nil, io.Discard, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	})
 	opts, err := parseSandboxExecArgs([]string{testSandbox, "--mount", "--", "pwd"})
 	if err != nil || opts.mount != mountRW {
 		t.Fatal(opts, err)
@@ -266,7 +268,7 @@ func TestMountToolLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	p = f.next(t)
-	if !strings.Contains(out.String(), "EROFS") || len(p.open.Locals) != 1 || !slices.Equal(p.open.Locals[0], mountfs.Path{"build"}) {
+	if !strings.Contains(out.String(), "EROFS") || !slices.Equal(p.open.Excludes, []string{"dist/"}) || len(p.open.Locals) != 1 || !slices.Equal(p.open.Locals[0], mountfs.Path{"build"}) {
 		t.Fatal("missing Plan note or wake defaults", out.String())
 	}
 	hold2, err := holdCommandMount(opts, io.Discard)

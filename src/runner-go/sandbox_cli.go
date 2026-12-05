@@ -31,8 +31,8 @@ import (
 const sandboxHelp = `orbit sandbox — Orbit Cloud sandboxes: create, run commands in, copy to and from, stop
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--exclude PATTERN] [--local DIR] [--json]
-  orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--exclude PATTERN] [--local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
   orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]...
   orbit sandbox unmount <id>
   orbit sandbox list [--json]
@@ -50,13 +50,13 @@ run in your own shell, they act as you.
 Run ` + "`orbit sandbox <command> --help`" + ` for one command's help.
 `
 
-const mountControlHelp = "  --mount MODE       Mount this session's worktree read-only or read-write once the sandbox runs.\n  --exclude PATTERN  Hide matching worktree paths (repeatable).\n  --local DIR        Back this worktree-relative directory with sandbox storage (repeatable).\n\n"
+const mountControlHelp = "  --mount MODE             Mount this session's worktree read-only or read-write once the sandbox runs.\n  --mount-exclude PATTERN  Hide matching worktree paths (repeatable).\n  --mount-local DIR        Back this worktree-relative directory with sandbox storage (repeatable).\n\n"
 
 var sandboxActionHelp = map[string]string{
 	"create": `orbit sandbox create — create a sandbox
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--exclude PATTERN] [--local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
 
 Answers at once with the sandbox's id and state RESOLVING; ` + "`orbit sandbox list`" + ` shows when it is RUNNING.
 
@@ -79,7 +79,7 @@ Refused in Plan and Don't Ask modes.
 	"wake": `orbit sandbox wake — wake a stopped sandbox as it was
 
 Usage:
-  orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--exclude PATTERN] [--local DIR] [--json]
+  orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
 
 A wake does not reseed /work, and its services are not running: start them again.
 
@@ -167,16 +167,16 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "sandbox_create",
 		Argv:  []string{"orbit", "sandbox", "create"},
-		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--exclude PATTERN] [--local DIR] [--json]",
+		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
 		Arguments: []string{"--purpose <text> (required)", "--image <ref>", "--cpu <cores>", "--disk <GiB>", "--ttl-minutes <n>",
-			"--seed checkout|none", "--mount <mode>", "--exclude <pattern>", "--local <dir>", "--json"},
+			"--seed checkout|none", "--mount <mode>", "--mount-exclude <pattern>", "--mount-local <dir>", "--json"},
 		Mutates: true,
 	},
 	{
 		Tool:      "sandbox_wake",
 		Argv:      []string{"orbit", "sandbox", "wake"},
-		Usage:     "orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--exclude PATTERN] [--local DIR] [--json]",
-		Arguments: []string{"[id] (required)", "--ttl-minutes <n>", "--cpu <cores>", "--mount <mode>", "--exclude <pattern>", "--local <dir>", "--json"},
+		Usage:     "orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
+		Arguments: []string{"[id] (required)", "--ttl-minutes <n>", "--cpu <cores>", "--mount <mode>", "--mount-exclude <pattern>", "--mount-local <dir>", "--json"},
 		Mutates:   true,
 	},
 	{Tool: "sandbox_mount", Argv: []string{"orbit", "sandbox", "mount"}, Usage: "orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]... [--json]", Arguments: []string{"[id] (required)", "--read-only", "--exclude <pattern>", "--local <dir>", "--json"}, Mutates: true},
@@ -294,10 +294,12 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	var excludes, locals stringList
 	fs.Var(&excludes, "exclude", "")
 	fs.Var(&locals, "local", "")
+	fs.Var(&excludes, "mount-exclude", "")
+	fs.Var(&locals, "mount-local", "")
 	allowed := map[string][]string{
 		"mount": {"json", "read-only", "exclude", "local"}, "unmount": {"json"},
-		"create": {"json", "purpose", "image", "seed", "cpu", "disk", "ttl-minutes", "mount", "exclude", "local"},
-		"wake":   {"json", "ttl-minutes", "cpu", "mount", "exclude", "local"},
+		"create": {"json", "purpose", "image", "seed", "cpu", "disk", "ttl-minutes", "mount", "mount-exclude", "mount-local"},
+		"wake":   {"json", "ttl-minutes", "cpu", "mount", "mount-exclude", "mount-local"},
 		"list":   {"json"},
 		"extend": {"json", "minutes"},
 		"stop":   {"json"},
