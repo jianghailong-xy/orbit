@@ -126,7 +126,7 @@ import {
   type SubagentWakeSeen,
   SubagentWakesCtx,
 } from './SubagentCardEnd';
-import { OrbitEventLine } from './OrbitEventLine';
+import { OrbitEventLine, orbitWrittenName } from './OrbitEventLine';
 import { LandingFixCard } from './LandingFixCard';
 import { parseLandingFixTurn } from '../lib/landingFix';
 import { OrbitExchangeGroup, OrbitExchangeSolo } from './OrbitExchangeFold';
@@ -781,6 +781,10 @@ type TextNode = {
   runQuestion?: RunQuestionCard;
   runNotice?: RunNoticeCard;
   sessionOpening?: SessionOpeningCard;
+  /** Orbit wrote this turn (apiserver orbit-message.ts `orbitMessageOf`, stored on the echo; the queue's
+   *  `authoredByOrbit`): when nothing above draws it as a card or a line of its own, it is still nobody's
+   *  message, so it is the From Orbit line (OrbitEventLine), never the reader's bubble. */
+  authoredByOrbit?: true;
   // This message opens a turn, so the turn's head row (TurnHead) is drawn under it and over
   // whatever the turn goes on to write — with the `turn_end` that closed the turn once it has one.
   // Only a top-level message opens one: a steer joins the turn already running, and a message
@@ -1152,13 +1156,23 @@ const readersOwnWords = (node: TextNode): boolean =>
   && !parseBackgroundWake(node.note)
   && !parseSubagentFinished(node.note)
   && !parseWorkflowFinished(node.note)
-  && !orbitOnlyTurn(node);
+  && !orbitOnlyTurn(node)
+  && !orbitWrittenTurn(node);
 
 // A turn whose typed text is empty and whose recorded note holds Orbit's blocks, with nothing the
 // person attached: Orbit opened it, so it never draws as the person's bubble (OrbitEventLine).
 const orbitOnlyTurn = (node: TextNode): boolean =>
   node.text.trim() === ''
   && !!node.note?.trim()
+  && !node.images?.length
+  && !node.attachmentRefs?.length;
+
+// A turn Orbit wrote, words and all, that nothing the reader attached rides on: no card or line of its
+// own knows it, and it is still not the reader's message (owner 2026-12-05: a platform notice, a
+// sandbox's state, a file the reply could not attach — never on the reader's side).
+const orbitWrittenTurn = (node: TextNode): boolean =>
+  node.authoredByOrbit === true
+  && node.text.trim() !== ''
   && !node.images?.length
   && !node.attachmentRefs?.length;
 
@@ -1612,6 +1626,7 @@ function buildTranscript(
             runQuestion,
             runNotice,
             sessionOpening,
+            authoredByOrbit: p.authoredByOrbit === true || undefined,
             ts: ev.ts,
             images: imgs,
             attachmentRefs: refs,
@@ -3034,6 +3049,20 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         return (
           <OrbitEventLine
             note={node.note!}
+            seq={seq}
+            ts={node.ts}
+            undelivered={undelivered}
+            steer={node.steer && !undelivered ? steerDeliveryState(node.delivery).label : undefined}
+            queued={queued}
+          />
+        );
+      }
+      if (orbitWrittenTurn(node)) {
+        const undelivered = node.delivery === 'failed' || node.delivery === 'unconfirmed';
+        return (
+          <OrbitEventLine
+            note={node.note ? `${node.text}${node.note}` : node.text}
+            name={orbitWrittenName(node.text)}
             seq={seq}
             ts={node.ts}
             undelivered={undelivered}

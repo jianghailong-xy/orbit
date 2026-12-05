@@ -10170,6 +10170,18 @@ export class RunnerApiController {
           e.payload,
           sentTurn ? sentFromOf(sentTurn, cards?.sessionMessage, cards?.externalSender) : null,
         );
+        // That Orbit wrote the turn (orbit-message.ts `orbitMessageOf`), as the queue says it while the
+        // turn waits (`authoredByOrbit`): a client draws it as Orbit's line rather than the reader's
+        // bubble when no card or line of its own knows it. Only the turn's key says so: whatever a
+        // runner put under the key is dropped.
+        delete e.payload.authoredByOrbit;
+        if (
+          typeof e.payload.text === 'string'
+          && sentTurn
+          && orbitMessageOf(sentTurn, cards, { id: sessionId, promptByOrbit: session.promptByOrbit })
+        ) {
+          e.payload.authoredByOrbit = true;
+        }
       }
       // A free model's failure from a runner too old to say so (free-model-unavailable.ts).
       markFreeModelFailures(durable, session);
