@@ -252,6 +252,9 @@ Docker, reached only through the restricted Docker channel — its profile shape
 [docker-channel/manager-profile.example.json](docker-channel/manager-profile.example.json), and the
 channel, its rules and the disk limit are described in [docker-channel/README.md](docker-channel/README.md).
 A Docker profile builds nothing for Kubernetes, and a Kubernetes one nothing for Docker.
+The optional `runner.hostAliases` (Kubernetes only) puts host entries in every runner Pod, so the server's public
+name resolves to a private address of the deployment: [an internal route](../../docs/self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes).
+Absent, the Pod has none.
 
 The manager creates the PVC above from `storage/pvc.template.json` and the Pod above, by the fixed
 names `mr-data-<runner-uuid>` and `mr-<runner-uuid>`, with the runner credential of the Pod's

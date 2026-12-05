@@ -94,6 +94,39 @@ test('the previous image is optional, and pinned by digest when given', () => {
   }
 });
 
+test('host aliases are optional, and checked when given', () => {
+  const hostAliases = [{ ip: '10.66.0.4', hostnames: ['orbit.invalid', 'c1.link.orbit.invalid'] }];
+  const given = withChange((p) => (p.runner.hostAliases = structuredClone(hostAliases)));
+  assert.deepEqual(given.ok && (given.profile.runner as { hostAliases?: unknown }).hostAliases, hostAliases);
+  const absent = withChange(() => undefined);
+  assert.equal(absent.ok && 'hostAliases' in absent.profile.runner, false);
+
+  const cases: Array<[string, (p: Record<string, any>) => void, RegExp]> = [
+    ['a public ip', (p) => (p.runner.hostAliases[0].ip = '8.8.8.8'), /hostAliases\[0\]\.ip must be a private IPv4/],
+    ['a loopback ip', (p) => (p.runner.hostAliases[0].ip = '127.0.0.1'), /hostAliases\[0\]\.ip must be a private IPv4/],
+    ['an uppercase name', (p) => (p.runner.hostAliases[0].hostnames[1] = 'C1.link.orbit.invalid'), /hostnames\[1\] must be a lowercase DNS name/],
+    ['a single-label name', (p) => (p.runner.hostAliases[0].hostnames[1] = 'orbit'), /hostnames\[1\] must be a lowercase DNS name with a dot/],
+    ['an address as a name', (p) => (p.runner.hostAliases[0].hostnames[1] = '10.66.0.4'), /hostnames\[1\] must be a lowercase DNS name with a dot, not an address/],
+    ['a placeholder name', (p) => (p.runner.hostAliases[0].hostnames[1] = '__ORBIT_HOST__'), /hostnames\[1\] must be a host name, not a placeholder/],
+    ['a repeated name', (p) => p.runner.hostAliases.push({ ip: '10.66.0.5', hostnames: ['orbit.invalid'] }), /must not name orbit\.invalid twice/],
+    ['a repeated ip', (p) => p.runner.hostAliases.push({ ip: '10.66.0.4', hostnames: ['other.invalid'] }), /must not name 10\.66\.0\.4 twice/],
+    ['an empty list', (p) => (p.runner.hostAliases = []), /runner\.hostAliases must be a list of 1 to 4 entries/],
+    ['five entries', (p) => (p.runner.hostAliases = [1, 2, 3, 4, 5].map((n) => ({ ip: `10.66.0.${n}`, hostnames: [`h${n}.orbit.invalid`] }))), /runner\.hostAliases must be a list of 1 to 4 entries/],
+    ['no names', (p) => (p.runner.hostAliases[0].hostnames = []), /hostnames must be a list of 1 to 4 names/],
+    ['an extra key', (p) => (p.runner.hostAliases[0].port = 443), /hostAliases\[0\] must have exactly ip and hostnames/],
+    ['a list that misses the server', (p) => (p.runner.hostAliases[0].hostnames = ['c1.link.orbit.invalid']), /must name runner\.serverUrl's host \(orbit\.invalid\)/],
+    ['a plain-http server', (p) => (p.runner.serverUrl = 'http://127.0.0.1:3000'), /needs an https runner\.serverUrl/],
+  ];
+  for (const [name, change, problem] of cases) {
+    const result = withChange((p) => {
+      p.runner.hostAliases = structuredClone(hostAliases);
+      change(p);
+    });
+    assert.equal(result.ok, false, name);
+    assert.ok(!result.ok && result.problems.some((line) => problem.test(line)), `${name}: ${JSON.stringify(result)}`);
+  }
+});
+
 test('http to a loopback Orbit server is allowed for a local fake control plane, as the image allows it', () => {
   assert.equal(withChange((p) => (p.runner.serverUrl = 'http://127.0.0.1:3000')).ok, true);
 });

@@ -82,3 +82,27 @@ test('verify.sh runs the sandbox supervisor\'s canary, with the names the superv
   assert.match(script, /"automountServiceAccountToken": false/);
   assert.match(script, /"activeDeadlineSeconds": 120/);
 });
+
+test('the internal route is one hole the README adds by hand: one /32 and TCP 443, never in the template', () => {
+  const readme = text('deploy/managed-runner/network/README.md');
+  const section = readme.slice(readme.indexOf("## The deployment's internal address"), readme.indexOf('## Verify'));
+  const added = /\.spec\.egress \+= (\[.*\])'/.exec(section);
+  assert.ok(added, 'the section appends one rule with jq');
+  const rule = JSON.parse(added[1].replace('$cidr', '"10.66.0.4/32"'));
+  // The same transformation, applied to the template as an operator renders it.
+  const policy = JSON.parse(text(RUNNER));
+  policy.spec.egress.push(...rule);
+  assert.equal(policy.spec.egress.length, 3);
+  assert.deepEqual(policy.spec.egress[2], { to: [{ ipBlock: { cidr: '10.66.0.4/32' } }], ports: [{ protocol: 'TCP', port: 443 }] });
+  // The template names no private address of its own: a deployment without the route gets no hole.
+  assert.doesNotMatch(text(RUNNER), /"cidr": "(10\.|192\.168\.|172\.)/);
+});
+
+test('the Drive plugin takes the internal route only by hand: its hostAliases are commented out, its server stays public', () => {
+  const daemonset = text('deploy/managed-runner/drive-csi/daemonset.yaml');
+  const spec = (readYaml(daemonset) as { spec: { template: { spec: Record<string, unknown> } } }).spec.template.spec;
+  assert.equal(spec.hostAliases, undefined, 'a deployment without the route gets no alias');
+  assert.match(daemonset, /^ {6}# hostAliases:\n {6}# {3}- ip: __ORBIT_INTERNAL_ADDRESS__\n {6}# {5}hostnames:\n {6}# {7}- __ORBIT_HOST__$/m);
+  const args = (spec.containers as Array<{ name: string; args: string[] }>).find((c) => c.name === 'plugin')!.args;
+  assert.deepEqual(args.filter((arg) => arg.startsWith('--server=')), ['--server=__ORBIT_HTTPS_URL__']);
+});
