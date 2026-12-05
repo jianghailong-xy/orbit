@@ -1524,8 +1524,8 @@ func (a *codexAppServer) initialize(ctx context.Context) error {
 }
 
 // startOrResumeThread starts the session's thread, or resumes the one it ran on. replaced reports that the thread asked
-// for was one codex will not reopen under this session's provider (codexThreadProviderGone) and a new one was started in
-// its place: the caller says so in the transcript and gives the new thread the agent's context.
+// for was one codex will not reopen under this session's provider (codexThreadProviderGone) or reopened on another one
+// (codexThreadOnOtherProvider), and a new one was started in its place: the caller says so in the transcript and gives the new thread the agent's context.
 func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSession, execDir, upDir string) (threadID string, replaced bool, err error) {
 	params := codexThreadParams(job, execDir, upDir)
 	method := "thread/start"
@@ -1534,11 +1534,19 @@ func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSe
 		params["threadId"] = job.RuntimeSessionID
 	}
 	result, err := a.request(ctx, method, params)
-	if method == "thread/resume" && codexThreadProviderGone(err) {
-		logln("codex thread", job.RuntimeSessionID, "of session", job.SessionID, "cannot be resumed here, starting a new one:", err)
-		delete(params, "threadId")
-		method, replaced = "thread/start", true
-		result, err = a.request(ctx, method, params)
+	if method == "thread/resume" {
+		gone := codexThreadProviderGone(err)
+		elsewhere := err == nil && codexThreadOnOtherProvider(job, result)
+		if gone || elsewhere {
+			why := fmt.Sprint(err)
+			if elsewhere {
+				why = "it runs on provider " + strconv.Quote(firstString(result, "modelProvider")) + ", this session on " + strconv.Quote(codexOrbitProviderID)
+			}
+			logln("codex thread", job.RuntimeSessionID, "of session", job.SessionID, "cannot be resumed here, starting a new one:", why)
+			delete(params, "threadId")
+			method, replaced = "thread/start", true
+			result, err = a.request(ctx, method, params)
+		}
 	}
 	if err != nil {
 		return "", false, err
@@ -1564,6 +1572,20 @@ func codexThreadProviderGone(err error) bool {
 	var call *codexRPCCallError
 	return errors.As(err, &call) && strings.Contains(call.message, "model provider") &&
 		strings.Contains(call.message, "no longer configured")
+}
+
+// codexThreadOnOtherProvider reports a resume codex accepted on a provider other than the one this session runs on: a
+// thread started on the built-in provider, in a session that now runs on a configured one (codexProviderArgs). Codex
+// keeps the thread on the provider it was started on and says so in the answer's modelProvider; it neither refuses nor
+// follows the configured provider, and asking for it on the resume is refused ("Cannot change this thread's model
+// provider", codex-cli 0.174.0). Left alone, every turn would run on the built-in login, not the session's provider.
+// An answer that names no provider (an older codex) is taken as it is.
+func codexThreadOnOtherProvider(job *ClaimedSession, result map[string]interface{}) bool {
+	if len(codexProviderArgs(job.Agent.Env)) == 0 {
+		return false
+	}
+	got := firstString(result, "modelProvider")
+	return got != "" && got != codexOrbitProviderID
 }
 
 // codexConversationLostNotice is what the transcript says when startOrResumeThread replaced the thread it was asked for.

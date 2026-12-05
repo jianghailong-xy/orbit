@@ -1,6 +1,6 @@
 package main
 
-// A codex thread keeps the model provider it was started on. Session 6YScLcRA5UY9etniHhj52e (2026-12-04) started on a
+// A codex thread keeps the model provider it was started on, in both directions. Session 6YScLcRA5UY9etniHhj52e (2026-12-04) started on a
 // configured provider — codexProviderArgs' "orbit" block — and later ran on the built-in one; from then on every turn
 // failed at spawn with codex's "This chat uses model provider “orbit”, which is no longer configured", five turns in a
 // row, and the session could not be used again. These hold the runner to starting a new thread instead.
@@ -95,13 +95,13 @@ func TestCodexResumeOnAProviderThatIsGoneStartsANewThread(t *testing.T) {
 	}
 }
 
-// startCodexProbeAppServer runs production's app-server argv (without the Orbit MCP server) on the real codex and wires
-// it to a codexAppServer the way startCodexAppServer does, then initializes it.
-func startCodexProbeAppServer(t *testing.T, job *ClaimedSession, home string, env []string) *codexAppServer {
+// startCodexProbeAppServer runs production's app-server argv (without the Orbit MCP server, with extra after it) on the
+// real codex and wires it to a codexAppServer the way startCodexAppServer does, then initializes it.
+func startCodexProbeAppServer(t *testing.T, job *ClaimedSession, home string, env []string, extra ...string) *codexAppServer {
 	t.Helper()
 	exe, _ := exec.LookPath("codex")
 	procCtx, cancel := context.WithCancel(context.Background())
-	cmd := exec.Command(exe, codexAppServerCommandArgs(job, filepath.Join(home, "state"), "")...)
+	cmd := exec.Command(exe, append(codexAppServerCommandArgs(job, filepath.Join(home, "state"), ""), extra...)...)
 	configureCodexProbeProcess(cmd)
 	cmd.Env = env
 	stdin, err := cmd.StdinPipe()
@@ -147,6 +147,80 @@ func waitCodexProbeNotification(t *testing.T, ctx context.Context, app *codexApp
 			}
 		case <-ctx.Done():
 			t.Fatalf("no %s before the deadline", method)
+		}
+	}
+}
+
+// The reverse move: a thread started on the built-in provider, in a session that now runs on a configured one. Codex
+// accepts the resume but keeps the thread on the built-in provider, so without a new thread every turn would run on the
+// built-in login and not on the session's provider.
+func TestCodexResumeOnTheBuiltInProviderForAConfiguredOneStartsANewThread(t *testing.T) {
+	if _, err := exec.LookPath("codex"); err != nil {
+		t.Skip("no codex on PATH; this check needs the real engine")
+	}
+	api := httptest.NewServer(http.HandlerFunc(codexStubResponses))
+	t.Cleanup(api.Close)
+	env, home := isolatedCodexProbeEnv(t)
+	env = envWithValue(env, "OPENAI_API_KEY", "sk-orbit-probe")
+	dir := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	// The thread is started, and answered once, on the built-in provider; openai_base_url keeps it off the network.
+	first := &ClaimedSession{SessionID: "provider-moved-probe"}
+	app := startCodexProbeAppServer(t, first, home, env, "-c", fmt.Sprintf("openai_base_url=%q", api.URL+"/v1"))
+	original, replaced, err := app.startOrResumeThread(ctx, first, dir, dir)
+	if err != nil || replaced || original == "" {
+		t.Fatalf("thread/start on the built-in provider = %q, replaced %v, %v", original, replaced, err)
+	}
+	if _, err := app.request(ctx, "turn/start", codexTurnParams(original, first, dir, dir, "probe-turn", "Say DONE.", nil, codexTurnContextOptions{})); err != nil {
+		t.Fatalf("turn/start: %v", err)
+	}
+	waitCodexProbeNotification(t, ctx, app, "turn/completed")
+	app.close()
+
+	// Still on the built-in provider, the thread reopens as it was: the control for what follows.
+	again := &ClaimedSession{SessionID: first.SessionID, RuntimeSessionID: original}
+	app = startCodexProbeAppServer(t, again, home, env)
+	resumed, replaced, err := app.startOrResumeThread(ctx, again, dir, dir)
+	app.close()
+	if err != nil || replaced || resumed != original {
+		t.Fatalf("resume on the same built-in provider = %q, replaced %v, %v; want %q", resumed, replaced, err, original)
+	}
+
+	// Now on a configured provider: the session goes on in a new thread, which codex runs on that provider.
+	moved := &ClaimedSession{SessionID: first.SessionID, RuntimeSessionID: original,
+		Agent: AgentExecConfig{Env: map[string]string{"OPENAI_BASE_URL": api.URL + "/v1", "OPENAI_API_KEY": "sk-orbit-probe"}}}
+	app = startCodexProbeAppServer(t, moved, home, env)
+	defer app.close()
+	got, replaced, err := app.startOrResumeThread(ctx, moved, dir, dir)
+	if err != nil {
+		t.Fatalf("resume after moving to a configured provider failed the session: %v", err)
+	}
+	if !replaced || got == "" || got == original {
+		t.Fatalf("resume after moving to a configured provider = %q, replaced %v; want a new thread in place of %q", got, replaced, original)
+	}
+	if prompt := app.turnPrompt("Continue.", true); !strings.HasPrefix(prompt, orbitContextResetNote) {
+		t.Fatalf("the first turn on the new thread = %q; want it led by the context-reset note", prompt)
+	}
+}
+
+func TestCodexThreadOnOtherProviderReadsTheResumeAnswer(t *testing.T) {
+	configured := &ClaimedSession{Agent: AgentExecConfig{Env: map[string]string{"OPENAI_BASE_URL": "http://127.0.0.1:1/v1"}}}
+	builtin := &ClaimedSession{}
+	for _, tc := range []struct {
+		name   string
+		job    *ClaimedSession
+		answer map[string]interface{}
+		want   bool
+	}{
+		{"configured session, built-in thread", configured, map[string]interface{}{"modelProvider": "openai"}, true},
+		{"configured session, configured thread", configured, map[string]interface{}{"modelProvider": codexOrbitProviderID}, false},
+		{"configured session, an answer naming no provider", configured, map[string]interface{}{}, false},
+		{"built-in session: codex's own choice is not second-guessed", builtin, map[string]interface{}{"modelProvider": "openai"}, false},
+	} {
+		if got := codexThreadOnOtherProvider(tc.job, tc.answer); got != tc.want {
+			t.Errorf("%s: codexThreadOnOtherProvider = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
