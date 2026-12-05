@@ -138,6 +138,22 @@ class SessionSandboxTest {
         assertNull(stopped.timeLine(capturedNow))
     }
 
+    @Test fun theFoldCountsAQueuedOneApartFromTheRunning() {
+        fun queued(key: String) = queue[key]!!.jsonArray.map { SessionSandbox.of(it.jsonObject) }
+        val mixed = queued("listRunningAndQueued")
+        val session = mixed.single { it.state == "QUEUED" }.runsForSessionId!!
+        fun foldOf(rows: List<SessionSandbox>) = SessionSandbox.fold(SessionSandbox.ordered(rows, session))!!
+        assertEquals("1 running · 1 queued", foldOf(mixed).countLine)
+        assertEquals(listOf("1 running", "1 queued"), foldOf(mixed).countParts.map { it.text })
+        assertEquals("Sandboxes, 1 running · 1 queued", foldOf(mixed).accessibilityLabel)
+        assertEquals("1 queued", foldOf(mixed.filter { it.state != "RUNNING" }).countLine)
+        // Alone too, still marked as the running ones are.
+        val alone = foldOf(mixed.filter { it.state == "QUEUED" })
+        assertEquals("1 queued", alone.countLine)
+        assertEquals(BackgroundRow.Mark.RUNNING, (alone.name as BackgroundRow.Name.One).item.mark)
+        assertEquals("2 queued", foldOf(queued("listQueued")).countLine)
+    }
+
     // MARK: the fold (web SessionSandboxesStrip.tsx over the shared Background row rule)
 
     private fun folded(rows: List<SessionSandbox>) = SessionSandbox.fold(SessionSandbox.ordered(rows, sessionId))

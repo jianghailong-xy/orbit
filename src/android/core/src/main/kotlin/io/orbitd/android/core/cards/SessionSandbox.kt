@@ -166,7 +166,19 @@ data class SessionSandbox(
                     endedAt = row.purgedAt ?: row.purgeAt ?: row.createdAt,
                 )
             }
-            val folded = BackgroundRow.row(inputs, clearedAt = null, sessionLive = true) ?: return null
+            var folded = BackgroundRow.row(inputs, clearedAt = null, sessionLive = true) ?: return null
+            // A queued one is named and marked with the running ones but counted apart (§16.8): "1 running · 1 queued",
+            // or "1 queued" with none running.
+            val queued = rows.count { it.state == "QUEUED" }
+            if (queued > 0) {
+                val running = rows.count { it.rank == 0 } - queued
+                val parts = listOfNotNull(
+                    if (running > 0) BackgroundRow.CountPart("running", "$running running") else null,
+                    BackgroundRow.CountPart("queued", "$queued queued"),
+                )
+                val line = parts.joinToString(" · ") { it.text }
+                folded = folded.copy(countParts = parts, countLine = line, accessibilityLabel = BackgroundRow.A11Y_PREFIX + line)
+            }
             return folded.copy(
                 label = LABEL,
                 accessibilityLabel = A11Y_PREFIX + folded.accessibilityLabel.removePrefix(BackgroundRow.A11Y_PREFIX),
