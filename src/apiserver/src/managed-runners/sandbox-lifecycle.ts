@@ -155,10 +155,11 @@ export interface SandboxCreateRequest {
   purpose?: string;
   /** Absent: the profile's default image, `orbit-sandbox` (§4.5, §7.1). */
   imageRef?: string;
-  /** Its CPU; its memory follows (sandbox-sizes.ts). */
+  /** Its CPU; its memory and its disk follow (sandbox-sizes.ts). */
   cpuMillis?: number;
   /** An older runner's `memoryGiB`: accepted only when it is what the CPU gives (managed-sandbox-capacity.ts). */
   memoryMiB?: number;
+  /** An older runner's `diskGiB`: accepted only when it is what the CPU gives (managed-sandbox-capacity.ts). */
   diskGiB?: number;
   ttlMinutes?: number;
   /** `seed: checkout`: STARTING ends in SEEDING. */

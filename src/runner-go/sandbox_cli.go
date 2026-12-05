@@ -31,7 +31,7 @@ import (
 const sandboxHelp = `orbit sandbox — Orbit Cloud sandboxes: create, run commands in, copy to and from, stop
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--json]
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--json]
   orbit sandbox list [--json]
   orbit sandbox extend <id> --minutes N [--json]
@@ -52,7 +52,7 @@ var sandboxActionHelp = map[string]string{
 	"create": `orbit sandbox create — create a sandbox
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--json]
 
 Answers at once with the sandbox's id and state: RESOLVING (WAKING for a wake), or QUEUED with its position when
 Orbit Cloud has no room. ` + "`orbit sandbox list`" + ` shows when it is RUNNING.
@@ -62,10 +62,10 @@ Flags:
                        for example "Run the apiserver pg specs for the canary fix". The owner sees it as the
                        sandbox's title.
   --image REF          The image to start from (default orbit-sandbox).
-  --cpu N              Cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core: 2 cores have 8 GiB,
-                       which the apiserver pg specs need (specs-only compile). The largest sandbox is set by
-                       this server's administrator (16 cores unless they changed it).
-  --disk GIB           Disk in GiB.
+  --cpu N              Cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 10 GiB
+                       per core: 2 cores have 8 GiB of memory, which the apiserver pg specs need (specs-only
+                       compile), and a 20 GiB disk. The disk is fixed at create; a wake never grows it. The largest
+                       sandbox is set by this server's administrator (16 cores unless they changed it).
   --ttl-minutes N      Minutes before this run stops by itself (default 120; extend adds time up to 8 hours).
   --seed checkout|none checkout copies this session's checkout into /work: whatever it holds, a .env included,
                        stays in the sandbox up to 30 days after it stops. none (the default) copies nothing.
@@ -84,7 +84,7 @@ Orbit Cloud has no room. A wake does not reseed /work, and its services are not 
 Flags:
   --ttl-minutes N   Minutes before this run stops by itself.
   --cpu N           Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core (a sandbox that
-                    ran out of memory is woken with more cpu). Absent, as it was.
+                    ran out of memory is woken with more cpu). Its disk stays as it was made. Absent, as it was.
   --json            Compact JSON.
 
 Refused in Plan and Don't Ask modes.
@@ -165,8 +165,8 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "sandbox_create",
 		Argv:  []string{"orbit", "sandbox", "create"},
-		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]",
-		Arguments: []string{"--purpose <text> (required)", "--image <ref>", "--cpu <cores>", "--disk <GiB>", "--ttl-minutes <n>",
+		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--json]",
+		Arguments: []string{"--purpose <text> (required)", "--image <ref>", "--cpu <cores>", "--ttl-minutes <n>",
 			"--seed checkout|none", "--json"},
 		Mutates: true,
 	},
@@ -275,11 +275,10 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	image := fs.String("image", "", "")
 	seed := fs.String("seed", "", "")
 	cpu := fs.Float64("cpu", 0, "")
-	disk := fs.Int("disk", 0, "")
 	ttl := fs.Int("ttl-minutes", 0, "")
 	minutes := fs.Int("minutes", 0, "")
 	allowed := map[string][]string{
-		"create": {"json", "purpose", "image", "seed", "cpu", "disk", "ttl-minutes"},
+		"create": {"json", "purpose", "image", "seed", "cpu", "ttl-minutes"},
 		"wake":   {"json", "ttl-minutes", "cpu"},
 		"list":   {"json"},
 		"extend": {"json", "minutes"},
@@ -340,9 +339,6 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	}
 	if flagWasSet(fs, "cpu") {
 		toolArgs["cpu"] = *cpu
-	}
-	if flagWasSet(fs, "disk") {
-		toolArgs["diskGiB"] = *disk
 	}
 	if flagWasSet(fs, "ttl-minutes") {
 		toolArgs["ttlMinutes"] = *ttl

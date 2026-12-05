@@ -5,7 +5,7 @@ import { PERSONAL_SETTINGS, SANDBOX_LARGEST_CPU_DEFAULT, settingLink } from '@or
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
 import { recordSandboxEvent } from './sandbox-history';
 import { queuedAheadNoLarger, sandboxQueueJoined, sandboxQueuePassDue } from './sandbox-queue';
-import { coresText, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
+import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
 
 /**
  * Orbit Cloud sandbox admission (docs/sandbox-design.md §5): what each sandbox holds, and the per-account caps.
@@ -17,9 +17,10 @@ import { coresText, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SANDBOX_CPU_LIMI
  * cannot say lives here: the caps per account and the size of each sandbox.
  *
  * CPU is the one size a create or a wake chooses, in half cores; memory follows it at the profile's
- * `memoryGiBPerCore` (sandbox-sizes.ts). No CPU or memory ceiling is held here or in the profile: the largest sandbox
- * is the administrators' setting (Admin → Sandboxes, sandbox-admin-setting.ts), read in the transaction of every
- * create and wake, and with it cleared the namespace's quota is the only bound. A volume keeps the profile's ceiling.
+ * `memoryGiBPerCore`, and a create's volume at its `diskGiBPerCore` (sandbox-sizes.ts). No CPU, memory or disk
+ * ceiling is held here or in the profile: the largest sandbox is the administrators' setting (Admin → Sandboxes,
+ * sandbox-admin-setting.ts), read in the transaction of every create and wake, and with it cleared the namespace's
+ * quota is the only bound. A wake keeps the volume it has: it is never resized.
  *
  * A sandbox records what it holds in its `reserved_*` columns, in two halves:
  *   compute (CPU, memory, ephemeral, one Pod, one attachment): taken on create and on wake, given back in the
@@ -64,8 +65,8 @@ export const SANDBOX_LOCK_NAMESPACE = 4002020;
 export const SANDBOX_RUNNING_LIMIT = 'SANDBOX_RUNNING_LIMIT';
 /** A create at the kept limit with no stopped sandbox to recycle: every kept one holds compute. */
 export const SANDBOX_KEPT_LIMIT = 'SANDBOX_KEPT_LIMIT';
-/** A volume larger than the profile's disk ceiling, or no whole number of GiB. */
-export const SANDBOX_SIZE_OVER_CEILING = 'SANDBOX_SIZE_OVER_CEILING';
+/** An older runner's `diskGiB` that is not what the CPU gives. */
+export const SANDBOX_DISK_FOLLOWS_CPU = 'SANDBOX_DISK_FOLLOWS_CPU';
 /** A CPU that is no positive number of half cores. */
 export const SANDBOX_CPU_INVALID = 'SANDBOX_CPU_INVALID';
 /** A CPU above the administrators' "Largest sandbox (CPU cores)". */
@@ -206,13 +207,23 @@ async function refuseOverLargest(tx: Prisma.TransactionClient, cpuMillis: number
   });
 }
 
-function checkDisk(diskGiB: number, ceiling: number): void {
-  if (Number.isInteger(diskGiB) && diskGiB >= 1 && diskGiB <= ceiling) return;
-  refuse(
-    SANDBOX_SIZE_OVER_CEILING,
-    `A sandbox's disk is a whole number of GiB from 1 to ${ceiling}; ${diskGiB} was asked for.`,
-    { dimension: 'diskGiB', ceiling },
-  );
+/**
+ * The disk a create's CPU gives. `diskGiB` is what a runner from before disk followed CPU may still send: accepted when
+ * it is that disk, refused 400 otherwise, and nothing was written.
+ */
+function diskOfCpu(cpuMillis: number, diskGiB: number | undefined, sizes: SandboxSizes): number {
+  const derived = diskGiBOfCpu(cpuMillis, sizes.diskGiBPerCore);
+  if (derived > ROW_INT_MAX) {
+    throw new BadRequestException({ code: SANDBOX_CPU_INVALID, message: `A sandbox of ${coresText(cpuMillis)} is more than Orbit can record.` });
+  }
+  if (diskGiB !== undefined && diskGiB !== derived) {
+    throw new BadRequestException({
+      code: SANDBOX_DISK_FOLLOWS_CPU,
+      message: `Disk follows CPU at ${sizes.diskGiBPerCore} GiB per core; set cpu instead.`,
+      diskGiBPerCore: sizes.diskGiBPerCore,
+    });
+  }
+  return derived;
 }
 
 /** The row's columns a create is given; its size, reservation and state are decided here. */
@@ -220,9 +231,11 @@ export type NewSandbox = Pick<
   Prisma.ManagedSandboxUncheckedCreateInput,
   | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'purpose' | 'imageRef' | 'pvcName'
   | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
-> & Partial<Pick<SandboxSize, 'cpuMillis' | 'diskGiB'>> & {
+> & Partial<Pick<SandboxSize, 'cpuMillis'>> & {
   /** What a runner from before memory followed CPU may still send: accepted only when it is what the CPU gives. */
   memoryMiB?: number;
+  /** What a runner from before disk followed CPU may still send: accepted only when it is what the CPU gives. */
+  diskGiB?: number;
   /** When it was created, on the lifecycle's clock: the row's `createdAt` and its history's first line. Absent, now. */
   at?: Date;
   /** The no-room queue at the call (§16.1); absent, the request is never queued here. */
@@ -293,9 +306,9 @@ export interface CreatedSandbox {
 }
 
 /**
- * Admit a new sandbox: refuse a CPU that is no number of half cores or is above the administrators' largest, a volume
- * over its ceiling, or a third running; at the kept limit, recycle the account's oldest stopped one; then write its
- * row, RESOLVING, holding compute and disk. Its memory is its CPU's (sandbox-sizes.ts). Whether the cluster has room is Kubernetes'
+ * Admit a new sandbox: refuse a CPU that is no number of half cores or is above the administrators' largest, or a third
+ * running; at the kept limit, recycle the account's oldest stopped one; then write its row, RESOLVING, holding compute
+ * and disk. Its memory and its disk are its CPU's (sandbox-sizes.ts). Whether the cluster has room is Kubernetes'
  * to say, when the volume and the Pods are made. `keptLimit` is the limit a spec sets in place of 1000.
  */
 export async function createSandbox(
@@ -307,16 +320,16 @@ export async function createSandbox(
   const { cpuMillis, memoryMiB, diskGiB, at, queue, ...row } = input;
   return inSandboxAccount(prisma, row.accountId, async (tx) => {
     await refuseWhileTurnedOff(tx, row.accountId);
-    const size: SandboxSize = { ...computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes), diskGiB: diskGiB ?? sizes.defaults.diskGiB };
+    const compute = computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes);
+    const size: SandboxSize = { ...compute, diskGiB: diskOfCpu(compute.cpuMillis, diskGiB, sizes) };
     await refuseOverLargest(tx, size.cpuMillis);
-    checkDisk(size.diskGiB, sizes.diskCeilingGiB);
     await refuseAtRunningCap(tx, row.accountId);
     const recycled = await recycleAtKeptLimit(tx, row, keptLimit, at ?? new Date());
-    const compute = computeOfSize(size, sizes.ephemeralMiB);
+    const held = computeOfSize(size, sizes.ephemeralMiB);
     // The compute gate, at the call (§16.2): behind an earlier queued request that is no larger, or while the canary
     // waits for room, it is written QUEUED and has asked Kubernetes for nothing.
     const queued = queue !== undefined
-      && (queue.noRoom || await queuedAheadNoLarger(tx, row.deploymentId, 'compute', { ...compute, diskGiB: size.diskGiB }));
+      && (queue.noRoom || await queuedAheadNoLarger(tx, row.deploymentId, 'compute', { ...held, diskGiB: size.diskGiB }));
     const created = await tx.managedSandbox.create({
       data: {
         ...row,
@@ -324,7 +337,7 @@ export async function createSandbox(
         cpu: size.cpuMillis,
         memoryMiB: size.memoryMiB,
         diskGiB: size.diskGiB,
-        ...compute,
+        ...held,
         reservedDiskGiB: size.diskGiB,
         ...(queued ? { state: 'QUEUED' as const, queuedFrom: 'RESOLVING' as const, queuedAt: at ?? new Date(), stateDeadlineAt: queue.endsAt } : {}),
       },
@@ -358,8 +371,8 @@ export interface SandboxWake {
 
 /**
  * Admit a wake: a kept sandbox that holds no compute (STOPPED, or FAILED after it had run) takes compute again and
- * is WAKING, running for the waking session or for none (S17). Its disk it already holds. It may come back with
- * more or less CPU than it had, and its memory follows: a sandbox that ran out of memory comes back larger with its
+ * is WAKING, running for the waking session or for none (S17). Its disk it already holds, at the size it was made
+ * with: a volume is never resized. It may come back with more or less CPU than it had, and its memory follows: a sandbox that ran out of memory comes back larger with its
  * 30-day state, and the compute reserved is the new size's, before any Pod is made for it. One that asks for no new
  * size keeps the CPU and memory its row has, whatever ratio it was made at. Either way the run's CPU is held to the
  * administrators' largest as it is now.
