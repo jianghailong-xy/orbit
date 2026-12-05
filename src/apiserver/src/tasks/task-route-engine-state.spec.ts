@@ -57,19 +57,19 @@ test('a Claude account absent from planUsage.accounts reads as unread, not as un
     planUsage: {
       claude: {
         fetchedAt: NOW.toISOString(),
-        accounts: { 'acct-a': { sevenDay: { utilization: 30, resetsAt: later(100) } } },
+        accounts: { 'aaaaaaaa': { sevenDay: { utilization: 30, resetsAt: later(100) } } },
       },
     },
     name: 'r', displayName: null, status: 'ONLINE', lastHeartbeatAt: NOW, presence: { lastBeatAt: NOW },
     engines: [{
       engine: 'claude', installed: true, auth: 'yes',
-      accounts: [{ id: 'acct-a', auth: 'yes' }, { id: 'acct-b', auth: 'yes' }],
+      accounts: [{ id: 'aaaaaaaa', auth: 'yes', home: '/root/.claude-accounts/a' }, { id: 'bbbbbbbb', auth: 'yes', home: '/root/.claude-accounts/b' }],
     }],
     accountNames: null, accountPauses: null, defaultRemoved: null, capabilities: null, region: null,
   } as unknown as RouteRunner;
   const on = (id: string) => engineState('claude', { ...agent, claudeAccount: id } as unknown as RouteAgent, claudeRunner, NOW);
-  assert.equal(on('acct-a').quotaUnread, undefined, 'a read account has its quota');
-  assert.equal(on('acct-a').quota?.utilization, 30);
-  assert.equal(on('acct-b').quotaUnread, true, 'an account not yet read is unknown');
-  assert.equal(on('acct-b').quota, null);
+  assert.equal(on('aaaaaaaa').quotaUnread, undefined, 'a read account has its quota');
+  assert.equal(on('aaaaaaaa').quota?.utilization, 30);
+  assert.equal(on('bbbbbbbb').quotaUnread, true, 'an account not yet read is unknown');
+  assert.equal(on('bbbbbbbb').quota, null);
 });
