@@ -2432,6 +2432,7 @@ export function nextSubagentAccounts(
   const verdict = accountsVerdict(provider.accounts, on.engine, input.runnerLabel ?? "the parent's runner");
   if ('reason' in verdict || !verdict.accounts) return [];
   const left = { ...verdict, accounts: verdict.accounts.filter((a) => !tried.includes(a.id)) };
+  if (left.accounts.length === 0) return [];
   const next: Array<{ id: string; label: string; trial: RoutingHealthEntry | null }> = [];
   for (;;) {
     const row = rowAccount(left, on.engine, on.model);
@@ -2439,6 +2440,7 @@ export function nextSubagentAccounts(
     const { id, label } = row.account;
     next.push({ id, label, trial: row.figures.trial });
     left.accounts = left.accounts.filter((a) => a.id !== id);
+    if (left.accounts.length === 0) break;
   }
   return next;
 }

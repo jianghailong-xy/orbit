@@ -1227,18 +1227,19 @@ export class RunnerSubagentsController {
       }
       const session = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, select: SUBAGENT_PARENT_SELECT });
       // By provider and account: one account of a provider spent leaves its others to other models (§4.3).
-      const spentKey = (c: { provider: string; account?: string }) => `${c.provider}\u0000${c.account ?? ''}`;
-      const spent = new Set(attempts.map(spentKey));
+      type Spot = { provider: string; account?: string };
+      const spent: Spot[] = attempts.map(({ provider, account }) => ({ provider, account }));
+      const isSpent = (c: Spot) => spent.some((s) => s.provider === c.provider && (!s.account || !c.account || s.account === c.account));
       const skipped: string[] = [];
       for (const next of fallbackCandidates(decision)) {
-        if (spent.has(spentKey(next))) continue;
+        if (isSpent(next)) continue;
         let built: ChildExec;
         try {
           built = await this.childExec(tx, sessionId, runner, session, dto, next);
         } catch (error) {
           if (!(error instanceof HttpException)) throw error;
           skipped.push(`${next.provider} (${next.engine}): ${refusalText(error)}`);
-          spent.add(spentKey(next));
+          spent.push({ provider: next.provider, account: next.account });
           continue;
         }
         // Its account's due trial (§6.5), claimed for this run; one another run claimed first is skipped.
@@ -1246,7 +1247,7 @@ export class RunnerSubagentsController {
         const claim = trial ? await claimTrialByKey(tx, row.ownerId, trial, '', row.id) : 'NOT_DUE';
         if (claim === 'HELD') {
           skipped.push(`${next.provider} (${next.engine}): ${TRIAL_HELD_REASON}`);
-          spent.add(spentKey(next));
+          spent.push({ provider: next.provider, account: next.account });
           continue;
         }
         const reason = moveReason(next, failed?.model ?? 'the first model', failure);
