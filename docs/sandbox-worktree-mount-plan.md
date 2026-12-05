@@ -1077,7 +1077,7 @@ design gives "never stale, sometimes late" (review finding 4), so the two are st
 
 > **Staleness.** No answer a process in the sandbox gets (a lookup, a listing, a `stat`, an open, a read of a file it
 > already has open) shows the worktree more than **2 s** behind the runner's state, from a Linux runner. From a Mac
-> the bound is **2 s plus D**, FSEvents' delivery delay, which RUN-MAC's spec measures (below). While part of the
+> the bound is **2 s plus D**, FSEvents' delivery delay, which RUN-MAC measured: **2.5 s** (below). While part of the
 > tree is being walked again or cannot be watched, that part is answered by round trips and the bound holds; while
 > the relay is down or stalled, requests wait rather than being answered stale. A command the mounting session
 > starts sees every change that finished before it started, unless the barrier ran out of time, and then the
@@ -1114,14 +1114,28 @@ design gives "never stale, sometimes late" (review finding 4), so the two are st
   its watcher could not tell a held call from a stale one and its logs were not kept, and the later runs, which
   could, showed held calls only. It is under 2 s either way. B1c's writer changed files with `write(2)`, one every
   67 ms, so none of the three exceptions above was exercised.
-- **On a Mac nothing is measured.** B1c's runner was a Linux stand-in with inotify at the Mac's link figures
-  (review finding 5). FSEvents is asked for a latency of 50 ms and flushed at each drain, so D is expected to be
-  under 100 ms, but its delay, its coalescing and what a flush really delivers are in no figure. **RUN-MAC's spec
-  measures D** on the macOS CI runner: the time from a change finishing to the runner sending its CHANGE, at p99 and
-  at the maximum, for a create, a modify, a delete and a rename, single and in a burst of 10,000. The Mac's bound is
-  then 2 s plus that maximum, rounded up to the next half second, and RUN-MAC writes the figure into this section.
-  **This is a gate:** WALK does not start from the Mac, and criterion 3 is not claimed for the Mac, before that
-  figure is recorded; WALK then measures the staleness end to end on the registered Mac.
+- **On a Mac, D is measured: the Mac's bound is 2.5 s.** B1c's runner was a Linux stand-in with inotify at the
+  Mac's link figures (review finding 5), so RUN-MAC's spec (`TestMountMacStalenessD`) measured D on the macOS CI
+  runner (`go-runner-macos`, image macos-26-arm64, Darwin 25.6.0 on arm64, APFS): the time from the call that made
+  a change returning to the runner sending its CHANGE, with no PING to hurry the drain, through the FSEvents stream
+  and the drain's 100 ms coalescing (§4). Singles are 200 of each, 0 to 120 ms apart; a burst is 10,000 made as
+  fast as one process can.
+
+  | Change | Single p99 | Single max | Burst p99 | Burst max |
+  |---|---|---|---|---|
+  | Create | 96.5 ms | 98.5 ms | 150.2 ms | 158.6 ms |
+  | Modify | 99.2 ms | 110.6 ms | 125.8 ms | 132.3 ms |
+  | Rename | 98.3 ms | 101.2 ms | 140.4 ms | 148.3 ms |
+  | Delete | 98.7 ms | 100.3 ms | 122.1 ms | 134.3 ms |
+
+  D is at most 158.6 ms, so the Mac's bound is 2 s plus D rounded up to the next half second: **2.5 s**. Most of D
+  is the drain's own coalescing, which a Linux runner pays too (the same spec there gave at most 192.5 ms with
+  inotify); FSEvents' 50 ms latency adds little. A PING does not wait for D at all: its drain sets a fence
+  (§6.7.9), so a PONG still carries every change that finished before the PING. A Mac under load, or with a
+  slower disk, may see more; WALK measures the staleness end to end on the registered Mac, and if its figure
+  passes 2.5 s it replaces this one, through the coordinator. One sweep of 100,000 entries (100 directories of 999
+  files) cost that runner 1.42 s of CPU (0.29 s user, 1.13 s system) over its 21.8 s at 5,000 entries a second:
+  14.2 ms per 1,000 entries, reported and not judged.
 - **The specs** assert the two halves apart (§6.11): staleness at most the bound for each way of looking, each kind
   of change and a burst; the waits of the table above; the compound worst case, built on purpose (a change just
   after the daemon's last confirmed view and just after the kernel cached the attributes); and each case of review
@@ -1923,7 +1937,7 @@ Settled by B1c, B1a part 2 and the owner:
 | Prefetch's charge on the runner (§4) | **A bucket of its own**; a waited request never waits for it | B1c §7, §10; review finding 7 |
 | Local directories (§6.8.5) | **Offered**, kept per worktree | B1c §9.6; review finding 16 |
 | A created file (§6.3.6) | 3 round trips as gVisor sends it; **2 with the daemon's answer to the repeated truncate**, for which CREATE carries truncate | B1c §6; the owner's ruling `358rUFQ…`; review finding 6 |
-| The staleness bound and the freshness rule (§6.3.8) | **2 s from a Linux runner**, measured to 1,024 ms in the lab; PING every 250 ms, answers from a view at most 750 ms old. Three kinds of change are outside it, and waits are stated apart. **From a Mac, 2 s plus D**, which RUN-MAC's spec sets: the one figure still to be measured, and a gate for WALK on the Mac | B1c §7; review findings 2, 4, 5 |
+| The staleness bound and the freshness rule (§6.3.8) | **2 s from a Linux runner**, measured to 1,024 ms in the lab; PING every 250 ms, answers from a view at most 750 ms old. Three kinds of change are outside it, and waits are stated apart. **From a Mac, 2 s plus D: 2.5 s**, D measured by RUN-MAC at most 158.6 ms on the CI runner, the gate for WALK on the Mac | B1c §7; review findings 2, 4, 5 |
 | The Cloud threshold: 5× at 22.08 ms | `go build` **met**. Cold `grep -r` (13.3×), 5,000 small files (364 s) and the 500 MB write (7.8×) **missed, accepted by the owner as stated limits** | B1c §3; ruling `358rUFQDvUtO6xHSnM8Zt` |
 | The Mac threshold: 20× at 36.06 ms | Cold `grep -r`, `go build` and the 500 MB write **met**. 5,000 small files (570 s) **missed, accepted by the owner as a stated limit** | B1c §4; the same ruling |
 | Write-behind (§6.8.4) | **Declined.** F6 stays; W1 and W2 are not built | The same ruling |
@@ -2271,7 +2285,8 @@ hook managers' files and the auto-commit (finding 12), and the decision's number
 - Three figures are targets set here, not measurements: 512 bytes an entry for the tree, a wait of at most 2 s under
   a burst, and the sweep's 120 s. If a build task's spec cannot hold one, the measured figure replaces it here and in
   §6.12, through the coordinator.
-- D, the Mac's term of the staleness bound, is unknown until RUN-MAC measures it.
+- D, the Mac's term of the staleness bound, was measured by RUN-MAC at most 158.6 ms on the CI runner: the Mac's
+  bound is 2.5 s (§6.3.8).
 - **No finding needs a further decision from the owner.** Two readings made here are the coordinator's to check:
   that the exceptions to the 2 s bound (§6.3.8) are within what criterion 3 means by "the staleness bound v3
   states"; and that the owner's ruling on the auto-commit covers the released-session save and not a commit asked
