@@ -25,6 +25,7 @@ final class SessionSandboxShotsTests: XCTestCase {
         let width: CGFloat = 680
         #endif
         let capture = try JSONDecoder().decode(Capture.self, from: Data(contentsOf: file))
+        let session = try XCTUnwrap(capture.list.first?.runsForSessionId)
         // A sandbox waiting for room (§16.8), from the queue's own capture.
         struct Queue: Decodable { let listRunningAndQueued: [SessionSandbox] }
         #if os(iOS)
@@ -42,7 +43,6 @@ final class SessionSandboxShotsTests: XCTestCase {
         }
         XCTAssertEqual(live.count, 2)
         XCTAssertEqual(waiting.queuePosition, 2)
-        let session = try XCTUnwrap(capture.list.first?.runsForSessionId)
         let running = capture.accountList.filter { $0.state == "RUNNING" }.map { original in
             var row = original
             row.runsForSessionId = session
