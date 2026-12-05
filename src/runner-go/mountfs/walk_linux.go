@@ -60,6 +60,7 @@ type objStat struct {
 	size                uint64
 	mtime, atime, ctime int64
 	foreign             bool // on another mount or device than the root: a mount point (E27, E28)
+	reparse             bool // a Windows reparse point: never on Linux
 }
 
 // A root is the worktree's root handle with what §3.1 records of it.
@@ -695,3 +696,15 @@ func (d *dir) subdirs(limit int) []string {
 
 // Supported reports whether this machine can serve a mount.
 func Supported() error { return nil }
+
+// canServe reports whether the file server itself works here.
+func canServe() error { return nil }
+
+// pathLen is a full path's length in the unit of the OS's cap (§4): bytes on Linux.
+func pathLen(s string) int { return len(s) }
+
+// The rules only a Windows runner has (E18, E34).
+const (
+	explorerRules  = false
+	symlinksServed = true
+)
