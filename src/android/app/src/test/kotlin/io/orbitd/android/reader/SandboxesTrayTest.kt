@@ -31,6 +31,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * The Sandboxes row of the session panel as it is drawn (docs/sandbox-design.md §9; web `SessionSandboxesStrip.test.tsx`,
@@ -229,6 +231,32 @@ class SandboxesTrayTest {
         compose.onAllNodesWithText("Delete").assertCountEquals(0)
     }
 
+    // MARK: a sandbox waiting for room (§16.8), as a real apiserver answered it (sandbox-queue-wire.pg.spec.ts)
+
+    @Test fun aQueuedRowSaysItsPlaceAndUntilWhenAndStopWaitingStopsItAtOnce() {
+        val file = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { File(it, QUEUE_FIXTURE) }.first { it.isFile }
+        val queue = Wire.json.parseToJsonElement(file.readText()).jsonObject
+        val answered = queue["listRunningAndQueued"]!!.jsonArray.map { it.jsonObject }
+        val waiting = answered.single { it["state"]!!.jsonPrimitive.content == "QUEUED" }
+        val session = waiting["runsForSessionId"]!!.jsonPrimitive.content
+        val queuedAt = Instant.parse(waiting["queuedAt"]!!.jsonPrimitive.content)
+        val until = DateTimeFormatter.ofPattern("HH:mm")
+            .format(Instant.parse(waiting["queueEndsAt"]!!.jsonPrimitive.content).atZone(ZoneId.systemDefault()))
+        val door = FakeDoor(answered)
+        setTray(door, openId = session, clock = { queuedAt.plusSeconds(360) })
+        row().performClick(); settle()
+        compose.onNodeWithText("Queued").assertExists()
+        compose.onNodeWithText("Waiting for room · position 2 · until $until", substring = true).assertExists()
+        compose.onNodeWithTag("sandbox-row:${waiting.id()}:stop").assertDoesNotExist()
+        compose.onNodeWithText("Stop waiting").assertExists()
+        compose.onAllNodesWithText("Delete").assertCountEquals(0)
+        compose.onNodeWithTag("sandbox-row:${waiting.id()}:stop-waiting").performClick(); settle()
+        compose.onNodeWithTag("sandbox-stop-dialog").assertDoesNotExist()
+        assertEquals(listOf(waiting.id()), door.stoppedIds)
+        assertTrue("the list is read again right after", door.listCalls >= 2)
+    }
+
     // MARK: its place in the band
 
     @Test fun theRowStandsAfterTheCreatedTasksCardWhereTheAgentsRowStands() {
@@ -246,6 +274,7 @@ class SandboxesTrayTest {
 
     private companion object {
         const val FIXTURE = "src/web/src/test/sandboxPayloads.json"
+        const val QUEUE_FIXTURE = "src/web/src/test/sandboxQueuePayloads.json"
         const val ASSET = "src/android/app/src/androidTest/assets/sandboxPayloads.json"
     }
 }

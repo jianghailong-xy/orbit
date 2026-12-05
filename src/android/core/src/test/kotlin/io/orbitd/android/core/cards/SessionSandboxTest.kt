@@ -9,6 +9,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * The Sandboxes row's words and its fold, over the answers of a real apiserver: `src/web/src/test/sandboxPayloads.json`
@@ -19,11 +21,14 @@ import java.time.Instant
  * running, deleted only, another session's rows, and — in the reader's `SandboxesTrayTest` — the 404.
  */
 class SessionSandboxTest {
-    private val fixture: JsonObject by lazy {
+    private val fixture: JsonObject by lazy { read(FIXTURE) }
+    private val queue: JsonObject by lazy { read(QUEUE_FIXTURE) }
+
+    private fun read(path: String): JsonObject {
         val file = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
-            .map { File(it, FIXTURE) }.firstOrNull { it.isFile }
-        assertNotNull("$FIXTURE was not found above ${System.getProperty("user.dir")}; if it moved, move this check with it.", file)
-        Wire.json.parseToJsonElement(file!!.readText()).jsonObject
+            .map { File(it, path) }.firstOrNull { it.isFile }
+        assertNotNull("$path was not found above ${System.getProperty("user.dir")}; if it moved, move this check with it.", file)
+        return Wire.json.parseToJsonElement(file!!.readText()).jsonObject
     }
 
     private fun rows(key: String) = fixture[key]!!.jsonArray.map { SessionSandbox.of(it.jsonObject) }
@@ -103,8 +108,8 @@ class SessionSandboxTest {
         assertEquals("Deleted 1m ago", deleted.stateLine(purgedAt.plusSeconds(60)))
         assertEquals("Deleted just now", deleted.stateLine(purgedAt.plusSeconds(5)))
         assertEquals("Deleted 2h ago", deleted.stateLine(purgedAt.plusSeconds(2 * 3600 + 30)))
-        assertTrue("unknown states fall back to their own name, leaving room for the queued word",
-            running.copy(state = "QUEUED").stateLine(capturedNow) == "QUEUED")
+        assertEquals("an unknown state falls back to its own name", "HIBERNATING",
+            running.copy(state = "HIBERNATING").stateLine(capturedNow))
     }
 
     @Test fun aSandboxBetweenStatesReadsAgainSoon() {
@@ -112,6 +117,25 @@ class SessionSandboxTest {
         assertFalse(running.transitioning)
         assertFalse(stopped.transitioning)
         assertFalse(byDisk(afterDelete, 20).transitioning)
+    }
+
+    /** A sandbox waiting for room (§16.8), as a real apiserver answered it (sandbox-queue-wire.pg.spec.ts): a smaller
+     *  one running beside a queued wake. */
+    @Test fun aQueuedOneSaysItsPlaceAndUntilWhen() {
+        fun queued(key: String) = queue[key]!!.jsonArray.map { SessionSandbox.of(it.jsonObject) }
+        val waiting = queued("listRunningAndQueued").single { it.state == "QUEUED" }
+        val until = DateTimeFormatter.ofPattern("HH:mm").format(Instant.parse(waiting.queueEndsAt!!).atZone(ZoneId.systemDefault()))
+        assertEquals("Queued", waiting.stateLine(capturedNow))
+        assertEquals("Waiting for room · position 2 · until $until", waiting.timeLine(capturedNow))
+        assertTrue(waiting.transitioning)
+        assertEquals(listOf(2, 3), queued("listQueued").mapNotNull { it.queuePosition }.sorted())
+        // Listed with the running one.
+        assertEquals(listOf("RUNNING", "QUEUED", "FAILED"),
+            SessionSandbox.ordered(queued("listRunningAndQueued"), waiting.runsForSessionId!!).take(3).map { it.state })
+        // A create stopped while it waited is failed, with no place and no time.
+        val stopped = SessionSandbox.of(queue["stopWaitingReply"]!!.jsonObject)
+        assertEquals("Failed", stopped.stateLine(capturedNow))
+        assertNull(stopped.timeLine(capturedNow))
     }
 
     // MARK: the fold (web SessionSandboxesStrip.tsx over the shared Background row rule)
@@ -161,5 +185,8 @@ class SessionSandboxTest {
         assertNull(SessionSandbox.fold(SessionSandbox.ordered(accountList, idleSessionId)))
     }
 
-    private companion object { const val FIXTURE = "src/web/src/test/sandboxPayloads.json" }
+    private companion object {
+        const val FIXTURE = "src/web/src/test/sandboxPayloads.json"
+        const val QUEUE_FIXTURE = "src/web/src/test/sandboxQueuePayloads.json"
+    }
 }
