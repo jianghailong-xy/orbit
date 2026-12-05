@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 42 |
-| `user` | 612 |
+| `user` | 613 |
 | `admin` | 45 |
 | `runner` | 271 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **974** |
+| **Total** | **975** |
 
 ## Public routes
 
@@ -175,6 +175,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/attachments/:id` | path `id` | `AttachmentsController.removeTaskInput` |
 | `GET` | `/api/attachments/:id` | path `id` | `AttachmentsController.download` |
 | `DELETE` | `/api/attachments/:id/everywhere` | path `id` | `AttachmentsController.deleteEverywhere` |
+| `GET` | `/api/attachments/:id/folder` | path `id` | `AttachmentsController.folder` |
 | `DELETE` | `/api/attachments/:id/pin` | path `id` | `AttachmentsController.unpin` |
 | `PUT` | `/api/attachments/:id/pin` | path `id` | `AttachmentsController.pin` |
 | `GET` | `/api/attachments/usage` | — | `AttachmentsController.usage` |

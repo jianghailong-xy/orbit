@@ -26,6 +26,7 @@ import {
   type TranslationActionResponse,
 } from '@orbit/shared';
 import {
+  AttachmentFolderContext,
   AttachmentResolverContext,
   EventFullCtx,
   PublicLinkResolverCtx,
@@ -816,28 +817,30 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
         <div className="share-inner">
           <PublicLinkResolverCtx.Provider value={NOTHING_ELSE_SHARED}>
             <AttachmentResolverContext.Provider value={resolveAttachment}>
-              <EventFullCtx.Provider value={fetchFull}>
-                <StreamingDraftsCtx.Provider value={drafts}>
-                  <TaskActivityCtx.Provider value={taskActivity}>
-                    <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
-                    <TranslationCtx.Provider value={heldActions}>
-                      {waitingTurns.map(({ key, turnId, text, held, placement, event }) => (
-                        <QueuedUserTurn
-                          key={key}
-                          event={event}
-                          turnImages={turnImages}
-                          // A held message has no queue line: the foot under it says how it stands.
-                          queued={
-                            !held && turnId && (placement === 'queued' || placement === 'steer') ? (
-                              <QueuedTurnMeta placement={placement} onCancel={() => void cancelQueued(turnId, text)} />
-                            ) : null
-                          }
-                        />
-                      ))}
-                    </TranslationCtx.Provider>
-                  </TaskActivityCtx.Provider>
-                </StreamingDraftsCtx.Provider>
-              </EventFullCtx.Provider>
+              <AttachmentFolderContext.Provider value={null}>
+                <EventFullCtx.Provider value={fetchFull}>
+                  <StreamingDraftsCtx.Provider value={drafts}>
+                    <TaskActivityCtx.Provider value={taskActivity}>
+                      <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
+                      <TranslationCtx.Provider value={heldActions}>
+                        {waitingTurns.map(({ key, turnId, text, held, placement, event }) => (
+                          <QueuedUserTurn
+                            key={key}
+                            event={event}
+                            turnImages={turnImages}
+                            // A held message has no queue line: the foot under it says how it stands.
+                            queued={
+                              !held && turnId && (placement === 'queued' || placement === 'steer') ? (
+                                <QueuedTurnMeta placement={placement} onCancel={() => void cancelQueued(turnId, text)} />
+                              ) : null
+                            }
+                          />
+                        ))}
+                      </TranslationCtx.Provider>
+                    </TaskActivityCtx.Provider>
+                  </StreamingDraftsCtx.Provider>
+                </EventFullCtx.Provider>
+              </AttachmentFolderContext.Provider>
             </AttachmentResolverContext.Provider>
           </PublicLinkResolverCtx.Provider>
         </div>
