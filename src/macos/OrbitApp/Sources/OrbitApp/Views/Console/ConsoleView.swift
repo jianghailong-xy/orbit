@@ -641,6 +641,9 @@ struct ConsoleView: View {
                 .sheet(item: $approvalReview) { target in
                     ApprovalReviewSheet(console: console, target: target)
                         .environment(approvalReviewDrafts)
+                        // A sheet sits outside the transcript's environment, and a card's Markdown
+                        // file link or image requires the store (TestFlight 0.1.261 (18940), 2026-12-05).
+                        .environment(registry.attachments)
                 }
                 // What a card's file area opens, here for the reason the receipt's sheet is.
                 .environment(\.openEvidenceFiles, { target in

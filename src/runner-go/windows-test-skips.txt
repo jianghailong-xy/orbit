@@ -329,6 +329,8 @@ TestMemoryWatchdogRaisesToolOOMScore | shells/process | Linux only by design: th
 TestMemoryWatchdogSeesToolsThroughTheShellLauncher | shells/process | Linux only by design: kernel OOM kills in a cgroup, read from /proc [kernel_oom_linux_test.go]
 TestMemoryWatchdogWaitsAfterKernelOOMKill | shells/process | Linux only by design: the memory watchdog reads cgroups [memory_watchdog_linux_test.go]
 TestParsePorcelainZPaths | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
+TestRemoteSubagentDoneEndCarriesNoFailure | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
+TestRemoteSubagentFailedEndCarriesTheFailureClassification | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
 TestProjectEnsureCoordinatorChildRunsMain | shells/process | Linux-only file: CLI exit code as an unprivileged re-executed child [project_cli_ensure_exit_linux_test.go]
 TestProjectEnsureCoordinatorRefusalExitsNonZero | shells/process | Linux-only file: CLI exit code as an unprivileged re-executed child [project_cli_ensure_exit_linux_test.go]
 TestProjectSendChildRunsMain | shells/process | Linux-only file: CLI exit code as an unprivileged re-executed child [project_cli_send_exit_linux_test.go]
@@ -1144,3 +1146,11 @@ TestALinkStreamBridgesTheVNCSocketBothWays | not Windows | fails on Windows: no 
 TestWikiFolderStoreKeepsAFolderHoldingWorktrees | shells/process | skips itself on Windows: the test's stand-in git is a shell script [wiki_repo_folder_store_test.go]
 TestWikiFolderStoreKeepsPathsAGitRefuses | shells/process | skips itself on Windows: the test's stand-in git is a shell script [wiki_repo_folder_store_test.go]
 TestWikiFolderStoreSaysWhyASnapshotWasNotKept | shells/process | skips itself on Windows: the test's stand-in git is a shell script [wiki_repo_folder_store_test.go]
+
+# The Windows worktree file server is gated until WIN ships. TestMountWindowsRefusal exercises that gate.
+TestMountRelayReattach | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountStandingRestart | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountStandingDaemonLoss | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountStandingReattachLimit | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountToolLifecycle | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountRefusalDoesNotMarkWorktree | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)

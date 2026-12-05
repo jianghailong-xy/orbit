@@ -322,3 +322,63 @@ stream is up, and logs why (§6.3.2, §6.4.2, §4). The codes:
 
 `gen/` regenerates the file: `go run ./gen` from this directory. It is a third, independent encoder; the two
 modules' tests verify their own encoders and decoders against its bytes.
+
+## 10. Conventions between the runner and the daemon (RUN, task 358t9GCtdEtN7ZSWRYsOR)
+
+No layout above changes. These are the readings the runner's file server (`src/runner-go/mountfs`) is built to,
+where §1–§9 and the plan leave a choice. The daemon reads the stream the same way.
+
+**The tree**
+
+1. **TREE.** The first record is the root itself, with the empty path. Records come breadth-first, parents before
+   children, and a directory's children come together. Once the last chunk (no MORE) has arrived, the daemon's tree
+   is complete everywhere outside the subtrees a TRUST off names: a directory with no children is empty.
+2. **A directory the runner cannot vouch for gets no children**, in TREE and in CHANGE alike: one it cannot watch,
+   one over a listing's 100,000 entries, one past the tree's 500,000. Its TRUST off is sent before anything of it
+   and never comes back on: the daemon sends every request under it to the runner (LISTDIR of one over the cap
+   answers `EFBIG`).
+3. **TRUST is a set of subtree roots.** Off adds the path; on removes exactly that path; a path is untrusted while
+   it or any prefix of it is in the set. A TRUST may name a path the daemon has not heard of yet. When a path is
+   sent as gone, every off at or under it ends with it.
+4. **A new directory brings its subtree** as the CHANGE records that follow its own. What does not fit in one drain
+   is put under TRUST {directory, off}, sent when the walk budget allows, and trusted again with TRUST {directory,
+   on}; so a PONG never waits behind a large tree.
+5. **Every watcher event yields a CHANGE**, the echo of the sandbox's own mutations included, and so does a path
+   that is gone, whether or not the runner sent it before. A directory's own attributes come too, under its path
+   (the root's under the empty path), when an entry is made, removed or renamed in it.
+6. **Settling.** A file sent unsettled is sent again in a CHANGE, without the mark, once W has passed.
+
+**The stream**
+
+7. **seq.** CHANGE and TRUST are numbered 1, 2, 3…, one number a message. MODE, BARRIER and PONG carry seq 0.
+8. **After ACCEPT** the runner sends again, under their own numbers, the CHANGE and TRUST messages after PROVE's
+   seq, then MODE with the gate's state now. MODE also follows READY. Nothing is numbered while no stream is up:
+   what changed meanwhile is read again and sent after the reattach, or, when more than 100,000 paths changed, by
+   a rescan between TRUST {root, off} and TRUST {root, on}.
+9. **Past the log.** A CHANGE or TRUST whose seq is not the daemon's last applied seq + 1 means the daemon has
+   missed changes. It then forgets every entry it holds (the root stays), takes that seq as applied and goes on.
+   The runner sends this only after a reattach its log no longer reaches: TRUST {root, off}, the whole tree again
+   as CHANGE records (item 4), then TRUST {root, on}.
+10. **A rescan** (the watcher lost events) is TRUST {root, off}, a CHANGE for each entry that differs from what
+    was last sent or is gone, then TRUST {root, on}. The daemon keeps its tree through it. The sweep sends the same
+    records with no TRUST around them.
+11. **BARRIER** ids count from 1 for each mount. The runner gives a barrier up after 3 s.
+
+**Requests**
+
+12. **A request that changes nothing is run again from its start** when the daemon asks it again after a reattach,
+    chunks and all. That holds for TREE under its first id; a TREE under another id, or a second one while the
+    first is being answered, is `SECOND_TREE`.
+13. **A mutating request's reply** is sent once on each stream it was asked on, never unasked on a new one.
+14. **CANCEL** stops a request that has not begun (it answers `EINTR`); one that has begun runs to its end.
+15. **Names.** A component or a name that is not valid UTF-8 is `MALFORMED_PATH`, as `.` and `..` are; a BULKREAD
+    name is a component. A name on the runner that is not valid UTF-8 is never shown.
+16. **READ** answers the generation after the read. It is marked settled only when the generation before the read
+    was the same and §5.3's rule holds, so bytes a write could have crossed are never kept. BULKREAD does the same
+    for each file, and leaves out with outcome 4 what would pass its 4 MiB as well.
+17. **A reply that carries attributes or an entry** (LOOKUP, GETATTR, READLINK, OPEN, CREATE, MKDIR, SYMLINK,
+    SETATTR, WRITE, LISTDIR, TREE) is never older than a CHANGE sent before it: the runner looks and queues under
+    one hold. So the daemon may apply messages in the order they arrive.
+18. **STATFS** counts blocks of 4,096 bytes.
+19. **Modes.** An entry's mode is the type bits and the permission bits as they are on the runner; the daemon shows
+    every object as owned by 0:0 (§5.2 of the plan).

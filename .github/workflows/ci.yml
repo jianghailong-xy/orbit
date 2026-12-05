@@ -386,12 +386,21 @@ jobs:
         run: go vet ./...
       - name: Test runner, less the skip list
         run: go run ./cmd/windows-tests run
+      # The mount's file server (plan §6.11 WIN): every spec runs, and none may skip itself.
+      - name: Test the mount's file server
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          go test -count=1 -timeout 20m -v ./mountfs/ | tee mountfs-test-results.txt
+          ! grep -- '--- SKIP' mountfs-test-results.txt
       - name: Upload the test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-test-results
-          path: src/runner-go/windows-test-results.txt
+          path: |
+            src/runner-go/windows-test-results.txt
+            src/runner-go/mountfs-test-results.txt
           if-no-files-found: warn
 
   # The agent-contract eval's deterministic layer (docs/agent-contract-eval.md): the Orbit Agent Contract's scenarios

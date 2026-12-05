@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"orbit/mountfs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1030,6 +1031,57 @@ func finalizeWorktree(wt *Worktree, checkpoint bool) ([]ChangedFile, []FilePatch
 	return files, patches, captureErr
 }
 
+// A read-write mount marks the worktree before the first request is served.
+// Keep the mark in runner-owned storage: what was written can outlive both the
+// relay and the process. Serialize attachment with the automatic git commit.
+type mountCommitState struct {
+	mu     sync.Mutex
+	active int
+}
+
+var mountCommitStates sync.Map
+
+func worktreeMountMark(session, path string) (*mountCommitState, string) {
+	key := mountfs.LocalKey("", filepath.Clean(path))
+	mark := filepath.Join(runDir(session), "worktree-rw-"+string(key[:]))
+	state, _ := mountCommitStates.LoadOrStore(mark, new(mountCommitState))
+	return state.(*mountCommitState), mark
+}
+func beginWorktreeMount(session, path string) (func(), error) {
+	state, mark := worktreeMountMark(session, path)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if err := os.MkdirAll(filepath.Dir(mark), 0700); err != nil {
+		return nil, err
+	}
+	if err := writeFileAtomically(mark, []byte("read-write\n"), 0600); err != nil {
+		return nil, err
+	}
+	state.active++
+	return func() { state.mu.Lock(); state.active--; state.mu.Unlock() }, nil
+}
+func automaticWorktreeCommit(path, session, msg string) error {
+	state, mark := worktreeMountMark(session, path)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	_, err := os.Stat(mark)
+	marked := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	args := []string{"commit", "--no-verify", "-m", msg}
+	if marked {
+		args = append([]string{"-c", "core.hooksPath=/dev/null"}, args...)
+	}
+	if _, err := git(path, args...); err != nil {
+		return err
+	}
+	if marked && state.active == 0 {
+		return os.Remove(mark)
+	}
+	return nil
+}
+
 func commitForFinalize(wt *Worktree, checkpoint bool) error {
 	// A failed stage can leave the index empty even while the checkout still holds work.
 	// Report the failure before treating an empty index as nothing to commit.
@@ -1055,7 +1107,7 @@ func commitForFinalize(wt *Worktree, checkpoint bool) error {
 		if err := requireGitIdentity(wt.Path); err != nil {
 			return err
 		}
-		if _, err := git(wt.Path, "commit", "--no-verify", "-m", msg); err != nil {
+		if err := automaticWorktreeCommit(wt.Path, wt.Session, msg); err != nil {
 			return fmt.Errorf("committing the work of session %s failed: %w", wt.Session, classifyGitIdentity(wt.Path, err))
 		}
 	}
@@ -1097,7 +1149,7 @@ func saveReleasedWork(sessionID string, wt *Worktree) (string, error) {
 	if err := requireGitIdentity(path); err != nil {
 		return "", err
 	}
-	if _, err := git(path, "commit", "--no-verify", "-m", msg); err != nil {
+	if err := automaticWorktreeCommit(path, sessionID, msg); err != nil {
 		return "", fmt.Errorf("committing the work of released session %s failed: %w", sessionID, classifyGitIdentity(path, err))
 	}
 	return git(path, "rev-parse", "HEAD")
