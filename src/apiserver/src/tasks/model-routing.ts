@@ -1725,6 +1725,8 @@ export interface SubagentAccount extends SubagentPoolMember {
   primary?: boolean;
   /** The runner reports it signed out. */
   signedOut?: boolean;
+  /** How many SubAgent children are running on it now: ranks accounts that are otherwise equal (accountsVerdict). */
+  load?: number;
 }
 
 /** The parent's runner's word on one engine. An engine absent from `SubagentRoutingInput.engines` was not reported. */
@@ -2311,7 +2313,7 @@ type AccountFigures = {
   suspect: boolean; trial: RoutingHealthEntry | null; modelHealth: Map<string, RoutingHealthEntry>;
 };
 /** One of a provider's several accounts that can run (accountsVerdict), with what the Why line calls it. */
-type AccountVerdict = AccountFigures & { id: string; label: string; primary: boolean };
+type AccountVerdict = AccountFigures & { id: string; label: string; primary: boolean; load?: number };
 type EngineVerdict = { reason: string; health?: RoutingHealthEntry } | (AccountFigures & {
   poolMember?: string;
   /** Of a provider with several accounts: those that can run, in the order each model takes them (accountsVerdict),
@@ -2346,7 +2348,7 @@ function accountsVerdict(accounts: readonly SubagentAccount[], engine: string, w
       continue;
     }
     eligible.push({
-      id: a.id, label: a.label, primary: a.primary === true,
+      id: a.id, label: a.label, primary: a.primary === true, load: a.load ?? 0,
       quota: a.quota ?? null, quotaUnknown: a.unreadable === true,
       expiresAt: a.expiresAt ?? null, expiryWindowMins: a.expiryWindowMins ?? null, nearLimit: a.nearLimit === true,
       opusUtilization: a.opusUtilization ?? null, fableUtilization: a.fableUtilization ?? null,
@@ -2357,15 +2359,22 @@ function accountsVerdict(accounts: readonly SubagentAccount[], engine: string, w
     const health = removals.length === accounts.length ? removals.reduce((x, y) => (y.until < x.until ? y : x)) : undefined;
     return { reason: `No Claude account on ${where} can run: ${passedOver.join('; ')}`, ...(health ? { health } : {}) };
   }
-  const order = eligible.map((a, index) => ({ a, index })).sort(({ a, index: i }, { a: b, index: j }) =>
+  // Of accounts equal in everything the quota and the expiry say, the one with fewer SubAgent children running takes
+  // the next; the primary keeps its place unless another account equal to it carries fewer.
+  const equalTo = (a: AccountVerdict, b: AccountVerdict) =>
+    a.suspect === b.suspect && a.quotaUnknown === b.quotaUnknown && a.nearLimit === b.nearLimit
+    && (a.expiresAt ?? Infinity) === (b.expiresAt ?? Infinity) && (a.quota?.utilization ?? 0) === (b.quota?.utilization ?? 0);
+  const leads = (a: AccountVerdict) => a.primary && !eligible.some((b) => b !== a && equalTo(a, b) && (b.load ?? 0) < (a.load ?? 0));
+  const order = eligible.map((a, index) => ({ a, index, lead: leads(a) })).sort(({ a, index: i, lead: x }, { a: b, index: j, lead: y }) =>
     Number(a.suspect) - Number(b.suspect)
     || Number(a.quotaUnknown) - Number(b.quotaUnknown)
-    || Number(b.primary) - Number(a.primary)
+    || Number(y) - Number(x)
     || Number(a.nearLimit) - Number(b.nearLimit)
     || compareNumbers(a.expiresAt ?? Infinity, b.expiresAt ?? Infinity)
     || (a.quota?.utilization ?? 0) - (b.quota?.utilization ?? 0)
+    || (a.load ?? 0) - (b.load ?? 0)
     || i - j).map(({ a }) => a);
-  const { id: _id, label: _label, primary: _primary, ...first } = order[0];
+  const { id: _id, label: _label, primary: _primary, load: _load, ...first } = order[0];
   return { ...first, accounts: order, passedOver };
 }
 

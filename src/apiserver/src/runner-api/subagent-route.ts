@@ -239,6 +239,25 @@ function accountOf(state: ModelRoutingEngineState) {
   };
 }
 
+/**
+ * How many SubAgent children run on each Claude account of one runner: the RUNNING runs on the runner's own
+ * sessions whose last attempt is on that account (SubagentAttempt.account). Served by subagent_run_running_owner_idx,
+ * which holds only the running rows, so an owner's thousands of ended runs are not read.
+ */
+export async function runningSubagentsByAccount(
+  db: Prisma.TransactionClient, ownerId: string, runnerId: string,
+): Promise<Map<string, number>> {
+  const rows = await db.$queryRaw<Array<{ account: string; running: number }>>`
+    SELECT r.attempts -> -1 ->> 'account' AS account, count(*)::int AS running
+    FROM subagent_run r
+    JOIN session s ON s.id = r.session_id
+    WHERE r.owner_id = ${ownerId}::uuid AND r.status = 'RUNNING' AND r.target_runner_id IS NULL
+      AND s.assigned_runner_id = ${runnerId}::uuid
+      AND r.attempts -> -1 ->> 'engine' = 'claude' AND r.attempts -> -1 ->> 'account' IS NOT NULL
+    GROUP BY 1`;
+  return new Map(rows.map((row) => [row.account, row.running]));
+}
+
 /** What planSubagentRoute hands routeSubagent, read the same way: for a remote SubAgent's own checks (§10.3). */
 export async function subagentRouteInput(
   db: Prisma.TransactionClient,
@@ -268,8 +287,12 @@ export async function subagentRouteInput(
       : null;
     if (judged && 'pinned' in judged) states[AgentProvider.CLAUDE] = judged.pinned;
     if (judged && 'accounts' in judged) {
+      const load = judged.accounts.length > 1 && args.runnerId
+        ? await runningSubagentsByAccount(db, ownerId, args.runnerId)
+        : new Map<string, number>();
       claudeAccounts = judged.accounts.map(({ id, label, primary, state }) => ({
         id, label, ...(primary ? { primary } : {}), ...(state.signedOut ? { signedOut: true } : {}),
+        ...(load.get(id) ? { load: load.get(id) } : {}),
         ...accountOf(state),
       }));
     }
