@@ -24,6 +24,8 @@ import {
   imageLine,
   monthLabel,
   purposeLine,
+  queuedLine,
+  queuedPlaceLine,
   runningNowLine,
   stateLine,
   stoppedByTurningOff,
@@ -93,11 +95,13 @@ export function SandboxesSettingsPage() {
   const [current, ...earlier] = usage.data?.months ?? [];
   const running = rows.filter((row) => METERED.has(row.state));
   const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
+  const queued = rows.filter((row) => row.state === 'QUEUED').length;
   // Only the sandboxes running or on their way to it (starting, copying, waking, stopping): a stopped one is All sandboxes'.
-  // Each with its share of this month; the running ones first, then the largest share.
+  // Each with its share of this month; the running ones first, then the largest share. A queued one is here only with a
+  // share this month already, which a queued wake has (§16.8); every queued one is under All sandboxes.
   const shareOf = new Map((current?.sandboxes ?? []).map((share) => [share.sandboxId, share.coreHours]));
   const active = rows
-    .filter((row) => groupRank(row) === 0)
+    .filter((row) => groupRank(row) === 0 && (row.state !== 'QUEUED' || shareOf.has(row.id)))
     .map((row) => ({ row, coreHours: shareOf.get(row.id) ?? 0 }))
     .sort((a, b) => Number(METERED.has(b.row.state)) - Number(METERED.has(a.row.state)) || b.coreHours - a.coreHours);
   const largest = Math.max(0, ...active.map((share) => share.coreHours));
@@ -135,14 +139,10 @@ export function SandboxesSettingsPage() {
             <span className="sandbox-hero-unit">core-hours</span>
           </div>
           <div className="sandbox-hero-now">
-            {running.length === 0 ? (
-              <span>Nothing running now</span>
-            ) : (
-              <span>
-                <span className="sandbox-state-mark" data-state="RUNNING" aria-hidden />
-                {runningNowLine(running.length, cores)}
-              </span>
-            )}
+            <span>
+              {running.length > 0 && <span className="sandbox-state-mark" data-state="RUNNING" aria-hidden />}
+              {runningNowLine(running.length, cores, queued)}
+            </span>
             {earlier[0] && <span className="sandbox-hero-last">{`${monthLabel(earlier[0].month)}: ${coreHoursLine(earlier[0].coreHours)}`}</span>}
           </div>
           {current && usage.data && (
@@ -229,7 +229,9 @@ export function SandboxesSettingsPage() {
                 <span className="sandbox-fold-count">{rows.length}</span>
               </button>
               {troubleOpen &&
-                ordered.map((row) => <SandboxRow key={row.id} row={row} now={now} onDelete={() => remove.mutateAsync(row.id)} />)}
+                ordered.map((row) => (
+                  <SandboxRow key={row.id} row={row} now={now} onStopWaiting={() => stop.mutate(row.id)} onDelete={() => remove.mutateAsync(row.id)} />
+                ))}
             </>
           )}
         </SettingsCard>
@@ -253,7 +255,7 @@ function BillRow({
   onStop: () => unknown;
 }) {
   const live = row.state === 'RUNNING';
-  const state = live ? ['Running', timeLine(row, now)].filter(Boolean).join(' · ') : stateLine(row);
+  const state = live ? ['Running', timeLine(row, now)].filter(Boolean).join(' · ') : row.state === 'QUEUED' ? queuedPlaceLine(row) : stateLine(row);
   return (
     <div className="settings-row sandbox-account-row sandbox-bill-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
       <span className="sandbox-state-mark" data-state={row.state} aria-hidden />
@@ -291,8 +293,9 @@ function BillRow({
   );
 }
 
-/** One sandbox under All sandboxes: its state with its reason, its disk and image; History and ⋯ → Delete. */
-function SandboxRow({ row, now, onDelete }: { row: AccountSandboxView; now: number; onDelete: () => Promise<unknown> }) {
+/** One sandbox under All sandboxes: its state with its reason, its disk and image; History and ⋯ → Delete, with Stop
+ *  waiting before it on a queued one. */
+function SandboxRow({ row, now, onStopWaiting, onDelete }: { row: AccountSandboxView; now: number; onStopWaiting: () => void; onDelete: () => Promise<unknown> }) {
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
   const moreRef = useRef<HTMLSpanElement>(null);
@@ -302,7 +305,9 @@ function SandboxRow({ row, now, onDelete }: { row: AccountSandboxView; now: numb
   const question = deleteQuestion(row);
   const gone = row.state === 'PURGED';
   const failed = row.state === 'FAILED' ? failureLine(row) : null;
-  const facts = failed ? null : [gone ? deletedLine(row) : stateLine(row), gone ? null : timeLine(row, now), accountDiskLine(row)].filter(Boolean).join(' · ');
+  const queued = row.state === 'QUEUED';
+  const said = queued ? [queuedLine(row)] : [gone ? deletedLine(row) : stateLine(row), gone ? null : timeLine(row, now)];
+  const facts = failed ? null : [...said, accountDiskLine(row)].filter(Boolean).join(' · ');
   return (
     <div className="settings-row sandbox-account-row sandbox-trouble-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
       <span className="sandbox-state-mark" data-state={row.state} aria-hidden />
@@ -336,7 +341,10 @@ function SandboxRow({ row, now, onDelete }: { row: AccountSandboxView; now: numb
               side="bottom"
               align="end"
               trigger={<Button size="small" variant="text" icon={<EllipsisOutlined />} aria-label={`More for ${purpose ?? image}`} />}
-              items={[{ key: 'delete', label: 'Delete…', danger: true, onSelect: () => setAsking(true) }]}
+              items={[
+                ...(queued ? [{ key: 'stop-waiting', label: 'Stop waiting', onSelect: onStopWaiting }] : []),
+                { key: 'delete', label: 'Delete…', danger: true, onSelect: () => setAsking(true) },
+              ]}
             />
           )}
         </span>
