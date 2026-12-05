@@ -256,7 +256,9 @@ export class CompletionInputRouter {
    * read holds that revision back while the coordinator holds it (`coordinatorHolds`, no deadline).
    * A revision it cannot deliver (a fuse, no conversation or an ended one) or one that
    * conversation cannot decide is the owner's card at once, exactly as before;
-   * `automatic-evidence-to-coordinator.pg.spec.ts` holds both halves.
+   * `automatic-evidence-to-coordinator.pg.spec.ts` holds both halves. One recorded here is handed to
+   * the project's coordinator conversation later, once that conversation can decide it
+   * (`coordinator-evidence-queue.ts`, A REVISION ONLY RECORDED).
    */
   async routeCompletionEvidence(
     fact: WakeFact,

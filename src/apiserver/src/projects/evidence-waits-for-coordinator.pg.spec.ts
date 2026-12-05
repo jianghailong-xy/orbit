@@ -23,11 +23,13 @@ import { SessionsService } from '../sessions/sessions.service';
 import { EvidenceReviewService } from '../tasks/evidence-review.service';
 import {
   countPendingEvidenceJudgments,
+  readEvidenceWaitingForCoordinator,
   readPendingEvidenceJudgments,
 } from '../tasks/pending-evidence-judgments';
 import { TaskCompletionEvidenceService } from '../tasks/task-completion-evidence.service';
 import { TasksService } from '../tasks/tasks.service';
 import { CompletionEvidenceProducer } from './completion-evidence.producer';
+import { completionEvidenceRecordedWakeKey, completionEvidenceWakeKey } from './completion-input';
 import { CompletionInputRouter } from './completion-input-router.service';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
 import {
@@ -36,6 +38,7 @@ import {
   coordinatorDeliveryTurnId,
   coordinatorRedeliveryTurnId,
 } from './coordinator-delivery.service';
+import { DELIVERY_COORDINATOR_ENDED } from './coordinator-evidence-queue';
 import { CoordinatorEvidenceQueueService } from './coordinator-evidence-queue.service';
 import { CoordinatorJudgmentService } from './coordinator-judgment.service';
 import {
@@ -75,6 +78,14 @@ import { seedToolCalls } from '../test-support/tool-call-events';
  * retry is, and the revision waits for it: in nobody's `pending`, counted nowhere, hidden from
  * `waitingOnCoordinator`, and handed over — oldest first, with a sentence saying it waited — when a turn of the conversation ends, when the conversation is
  * replaced, and on the task service's tick for one that is back and idle.
+ *
+ * A REVISION ONLY RECORDED (2026-12-05, docs/all-projects-automatic-design.md §2.4)
+ * ================================================================================
+ * A revision nobody was handed — every revision of a project while it was Manual, or one the
+ * coordinator conversation of the day could not decide — waits the same way for a conversation that
+ * can decide it, live or only paused, and is handed over once, under a key of its own: the row that
+ * recorded it holds the revision's. A conversation that is over takes none; the revision stays the
+ * owner's card until the project has a conversation that is not.
  *
  * Every case drives the doors production drives: the evidence ledger's submit, the runner's
  * turn-complete for the coordinator's own turns, `sessions.resume` for a retry, the owner's decision
@@ -1092,6 +1103,146 @@ test('a revision the owner decided while the coordinator was down is not handed 
       assert.deepEqual(read.sentToCoordinator, []);
       assert.deepEqual(read.decided.map((d) => [d.taskId, d.decision, d.decidedByType]),
         [[w.taskId, 'SEND_BACK', CreatorType.USER]]);
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
+/** The revision's three immutable columns, which its keys are made from. */
+async function revisionOf(db: PrismaClient, taskId: string) {
+  const latest = await db.taskCompletionEvidence.findFirstOrThrow({
+    where: { taskId },
+    orderBy: { revision: 'desc' },
+    select: { revision: true, criterionRevision: true, evidenceDigest: true },
+  });
+  return {
+    revision: latest.revision.toString(),
+    criterionRevision: latest.criterionRevision,
+    evidenceDigest: latest.evidenceDigest,
+  };
+}
+
+/** The sentence a revision that was only recorded is handed over with. */
+function recordedSentence(at: Date): string {
+  return `This revision was submitted at ${at.toISOString()} and was recorded without being sent to a `
+    + 'coordinator. It waited for you; nobody has decided it yet.';
+}
+
+test('a revision only recorded waits for a coordinator that can decide it, and is handed over once under a key of its own',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    try {
+      // Recorded and told to nobody, as every revision of a Manual project was: here because the
+      // project was coordinated from the run being judged, which may not decide it.
+      const w = await world(stack, 'recorded', { coordinator: 'RUNNING' });
+      await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: w.runSessionId } });
+      await submit(stack, w);
+      const submitted = await submittedAt(stack.db, w.taskId);
+      const [recorded] = await evidenceWakes(stack.db, w.taskId);
+      assert.deepEqual([recorded!.status, recorded!.sessionId], ['CONSUMED', null]);
+      const revision = await revisionOf(stack.db, w.taskId);
+      assert.equal(recorded!.idempotencyKey, completionEvidenceWakeKey(w.taskId, revision));
+      assert.deepEqual((await readFor(stack, w, w.readerSessionId)).pending.map((r) => r.taskId), [w.taskId],
+        'CONTROL: a revision nobody could decide is not the owner\'s card');
+
+      // Coordinated again from a conversation that took no part, and that is down: the revision waits
+      // for it, and is nobody's card; nothing is written to the conversation while it is down.
+      await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: w.coordinatorSessionId } });
+      await knockDown(stack, w);
+      assert.deepEqual(await ownerAsked(stack, w), [], 'the owner is asked a revision the coordinator can decide');
+      assert.equal(await ownerCount(stack, w), 0);
+      assert.deepEqual((await readFor(stack, w, w.readerSessionId)).pending.map((r) => r.taskId), []);
+      assert.deepEqual(
+        (await readEvidenceWaitingForCoordinator(stack.prisma, w.ownerId, w.projectId))
+          .map((row) => [row.taskId, row.place.coordinatorSessionId, row.place.recordedOnly, row.place.resend]),
+        [[w.taskId, w.coordinatorSessionId, true, null]],
+      );
+      await stack.waiting.deliverOwed(w.projectId);
+      assert.equal((await evidenceWakes(stack.db, w.taskId)).length, 1, 'a coordinator that is down was handed it');
+
+      // Back: the end of its first turn hands it over, once, under the key of a revision only
+      // recorded. The row that recorded it is as it was, and still holds the revision's own key.
+      const turnId = await revive(stack, w);
+      await runToTheEnd(stack, w, turnId);
+      const wakes = await evidenceWakes(stack.db, w.taskId);
+      assert.deepEqual(wakes.map((wake) => [wake.status, wake.refusalCode, wake.sessionId]), [
+        ['CONSUMED', null, null],
+        ['DELIVERED', null, w.coordinatorSessionId],
+      ]);
+      assert.deepEqual(wakes[0], recorded, 'the row that recorded the revision changed');
+      assert.equal(wakes[1]!.idempotencyKey, completionEvidenceRecordedWakeKey(w.taskId, revision, w.projectId));
+      const turnKey = coordinatorDeliveryTurnId(wakes[1]!.idempotencyKey);
+      assert.deepEqual(wakes[1]!.delivery, { clientTurnId: turnKey, waited: true });
+      const messages = await evidenceMessages(stack.db, w.coordinatorSessionId, w.taskId);
+      assert.deepEqual(messages.map((m) => m.clientTurnId), [turnKey], 'the coordinator was told other than once');
+      assert.ok(messages[0]!.content!.includes(recordedSentence(submitted)), messages[0]!.content!);
+      assert.ok(!messages[0]!.content!.includes(waitedSentence(submitted)), 'told it waited for a pause');
+      assert.match(messages[0]!.content!, /evidenceRevision: "1"/);
+
+      // Held: nobody else is asked, and the passes that hand over what waits hand it over no more.
+      assert.deepEqual(await ownerAsked(stack, w), []);
+      assert.equal(await ownerCount(stack, w), 0);
+      assert.deepEqual((await readFor(stack, w, w.readerSessionId)).pending.map((r) => r.taskId), []);
+      assert.deepEqual(await readEvidenceWaitingForCoordinator(stack.prisma, w.ownerId, w.projectId), []);
+      assert.deepEqual((await readFor(stack, w, w.coordinatorSessionId)).sentToCoordinator.map((sent) => sent.taskId),
+        [w.taskId]);
+      await stack.waiting.deliverOwed(w.projectId);
+      await stack.waiting.deliverToIdleCoordinators();
+      assert.equal((await evidenceWakes(stack.db, w.taskId)).length, 2, 'handed over twice');
+      assert.equal((await evidenceMessages(stack.db, w.coordinatorSessionId, w.taskId)).length, 1);
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
+test('a revision only recorded is not waited for by a conversation that is over, and goes to the one that replaces it',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    try {
+      // A started project, recorded while it was coordinated from the run being judged.
+      const w = await world(stack, 'recorded-over');
+      await stack.db.project.update({
+        where: { id: w.projectId },
+        data: { coordinatorSessionId: w.runSessionId, startedAt: new Date() },
+      });
+      await submit(stack, w);
+      const [recorded] = await evidenceWakes(stack.db, w.taskId);
+      assert.equal(recorded!.status, 'CONSUMED');
+
+      // Coordinated from a conversation that took no part, and that has ended. A revision submitted
+      // now is refused as ended and waits for the coordinator to be back; the one only recorded was
+      // never anybody's to wait for, and stays the owner's card.
+      await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: w.coordinatorSessionId } });
+      await stack.sessions.complete(w.ownerId, w.coordinatorSessionId);
+      const sibling = await judgedTask(stack.db, w, 'recorded-over-sibling');
+      await submit(stack, w, sibling);
+      assert.deepEqual((await evidenceWakes(stack.db, sibling.taskId)).map((wake) => [wake.status, wake.refusalCode]),
+        [['REFUSED', DELIVERY_COORDINATOR_ENDED]]);
+      assert.deepEqual(await ownerAsked(stack, w), [w.taskId], 'the revision only recorded left the owner');
+      assert.equal(await ownerCount(stack, w), 1);
+      assert.deepEqual(
+        (await readEvidenceWaitingForCoordinator(stack.prisma, w.ownerId, w.projectId)).map((row) => row.taskId),
+        [sibling.taskId],
+        'CONTROL: a revision refused as ended does not wait for the conversation',
+      );
+      await stack.waiting.deliverOwed(w.projectId);
+      assert.equal((await evidenceWakes(stack.db, w.taskId)).length, 1, 'a conversation that is over was handed it');
+
+      // The conversation that replaces it is handed both, each once: the one only recorded under a
+      // key of its own.
+      const replaced = await stack.projects.coordinator(w.ownerId, w.projectId, undefined, 'replace');
+      assert.equal(replaced.created, true);
+      const next = replaced.sessionId;
+      const handed = await evidenceWakes(stack.db, w.taskId);
+      assert.deepEqual(handed.map((wake) => [wake.status, wake.sessionId]), [['CONSUMED', null], ['DELIVERED', next]]);
+      assert.equal(handed[1]!.idempotencyKey,
+        completionEvidenceRecordedWakeKey(w.taskId, await revisionOf(stack.db, w.taskId), w.projectId));
+      assert.deepEqual((await evidenceWakes(stack.db, sibling.taskId)).map((wake) => wake.status), ['REFUSED', 'DELIVERED']);
+      assert.equal((await evidenceMessages(stack.db, next, w.taskId)).length, 1);
+      assert.equal((await evidenceMessages(stack.db, next, sibling.taskId)).length, 1);
+      const read = await readPendingEvidenceJudgments(stack.prisma, w.ownerId, { id: next, taskId: null });
+      assert.deepEqual(read.pending.map((r) => r.taskId), []);
+      assert.deepEqual(await readEvidenceWaitingForCoordinator(stack.prisma, w.ownerId, w.projectId), []);
     } finally {
       await stack.db.$disconnect();
     }

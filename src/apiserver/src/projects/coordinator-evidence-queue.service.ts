@@ -42,6 +42,11 @@ import { conversationIsOver } from './project-open-item';
  * project's own pause over it does not hold a delivery — that pause holds what starts and what merges,
  * and the orphan sweep lifts it on its next pass. Nothing here throws at its caller — each is called after somebody
  * else's write has committed — and what is not delivered is still waiting on the next read.
+ *
+ * A revision that was only recorded, and told to nobody, is delivered here for the first time: every
+ * revision of a project while it was Manual, once the project's coordinator conversation can take it
+ * (`coordinator-evidence-queue.ts`, A REVISION ONLY RECORDED). Its fact is keyed apart from the row
+ * that recorded it (`completionEvidenceRevisedFact`'s `recordedOnly`).
  */
 @Injectable()
 export class CoordinatorEvidenceQueueService {
@@ -121,6 +126,7 @@ export class CoordinatorEvidenceQueueService {
         criterionRevision: waiting.criterionRevision,
         evidenceDigest: waiting.evidenceDigest,
         ...(waiting.place.movedFromProjectId ? { movedFromProjectId: waiting.place.movedFromProjectId } : {}),
+        ...(waiting.place.recordedOnly ? { recordedOnly: true } : {}),
       });
       const outcome = await this.producer.deliverWaiting(fact, {
         submittedAt: waiting.submittedAt,

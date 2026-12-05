@@ -12,6 +12,7 @@ import {
   describeWakeFact,
   judgmentSessionTitle,
 } from './coordinator-judgment-opening';
+import { completionEvidenceRevisedFact } from './completion-input';
 import {
   WakeFact,
   attemptBudgetSpentFact,
@@ -410,6 +411,43 @@ test('a stopped run is told as a task nobody is working on, in the run\'s own wo
 
   const silent = buildCoordinatorDeliveryMessage({ ...fact, detail: { title: 'Quiet', sessionId: SESSION } }, 'Layout library');
   assert.ok(!silent.includes('What the run said last'), 'a run that said nothing is not quoted as if it had');
+});
+
+// A revision handed over late says how old it is and why nobody has it, in words that are true of it:
+// one that waited while the conversation was paused, or one that was only recorded and sent to no
+// conversation, as every revision of a Manual project was (`coordinator-evidence-queue.ts`).
+test('a revision handed over late says whether it waited for this conversation or was only recorded', () => {
+  const revision = { revision: '3', criterionRevision: 'a'.repeat(64), evidenceDigest: 'b'.repeat(64) };
+  const submittedAt = '2026-12-04T10:00:00.000Z';
+  const late = (fact: WakeFact): WakeFact => ({
+    ...fact,
+    detail: { ...fact.detail, title: 'Write the report', waited: { submittedAt } },
+  });
+  const paused = buildCoordinatorDeliveryMessage(
+    late(completionEvidenceRevisedFact({ projectId: PROJECT, taskId: TASK, ...revision })),
+    'Layout library',
+  );
+  assert.ok(paused.includes(`This revision was submitted at ${submittedAt} while you were unavailable. `
+    + 'It waited for you; nobody has decided it yet.'), 'the paused wording changed');
+  assert.ok(!paused.includes('recorded without being sent'));
+
+  const recorded = buildCoordinatorDeliveryMessage(
+    late(completionEvidenceRevisedFact({ projectId: PROJECT, taskId: TASK, recordedOnly: true, ...revision })),
+    'Layout library',
+  );
+  assert.ok(recorded.includes(`This revision was submitted at ${submittedAt} and was recorded without being `
+    + 'sent to a coordinator. It waited for you; nobody has decided it yet.'), 'the recorded-only wording is missing');
+  assert.ok(!recorded.includes('while you were unavailable'), 'a recorded revision is told it waited for a pause');
+  assert.match(recorded, /task_evidence_decide \(taskId: /);
+
+  // On time, neither is said.
+  const fresh = buildCoordinatorDeliveryMessage(
+    { ...completionEvidenceRevisedFact({ projectId: PROJECT, taskId: TASK, ...revision }), detail: {
+      evidenceRevision: '3', title: 'Write the report',
+    } },
+    'Layout library',
+  );
+  assert.ok(!fresh.includes('It waited for you'));
 });
 
 test('the judgment reducer owns no timer', () => {

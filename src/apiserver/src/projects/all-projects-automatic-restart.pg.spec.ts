@@ -33,6 +33,7 @@ import { TaskCompletionEvidenceService } from '../tasks/task-completion-evidence
 import { TasksService } from '../tasks/tasks.service';
 import { seedToolCalls } from '../test-support/tool-call-events';
 import { CompletionEvidenceProducer } from './completion-evidence.producer';
+import { completionEvidenceRecordedWakeKey } from './completion-input';
 import { CompletionInputRouter } from './completion-input-router.service';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
 import { CoordinatorDeliveryService } from './coordinator-delivery.service';
@@ -85,13 +86,16 @@ import { WakeDispositionService } from './wake-disposition.service';
  *   * a DONE project stays DONE, whether its criteria derived it or its owner recorded it;
  *   * an exception item the owner was given stays the owner's, row for row, and nothing is said
  *     about it to the coordinator;
- *   * an undecided evidence revision the owner was shown stays their card, and is not handed to the
- *     coordinator (where the design's §2.4 and this build differ: the comment on task T3);
+ *   * where the coordinator conversation is over, an undecided evidence revision the owner was shown
+ *     stays their card (D2);
  *   * "Record as done…", the owner's since the settled-task fact was refused while the project was
- *     Manual, stays the owner's, and the coordinator is not told;
- *   * the one Manual-era row whose addressee does change, a revision the owner was asked to have
- *     restarted because its standard moved, is now the live coordinator's, and the orphan sweep
- *     tells that coordinator once.
+ *     Manual, stays the owner's, and the coordinator is not told.
+ *
+ * And the two Manual-era rows whose addressee does change: an undecided revision the owner was shown
+ * is the live coordinator's, read so the moment the server is up and handed over by the evidence
+ * queue's tick, once, under a key of its own (§2.4); and a revision the owner was asked to have
+ * restarted because its standard moved is the live coordinator's to move, and the orphan sweep tells
+ * that coordinator once.
  *
  * Then the controls: work that arrives after the deploy goes to the live coordinator (a failure's
  * item, a revision), an ended coordinator's project is held back from the sweep by its ledger row
@@ -441,9 +445,23 @@ function submit(ledger: TaskCompletionEvidenceService, w: EvidenceWorld, task: J
 function evidenceWakes(db: PrismaClient, taskId: string) {
   return db.projectCoordinatorWake.findMany({
     where: { event: 'COMPLETION_EVIDENCE_REVISED', subjectType: 'TASK', subjectId: taskId },
-    select: { id: true, status: true, refusalCode: true, sessionId: true, updatedAt: true },
+    select: { id: true, idempotencyKey: true, status: true, refusalCode: true, sessionId: true, updatedAt: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
+}
+
+/** The key a revision only recorded is delivered under in its project, from the task's latest revision. */
+async function recordedDeliveryKey(db: PrismaClient, w: EvidenceWorld): Promise<string> {
+  const latest = await db.taskCompletionEvidence.findFirstOrThrow({
+    where: { taskId: w.taskId },
+    orderBy: { revision: 'desc' },
+    select: { revision: true, criterionRevision: true, evidenceDigest: true },
+  });
+  return completionEvidenceRecordedWakeKey(w.taskId, {
+    revision: latest.revision.toString(),
+    criterionRevision: latest.criterionRevision,
+    evidenceDigest: latest.evidenceDigest,
+  }, w.projectId);
 }
 
 /** The tasks the owner's evidence card is drawn for in the coordinator's conversation. */
@@ -771,6 +789,13 @@ test('a formerly Manual project across 2210, a restart and one tick of every pas
         orphanKey: coordinatorEndedKey(ended.coordinatorSessionId), kind: 'EVIDENCE', recipient: 'OWNER',
         taskId: ended.taskId, sessionId: ended.coordinatorSessionId,
       }], 'CONTROL: 2210 did not write the ended coordinator\'s ledger row');
+      // Before any pass: where a revision is, is read, so the one the owner was shown already waits for
+      // the live coordinator, and the ended project's is still the owner's card (§2.4).
+      assert.deepEqual(await waitingFor(after, running), [[running.taskId, running.coordinatorSessionId]],
+        'the revision the owner was shown does not wait for the live coordinator');
+      assert.deepEqual(await ownerAsked(after, running), [], 'the owner is still asked what the live coordinator can take');
+      assert.deepEqual(await waitingFor(after, ended), [], 'the ended project\'s revision waits for a conversation that is over');
+      assert.deepEqual(await ownerAsked(after, ended), [ended.taskId], 'the owner lost the ended project\'s card');
 
       // The boot passes, as LandingObservationBackfillAtBoot runs them.
       const backfill = await runLandingObservationBackfill(after.prisma, { databaseUrl: URL!, log: quiet });
@@ -801,20 +826,18 @@ test('a formerly Manual project across 2210, a restart and one tick of every pas
 
       // ── the owner keeps what was theirs ─────────────────────────────────────────────────────────
       assert.deepEqual(await itemRow(after.db, itemId), item, 'the owner\'s item changed');
-      assert.deepEqual(await ownerAsked(after, running), [running.taskId], 'the owner lost the running project\'s card');
       assert.deepEqual(await ownerAsked(after, ended), [ended.taskId], 'the owner lost the ended project\'s card');
-      for (const w of [running, ended]) {
-        assert.deepEqual(await waitingFor(after, w), [], `${w.label}'s revision waits for a coordinator`);
-        assert.deepEqual(await evidenceWakes(after.db, w.taskId), evidenceBefore.get(w.taskId),
-          `${w.label}'s revision was handed to somebody`);
-      }
+      assert.deepEqual(await waitingFor(after, ended), [], 'the ended project\'s revision waits for a coordinator');
+      assert.deepEqual(await evidenceWakes(after.db, ended.taskId), evidenceBefore.get(ended.taskId),
+        'the ended project\'s revision was handed to somebody');
       assert.ok(await recordAsDoneSince(after, looks) !== undefined, '"Record as done…" left the owner');
       assert.deepEqual(await signalsFor(after, looks), ['RECORD_AS_DONE']);
       assert.deepEqual(await settledWakes(after.db, looks.projectId), settledBefore, 'the settled-task fact was spent again');
       assert.equal((await standing(after.db, looks.projectId)).status, 'OPEN', 'nothing records the project done for anybody');
 
-      // Said to no coordinator: every conversation reads as it did, but the one told about the restated revision.
-      for (const w of [running, ended, looks, derived, recorded]) {
+      // Said to no other coordinator: every conversation reads as it did, but the one handed the
+      // revision and the one told about the restated revision.
+      for (const w of [ended, looks, derived, recorded]) {
         assert.deepEqual(await turnsOf(after.db, w.coordinatorSessionId), turnsBefore.get(w.projectId),
           `${w.label}'s coordinator was told something on the way in`);
       }
@@ -827,7 +850,20 @@ test('a formerly Manual project across 2210, a restart and one tick of every pas
       assert.deepEqual(after.told.filter((one) => worlds.some((w) => one.args.projectId === w.projectId)), [],
         'an owner was pushed about a project on the way in');
 
-      // ── the one Manual-era row whose addressee changes ──────────────────────────────────────────
+      // ── the two Manual-era rows whose addressee changes ─────────────────────────────────────────
+      // The revision the owner was shown is the live coordinator's: the evidence queue's tick handed
+      // it over, once, under a key of its own, and the row that recorded it is as it was (§2.4).
+      const handed = await evidenceWakes(after.db, running.taskId);
+      assert.deepEqual(handed.slice(0, 1), evidenceBefore.get(running.taskId), 'the row that recorded the revision changed');
+      assert.deepEqual(handed.slice(1).map((wake) => [wake.status, wake.refusalCode, wake.sessionId, wake.idempotencyKey]),
+        [['DELIVERED', null, running.coordinatorSessionId, await recordedDeliveryKey(after.db, running)]],
+        'the revision the owner was shown was not handed to the live coordinator once');
+      assert.deepEqual(await ownerAsked(after, running), [], 'the owner is still asked what the coordinator holds');
+      assert.deepEqual(await waitingFor(after, running), [], 'the revision handed over still waits');
+      const runningTurns = await turnsOf(after.db, running.coordinatorSessionId);
+      assert.equal(runningTurns.length, turnsBefore.get(running.projectId)!.length + 1,
+        'the live coordinator was told other than once');
+      assert.match(runningTurns.at(-1)!.content ?? '', /was recorded without being sent to a coordinator\. It waited for you/);
       // The live coordinator can move a revision whose standard moved; nobody told it under Manual,
       // so the sweep does, once, and a later pass does not again.
       assert.deepEqual(reportsAbout(swept, restated).map((report) => [report.recipient, report.sessionId, report.taskIds]),
@@ -846,7 +882,7 @@ test('a formerly Manual project across 2210, a restart and one tick of every pas
       await submit(after.evidence, running, later);
       assert.deepEqual((await evidenceWakes(after.db, later.taskId)).map((wake) => [wake.status, wake.sessionId]),
         [['DELIVERED', running.coordinatorSessionId]], 'CONTROL: a revision after the deploy was not handed to the coordinator');
-      assert.deepEqual(await ownerAsked(after, running), [running.taskId], 'CONTROL: the new revision is the owner\'s card');
+      assert.deepEqual(await ownerAsked(after, running), [], 'CONTROL: the new revision is the owner\'s card');
 
       // The ledger row is what holds the ended project back: without it, a revision submitted now
       // waits for the ended conversation and the sweep pauses the project at once.

@@ -11,7 +11,7 @@ import { TaskStatus } from '@prisma/client';
 import type { Prisma as PrismaTypes } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 
-import { completionEvidenceWakeKey } from '../projects/completion-input';
+import { completionEvidenceRecordedWakeKey, completionEvidenceWakeKey } from '../projects/completion-input';
 import { deliveryRecordOf } from '../projects/coordinator-evidence-queue';
 import { derivedUuid } from '../projects/project-dispatch-identity';
 import { SESSION_ENDING_SELECT, sessionHasEnded } from '../projects/project-open-item';
@@ -441,11 +441,12 @@ export async function tellEvidenceUndecidable(
 
 /**
  * Whether this revision was delivered to this coordinator conversation to decide
- * (`CompletionEvidenceProducer`: a DELIVERED wake under the revision's own key, or the key a
- * confirmed move handed it over under), and, if so, take each of its review turns still queued
- * unread off the queue — the door would refuse whatever the coordinator answered. A turn already
- * taken up is left: the notice that follows it withdraws the request in words. Read off the wake
- * rather than the turn, so a repeat of the trigger, after the turn is gone, says the same thing.
+ * (`CompletionEvidenceProducer`: a DELIVERED wake under the revision's own key, the key a confirmed
+ * move handed it over under, or the key it was delivered under after it was only recorded), and, if
+ * so, take each of its review turns still queued unread off the queue — the door would refuse
+ * whatever the coordinator answered. A turn already taken up is left: the notice that follows it
+ * withdraws the request in words. Read off the wake rather than the turn, so a repeat of the
+ * trigger, after the turn is gone, says the same thing.
  */
 async function withdrawReviewTurns(
   prisma: PrismaTypes.TransactionClient,
@@ -464,6 +465,7 @@ async function withdrawReviewTurns(
         in: [
           completionEvidenceWakeKey(input.taskId, input.revision),
           completionEvidenceWakeKey(input.taskId, input.revision, input.projectId),
+          completionEvidenceRecordedWakeKey(input.taskId, input.revision, input.projectId),
         ],
       },
       projectId: input.projectId,

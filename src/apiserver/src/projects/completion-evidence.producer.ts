@@ -8,7 +8,7 @@ import {
   quotedCriterion,
 } from '../tasks/task-evidence-decision';
 import { describeCitedFiles } from '../tasks/task-evidence-envelope';
-import { completionEvidenceWakeKey } from './completion-input';
+import { completionEvidenceRecordedWakeKey, completionEvidenceWakeKey } from './completion-input';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
 import {
   CoordinatorDeliveryService,
@@ -55,9 +55,11 @@ export const COMPLETION_EVIDENCE_WAKE_PROJECT_GONE = 'PROJECT_GONE';
  * quotes a live stated standard (`criterionStandingRefusal`); and the conversation took no part in
  * the work (`decidingSessionDisqualification`). Anything else is recorded exactly as it was before this
  * producer existed (`CompletionInputRouter.routeCompletionEvidence`) and is the owner's question
- * from the start. A project with no conversation, or one nobody started whose conversation has ended,
- * is NOT filtered here: `CoordinatorDeliveryService.queue` refuses those, and the refusal is the
- * record of why the owner was asked.
+ * from the start, until the project's coordinator conversation is one that can decide it: that one
+ * is handed it then (`coordinator-evidence-queue.ts`, A REVISION ONLY RECORDED), as it is every
+ * revision a project recorded while it was Manual. A project with no conversation, or one nobody
+ * started whose conversation has ended, is NOT filtered here: `CoordinatorDeliveryService.queue`
+ * refuses those, and the refusal is the record of why the owner was asked.
  *
  * WHY THE AUTHORIZER IS THIS UNIT'S
  * =================================
@@ -200,7 +202,8 @@ export class CompletionEvidenceProducer {
     // Compared by the fact's identity rather than by its `detail`: a revision a later one has
     // already replaced is not a question anybody is asking, and that one routes its own fact. The
     // identity is the revision's own key, or — handed over by a confirmed move — the key it carries
-    // into the project it was moved to (`completionEvidenceRevisedFact`'s `movedFromProjectId`).
+    // into the project it was moved to (`completionEvidenceRevisedFact`'s `movedFromProjectId`), or —
+    // delivered after it was only recorded — the key that delivery takes (`recordedOnly`).
     const revision = {
       revision: latest.revision.toString(),
       criterionRevision: latest.criterionRevision,
@@ -210,6 +213,7 @@ export class CompletionEvidenceProducer {
     if (
       key !== completionEvidenceWakeKey(task.id, revision)
       && key !== completionEvidenceWakeKey(task.id, revision, fact.projectId)
+      && key !== completionEvidenceRecordedWakeKey(task.id, revision, fact.projectId)
     ) return null;
 
     if ((await criterionStandingRefusal(this.prisma, task, latest.evidence)) !== null) return null;

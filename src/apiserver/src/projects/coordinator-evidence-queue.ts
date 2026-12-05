@@ -5,7 +5,7 @@ import {
   decidingSessionDisqualification,
 } from '../tasks/task-evidence-decision';
 import type { CriterionStandingTask } from '../tasks/task-evidence-envelope';
-import { completionEvidenceWakeKey } from './completion-input';
+import { completionEvidenceRecordedWakeKey, completionEvidenceWakeKey } from './completion-input';
 import {
   SESSION_ENDING_SELECT,
   type SessionEnding,
@@ -37,8 +37,9 @@ import {
  *
  *  - WAITING: owed to the project's coordinator. No fuse holds it, the coordinator conversation
  *    has not ended, took no part in the work, and the evidence quotes a live
- *    standard — and the coordinator is paused, or nothing has reached it yet (no delivery to it, or
- *    the last attempt was refused because it was paused or had ended), or the turn that carried it
+ *    standard — and the coordinator is paused, or nothing has reached it yet (no delivery to it, the
+ *    last attempt was refused because it was paused or had ended, or the revision was only recorded:
+ *    A REVISION ONLY RECORDED, below), or the turn that carried it
  *    was taken off its queue unread (answered with nothing delivered: the drain a failed run does, or
  *    a turn removed from the queue). Nobody else is asked about it; the coordinator gets it when it is
  *    back (`CoordinatorEvidenceQueueService`). A STARTED project's revision waits for a coordinator
@@ -57,8 +58,9 @@ import {
  *    (`WakeDeliveryRecord.waited`), which is what the owner's "Sent to the coordinator" line is drawn from.
  *  - otherwise: the owner's card, as it is today — a project with no coordinator conversation, a
  *    fuse, a coordinator that did the work, one that ended in a project nobody started or that its owner
- *    resumed without it, a revision only recorded, or a delivery refused for any reason but a pause
- *    or an ended coordinator.
+ *    resumed without it, a revision only recorded that no coordinator conversation can take now (A
+ *    REVISION ONLY RECORDED, below), or a delivery refused for any reason but a pause or an ended
+ *    coordinator.
  *
  * WHEN THE COORDINATOR HAS ENDED (2026-12-03)
  * ===========================================
@@ -82,6 +84,20 @@ import {
  * nothing (HELD asks for a conversation that is not over), so it waits as well, and is held again by
  * that conversation once it is revived, or re-sent to the one that replaces it. A project nobody
  * started cannot be paused (0334's CHECK), so there the revision stays the owner's card.
+ *
+ * A REVISION ONLY RECORDED (2026-12-05)
+ * =====================================
+ * A revision the producer hands to nobody is recorded against its consumer and told to nobody
+ * (`CompletionInputRouter.routeCompletionEvidence`): every revision of a project while it was
+ * Manual, and one the coordinator conversation of the day could not decide (a run of the task, say).
+ * Until every project was Automatic such a revision was the owner's card for good. Now it is handed
+ * to the project's coordinator conversation as soon as that conversation can take it, live or only
+ * paused, with the same questions asked as of a fresh delivery: it WAITS, and the next tick delivers
+ * it (`CoordinatorEvidenceQueueService`; docs/all-projects-automatic-design.md §2.4). The row that
+ * recorded it still holds the revision's key (CONSUMED is inside 0174's index), so the delivery is
+ * claimed under a key of its own (`completionEvidenceRevisedFact`'s `recordedOnly`), which this read
+ * looks up beside the other two. A conversation that is over takes none: there, as in a project
+ * with no conversation, the revision stays the owner's card.
  *
  * A pure read over a transaction client and nothing else: the pending read and the "Needs you" count
  * (`tasks/pending-evidence-judgments.ts`), which `sessions.service.ts` reaches, ask it, so it may not
@@ -197,6 +213,11 @@ export type CoordinatorEvidencePlace =
       resend: { wakeId: string; idempotencyKey: string; clientTurnId: string } | null;
       /** The project a confirmed move brought the revision from, when it is that hand-over's to deliver. */
       movedFromProjectId: string | null;
+      /**
+       * It was only recorded, and told to nobody: the row that recorded it holds its key, so it is
+       * delivered under a key of its own (the header, A REVISION ONLY RECORDED).
+       */
+      recordedOnly: boolean;
     }
   | {
       place: 'HELD';
@@ -301,6 +322,7 @@ export async function coordinatorHolds(
     return {
       own: completionEvidenceWakeKey(row.task.id, revision),
       handedOver: completionEvidenceWakeKey(row.task.id, revision, row.task.projectId!),
+      recorded: completionEvidenceRecordedWakeKey(row.task.id, revision, row.task.projectId!),
     };
   };
   const wakes = await tx.projectCoordinatorWake.findMany({
@@ -338,6 +360,7 @@ export async function coordinatorHolds(
     const keys = keysOf(row);
     const forThisRevision = wakes.filter((wake) => (
       wake.idempotencyKey === keys.own || wake.idempotencyKey === keys.handedOver
+      || wake.idempotencyKey === keys.recorded
     ));
     const attempts = forThisRevision.filter((wake) => wake.projectId === projectId);
     // The latest delivery, whichever conversation it reached. One whose conversation was deleted for
@@ -348,6 +371,9 @@ export async function coordinatorHolds(
       .sort((left, right) => left.updatedAt.getTime() - right.updatedAt.getTime())
       .at(-1);
     const record = delivery ? deliveryRecordOf(delivery.delivery) : null;
+    // Recorded and told to nobody, here, under its own key or a move's: what it is delivered under
+    // takes a key of its own (the header, A REVISION ONLY RECORDED).
+    const recordedOnly = attempts.some((wake) => wake.status === 'CONSUMED');
     const coordinator = project.coordinatorSession;
 
     // The hold, as `coordinatorHolds` has read it since 2026-09-29, with three changes: a conversation
@@ -392,6 +418,7 @@ export async function coordinatorHolds(
         ? { wakeId: delivery.id, idempotencyKey: delivery.idempotencyKey, clientTurnId: record.clientTurnId }
         : null,
       movedFromProjectId: movedFrom(forThisRevision, keys, projectId),
+      recordedOnly,
     });
 
     // Delivered to the live coordinator and read: held, whoever else could have been asked — so the
@@ -402,7 +429,8 @@ export async function coordinatorHolds(
     const coordinatorSessionId = readByLiveCoordinator ? null : await owedTo();
     // The last attempt says the platform could not hand it over for some other reason than a paused
     // or an ended coordinator — recorded only, refused, or still in flight — which is the owner's card
-    // it always was.
+    // it always was, except a revision only recorded, which a conversation that can take it now is
+    // handed (the header, A REVISION ONLY RECORDED).
     const last = attempts.at(-1);
     const turnedAwayOtherwise = last !== undefined && last.status !== 'DELIVERED' && !(
       last.status === 'REFUSED' && (
@@ -423,8 +451,9 @@ export async function coordinatorHolds(
       place = unread(coordinatorSessionId, record) ? waiting(coordinatorSessionId) : held();
     } else {
       // Nothing has reached the conversation the project has now. It waits for that conversation
-      // unless the last attempt was turned away for another reason.
-      place = turnedAwayOtherwise ? null : waiting(coordinatorSessionId);
+      // unless the last attempt was turned away for another reason. Being only recorded is not one:
+      // nobody was asked then, and this conversation can take it now.
+      place = turnedAwayOtherwise && last?.status !== 'CONSUMED' ? null : waiting(coordinatorSessionId);
     }
     if (place) places.set(row.task.id, place);
   }
