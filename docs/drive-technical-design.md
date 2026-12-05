@@ -812,6 +812,9 @@ What the report recommended and the owner chose at G0, made concrete.
   `mountPropagation: Bidirectional`, `/var/lib/orbit-drive-spool` and `/var/lib/orbit-drive-state` (node disk), and
   `/sys/fs/fuse` for the watchdog; beside it the stock `node-driver-registrar` and `livenessprobe` sidecars. Its
   ServiceAccount may `get` Secrets in `orbit-drive-system` and nothing else.
+  Where the runners take [an internal route](self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes)
+  (the profile's `runner.hostAliases`), the plugin's Pod may carry the same `hostAliases`, so the daemons' uploads
+  take it too (deploy/managed-runner/drive-csi/README.md, "Network").
 - `NodePublishVolume`:
   1. refuse unless the Pod's namespace (from the kubelet's pod info) is the configured managed-runner namespace and
      `volumeAttributes` is exactly `{ runnerId }`;

@@ -70,6 +70,29 @@ jq '.metadata.annotations["orbit.dev/egress-exception-1"] = "10.0.5.20:8443, the
 An exception is open to every runner Pod and so to every account's sessions. Never widen `except` instead, and
 never add a range.
 
+## The deployment's internal address
+
+Where runners reach the Orbit server over a private network instead of its public route (the profile's
+`runner.hostAliases`, [An internal route for managed runners on Kubernetes](../../../docs/self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes)),
+the policy needs one hole: the web gateway's internal listener, one address and TCP 443. Render the policy as above,
+then add it as its own rule:
+
+```sh
+jq --arg cidr 10.66.0.4/32 \
+  '.metadata.annotations["orbit.dev/internal-route"] = "\($cidr) TCP 443: the web gateway'"'"'s internal listener"
+   | .spec.egress += [{ "to": [{ "ipBlock": { "cidr": $cidr } }], "ports": [{ "protocol": "TCP", "port": 443 }] }]' \
+  runner-egress.json > runner-egress.internal.json
+kubectl apply -f runner-egress.internal.json
+```
+
+This is the only exception to the private ranges the kit makes without the owner, and only where the internal
+listener exists: the template stays without it, so a deployment with no internal route never gets a hole. Every
+other port of that address (its database, its message bus, its plain-HTTP gateway port) stays refused. Prove both
+with `verify.sh`, listing the address's other ports under `--refused` and `10.66.0.4:443` under `--reached`.
+
+Put the rule in before any runner Pod gets the alias, and take the alias out of the profile before taking the rule
+out: a Pod with the alias and without the rule has no server.
+
 ## Verify
 
 A NetworkPolicy is only a request: a cluster whose network plugin does not enforce policies accepts the object and
