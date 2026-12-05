@@ -2415,6 +2415,34 @@ function accountLines(account: RowAccount): string[] {
   ];
 }
 
+/**
+ * The Claude accounts a SubAgent whose `model` failed on one account may move to, best first (§4.3): the provider's
+ * accounts that can run now (accountsVerdict) and can run this model (rowAccount), less the ones already tried. The
+ * tried ones are named by the caller from the run's attempts, since health for the attempt that just failed is only
+ * written after the move. Empty for a provider with one account or a pinned one (its route lists no accounts), and
+ * for any engine but Claude's own sign-in. `trial` is the account's due trial, which the move claims before it runs.
+ */
+export function nextSubagentAccounts(
+  input: SubagentRoutingInput,
+  on: { provider: string; engine: string; model: string },
+  tried: readonly string[],
+): Array<{ id: string; label: string; trial: RoutingHealthEntry | null }> {
+  const provider = input.providers.find((p) => p.slug === on.provider);
+  if (!provider?.accounts?.length || provider.credential.kind !== 'login') return [];
+  const verdict = accountsVerdict(provider.accounts, on.engine, input.runnerLabel ?? "the parent's runner");
+  if ('reason' in verdict || !verdict.accounts) return [];
+  const left = { ...verdict, accounts: verdict.accounts.filter((a) => !tried.includes(a.id)) };
+  const next: Array<{ id: string; label: string; trial: RoutingHealthEntry | null }> = [];
+  for (;;) {
+    const row = rowAccount(left, on.engine, on.model);
+    if ('reason' in row || !row.account) break;
+    const { id, label } = row.account;
+    next.push({ id, label, trial: row.figures.trial });
+    left.accounts = left.accounts.filter((a) => a.id !== id);
+  }
+  return next;
+}
+
 function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, engine: string): EngineVerdict {
   const where = input.runnerLabel ?? "the parent's runner";
   const report = input.engines?.[engine];

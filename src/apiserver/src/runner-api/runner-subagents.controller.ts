@@ -70,6 +70,7 @@ import {
   firstAttempt,
   movableFailure,
   moveReason,
+  accountMoveReason,
   noProviderMessage,
   appliedDecision,
   SUBAGENT_ATTEMPT_ERROR_MAX,
@@ -86,7 +87,8 @@ import {
 import { AccountHealthService, claimTrialByKey } from '../providers/account-health.service';
 import { uuidv7 } from '../drive/drive.service';
 import type { SubagentAttempt } from '@orbit/shared';
-import { planSubagentRoute } from './subagent-route';
+import { planSubagentRoute, subagentRouteInput } from './subagent-route';
+import { nextSubagentAccounts } from '../tasks/model-routing';
 import {
   chooseSubagentWorkspace,
   neededCapabilities,
@@ -1153,6 +1155,54 @@ export class RunnerSubagentsController {
       const decision = row.decision as unknown as SubagentDecision;
       const save = (data: Prisma.SubagentRunUpdateInput = {}) =>
         tx.subagentRun.update({ where: { id: row.id }, data: { attempts: attempts as unknown as Prisma.InputJsonValue, ...data } });
+      // The same model on the next untried Claude account comes before any other move (§4.3), a named model's too:
+      // the model is unchanged. Not counted toward the cap, and none for a pinned account, whose route lists no
+      // accounts. The accounts tried are read off the attempts: health for the one that just failed is written later.
+      if (failed?.account && failed.engine === 'claude') {
+        const parent = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, select: SUBAGENT_PARENT_SELECT });
+        const input = await subagentRouteInput(tx, {
+          ownerId: row.ownerId, workspaceId: parent.workspaceId, runnerId: parent.assignedRunnerId,
+          dto: { toolUseId: row.toolUseId, type: 'general', definitionSource: 'builtin' }, planUsage: this.planUsage,
+          parent: { engine: failed.engine, provider: failed.provider, model: failed.model, effort: failed.effort ?? null },
+          parentClaudeAccount: { account: parent.claudeAccount, pinned: parent.claudeAccountPinned },
+        });
+        const tried = attempts.filter((a) => a.provider === failed.provider && a.account).map((a) => a.account!);
+        for (const account of nextSubagentAccounts(input, failed, tried)) {
+          let built: ChildExec;
+          try {
+            built = await this.childExec(tx, sessionId, runner, parent, dto, failed, account.id);
+          } catch (error) {
+            if (!(error instanceof HttpException)) throw error;
+            continue;
+          }
+          const trial = account.trial?.subject ?? null;
+          const claim = trial ? await claimTrialByKey(tx, row.ownerId, trial, '', row.id) : 'NOT_DUE';
+          if (claim === 'HELD') continue;
+          const reason = accountMoveReason(account.label, failed.model, failure);
+          const attempt = attempts.length + 1;
+          const { attempt: _attempt, outcome: _outcome, error: _error, startedAt: _startedAt, endedAt: _endedAt,
+            account: _account, poolMember: _poolMember, trialOf: _trialOf, accountMove: _accountMove,
+            permissionModeSubstitution: _substitution, ...target } = failed as TrialAttempt;
+          attempts.push({
+            ...target, attempt, outcome: 'RUNNING', startedAt: now, account: account.id, accountMove: true,
+            ...(built.poolMember ? { poolMember: built.poolMember } : {}),
+            ...(claim === 'CLAIMED' && trial ? { trialOf: trial } : {}),
+            ...attemptSubstitution(built),
+          } as TrialAttempt);
+          const moved: SubagentDecision = {
+            ...decision,
+            reasons: [...decision.reasons, reason],
+            moves: [...(decision.moves ?? []), reason],
+            runModel: failed.model,
+            runEffort: built.effort ?? null,
+          };
+          await save({ decision: moved as unknown as Prisma.InputJsonValue });
+          return {
+            answer: { runId: row.id, attempt, reason, decision: moved, exec: built.exec }, trialOf: trial,
+            substitutionLine: subagentSubstitutionLine(sessionId, row.id, built),
+          };
+        }
+      }
       // A model the caller named runs as named (§4.1 row 1): its account's refusal — a failed login, an action it
       // needs, a use it denies, a start it refused — is the parent's to see, not to route around.
       if (ACCOUNT_REFUSAL_OUTCOMES.has(failure) && decision.tierSource === 'named-model') {
@@ -1176,17 +1226,19 @@ export class RunnerSubagentsController {
         }) };
       }
       const session = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, select: SUBAGENT_PARENT_SELECT });
-      const spent = new Set(attempts.map((a) => a.provider));
+      // By provider and account: one account of a provider spent leaves its others to other models (§4.3).
+      const spentKey = (c: { provider: string; account?: string }) => `${c.provider}\u0000${c.account ?? ''}`;
+      const spent = new Set(attempts.map(spentKey));
       const skipped: string[] = [];
       for (const next of fallbackCandidates(decision)) {
-        if (spent.has(next.provider)) continue;
+        if (spent.has(spentKey(next))) continue;
         let built: ChildExec;
         try {
           built = await this.childExec(tx, sessionId, runner, session, dto, next);
         } catch (error) {
           if (!(error instanceof HttpException)) throw error;
           skipped.push(`${next.provider} (${next.engine}): ${refusalText(error)}`);
-          spent.add(next.provider);
+          spent.add(spentKey(next));
           continue;
         }
         // Its account's due trial (§6.5), claimed for this run; one another run claimed first is skipped.
@@ -1194,7 +1246,7 @@ export class RunnerSubagentsController {
         const claim = trial ? await claimTrialByKey(tx, row.ownerId, trial, '', row.id) : 'NOT_DUE';
         if (claim === 'HELD') {
           skipped.push(`${next.provider} (${next.engine}): ${TRIAL_HELD_REASON}`);
-          spent.add(next.provider);
+          spent.add(spentKey(next));
           continue;
         }
         const reason = moveReason(next, failed?.model ?? 'the first model', failure);

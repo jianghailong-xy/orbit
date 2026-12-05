@@ -268,17 +268,24 @@ export function moveReason(next: Pick<SubagentCandidateTarget, 'model' | 'provid
   return `Moved to ${next.model} on ${next.provider} after ${from}${MOVABLE_OUTCOME_TEXT[outcome].moved}`;
 }
 
+/** A move to another Claude account for the same model (§4.3): the Why line names the account, as the router does. */
+export function accountMoveReason(account: string, from: string, outcome: MovableOutcome): string {
+  return `Moved to account ${account} after ${from}${MOVABLE_OUTCOME_TEXT[outcome].moved}`;
+}
+
 /**
  * How many of a run's moves count toward SUBAGENT_MAX_MOVES, the one about to be made off its last attempt included:
  * each attempt moved off counts, except one that was its account's trial (docs/routing-account-health-design.md
- * §6.5): the run did not choose to be the test.
+ * §6.5): the run did not choose to be the test, and one moved off to another account of the same model, which has its
+ * own bound: each account is tried once.
  */
 export function countedMoves(attempts: readonly SubagentAttempt[]): number {
-  return attempts.filter((a) => !(a as TrialAttempt).trialOf).length;
+  return attempts.filter((a, i) => !(a as TrialAttempt).trialOf && !(attempts[i + 1] as TrialAttempt | undefined)?.accountMove).length;
 }
 
-/** An attempt that claimed its account's due trial (§6.5): the health subject key it claimed it by. */
-export type TrialAttempt = SubagentAttempt & { trialOf?: string };
+/** An attempt that claimed its account's due trial (§6.5): the health subject key it claimed it by. `accountMove`: it
+ *  is the same model on another Claude account, after the attempt before it failed. */
+export type TrialAttempt = SubagentAttempt & { trialOf?: string; accountMove?: boolean };
 
 /** Why a candidate whose due trial another run claimed first is passed over (§6.5), as the router says it. */
 export const TRIAL_HELD_REASON = 'The account is being tried now by another run';
