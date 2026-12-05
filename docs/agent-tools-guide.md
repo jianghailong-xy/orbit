@@ -402,6 +402,26 @@ Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Ch
 
 **Done when:** bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.
 
+#### Worktree mounts
+
+`/mnt/worktree` is the session's worktree on its runner, read and written over the sandbox's connection. Use it to read code, to edit a modest number of files, and to build and test with caches and outputs on the sandbox's volume.
+
+What this exposes. Untrusted root code in the sandbox can change the worktree. What it writes may be run by the session's engine on the runner without a human step (outside the denied paths above). It may be committed by the turn-end auto-commit and land. It may run on the user's machine. Secrets in the worktree, such as .env, are readable by it, and since the sandbox reaches the public internet, it can send them anywhere. What it writes is also read by the session's agent, so it can carry instructions meant to steer the agent. The mount is slower than the sandbox's own disk: every created file and every MiB written waits for the runner (5,000 small files take minutes; a 500 MB write takes 25–40 s), and a first read waits for its bytes at the relay's rate. Bulk file generation and large writes belong in the sandbox's local directories, whose contents never reach the worktree.
+
+In the lab, creating a file took about 50 ms at the Cloud latency and 80 ms at the Mac latency. Creating 5,000 small files took about 4 to 10 minutes. Writing took about 47 ms and 75 ms per MiB, respectively. A first read waits for the bytes over the relay, a few tenths of a second for a package of source files. Later reads can use the cache.
+
+Send bulk file generation and large writes to `/work`, `$HOME`, `$TMPDIR` or a worktree-relative directory backed by the sandbox's disk (`mountLocal` on create, wake or bg_run, `local` on sandbox_mount). Use local directories for `node_modules/`, `.venv/`, `target/` or `dist/`. Local directories use the sandbox's disk at its speed. The runner and the turn-end commit never see their contents. They persist across stops and wakes and are lost when the sandbox is deleted. Keep binaries, shared libraries, caches and outputs there because gVisor refuses mmap on FUSE files. Scripts can run from the mount. Each local directory hides the runner's copy and is kept per worktree. Copy out what the session needs through the mount or with `orbit sandbox cp`.
+
+Keep Go's cache off the mount and use `go build -o /work/bin/app`. For Rust set `CARGO_TARGET_DIR=/work/target`. For Python use `python -m venv /work/venv`.
+
+Ignored files are visible by default. Use the per-mount exclude list to hide them. When mounting from a Mac or Windows runner, make dependency and build directories local to the Linux sandbox. Installing or building into the runner's copies can overwrite files built for its OS.
+
+With a healthy relay, watched changes are visible within 2 s on Linux. The Mac design adds the FSEvents delivery delay to that bound. Unwatched directories and subtrees being rescanned are read from the runner. A background sweep runs every 2 minutes to pick up writes through a hard link outside the watched tree or a shared mapping. Changes that leave size and timestamps unchanged are visible only after a later detectable change. Before starting a command, the mounting session's bg_run and orbit sandbox exec wait up to 3 s for watched changes to be visible. If that barrier cannot confirm freshness, the command starts with a note. When the relay stalls and the daemon's view passes its 750 ms freshness limit, requests that need fresh runner data wait. The daemon gives up on reattach after 60 s and returns EIO. GETATTR on the mount root can use older cached attributes so new sandbox processes can still start.
+
+A runner update or restart, a dead daemon or a relay outage longer than 60 s ends the mount. Programs with open files can get `EIO` or `ENOTCONN` and must reopen the files. While the run and session still live, a standing mount can recover up to three times in ten minutes. A per-call mount ends when its last holder exits and has no automatic recovery. A run stop, the mounting session ending or an explicit unmount also ends the mount.
+
+Locks stay on the side that took them. Run a package manager on only one side at a time. Extended attributes, new hard links, writes to multiply linked files, `fallocate`, `O_TMPFILE` and `RENAME_EXCHANGE` are refused. `RENAME_NOREPLACE` checks the sandbox's view, so a name recently created on the runner can still be replaced. Engine configuration, git hooks, hook managers' files and CI files are read-only. The mount hides `.git` and nested repositories.
+
 ### `finish-task` — Carry the task this session runs to its end: progress, checks and the evidence its criterion decides by
 
 Try asking: *"Finish the task you are running and submit its evidence."*

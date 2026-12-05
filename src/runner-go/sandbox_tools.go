@@ -130,7 +130,29 @@ const mountAdvice = "Use the mount to read code, to edit a modest number of file
 	"directory named in mountLocal): nothing written there reaches the worktree, so copy out what the session needs. A " +
 	"binary on the mount cannot run."
 
-const mountDescription = "What this exposes. " + mountDisclosure + " " + mountAdvice
+const mountSpeed = "In the lab, creating a file took about 50 ms at the Cloud latency and 80 ms at the Mac latency. " +
+	"Creating 5,000 small files took about 4 to 10 minutes. Writing took about 47 ms and 75 ms per MiB, respectively. " +
+	"A first read waits for the bytes over the relay, a few tenths of a second for a package of source files. Later reads can use the cache."
+
+const mountLocalAdvice = "Local directories use the sandbox's disk at its speed. " +
+	"The runner and the turn-end commit never see their contents. They persist across stops and wakes and are lost when the sandbox is deleted. " +
+	"Keep binaries, shared libraries, caches and outputs there because gVisor refuses mmap on FUSE files. Scripts can run from the mount."
+
+const mountIgnoredAdvice = "Ignored files are visible by default. Use the per-mount exclude list to hide them. " +
+	"When mounting from a Mac or Windows runner, make dependency and build directories local to the Linux sandbox. " +
+	"Installing or building into the runner's copies can overwrite files built for its OS."
+
+const mountFreshness = "With a healthy relay, watched changes are visible within 2 s on Linux. The Mac design adds the FSEvents delivery delay to that bound. " +
+	"Unwatched directories and subtrees being rescanned are read from the runner. " +
+	"A background sweep runs every 2 minutes to pick up writes through a hard link outside the watched tree or a shared mapping. " +
+	"Changes that leave size and timestamps unchanged are visible only after a later detectable change. " +
+	"Before starting a command, the mounting session's bg_run and orbit sandbox exec wait up to 3 s for watched changes to be visible. " +
+	"If that barrier cannot confirm freshness, the command starts with a note. " +
+	"When the relay stalls and the daemon's view passes its 750 ms freshness limit, requests that need fresh runner data wait. " +
+	"The daemon gives up on reattach after 60 s and returns EIO. GETATTR on the mount root can use older cached attributes so new sandbox processes can still start."
+
+const mountDescription = "What this exposes. " + mountDisclosure + " " + mountAdvice + "\n\n" +
+	mountSpeed + " " + mountLocalAdvice + "\n\n" + mountIgnoredAdvice + " " + mountFreshness
 
 func mountModeProperty() map[string]any {
 	return map[string]any{"type": "string", "enum": []string{mountRW, mountRO}, "description": "Mount this session's worktree at /mnt/worktree. " + mountDescription}
