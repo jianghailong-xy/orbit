@@ -195,6 +195,24 @@ export class GuestSessionsController {
     return this.guests.steerTurn(user.userId, id, turnId);
   }
 
+  @Post(':id/turns/:turnId/translation/retry')
+  retryTurnTranslation(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('turnId', PublicIdPipe) turnId: string,
+  ) {
+    return this.guests.retryTurnTranslation(user.userId, id, turnId);
+  }
+
+  @Post(':id/turns/:turnId/translation/send-as-written')
+  sendTurnAsWritten(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('turnId', PublicIdPipe) turnId: string,
+  ) {
+    return this.guests.sendTurnAsWritten(user.userId, id, turnId);
+  }
+
   @Post(':id/leave')
   leave(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.guests.leave(user.userId, id);

@@ -328,6 +328,8 @@ export const TERMINAL_REFUSED_ROUTES: readonly string[] = [
   'POST /guest-sessions/:id/leave',
   'POST /guest-sessions/:id/turns',
   'POST /guest-sessions/:id/turns/:turnId/steer',
+  'POST /guest-sessions/:id/turns/:turnId/translation/retry',
+  'POST /guest-sessions/:id/turns/:turnId/translation/send-as-written',
   'POST /help/ask',
   'POST /help/ask/:id/admin',
   'POST /help/ask/:id/messages',

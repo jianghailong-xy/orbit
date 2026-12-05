@@ -7,7 +7,10 @@
  *       conversation_turn row has external sender ORBIT_GUEST with the guest's name, the session row's
  *       last_user_from_external_* names the guest, one `session.guest.turn` activity row is written, and the guest's
  *       `GET /guest-sessions` lists the session;
- *   (2) a guest turn to an ended session resumes it, and its permission mode, model and provider stay as they were.
+ *   (2) a guest turn to an ended session resumes it, and its permission mode, model and provider stay as they were;
+ *   (3) with the owner's translation on and DeepSeek failing, the guest's own held message is retried and sent as
+ *       written through the guest door; another guest, the owner's own held message and a removed guest get 404, and
+ *       the owner's own doors still act.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/session-guests/session-guests.pg.spec.ts
  *
@@ -15,7 +18,10 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { JwtService } from '@nestjs/jwt';
 import { toUuid } from '@orbit/shared';
@@ -39,8 +45,25 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
   assertCoordinatorPgUrlIsIsolated(url);
   const db: PrismaClient = prismaClientFor(url);
   let server: Apiserver | undefined;
+  // DeepSeek, stubbed: the apiserver is its own process, so it is pointed here (DEEPSEEK_BASE_URL). The translator is
+  // refused (400: one try, nothing counted toward its circuit breaker) until `translation` is set.
+  let translation: string | undefined;
+  const deepSeek = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      if (translation === undefined || !body.includes('You are a translator.')) {
+        res.writeHead(400).end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: translation } }] }));
+    });
+  });
+  await new Promise<void>((resolve) => deepSeek.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
     await server?.stop();
+    deepSeek.close();
     await db.$disconnect().catch(() => undefined);
   });
 
@@ -83,7 +106,9 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
   const jwt = new JwtService({ secret: jwtSecret });
   const loginOf = (p: { id: string; email: string }) => jwt.signAsync({ sub: p.id, email: p.email });
   const [ownerLogin, guestLogin, strangerLogin] = await Promise.all([loginOf(owner), loginOf(guest), loginOf(stranger)]);
-  server = await startApiserver(url, jwtSecret);
+  server = await startApiserver(url, jwtSecret, {
+    DEEPSEEK_API_KEY: 'test-key', DEEPSEEK_BASE_URL: `http://127.0.0.1:${(deepSeek.address() as AddressInfo).port}`,
+  });
   const api = (method: string, path: string, bearer: string, body?: unknown): Promise<Reply> =>
     call(server!, method, `/api${path}`, bearer, body);
   const ok = (reply: Reply, what: string) => {
@@ -270,5 +295,86 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
     assert.equal(turn.externalSenderSource, 'ORBIT_GUEST');
     assert.equal(turn.externalSenderName, guest.name);
     assert.equal(await db.activity.count({ where: { type: GUEST_TURN_ACTIVITY, actorId: owner.id, payload: { path: ['sessionId'], equals: sessionId } } }), 1);
+  });
+
+  await t.test('(3) a guest retries and sends as written their own held message; anyone else’s is 404', async () => {
+    await db.user.update({ where: { id: owner.id }, data: { preferences: { translationEnabled: true, translationLanguage: 'zh-Hans' } } });
+    const other = await person('bob');
+    const otherLogin = await loginOf(other);
+    const sessionId = await session('a translated conversation', RunStatus.AWAITING_INPUT);
+    for (const who of [guest, other]) ok(await api('POST', `/sessions/${sessionId}/guests`, ownerLogin, { email: who.email }), 'inviting');
+
+    const original = '把登录页的 Google 按钮修好';
+    const english = 'Fix the Google button on the login page';
+    const rowOf = (id: string) => db.conversationTurn.findUniqueOrThrow({
+      where: { id }, select: { status: true, content: true, displayPrompt: true, translationState: true, externalSenderId: true },
+    });
+    const until = async (id: string, state: string) => {
+      const deadline = Date.now() + 30_000;
+      for (;;) {
+        const row = await rowOf(id);
+        if (row.translationState === state) return row;
+        assert.ok(Date.now() < deadline, `the turn stayed ${row.translationState}, not ${state}`);
+        await sleep(50);
+      }
+    };
+    /** A message sent while the translator fails: held, and waiting for Retry or Send as written. */
+    const held = async (path: string, bearer: string) => {
+      translation = undefined;
+      const sent = ok(await api('POST', path, bearer, { clientTurnId: randomUUID(), content: original }), 'a held message');
+      const id = toUuid(sent.json.turnId);
+      assert.equal((await until(id, 'FAILED')).status, 'HELD');
+      return id;
+    };
+    const guestHeld = () => held(`/guest-sessions/${sessionId}/turns`, guestLogin);
+    const doors = ['retry', 'send-as-written'];
+    const door = (turnId: string, action: string, bearer: string) =>
+      api('POST', `/guest-sessions/${sessionId}/turns/${turnId}/translation/${action}`, bearer);
+    const refused = async (turnId: string, bearer: string, message: string, what: string) => {
+      const before = await rowOf(turnId);
+      for (const action of doors) {
+        const reply = await door(turnId, action, bearer);
+        assert.equal(reply.status, 404, `${what}, ${action}: ${reply.status} ${reply.text}`);
+        assert.equal(reply.json.message, message, `${what}, ${action}`);
+      }
+      assert.deepEqual(await rowOf(turnId), before, `${what}: the held message is untouched`);
+    };
+
+    const retried = await guestHeld();
+    await refused(retried, otherLogin, 'turn not found', "another guest's message");
+    await refused(retried, strangerLogin, GUEST_SESSION_NOT_SHARED, 'an account nobody invited');
+    translation = english;
+    const answer = ok(await door(retried, 'retry', guestLogin), "the guest's Retry");
+    assert.equal(toUuid(answer.json.turnId), retried);
+    const delivered = await until(retried, 'DONE');
+    assert.notEqual(delivered.status, 'HELD');
+    assert.equal(delivered.content, english, 'the engine is handed the translation');
+    assert.equal(delivered.displayPrompt, original);
+    assert.equal(delivered.externalSenderId, guest.id, 'it stays the guest’s message');
+
+    const asWritten = await guestHeld();
+    const released = ok(await door(asWritten, 'send-as-written', guestLogin), "the guest's Send as written");
+    assert.equal(released.json.translation.state, 'SENT_AS_WRITTEN');
+    const sentAsWritten = await rowOf(asWritten);
+    assert.notEqual(sentAsWritten.status, 'HELD');
+    assert.equal(sentAsWritten.content, original);
+    assert.equal(sentAsWritten.externalSenderId, guest.id);
+
+    // The owner's own held message is not the guest's to act on; the owner's own doors still are theirs.
+    const ownersOwn = await held(`/sessions/${sessionId}/turns`, ownerLogin);
+    await refused(ownersOwn, guestLogin, 'turn not found', "the owner's message");
+    const ownerDoor = (turnId: string, action: string) =>
+      api('POST', `/sessions/${sessionId}/turns/${turnId}/translation/${action}`, ownerLogin);
+    ok(await ownerDoor(ownersOwn, 'send-as-written'), "the owner's Send as written");
+    assert.equal((await rowOf(ownersOwn)).translationState, 'SENT_AS_WRITTEN');
+    const guestsForOwner = await guestHeld();
+    translation = english;
+    ok(await ownerDoor(guestsForOwner, 'retry'), "the owner's Retry of the guest's message");
+    assert.equal((await until(guestsForOwner, 'DONE')).content, english);
+
+    // Removed while a message of theirs is held.
+    const left = await guestHeld();
+    ok(await api('DELETE', `/sessions/${sessionId}/guests/${guest.id}`, ownerLogin), 'removing');
+    await refused(left, guestLogin, GUEST_SESSION_NOT_SHARED, 'a removed guest');
   });
 });

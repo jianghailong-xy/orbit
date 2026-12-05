@@ -561,7 +561,7 @@ export class SessionGuestsService {
     return isReleased(s) || s.cancelRequestedAt !== null;
   }
 
-  /** The guest's own queued turn, or 404: a guest withdraws and steers only what they sent. */
+  /** The guest's own queued turn, or 404: a guest acts only on what they sent. */
   private async ownTurn(guestId: string, sessionId: string, turnId: string): Promise<LiveInvitation> {
     const invitation = await this.invitation(guestId, sessionId);
     const turn = await this.prisma.conversationTurn.findFirst({
@@ -582,6 +582,18 @@ export class SessionGuestsService {
   async steerTurn(guestId: string, sessionId: string, turnId: string) {
     const invitation = await this.ownTurn(guestId, sessionId, turnId);
     return this.sessions.steerQueuedTurn(invitation.ownerId, sessionId, turnId);
+  }
+
+  /** Translate again one of the guest's own messages held on a translation, as the owner's Retry does. */
+  async retryTurnTranslation(guestId: string, sessionId: string, turnId: string) {
+    const invitation = await this.ownTurn(guestId, sessionId, turnId);
+    return this.sessions.retryTurnTranslation(invitation.ownerId, sessionId, turnId);
+  }
+
+  /** Deliver one of the guest's own held messages as they wrote it, as the owner's Send as written does. */
+  async sendTurnAsWritten(guestId: string, sessionId: string, turnId: string) {
+    const invitation = await this.ownTurn(guestId, sessionId, turnId);
+    return this.sessions.sendTurnAsWritten(invitation.ownerId, sessionId, turnId);
   }
 
   /** The guest leaves: the session leaves their Shared with me, and their door answers 404. */
