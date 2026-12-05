@@ -10,12 +10,15 @@ import {
   resolveProviderExec,
   type ModelProviderRow,
 } from '../providers/custom-provider';
+import { accountOnRunner, DEFAULT_ACCOUNT } from '../providers/account';
 import { dispatchKeyRow } from '../providers/engine-provider';
 import { withKeyGatewayToken } from '../providers/key-gateway';
 import { codexPoolUnavailableReason } from '../providers/codex-login';
 import { choosePoolCredential } from '../providers/pool-credential-select';
 import { isPoolCandidate, poolUnavailableReason } from '../providers/pool-admission';
 import { choosePoolMember } from '../providers/pool-select';
+import { modelWindowRefusal } from '../tasks/model-routing';
+import { quotaTiming } from '../tasks/task-route-decision';
 import { mintSubagentPoolLoginToken, sharedPoolExecRow, sharedPoolKeyCandidates } from '../providers/shared-pool';
 import { sessionEngine } from '../providers/session-engine';
 import type { QueueService } from '../queue/queue.service';
@@ -41,7 +44,7 @@ export async function sessionProviderExec(
   tx: Prisma.TransactionClient,
   queue: Pick<QueueService, 'resolveLoginPool' | 'resolvePoolMember' | 'resolveSharedPool'>,
   sessionId: string,
-  target?: { engine: string; provider: string; model: string },
+  target?: { engine: string; provider: string; model: string; account?: string },
   planUsage?: PoolMemberUsageReader | null,
 ): Promise<{
   exec?: ReturnType<typeof resolveProviderExec>;
@@ -49,6 +52,9 @@ export async function sessionProviderExec(
   refusal?: string;
   poolMember?: SubagentPoolMemberChoice;
   envChangedAt?: Date | null;
+  /** The Claude account the child runs on (the target's, else the session's, else the workspace's; 'default' for the runner's own). Only for a
+   *  built-in Claude run. */
+  account?: string;
 }> {
   const read = await tx.session.findUnique({
     where: { id: sessionId },
@@ -121,7 +127,7 @@ export async function sessionProviderExec(
   let poolMember: SubagentPoolMemberChoice | undefined;
   let memberRow: ModelProviderRow | null = null;
   if (target && !keyRow && !isBuiltinProvider(session.provider, session.providerBuiltin)) {
-    const chosen = await subagentPoolMember(tx, session.ownerId, target.provider, planUsage ?? null, engine);
+    const chosen = await subagentPoolMember(tx, session.ownerId, target.provider, planUsage ?? null, engine, target.model);
     if ('refusal' in chosen) return { refusal: chosen.refusal };
     if ('row' in chosen) {
       memberRow = chosen.row;
@@ -145,6 +151,8 @@ export async function sessionProviderExec(
   // the Claude default, as the line resolvePoolMember owed says; any other slug nothing holds is refused.
   const poolFallback = !customRow && !isBuiltinProvider(session.provider, session.providerBuiltin)
     && (await accountPoolRuntime(tx, session.ownerId, session.provider!)) === AgentProvider.CLAUDE;
+  // A target's own account overrides the session's and the workspace's (a SubAgent attempt's account).
+  const claudeAccount = target?.account ?? session.claudeAccount ?? session.workspace?.claudeAccount;
   let exec: ReturnType<typeof resolveProviderExec>;
   try {
     exec = resolveProviderExec({
@@ -164,7 +172,7 @@ export async function sessionProviderExec(
       workspaceEnv: session.workspace?.env as Record<string, string> | null,
       sessionEnv: session.env,
       codexAccount: session.codexAccount ?? session.workspace?.codexAccount,
-      claudeAccount: session.claudeAccount ?? session.workspace?.claudeAccount,
+      claudeAccount,
       antigravityAccount: session.antigravityAccount ?? session.workspace?.antigravityAccount,
       kimiAccount: session.kimiAccount ?? session.workspace?.kimiAccount,
       cursorAccount: session.cursorAccount ?? session.workspace?.cursorAccount,
@@ -181,7 +189,12 @@ export async function sessionProviderExec(
         : await unavailable(customRow),
     };
   }
-  return { exec, customRow, envChangedAt: read.envChangedAt, ...(poolMember ? { poolMember } : {}) };
+  // The account the child runs on, as the exec resolved it: the runner's own sign-in is 'default', which an id the
+  // runner does not report falls back to as well.
+  const account = engine === AgentProvider.CLAUDE && isBuiltinProvider(session.provider, session.providerBuiltin)
+    ? (accountOnRunner(engine, claudeAccount, session.assignedRunner, session.workspace?.env)?.id ?? DEFAULT_ACCOUNT)
+    : undefined;
+  return { exec, customRow, envChangedAt: read.envChangedAt, ...(poolMember ? { poolMember } : {}), ...(account ? { account } : {}) };
 }
 
 /**
@@ -217,6 +230,7 @@ export async function subagentPoolMember(
   slug: string,
   planUsage: PoolMemberUsageReader | null,
   engine: string,
+  model: string | null = null,
   now = new Date(),
 ): Promise<{ row: ModelProvider } | { codex: SubagentCodexCredential } | { refusal: string }> {
   const pool = await tx.providerPool.findFirst({
@@ -248,8 +262,14 @@ export async function subagentPoolMember(
       usageUnreadable: standing === 'USAGE_UNKNOWN',
     };
   });
-  const row = choosePoolMember(candidates, null, now);
+  // A Claude pool's member is chosen per model, as the router does (rowAccount): one whose own Fable or Opus window is
+  // spent does not run that model. Filtered before choosePoolMember, which claims share and which knows nothing of models.
+  const fits = candidates.filter((c) => !model || !modelWindowRefusal(quotaTiming(c.usage, now), engine, model));
+  const row = choosePoolMember(fits, null, now);
   if (row) return { row };
+  if (fits.length < candidates.length && choosePoolMember(candidates, null, now)) {
+    return { refusal: `every account in the pool "${pool.label}" that can run is at its weekly ${model} quota` };
+  }
   return {
     refusal: candidates.some((c) => c.pausedUntil && c.pausedUntil > now)
       ? `every account in the pool "${pool.label}" that can run is paused`

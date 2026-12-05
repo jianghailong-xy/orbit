@@ -3837,7 +3837,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // managed_sandbox (requested_at filled from created_at) with an index, two nullable columns of
       // managed_sandbox_event, and the new table managed_sandbox_queue, which has no foreign key. The sandbox tables
       // only: no task, preserved relation, ledger table, trigger, function or DONE fence is named.
-      '2215_managed_sandbox_queue'],
+      '2215_managed_sandbox_queue',
+      // One partial index on subagent_run (owner_id) where status is RUNNING: no table, column, trigger or fence.
+      '2216_subagent_run_running_idx'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
