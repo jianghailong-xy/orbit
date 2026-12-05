@@ -3245,6 +3245,9 @@ export interface SubagentAttempt extends SubagentCandidateTarget {
   outcome: SubagentAttemptOutcome;
   /** The engine's own words, for an attempt that hit a limit; truncated. */
   error?: string;
+  /** The Claude account its child ran on (the account slot the runner's CLAUDE_CONFIG_DIR names). A resume runs on
+   *  it again and account health judges a failure under it. Absent on older rows and on other engines. */
+  account?: string;
   /** The account of an account pool it ran on, chosen for this SubAgent alone: never written onto the parent
    *  session, whose own pool member stays as it was. A Claude pool's member provider, or a Codex pool's ChatGPT
    *  account or API key. */

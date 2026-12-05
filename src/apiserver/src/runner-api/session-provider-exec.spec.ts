@@ -50,3 +50,38 @@ test('a SubAgent routed onto a built-in engine runs on the session env laid over
   assert.equal(resolved.exec?.env?.ORBIT_X, undefined);
   assert.equal(resolved.envChangedAt, envChangedAt);
 });
+
+const claudeSession = (claudeAccount: string | null) => ({
+  provider: 'claude',
+  providerBuiltin: true,
+  engine: 'claude',
+  claudeAccount,
+  assignedRunner: {
+    engines: [{
+      engine: 'claude', installed: true, auth: 'yes',
+      accounts: [
+        { id: 'default', home: '/home/u/.claude', auth: 'yes' },
+        { id: 'aaaaaaaa', name: 'A', home: '/home/u/.claude-aaaaaaaa', auth: 'yes' },
+        { id: 'bbbbbbbb', name: 'B', home: '/home/u/.claude-bbbbbbbb', auth: 'yes' },
+      ],
+    }],
+  },
+  workspace: { env: {} },
+});
+
+test("a target with account B runs on B's CLAUDE_CONFIG_DIR and reports B", async () => {
+  const target = { engine: 'claude', provider: 'claude', model: 'claude-opus-5' };
+  const resolved = await sessionProviderExec(tx(claudeSession('aaaaaaaa')), queue, SESSION_ID, { ...target, account: 'bbbbbbbb' });
+  assert.equal(resolved.exec?.env?.CLAUDE_CONFIG_DIR, '/home/u/.claude-bbbbbbbb');
+  assert.equal(resolved.account, 'bbbbbbbb');
+});
+
+test("a target without an account is unchanged: the session's own account", async () => {
+  const target = { engine: 'claude', provider: 'claude', model: 'claude-opus-5' };
+  const resolved = await sessionProviderExec(tx(claudeSession('aaaaaaaa')), queue, SESSION_ID, target);
+  assert.equal(resolved.exec?.env?.CLAUDE_CONFIG_DIR, '/home/u/.claude-aaaaaaaa');
+  assert.equal(resolved.account, 'aaaaaaaa');
+  const none = await sessionProviderExec(tx(claudeSession(null)), queue, SESSION_ID, target);
+  assert.equal(none.exec?.env?.CLAUDE_CONFIG_DIR, undefined);
+  assert.equal(none.account, undefined);
+});

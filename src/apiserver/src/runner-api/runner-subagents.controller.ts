@@ -117,6 +117,8 @@ interface ChildExec {
   effort: string | undefined;
   /** The account of an account pool chosen for this SubAgent alone. */
   poolMember?: SubagentPoolMemberChoice;
+  /** The Claude account the child runs on, recorded on its attempt. */
+  account?: string;
   /** When `exec.permissionMode` is not the mode the child asked for: what it asked for, and why (claimPermissionMode). */
   permissionModeSubstitution?: NonNullable<SubagentAttempt['permissionModeSubstitution']>;
 }
@@ -257,6 +259,7 @@ export class RunnerSubagentsController {
       workspaceId: parent.workspaceId,
       attempt: {
         engine: attempt.engine, provider: attempt.provider, model: attempt.model,
+        ...(attempt.account ? { account: attempt.account } : {}),
         ...(member && 'providerId' in member ? { poolMember: { providerId: member.providerId } } : {}),
         ...(member && 'accountId' in member ? { poolMember: { accountId: member.accountId } } : {}),
       },
@@ -495,8 +498,10 @@ export class RunnerSubagentsController {
       };
       const isParent = (c: SubagentCandidateTarget) =>
         c.engine === parent.engine && c.provider === parent.provider && c.model === parent.model;
-      const build = (c: SubagentCandidateTarget) =>
-        isParent(c) ? Promise.resolve(parentBuilt) : this.childExec(tx, sessionId, runner, session, dto, c);
+      const build = (c: SubagentCandidateTarget, account?: string) =>
+        isParent(c) && (!account || account === parentBuilt.account)
+          ? Promise.resolve(parentBuilt)
+          : this.childExec(tx, sessionId, runner, session, dto, c, account);
       if (opened) {
         // A retry: the run as it stands, on the candidate its last attempt runs on.
         const last = attemptsOf(opened.attempts).at(-1);
@@ -578,6 +583,7 @@ export class RunnerSubagentsController {
           attempts: [{
             ...firstAttempt({ ...target, effort: chosen.built.effort ?? target.effort }),
             ...(chosen.built.poolMember ? { poolMember: chosen.built.poolMember } : {}),
+            ...(chosen.built.account ? { account: chosen.built.account } : {}),
             ...('trialOf' in chosen && chosen.trialOf ? { trialOf: chosen.trialOf } : {}),
             ...attemptSubstitution(chosen.built),
           }] as unknown as Prisma.InputJsonValue,
@@ -604,7 +610,7 @@ export class RunnerSubagentsController {
     tx: Prisma.TransactionClient,
     sessionId: string,
     resumeOf: string,
-    build: (target: SubagentCandidateTarget) => Promise<ChildExec>,
+    build: (target: SubagentCandidateTarget, account?: string) => Promise<ChildExec>,
   ): Promise<{ chosen: { target: SubagentCandidateTarget; built: ChildExec }; decision: SubagentDecision }> {
     const original = await tx.subagentRun.findFirst({
       where: { id: resumeOf, sessionId, targetRunnerId: null },
@@ -621,7 +627,11 @@ export class RunnerSubagentsController {
     const where = `${target.model} on ${target.provider}${target.engine === target.provider ? '' : ` (${target.engine})`}`;
     let built: ChildExec;
     try {
-      built = await build(target);
+      built = await build(target, last.account);
+      // An account this runner no longer reports would run on Default, which is not the conversation's account.
+      if (last.account && built.account !== last.account) {
+        throw new ConflictException(`its account ${last.account} is not signed in on this machine`);
+      }
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
       throw new ConflictException({
@@ -1016,8 +1026,11 @@ export class RunnerSubagentsController {
     session: SubagentParent,
     dto: { readonly?: boolean; permissionMode?: string },
     target?: SubagentCandidateTarget,
+    account?: string,
   ): Promise<ChildExec> {
-    const resolved = await sessionProviderExec(tx, this.queue, sessionId, target, this.planUsage);
+    const resolved = await sessionProviderExec(
+      tx, this.queue, sessionId, target && account ? { ...target, account } : target, this.planUsage,
+    );
     if (!resolved.exec) {
       throw new ConflictException(resolved.refusal ?? 'the session has no provider to run a SubAgent on');
     }
@@ -1074,6 +1087,7 @@ export class RunnerSubagentsController {
     return {
       exec, provider, resolvedModel: resolvedExec.model, effort,
       ...(resolved.poolMember ? { poolMember: resolved.poolMember } : {}),
+      ...(resolved.account ? { account: resolved.account } : {}),
       ...(handed.substitution ? { permissionModeSubstitution: { ...handed.substitution, mode: handed.mode } } : {}),
     };
   }
@@ -1176,6 +1190,7 @@ export class RunnerSubagentsController {
         attempts.push({
           ...target, attempt, outcome: 'RUNNING', startedAt: now,
           ...(built.poolMember ? { poolMember: built.poolMember } : {}),
+          ...(built.account ? { account: built.account } : {}),
           ...(claim === 'CLAIMED' && trial ? { trialOf: trial } : {}),
           ...attemptSubstitution(built),
         } as TrialAttempt);

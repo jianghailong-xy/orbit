@@ -324,7 +324,8 @@ export class AccountHealthService {
     runId: string;
     runnerId: string | null;
     workspaceId: string | null;
-    attempt: { engine: string; provider: string; model: string; poolMember?: { providerId?: string; accountId?: string } };
+    attempt: { engine: string; provider: string; model: string; account?: string;
+      poolMember?: { providerId?: string; accountId?: string } };
     failed: boolean;
     error?: string | null;
     failure?: { kind?: string; scope?: string; said?: string; until?: string } | null;
@@ -342,7 +343,7 @@ export class AccountHealthService {
         subject = await routeSubject(this.prisma, args.ownerId, {
           runnerId: args.runnerId, workspaceId: args.workspaceId, engine: attempt.engine, provider: attempt.provider,
           builtin: isEngine(attempt.provider),
-        }, null, now);
+        }, attempt.account ? { [ACCOUNT_CHOICE.claude]: attempt.account } : null, now);
       }
       if (!subject) return;
       if (!args.failed) {

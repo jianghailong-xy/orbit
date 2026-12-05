@@ -41,7 +41,7 @@ export async function sessionProviderExec(
   tx: Prisma.TransactionClient,
   queue: Pick<QueueService, 'resolveLoginPool' | 'resolvePoolMember' | 'resolveSharedPool'>,
   sessionId: string,
-  target?: { engine: string; provider: string; model: string },
+  target?: { engine: string; provider: string; model: string; account?: string },
   planUsage?: PoolMemberUsageReader | null,
 ): Promise<{
   exec?: ReturnType<typeof resolveProviderExec>;
@@ -49,6 +49,9 @@ export async function sessionProviderExec(
   refusal?: string;
   poolMember?: SubagentPoolMemberChoice;
   envChangedAt?: Date | null;
+  /** The Claude account the child runs on: the target's, else the session's, else the workspace's. Only for a
+   *  built-in Claude run. */
+  account?: string;
 }> {
   const read = await tx.session.findUnique({
     where: { id: sessionId },
@@ -145,6 +148,8 @@ export async function sessionProviderExec(
   // the Claude default, as the line resolvePoolMember owed says; any other slug nothing holds is refused.
   const poolFallback = !customRow && !isBuiltinProvider(session.provider, session.providerBuiltin)
     && (await accountPoolRuntime(tx, session.ownerId, session.provider!)) === AgentProvider.CLAUDE;
+  // A target's own account overrides the session's and the workspace's (a SubAgent attempt's account).
+  const claudeAccount = target?.account ?? session.claudeAccount ?? session.workspace?.claudeAccount;
   let exec: ReturnType<typeof resolveProviderExec>;
   try {
     exec = resolveProviderExec({
@@ -164,7 +169,7 @@ export async function sessionProviderExec(
       workspaceEnv: session.workspace?.env as Record<string, string> | null,
       sessionEnv: session.env,
       codexAccount: session.codexAccount ?? session.workspace?.codexAccount,
-      claudeAccount: session.claudeAccount ?? session.workspace?.claudeAccount,
+      claudeAccount,
       antigravityAccount: session.antigravityAccount ?? session.workspace?.antigravityAccount,
       kimiAccount: session.kimiAccount ?? session.workspace?.kimiAccount,
       cursorAccount: session.cursorAccount ?? session.workspace?.cursorAccount,
@@ -181,7 +186,9 @@ export async function sessionProviderExec(
         : await unavailable(customRow),
     };
   }
-  return { exec, customRow, envChangedAt: read.envChangedAt, ...(poolMember ? { poolMember } : {}) };
+  // Only what the exec was handed a directory for: an id the runner does not report runs on Default.
+  const account = engine === AgentProvider.CLAUDE && claudeAccount && exec.env?.CLAUDE_CONFIG_DIR ? claudeAccount : undefined;
+  return { exec, customRow, envChangedAt: read.envChangedAt, ...(poolMember ? { poolMember } : {}), ...(account ? { account } : {}) };
 }
 
 /**
