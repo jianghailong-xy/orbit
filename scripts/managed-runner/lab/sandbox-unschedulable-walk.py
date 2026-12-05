@@ -227,8 +227,16 @@ def case_node():
     return a
 
 
+def keep_active(sandbox):
+    """Hold the one ahead off its 15-minute idle stop (§6). In use, a command running in it does that; the lab has no
+    runner to run one, so the walk writes the time a command would have, and says so each time."""
+    at = psql(f"UPDATE managed_sandbox SET last_active_at = now() WHERE purpose = '{purpose_of(sandbox['id'])}' AND state = 'RUNNING' RETURNING last_active_at")
+    say(f"  lab: {sandbox['id']} kept active (last_active_at = {at or 'not RUNNING'}), standing in for a command running in it")
+
+
 def case_wait(ahead):
     say('== wait (S35): a create the quota has no room for waits past 30 minutes, and runs when room frees')
+    keep_active(ahead)
     hard, used = quota()
     room = millis(used.get('requests.cpu', '0')) + 500
     walk_quota = {'requests.cpu': f'{room}m'}
@@ -243,6 +251,7 @@ def case_wait(ahead):
         started = time.monotonic()
         while time.monotonic() - started < 31 * 60:
             time.sleep(300)
+            keep_active(ahead)
             s = walk.view(b['id'])
             say(f"after {(time.monotonic() - started) / 60:.0f} min: {brief(s or {})}")
             queue_metrics()
@@ -289,7 +298,9 @@ def main(cases):
             if name == 'node':
                 ahead = case_node()
             elif name == 'wait':
-                ahead = ahead or create('s35 walk: the one ahead', 0.5)
+                if not ahead:
+                    ahead = create('s35 walk: the one ahead', 0.5)
+                    PURPOSES[ahead['id']] = 's35 walk: the one ahead'
                 if ahead['state'] != 'RUNNING':
                     follow(ahead['id'], ('RUNNING',), 900)
                 case_wait(ahead)
