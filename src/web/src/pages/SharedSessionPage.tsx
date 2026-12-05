@@ -16,6 +16,7 @@ import {
 import { PublicShell } from '../components/PublicShell';
 import {
   ArtifactResolverContext,
+  AttachmentFolderContext,
   AttachmentResolverContext,
   EventFullCtx,
   PublicLinkResolverCtx,
@@ -626,15 +627,17 @@ function SharedConversation() {
       )}
       <PublicLinkResolverCtx.Provider value={scope}>
         <AttachmentResolverContext.Provider value={resolve}>
-          <ArtifactResolverContext.Provider value={resolveArtifact}>
-            <EventFullCtx.Provider value={fetchFull}>
-              <StreamingDraftsCtx.Provider value={drafts}>
-                <TaskActivityCtx.Provider value={taskActivity}>
-                  <Transcript events={events} streamingAfterSeq={draftsAfter} />
-                </TaskActivityCtx.Provider>
-              </StreamingDraftsCtx.Provider>
-            </EventFullCtx.Provider>
-          </ArtifactResolverContext.Provider>
+          <AttachmentFolderContext.Provider value={null}>
+            <ArtifactResolverContext.Provider value={resolveArtifact}>
+              <EventFullCtx.Provider value={fetchFull}>
+                <StreamingDraftsCtx.Provider value={drafts}>
+                  <TaskActivityCtx.Provider value={taskActivity}>
+                    <Transcript events={events} streamingAfterSeq={draftsAfter} />
+                  </TaskActivityCtx.Provider>
+                </StreamingDraftsCtx.Provider>
+              </EventFullCtx.Provider>
+            </ArtifactResolverContext.Provider>
+          </AttachmentFolderContext.Provider>
         </AttachmentResolverContext.Provider>
       </PublicLinkResolverCtx.Provider>
     </PublicShell>

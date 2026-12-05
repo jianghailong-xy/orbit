@@ -56,6 +56,10 @@ jobs:
             || { echo "::error::$tag points at $(git rev-parse "$tag^{commit}"), the bundle names $source"; exit 1; }
           node scripts/supply-chain.mjs verify --dir "$RUNNER_TEMP/release" \
             --tag "$tag" --source-sha "$source" --repository "$GITHUB_REPOSITORY" --require-ci
+      # Which runner platforms the release publishes (linux, darwin, and windows with its launcher from
+      # the first release that built them), each with the sha256 version.json names for it.
+      - name: List the runner assets
+        run: node scripts/check-runner-assets.mjs "$RUNNER_TEMP/release"
       - name: Check GitHub's artifact attestation
         env:
           GH_TOKEN: ${{ github.token }}

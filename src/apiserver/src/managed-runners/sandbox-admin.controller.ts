@@ -13,7 +13,7 @@ import { SandboxesAvailableGuard } from './sandbox.controller';
  * personal access token; 404 on a server without sandboxes, as the other sandbox routes are. An ordinary account is
  * refused 403 on both routes, and learns the limit only from the refusal of a create or a wake above it.
  *
- *   GET /admin/sandboxes   { largestCpu, memoryGiBPerCore }
+ *   GET /admin/sandboxes   { largestCpu, memoryGiBPerCore, diskGiBPerCore }
  *   PUT /admin/sandboxes   { largestCpu: cores | null }, answered as GET
  */
 @UseGuards(SandboxesAvailableGuard, JwtAuthGuard, AdminRoleGuard)

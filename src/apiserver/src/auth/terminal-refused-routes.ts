@@ -97,6 +97,7 @@ export const TERMINAL_REFUSED_ROUTES: readonly string[] = [
   'GET /agents/:id/main-checkout',
   'GET /agents/:id/permission-rules',
   'GET /attachments/:id',
+  'GET /attachments/:id/folder',
   'GET /attachments/usage',
   'GET /attachments/usage/projects/:id/files',
   'GET /attachments/usage/tasks/:id/files',

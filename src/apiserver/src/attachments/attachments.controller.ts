@@ -23,7 +23,7 @@ import { TerminalRoute } from '../auth/terminal-credentials';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { FileUploadCleanupInterceptor } from '../files/file-upload-cleanup.interceptor';
 import { FILE_UPLOAD_STORAGE, type FileUpload } from '../files/file-upload-storage';
-import { streamable, type FileView, type StorageUsage, type StoredFilesPage, type StoredFilesScope } from '../files/files.service';
+import { streamable, type FileView, type FolderView, type StorageUsage, type StoredFilesPage, type StoredFilesScope } from '../files/files.service';
 import { AttachmentsService } from './attachments.service';
 import { MAX_UPLOAD_BYTES } from './attachments.media';
 
@@ -139,6 +139,13 @@ export class AttachmentsController {
   @Delete(':id/pin')
   unpin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<FileView> {
     return this.attachments.setPinned(user.userId, id, false);
+  }
+
+  // Whether a link to a file opens a folder, and what is in it: a transcript draws a folder bundle's pictures.
+  @PatScope('tasks:read', { workspaceConfinable: false })
+  @Get(':id/folder')
+  folder(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<{ folder: FolderView | null }> {
+    return this.attachments.folderForOwner(user.userId, id);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: false })
