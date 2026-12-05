@@ -18,6 +18,7 @@ import {
 } from '../api';
 import type { SessionTurnPlacement } from '@orbit/shared';
 import {
+  AttachmentFolderContext,
   AttachmentResolverContext,
   EventFullCtx,
   PublicLinkResolverCtx,
@@ -704,25 +705,27 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
         <div className="share-inner">
           <PublicLinkResolverCtx.Provider value={NOTHING_ELSE_SHARED}>
             <AttachmentResolverContext.Provider value={resolveAttachment}>
-              <EventFullCtx.Provider value={fetchFull}>
-                <StreamingDraftsCtx.Provider value={drafts}>
-                  <TaskActivityCtx.Provider value={taskActivity}>
-                    <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
-                    {waitingTurns.map(({ turn, event }) => (
-                      <QueuedUserTurn
-                        key={turn.key}
-                        event={event}
-                        turnImages={turnImages}
-                        queued={
-                          turn.placement === 'queued' || turn.placement === 'steer' ? (
-                            <QueuedTurnMeta placement={turn.placement} onCancel={() => cancelQueued(turn)} />
-                          ) : null
-                        }
-                      />
-                    ))}
-                  </TaskActivityCtx.Provider>
-                </StreamingDraftsCtx.Provider>
-              </EventFullCtx.Provider>
+              <AttachmentFolderContext.Provider value={null}>
+                <EventFullCtx.Provider value={fetchFull}>
+                  <StreamingDraftsCtx.Provider value={drafts}>
+                    <TaskActivityCtx.Provider value={taskActivity}>
+                      <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
+                      {waitingTurns.map(({ turn, event }) => (
+                        <QueuedUserTurn
+                          key={turn.key}
+                          event={event}
+                          turnImages={turnImages}
+                          queued={
+                            turn.placement === 'queued' || turn.placement === 'steer' ? (
+                              <QueuedTurnMeta placement={turn.placement} onCancel={() => cancelQueued(turn)} />
+                            ) : null
+                          }
+                        />
+                      ))}
+                    </TaskActivityCtx.Provider>
+                  </StreamingDraftsCtx.Provider>
+                </EventFullCtx.Provider>
+              </AttachmentFolderContext.Provider>
             </AttachmentResolverContext.Provider>
           </PublicLinkResolverCtx.Provider>
         </div>
