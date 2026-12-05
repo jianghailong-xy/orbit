@@ -169,6 +169,8 @@ test('a SubAgent attempt records the Claude account it ran on; a resume and acco
   });
 
   await t.test('an id the runner does not report runs on Default and records default', async () => {
+    // The case before left Default cooling off its usage limit; routing judges the account this child runs on, Default.
+    await prisma.accountHealth.deleteMany({ where: { ownerId } });
     const sessionId = await parent('cccccccc', null, true);
     const opened = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_unreported' }));
     assert.equal(opened.exec.env?.CLAUDE_CONFIG_DIR, undefined);
