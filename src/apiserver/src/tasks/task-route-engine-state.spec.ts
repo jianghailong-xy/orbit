@@ -50,3 +50,26 @@ test('an Antigravity that reports no buckets stays unread', () => {
   assert.equal(state.quotaUnread, true);
   assert.equal(state.quota, null);
 });
+
+test('a Claude account absent from planUsage.accounts reads as unread, not as unlimited', () => {
+  const claudeRunner = {
+    modelCatalog: null, runtimeDefaultModels: null,
+    planUsage: {
+      claude: {
+        fetchedAt: NOW.toISOString(),
+        accounts: { 'acct-a': { sevenDay: { utilization: 30, resetsAt: later(100) } } },
+      },
+    },
+    name: 'r', displayName: null, status: 'ONLINE', lastHeartbeatAt: NOW, presence: { lastBeatAt: NOW },
+    engines: [{
+      engine: 'claude', installed: true, auth: 'yes',
+      accounts: [{ id: 'acct-a', auth: 'yes' }, { id: 'acct-b', auth: 'yes' }],
+    }],
+    accountNames: null, accountPauses: null, defaultRemoved: null, capabilities: null, region: null,
+  } as unknown as RouteRunner;
+  const on = (id: string) => engineState('claude', { ...agent, claudeAccount: id } as unknown as RouteAgent, claudeRunner, NOW);
+  assert.equal(on('acct-a').quotaUnread, undefined, 'a read account has its quota');
+  assert.equal(on('acct-a').quota?.utilization, 30);
+  assert.equal(on('acct-b').quotaUnread, true, 'an account not yet read is unknown');
+  assert.equal(on('acct-b').quota, null);
+});
