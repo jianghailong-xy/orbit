@@ -50,6 +50,18 @@ public struct SessionSandbox: Decodable, Identifiable, Sendable {
                                     endedAt: row.purgedAt ?? row.purgeAt ?? row.createdAt)
         }
         guard var folded = BackgroundRowRule.row(inputs, clearedAt: nil, sessionLive: true) else { return nil }
+        // A queued one is named and marked with the running ones but counted apart (§16.8): "1 running · 1 queued",
+        // or "1 queued" with none running.
+        let queued = rows.filter { $0.state == "QUEUED" }.count
+        if queued > 0 {
+            let running = rows.filter { $0.rank == 0 }.count - queued
+            var parts = running > 0 ? [BackgroundRowRule.CountPart(kind: "running", text: "\(running) running")] : []
+            parts.append(BackgroundRowRule.CountPart(kind: "queued", text: "\(queued) queued"))
+            let line = parts.map(\.text).joined(separator: " · ")
+            folded.countParts = parts
+            folded.countLine = line
+            folded.accessibilityLabel = BackgroundRowRule.accessibilityPrefix + line
+        }
         folded.label = "Sandboxes"
         folded.accessibilityLabel = "Sandboxes, " + folded.accessibilityLabel.dropFirst(BackgroundRowRule.accessibilityPrefix.count)
         return folded

@@ -57,7 +57,9 @@ final class SessionSandboxShotsTests: XCTestCase {
             ("Route disabled (404)", nil, false),
             ("Opened list", capture.list, true),
             ("After deletion", capture.listAfterDelete, true),
-            ("Queued beside a running one", live, true)
+            ("Queued beside a running one", live, true),
+            ("Queued beside a running one, folded", live, false),
+            ("Only a queued one, folded", live.filter { $0.state == "QUEUED" }, false)
         ]
         let deletedAt = try XCTUnwrap(capture.listAfterDelete.first(where: \.deleted)?.purgedAt)
         let now = try XCTUnwrap(RelativeTime.parse(deletedAt)).addingTimeInterval(60)

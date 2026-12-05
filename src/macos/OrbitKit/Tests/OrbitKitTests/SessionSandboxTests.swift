@@ -137,6 +137,25 @@ final class SessionSandboxTests: XCTestCase {
         XCTAssertTrue(band.contains("row.state == \"QUEUED\" { stopWaitingButton(row).layoutPriority(1) }"))
         XCTAssertTrue(band.contains("Button(\"Stop waiting\") { Task { await stop(row) } }"))
     }
+    func testFoldCountsQueuedApartFromRunning() throws {
+        struct Queue: Decodable { let listQueued, listRunningAndQueued: [SessionSandbox] }
+        let queue = try JSONDecoder().decode(Queue.self, from: captureData("sandboxQueuePayloads"))
+        let mixed = queue.listRunningAndQueued
+        let session = try XCTUnwrap(mixed.first { $0.state == "QUEUED" }?.runsForSessionId)
+        func fold(_ rows: [SessionSandbox]) throws -> BackgroundRowRule.Row {
+            try XCTUnwrap(SessionSandbox.fold(SessionSandbox.ordered(rows, for: session)))
+        }
+        XCTAssertEqual(try fold(mixed).countLine, "1 running · 1 queued")
+        XCTAssertEqual(try fold(mixed).countParts.map(\.text), ["1 running", "1 queued"])
+        XCTAssertEqual(try fold(mixed).accessibilityLabel, "Sandboxes, 1 running · 1 queued")
+        XCTAssertEqual(try fold(mixed.filter { $0.state != "RUNNING" }).countLine, "1 queued")
+        // Alone too, still marked as the running ones are.
+        let alone = try fold(mixed.filter { $0.state == "QUEUED" })
+        XCTAssertEqual(alone.countLine, "1 queued")
+        guard case .one(let item) = alone.name else { return XCTFail("Expected one name") }
+        XCTAssertEqual(item.mark, .running)
+        XCTAssertEqual(try fold(queue.listQueued).countLine, "2 queued")
+    }
     func testNoRowOffersDelete() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<4 { root.deleteLastPathComponent() }
