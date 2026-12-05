@@ -1129,9 +1129,10 @@ test('(d) the authorization is read again when the landing is handed out: taken 
       const first = await checkInHand(stack, off);
       await report(stack, off, first.check, cleanCheck());
       assert.equal((await promotionOf(stack.db, off.projectId)).confirmedAutomatically, true, 'clean, and not paused, at the check');
+      // Only a started project can be paused (project_paused_shape); the decision reads the pause alone.
       await stack.db.project.update({
         where: { id: off.projectId },
-        data: { pausedAt: new Date(), pausedReason: 'OWNER', configRevision: { increment: 1 } },
+        data: { startedAt: new Date(), pausedAt: new Date(), pausedReason: 'OWNER', configRevision: { increment: 1 } },
       });
       assert.deepEqual(await heartbeat(stack, off), [], 'a landing of a paused project was handed to a runner');
       await assertHandedBack(stack, off, first.taskId, 'the project paused after the check');
