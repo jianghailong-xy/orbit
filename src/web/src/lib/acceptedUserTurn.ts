@@ -190,7 +190,7 @@ interface QueuedTurnRow extends TurnCards {
   content: string;
   shell?: boolean;
   createdAt?: string;
-  attachments?: { id: string; mimeType: string }[];
+  attachments?: { id: string; mimeType: string; name?: string }[];
   authoredByOrbit?: true;
   /** Settings › Translation: carried onto the event as the runner's echo will carry it. */
   translation?: TurnTranslation;
@@ -237,7 +237,7 @@ export function queuedTurnEvent(turn: QueuedTurnRow): UserTurnEvent {
     payload: {
       text: turn.content,
       ...(turn.attachments?.length
-        ? { attachments: turn.attachments.map(({ id, mimeType }) => ({ id, mime: mimeType })) }
+        ? { attachments: turn.attachments.map(({ id, mimeType, name }) => ({ id, mime: mimeType, ...(name ? { name } : {}) })) }
         : {}),
       ...(listedWithItsBlock(turn) ? { controlPlaneNote: turn.content } : {}),
       ...(turn.shell ? { shell: true } : {}),

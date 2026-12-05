@@ -707,7 +707,8 @@ interface ListedQueuedTurn extends TurnCards {
   turnId: string;
   kind: string;
   content: string;
-  attachments: Array<{ id: string; mimeType: string }>;
+  /** `name` is what the file was called when it was attached, absent when nobody said. */
+  attachments: Array<{ id: string; mimeType: string; name?: string }>;
   /** The control plane wrote this turn itself (`isOrbitAuthoredTurn`): nobody typed its words, so a
    *  client taking it off the queue unrun hands none of them back to the composer. Absent on every
    *  turn somebody sent. */
@@ -9669,7 +9670,7 @@ export class SessionsService {
         translationLang: true,
         translationFailureReason: true,
         translationHttpStatus: true,
-        attachments: { select: { id: true, mimeType: true } },
+        attachments: { select: { id: true, mimeType: true, fileName: true } },
       },
     });
     const initialClientTurnId = SessionsService.initialTurnClientId(id);
@@ -9733,6 +9734,7 @@ export class SessionsService {
           attachments: turn.attachments.map((attachment) => ({
             id: attachment.id,
             mimeType: attachment.mimeType,
+            ...(attachment.fileName ? { name: attachment.fileName } : {}),
           })),
           ...cards.get(turn.id),
           ...(isOrbitAuthoredTurnOf(session, turn.clientTurnId) ? { authoredByOrbit: true as const } : {}),
@@ -9817,6 +9819,7 @@ export class SessionsService {
           attachments: turn.attachments.map((attachment) => ({
             id: attachment.id,
             mimeType: attachment.mimeType,
+            ...(attachment.fileName ? { name: attachment.fileName } : {}),
           })),
         };
       });
@@ -9860,7 +9863,7 @@ export class SessionsService {
     const attachments = await this.prisma.attachment.findMany({
       where: { sessionId: session.id, turnId: null },
       orderBy: { createdAt: 'asc' },
-      select: { id: true, mimeType: true },
+      select: { id: true, mimeType: true, fileName: true },
     });
     return [{
       id: openingTurnId(session.id),
