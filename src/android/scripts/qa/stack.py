@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """A02d: seed a real Orbit QA stack with A02c's DS1, A06's DS3 and the QA cards, through its HTTP API only.
 
-  python3 stack.py seed --server URL       from an empty database: accounts, DS1, DS3 and the QA cards' objects
+  python3 stack.py seed --server URL [--link URL --link-env FILE]
+                                           from an empty database: accounts, DS1, DS3 and the QA cards' objects
+                                           (--link: a server from 2026-11 on takes runner calls over the runner link)
   python3 stack.py rebuild --server URL    after the database was reset: stop the service, seed, start the service
   python3 stack.py serve                   the fake runner (runs as the service below)
   python3 stack.py service start|stop|status   that service, as the transient systemd unit orbit-qa-fake-runner
@@ -170,9 +172,27 @@ def fake_runner(api, state, handler):
     creds = state.read('runners.json')
     if not creds:
         raise SystemExit(f'no runner tokens in {state.root}: run `seed` first')
+    link = state.read('link.json')
     return sr.FakeRunner(api, creds['runners'], str(uuid.uuid4()), handler, log=log,
                          engines={name: engines_of(name) for name in creds['runners']},
-                         idle_capacity={name: DS1_RUNNERS[name]['maxConcurrent'] for name in creds['runners']})
+                         idle_capacity={name: DS1_RUNNERS[name]['maxConcurrent'] for name in creds['runners']},
+                         link=link and sr.Link(api, link['internal'], link['gatewayToken']))
+
+
+def record_link(state, args):
+    """`--link` and `--link-env` as link.json (600), which every later command's fake runners read: a server from
+    2026-11 on answers the runner daemon's routes 426 over HTTPS and takes them only over the runner link."""
+    if not args.link:
+        if state.path('link.json').exists():
+            state.path('link.json').unlink()
+        return
+    if not args.link_env:
+        raise SystemExit('--link needs --link-env: the file that holds RUNNER_LINK_GATEWAY_TOKEN')
+    values = dict(line.split('=', 1) for line in Path(args.link_env).read_text().splitlines() if '=' in line)
+    token = values.get('RUNNER_LINK_GATEWAY_TOKEN', '').strip().strip('"\'')
+    if not token:
+        raise SystemExit(f'{args.link_env} has no RUNNER_LINK_GATEWAY_TOKEN')
+    state.write('link.json', {'internal': sr.checked_server(args.link), 'gatewayToken': token}, secret=True)
 
 
 # --------------------------------------------------------------------------------------------- scripts
@@ -1021,6 +1041,7 @@ def run_seed(args):
         if state.path(name).exists():
             state.path(name).unlink()
     state.write('stack.json', {'server': api.server, 'seedStartedAt': sr.now_iso()})
+    record_link(state, args)
     seeder = Seeder(state, api, args.workers)
     seeder.world, _ = ds.ds1_world()
     seeder.accounts()
@@ -1374,6 +1395,9 @@ def main():
         cmd = sub.add_parser(name)
         cmd.add_argument('--server', required=True, help='the stack, e.g. http://217.216.108.220:2087')
         cmd.add_argument('--workers', type=int, default=8, help='sessions played at once (default %(default)s)')
+        cmd.add_argument('--link', help="the apiserver's internal listener for the runner link, e.g. http://127.0.0.1:3948 "
+                         "(a server from 2026-11 on; reachable from its own host only)")
+        cmd.add_argument('--link-env', help='the env file holding that server\'s RUNNER_LINK_GATEWAY_TOKEN')
     serve = sub.add_parser('serve')
     serve.add_argument('--server')
     service = sub.add_parser('service')

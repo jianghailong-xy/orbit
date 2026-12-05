@@ -260,6 +260,15 @@ python3 $Q status                      # health, accounts, session counts, runne
 
 `--state DIR` (before the command) picks another state directory. Without one, the default holds the QA stack's.
 
+**A server from 2026-11 on** answers the runner daemon's calls (heartbeat, claim, inbox, events, turn-complete,
+approvals) `426` over HTTPS and takes them only over the runner link. Give `seed` and `rebuild` the apiserver's internal
+listener for the link gateway and the env file with its `RUNNER_LINK_GATEWAY_TOKEN`:
+`--link http://127.0.0.1:3948 --link-env <stack>/link.env` (the a11 stack's `link.env`; its listener is on API port + 200).
+They are kept in `<state>/link.json` (mode 600) for `serve`, `service` and `card`. The fake runners then mint a link token
+per runner at `POST /runner/link-token` and call the daemon's routes on that listener as the link gateway does, without the
+gateway and its WebSocket. The listener answers only on the server's own host, so the tool runs there. A seed without
+`--link` removes `link.json`.
+
 - **Service.** It answers whatever reaches the fake runners after seeding:
   - It keeps DS1's 14 RUNNING sessions running. Stop interrupts one.
   - It raises a card when a message says `qa card B01`, `qa card B02` or `qa card B03`, in any session. It clears
