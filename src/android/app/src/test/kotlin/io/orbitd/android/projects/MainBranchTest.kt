@@ -73,9 +73,9 @@ class MainBranchTest {
     }
 
     @Test fun onlyAProjectWithARepositoryHasAMainBranchOnTheCard() {
-        val settings = StartProjectCopy.Settings("PROJECT_BRANCH", "refs/heads/project/p1", false, 2, null, "refs/heads/develop")
+        val settings = StartProjectCopy.Settings("PROJECT_BRANCH", "refs/heads/project/p1", 2, null, "refs/heads/develop")
         val draft = StartProjectCopy.Draft.of(settings, view(last = "master"))
-        assertEquals(StartProjectCopy.Draft("PROJECT_BRANCH", true, 2, "", "master"), draft)
+        assertEquals(StartProjectCopy.Draft("PROJECT_BRANCH", 2, "", "master"), draft)
         assertEquals("master", draft.main)
         assertEquals("develop", StartProjectCopy.Draft.of(settings, view()).upstream)
         assertNull(StartProjectCopy.Draft.of(settings, view(repository = null)).upstream)
@@ -97,9 +97,9 @@ class MainBranchTest {
     // MARK: what a press and a pick write
 
     @Test fun aPressWritesTheMainBranchOnTheCardAsAFullRef() {
-        val request = StartProjectCopy.Request(StartProjectCopy.Settings("MAIN", null, true, 1, null, "refs/heads/master"), "", seal)
+        val request = StartProjectCopy.Request(StartProjectCopy.Settings("MAIN", null, 1, null, "refs/heads/master"), "", seal)
         val draft = StartProjectCopy.Draft.of(request.settings, view(upstreamRef = null))
-        assertEquals(j("""{"criteriaDigest":"$seal","line":"MAIN","upstreamRef":"refs/heads/master","automatic":true,"maxConcurrentTasks":1,
+        assertEquals(j("""{"criteriaDigest":"$seal","line":"MAIN","upstreamRef":"refs/heads/master","maxConcurrentTasks":1,
             "mergeCheckCommand":null,"mergeCheckTimeoutSeconds":null,"requestId":"item-1"}"""), StartProjectCopy.body(request, draft, "item-1"))
         assertEquals("refs/heads/release/3.0", StartProjectCopy.body(request, draft.copy(upstream = "release/3.0"), null).text("upstreamRef"))
         // No repository, no row, and nothing sent: the project keeps the main branch it stands on.
@@ -120,7 +120,7 @@ class MainBranchTest {
         val card = CardCatalog.project("s1", "p1", reads).single { it.family == CardFamily.START }
         val request = StartProjectCopy.request(j(row))!!
         val draft = StartProjectCopy.Draft.of(request.settings, view()).copy(upstream = "develop")
-        val sent = CardRequests.build(card, CardVerb.START, CardInput(settings = ProjectStartSettings(draft.line, draft.automatic, draft.maxConcurrentTasks,
+        val sent = CardRequests.build(card, CardVerb.START, CardInput(settings = ProjectStartSettings(draft.line, draft.maxConcurrentTasks,
             draft.mergeCheckCommand, request.settings.projectBranchName, draft.upstream?.let(RunSettings::mainBranchRef))))
         assertEquals(StartProjectCopy.body(request, draft, "item-1"), Json.parseToJsonElement(sent.body!!.decodeToString()).jsonObject)
         val bare = Json.parseToJsonElement(CardRequests.build(card, CardVerb.START, CardInput()).body!!.decodeToString()).jsonObject
@@ -159,13 +159,11 @@ class MainBranchTest {
         assertEquals(RunSettings.pauseHint, RunSettings.pauseHint("main"))
         assertEquals(RunSettings.automaticHintProjectBranch, RunSettings.automaticHint("PROJECT_BRANCH", "main"))
         assertEquals(RunSettings.automaticHintMain, RunSettings.automaticHint("MAIN", "main"))
-        assertEquals(StartProjectCopy.mergingIntoMain, StartProjectCopy.mergingInto("main"))
         assertEquals(StartProjectCopy.eachMergeIntoMain, StartProjectCopy.eachMergeInto("main"))
-        mapOf(Triple(true, "PROJECT_BRANCH", true) to RunSettings.automaticOnChecked, Triple(true, "PROJECT_BRANCH", false) to RunSettings.automaticOnUnchecked,
-            Triple(true, "MAIN", true) to RunSettings.automaticOnMain, Triple(false, "PROJECT_BRANCH", true) to RunSettings.automaticOff,
-            Triple(false, "MAIN", true) to RunSettings.automaticOffMain).forEach { (case, said) ->
-            assertEquals(said, RunSettings.automaticSays(case.first, case.second, case.third, "main"))
-            assertEquals(said.replace("into main", "into master"), RunSettings.automaticSays(case.first, case.second, case.third, "master"))
+        mapOf(("PROJECT_BRANCH" to true) to RunSettings.automaticOnChecked, ("PROJECT_BRANCH" to false) to RunSettings.automaticOnUnchecked,
+            ("MAIN" to true) to RunSettings.automaticOnMain).forEach { (case, said) ->
+            assertEquals(said, RunSettings.automaticSays(case.first, case.second, "main"))
+            assertEquals(said.replace("into main", "into master"), RunSettings.automaticSays(case.first, case.second, "master"))
         }
         assertEquals("Directly into master", RunSettings.lineMain("master"))
         assertEquals("For a single task or an urgent fix. Every merge into master asks you.", RunSettings.lineMainHint("master"))
@@ -183,9 +181,9 @@ class MainBranchTest {
         assertEquals("The coordinator runs it for you: it decides when each task is done and handles conflicts and failed checks. Merging into master " +
             "always asks you — a project that lands directly on master never merges by itself. The criteria and anything irreversible stay yours.",
             RunSettings.automaticHint("MAIN", "master", hasDelivery = false))
-        assertEquals(listOf("Merging the branch into master", "Any change to the criteria"),
-            StartProjectCopy.comesToYou(false, "PROJECT_BRANCH", emptyList(), 0, 7_200, "master").drop(2).map { it.text })
-        assertEquals("Each merge into master", StartProjectCopy.comesToYou(true, "MAIN", emptyList(), 0, 7_200, "master").first().text)
+        // A project branch merges by itself, so no merge into master comes to the owner; directly into master, each one does.
+        assertTrue(StartProjectCopy.comesToYou("PROJECT_BRANCH", emptyList(), 7_200, "master").none { it.text.contains("master") })
+        assertEquals("Each merge into master", StartProjectCopy.comesToYou("MAIN", emptyList(), 7_200, "master").first().text)
         // The lock: the line's own sentence for a project with no Main branch row, and the row's, which locks the branch with it.
         assertEquals("This project started integrating 3d ago, so the line it lands on can no longer change. Merge it into main, or give up the branch, " +
             "to start another.", RunSettings.lineLocked("3d ago"))

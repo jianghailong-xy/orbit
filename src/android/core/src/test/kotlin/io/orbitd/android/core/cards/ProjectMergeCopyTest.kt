@@ -43,22 +43,20 @@ class ProjectMergeCopyTest {
         assertEquals(PromotionCards.pageNothingToDo, "Nothing to do — it lands on its own if the re-check passes, and comes back here if it doesn’t.")
     }
 
-    /** Why the asking card asks although Automatic is on (docs/mocks/agent-push-delivery 01): only while it asks, on a main line that
-     * Orbit lands, with Automatic on — and nothing while any of those is unknown. */
-    @Test fun theAskingCardSaysWhyOnlyWhenAutomaticWouldHaveMerged() {
+    /** Why the asking card asks (docs/mocks/agent-push-delivery 01, board docs/mocks/all-projects-automatic ⑤): only while it asks, on
+     * a main line that Orbit lands — and nothing while either is unknown. Every project is Automatic, so nothing else is read. */
+    @Test fun theAskingCardSaysWhyOnAMainLineThatOrbitLands() {
         val reason = "Asks you because this project lands directly on main, where no merge happens by itself."
-        assertEquals(reason, PromotionCards.askReason(candidate("READY"), "MAIN", "PLATFORM", true))
+        assertEquals(reason, PromotionCards.askReason(candidate("READY"), "MAIN", "PLATFORM"))
         assertEquals("Let the agent push instead…", PromotionCards.letAgentPushInstead)
-        assertNull("Automatic off: asking is what it does", PromotionCards.askReason(candidate("READY"), "MAIN", "PLATFORM", false))
-        assertNull("Automatic not read yet", PromotionCards.askReason(candidate("READY"), "MAIN", "PLATFORM", null))
-        assertNull(PromotionCards.askReason(candidate("READY"), "PROJECT_BRANCH", "PLATFORM", true))
-        assertNull(PromotionCards.askReason(candidate("READY"), null, "PLATFORM", true))
-        assertNull(PromotionCards.askReason(candidate("READY"), "MAIN", "AGENT_PUSH", true))
-        assertNull("a server that reports no mode", PromotionCards.askReason(candidate("READY"), "MAIN", null, true))
-        listOf("CONFIRMED", "RECHECKING", "BLOCKED", "MERGED").forEach { assertNull(it, PromotionCards.askReason(candidate(it), "MAIN", "PLATFORM", true)) }
-        assertNull(PromotionCards.askReason(null, "MAIN", "PLATFORM", true))
+        assertNull(PromotionCards.askReason(candidate("READY"), "PROJECT_BRANCH", "PLATFORM"))
+        assertNull(PromotionCards.askReason(candidate("READY"), null, "PLATFORM"))
+        assertNull(PromotionCards.askReason(candidate("READY"), "MAIN", "AGENT_PUSH"))
+        assertNull("a server that reports no mode", PromotionCards.askReason(candidate("READY"), "MAIN", null))
+        listOf("CONFIRMED", "RECHECKING", "BLOCKED", "MERGED").forEach { assertNull(it, PromotionCards.askReason(candidate(it), "MAIN", "PLATFORM")) }
+        assertNull(PromotionCards.askReason(null, "MAIN", "PLATFORM"))
         val master = Json.parseToJsonElement(candidate("READY").toString().replace("refs/heads/main", "refs/heads/master")).jsonObject
-        assertEquals(reason.replace("on main", "on master"), PromotionCards.askReason(master, "MAIN", "PLATFORM", true))
+        assertEquals(reason.replace("on main", "on master"), PromotionCards.askReason(master, "MAIN", "PLATFORM"))
     }
 
     @Test fun theCardNamesTheTasksItCarriesAndCountsTheRest() {
@@ -237,7 +235,7 @@ class ProjectMergeCopyTest {
         assertNull(PromotionCards.revertLine(merged))
         val automatic = mock4("MERGED", merged = """{"sha":"324cf0031a","at":"2026-09-13T12:00:00Z","automatic":true,"revert":"git revert -m 1 324cf0031a"}""")
         assertEquals("✓ Merged into main automatically", PromotionCards.title(automatic))
-        assertEquals("324cf00 · merge of project/bg-jobs · under your Automatic setting · 2m", PromotionCards.mergedLine(automatic, now))
+        assertEquals("324cf00 · merge of project/bg-jobs · by Orbit · 2m", PromotionCards.mergedLine(automatic, now))
         assertEquals("git revert -m 1 324cf0031a", PromotionCards.revertLine(automatic))
     }
 

@@ -46,8 +46,8 @@ class StartProjectCardTest {
     ).map { (id, title, criterion) -> GraphMark(MarkKind.TASK, id, title, status = "OPEN", completionCriterion = criterion, autoRunWhenReady = true) },
         listOf("a" to "b", "a" to "c", "b" to "d", "c" to "e", "d" to "e").map { GraphEdge(it.first, it.second) }, 5, false, null), 5)
 
-    private fun request(automatic: Boolean = true, check: String? = "npm test") = StartProjectCopy.Request(
-        StartProjectCopy.Settings("PROJECT_BRANCH", "refs/heads/project/$project", automatic, 3, check), "B and C both build on A — one branch checks them together.", seal)
+    private fun request(check: String? = "npm test") = StartProjectCopy.Request(
+        StartProjectCopy.Settings("PROJECT_BRANCH", "refs/heads/project/$project", 3, check), "B and C both build on A — one branch checks them together.", seal)
 
     private var started = 0
 
@@ -80,15 +80,18 @@ class StartProjectCardTest {
         .flatMap { node -> if (SemanticsProperties.Text in node.config) node.config[SemanticsProperties.Text].map { it.text } else emptyList() }
 
     @Test fun theCoordinatorsCardSaysWhoAskedQuotesItAndListsWhatStillComesToTheOwner() {
-        card(request(automatic = false), asked = true, chat = {})
+        card(request(), asked = true, chat = {})
         shows("Runner 页整页改版"); shows(StartProjectCopy.askedLine("56m ago"))
         // The coordinator's words in full within three lines: no More, which would open nothing (iOS d91a0dd48); nor Read all for two
         // criteria shown whole. StartProjectCardClampTest measures the cut ones.
         shows(StartProjectCopy.coordinator.uppercase()); shows(request().why)
         compose.onNodeWithTag("$tag-why").assertDoesNotExist(); compose.onNodeWithTag("$tag-criteria").assertDoesNotExist()
-        // Automatic opens on whatever was suggested, and the note says the coordinator suggested off.
-        compose.onNodeWithTag("$tag-automatic").assertIsOn()
-        shows(StartProjectCopy.howItRunsNote(asked = true, suggestedOff = true))
+        // No switch (board docs/mocks/all-projects-automatic ③): the row opens with what the coordinator does, and the note says whose
+        // settings these are.
+        compose.onNodeWithTag("$tag-automatic").assertDoesNotExist()
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)).assertCountEquals(0)
+        shows(RunSettings.automaticOnChecked)
+        shows(StartProjectCopy.howItRunsNote(asked = true))
         shows("COMES TO YOU"); shows("E · 上线 · you confirm it"); shows(StartProjectCopy.criteriaChanges); shows("Problems it can’t resolve within 2 h")
         // The plan by level: what starts now, what runs side by side, what needs the owner.
         shows("DONE WHEN · 2 CRITERIA"); shows("PLAN · 5 TASKS IN 4 LEVELS")
@@ -106,11 +109,23 @@ class StartProjectCardTest {
         }
     }
 
-    @Test fun turningAutomaticOffListsEveryDecisionTheCoordinatorWouldHaveMade() {
-        card(request(), asked = true)
-        compose.onNodeWithTag("$tag-automatic").performScrollTo().performClick().assertIsOff()
-        shows("Whether each task is done · 4 reviews"); shows("Problems along the way · conflicts, failed checks"); shows(StartProjectCopy.mergingIntoMain)
-        compose.onNodeWithText("Problems it can’t resolve within 2 h").assertDoesNotExist()
+    /** Every project is Automatic: the first row is the coordinator's sentence, the coordinator a start opens and the On list, and
+     * none of the Off list's lines or the old footnote is drawn. */
+    @Test fun theFirstRowSaysWhatTheCoordinatorDoesWithNoSwitch() {
+        card(request(), asked = true, hasCoordinator = false)
+        // Unclipped places: the row can run past the card's viewport, and a clipped bound says nothing about the order.
+        fun span(node: androidx.compose.ui.semantics.SemanticsNode) = node.positionInRoot.y to node.positionInRoot.y + node.size.height
+        val says = span(compose.onNodeWithTag("$tag-says", useUnmergedTree = true).performScrollTo().fetchSemanticsNode())
+        val opens = span(compose.onNodeWithTag("$tag-opens", useUnmergedTree = true).fetchSemanticsNode())
+        val comes = span(compose.onNodeWithTag("$tag-comes-to-you").fetchSemanticsNode())
+        assertTrue("the sentence heads the row: $says $opens", says.second <= opens.first)
+        assertTrue("the box is last: $opens $comes", opens.second <= comes.first)
+        compose.onNodeWithTag("$tag-says", useUnmergedTree = true).assertTextEquals(RunSettings.automaticOnChecked)
+        texts().forEach { text ->
+            assertFalse(text, text == "Automatic" || text.contains("Whether each task is done") || text.contains("Problems along the way") ||
+                text.contains("Merging the branch into") || text.contains("Automatic is on by default") || text.contains("You decide"))
+        }
+        shows("Problems it can’t resolve within 2 h")
     }
 
     /** The line is one row: its value, and a press that opens its two options where the row is — each saying what it means — and
@@ -136,8 +151,8 @@ class StartProjectCardTest {
         rows.forEach { (name, _) -> shows(name) }
         compose.onNodeWithTag("$tag-at-most", useUnmergedTree = true).performScrollTo().assertTextEquals("3 tasks at a time")
         // The hints live in the editors: nothing under a closed row.
-        for (hint in listOf(RunSettings.mergeCheckNoneSays, RunSettings.mergeCheckHint, LandingCheckCopy.hint, RunSettings.lineProjectBranchHint,
-                RunSettings.automaticOnUnchecked)) compose.onAllNodes(hasText(hint, substring = true)).assertCountEquals(0)
+        for (hint in listOf(RunSettings.mergeCheckNoneSays, RunSettings.mergeCheckHint, LandingCheckCopy.hint, RunSettings.lineProjectBranchHint))
+            compose.onAllNodes(hasText(hint, substring = true)).assertCountEquals(0)
         compose.onNodeWithTag("$tag-merge-check").performScrollTo().performClick()
         compose.onNodeWithTag("$tag-merge-check-editor").assertExists(); shows(RunSettings.mergeCheckHint)
         compose.onNodeWithTag("$tag-landing-check").performScrollTo().performClick()
@@ -164,7 +179,7 @@ class StartProjectCardTest {
     }
 
     @Test fun theOwnersOwnCardNamesTheIntegrationReadsDefaultBranch() {
-        card(StartProjectCopy.ownerRequest(StartProjectCopy.Settings("PROJECT_BRANCH", null, true, 2, null), seal, "refs/heads/project/runner-ios-macos-web-34WvwUS8"),
+        card(StartProjectCopy.ownerRequest(StartProjectCopy.Settings("PROJECT_BRANCH", null, 2, null), seal, "refs/heads/project/runner-ios-macos-web-34WvwUS8"),
             asked = false, hasCoordinator = false)
         compose.onNodeWithTag("$tag-line").performScrollTo().performClick()
         compose.onNodeWithText("project/runner-ios-macos-web-34WvwUS8 — ${RunSettings.lineProjectBranchHint}").performScrollTo().assertIsDisplayed()
@@ -194,18 +209,15 @@ class StartProjectCardTest {
     }
 
     @Test fun theOwnersOwnCardQuotesNobodyAndSaysWhenItOpensACoordinator() {
-        card(StartProjectCopy.ownerRequest(StartProjectCopy.Settings("PROJECT_BRANCH", null, true, 2, null), seal), asked = false, hasCoordinator = false)
+        card(StartProjectCopy.ownerRequest(StartProjectCopy.Settings("PROJECT_BRANCH", null, 2, null), seal), asked = false, hasCoordinator = false)
         shows(StartProjectCopy.nobodyAskedLine(hasCoordinator = false))
         shows(StartProjectCopy.opensCoordinator)
-        shows(StartProjectCopy.howItRunsNote(asked = false, suggestedOff = false))
+        shows(StartProjectCopy.howItRunsNote(asked = false))
         shows("Opens a coordinator · starts A now · confirms these 2 criteria")
         compose.onNodeWithText(StartProjectCopy.coordinator.uppercase()).assertDoesNotExist()
         compose.onNodeWithText(CardVerb.CHAT.label).assertDoesNotExist()
-        // With Automatic off nothing is opened, and the seal is back in the caption.
-        compose.onNodeWithTag("$tag-automatic").performScrollTo().performClick()
-        compose.onNodeWithText(StartProjectCopy.opensCoordinator).assertDoesNotExist()
-        shows("Starts A now · confirms these 2 criteria · seal c2b4e16c4b59")
-        card(StartProjectCopy.ownerRequest(StartProjectCopy.Settings("MAIN", null, true, 1, null), seal), asked = false, hasCoordinator = true)
+        compose.onNodeWithTag("$tag-automatic").assertDoesNotExist()
+        card(StartProjectCopy.ownerRequest(StartProjectCopy.Settings("MAIN", null, 1, null), seal), asked = false, hasCoordinator = true)
         shows(StartProjectCopy.nobodyAsked)
         compose.onNodeWithText(StartProjectCopy.opensCoordinator).assertDoesNotExist()
     }
@@ -217,8 +229,7 @@ class StartProjectCardTest {
         for (row in listOf(RunSettings.tasksLandOn, RunSettings.mainBranch, RunSettings.delivery, LandingCheckCopy.label)) {
             compose.onNodeWithText(row).assertDoesNotExist()
         }
-        compose.onNodeWithTag("$tag-automatic").performScrollTo().performClick()
-        compose.onNodeWithText(StartProjectCopy.mergingIntoMain).assertDoesNotExist()
+        shows(RunSettings.automaticSays(null, false))
         compose.onNodeWithTag("$tag-confirm").into().assertIsEnabled().performClick()
         assertEquals(1, started)
     }
@@ -227,7 +238,6 @@ class StartProjectCardTest {
         card(request(), asked = true, standing = StartProjectCopy.Standing.GONE)
         shows(StartProjectCopy.requestGone)
         compose.onNodeWithTag("$tag-confirm").into().assertIsNotEnabled()
-        compose.onNodeWithTag("$tag-automatic").assertIsNotEnabled()
         card(request(), asked = true, standing = StartProjectCopy.Standing.UNREAD)
         shows(StartProjectCopy.unreadSeal)
         compose.onNodeWithTag("$tag-confirm").into().assertIsNotEnabled()
@@ -237,7 +247,7 @@ class StartProjectCardTest {
     }
 
     /** The conversation's card: drawn from the open request the session read carries, and pressed through the card actions
-     * with the draft the owner left — Automatic on, the request's branch — under the tags the card actions are found by. */
+     * with the draft the owner left — the request's branch, and no `automatic` — under the tags the card actions are found by. */
     @Test fun theCoordinatorsCardInItsConversationPressesStartWithTheDraft() {
         val row = j("""{"itemId":"item-1","kind":"START_REQUEST","title":"Start this project?","assignee":"OWNER","waitingSince":"2026-09-29T08:24:00.000Z",
             "actions":[],"startRequest":{"settings":{"line":"PROJECT_BRANCH","projectBranchName":"refs/heads/project/p1","automatic":false,"maxConcurrentTasks":3,
@@ -254,10 +264,10 @@ class StartProjectCardTest {
         } } }
         compose.waitForIdle()
         compose.onNodeWithTag("start:item-1").assertExists()
-        shows("Aurora"); shows(StartProjectCopy.howItRunsNote(asked = true, suggestedOff = true)); shows("Problems it can’t resolve within 30 min")
+        shows("Aurora"); shows(StartProjectCopy.howItRunsNote(asked = true)); shows("Problems it can’t resolve within 30 min")
         shows(CardVerb.CHAT.label)
         compose.onNodeWithTag("start:item-1:START").into().assertIsEnabled().performClick()
-        assertEquals(listOf(CardVerb.START to ProjectStartSettings("PROJECT_BRANCH", true, 3, "", "refs/heads/project/p1")), sent.map { it.first to it.second.settings })
+        assertEquals(listOf(CardVerb.START to ProjectStartSettings("PROJECT_BRANCH", 3, "", "refs/heads/project/p1")), sent.map { it.first to it.second.settings })
         // A refusal stays on the card in the door's words.
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
             Box(Modifier.fillMaxSize()) {
@@ -408,7 +418,7 @@ class StartProjectCardTest {
         assertTrue("the plan is left of the decision", plan.right <= decision.left)
         assertTrue("A is above both", bounds("$tag-asked").bottom <= plan.top)
         compose.onNode(hasTestTag("$tag-plan-fitted") and hasAnyAncestor(hasTestTag("$tag-plan-column"))).assertExists()
-        compose.onNode(hasTestTag("$tag-automatic") and hasAnyAncestor(hasTestTag("$tag-decision-column"))).assertExists()
+        compose.onNode(hasTestTag("$tag-coordinator") and hasAnyAncestor(hasTestTag("$tag-decision-column"))).assertExists()
         assertTrue(bounds("$tag-chat").right <= bounds("$tag-confirm").left)
     }
 

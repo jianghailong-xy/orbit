@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 
 /**
  * A15 F-22 in the production shell: a write on the project page holds the page until the page has read it back. How it runs'
- * Automatic and At most go out under the revision the page read, and a write moves that revision on; a press between the write and
+ * At most goes out under the revision the page read, and a write moves that revision on; a press between the write and
  * its read would go out under the old one and come back "Not saved". The server is ProjectShell's, with Launch's document read held.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -48,37 +48,40 @@ class ProjectRunSettingsShellTest {
 
     private val launch = ProjectShell.LAUNCH
 
-    /** The write is in and its read is out: until that read lands nothing on How it runs can be pressed, and a press on Automatic
+    /** The write is in and its read is out: until that read lands nothing on How it runs can be pressed, and a press on At most
      * sends nothing. Once it has, the next press goes out under the revision the write moved to. */
     @Test fun noSettingIsPressedAgainUntilThePageHasReadTheWriteBack() {
         ProjectShell.configRevision = 1
         openSettings()
         ProjectShell.holdDocument = CompletableDeferred()
         val reads = documentReads()
-        compose.onNodeWithTag("project-automatic").assertIsOn().performClick()
+        compose.onNodeWithTag("project-at-most-plus").performClick()
+        idle(800)
         await { patches() == 1 && documentReads() > reads }
-        assertEquals("""{"automatic":false,"expectedConfigRevision":"1"}""", lastPatch())
+        assertEquals("""{"maxConcurrentTasks":3,"expectedConfigRevision":"1"}""", lastPatch())
         compose.waitForIdle()
         // The server is at revision 2; the page still holds revision 1.
-        compose.onNodeWithTag("project-automatic").assertIsNotEnabled()
         compose.onNodeWithTag("project-at-most-plus").assertIsNotEnabled()
         compose.onNodeWithTag("project-pause").assertIsNotEnabled()
-        compose.onNodeWithTag("project-automatic").performClick()
-        compose.waitForIdle()
+        compose.onNodeWithTag("project-at-most-plus").performClick()
+        idle(800)
         assertEquals(1, patches())
 
         ProjectShell.holdDocument!!.complete(Unit)
-        await { enabled("project-automatic") }
-        compose.onNodeWithTag("project-automatic").assertIsOff().performClick()
+        await { enabled("project-at-most-plus") }
+        compose.onNodeWithTag("project-at-most").assertTextEquals("3 ${RunSettings.tasksAtATime(3)}")
+        compose.onNodeWithTag("project-at-most-plus").performClick()
+        idle(800)
         await { patches() == 2 }
-        assertEquals("""{"automatic":true,"expectedConfigRevision":"2"}""", lastPatch())
-        await { enabled("project-automatic") }
+        assertEquals("""{"maxConcurrentTasks":4,"expectedConfigRevision":"2"}""", lastPatch())
+        await { enabled("project-at-most-plus") }
         assertEquals(3, ProjectShell.configRevision)
         assertFalse(exists(hasTestTag("project-notice")))
     }
 
-    /** At most's write goes once its presses stop. Due while another write's read is still out, it waits for that read — the number
-     * still showing where the presses stopped — and goes under the revision the read brought, rather than being dropped. */
+    /** At most's write goes once its presses stop. Due while another write's read is still out (Pause here), it waits for that
+     * read — the number still showing where the presses stopped — and goes under the revision the read brought, rather than being
+     * dropped. */
     @Test fun atMostsWriteWaitsForTheReadOfAWriteThatWentFirst() {
         ProjectShell.configRevision = 1
         openSettings()
@@ -86,20 +89,19 @@ class ProjectRunSettingsShellTest {
         val reads = documentReads()
         compose.onNodeWithTag("project-at-most-plus").performClick()
         compose.onNodeWithTag("project-at-most").assertTextEquals("3 ${RunSettings.tasksAtATime(3)}")
-        compose.onNodeWithTag("project-automatic").performClick()
-        await { patches() == 1 && documentReads() > reads }
-        assertEquals("""{"automatic":false,"expectedConfigRevision":"1"}""", lastPatch())
+        compose.onNodeWithTag("project-pause").performClick()
+        await { pauses() == 1 && documentReads() > reads }
         idle(1_000)
-        assertEquals(1, patches())
+        assertEquals(0, patches())
         compose.onNodeWithTag("project-at-most").assertTextEquals("3 ${RunSettings.tasksAtATime(3)}")
 
         ProjectShell.holdDocument!!.complete(Unit)
         idle(100)
-        await { patches() == 2 }
-        assertEquals("""{"maxConcurrentTasks":3,"expectedConfigRevision":"2"}""", lastPatch())
+        await { patches() == 1 }
+        assertEquals("""{"maxConcurrentTasks":3,"expectedConfigRevision":"1"}""", lastPatch())
         await { enabled("project-at-most-plus") }
         assertEquals(3, ProjectShell.maxConcurrentTasks)
-        assertEquals(3, ProjectShell.configRevision)
+        assertEquals(2, ProjectShell.configRevision)
         compose.onNodeWithTag("project-at-most").assertTextEquals("3 ${RunSettings.tasksAtATime(3)}")
         assertFalse(exists(hasTestTag("project-notice")))
     }
@@ -148,11 +150,12 @@ class ProjectRunSettingsShellTest {
 
     private fun openSettings() {
         signIn(); open("orbit-project:$launch")
-        scrollTo("project-automatic")
-        await { enabled("project-automatic") }
+        scrollTo("project-pause")
+        await { enabled("project-at-most-plus") }
     }
     private fun patches() = ProjectShell.calls.count { it == "PATCH projects/$launch" }
     private fun lastPatch() = ProjectShell.bodies["PATCH projects/$launch"]
+    private fun pauses() = ProjectShell.calls.count { it == "POST projects/$launch/pause" }
     private fun documentReads() = ProjectShell.calls.count { it == "GET projects/$launch" }
     private fun decisions(row: String) = ProjectShell.calls.count { it == "POST projects/$launch/handoffs/$row/decision" }
     private fun enabled(tag: String) = exists(hasTestTag(tag) and isEnabled())

@@ -67,7 +67,7 @@ class MainBranchCopyTest {
         // Every project is Automatic (docs/mocks/all-projects-automatic ③): the web says only the On sentences; the Off ones, and
         // "Merging into main" under them, are this end's until its switch goes.
         for (line in listOf("MAIN", "PROJECT_BRANCH")) for (checked in listOf(true, false)) {
-            assertTemplate(start, RunSettings.automaticSays(true, line, checked, b), b to main)
+            assertTemplate(start, RunSettings.automaticSays(line, checked, b), b to main)
         }
         assertTemplate(start, StartProjectCopy.eachMergeInto(b), b to main)
         assertTrue(start.contains("return line === 'MAIN' ? `directly into \${main}` : 'a project branch';"))

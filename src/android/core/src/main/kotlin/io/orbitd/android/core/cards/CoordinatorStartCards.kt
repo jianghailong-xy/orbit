@@ -174,7 +174,8 @@ data class ProjectStartedTask(val id: String, val title: String)
 data class ProjectStarted(val by: String, val projectId: String, val projectTitle: String, val criteriaCount: Int?,
     val held: List<ProjectStartedTask>, val heldCount: Int, val settings: JsonObject?, val differsFromRequest: List<String>) {
     companion object {
-        private val settingKeys = listOf("line", "automatic", "maxConcurrentTasks", "mergeCheckCommand")
+        // `automatic` is not among them: every project is Automatic, so an old record that lists it marks nothing.
+        private val settingKeys = listOf("line", "maxConcurrentTasks", "mergeCheckCommand")
 
         fun parse(card: JsonObject?): ProjectStarted? {
             card ?: return null
@@ -191,9 +192,8 @@ data class ProjectStarted(val by: String, val projectId: String, val projectTitl
                 if (settings == null) emptyList() else settingKeys.filter { it in card.strings("differsFromRequest") })
         }
 
-        /** Settings this build can read, or none: drawn whole or not at all. */
-        private fun readable(s: JsonObject) = s.text("line") in setOf("PROJECT_BRANCH", "MAIN") &&
-            (s["automatic"] as? JsonPrimitive)?.booleanOrNull != null && count(s["maxConcurrentTasks"]) != null &&
+        /** Settings this build can read, or none: drawn whole or not at all. `automatic` is not needed: a record may leave it out. */
+        private fun readable(s: JsonObject) = s.text("line") in setOf("PROJECT_BRANCH", "MAIN") && count(s["maxConcurrentTasks"]) != null &&
             (s["mergeCheckCommand"].let { it == null || it is JsonNull || (it as? JsonPrimitive)?.isString == true })
 
         private fun count(value: JsonElement?) = (value as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it >= 0 }

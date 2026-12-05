@@ -373,7 +373,7 @@ class RealStackDeviceTest {
         }
         compose.waitUntil(60_000) { projectRecord(id).text("startedAt") != null }
         val started = projectRecord(id)
-        record("after Start", "startedAt=${started.text("startedAt")} automatic=${started["automatic"]} maxConcurrentTasks=${started.number("maxConcurrentTasks")}")
+        record("after Start", "startedAt=${started.text("startedAt")} maxConcurrentTasks=${started.number("maxConcurrentTasks")}")
         record("integration after Start", get("/projects/$id/integration").jsonObject.let { "${it.text("line")} ${it.text("ref")} check=${it["mergeCheckCommand"]}" })
         awaitGone("project-start-own"); awaitScrollTo("project-detail", hasTestTag("project-settings")); capture("stack-project-started")
     }
@@ -487,8 +487,8 @@ class RealStackDeviceTest {
 
     /** A real START_REQUEST, filed by the project's coordinator through the runner's door: the page's row, Review into the
      * coordinator conversation onto the start card drawn from the server's own plan (Now and You from what each graph mark
-     * says), the note saying the coordinator suggested Automatic off, and Start answering the request — the record says
-     * started, Automatic on, and that Automatic is not what the request suggested. */
+     * says), the note saying whose settings these are, and Start answering the request — the record says started, and nothing
+     * about Automatic differs from the request: every project is Automatic, so neither side names it. */
     @Test fun s14_theCoordinatorAsksToStartAndTheOwnerStartsOnItsCard() = journey("stack-start-asked") {
         val asked = project("startAsked"); val id = asked.text("id")!!
         val item = record("GET /projects/$id/open-items → startRequest", get("/projects/$id/open-items").jsonObject.obj("startRequest")!!)
@@ -505,22 +505,22 @@ class RealStackDeviceTest {
         compose.waitUntil(60_000) { compose.onAllNodes(hasTestTag("$card:START") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("$card-asked").assertTextContains("${StartProjectCopy.coordinatorAsked} ", substring = true)
         capture("stack-start-asked-1-top")
-        compose.onNodeWithTag("$card-note").performScrollTo().assertTextEquals(StartProjectCopy.howItRunsNote(asked = true, suggestedOff = true))
+        compose.onNodeWithTag("$card-note").performScrollTo().assertTextEquals(StartProjectCopy.howItRunsNote(asked = true))
         capture("stack-start-asked-2-how-it-runs")
         // The plan is drawn by the review's rule: the graph whole, or the fixed-height preview of one column (start-card-system.md §4).
         compose.onNode(hasTestTag("$card-plan-fitted") or hasTestTag("$card-plan-preview")).performScrollTo()
         compose.onNodeWithTag("$card-caption").assertExists(); capture("stack-start-asked-3-plan-and-start")
         compose.onNodeWithTag("$card:START").performClick()
         compose.waitUntil(90_000) { projectRecord(id).text("startedAt") != null }
-        record("after Start", projectRecord(id).let { "startedAt=${it.text("startedAt")} coordinatorEnabled=${it["coordinatorEnabled"]} coordinatorSessionId=${it.text("coordinatorSessionId")}" })
+        record("after Start", projectRecord(id).let { "startedAt=${it.text("startedAt")} coordinatorSessionId=${it.text("coordinatorSessionId")}" })
         val startedWith = record("GET /projects/$id/acceptance/confirmation → startedWith",
             get("/projects/$id/acceptance/confirmation").jsonObject.obj("confirmation")?.obj("startedWith"))
-        assertEquals(true, startedWith?.obj("settings")?.flag("automatic"))
-        assertTrue("Automatic on is not what the coordinator suggested", "automatic" in startedWith?.strings("differsFromRequest").orEmpty())
+        assertNotNull(startedWith?.obj("settings"))
+        assertFalse("the press sent no automatic, so it differs in nothing about it", "automatic" in startedWith?.strings("differsFromRequest").orEmpty())
         capture("stack-start-asked-4-started")
     }
 
-    /** The owner's own Start… on a project nobody coordinates: the card says a start with Automatic on opens a coordinator, and
+    /** The owner's own Start… on a project nobody coordinates: the card says the start opens a coordinator, and
      * the server does — the project starts with its first coordinator. */
     @Test fun s15_theOwnersOwnStartOpensTheFirstCoordinator() = journey("stack-start-own") {
         val own = project("startOwn"); val id = own.text("id")!!
@@ -547,7 +547,7 @@ class RealStackDeviceTest {
         // The start commits, then opens the coordinator before it answers: a read between the two sees only the first.
         compose.waitUntil(90_000) { projectRecord(id).let { it.text("startedAt") != null && it.text("coordinatorSessionId") != null } }
         val started = projectRecord(id)
-        record("after Start", "startedAt=${started.text("startedAt")} coordinatorEnabled=${started["coordinatorEnabled"]} coordinatorSessionId=${started.text("coordinatorSessionId")}")
+        record("after Start", "startedAt=${started.text("startedAt")} coordinatorSessionId=${started.text("coordinatorSessionId")}")
         assertNotNull("the start opened the project's first coordinator", started.text("coordinatorSessionId"))
         awaitGone("project-start-sheet"); capture("stack-start-own-3-started")
     }

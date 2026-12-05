@@ -44,7 +44,7 @@ import java.time.Instant
 /** Each control writes as it is changed; a write the door refuses says so over its own words (`runSettingsSection`). */
 @Composable
 internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean, editMergeCheck: () -> Unit,
-    integration: (JsonObject?) -> Unit, automatic: (Boolean) -> Unit, stepConcurrency: (Int) -> Unit, pause: (Boolean) -> Unit,
+    integration: (JsonObject?) -> Unit, stepConcurrency: (Int) -> Unit, pause: (Boolean) -> Unit,
     mergeLive: suspend () -> Boolean = { false },
     revertChange: suspend (ProjectSettingChanges.Change) -> String? = { null }, openTask: ((String) -> Unit)? = null) {
     // The coordinator's changes (board docs/mocks/landing-measured ⑤, D6): a row here, the list a page of its own over this one.
@@ -65,7 +65,7 @@ internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: I
                 if (view.text("deliveryMode") != null) { HorizontalDivider(); DeliverySetting(view, enabled, main, integration, mergeLive) }
                 stored?.let { HorizontalDivider(); MainBranchSetting(view, it, now, enabled, integration) }
                 HorizontalDivider()
-                AutomaticSetting(view, doc, enabled, main, automatic)
+                CoordinatorSetting(view, main)
                 HorizontalDivider()
                 AtMostSetting(state, doc, enabled, stepConcurrency)
                 HorizontalDivider()
@@ -73,7 +73,7 @@ internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: I
                 // A server that predates the record sends no list, and draws no row.
                 changes?.let { HorizontalDivider(); CoordinatorChangesRow(it.size) { changesOpen = true } }
                 HorizontalDivider()
-                MergeCheckSetting(view, doc, enabled, main, editMergeCheck)
+                MergeCheckSetting(view, enabled, main, editMergeCheck)
                 view.number("escalationSeconds")?.let { seconds -> HorizontalDivider(); EscalationSetting(view, seconds, enabled, integration) }
                 HorizontalDivider()
                 val paused = doc.text("pausedAt") != null
@@ -202,17 +202,13 @@ private fun DeliveryOption(chosen: Boolean, title: String, hint: String, enabled
     }
 }
 
-/** Automatic writes `automatic` and nothing else: switching it off no longer stops the project. */
+/** Coordinator: what the coordinator does, with nothing to switch — every project is Automatic (board
+ * docs/mocks/all-projects-automatic ①: the row the switch was in, its sentence unchanged). */
 @Composable
-private fun AutomaticSetting(view: JsonObject, doc: JsonObject, enabled: Boolean, main: String, write: (Boolean) -> Unit) {
-    val known = doc["coordinatorEnabled"] is JsonPrimitive && doc.text("configRevision") != null
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(RunSettings.automatic, Modifier.weight(1f))
-            Switch(doc.flag("coordinatorEnabled"), { write(it) }, enabled = enabled && known, modifier = Modifier.testTag("project-automatic")
-                .semantics { contentDescription = RunSettings.automatic })
-        }
-        // What Automatic does with a merge into main depends on the line, and on who delivers the work.
+private fun CoordinatorSetting(view: JsonObject, main: String) {
+    Column(Modifier.testTag("project-coordinator"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(RunSettings.coordinator)
+        // What the coordinator does with a merge into main depends on the line, and on who delivers the work.
         Note(if (RunSettings.delivery(view.text("line"), view.text("deliveryMode")) == "AGENT_PUSH") RunSettings.automaticHintAgentPush(main)
             else RunSettings.automaticHint(if (view.text("line") == "MAIN") "MAIN" else "PROJECT_BRANCH", main, view.text("deliveryMode") != null))
     }
@@ -242,10 +238,10 @@ internal fun Stepper(value: Int, range: IntRange, enabled: Boolean, tag: String,
     }
 }
 
-/** The merge check: the command or that there is none — amber while Automatic would merge with nothing run. Edited on its own sheet. */
+/** The merge check: the command or that there is none — amber while a project branch would merge with nothing run. Edited on its own sheet. */
 @Composable
-private fun MergeCheckSetting(view: JsonObject, doc: JsonObject, enabled: Boolean, main: String, edit: () -> Unit) {
-    val missing = RunSettings.mergeCheckMissing(view.text("line"), doc.flag("coordinatorEnabled"), view.text("mergeCheckCommand"))
+private fun MergeCheckSetting(view: JsonObject, enabled: Boolean, main: String, edit: () -> Unit) {
+    val missing = RunSettings.mergeCheckMissing(view.text("line"), view.text("mergeCheckCommand"))
     val warning = LocalOrbitColors.current.needsYou
     Column(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = edit).testTag("project-merge-check"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -283,13 +279,13 @@ private fun EscalationSetting(view: JsonObject, seconds: Int, enabled: Boolean, 
 
 /** The merge check where a command has room. A refused save keeps the sheet up, the command as typed, the door's words under it. */
 @Composable
-internal fun MergeCheckEditor(view: JsonObject, automatic: Boolean, enabled: Boolean, close: () -> Unit, save: suspend (JsonObject?) -> String?) {
+internal fun MergeCheckEditor(view: JsonObject, enabled: Boolean, close: () -> Unit, save: suspend (JsonObject?) -> String?) {
     // The draft lives and dies with this editor.
     var command by remember { mutableStateOf(view.text("mergeCheckCommand").orEmpty()) }
     var refused by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val missing = RunSettings.mergeCheckMissing(view.text("line"), automatic, command)
+    val missing = RunSettings.mergeCheckMissing(view.text("line"), command)
     val main = ProjectMainBranch.stored(view) ?: RunSettings.defaultMainBranch
     AlertDialog(onDismissRequest = { if (!saving) close() }, modifier = Modifier.testTag("merge-check-editor"), title = { Text(RunSettings.mergeCheck) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -372,7 +368,7 @@ private fun OwnerStartCard(doc: JsonObject, digest: String, state: ProjectPageSt
     val criteria = doc.objects("acceptanceCriteriaItems").sortedBy { it.number("ordinal") ?: 0 }.map { StartCriterion(it.number("ordinal") ?: 0, it.text("text").orEmpty()) }
     StartProjectCard(doc.text("id").orEmpty(), doc.text("title").orEmpty(), asked = false, askedAgo = null, request = request, criteria = criteria,
         plan = StartProjectCopy.planView(graph, ProjectDoc.taskCount(doc)),
-        // A project nobody coordinates yet gets its first coordinator from a start with Automatic on, and the card says so.
+        // A project nobody coordinates yet gets its first coordinator from its start, and the card says so.
         hasCoordinator = doc.text("coordinatorSessionId") != null,
         escalationSeconds = state.integration?.number("escalationSeconds") ?: doc.obj("integration")?.number("escalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
         draft = draft, onDraft = { edited = it },

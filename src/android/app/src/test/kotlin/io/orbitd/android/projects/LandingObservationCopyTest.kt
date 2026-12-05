@@ -64,7 +64,7 @@ class LandingObservationCopyTest {
         assertTemplate(card, PromotionCards.askReason(b), b to main)
         assertDeclares(card, "LET_THE_AGENT_PUSH_INSTEAD", PromotionCards.letAgentPushInstead)
         // Every project is Automatic: the web says only the coordinator's half; "You decide" is this end's until its switch goes.
-        assertTemplate(start, RunSettings.automaticSaysAgentPush(true, b), b to main)
+        assertTemplate(start, RunSettings.automaticSaysAgentPush(b), b to main)
         // Comes to you drops the merge into main where the agent pushes, as the browser's `startComesToYou` does.
         assertTrue(start.contains("input.line === 'MAIN' && input.deliveryMode !== 'AGENT_PUSH'"))
         assertTrue(start.contains("? [{ text: startEachMergeInto(input.main), detail: null }]"))
