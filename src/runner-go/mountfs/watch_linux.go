@@ -151,3 +151,6 @@ func systemWatchLimit() int {
 	}
 	return n
 }
+
+// fence is a no-op: inotify queues an event before the call that made the change returns.
+func (w *watcher) fence() {}
