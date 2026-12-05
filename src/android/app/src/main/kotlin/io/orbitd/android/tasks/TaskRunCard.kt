@@ -55,7 +55,6 @@ object TaskRunCardCopy {
     const val FAILED = "Failed"
     const val NEEDS_YOU = "Needs you"
     fun needsYouEvidence(revision: String) = "Needs you · evidence r$revision"
-    fun soFar(cost: String) = "$cost so far"
     const val REVIEW_THE_EVIDENCE = "Review the evidence"
     const val ACCEPT = "Accept"
     const val SEND_BACK = "Send back"
@@ -146,12 +145,9 @@ object TaskRunCardLogic {
             else -> TaskDetailLogic.headPill(task, now)
         }
 
-    /** The line beside the pill: what the run going now has cost, or the run's date and the task's cost. */
-    fun meta(task: JsonObject, state: TaskRunCardState?, run: JsonObject?, day: (String?) -> String?): String? {
-        if (state == TaskRunCardState.RUNNING) {
-            return TaskDetailLogic.costLabel(TaskDetailLogic.liveRun(task)?.let { TaskDetailLogic.runCost(it) })?.let(TaskRunCardCopy::soFar)
-        }
-        return listOfNotNull(run?.let { day(it.text("createdAt")) }, TaskDetailLogic.totalCost(task)).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    /** The line beside the pill: the run's date. A running task's pill already carries its elapsed time. */
+    fun meta(state: TaskRunCardState?, run: JsonObject?, day: (String?) -> String?): String? =
+        if (state == TaskRunCardState.RUNNING) null else run?.let { day(it.text("createdAt")) }
     }
 
     /** The round that judges the command row: this run's newest, else the newest any run ran. */
