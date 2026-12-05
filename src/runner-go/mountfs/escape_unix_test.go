@@ -52,6 +52,9 @@ func visibleFixture(t *testing.T, root string) {
 		}
 		switch c.kind {
 		case "file", "hidden":
+			if _, err := os.Lstat(filepath.Join(root, c.name)); err == nil && c.kind == "hidden" {
+				continue // a case alias of a name already made, on a case-insensitive volume (.GiT beside .git)
+			}
 			if c.name != "nested/.git" && c.name != ".git" {
 				put(t, root, c.name, "fixture")
 			}

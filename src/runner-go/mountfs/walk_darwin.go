@@ -35,7 +35,9 @@ import (
 const (
 	maxFullPathBytes = 1023 // §4: macOS PATH_MAX (1,024), less the NUL
 
-	walkOpen = unix.O_NOFOLLOW | unix.O_NOFOLLOW_ANY | unix.O_CLOEXEC
+	// O_NOFOLLOW_ANY refuses a link at any component, the last included; macOS refuses it beside
+	// O_NOFOLLOW with EINVAL.
+	walkOpen = unix.O_NOFOLLOW_ANY | unix.O_CLOEXEC
 
 	verdictCacheSize = 8192
 	verdictSettle    = 2 * time.Second
