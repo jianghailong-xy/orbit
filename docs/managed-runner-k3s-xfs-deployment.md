@@ -536,6 +536,13 @@ deploy/managed-runner/network/verify.sh --namespace orbit-cloud --image <registr
 To remove one: `kubectl -n orbit-cloud delete networkpolicy runner-egress`, or
 `kubectl -n orbit-drive-system delete networkpolicy drive-csi-egress`. It takes effect at once.
 
+**Checked again 2026-12-05 14:56** (read-only, from `orbit-ws03`): both policies unchanged since the apply. The
+canary refused 20 targets in `orbit-cloud` and 18 in `orbit-drive-system`, each open from the node, among them the
+gateway's internal listener `10.66.0.4:443` (D2), which runner Pods reach only once D3 adds its own exception rule.
+DNS answered and `1.1.1.1:443` was reached, and a runner-image Pod reached both RGW exceptions (and, in
+`orbit-drive-system`, `192.168.1.11:6443`). Four runners were running with no restarts, the Drive was connected,
+and the Drive plugin's log of the last 24 hours had no `secret`, `forbidden`, `timeout` or `refused` line.
+
 **Not established:** nothing runs the canary on a schedule, and the inventory did not cover a whole working day.
 A session that needs another private address is refused it until the owner names an exception.
 
