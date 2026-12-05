@@ -113,6 +113,7 @@ export const TERMINAL_REFUSED_ROUTES: readonly string[] = [
   'GET /guest-sessions/:id/events',
   'GET /guest-sessions/:id/events/:seq',
   'GET /guest-sessions/:id/stream',
+  'GET /guest-sessions/:id/turns',
   'GET /integrations/feishu',
   'GET /integrations/feishu/chats',
   'GET /integrations/github',

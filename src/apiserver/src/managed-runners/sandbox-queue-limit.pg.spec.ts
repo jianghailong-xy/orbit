@@ -113,7 +113,7 @@ test('the sandbox queue: its limit, cancelling and the cap', { skip: !URL, concu
     assert.deepEqual(await w.history(never.id), ['CREATED', 'QUEUED', 'QUEUE_ENDED TIMED_OUT 1800000', 'FAILED']);
 
     assert.deepEqual([stopped.state, stopped.stopReason, stopped.failure], ['STOPPED', 'NO_CAPACITY', NO_CAPACITY]);
-    assert.deepEqual(held(stopped), [0, 0, 0, 1], 'compute given back, the disk kept');
+    assert.deepEqual(held(stopped), [0, 0, 0, 10], 'compute given back, the disk kept');
     assert.ok(pvcOf(w, stopped.id), 'a wake keeps its volume');
     assert.equal(stopped.purgeAt?.getTime(), stopped.stoppedAt!.getTime() + SANDBOX_KEEP_DAYS * DAY, 'with a purge date 30 days on');
     assert.deepEqual([stopped.queuedFrom, stopped.queuedAt, stopped.stateDeadlineAt, stopped.podName], [null, null, null, null]);
@@ -207,7 +207,7 @@ test('the sandbox queue: its limit, cancelling and the cap', { skip: !URL, concu
     await w.lifecycle.stop(accounts.stopWake, q.stopWake.id, 'OWNER');
     await w.drive(q.stopWake.id, 'STOPPED');
     row = await left('stopWake', [`QUEUE_ENDED CANCELLED ${waitedBy('stopWake')}`, 'STOPPED']);
-    assert.deepEqual([row.state, row.stopReason, row.failure, row.reservedDiskGiB], ['STOPPED', 'OWNER', null, 1]);
+    assert.deepEqual([row.state, row.stopReason, row.failure, row.reservedDiskGiB], ['STOPPED', 'OWNER', null, 10]);
     assert.ok(pvcOf(w, row.id), 'its volume is kept');
     assert.equal(row.purgeAt?.getTime(), row.stoppedAt!.getTime() + SANDBOX_KEEP_DAYS * DAY);
 
@@ -277,7 +277,7 @@ test('the sandbox queue: its limit, cancelling and the cap', { skip: !URL, concu
     const failed = await w.row(large.id);
     assert.deepEqual([failed.state, failed.failure], ['FAILED', SANDBOX_CANNOT_FIT_FAILURE]);
     assert.equal(failed.failure, 'SANDBOX_NO_CAPACITY: Orbit Cloud has no room for a sandbox of this size, even with nothing else running. Ask for less cpu.');
-    assert.deepEqual(held(failed), [0, 0, 0, 1], 'its compute is given back at once');
+    assert.deepEqual(held(failed), [0, 0, 0, 40], 'its compute is given back at once');
     const waited = w.clock.now.getTime() - large.queuedAt!.getTime();
     assert.ok(waited < 2 * MINUTE);
     assert.deepEqual(await w.history(large.id), ['CREATED', 'QUEUED', `QUEUE_ENDED CANNOT_FIT ${waited}`, 'FAILED']);
@@ -293,7 +293,7 @@ test('the sandbox queue: its limit, cancelling and the cap', { skip: !URL, concu
     assert.deepEqual((await w.lifecycle.queuePass()).tried, [waking.id]);
     const stopped = await w.row(waking.id);
     assert.deepEqual([stopped.state, stopped.stopReason, stopped.failure], ['STOPPED', 'NO_CAPACITY', SANDBOX_CANNOT_FIT_FAILURE]);
-    assert.deepEqual([held(stopped), pvcOf(w, waking.id) !== undefined], [[0, 0, 0, 1], true], 'still stopped, its files kept');
+    assert.deepEqual([held(stopped), pvcOf(w, waking.id) !== undefined], [[0, 0, 0, 10], true], 'still stopped, its files kept');
     assert.deepEqual((await w.history(waking.id)).slice(-3), ['QUEUED', 'QUEUE_ENDED CANNOT_FIT 30000', 'STOPPED']);
   });
 
@@ -339,7 +339,7 @@ test('the sandbox queue: its limit, cancelling and the cap', { skip: !URL, concu
     const [x, a, b] = [await w.account(), await w.account(), await w.account()];
     const keeping = (limit: number) => new SandboxLifecycle(db, w.kube, w.profile, { resolve: async () => POSTGRES }, { now: () => w.clock.now, log: quiet, keptLimit: limit });
     const create = (by: SandboxLifecycle, accountId: string) =>
-      by.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 });
+      by.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
     const stoppedOne = await kept(w, a);
     w.quota({ 'requests.cpu': '1' });
     await w.made(x);
@@ -350,7 +350,7 @@ test('the sandbox queue: its limit, cancelling and the cap', { skip: !URL, concu
     w.later(MINUTE);
     const made = await create(keeping(2), a);
     assert.deepEqual([(await w.row(stoppedOne.id)).state, (await w.row(stoppedOne.id)).purgeReason], ['PURGED', 'RECYCLED']);
-    assert.deepEqual([(await w.row(queued.id)).state, (await w.row(queued.id)).reservedDiskGiB], ['QUEUED', 1], 'the queued sandbox keeps its place and its disk');
+    assert.deepEqual([(await w.row(queued.id)).state, (await w.row(queued.id)).reservedDiskGiB], ['QUEUED', 10], 'the queued sandbox keeps its place and its disk');
     assert.equal(made.accountId, a);
 
     // An account whose only kept sandbox is queued: nothing can be recycled, and the queued one is left as it is.

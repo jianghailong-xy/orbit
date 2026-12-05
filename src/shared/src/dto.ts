@@ -5706,11 +5706,12 @@ export const SANDBOX_LARGEST_CPU_DEFAULT = 16;
  * Admin → Sandboxes (`GET` and `PUT /api/admin/sandboxes`, docs/sandbox-design.md §5), an administrator's only.
  * `largestCpu` is the most CPU one sandbox may ask for, in cores (a whole number of half cores), read at the admission
  * of every create and wake; null is no limit, and the cluster's own quota is then the only bound. A sandbox's memory
- * follows its CPU at `memoryGiBPerCore`, the server's profile value.
+ * follows its CPU at `memoryGiBPerCore`, and its disk at `diskGiBPerCore`: the server's profile values.
  */
 export interface SandboxAdminSettings {
   largestCpu: number | null;
   memoryGiBPerCore: number;
+  diskGiBPerCore: number;
 }
 
 /** `PUT /api/admin/sandboxes`'s body: a number of cores in steps of 0.5, or null for no limit. */

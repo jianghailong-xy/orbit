@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 42 |
-| `user` | 611 |
+| `user` | 612 |
 | `admin` | 45 |
 | `runner` | 271 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **973** |
+| **Total** | **974** |
 
 ## Public routes
 
@@ -277,6 +277,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/guest-sessions/:id/events/:seq` | path `id`, `seq` | `GuestSessionsController.event` |
 | `POST` | `/api/guest-sessions/:id/leave` | path `id` | `GuestSessionsController.leave` |
 | `GET` | `/api/guest-sessions/:id/stream` | path `id`; query `maxPayload`, `sinceSeq` | `GuestSessionsController.stream` |
+| `GET` | `/api/guest-sessions/:id/turns` | path `id` | `GuestSessionsController.ownTurns` |
 | `POST` | `/api/guest-sessions/:id/turns` | body `Object`; path `id` | `GuestSessionsController.turn` |
 | `DELETE` | `/api/guest-sessions/:id/turns/:turnId` | path `id`, `turnId` | `GuestSessionsController.cancelTurn` |
 | `POST` | `/api/guest-sessions/:id/turns/:turnId/steer` | path `id`, `turnId` | `GuestSessionsController.steerTurn` |

@@ -10,7 +10,10 @@
  *   (2) a guest turn to an ended session resumes it, and its permission mode, model and provider stay as they were;
  *   (3) with the owner's translation on and DeepSeek failing, the guest's own held message is retried and sent as
  *       written through the guest door; another guest, the owner's own held message and a removed guest get 404, and
- *       the owner's own doors still act;
+ *       the owner's own doors still act. Throughout, the guest reads that held message and its translation state on
+ *       `GET /guest-sessions/:id/turns`, and the guest's stream says `guest_turns_changed` each time it changes; the
+ *       other guest reads none of it and is told nothing, a session link's stream is told nothing, and the owner's own
+ *       held message is in no guest's read and tells no guest's stream anything;
  *   (4) removing a guest, and a guest leaving, withdraw that guest's HELD turns — TRANSLATING and FAILED — and a
  *       translation that answers afterwards delivers nothing;
  *   (5) the guest's `DELETE /guest-sessions/:id/turns/:turnId` withdraws their own held message, TRANSLATING and
@@ -21,14 +24,14 @@
  * Not destructive: every row belongs to users this run creates.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { JwtService } from '@nestjs/jwt';
-import { toUuid } from '@orbit/shared';
+import { toUuid, type GuestQueuedTurn } from '@orbit/shared';
 import { type PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
 
@@ -37,6 +40,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated } from '../projects/coordinator-pg-test-safety';
 import { GUEST_NO_ACCOUNT, GUEST_SESSION_NOT_SHARED, GUEST_TURN_ACTIVITY } from './session-guests.service';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { openStream, type HeldStream } from '../test-support/sse-client';
 import { WORD_SELECT, wordOf } from '../test-support/session-word';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -387,13 +391,56 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
       assert.deepEqual(await rowOf(turnId), before, `${what}: the held message is untouched`);
     };
 
+    // Watching while it happens: the guest, the other guest, and a session link to the same session.
+    const shareToken = randomBytes(24).toString('base64url');
+    await db.$executeRaw`INSERT INTO share_link (id, owner_id, token, session_id) VALUES (gen_random_uuid(), ${owner.id}::uuid, ${shareToken}, ${sessionId}::uuid)`;
+    const base = `http://127.0.0.1:${server!.port}/api`;
+    const watchers: Array<[string, HeldStream]> = [];
+    for (const [what, path] of [
+      ['the guest', `/guest-sessions/${sessionId}/stream?access_token=${guestLogin}`],
+      ['the other guest', `/guest-sessions/${sessionId}/stream?access_token=${otherLogin}`],
+      ['the session link', `/shared/${shareToken}/stream`],
+    ] as const) {
+      const held = await openStream(`${base}${path}`);
+      t.after(() => held.close());
+      assert.equal(held.status, 200, `${what}: ${held.status} ${held.body().slice(0, 200)}`);
+      await held.until((f) => f.type === 'head', `${what}: the opening head`);
+      watchers.push([what, held]);
+    }
+    const [[, guestStream], [, otherStream], [, linkStream]] = watchers as [[string, HeldStream], [string, HeldStream], [string, HeldStream]];
+    const signals = (held: HeldStream) => held.frames.filter((f) => f.type === 'guest_turns_changed');
+    /** The guest's next signal: one more than it had. */
+    const signalled = (from: number, what: string) => guestStream.until(
+      (f) => f.type === 'guest_turns_changed' && signals(guestStream).indexOf(f) >= from, `the guest: ${what}`,
+    );
+    /** The guest's own list, as `GET /guest-sessions/:id/turns` answers it, with turn ids as uuids. */
+    const ownTurns = async (bearer: string) => {
+      const read = ok(await api('GET', `/guest-sessions/${sessionId}/turns`, bearer), 'the own-turns read');
+      return (read.json as GuestQueuedTurn[]).map((turn): GuestQueuedTurn => ({ ...turn, turnId: toUuid(turn.turnId) }));
+    };
+
     const retried = await guestHeld();
+    await signalled(0, 'told its message is held');
+    const failed = (await ownTurns(guestLogin)).find((turn) => turn.turnId === retried);
+    assert.ok(failed, "the guest reads its own held message");
+    assert.equal(failed.kind, 'message');
+    assert.equal(failed.content, original);
+    assert.deepEqual(failed.translation, { state: 'FAILED', from: 'zh-Hans', original, failureReason: 'HTTP', httpStatus: 400 });
+    assert.deepEqual(await ownTurns(otherLogin), [], "the other guest reads the guest's message");
     await refused(retried, otherLogin, 'turn not found', "another guest's message");
     await refused(retried, strangerLogin, GUEST_SESSION_NOT_SHARED, 'an account nobody invited');
+    const strangersRead = await api('GET', `/guest-sessions/${sessionId}/turns`, strangerLogin);
+    assert.equal(strangersRead.status, 404, `an account nobody invited reads the turns: ${strangersRead.text}`);
+    assert.equal(strangersRead.json.message, GUEST_SESSION_NOT_SHARED);
     translation = english;
+    const beforeRetry = signals(guestStream).length;
     const answer = ok(await door(retried, 'retry', guestLogin), "the guest's Retry");
     assert.equal(toUuid(answer.json.turnId), retried);
+    await signalled(beforeRetry, 'told its message was translated');
     const delivered = await until(retried, 'DONE');
+    const translated = (await ownTurns(guestLogin)).find((turn) => turn.turnId === retried);
+    assert.deepEqual(translated?.translation, { state: 'DONE', from: 'zh-Hans', original }, 'the guest reads it translated');
+    assert.equal(translated?.content, english);
     assert.notEqual(delivered.status, 'HELD');
     assert.equal(delivered.content, english, 'the engine is handed the translation');
     assert.equal(delivered.displayPrompt, original);
@@ -407,9 +454,18 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
     assert.equal(sentAsWritten.content, original);
     assert.equal(sentAsWritten.externalSenderId, guest.id);
 
-    // The owner's own held message is not the guest's to act on; the owner's own doors still are theirs.
+    // The owner's own held message is not the guest's to act on, nor to read or be told of; the owner's own doors
+    // still are theirs.
+    // The guest's own Send as written is told after the stream's gathering window (250 ms): let it arrive first.
+    await sleep(600);
+    const quiet = signals(guestStream).length;
     const ownersOwn = await held(`/sessions/${sessionId}/turns`, ownerLogin);
     await refused(ownersOwn, guestLogin, 'turn not found', "the owner's message");
+    for (const bearer of [guestLogin, otherLogin]) {
+      assert.equal((await ownTurns(bearer)).some((turn) => turn.turnId === ownersOwn), false, "a guest reads the owner's held message");
+    }
+    await sleep(600);
+    assert.equal(signals(guestStream).length, quiet, "the guest is told of the owner's held message");
     const ownerDoor = (turnId: string, action: string) =>
       api('POST', `/sessions/${sessionId}/turns/${turnId}/translation/${action}`, ownerLogin);
     ok(await ownerDoor(ownersOwn, 'send-as-written'), "the owner's Send as written");
@@ -418,6 +474,16 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
     translation = english;
     ok(await ownerDoor(guestsForOwner, 'retry'), "the owner's Retry of the guest's message");
     assert.equal((await until(guestsForOwner, 'DONE')).content, english);
+
+    // Nothing of the guest's ever reached the other guest's stream or the link's.
+    await sleep(600);
+    for (const [what, held] of [['the other guest', otherStream], ['the session link', linkStream]] as const) {
+      assert.deepEqual(signals(held), [], `${what} was told of the guest's messages`);
+      assert.equal(held.texts.some((text) => text.includes(original)), false, `${what}'s stream carries the guest's held words`);
+    }
+    assert.ok(signals(guestStream).length >= 3, `the guest was told of each change: ${signals(guestStream).length}`);
+    assert.ok(signals(guestStream).every((f) => JSON.stringify(f) === '{"seq":0,"type":"guest_turns_changed","payload":{}}'),
+      'the signal carries nothing');
 
     // Removed while a message of theirs is held: the held message goes with them (§6 rule 6; (4) covers the
     // withdrawal), and their door on it is the one 404 from then on.
@@ -429,6 +495,8 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
       assert.equal(reply.status, 404, `a removed guest, ${action}: ${reply.status} ${reply.text}`);
       assert.equal(reply.json.message, GUEST_SESSION_NOT_SHARED, `a removed guest, ${action}`);
     }
+    const removedRead = await api('GET', `/guest-sessions/${sessionId}/turns`, guestLogin);
+    assert.equal(removedRead.status, 404, `a removed guest reads its turns: ${removedRead.text}`);
   });
 
   await t.test('(4) removing a guest, and a guest leaving, withdraw that guest\'s held turns; a late translation delivers nothing', async () => {
