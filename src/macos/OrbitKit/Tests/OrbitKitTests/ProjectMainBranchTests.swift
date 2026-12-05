@@ -249,24 +249,24 @@ final class ProjectMainBranchTests: XCTestCase {
     func testTheStartsOwnLinesNameTheMainBranchTheStartNames() {
         let direct = ProjectStartSettings(line: .main, automatic: false, maxConcurrentTasks: 1)
         XCTAssertEqual(RunSettings.parts(direct).first?.text, RunSettings.lineMain)
-        XCTAssertEqual(RunSettings.line(direct), "Directly into main · Automatic off · 1 task at a time · no merge check")
+        XCTAssertEqual(RunSettings.line(direct), "Directly into main · 1 task at a time · no merge check")
         XCTAssertEqual(StartProject.requestSummary(direct),
-                       "The coordinator asked · directly into main · Automatic off · at most 1 at a time")
+                       "The coordinator asked · directly into main · at most 1 at a time")
 
         let onMaster = ProjectStartSettings(line: .main, upstreamRef: "refs/heads/master", automatic: false,
                                             maxConcurrentTasks: 1)
         XCTAssertEqual(RunSettings.parts(onMaster, differs: [.line]).first,
                        RunSettings.Part(key: .line, text: "Directly into master", differs: true))
-        XCTAssertEqual(RunSettings.line(onMaster), "Directly into master · Automatic off · 1 task at a time · no merge check")
+        XCTAssertEqual(RunSettings.line(onMaster), "Directly into master · 1 task at a time · no merge check")
         XCTAssertEqual(StartProject.requestSummary(onMaster),
-                       "The coordinator asked · directly into master · Automatic off · at most 1 at a time")
+                       "The coordinator asked · directly into master · at most 1 at a time")
         // The request's row says the branch the start card opens with, where the page can say it.
         XCTAssertEqual(StartProject.requestSummary(onMaster, main: "develop"),
-                       "The coordinator asked · directly into develop · Automatic off · at most 1 at a time")
+                       "The coordinator asked · directly into develop · at most 1 at a time")
         // A project branch names no main branch, whatever the start recorded.
         let branch = ProjectStartSettings(line: .projectBranch, upstreamRef: "refs/heads/master", automatic: false,
                                           maxConcurrentTasks: 1)
-        XCTAssertEqual(RunSettings.line(branch), "A project branch · Automatic off · 1 task at a time · no merge check")
+        XCTAssertEqual(RunSettings.line(branch), "A project branch · 1 task at a time · no merge check")
         // The integration row of a project nobody started: directly into the branch the start opens with.
         XCTAssertEqual(RunSettings.undecidedLine(suggested: .main, main: "master"),
                        "Tasks land on: decided when you start — the coordinator suggests directly into master")

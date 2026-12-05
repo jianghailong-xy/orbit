@@ -601,7 +601,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
 
     await s.test('an image that does not fit on the disk fails UNPACKING with the copier\'s reason', async () => {
       const w = await environment();
-      const made = await w.lifecycle.create({ accountId: await w.account(), createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 });
+      const made = await w.lifecycle.create({ accountId: await w.account(), createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
       await w.drive(made.id, 'UNPACKING');
       await w.lifecycle.advance(made.id);
       w.cluster.stopPod(sandboxUnpackPodName(made.id), 3, 'Error');
@@ -611,7 +611,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       await w.lifecycle.advance(made.id);
       const failed = await w.row(made.id);
       assert.equal(failed.state, 'FAILED');
-      assert.equal(failed.failure, "UNPACKING: the unpack Pod ended (exit 3, Error): IMAGE_TOO_LARGE: the image does not fit on the sandbox's disk: write /target/rootfs.unpacking/usr/lib/x: no space left on device. The sandbox's disk is 1 GiB.");
+      assert.equal(failed.failure, "UNPACKING: the unpack Pod ended (exit 3, Error): IMAGE_TOO_LARGE: the image does not fit on the sandbox's disk: write /target/rootfs.unpacking/usr/lib/x: no space left on device. The sandbox's disk is 10 GiB.");
       for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(made.id);
       assert.equal(w.pvcOf(made.id), undefined, 'a half-copied image is never kept');
       assert.equal((await w.row(made.id)).reservedDiskGiB, 0);

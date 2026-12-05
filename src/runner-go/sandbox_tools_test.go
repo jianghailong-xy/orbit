@@ -192,8 +192,8 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 		}
 	}
 	for tool, parts := range map[string][]string{
-		"sandbox_create": {"a .env included", "30 days", "8 GiB", "follows cpu at 4 GiB per core", "ask for cpu 2", "set by this server's administrator in Admin (16 cores unless they changed it)"},
-		"sandbox_wake":   {"does NOT reseed", "orbit sandbox cp", "30 days", "follows cpu at 4 GiB per core", "woken with more cpu"},
+		"sandbox_create": {"a .env included", "30 days", "8 GiB", "follows cpu at 4 GiB per core", "disk at 10 GiB per core", "ask for cpu 2", "set by this server's administrator in Admin (16 cores unless they changed it)"},
+		"sandbox_wake":   {"does NOT reseed", "orbit sandbox cp", "30 days", "follows cpu at 4 GiB per core", "never more disk", "woken with more cpu"},
 		"sandbox_stop":   {"30 days"},
 	} {
 		for _, part := range parts {
@@ -207,14 +207,15 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 		t.Fatal("no guide topic sandbox")
 	}
 	rules := strings.Join(topic.Rules, "\n")
-	for _, part := range []string{"30 days", "does not reseed", "8 GiB", "follows cpu at 4 GiB per core", "memory limit", "woken with more cpu", "16 cores unless they changed it"} {
+	for _, part := range []string{"30 days", "does not reseed", "8 GiB", "follows cpu at 4 GiB", "disk at 10 GiB per core", "never more disk", "memory limit", "woken with more cpu", "16 cores unless they changed it"} {
 		if !strings.Contains(rules, part) {
 			t.Errorf("the sandbox topic does not say %q", part)
 		}
 	}
-	// Memory is not an input, and no fixed ceiling is told: neither the tools nor the topic name memoryGiB or a ceiling.
+	// Memory and disk are not inputs, and no fixed ceiling is told: neither the tools nor the topic name memoryGiB,
+	// diskGiB or a ceiling.
 	for name, said := range map[string]string{"sandbox_create": text["sandbox_create"], "sandbox_wake": text["sandbox_wake"], "the sandbox topic": rules} {
-		for _, gone := range []string{"memoryGiB", "ceiling", "more memory, up to"} {
+		for _, gone := range []string{"memoryGiB", "diskGiB", "ceiling", "more memory, up to"} {
 			if strings.Contains(said, gone) {
 				t.Errorf("%s still says %q", name, gone)
 			}
@@ -222,8 +223,8 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 	}
 }
 
-// §7.1: cpu is the one size sandbox_create and sandbox_wake take. memoryGiB is in neither schema, and a call that
-// still names it is refused before anything is sent, with what to set instead.
+// §7.1: cpu is the one size sandbox_create and sandbox_wake take. memoryGiB and diskGiB are in neither schema, and a
+// call that still names one is refused before anything is sent, with what to set instead.
 func TestSandboxToolsTakeCpuAndNoMemory(t *testing.T) {
 	for _, tool := range toolDescriptors(true, true) {
 		name := tool["name"].(string)
@@ -231,8 +232,10 @@ func TestSandboxToolsTakeCpuAndNoMemory(t *testing.T) {
 			continue
 		}
 		props := tool["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
-		if _, ok := props["memoryGiB"]; ok {
-			t.Errorf("%s still offers memoryGiB", name)
+		for _, gone := range []string{"memoryGiB", "diskGiB"} {
+			if _, ok := props[gone]; ok {
+				t.Errorf("%s still offers %s", name, gone)
+			}
 		}
 		cpu, ok := props["cpu"].(map[string]interface{})
 		if !ok || cpu["type"] != "number" || !strings.Contains(cpu["description"].(string), "steps of 0.5") || !strings.Contains(cpu["description"].(string), "4 GiB per core") {
@@ -253,8 +256,18 @@ func TestSandboxToolsTakeCpuAndNoMemory(t *testing.T) {
 			t.Errorf("%s with memoryGiB: %#v", tool, result)
 		}
 	}
+	for tool, args := range map[string]map[string]interface{}{
+		"sandbox_create": {"purpose": "Run the pg specs", "diskGiB": 20},
+		"sandbox_wake":   {"id": "sb1", "diskGiB": 20, "cpu": 2},
+	} {
+		result := s.callTool(tool, args)
+		want := tool + ": diskGiB is not an input: disk follows cpu at 10 GiB per core; set cpu instead"
+		if result["isError"] != true || sandboxResultText(result) != want {
+			t.Errorf("%s with diskGiB: %#v", tool, result)
+		}
+	}
 	if sent != 0 {
-		t.Errorf("a call naming memoryGiB reached the server %d times", sent)
+		t.Errorf("a call naming memoryGiB or diskGiB reached the server %d times", sent)
 	}
 }
 

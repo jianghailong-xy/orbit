@@ -141,7 +141,7 @@ class CoordinatorStartCardsTest {
         // The changed setting is said aloud for a reader who cannot see the bold.
         compose.onNodeWithTag("${card.key}:settings", useUnmergedTree = true)
             .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription,
-                listOf("project/34yca… · Automatic on · 3 tasks at a time (Not what the coordinator suggested) · merge check set")))
+                listOf("project/34yca… · 3 tasks at a time (Not what the coordinator suggested) · merge check set")))
         compose.onNodeWithTag("${card.key}:stamp", useUnmergedTree = true).assertTextContains("by you at ", substring = true)
         compose.onNodeWithTag("${card.key}:receipt-toggle", useUnmergedTree = true).performClick()
         compose.waitForIdle()

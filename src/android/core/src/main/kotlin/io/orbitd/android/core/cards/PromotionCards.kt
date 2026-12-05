@@ -96,8 +96,8 @@ object PromotionCards {
     /** The head's clause while a stop has been asked for and the runner has not answered. */
     const val stopRequestedClause = "stop requested"
 
-    /** Why the asking card asks although Automatic is on: the project lands directly on main, where Automatic never merges. */
-    fun askReason(main: String) = "Asks you because this project lands directly on $main, where Automatic never merges by itself."
+    /** Why the asking card asks: the project lands directly on main, where no merge happens by itself. */
+    fun askReason(main: String) = "Asks you because this project lands directly on $main, where no merge happens by itself."
     /** The press under it, to How it runs, where Delivery skips the card. */
     const val letAgentPushInstead = "Let the agent push instead…"
     /** [askReason] for [view], only while it asks and the project's facts say why: a main line, Orbit landing the work, and

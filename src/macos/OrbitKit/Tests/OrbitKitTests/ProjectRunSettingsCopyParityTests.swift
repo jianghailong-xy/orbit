@@ -83,17 +83,16 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
         // The request's row, rendered whole and held to the browser's own function part by part.
         let suggestion = ProjectStartSettings(line: .projectBranch, automatic: true, maxConcurrentTasks: 23)
         XCTAssertEqual(StartProject.requestSummary(suggestion),
-                       "The coordinator asked · a project branch · Automatic on · at most 23 at a time")
+                       "The coordinator asked · a project branch · at most 23 at a time")
         XCTAssertEqual(StartProject.requestSummary(ProjectStartSettings(line: .main, automatic: false,
                                                                         maxConcurrentTasks: 1)),
-                       "The coordinator asked · directly into main · Automatic off · at most 1 at a time")
+                       "The coordinator asked · directly into main · at most 1 at a time")
         // A request that names no line names none: the start card's one sentence, which the browser declares as START_NO_LINE.
         XCTAssertEqual(StartProject.requestSummary(ProjectStartSettings(line: nil, automatic: true, maxConcurrentTasks: 23)),
-                       "The coordinator asked · Lands on the project’s branch when a task commits · Automatic on · at most 23 at a time")
+                       "The coordinator asked · Lands on the project’s branch when a task commits · at most 23 at a time")
         assertDeclares(web, "START_NO_LINE", StartProject.landsWhenCommits)
         for part in ["START_ROW_ASKED,", "settings.line ? runLineInSentence(settings.line, main) : START_NO_LINE,",
                      "main: string = mainBranchName(settings.upstreamRef),",
-                     "`${RUN_AUTOMATIC} ${settings.automatic ? 'on' : 'off'}`,",
                      "`at most ${settings.maxConcurrentTasks} at a time`,", "].join(' · ');"] {
             assertSays(web, part, in: Self.words)
         }
@@ -136,7 +135,7 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
         let card = try flat(Self.card)
         for rule in ["const line = view.line ?? (graph && planHasDependencies(graph) ? 'PROJECT_BRANCH' : 'MAIN');",
                      "...(view.line === 'PROJECT_BRANCH' && view.ref ? { projectBranchName: `refs/heads/${view.ref}` } : {}),",
-                     "automatic: true,", "maxConcurrentTasks: project.maxConcurrentTasks ?? 1,",
+                     "maxConcurrentTasks: project.maxConcurrentTasks ?? 1,",
                      "mergeCheckCommand: view.mergeCheckCommand ?? null,",
                      "return graph.marks.some((mark) => mark.kind === 'RUN')",
                      "|| graph.edges.some((edge) => live.has(edge.sourceMarkId) && live.has(edge.targetMarkId));",
@@ -146,8 +145,7 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
                      "facts={startProjectFacts(document, false)}"] {
             assertSays(card, rule, in: Self.card)
         }
-        assertSays(card, "{startHowItRunsNote(asked, asked && request.settings.automatic === false)}",
-                   in: Self.card)
+        assertSays(card, "{startHowItRunsNote(asked)}", in: Self.card)
         assertSays(card, "{asked && request.why ? (", in: Self.card)
         // Chat is drawn only where the card was handed somewhere to send it: the whole gated button,
         // and no second one outside that gate.
@@ -243,7 +241,7 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
     /// (`ProjectsWiringTests`).
     func testTheWebBlockOrdersItsRowsTheWayTheNativeBlockDoes() throws {
         let block = try flat(Self.block)
-        let order = ["{RUN_TASKS_LAND_ON}</div>", "{RUN_AUTOMATIC}</div>", "{RUN_AT_MOST}</div>",
+        let order = ["{RUN_TASKS_LAND_ON}</div>", "{RUN_COORDINATOR}</div>", "{RUN_AT_MOST}</div>",
                      "{RUN_MERGE_CHECK}</div>", "{RUN_ESCALATE_AFTER}</div>", "{paused ? RUN_RESUME : RUN_PAUSE}"]
         let positions = order.map { block.range(of: $0)?.lowerBound }
         XCTAssertFalse(positions.contains(nil), "the web block lost one of \(order)")

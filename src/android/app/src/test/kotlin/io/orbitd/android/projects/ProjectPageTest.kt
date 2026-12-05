@@ -757,7 +757,7 @@ class ProjectPageTest {
         assertFalse(RunSettings.mergeCheckMissing("MAIN", true, null))
         assertFalse(RunSettings.mergeCheckMissing("PROJECT_BRANCH", false, null))
         assertEquals("task at a time", RunSettings.tasksAtATime(1)); assertEquals("tasks at a time", RunSettings.tasksAtATime(3))
-        assertEquals("The coordinator asked · a project branch · Automatic on · at most 3 at a time",
+        assertEquals("The coordinator asked · a project branch · at most 3 at a time",
             StartProjectCopy.requestSummary(j("""{"line":"PROJECT_BRANCH","automatic":true,"maxConcurrentTasks":3}""")))
     }
 

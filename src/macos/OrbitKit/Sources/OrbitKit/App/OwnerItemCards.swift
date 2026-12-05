@@ -867,7 +867,7 @@ public enum PromotionCards {
         return askReason(RunSettings.mainBranchName(view.upstreamRef))
     }
     public static func askReason(_ main: String) -> String {
-        "Asks you because this project lands directly on \(main), where Automatic never merges by itself."
+        "Asks you because this project lands directly on \(main), where no merge happens by itself."
     }
     public static let letAgentPushInstead = "Let the agent push instead…"
 

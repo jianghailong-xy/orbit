@@ -97,11 +97,13 @@ const sandboxPurposeAdvice = "say what you will do in the sandbox, in one short 
 const sandboxPurposeMax = 200
 
 // sandboxMemoryAdvice is how a sandbox is sized and what a size costs (docs/sandbox-design.md §4.3, §5; the owner's
-// decision of 2026-12-04): cpu is the one size chosen, memory follows it, and the largest sandbox is the
-// administrators' setting. The figures for this repository were measured on the cluster: the apiserver's whole test
+// decisions of 2026-12-04 and 2026-12-05): cpu is the one size chosen, memory and disk follow it, and the largest
+// sandbox is the administrators' setting. The figures for this repository were measured on the cluster: the apiserver's whole test
 // tree does not fit 8 GiB; the specs-only compile does.
-const sandboxMemoryAdvice = "A sandbox's size is its cpu, in cores in steps of 0.5; memory is not chosen: it follows cpu at 4 GiB per core, " +
-	"so the default cpu 1 has 4 GiB, cpu 2 has 8 GiB and cpu 4 has 16 GiB. The largest sandbox is set by this server's administrator " +
+const sandboxMemoryAdvice = "A sandbox's size is its cpu, in cores in steps of 0.5; memory and disk are not chosen: memory follows cpu at 4 GiB " +
+	"per core and disk at 10 GiB per core, so the default cpu 1 has 4 GiB of memory and a 10 GiB disk, cpu 2 has 8 GiB and 20 GiB, " +
+	"and cpu 4 has 16 GiB and 40 GiB. The disk is fixed when the sandbox is created: a wake with more cpu brings more memory, " +
+	"never more disk, so create one with enough cpu for the disk it needs. The largest sandbox is set by this server's administrator " +
 	"in Admin (16 cores unless they changed it): a larger cpu is refused, and says the largest. A full TypeScript build of a large " +
 	"repository can exceed 8 GiB, so compile only what you run. For this repository's apiserver pg specs, ask for cpu 2 and run them " +
 	"with the specs-only compile, `RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh` (it peaks at about 6 GiB); the whole apiserver " +
@@ -111,6 +113,10 @@ const sandboxMemoryAdvice = "A sandbox's size is its cpu, in cores in steps of 0
 // sandboxMemoryNotAnInput answers a call that still names memoryGiB, an input until memory followed cpu, as the server
 // answers an older runner that sends one that is not what its cpu gives (SANDBOX_MEMORY_FOLLOWS_CPU).
 const sandboxMemoryNotAnInput = "memoryGiB is not an input: memory follows cpu at 4 GiB per core; set cpu instead"
+
+// sandboxDiskNotAnInput answers a call that still names diskGiB, an input until disk followed cpu, as the server
+// answers an older runner that sends one that is not what its cpu gives (SANDBOX_DISK_FOLLOWS_CPU).
+const sandboxDiskNotAnInput = "diskGiB is not an input: disk follows cpu at 10 GiB per core; set cpu instead"
 
 func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[string]interface{}) []map[string]interface{} {
 	str := map[string]interface{}{"type": "string"}
@@ -150,8 +156,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"purpose": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": sandboxPurposeMax,
 					"description": "Required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's title. At most 200 characters."},
 				"image":      map[string]interface{}{"type": "string", "description": "The image to start from. Default orbit-sandbox."},
-				"cpu":        num("Cores, in steps of 0.5. Default 1. Memory follows at 4 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
-				"diskGiB":    integer("Disk in GiB."),
+				"cpu":        num("Cores, in steps of 0.5. Default 1. Memory follows at 4 GiB per core and disk at 10 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
 				"ttlMinutes": integer("Minutes before this run stops by itself. Default 120; sandbox_extend adds time up to 8 hours per run."),
 				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work (read the warning above); none, the default, copies nothing."},
 			}, "purpose"),
@@ -242,6 +247,9 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 	if _, named := args["memoryGiB"]; named && (name == "sandbox_create" || name == "sandbox_wake") {
 		return "", "", nil, errors.New(name + ": " + sandboxMemoryNotAnInput)
 	}
+	if _, named := args["diskGiB"]; named && (name == "sandbox_create" || name == "sandbox_wake") {
+		return "", "", nil, errors.New(name + ": " + sandboxDiskNotAnInput)
+	}
 	base := "/runner/sandboxes"
 	switch name {
 	case "sandbox_create":
@@ -253,7 +261,7 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 		if n := len([]rune(purpose)); n > sandboxPurposeMax {
 			return "", "", nil, fmt.Errorf("sandbox_create's purpose is one short sentence of at most %d characters; this one has %d", sandboxPurposeMax, n)
 		}
-		body := pick("image", "cpu", "diskGiB", "ttlMinutes", "seed")
+		body := pick("image", "cpu", "ttlMinutes", "seed")
 		body["purpose"] = purpose
 		return "POST", base, body, nil
 	case "sandbox_wake":

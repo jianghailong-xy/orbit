@@ -14829,6 +14829,10 @@ button.chat-jump-start:hover {
   line-height: 1.5;
   color: var(--text-3);
 }
+/* How it runs opens with the coordinator's sentence, with no row head over it. */
+.start-card-row > .start-card-hint:first-child {
+  margin-top: 0;
+}
 .start-card-no-line .start-card-hint {
   margin-top: 0;
   padding: 8px 10px;
@@ -14881,7 +14885,7 @@ button.chat-jump-start:hover {
   line-height: 1.5;
   color: var(--text-3);
 }
-/* What a start with Automatic on does for a project with no coordinator: opens one. */
+/* What a start does for a project with no coordinator: opens one. */
 .start-card-opens {
   margin-top: 8px;
   font-size: 12px;
@@ -14964,8 +14968,8 @@ button.chat-jump-start:hover {
 .project-run-settings .start-card-count {
   width: 72px;
 }
-/* The merge check row when Automatic would merge the branch into main with nothing run on the
-   combined tree: its label in the warning colour, and the sentence saying why under the box. */
+/* The merge check row when the branch would merge into main with nothing run on the combined
+   tree: its label in the warning colour, and the sentence saying why under the box. */
 .project-integration-setting.is-warn .project-integration-setting-label {
   color: var(--warning);
 }
@@ -29027,7 +29031,7 @@ button.project-open-item-action:disabled {
 .project-promotion-link {
   font-size: 12.5px;
 }
-/* Why a READY card asks with Automatic on, and the way not to be asked: one line above the presses. */
+/* Why a READY card asks on a main line, and the way not to be asked: one line above the presses. */
 .project-promotion-reason {
   margin: 0 14px 10px;
   padding: 8px 10px;

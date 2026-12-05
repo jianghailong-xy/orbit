@@ -687,8 +687,8 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 		args               []string
 		method, path, body string
 	}{
-		{[]string{"create", "--purpose", "Load the fixture database", "--image", "postgres:17", "--cpu", "2", "--disk", "20", "--ttl-minutes", "60", "--seed", "checkout", "--json"},
-			"POST", "/api/runner/sandboxes", `{"cpu":2,"diskGiB":20,"image":"postgres:17","purpose":"Load the fixture database","seed":"checkout","ttlMinutes":60}`},
+		{[]string{"create", "--purpose", "Load the fixture database", "--image", "postgres:17", "--cpu", "2", "--ttl-minutes", "60", "--seed", "checkout", "--json"},
+			"POST", "/api/runner/sandboxes", `{"cpu":2,"image":"postgres:17","purpose":"Load the fixture database","seed":"checkout","ttlMinutes":60}`},
 		{[]string{"wake", "sbx-1", "--ttl-minutes", "30", "--cpu", "4"}, "POST", "/api/runner/sandboxes/sbx-1/wake", `{"cpu":4,"ttlMinutes":30}`},
 		{[]string{"extend", "sbx-1", "--minutes", "30"}, "POST", "/api/runner/sandboxes/sbx-1/extend", `{"minutes":30}`},
 		{[]string{"stop", "sbx-1"}, "POST", "/api/runner/sandboxes/sbx-1/stop", `{}`},
@@ -705,8 +705,9 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 	}
 	for _, args := range [][]string{{"wake"}, {"extend", "sbx-1", "--image", "x"}, {"create", "--purpose", "Try a seed", "--seed", "everything"}, {"list", "sbx-1"},
 		{"wake", "sbx-1", "--purpose", "Another purpose"},
-		// Memory follows cpu: --memory is no flag of create or wake.
-		{"create", "--purpose", "Run the pg specs", "--memory", "8"}, {"wake", "sbx-1", "--memory", "16"}} {
+		// Memory and disk follow cpu: --memory and --disk are no flags of create or wake.
+		{"create", "--purpose", "Run the pg specs", "--memory", "8"}, {"wake", "sbx-1", "--memory", "16"},
+		{"create", "--purpose", "Run the pg specs", "--disk", "20"}, {"wake", "sbx-1", "--disk", "20"}} {
 		got = nil
 		if err := run(args...); err == nil || len(got) != 0 {
 			t.Errorf("%v: err %v after %d requests, want a refusal before any", args, err, len(got))
@@ -714,14 +715,17 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 	}
 	for _, text := range []string{sandboxHelp, sandboxActionHelp["create"], sandboxActionHelp["wake"], sandboxCLICapabilities[0].Usage,
 		strings.Join(sandboxCLICapabilities[0].Arguments, " "), sandboxCLICapabilities[1].Usage, strings.Join(sandboxCLICapabilities[1].Arguments, " ")} {
-		if strings.Contains(text, "--memory") {
-			t.Errorf("the CLI still offers --memory: %s", text)
+		if strings.Contains(text, "--memory") || strings.Contains(text, "--disk") {
+			t.Errorf("the CLI still offers --memory or --disk: %s", text)
 		}
 	}
 	for _, action := range []string{"create", "wake"} {
 		if help := sandboxActionHelp[action]; !strings.Contains(help, "--cpu N") || !strings.Contains(help, "4 GiB per core") {
 			t.Errorf("orbit sandbox %s --help does not say memory follows --cpu: %s", action, help)
 		}
+	}
+	if help := sandboxActionHelp["create"]; !strings.Contains(help, "disk at 10 GiB") || !strings.Contains(help, "a wake never grows it") {
+		t.Errorf("orbit sandbox create --help does not say disk follows --cpu and is fixed at create: %s", help)
 	}
 	off = true
 	var errb bytes.Buffer

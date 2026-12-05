@@ -93,7 +93,7 @@ test('the sandbox queue: retries, the pass lease and a handover', { skip: !URL, 
     await w.stopped(b, old.id);
     await putOff();
     w.later(MINUTE);
-    await keeping.create({ accountId: b, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 });
+    await keeping.create({ accountId: b, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
     assert.deepEqual([(await w.row(old.id)).state, (await w.row(old.id)).purgeReason], ['PURGED', 'RECYCLED']);
     await w.lifecycle.advance(old.id);
     assert.equal((await w.row(old.id)).reservedDiskGiB, 0);

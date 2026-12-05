@@ -424,13 +424,13 @@ const maxOwnerConfirmationReasonNoteChars = 500
 
 // ownerConfirmationReasons is why only the account owner can settle an OWNER_CONFIRMED task, the
 // server's whole list (apiserver tasks/owner-confirmation-reason.ts). A session declaring
-// OWNER_CONFIRMED on a task in no project, or in a project whose Automatic is off, names one.
+// OWNER_CONFIRMED on a task in no project names one.
 var ownerConfirmationReasons = []string{"DEPLOY", "IRREVERSIBLE", "OWNER_DEVICE_OR_ACCOUNT", "OWNER_TRADE_OFF"}
 
 // ownerConfirmationReasonDescription is the rule, said once for the three task tools and the CLI.
 const ownerConfirmationReasonDescription = "Why only the account owner can settle this " +
 	"OWNER_CONFIRMED task. Required when a session declares OWNER_CONFIRMED on a task in no " +
-	"project, or in a project whose Automatic is off: DEPLOY (a release, a deploy, shipping a " +
+	"project: DEPLOY (a release, a deploy, shipping a " +
 	"build, a change to a live database), IRREVERSIBLE (a step that cannot be undone, such as a " +
 	"DROP or deleting data), OWNER_DEVICE_OR_ACCOUNT (the owner's own device, account or keys) or " +
 	"OWNER_TRADE_OFF (a trade-off only the owner can make). Without one the write is refused 409 " +
@@ -438,7 +438,7 @@ const ownerConfirmationReasonDescription = "Why only the account owner can settl
 	"work is not the owner's to settle: declare EVIDENCE_JUDGMENT with acceptanceCriteria instead. " +
 	"Outside a project, each evidence revision its run submits is then handed to the session that " +
 	"filed the task — this one — to decide with task_evidence_decide, and the owner is asked only " +
-	"if that session has not decided within 30 minutes or has ended. In an Automatic project the " +
+	"if that session has not decided within 30 minutes or has ended. In a project the " +
 	"criterion the task serves decides instead and no reason is asked. Stored on the task; " +
 	"task_get reads it back."
 
@@ -1230,7 +1230,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			return toolResult("The candidate's check is queued again, with your reason on it, and your open "+
 				"items about it are now being handled: they stay open until the check reports. If it passes "+
 				"they are marked handled in your name and the merge goes on as before — the owner's card, or "+
-				"the Automatic setting; if it fails, a new item reaches you on its own and these are marked "+
+				"the platform itself; if it fails, a new item reaches you on its own and these are marked "+
 				"superseded.\n"+prettyJSON(raw), false)
 		}
 		raw, err := s.t.retryIntegration(s.sessionID, id, taskID, reason)

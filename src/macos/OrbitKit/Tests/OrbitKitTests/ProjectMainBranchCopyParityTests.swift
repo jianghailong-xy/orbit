@@ -111,11 +111,6 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
              RunSettings.automaticSays(automatic: true, line: .projectBranch, hasMergeCheck: false, main: main)),
             ("runAutomaticSays, on, directly", RunSettings.automaticSays(automatic: true, line: .main,
                                                                           hasMergeCheck: true, main: main)),
-            ("runAutomaticSays, off", RunSettings.automaticSays(automatic: false, line: .projectBranch,
-                                                                 hasMergeCheck: true, main: main)),
-            ("runAutomaticSays, off, directly", RunSettings.automaticSays(automatic: false, line: .main,
-                                                                          hasMergeCheck: false, main: main)),
-            ("startMergingInto", StartProject.mergingInto(main)),
             ("startEachMergeInto", StartProject.eachMergeInto(main)),
             ("runLineInSentence", RunSettings.lineInSentence(.main, main: main)),
             ("runPauseHint", RunSettings.pauseHint(main)),
@@ -203,8 +198,8 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
             "\(RunSettings.mainBranchHint) \(RunSettings.mainBranchRemembers("Qzrepo"))")
         assertSays(block, "{view.locked && repository === null ? (", in: Self.block)
         assertSays(block, "{repository !== null && draft.upstream !== null ? (", in: Self.block)
-        // Under Tasks land on, over Automatic.
-        let order = ["{RUN_TASKS_LAND_ON}</div>", "{RUN_MAIN_BRANCH}</div>", "{RUN_AUTOMATIC}</div>"]
+        // Under Tasks land on, over Coordinator.
+        let order = ["{RUN_TASKS_LAND_ON}</div>", "{RUN_MAIN_BRANCH}</div>", "{RUN_COORDINATOR}</div>"]
         let at = order.map { block.range(of: $0)?.lowerBound }
         XCTAssertFalse(at.contains(nil), "the web block lost one of \(order)")
         XCTAssertEqual(at.compactMap { $0 }, at.compactMap { $0 }.sorted())

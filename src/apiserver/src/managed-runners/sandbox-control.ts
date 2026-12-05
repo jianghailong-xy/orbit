@@ -72,13 +72,14 @@ export class SandboxCreateDto {
   @IsOptional() @IsString() purpose?: string | null;
   @IsOptional() @IsString() @MaxLength(512) image?: string;
   /**
-   * Cores, in steps of 0.5: the one size a sandbox chooses. Its memory follows (sandbox-sizes.ts). What it may be is
+   * Cores, in steps of 0.5: the one size a sandbox chooses. Its memory and its disk follow (sandbox-sizes.ts). What it may be is
    * admission's to say, in its own words (managed-sandbox-capacity.ts), so no bound is set here.
    */
   @IsOptional() @IsNumber() cpu?: number;
   /** No longer an input. A runner from before memory followed CPU may still send it: accepted only when it is what `cpu` gives. */
   @IsOptional() @IsNumber() memoryGiB?: number;
-  @IsOptional() @IsInt() @Min(1) @Max(10_000) diskGiB?: number;
+  /** No longer an input. A runner from before disk followed CPU may still send it: accepted only when it is what `cpu` gives. */
+  @IsOptional() @IsNumber() diskGiB?: number;
   @IsOptional() @IsInt() @Min(1) @Max(100_000) ttlMinutes?: number;
   @IsOptional() @IsIn(['checkout', 'none']) seed?: 'checkout' | 'none';
 }

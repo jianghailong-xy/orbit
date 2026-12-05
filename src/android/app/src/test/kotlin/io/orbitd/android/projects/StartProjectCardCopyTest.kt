@@ -48,6 +48,7 @@ class StartProjectCardCopyTest {
             "eachMergeIntoMain" to StartProjectCopy.eachMergeIntoMain, "criteriaChanges" to StartProjectCopy.criteriaChanges,
             "automaticByDefault" to StartProjectCopy.automaticByDefault, "coordinatorSuggestedOff" to StartProjectCopy.coordinatorSuggestedOff,
             "restSuggested" to StartProjectCopy.restSuggested, "changeLater" to StartProjectCopy.changeLater,
+            "settingsSuggested" to StartProjectCopy.settingsSuggested, "changeThemLater" to StartProjectCopy.changeThemLater,
             // The review's words (docs/design/start-card-system.md): the badge and the preview's foot under the iOS sheet's names.
             "provenance" to StartProjectCopy.fromOrbit, "openWholeGraph" to StartProjectCopy.openWholeGraph,
             "zoomOutForWholePlan" to StartProjectCopy.zoomOutForWholePlan, "openGraph" to StartProjectCopy.openGraph,
@@ -88,9 +89,10 @@ class StartProjectCardCopyTest {
     @Test fun theNoLineRequestUsesTheWebsCopyAndRules() {
         val words = File(root, "src/web/src/lib/projectStart.ts").readText()
         assertTrue(words.contains("export const START_NO_LINE = '${LandingMeasuredCopy.landsWhenATaskCommits}';"))
-        assertTrue(words.contains("return automatic ? '${RunSettings.automaticSays(true, null, true)}' : '${RunSettings.automaticSays(false, null, true)}';"))
-        assertTrue(words.contains("if (line === null) {"))
-        assertTrue(words.contains("input.line === null ? [] : input.line === 'MAIN'"))
+        // Every project is Automatic: the web says only the On sentence for a request with no line; the Off one is this end's until T7.
+        assertTrue(words.contains("export const RUN_AUTOMATIC_ON_NO_LINE = '${RunSettings.automaticSays(true, null, true)}';"))
+        assertTrue(words.contains("if (line === null) return RUN_AUTOMATIC_ON_NO_LINE;"))
+        assertTrue(words.contains("input.line === 'MAIN' && input.deliveryMode !== 'AGENT_PUSH'"))
         assertEquals(RunSettings.automaticSays(true, null, true), RunSettings.automaticSays(true, null, true, "trunk"))
         assertEquals(RunSettings.automaticSays(false, null, true), RunSettings.automaticSays(false, null, true, "trunk"))
         for (automatic in listOf(true, false)) {
@@ -126,14 +128,11 @@ class StartProjectCardCopyTest {
 
     @Test fun theParagraphsAndTheLineUnderStartAreTheSwiftsWhole() {
         assertSentence(start, StartProjectCopy.explanation(count), listOf(n to "\\(count)"), "what starting binds the project to")
-        // Whose settings these are: the owner's default Automatic, and the coordinator's suggestion.
-        assertTrue(start.contains("\"\\(automaticByDefault) (\\(coordinatorSuggestedOff)).\""))
-        assertTrue(start.contains("\"\\(automaticByDefault).\""))
-        assertEquals("${StartProjectCopy.automaticByDefault} (${StartProjectCopy.coordinatorSuggestedOff}). ${StartProjectCopy.restSuggested} ${StartProjectCopy.changeLater}",
-            StartProjectCopy.howItRunsNote(asked = true, suggestedOff = true))
-        assertEquals("${StartProjectCopy.automaticByDefault}. ${StartProjectCopy.changeLater}", StartProjectCopy.howItRunsNote(asked = false, suggestedOff = false))
-        assertEquals("${StartProjectCopy.automaticByDefault}. ${StartProjectCopy.restSuggested} ${StartProjectCopy.changeLater}",
-            StartProjectCopy.howItRunsNote(asked = true, suggestedOff = false))
+        // Whose settings these are: the coordinator's suggestion, when one asked (every project is Automatic, so it is not named).
+        assertTrue(start.contains("asked ? \"\\(settingsSuggested) \\(changeThemLater)\" : changeLater"))
+        assertEquals("${StartProjectCopy.settingsSuggested} ${StartProjectCopy.changeThemLater}", StartProjectCopy.howItRunsNote(asked = true))
+        assertEquals(StartProjectCopy.howItRunsNote(asked = true), StartProjectCopy.howItRunsNote(asked = true, suggestedOff = true))
+        assertEquals(StartProjectCopy.changeLater, StartProjectCopy.howItRunsNote(asked = false, suggestedOff = false))
         // What pressing Start does, part by part, and the first letter raised.
         listOf("\"opens a coordinator\"", "\"starts \\(joinAnd(startsNow)) now\"", "\"confirms this criterion\"", "\"confirms these \\(criteria) criteria\"",
             "\"seal \\(seal)\"", "parts.joined(separator: \" · \")", "line.prefix(1).uppercased() + line.dropFirst()").forEach {
@@ -173,13 +172,13 @@ class StartProjectCardCopyTest {
      * the pins here stop at the call, which takes the branch on every client. */
     @Test fun theStartsRowAndTheUndecidedLineAreTheSwiftsWords() {
         val suggestion = Json.parseToJsonElement("""{"line":"PROJECT_BRANCH","automatic":true,"maxConcurrentTasks":$count}""").jsonObject
-        assertEquals("The coordinator asked · a project branch · Automatic on · at most $n at a time", StartProjectCopy.requestSummary(suggestion))
-        assertEquals("The coordinator asked · directly into main · Automatic off · at most 1 at a time",
+        assertEquals("The coordinator asked · a project branch · at most $n at a time", StartProjectCopy.requestSummary(suggestion))
+        assertEquals("The coordinator asked · directly into main · at most 1 at a time",
             StartProjectCopy.requestSummary(Json.parseToJsonElement("""{"line":"MAIN","automatic":false,"maxConcurrentTasks":1}""").jsonObject))
         // A request that names no line names none: the start card's one sentence (StartProject.landsWhenCommits), not "a project branch".
-        assertEquals("The coordinator asked · Lands on the project’s branch when a task commits · Automatic on · at most $n at a time",
+        assertEquals("The coordinator asked · Lands on the project’s branch when a task commits · at most $n at a time",
             StartProjectCopy.requestSummary(Json.parseToJsonElement("""{"automatic":true,"maxConcurrentTasks":$count}""").jsonObject))
-        listOf("rowAsked,", "settings.line.map { RunSettings.lineInSentence(\$0, main: main) } ?? StartProject.landsWhenCommits,", "\"\\(RunSettings.automatic) \\(settings.automatic ? \"on\" : \"off\")\",",
+        listOf("rowAsked,", "settings.line.map { RunSettings.lineInSentence(\$0, main: main) } ?? StartProject.landsWhenCommits,",
             "\"at most \\(settings.maxConcurrentTasks) at a time\",", "].joined(separator: \" · \")",
         ).forEach { assertTrue("ProjectRunSettings.swift no longer says $it", page.contains(it)) }
         assertEquals("Tasks land on: decided when you start", RunSettings.undecidedLine(null))
