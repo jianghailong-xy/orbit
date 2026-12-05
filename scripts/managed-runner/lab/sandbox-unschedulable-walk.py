@@ -16,8 +16,8 @@ Usage: sandbox-unschedulable-walk.py node|wait|stuck ...   (each named case, in 
 Needs what sandbox-queue-walk.py needs: the lab VM up, `test-server.sh start --managed --sandbox` with
 LAB_TEST_SERVER_DIR set, and the owner's token in LAB_TEST_SERVER_DIR/state/owner.json. Since S35 the profile must not
 name `sandbox.deadlines.queuedSeconds`. For `stuck`, the profile's `sandbox.deadlines.unpacking` is
-{"pullSeconds": 20, "megabytesPerSecond": 1000}, long enough for the unpack Pod to be made, and LAB_STUCK_IMAGE an
-image the node has not pulled and cannot pull in that time (node:22, about 400 MB).
+{"pullSeconds": 12, "megabytesPerSecond": 1000}, long enough for the unpack Pod to be made, and LAB_STUCK_IMAGE an
+image the node has not pulled and cannot pull in that time (gcc:14; node:22 pulled in 15 s here).
 """
 
 import importlib.util
@@ -291,7 +291,9 @@ def case_stuck():
     failed = follow(c['id'], ('FAILED', 'RUNNING'), 600)
     failure = (failed or {}).get('failure') or ''
     say(f'  failure: {failure}')
-    check('it FAILED quoting Kubernetes', bool(failed and failed['state'] == 'FAILED' and 'Kubernetes' in failure), failure)
+    # A quote, not "Kubernetes gave no reason" (which is what a manager without `events: list` writes).
+    quoted = re.search(r"Kubernetes said |Kubernetes' latest (warning|event) was |Kubernetes refused its Pod: ", failure)
+    check('it FAILED quoting Kubernetes', bool(failed and failed['state'] == 'FAILED' and quoted), failure)
     check('the quote carries no address, host:port, node or cluster name', not ADDRESSES.search(failure.replace(image, '')), failure)
     check('"pulling its image" only where Kubernetes said so', 'pulling its image' not in failure.lower() or 'Pulling' in failure)
     for line in apiserver_log(r'failed:', logged):
