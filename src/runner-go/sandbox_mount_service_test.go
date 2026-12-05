@@ -283,6 +283,18 @@ func TestMountToolLifecycle(t *testing.T) {
 	if got := p.reply(t, req(3)).Errno; got != 0 {
 		t.Fatal("Auto write", got)
 	}
+	// A reclaimed mount can see the new mode before the service adopts the claim's Git environment.
+	cold := &ClaimedSession{WT: wt, SessionID: wt.Session, SandboxEnabled: true, configOnClaim: true, liveMode: s.liveMode}
+	s.adoptClaim(cold)
+	if got := p.reply(t, req(4)).Errno; got != uint32(mountfs.EROFS) {
+		t.Fatal("write before adoption of the full claim", got)
+	}
+	claim := &ClaimedSession{WT: wt, SessionID: wt.Session, SandboxEnabled: true, liveMode: s.liveMode}
+	claim.Agent.Env = map[string]string{"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "."}
+	s.adoptClaim(claim)
+	if got := p.reply(t, req(5)).Errno; got != uint32(mountfs.EACCES) {
+		t.Fatal("first write after adoption missed the claim's configured hooks directory", got)
+	}
 	_ = hold.Close()
 	_ = hold2.Close()
 	linkWaitFor(t, 4*time.Second, "last call to unmount", func() bool { return f.count() == 4 })

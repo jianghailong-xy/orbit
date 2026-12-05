@@ -107,11 +107,18 @@ type mountResult struct {
 	Notes     []string `json:"notes,omitempty"`
 }
 
+func (s *bgJobService) mountRefusal() string {
+	if s.currentJob().configOnClaim {
+		return "an unknown mode"
+	}
+	return s.liveMode.mountRefusal()
+}
+
 func (m *sessionMount) result() mountResult {
 	s := m.live.server
 	n, total, limit := s.Unwatched()
 	r := mountResult{ID: m.live.id, Mode: m.live.mode, Unwatched: n}
-	if why := m.svc.liveMode.mountRefusal(); why != "" && r.Mode == mountRW {
+	if why := m.svc.mountRefusal(); why != "" && r.Mode == mountRW {
 		r.Notes = append(r.Notes, "Read-only while this session is in "+why+": writes answer EROFS until the mode changes.")
 	}
 	for _, note := range []string{mountfs.WatchNote(n, total, limit), mountfs.ClockNote(s.ClockOffset())} {
@@ -136,9 +143,19 @@ func (m *sessionMount) startLocked(opts mountOptions) error {
 	if err != nil {
 		return err
 	}
+	env, lastClaim := m.svc.claim()
 	cfg := mountfs.Config{Root: root, ReadOnly: opts.Mode == mountRO, Excludes: opts.Exclude, Locals: opts.Local,
-		RunnerID: registration.RunnerID, GitEnv: envWithAgent(m.svc.currentEnv()), Runner: runnerMountLimits,
-		Refuses: func() bool { return m.svc.liveMode.mountRefusal() != "" }, Logf: func(f string, a ...any) { logln(fmt.Sprintf(f, a...)) }}
+		RunnerID: registration.RunnerID, GitEnv: envWithAgent(env), Runner: runnerMountLimits,
+		RefreshGitEnv: func() ([]string, bool) {
+			env, claim := m.svc.claim()
+			if claim == lastClaim {
+				return nil, false
+			}
+			lastClaim = claim
+			return envWithAgent(env), true
+		},
+		Refuses: func() bool { return m.svc.mountRefusal() != "" },
+		Logf:    func(f string, a ...any) { logln(fmt.Sprintf(f, a...)) }}
 	var endWrites func()
 	if !cfg.ReadOnly {
 		cfg.BeforeServe = func() error {

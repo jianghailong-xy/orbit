@@ -74,6 +74,9 @@ type Config struct {
 	BeforeServe func() error
 	// GitEnv is the session's environment for `git config` (§6.7.7); nil is the runner's own.
 	GitEnv []string
+	// RefreshGitEnv supplies the replacement environment when a reclaimed session adopts a claim.
+	// The server calls it under the mutation lock before consulting the computed denied paths.
+	RefreshGitEnv func() (env []string, changed bool)
 	// Runner holds the bounds every mount of this runner process shares (§4).
 	Runner *RunnerLimits
 	Logf   func(format string, args ...any)
@@ -982,6 +985,11 @@ func (s *Server) runMutating(ctx context.Context, m *Message) {
 	if s.refuses() {
 		finish(fail(EROFS)) // step 4 (E43)
 		return
+	}
+	if s.cfg.RefreshGitEnv != nil {
+		if env, changed := s.cfg.RefreshGitEnv(); changed {
+			s.git = newGitConfig(s.root.final, env)
+		}
 	}
 	computed, err := s.git.current()
 	if err != nil {
