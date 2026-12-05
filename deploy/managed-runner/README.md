@@ -22,8 +22,8 @@ or infer permission from available credentials. Local fixtures are preparation e
 ## Image and build
 
 [Dockerfile](image/Dockerfile) pins the base images by digest, Go 1.27.1, Node 26.10.0, a dated Debian
-package snapshot and every engine Orbit runs: Codex 0.173.0, Claude Code 2.1.336 (which also runs
-Anthropic-dialect API keys, DeepSeek's included), OpenCode 1.19.6, Kimi Code 2.9.0, Antigravity CLI 1.5.23,
+package snapshot and every engine Orbit runs: Codex 0.174.0, Claude Code 2.1.337 (which also runs
+Anthropic-dialect API keys, DeepSeek's included), OpenCode 1.19.6, Kimi Code 2.9.0, Antigravity CLI 1.5.24,
 Cursor CLI 2026.10.14-941492e and DeepSeek Harness 0.2.0-rc.2. [pins.json](image/pins.json) records each
 pin and where its digest comes from. Kimi Code and Antigravity CLI are fetched by URL and checked against
 the SHA-256/SHA-512 their publishers' manifests give; Codex, Claude Code and OpenCode are their npm
@@ -223,6 +223,11 @@ a session. So on Orbit Cloud:
 - Chromium runs with `--no-sandbox` for the same reason (`src/runner-go/browser_supervisor.go`).
 
 A self-registered runner keeps Codex's own sandbox.
+
+On the Kubernetes backend the limit on where a runner Pod can connect is a NetworkPolicy the cluster operator
+applies to the runner namespace: [network/README.md](network/README.md). It lets a Pod reach cluster DNS and public
+IPv4 and nothing private, and `network/verify.sh` proves the cluster enforces it. Without that policy a runner Pod
+reaches every private address its node does.
 
 ## Manager environment profile
 

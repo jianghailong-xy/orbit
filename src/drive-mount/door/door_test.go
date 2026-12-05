@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -198,6 +199,66 @@ func TestOneSlowAnswerOnItsOwnIsNotOffline(t *testing.T) {
 	}
 	if c.Health().Offline() || changes.Load() != 0 {
 		t.Fatalf("offline %v, health changes %d: a slow answer is not an unreachable server", c.Health().Offline(), changes.Load())
+	}
+}
+
+func TestAChunkPastItsHeaderDeadlineOnAServerThatAnswersIsSentOnceMore(t *testing.T) {
+	// Step 4b's walk: the door answers a chunk PUT once a slow store has the bytes, past the header deadline, while it
+	// answers everything else. The chunk is sent once more with the chunk's deadline, rather than failing the close.
+	const header = 300 * time.Millisecond
+	var puts, probes atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/runner/drive/changes":
+			probes.Add(1)
+			_, _ = w.Write([]byte(`{"changes":[],"cursor":"1:1","more":false,"resync":false}`))
+		case "/api/runner/drive/stagings/s/chunks/0":
+			_, _ = io.Copy(io.Discard, r.Body)
+			puts.Add(1)
+			time.Sleep(header * 25 / 9)
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer srv.Close()
+	c := New(Config{BaseURL: srv.URL, Token: "t", ChunkHeaderTimeout: header, ChunkTimeout: header * 60 / 9})
+	if err := c.PutChunk(context.Background(), "s", 0, "sha", []byte("bytes")); err != nil {
+		t.Fatalf("a slow chunk PUT on a server that answers: %v", err)
+	}
+	if puts.Load() != 2 || probes.Load() != 1 {
+		t.Fatalf("puts %d, probes %d: one PUT past its header deadline, the probe it sent while waiting, the PUT once more", puts.Load(), probes.Load())
+	}
+	if c.Health().Offline() {
+		t.Fatal("a slow store is not an unreachable server")
+	}
+}
+
+func TestAChunkPastItsHeaderDeadlineOnAServerThatAnswersNothingIsNotSentAgain(t *testing.T) {
+	// Connections held unanswered: offline at the header deadline, and the chunk is not sent again for the chunk's.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var conns atomic.Int32
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			conns.Add(1)
+			defer conn.Close()
+		}
+	}()
+	c := New(Config{BaseURL: "http://" + ln.Addr().String(), Token: "t", MetaTimeout: 200 * time.Millisecond,
+		ChunkHeaderTimeout: 200 * time.Millisecond, ChunkTimeout: 30 * time.Second})
+	start := time.Now()
+	err = c.PutChunk(context.Background(), "s", 0, "sha", []byte("bytes"))
+	if !Transient(err) || time.Since(start) > 2*time.Second {
+		t.Fatalf("err %v after %s", err, time.Since(start))
+	}
+	if !c.Health().Offline() {
+		t.Fatal("a chunk PUT past its deadline with nothing answered: offline")
 	}
 }
 

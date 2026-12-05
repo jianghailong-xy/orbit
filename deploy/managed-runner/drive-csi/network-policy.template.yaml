@@ -1,0 +1,59 @@
+# Egress of orbit-drive-system (README.md, "Network"): cluster DNS, the Kubernetes API server and public IPv4.
+# The same limit as the runners' (../network/runner-egress.template.json), plus the API server, which the plugin
+# reads each runner's mount credential from (rbac.yaml).
+#
+# Replace:
+#   __KUBE_APISERVER_ADDRESS__  the address behind the `kubernetes` Service, which is what the policy controller
+#   __KUBE_APISERVER_PORT__     sees after the Service's DNAT (on k3s the node's address and 6443):
+#                               kubectl get endpoints kubernetes -o jsonpath='{.subsets[0].addresses[0].ip} {.subsets[0].ports[0].port}'
+#   __RUNNER_BLOCKED_CIDRS__    one line per CIDR of the runners' blocked list (../network/README.md)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: drive-csi-egress
+  namespace: orbit-drive-system
+  labels:
+    app.kubernetes.io/name: orbit-drive-csi
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: __KUBE_APISERVER_ADDRESS__/32
+      ports:
+        - protocol: TCP
+          port: __KUBE_APISERVER_PORT__
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.0.2.0/24
+              - 192.88.99.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 198.51.100.0/24
+              - 203.0.113.0/24
+              - 224.0.0.0/4
+              - 240.0.0.0/4
+              - __RUNNER_BLOCKED_CIDRS__

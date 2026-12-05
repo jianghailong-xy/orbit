@@ -986,8 +986,8 @@ model Runner {
   // One knob per machine, but evaluated against each workspace's own measured filesystem —
   // "keep this much headroom wherever you are writing" is the same policy on every mount.
   minFreeDiskMb     Int?         @default(10240) @map("min_free_disk_mb")
-  // Extra sessions on demand (migration 1465): how many turns past maxConcurrent its owner's Run now may start
-  // at once. 0 turns Run now off on this machine. Only an overflow claim reads it.
+  // Unused: Extra sessions on demand (migration 1465), withdrawn on 2026-12-05; Run now has no ceiling over
+  // maxConcurrent. It stays so an apiserver still reading it keeps working while a deploy rolls over.
   burstConcurrent   Int          @default(2) @map("burst_concurrent")
   // Unused: the background job limits these held were withdrawn on 2026-11-20. They stay because
   // migration 1260 already added them to production's database; nothing reads or writes them.
@@ -2154,8 +2154,8 @@ model Session {
   batchId              String?   @map("batch_id") @db.Uuid
   batchMaxConcurrent   Int?      @map("batch_max_concurrent")
   // Run now (migration 1465, docs/mocks/queued-run-now): the one queued turn its owner let start over the runner's
-  // limit. While PENDING, the claim may take the session past the runner, run and batch caps, up to the runner's
-  // max_concurrent + burst_concurrent; an ordinary claim clears it, and so does the end of that turn, after which the
+  // limit. While PENDING, the claim may take the session past the runner, run and batch caps, with no ceiling
+  // over the runner's max_concurrent; an ordinary claim clears it, and so does the end of that turn, after which the
   // session's next message queues normally. Kept through an overflow claim, so a RUNNING session with it set is
   // running over the limit. Deliberately not a relation: it names a conversation_turn row of this session, and a
   // stale id (a turn withdrawn since) names nothing PENDING, which the claim reads as no pass.
@@ -3917,6 +3917,27 @@ model DriveStagingChunk {
   /// INCLUDE ("size_bytes") in the migration only (2100), for Drive usage's per-account reads.
   @@index([ownerId, sha256], map: "drive_staging_chunk_owner_sha256_idx")
   @@map("drive_staging_chunk")
+}
+
+/// A grant to PUT one chunk straight to its own name in the bucket, `files/<xx>/<sha256>` (2222,
+/// docs/drive-direct-s3-transfer-design.md §3.1 and §4.3). The row is written before the grant's URL is answered and
+/// goes when a confirm keeps the chunk; one whose URL closed unconfirmed is settled by the retention sweep
+/// (files/file-retention-sweep.ts), which gives what the PUT left a file_blob row and removes this one. While
+/// `expires_at` is ahead, `size_bytes` counts in the account's quota check at a grant. No foreign key: the row is the
+/// sweep's only pointer to bytes no file_blob row names yet, so it outlives its account, whose purge clears
+/// `owner_id` (users/account-purge.ts).
+model DriveDirectGrant {
+  /// The grant's 128 random bits in hex: the first 32 characters of the grant a writer confirms with.
+  grant     String   @id
+  ownerId   String?  @map("owner_id") @db.Uuid
+  sha256    String
+  sizeBytes Int      @map("size_bytes")
+  /// When the grant's URL closes.
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([ownerId, expiresAt], map: "drive_direct_grant_owner_expires_idx")
+  @@index([expiresAt], map: "drive_direct_grant_expires_idx")
+  @@map("drive_direct_grant")
 }
 
 /// The ordered chunks of one drive version (1283, docs/drive-technical-design.md §1.2): a file's bytes are
@@ -11668,6 +11689,9 @@ enum ManagedSandboxState {
   WAKING
   FAILED
   PURGED
+  /// Waiting for room: the namespace's ResourceQuota refused its volume or a Pod, or an earlier request it may not pass
+  /// is waiting (docs/sandbox-design.md §16). `queuedFrom` is the state it goes back to (migration 2215).
+  QUEUED
 
   @@map("managed_sandbox_state")
 }
@@ -11720,8 +11744,22 @@ enum ManagedSandboxEventKind {
   WOKEN
   FAILED
   PURGED
+  /// A create or a wake joined the queue for room, written the first time that request is queued (§16.1).
+  QUEUED
+  /// That request's waiting is over, with how (`queueOutcome`) and how long it waited in all (`waitedMs`).
+  QUEUE_ENDED
 
   @@map("managed_sandbox_event_kind")
+}
+
+/// How a request's wait for room ended (docs/sandbox-design.md §16.1; migration 2215).
+enum ManagedSandboxQueueOutcome {
+  STARTED
+  TIMED_OUT
+  CANCELLED
+  CANNOT_FIT
+
+  @@map("managed_sandbox_queue_outcome")
 }
 
 /// How one command of a sandbox ended, or that it has not (§8, §10).
@@ -11807,6 +11845,18 @@ model ManagedSandbox {
   /// When a command last started, a client last attached or left, or an attached relay last beat, on any apiserver
   /// (§8; migration 2074).
   lastExecAt            DateTime?                  @map("last_exec_at") @db.Timestamptz(3)
+  /// When this request was asked for: the create call's time, or the latest wake call's. The queue's order (§16.2;
+  /// migration 2215, which gave existing rows `createdAt`).
+  requestedAt           DateTime                   @default(now()) @map("requested_at") @db.Timestamptz(3)
+  /// The state a queued sandbox goes back to when room is found; null unless QUEUED.
+  queuedFrom            ManagedSandboxState?       @map("queued_from")
+  /// When it last entered the queue; null unless QUEUED.
+  queuedAt              DateTime?                  @map("queued_at") @db.Timestamptz(3)
+  /// Milliseconds this request has already spent queued, 0 at each create and wake call (§16.4's limit is in all).
+  queuedMs              Int                        @default(0) @map("queued_ms")
+  /// The first refusal of a Pod while the namespace held no other Pod of the deployment (§16.4's cannot-fit rule);
+  /// cleared by any other outcome.
+  queueEmptyRefusedAt   DateTime?                  @map("queue_empty_refused_at") @db.Timestamptz(3)
   execs                 ManagedSandboxExec[]
   events                ManagedSandboxEvent[]
   runs                  ManagedSandboxRun[]
@@ -11817,7 +11867,22 @@ model ManagedSandbox {
   /// The sweep's deadline, TTL and purge scans.
   @@index([state, stateDeadlineAt])
   @@index([runsForSessionId])
+  /// The queue's order: every QUEUED sandbox of a deployment by the time it was asked for (§16.2).
+  @@index([deploymentId, state, requestedAt], map: "managed_sandbox_queue_order_idx")
   @@map("managed_sandbox")
+}
+
+/// The no-room queue's retry state, one row per deployment (docs/sandbox-design.md §16.3; migration 2215): when the
+/// next pass over the queued sandboxes is due, and which apiserver is making one. A release of compute or disk sets
+/// `retryAt` in its own transaction; a pass takes the lease with one conditional UPDATE. It names no account.
+model ManagedSandboxQueue {
+  deploymentId   String    @id @map("deployment_id")
+  retryAt        DateTime  @map("retry_at") @db.Timestamptz(3)
+  passLeaseUntil DateTime? @map("pass_lease_until") @db.Timestamptz(3)
+  /// The lifecycle (one per apiserver process) holding the lease.
+  passBy         String?   @map("pass_by")
+
+  @@map("managed_sandbox_queue")
 }
 
 /// The administrators' "Largest sandbox (CPU cores)" (docs/sandbox-design.md §5, migration 2202): at most one row,
@@ -11875,6 +11940,9 @@ model ManagedSandboxEvent {
   session     Session?                   @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   /// A failure's words, in English, as the sandbox's `failure` has them.
   detail      String?
+  /// A QUEUE_ENDED line's: how the wait ended, and how long the request waited in all (migration 2215).
+  queueOutcome ManagedSandboxQueueOutcome? @map("queue_outcome")
+  waitedMs    Int?                       @map("waited_ms")
   at          DateTime                   @default(now()) @db.Timestamptz(3)
 
   @@index([sandboxId, at])

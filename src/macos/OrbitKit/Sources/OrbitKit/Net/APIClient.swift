@@ -817,6 +817,24 @@ public final class APIClient: @unchecked Sendable {
                                        body: Optional<Empty>.none))
     }
 
+    /// The caller's own messages not delivered yet — queued, or held for their translation — oldest
+    /// first. Web parity: `getGuestTurns`.
+    public func guestTurns(_ sessionID: String) async throws -> [GuestQueuedTurn] {
+        try await get("guest-sessions/\(sessionID)/turns")
+    }
+
+    /// Translate one of the guest's own held messages again (FAILED or lost TRANSLATING → TRANSLATING),
+    /// as the owner's Retry does. Web parity: `retryGuestTurnTranslation`.
+    public func retryGuestTurnTranslation(_ sessionID: String, turnId: String) async throws -> TranslationActionResponse {
+        try await postEmpty("guest-sessions/\(sessionID)/turns/\(turnId)/translation/retry")
+    }
+
+    /// Deliver one of the guest's own held messages as they wrote it, untranslated (SENT_AS_WRITTEN),
+    /// as the owner's Send as written does. Web parity: `sendGuestTurnAsWritten`.
+    public func sendGuestTurnAsWritten(_ sessionID: String, turnId: String) async throws -> TranslationActionResponse {
+        try await postEmpty("guest-sessions/\(sessionID)/turns/\(turnId)/translation/send-as-written")
+    }
+
     // MARK: personal access tokens — listed and revoked here, issued only on the web
     // (docs/personal-access-token-design.md §6.5, §9)
 
@@ -2651,6 +2669,14 @@ public final class APIClient: @unchecked Sendable {
 
     /// `DELETE /attachments/:id` — removing a task input. Runs already started keep their copy.
     public func deleteAttachment(_ id: String) async throws { try await deleteRaw("attachments/\(id)") }
+
+    /// The folder bundle a link to `id` opens (`GET /attachments/:id/folder`), or nil when the id
+    /// is one file. Owner-only: another account's id (or an unknown one) is a 404, which the caller
+    /// treats as "not a folder" — the link stays a chip, as on web.
+    public func attachmentFolder(_ id: String) async throws -> AttachmentFolder? {
+        let data = try await send(makeRequest("attachments/\(id)/folder", method: "GET", body: Optional<Empty>.none))
+        return try decoder.decode(AttachmentFolderResponse.self, from: data).folder
+    }
 
     /// Fetch an attachment's raw bytes (GET /attachments/:id). Bearer-guarded, so an `<img src>`
     /// can't carry the token — the transcript fetches the blob and decodes it client-side.

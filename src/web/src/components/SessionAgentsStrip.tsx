@@ -30,7 +30,7 @@ const delegateBlockOf = (toolUseId: string): HTMLElement | null =>
 
 /**
  * The composer band's line for the session's Agents (`mcp__orbit__delegate`), between the Tasks card and the
- * branch bar: Apple's `AgentsBandRow` and `AgentsSheet` (docs/mocks/agents-band-models; no cost, as the Apple
+ * branch bar: Apple's `AgentsBandRow` and `AgentsList` (docs/mocks/agents-band-models; no cost, as the Apple
  * clients dropped it). Folded, it says what the running one is doing and where it runs: its machine and its
  * model, when either is not the session's own. With none running it says where the work went: how many
  * machines, then each model with how many runs took it. A failed run is not counted on the line: the reader

@@ -32,6 +32,7 @@ import type { KubeExec } from './kube-client';
 import { authorizeManagedRunnerInstance } from './managed-runner-instance';
 import { SANDBOX_INIT } from './managed-sandbox-pods';
 import { SandboxControl } from './sandbox-control';
+import { SANDBOX_QUEUED_NOT_RUNNING } from './sandbox-queue';
 import {
   attachExec,
   beatExec,
@@ -85,7 +86,10 @@ import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
  *     sandbox across every apiserver, a heartbeat every 30 s with the client's ping, `last_exec_at`, and how it ended.
  *     No byte of a command, and not its command line, is logged or stored.
  *   - A stopping apiserver (a deploy) closes its sockets with 1012 and leaves the commands running; their clients
- *     reattach elsewhere. A stopped sandbox closes them with SANDBOX_STOPPED.
+ *     reattach elsewhere. A copy cannot reattach — its tar would start over — so one in flight when the stop
+ *     begins is let to finish first, up to COPY_DRAIN_MS, and only then closed 1012 with "retry the copy"; the
+ *     whole drain stays inside the stop's own budget (graceful-stop.ts's DRAIN_MS, STOP_MS). A stopped sandbox
+ *     closes them with SANDBOX_STOPPED.
  *   - Every SETTLE_MS each apiserver brings the rows no relay holds in line with `ctl status`, so a command that ended
  *     or was killed with no client attached is recorded too.
  */
@@ -104,6 +108,15 @@ export const SETTLE_MS = 60_000;
 const CTL_QUERY_TIMEOUT_MS = 30_000;
 /** How long a stopping apiserver waits for its relays' last row writes. */
 const DRAIN_WRITES_MS = 5_000;
+/**
+ * How long a stopping apiserver lets a copy in flight finish before closing its socket with 1012: a copy cannot
+ * reattach, so cutting it at the stop's first moment fails it, and a deploy otherwise stops nothing it does not
+ * have to. Inside the stop's own budget: the stop begins the drain when the streams end (t ≈ 0 of STOP_MS 25 s)
+ * and onModuleDestroy waits out the rest of it, so with the shutdown hooks and the linger the stop still ends
+ * well inside `docker stop`'s 30 s. ORBIT_SANDBOX_COPY_DRAIN_MS overrides it, for the pg spec and for an
+ * operator whose copies need longer and whose stop grace allows it.
+ */
+export const COPY_DRAIN_MS = Number(process.env.ORBIT_SANDBOX_COPY_DRAIN_MS) || 15_000;
 
 // The `ws` package, as far as this file uses it (it ships no types of its own).
 interface WsSocket {
@@ -191,6 +204,11 @@ class ExecRelay {
     private readonly attachment: ExecAttachment | null,
     private readonly onEnd: (relay: ExecRelay) => void,
   ) {}
+
+  /** A copy (tar-in or tar-out), which cannot reattach: a stopping apiserver lets one in flight finish first. */
+  get copying(): boolean {
+    return this.request.op === 'tar-in' || this.request.op === 'tar-out';
+  }
 
   private record(work: () => Promise<unknown>): void {
     const p = work().catch((error: unknown) => this.deps.log.warn(`sandbox ${this.sandbox.id}: an exec row write failed: ${(error as Error).message}`));
@@ -533,6 +551,10 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
   private settleTimer?: ReturnType<typeof setInterval>;
   private settling = false;
   private stopping = false;
+  /** The copies a stop is letting finish (beginCopyDrain), and the promise that resolves once they have. */
+  private readonly drainingCopies = new Set<ExecRelay>();
+  private copyDrained: Promise<void> | null = null;
+  private finishCopyDrain: (() => void) | null = null;
   private readonly deps: SandboxExecDeps | null;
 
   constructor(
@@ -554,13 +576,17 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     if (!server) return;
     this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_CLIENT_MESSAGE, perMessageDeflate: false, clientTracking: false });
     this.unroute = routeUpgrades(server, (pathname) => ROUTE.test(pathname), this.onUpgrade);
-    // A deploy: every socket closes with 1012 and its command runs on; the client reattaches on another apiserver.
-    new Subject<void>().pipe(untilStopping()).subscribe({ complete: () => this.endAll() });
+    // A deploy: every command's socket closes with 1012 and its command runs on; the client reattaches on
+    // another apiserver. A copy in flight is drained instead (beginCopyDrain).
+    new Subject<void>().pipe(untilStopping()).subscribe({ complete: () => this.beginCopyDrain() });
     this.settleTimer = setInterval(() => void this.settle(), SETTLE_MS);
     this.settleTimer.unref?.();
   }
 
   async onModuleDestroy(): Promise<void> {
+    // The drain began when the streams ended; the hooks wait out what is left of it, so a copy that would
+    // finish in time is not cut by the module closing. COPY_DRAIN_MS bounds the wait.
+    if (this.copyDrained) await this.copyDrained;
     this.endAll();
     if (this.settleTimer) clearInterval(this.settleTimer);
     this.unroute?.();
@@ -570,6 +596,42 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
   /** How many relays this process holds, for the specs. */
   openCount(): number {
     return this.relays.size;
+  }
+
+  /**
+   * A deploy (the streams ending, graceful-stop.ts step 2): every command's socket closes with 1012 and its
+   * client reattaches on another apiserver, as before. A copy cannot reattach — its tar would start over — so
+   * one in flight is let to finish, up to COPY_DRAIN_MS, and only then closed with 1012 and "retry the copy",
+   * which a runner's seed copy does (src/runner-go/sandbox_seed.go). onModuleDestroy waits out the drain.
+   */
+  private beginCopyDrain(): void {
+    this.stopping = true;
+    const copies: ExecRelay[] = [];
+    for (const relay of [...this.relays]) {
+      if (relay.copying) copies.push(relay);
+      else relay.end('server', 'the apiserver is stopping', 1012, 'The apiserver is stopping: reattach');
+    }
+    if (copies.length === 0) return;
+    this.log.log(`a deploy: ${copies.length} sandbox ${copies.length === 1 ? 'copy is' : 'copies are'} in flight; they finish, up to ${Math.round(COPY_DRAIN_MS / 1000)} s`);
+    for (const relay of copies) this.drainingCopies.add(relay);
+    this.copyDrained = new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        for (const relay of copies) {
+          relay.end('server', 'the apiserver is stopping', 1012, 'The apiserver is stopping: retry the copy');
+        }
+        resolve();
+      }, COPY_DRAIN_MS);
+      timer.unref?.();
+      this.finishCopyDrain = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  }
+
+  /** A relay that ended during the drain: the drain is done once every copy it held has ended. */
+  private copyEnded(relay: ExecRelay): void {
+    if (this.drainingCopies.delete(relay) && this.drainingCopies.size === 0) this.finishCopyDrain?.();
   }
 
   /** Closes every socket with 1012, leaving the commands running, and waits a little for the rows' last writes. */
@@ -628,7 +690,9 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     });
     if (!sandbox) throw new Refusal(404, 'sandbox not found');
     if (!(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state) || !sandbox.podName) {
-      throw new Refusal(409, { code: 'SANDBOX_NOT_RUNNING', message: `The sandbox is ${sandbox.state}: only a running sandbox takes commands.`, state: sandbox.state });
+      // A queued sandbox says why it takes none (§16.1): it is waiting for room, not broken.
+      const message = sandbox.state === 'QUEUED' ? SANDBOX_QUEUED_NOT_RUNNING : `The sandbox is ${sandbox.state}: only a running sandbox takes commands.`;
+      throw new Refusal(409, { code: 'SANDBOX_NOT_RUNNING', message, state: sandbox.state });
     }
 
     // A kill is a query, not an attachment: it neither counts against the cap nor makes a row.
@@ -651,7 +715,10 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
         throw error;
       }
     }
-    const relay = new ExecRelay(deps, sandbox, request, attachment, (r) => this.relays.delete(r));
+    const relay = new ExecRelay(deps, sandbox, request, attachment, (r) => {
+      this.relays.delete(r);
+      this.copyEnded(r);
+    });
     if (!socket.writable || this.stopping) {
       relay.end('client', 'the client left before the socket opened');
       socket.destroy();

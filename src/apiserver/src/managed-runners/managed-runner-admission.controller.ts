@@ -162,6 +162,7 @@ export async function reviewSandboxPodAdmission(
         id: true,
         deploymentId: true,
         state: true,
+        queuedFrom: true,
         imageRef: true,
         imageDigest: true,
         pvcName: true,

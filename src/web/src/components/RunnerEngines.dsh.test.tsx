@@ -185,7 +185,7 @@ describe('DeepSeek Harness on a machine’s card', () => {
       meta: null,
       status: 'Not supported here',
       tone: 'orbit-badge-default',
-      hint: 'DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only.',
+      hint: 'DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only.',
       buttons: [],
     });
   });

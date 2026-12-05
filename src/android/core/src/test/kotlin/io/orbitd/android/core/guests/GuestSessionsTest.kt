@@ -289,6 +289,10 @@ class GuestSessionsTest {
         var held: String? = null
         /** Where the door says it put a message (`placement`), when it says. */
         var placement: String? = null
+        /** What `GET :id/turns` lists (raw JSON objects), and the turn-translation posts the door was asked. */
+        var turns = mutableListOf<String>()
+        val posts = mutableListOf<String>()
+        var turnReads = 0
     }
 
     /** The runner writes a sent message's echo, under the turn the door answered with, and starts answering it. */
@@ -303,12 +307,20 @@ class GuestSessionsTest {
     private fun conversationDoor(session: Session) = Door { request ->
         val path = request.path.joinToString("/")
         val query = request.query.toMap()
-        asked(session, path, query)
+        // The own-turns list is read on its own cadence: counted in turnReads, not among what the tests list.
+        if (!(request.method == HttpMethod.GET && path == "guest-sessions/34A/turns")) asked(session, path, query)
         if (!session.shared) return@Door 404 to """{"code":"GUEST_SESSION_NOT_SHARED"}"""
         fun head(events: List<JsonObject>) = """"title":"Fix it","ownerName":"Ana","runState":"${session.runState}","lifecycleState":"OPEN",
             "waitingOnOwner":false,"events":${events.joinToString(",", "[", "]")}"""
         when {
-            request.method == HttpMethod.DELETE -> { session.held = null; 200 to """{"ok":true}""" }
+            request.method == HttpMethod.GET && path == "guest-sessions/34A/turns" -> { session.turnReads++; 200 to session.turns.joinToString(",", "[", "]") }
+            request.method == HttpMethod.POST && path.contains("/translation/") -> {
+                session.posts += path
+                val state = if (path.endsWith("retry")) "TRANSLATING" else "SENT_AS_WRITTEN"
+                session.turns = session.turns.map { it.replace(Regex("\"state\":\"[A-Z_]+\""), "\"state\":\"$state\"") }.toMutableList()
+                200 to """{"turnId":"H1","translation":{"state":"$state","from":"zh-Hans","original":"好的"}}"""
+            }
+            request.method == HttpMethod.DELETE -> { session.held = null; session.turns.clear(); 200 to """{"ok":true}""" }
             request.method == HttpMethod.POST -> {
                 session.refuse?.let { return@Door it }
                 val content = (Wire.json.parseToJsonElement(request.body!!.decodeToString()) as JsonObject)["content"]!!.let { (it as JsonPrimitive).content }
@@ -562,6 +574,119 @@ class GuestSessionsTest {
         view.attach("a.png", "image/png", byteArrayOf(1))
         runCurrent()
         assertTrue(view.state.value.gone)
+    }
+
+    // A held message (board docs/mocks/guest-held-message, frames 5–6; iOS GuestHeldTurnsTests)
+
+    private fun heldTurn(state: String, extra: String = "") =
+        """{"turnId":"H1","kind":"message","content":"好的","attachments":[],"translation":{"state":"$state","from":"zh-Hans","original":"好的"$extra},"createdAt":"2026-12-05T05:00:00.000Z"}"""
+
+    @Test fun theListDecodesAndOnlyTranslatingAndFailedAreHeld() {
+        val list = GuestWire.turns("""[${heldTurn("TRANSLATING")},${heldTurn("FAILED", ",\"failureReason\":\"TIMEOUT\"")},
+            {"turnId":"Q","kind":"message","content":"plain","attachments":[{"id":"a1","mimeType":"image/png"}],"createdAt":""},
+            {"turnId":"U","kind":"message","content":"x","translation":{"state":"NEW_STATE","from":"zh-Hans","original":"x"}}]""".encodeToByteArray())
+        assertEquals(listOf("H1", "H1", "Q", "U"), list.map { it.turnId })
+        assertEquals(listOf(true, true, false, false), list.map { it.held })
+        assertEquals(io.orbitd.android.core.translation.Translation.FailureReason.TIMEOUT, list[1].translation?.failureReason)
+        assertEquals(listOf(GuestOwnAttachment("a1", "image/png")), list[2].attachments)
+        assertEquals(emptyList<GuestOwnTurn>(), GuestWire.turns("""{"events":[]}""".encodeToByteArray()))
+    }
+
+    @Test fun aTranslatingMessageIsDrawnUnderTheGuestsWordsInsteadOfTheSendsOwnDrawing() = runTest {
+        val session = Session().apply { runState = "RUNNING"; echoesAtOnce = false; events += event(1, "assistant", "Found it.") }
+        session.turns += heldTurn("TRANSLATING")
+        val view = GuestConversation(conversationDoor(session), handle, "34A", "Bo", backgroundScope) { "k1" }
+        val follow = backgroundScope.launch { view.follow() }
+        runCurrent()
+        val held = view.state.value.held
+        assertEquals(1, held.size)
+        val turn = held.values.single()
+        assertEquals(io.orbitd.android.core.translation.Translation.TurnState.TRANSLATING, turn.translation?.state)
+        // Drawn after the real events, as the guest's own words.
+        val drawn = view.state.value.events.last()
+        assertEquals(held.keys.single(), drawn.seq)
+        assertEquals(listOf("Found it.", "好的"), view.state.value.events.map { it.text })
+        assertEquals(emptyMap<Long, GuestQueuedTurn>(), view.state.value.queued)
+        follow.cancel()
+    }
+
+    @Test fun aFailedMessageRetriesThroughTheGuestDoorAndWearsTheServersState() = runTest {
+        val session = Session().apply { runState = "RUNNING"; echoesAtOnce = false }
+        session.turns += heldTurn("FAILED", ",\"failureReason\":\"TIMEOUT\"")
+        val view = GuestConversation(conversationDoor(session), handle, "34A", "Bo", backgroundScope) { "k1" }
+        val follow = backgroundScope.launch { view.follow() }
+        runCurrent()
+        assertEquals(io.orbitd.android.core.translation.Translation.TurnState.FAILED, view.state.value.held.values.single().translation?.state)
+        view.retryHeld("H1")
+        view.retryHeld("H1")
+        runCurrent()
+        assertEquals(listOf("guest-sessions/34A/turns/H1/translation/retry"), session.posts)
+        assertEquals(io.orbitd.android.core.translation.Translation.TurnState.TRANSLATING, view.state.value.held.values.single().translation?.state)
+        follow.cancel()
+    }
+
+    @Test fun sendAsWrittenDeliversItUntranslatedSoItLeavesTheHeldDrawing() = runTest {
+        val session = Session().apply { runState = "RUNNING"; echoesAtOnce = false }
+        session.turns += heldTurn("FAILED")
+        val view = GuestConversation(conversationDoor(session), handle, "34A", "Bo", backgroundScope) { "k1" }
+        val follow = backgroundScope.launch { view.follow() }
+        runCurrent()
+        view.sendHeldAsWritten("H1")
+        runCurrent()
+        assertEquals(listOf("guest-sessions/34A/turns/H1/translation/send-as-written"), session.posts)
+        assertEquals(emptyMap<Long, GuestOwnTurn>(), view.state.value.held)
+        assertEquals(null, view.state.value.sendError)
+        follow.cancel()
+    }
+
+    @Test fun aRefusedPressIsSaidUnderTheComposer() = runTest {
+        val session = Session().apply { runState = "RUNNING"; echoesAtOnce = false }
+        session.turns += heldTurn("FAILED")
+        var refuse = false
+        val inner = conversationDoor(session)
+        val door = Door { request ->
+            if (refuse && request.method == HttpMethod.POST) 409 to """{"message":"Already sent"}""" else inner.answer(request)
+        }
+        val view = GuestConversation(door, handle, "34A", "Bo", backgroundScope) { "k1" }
+        val follow = backgroundScope.launch { view.follow() }
+        runCurrent()
+        refuse = true
+        view.retryHeld("H1")
+        runCurrent()
+        assertTrue(view.state.value.sendError!!.startsWith("Retry failed"))
+        assertEquals(1, view.state.value.held.size)
+        follow.cancel()
+    }
+
+    @Test fun cancelWithdrawsTheHeldMessageAndPutsTheGuestsWordsBackInTheComposer() = runTest {
+        val session = Session().apply { runState = "RUNNING"; echoesAtOnce = false }
+        session.turns += heldTurn("FAILED")
+        val view = GuestConversation(conversationDoor(session), handle, "34A", "Bo", backgroundScope) { "k1" }
+        val follow = backgroundScope.launch { view.follow() }
+        runCurrent()
+        view.cancelHeld("H1")
+        runCurrent()
+        assertTrue("guest-sessions/34A/turns/H1" in session.asked)
+        assertEquals(emptyMap<Long, GuestOwnTurn>(), view.state.value.held)
+        assertEquals("好的", view.state.value.draft)
+        assertEquals(emptyList<String>(), view.state.value.events.map { it.text })
+        follow.cancel()
+    }
+
+    @Test fun theStreamsGuestTurnsChangedReadsTheListAgain() = runTest {
+        val session = Session().apply { runState = "RUNNING" }
+        val stream = Stream()
+        val view = streamed(session, stream, backgroundScope)
+        val follow = backgroundScope.launch { view.follow() }
+        runCurrent()
+        assertEquals(emptyMap<Long, GuestOwnTurn>(), view.state.value.held)
+        val reads = session.turnReads
+        session.turns += heldTurn("TRANSLATING")
+        stream.frame("""{"seq":0,"type":"guest_turns_changed","payload":{}}""")
+        runCurrent()
+        assertEquals(reads + 1, session.turnReads)
+        assertEquals(1, view.state.value.held.size)
+        follow.cancel()
     }
 
     // The guest stream (docs/session-viewer-stream-design.md §3–§5)

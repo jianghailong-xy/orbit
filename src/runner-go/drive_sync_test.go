@@ -258,6 +258,9 @@ func (d *fakeSyncDrive) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		d.reports = append(d.reports, body)
 		fmt.Fprint(w, `{"ok":true}`)
+	case strings.HasSuffix(r.URL.Path, "/chunk-grants"):
+		// A server without direct transfer: the route is not there.
+		http.NotFound(w, r)
 	default:
 		d.t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		http.NotFound(w, r)

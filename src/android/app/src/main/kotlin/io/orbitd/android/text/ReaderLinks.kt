@@ -21,6 +21,8 @@ import io.orbitd.android.cards.ExpiredAttachmentFace
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.cards.EvidenceFiles
 import io.orbitd.android.core.net.ApiRequest
+import io.orbitd.android.core.net.AttachmentFolder
+import io.orbitd.android.core.net.attachmentFolder
 import io.orbitd.android.navigation.*
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
@@ -34,6 +36,30 @@ import java.util.concurrent.TimeUnit
 class ReaderResources(val auth: AuthSession, val handle: SessionHandle, val sessionId: String? = null,
     val available: () -> Boolean = { true }, val metadata: (String) -> Pair<String, String>? = { null },
     val images: () -> List<String> = { emptyList() }, val guestSessionId: String? = null) {
+    /** Reads of the folder route in flight or answered, by attachment id. A bundle's files never
+     * change once it is made, so an answered read is kept for the page's life; a failed one is
+     * forgotten, so the next link to it asks again (web's `readFolderOnce`). */
+    private val folderReads = java.util.concurrent.ConcurrentHashMap<String, Deferred<FolderAnswer?>>()
+    private val folderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private class FolderAnswer(val folder: AttachmentFolder?)
+
+    /** The folder bundle a link to [source] (`orbit-attachment:<id>`) opens, or null when it is one
+     * file or the read failed — the link keeps its chip either way. Never asked on a guest page:
+     * the route is the owner's alone, and a guest's links stay chips, as on web. */
+    suspend fun folder(source: String): AttachmentFolder? {
+        if (guestSessionId != null || !available()) return null
+        val id = ObjectId.canonical(source.substringAfter(':')) ?: return null
+        if ((auth.state.value as? AuthState.SignedIn)?.handle !== handle) throw SessionChanged()
+        val read = folderReads.computeIfAbsent(id) {
+            folderScope.async {
+                try { FolderAnswer(auth.attachmentFolder(handle, id)) }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { null }
+            }
+        }.await() ?: run { folderReads.remove(id); return null }
+        return read.folder
+    }
+
     suspend fun bytes(source: String): ByteArray {
         if ((auth.state.value as? AuthState.SignedIn)?.handle !== handle || !available()) throw SessionChanged()
         val request = resourceRequest(source, sessionId, guestSessionId)
