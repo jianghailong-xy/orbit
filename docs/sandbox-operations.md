@@ -70,10 +70,10 @@ Each of these must hold on every node that may run a sandbox. None is written by
    `clusterDns` only where the cluster DNS service is not `10.43.0.10:53`
    (`$K -n kube-system get svc kube-dns -o jsonpath='{.spec.clusterIP}'`). `sizes` and `deadlines` are optional, and
    `.3` names neither: a sandbox then gets 1 core unless it asks for more, 4 GiB of memory per core
-   (`sizes.memoryGiBPerCore`) and 10 GiB of disk (at most 20), with the deadlines of
-   [the design §6](sandbox-design.md). `sizes` holds no CPU or memory ceiling: the largest sandbox is set in Admin
-   ([the largest sandbox](#the-largest-sandbox)), and a profile that still names `sizes.cpuMillis.ceiling` or
-   `sizes.memoryMiB` is refused ([upgrading](#upgrading-to-memory-follows-cpu)). The section has **no budget**: the totals are the
+   (`sizes.memoryGiBPerCore`) and 10 GiB of disk per core (`sizes.diskGiBPerCore`), with the deadlines of
+   [the design §6](sandbox-design.md). `sizes` holds no CPU, memory or disk ceiling: the largest sandbox is set in Admin
+   ([the largest sandbox](#the-largest-sandbox)), and a profile that still names `sizes.cpuMillis.ceiling`,
+   `sizes.memoryMiB` or `sizes.diskGiB` is refused ([upgrading](#upgrading-to-memory-follows-cpu)). The section has **no budget**: the totals are the
    ResourceQuota's, and a profile with `sandbox.budget` is refused. `manager-profile-sandbox.example.json` in
    `deploy/managed-runner` shows the section's shape.
    - `sandboxBlockedCidrs` are the public addresses the policy must refuse beyond the private ranges it always
@@ -297,21 +297,22 @@ it. Neither the profile nor the code holds a CPU or memory ceiling (owner, 2026-
 
   Each change is logged: `largest sandbox set to 8 cores by administrator <id>`. Only an administrator reads or
   writes it (`GET` and `PUT /admin/sandboxes`); other accounts see it only in the refusal.
-- **Disk** is as it was: 10 GiB by default, at most 20 (`sizes.diskGiB`), and one over its ceiling is refused
-  `409 SANDBOX_SIZE_OVER_CEILING`.
+- **Disk** follows CPU too (2026-12-05): 10 GiB per core (`sizes.diskGiBPerCore`), so the largest sandbox's disk is
+  its cores × 10, 160 GiB at the default 16. A wake never resizes it. Size the quota's `__QUOTA_STORAGE__` for that.
 
 ### Upgrading to memory-follows-CPU
 
-- **The profile.** `sandbox.sizes` now takes `cpuMillis.default`, `memoryGiBPerCore`, `diskGiB`, `ephemeralMiB` and
-  `cpuLimitFactor`. A profile that names `sizes.memoryMiB` or `sizes.cpuMillis.ceiling` is **refused** by the
+- **The profile.** `sandbox.sizes` now takes `cpuMillis.default`, `memoryGiBPerCore`, `diskGiBPerCore`, `ephemeralMiB` and
+  `cpuLimitFactor`. A profile that names `sizes.memoryMiB`, `sizes.diskGiB` or `sizes.cpuMillis.ceiling` is **refused** by the
   parser, with what replaced each, as one that names `sandbox.budget` is. Remove them before deploying the release,
   and check the file with the parser command under [Before switching on](#before-switching-on). `.3`'s profile names
   no `sizes`, so it needs no change.
 - **Sandboxes made before it** keep the CPU and memory their rows hold, and wake with them when the wake names no
-  size. A wake with a `cpu` gives the memory that CPU has.
+  size. A wake with a `cpu` gives the memory that CPU has. Every sandbox keeps the disk it was made with.
 - **Runners.** A current runner offers `cpu` alone: `sandbox_create` and `sandbox_wake` have no `memoryGiB`, and
-  `orbit sandbox create` and `wake` have no `--memory`. An older runner's `memoryGiB` is accepted only when it is what
-  its `cpu` gives, and refused `400 SANDBOX_MEMORY_FOLLOWS_CPU` otherwise.
+  `orbit sandbox create` and `wake` have no `--memory`, and since disk followed CPU, no `diskGiB` or `--disk`. An
+  older runner's `memoryGiB` or `diskGiB` is accepted only when it is what its `cpu` gives, and refused
+  `400 SANDBOX_MEMORY_FOLLOWS_CPU` or `400 SANDBOX_DISK_FOLLOWS_CPU` otherwise.
 
 ## An account's own switch, and its usage
 

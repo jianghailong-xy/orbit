@@ -58,6 +58,9 @@ data class GuestView(
     /** The queue's line under each message this view sent that the runner has not taken yet, by the seq its bubble is drawn at (web
      *  `QueuedTurnMeta`): queued behind the running turn, which may take minutes and can be cancelled, or on its way into it. */
     val queued: Map<Long, GuestQueuedTurn> = emptyMap(),
+    /** The guest's own messages held for their translation (TRANSLATING or FAILED), by the seq their bubble is drawn at: the owner's
+     *  chip or failure line under them, with Retry, Send as written and Cancel (board docs/mocks/guest-held-message, frames 5–6). */
+    val held: Map<Long, GuestOwnTurn> = emptyMap(),
 ) {
     /** An image is still on its way to the door: a send waits for it. */
     val uploading: Boolean get() = images.any { it.uploading }
@@ -109,6 +112,10 @@ class GuestConversation(
     /** The turns sent whose echo has not been read yet, each until when it is asked for every [ECHO_MS]. */
     private val awaitingEcho = mutableMapOf<String, Long>()
     private var sentCount = 0L
+    /** The guest's own messages the door lists as not delivered yet; the held ones are drawn with their translation state. */
+    private var ownTurns: List<GuestOwnTurn> = emptyList()
+    /** A Retry or Send as written on a held message, so a second press does not ask twice. */
+    private val pressed = mutableSetOf<String>()
 
     private class SentTurn(val key: Long, val turnId: String?, val text: String, val ts: String, val placement: String? = null)
     /** The stream asked for a fresh tail: the gap since its cursor is too long to replay. */
@@ -122,14 +129,14 @@ class GuestConversation(
         raw = merge(emptyList(), root.events)
         after = raw.lastOrNull()?.seq ?: 0
         mutable.update { it.copy(loaded = true, error = null, title = root.title, ownerName = root.ownerName, state = root.state,
-            events = shown(), queued = queuedLines(), hasOlder = root.hasMore && raw.isNotEmpty()) }
+            events = shown(), queued = queuedLines(), held = heldLines(), hasOlder = root.hasMore && raw.isNotEmpty()) }
     }
 
     /** The door's events, the reader's own read as theirs, and below them what this view sent that is not echoed yet. A drawn
      *  message's seq sits just under [SENTINEL_SEQ]: after every real event, and never one a real event can take. */
     private fun shown(): List<RunEvent> {
         val read = GuestTranscript.ownMessages(raw, myName)
-        return read + waiting().map { turn ->
+        return read + heldTurns().map { turn -> GuestHeldTurns.event(turn, heldSeq(turn)) } + waiting().map { turn ->
             RunEvent(type = "user", seq = drawnSeq(turn), turnId = turn.turnId, ts = turn.ts,
                 payload = buildJsonObject {
                     put("text", turn.text)
@@ -140,8 +147,17 @@ class GuestConversation(
 
     private fun waiting(): List<SentTurn> {
         val echoed = raw.mapNotNullTo(mutableSetOf()) { e -> e.turnId?.takeIf { e.type == "user" } }
-        return sent.filter { it.turnId == null || it.turnId !in echoed }
+        // A message the listing holds is drawn from the listing, with its translation state, not from the send's own drawing.
+        val held = heldTurns().mapTo(mutableSetOf()) { it.turnId }
+        return sent.filter { it.turnId == null || (it.turnId !in echoed && it.turnId !in held) }
     }
+
+    private fun heldTurns(): List<GuestOwnTurn> = GuestHeldTurns.held(ownTurns)
+
+    /** A held message sits after every real event and before every drawn send, in the order the door lists them. */
+    private fun heldSeq(turn: GuestOwnTurn) = SENTINEL_SEQ - DRAWN_SEQS - HELD_SEQS + heldTurns().indexOf(turn)
+
+    private fun heldLines(): Map<Long, GuestOwnTurn> = heldTurns().associateBy(::heldSeq)
 
     private fun drawnSeq(turn: SentTurn) = SENTINEL_SEQ - DRAWN_SEQS + turn.key
 
@@ -152,7 +168,7 @@ class GuestConversation(
         drawnSeq(turn) to GuestQueuedTurn(turnId, steer = turn.placement == "steer")
     }.toMap()
 
-    private fun publish() = mutable.update { it.copy(events = shown(), queued = queuedLines()) }
+    private fun publish() = mutable.update { it.copy(events = shown(), queued = queuedLines(), held = heldLines()) }
 
     private fun gone(failure: Throwable) = failure is ApiError && failure.status == 404
 
@@ -175,6 +191,8 @@ class GuestConversation(
     suspend fun follow() {
         load()
         if (!mutable.value.loaded) return
+        // What is held for its translation is known from the first read, whichever way the conversation is followed after.
+        readOwnTurns()
         if (stream != null && streamed(stream)) return
         var wait: Long? = if (followed || expecting) 0 else GuestFollow.delay(mutable.value.state, moved = false, expecting = expecting)
         followed = true
@@ -199,6 +217,8 @@ class GuestConversation(
                 stream.open(id, after, onOpen = {
                     // The server sends the turn's whole prefix again on each connect: a draft from the last one would double it.
                     withContext(here) { opened = true; mutable.update { it.copy(textDrafts = emptyMap(), thinkingDrafts = emptyMap()) } }
+                    // The list is read once the stream is open, and again on each `guest_turns_changed` it sends.
+                    scope.launch { readOwnTurns() }
                 }, onFrame = { frame -> withContext(here) { frame(frame) } })
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Gone) { break }
@@ -229,6 +249,7 @@ class GuestConversation(
         when (event.type) {
             "ping" -> return
             "resync" -> throw Resync()
+            "guest_turns_changed" -> scope.launch { readOwnTurns() }
             "gone" -> { mutable.update { it.copy(gone = true) }; throw Gone() }
             "head" -> {
                 val (title, state) = GuestWire.head(event.fields)
@@ -261,7 +282,7 @@ class GuestConversation(
                         "tool_use" -> view.copy(textDrafts = view.textDrafts - parent, thinkingDrafts = view.thinkingDrafts - parent)
                         "user", "turn_end", "interrupt", "result" -> view.copy(textDrafts = emptyMap(), thinkingDrafts = emptyMap())
                         else -> view
-                    }.copy(events = shown(), queued = queuedLines())
+                    }.copy(events = shown(), queued = queuedLines(), held = heldLines())
                 }
             }
         }
@@ -273,6 +294,7 @@ class GuestConversation(
 
     /** One follow read; the wait before the next, or null to wait for a send. */
     private suspend fun read(): Long? = try {
+        readOwnTurns()
         val answer = api.guestEventsAfter(handle, id, after)
         val added = answer.events.filter { it.seq > after }
         if (added.isNotEmpty()) { raw = merge(raw, added); after = added.last().seq }
@@ -280,7 +302,7 @@ class GuestConversation(
         val now = clock()
         awaitingEcho.values.removeAll { until -> until <= now }
         if (answer.state.live) expecting = false
-        mutable.update { it.copy(state = answer.state, title = answer.title ?: it.title, events = shown(), queued = queuedLines()) }
+        mutable.update { it.copy(state = answer.state, title = answer.title ?: it.title, events = shown(), queued = queuedLines(), held = heldLines()) }
         val next = if (answer.after != null) 0 else GuestFollow.delay(answer.state, added.isNotEmpty(), expecting)
         if (awaitingEcho.isNotEmpty()) minOf(next ?: ECHO_MS, ECHO_MS) else next
     } catch (cancel: CancellationException) { throw cancel }
@@ -360,7 +382,7 @@ class GuestConversation(
         // Drawn the moment it is sent: the composer empties and the words sit in the conversation while the send is on its way.
         val key = ++sentCount
         if (content.isNotEmpty()) sent = sent + SentTurn(key, null, content, Instant.ofEpochMilli(clock()).toString())
-        mutable.update { it.copy(sending = true, sendError = null, draft = "", events = shown(), queued = queuedLines()) }
+        mutable.update { it.copy(sending = true, sendError = null, draft = "", events = shown(), queued = queuedLines(), held = heldLines()) }
         scope.launch {
             try {
                 while (uploads.isNotEmpty()) uploads.values.toList().joinAll()
@@ -374,12 +396,13 @@ class GuestConversation(
                 accepted.turnId?.let { awaitingEcho[it] = clock() + ECHO_FOR_MS }
                 sent = sent.map { if (it.key == key) SentTurn(key, accepted.turnId, it.text, it.ts, accepted.placement) else it }
                 publish()
+                readOwnTurns()
                 kick.trySend(Unit)
             } catch (cancel: CancellationException) { throw cancel }
             catch (failure: Exception) {
                 // Not sent: the bubble goes, and the words go back to the composer unless something new was typed meanwhile.
                 sent = sent.filterNot { it.key == key }
-                mutable.update { it.copy(events = shown(), queued = queuedLines(), draft = it.draft.ifBlank { content }) }
+                mutable.update { it.copy(events = shown(), queued = queuedLines(), held = heldLines(), draft = it.draft.ifBlank { content }) }
                 if (gone(failure)) mutable.update { it.copy(gone = true) }
                 else mutable.update { it.copy(sendError = (failure as? ApiError)?.messages?.firstOrNull() ?: failure.message) }
             } finally { mutable.update { it.copy(sending = false) } }
@@ -395,7 +418,62 @@ class GuestConversation(
             try {
                 api.cancelGuestTurn(handle, id, turnId)
                 sent = sent.filterNot { it.key == turn.key }
-                mutable.update { it.copy(events = shown(), queued = queuedLines(), draft = it.draft.ifBlank { turn.text }) }
+                mutable.update { it.copy(events = shown(), queued = queuedLines(), held = heldLines(), draft = it.draft.ifBlank { turn.text }) }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Exception) {
+                if (gone(failure)) mutable.update { it.copy(gone = true) }
+                else mutable.update { it.copy(sendError = (failure as? ApiError)?.messages?.firstOrNull() ?: failure.message) }
+            }
+        }
+    }
+
+    /** The caller's own not-delivered messages, read again: after a send, a press, the stream's `guest_turns_changed` and every poll. A
+     *  failed read leaves what is drawn as it is; the next nudge asks again. */
+    private suspend fun readOwnTurns() {
+        try {
+            val turns = api.guestTurns(handle, id)
+            if (turns == ownTurns) return
+            ownTurns = turns
+            publish()
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (failure: Exception) { if (gone(failure)) mutable.update { it.copy(gone = true) } }
+    }
+
+    /** Retry on a held message whose translation failed (FAILED → TRANSLATING), through the guest door. */
+    fun retryHeld(turnId: String) = press(turnId, "Retry") { api.retryGuestTurnTranslation(handle, id, turnId) }
+
+    /** Send as written on a held message: delivered untranslated, through the guest door. */
+    fun sendHeldAsWritten(turnId: String) = press(turnId, "Send as written") { api.sendGuestTurnAsWritten(handle, id, turnId) }
+
+    /** One press on a held message: once at a time, the door's answer read back so the bubble wears the server's state, and a refusal
+     *  said under the composer. */
+    private fun press(turnId: String, verb: String, ask: suspend () -> GuestTranslationAnswer) {
+        if (!pressed.add(turnId)) return
+        mutable.update { it.copy(sendError = null) }
+        scope.launch {
+            try {
+                val answer = ask()
+                ownTurns = ownTurns.map { if (it.turnId == turnId) it.copy(translation = answer.translation) else it }
+                publish()
+                readOwnTurns()
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Exception) {
+                if (gone(failure)) mutable.update { it.copy(gone = true) }
+                else mutable.update { it.copy(sendError = "$verb failed — ${(failure as? ApiError)?.messages?.firstOrNull() ?: failure.message ?: "try again"}.") }
+            } finally { pressed.remove(turnId) }
+        }
+    }
+
+    /** Cancel on a held message: the guest door withdraws it, it leaves the conversation and the words the guest wrote go back to the
+     *  composer, unless something new was typed meanwhile. */
+    fun cancelHeld(turnId: String) {
+        val turn = ownTurns.firstOrNull { it.turnId == turnId } ?: return
+        mutable.update { it.copy(sendError = null) }
+        scope.launch {
+            try {
+                api.cancelGuestTurn(handle, id, turnId)
+                ownTurns = ownTurns.filterNot { it.turnId == turnId }
+                mutable.update { it.copy(events = shown(), queued = queuedLines(), held = heldLines(), draft = it.draft.ifBlank { GuestHeldTurns.cancelWords(turn) }) }
             } catch (cancel: CancellationException) { throw cancel }
             catch (failure: Exception) {
                 if (gone(failure)) mutable.update { it.copy(gone = true) }
@@ -405,6 +483,8 @@ class GuestConversation(
     }
 
     private companion object {
+        /** The seqs a held message takes below the drawn sends'. */
+        const val HELD_SEQS = 1_000L
         /** How soon it asks again while a message it sent has not come back from the runner: written a moment after the send is
          *  accepted, it was otherwise seen only at the next 4 s read. */
         const val ECHO_MS = 500L
