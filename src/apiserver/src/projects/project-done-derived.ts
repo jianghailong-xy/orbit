@@ -200,12 +200,6 @@ export interface DerivedProjectDone {
   criteria: DerivedDoneCriterionAnswer[];
   confirmation: StandardSetConfirmationState;
   counts: DerivedDoneCounts;
-  /**
-   * Always false since revision 42 (§12.15 P-M3): the non-code mark (`project.non_code`, migration
-   * 0535) is no longer read. A project none of whose tasks delivered a commit reads every criterion
-   * LANDED from that fact, with no mark. Kept so clients that read it still decode.
-   */
-  nonCode: boolean;
 }
 
 /**
@@ -275,7 +269,6 @@ export function deriveProjectDone(
     criteria: answers,
     confirmation,
     counts: derivedDoneCounts(answers),
-    nonCode: false,
   };
 }
 

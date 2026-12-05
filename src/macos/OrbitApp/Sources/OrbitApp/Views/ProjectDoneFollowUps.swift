@@ -10,8 +10,6 @@ import OrbitKit
 struct ProjectDoneFollowUpActions {
     /// Open, on a task holding an unmet criterion.
     var openTask: ((String) -> Void)? = nil
-    /// Change, on the non-code banner: the project page's Delivers row.
-    var openDelivers: (() -> Void)? = nil
     /// Move to a follow-up… — the owner's alone.
     var move: ((_ criterionKey: String, _ body: MoveCriterionBody) async -> String?)? = nil
     /// The open projects a criterion can move to.
@@ -19,39 +17,6 @@ struct ProjectDoneFollowUpActions {
     /// The Confirm sheet's press, and the screenshot it is given with.
     var confirm: ((_ criterionID: String, _ body: ConfirmCriterionBody) async -> String?)? = nil
     var upload: ((_ data: Data, _ filename: String, _ mimeType: String) async throws -> String)? = nil
-}
-
-/// The non-code banner (decided board ③ A): what the mark means, who set it and when, and Change.
-struct NonCodeBanner: View {
-    let mark: NonCodeMark?
-    var onChange: (() -> Void)? = nil
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "info.circle").foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 3) {
-                (Text(ProjectDone.nonCodeLead).bold() + Text(" \(ProjectDone.nonCodeBody)")
-                    + Text(ProjectDone.nonCodeProvenance(mark).map { " \($0)" } ?? ""))
-                    .fixedSize(horizontal: false, vertical: true)
-                if let onChange {
-                    Button(ProjectDone.nonCodeChange, action: onChange)
-                        .linkButtonStyle()
-                        .accessibilityIdentifier("non-code-change")
-                }
-                if let reason = ProjectDone.nonCodeReasonLine(mark) {
-                    Text(reason).foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .font(.orbitLabel)
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.green.opacity(0.45)))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("non-code-banner")
-    }
 }
 
 /// What the done check found, grouped the way the decided board ③ draws it: what stands in the way

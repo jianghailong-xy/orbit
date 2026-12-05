@@ -735,7 +735,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     /// The settings half of the project's integration line, for the main branch the done cards name
     /// where its work landed. Nil from a server that did not say, and then they say main.
     public let integration: ProjectIntegrationSettings?
-    /// The non-code mark and the criteria moved out, for the done card (`ProjectDoneFollowUps.swift`).
+    /// The criteria moved out, for the done card (`ProjectDoneFollowUps.swift`).
     public let followUps: ProjectDoneFollowUpFields
     /// Settings › Translation: the title and criteria in the owner's language, which the done cards
     /// draw (`ProjectDoneSubject.shown`). Nil with translation off and from an older server.
@@ -751,7 +751,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
                            },
                            derivedDone: derivedDone, doneBy: doneBy, doneAt: doneAt,
                            acceptedGaps: acceptedGaps, upstreamRef: integration?.upstreamRef,
-                           projectID: id, nonCodeMark: followUps.nonCodeMark,
+                           projectID: id,
                            criteriaMovedOut: followUps.criteriaMovedOut, translation: translation)
     }
     /// How many tasks the project holds — what the confirmation card's condition asks before it

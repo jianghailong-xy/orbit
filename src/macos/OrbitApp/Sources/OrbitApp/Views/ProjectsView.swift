@@ -437,8 +437,6 @@ struct ProjectDetailView: View {
     @State private var shareRead: ShareLinkRead?
     /// The page's open items, the owner's own start card, or the merge check's editor.
     @State private var pageSheet: ProjectPageSheet?
-    /// Delivers' press while its question is up: the mark it would write (board 01 ③).
-    @State private var confirmingDelivers: Bool?
     /// A criterion's Confirm sheet, opened from its row.
     @State private var confirmingCriterion: ConfirmCriterionSubject?
     /// Stale rows whose What changed is open.
@@ -552,11 +550,6 @@ struct ProjectDetailView: View {
                     ProjectDoneSheet(store: store, openTask: { taskID in
                         pageSheet = nil
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { openTask(taskID) }
-                    }, openDelivers: {
-                        pageSheet = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                            withAnimation { proxy.scrollTo(ProjectDone.nonCodeAnchor, anchor: .center) }
-                        }
                     })
                 case .coordinatorChanges:
                     CoordinatorChangesPage(
@@ -621,20 +614,6 @@ struct ProjectDetailView: View {
                                   upload: { data, name, mime in
                                       try await store.uploadConfirmationShot(data, filename: name, mimeType: mime)
                                   })
-        }
-        // Delivers asks before it writes (board 01 ③): iOS has no Save to say it above.
-        .alert(confirmingDelivers == true ? ProjectDone.runMarkNotCodeTitle : ProjectDone.runMarkCodeTitle,
-               isPresented: Binding(get: { confirmingDelivers != nil }, set: { if !$0 { confirmingDelivers = nil } }),
-               presenting: confirmingDelivers) { nonCode in
-            Button(ProjectDone.confirmSheetCancel, role: .cancel) { confirmingDelivers = nil }
-            Button(nonCode ? ProjectDone.runMarkNotCodeAction : ProjectDone.runMarkCodeAction) {
-                Task { notice = await store.setNonCode(nonCode) }
-            }
-        } message: { nonCode in
-            Text(nonCode
-                 ? ProjectDone.runToNotCode.replacingOccurrences(of: "{branch}", with: RunSettings.shortBranch(
-                    store.integration?.projectBranchName(projectID: document.id) ?? "project/\(document.id)"))
-                 : ProjectDone.runToCode)
         }
         // Held on the list rather than beside the page's own alert: one view, one alert.
         .alert(blockerToResolve.map(ProjectPage.resolveBlockerTitle) ?? "",
@@ -839,7 +818,7 @@ struct ProjectDetailView: View {
     }
 
     private func hasHeaderLines(_ store: ProjectDetailModel, _ document: ProjectDocument) -> Bool {
-        document.status == .done || document.nonCode || store.integration != nil
+        document.status == .done || store.integration != nil
     }
 
     @ViewBuilder
@@ -977,15 +956,6 @@ struct ProjectDetailView: View {
                 .foregroundStyle(ProjectPalette.warningInk)
                 .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
         }
-        // The explicit non-code mark (board 01 G).
-        if document.nonCode {
-            Text(ProjectDone.nonCodeBadge)
-                .font(.orbitLabel.weight(.semibold))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .foregroundStyle(Color.secondary)
-                .background(Color.secondary.opacity(0.13), in: RoundedRectangle(cornerRadius: 6))
-        }
     }
 
     /// Who recorded it done, and where its tasks land.
@@ -998,13 +968,7 @@ struct ProjectDetailView: View {
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
         }
-        if document.nonCode {
-            // A non-code project reads no landing: the mark, where the branch would be.
-            Label(ProjectDone.nonCodeProjectLine, systemImage: "doc.text")
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if let view = store.integration, let facts = ProjectPage.integrationFacts(view, now: now) {
+        if let view = store.integration, let facts = ProjectPage.integrationFacts(view, now: now) {
             Label {
                 Text(facts.joined(separator: " · "))
             } icon: {
@@ -1763,43 +1727,35 @@ struct ProjectDetailView: View {
             pageSection {
                 if let view = store.integration {
                     runSettingsSummary(store, view, document: document)
-                    // First, because it decides whether the landing settings under it mean anything.
-                    deliversSetting(store, view, document: document)
-                    if document.nonCode {
-                        landingOffSetting
-                    } else {
-                        lineSetting(store, view, document: document, now: now)
-                        // Directly under the line it depends on (owner decision 2026-11-10).
-                        deliverySetting(store, view)
-                        mainBranchSetting(store, view, now: now)
-                    }
+                    lineSetting(store, view, document: document, now: now)
+                    // Directly under the line it depends on (owner decision 2026-11-10).
+                    deliverySetting(store, view)
+                    mainBranchSetting(store, view, now: now)
                     automaticSetting(store, view, document: document)
                     atMostSetting(store, document: document)
-                    if !document.nonCode {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if view.line == .main {
-                                Text(LandingCheckCopy.label)
-                                Text(LandingCheckCopy.main).font(.orbitLabel).foregroundStyle(.secondary)
-                            } else {
-                                // Board 03 b, c (D3, D4, D9): the three values, the command, who
-                                // set it and when.
-                                LandingCheckSettingRow(
-                                    view: view, busy: store.busy,
-                                    onEditCommand: { pageSheet = .landingCheck },
-                                    onChoose: { mode in
-                                        Task { notice = await store.updateIntegration(LandingCheckSetting.write(mode)) }
-                                    })
-                            }
+                    VStack(alignment: .leading, spacing: 6) {
+                        if view.line == .main {
+                            Text(LandingCheckCopy.label)
+                            Text(LandingCheckCopy.main).font(.orbitLabel).foregroundStyle(.secondary)
+                        } else {
+                            // Board 03 b, c (D3, D4, D9): the three values, the command, who
+                            // set it and when.
+                            LandingCheckSettingRow(
+                                view: view, busy: store.busy,
+                                onEditCommand: { pageSheet = .landingCheck },
+                                onChoose: { mode in
+                                    Task { notice = await store.updateIntegration(LandingCheckSetting.write(mode)) }
+                                })
                         }
-                        // Board 03 b (D6): the coordinator's changes, one row into their page —
-                        // from a server that keeps them.
-                        if view.line == .projectBranch, let changes = document.settingChanges {
-                            CoordinatorChangesEntryRow(count: CoordinatorChanges.count(changes)) {
-                                pageSheet = .coordinatorChanges
-                            }
-                        }
-                        mergeCheckSetting(store, view, document: document)
                     }
+                    // Board 03 b (D6): the coordinator's changes, one row into their page —
+                    // from a server that keeps them.
+                    if view.line == .projectBranch, let changes = document.settingChanges {
+                        CoordinatorChangesEntryRow(count: CoordinatorChanges.count(changes)) {
+                            pageSheet = .coordinatorChanges
+                        }
+                    }
+                    mergeCheckSetting(store, view, document: document)
                     if let seconds = view.escalationSeconds {
                         escalationSetting(store, view, seconds: seconds)
                     }
@@ -1822,8 +1778,7 @@ struct ProjectDetailView: View {
                                     document: ProjectDocument) -> some View {
         let summary = RunSettings.summary(view, projectID: document.id,
                                           automatic: document.coordinatorEnabled ?? false,
-                                          maxConcurrentTasks: store.pendingConcurrency ?? document.maxConcurrentTasks,
-                                          nonCode: document.nonCode)
+                                          maxConcurrentTasks: store.pendingConcurrency ?? document.maxConcurrentTasks)
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             Circle().fill(Color.accentColor).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
@@ -1839,75 +1794,6 @@ struct ProjectDetailView: View {
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("project-run-settings-summary")
-    }
-
-    /// Delivers (board 01 A–C): Code or Not code, each with what choosing it means, and — on a marked
-    /// project — who marked it, when, and why. A press asks first, then writes the owner's mark.
-    private func deliversSetting(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
-                                 document: ProjectDocument) -> some View {
-        let main = RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch
-        let mark = document.followUps.nonCodeMark
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(ProjectDone.runDelivers)
-            deliversOption(nonCode: false, chosen: !document.nonCode, title: ProjectDone.runDeliversCode,
-                           hint: ProjectDone.runDeliversCodeHint.replacingOccurrences(of: "{main}", with: main),
-                           busy: store.busy)
-            deliversOption(nonCode: true, chosen: document.nonCode, title: ProjectDone.runDeliversNotCode,
-                           hint: ProjectDone.runDeliversNotCodeHint, busy: store.busy)
-            if let provenance = ProjectDone.nonCodeProvenance(mark, withTime: true) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(provenance)
-                    if let reason = ProjectDone.nonCodeReasonLine(mark) {
-                        Text(reason).foregroundStyle(.secondary)
-                    }
-                }
-                .font(.orbitLabel)
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("non-code-provenance")
-            }
-        }
-        .id(ProjectDone.nonCodeAnchor)
-    }
-
-    private func deliversOption(nonCode: Bool, chosen: Bool, title: String, hint: String, busy: Bool) -> some View {
-        Button {
-            if !chosen { confirmingDelivers = nonCode }
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(chosen ? Color.accentColor : Color.secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).fontWeight(.semibold)
-                    Text(hint)
-                        .font(.orbitLabel)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(busy)
-        .accessibilityIdentifier(nonCode ? "delivers-not-code" : "delivers-code")
-    }
-
-    /// Landing, Off (board 01 C): what a non-code project folds the landing settings into.
-    private var landingOffSetting: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(ProjectDone.runLanding)
-                Spacer(minLength: 8)
-                Text(RunSettings.switchOff).foregroundStyle(.secondary)
-            }
-            Text(ProjectDone.runLandingOffHint)
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
     }
 
     /// Tasks land on: while nothing has landed, the two lines to choose from, each with what choosing
@@ -3240,10 +3126,8 @@ struct OwnerStartProjectSheet: View {
 /// `ProjectDoneDialog`.
 private struct ProjectDoneSheet: View {
     let store: ProjectDetailModel
-    /// Open, on a task holding an unmet criterion; Change, on the non-code banner. Both put the
-    /// sheet down first.
+    /// Open, on a task holding an unmet criterion. It puts the sheet down first.
     var openTask: ((String) -> Void)? = nil
-    var openDelivers: (() -> Void)? = nil
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var record: ProjectDoneRecord?
@@ -3296,7 +3180,6 @@ private struct ProjectDoneSheet: View {
                 onReopen: { await reopen() },
                 followUps: ProjectDoneFollowUpActions(
                     openTask: openTask,
-                    openDelivers: openDelivers,
                     move: { key, body in await store.moveCriterion(key, body) },
                     openProjects: { model.projects?.projects ?? [] },
                     confirm: { id, body in await store.confirmCriterion(id, body) },
