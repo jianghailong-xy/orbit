@@ -26,6 +26,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { PrismaClient } from '@prisma/client';
+import { uuidToBase62 } from '@orbit/shared';
 
 import { QUEUE_MINUTE as MINUTE, QUEUE_SECOND as SECOND, queueSpecDatabase, queueWorld, type QueueWorld } from '../test-support/sandbox-queue-world';
 import type { Pod } from './kube-client';
@@ -135,7 +136,7 @@ test('the sandbox queue: an unschedulable Pod is no room', { skip: !URL, concurr
     assert.deepEqual(deletes.filter((d) => d.name === pod.metadata.name).map((d) => d.uid), [pod.metadata.uid], 'with its uid as precondition');
     assert.deepEqual(await queuedLines(asked.id), ['SCHEDULER'], 'one QUEUED line, with its cause');
     assert.equal((await toldTo(w, s, 1)).length, 1, 'one notice');
-    assert.match(said.at(-1)!, new RegExp(`^Sandbox ${asked.id} is queued: Orbit Cloud has no room for it right now\\. Position 1\\.`));
+    assert.match(said.at(-1)!, new RegExp(`^Sandbox ${uuidToBase62(asked.id)} is queued: Orbit Cloud has no room for it right now\\. Position 1\\.`));
     assert.ok(w.logs.some((line) => line.level === 'warn' && line.message.includes(INSUFFICIENT)), "the scheduler's message goes to the operator's log");
     // Nothing made a pass due: the queue's row was made by this entry with the usual first pass, 30 s on.
     assert.equal((await w.queueRow())?.retryAt.getTime(), w.clock.now.getTime() + PASS, 'the requeue sets no earlier retryAt');

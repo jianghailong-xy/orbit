@@ -21,6 +21,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { PrismaClient } from '@prisma/client';
+import { uuidToBase62 } from '@orbit/shared';
 
 import { readCapacityGauges } from '../metrics/capacity-metrics';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -159,7 +160,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     assert.ok(pvcOf(w, queued.id), 'it keeps its volume, the image on it');
     assert.deepEqual(podsOf(w, queued.id), []);
     assert.deepEqual(await w.history(queued.id), ['CREATED', 'QUEUED'], 'going back into the queue writes nothing more');
-    assert.equal(w.told.filter((notice) => notice.text.includes(queued.id)).length, 0, 'no session, so no notice');
+    assert.equal(w.told.filter((notice) => notice.text.includes(uuidToBase62(queued.id))).length, 0, 'no session, so no notice');
 
     w.quota({ 'requests.cpu': '1' });
     w.later(30 * SECOND);

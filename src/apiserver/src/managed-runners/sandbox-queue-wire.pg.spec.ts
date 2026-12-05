@@ -215,6 +215,8 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     const notices = w.told.filter((notice) => notice.sessionId === sessionId);
     read.push(...notices.map((notice) => notice.text));
     assert.equal(new Set(notices.map((notice) => notice.key)).size, notices.length, 'each notice has a key of its own');
+    // Each names its sandbox by the public id the tools, sandbox_list and the CLI show, never its internal UUID.
+    for (const notice of notices) assert.match(notice.text, /^Sandbox [0-9A-Za-z]{1,22} /, notice.text);
     return notices.map((notice) => notice.text);
   };
   const forSession = (sessionId: string) => ({ createdBySessionId: sessionId, runsForSessionId: sessionId });
@@ -237,7 +239,7 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     const queued = await w.settle(asked.id);
     assert.equal(queued.state, 'QUEUED');
     assert.deepEqual(await toldTo(w, sa, 1), [
-      `Sandbox ${queued.id} is queued: Orbit Cloud has no room for it right now. Position 1. It starts when room frees, and you are told. `
+      `Sandbox ${uuidToBase62(queued.id)} is queued: Orbit Cloud has no room for it right now. Position 1. It starts when room frees, and you are told. `
       + 'It waits until then unless it is stopped. Nothing was stopped to make room.',
     ]);
 
@@ -257,7 +259,7 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     const live = await w.settle(queued.id);
     assert.deepEqual([live.state, live.queuedMs], ['RUNNING', 12 * MINUTE]);
     const [, running] = await toldTo(w, sa, 2);
-    assert.equal(running, `Sandbox ${live.id} is running, postgres:17 (${live.imageDigest}), until ${live.stopsAt!.toISOString()}. It waited 12 min for room.`);
+    assert.equal(running, `Sandbox ${uuidToBase62(live.id)} is running, postgres:17 (${live.imageDigest}), until ${live.stopsAt!.toISOString()}. It waited 12 min for room.`);
 
     // The second asks in its turn, is refused, and is queued again: its receipt told it once, and nothing more is sent.
     assert.deepEqual([(await w.settle(second.id)).state, (await w.row(second.id)).queuedFrom], ['QUEUED', 'UNPACKING']);
@@ -294,8 +296,8 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     await w.lifecycle.queuePass();
     assert.equal((await w.row(large.id)).state, 'FAILED');
     const told = await toldTo(w, sa, 2);
-    assert.match(told[0], new RegExp(`^Sandbox ${large.id} is queued: Orbit Cloud has no room for it right now\\. Position 1\\.`));
-    assert.equal(told[1], `Sandbox ${large.id} failed: SANDBOX_NO_CAPACITY: Orbit Cloud has no room for a sandbox of this size, even with nothing else running. Ask for less cpu.`);
+    assert.match(told[0], new RegExp(`^Sandbox ${uuidToBase62(large.id)} is queued: Orbit Cloud has no room for it right now\\. Position 1\\.`));
+    assert.equal(told[1], `Sandbox ${uuidToBase62(large.id)} failed: SANDBOX_NO_CAPACITY: Orbit Cloud has no room for a sandbox of this size, even with nothing else running. Ask for less cpu.`);
 
     const waking = await w.lifecycle.wake({ accountId: k, sandboxId: asleep.id, runsForSessionId: sk, cpuMillis: 4000 });
     assert.equal(waking.state, 'WAKING', 'the receipt says WAKING');
@@ -305,9 +307,9 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     assert.deepEqual([(await w.row(asleep.id)).state, (await w.row(asleep.id)).stopReason], ['STOPPED', 'NO_CAPACITY']);
     const wake = (await toldTo(w, sk, before + 2)).slice(before);
     assert.equal(wake[0],
-      `Sandbox ${asleep.id} is queued: Orbit Cloud has no room for it right now. Position 1. It starts when room frees, and you are told. `
+      `Sandbox ${uuidToBase62(asleep.id)} is queued: Orbit Cloud has no room for it right now. Position 1. It starts when room frees, and you are told. `
       + 'It waits until then unless it is stopped. Nothing was stopped to make room.');
-    assert.equal(wake[1], `Sandbox ${asleep.id} was not woken: SANDBOX_NO_CAPACITY: Orbit Cloud has no room for a sandbox of this size, even with nothing else running. Ask for less cpu.`);
+    assert.equal(wake[1], `Sandbox ${uuidToBase62(asleep.id)} was not woken: SANDBOX_NO_CAPACITY: Orbit Cloud has no room for a sandbox of this size, even with nothing else running. Ask for less cpu.`);
     await failures(w, large, asleep);
   });
 
