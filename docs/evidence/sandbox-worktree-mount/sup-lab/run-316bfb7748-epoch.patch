@@ -1,0 +1,13 @@
+diff --git a/src/runner-go/mountfs/server.go b/src/runner-go/mountfs/server.go
+index 6246da71ca..d2e9eb84c2 100644
+--- a/src/runner-go/mountfs/server.go
++++ b/src/runner-go/mountfs/server.go
+@@ -461,7 +461,7 @@ func (s *Server) Open(link Link) (lost <-chan struct{}, err error) {
+ 	s.mu.Lock()
+ 	s.offset = offset
+ 	s.mu.Unlock()
+-	return s.attach(link, 0, 0, false)
++	return s.attach(link, 1, 0, false) // SUP-LAB overlay: plan §6.5, the first stream is epoch 1
+ }
+ 
+ // Attach brings the mount back on a new stream (§6.5): HELLO, the daemon's PROVE, then ACCEPT or
