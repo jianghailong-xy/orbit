@@ -297,8 +297,8 @@ export class ProjectAcceptanceService {
    * taking no project lock: an edit landing between the comparison and the INSERT can only make the
    * row it writes non-current, which the read already reports honestly — the row says which version
    * was confirmed, and it is the read, never the write, that decides whether that version is the one
-   * standing. It no longer turns Automatic on: that is a setting of how the project runs, and
-   * re-confirming criteria after an edit is not a decision about it.
+   * standing. It no longer turns Automatic on: every project is Automatic, and re-confirming
+   * criteria after an edit is not a decision about how it runs.
    */
   async confirmStandardSet(
     ownerId: string,

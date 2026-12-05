@@ -1867,9 +1867,8 @@ export function landingLineOf(payload: unknown): string | null {
  * so (§10.7): the observation's result (O-R4, O-R2 / O-L7) or the DONE that could not freeze the
  * identity (O-T1).
  *
- * Its assignee is `DELIVERY_REVIEW`'s rule: the coordinator, when the project is Automatic and has a
- * conversation that is not over (`conversationIsOver` — one that is only down keeps it); otherwise the
- * owner, from birth. A coordinator's item escalates on the project's window like every other; the
+ * Its assignee is `DELIVERY_REVIEW`'s rule: the coordinator, when the project has a conversation that
+ * is not over (`conversationIsOver` — one that is only down keeps it); otherwise the owner, from birth. A coordinator's item escalates on the project's window like every other; the
  * caller delivers it after the commit (`ProjectOpenItemService.deliverForTasks`), which is also what
  * tells the owner when it is theirs.
  *
@@ -3610,7 +3609,7 @@ function deliveryReviewMessage(
         ];
   return `From Orbit · exception item: ${item.title}\n\n`
     + `${observed}\n`
-    + 'This project has Automatic on: whether this delivery lands is yours to judge, and it does not go to the account owner first. '
+    + 'Whether this delivery lands is yours to judge, and it does not go to the account owner first. '
     + `Read the task’s declaration (${doors.taskGetMcp}, taskId: ${taskId}), the criterion it serves (acceptanceCriteriaItems in `
     + `project_get) and ${exemption ? 'the evidence it was judged on' : 'its actual changes'}, then choose one:\n`
     + `${answers.map((line) => `- ${line}`).join('\n')}\n`

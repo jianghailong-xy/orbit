@@ -87,7 +87,7 @@ export class CoordinatorFactQueueService {
           if (resend) {
             await this.deliveries.requeue(fact, resend);
           } else {
-            // All three producers compose the same Automatic switch and convergence authorizer.
+            // All three producers compose the same convergence authorizer.
             await this.deliveries.queue(fact, this.stopped.authorize, { holdWhilePaused: true, waited: true });
           }
         }
