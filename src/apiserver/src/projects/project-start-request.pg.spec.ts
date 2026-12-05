@@ -321,6 +321,8 @@ test('a coordinator asks its owner to start the project, and the plan is checked
         id,
         ownerId,
         title: `${label} 的项目`,
+        // Off, as a project created before 2210 is: the column's default is on since then.
+        coordinatorEnabled: false,
         coordinatorWorkspaceId: coordinationWorkspaceId,
         coordinatorSessionId: sessionId,
       },

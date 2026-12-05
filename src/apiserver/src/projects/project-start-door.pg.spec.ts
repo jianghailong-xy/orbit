@@ -861,7 +861,9 @@ test('the owner starts a project in one write, once', {
     const project = async (label: string, data: { coordinatorEnabled?: boolean; createdAt: Date }) => {
       const id = randomUUID();
       await prisma.project.create({
-        data: { id, ownerId, title: `backfill ${label}`, ...data },
+        // 0331 ran over pre-2210 rows, whose column default was off: a fixture that names no
+        // switch must be off, or 2210's default makes it a switched-on project.
+        data: { id, ownerId, title: `backfill ${label}`, coordinatorEnabled: false, ...data },
       });
       return id;
     };
