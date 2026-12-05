@@ -1046,7 +1046,7 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
 - **Freshness.** Every 250 ms the daemon sends PING with its own clock, and keeps at most 4 unanswered. For each, the
   runner **drains** its watcher, sends the CHANGE that yields, then PONG with the same clock, all on the ordered
   stream. A drain takes the events that were queued when it began, by a size read at that moment, and no more
-  (Linux: `FIONREAD` on the inotify descriptor, then that many bytes; macOS: `FSEventStreamFlushSync`; Windows: the
+  (Linux: `FIONREAD` on the inotify descriptor, then that many bytes; macOS: a fence, §6.7.9; Windows: the
   buffer of the read that has completed). It does not wait for the queue to be empty, so a tool that keeps writing
   on the runner cannot hold a PONG back (review finding 4). The runner drains at most once per 100 ms per mount; a
   PING that arrives sooner is answered by the next drain (§4). So when the PONG of a PING sent at time P arrives,
@@ -1589,8 +1589,13 @@ and other tools that compare file times may rebuild or skip files." (§5.3.)
   `EACCES` (E24) and is never downloaded. As built (RUN-MAC): the stream is on the root's final path (`F_GETPATH`),
   and as on Windows a directory's "watch" is the server's name for it, an event's path being matched to the
   directory it names. Each of the three flags, and `RootChanged`, makes the **whole tree** untrusted and walked
-  again (TRUST {root, off}), as inotify's overflow does: slower, never staler. A drain first calls
-  `FSEventStreamFlushSync`, so what the 50 ms latency still held is in it. FSEvents' flags for a path accumulate
+  again (TRUST {root, off}), as inotify's overflow does: slower, never staler. FSEvents is told of a change only
+  after the call that made it returned (D, §6.3.8), so a drain that answers a PING or a barrier first sets a
+  **fence**: it makes a file in a directory of its own outside the worktree, which the same stream watches, calls
+  `FSEventStreamFlushAsync`, and waits for that file's event. FSEvents delivers events in the order of their ids,
+  so once the fence is in, so is every change that finished before it; a fence not in within 2 s makes the tree
+  untrusted and walked again. (`FSEventStreamFlushSync` from another thread was seen to hang the drain on CI, and is
+  not used.) FSEvents' flags for a path accumulate
   over the events it coalesces, so a `chmod` just after a create may carry "contents may have changed": that costs
   the daemon a cached copy, never a stale one. FSEvents is reached through purego, since the release builds have
   no cgo (`docs/dependency-security.md`).
