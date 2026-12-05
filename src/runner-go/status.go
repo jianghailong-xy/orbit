@@ -670,8 +670,8 @@ func statusCheckLine(r *statusReport) string {
 // without systemd).
 type localServiceStatus struct {
 	State   string // running | not-running | not-installed | unknown
-	Manager string // systemd | systemd-user | launchd
-	Name    string // unit or label
+	Manager string // systemd | systemd-user | launchd | task-scheduler
+	Name    string // unit, label or task
 	Summary string // why it is not running, or why it is unknown
 	start   string // the command that starts it
 }
@@ -689,8 +689,10 @@ func readLocalService() localServiceStatus {
 		return readSystemdService(u, func(unit string) (map[string]string, error) { return systemdShow(unit, false) })
 	case "darwin":
 		return readLaunchdService(u)
+	case "windows":
+		return readWindowsTaskService(u)
 	}
-	return localServiceStatus{State: "unknown", Summary: "the service runs on Linux and macOS only"}
+	return localServiceStatus{State: "unknown", Summary: "the service runs on Linux, macOS and Windows only"}
 }
 
 // readSystemdService finds the unit that runs this runner — this process's machineHome — among the
@@ -820,6 +822,8 @@ func statusLogHint(s *statusService) string {
 		return "journalctl --user-unit " + s.Name + " -e"
 	case s.Manager == "launchd":
 		return "tail -n 100 " + filepath.Join(machineHome(), "runner.log")
+	case s.Manager == "task-scheduler":
+		return `Get-Content -Tail 100 "` + filepath.Join(machineHome(), "runner.log") + `"`
 	}
 	return ""
 }
