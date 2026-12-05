@@ -20,8 +20,9 @@ import type { ManagedSandboxState } from '@prisma/client';
  *                  (3600 s): a seed that stalls or overruns fails, and the sandbox runs on (§6, §7.1)
  *   WAKING         600 s, the old attachment's release included
  *   STOPPING       300 s, after which the Pod is deleted with no grace
- *   QUEUED         1800 s in all for one create or wake, summed over every time it was queued (§16.4): at it the
- *                  sandbox ends as §5's no-room endings say, which for a wake is STOPPED, not FAILED
+ *
+ * QUEUED has none (S35, §16.4): a queued create or wake waits until room frees or it is cancelled. Its old limit,
+ * `queuedSeconds`, is refused in a profile, so an operator who set it does not believe requests end at it.
  */
 
 /** What a profile may say about the deadlines: any field, the rest from SANDBOX_DEADLINE_DEFAULTS. */
@@ -33,7 +34,6 @@ export interface SandboxDeadlineProfile {
   seeding?: { stallSeconds?: number; capSeconds?: number };
   wakingSeconds?: number;
   stoppingSeconds?: number;
-  queuedSeconds?: number;
 }
 
 /** Every deadline, filled. */
@@ -45,7 +45,6 @@ export interface SandboxDeadlines {
   seeding: { stallSeconds: number; capSeconds: number };
   wakingSeconds: number;
   stoppingSeconds: number;
-  queuedSeconds: number;
 }
 
 export const SANDBOX_DEADLINE_DEFAULTS: Readonly<SandboxDeadlines> = Object.freeze({
@@ -56,7 +55,6 @@ export const SANDBOX_DEADLINE_DEFAULTS: Readonly<SandboxDeadlines> = Object.free
   seeding: Object.freeze({ stallSeconds: 120, capSeconds: 3600 }),
   wakingSeconds: 600,
   stoppingSeconds: 300,
-  queuedSeconds: 1800,
 });
 
 /** The longest any one deadline may be set to: a day. */
@@ -80,7 +78,6 @@ export function sandboxDeadlines(sandbox: { deadlines?: SandboxDeadlineProfile }
     },
     wakingSeconds: given.wakingSeconds ?? d.wakingSeconds,
     stoppingSeconds: given.stoppingSeconds ?? d.stoppingSeconds,
-    queuedSeconds: given.queuedSeconds ?? d.queuedSeconds,
   };
 }
 
@@ -131,10 +128,14 @@ export function spokenDuration(ms: number): string {
   return seconds === 0 ? `${minutes} min` : `${minutes} min ${seconds} s`;
 }
 
-/** Whether a state has a deadline the lifecycle enforces. */
+/** Whether a state has a deadline the lifecycle enforces. QUEUED has none since S35. */
 export function hasDeadline(state: ManagedSandboxState): boolean {
-  return ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'WAKING', 'STOPPING', 'QUEUED'].includes(state);
+  return ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'WAKING', 'STOPPING'].includes(state);
 }
+
+/** What a profile that still names the queue's removed limit is told (§16.4). */
+export const QUEUED_SECONDS_REMOVED =
+  'sandbox.deadlines.queuedSeconds was removed on 2026-12-05 (S35): a queued sandbox waits until room frees or it is stopped.';
 
 /**
  * Check `sandbox.deadlines` as a profile gives it: absent, or an object of the fields above, each a whole number of
@@ -159,12 +160,13 @@ export function parseSandboxDeadlines(value: unknown, problems: string[]): Sandb
     seeding: { stallSeconds: 'seconds', capSeconds: 'seconds' },
     wakingSeconds: 'seconds',
     stoppingSeconds: 'seconds',
-    queuedSeconds: 'seconds',
   };
   for (const [key, v] of Object.entries(value)) {
     const shape = shapes[key];
     const path = `${where}.${key}`;
-    if (!shape) {
+    if (key === 'queuedSeconds') {
+      problems.push(QUEUED_SECONDS_REMOVED);
+    } else if (!shape) {
       problems.push(`${path} is not a sandbox deadline (${Object.keys(shapes).join(', ')})`);
     } else if (shape === 'seconds') {
       seconds(path, v);

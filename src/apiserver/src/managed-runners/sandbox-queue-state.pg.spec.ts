@@ -13,7 +13,7 @@
  *   (2) a create whose volume the quota refuses is QUEUED from PROVISIONING with no volume and no Pod, and returns
  *       there when a delete frees the storage;
  *   (3) a create whose run Pod the quota refuses is QUEUED from STARTING; queued a second time in one request it
- *       writes no second QUEUED line, its deadline is what is left of the limit, and QUEUE_ENDED says the whole wait;
+ *       writes no second QUEUED line, it has no deadline (S35), and QUEUE_ENDED says the whole wait;
  *   (4) a wake whose Pod the quota refuses is QUEUED from WAKING with its volume kept and no purge date, is refused
  *       an extend, and returns to WAKING; its new run starts at RUNNING.
  */
@@ -24,7 +24,7 @@ import type { PrismaClient } from '@prisma/client';
 
 import { readCapacityGauges } from '../metrics/capacity-metrics';
 import type { PrismaService } from '../prisma/prisma.service';
-import { QUEUE_LIMIT_MS, QUEUE_MINUTE as MINUTE, QUEUE_SECOND as SECOND, queueSpecDatabase, queueWorld, type QueueWorld } from '../test-support/sandbox-queue-world';
+import { QUEUE_MINUTE as MINUTE, QUEUE_SECOND as SECOND, queueSpecDatabase, queueWorld, type QueueWorld } from '../test-support/sandbox-queue-world';
 import type { PersistentVolumeClaim } from './kube-client';
 import { managedRunnerWork } from './managed-runner-work';
 import { sandboxRunPodName, sandboxUnpackPodName } from './managed-sandbox-pods';
@@ -59,7 +59,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     assert.equal(asked.state, 'RESOLVING', 'the receipt says RESOLVING: nothing says there is no room until Kubernetes is asked');
     const queued = await w.settle(asked.id);
     assert.deepEqual([queued.state, queued.queuedFrom, queued.failure, queued.stopReason], ['QUEUED', 'UNPACKING', null, null]);
-    assert.deepEqual([queued.queuedAt?.toISOString(), queued.stateDeadlineAt?.toISOString()], [at(w), at(w, QUEUE_LIMIT_MS)], 'queued now, until the limit');
+    assert.deepEqual([queued.queuedAt?.toISOString(), queued.stateDeadlineAt, queued.queueCause], [at(w), null, 'QUOTA'], 'queued now, with no deadline (S35), the quota its cause');
     assert.deepEqual([queued.requestedAt.toISOString(), queued.queuedMs], [asked.createdAt.toISOString(), 0]);
     assert.deepEqual([queued.reservedPods, queued.reservedCpu, queued.reservedMemoryMiB, queued.reservedDiskGiB], [1, 1000, 4096, 10], 'its reservation is its place');
     assert.deepEqual([queued.stopsAt, queued.purgeAt, queued.hasRun, queued.runStartedAt], [null, null, false, null], 'no stop time, no purge date, no run');
@@ -67,7 +67,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     assert.deepEqual(podsOf(w, queued.id), [], 'and holds no Pod');
     assert.equal(await db.managedSandboxRun.count({ where: { sandboxId: queued.id } }), 0, 'no run is recorded for the wait');
     assert.deepEqual(await w.history(queued.id), ['CREATED', 'QUEUED']);
-    assert.equal((await w.lifecycle.due(100)).includes(queued.id), false, 'nothing for the worker to do with it before its limit');
+    assert.equal((await w.lifecycle.due(100)).includes(queued.id), false, 'nothing for the worker to do with it: the queue pass moves it');
     // It takes no command, and the refusal says why: it is waiting for room, not broken.
     await assert.rejects(attachExec(db, { accountId: b, sandboxId: queued.id, sessionId, tty: false }, w.clock.now), (error: ExecAttachRefused) => {
       assert.deepEqual([error.status, error.code, error.message], [409, SANDBOX_NOT_RUNNING, 'The sandbox is queued for room on Orbit Cloud: only a running sandbox takes commands.']);
@@ -79,7 +79,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     assert.deepEqual(
       [during.reserved.cpu - before.reserved.cpu, during.reserved.memory - before.reserved.memory, during.reserved.pods - before.reserved.pods, during.reserved.disk - before.reserved.disk],
       [0, 0, 0, 10 * GIB], 'orbit_sandbox_reserved: its compute is left out, its disk is there');
-    assert.deepEqual([during.states.queued - before.states.queued, during.queue.length.create - before.queue.length.create], [1, 1]);
+    assert.deepEqual([during.states.queued - before.states.queued, during.queue.length.create.quota - before.queue.length.create.quota], [1, 1]);
     assert.deepEqual([during.queue.requested.cpu - before.queue.requested.cpu, during.queue.requested.memory - before.queue.requested.memory], [1, 4 * GIB]);
     assert.deepEqual(await managedRunnerWork(db as unknown as PrismaService, runnerId), [], 'a queued sandbox keeps no runner awake');
 
@@ -103,7 +103,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     assert.deepEqual(await w.history(queued.id), ['CREATED', 'QUEUED', 'QUEUE_ENDED STARTED 8000']);
     assert.deepEqual(await managedRunnerWork(db as unknown as PrismaService, runnerId), ['SANDBOX'], 'running, it keeps its session\'s runner awake');
     const after = await gauges();
-    assert.deepEqual([after.states.queued - before.states.queued, after.queue.length.create - before.queue.length.create, after.queue.ended.started - before.queue.ended.started], [0, 0, 1]);
+    assert.deepEqual([after.states.queued - before.states.queued, after.queue.length.create.quota - before.queue.length.create.quota, after.queue.ended.started - before.queue.ended.started], [0, 0, 1]);
   });
 
   await t.test('(2) refused its volume: QUEUED from PROVISIONING with no volume and no Pod, then back when storage frees', async () => {
@@ -113,7 +113,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     const first = await w.made(a);
     assert.equal(first.state, 'RUNNING');
     const queued = await w.made(b);
-    assert.deepEqual([queued.state, queued.queuedFrom, queued.stateDeadlineAt?.toISOString()], ['QUEUED', 'PROVISIONING', at(w, QUEUE_LIMIT_MS)]);
+    assert.deepEqual([queued.state, queued.queuedFrom, queued.stateDeadlineAt, queued.queueCause], ['QUEUED', 'PROVISIONING', null, 'QUOTA']);
     assert.equal(pvcOf(w, queued.id), undefined, 'refused its volume, it has none');
     assert.deepEqual(podsOf(w, queued.id), []);
     assert.deepEqual([queued.reservedPods, queued.reservedDiskGiB], [1, 10]);
@@ -154,7 +154,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     await w.lifecycle.advance(queued.id);
     const again = await w.row(queued.id);
     assert.deepEqual([again.state, again.queuedFrom, again.queuedAt?.toISOString(), again.queuedMs], ['QUEUED', 'STARTING', at(w), 13 * SECOND]);
-    assert.equal(again.stateDeadlineAt?.toISOString(), at(w, QUEUE_LIMIT_MS - 13 * SECOND), 'what is left of the 30 minutes, not 30 more');
+    assert.equal(again.stateDeadlineAt, null, 'no deadline on a second entry either (S35)');
     assert.equal(again.requestedAt.toISOString(), called, 'and its place in the order is still its call\'s');
     assert.ok(pvcOf(w, queued.id), 'it keeps its volume, the image on it');
     assert.deepEqual(podsOf(w, queued.id), []);
@@ -186,7 +186,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     const waking = await w.lifecycle.wake({ accountId: a, sandboxId: kept.id, runsForSessionId: null });
     assert.deepEqual([waking.state, waking.requestedAt.toISOString()], ['WAKING', at(w)], 'a wake is a new request, asked for now');
     const queued = await w.settle(kept.id);
-    assert.deepEqual([queued.state, queued.queuedFrom, queued.stateDeadlineAt?.toISOString()], ['QUEUED', 'WAKING', at(w, QUEUE_LIMIT_MS)]);
+    assert.deepEqual([queued.state, queued.queuedFrom, queued.stateDeadlineAt], ['QUEUED', 'WAKING', null]);
     assert.deepEqual([queued.purgeAt, queued.stopsAt, queued.hasRun], [null, null, true], 'a queued wake is not purged, and has no stop time');
     assert.deepEqual([queued.reservedPods, queued.reservedCpu, queued.reservedDiskGiB], [1, 1000, 10]);
     assert.ok(pvcOf(w, kept.id), 'its volume is kept, as a stopped sandbox\'s is');
@@ -194,9 +194,9 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     assert.deepEqual(await w.history(kept.id), ['CREATED', 'STOPPED', 'WOKEN', 'QUEUED']);
     assert.equal(await db.managedSandboxRun.count({ where: { sandboxId: kept.id, endedAt: null } }), 0, 'no run is open while it waits');
     await assert.rejects(w.lifecycle.extend(a, kept.id, 30), (error: { getStatus?: () => number }) => error.getStatus?.() === 409, 'an extend is refused as for any sandbox that is not running');
-    w.later(31 * 24 * 60 * MINUTE - QUEUE_LIMIT_MS);
-    assert.deepEqual(await w.lifecycle.purgeExpired(), [], 'and no purge takes it, 30 days on from its stop');
-    w.later(-(31 * 24 * 60 * MINUTE - QUEUE_LIMIT_MS));
+    w.later(31 * 24 * 60 * MINUTE);
+    assert.deepEqual(await w.lifecycle.purgeExpired(), [], 'and no purge takes it, 30 days on from its stop, however long it waits');
+    w.later(-(31 * 24 * 60 * MINUTE));
 
     w.later(20 * SECOND);
     await w.stopped(b, other.id);

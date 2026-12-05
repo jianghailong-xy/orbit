@@ -6,16 +6,19 @@
  *
  *   (1) on the production apiserver (the setup of sandbox-wire.pg.spec.ts: the real lifecycle behind the real routes),
  *       a create and a wake at the runner's door and at the owner's: queued at the call, the receipt says QUEUED with
- *       queuePosition, queuedAt, queueEndsAt and the message, the same fields at both doors; not queued, it says
- *       RESOLVING or WAKING with those fields null and no message; the agent's list and both of the owner's give a
- *       queued sandbox its state and the three fields; the cap's refusal counts the queued ones, in the design's words;
+ *       queuePosition, queuedAt and the message, the same fields at both doors; not queued, it says RESOLVING or
+ *       WAKING with those fields null and no message; the agent's list and both of the owner's give a queued sandbox
+ *       its state and the two fields; no body names queueEndsAt (S35); the cap's refusal counts the queued ones, in
+ *       the design's words;
  *   (2) the notices to the session a sandbox runs for, with the real lifecycle and sweep and a quota that refuses by
- *       size: queued after the call, running after a wait, a create and a wake at the limit, and cannot fit in both
- *       frames, each in the design's words and each sent once; a receipt that already said QUEUED gets no queued notice;
+ *       size: queued after the call, running after a wait, and cannot fit in both frames, each in the design's words
+ *       and each sent once; a create and a wake still queued hours on are told nothing more, since the queue has no
+ *       limit (S35); a receipt that already said QUEUED gets no queued notice;
  *   (3) no figure of the quota is in any body, failure or notice;
  *   (4) the queue as the clients read it (§16.8): the session panel's list, Settings → Sandboxes' list, usage and
- *       histories (a wait that started, timed out, was stopped or could not fit), and the owner's stop of a queued
- *       sandbox, answered by the production apiserver over sandboxes the real lifecycle queued.
+ *       histories (a wait that started, was stopped or could not fit, and a line written before S35 that timed out),
+ *       and the owner's stop of a queued sandbox, answered by the production apiserver over sandboxes the real
+ *       lifecycle queued.
  *
  * `src/web/src/test/sandboxQueuePayloads.json` holds the answers of (4) for the clients' tests (web, OrbitKit,
  * Android). With SANDBOX_QUEUE_WIRE_OUT set to a file, this spec writes what the server answered there (the capture);
@@ -34,7 +37,7 @@ import { Client } from 'pg';
 
 import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
 import { generateToken, hashPassword, sha256 } from '../common/crypto.util';
-import { QUEUE_LIMIT_MS, QUEUE_MINUTE as MINUTE, QUEUE_SECOND as SECOND, queueSpecDatabase, queueWorld, type QueueWorld } from '../test-support/sandbox-queue-world';
+import { QUEUE_MINUTE as MINUTE, QUEUE_SECOND as SECOND, queueSpecDatabase, queueWorld, type QueueWorld } from '../test-support/sandbox-queue-world';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -70,8 +73,6 @@ Module._load = function (request) {
 
 /** Words of Kubernetes' quota refusal, and of a quota: none belongs in anything a caller reads. */
 const QUOTA_WORDS = /exceeded quota|requests\.(cpu|memory|storage)|limited:|used:|ResourceQuota|sandbox-budget/;
-const ISO_SECOND = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
-const toSecond = (iso: string) => iso.replace(/\.\d{3}Z$/, 'Z');
 /** What an answer is made of: each key's kind, and for a list the distinct shapes of its rows. */
 const shape = (value: unknown): unknown => {
   if (Array.isArray(value)) return [...new Set(value.map((item) => JSON.stringify(shape(item))))].sort().map((item) => JSON.parse(item) as unknown);
@@ -120,7 +121,7 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
       select: { id: true },
     })).id;
     const session = { 'x-orbit-session-id': uuidToBase62(sessionId) };
-    type View = { id: string; state: string; stopsAt: string | null; queuePosition: number | null; queuedAt: string | null; queueEndsAt: string | null; message?: string };
+    type View = { id: string; state: string; stopsAt: string | null; queuePosition: number | null; queuedAt: string | null; message?: string };
     /** The two doors: the runner's, for a session, and the owner's own. */
     const doors = {
       runner: (method: string, route: string, body?: object) => call(on, method, `/api/runner/sandboxes${route}`, token, body, session),
@@ -136,27 +137,26 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     // Another account's request is queued: refused its Pod a moment ago, as the worker would have left it.
     const first = await call(on, 'POST', '/api/sandboxes', earlier.bearer, { purpose: 'Run the earlier request' });
     assert.equal(first.status, 202, first.text);
-    assert.deepEqual([first.json.state, first.json.queuePosition, first.json.queuedAt, first.json.queueEndsAt, 'message' in first.json], ['RESOLVING', null, null, null, false]);
+    assert.deepEqual([first.json.state, first.json.queuePosition, first.json.queuedAt, 'queueEndsAt' in first.json, 'message' in first.json], ['RESOLVING', null, null, false, false]);
     await sql.query(
-      `UPDATE managed_sandbox SET state = 'QUEUED', queued_from = 'UNPACKING', queued_at = now(), state_deadline_at = now() + interval '30 minutes' WHERE id = $1`,
+      `UPDATE managed_sandbox SET state = 'QUEUED', queued_from = 'UNPACKING', queued_at = now(), queue_cause = 'QUOTA', state_deadline_at = NULL WHERE id = $1`,
       [toUuid(first.json.id as string)]);
 
-    // Queued at the call, at each door: the same fields, and the message with its position and the time it stops waiting.
+    // Queued at the call, at each door: the same fields, and the message with its position; no time it stops waiting (S35).
     const queued: Record<string, View> = {};
     for (const [door, position] of [['runner', 2], ['owner', 3]] as const) {
       const receipt = await sent(door, 'POST', '', { purpose: `Queued at the ${door}'s door` }, 202) as View;
       queued[door] = receipt;
       assert.deepEqual([receipt.state, receipt.queuePosition, receipt.stopsAt], ['QUEUED', position, null], door);
-      assert.ok(receipt.queuedAt && receipt.queueEndsAt, door);
-      assert.equal(Date.parse(receipt.queueEndsAt!) - Date.parse(receipt.queuedAt!), QUEUE_LIMIT_MS, 'it stops waiting 30 minutes on');
-      assert.match(toSecond(receipt.queueEndsAt!), ISO_SECOND);
+      assert.ok(receipt.queuedAt, door);
+      assert.equal('queueEndsAt' in receipt, false, `${door}: no time it stops waiting`);
       assert.equal(receipt.message,
         `Orbit Cloud has no room for this sandbox right now, so it is queued: position ${position}. It starts when room frees, and this session is told. `
-        + `If there is still no room at ${toSecond(receipt.queueEndsAt!)}, it ends with SANDBOX_NO_CAPACITY. Nothing is stopped to make room.`, door);
+        + 'It waits until then unless it is stopped. Nothing is stopped to make room.', door);
     }
     assert.deepEqual(Object.keys(queued.runner).sort(), Object.keys(queued.owner).sort(), 'the routes\' bodies carry the same fields at both doors');
 
-    // The lists: the agent's, the owner's and Settings', each with the queued sandboxes' state and three fields.
+    // The lists: the agent's, the owner's and Settings', each with the queued sandboxes' state and two fields.
     const lists = {
       agent: await sent('runner', 'GET', '', undefined, 200) as View[],
       owner: await sent('owner', 'GET', '', undefined, 200) as View[],
@@ -166,7 +166,7 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
       const byId = new Map(rows.map((row) => [row.id, row]));
       for (const receipt of Object.values(queued)) {
         const row = byId.get(receipt.id);
-        assert.deepEqual([row?.state, row?.queuePosition, row?.queuedAt, row?.queueEndsAt], ['QUEUED', receipt.queuePosition, receipt.queuedAt, receipt.queueEndsAt], `${name} list`);
+        assert.deepEqual([row?.state, row?.queuePosition, row?.queuedAt, row && 'queueEndsAt' in row], ['QUEUED', receipt.queuePosition, receipt.queuedAt, false], `${name} list`);
         assert.equal(row && 'message' in row, false, `${name} list: the message is the receipt's`);
       }
     }
@@ -185,7 +185,7 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     for (const door of ['runner', 'owner'] as const) {
       const receipt = await sent(door, 'POST', '', { purpose: `Half a core at the ${door}'s door`, cpu: 0.5 }, 202) as View;
       small[door] = receipt;
-      assert.deepEqual([receipt.state, receipt.queuePosition, receipt.queuedAt, receipt.queueEndsAt, 'message' in receipt], ['RESOLVING', null, null, null, false], `${door}: not queued`);
+      assert.deepEqual([receipt.state, receipt.queuePosition, receipt.queuedAt, 'queueEndsAt' in receipt, 'message' in receipt], ['RESOLVING', null, null, false, false], `${door}: not queued`);
     }
 
     // A wake, at each door: as it was (half a core) it is not queued; asked for a whole core it is, at the call.
@@ -196,13 +196,13 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     for (const [door, position] of [['runner', 2], ['owner', 3]] as const) {
       await stopped(small[door].id);
       const waking = await sent(door, 'POST', `/${small[door].id}/wake`, {}, 202) as View;
-      assert.deepEqual([waking.state, waking.queuePosition, waking.queuedAt, waking.queueEndsAt, 'message' in waking], ['WAKING', null, null, null, false], `${door}: a wake that is not queued`);
+      assert.deepEqual([waking.state, waking.queuePosition, waking.queuedAt, 'queueEndsAt' in waking, 'message' in waking], ['WAKING', null, null, false, false], `${door}: a wake that is not queued`);
       await stopped(small[door].id);
       const receipt = await sent(door, 'POST', `/${small[door].id}/wake`, { cpu: 1 }, 202) as View;
-      assert.deepEqual([receipt.state, receipt.queuePosition], ['QUEUED', position], `${door}: a wake queued at the call`);
+      assert.deepEqual([receipt.state, receipt.queuePosition, 'queueEndsAt' in receipt], ['QUEUED', position, false], `${door}: a wake queued at the call`);
       assert.equal(receipt.message,
         `Orbit Cloud has no room for this sandbox right now, so it is queued: position ${position}. It starts when room frees, and this session is told. `
-        + `If there is still no room at ${toSecond(receipt.queueEndsAt!)}, it ends with SANDBOX_NO_CAPACITY. Nothing is stopped to make room.`, door);
+        + 'It waits until then unless it is stopped. Nothing is stopped to make room.', door);
     }
     const history = await sent('owner', 'GET', `/${small.owner.id}/history`, undefined, 200) as Array<{ kind: string; queueOutcome?: string | null }>;
     assert.ok(history.some((line) => line.kind === 'QUEUED'), `the history names the queue: ${JSON.stringify(history.map((line) => line.kind))}`);
@@ -217,13 +217,12 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     assert.equal(new Set(notices.map((notice) => notice.key)).size, notices.length, 'each notice has a key of its own');
     return notices.map((notice) => notice.text);
   };
-  const iso = (w: QueueWorld, ms = 0) => toSecond(new Date(w.clock.now.getTime() + ms).toISOString());
   const forSession = (sessionId: string) => ({ createdBySessionId: sessionId, runsForSessionId: sessionId });
   const failures = async (w: QueueWorld, ...rows: ManagedSandbox[]) => {
     for (const row of rows) read.push((await w.row(row.id)).failure ?? '');
   };
 
-  await t.test('(2) the notices: queued after the call, running after a wait, a create and a wake at the limit, each once', async () => {
+  await t.test('(2) the notices: queued after the call, running after a wait, each once; nothing more for hours of waiting', async () => {
     const w = await queueWorld(db);
     const [x, a, b, k] = [await w.account(), await w.account(), await w.account(), await w.account()];
     const [sa, sb, sk] = [await w.session(a), await w.session(b), await w.session(k)];
@@ -239,7 +238,7 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     assert.equal(queued.state, 'QUEUED');
     assert.deepEqual(await toldTo(w, sa, 1), [
       `Sandbox ${queued.id} is queued: Orbit Cloud has no room for it right now. Position 1. It starts when room frees, and you are told. `
-      + `If there is still no room at ${iso(w, QUEUE_LIMIT_MS)}, it ends with SANDBOX_NO_CAPACITY. Nothing was stopped to make room.`,
+      + 'It waits until then unless it is stopped. Nothing was stopped to make room.',
     ]);
 
     // Two more, queued at the call: their receipts said so, and no notice repeats it.
@@ -264,29 +263,21 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     assert.deepEqual([(await w.settle(second.id)).state, (await w.row(second.id)).queuedFrom], ['QUEUED', 'UNPACKING']);
     assert.equal((await toldTo(w, sb, 0)).length, 0);
 
-    // Each at its own limit: the create FAILED, the wake still stopped.
-    const poll = async () => {
+    // No limit (S35): three hours on, polled each hour, the create and the wake still wait with no deadline, and no
+    // session is told anything more.
+    for (let hour = 0; hour < 3; hour += 1) {
+      w.later(60 * MINUTE);
       for (const id of await w.lifecycle.due(100)) await w.lifecycle.advance(id);
-    };
-    w.later(second.stateDeadlineAt!.getTime() - w.clock.now.getTime());
-    await poll();
-    const failed = await w.row(second.id);
-    assert.equal(failed.failure, 'SANDBOX_NO_CAPACITY: Orbit Cloud had no room for this sandbox for 30 minutes. Nothing was stopped to make room.');
-    assert.deepEqual(await toldTo(w, sb, 1), [
-      `Sandbox ${failed.id} failed: SANDBOX_NO_CAPACITY: Orbit Cloud had no room for this sandbox for 30 minutes. Nothing was stopped to make room. Create it again later, or ask for less cpu.`,
-    ]);
-    w.later(SECOND);
-    await poll();
-    assert.deepEqual([(await w.row(asleep.id)).state, (await w.row(asleep.id)).stopReason], ['STOPPED', 'NO_CAPACITY']);
-    assert.deepEqual((await toldTo(w, sk, before + 1)).slice(before), [
-      `Sandbox ${asleep.id} was not woken: Orbit Cloud had no room for it for 30 minutes, and nothing was stopped to make room. `
-      + 'It is still stopped with its files kept; wake it again later, or with less cpu.',
-    ]);
+    }
+    for (const id of [second.id, asleep.id]) {
+      const row = await w.row(id);
+      assert.deepEqual([row.state, row.stateDeadlineAt, row.failure], ['QUEUED', null, null], id);
+    }
+    assert.deepEqual([(await toldTo(w, sb, 0)).length, (await toldTo(w, sk, before)).length], [0, before]);
 
-    // Sent once: the same events again tell no session a second time.
-    for (const [id, event] of [[live.id, 'RUNNING'], [failed.id, 'FAILED'], [asleep.id, 'NO_CAPACITY']] as const) w.lifecycle.onEvent(await w.row(id), event);
-    assert.deepEqual([(await toldTo(w, sa, 2)).length, (await toldTo(w, sb, 1)).length, (await toldTo(w, sk, before + 1)).length], [2, 1, before + 1]);
-    await failures(w, failed, asleep);
+    // Sent once: the same event again tells no session a second time.
+    w.lifecycle.onEvent(await w.row(live.id), 'RUNNING');
+    assert.deepEqual([(await toldTo(w, sa, 2)).length, (await toldTo(w, sb, 0)).length, (await toldTo(w, sk, before)).length], [2, 0, before]);
   });
 
   await t.test('(2b) cannot fit, in both frames: a create failed, a wake not woken', async () => {
@@ -315,7 +306,7 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     const wake = (await toldTo(w, sk, before + 2)).slice(before);
     assert.equal(wake[0],
       `Sandbox ${asleep.id} is queued: Orbit Cloud has no room for it right now. Position 1. It starts when room frees, and you are told. `
-      + `If there is still no room at ${iso(w, QUEUE_LIMIT_MS - 30 * SECOND)}, it ends with SANDBOX_NO_CAPACITY. Nothing was stopped to make room.`);
+      + 'It waits until then unless it is stopped. Nothing was stopped to make room.');
     assert.equal(wake[1], `Sandbox ${asleep.id} was not woken: SANDBOX_NO_CAPACITY: Orbit Cloud has no room for a sandbox of this size, even with nothing else running. Ask for less cpu.`);
     await failures(w, large, asleep);
   });
@@ -355,12 +346,19 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     w.later(30 * SECOND);
     await w.lifecycle.queuePass();
     assert.equal((await w.row(tooLarge.id)).state, 'FAILED');
-    // The quota full of another account's sandbox: one waits to the limit, one is stopped by its agent.
+    // The quota full of another account's sandbox: one waits half an hour and is stopped, then made what a server
+    // before S35 wrote of a wait that reached the limit (a line clients still show); one is stopped by its agent.
     w.quota({ 'requests.cpu': '1' });
     const holder = await w.made(other);
     const timedOut = await w.made(user.id, mine('Load the fixture database'));
     w.later(30 * MINUTE);
     for (const id of await w.lifecycle.due(100)) await w.lifecycle.advance(id);
+    assert.equal((await w.row(timedOut.id)).state, 'QUEUED', 'no limit ends it');
+    await w.lifecycle.stop(user.id, timedOut.id, 'AGENT');
+    const legacy = 'SANDBOX_NO_CAPACITY: Orbit Cloud had no room for this sandbox for 30 minutes. Nothing was stopped to make room.';
+    await db.managedSandboxEvent.updateMany({ where: { sandboxId: timedOut.id, kind: 'QUEUE_ENDED' }, data: { queueOutcome: 'TIMED_OUT' } });
+    await db.managedSandboxEvent.updateMany({ where: { sandboxId: timedOut.id, kind: 'FAILED' }, data: { detail: legacy } });
+    await db.managedSandbox.update({ where: { id: timedOut.id }, data: { failure: legacy } });
     assert.equal((await w.row(timedOut.id)).state, 'FAILED');
     const cancelled = await w.made(user.id, mine('Reproduce the flaky migration test'));
     w.later(2 * MINUTE);
@@ -398,7 +396,7 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
       read.push(reply.text);
       return reply.json as T;
     };
-    type View = { id: string; state: string; queuePosition: number | null; queuedAt: string | null; queueEndsAt: string | null; failure: string | null };
+    type View = { id: string; state: string; queuePosition: number | null; queuedAt: string | null; failure: string | null };
     type Line = { kind: string; queueOutcome?: string | null; waitedMs?: number | null };
     type Usage = { sandboxes: Array<{ sandboxId: string; coreHours: number }> };
     const shown = uuidToBase62(sessionId);
@@ -433,7 +431,7 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     captured.accountRunningAndQueued = await get<View[]>('/api/sandboxes/account');
     captured.usageRunningAndQueued = await get<Usage>('/api/sandboxes/usage');
 
-    // The histories, one for each way a wait ends, and one still waiting.
+    // The histories, one for each way a wait ends (the timed-out one written as before S35), and one still waiting.
     const history: Record<string, Line[]> = {};
     for (const [name, id] of [['started', ran.id], ['timedOut', timedOut.id], ['stopped', waiting.id], ['tooLarge', tooLarge.id]] as const) {
       history[name] = await get<Line[]>(`/api/sandboxes/${uuidToBase62(id)}/history`);
@@ -442,7 +440,8 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     const ends = (name: string) => history[name].filter((line) => line.kind === 'QUEUE_ENDED').map((line) => [line.queueOutcome, line.waitedMs]);
     assert.deepEqual(ends('started'), [['STARTED', 12 * MINUTE]]);
     assert.equal(history.started.filter((line) => line.kind === 'QUEUED').length, 2, 'the wake is waiting again');
-    assert.deepEqual(ends('timedOut'), [['TIMED_OUT', QUEUE_LIMIT_MS]]);
+    assert.deepEqual(ends('timedOut'), [['TIMED_OUT', 30 * MINUTE]]);
+    for (const rows of [both, mixed, captured.accountQueued as View[]]) for (const row of rows) assert.equal('queueEndsAt' in row, false, 'no list names queueEndsAt');
     assert.deepEqual(ends('stopped').map(([outcome]) => outcome), ['CANCELLED']);
     assert.deepEqual(ends('tooLarge').map(([outcome]) => outcome), ['CANNOT_FIT']);
 

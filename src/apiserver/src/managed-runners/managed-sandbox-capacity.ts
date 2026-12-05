@@ -12,8 +12,9 @@ import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SA
  *
  * Orbit keeps no total for the sandboxes. How much CPU, memory, storage, Pods and volumes all of them may hold
  * together is the namespace's ResourceQuota `sandbox-budget`, which the cluster operator sets and Orbit neither
- * writes nor reads; a Pod or a volume it refuses puts a create, or a wake, in the no-room queue, and at the queue's
- * limit ends it as SANDBOX_NO_CAPACITY (sandbox-lifecycle.ts, sandbox-queue.ts; §16). What one namespace's quota
+ * writes nor reads; a Pod or a volume it refuses puts a create, or a wake, in the no-room queue, where it waits until
+ * room frees or it is cancelled, and ends as SANDBOX_NO_CAPACITY only when it cannot fit (sandbox-lifecycle.ts,
+ * sandbox-queue.ts; §16). What one namespace's quota
  * cannot say lives here: the caps per account and the size of each sandbox.
  *
  * CPU is the one size a create or a wake chooses, in half cores; memory follows it at the profile's
@@ -244,12 +245,11 @@ export type NewSandbox = Pick<
 
 /**
  * What a create or a wake needs to be queued at the call (§16.1, §16.2): whether this apiserver's canary is waiting
- * for room (§16.6), which is no room for anything, and when the queue's limit would end the request. With it, the
- * compute gate is applied in the call's own transaction, which is how a receipt can say QUEUED at once.
+ * for room (§16.6), which is no room for anything. With it, the compute gate is applied in the call's own transaction,
+ * which is how a receipt can say QUEUED at once. A queued request has no deadline (S35), and its cause is BEHIND.
  */
 export interface QueueAtCall {
   noRoom: boolean;
-  endsAt: Date;
 }
 
 /**
@@ -339,12 +339,12 @@ export async function createSandbox(
         diskGiB: size.diskGiB,
         ...held,
         reservedDiskGiB: size.diskGiB,
-        ...(queued ? { state: 'QUEUED' as const, queuedFrom: 'RESOLVING' as const, queuedAt: at ?? new Date(), stateDeadlineAt: queue.endsAt } : {}),
+        ...(queued ? { state: 'QUEUED' as const, queuedFrom: 'RESOLVING' as const, queuedAt: at ?? new Date(), queueCause: 'BEHIND' as const, stateDeadlineAt: null } : {}),
       },
     });
     await recordSandboxEvent(tx, { sandboxId: created.id, kind: 'CREATED', at: at ?? created.createdAt, sessionId: created.createdBySessionId });
     if (queued) {
-      await recordSandboxEvent(tx, { sandboxId: created.id, kind: 'QUEUED', at: created.queuedAt! });
+      await recordSandboxEvent(tx, { sandboxId: created.id, kind: 'QUEUED', queueCause: 'BEHIND', at: created.queuedAt! });
       await sandboxQueueJoined(tx, created.deploymentId, created.queuedAt!);
     }
     return { created, recycled };
@@ -403,7 +403,7 @@ export async function wakeSandbox(
       && (wake.queue.noRoom || await queuedAheadNoLarger(tx, found.deploymentId, 'compute', { ...compute, diskGiB: found.diskGiB }));
     await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'WOKEN', at, sessionId: wake.runsForSessionId });
     if (queued) {
-      await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'QUEUED', at });
+      await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'QUEUED', queueCause: 'BEHIND', at });
       await sandboxQueueJoined(tx, found.deploymentId, at);
     }
     return tx.managedSandbox.update({
@@ -413,8 +413,8 @@ export async function wakeSandbox(
         cpu: size.cpuMillis,
         memoryMiB: size.memoryMiB,
         ...(queued
-          ? { state: 'QUEUED', queuedFrom: 'WAKING', queuedAt: at, stateDeadlineAt: wake.queue!.endsAt, stopsAt: null }
-          : { state: 'WAKING', queuedFrom: null, queuedAt: null, stateDeadlineAt: wake.stateDeadlineAt }),
+          ? { state: 'QUEUED', queuedFrom: 'WAKING', queuedAt: at, queueCause: 'BEHIND', stateDeadlineAt: null, stopsAt: null }
+          : { state: 'WAKING', queuedFrom: null, queuedAt: null, queueCause: null, stateDeadlineAt: wake.stateDeadlineAt }),
         // A new request: its place in the queue's order is this call's, and it has waited for nothing yet (§16.2, §16.4).
         requestedAt: at,
         queuedMs: 0,

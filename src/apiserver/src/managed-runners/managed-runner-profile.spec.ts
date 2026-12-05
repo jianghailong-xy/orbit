@@ -210,7 +210,8 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
     ['an unknown deadline', (s) => (s.deadlines.runningSeconds = 60), /sandbox\.deadlines\.runningSeconds is not a sandbox deadline/],
     ['a deadline of no time', (s) => (s.deadlines.startingSeconds = 0), /sandbox\.deadlines\.startingSeconds must be a whole number of seconds/],
     ['a fractional deadline', (s) => (s.deadlines.wakingSeconds = 1.5), /sandbox\.deadlines\.wakingSeconds must be a whole number of seconds/],
-    ['a queue limit of no time', (s) => (s.deadlines.queuedSeconds = 0), /sandbox\.deadlines\.queuedSeconds must be a whole number of seconds/],
+    // S35: the queue has no limit, and a profile that still names one is refused in §16.4's words, whatever its value.
+    ['the queue\'s removed limit', (s) => (s.deadlines.queuedSeconds = 1800), /^sandbox\.deadlines\.queuedSeconds was removed on 2026-12-05 \(S35\): a queued sandbox waits until room frees or it is stopped\.$/m],
     ['a deadline past a day', (s) => (s.deadlines.seeding.capSeconds = 86_401), /sandbox\.deadlines\.seeding\.capSeconds must be a whole number/],
     ['an unpack rate of zero', (s) => (s.deadlines.unpacking.megabytesPerSecond = 0), /sandbox\.deadlines\.unpacking\.megabytesPerSecond must be a positive number/],
     ['an unknown unpack field', (s) => (s.deadlines.unpacking.copySeconds = 60), /sandbox\.deadlines\.unpacking\.copySeconds is not one of/],

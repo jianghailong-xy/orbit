@@ -15,6 +15,7 @@ import {
   renderCapacityMetrics,
   resetCapacityGauges,
   SANDBOX_LIMIT_KINDS,
+  SANDBOX_QUEUE_CAUSES,
   SANDBOX_QUEUE_KINDS,
   SANDBOX_QUEUE_OUTCOMES,
   SANDBOX_QUEUE_RESOURCES,
@@ -44,10 +45,10 @@ const SANDBOX_ROW = {
   states: { RUNNING: 3, STOPPED: 4, PURGED: 9, FAILED: 1, QUEUED: 3 },
   cpu_millis: 2_500, memory_mib: 6_144, ephemeral_mib: 3_072, pods: 3, attachments: 3, disk_gib: 70,
   accounts_running: 1, accounts_kept: 2,
-  queued_creates: 2, queued_wakes: 1, oldest_wait_seconds: 754.5, queued_cpu_millis: 5_500, queued_memory_mib: 22_528,
+  queued: { create: { quota: 1, scheduler: 1, behind: 0 }, wake: { quota: 0, scheduler: 0, behind: 1 } }, oldest_wait_seconds: 754.5, queued_cpu_millis: 5_500, queued_memory_mib: 22_528,
 };
-/** The QUEUE_ENDED lines: nine requests ran, after waits counted at or under each of the eight bounds. */
-const QUEUE_ENDED_ROW = { buckets: [1, 2, 4, 5, 6, 7, 8, 9], wait_sum_ms: 2_345_500, started: 9, timed_out: 2, cancelled: 3, cannot_fit: 1 };
+/** The QUEUE_ENDED lines: nine requests ran, after waits counted at or under each of the twelve bounds. */
+const QUEUE_ENDED_ROW = { buckets: [1, 2, 4, 5, 6, 7, 8, 8, 8, 9, 9, 9], wait_sum_ms: 9_545_500, started: 9, timed_out: 2, cancelled: 3, cannot_fit: 1 };
 const STORE_ROW = { bytes: 85 * GIB };
 const DRIVE_ROW = { at_80: 3, at_100: 1, max_ratio: 1.25 };
 
@@ -105,7 +106,7 @@ const MAX_SERIES =
   1 // up
   + 1 + POOL_RESOURCES.length * 2 + POOL_RATIO_RESOURCES.length + 4
   + SANDBOX_STATES.length + SANDBOX_RESOURCES.length + SANDBOX_LIMIT_KINDS.length * 2
-  + SANDBOX_QUEUE_KINDS.length + 1 + SANDBOX_QUEUE_RESOURCES.length + (SANDBOX_QUEUE_WAIT_BUCKETS.length + 3) + SANDBOX_QUEUE_OUTCOMES.length
+  + SANDBOX_QUEUE_KINDS.length * SANDBOX_QUEUE_CAUSES.length + 1 + SANDBOX_QUEUE_RESOURCES.length + (SANDBOX_QUEUE_WAIT_BUCKETS.length + 3) + SANDBOX_QUEUE_OUTCOMES.length
   + 2
   + DRIVE_QUOTA_PERCENTS.length + 1;
 
@@ -165,8 +166,12 @@ test('the sandbox queue: every series of the design, in seconds, cores and bytes
   const queue = samplesOf(body).filter((line) => line.startsWith('orbit_sandbox_queue_'));
   // docs/sandbox-design.md §16.7, series for series and in its order.
   assert.deepEqual(queue, [
-    'orbit_sandbox_queue_length{kind="create"} 2',
-    'orbit_sandbox_queue_length{kind="wake"} 1',
+    'orbit_sandbox_queue_length{kind="create",cause="quota"} 1',
+    'orbit_sandbox_queue_length{kind="create",cause="scheduler"} 1',
+    'orbit_sandbox_queue_length{kind="create",cause="behind"} 0',
+    'orbit_sandbox_queue_length{kind="wake",cause="quota"} 0',
+    'orbit_sandbox_queue_length{kind="wake",cause="scheduler"} 0',
+    'orbit_sandbox_queue_length{kind="wake",cause="behind"} 1',
     'orbit_sandbox_queue_oldest_wait_seconds 754.5',
     'orbit_sandbox_queue_requested{resource="cpu"} 5.5',
     `orbit_sandbox_queue_requested{resource="memory"} ${22 * GIB}`,
@@ -177,17 +182,22 @@ test('the sandbox queue: every series of the design, in seconds, cores and bytes
     'orbit_sandbox_queue_wait_seconds_bucket{le="300"} 6',
     'orbit_sandbox_queue_wait_seconds_bucket{le="600"} 7',
     'orbit_sandbox_queue_wait_seconds_bucket{le="1200"} 8',
-    'orbit_sandbox_queue_wait_seconds_bucket{le="1800"} 9',
+    'orbit_sandbox_queue_wait_seconds_bucket{le="1800"} 8',
+    'orbit_sandbox_queue_wait_seconds_bucket{le="3600"} 8',
+    'orbit_sandbox_queue_wait_seconds_bucket{le="7200"} 9',
+    'orbit_sandbox_queue_wait_seconds_bucket{le="14400"} 9',
+    'orbit_sandbox_queue_wait_seconds_bucket{le="28800"} 9',
     'orbit_sandbox_queue_wait_seconds_bucket{le="+Inf"} 9',
-    'orbit_sandbox_queue_wait_seconds_sum 2345.5',
+    'orbit_sandbox_queue_wait_seconds_sum 9545.5',
     'orbit_sandbox_queue_wait_seconds_count 9',
     'orbit_sandbox_queue_ended_total{outcome="started"} 9',
     'orbit_sandbox_queue_ended_total{outcome="timed_out"} 2',
     'orbit_sandbox_queue_ended_total{outcome="cancelled"} 3',
     'orbit_sandbox_queue_ended_total{outcome="cannot_fit"} 1',
   ]);
-  // 10 s, 30 s, 1, 2, 5, 10, 20 and 30 min: the last bound is the queue's limit, so every started wait is under it.
-  assert.deepEqual([...SANDBOX_QUEUE_WAIT_BUCKETS], [10, 30, 60, 120, 300, 600, 1200, 1800]);
+  // 10 s, 30 s, 1, 2, 5, 10, 20 and 30 min, then 1, 2, 4 and 8 h: with no limit (S35) a wait can pass 30 minutes, and
+  // 8 hours is a run's longest TTL.
+  assert.deepEqual([...SANDBOX_QUEUE_WAIT_BUCKETS], [10, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14_400, 28_800]);
   for (const [family, type] of [
     ['orbit_sandbox_queue_length', 'gauge'], ['orbit_sandbox_queue_oldest_wait_seconds', 'gauge'], ['orbit_sandbox_queue_requested', 'gauge'],
     ['orbit_sandbox_queue_wait_seconds', 'histogram'], ['orbit_sandbox_queue_ended_total', 'counter'],
@@ -200,8 +210,8 @@ test('the sandbox queue: every series of the design, in seconds, cores and bytes
   // With nothing queued and nothing ever queued, every series is there at 0: a panel reads 0, not "no data".
   resetCapacityGauges();
   const empty = database({
-    sandboxRow: { ...SANDBOX_ROW, queued_creates: 0, queued_wakes: 0, oldest_wait_seconds: 0, queued_cpu_millis: 0, queued_memory_mib: 0 },
-    endedRow: { buckets: [0, 0, 0, 0, 0, 0, 0, 0], wait_sum_ms: 0, started: 0, timed_out: 0, cancelled: 0, cannot_fit: 0 },
+    sandboxRow: { ...SANDBOX_ROW, queued: null, oldest_wait_seconds: 0, queued_cpu_millis: 0, queued_memory_mib: 0 },
+    endedRow: { buckets: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], wait_sum_ms: 0, started: 0, timed_out: 0, cancelled: 0, cannot_fit: 0 },
   });
   const none = samplesOf(await renderCapacityMetrics(asReader(empty), EVERYTHING)).filter((line) => line.startsWith('orbit_sandbox_queue_'));
   assert.equal(none.length, queue.length);
@@ -255,20 +265,25 @@ test('the label space is capped by the code: rows of any shape add no series and
   const db = database({ sandboxRow: { ...SANDBOX_ROW, states: { ...strange, RUNNING: 3 } } });
   const samples = samplesOf(await renderCapacityMetrics(asReader(db), EVERYTHING));
   assert.equal(samples.length, MAX_SERIES, 'exactly the series the closed sets allow');
-  assert.equal(MAX_SERIES, 73);
-  const label = /^orbit_[a-z0-9_]+(?:\{(resource|state|kind|percent|le|outcome)="([A-Za-z0-9_+]+)"\})? [0-9.e+]+$/;
+  assert.equal(MAX_SERIES, 81);
+  const series = /^orbit_[a-z0-9_]+(?:\{([^}]*)\})? [0-9.e+]+$/;
+  const label = /^(resource|state|kind|cause|percent|le|outcome)="([A-Za-z0-9_+]+)"$/;
   const allowed: Record<string, readonly string[]> = {
     resource: [...POOL_RATIO_RESOURCES, ...SANDBOX_RESOURCES],
     state: SANDBOX_STATES,
     kind: [...SANDBOX_LIMIT_KINDS, ...SANDBOX_QUEUE_KINDS],
+    cause: SANDBOX_QUEUE_CAUSES,
     percent: DRIVE_QUOTA_PERCENTS,
     le: [...SANDBOX_QUEUE_WAIT_BUCKETS.map(String), '+Inf'],
     outcome: SANDBOX_QUEUE_OUTCOMES,
   };
   for (const line of samples) {
-    const match = label.exec(line);
+    const match = series.exec(line);
     assert.ok(match, line);
-    if (match[1]) assert.ok(allowed[match[1]].includes(match[2]), line);
+    for (const pair of match[1] ? match[1].split(',') : []) {
+      const one = label.exec(pair);
+      assert.ok(one && allowed[one[1]].includes(one[2]), line);
+    }
   }
   // Nothing is dropped silently: what no state names is counted under `other`.
   assert.ok(samples.includes('orbit_sandboxes{state="other"} 600'));

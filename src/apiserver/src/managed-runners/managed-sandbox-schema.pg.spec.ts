@@ -1,5 +1,5 @@
 /**
- * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199, 2200, 2201 and 2215; docs/sandbox-design.md §10, §16.9), over a real PostgreSQL that
+ * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199, 2200, 2201, 2215 and 2217; docs/sandbox-design.md §10, §16.9, §16.11), over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, so that every migration, this one included, has applied on a fresh
  * database before the first case runs:
  *
@@ -28,7 +28,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue']
+const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2217_managed_sandbox_queue_cause']
   .map((name) => path.resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'));
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
@@ -62,11 +62,13 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
       'state', 'state_deadline_at', 'stop_reason', 'stopped_at', 'stops_at', 'ttl_minutes',
       // The no-room queue (2215, §16.9).
       'queue_empty_refused_at', 'queued_at', 'queued_from', 'queued_ms', 'requested_at',
+      // Why a queued sandbox waits (2217, §16.11).
+      'queue_cause',
     ].sort());
     assert.deepEqual(of('managed_sandbox_exec'), [
       'attached_count', 'command_id', 'ended_at', 'exit_code', 'heartbeat_at', 'id', 'sandbox_id', 'session_id', 'started_at', 'state', 'tty',
     ].sort());
-    assert.deepEqual(of('managed_sandbox_event'), ['at', 'detail', 'id', 'kind', 'purge_reason', 'queue_outcome', 'sandbox_id', 'session_id', 'stop_reason', 'waited_ms']);
+    assert.deepEqual(of('managed_sandbox_event'), ['at', 'detail', 'id', 'kind', 'purge_reason', 'queue_cause', 'queue_outcome', 'sandbox_id', 'session_id', 'stop_reason', 'waited_ms']);
     assert.deepEqual(of('managed_sandbox_queue'), ['deployment_id', 'pass_by', 'pass_lease_until', 'retry_at']);
     assert.deepEqual(of('managed_sandbox_run'), ['cpu', 'ended_at', 'id', 'sandbox_id', 'started_at']);
     const enums = (await sql.query<{ typname: string; labels: string[] }>(
@@ -80,6 +82,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     ]);
     assert.deepEqual(labels('managed_sandbox_event_kind'), ['CREATED', 'STOPPED', 'WOKEN', 'FAILED', 'PURGED', 'QUEUED', 'QUEUE_ENDED']);
     assert.deepEqual(labels('managed_sandbox_queue_outcome'), ['STARTED', 'TIMED_OUT', 'CANCELLED', 'CANNOT_FIT']);
+    assert.deepEqual(labels('managed_sandbox_queue_cause'), ['QUOTA', 'SCHEDULER', 'BEHIND']);
     assert.deepEqual(labels('managed_sandbox_purge_reason'), ['EXPIRED', 'AGENT', 'OWNER', 'ACCOUNT_DELETED', 'RECYCLED']);
     assert.deepEqual(labels('managed_sandbox_state'), [
       'RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'STOPPING', 'STOPPED', 'WAKING', 'FAILED', 'PURGED', 'QUEUED',

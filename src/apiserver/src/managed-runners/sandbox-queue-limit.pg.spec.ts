@@ -5,27 +5,33 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/managed-runners/sandbox-queue-limit.pg.spec.ts
  *
- *   (1) at 30 minutes, and not a second before, a queued create is FAILED with SANDBOX_NO_CAPACITY, its reservation
- *       released and no PVC left, and a queued wake is STOPPED with NO_CAPACITY, its PVC kept and a purge date 30 days
- *       on; the worker's own pass ends them, with a queue pass every 30 seconds in between;
- *   (2) the 30 minutes are counted in all: a second entry into the queue does not start the clock again;
+ *   (1) no limit (S35): a create and a wake queued for 3 hours are still QUEUED with a null `stateDeadlineAt`, and
+ *       start when room frees; nothing writes TIMED_OUT;
+ *   (1b) a row queued before migration 2217 loses its deadline, and a profile naming `sandbox.deadlines.queuedSeconds`
+ *       is refused in §16.4's words;
+ *   (2) the wait is summed over every time one request was queued, and a second entry has no deadline either;
  *   (3) stop, delete, the end of its session, the account disabled, the account's own switch and the deployment's each
  *       take a sandbox out of the queue with the records those have today, releasing its reservation and writing
  *       QUEUE_ENDED (CANCELLED);
  *   (4) a request that cannot fit ends on the second refusal with no other Pod in the namespace, 30 seconds or more
- *       after the first, and not on the first, not sooner, and not while another Pod is there; a wake ends STOPPED;
+ *       after the first, and not on the first, not sooner, and not while another Pod is there; a create ends FAILED
+ *       with its reservation released and no PVC left, a wake ends STOPPED with its PVC kept;
  *   (5) one running and one queued refuse the account's third create and a wake with SANDBOX_RUNNING_LIMIT, listing
  *       both with their states; twenty concurrent creates against a full quota leave at most 2 queued or running;
  *   (6) a queued sandbox is never the one recycled at the kept limit.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import type { ManagedSandbox, PrismaClient } from '@prisma/client';
+import { Client } from 'pg';
 
-import { QUEUE_LIMIT_MS, QUEUE_MINUTE as MINUTE, QUEUE_SECOND as SECOND, queueSpecDatabase, queueWorld, type QueueWorld } from '../test-support/sandbox-queue-world';
+import { QUEUE_MINUTE as MINUTE, QUEUE_SECOND as SECOND, queueSpecDatabase, queueWorld, type QueueWorld } from '../test-support/sandbox-queue-world';
 import { POSTGRES, sandboxWorld } from '../test-support/sandbox-world';
 import type { PersistentVolumeClaim } from './kube-client';
+import { parseManagedRunnerProfile } from './managed-runner-profile';
 import { sandboxRunPodName, sandboxUnpackPodName } from './managed-sandbox-pods';
 import { SANDBOX_KEEP_DAYS, SandboxLifecycle } from './sandbox-lifecycle';
 import { SANDBOX_CANNOT_FIT_FAILURE } from './sandbox-queue';
@@ -33,7 +39,6 @@ import { SANDBOX_CANNOT_FIT_FAILURE } from './sandbox-queue';
 const URL = process.env.COORDINATOR_PG_URL;
 const DAY = 86_400_000;
 const quiet = { warn: () => undefined, error: () => undefined, log: () => undefined };
-const NO_CAPACITY = 'SANDBOX_NO_CAPACITY: Orbit Cloud had no room for this sandbox for 30 minutes. Nothing was stopped to make room.';
 
 interface Refusal { code: string; message: string; sandboxes?: Array<{ id: string; state: string }> }
 /** The body of the refusal a promise rejects with. */
@@ -48,7 +53,7 @@ async function refusal(work: Promise<unknown>): Promise<Refusal> {
   throw new Error('expected a refusal');
 }
 
-test('the sandbox queue: its limit, cancelling and the cap', { skip: !URL, concurrency: 1, timeout: 900_000 }, async (t) => {
+test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: !URL, concurrency: 1, timeout: 900_000 }, async (t) => {
   const db: PrismaClient = await queueSpecDatabase(t, URL!);
   const at = (w: QueueWorld, ms = 0) => new Date(w.clock.now.getTime() + ms).toISOString();
   const pvcOf = (w: QueueWorld, id: string) => w.cluster.object<PersistentVolumeClaim>('persistentvolumeclaims', `sandbox-${id}`);
@@ -63,67 +68,91 @@ test('the sandbox queue: its limit, cancelling and the cap', { skip: !URL, concu
   /** A sandbox of the account that has run and is stopped: one to wake. */
   const kept = async (w: QueueWorld, accountId: string) => w.stopped(accountId, (await w.made(accountId)).id);
 
-  await t.test('(1) at 30 minutes a create is FAILED with no PVC and a wake is STOPPED with its PVC, by the worker\'s own pass', async () => {
+  await t.test('(1) no limit: a create and a wake queued for 3 hours are still QUEUED with no deadline, and start when room frees', async () => {
     const w = await queueWorld(db);
     const [x, a, k, c] = [await w.account(), await w.account(), await w.account(), await w.account()];
     const asleep = await kept(w, k);
     w.quota({ 'requests.cpu': '1' });
-    await w.made(x);
-    const start = w.clock.now.getTime();
+    const holder = await w.made(x);
     const refused = await w.made(a);
-    assert.deepEqual([refused.state, refused.queuedFrom], ['QUEUED', 'UNPACKING']);
+    assert.deepEqual([refused.state, refused.queuedFrom, refused.queueCause], ['QUEUED', 'UNPACKING', 'QUOTA']);
     w.later(SECOND);
     const waking = await w.lifecycle.wake({ accountId: k, sandboxId: asleep.id, runsForSessionId: null });
     w.later(SECOND);
     const atCall = await w.ask(c);
     assert.deepEqual([waking.state, waking.queuedFrom, atCall.state, atCall.queuedFrom], ['QUEUED', 'WAKING', 'QUEUED', 'RESOLVING'], 'queued at the call, behind one no larger');
+    assert.deepEqual([waking.queueCause, atCall.queueCause], ['BEHIND', 'BEHIND']);
     const ids = [refused.id, waking.id, atCall.id];
-    for (const id of ids) assert.equal((await w.row(id)).stateDeadlineAt!.getTime() - (await w.row(id)).queuedAt!.getTime(), QUEUE_LIMIT_MS);
+    for (const id of ids) assert.equal((await w.row(id)).stateDeadlineAt, null, 'a queued row has no deadline (S35)');
 
-    // Half an hour of the worker's polls, a pass every 30 seconds, and never any room.
+    // Three hours of the worker's polls, a pass every 30 seconds, and never any room: past the 30 minutes that used to
+    // end them, nothing ends them.
+    const start = w.clock.now.getTime();
     const outcomes = new Set<string>();
-    while (w.clock.now.getTime() + 30 * SECOND < start + QUEUE_LIMIT_MS) {
+    while (w.clock.now.getTime() < start + 3 * 60 * MINUTE) {
       w.later(30 * SECOND);
       outcomes.add((await poll(w)).outcome);
     }
-    assert.deepEqual(await w.states(...ids), ['QUEUED', 'QUEUED', 'QUEUED'], 'still waiting half a minute before the limit');
-    assert.ok(outcomes.has('passed') && outcomes.has('no-room'), `passes were made all along: ${[...outcomes].join(', ')}`);
-    w.later(start + QUEUE_LIMIT_MS - SECOND - w.clock.now.getTime());
-    await poll(w);
-    assert.deepEqual(await w.states(...ids), ['QUEUED', 'QUEUED', 'QUEUED'], 'and a second before the first one\'s');
+    assert.deepEqual(await w.states(...ids), ['QUEUED', 'QUEUED', 'QUEUED'], 'still waiting after 3 hours');
+    assert.ok(outcomes.has('passed'), `passes were made all along: ${[...outcomes].join(', ')}`);
+    for (const id of ids) {
+      const row = await w.row(id);
+      assert.deepEqual([row.stateDeadlineAt, row.failure, row.reservedPods], [null, null, 1], 'no deadline, no failure, its place kept');
+    }
+    assert.ok(pvcOf(w, refused.id), 'the create keeps the volume it made');
 
-    w.later(SECOND);
-    await poll(w);
-    assert.deepEqual(await w.states(...ids), ['FAILED', 'QUEUED', 'QUEUED'], 'each at its own 30 minutes');
-    w.later(SECOND);
-    await poll(w);
-    assert.deepEqual(await w.states(...ids), ['FAILED', 'STOPPED', 'QUEUED']);
-    w.later(SECOND);
-    await poll(w);
-    await poll(w);
-    const [failed, stopped, never] = await Promise.all(ids.map((id) => w.row(id)));
-
-    assert.deepEqual([failed.state, failed.failure, failed.stopReason, failed.hasRun], ['FAILED', NO_CAPACITY, null, false]);
-    assert.deepEqual(held(failed), [0, 0, 0, 0], 'its reservation is released');
-    assert.equal(pvcOf(w, failed.id), undefined, 'the volume it made is deleted');
-    assert.deepEqual(podsOf(w, failed.id), []);
-    assert.deepEqual(await w.history(failed.id), ['CREATED', 'QUEUED', 'QUEUE_ENDED TIMED_OUT 1800000', 'FAILED']);
-    assert.deepEqual([never.state, never.failure, held(never)], ['FAILED', NO_CAPACITY, [0, 0, 0, 0]]);
-    assert.equal(w.asked('persistentvolumeclaims').includes(`sandbox-${never.id}`), false, 'queued at the call, it never had a volume');
-    assert.deepEqual(await w.history(never.id), ['CREATED', 'QUEUED', 'QUEUE_ENDED TIMED_OUT 1800000', 'FAILED']);
-
-    assert.deepEqual([stopped.state, stopped.stopReason, stopped.failure], ['STOPPED', 'NO_CAPACITY', NO_CAPACITY]);
-    assert.deepEqual(held(stopped), [0, 0, 0, 10], 'compute given back, the disk kept');
-    assert.ok(pvcOf(w, stopped.id), 'a wake keeps its volume');
-    assert.equal(stopped.purgeAt?.getTime(), stopped.stoppedAt!.getTime() + SANDBOX_KEEP_DAYS * DAY, 'with a purge date 30 days on');
-    assert.deepEqual([stopped.queuedFrom, stopped.queuedAt, stopped.stateDeadlineAt, stopped.podName], [null, null, null, null]);
-    assert.deepEqual(await w.history(stopped.id), ['CREATED', 'STOPPED', 'WOKEN', 'QUEUED', 'QUEUE_ENDED TIMED_OUT 1800000', 'STOPPED']);
-    assert.deepEqual((await w.lifecycle.due(100)).filter((id) => ids.includes(id)), [], 'nothing is left for the worker to do with them');
-    // Its place under the cap is free again: the same account may ask at once.
-    assert.equal((await w.ask(a)).accountId, a);
+    // Room: the holder stops and the quota is raised by hand. Each starts, and its history says how long it waited.
+    await w.stopped(x, holder.id);
+    w.quota({ 'requests.cpu': '3' });
+    for (let i = 0; i < 20 && (await w.states(...ids)).some((state) => state !== 'RUNNING'); i += 1) {
+      w.later(30 * SECOND);
+      await poll(w);
+      for (const id of ids) {
+        const unpack = w.cluster.object('pods', sandboxUnpackPodName(id)) as { status?: { phase?: string } } | undefined;
+        if (unpack && unpack.status?.phase !== 'Succeeded') w.cluster.stopPod(sandboxUnpackPodName(id), 0);
+      }
+    }
+    assert.deepEqual(await w.states(...ids), ['RUNNING', 'RUNNING', 'RUNNING'], 'each starts once room frees');
+    for (const id of ids) {
+      const row = await w.row(id);
+      const lines = await w.history(id);
+      const ended = lines.filter((line) => line.startsWith('QUEUE_ENDED'));
+      assert.deepEqual(ended, [`QUEUE_ENDED STARTED ${row.queuedMs}`], `${id}: one QUEUE_ENDED, STARTED`);
+      assert.ok(row.queuedMs > 3 * 60 * MINUTE, 'it waited more than 3 hours');
+      assert.equal(lines.filter((line) => line === 'QUEUED').length, 1);
+    }
+    assert.equal(await db.managedSandboxEvent.count({ where: { sandboxId: { in: ids }, queueOutcome: 'TIMED_OUT' } }), 0, 'nothing writes TIMED_OUT');
   });
 
-  await t.test('(2) the 30 minutes are counted in all: a second entry does not start the clock again', async () => {
+  await t.test('(1b) a row queued before migration 2217 loses its 30-minute deadline, and a profile that names the limit is refused', async () => {
+    const w = await queueWorld(db);
+    const [x, a] = [await w.account(), await w.account()];
+    w.quota({ 'requests.cpu': '1' });
+    await w.made(x);
+    const queued = await w.made(a);
+    // As 2215 left it: queued with the old limit, 30 minutes on, and no cause.
+    await db.managedSandbox.update({ where: { id: queued.id }, data: { stateDeadlineAt: new Date(w.clock.now.getTime() + 30 * MINUTE), queueCause: null } });
+    const sql = new Client({ connectionString: URL! });
+    await sql.connect();
+    try {
+      await sql.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/2217_managed_sandbox_queue_cause/migration.sql'), 'utf8'));
+    } finally {
+      await sql.end();
+    }
+    assert.equal((await w.row(queued.id)).stateDeadlineAt, null, 'the migration clears it, so it never ends at its old 30 minutes');
+    w.later(31 * MINUTE);
+    for (let i = 0; i < 3; i += 1) await poll(w);
+    assert.equal((await w.row(queued.id)).state, 'QUEUED');
+
+    const profile = structuredClone(w.profile) as unknown as { sandbox: { deadlines: Record<string, unknown> } };
+    profile.sandbox.deadlines.queuedSeconds = 1800;
+    const parsed = parseManagedRunnerProfile(profile);
+    assert.equal(parsed.ok, false);
+    assert.ok(!parsed.ok && parsed.problems.includes('sandbox.deadlines.queuedSeconds was removed on 2026-12-05 (S35): a queued sandbox waits until room frees or it is stopped.'),
+      JSON.stringify(!parsed.ok && parsed.problems));
+  });
+
+  await t.test('(2) the wait is summed over every entry, and a second entry has no deadline either', async () => {
     const w = await queueWorld(db);
     const [x, a, z] = [await w.account(), await w.account(), await w.account()];
     w.quota({ 'requests.cpu': '1' });
@@ -141,23 +170,21 @@ test('the sandbox queue: its limit, cancelling and the cap', { skip: !URL, concu
     await w.lifecycle.advance(queued.id);
     w.cluster.stopPod(sandboxUnpackPodName(queued.id), 0);
     await w.drive(queued.id, 'STARTING');
-    assert.equal((await w.made(z)).state, 'RUNNING');
+    const other = await w.made(z);
+    assert.equal(other.state, 'RUNNING');
     w.later(MINUTE);
     await w.lifecycle.advance(queued.id);
     const again = await w.row(queued.id);
-    assert.deepEqual([again.state, again.queuedFrom, again.queuedMs], ['QUEUED', 'STARTING', waited]);
-    assert.equal(again.stateDeadlineAt?.toISOString(), at(w, QUEUE_LIMIT_MS - waited), 'what is left of its 30 minutes');
+    assert.deepEqual([again.state, again.queuedFrom, again.queuedMs, again.stateDeadlineAt], ['QUEUED', 'STARTING', waited, null]);
 
-    w.later(QUEUE_LIMIT_MS - waited - SECOND);
+    // An hour later the other stops, and it starts: its wait is both entries together.
+    w.later(60 * MINUTE);
+    await w.stopped(z, other.id);
+    w.later(3 * SECOND);
     await poll(w);
-    assert.equal((await w.row(queued.id)).state, 'QUEUED', 'a second before 30 minutes in the queue in all');
-    w.later(SECOND);
-    await poll(w);
-    await poll(w);
-    const failed = await w.row(queued.id);
-    assert.deepEqual([failed.state, failed.failure, failed.queuedMs], ['FAILED', NO_CAPACITY, QUEUE_LIMIT_MS]);
-    assert.equal(pvcOf(w, queued.id), undefined, 'its volume, the image on it, is deleted: it never ran');
-    assert.deepEqual(await w.history(queued.id), ['CREATED', 'QUEUED', 'QUEUE_ENDED TIMED_OUT 1800000', 'FAILED'], 'one QUEUED line, and the whole wait');
+    const ran = await w.drive(queued.id, 'RUNNING');
+    assert.equal(ran.queuedMs, waited + 60 * MINUTE + 3 * SECOND, 'the first wait, and the second from its entry to the pass that gave it room');
+    assert.deepEqual(await w.history(queued.id), ['CREATED', 'QUEUED', `QUEUE_ENDED STARTED ${ran.queuedMs}`], 'one QUEUED line, and the whole wait');
   });
 
   await t.test('(3) stop, delete, session end, the account disabled and both switches take a sandbox out of the queue', async () => {

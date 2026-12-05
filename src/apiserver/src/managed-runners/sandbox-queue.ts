@@ -1,19 +1,24 @@
 import type { ManagedSandbox, ManagedSandboxState, Prisma } from '@prisma/client';
 
-import { KubeApiError } from './kube-client';
+import { KubeApiError, type Pod } from './kube-client';
 import { spokenDuration } from './sandbox-deadlines';
 
 /**
  * The no-room queue's rules that are not a state change (docs/sandbox-design.md §16): its order, its retry row and
  * its words. The state changes are the lifecycle's (sandbox-lifecycle.ts).
  *
- * Orbit never learns how much room the namespace has: "no room" is Kubernetes refusing a volume or a Pod (§5). So the
- * order is kept without a figure, by two rules over what the queued sandboxes ask for:
+ * Orbit never learns how much room the namespace has: "no room" is Kubernetes refusing a volume or a Pod (§5), or,
+ * since S33, the scheduler reporting a Pod `Unschedulable` (§16.11). Both are answers about one Pod, never a figure,
+ * and "refused" below means either. So the order is kept without a figure, by two rules over what the queued
+ * sandboxes ask for:
  *
  *   the gate   a sandbox about to ask for a volume or a Pod joins the queue without asking when an earlier request is
  *              queued for the same kind of room and is no larger than it (`queuedAheadNoLarger`);
  *   the skip   a pass tries the queued requests in order, and once one is refused, later ones that are no smaller in
- *              that kind are not tried in that pass (`noSmallerThanAny`).
+ *              that kind are not tried in that pass (`noSmaller`). One the scheduler refused before is presumed
+ *              refused again once it is given its Pod: the scheduler answers 30 seconds after the pass has moved on.
+ *
+ * A queued request has no time limit (S35, §16.4): it waits until room frees or it is cancelled.
  *
  * A later, smaller request may therefore start while an earlier, larger one cannot fit, and a request never passes
  * one that is no larger than it.
@@ -31,6 +36,35 @@ export const SANDBOX_QUEUE_PASS_EVERY_MS = 30_000;
 export const SANDBOX_QUEUE_LEASE_MS = 60_000;
 /** A request refused twice this far apart, with no other Pod of the deployment in the namespace, cannot fit (§16.4). */
 export const SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS = 30_000;
+/**
+ * A Pod the scheduler has reported `Unschedulable` for this long is no room (§16.11): the scheduler retries within
+ * 1–10 s of a change, and a Pod made as another is going is often refused once and placed seconds later.
+ */
+export const SANDBOX_UNSCHEDULABLE_AFTER_MS = 30_000;
+
+/**
+ * Since when the scheduler has found no node with room for `pod` (§16.11), or null: not placed, not being deleted, and
+ * its `PodScheduled` condition `False` with the reason `Unschedulable`. Any other reason (`SchedulingGated`,
+ * `SchedulerError`) is not no room: such a Pod fails at its deadline quoting it (§16.12).
+ */
+export function unschedulableSince(pod: Pod): Date | null {
+  if (pod.spec.nodeName || pod.metadata.deletionTimestamp) return null;
+  const condition = pod.status?.conditions?.find((c) => c.type === 'PodScheduled');
+  if (condition?.status !== 'False' || condition.reason !== 'Unschedulable' || !condition.lastTransitionTime) return null;
+  const since = Date.parse(condition.lastTransitionTime);
+  return Number.isNaN(since) ? null : new Date(since);
+}
+
+/** Whether `pod` has been unschedulable for 30 seconds by `now`: it is deleted, and its sandbox queued (§16.11). */
+export function unschedulableAt(pod: Pod, now: Date): boolean {
+  const since = unschedulableSince(pod);
+  return since !== null && now.getTime() - since.getTime() >= SANDBOX_UNSCHEDULABLE_AFTER_MS;
+}
+
+/** The scheduler's message about `pod`, whole, for the operator's log only (§16.11). */
+export function schedulerMessage(pod: Pod): string {
+  return pod.status?.conditions?.find((c) => c.type === 'PodScheduled')?.message ?? 'no message';
+}
 
 /** The namespace's ResourceQuota refused the object: 403 Forbidden, "exceeded quota: …" (Kubernetes' quota admission). */
 export function quotaRefused(error: unknown): error is KubeApiError {
@@ -115,37 +149,38 @@ export async function sandboxQueueJoined(tx: Prisma.TransactionClient, deploymen
   await tx.managedSandboxQueue.createMany({ data: [{ deploymentId, retryAt: new Date(at.getTime() + SANDBOX_QUEUE_PASS_EVERY_MS) }], skipDuplicates: true });
 }
 
-// ---- words (§16.5): English, with no figure of the quota, times ISO 8601 in UTC ------------------------------------------
+// ---- words (§16.5): English, with no figure of the quota and no time the waiting stops ------------------------------------------
 
 export const SANDBOX_QUEUE_NO_CAPACITY = 'SANDBOX_NO_CAPACITY';
 
-/** A time as the queue's sentences say it: ISO 8601 in UTC, to the second. */
-export function queueTime(at: Date): string {
-  return at.toISOString().replace(/\.\d{3}Z$/, 'Z');
+/**
+ * How long a request waited for room, as the running notice says it (§16.5): "45 s", "12 min", "12 min 5 s", and
+ * hours where it waited hours, "2 h 10 min". Since S35 a wait has no limit.
+ */
+export function spokenWait(ms: number): string {
+  const minutes = Math.floor(Math.max(0, Math.round(ms / 1000)) / 60);
+  if (minutes < 60) return spokenDuration(ms);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
-/** The queue's limit as a sentence says it: "30 minutes". */
-export function queueLimitWords(limitMs: number): string {
-  const minutes = limitMs / 60_000;
-  if (Number.isInteger(minutes) && minutes >= 1) return minutes === 1 ? '1 minute' : `${minutes} minutes`;
-  return spokenDuration(limitMs);
-}
-
-/** The receipt's message for a create or a wake queued at the call. */
-export function queuedReceiptMessage(position: number, endsAt: Date): string {
+/**
+ * The receipt's message for a create or a wake queued at the call. Since S35 it names no time at which the waiting
+ * stops: there is none (§16.5).
+ */
+export function queuedReceiptMessage(position: number): string {
   return `Orbit Cloud has no room for this sandbox right now, so it is queued: position ${position}. It starts when room frees, and this session is told. `
-    + `If there is still no room at ${queueTime(endsAt)}, it ends with ${SANDBOX_QUEUE_NO_CAPACITY}. Nothing is stopped to make room.`;
+    + 'It waits until then unless it is stopped. Nothing is stopped to make room.';
 }
 
-/** The notice to a session whose receipt said RESOLVING or WAKING, when its sandbox joins the queue after the call. */
-export function queuedNotice(sandboxId: string, position: number, endsAt: Date): string {
+/**
+ * The notice to a session whose receipt said RESOLVING or WAKING, when its sandbox joins the queue after the call. The
+ * same for a quota refusal and an unschedulable Pod: no copy says why (§16.5).
+ */
+export function queuedNotice(sandboxId: string, position: number): string {
   return `Sandbox ${sandboxId} is queued: Orbit Cloud has no room for it right now. Position ${position}. It starts when room frees, and you are told. `
-    + `If there is still no room at ${queueTime(endsAt)}, it ends with ${SANDBOX_QUEUE_NO_CAPACITY}. Nothing was stopped to make room.`;
-}
-
-/** A sandbox's `failure` when it reached the queue's limit: the code it starts with is §5's. */
-export function queueLimitFailure(limitMs: number): string {
-  return `${SANDBOX_QUEUE_NO_CAPACITY}: Orbit Cloud had no room for this sandbox for ${queueLimitWords(limitMs)}. Nothing was stopped to make room.`;
+    + 'It waits until then unless it is stopped. Nothing was stopped to make room.';
 }
 
 /** A sandbox's `failure` when it cannot fit (§16.4): refused twice with nothing else of the deployment in the namespace. */
