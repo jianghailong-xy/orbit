@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Sandboxes, board 04: only running and pending</title>
+<style>
+  body { margin: 0; background: #e9eaee; font: 14px/1.45 Inter, 'Noto Sans SC', sans-serif; color: #1f2329; }
+  .board { width: 1880px; padding: 48px; background: #fafafb; }
+  h1 { font-size: 34px; margin: 0 0 6px; }
+  .sub { color: #646a73; font-size: 17px; margin-bottom: 32px; max-width: 1600px; }
+  .row { display: flex; gap: 36px; align-items: flex-start; margin-bottom: 40px; }
+  .frame { background: #fff; border: 1px solid #dee0e3; border-radius: 14px; padding: 20px; }
+  .lab { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; }
+  .lab .n { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: #1f2329; color: #fff; align-items: center; justify-content: center; font-size: 14px; }
+  .lab.new .n { background: #3356d6; }
+  .shot { border: 1px solid #dee0e3; border-radius: 10px; overflow: hidden; }
+  .shot img { display: block; }
+  .cap { color: #646a73; font-size: 13.5px; margin-top: 12px; max-width: 860px; }
+  .notes { width: 760px; font-size: 14.5px; }
+  .notes li { margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1>Board 04: the by-sandbox card lists only running and pending sandboxes</h1>
+  <div class="sub">The owner, 2026-12-04: "Only Running and pending need to be shown here." Real builds over sample data (Dec 18, two running, one copying its checkout, twelve stopped or deleted with a share of the month).</div>
+  <div class="row">
+    <div class="frame"><div class="lab"><span class="n">1</span>Today: This month by sandbox</div>
+      <div class="shot"><img src="16-by-sandbox-before.png" width="856"></div>
+      <div class="cap">Every sandbox with a share of the month: stopped and deleted ones fill most of it, then "N more" and a Total.</div></div>
+    <div class="frame"><div class="lab new"><span class="n">2</span>Proposed: Running and pending</div>
+      <div class="shot"><img src="17-running-and-pending.png" width="856"></div>
+      <div class="cap">Only what is running or on its way to it (starting, copying the checkout, waking, stopping); running first, then the largest share. Each keeps its share of this month, its bar and Stop. One that has not run yet reads 0 core-hours with an empty track.</div></div>
+  </div>
+  <div class="row">
+    <div class="frame"><div class="lab new"><span class="n">3</span>Phone width</div>
+      <div class="shot"><img src="18-running-and-pending-phone.png" width="412"></div></div>
+    <div class="frame"><div class="lab new"><span class="n">4</span>Dark</div>
+      <div class="shot"><img src="19-running-and-pending-dark.png" width="856"></div></div>
+    <div class="notes"><b>What goes, and where it is instead</b><ul>
+      <li>Stopped, failed and deleted sandboxes: under <b>All sandboxes</b>, with state, disk and history.</li>
+      <li>"N more" and the <b>Total</b>: the month's total is the figure at the top, and the day chart above adds up to it.</li>
+      <li>A stopped sandbox's share of this month is no longer listed anywhere; earlier months still open to their shares under By month.</li>
+      <li>With nothing live, the card reads "No sandbox is running or starting."</li>
+    </ul></div>
+  </div>
+  <div class="row">
+    <div class="frame"><div class="lab new"><span class="n">5</span>Pending reads apart from running</div>
+      <div class="shot"><img src="20-pending-ring.png" width="856"></div>
+      <div class="cap">Filled green is a sandbox adding core-hours (running, or copying its checkout). Starting, waking and stopping get a green ring: on its way, not yet billed, and no longer the grey ring a stopped one has.</div></div>
+  </div>
+</div>
+</body>
+</html>

@@ -88,13 +88,19 @@ internal object AutoRetryLogic {
         val rearm = if (quota) EngineErrors.parseQuotaResetAt(notice.message, nowMs)
             else EngineErrors.apiErrorRetryAt(attempts, nowMs, rand)
         val canArm = live && !armed && !firing && !gaveUp && rearm != null
+        // The runner's own connection broke before the provider answered (Antigravity's `request failed:`):
+        // the card names the machine and its network instead of the provider's API (web parity).
+        val dropped = !quota && EngineErrors.isDroppedConnectionErrorText(notice.message)
+        val runner = runnerName?.takeIf { it.isNotEmpty() }?.let { "“$it”" }
 
-        val title = when { gaveUp -> "Auto-retry gave up"; quota -> window.first; else -> "Provider unavailable" }
+        val title = when { gaveUp -> "Auto-retry gave up"; quota -> window.first; dropped -> "Connection dropped"; else -> "Provider unavailable" }
         // Why there is no Retry, said where it would have been: the failure landed on a turn nobody sent.
         val nothingToSend = if (quota) "Nothing to re-send — the limit landed on a turn that wasn’t yours."
             else "Nothing to re-send — the failure landed on a turn that wasn’t yours."
         val body = when {
             gaveUp -> if (quota) "Tried $attempts times — the quota still reports as spent. Over to you."
+                else if (dropped) "Tried $attempts times — the connection to Google still drops. Check " +
+                    (runner?.let { "$it’s" } ?: "the runner’s") + " network, then retry."
                 else "Tried $attempts times — the API is still failing. Over to you."
             quota -> {
                 val on = runnerName?.let { if (it.isEmpty()) "" else " on “$it”" }.orEmpty()
@@ -105,7 +111,9 @@ internal object AutoRetryLogic {
                 "${window.second} for $whose$on is used up." + (if (model) " Other models still have quota." else "") +
                     when { continues -> " $nothingToSend"; needsYou && !model -> " Auto-retry is off."; else -> "" }
             }
-            else -> "The $provider API could not answer — nothing about your message caused it." +
+            else -> (if (dropped) "The connection from ${runner ?: "this runner"} to Google broke before the model answered — " +
+                "nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN."
+                else "The $provider API could not answer — nothing about your message caused it.") +
                 when { continues -> " $nothingToSend"; needsYou -> " Auto-retry is off."; else -> "" }
         }
         val offered = live && !firing && (hasRetryText || continues) && taken == null
@@ -123,6 +131,7 @@ internal object AutoRetryLogic {
             retryNowTitle = if (!offered) null else if (armed) (if (continues) "Continue now anyway" else "Retry now anyway")
                 else (if (continues) "Continue" else "Retry now"),
             retryNowNote = if (!offered) null else if (armed) (if (quota) "The quota hasn’t reset yet — this will likely fail again."
+                else if (dropped) "The connection may still drop — this could fail again."
                 else "The API may still be failing — this could fail again.") else if (continues) "Sends “$continueMessage”" else null,
             quotesRetryText = live && !firing && hasRetryText && !notice.afterUserMsg && taken == null,
             takenOver = taken,

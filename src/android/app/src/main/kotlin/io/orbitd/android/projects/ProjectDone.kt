@@ -119,12 +119,10 @@ object ProjectDone {
      * that ran without a branch may have changed code, and Orbit cannot see whether it reached main. */
     private fun nothingToLandCount(counts: JsonObject) = counts.obj("byReason").let { (it?.number("NOTHING_TO_LAND") ?: 0) + (it?.number("CODELESS") ?: 0) }
     /** `projectDoneCardTally`: the request card's counts — its head already says how many criteria there are. Ran without a branch
-     * and nothing to land only when there are some; a non-code project reads no landing: "3 of 4 met", and the criteria that wait
-     * for a confirmation. */
-    fun cardTally(counts: JsonObject?, main: String = RunSettings.defaultMainBranch, nonCode: Boolean = false, waitingConfirmation: Int = 0): String {
+     * and nothing to land only when there are some, and the criteria that wait for a confirmation. */
+    fun cardTally(counts: JsonObject?, main: String = RunSettings.defaultMainBranch, waitingConfirmation: Int = 0): String {
         counts ?: return ""
         val wait = listOfNotNull(waitingConfirmation.takeIf { it > 0 }?.let { DoneCopy.DONE_CARD_WAIT_CONFIRMATION.replace("{n}", "$it") })
-        if (nonCode) return (listOf(DoneCopy.DONE_CARD_TALLY_OF.replace("{met}", "${counts.n("met")}").replace("{n}", "${counts.n("criteria")}")) + wait).joinToString(" · ")
         val noBranch = counts.obj("byReason")?.number("NO_BRANCH") ?: 0
         val nothing = nothingToLandCount(counts)
         // The unmet criteria, apart from any landing reason; those waiting for a confirmation are said by their own part, so none is
@@ -147,26 +145,21 @@ object ProjectDone {
             reasonParts { byReason?.number(it) ?: 0 } + listOfNotNull(notMetCount(counts).takeIf { it > 0 }?.let { "$it $notMet" })).joinToString(" · ")
     }
     /** What the page's Record as done confirmation says (OrbitKit `recordAsDoneTally`): the Done tally, unmet criteria counted apart and
-     * never by their landing reason. A non-code project reads no landing, so it says how many are met and not met; with no counts (an
-     * older server) the criteria themselves are counted the same way. */
+     * never by their landing reason; with no counts (an older server) the criteria themselves are counted the same way. */
     fun recordAsDoneTally(doc: JsonObject): String {
         val counts = counts(doc)
-        if (counts != null && !DoneFollowUps.nonCode(doc)) return tally(counts, mainBranch(doc))
-        val (all, met) = counts?.let { it.n("criteria") to it.n("met") }
-            ?: doc.objects("acceptanceCriteriaItems").let { c -> c.size to c.count { ProjectDoc.satisfied(it) == true } }
+        if (counts != null) return tally(counts, mainBranch(doc))
+        val (all, met) = doc.objects("acceptanceCriteriaItems").let { c -> c.size to c.count { ProjectDoc.satisfied(it) == true } }
         return (listOf("$all criteria", "$met met") + listOfNotNull((all - met).takeIf { it > 0 }?.let { "$it $notMet" })).joinToString(" · ")
     }
     /** `projectDoneReceiptTally`: how many were met, then the same three, then what was accepted. */
-    fun receiptTally(counts: JsonObject?, acceptedGaps: Int, main: String = RunSettings.defaultMainBranch, nonCode: Boolean = false) = if (counts == null) "$acceptedGaps $gapsAccepted"
-        else if (nonCode) "${counts.n("criteria")} criteria met · $acceptedGaps $gapsAccepted"
+    fun receiptTally(counts: JsonObject?, acceptedGaps: Int, main: String = RunSettings.defaultMainBranch) = if (counts == null) "$acceptedGaps $gapsAccepted"
         else "${counts.n("criteria")} criteria met · ${counts.n("onMain")} ${landedOn(main)} · ${nothingToLandCount(counts)} $nothingToLand · $acceptedGaps $gapsAccepted"
     /** `projectWhyNotDoneTally`: the criteria, then where each one stands, in parts that add up to them — a met criterion where its
      * work is, an unmet one as not met and never by its landing lane: "8 criteria · 2 on main · 6 not met". */
     fun whyNotDoneTally(doc: JsonObject): String {
         val criteria = doc.obj("derivedDone")?.objects("criteria") ?: return ""
         val met = criteria.filter { it.flag("satisfied") }
-        if (DoneFollowUps.nonCode(doc)) return (listOf("${criteria.size} criteria", "${met.size} met") +
-            listOfNotNull((criteria.size - met.size).takeIf { it > 0 }?.let { "$it $notMet" })).joinToString(" · ")
         val parts = listOf("${criteria.size} criteria", "${met.count { it.text("landingReason") == null }} ${on(mainBranch(doc))}") +
             reasonParts { reason -> met.count { it.text("landingReason") == reason } }
         return (parts + listOfNotNull((criteria.size - met.size).takeIf { it > 0 }?.let { "$it $notMet" })).joinToString(" · ")
@@ -321,7 +314,7 @@ object ProjectDone {
         if (!ownerRecorded(doc, record)) return "$thisProjectIsDone · $recordedByOrbit"
         return receipt + (dateTime(doneAt(doc, record), zone)?.let { " · $it" } ?: "")
     }
-    fun receiptTally(doc: JsonObject, record: JsonObject?) = receiptTally(counts(doc), accepted(doc, record).size, mainBranch(doc), DoneFollowUps.nonCode(doc))
+    fun receiptTally(doc: JsonObject, record: JsonObject?) = receiptTally(counts(doc), accepted(doc, record).size, mainBranch(doc))
 
     /** `doneProvenance`: who recorded it. */
     fun provenance(doneBy: String?, acceptedGaps: Int) = if (doneBy == "OWNER") "$recordedByYou · $acceptedGaps $gapsAccepted" else recordedByOrbit

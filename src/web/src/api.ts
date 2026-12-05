@@ -560,6 +560,17 @@ export const getSubagentRoutingReport = (opts: { since?: string; agentId?: strin
   return api<SubagentRoutingReport>(`/tasks/model-routing/report/subagents${query ? `?${query}` : ''}`);
 };
 
+/** The task runs' routing report (`GET /tasks/model-routing/report`), of which Settings → Model routing reads how many
+ *  first runs went to a subscription behind pace (docs/model-routing-design.md §6.1): runs since `since`, of one Agent
+ *  or of all of them. */
+export const getTaskRoutingReport = (opts: { since?: string; agentId?: string }): Promise<{ quotaPaceRuns: number }> => {
+  const qs = new URLSearchParams();
+  if (opts.since) qs.set('since', opts.since);
+  if (opts.agentId) qs.set('agentId', opts.agentId);
+  const query = qs.toString();
+  return api<{ quotaPaceRuns: number }>(`/tasks/model-routing/report${query ? `?${query}` : ''}`);
+};
+
 // ── Interactive sessions (Route B) ──
 
 /** Start a long-lived interactive session. Pick a workspace (its machine + project dir
@@ -2031,7 +2042,13 @@ export const uploadGuestAttachment = async (id: string, file: File): Promise<{ i
 /** A guest's message: words and the images they uploaded here, a turn of the owner's session (resumed when it has
  *  ended). */
 export const sendGuestTurn = (id: string, body: { clientTurnId: string; content: string; attachmentIds?: string[] }) =>
-  api<{ turnId: string; revived: boolean }>(`${guestPath(id)}/turns`, { method: 'POST', body });
+  api<{ turnId: string; revived: boolean; placement?: SessionTurnPlacement }>(`${guestPath(id)}/turns`, {
+    method: 'POST',
+    body,
+  });
+/** Withdraw one of the guest's own messages still waiting in the queue (only before the runner picks it up). */
+export const cancelGuestTurn = (id: string, turnId: string) =>
+  api(`${guestPath(id)}/turns/${encodeURIComponent(turnId)}`, { method: 'DELETE' });
 
 /** The public attachment route: no bearer, so a browser can be sent straight to it. */
 export const sharedAttachmentUrl = (token: string, id: string): string =>

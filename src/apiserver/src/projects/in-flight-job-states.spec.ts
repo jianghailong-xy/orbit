@@ -22,6 +22,7 @@ const NOT_IN_FLIGHT_READERS: Readonly<Record<string, string>> = {
   'projects/project-ready-to-run.ts': 'a session\'s run state, not an integration job\'s',
   'schedules/schedule-reads.service.ts': 'a schedule run\'s state, not an integration job\'s',
   'schedules/schedule-start-check.ts': 'a schedule run\'s state, not an integration job\'s',
+  'test-support/sandbox-queue-world.ts': 'a sandbox\'s state (docs/sandbox-design.md §16), not an integration job\'s',
 };
 
 const PAIR = /'(QUEUED|RUNNING)',\s*'(QUEUED|RUNNING)'/;

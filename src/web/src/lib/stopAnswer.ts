@@ -15,6 +15,8 @@
  * ended background work, or reached an engine with no turn of ours, has no turn end to wait for.
  */
 
+import { ApiError, interruptSession } from '../api';
+
 /** A little past the runner's own wait, so a Stop it gave up on is answered by its error first. */
 export const STOP_ANSWER_CEILING_MS = 35_000;
 
@@ -37,4 +39,30 @@ export function stopAnswer(
     if (type === 'interrupt') answered = true;
   }
   return answered ? 'answered' : null;
+}
+
+/**
+ * The composer's Stop request. A Stop that meets the moment a turn ends and hands the session to the
+ * follow-up queued behind it is refused SESSION_NEXT_TURN_STARTING, rolled back whole: the next turn
+ * starts within a second or two, and the server says to retry then. That refusal is not the person's to
+ * handle, and drawn as "Couldn't stop the session" it read as a Stop that failed, while the turn it was
+ * pressed to stop ran on. So it is retried here, as the server asks, until `signal` (the answer limit)
+ * ends it; the Stop then reaches the turn that started, and every other refusal is the caller's.
+ */
+export async function stopSession(sessionId: string, signal: AbortSignal): Promise<void> {
+  for (;;) {
+    try {
+      await interruptSession(sessionId, undefined, { stopBackgroundWork: true, signal });
+      return;
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== 'SESSION_NEXT_TURN_STARTING') throw e;
+      const after = typeof e.body?.retryAfterSeconds === 'number' ? e.body.retryAfterSeconds : 2;
+      await new Promise<void>((resolve, reject) => {
+        if (signal.aborted) return reject(signal.reason);
+        const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, after * 1000);
+        const onAbort = (): void => { clearTimeout(timer); reject(signal.reason); };
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+  }
 }

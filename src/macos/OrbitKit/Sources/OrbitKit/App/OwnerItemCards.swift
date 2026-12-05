@@ -218,13 +218,62 @@ public enum CoordinatorQuestions {
     /// The question's opening as one run of plain text — the Markdown's marks gone, its lines
     /// joined — which the card cuts at two lines. The browser's `markdownToPlainText`. A table's
     /// rows are dropped: flattened they read as `| A | 9 | |---|`, and a preview cannot hold one.
+    /// A linked file is named (`linkingFiles`) first: flattened, a bare `orbit-attachment:<id>`
+    /// would be the preview's words, and an id is nothing a reader can open.
     public static func lead(_ question: CoordinatorQuestion) -> String {
-        OwnerConfirmations.plainText(question.question
+        OwnerConfirmations.plainText(linkingFiles(asked: question.question)
             .replacingOccurrences(of: "(?m)^[ \\t]*\\|.*$", with: "", options: .regularExpression))
             .replacingOccurrences(of: "(?m)^[ \\t]*(?:•|[0-9]{1,9}[.)])[ \\t]+", with: "",
                                   options: .regularExpression)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// What the card calls a file the question links when the question itself gave no name — the
+    /// browser's `ATTACHED_FILE`.
+    public static let attachedFile = "Attached file"
+
+    /// A file the question links rather than draws: `[name](orbit-attachment:<id> "title")`.
+    private static let attachmentLink = try! NSRegularExpression(
+        pattern: #"\[([^\]]*)\]\(\s*<?orbit-attachment:([0-9a-zA-Z-]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'))?\s*\)"#)
+    /// An id written as bare prose — not a link's target, not inside code (the browser's
+    /// `BARE_ATTACHMENT`).
+    private static let bareAttachment = try! NSRegularExpression(
+        pattern: #"(^|[^(<`\w:/-])orbit-attachment:([0-9a-zA-Z-]+)"#)
+
+    /// The files a question links, each turned into the `[name](orbit-attachment:<id>)` link the
+    /// Markdown renderer draws as the file card (`MarkdownFileRef`). A coordinator often writes the
+    /// id bare, and a translation may flatten `[the report](orbit-attachment:…)` into prose —
+    /// `shown` then differs from `asked` — and either way an id is nothing a person can open. The
+    /// name is read from the question as asked, as the pictures are on the web card: the link's
+    /// title, else its text, else `attachedFile` (the browser's `linkQuestionFiles`). Ids inside
+    /// inline code and links that are still links are left alone.
+    public static func linkingFiles(asked: String, shown: String? = nil) -> String {
+        let shown = shown ?? asked
+        var names: [String: String] = [:]
+        let askedRange = NSRange(asked.startIndex..<asked.endIndex, in: asked)
+        for match in attachmentLink.matches(in: asked, range: askedRange) {
+            guard let idRange = Range(match.range(at: 2), in: asked) else { continue }
+            let name = [3, 4, 1].lazy
+                .compactMap { Range(match.range(at: $0), in: asked).map { String(asked[$0]) } }
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .first { !$0.isEmpty }
+            let id = String(asked[idRange])
+            if let name, names[id] == nil { names[id] = name }
+        }
+        let full = NSRange(shown.startIndex..<shown.endIndex, in: shown)
+        var result = shown
+        for match in bareAttachment.matches(in: shown, range: full).reversed() {
+            guard let whole = Range(match.range(at: 0), in: shown),
+                  let leadRange = Range(match.range(at: 1), in: shown),
+                  let idRange = Range(match.range(at: 2), in: shown) else { continue }
+            let id = String(shown[idRange])
+            // A bracket or a backslash in the name would end the link's text early.
+            let name = (names[id] ?? attachedFile)
+                .reduce(into: "") { $0.append("[]\\".contains($1) ? "\\\($1)" : String($1)) }
+            result.replaceSubrange(whole, with: "\(shown[leadRange])[\(name)](orbit-attachment:\(id))")
+        }
+        return result
     }
 
     /// The option the owner chose, when it is one the question offered.

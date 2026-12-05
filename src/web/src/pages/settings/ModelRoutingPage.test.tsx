@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { ModelQuality, ProviderModelTier, SubagentRoutingReport, SubagentTiersResponse } from '@orbit/shared';
 import { workspacesQuery } from '../../lib/queries';
-import { subagentRoutingReportQuery, type ReportPeriod } from '../../lib/routingReport';
+import { subagentRoutingReportQuery, taskRoutingReportQuery, type ReportPeriod } from '../../lib/routingReport';
 import { BOARD_REPORT } from '../../lib/routingReport.fixtures';
 import { subagentTiersQuery } from '../../lib/subagentTiers';
 import { ModelRoutingPage } from './ModelRoutingPage';
@@ -93,6 +93,26 @@ describe('Settings → Providers → Model routing', () => {
     expect(text(html)).toContain('|All agents|');
     const tabs = [...html.matchAll(/role="tab" aria-selected="(true|false)"[^>]*>(.*?)<\/button>/g)].map((m) => [m[1], text(m[2])]);
     expect(tabs).toEqual([['true', 'SubAgents|727|'], ['false', 'Workflows|9|']]);
+  });
+
+  it('says how many task runs went to a subscription behind pace in the period, once the task runs\' report has loaded', () => {
+    expect(text(render(PAGE))).not.toContain('behind pace');
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(workspacesQuery().queryKey, []);
+    qc.setQueryData(subagentTiersQuery().queryKey, TIERS);
+    qc.setQueryData(subagentRoutingReportQuery('30d', null).queryKey, BOARD_REPORT);
+    qc.setQueryData(taskRoutingReportQuery('30d', null).queryKey, { quotaPaceRuns: 3 });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[PAGE]}>
+          <ModelRoutingPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(text(html)).toContain(
+      "3 task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine in the last 30 days, to spend quota that would otherwise reset unused.",
+    );
+    expect(text(html).indexOf('behind pace')).toBeLessThan(text(html).indexOf('SubAgents|727|'));
   });
 
   it('SubAgents: a row per model with its tier, Quality, price, the tiers it ran at, runs and share done, in sections', () => {

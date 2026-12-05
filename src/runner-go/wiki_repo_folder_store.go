@@ -322,7 +322,19 @@ func wikiFolderStoredBlob(root, sha string) (func(path string) (string, bool, er
 			if size, large := message.Large[path]; large {
 				return "", false, &wikiRepoTooLargeError{size: size}
 			}
-			return wikiRepoOpBlob(dir, commit, name(path))
+			// git show also tries to stat the revision as a filename. The long
+			// ref:path expression can make that probe fail on Windows.
+			object := commit + ":" + name(path)
+			out, code, stderr, err := wikiAnchorGit(dir, wikiRepoOpGitTimeout, "cat-file", "blob", object)
+			switch {
+			case err != nil:
+				return "", false, fmt.Errorf("git cat-file blob %s: %w", object, err)
+			case code == 0:
+				return string(out), true, nil
+			case wikiGitSaysAbsent(code, stderr):
+				return "", false, nil
+			}
+			return "", false, fmt.Errorf("git cat-file blob %s exited %d: %s", object, code, strings.TrimSpace(stderr))
 		}, true, nil
 	}
 	return nil, false, nil

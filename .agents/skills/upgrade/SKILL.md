@@ -1,6 +1,6 @@
 ---
 name: upgrade
-description: Upgrade the Orbit Docker Compose deployment by rebuilding the apiserver and web images from current source and recreating only changed services; apiserver applies database migrations on boot and unchanged postgres stays running. Use when asked to deploy the latest Orbit code, update or upgrade the running containers, run /upgrade, or bring the Compose deployment up to date. Use --pull-base only when explicitly asked to refresh postgres or gateway base images. With ORBIT_REGISTRY set it is a two-stage release: build, boot-check and push here, then pull and recreate on ORBIT_DEPLOY_HOST, which builds nothing and hands the apiserver and web over without a gap (--stop-then-start for a release whose migration the running code cannot run against); roll back with --deploy <earlier commit>. From a session on another workspace, deploy production through SubAgents on orbit-ws04 (build and deploy) and orbit-prod (check, and move its checkout to the release).
+description: Upgrade the Orbit Docker Compose deployment by rebuilding the apiserver and web images from current source and recreating only changed services; apiserver applies database migrations on boot and unchanged postgres stays running. Use when asked to deploy the latest Orbit code, update or upgrade the running containers, run /upgrade, or bring the Compose deployment up to date. Use --pull-base only when explicitly asked to refresh postgres or gateway base images. With ORBIT_REGISTRY set it is a two-stage release: build, boot-check and push here, then pull and recreate on ORBIT_DEPLOY_HOST, which builds nothing and hands the apiserver and web over without a gap (--stop-then-start for a release whose migration the running code cannot run against); roll back with --deploy <earlier commit>. From a session on another workspace, deploy production through SubAgents on orbit-ws03 (build and deploy) and orbit-prod (check, and move its checkout to the release).
 ---
 
 # Upgrade the Orbit stack
@@ -104,7 +104,7 @@ With no `ORBIT_BACKUP_SYNC_TARGET`, or with `ORBIT_DRIVE_BACKEND=s3`, the last t
 
 ## Two-stage release
 
-With `ORBIT_REGISTRY` set, the helper builds on this host and deploys on another, which runs the deployment and builds nothing: Orbit's production builds on wikova, pushes to the WireGuard-only registry `10.66.0.3:30500`, and runs on `10.66.0.4`. Without `ORBIT_REGISTRY` nothing here applies. The full account is the `.claude` skill's section of the same name (`.claude/skills/upgrade/SKILL.md`).
+With `ORBIT_REGISTRY` set, the helper builds on this host and deploys on another, which runs the deployment and builds nothing: Orbit's production builds on `10.66.0.3` (orbit-ws03), pushes to the WireGuard-only registry `10.66.0.3:30500` on the same host, and runs on `10.66.0.4`. Without `ORBIT_REGISTRY` nothing here applies. The full account is the `.claude` skill's section of the same name (`.claude/skills/upgrade/SKILL.md`).
 
 ```bash
 ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .agents/skills/upgrade/scripts/upgrade.sh --prune
@@ -132,10 +132,10 @@ ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .agents/skills/u
 
 ## Production from another workspace
 
-Production spans two workspaces, each a git checkout of this repository at `/root/orbit`. **orbit-ws04** is wikova, where the two-stage release is built and driven from, always in a fresh `/dev/shm/wkdir-release-main-<commit>` worktree, never in its shared `/root/orbit`. **orbit-prod** is `10.66.0.4`, whose `/root/orbit` is the deploy directory, detached at the commit it runs. A session on another workspace runs nothing locally. Once the owner has asked for the deploy in that session, it:
+Production spans two workspaces, each a git checkout of this repository at `/root/orbit`. **orbit-ws03** is `10.66.0.3`, where the two-stage release is built and driven from, always in a fresh `/dev/shm/wkdir-release-main-<commit>` worktree, never in its shared `/root/orbit`. **orbit-prod** is `10.66.0.4`, whose `/root/orbit` is the deploy directory, detached at the commit it runs. A session on another workspace runs nothing locally. Once the owner has asked for the deploy in that session, it:
 
 1. names the commit (`git fetch origin main && git rev-parse origin/main`, unless the owner named one);
-2. calls `delegate({ workspace: "orbit-ws04", background: true, size: "M", ... })` with the orbit-ws04 brief and ends its turn until Orbit wakes it with the result (a session on orbit-ws04 deploys itself instead);
+2. calls `delegate({ workspace: "orbit-ws03", background: true, model: "deepseek-flash", size: "M", ... })` with the orbit-ws03 brief and ends its turn until Orbit wakes it with the result (a session on orbit-ws03 deploys itself instead);
 3. on `✓ Release <commit> runs on root@10.66.0.4`, calls `delegate({ workspace: "orbit-prod", size: "S", ... })` with the orbit-prod brief, which checks production on the host and moves its checkout to the release.
 
 Both briefs are in `.claude/skills/upgrade/SKILL.md`, "Production from another workspace". A result without that line is not a deploy.

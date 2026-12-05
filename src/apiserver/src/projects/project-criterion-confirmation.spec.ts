@@ -227,7 +227,6 @@ test('doneReadiness: a confirmed CONFIRMATION criterion has no finding, an uncon
     jobs: [],
     criteriaDigest: 'd',
     stateDigest: 's',
-    nonCode: false,
   });
   assert.deepEqual(doneReadiness(state(true), []).map((f) => f.code), []);
   assert.deepEqual(doneReadiness(state(false), []).map((f) => f.code), ['DONE_CRITERION_UNSATISFIED']);
@@ -243,7 +242,6 @@ test('a CONFIRMATION criterion is never withheld for landing, and the non-code m
       [],
       'CONFIRMED',
     );
-    assert.equal(derived.nonCode, false);
     assert.equal(derived.criteria[0].landingReason, 'NOTHING_TO_LAND');
     assert.ok(!derived.criteria[0].withheld.includes('CRITERION_UNLANDED'));
     assert.ok(!derived.withheld.includes('CRITERION_UNLANDED'));

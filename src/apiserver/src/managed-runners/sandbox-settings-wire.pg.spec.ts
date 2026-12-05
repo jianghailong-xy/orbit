@@ -140,7 +140,7 @@ test('Settings → Sandboxes on the wire: the list, history, usage and the switc
   const twoMonthsAgo = Date.UTC(real.getUTCFullYear(), real.getUTCMonth() - 2, 15, 9, 0, 0);
   at(twoMonthsAgo);
   await ready();
-  const purged = await w.running(user.id, fixing, { purpose: 'Reproduce the flaky migration test on PostgreSQL 17', imageRef: 'postgres:17', diskGiB: 10 });
+  const purged = await w.running(user.id, fixing, { purpose: 'Reproduce the flaky migration test on PostgreSQL 17', imageRef: 'postgres:17' });
   at(twoMonthsAgo + 2 * HOUR);
   await w.lifecycle.stop(user.id, purged.id, 'AGENT');
   await w.drive(purged.id, 'STOPPED');
@@ -157,7 +157,7 @@ test('Settings → Sandboxes on the wire: the list, history, usage and the switc
   // Five days ago: half a core for three hours in the owner's own terminal, stopped by its TTL, and kept.
   at(real.getTime() - 5 * DAY);
   await ready();
-  const kept = await w.running(user.id, null, { purpose: 'Try the release build on Ubuntu 24.04', imageRef: 'ubuntu:24.04', cpuMillis: 500, diskGiB: 5, ttlMinutes: 240 });
+  const kept = await w.running(user.id, null, { purpose: 'Try the release build on Ubuntu 24.04', imageRef: 'ubuntu:24.04', cpuMillis: 500, ttlMinutes: 240 });
   at(real.getTime() - 5 * DAY + 3 * HOUR);
   await w.lifecycle.stop(user.id, kept.id, 'TTL');
   await w.drive(kept.id, 'STOPPED');
@@ -166,14 +166,14 @@ test('Settings → Sandboxes on the wire: the list, history, usage and the switc
   at(real.getTime() - 50 * MINUTE);
   await ready();
   // No image named: the deployment's default one, as most creates have it.
-  const live = await w.running(user.id, fixing, { purpose: 'Run the apiserver pg specs for the canary fix', imageRef: undefined, cpuMillis: 2000, diskGiB: 10, ttlMinutes: 480 });
+  const live = await w.running(user.id, fixing, { purpose: 'Run the apiserver pg specs for the canary fix', imageRef: undefined, cpuMillis: 2000, ttlMinutes: 480 });
   at(real.getTime() - 30 * MINUTE);
-  const failed = await w.lifecycle.create({ accountId: user.id, createdBySessionId: building, runsForSessionId: building, createdByRunnerId: null, purpose: 'Load the fixture database', imageRef: 'postgres:17', diskGiB: 20 });
+  const failed = await w.lifecycle.create({ accountId: user.id, createdBySessionId: building, runsForSessionId: building, createdByRunnerId: null, purpose: 'Load the fixture database', imageRef: 'postgres:17' });
   at(real.getTime() - 29 * MINUTE);
   await w.lifecycle.stop(user.id, failed.id, 'AGENT');
   await w.drive(failed.id, 'FAILED');
   at(real.getTime() - 20 * MINUTE);
-  const other = await w.running(user.id, building, { purpose: 'Build the web client', imageRef: 'ghcr.io/acme/web-builder:2', diskGiB: 15, ttlMinutes: 480 });
+  const other = await w.running(user.id, building, { purpose: 'Build the web client', imageRef: 'ghcr.io/acme/web-builder:2', ttlMinutes: 480 });
   await prisma.managedSandbox.update({ where: { id: live.id }, data: { diskUsedBytes: 1_288_490_189n } });
   await prisma.managedSandbox.update({ where: { id: kept.id }, data: { diskUsedBytes: 52_428_800n } });
 
@@ -257,8 +257,8 @@ test('Settings → Sandboxes on the wire: the list, history, usage and the switc
   captured.usageOff = await read<Usage>('/api/sandboxes/usage');
 
   const refusals = [
-    await call(on, 'POST', '/api/sandboxes', owner, { purpose: 'One more', diskGiB: 1 }),
-    await call(on, 'POST', '/api/runner/sandboxes', token, { purpose: 'One more', diskGiB: 1 }, { 'x-orbit-session-id': pub(fixing) }),
+    await call(on, 'POST', '/api/sandboxes', owner, { purpose: 'One more' }),
+    await call(on, 'POST', '/api/runner/sandboxes', token, { purpose: 'One more' }, { 'x-orbit-session-id': pub(fixing) }),
     await call(on, 'POST', `/api/sandboxes/${pub(live.id)}/wake`, owner, {}),
     await call(on, 'POST', `/api/runner/sandboxes/${pub(live.id)}/wake`, token, {}, { 'x-orbit-session-id': pub(fixing) }),
   ];

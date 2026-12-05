@@ -48,6 +48,7 @@ import {
   isApiErrorText,
   isAuthErrorText,
   isBenignEngineStderr,
+  isDroppedConnectionErrorText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
   quotaLimitModel,
@@ -448,7 +449,7 @@ export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: 
               ? `${machine} runs Orbit runner ${help.runnerVersion || 'an unknown version'}, which predates DeepSeek Harness. The runner updates itself when no session is running on it.`
               : repair === 'notInstalled'
                 ? 'Install it from the Machines & models page, then send your message again.'
-                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only. Move this work to a runner that can.'}
+                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only. Move this work to a runner that can.'}
       </div>
       <div className="chat-authfix-actions">
         {keyProblem && help.onEditDshKey && (
@@ -3577,6 +3578,10 @@ function AutoRetryCard({
   // user just chose is legible instead of vanishing with the control that set it.
   const canArm = live && !armed && !firing && !gaveUp && !!help?.onArmAuto && !!rearmAt();
   const onModel = quota && window.model ? (help?.retryOnModel?.(window.model) ?? null) : null;
+  // The runner's own connection broke before the provider answered (Antigravity's `request failed:`): the
+  // card names the machine and its network instead of blaming the provider's API.
+  const dropped = !quota && isDroppedConnectionErrorText(message);
+  const runner = help?.runnerName ? `“${help.runnerName}”` : null;
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
@@ -3587,7 +3592,7 @@ function AutoRetryCard({
           <ClockCircleFilled className="chat-quota-icon" />
         )}
         <div className="chat-quota-title">
-          {gaveUp ? 'Auto-retry gave up' : quota ? window.title : 'Provider unavailable'}
+          {gaveUp ? 'Auto-retry gave up' : quota ? window.title : dropped ? 'Connection dropped' : 'Provider unavailable'}
         </div>
       </div>
       <div className="chat-quota-msg">
@@ -3598,15 +3603,18 @@ function AutoRetryCard({
         {gaveUp
           ? quota
             ? `Tried ${help?.attempts} times — the quota still reports as spent. Over to you.`
-            : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
+            : dropped
+              ? `Tried ${help?.attempts} times — the connection to Google still drops. Check ${runner ? `${runner}’s` : 'the runner’s'} network, then retry.`
+              : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
           : quota
             ? `${window.what} for ${cursor ? `${cursor.account} (${ENGINE_CLI_NAMES[AgentProvider.CURSOR]})` : (help?.provider ?? 'this provider')}${
                 help?.runnerName ? ` on “${help.runnerName}”` : ''
               } is used up.${window.model ? ' Other models still have quota.' : ''}${continues
                 ? ` Nothing to re-send — the limit landed on a turn that wasn’t yours.`
                 : needsYou && !window.model ? ' Auto-retry is off.' : ''}`
-            : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your
-               message caused it.${continues
+            : `${dropped
+                ? `The connection from ${runner ?? 'this runner'} to Google broke before the model answered — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN.`
+                : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your message caused it.`}${continues
                  ? ` Nothing to re-send — the failure landed on a turn that wasn’t yours.`
                  : needsYou ? ' Auto-retry is off.' : ''}`}
       </div>
@@ -3752,7 +3760,9 @@ function AutoRetryCard({
               <span className="chat-quota-note">
                 {quota
                   ? 'The quota hasn’t reset yet — this will likely fail again.'
-                  : 'The API may still be failing — this could fail again.'}
+                  : dropped
+                    ? 'The connection may still drop — this could fail again.'
+                    : 'The API may still be failing — this could fail again.'}
               </span>
             ) : continues ? (
               // Said here rather than left to the transcript: the sentence is the platform's, and

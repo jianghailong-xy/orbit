@@ -3828,7 +3828,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2204 adds feishu_app.alerts_in_feishu (BOOLEAN NOT NULL DEFAULT false), the "Send alerts to Feishu" switch.
       // One ADD COLUMN with a constant default, catalog-only on a table this file does not preserve: no row is written,
       // and no task, preserved relation, ledger table, constraint, trigger, function, type or DONE fence is named.
-      '2204_feishu_alerts_in_feishu'],
+      '2204_feishu_alerts_in_feishu',
+      // 2209 raises runner.max_concurrent from 2 to 4 on the runners that are an account's managed runner. Only those
+      // runner rows are written; no task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2209_managed_runner_max_concurrent_four',
+      // 2215 adds the sandboxes' no-room queue (docs/sandbox-design.md §16): the value QUEUED of managed_sandbox_state,
+      // QUEUED and QUEUE_ENDED of managed_sandbox_event_kind, the enum managed_sandbox_queue_outcome, five columns of
+      // managed_sandbox (requested_at filled from created_at) with an index, two nullable columns of
+      // managed_sandbox_event, and the new table managed_sandbox_queue, which has no foreign key. The sandbox tables
+      // only: no task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2215_managed_sandbox_queue'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -1,6 +1,6 @@
 ---
 name: upgrade
-description: Upgrade the Orbit Docker Compose deployment — rebuild the apiserver and web images from the current source and recreate only the services that changed (apiserver applies DB migrations on boot); an unchanged postgres is left running. Refreshing the postgres/gateway base images is opt-in via --pull-base. With ORBIT_REGISTRY set it is a two-stage release instead: build, boot-check and push here, tagged by commit, then pull and recreate on ORBIT_DEPLOY_HOST, which builds nothing, handing the apiserver and web over without a gap; a rollback deploys an earlier commit (--deploy). From a session on another workspace, production is deployed through SubAgents: orbit-ws04 builds and deploys, then orbit-prod checks the host and moves its checkout to the release. Use whenever someone wants to deploy the latest code, update/upgrade the running containers, bring a Compose deployment up to date, or roll one back.
+description: Upgrade the Orbit Docker Compose deployment — rebuild the apiserver and web images from the current source and recreate only the services that changed (apiserver applies DB migrations on boot); an unchanged postgres is left running. Refreshing the postgres/gateway base images is opt-in via --pull-base. With ORBIT_REGISTRY set it is a two-stage release instead: build, boot-check and push here, tagged by commit, then pull and recreate on ORBIT_DEPLOY_HOST, which builds nothing, handing the apiserver and web over without a gap; a rollback deploys an earlier commit (--deploy). From a session on another workspace, production is deployed through SubAgents: orbit-ws03 builds and deploys, then orbit-prod checks the host and moves its checkout to the release. Use whenever someone wants to deploy the latest code, update/upgrade the running containers, bring a Compose deployment up to date, or roll one back.
 ---
 
 # Upgrade the Orbit stack
@@ -210,8 +210,8 @@ show: see the [backup and restore runbook](../../../docs/postgres-backup-restore
 ## Two-stage release
 
 With `ORBIT_REGISTRY` set, the upgrade builds on this host and deploys on another, which runs the
-deployment and builds nothing. Orbit's production builds on wikova, pushes to the WireGuard-only
-registry `10.66.0.3:30500`, and runs on `10.66.0.4`. Without `ORBIT_REGISTRY` nothing in this section
+deployment and builds nothing. Orbit's production builds on `10.66.0.3` (orbit-ws03), pushes to the WireGuard-only
+registry `10.66.0.3:30500` on the same host, and runs on `10.66.0.4`. Without `ORBIT_REGISTRY` nothing in this section
 applies, and the script does exactly what the sections above say.
 
 ```bash
@@ -438,6 +438,12 @@ client sends its next request on a new one. One it sends at the very moment its 
 on any keep-alive connection a server closes (on 10.66.0.4, 2 of 7,852 requests at 200 a second over 160
 reloads; a release reloads the gateway five times).
 
+**Sandbox exec WebSockets.** What cuts a command or copy open on the stopping apiserver is the apiserver's own
+stop, never the gateway's reload: the old workers keep serving what they carry until it ends. A command's socket
+closes 1012 and its client reattaches through the gateway on the apiserver that answers now. A copy (a checkout
+seed's, `orbit sandbox cp`'s) cannot reattach, so the stopping apiserver lets one in flight finish, up to 15 s,
+and only then closes it 1012 with "retry the copy", which a runner's seed copy does on its own.
+
 **Which way the plan says.** The plan's line under its table is `Replacing the apiserver and web: without a
 gap`, or `stop, then start` with the reason, one of these:
 
@@ -477,7 +483,8 @@ at it, and `<name>` runs on.
 
 Orbit's production spans two workspaces, each with its own git checkout of this repository at `/root/orbit`:
 
-- **orbit-ws04** is wikova, the build host. Other sessions share its `/root/orbit`, so a release is never built there
+- **orbit-ws03** is `10.66.0.3`, the build host. It also runs the k3s node of the hosted runners and the registry, so
+  a build shares its 8 cores with them. Other sessions share its `/root/orbit`, so a release is never built there
   and nothing is checked out or merged in it. Each release is built and driven from a fresh detached worktree of it,
   `/dev/shm/wkdir-release-main-<first 9 characters of the commit>`. That worktree gets the small build-only `.env`
   (`PUBLIC_ORIGIN`, `JWT_SECRET`, `PROVIDER_SECRET_KEY`, `RUNNER_LINK_SIGNING_KEY`), copied from
@@ -488,14 +495,14 @@ Orbit's production spans two workspaces, each with its own git checkout of this 
   the file holds placeholders for them, and the brief makes it again when it is missing.
 - **orbit-prod** is `10.66.0.4`, where the release runs. Its `/root/orbit` is the deploy directory. It is also a git
   checkout, detached at the commit production runs, so that a SubAgent can run there. The deploy stage does not read
-  it as a checkout: it ships the release's files from orbit-ws04, and nothing is built on `10.66.0.4`. Its
+  it as a checkout: it ships the release's files from orbit-ws03, and nothing is built on `10.66.0.4`. Its
   `.git/info/exclude` keeps the host's own files out of git: `.env*` (the secrets and their backups), `.upgrade/` and
   `docker-compose.override.yml`. `data/` is in `.gitignore`.
 
 A session on another workspace, such as orbit-develop on HPC or orbit-macos, runs nothing locally, because its checkout
-deploys nothing. It coordinates the two through cross-workspace SubAgents (docs/subagent-design.md §10): orbit-ws04
+deploys nothing. It coordinates the two through cross-workspace SubAgents (docs/subagent-design.md §10): orbit-ws03
 builds and deploys, then orbit-prod checks production on the host itself and moves its checkout to the release. A
-session on orbit-ws04 runs step 2's work itself, as in [Two-stage release](#two-stage-release), and still delegates step
+session on orbit-ws03 runs step 2's work itself, as in [Two-stage release](#two-stage-release), and still delegates step
 4 to orbit-prod. Either kind of SubAgent runs on its workspace's default engine, in a temporary worktree of that
 workspace's `/root/orbit`, which is deleted when it ends, so each brief works by absolute path. A
 SubAgent cannot ask anyone anything, so each brief settles every choice in advance, and any case the brief does not
@@ -505,16 +512,17 @@ Deploying is the owner's decision. Delegate only when the owner asked for this d
 
 1. **Name the commit.** `git fetch origin main && git rev-parse origin/main` gives the 40-character commit to deploy,
    unless the owner named another one. Both SubAgents work on exactly that commit, even if main moves on meanwhile.
-2. **Deploy through orbit-ws04**, in the background, because the build takes about 12 minutes and the deploy 1 to 2
-   more: `delegate({ description: "Deploy <short commit> to production", workspace: "orbit-ws04", background: true,
-   size: "M", prompt: <the orbit-ws04 brief> })`. End the turn: Orbit wakes this session with the result.
+2. **Deploy through orbit-ws03**, in the background, because the build takes about 12 minutes and the deploy 1 to 2
+   more: `delegate({ description: "Deploy <short commit> to production", workspace: "orbit-ws03", background: true,
+   model: "deepseek-flash", size: "M", prompt: <the orbit-ws03 brief> })`. Name the model: DeepSeek V4.1 Flash runs
+   the brief, whatever the workspace's default is. End the turn: Orbit wakes this session with the result.
 3. **Same release already in flight.** Another session of the owner may have been asked to deploy the same commit (on
    2026-11-29 two were, 11 s apart, and their SubAgents raced for one worktree and one unit name). Step 1 of the brief
    claims the commit first, before any worktree or unit, so the second brief stops with `error: session <S> (run <R>)
    is already deploying <commit>: phase <P>`. That is not a failure to retry or work around. Do not delegate a second
    build, and do not remove the other deploy's worktree or units. Report to the owner that session <S> is deploying
    <commit> and in which phase, then wait for it: end the turn and check back with `release-claim.sh show <commit>`
-   (through an orbit-ws04 SubAgent) and the target's `.upgrade/history`. Skip to step 4 once the history names
+   (through an orbit-ws03 SubAgent) and the target's `.upgrade/history`. Skip to step 4 once the history names
    `<commit>`. A claim whose deploy has gone (no `orbit-build-<c9>`/`orbit-deploy-<c9>` unit, and no phase change for an
    hour) is taken over by the next claim. A deploy of a *different* commit is not caught by the claim: the upgrade lock
    (`/tmp/orbit-upgrade.lock`) still refuses it, as before.
@@ -525,18 +533,18 @@ Deploying is the owner's decision. Delegate only when the owner asked for this d
 5. **Report** both results: the commit, the plan table, how the apiserver and web were replaced, the target's
    `docker compose ps`, the history line, where orbit-prod's checkout now is, and the log path.
 
-The orbit-ws04 brief: fill in `<commit>`, `<c9>`, its first 9 characters, and `<session>`, your own session id. Add `--stop-then-start` or `--pull-base` to
+The orbit-ws03 brief: fill in `<commit>`, `<c9>`, its first 9 characters, and `<session>`, your own session id. Add `--stop-then-start` or `--pull-base` to
 the `--deploy` command in step 6 only when the owner asked for it.
 
 ```text
-You are on wikova, workspace orbit-ws04. Deploy Orbit commit <commit> to production (10.66.0.4) with the two-stage
+You are on 10.66.0.3, workspace orbit-ws03. Deploy Orbit commit <commit> to production (10.66.0.4) with the two-stage
 release, as .claude/skills/upgrade/SKILL.md describes under "Two-stage release". You run in a temporary worktree that
 is deleted when you end: work by absolute path. Stop and report at the first step that fails, and do not improvise
 around a guard. Do not retry, and do not roll back. Answer in English.
 
 Hard rules: other sessions share /root/orbit. Never build in it, never run a compose command in it, and never check
 out, merge, reset or stash anything there; read it and add a worktree to it only. Deploy only to root@10.66.0.4,
-never on wikova. Never edit 10.66.0.4's .env. Never print a value from any .env.
+never on 10.66.0.3. Never edit 10.66.0.4's .env. Never print a value from any .env.
 
 1. Nothing else is releasing. First claim the commit, before anything else is created. Fetch it, then write the claim
    script to a file and run that file, never `git show … | bash`: a pipe hides a commit that is not here yet, since
@@ -595,7 +603,7 @@ The orbit-prod brief: fill in `<commit>`.
 
 ```text
 You are on 10.66.0.4, workspace orbit-prod: Orbit's production host. /root/orbit is its deploy directory and a git
-checkout, detached at the release it runs. Commit <commit> has just been deployed here from wikova. Check that it
+checkout, detached at the release it runs. Commit <commit> has just been deployed here from 10.66.0.3 (orbit-ws03). Check that it
 runs, and move the checkout to it. You run in a temporary worktree that is deleted when you end, so work in
 /root/orbit by absolute path. Start, stop, recreate or pull nothing, and write nothing outside /root/orbit/.git and
 the checkout's files named in step 4. Stop and report at the first step that fails. Answer in English.

@@ -107,7 +107,7 @@ test('managed runner OOM recovery', { skip: !URL }, async (t) => {
         assert.equal(link.maxConcurrent, http.maxConcurrent);
         return link.maxConcurrent;
       };
-      assert.equal(await effectiveConcurrency(), 3);
+      assert.equal(await effectiveConcurrency(), 4); // 1e6bf6f49c: one session per GiB, so 4 GiB runs 4
 
       w.cluster.stopPod(pod, 137, 'OOMKilled');
       assert.equal(await w.primary.reconcile(mapping.id), 'BACKOFF');
@@ -158,7 +158,7 @@ test('managed runner OOM recovery', { skip: !URL }, async (t) => {
       w.advance(1);
       assert.equal(await w.primary.reconcile(mapping.id), 'READY');
       assert.equal((await w.mappingOf(ownerId)).concurrencyCap, null);
-      assert.equal(await effectiveConcurrency(), 3);
+      assert.equal(await effectiveConcurrency(), 4); // 1e6bf6f49c: one session per GiB, so 4 GiB runs 4
     });
   }
 });

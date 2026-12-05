@@ -26,7 +26,8 @@ import { SANDBOX_INIT } from './managed-sandbox-pods';
  *
  * How the socket closes says what the client does next: 1000 after an exit, a kill or an error is the end; 1011 (the
  * connection to the sandbox was lost) and 1012 (the apiserver is stopping, as in a deploy) mean reattach, from the
- * offset, on whichever apiserver answers next.
+ * offset, on whichever apiserver answers next. A copy cannot reattach, so a stopping apiserver lets one in flight
+ * finish first, up to COPY_DRAIN_MS, and only then closes it 1012 with "retry the copy": the copy starts over.
  *
  * Query, every op: `v=1` (anything else is refused with the release that speaks this one), `op` (default run).
  *   run      `argv` once per word (none: a login shell, in /work when it exists), `tty=1` with `rows` and `cols`,

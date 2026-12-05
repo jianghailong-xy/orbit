@@ -32,12 +32,12 @@ import { ProjectOpenItemService } from './project-open-item.service';
 
 /**
  * §12.15 P-M3 and P-M4 (`docs/project-integration-line-contract.md`, revision 42): neither the
- * project's non-code mark (`project.non_code`, 0535) nor a task's `codeless` flag decides landing.
- * Landing follows from the commits the work delivered.
+ * project's non-code mark (`project.non_code`, 0535, since removed) nor a task's `codeless` flag decides
+ * landing. Landing follows from the commits the work delivered.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/labels-do-not-decide-landing.pg.spec.ts
  *
- *  (1) a committing task in a project marked non-code is queued to land, its dependent waits for the
+ *  (1) a committing task in a project with no mark is queued to land, its dependent waits for the
  *      landing, and the done check and `derivedDone` read its criterion unlanded — reporting the task
  *      by name — until a receipt puts it on main;
  *  (2) a task flagged codeless that has commits is code work: it is queued to land, J9 holds its
@@ -100,12 +100,12 @@ interface World {
 
 /**
  * One owner, one online runner, the workspace the work runs in, a live coordinator conversation, a
- * started project with one criterion, and the non-code mark as `nonCode` says. `line: 'NONE'` is a
+ * started project with one criterion. `line: 'NONE'` is a
  * project with no codebase row (P-M2's project before its first commit); otherwise its line has
  * started on a branch of its own.
  */
 async function world(
-  stack: Stack, label: string, line: 'NONE' | 'PROJECT_BRANCH', nonCode: boolean,
+  stack: Stack, label: string, line: 'NONE' | 'PROJECT_BRANCH',
 ): Promise<World> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -145,7 +145,6 @@ async function world(
       id: projectId, ownerId, title: `${label} project`, goal: 'labels do not decide landing',
       coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
       startedAt: new Date(),
-      ...(nonCode ? { nonCode: true, nonCodeSetBy: 'OWNER', nonCodeSetAt: new Date() } : {}),
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
@@ -273,13 +272,13 @@ async function doneReading(stack: Stack, w: World) {
   return { state, criterion, unlanded, derived };
 }
 
-// ═══ (1) a committing task in a project marked non-code ═════════════════════════════════════════
+// ═══ (1) a committing task ══════════════════════════════════════════════════════════════════════
 
-test('(1) a committing task in a project marked non-code lands as any other, and reads unlanded until it does',
+test('(1) a committing task lands as any other, and reads unlanded until it does',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'marked-commits', 'PROJECT_BRANCH', true);
+      const w = await world(stack, 'marked-commits', 'PROJECT_BRANCH');
       const a = await task(stack, w, 'commits-in-marked', { serves: true });
       await commits(stack, w, a, 'c');
       const b = await task(stack, w, 'after-the-commit', { dependsOn: a });
@@ -295,13 +294,11 @@ test('(1) a committing task in a project marked non-code lands as any other, and
       assert.notEqual(before.criterion.reason, null, 'and says why');
       assert.deepEqual(before.criterion.heldOffLanded, [{ taskId: a, title: 'commits-in-marked' }],
         'naming the committing task');
-      // (4) of the acceptance: the marked project with an unlanded committing task is reported unlanded.
+      // (4) of the acceptance: a project with an unlanded committing task is reported unlanded.
       assert.equal(before.unlanded.length, 1, 'the done check reports the criterion unlanded');
       assert.deepEqual(before.unlanded[0].tasks, [{ taskId: a, title: 'commits-in-marked' }]);
       assert.ok(before.derived.withheld.includes('CRITERION_UNLANDED'), 'derivedDone withholds it for landing');
       assert.notEqual(before.derived.criteria[0].landingReason, null);
-      assert.equal(before.state.nonCode, false, 'the done check no longer reports the mark');
-      assert.equal(before.derived.nonCode, false, 'nor does derivedDone');
 
       await landOnMain(stack, w, a, 'c');
       const after = await doneReading(stack, w);
@@ -320,7 +317,7 @@ test('(2) a task flagged codeless that has commits lands like any other; one tha
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'codeless-commits', 'PROJECT_BRANCH', false);
+      const w = await world(stack, 'codeless-commits', 'PROJECT_BRANCH');
       const a = await task(stack, w, 'codeless-but-commits', { serves: true, codeless: true });
       await commits(stack, w, a, 'e');
       const b = await task(stack, w, 'after-codeless', { dependsOn: a });
@@ -360,7 +357,7 @@ test('(3) a project not marked non-code whose tasks delivered no commit passes t
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'unmarked-no-commit', 'NONE', false);
+      const w = await world(stack, 'unmarked-no-commit', 'NONE');
       // Work that ran in shared isolation — no branch — and reported nothing.
       const shared = await task(stack, w, 'filing', { serves: true });
       await workSession(stack, w, shared, { isolationStatus: 'shared', branch: null });
