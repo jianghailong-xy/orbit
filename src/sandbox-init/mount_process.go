@@ -73,6 +73,10 @@ func mountDaemonMain(args []string) error {
 	defer record.Close()
 	ready := os.NewFile(5, "tree ready")
 	defer ready.Close()
+	// The first byte says the daemon runs (its Go runtime has read mountinfo); ctl mounts only then.
+	if _, err := ready.Write([]byte{0}); err != nil {
+		return err
+	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, unix.SIGTERM, unix.SIGINT)
 	defer signal.Stop(sig)

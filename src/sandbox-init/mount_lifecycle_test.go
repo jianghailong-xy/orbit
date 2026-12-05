@@ -321,9 +321,9 @@ func TestMountDaemonProcessAndStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	ready.SetReadDeadline(time.Now().Add(testWait))
-	var done [1]byte
-	if _, err = io.ReadFull(ready, done[:]); err != nil {
-		t.Fatal("daemon tree notification", err)
+	var done [2]byte
+	if _, err = io.ReadFull(ready, done[:]); err != nil || done != [2]byte{0, 1} {
+		t.Fatal("daemon running and tree notifications", done, err)
 	}
 	if !daemonAlive(rec.PID, rec.ID) {
 		t.Fatal("wrong daemon identity")
