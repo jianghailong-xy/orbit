@@ -21,3 +21,9 @@ the Mac app's `MainView`, light (`-probe.dark` absent) and dark, and photographs
 | P5 Ledger export, conversation C5 | its coordinator asked to start | the request's card: the asked footnote; Start's body answers I5 and carries no `automatic` (③) |
 
 Each frame asserts there is no switch, checkbox or text named `Automatic` on screen.
+
+Runs: 47485179057 on `probe/t6-auto-off-apple` (every job; the iPhone pass green, two Mac frames lost
+to a launch that stayed on the project list and an upper-cased head) and the re-run on
+`probe/t6-auto-off-apple-2` with the route walked three times and the Mac sheet scrolled by its own
+scroll view; that branch carried the shots job alone, the compile and test jobs having run on the
+same sources in the first.

@@ -59,6 +59,20 @@ final class AutoOffShotTests: ProbeCase {
         bring(app, element(app, containing: words), between: top, and: bottom, name)
     }
 
+    /// Scroll a Mac sheet's form to its end: the window-level scroll `bring` uses does not reach the
+    /// sheet's own scroll view (run 47485179057's footnote frames were the sheet's top).
+    private func scrollSheetToEnd(_ app: XCUIApplication) {
+        #if os(macOS)
+        let form = app.sheets.firstMatch.scrollViews.firstMatch
+        if form.exists {
+            form.scroll(byDeltaX: 0, deltaY: -2000)
+            settle(1)
+        } else {
+            note("no sheet scroll view to scroll")
+        }
+        #endif
+    }
+
     /// A picture of what is up: the window on the phone, the whole screen on the Mac (a sheet is a
     /// window of its own there).
     private func picture(_ app: XCUIApplication, _ name: String, dark: Bool) {
@@ -163,12 +177,14 @@ final class AutoOffShotTests: ProbeCase {
             expect(app, "Tasks land on", name, timeout: 30)
             bring(app, "The coordinator decides when each task is done", between: 140, and: 420, name)
             expect(app, "This project has no coordinator yet.", name)
-            expect(app, "Comes to you", name)
+            // The Mac draws the head upper-cased, and accessibility reads it so: the rows under it.
+            expect(app, "you confirm it", name)
             expect(app, "Any change to the criteria", name)
             noAutomaticSwitch(app, name)
             expectNo(app, "You decide when each task is done", name)
             picture(app, "03-start-card-not-asked", dark: dark)
             bring(app, "You can change any of these later on the project page.", between: 200, and: 700, name)
+            scrollSheetToEnd(app)
             expect(app, "You can change any of these later on the project page.", name)
             picture(app, "03-start-card-not-asked-footnote", dark: dark)
 
@@ -209,6 +225,7 @@ final class AutoOffShotTests: ProbeCase {
             picture(app, "05-coordinator-request", dark: dark)
             let footnote = "These settings are the coordinator’s suggestion. You can change any of them later on the project page."
             bring(app, footnote, between: 200, and: 700, name)
+            scrollSheetToEnd(app)
             expect(app, footnote, name)
             picture(app, "05-coordinator-request-footnote", dark: dark)
 

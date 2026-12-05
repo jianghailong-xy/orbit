@@ -26,12 +26,17 @@ enum ProbeArgs {
             model.user = try? await APIClient(baseURL: base, tokenStore: InMemoryTokenStore()).me()
         }
         await model.agents?.load()
-        try? await Task.sleep(for: .seconds(1))
-        if let session = UserDefaults.standard.string(forKey: "probe.session") {
-            model.selectedAgentID = "a1"
-            model.route(to: .session(session))
-            return
+        // The shell restores its own landing (the last section and stack) as it comes up, so the
+        // route is walked three times with a gap, as the source-refused probe does: run 47485179057's
+        // first Mac launch stayed on the project list after a single walk.
+        for _ in 0..<3 {
+            try? await Task.sleep(for: .seconds(2))
+            if let session = UserDefaults.standard.string(forKey: "probe.session") {
+                model.selectedAgentID = "a1"
+                model.route(to: .session(session))
+            } else {
+                model.openProject(UserDefaults.standard.string(forKey: "probe.project") ?? "P1")
+            }
         }
-        model.openProject(UserDefaults.standard.string(forKey: "probe.project") ?? "P1")
     }
 }

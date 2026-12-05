@@ -11,7 +11,7 @@ name: Client CI (macOS + iOS)
 
 on:
   push:
-    branches: ["probe/t6-auto-off-apple"]
+    branches: ["probe/t6-auto-off-apple", "probe/t6-auto-off-apple-2"]
 
 concurrency:
   group: client-${{ github.ref }}
