@@ -25,10 +25,8 @@ import { SESSION_ENDING_SELECT, sessionHasEnded } from './project-open-item';
  * =============================
  * A start (`ProjectAcceptanceService.startProject`, and "Start the project" on the older card,
  * which starts it with the default settings) writes the project's `started_at` and the settings it
- * runs with, and an older client's Automatic switch (`ProjectsService.update`) turning
- * `coordinator_enabled` back on lifts the pause its off wrote (`project-pause.ts`). Either press
- * lets Orbit start this project's tasks — the ones opted into auto-run, and no others — and the
- * switch is told only when the project then moves by itself (started, and not paused by its owner).
+ * runs with, and Resume project lifts the owner's pause. Either press lets Orbit start this
+ * project's tasks — the ones opted into auto-run, and no others.
  * A coordinator that filed its tasks to be started by hand and then waited for the owner's go-ahead
  * was never told the go-ahead came: the press spoke to the dispatcher, and the one party holding
  * the work was a conversation it never reached. On 2026-09-23 a project was started with all eight
@@ -52,8 +50,11 @@ import { SESSION_ENDING_SELECT, sessionHasEnded } from './project-open-item';
  *
  * §3 — STARTS GET A CARD; PAUSE AND RESUME STAY MESSAGES
  * ======================================================
- * The words are for the agent. A client draws CONFIRMATION and SWITCH from `ProjectStartedCard`,
- * recorded beside the runner's echo and on the queued turn (`readProjectStartedCard`). Resume is
+ * The words are for the agent. A client draws CONFIRMATION from `ProjectStartedCard`, recorded
+ * beside the runner's echo and on the queued turn (`readProjectStartedCard`), and so is a SWITCH
+ * turn stored while an older client's Automatic switch could still turn a project on: nothing
+ * writes one since every project is Automatic (docs/all-projects-automatic-design.md §3.4), and
+ * the stored ones are served as stored. Resume is
  * recognised from its key but deliberately returns no card, and Pause is not read as a start at
  * all, so old and new clients draw both as ordinary system messages rather than “Project started”.
  */
@@ -68,8 +69,8 @@ export interface HeldTask {
 }
 
 /**
- * Which press made the project move: the owner starting it, moving its Automatic switch, or
- * resuming one pause episode — each keyed by what that press wrote, so one fact is told once.
+ * Which press made the project move: the owner starting it or resuming one pause episode — each
+ * keyed by what that press wrote, so one fact is told once.
  *
  * A start that recorded the settings it left the project with carries them as `record` (the
  * confirmation's `started_with`), and `lineLocked` when its integration line had already started and
@@ -84,7 +85,6 @@ export type ProjectStart =
     record?: ProjectStartRecord;
     lineLocked?: boolean;
   }
-  | { by: 'SWITCH'; configRevision: string; at: Date }
   | { by: 'RESUME'; pausedAt: Date; at: Date };
 
 /** Every project-motion notification's client id starts here. */
@@ -94,9 +94,6 @@ export const PROJECT_STARTED_TURN_PREFIX = 'project-started:v1:';
 export function projectStartedTurnId(projectId: string, start: ProjectStart): string {
   if (start.by === 'CONFIRMATION') {
     return `${PROJECT_STARTED_TURN_PREFIX}confirmation:${start.confirmationId}`;
-  }
-  if (start.by === 'SWITCH') {
-    return `${PROJECT_STARTED_TURN_PREFIX}switch:${projectId}:${start.configRevision}`;
   }
   return `${PROJECT_STARTED_TURN_PREFIX}resume:${projectId}:${start.pausedAt.getTime()}`;
 }
@@ -156,7 +153,8 @@ function projectReopenedMessage(input: {
   ].join('\n\n');
 }
 
-/** The start or resume a turn tells of, as its key names it. */
+/** The start or resume a turn tells of, as its key names it. Only a turn stored before every
+ *  project was Automatic names a SWITCH. */
 export type ProjectStartKey =
   | { by: 'CONFIRMATION'; confirmationId: string }
   | { by: 'SWITCH'; projectId: string; configRevision: string }
@@ -258,7 +256,8 @@ export async function readProjectStartedCard(
   };
 }
 
-/** The words a setting goes by when the message names it as different. */
+/** The words a setting goes by when the message names it as different. `automatic` is never one
+ *  any more (`differingStartSettings` leaves it out); the type still lists it for stored records. */
 const SETTING_NAMES: Record<ProjectStartSettingKey, string> = {
   line: 'the integration line',
   automatic: 'Automatic',
@@ -276,7 +275,6 @@ function projectStartSettingsLine(settings: ProjectStartSettings): string {
   const tasks = settings.maxConcurrentTasks === 1 ? 'task' : 'tasks';
   return [
     line,
-    `Automatic ${settings.automatic ? 'on' : 'off'}`,
     `at most ${settings.maxConcurrentTasks} ${tasks} at a time`,
     settings.mergeCheckCommand ? `merge check \`${settings.mergeCheckCommand}\`` : 'no merge check',
   ].join(' · ');
@@ -296,15 +294,9 @@ export function projectStartedMessage(input: {
   const what = start.by === 'CONFIRMATION'
     ? `The account owner confirmed the ${start.criteriaCount} acceptance `
       + `${start.criteriaCount === 1 ? 'criterion' : 'criteria'} of ${project} and started it at ${at}.`
-    : start.by === 'SWITCH'
-      ? `The account owner switched ${project} on (Automatic) at ${at}.`
-      : `The account owner resumed ${project} at ${at}.`;
+    : `The account owner resumed ${project} at ${at}.`;
   const paragraphs = [
-    start.by === 'CONFIRMATION'
-      ? 'From Orbit · project started'
-      : start.by === 'SWITCH'
-        ? 'From Orbit · project switched on'
-        : 'From Orbit · project resumed',
+    start.by === 'CONFIRMATION' ? 'From Orbit · project started' : 'From Orbit · project resumed',
     `${what} From now on Orbit starts this project’s tasks that are set to run on their own `
       + '(autoRunWhenReady), within its concurrency limit.',
   ];
@@ -342,9 +334,7 @@ export function projectStartedMessage(input: {
     );
   }
   paragraphs.push(
-    `${start.by === 'CONFIRMATION'
-      ? 'Starting the project'
-      : start.by === 'SWITCH' ? 'Switching it on' : 'Resuming the project'} answered nothing `
+    `${start.by === 'CONFIRMATION' ? 'Starting the project' : 'Resuming the project'} answered nothing `
       + 'else: if you are still waiting on the owner for something, ask it again.',
   );
   return paragraphs.join('\n\n');
@@ -529,9 +519,8 @@ export async function tellCoordinatorDoneRequestSuperseded(
  *
  * Not started is `started_at` still null on an OPEN project that states criteria: nothing has
  * started it — neither the start card nor the older confirmation card, and none of the ways a
- * project could start before the column existed, which migration 0331 backfilled. The Automatic
- * switch is not one of them any more: it says how the project runs, not whether it has started. A
- * project without criteria has no card to press, so it is not held here.
+ * project could start before the column existed, which migration 0331 backfilled. A project
+ * without criteria has no card to press, so it is not held here.
  */
 export interface ProjectAwaitingStart {
   projectId: string;

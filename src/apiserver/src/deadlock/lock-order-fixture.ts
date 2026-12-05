@@ -78,7 +78,7 @@ export const LOCK_LINK_CALL_SESSIONS = `
              (s."inbox_lease_owner" IS NOT DISTINCT FROM f.lease_owner) AS "leaseOwnerMatches",
              s."kind" AS "kind",
              EXISTS (
-               SELECT 1 FROM "project" p WHERE p."coordinator_session_id" = s."id" AND p."coordinator_enabled"
+               SELECT 1 FROM "project" p WHERE p."coordinator_session_id" = s."id"
              ) AS "coordinator"
         FROM "session" s
         JOIN unnest(
