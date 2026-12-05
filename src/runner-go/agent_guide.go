@@ -100,6 +100,7 @@ type guideTopic struct {
 }
 
 var worktreeMountGuide = []string{
+	mountAvailability,
 	"`/mnt/worktree` is the session's worktree on its runner, read and written over the sandbox's connection. " +
 		"Use it to read code, to edit a modest number of files, and to build and test with caches and outputs on the sandbox's volume.",
 	"What this exposes. " + mountDisclosure,

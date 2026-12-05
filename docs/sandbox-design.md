@@ -1668,17 +1668,16 @@ The owner confirmed this decision as S22 in the [mount plan](sandbox-worktree-mo
 >   the sandbox's own disk: every created file and every MiB written waits for the runner (5,000 small files take
 >   minutes; a 500 MB write takes 25–40 s), and a first read waits for its bytes at the relay's rate. Bulk file
 >   generation and large writes belong in the sandbox's local directories, whose contents never reach the worktree.
-> - **Where.** From a Cloud session and from a registered Mac. A registered Windows machine refuses the mount, with
->   that reason, until the Windows runner is released.
+> - **Where.** From a Cloud session and other Linux runners. By the owner's decision, mounts from a Mac are not
+>   supported for now. A registered Windows machine refuses the mount until the Windows runner is released.
 > - **When it ends.** When the session unmounts it, when the sandbox stops, or when the session ends.
 > - **Ruled out.** A mount of any directory other than the session's own worktree; a mount with no session (the
 >   owner's own shell, S17); a mount of `.git`.
 
 ### The mount as built
 
-- Linux runners, including Cloud sessions, serve the mount on this revision. macOS still refuses it until the
-  macOS runner support lands. Windows still refuses it pending the Windows runner release. The Mac performance
-  figures in the plan use the Mac latency profile in the lab.
+- Linux runners, including Cloud sessions, serve the mount on this revision. A Mac refuses before serving anything
+  and reports “Mounts from a Mac are not supported yet.” Windows still refuses pending the Windows runner release.
 - `sandbox_create` and `sandbox_wake` can request a standing mount. `sandbox_mount` attaches to a running sandbox.
   `bg_run {sandbox, mount}` can request a mount for the call, released when the last per-call holder ends.
   The apiserver allows one mount per sandbox. Only the mounting session can reattach it.
