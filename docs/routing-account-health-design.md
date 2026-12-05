@@ -309,7 +309,7 @@ The second runner pays one refused admission, which is replaced at once (§7.3),
 Under each subject there is a **scope**: the whole account, or one model on it. `scope_model` is the empty string for
 the whole account and the model id otherwise. A subject can have one account-level row and any number of model-level
 rows at the same time; they are independent. `CAPACITY` always writes a model-level row; `ACCESS_DENIED` writes one
-when the adapter says the refusal is about one model. The observed Claude reply “You've hit your Fable limit” is a `USAGE_LIMIT` with scope `model`: it cools only Fable on that attempt’s account, not Opus or Sonnet. Other account-scoped failures write the account-level row.
+when the adapter says the refusal is about one model. The observed Claude reply “You've hit your Fable limit” is a `USAGE_LIMIT` with scope `model`: it cools only Fable on that attempt’s account, not Opus or Sonnet. The runner’s model-scoped rule covers this Fable wording; the existing generic “You've hit your <model> limit · resets” quota-stop recognition and session handling remain unchanged. Other account-scoped failures write the account-level row.
 
 ### 6.2 Where it lives
 

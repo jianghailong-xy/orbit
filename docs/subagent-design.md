@@ -183,9 +183,9 @@ account codex-pool: its quota resets first, a subscription pool whose account �
 
 **候选（fallbacks）按同一个顺序**：选中模型的所有账号 → 同档下一个模型的账号 → 下一个贴合度。额度 / 容量失败后换的就是这个顺序（§4.3）。
 
-**任务 run 不变**（`routeTaskRun` 借用这个路由器选候选）：它传 `rankTogether`，在每种模式下都照旧把所有候选一起排
+**任务 run 保持单账号**（`routeTaskRun` 借用这个路由器选候选）：它传 `rankTogether`，在每种模式下都照旧把所有候选一起排
 （Balance 等同 Cost，Intelligence 是上限高的先、再额度、再价格）。原因：默认的 Balance 下两步会改变 Agent 自己的引擎接不了时
-任务 run 拿到的模型，这次没有要这个改变。由 `model-routing-two-step.spec.ts` 钉住。
+任务 run 拿到的模型，这次没有要这个改变。由 `model-routing-two-step.spec.ts` 钉住。唯一的例外是点名且固定的模型移到另一个 Provider 时，也跳过自身 Fable / Opus 周窗口已耗尽的账号（`MODEL_ROUTING_POLICY_VERSION` 10）。
 
 **先过期的先**（owner，2026-11-19）：和 runner 上选账号同一条规则（`planUsage.ts` `rankAccounts`）——快用完的
 （`quotaNearLimit`：5 小时窗口 ≥ 80%，更长的 ≥ 90%）排最后，其余按额度作废的时刻（`quotaExpiresAt`：最长那个窗口的重置，
@@ -207,7 +207,7 @@ Opus、Fable 各自的周窗口不算进账号的「快用完」和过期时刻�
 
 ### 4.3 失败
 
-Claude 的额度或登录失败先在下一个未尝试且合格的账号上重试同一模型，点名模型也一样；每个账号只尝试一次，固定账号不换号。换账号不计入 `SUBAGENT_MAX_MOVES`：上限 2 只计模型或 Provider 的切换。Fable 的实际回复 “You've hit your Fable limit” 是 scope 为 `model` 的 `USAGE_LIMIT`，只冷却该账号的 Fable，不影响 Opus 或 Sonnet。
+Claude 的额度或登录失败先在下一个未尝试且合格的账号上重试同一模型，点名模型也一样；每个账号只尝试一次，固定账号不换号。换账号不计入 `SUBAGENT_MAX_MOVES`：上限 2 只计模型或 Provider 的切换。Fable 的实际回复 “You've hit your Fable limit” 是 scope 为 `model` 的 `USAGE_LIMIT`，只冷却该账号的 Fable，不影响 Opus 或 Sonnet。runner 的模型范围规则针对这条 Fable 原话；现有通用 “You've hit your <model> limit · resets” 仍识别为额度停止，会话的处理不变。
 
 
 - **额度 / 容量失败**（`USAGE_LIMIT_ERROR_MARKERS`、`MODEL_AT_CAPACITY_ERROR_MARKER`）：同档下一个候选重开，
