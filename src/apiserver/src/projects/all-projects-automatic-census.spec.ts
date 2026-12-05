@@ -140,6 +140,10 @@ const COLUMN_ALLOWED: Readonly<Record<string, Allowed>> = {
     mentions: 3,
     why: 'migration 2210 over a project the older switch paused, whose coordinator had ended',
   },
+  'projects/all-projects-automatic-restart.pg.spec.ts': {
+    mentions: 4,
+    why: 'the rows a Manual project left, then 2210, a restart and one tick of every pass over them (§6.3)',
+  },
 };
 
 /** Where the retired wake refusal may be named: read as stored, written by nothing. */
