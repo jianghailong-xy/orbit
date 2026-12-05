@@ -544,6 +544,64 @@ func TestACloseThatCannotReachTheServerKeepsTheBytes(t *testing.T) {
 	fh.Close()
 }
 
+func TestASlowStoreDoesNotFailTheClose(t *testing.T) {
+	// Step 4b's walk: tar x of 2,000 small files on an RGW that was slow but up. The door answered each chunk PUT once
+	// the store took the bytes, past the 9 s the client waits for an answer's headers, while it answered everything else;
+	// the close sent the chunk again a deadline apart until its 30 s ran out, then failed EIO and kept the bytes in
+	// unsent/, never to be sent. Here every chunk PUT takes 12, 18 or 25 times u, the door's deadlines are the
+	// daemon's own in u (9 s for headers, 60 s for a chunk, 30 s of close), and u is 1/9 s, or 1 s with
+	// DRIVE_MOUNT_SLOW_PUT_REAL=1 (the walk's own seconds, about 2 minutes).
+	u := time.Second / 9
+	if os.Getenv("DRIVE_MOUNT_SLOW_PUT_REAL") != "" {
+		u = time.Second
+	}
+	f, mnt, rep := mountFakeDoor(t, Options{CloseWait: 30 * u}, door.Config{MetaTimeout: 9 * u, ChunkHeaderTimeout: 9 * u,
+		ChunkTimeout: 60 * u, FailureWindow: 10 * u, ProbeInterval: 5 * u})
+	var slow atomic.Int64
+	var puts atomic.Int32
+	f.mu.Lock()
+	f.delay = func(r *http.Request) time.Duration {
+		if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/chunks/") {
+			puts.Add(1)
+			return time.Duration(slow.Load())
+		}
+		return 0
+	}
+	f.mu.Unlock()
+	for i, delay := range []int{12, 18, 25} {
+		name := fmt.Sprintf("f%d.bin", i)
+		data := make([]byte, 2048)
+		rand.New(rand.NewSource(int64(i))).Read(data)
+		slow.Store(int64(time.Duration(delay) * u))
+		fh, err := os.Create(filepath.Join(mnt, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fh.Write(data); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		if err := fh.Close(); err != nil {
+			t.Fatalf("close of %s with chunk PUTs of %d u: %v after %s; errors.log %v", name, delay, err, time.Since(start), rep.Lines())
+		}
+		t.Logf("close of %s with chunk PUTs of %s: %s", name, time.Duration(delay)*u, time.Since(start).Round(time.Millisecond))
+		got, _ := f.content("/" + name)
+		if sha256.Sum256(got) != sha256.Sum256(data) {
+			t.Fatalf("%s on the drive: %d bytes, not the %d written", name, len(got), len(data))
+		}
+	}
+	if puts.Load() < 3 {
+		t.Fatalf("%d chunk PUTs", puts.Load())
+	}
+	st := rep.CurrentStatus()
+	if !st.Connected || st.UnsentFiles != 0 {
+		t.Fatalf("status %+v", st)
+	}
+	if lines := rep.Lines(); len(lines) != 0 {
+		t.Fatalf("errors.log %v", lines)
+	}
+}
+
 func TestOneSlowAnswerDoesNotFailTheRestOfAnRmRf(t *testing.T) {
 	// The 5 GiB walk, §5.9 row 30 on S3: rm -rf of a big tree, one metadata answer slower than its deadline while
 	// nothing else was answered, and every folder after it failed EIO on a server that was up. Here the first stat or

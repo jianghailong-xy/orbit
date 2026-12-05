@@ -11,7 +11,8 @@
 //   - A slow answer is not no answer. A request still waiting halfway to its deadline, with nothing answered since it
 //     was sent, probes the door meanwhile: past its deadline, it puts the client offline only if the probe did not
 //     answer either. A read (stat, list) past its deadline on a server that answered is sent once more, given three
-//     deadlines, rather than failing the call.
+//     deadlines, rather than failing the call. A chunk PUT past its header deadline on a server that answered (the door
+//     answers once a slow store has the bytes) is sent once more with the chunk's deadline and no header deadline.
 //   - A superseded, fenced or revoked instance is fenced for good: the daemon stops (§8.2).
 package door
 
@@ -440,7 +441,8 @@ const (
 	kindChunk
 	kindLongPoll
 	kindProbe
-	kindSlowRead // a read sent again after its first deadline passed on a server that answered: no header deadline
+	kindSlowRead  // a read sent again after its first deadline passed on a server that answered: no header deadline
+	kindSlowWrite // a chunk sent again after its header deadline passed on a server that answered: no header deadline
 )
 
 func (c *Client) url(route string, query url.Values) string {
@@ -485,7 +487,7 @@ func (c *Client) send(ctx context.Context, k kind, method, route string, query u
 		}
 	}
 	client := c.short
-	if k == kindLongPoll || k == kindSlowRead {
+	if k == kindLongPoll || k == kindSlowRead || k == kindSlowWrite {
 		client = c.long
 	}
 	sent := c.health.now()
@@ -685,8 +687,16 @@ func (c *Client) PutChunk(ctx context.Context, stagingID string, idx int, sha256
 		return nil
 	}
 	route := fmt.Sprintf("/stagings/%s/chunks/%d", url.PathEscape(stagingID), idx)
+	header := http.Header{chunkSHA256Header: {sha256}}
 	resp, cancel, err := c.send(ctx, kindChunk, http.MethodPut, route, nil, bytes.NewReader(data), "application/octet-stream",
-		http.Header{chunkSHA256Header: {sha256}}, c.cfg.ChunkTimeout)
+		header, c.cfg.ChunkTimeout)
+	if err != nil && c.slowNotGone(ctx, err) {
+		// The door answers once the store has the bytes, and a slow store is past the header deadline while the door
+		// answers everything else: slow, not gone. The door takes a chunk sent twice as once, and waiting the chunk's
+		// deadline for it beats a close that fails with the bytes left unsent (§5.7).
+		resp, cancel, err = c.send(ctx, kindSlowWrite, http.MethodPut, route, nil, bytes.NewReader(data), "application/octet-stream",
+			header, c.cfg.ChunkTimeout)
+	}
 	if err != nil {
 		return err
 	}
