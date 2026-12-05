@@ -21,9 +21,11 @@ import {
 } from '../common/permission-mode';
 import { dispatchAllowedTools } from '../common/permission-rules';
 import { normalizeEffortForRuntimeModel } from '../common/runtime-provider';
+import { accountOnRunner, DEFAULT_ACCOUNT } from '../providers/account';
 import { claimPermissionMode } from '../queue/claim-permission-mode';
 import { isBuiltinProvider, resolveProviderExec } from '../providers/custom-provider';
 import { dispatchKeyRow } from '../providers/engine-provider';
+import { accountLabel } from '../providers/plan-usage-accounts';
 import {
   conditionRunAllowedTools, conditionRunRunnerRefusal, runAccessLevel, runTrigger, scheduleRunAgentFields, scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
@@ -37,11 +39,11 @@ import {
   type SubagentProvider,
   type SubagentRoutingDecision,
 } from '../tasks/model-routing';
-import { engineState, taskRouteReads } from '../tasks/task-route-decision';
+import { engineState, routedAccount, taskRouteReads } from '../tasks/task-route-decision';
 import { normalizeRepoUrl } from '../wiki/wiki.service';
 import { agentProviderSeed, type AgentProviderSeed } from '../workspaces/workspace-provider';
 import { stripNul } from './strip-nul';
-import { appliedDecision, fallbackCandidates, noProviderMessage } from './subagent-run';
+import { appliedDecision, attemptsOf, fallbackCandidates, noProviderMessage } from './subagent-run';
 import { subagentRouteInput, type SubagentPlanUsageReader } from './subagent-route';
 import { sessionReleasedSql } from '../common/session-release';
 import { assertEngineSession } from '../sessions/engine-session';
@@ -332,7 +334,8 @@ export interface RemoteSubagentExec {
 /**
  * How the target runner runs a remote SubAgent (§10.2): by default the target workspace's own default engine and
  * credential — the provider its last session ran on — on the runtime's default model; with `target`, the candidate
- * planRemoteSubagent chose on that runner instead (§10.3). Its effort and tool rules, in the permission mode the
+ * planRemoteSubagent chose on that runner instead (§10.3). A built-in Claude run is launched on `account`, the one
+ * routing judged, or refused when the runner no longer reports it; absent, on the workspace's pick. Its effort and tool rules, in the permission mode the
  * parent's allows. The shape a session claim hands the runner. `refusal` when nothing can run it there.
  */
 export async function remoteSubagentExec(
@@ -342,6 +345,7 @@ export async function remoteSubagentExec(
     parentSessionId: string;
     facts: Pick<SubagentRemoteFacts, 'readonly' | 'permissionMode'>;
     target?: SubagentCandidateTarget;
+    account?: string;
   },
 ): Promise<RemoteSubagentExec> {
   const workspace = await tx.workspace.findUnique({
@@ -396,7 +400,7 @@ export async function remoteSubagentExec(
       modelCatalog: workspace.runner.modelCatalog,
       workspaceEnv: workspace.env as Record<string, string> | null,
       codexAccount: workspace.codexAccount,
-      claudeAccount: workspace.claudeAccount,
+      claudeAccount: args.account ?? workspace.claudeAccount,
       antigravityAccount: workspace.antigravityAccount,
       kimiAccount: workspace.kimiAccount,
       cursorAccount: workspace.cursorAccount,
@@ -406,6 +410,11 @@ export async function remoteSubagentExec(
     if (!(error instanceof HttpException)) throw error;
     const said = error.getResponse() as { message?: string } | string;
     return { refusal: typeof said === 'string' ? said : said.message ?? error.message };
+  }
+  // An account this runner does not report would run on Default, which is not the one judged.
+  if (args.account && builtin && seed.provider === AgentProvider.CLAUDE) {
+    const launched = accountOnRunner(AgentProvider.CLAUDE, args.account, workspace.runner, workspace.env)?.id ?? DEFAULT_ACCOUNT;
+    if (launched !== args.account) return { refusal: `its account ${args.account} is not signed in on its runner` };
   }
   const provider = resolved.provider;
   const runnerModel = resolved.runnerModel ?? resolved.model;
@@ -488,6 +497,10 @@ export function subscriptionCandidates(
  *     the run goes where routeSubagent would send it on the target runner, the default skipped with its reason in
  *     the decision; nothing usable is 409 NO_SUBAGENT_PROVIDER with each provider's reason. Never the parent's model.
  *
+ * A built-in Claude run stays on one account, with no account moves: the one judged here — the workspace's pick or
+ * Automatic's, and on a resume the one the conversation ran on (409 SUBAGENT_RESUME_CANNOT_START when it cannot) — is
+ * the one the exec is built for and the one answered as `account`.
+ *
  * Reads only. Throws the refusal; answers the decision, the candidate and its claim-shaped config.
  */
 export async function planRemoteSubagent(
@@ -500,9 +513,28 @@ export async function planRemoteSubagent(
     pick: Extract<SubagentWorkspacePick, { kind: 'remote' }>;
     planUsage?: SubagentPlanUsageReader | null;
   },
-): Promise<{ decision: SubagentDecision; target: SubagentCandidateTarget; built: RemoteSubagentExec }> {
+): Promise<{ decision: SubagentDecision; target: SubagentCandidateTarget; built: RemoteSubagentExec; account?: string }> {
   const { pick, facts } = args;
   const ws = pick.workspace;
+  const now = new Date();
+  const reads = taskRouteReads(tx as unknown as PrismaService, args.ownerId, now);
+  const [agent, runner, health] = await Promise.all([reads.workspace(ws.id), reads.runner(ws.runnerId), reads.health()]);
+  const original = facts.resumeOf
+    ? await tx.subagentRun.findFirst({ where: { id: facts.resumeOf, sessionId: args.sessionId }, select: { attempts: true } })
+    : null;
+  /** The account the conversation this run continues is on. */
+  const recorded = original ? attemptsOf(original.attempts).at(-1)?.account : undefined;
+  // A run from before accounts were recorded ran on the workspace's own pick, never on Automatic's.
+  const held = original ? recorded ?? agent?.claudeAccount ?? DEFAULT_ACCOUNT : undefined;
+  const account = agent && runner
+    ? routedAccount(AgentProvider.CLAUDE, held ? { ...agent, claudeAccount: held } : agent, runner, now, health).account ?? undefined
+    : undefined;
+  const cannotResume = (why: string) => refusal(
+    HttpStatus.CONFLICT,
+    'SUBAGENT_RESUME_CANNOT_START',
+    `SubAgent run ${facts.resumeOf} cannot be continued on ${ws.name}, on the Claude account it ran on (${recorded}): ${why}.`,
+  );
+  if (recorded && account !== recorded) throw cannotResume('that account is not signed in on its runner');
   const seed = await agentProviderSeed(tx, ws.id);
   const named = args.dto.model?.trim() || null;
   const input = await subagentRouteInput(tx, {
@@ -516,9 +548,21 @@ export async function planRemoteSubagent(
     planUsage: args.planUsage ?? null,
     runnerLabel: `${ws.name}'s runner`,
     strictNamedModel: true,
+    now,
+    health,
+    ...(held ? { claudeAccount: held } : {}),
   });
-  const build = (target?: SubagentCandidateTarget) =>
-    remoteSubagentExec(tx, { workspaceId: ws.id, parentSessionId: args.sessionId, facts, ...(target ? { target } : {}) });
+  const build = (target?: SubagentCandidateTarget) => remoteSubagentExec(tx, {
+    workspaceId: ws.id, parentSessionId: args.sessionId, facts,
+    ...(target ? { target } : {}), ...(account ? { account } : {}),
+  });
+  /** The plan as answered: a built-in Claude run with the account it runs on, named when it is not Default. */
+  const planned = (plan: { decision: SubagentDecision; target: SubagentCandidateTarget; built: RemoteSubagentExec }) => {
+    if (plan.target.provider !== AgentProvider.CLAUDE || !account || !runner) return plan;
+    if (account === DEFAULT_ACCOUNT) return { ...plan, account };
+    const line = `Runs on the Claude account ${accountLabel(AgentProvider.CLAUDE, account, runner)} of ${ws.name}'s runner`;
+    return { ...plan, account, decision: { ...plan.decision, reasons: [...plan.decision.reasons, line] } };
+  };
   const placed = {
     workspace: workspaceChoice(ws, pick.reason),
     ...(args.dto.readonly ? { readonly: true } : {}),
@@ -538,12 +582,15 @@ export async function planRemoteSubagent(
 
   if (named) {
     const route = routeSubagent(input);
-    const { chosen, passedOver } = await firstThatStarts(fallbackCandidates(route));
+    // A conversation on an added account is in that account's directory, which only the built-in login opens.
+    const { chosen, passedOver } = await firstThatStarts(fallbackCandidates(route)
+      .filter((c) => !recorded || recorded === DEFAULT_ACCOUNT || c.provider === AgentProvider.CLAUDE));
     if (!chosen) {
       const why = [
         ...route.candidates.map((c) => `${describeTarget(c)}: ${c.reason}`),
         ...passedOver.map(passedLine),
       ];
+      if (recorded) throw cannotResume(why.join('; ') || `its Claude login does not offer ${named}`);
       const runnable = subagentRunnableModels(input).map((r) => `${describeTarget(r)}: ${r.models.join(', ')}`);
       throw refusal(
         HttpStatus.CONFLICT,
@@ -556,11 +603,11 @@ export async function planRemoteSubagent(
       );
     }
     const decision = appliedDecision(route, chosen.target, passedOver);
-    return {
+    return planned({
       decision: { ...decision, reasons: [pick.reason, ...decision.reasons], ...placed },
       target: chosen.target,
       built: chosen.built,
-    };
+    });
   }
 
   const route = routeSubagent(input);
@@ -576,7 +623,7 @@ export async function planRemoteSubagent(
     if (subscriptions?.chosen) {
       const { chosen, passedOver } = subscriptions;
       const decision = appliedDecision(route, chosen.target, passedOver);
-      return {
+      return planned({
         decision: {
           ...decision,
           reasons: [pick.reason, `${defaultName} is an API key: routed, subscriptions first`, ...decision.reasons],
@@ -584,7 +631,7 @@ export async function planRemoteSubagent(
         },
         target: chosen.target,
         built: chosen.built,
-      };
+      });
     }
     const built = await build();
     if (built.exec) {
@@ -597,7 +644,7 @@ export async function planRemoteSubagent(
             { provider: t.provider, engine: t.engine, model: t.model, effort: t.effort, reason })),
         ]
         : [];
-      return {
+      return planned({
         decision: {
           level: null,
           tierSource: 'not-routed',
@@ -615,7 +662,7 @@ export async function planRemoteSubagent(
         },
         target,
         built,
-      };
+      });
     }
     skipped = built.refusal ?? 'it cannot be started there';
   }
@@ -631,12 +678,12 @@ export async function planRemoteSubagent(
     );
   }
   const decision = appliedDecision(route, chosen.target, passedOver);
-  const recorded = decision.candidates.some((c) => isDefault(c) && c.model === null);
-  return {
+  const listed = decision.candidates.some((c) => isDefault(c) && c.model === null);
+  return planned({
     decision: {
       ...decision,
       reasons: [pick.reason, `Skipped ${defaultLine}`, ...decision.reasons],
-      candidates: recorded
+      candidates: listed
         ? decision.candidates
         : [{ provider: seed.provider, engine: seed.engine ?? null, model: null, effort: null, reason: `${ws.name}'s default: ${skipped}` },
           ...decision.candidates],
@@ -644,7 +691,7 @@ export async function planRemoteSubagent(
     },
     target: chosen.target,
     built: chosen.built,
-  };
+  });
 }
 
 /** What a remote decision that ran on the target workspace's own default was made under (§10.3). v3: a default

@@ -485,6 +485,10 @@ P1 不路由，所以可以先把最难的部分（同 cwd 子进程、事件内
 ### 10.3 路由、显示、生命周期
 
 远程 SubAgent 保持单账号，运行在路由判断的目标 runner 账号上；判断和执行使用同一个账号。
+内置 Claude 的这个账号是目标 workspace 的固定账号，Automatic 时是路由判断的那一个；它记在尝试的 `account` 上，claim 按它
+建 `exec`（那台 runner 不再报告它就失败），成功时账号健康记在目标 runner 的这个账号下。续跑只判断并使用上次尝试记录的账号
+（旧记录没有 `account`：workspace 自己的固定账号），起不来就 `SUBAGENT_RESUME_CANNOT_START`；增加的账号上的对话只能用内置
+Claude 续。账号不是 Default 时 `reasons` 末尾写明。
 
 - 路由（§4）的候选池按**目标 runner** 的引擎、登录、额度算；`decision` 记 `workspaceId` 和选中它的理由。
   实现（2026-11-16，`planRemoteSubagent`）：

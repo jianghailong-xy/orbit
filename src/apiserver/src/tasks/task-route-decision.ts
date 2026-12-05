@@ -398,6 +398,33 @@ export function fullestWindow(snapshot: PlanUsageSnapshot | null | undefined, no
 }
 
 /**
+ * The account of `engine` a route judges a run on this runner by, and so the one the run has to be launched on: the
+ * agent's pick, else Automatic's, as runAccount resolves it (null: a credential or directory of the agent's own).
+ * With it, the choices and the runner (with what health says of its accounts) it was decided from.
+ */
+export function routedAccount(
+  engine: AccountEngine,
+  agent: RouteAgent,
+  runner: RouteRunner,
+  now: Date,
+  health?: ReadonlyMap<string, RoutingHealthEntry[]>,
+) {
+  // Automatic's account skips one account health set aside, as it skips a paused one (§7.6), so a second account on
+  // the engine is the one judged here; with every account out the pick is today's, and health removes the engine.
+  const healthy = runnerWithHealth(runner, 'id' in runner ? (runner.id as string | null) : null, health, now);
+  const automatic = automaticAccount(engine, agent, healthy, now);
+  const accounts = {
+    codexAccount: agent.codexAccount,
+    claudeAccount: agent.claudeAccount,
+    kimiAccount: agent.kimiAccount,
+    antigravityAccount: agent.antigravityAccount,
+    cursorAccount: agent.cursorAccount,
+    ...(automatic ? { [ACCOUNT_CHOICE[engine]]: automatic } : {}),
+  };
+  return { healthy, accounts, account: runAccount(engine, agent.env, accounts, healthy, now) };
+}
+
+/**
  * Where an engine stands on the target runner for the account a run there would use (§6) — the
  * account `sessions.create` would start it on (automaticAccount, runAccount), signed in as its
  * preflight judges it (signedOutEngineRefusal). The quota is the fullest window that caps the whole
@@ -414,18 +441,7 @@ export function engineState(
   now: Date,
   health?: ReadonlyMap<string, RoutingHealthEntry[]>,
 ): ModelRoutingEngineState {
-  // Automatic's account skips one account health set aside, as it skips a paused one (§7.6), so a second account on
-  // the engine is the one judged here; with every account out the pick is today's, and health removes the engine.
-  const healthy = runnerWithHealth(runner, 'id' in runner ? (runner.id as string | null) : null, health, now);
-  const automatic = automaticAccount(engine, agent, healthy, now);
-  const accounts = {
-    codexAccount: agent.codexAccount,
-    claudeAccount: agent.claudeAccount,
-    kimiAccount: agent.kimiAccount,
-    antigravityAccount: agent.antigravityAccount,
-    cursorAccount: agent.cursorAccount,
-    ...(automatic ? { [ACCOUNT_CHOICE[engine]]: automatic } : {}),
-  };
+  const { healthy, accounts, account } = routedAccount(engine, agent, runner, now, health);
   const signedOut = signedOutEngineRefusal({
     runtime: engine,
     bringsOwnCredentials: false,
@@ -434,7 +450,6 @@ export function engineState(
     runner,
     nowMs: now.getTime(),
   }) !== null;
-  const account = runAccount(engine, agent.env, accounts, healthy, now);
   // Antigravity's reading travels with its engine health, not in planUsage: folded in as every quota reader does.
   const usage = withEnginePlanUsage(runner.planUsage as PlanUsage | null, sanitizeRunnerEngines(runner.engines));
   const snapshot = account === null ? undefined : spentPlanUsage(usage, engine, account);

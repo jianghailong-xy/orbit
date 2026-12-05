@@ -210,6 +210,8 @@ export interface SubagentRouteArgs {
   strictNamedModel?: boolean;
   /** The owner's live account health by subject key (routingHealthIndex); absent, it is read here. */
   health?: ReadonlyMap<string, RoutingHealthEntry[]>;
+  /** The Claude account to judge in place of the workspace's choice: a resume's, which stays on its conversation's. */
+  claudeAccount?: string;
 }
 
 /** A built-in provider's credential, as the region check reads it: the engine's own sign-in, OpenCode's own
@@ -227,7 +229,8 @@ export async function subagentRouteInput(
   const { ownerId, dto } = args;
   const reads = taskRouteReads(db as unknown as PrismaService, ownerId, args.now ?? new Date());
   const owner = await reads.owner();
-  const agent = args.workspaceId ? await reads.workspace(args.workspaceId) : null;
+  const read = args.workspaceId ? await reads.workspace(args.workspaceId) : null;
+  const agent = read && args.claudeAccount ? { ...read, claudeAccount: args.claudeAccount } : read;
   const runner = args.runnerId ? await reads.runner(args.runnerId) : null;
   // What account health learned of every account the owner has, read once (docs/routing-account-health-design.md §7.1).
   const healthIndex = args.health ?? await reads.health();
