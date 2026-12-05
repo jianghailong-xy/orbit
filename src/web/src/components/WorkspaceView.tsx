@@ -852,6 +852,8 @@ type PendingSessionOperation =
 // none: its bytes are on the server under `id`, which is the whole of what a send references. So
 // what the chip shows is carried beside the blob rather than read out of it, and `size` is absent
 // for the ones the server describes (the queue snapshot reports id and mime, not length).
+const NO_COMPOSER_IMAGES: ComposerImage[] = [];
+
 export interface ComposerImage {
   uid: string;
   file?: File;
@@ -3662,7 +3664,22 @@ export function WorkspaceView({
     about?: string;
   } | null>(null);
   const [localStatusCards, setLocalStatusCards] = useState<LocalStatusCard[]>([]);
-  const [images, setImages] = useState<ComposerImage[]>([]); // images staged in the composer
+  // Pictures and files staged in the composer, kept per draft target like the text (`drafts`), so
+  // leaving a session and coming back finds them still staged. Uploads are scoped to the session
+  // they were staged in, so a list never follows the reader into another session. setImages writes
+  // the list of the target it was made for: an upload that finishes after the reader has moved on
+  // still marks its own chip done rather than looking for it in the session now open.
+  const [imagesByDraft, setImagesByDraft] = useState<Record<string, ComposerImage[]>>({});
+  const images = imagesByDraft[draftKey] ?? NO_COMPOSER_IMAGES;
+  const setImages = useCallback<Dispatch<SetStateAction<ComposerImage[]>>>(
+    (next) =>
+      setImagesByDraft((all) => {
+        const current = all[draftKey] ?? NO_COMPOSER_IMAGES;
+        const updated = typeof next === 'function' ? next(current) : next;
+        return updated === current ? all : { ...all, [draftKey]: updated };
+      }),
+    [draftKey],
+  );
   // One key per logical send, retained across an uncertain network/5xx result. A changed wire
   // payload mints another key; a verbatim retry lets the server return its committed receipt.
   const sendOperationRef = useRef<LogicalSendToken | null>(null);
@@ -6450,12 +6467,8 @@ export function WorkspaceView({
     setReplyTo(null);
     setLocalStatusCards([]);
     setLastMine(null);
-    // Staged uploads are scoped to the previous session (can't be linked to another), and
-    // the sent-image previews are this session's object URLs — drop and revoke both.
-    setImages((prev) => {
-      prev.forEach((im) => im.previewUrl && URL.revokeObjectURL(im.previewUrl));
-      return [];
-    });
+    // Staged attachments stay with their own draft (`imagesByDraft`); the sent-image previews
+    // are this session's object URLs — drop and revoke them.
     setTurnImages((prev) => {
       Object.values(prev).forEach((refs) => refs.forEach((r) => URL.revokeObjectURL(r.url)));
       return {};

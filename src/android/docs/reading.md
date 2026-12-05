@@ -201,6 +201,10 @@ Each is a projection in `reader/` beside the A06 rows, not a second renderer.
   Agent rows open to model, error and the Agent call's nested activity (A06-6).
 - **Appended context** is filtered from message text at `controlPlaneNote` and has no transcript line or panel (owner, 2026-11-18).
 - **Image file rows** (`text/MarkdownFileRef.kt`, A06-3) for links the session can serve as an image.
+- **Folder bundle cards** (`text/AttachmentFolder.kt`): a link to a folder bundle asks
+  `GET /attachments/:id/folder` (once per id, a failed read forgotten, never on a guest page) and
+  draws the bundle's pictures in a 4:3 top-cropped grid, eight before "Show all N pictures"; its
+  other and expired files stay file rows. Web's `AttachmentFolderView`, iOS's `AttachmentFolderCard`.
 - **Worktree bar** (`Worktree*.kt`, `MergeRecovery*.kt`) above the composer: Commit/Merge/Resolve/Retry/Adopt,
   the target caret, merge recovery's row and review, the changed files with diffs, a binary file's current bytes
   (A06-7, `GET sessions/:id/worktree-file`), and a coordinator's integration line (A06-8). Outcomes are said in
