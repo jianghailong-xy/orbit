@@ -56,6 +56,8 @@ class MainBranchDeviceTest {
         bare to "Docs site refresh", running to "Checkout retries and idempotency", locked to "Payments ledger export")
     /** How it runs' main branch for [running], as the fixture's PATCH leaves it. */
     @Volatile private var runningBranch = "master"
+    /** [running]'s merge check, which the last step takes away. */
+    @Volatile private var runningMergeCheck: String? = "make test"
 
     @Test fun theMainBranchRowOnEveryPathTheOwnerMeetsIt() {
         instrumentation.sendStatus(0, android.os.Bundle().apply { putString("main_branch_pid", android.os.Process.myPid().toString()) })
@@ -174,6 +176,14 @@ class MainBranchDeviceTest {
                 assertTrue(exists(hasText("🔒 master") and hasAnyAncestor(hasTestTag("project-main-branch-locked")), unmerged = true))
                 assertFalse(exists(hasTestTag("project-main-branch")))
                 capture("10-locked")
+
+                // Board ④ (docs/mocks/all-projects-automatic): every project is Automatic, so a project branch with no merge check is
+                // amber on How it runs, its warning naming the main branch and no longer "with Automatic on".
+                runningMergeCheck = null
+                open("orbit-project:$running")
+                awaitScrollTo("project-detail", hasText("⚠ ${RunSettings.noMergeCheckWarning("develop")}"))
+                assertFalse(exists(hasText("Automatic on", substring = true)))
+                capture("16-no-merge-check-warning")
                 File(evidence, "result.txt").writeText("PASS\n")
             } catch (failure: Throwable) {
                 File(evidence, "failure.txt").writeText(failure.stackTraceToString())
@@ -200,15 +210,15 @@ class MainBranchDeviceTest {
         second -> view(null, null, lastChoice("master"), repository = "\"acme/payments-api\"", branches = branches)
         bare -> view(null, null, null, repository = "null", branches = "null")
         running -> view("\"PROJECT_BRANCH\"", "\"$runningBranch\"", lastChoice(runningBranch), repository = "\"acme/payments-api\"", branches = branches,
-            ref = "\"project/$running\"", chosenAt = "\"${ago(2 * 24 * 60)}\"")
+            ref = "\"project/$running\"", chosenAt = "\"${ago(2 * 24 * 60)}\"", mergeCheck = runningMergeCheck)
         else -> view("\"PROJECT_BRANCH\"", "\"master\"", lastChoice("master"), repository = "\"acme/payments-api\"", branches = branches,
             ref = "\"project/$locked\"", chosenAt = "\"${ago(5 * 24 * 60)}\"", lockedAt = ago(3 * 24 * 60))
     }
     private fun view(line: String?, upstream: String?, last: String?, repository: String, branches: String, ref: String = "null", chosenAt: String = "null",
-        lockedAt: String? = null) = """{"line":${line ?: "null"},"lineAbsentReason":${if (line == null) "\"NOT_DECIDED\"" else "null"},"ref":$ref,
+        lockedAt: String? = null, mergeCheck: String? = "make test") = """{"line":${line ?: "null"},"lineAbsentReason":${if (line == null) "\"NOT_DECIDED\"" else "null"},"ref":$ref,
         "upstreamRef":${upstream ?: "null"},"upstreamChosenAt":$chosenAt,"lastMainBranch":${last ?: "null"},"source":${if (line == null) "null" else "\"EXPLICIT\""},
-        "locked":${lockedAt != null},"startedAt":${lockedAt?.let { "\"$it\"" } ?: "null"},"mergeCheckCommand":${if (line == null) "null" else "\"make test\""},
-        "mergeCheckCommandAbsentReason":${if (line == null) "\"NOT_CONFIGURED\"" else "null"},"mergeCheckTimeoutSeconds":null,"escalationSeconds":7200,
+        "locked":${lockedAt != null},"startedAt":${lockedAt?.let { "\"$it\"" } ?: "null"},"mergeCheckCommand":${if (line == null || mergeCheck == null) "null" else "\"$mergeCheck\""},
+        "mergeCheckCommandAbsentReason":${if (line == null || mergeCheck == null) "\"NOT_CONFIGURED\"" else "null"},"mergeCheckTimeoutSeconds":null,"escalationSeconds":7200,
         "repository":$repository,"branches":$branches,"commitsAheadOfUpstream":${if (lockedAt != null) 3 else "null"},
         "commitsAheadOfUpstreamAbsentReason":${if (lockedAt != null) "null" else "\"NO_LANDING_YET\""},
         "lastUpstreamSyncAt":${if (lockedAt != null) "\"${ago(120)}\"" else "null"},"lastUpstreamSyncAbsentReason":${if (lockedAt != null) "null" else "\"NEVER_SYNCED\""},
