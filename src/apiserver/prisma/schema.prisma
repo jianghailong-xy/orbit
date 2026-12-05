@@ -3919,6 +3919,27 @@ model DriveStagingChunk {
   @@map("drive_staging_chunk")
 }
 
+/// A grant to PUT one chunk straight to its own name in the bucket, `files/<xx>/<sha256>` (2222,
+/// docs/drive-direct-s3-transfer-design.md §3.1 and §4.3). The row is written before the grant's URL is answered and
+/// goes when a confirm keeps the chunk; one whose URL closed unconfirmed is settled by the retention sweep
+/// (files/file-retention-sweep.ts), which gives what the PUT left a file_blob row and removes this one. While
+/// `expires_at` is ahead, `size_bytes` counts in the account's quota check at a grant. No foreign key: the row is the
+/// sweep's only pointer to bytes no file_blob row names yet, so it outlives its account, whose purge clears
+/// `owner_id` (users/account-purge.ts).
+model DriveDirectGrant {
+  /// The grant's 128 random bits in hex: the first 32 characters of the grant a writer confirms with.
+  grant     String   @id
+  ownerId   String?  @map("owner_id") @db.Uuid
+  sha256    String
+  sizeBytes Int      @map("size_bytes")
+  /// When the grant's URL closes.
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([ownerId, expiresAt], map: "drive_direct_grant_owner_expires_idx")
+  @@index([expiresAt], map: "drive_direct_grant_expires_idx")
+  @@map("drive_direct_grant")
+}
+
 /// The ordered chunks of one drive version (1283, docs/drive-technical-design.md §1.2): a file's bytes are
 /// their concatenation in `idx` order, and `offset` finds the chunk for any byte. The name layer's migration adds the
 /// foreign key (version_id, owner_id) -> drive_version ON DELETE CASCADE.
