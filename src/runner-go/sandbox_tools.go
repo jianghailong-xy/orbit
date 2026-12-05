@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"orbit/mountfs"
 	"os"
 	"strings"
 )
@@ -52,6 +54,7 @@ func sandboxCLIOffered() bool {
 // sandboxToolNames is the set callSandboxTool answers for, and what `orbit mcp` leaves out while the switch is off.
 var sandboxToolNames = map[string]bool{
 	"sandbox_create": true, "sandbox_wake": true, "sandbox_list": true,
+	"sandbox_mount": true, "sandbox_unmount": true,
 	"sandbox_extend": true, "sandbox_stop": true, "sandbox_delete": true,
 }
 
@@ -107,6 +110,28 @@ const sandboxMemoryAdvice = "A sandbox's size is its cpu, in cores in steps of 0
 // answers an older runner that sends one that is not what its cpu gives (SANDBOX_MEMORY_FOLLOWS_CPU).
 const sandboxMemoryNotAnInput = "memoryGiB is not an input: memory follows cpu at 4 GiB per core; set cpu instead"
 
+const mountDisclosure = "Untrusted root code in the sandbox can change the worktree. What it writes may be run by the session's engine on " +
+	"the runner without a human step (outside the denied paths above). It may be committed by the turn-end auto-commit " +
+	"and land. It may run on the user's machine. Secrets in the worktree, such as .env, are readable by it, and since " +
+	"the sandbox reaches the public internet, it can send them anywhere. What it writes is also read by the session's " +
+	"agent, so it can carry instructions meant to steer the agent. The mount is slower than the sandbox's own disk: " +
+	"every created file and every MiB written waits for the runner (5,000 small files take minutes; a 500 MB write takes " +
+	"25–40 s), and a first read waits for its bytes at the relay's rate. Bulk file generation and large writes belong in " +
+	"the sandbox's local directories, whose contents never reach the worktree."
+const mountAdvice = "Use the mount to read code, to edit a modest number of files, and to build with caches and outputs on the sandbox's " +
+	"volume. Send bulk file generation and large writes to the sandbox's local directories (/work, $HOME, $TMPDIR, or a " +
+	"directory named in mountLocal): nothing written there reaches the worktree, so copy out what the session needs. A " +
+	"binary on the mount cannot run."
+
+const mountDescription = "What this exposes. " + mountDisclosure + " " + mountAdvice
+
+func mountModeProperty() map[string]any {
+	return map[string]any{"type": "string", "enum": []string{mountRW, mountRO}, "description": "Mount this session's worktree at /mnt/worktree. " + mountDescription}
+}
+func mountListProperty(max int, description string) map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": max, "description": description}
+}
+
 func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[string]interface{}) []map[string]interface{} {
 	str := map[string]interface{}{"type": "string"}
 	idProp := map[string]interface{}{"type": "string", "description": "The sandbox's id, from sandbox_create or sandbox_list."}
@@ -125,7 +150,10 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		"failure":     map[string]interface{}{"type": []string{"string", "null"}},
 		"seedFailure": map[string]interface{}{"type": []string{"string", "null"}, "description": "Why seeding the checkout failed; the sandbox still runs and you can copy files in."},
 	}
+	view["mount"] = map[string]any{"type": "object", "description": "The current mount or the last mount that ended unexpectedly: mountId, sessionId, mode, since, state, attached, unwatched, memory (budgetBytes and heldBytes), endedAt and endReason."}
 	sandboxOut := obj(view, "id", "state")
+	excludes := mountListProperty(mountfs.MaxExcludes, "Gitignore patterns to hide, without negation. Ignored files are otherwise visible.")
+	locals := mountListProperty(mountfs.MaxLocals, "Worktree-relative directories backed by the sandbox volume and kept per worktree. Their contents stay in the sandbox.")
 	return []map[string]interface{}{
 		{
 			"name": "sandbox_create",
@@ -136,8 +164,9 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"title, so write what tells this sandbox from another. seed 'checkout' copies this session's checkout (HEAD as one commit on its branch, without " +
 				"its history, then the uncommitted changes and untracked files, at most 2 GiB) into /work once it runs. WARNING: whatever the checkout holds, a .env included, " +
 				"goes into the sandbox and stays there for up to 30 days after it stops. seed 'none' (the default) copies nothing. " +
-				"Stop it when you are done. " + sandboxKeptLimitNote + " " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes.",
+				"Stop it when you are done. " + sandboxKeptLimitNote + " " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes. " + mountDescription,
 			"inputSchema": obj(map[string]interface{}{
+				"mount": mountModeProperty(), "mountExclude": excludes, "mountLocal": locals,
 				"purpose": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": sandboxPurposeMax,
 					"description": "Required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's title. At most 200 characters."},
 				"image":      map[string]interface{}{"type": "string", "description": "The image to start from. Default orbit-sandbox."},
@@ -154,9 +183,10 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"Returns at once with state WAKING; this session is woken when it is RUNNING. A wake does NOT reseed: /work is as the " +
 				"sandbox left it, so copy newer changes in with `orbit sandbox cp`. Its services are not running: start them again. " +
 				"The sandbox then runs for this session. cpu changes its size for this run, and its memory with it; " + sandboxMemoryAdvice +
-				" Refused in Plan and Don't Ask modes.",
+				" Refused in Plan and Don't Ask modes. " + mountDescription,
 			"inputSchema": obj(map[string]interface{}{
-				"id":         idProp,
+				"id":    idProp,
+				"mount": mountModeProperty(), "mountExclude": excludes, "mountLocal": locals,
 				"ttlMinutes": integer("Minutes before this run stops by itself."),
 				"cpu":        num("Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core. Absent, as it was. A sandbox that ran out of memory is woken with more."),
 			}, "id"),
@@ -165,12 +195,20 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		{
 			"name": "sandbox_list",
 			"description": "List this account's sandboxes, running and stopped, this session's first: each with its purpose, state, disk used, " +
-				"the date its storage is purged and the session it runs for. Read-only.",
+				"the date its storage is purged and the session it runs for. Its mount shows the mounting session, mode, start time, unwatched directories, memory budget and use, and the reason a mount ended. Read-only.",
 			"inputSchema": obj(map[string]interface{}{}),
 			"outputSchema": obj(map[string]interface{}{
 				"sandboxes": map[string]interface{}{"type": "array", "items": obj(view, "id", "state")},
 			}, "sandboxes"),
 			"annotations": map[string]interface{}{"readOnlyHint": true},
+		},
+		{
+			"name": "sandbox_mount", "description": "Mount this session's worktree in a running sandbox at /mnt/worktree. Ask for readOnly to keep it read-only. Plan, Default and Don't Ask refuse writes while in that mode. " + mountDescription,
+			"inputSchema": obj(map[string]any{"id": idProp, "readOnly": map[string]any{"type": "boolean"}, "exclude": excludes, "local": locals}, "id"),
+		},
+		{
+			"name": "sandbox_unmount", "description": "Unmount the worktree from this sandbox. Any session of the account or its owner may end the mount.",
+			"inputSchema": obj(map[string]any{"id": idProp}, "id"),
 		},
 		{
 			"name":        "sandbox_extend",
@@ -266,6 +304,40 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 // runSandboxTool is one sandbox call, from the MCP door. The session header names the calling session; the server
 // holds the session rule and the mode gate (docs/sandbox-design.md §7.1).
 func runSandboxTool(t *Transport, sessionID, name string, args map[string]interface{}) (interface{}, error) {
+	if name == "sandbox_mount" || name == "sandbox_unmount" {
+		id := strings.TrimSpace(getString(args, "id"))
+		if !sandboxIDPattern.MatchString(id) {
+			return nil, fmt.Errorf("%s needs the sandbox's id", name)
+		}
+		if name == "sandbox_unmount" && (sessionID == "" || os.Getenv(envBgSocket) == "") {
+			c := newSandboxExecClientFor(t, id, sessionID, nil, nil, nil)
+			ctx, cancel := context.WithTimeout(context.Background(), bgSocketTimeout)
+			defer cancel()
+			ended, err := unmountSandbox(ctx, c, "")
+			return map[string]string{"unmounted": ended}, err
+		}
+		if sessionID == "" {
+			return nil, errors.New("Only a session with its own worktree can mount that worktree in a sandbox.")
+		}
+		return mountSocketCall(name, args)
+	}
+	config := map[string]any{}
+	if name == "sandbox_create" || name == "sandbox_wake" {
+		for from, to := range map[string]string{"mount": "mount", "mountExclude": "exclude", "mountLocal": "local"} {
+			if v, ok := args[from]; ok {
+				config[to] = v
+			}
+		}
+		if len(config) > 0 {
+			if sessionID == "" {
+				return nil, errors.New("Mount options require a session with its own worktree.")
+			}
+			if _, err := mountSocketCall(mountCheckOp, config); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	method, path, body, err := sandboxRequest(name, args)
 	if err != nil {
 		return nil, err
@@ -294,11 +366,32 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 		_ = json.Unmarshal(raw, &data)
 	}
 	if name == "sandbox_list" {
+		if sessionID != "" && os.Getenv(envBgSocket) != "" {
+			raw, err := mountSocketCall(mountNotesOp, nil)
+			var notes map[string]string
+			if err == nil && json.Unmarshal(raw, &notes) == nil {
+				rows, _ := data.([]any)
+				for _, r := range rows {
+					row, _ := r.(map[string]any)
+					if n := notes[getString(row, "id")]; n != "" {
+						row["mountNote"] = n
+					}
+				}
+			}
+		}
 		return map[string]interface{}{"sandboxes": data}, nil
 	}
 	if view, ok := data.(map[string]interface{}); ok && seedCheckout {
 		if id, _ := view["id"].(string); id != "" {
 			view["seed"] = requestSandboxSeed(id)
+		}
+	}
+	if view, ok := data.(map[string]any); ok && (len(config) > 0 || name == "sandbox_wake" && sessionID != "" && os.Getenv(envBgSocket) != "") {
+		config["id"] = view["id"]
+		if note, err := mountSocketCall(mountConfigOp, config); err != nil {
+			view["mountNote"] = "The sandbox request succeeded. Its mount options could not be saved: " + err.Error()
+		} else if len(config) > 1 {
+			view["mountNote"] = note
 		}
 	}
 	return data, nil

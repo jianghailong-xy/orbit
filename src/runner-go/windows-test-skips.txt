@@ -1134,3 +1134,11 @@ TestSelfUpdateHeldByRolloutLeavesTheBrokerAlone | self-update | fails on Windows
 TestUpgradeInstallsTheAssignedRelease | self-update | fails on Windows: the fixture release is a /bin/sh script, so the downloaded file fails the update's own self-test (a Windows fixture needs a real .exe) [selfupdate_rollout_test.go]
 TestSessionReportsAnInterruptItCouldNotEvenSend | shells/process | flaky on Windows: passed in one windows-latest run and failed the next (never reached the state under test: the wedged fake CLI's stdin pipe does not fill the write queue the way a Linux pipe does) [claude_interrupt_session_test.go]
 TestCodexAutoLeavesPosixCommandsAlone | not Windows | skips itself on Windows: it states the POSIX command rule, and on Windows a bare command is PowerShell [codex_auto_powershell_test.go]
+
+# The Windows worktree file server is gated until WIN ships. TestMountWindowsRefusal exercises that gate.
+TestMountRelayReattach | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountStandingRestart | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountStandingDaemonLoss | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountStandingReattachLimit | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountToolLifecycle | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountRefusalDoesNotMarkWorktree | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)

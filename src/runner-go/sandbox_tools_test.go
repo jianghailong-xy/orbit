@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-var sandboxToolList = []string{"sandbox_create", "sandbox_wake", "sandbox_list", "sandbox_extend", "sandbox_stop", "sandbox_delete"}
+var sandboxToolList = []string{"sandbox_create", "sandbox_wake", "sandbox_list", "sandbox_extend", "sandbox_stop", "sandbox_delete", "sandbox_mount", "sandbox_unmount"}
 
 // §12.13's tool half: the tools are absent while the claim field is off and present when it is on.
 func TestSandboxToolsAreListedOnlyWithTheSwitchOn(t *testing.T) {
