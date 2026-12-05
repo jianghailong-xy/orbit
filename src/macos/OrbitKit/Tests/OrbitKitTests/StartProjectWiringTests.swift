@@ -252,7 +252,7 @@ final class StartProjectWiringTests: XCTestCase {
         XCTAssertTrue(start.contains("let items = StartProject.comesToYou(line: draft.line,"),
                       "what still comes to the owner is listed under the sentence, off the same draft")
         XCTAssertTrue(start.contains("private var opensCoordinator: Bool { !hasCoordinator }"),
-                      "a start says it opens the coordinator the project has not got
+                      "a start says it opens the coordinator the project has not got")
         XCTAssertTrue(start.contains("in: 1...StartProject.maxConcurrentTasks)"),
                       "At most is a stepper bounded where the door bounds it")
         XCTAssertFalse(start.contains("mergeCheckMissing"),
