@@ -967,21 +967,18 @@ export class SandboxLifecycle {
     const now = this.now();
     const first = row.queuedMs === 0;
     const queued = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
-      const { count } = await tx.managedSandbox.updateMany({
-        where: { id: row.id, state: row.state, queuedMs: row.queuedMs },
-        data: {
-          state: 'QUEUED',
-          queuedFrom: row.state,
-          queuedAt: now,
-          queueCause: how.cause,
-          queueEmptyRefusedAt: how.lone ? now : null,
-          queuedMs: row.queuedMs + Math.round(how.waitedMs ?? 0),
-          stateDeadlineAt: null,
-          // A queued sandbox has no stop time (§16.1): a wake's is its last run's until it runs again.
-          stopsAt: null,
-        },
-      });
-      if (count !== 1) return false;
+      const moved = await this.move(tx, row, {
+        state: 'QUEUED',
+        queuedFrom: row.state,
+        queuedAt: now,
+        queueCause: how.cause,
+        queueEmptyRefusedAt: how.lone ? now : null,
+        queuedMs: row.queuedMs + Math.round(how.waitedMs ?? 0),
+        stateDeadlineAt: null,
+        // A queued sandbox has no stop time (§16.1): a wake's is its last run's until it runs again.
+        stopsAt: null,
+      }, { queuedMs: row.queuedMs });
+      if (!moved) return false;
       if (first) await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'QUEUED', queueCause: how.cause, at: now });
       await sandboxQueueJoined(tx, this.deploymentId, now);
       return true;
@@ -1308,8 +1305,13 @@ export class SandboxLifecycle {
   }
 
   /** The compare-and-set every change is: on the row's id and the state it was read in. */
-  private async move(tx: Prisma.TransactionClient, row: Pick<ManagedSandbox, 'id' | 'state'>, data: Prisma.ManagedSandboxUpdateManyMutationInput): Promise<boolean> {
-    const { count } = await tx.managedSandbox.updateMany({ where: { id: row.id, state: row.state }, data });
+  private async move(
+    tx: Prisma.TransactionClient,
+    row: Pick<ManagedSandbox, 'id' | 'state'>,
+    data: Prisma.ManagedSandboxUpdateManyMutationInput,
+    also: Prisma.ManagedSandboxWhereInput = {},
+  ): Promise<boolean> {
+    const { count } = await tx.managedSandbox.updateMany({ where: { ...also, id: row.id, state: row.state }, data });
     return count === 1;
   }
 

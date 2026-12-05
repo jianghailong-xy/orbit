@@ -3839,7 +3839,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // only: no task, preserved relation, ledger table, trigger, function or DONE fence is named.
       '2215_managed_sandbox_queue',
       // One partial index on subagent_run (owner_id) where status is RUNNING: no table, column, trigger or fence.
-      '2216_subagent_run_running_idx'],
+      '2216_subagent_run_running_idx',
+      // 2217 adds the enum managed_sandbox_queue_cause, a nullable queue_cause column on managed_sandbox and on
+      // managed_sandbox_event, and clears state_deadline_at on QUEUED managed_sandbox rows (S35). The sandbox tables
+      // only: no task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2217_managed_sandbox_queue_cause'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
