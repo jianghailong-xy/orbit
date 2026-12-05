@@ -644,6 +644,13 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 				if absorbedBySource {
 					baselineSha = targetSha
 				}
+				// A previous attempt killed with its baseline staged leaves the admin entry at
+				// this path — locked, if the kill landed mid-`worktree add` — and removing the
+				// scratch tree around it does not prune a locked entry. Clear the registration
+				// only: anything THIS run put there (a check can write .baseline) stays, for the
+				// add to refuse as before.
+				_, _ = git(repoRoot, "worktree", "unlock", baseline)
+				_, _ = git(repoRoot, "worktree", "prune")
 				if _, err := git(repoRoot, "worktree", "add", "--detach", baseline, baselineSha); err != nil {
 					return result
 				}
@@ -2373,10 +2380,17 @@ func removeIntegrationScratch(path string) {
 // removeIntegrationWorktree takes the scratch worktree out of the repository's administrative list
 // and off disk. Called on entry as well as exit: a process killed mid-job leaves one behind, and
 // the next attempt must not trip over it.
+//
+// A kill between `worktree add` writing the admin entry and the tree becoming usable leaves the
+// entry locked ("initializing") and the directory unfinished: a single --force does not remove a
+// locked worktree and prune skips one, so the job's own leftover would block its next `worktree
+// add` at this path. Unlock first; a path that is not locked, or not a worktree at all, answers
+// with an error that is fine.
 func removeIntegrationWorktree(repoRoot, scratch string) {
 	if scratch == "" {
 		return
 	}
+	_, _ = git(repoRoot, "worktree", "unlock", scratch)
 	_, _ = git(repoRoot, "worktree", "remove", "--force", scratch)
 	_ = os.RemoveAll(scratch)
 	_, _ = git(repoRoot, "worktree", "prune")
