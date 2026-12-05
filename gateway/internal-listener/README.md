@@ -11,7 +11,7 @@ it by two globs, which match nothing where nothing is mounted.
 | File | What it is |
 | --- | --- |
 | `server/listen.conf` | The listener. nginx includes it inside its one server, so every route is the same on both listeners. |
-| `http/` | Not in the repository. A deployment may put a second server here, for the runner link's own host name. |
+| `http/link.conf.example` | A second server on the same port, for the runner link's own host name ([The runner link](#the-runner-link)). An example: rendered to `http/link.conf` by the deployment. |
 | `renew-hook.sh` | certbot's deploy hook: copies the certificate to where the gateway reads it, reloads the gateway, and writes the expiry metric. |
 | `firewall.sh` | Limits who may reach the listener. |
 | `orbit-gateway-internal-firewall.service` | Runs `firewall.sh` again when the host starts. |
@@ -95,6 +95,29 @@ curl -sS --resolve <public host name>:443:10.66.0.4 -o /dev/null -w '%{http_code
 ```
 
 From any other host on that network the same command ends with `Connection refused`.
+
+## The runner link
+
+Where the runner link has [a host name of its own](../../docs/self-hosting.md#a-link-gateway-of-its-own), on port 443
+of the host's public address, the runners that use this listener can take the link over it too. A second server on
+the listener answers that name and passes each connection to the link gateway over the project's network, as TLS
+with the link's name, so the link gateway's own certificate, routes and limits are the ones every runner meets.
+
+1. The certificate names both hosts: `certbot certonly … -d <public host name> -d <link host name> --expand`, with
+   the same hook.
+2. Render the server: `sed 's/__LINK_HOST__/<link host name>/g' http/link.conf.example > http/link.conf`.
+3. `docker exec orbit-gateway nginx -t && docker exec orbit-gateway nginx -s reload`. A reload drops no connection.
+4. Add the link's host name to the profile's `runner.hostAliases` entry; runners take it at their next start.
+
+The web server is this port's `default_server` (`server/listen.conf`), so only the link's name reaches the second
+server. A link connection here arrives at the link gateway from this gateway's address, one address for every runner
+on the route, as every runner of one cluster already shares its node's public address on the public route; the link
+gateway's limit of new connections per address counts them together. Check from a runner Pod started after step 4:
+`getent hosts <link host name>` prints the private address, and
+`curl -sS -o /dev/null -w '%{remote_ip} %{ssl_verify_result} %{http_code}\n' https://<link host name>/` prints it,
+`0` and `426`, the link gateway's answer to a request that is not a WebSocket.
+
+To switch it off, take the name out of the profile first, then remove `http/link.conf` and reload.
 
 ## What it changes for the apiserver
 

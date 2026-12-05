@@ -389,7 +389,9 @@ After this change, the only server-side hash of stored bytes is the weekly `file
 - **TLS.** The direct endpoint is plain HTTP inside the network (§9, decision 4), so chunk bytes and signed URLs
   cross it in clear, where today they go over TLS to Cloudflare.
 - **Sandboxes** block private address ranges (`sandboxBlockedCidrs`), so RGW's internal address stays unreachable
-  from a sandbox even with a URL. Runner Pods have no NetworkPolicy (Q2 in the deployment doc). What is new is not
+  from a sandbox even with a URL. Runner Pods had no NetworkPolicy when this was written; since 2026-12-04 theirs
+  refuses private addresses and names RGW's as its one exception
+  ([deployment record](managed-runner-k3s-xfs-deployment.md#runner-egress-2026-12-04)). What is new is not
   that they can reach RGW, but that Drive depends on it, and that agent code there sends bytes to RGW with no
   apiserver between to throttle it.
 

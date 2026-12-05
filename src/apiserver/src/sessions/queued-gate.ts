@@ -30,9 +30,7 @@ import { sessionTurnStateSql } from './session-turn-state';
  */
 export function queuedGateLateral(): Prisma.Sql {
   return Prisma.sql`
-    SELECT reason, active, "limit", held,
-           g.runner_active AS "runnerActive", g.runner_held AS "runnerHeld", g.runner_limit AS "runnerLimit",
-           g.runner_burst AS "runnerBurst", g.runner_overflow AS "runnerOverflow", g.pass_pending AS "passPending"
+    SELECT reason, active, "limit", held, g.runner_overflow AS "runnerOverflow", g.pass_pending AS "passPending"
       FROM (
       SELECT
         -- The gate itself is queuedReasonSql: one CASE for the list, a scheduled run's watch and this door.
@@ -42,9 +40,8 @@ export function queuedGateLateral(): Prisma.Sql {
         -- against its own message, so counted here it read one over the limit (5/4).
         ${runnerBackgroundHeldSessions(Prisma.sql`s.assigned_runner_id`, Prisma.sql`s.id`)} AS runner_held,
         r.max_concurrent AS runner_limit,
-        -- What Run now decides on beside the counts: the runner's Extra sessions on demand, whether its process
-        -- admits a turn claimed over its limit, and whether this session already holds a pass for its queued turn.
-        r.burst_concurrent AS runner_burst,
+        -- What Run now decides on: whether the runner's process admits a turn claimed over its limit, and whether
+        -- this session already holds a pass for its queued turn.
         COALESCE(${OVER_CAPACITY_V1} = ANY(r.capabilities), false) AS runner_overflow,
         ${overCapacityPassPendingSql('s')} AS pass_pending,
         ${treeActiveTurns('s')} AS tree_active,
@@ -80,10 +77,6 @@ export const RUN_NOW_REASONS: readonly string[] = ['runner_at_capacity', 'tree_a
 /** What queuedGateLateral answers for one row, as the mapper and the door read it. */
 export interface QueuedGateRow {
   reason: string | null;
-  runnerActive: bigint | number | null;
-  runnerHeld: bigint | number | null;
-  runnerLimit: number | null;
-  runnerBurst: number | null;
   runnerOverflow: boolean | null;
   passPending: boolean | null;
 }
@@ -97,26 +90,14 @@ export interface RunNow {
 
 /**
  * Run now on a row the gate holds, or null where the button is not drawn at all: a row no slot gate holds. The
- * refusals, in the order a person can do something about them: a runner too old to admit an overflow turn, one
- * whose owner set no extra sessions, one already as far over as it may go, and a message already passed.
+ * refusals: a runner too old to admit an overflow turn, and a message already passed. There is no ceiling over the
+ * runner's limit.
  */
 export function runNowOf(gate: QueuedGateRow, runnerName: string | null): RunNow | null {
   if (gate.reason == null || !RUN_NOW_REASONS.includes(gate.reason)) return null;
   const name = runnerName?.trim() || 'This runner';
   const owned = runnerName?.trim() ? `${runnerName.trim()}'s` : "This session's";
   if (!gate.runnerOverflow) return { available: false, refusal: `${owned} runner is too old to run over its limit.` };
-  const burst = gate.runnerBurst ?? 0;
-  if (burst <= 0) {
-    return { available: false, refusal: `${name} takes no sessions over its limit: its Extra sessions on demand is 0.` };
-  }
-  const limit = gate.runnerLimit ?? 0;
-  const active = Number(gate.runnerActive ?? 0) + Number(gate.runnerHeld ?? 0);
-  if (active >= limit + burst) {
-    return {
-      available: false,
-      refusal: `${name} is already ${active - limit} over its limit, the most it can take. Wait, or stop another session.`,
-    };
-  }
   if (gate.passPending) return { available: false, refusal: `This message is already starting over ${name}'s limit.` };
   return { available: true, refusal: null };
 }
@@ -150,10 +131,6 @@ export function runNowGateRefusal(reason: string | null, runnerName: string | nu
 /** The list row's Run now columns, as `GET /sessions` reads them beside queuedReason. */
 export interface QueuedRunNowColumns {
   queuedReason: string | null;
-  queuedRunnerActive: bigint | number | null;
-  queuedRunnerHeld: bigint | number | null;
-  queuedRunnerLimit: number | null;
-  queuedRunnerBurst: number | null;
   queuedRunnerOverflow: boolean | null;
   queuedPassPending: boolean | null;
   runnerLabel: string | null;
@@ -161,25 +138,19 @@ export interface QueuedRunNowColumns {
 
 /**
  * What a client draws Run now from, beside a slot gate: whether the button presses, the sentence under a disabled
- * one, and the runner's Extra sessions on demand. False, null and null on a row no slot gate holds.
+ * one. False and null on a row no slot gate holds.
  */
 export function queuedRunNowOf(row: QueuedRunNowColumns): {
   runNowAvailable: boolean;
   runNowRefusal: string | null;
-  queuedBurstLimit: number | null;
 } {
   const runNow = runNowOf({
     reason: row.queuedReason,
-    runnerActive: row.queuedRunnerActive,
-    runnerHeld: row.queuedRunnerHeld,
-    runnerLimit: row.queuedRunnerLimit,
-    runnerBurst: row.queuedRunnerBurst,
     runnerOverflow: row.queuedRunnerOverflow,
     passPending: row.queuedPassPending,
   }, row.runnerLabel);
   return {
     runNowAvailable: runNow?.available ?? false,
     runNowRefusal: runNow?.refusal ?? null,
-    queuedBurstLimit: runNow ? row.queuedRunnerBurst : null,
   };
 }

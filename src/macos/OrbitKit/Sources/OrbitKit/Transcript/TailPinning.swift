@@ -85,13 +85,24 @@ public enum TailPinning {
     /// (`.inferred`), the height test has to carry the case by itself, which is why a fall with the
     /// content unchanged still un-pins whoever caused it. Callers that pass no evidence get the
     /// inferred rule, which is the behaviour both clients had before this axis existed.
+    ///
+    /// The slack must not swallow the reader's own scroll up (web, 2026-12-05): a trackpad moves a
+    /// few points per event, so the first readings of a scroll up all land inside `nearBottom`, and
+    /// read as pinned each was undone by the next publish's follow — while a reply streamed the
+    /// reader could not leave the tail at all. So a fall the reader drove lets go before the slack is
+    /// read, unless it left them at the very end (a clamp, not a scroll); and while their hand is on
+    /// the list, only a move back down re-pins inside the slack, so a pause does not take them back.
     public static func pinned(wasPinned: Bool,
                               from previous: TailScrollSample,
                               to current: TailScrollSample,
                               readerDriven: Bool,
                               evidence: ReaderEvidence = .inferred) -> Bool {
-        if current.bottomGap <= nearBottom { return true }
-        guard current.offset < previous.offset - 1 else { return wasPinned }
+        let fell = current.offset < previous.offset - 1
+        if fell, readerDriven, current.bottomGap > 1 { return false }
+        if current.bottomGap <= nearBottom {
+            return wasPinned || !readerDriven || current.offset > previous.offset + 1
+        }
+        guard fell else { return wasPinned }
         switch evidence {
         case .reported:
             return readerDriven ? false : wasPinned
