@@ -83,8 +83,9 @@ test('a SubAgent attempt records the Claude account it ran on; a resume and acco
   const health = new AccountHealthService(prisma as never);
   const subagents = new RunnerSubagentsController(prisma as never, silent(), silent(), undefined, undefined, health);
 
-  /** A parent on its own account `own`, in a workspace whose pick is `workspaceAccount`. */
-  async function parent(own: string | null, workspaceAccount: string | null) {
+  /** A parent on its own account `own`, in a workspace whose pick is `workspaceAccount`; `pinned`: `own` was picked by
+   *  hand. A session that leaves its account to Orbit has its SubAgent routed to the runner's best account instead. */
+  async function parent(own: string | null, workspaceAccount: string | null, pinned = false) {
     const workspaceId = randomUUID();
     await prisma.workspace.create({
       data: { id: workspaceId, ownerId, runnerId, name: `orbit-worker-${workspaceId.slice(-8)}`, enabled: true, claudeAccount: workspaceAccount },
@@ -94,7 +95,7 @@ test('a SubAgent attempt records the Claude account it ran on; a resume and acco
       data: {
         id: sessionId, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId,
         title: 'fix the flaky test', prompt: 'fix the flaky test', provider: 'claude', engine: 'claude',
-        model: 'claude-sonnet-5-5', effort: 'medium', turnState: null, numTurns: 1, claudeAccount: own,
+        model: 'claude-sonnet-5-5', effort: 'medium', turnState: null, numTurns: 1, claudeAccount: own, claudeAccountPinned: pinned,
         dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: false,
       },
     });
@@ -119,7 +120,7 @@ test('a SubAgent attempt records the Claude account it ran on; a resume and acco
   });
 
   await t.test('a resume builds on the attempt\'s account after the session moved; an old row falls back', async () => {
-    const sessionId = await parent(A, null);
+    const sessionId = await parent(A, null, true);
     const first = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_resume' }));
     await subagents.updateSubagentRun(runner, sessionId, first.runId, update({ status: 'DONE', resultSummary: 'done' }));
     await prisma.session.update({ where: { id: sessionId }, data: { claudeAccount: B } });
@@ -137,7 +138,7 @@ test('a SubAgent attempt records the Claude account it ran on; a resume and acco
   });
 
   await t.test('a resume whose account the runner no longer reports cannot start, and is not moved', async () => {
-    const sessionId = await parent(A, null);
+    const sessionId = await parent(A, null, true);
     const first = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_gone' }));
     await subagents.updateSubagentRun(runner, sessionId, first.runId, update({ status: 'DONE', resultSummary: 'done' }));
     await prisma.runner.update({ where: { id: runnerId }, data: { engines: reported(B) } });
