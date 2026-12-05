@@ -19,9 +19,11 @@ on this host, on loopback, at the fixed server SHA `d621e29aaa0178ecf6656c56656b
   task run appends a line to `A11_STACK_NOTES.md` in its worktree.
 - **seed**: `seed.mjs` and then `seed-blocker.mjs` create everything through the real HTTP API, with no
   direct database writes. They create two accounts, the runner, a workspace with a local bare origin, and
-  tasks in every state. They also create three projects: a started manual project with a failed task, a
-  coordinator question, a merge conflict and a promotion; a project that is not started; and an automatic
-  project with a server-raised blocker. Every id is written to `<stack>/seed.json`. The test accounts
+  tasks in every state. They also create three projects: a started project with a failed task, a
+  coordinator question, a merge conflict and a promotion; a project that is not started; and a project with a
+  server-raised blocker (`projects.automatic`, a name kept for the args script). Every project is Automatic: a clean
+  candidate on a project branch merges into main by itself once its check passes, so the main project's promotion
+  may already be merged when the seed reads it back. Every id is written to `<stack>/seed.json`. The test accounts
   (`owner@a11.test` and `member@a11.test`) get random passwords at seed time, kept only in
   `<stack>/accounts.json` (mode 0600).
 
@@ -95,9 +97,10 @@ A11_STACK_ARGS=<args file> bash src/android/scripts/tasks-projects-stack-device-
   `finalState.projects.main.openItems` and `finalState.projects.automatic.blockersOpen`. It also reads the
   passwords from `accounts.json`. Ids change on every `reset`, so rerun `snapshot` and the args script after
   each one.
-- Take the snapshot once the main project's promotion is ready. The journeys need a `TASK_FAILED` and a
-  `PROMOTION_APPROVAL` item in `finalState.projects.main.openItems`, and an open blocker on the automatic
-  project. If one is missing, wait a minute and run `snapshot` again.
+- Take the snapshot once the main project's promotion is settled. The journeys need a `TASK_FAILED` item in
+  `finalState.projects.main.openItems` and an open blocker on the blocker project. A project branch merges into main by
+  itself, so no `PROMOTION_APPROVAL` waits on the main project and the merge journey has no card to press. If an item is
+  missing, wait a minute and run `snapshot` again.
 - The args file holds the test passwords (mode 0600). Keep it outside the repository and delete it after the
   run.
 - On a port other than 3711, also set `A11_STACK_SERVER=http://127.0.0.1:<port>` for the device-test script,
@@ -105,8 +108,8 @@ A11_STACK_ARGS=<args file> bash src/android/scripts/tasks-projects-stack-device-
 - A11b's start card journeys, `s14` (the coordinator's request, answered on its card) and `s15` (the owner's own
   Start…, which opens the first coordinator), read `projects.startAsked/startOwn` from the args file and use them up:
   run them with `A11_TEST=io.orbitd.android.taskprojects.RealStackDeviceTest#s14_…,…#s15_…` on a fresh `reset`. They were
-  written against main's server; `s07` still assumes the older server's start door (Automatic is now on by default, and
-  a start that cannot open a coordinator is refused).
+  written against main's server; `s07` still assumes the older server's start door (every start opens a coordinator, and
+  a start that cannot open one is refused).
 - A11c's journeys `s16`–`s19` (the done request answered in its conversation and with Not yet… on the project page, the
   crossings answered, the run queue's Run) read `projects.closeAsked/closeDecline/crossFrom/crossTo/runQueue` and use
   them up; `s20` (the landing's Retry) needs `stuck` first, then `snapshot` and the args script again. Run `unstick`

@@ -289,7 +289,7 @@ node_env() {
     A11_STACK_PG_PORT="$PG_PORT" A11_STACK_PG_CONTAINER="$PG" "$@"
 }
 
-cmd_seed() {  # seed.mjs: accounts, runner, workspace, tasks, 2 projects; seed-blocker.mjs: the automatic project;
+cmd_seed() {  # seed.mjs: accounts, runner, workspace, tasks, 2 projects; seed-blocker.mjs: the blocker project;
               # seed-start.mjs: two projects nobody has started, one with its coordinator's start request;
               # seed-close.mjs: two done requests, two crossings and a run queue (A11c)
   node_env node "$S/seed.mjs"

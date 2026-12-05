@@ -502,9 +502,7 @@ class Seeder:
             c = p['coordinator']
             made = self.owner.call('POST', '/projects', body)
             self.record('DS1', 'project', p['id'], made['id'], p['title'],
-                        expect={'status': p['status'], 'started': bool(p['started']), 'coordinator': bool(c)},
-                        note='started with Automatic off: on, the server would message its coordinator about every '
-                             'task, adding turns to a DS1 transcript' if p['started'] and c else None)
+                        expect={'status': p['status'], 'started': bool(p['started']), 'coordinator': bool(c)})
             if p['started']:
                 # Started before its coordinator opens: a coordinator open at the start is sent "project started",
                 # a turn the DS1 transcript does not have; one opened after it reads the start in its brief.
@@ -527,9 +525,9 @@ class Seeder:
 
     def start_project(self, p, pid):
         digest = self.owner.call('GET', f'/projects/{pid}/acceptance/confirmation')['currentVersion']['digest']
-        # Automatic off: on, the server messages the coordinator about every task that fails or waits, and each
-        # message would be a turn added to a DS1 transcript.
-        body = {'criteriaDigest': digest, 'line': 'PROJECT_BRANCH', 'automatic': False, 'maxConcurrentTasks': 3,
+        # Every project is Automatic: the server refuses `automatic: false`, and messages a started project's coordinator
+        # about every task that fails or waits.
+        body = {'criteriaDigest': digest, 'line': 'PROJECT_BRANCH', 'maxConcurrentTasks': 3,
                 'mergeCheckCommand': 'npm test'}
         try:
             self.owner.call('POST', f'/projects/{pid}/start', body)

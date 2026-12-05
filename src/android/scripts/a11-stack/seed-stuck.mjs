@@ -31,8 +31,7 @@ const project = await call('POST', '/projects', T, {
   title: 'A11c Landing that stopped reporting', goal: 'Land the sprint notes on the project branch.',
   instructions: 'A11c Retry check: its landing\'s runner is stopped mid-check on purpose.',
   acceptanceCriteriaItems: [{ text: 'The sprint notes are on the project branch', verificationMethod: 'test -f A11_STACK_NOTES.md on the branch' }],
-  // The workspace is where the project's repository is read from (a project branch needs one); the manual start below
-  // turns the coordinator it opens off again.
+  // The workspace is where the project's repository is read from (a project branch needs one).
   maxConcurrentTasks: 1, workspaceId: ws,
 });
 await call('PATCH', `/projects/${project.id}/integration`, T, {
@@ -47,7 +46,7 @@ const task = await call('POST', '/tasks', T, {
 });
 const digest = (await call('GET', `/projects/${project.id}/acceptance/confirmation`, T)).currentVersion.digest;
 await call('POST', `/projects/${project.id}/start`, T, {
-  criteriaDigest: digest, line: 'PROJECT_BRANCH', projectBranchName: BRANCH, automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: CHECK,
+  criteriaDigest: digest, line: 'PROJECT_BRANCH', projectBranchName: BRANCH, maxConcurrentTasks: 1, mergeCheckCommand: CHECK,
 });
 await call('POST', `/tasks/${task.id}/execute`, T, { triggerId: randomUUID() });
 await until('the task to be DONE', async () => (await call('GET', `/tasks/${task.id}`, T)).status === 'DONE', { timeoutMs: 180_000, everyMs: 2_000 });

@@ -300,7 +300,6 @@ Each of these is written into the map row of the object it concerns.
 | times | the seeding's, in the manifest's order | the server stamps sessions; the last activity follows the manifest's order |
 | workspace model | none | the server no longer stores one |
 | old-laptop position | 2 | a runner reorder places every runner |
-| projects started with Automatic on | Automatic off | on, the server messages the coordinator about every task, adding turns to its DS1 transcript |
 | PROJECT_BRANCH line | MAIN, no merge check | a project branch needs a repository the stack does not have |
 | a coordinator's first message | the server's brief | the server writes it; the transcript's `user` event is still the manifest's |
 | tasks DONE under EXECUTABLE or EVIDENCE_JUDGMENT with no run | DONE by owner confirmation, then the criterion | DONE is written by a confirmation or an evidence decision only; those with a run reach DONE through evidence and a decision |
