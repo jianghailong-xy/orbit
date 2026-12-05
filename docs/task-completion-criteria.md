@@ -30,15 +30,15 @@ priority order or an escalation chain:
   confirm or send back, a coordinator included: every
   such call is refused `OWNER_CONFIRMATION_REQUIRES_ACCOUNT_OWNER`.
 
-  In an Automatic project (`coordinatorEnabled`) no session can declare it either, unless the
+  In a project no session can declare it either, unless the
   project criterion the task serves asks for the owner: that criterion's `verificationMethod`
   starts with `OWNER_CONFIRMED` (leading whitespace aside). A single create, a batch create, or an
   update that carries a session header (`X-Orbit-Session-Id`) and would leave an `OWNER_CONFIRMED`
   task in such a project serving any other criterion, or none, is refused whole with
   `409 OWNER_CONFIRMATION_NOT_DELEGATED` (`requiredAction:
   DECLARE_A_CRITERION_THE_COORDINATOR_SETTLES`) and nothing is written — a batch writes none of its
-  items. Turning Automatic on is the owner saying the coordinator settles the work from here, yet
-  from 2026-09-14 to 2026-09-29 agents declared this criterion on 35 tasks in Automatic projects:
+  items. A project's coordinator settles the work, yet
+  from 2026-09-14 to 2026-09-29 agents declared this criterion on 35 tasks in projects:
   the owner confirmed all 35 by hand, and about ten needed them at all. The owner's say over "done"
   comes in through the ruler instead. Work the coordinator settles declares `EVIDENCE_JUDGMENT`
   (decided with `task_evidence_decide`) or `EXECUTABLE`; a trade-off only the owner can make is a
@@ -49,12 +49,12 @@ priority order or an escalation chain:
   project or the criterion it serves: rows that already exist are not rewritten, and an edit that
   declares nothing new (a rename, a `FAILED` report, re-declaring the key it already serves) passes.
   Writes with no session header — the owner in the app, the user API, the CLI in the owner's own
-  terminal — are unaffected; projects with Automatic off and tasks in no project are not asked this
+  terminal — are unaffected; tasks in no project are not asked this
   question, but the next one. The rule is in the task service
   (`src/apiserver/src/tasks/owner-confirmed-automatic-delegation.ts`), so the user door, the runner
   door and a direct call meet the same check.
 
-  Everywhere else — a task in no project, or in a project whose Automatic is off — a session that
+  Everywhere else — a task in no project — a session that
   declares it names why only the owner can settle the result (rules of 2026-10-03,
   `src/apiserver/src/tasks/owner-confirmation-reason.ts`). Of the 77 tasks the owner was asked to
   confirm in the 30 days before, every one had been filed by an agent, and of 30 sampled outside
@@ -156,12 +156,12 @@ task that has not settled and whose latest revision carries no decision is hande
 - **Decidable in the target** — the revision quotes the task's own `acceptanceCriteria`, or the
   criterion the move declared. It goes through the evidence door again as a
   `COMPLETION_EVIDENCE_REVISED` fact keyed with the target project, so the delivery the source got
-  before the move cannot dedupe it: an Automatic target's coordinator is handed it to decide, and
+  before the move cannot dedupe it: the target project's coordinator is handed it to decide, and
   any other target records it for the owner's card there.
 - **Not decidable in the target** — typically it quotes the source's criterion, which the move took
   back. Nobody is asked to decide it (the door would refuse `EVIDENCE_JUDGMENT_CRITERION_MOVED`).
-  Each live run of the task is told which standard to quote in a new revision, and an Automatic
-  target's coordinator is told the task arrived owing one. Neither revives a session that has ended.
+  Each live run of the task is told which standard to quote in a new revision, and the target
+  project's coordinator is told the task arrived owing one. Neither revives a session that has ended.
 - **Nothing undecided** — no evidence, or its latest revision already answered — and the move says
   nothing new to anybody.
 
