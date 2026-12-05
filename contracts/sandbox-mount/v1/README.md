@@ -219,7 +219,7 @@ name empty), so the daemon can refresh the node (§6.3.7); on every other op EST
 | LOOKUP | one entry |
 | GETATTR | attributes; generation |
 | READLINK | target u16 string (≤ 4,095 bytes) |
-| LISTDIR | as TREE |
+| LISTDIR | count u32, then that many §5.5 entries with their names relative to the directory in the request. MORE marks each nonfinal chunk |
 | OPEN | attributes; generation |
 | READ | generation; then the bytes to the end of the message |
 | BULKREAD | count u16, then per name: name, outcome u8 (0 served, 1 changed or vanished, 2 over 256 KiB, 3 not a regular file the mount serves, 4 the prefetch bucket is empty, §6.3.5); served: generation, length u32, the bytes |

@@ -219,6 +219,15 @@ func changed(pe pathEntry, mark bool) changeItem {
 }
 func newRig(t *testing.T, o openBody, files ...pathEntry) *mountRig {
 	t.Helper()
+	r, q := newTreeRig(t, o)
+	root := fixture("", 1, unix.S_IFDIR|0755, 0)
+	r.reply(t, q, &replyBody{Tree: append([]pathEntry{root}, files...)})
+	r.treeLoaded(t)
+	return r
+}
+
+func newTreeRig(t *testing.T, o openBody) (*mountRig, *mountMessage) {
+	t.Helper()
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -262,14 +271,21 @@ func newRig(t *testing.T, o openBody, files ...pathEntry) *mountRig {
 	if q.ID != 1 {
 		t.Fatal("TREE was not the first request")
 	}
-	root := fixture("", 1, unix.S_IFDIR|0755, 0)
-	r.reply(t, q, &replyBody{Tree: append([]pathEntry{root}, files...)})
+	return r, q
+}
+
+func (r *mountRig) treeLoaded(t *testing.T) {
+	t.Helper()
+	select {
+	case <-r.d.ready:
+	case <-time.After(testWait):
+		t.Fatal("the daemon did not finish installing TREE")
+	}
 	r.control(t, "mounted")
 	r.d.mu.Lock()
 	r.d.tick()
 	r.d.mu.Unlock()
 	r.until(t, func() bool { return !r.d.confirmed.IsZero() })
-	return r
 }
 func (r *mountRig) until(t *testing.T, pred func() bool) {
 	t.Helper()
