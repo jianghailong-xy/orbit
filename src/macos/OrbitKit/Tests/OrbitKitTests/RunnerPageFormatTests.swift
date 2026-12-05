@@ -756,9 +756,8 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.installCommand(.linux, origin: "https://orbitd.io"),
                        "curl -fsSL https://orbitd.io/install.sh | bash")
         XCTAssertEqual(RunnerPageFormat.installCommand(.windows, origin: "https://orbitd.io"),
-                       "curl -fsSL https://orbitd.io/install.sh | bash")
-        XCTAssertFalse(RunnerPageFormat.installCommand(.windows, origin: "https://orbitd.io").contains("install.ps1"))
-        XCTAssertEqual(RunnerPageCopy.RUNNER_WINDOWS_NOTE, "Windows isn’t supported yet. Use WSL, and run this Linux command inside it.")
+                       "irm https://orbitd.io/install.ps1 | iex")
+        XCTAssertEqual(RunnerPageCopy.RUNNER_WINDOWS_NOTE, "Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing.")
         XCTAssertEqual(RunnerPageFormat.Platform.allCases.map(\.label), ["macOS", "Linux", "Windows"])
     }
 

@@ -120,6 +120,8 @@ targets:
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/SessionSandboxShotsTests.swift
       - path: ../web/src/test/sandboxPayloads.json
         buildPhase: resources
+      - path: ../web/src/test/sandboxQueuePayloads.json
+        buildPhase: resources
     dependencies:
       - target: Orbit
       - package: OrbitKit

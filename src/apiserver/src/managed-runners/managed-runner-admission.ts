@@ -336,6 +336,8 @@ export function admissionReviewResponse(uid: string, decision: PodAdmissionDecis
 /** What the sandbox decision reads of the row a Pod's name points at. */
 export interface SandboxAdmissionRow extends SandboxPodRow {
   state: ManagedSandboxState;
+  /** The state a QUEUED row goes back to (§16.1); absent or null otherwise. */
+  queuedFrom?: ManagedSandboxState | null;
   pvcName: string;
   reservedPods: number;
 }
@@ -348,7 +350,10 @@ export interface SandboxAdmissionPolicy {
   enabled: boolean;
 }
 
-/** The states in which the manager's lifecycle creates each Pod of a row (§6). */
+/**
+ * The states in which the manager's lifecycle creates each Pod of a row (§6). A QUEUED row expects the Pod of the
+ * state it left (§16.3): a queue pass asks for that Pod under the row's name before it moves the row back.
+ */
 const CREATED_IN: Readonly<Record<'unpack' | 'run', readonly ManagedSandboxState[]>> = {
   unpack: ['UNPACKING'],
   run: ['STARTING', 'WAKING'],
@@ -405,8 +410,10 @@ export function decideSandboxPodAdmission(
     if (!row || row.id !== named.id) return deny('NO_SUCH_SANDBOX', `no sandbox ${named.id} expects this Pod`);
     if (row.deploymentId !== policy.deploymentId) return deny('NOT_THIS_DEPLOYMENT', `sandbox ${row.id} belongs to another deployment`);
     if (row.pvcName !== sandboxPvcName(row.id)) return deny('NOT_THE_VOLUME', `sandbox ${row.id} has no volume of the sandbox shape`);
-    if (!CREATED_IN[named.kind].includes(row.state)) {
-      return deny('NOT_EXPECTED_NOW', `sandbox ${row.id} is ${row.state}: its ${named.kind} Pod is created only while ${CREATED_IN[named.kind].join(' or ')}`);
+    const state = row.state === 'QUEUED' && row.queuedFrom ? row.queuedFrom : row.state;
+    if (!CREATED_IN[named.kind].includes(state)) {
+      const queued = row.state === 'QUEUED' ? ` (queued from ${row.queuedFrom ?? 'no state'})` : '';
+      return deny('NOT_EXPECTED_NOW', `sandbox ${row.id} is ${row.state}${queued}: its ${named.kind} Pod is created only while ${CREATED_IN[named.kind].join(' or ')}`);
     }
     if (row.reservedPods !== 1) return deny('NOT_RESERVED', `sandbox ${row.id} holds no compute reservation`);
     if (named.kind === 'unpack' && !row.imageDigest) return deny('NO_DIGEST', `sandbox ${row.id} has no resolved image digest`);

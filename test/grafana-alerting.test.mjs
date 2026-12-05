@@ -85,8 +85,9 @@ test('the Capacity dashboard reads every capacity family, each combined across a
   assert.equal(capacity.uid, 'orbit-capacity');
   const exprs = capacity.panels.flatMap((panel) => panel.targets.map((target) => target.expr));
   const families = [...new Set(capacityFamilies())];
-  assert.equal(families.length, 17, families.join(', '));
-  for (const family of families) assert.ok(exprs.some((expr) => new RegExp(`\\b${family}\\b`).test(expr)), `no panel reads ${family}`);
+  assert.equal(families.length, 22, families.join(', '));
+  // A histogram (the sandbox queue's wait) is read by its buckets.
+  for (const family of families) assert.ok(exprs.some((expr) => new RegExp(`\\b${family}(?:_bucket)?\\b`).test(expr)), `no panel reads ${family}`);
   for (const expr of exprs) assert.deepEqual(outsideMax(expr), [], expr);
   for (const panel of capacity.panels) {
     assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);

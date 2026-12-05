@@ -32,6 +32,7 @@ import type { KubeExec } from './kube-client';
 import { authorizeManagedRunnerInstance } from './managed-runner-instance';
 import { SANDBOX_INIT } from './managed-sandbox-pods';
 import { SandboxControl } from './sandbox-control';
+import { SANDBOX_QUEUED_NOT_RUNNING } from './sandbox-queue';
 import {
   attachExec,
   beatExec,
@@ -689,7 +690,9 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     });
     if (!sandbox) throw new Refusal(404, 'sandbox not found');
     if (!(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state) || !sandbox.podName) {
-      throw new Refusal(409, { code: 'SANDBOX_NOT_RUNNING', message: `The sandbox is ${sandbox.state}: only a running sandbox takes commands.`, state: sandbox.state });
+      // A queued sandbox says why it takes none (§16.1): it is waiting for room, not broken.
+      const message = sandbox.state === 'QUEUED' ? SANDBOX_QUEUED_NOT_RUNNING : `The sandbox is ${sandbox.state}: only a running sandbox takes commands.`;
+      throw new Refusal(409, { code: 'SANDBOX_NOT_RUNNING', message, state: sandbox.state });
     }
 
     // A kill is a query, not an attachment: it neither counts against the cap nor makes a row.

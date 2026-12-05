@@ -21,6 +21,7 @@ import {
   type VolumeAttachment,
 } from '../managed-runners/kube-client';
 import type { PodAdmissionRequest } from '../managed-runners/managed-runner-admission';
+import { quantityUnits } from '../managed-runners/managed-runner-capacity';
 import { podTerminated } from '../managed-runners/managed-runner-resources';
 import { TEST_MANAGER_USERNAME } from './managed-runner-profile.fixture';
 
@@ -82,6 +83,25 @@ export interface FakeExec {
 /** The installed admission webhook: refused, it says why. Throwing is the webhook failing. */
 export type FakeAdmissionWebhook = (request: PodAdmissionRequest) => Promise<{ allowed: boolean; message?: string }>;
 
+
+/** The sizes a ResourceQuota bounds here: CPU and memory requests over Pods, storage requests over claims. */
+type QuotaSize = 'requests.cpu' | 'requests.memory' | 'requests.storage';
+const QUOTA_SIZES: Partial<Record<Kind, QuotaSize[]>> = { pods: ['requests.cpu', 'requests.memory'], persistentvolumeclaims: ['requests.storage'] };
+
+/** A quantity in the units the quota counts a size in: thousandths of a core, or bytes. */
+function quotaUnits(size: QuotaSize, quantity: string | undefined): number {
+  return quantity ? (quantityUnits(quantity, size === 'requests.cpu' ? 'milli' : 'unit') ?? 0) : 0;
+}
+
+/** What one object asks of a size: a claim's storage; a Pod's containers together, or its largest init container. */
+function quotaSizeOf(size: QuotaSize, object: KubeObject): number {
+  if (size === 'requests.storage') return quotaUnits(size, (object as unknown as PersistentVolumeClaim).spec?.resources?.requests?.storage);
+  const resource = size === 'requests.cpu' ? 'cpu' : 'memory';
+  const spec = (object as unknown as { spec?: Record<'containers' | 'initContainers', Array<{ resources?: { requests?: Record<string, string> } }> | undefined> }).spec;
+  const asked = (list: 'containers' | 'initContainers') => (spec?.[list] ?? []).map((c) => quotaUnits(size, c.resources?.requests?.[resource]));
+  return Math.max(asked('containers').reduce((sum, n) => sum + n, 0), ...asked('initContainers'));
+}
+
 /** The name the fake API server gives the webhook in its refusals, as a ValidatingWebhookConfiguration would. */
 export const FAKE_ADMISSION_WEBHOOK_NAME = 'pods.managed-runner.orbit.dev';
 
@@ -130,12 +150,16 @@ export class FakeKubeCluster {
   /** The validating admission webhook Pod creates and updates pass through; none until installed. */
   admission?: FakeAdmissionWebhook;
   /**
-   * A ResourceQuota in the namespace: object counts, enforced on every create (dry runs included) after
-   * the webhook, as the API server orders its admission. A create that would pass a count is refused 403
-   * "exceeded quota", nothing stored. Pods in a terminal phase do not count, as Kubernetes does not
-   * count them. None until set.
+   * A ResourceQuota in the namespace: object counts, and sizes as quantities (`requests.cpu` and
+   * `requests.memory` over Pods, `requests.storage` over claims), enforced on every create (dry runs
+   * included) after the webhook, as the API server orders its admission. A create that would pass a
+   * count or a size is refused 403 "exceeded quota", nothing stored. Pods in a terminal phase do not
+   * count, as Kubernetes does not count them. None until set.
    */
-  resourceQuota?: { name: string; hard: Partial<Record<'pods' | 'persistentvolumeclaims' | 'secrets', number>> };
+  resourceQuota?: {
+    name: string;
+    hard: Partial<Record<'pods' | 'persistentvolumeclaims' | 'secrets', number>> & Partial<Record<QuotaSize, string>>;
+  };
   /** The cluster's RuntimeClasses and StorageClasses by name, which `sandboxClient()` reads (§3's readiness). */
   readonly runtimeClasses = new Set<string>(['gvisor']);
   readonly storageClasses = new Set<string>(['sandbox-data-xfs']);
@@ -417,20 +441,30 @@ export class FakeKubeCluster {
   }
 
   /** The ResourceQuota's admission of one more object of `kind`, in the words the API server refuses with. */
-  private enforceQuota(kind: Kind, name: string): void {
+  private enforceQuota(kind: Kind, object: KubeObject): void {
     const quota = this.resourceQuota;
-    const hard = quota && kind !== 'configmaps' && kind !== 'drivesecrets' ? quota.hard[kind] : undefined;
-    if (hard === undefined) return;
-    const counted = [...this.stores[kind].values()].filter((object) => {
-      const phase = kind === 'pods' ? (object as unknown as Pod).status?.phase : undefined;
+    if (!quota || kind === 'configmaps' || kind === 'drivesecrets') return;
+    const name = object.metadata.name;
+    const counted = [...this.stores[kind].values()].filter((stored) => {
+      const phase = kind === 'pods' ? (stored as unknown as Pod).status?.phase : undefined;
       return phase !== 'Succeeded' && phase !== 'Failed';
     });
-    if (counted.length + 1 <= hard) return;
-    throw new KubeApiError(
-      403,
-      'Forbidden',
-      `${kind} "${name}" is forbidden: exceeded quota: ${quota!.name}, requested: ${kind}=1, used: ${kind}=${counted.length}, limited: ${kind}=${hard}`,
-    );
+    const refuse = (what: string, requested: string | number, used: string | number, limited: string | number): never => {
+      throw new KubeApiError(
+        403,
+        'Forbidden',
+        `${kind} "${name}" is forbidden: exceeded quota: ${quota.name}, requested: ${what}=${requested}, used: ${what}=${used}, limited: ${what}=${limited}`,
+      );
+    };
+    const hard = quota.hard[kind];
+    if (hard !== undefined && counted.length + 1 > hard) refuse(kind, 1, counted.length, hard);
+    for (const size of QUOTA_SIZES[kind] ?? []) {
+      const limit = quota.hard[size];
+      if (limit === undefined) continue;
+      const used = counted.reduce((sum, stored) => sum + quotaSizeOf(size, stored), 0);
+      const requested = quotaSizeOf(size, object);
+      if (used + requested > quotaUnits(size, limit)) refuse(size, requested, used, quotaUnits(size, limit));
+    }
   }
 
   private store<T extends KubeObject>(kind: Kind, object: T): T {
@@ -587,14 +621,14 @@ export class FakeKubeCluster {
           // Admission runs and answers; nothing is stored, and no fault meant for a create applies.
           this.calls.push({ op: 'dryRunCreate', kind, name: object.metadata.name });
           if (kind === 'pods') await this.admit('CREATE', clone(object) as unknown as Pod, null, username, true);
-          this.enforceQuota(kind, object.metadata.name);
+          this.enforceQuota(kind, object);
           return clone(object);
         }
         this.calls.push({ op: 'create', kind, name: object.metadata.name });
         const fault = this.fault('create', kind);
         if (fault?.mode === 'timeout') throw new KubeAmbiguousError(`injected timeout before ${kind} ${object.metadata.name} committed`);
         if (kind === 'pods') await this.admit('CREATE', clone(object) as unknown as Pod, null, username, false);
-        this.enforceQuota(kind, object.metadata.name);
+        this.enforceQuota(kind, object);
         if (objects.has(object.metadata.name)) {
           throw new KubeApiError(409, 'AlreadyExists', `${kind} "${object.metadata.name}" already exists`);
         }

@@ -15,6 +15,10 @@ import {
   renderCapacityMetrics,
   resetCapacityGauges,
   SANDBOX_LIMIT_KINDS,
+  SANDBOX_QUEUE_KINDS,
+  SANDBOX_QUEUE_OUTCOMES,
+  SANDBOX_QUEUE_RESOURCES,
+  SANDBOX_QUEUE_WAIT_BUCKETS,
   SANDBOX_RESOURCES,
   SANDBOX_STATES,
 } from './capacity-metrics';
@@ -37,10 +41,13 @@ const POOL_ROW = {
   active_users_ratio: 0.9, storage_ratio: 400 / 450, volumes: 12,
 };
 const SANDBOX_ROW = {
-  states: { RUNNING: 3, STOPPED: 4, PURGED: 9, FAILED: 1 },
+  states: { RUNNING: 3, STOPPED: 4, PURGED: 9, FAILED: 1, QUEUED: 3 },
   cpu_millis: 2_500, memory_mib: 6_144, ephemeral_mib: 3_072, pods: 3, attachments: 3, disk_gib: 70,
   accounts_running: 1, accounts_kept: 2,
+  queued_creates: 2, queued_wakes: 1, oldest_wait_seconds: 754.5, queued_cpu_millis: 5_500, queued_memory_mib: 22_528,
 };
+/** The QUEUE_ENDED lines: nine requests ran, after waits counted at or under each of the eight bounds. */
+const QUEUE_ENDED_ROW = { buckets: [1, 2, 4, 5, 6, 7, 8, 9], wait_sum_ms: 2_345_500, started: 9, timed_out: 2, cancelled: 3, cannot_fit: 1 };
 const STORE_ROW = { bytes: 85 * GIB };
 const DRIVE_ROW = { at_80: 3, at_100: 1, max_ratio: 1.25 };
 
@@ -52,19 +59,22 @@ const EVERYTHING: CapacitySources = {
 };
 const NOTHING: CapacitySources = { pools: null, sandboxes: false };
 
-/** A database that answers each of the four reads by the table it names (or fails), counting them. */
-function database(options: { fail?: boolean; delayMs?: number; sandboxRow?: unknown } = {}) {
+/** A database that answers each of the five reads by the table it names (or fails), counting them. */
+function database(options: { fail?: boolean; delayMs?: number; sandboxRow?: unknown; endedRow?: unknown } = {}) {
   const db = {
     reads: [] as string[],
+    statements: [] as Array<{ text: string; values: readonly unknown[] }>,
     fail: options.fail ?? false,
     $queryRaw: async (...args: unknown[]) => {
-      const { text } = renderRawQuery(args);
-      const table = ['managed_runner_capacity', 'managed_sandbox', 'file_blob', 'drive_usage'].find((name) => text.includes(name));
+      const { text, values } = renderRawQuery(args);
+      db.statements.push({ text, values });
+      const table = ['managed_runner_capacity', 'managed_sandbox_event', 'managed_sandbox', 'file_blob', 'drive_usage'].find((name) => text.includes(name));
       db.reads.push(table ?? text);
       if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
       if (db.fail) throw new Error('the database is down');
       if (table === 'managed_runner_capacity') return [POOL_ROW];
       if (table === 'managed_sandbox') return [options.sandboxRow ?? SANDBOX_ROW];
+      if (table === 'managed_sandbox_event') return [options.endedRow ?? QUEUE_ENDED_ROW];
       if (table === 'file_blob') return [STORE_ROW];
       if (table === 'drive_usage') return [DRIVE_ROW];
       throw new Error(`a read this spec does not know: ${text}`);
@@ -82,7 +92,11 @@ const POOL_FAMILIES = [
   'orbit_managed_runner_pool_fullest_ratio', 'orbit_managed_runner_storage_usable_bytes',
   'orbit_managed_runner_storage_headroom_bytes', 'orbit_managed_runner_storage_reserved_bytes', 'orbit_managed_runner_storage_volumes',
 ];
-const SANDBOX_FAMILIES = ['orbit_sandboxes', 'orbit_sandbox_reserved', 'orbit_sandbox_account_limit', 'orbit_sandbox_accounts_at_limit'];
+const SANDBOX_FAMILIES = [
+  'orbit_sandboxes', 'orbit_sandbox_reserved', 'orbit_sandbox_account_limit', 'orbit_sandbox_accounts_at_limit',
+  'orbit_sandbox_queue_length', 'orbit_sandbox_queue_oldest_wait_seconds', 'orbit_sandbox_queue_requested',
+  'orbit_sandbox_queue_wait_seconds', 'orbit_sandbox_queue_ended_total',
+];
 const STORE_FAMILIES = ['orbit_drive_store_quota_bytes', 'orbit_drive_store_used_bytes'];
 const DRIVE_FAMILIES = ['orbit_drive_accounts_at_quota', 'orbit_drive_account_max_usage_ratio'];
 
@@ -91,6 +105,7 @@ const MAX_SERIES =
   1 // up
   + 1 + POOL_RESOURCES.length * 2 + POOL_RATIO_RESOURCES.length + 4
   + SANDBOX_STATES.length + SANDBOX_RESOURCES.length + SANDBOX_LIMIT_KINDS.length * 2
+  + SANDBOX_QUEUE_KINDS.length + 1 + SANDBOX_QUEUE_RESOURCES.length + (SANDBOX_QUEUE_WAIT_BUCKETS.length + 3) + SANDBOX_QUEUE_OUTCOMES.length
   + 2
   + DRIVE_QUOTA_PERCENTS.length + 1;
 
@@ -128,7 +143,7 @@ test('sandboxes: every state of the schema, what they hold in base units, and th
   // The label set is the schema's enum and `other`: a state added to the schema is a label without this file changing.
   assert.deepEqual(SANDBOX_STATES, [...Object.values(ManagedSandboxState).map((state) => state.toLowerCase()), 'other']);
   for (const state of SANDBOX_STATES) {
-    const count = { running: 3, stopped: 4, purged: 9, failed: 1 }[state] ?? 0;
+    const count = { running: 3, stopped: 4, purged: 9, failed: 1, queued: 3 }[state] ?? 0;
     assert.ok(body.includes(`\norbit_sandboxes{state="${state}"} ${count}\n`), state);
   }
   assert.match(body, /^orbit_sandbox_reserved\{resource="cpu"\} 2\.5$/m);
@@ -141,6 +156,56 @@ test('sandboxes: every state of the schema, what they hold in base units, and th
   assert.match(body, /^orbit_sandbox_account_limit\{kind="kept"\} 1000$/m);
   assert.match(body, /^orbit_sandbox_accounts_at_limit\{kind="running"\} 1$/m);
   assert.match(body, /^orbit_sandbox_accounts_at_limit\{kind="kept"\} 2$/m);
+});
+
+test('the sandbox queue: every series of the design, in seconds, cores and bytes, with the histogram\'s buckets', async () => {
+  resetCapacityGauges();
+  const db = database();
+  const body = await renderCapacityMetrics(asReader(db), EVERYTHING);
+  const queue = samplesOf(body).filter((line) => line.startsWith('orbit_sandbox_queue_'));
+  // docs/sandbox-design.md §16.7, series for series and in its order.
+  assert.deepEqual(queue, [
+    'orbit_sandbox_queue_length{kind="create"} 2',
+    'orbit_sandbox_queue_length{kind="wake"} 1',
+    'orbit_sandbox_queue_oldest_wait_seconds 754.5',
+    'orbit_sandbox_queue_requested{resource="cpu"} 5.5',
+    `orbit_sandbox_queue_requested{resource="memory"} ${22 * GIB}`,
+    'orbit_sandbox_queue_wait_seconds_bucket{le="10"} 1',
+    'orbit_sandbox_queue_wait_seconds_bucket{le="30"} 2',
+    'orbit_sandbox_queue_wait_seconds_bucket{le="60"} 4',
+    'orbit_sandbox_queue_wait_seconds_bucket{le="120"} 5',
+    'orbit_sandbox_queue_wait_seconds_bucket{le="300"} 6',
+    'orbit_sandbox_queue_wait_seconds_bucket{le="600"} 7',
+    'orbit_sandbox_queue_wait_seconds_bucket{le="1200"} 8',
+    'orbit_sandbox_queue_wait_seconds_bucket{le="1800"} 9',
+    'orbit_sandbox_queue_wait_seconds_bucket{le="+Inf"} 9',
+    'orbit_sandbox_queue_wait_seconds_sum 2345.5',
+    'orbit_sandbox_queue_wait_seconds_count 9',
+    'orbit_sandbox_queue_ended_total{outcome="started"} 9',
+    'orbit_sandbox_queue_ended_total{outcome="timed_out"} 2',
+    'orbit_sandbox_queue_ended_total{outcome="cancelled"} 3',
+    'orbit_sandbox_queue_ended_total{outcome="cannot_fit"} 1',
+  ]);
+  // 10 s, 30 s, 1, 2, 5, 10, 20 and 30 min: the last bound is the queue's limit, so every started wait is under it.
+  assert.deepEqual([...SANDBOX_QUEUE_WAIT_BUCKETS], [10, 30, 60, 120, 300, 600, 1200, 1800]);
+  for (const [family, type] of [
+    ['orbit_sandbox_queue_length', 'gauge'], ['orbit_sandbox_queue_oldest_wait_seconds', 'gauge'], ['orbit_sandbox_queue_requested', 'gauge'],
+    ['orbit_sandbox_queue_wait_seconds', 'histogram'], ['orbit_sandbox_queue_ended_total', 'counter'],
+  ]) assert.ok(body.includes(`\n# TYPE ${family} ${type}\n`), family);
+  assert.match(body, /^orbit_sandboxes\{state="queued"\} 3$/m, 'the new state is a label of the states gauge');
+  // The bounds reach the database in milliseconds, which is what a history line keeps.
+  const read = db.statements.find((statement) => statement.text.includes('managed_sandbox_event'))!;
+  assert.deepEqual(read.values, SANDBOX_QUEUE_WAIT_BUCKETS.map((le) => le * 1000));
+
+  // With nothing queued and nothing ever queued, every series is there at 0: a panel reads 0, not "no data".
+  resetCapacityGauges();
+  const empty = database({
+    sandboxRow: { ...SANDBOX_ROW, queued_creates: 0, queued_wakes: 0, oldest_wait_seconds: 0, queued_cpu_millis: 0, queued_memory_mib: 0 },
+    endedRow: { buckets: [0, 0, 0, 0, 0, 0, 0, 0], wait_sum_ms: 0, started: 0, timed_out: 0, cancelled: 0, cannot_fit: 0 },
+  });
+  const none = samplesOf(await renderCapacityMetrics(asReader(empty), EVERYTHING)).filter((line) => line.startsWith('orbit_sandbox_queue_'));
+  assert.equal(none.length, queue.length);
+  for (const line of none) assert.ok(line.endsWith(' 0'), line);
 });
 
 test('the files and Drive store: the configured quota as the limit, and the bytes the store holds', async () => {
@@ -190,13 +255,15 @@ test('the label space is capped by the code: rows of any shape add no series and
   const db = database({ sandboxRow: { ...SANDBOX_ROW, states: { ...strange, RUNNING: 3 } } });
   const samples = samplesOf(await renderCapacityMetrics(asReader(db), EVERYTHING));
   assert.equal(samples.length, MAX_SERIES, 'exactly the series the closed sets allow');
-  assert.equal(MAX_SERIES, 52);
-  const label = /^orbit_[a-z0-9_]+(?:\{(resource|state|kind|percent)="([a-z0-9_]+)"\})? [0-9.e+]+$/;
+  assert.equal(MAX_SERIES, 73);
+  const label = /^orbit_[a-z0-9_]+(?:\{(resource|state|kind|percent|le|outcome)="([A-Za-z0-9_+]+)"\})? [0-9.e+]+$/;
   const allowed: Record<string, readonly string[]> = {
     resource: [...POOL_RATIO_RESOURCES, ...SANDBOX_RESOURCES],
     state: SANDBOX_STATES,
-    kind: SANDBOX_LIMIT_KINDS,
+    kind: [...SANDBOX_LIMIT_KINDS, ...SANDBOX_QUEUE_KINDS],
     percent: DRIVE_QUOTA_PERCENTS,
+    le: [...SANDBOX_QUEUE_WAIT_BUCKETS.map(String), '+Inf'],
+    outcome: SANDBOX_QUEUE_OUTCOMES,
   };
   for (const line of samples) {
     const match = label.exec(line);
@@ -228,15 +295,15 @@ test('a scrape within the TTL is answered from the last read; the first after it
   let now = 1_000_000;
   const clock = () => now;
   await renderCapacityMetrics(asReader(db), EVERYTHING, clock);
-  assert.equal(db.reads.length, 4, 'one statement for each of the four sources');
+  assert.equal(db.reads.length, 5, 'one statement for each source, and one more for the queue\'s history lines');
   now += 15_000;
   await renderCapacityMetrics(asReader(db), EVERYTHING, clock);
   now += CAPACITY_GAUGES_TTL_MS - 15_001;
   await renderCapacityMetrics(asReader(db), EVERYTHING, clock);
-  assert.equal(db.reads.length, 4, 'every scrape inside the TTL is answered from the kept read');
+  assert.equal(db.reads.length, 5, 'every scrape inside the TTL is answered from the kept read');
   now += 1;
   await renderCapacityMetrics(asReader(db), EVERYTHING, clock);
-  assert.equal(db.reads.length, 8, 'the first scrape past the TTL reads again');
+  assert.equal(db.reads.length, 10, 'the first scrape past the TTL reads again');
   assert.ok(CAPACITY_GAUGES_TTL_MS >= 15_000 && CAPACITY_GAUGES_TTL_MS <= 30_000, 'cached for 15 to 30 s');
 });
 
@@ -244,7 +311,7 @@ test('scrapes that arrive during a read wait for it rather than reading too', as
   resetCapacityGauges();
   const db = database({ delayMs: 30 });
   const bodies = await Promise.all([1, 2, 3, 4].map(() => renderCapacityMetrics(asReader(db), EVERYTHING)));
-  assert.equal(db.reads.length, 4);
+  assert.equal(db.reads.length, 5);
   assert.equal(new Set(bodies).size, 1);
 });
 
