@@ -56,6 +56,12 @@ final class GuestConversationModel {
     @ObservationIgnored private var kicked = false
     /// What this view sent, drawn below the transcript until the runner's echo of each turn is read.
     private(set) var sent = GuestSentTurns()
+    /// The guest's own messages the door lists as not delivered yet (`GET :id/turns`): the held ones
+    /// are drawn in the conversation with their translation state, and refreshed by the stream's
+    /// `guest_turns_changed`.
+    private(set) var ownTurns: [GuestQueuedTurn] = []
+    /// A Retry or Send as written on a held message, so a second tap does not ask twice.
+    private(set) var turnActionInFlight: Set<String> = []
 
     init(sessionID: String, api: APIClient, stream: GuestStreaming, attachments: AttachmentImageStore,
          myName: @escaping () -> String?) {
@@ -70,21 +76,39 @@ final class GuestConversationModel {
     var canSend: Bool { !sending && GuestComposer.canSend(text: draft, imageCount: images.count) }
 
     var items: [TranscriptItem] {
-        guard !sent.isEmpty else { return reducer.state.items }
+        let held = GuestHeldTurns.held(ownTurns)
+        let heldIDs = Set(held.map(\.turnId))
+        // A message the listing now holds is drawn from the listing, with its translation state,
+        // rather than from the send's own drawing (which carries no state until the echo comes).
+        let drawn = sent.events.filter { event in
+            event.turnId.map { !heldIDs.contains($0) } ?? true
+        }
+        let extra = held.map(GuestHeldTurns.event) + drawn
+        guard !extra.isEmpty else { return reducer.state.items }
         // Folded by a copy of the reducer, so a drawn message reads as the echo will, and the real window is never touched.
-        var drawn = reducer
-        drawn.appendNewer(EventPage(events: sent.events, hasMore: false))
-        return drawn.state.items
+        var copy = reducer
+        copy.appendNewer(EventPage(events: extra, hasMore: false))
+        var items = copy.state.items
+        guard !heldIDs.isEmpty else { return items }
+        // A held message is not delivered yet, so its bubble is pending exactly as the owner's held
+        // one is: the time stays out of its foot row, which carries the chip or the failure line.
+        for i in items.indices {
+            guard case .user(var bubble) = items[i], let id = bubble.turnId, heldIDs.contains(id) else { continue }
+            bubble.pending = true
+            items[i] = .user(bubble)
+        }
+        return items
     }
     var hasMoreOlder: Bool { reducer.state.hasMoreOlder }
 
-    /// The first read: the head and the newest page.
+    /// The first read: the head, the newest page, and the guest's own held messages.
     func load() async {
         do {
             let session = try await api.guestSession(sessionID, limit: GuestFollow.tailPage)
             owner = session.ownerName
             seed(session)
             phase = .ready
+            await readOwnTurns()
         } catch {
             phase = .notShared
         }
@@ -157,6 +181,8 @@ final class GuestConversationModel {
                         case .gone:
                             phase = .notShared
                             return .cancelled
+                        case .turnsChanged:
+                            await readOwnTurns()
                         case .reseed: return .resync
                         case .skip: break
                         }
@@ -241,6 +267,9 @@ final class GuestConversationModel {
         } catch {
             // Transient: the next turn of the loop asks again.
         }
+        // Polling is also how a guest without the stream hears that a held message moved: the same
+        // cadence reads the caller's own not-delivered messages.
+        await readOwnTurns()
     }
 
     /// The page just older than the oldest event held.
@@ -285,6 +314,9 @@ final class GuestConversationModel {
             images.removeAll { chip in staged.contains { $0.id == chip.id } }
             expecting = true
             kicked = true
+            // The door's own answer does not say how the translation is going: the list does, and a
+            // held message must wear its chip from the moment it is known.
+            await readOwnTurns()
         } catch {
             // Not sent: the drawing goes, and the words go back to the composer unless something new was typed meanwhile.
             if let key { sent.refused(key) }
@@ -307,14 +339,72 @@ final class GuestConversationModel {
         sendError = nil
         do {
             try await api.cancelGuestTurn(sessionID, turnId: turnId)
-            if let text = sent.cancelled(turnId: turnId),
-               draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = text }
+            let held = ownTurns.first { $0.turnId == turnId }
+            ownTurns.removeAll { $0.turnId == turnId }
+            let words = sent.cancelled(turnId: turnId) ?? held.map(GuestHeldTurns.cancelWords)
+            if let words, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = words }
+            tailRevision &+= 1
         } catch APIError.http(let status, _) where status == 404 {
             phase = .notShared
         } catch APIError.http(_, let body) {
             sendError = Self.message(body) ?? GuestQueuedCopy.couldNotCancel
         } catch {
             sendError = GuestQueuedCopy.couldNotCancel
+        }
+    }
+
+    /// Retry a held message whose translation failed (FAILED → TRANSLATING), through the guest door.
+    func retryHeldTurn(_ turnId: String) async {
+        await actOnHeldTurn(turnId, verbs: "Retry") {
+            try await api.retryGuestTurnTranslation(sessionID, turnId: turnId)
+        }
+    }
+
+    /// Send a held message as the guest wrote it, untranslated, through the guest door.
+    func sendHeldTurnAsWritten(_ turnId: String) async {
+        await actOnHeldTurn(turnId, verbs: "Send as written") {
+            try await api.sendGuestTurnAsWritten(sessionID, turnId: turnId)
+        }
+    }
+
+    /// One press on a held message: once at a time, the door's answer read back into the list so the
+    /// bubble's state is the server's, and a refusal said under the composer.
+    private func actOnHeldTurn(_ turnId: String, verbs: String,
+                               _ action: () async throws -> TranslationActionResponse) async {
+        guard !turnActionInFlight.contains(turnId) else { return }
+        turnActionInFlight.insert(turnId)
+        defer { turnActionInFlight.remove(turnId) }
+        sendError = nil
+        do {
+            let answer = try await action()
+            if let i = ownTurns.firstIndex(where: { $0.turnId == turnId }) {
+                ownTurns[i] = GuestQueuedTurn(turnId: answer.turnId, kind: ownTurns[i].kind,
+                                              content: ownTurns[i].content,
+                                              attachments: ownTurns[i].attachments,
+                                              translation: answer.translation,
+                                              createdAt: ownTurns[i].createdAt)
+                tailRevision &+= 1
+            }
+            await readOwnTurns()
+        } catch APIError.http(let status, _) where status == 404 {
+            phase = .notShared
+        } catch {
+            sendError = "\(verbs) failed \u{2014} \(APIClient.failureReason(error))."
+        }
+    }
+
+    /// The caller's own messages not delivered yet: a held one is drawn with its state, and the list
+    /// is what `guest_turns_changed`, a send and either translation press read again.
+    private func readOwnTurns() async {
+        do {
+            let turns = try await api.guestTurns(sessionID)
+            guard turns != ownTurns else { return }
+            ownTurns = turns
+            tailRevision &+= 1
+        } catch APIError.http(let status, _) where status == 404 {
+            phase = .notShared
+        } catch {
+            // Transient: the stream's next nudge, or the next poll, asks again.
         }
     }
 
@@ -622,10 +712,29 @@ private struct GuestConversationPage: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            // The owner's own foot reader, wired to the guest door: a held message's "Translating…"
+            // chip, or its failure line with Retry · Send as written · Cancel.
+            .environment(\.translationActions, translationActions)
             .onChange(of: conversation.tailRevision, initial: true) { _, _ in
                 DispatchQueue.main.async { proxy.scrollTo(bottomID, anchor: .bottom) }
             }
         }
+    }
+
+    /// What the guest view can do about a message held for its translation. The copy is the owner's
+    /// (`SessionTranslation.userFoot`); the doors are the guest door's own.
+    private var translationActions: TranslationActions {
+        TranslationActions(
+            on: true,
+            bilingual: false,
+            agentLanguage: .agentDefault,
+            retryTurn: { turnId in Task { await conversation.retryHeldTurn(turnId) } },
+            sendAsWritten: { turnId in Task { await conversation.sendHeldTurnAsWritten(turnId) } },
+            cancelTurn: { bubble in
+                guard let turnId = bubble.turnId else { return }
+                Task { await conversation.cancelQueued(turnId) }
+            },
+            retryReply: { _ in })
     }
 
     /// One transcript row. A helper rather than the List's closure: the queued line is drawn only for
@@ -634,7 +743,10 @@ private struct GuestConversationPage: View {
     private func transcriptItemRow(_ item: TranscriptItem) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
             TranscriptItemView(item: item, fullPayload: { seq in await conversation.fullPayload(seq) })
-            if case .user(let bubble) = item, let queued = conversation.sent.queued(turnId: bubble.turnId) {
+            // A held message's own line is its translation state, not the queue's: the board draws
+            // "Translating…" (or the failure line) there, never "Queued for next turn" as well.
+            if case .user(let bubble) = item, bubble.translation?.held != true,
+               let queued = conversation.sent.queued(turnId: bubble.turnId) {
                 queuedLine(queued)
             }
         }
