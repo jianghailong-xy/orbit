@@ -16,8 +16,8 @@
  *       assignee has no runner, a project branch with no repository — is 409
  *       START_REQUEST_NOT_READY and files nothing, and one request can be refused by several at
  *       once, every finding in the one answer;
- *   (2) the two warnings — tasks set to start by hand, listed by id and title, and Automatic on a
- *       project branch with no merge check — do not refuse: the request is filed, and they come back
+ *   (2) the two warnings — tasks set to start by hand, listed by id and title, and a project
+ *       branch with no merge check — do not refuse: the request is filed, and they come back
  *       to the coordinator in the answer. They are not filed WITH it (the owner, 2026-10-07): they
  *       are about how the plan is written, which only the coordinator can change, so the stored
  *       request — what the owner's card is drawn from — carries none. Automatic left out is
@@ -626,7 +626,7 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     assert.equal('defaultProjectBranchName' in stored.payload, false, 'the default is not filed');
     assert.deepEqual(view.startRequest?.startRequest, { ...stored.payload, defaultProjectBranchName: defaultBranch });
     assert.equal(view.startRequest?.detailLine,
-      `project/warnings-${uuidToBase62(project.id).slice(0, 8)} · Automatic on · 3 tasks at a time · no merge check`);
+      `project/warnings-${uuidToBase62(project.id).slice(0, 8)} · 3 tasks at a time · no merge check`);
     assert.deepEqual(view.startRequest?.actions, []);
     assert.deepEqual(view.needsYou, [], 'not among the exceptions');
     assert.deepEqual(view.withCoordinator, []);
