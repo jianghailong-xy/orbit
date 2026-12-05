@@ -1,5 +1,5 @@
 /**
- * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199, 2200, 2201, 2215 and 2217; docs/sandbox-design.md §10, §16.9, §16.11), over a real PostgreSQL that
+ * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199, 2200, 2201, 2215 and 2223; docs/sandbox-design.md §10, §16.9, §16.11), over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, so that every migration, this one included, has applied on a fresh
  * database before the first case runs:
  *
@@ -28,7 +28,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2217_managed_sandbox_queue_cause']
+const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2223_managed_sandbox_queue_cause']
   .map((name) => path.resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'));
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
@@ -62,7 +62,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
       'state', 'state_deadline_at', 'stop_reason', 'stopped_at', 'stops_at', 'ttl_minutes',
       // The no-room queue (2215, §16.9).
       'queue_empty_refused_at', 'queued_at', 'queued_from', 'queued_ms', 'requested_at',
-      // Why a queued sandbox waits (2217, §16.11).
+      // Why a queued sandbox waits (2223, §16.11).
       'queue_cause',
     ].sort());
     assert.deepEqual(of('managed_sandbox_exec'), [

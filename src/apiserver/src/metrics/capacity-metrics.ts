@@ -71,7 +71,7 @@ export const SANDBOX_STATES = [...Object.values(ManagedSandboxState).map((state)
 export const SANDBOX_RESOURCES = ['cpu', 'memory', 'ephemeral_storage', 'pods', 'attachments', 'disk'] as const;
 export const SANDBOX_LIMIT_KINDS = ['running', 'kept'] as const;
 export const SANDBOX_QUEUE_KINDS = ['create', 'wake'] as const;
-/** Why a queued sandbox waits (`managed_sandbox.queue_cause`, §16.11); a row queued before migration 2217 counts as quota. */
+/** Why a queued sandbox waits (`managed_sandbox.queue_cause`, §16.11); a row queued before migration 2223 counts as quota. */
 export const SANDBOX_QUEUE_CAUSES = ['quota', 'scheduler', 'behind'] as const;
 export const SANDBOX_QUEUE_RESOURCES = ['cpu', 'memory'] as const;
 export const SANDBOX_QUEUE_OUTCOMES = ['started', 'timed_out', 'cancelled', 'cannot_fit'] as const;

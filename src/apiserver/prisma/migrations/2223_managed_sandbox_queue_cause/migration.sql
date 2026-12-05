@@ -1,4 +1,4 @@
--- 2217 — why a sandbox is queued, and a queue with no limit (docs/sandbox-design.md §16.9; the owner's decisions of
+-- 2223 — why a sandbox is queued, and a queue with no limit (docs/sandbox-design.md §16.9; the owner's decisions of
 -- 2026-12-05, S33 and S35).
 --
 --   managed_sandbox_queue_cause: QUOTA (the namespace's ResourceQuota refused its volume or a Pod), SCHEDULER (the
