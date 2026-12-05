@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 42 |
-| `user` | 610 |
+| `user` | 613 |
 | `admin` | 45 |
 | `runner` | 275 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **976** |
+| **Total** | **979** |
 
 ## Public routes
 
@@ -278,9 +278,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/guest-sessions/:id/events/:seq` | path `id`, `seq` | `GuestSessionsController.event` |
 | `POST` | `/api/guest-sessions/:id/leave` | path `id` | `GuestSessionsController.leave` |
 | `GET` | `/api/guest-sessions/:id/stream` | path `id`; query `maxPayload`, `sinceSeq` | `GuestSessionsController.stream` |
+| `GET` | `/api/guest-sessions/:id/turns` | path `id` | `GuestSessionsController.ownTurns` |
 | `POST` | `/api/guest-sessions/:id/turns` | body `Object`; path `id` | `GuestSessionsController.turn` |
 | `DELETE` | `/api/guest-sessions/:id/turns/:turnId` | path `id`, `turnId` | `GuestSessionsController.cancelTurn` |
 | `POST` | `/api/guest-sessions/:id/turns/:turnId/steer` | path `id`, `turnId` | `GuestSessionsController.steerTurn` |
+| `POST` | `/api/guest-sessions/:id/turns/:turnId/translation/retry` | path `id`, `turnId` | `GuestSessionsController.retryTurnTranslation` |
+| `POST` | `/api/guest-sessions/:id/turns/:turnId/translation/send-as-written` | path `id`, `turnId` | `GuestSessionsController.sendTurnAsWritten` |
 | `POST` | `/api/help/ask` | body `Object` | `HelpAskController.create` |
 | `GET` | `/api/help/ask/:id` | path `id` | `HelpAskController.get` |
 | `POST` | `/api/help/ask/:id/admin` | path `id` | `HelpAskController.askAdmin` |
