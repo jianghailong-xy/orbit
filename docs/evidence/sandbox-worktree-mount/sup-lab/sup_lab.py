@@ -116,7 +116,8 @@ def do_setup(_):
     say(K("apply", "-f", "-", input=loader.encode())[1].strip())
     say(K("wait", "--for=condition=Ready", "pod/loader", "--timeout=300s")[1].strip())
     # The rootfs: B1b's golang image from the lab's containerd, as B1b and B1c used it.
-    tar = subprocess.Popen(SSH + ["sudo mkdir -p /tmp/sup-lab-rootfs && sudo k3s ctr -n k8s.io images mount "
+    tar = subprocess.Popen(SSH + ["sudo k3s ctr -n k8s.io images unmount /tmp/sup-lab-rootfs >/dev/null 2>&1; "
+                                  "sudo mkdir -p /tmp/sup-lab-rootfs && sudo k3s ctr -n k8s.io images mount "
                                   "docker.io/library/golang:b1b-1.26.11 /tmp/sup-lab-rootfs >/dev/null && "
                                   "sudo tar -C /tmp/sup-lab-rootfs -cf - . ; sudo k3s ctr -n k8s.io images unmount /tmp/sup-lab-rootfs >/dev/null"],
                            stdout=subprocess.PIPE)
@@ -126,6 +127,8 @@ def do_setup(_):
                        stdin=tar.stdout, capture_output=True, text=True, timeout=900)
     tar.wait()
     say("rootfs:", x.returncode, x.stderr[-300:])
+    if x.returncode:
+        raise SystemExit("the rootfs did not load")
     K("delete", "pod", "loader", "--wait=true")
 
 
