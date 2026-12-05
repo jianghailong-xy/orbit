@@ -1329,10 +1329,11 @@ export class RunnerSubagentsController {
     }
     // A remote run has no fallback to classify its failure, so its target runner sends it with the end (§10.3); a local
     // run's failure was recorded by the fallback ask. Under the account the attempt ran on, on the target runner.
-    if (answer.applied && dto.status === 'FAILED' && 'ranOn' in answer && answer.ranOn) {
+    // An older runner sends neither, and its failure is recorded as before: not at all.
+    if (answer.applied && dto.status === 'FAILED' && 'ranOn' in answer && answer.ranOn && (dto.failure || dto.error)) {
       await this.attemptEnded(
         sessionId, runId, 'last' in answer ? answer.last : undefined,
-        { failed: true, error: dto.error ?? dto.resultSummary, failure: dto.failure, admission: dto.admission }, answer.ranOn,
+        { failed: true, error: dto.error, failure: dto.failure, admission: dto.admission }, answer.ranOn,
       );
     }
     // A trial its last attempt held ends with the run (§6.5): cleared above when it was admitted, due again otherwise.

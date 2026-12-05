@@ -654,3 +654,48 @@ func TestGCRemoteSubagentConversationsKeepsWhatAResumeUses(t *testing.T) {
 		t.Fatal("a conversation past its keep was not removed")
 	}
 }
+
+// A child that fails on a spent quota ends FAILED with what account health reads (§10.3): its words, how its adapter
+// classified the failure (a usage limit), and its admission; a child that succeeds sends none of them.
+func TestRemoteSubagentFailedEndCarriesTheFailureClassification(t *testing.T) {
+	r := newRemoteRig(t)
+	bin := t.TempDir()
+	script := `#!/bin/sh
+read -r frame
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"child"}'
+printf '%s\n' '{"type":"result","subtype":"success","is_error":true,"result":"You'"'"'ve hit your session limit · resets 5pm"}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	remoteSubagents.onHeartbeat(r.t, []string{"run-1"}, nil, false)
+	end := r.stub.awaitEnd(t)
+	if end["status"] != subagentStatusFailed {
+		t.Fatalf("the end was reported as %v", end)
+	}
+	if failure, _ := end["failure"].(map[string]interface{}); failure["kind"] != string(failureUsageLimit) {
+		t.Fatalf("the failure was reported as %v, want a usage limit", end["failure"])
+	}
+	if text, _ := end["error"].(string); !strings.Contains(text, "hit your session limit") {
+		t.Fatalf("the error was reported as %q", text)
+	}
+	if _, ok := end["admission"]; !ok {
+		t.Fatalf("no admission was reported: %v", end)
+	}
+}
+
+func TestRemoteSubagentDoneEndCarriesNoFailure(t *testing.T) {
+	r := newRemoteRig(t)
+	remoteSubagents.onHeartbeat(r.t, []string{"run-1"}, nil, false)
+	end := r.stub.awaitEnd(t)
+	if end["status"] != subagentStatusDone {
+		t.Fatalf("the end was reported as %v", end)
+	}
+	for _, key := range []string{"error", "failure", "admission"} {
+		if _, ok := end[key]; ok {
+			t.Fatalf("a DONE end carries %s: %v", key, end)
+		}
+	}
+}

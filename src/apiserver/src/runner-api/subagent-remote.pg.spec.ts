@@ -902,6 +902,14 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     assert.deepEqual((failedRow.attempts as Array<{ account?: string }>).map((a) => a.account), [B]);
     assert.equal(heard.length, 0, 'a failed end is not a success');
 
+    // An older runner's FAILED end carries neither: accepted, and records no health, as before.
+    const older = await open('toolu_01AutoOlderRunner');
+    await door.claimRemoteSubagentRun(e.mac, older.runId);
+    const olderEnd = await door.endRemoteSubagentRun(e.mac, older.runId, update({ status: 'FAILED', resultSummary: 'The SubAgent failed.' }));
+    assert.equal(olderEnd.applied, true);
+    assert.equal(heardFailed.length, 1, 'an end without the classification records nothing');
+    assert.equal((await prisma.subagentRun.findUniqueOrThrow({ where: { id: older.runId } })).status, 'FAILED');
+
     // Automatic would now pick Default: the run opened on B is still claimed on B, and so is its resume.
     await report({ planUsage: usage(10, 50) });
     assert.equal((await door.claimRemoteSubagentRun(e.mac, first.runId)).exec.env?.CLAUDE_CONFIG_DIR, `/home/u/.claude-${B}`);
