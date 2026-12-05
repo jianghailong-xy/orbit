@@ -32,6 +32,7 @@
     "startingSeconds": 300,
     "seeding": { "stallSeconds": 120, "capSeconds": 3600 },
     "wakingSeconds": 600,
-    "stoppingSeconds": 300
+    "stoppingSeconds": 300,
+    "queuedSeconds": 1800
   }
 }
