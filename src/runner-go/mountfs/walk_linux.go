@@ -5,6 +5,7 @@ package mountfs
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -127,6 +128,8 @@ func openRoot(path string, now func() time.Time) (*root, error) {
 	if err == nil {
 		unix.Close(probe)
 		r.openat2 = true
+	} else if !r.hasMnt {
+		return fail("The worktree needs openat2 or statx mount IDs to refuse mount crossings.")
 	} else if !errors.Is(err, unix.ENOSYS) && !errors.Is(err, unix.EPERM) {
 		return fail("The worktree's root could not be walked: %v.", err)
 	}
@@ -406,6 +409,9 @@ func (d *dir) names(limit int) ([]string, Errno) {
 		if len(out) > limit {
 			return nil, EFBIG
 		}
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, errnoOf(err)
+		}
 		if err != nil || len(batch) == 0 {
 			return out, OK
 		}
@@ -416,7 +422,10 @@ func (d *dir) names(limit int) ([]string, Errno) {
 // blocking on a FIFO, and makes §3.2's checks against the stat taken before: same object, on the
 // root's mount, at the path asked for.
 func (d *dir) openChild(name string, before objStat, flags int) (int, Errno) {
-	flags |= unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC
+	flags |= unix.O_NOFOLLOW | unix.O_CLOEXEC
+	if flags&unix.O_PATH == 0 {
+		flags |= unix.O_NONBLOCK
+	}
 	var fd int
 	var err error
 	if d.r.openat2 {

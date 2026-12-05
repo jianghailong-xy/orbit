@@ -1,0 +1,207 @@
+package mountfs
+
+import (
+	"crypto/rand"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"testing"
+	"time"
+)
+
+// A pair of ordered fragment streams. Closing either side cuts the relay.
+type testLink struct {
+	in, out chan []byte
+	done    chan struct{}
+	once    *sync.Once
+}
+
+func relayPair() (*testLink, *testLink) {
+	a, b := make(chan []byte, 64), make(chan []byte, 64)
+	done, once := make(chan struct{}), new(sync.Once)
+	return &testLink{a, b, done, once}, &testLink{b, a, done, once}
+}
+func (l *testLink) ReadFragment() ([]byte, error) {
+	select {
+	case p := <-l.in:
+		return p, nil
+	case <-l.done:
+		return nil, io.EOF
+	case <-time.After(8 * time.Second):
+		return nil, errors.New("timed out reading test relay")
+	}
+}
+func (l *testLink) WriteFragment(p []byte) error {
+	select {
+	case l.out <- p:
+		return nil
+	case <-l.done:
+		return io.EOF
+	case <-time.After(8 * time.Second):
+		return errors.New("timed out writing test relay")
+	}
+}
+func (l *testLink) Close() error { l.once.Do(func() { close(l.done) }); return nil }
+
+type fakeDaemon struct {
+	t                *testing.T
+	s                *Server
+	link             *testLink
+	lost             <-chan struct{}
+	open             *OpenBody
+	next, seq, epoch uint64
+	events           []*Message
+}
+
+func mustOK(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+func put(t *testing.T, root, name, data string) {
+	t.Helper()
+	p := filepath.Join(root, name)
+	mustOK(t, os.MkdirAll(filepath.Dir(p), 0755))
+	mustOK(t, os.WriteFile(p, []byte(data), 0644))
+}
+func daemon(t *testing.T, cfg Config) *fakeDaemon {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux file server")
+	}
+	if cfg.Root == "" {
+		cfg.Root = t.TempDir()
+	}
+	if cfg.space == nil {
+		cfg.space = func() (uint64, uint64, error) { return 100 << 30, 50 << 30, nil }
+	}
+	cfg.tune.liveness = time.Minute
+	rand.Read(cfg.K[:])
+	rand.Read(cfg.MountID[:])
+	s, err := New(cfg)
+	mustOK(t, err)
+	t.Cleanup(s.Close)
+	d := &fakeDaemon{t: t, s: s, next: 1, epoch: 1}
+	host, peer := relayPair()
+	d.link = peer
+	done := make(chan error, 1)
+	go func() { var err error; d.lost, err = s.Open(host); done <- err }()
+	d.open = d.receive().Body.(*OpenBody)
+	d.send(&Message{Type: MsgTypeReady, Body: &ReadyBody{T2: d.open.T1, T3: d.open.T1}})
+	mustOK(t, <-done)
+	d.until(MsgTypeMode)
+	return d
+}
+func (d *fakeDaemon) send(m *Message) { d.t.Helper(); mustOK(d.t, writeMessage(d.link, m)) }
+func (d *fakeDaemon) receive() *Message {
+	d.t.Helper()
+	w, err := readWire(d.link)
+	mustOK(d.t, err)
+	m, err := DecodeMessage(w)
+	mustOK(d.t, err)
+	if m.Type == MsgTypeChange || m.Type == MsgTypeTrust {
+		d.seq = m.Seq
+	}
+	return m
+}
+func (d *fakeDaemon) until(typ uint8) *Message {
+	d.t.Helper()
+	for {
+		m := d.receive()
+		if m.Type == typ {
+			return m
+		}
+		if m.Type == MsgTypeEnd {
+			d.t.Fatalf("unexpected END: %+v", m.Body)
+		}
+		d.events = append(d.events, m)
+	}
+}
+func (d *fakeDaemon) makeRequest(op uint16, b RequestBody) *Message {
+	id := d.next
+	d.next++
+	return &Message{Type: MsgTypeRequest, Op: op, ID: id, Floor: id, Seq: d.seq, Body: &b}
+}
+func (d *fakeDaemon) reply(m *Message) *ReplyBody {
+	d.t.Helper()
+	d.send(m)
+	var result ReplyBody
+	for {
+		r := d.until(MsgTypeReply)
+		if r.ID != m.ID || r.Op != m.Op {
+			d.t.Fatalf("wrong reply %d/%d to %d/%d", r.ID, r.Op, m.ID, m.Op)
+		}
+		b := r.Body.(*ReplyBody)
+		if r.Flags == 0 && len(result.Tree)+len(result.Bulk)+len(result.Entries) == 0 {
+			return b
+		}
+		result.Tree = append(result.Tree, b.Tree...)
+		result.Bulk = append(result.Bulk, b.Bulk...)
+		result.Entries = append(result.Entries, b.Entries...)
+		result.Errno = b.Errno
+		if r.Flags == 0 {
+			return &result
+		}
+	}
+}
+func (d *fakeDaemon) ask(op uint16, b RequestBody, want Errno) *ReplyBody {
+	d.t.Helper()
+	r := d.reply(d.makeRequest(op, b))
+	if r.Errno != uint32(want) {
+		d.t.Fatalf("op %d %+v: errno %d, want %d", op, b, r.Errno, want)
+	}
+	return r
+}
+func (d *fakeDaemon) ping() {
+	d.t.Helper()
+	d.send(&Message{Type: MsgTypePing, Body: &PingBody{Clock: 42}})
+	if d.until(MsgTypePong).Body.(*PingBody).Clock != 42 {
+		d.t.Fatal("PONG did not echo PING")
+	}
+}
+func (d *fakeDaemon) cut() {
+	d.t.Helper()
+	d.link.Close()
+	select {
+	case <-d.lost:
+	case <-time.After(time.Second):
+		d.t.Fatal("runner did not detach")
+	}
+}
+func (d *fakeDaemon) attach(seq uint64, valid bool) error {
+	return d.attachWithKey(seq, valid, valid)
+}
+func (d *fakeDaemon) attachWithKey(seq uint64, valid, accepted bool) error {
+	d.t.Helper()
+	host, peer := relayPair()
+	d.link = peer
+	done := make(chan error, 1)
+	go func() { var err error; d.lost, err = d.s.Attach(host); done <- err }()
+	hello := d.until(MsgTypeHello)
+	h := hello.Body.(*HelloBody)
+	if hello.ID != d.epoch+1 || h.MountID != d.s.cfg.MountID {
+		d.t.Fatalf("wrong HELLO epoch %d or mount id", hello.ID)
+	}
+	var nonce [32]byte
+	rand.Read(nonce[:])
+	proof := MACDaemonProof(d.open.K[:], h.MountID[:], hello.ID, h.Nr[:], nonce[:])
+	if !valid {
+		proof[0] ^= 1
+	}
+	d.send(&Message{Type: MsgTypeProve, ID: hello.ID, Seq: seq, Body: &ProveBody{Macd: proof, Nd: nonce, NextID: d.next}})
+	if !accepted {
+		return <-done
+	}
+	a := d.until(MsgTypeAccept)
+	if a.ID != hello.ID || a.Body.(*AcceptBody).Macr != MACRunnerProof(d.open.K[:], h.MountID[:], hello.ID, h.Nr[:], nonce[:]) {
+		d.t.Fatal("incorrect ACCEPT")
+	}
+	d.epoch = a.ID
+	mustOK(d.t, <-done)
+	d.until(MsgTypeMode)
+	return nil
+}

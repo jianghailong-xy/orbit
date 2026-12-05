@@ -30,7 +30,7 @@ type view struct {
 
 // look decides what the mount shows of name in the directory d, whose canonical path is dcanon.
 func (s *Server) look(d *dir, dcanon []string, name string) view {
-	if !utf8.ValidString(name) {
+	if !utf8.ValidString(name) || len(d.comps) >= MaxDepth || checkCaps(len(s.root.final), s.root.maxFullPath(), childPath(d.comps, name)) != OK {
 		return view{kind: viewHidden} // a name the protocol cannot carry (§3.3)
 	}
 	st, e := d.stat(name)
@@ -792,7 +792,7 @@ func (s *Server) opRename(ctx context.Context, b *RequestBody, computed [][]stri
 	if e := from.d.rename(from.name, to.d, to.name, b.Flags); e != OK {
 		return fail(e)
 	}
-	if dst.kind == viewServed && !exchange {
+	if dst.kind == viewServed && dst.st.id != src.st.id && !exchange {
 		s.lim.release(freed(dst.st), 1) // a rename over an object frees it
 	}
 	return &ReplyBody{}
@@ -902,13 +902,13 @@ func (s *Server) opBulkread(ctx context.Context, m *Message, emit func(*ReplyBod
 	b := m.Body.(*RequestBody)
 	t, tv, e := s.object(b.Path, forRead, FileID{}, nil)
 	if e == OK {
+		defer t.close()
 		e = notDir(tv)
 	}
 	if e != OK {
 		emit(fail(e), false)
 		return
 	}
-	defer t.close()
 	d := t.d
 	if t.name != "" {
 		sub, e := t.d.openDir(t.name, tv.st)
@@ -945,9 +945,9 @@ func (s *Server) opBulkread(ctx context.Context, m *Message, emit func(*ReplyBod
 			if waited && s.lim.read(ctx, int(v.st.size)) != nil {
 				return
 			}
-			data, gen, e := s.readFile(d, want.Name, v.st, 0, bulkFileCap+1)
+			data, gen, e := s.readFile(d, want.Name, v.st, 0, int(v.st.size))
 			switch {
-			case e != OK:
+			case e != OK || !sameGen(gen, want.Gen):
 				res.Outcome = BulkChanged
 			case len(data) > bulkFileCap:
 				res.Outcome = BulkTooLarge

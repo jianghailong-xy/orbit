@@ -344,10 +344,10 @@ type listed struct {
 // loadDir reads a tracked directory in full and makes it the runner's record of that directory:
 // each entry by §6.7.2's steps, served or "listed, refused", and what is hidden left out. It
 // returns the entries and the record it replaced. The caller holds the view.
-func (s *Server) loadDir(key string, d *dir) (now []listed, old map[string]uint64, e Errno) {
+func (s *Server) loadDir(key string, d *dir) (now []listed, old map[string]uint64, visited int, e Errno) {
 	names, e := d.names(s.tune.listingCap)
 	if e != OK {
-		return nil, nil, e
+		return nil, nil, s.tune.listingCap + 1, e
 	}
 	dcanon := canonicalPath(d.comps)
 	fresh := make(map[string]uint64, len(names))
@@ -369,9 +369,12 @@ func (s *Server) loadDir(key string, d *dir) (now []listed, old map[string]uint6
 	defer s.mu.Unlock()
 	st := s.dirs[key]
 	if st == nil || st.repo {
-		return now, nil, OK
+		return now, nil, len(names) + 1, OK
 	}
 	old = st.children
+	if s.tracked+len(fresh)-len(old) > s.tune.treeCap {
+		return nil, nil, len(names) + 1, EFBIG
+	}
 	for name := range old {
 		if _, still := fresh[name]; !still {
 			s.dropLocked(childKey(key, name))
@@ -389,7 +392,7 @@ func (s *Server) loadDir(key string, d *dir) (now []listed, old map[string]uint6
 	}
 	s.tracked += len(fresh) - len(old)
 	st.children = fresh
-	return now, old, OK
+	return now, old, len(names) + 1, OK
 }
 
 // ---- TREE and LISTDIR ----
@@ -446,13 +449,13 @@ func (s *Server) opTree(ctx context.Context, epoch uint64, m *Message) {
 			}
 			key := keyOf(comps)
 			if s.prepare(key, d) {
-				now, _, e := s.loadDir(key, d)
+				now, _, visited, e := s.loadDir(key, d)
 				if e != OK {
 					s.mu.Lock()
 					s.untrustLocked(key, comps, 1) // over the listing cap (§4): LISTDIR answers EFBIG
 					s.mu.Unlock()
 				}
-				walked += len(now) + 1
+				walked += visited
 				for _, l := range now {
 					pe := s.treeEntry(childPath(comps, l.name), l.v)
 					if len(recs) > 0 && size+pathEntrySize(pe) > replyChunkBytes {
@@ -482,68 +485,58 @@ func (s *Server) opTree(ctx context.Context, epoch uint64, m *Message) {
 	s.mu.Unlock()
 }
 
-// opListdir lists one directory. One the runner tracks is watched first and recorded; one under
-// an untrusted directory is read and answered, and nothing of it is kept.
+// LISTDIR is a read of the current directory. Only TREE and the change stream
+// advance the baseline used to discover missed changes on the next sweep.
 func (s *Server) opListdir(ctx context.Context, epoch uint64, m *Message) {
-	_ = s.lim.walked(ctx, s.listdir(ctx, epoch, m))
-}
-
-func (s *Server) listdir(ctx context.Context, epoch uint64, m *Message) (walked int) {
 	b := m.Body.(*RequestBody)
 	s.listMu.Lock()
 	defer s.listMu.Unlock()
 	if s.waitRoom(ctx, epoch) != nil {
-		return 0
+		return
 	}
 	s.viewMu.RLock()
 	defer s.viewMu.RUnlock()
 	t, v, e := s.object(b.Path, forRead, b.ID, nil)
 	if e != OK {
 		s.reply(epoch, m, fail(e), false)
-		return 0
+		return
 	}
 	defer t.close()
 	if e := notDir(v); e != OK {
 		s.reply(epoch, m, fail(e), false)
-		return 0
+		return
 	}
 	d := t.d
 	if t.name != "" {
 		sub, e := t.d.openDir(t.name, v.st)
 		if e != OK {
 			s.reply(epoch, m, fail(e), false)
-			return 0
+			return
 		}
 		defer sub.close()
 		d = sub
 	}
-	key := keyOf(b.Path)
-	var now []listed
-	if s.prepare(key, d) {
-		if now, _, e = s.loadDir(key, d); e != OK {
-			s.mu.Lock()
-			s.untrustLocked(key, b.Path, 1)
-			s.mu.Unlock()
-		}
-	} else {
-		var names []string
-		names, e = d.names(s.tune.listingCap)
-		dcanon := canonicalPath(b.Path)
-		for _, name := range names {
-			if cv := s.look(d, dcanon, name); cv.kind == viewServed || cv.kind == viewRefused {
-				now = append(now, listed{name: name, v: cv})
-			}
-		}
+	names, e := d.names(s.tune.listingCap)
+	visited := len(names) + 1
+	if e == EFBIG {
+		visited = s.tune.listingCap + 1
+	}
+	if s.lim.walked(ctx, visited) != nil {
+		return
 	}
 	if e != OK {
-		s.reply(epoch, m, fail(e), false) // EFBIG past 100,000 entries (§4)
-		return 0
+		s.reply(epoch, m, fail(e), false)
+		return
 	}
-	walked = len(now) + 1
+	dcanon := canonicalPath(b.Path)
 	var entries []Entry
 	size := 0
-	for _, l := range now {
-		ent := s.entryOf(l.name, l.v)
+	for _, name := range names {
+		v := s.look(d, dcanon, name)
+		if v.kind != viewServed && v.kind != viewRefused {
+			continue
+		}
+		ent := s.entryOf(name, v)
 		if entSize := 100 + len(ent.Name) + len(ent.Target); size+entSize > replyChunkBytes {
 			s.reply(epoch, m, &ReplyBody{Entries: entries}, true)
 			entries, size = nil, 0
@@ -552,7 +545,7 @@ func (s *Server) listdir(ctx context.Context, epoch uint64, m *Message) (walked 
 		size += 100 + len(ent.Name) + len(ent.Target)
 	}
 	s.reply(epoch, m, &ReplyBody{Entries: entries}, false)
-	return walked
+	return
 }
 
 // notDir is the errno for an object that should be a directory and is not.
@@ -560,6 +553,8 @@ func notDir(v view) Errno {
 	switch {
 	case v.kind == viewRefused:
 		return v.errno
+	case v.st.typ == ObjTypeLink:
+		return ELOOP
 	case v.st.typ != ObjTypeDir:
 		return ENOTDIR
 	}
@@ -673,6 +668,7 @@ func (s *Server) refreshRoot(b *batch) {
 	if e != OK {
 		return
 	}
+	defer d.close()
 	b.add(s.itemOf(nil, view{kind: viewServed, st: d.st}, false))
 }
 
@@ -703,7 +699,7 @@ func (s *Server) refresh(d *dir, pkey string, comps Path, flags int, b *batch, b
 		if v.repo {
 			s.watchRepo(key, d, name, v.st)
 		}
-		if v.kind == viewHidden && !v.repo && !known {
+		if !known && (v.kind == viewHidden || s.pol.hiddenAt(canonicalPath(comps), true) >= 0) {
 			return
 		}
 		b.add(ChangeItem{Path: comps, Kind: changeGone})
@@ -769,7 +765,7 @@ func (s *Server) expandOne(comps Path, b *batch, budget *int) []Path {
 	if !s.prepare(key, d) {
 		return nil
 	}
-	now, _, e := s.loadDir(key, d)
+	now, _, visited, e := s.loadDir(key, d)
 	if e != OK {
 		s.mu.Lock()
 		s.untrustLocked(key, comps, 1)
@@ -777,7 +773,7 @@ func (s *Server) expandOne(comps Path, b *batch, budget *int) []Path {
 		return nil
 	}
 	*budget -= len(now) + 1
-	s.walkDebt(len(now)+1, false)
+	s.walkDebt(visited, false)
 	var subdirs []Path
 	for _, l := range now {
 		p := childPath(comps, l.name)
@@ -830,6 +826,7 @@ func (s *Server) expandWaiting() {
 type scan struct {
 	queue  []string
 	rescan bool
+	full   bool
 }
 
 // startScan begins a rescan or a sweep; a rescan takes over a sweep that is under way.
@@ -858,7 +855,7 @@ func (s *Server) scanStep() {
 	}
 	if len(job.queue) == 0 {
 		s.scan = nil
-		if job.rescan {
+		if _, off := s.untrusted[""]; job.rescan && !off {
 			s.emitTrustLocked(nil, true)
 		}
 		s.mu.Unlock()
@@ -883,14 +880,14 @@ func (s *Server) scanStep() {
 		return
 	}
 	b := &batch{s: s}
-	now, old, e := s.loadDir(key, d)
+	now, old, visited, e := s.loadDir(key, d)
 	if e != OK {
 		s.mu.Lock()
 		s.untrustLocked(key, comps, 1)
 		s.mu.Unlock()
 		return
 	}
-	s.walkDebt(len(now)+1, !job.rescan)
+	s.walkDebt(visited, !job.rescan)
 	budget := s.tune.inline
 	seen := make(map[string]bool, len(now))
 	for _, l := range now {
@@ -898,7 +895,7 @@ func (s *Server) scanStep() {
 		p := childPath(comps, l.name)
 		isDir := l.v.kind == viewServed && l.v.st.typ == ObjTypeDir
 		was, known := old[l.name]
-		if !known || was != l.digest {
+		if job.full || !known || was != l.digest {
 			b.add(s.itemOf(p, l.v, l.v.kind == viewServed && l.v.st.typ == ObjTypeFile))
 		}
 		if !isDir {
@@ -1018,12 +1015,14 @@ func (s *Server) settleDueNow() (next time.Time) {
 			continue // gone or changed in kind: its event says so
 		}
 		s.mu.Lock()
-		pst.children[comps[len(comps)-1]] = s.digestOf(v)
+		digest := s.digestOf(v)
+		changed := pst.children[comps[len(comps)-1]] != digest
+		pst.children[comps[len(comps)-1]] = digest
 		if !s.settled(v.st.ctime) && v.st.ctime <= now {
 			s.noteUnsettledLocked(key, v.st.ctime) // it changed again meanwhile
 		}
 		s.mu.Unlock()
-		b.add(s.itemOf(comps, v, false))
+		b.add(s.itemOf(comps, v, changed))
 	}
 	b.flush()
 	s.viewMu.Unlock()

@@ -157,8 +157,9 @@ type Server struct {
 
 	ready, resume, kickCh chan struct{}
 
-	viewMu sync.RWMutex // see changes.go: held from looking at an object until its message is queued
-	listMu sync.Mutex   // one listing is put together at a time
+	mutateMu sync.Mutex   // the namespace and growth checks belong to the mutation they authorize
+	viewMu   sync.RWMutex // see changes.go: held from looking at an object until its message is queued
+	listMu   sync.Mutex   // one listing is put together at a time
 
 	walkAt time.Time // the change loop's own: when its walk debt is paid
 
@@ -183,7 +184,7 @@ type Server struct {
 	barrierNext  uint64
 	flying       map[uint64]*flight
 	treeAsked    bool
-	treeRunning  bool
+	treeEpoch    uint64
 	treeID       uint64
 	treeDone     bool
 	treeCh       chan struct{}
@@ -401,22 +402,18 @@ func writeMessage(link Link, m *Message) error {
 
 // readWire reads one whole message's fragments.
 func readWire(link Link) ([]byte, error) {
-	var frags [][]byte
-	total := 0
+	var wire []byte
 	for {
 		f, err := link.ReadFragment()
 		if err != nil {
 			return nil, err
 		}
-		if len(f) == 0 {
-			return nil, newProtocolError(ProtoMalformed, "an empty fragment")
+		if len(f) < 2 || len(f) > MaxFragmentData+1 || f[0]&^fragmentFlagMore != 0 || len(wire)+len(f)-1 > MaxMessage {
+			return nil, newProtocolError(ProtoMalformed, "an invalid mount fragment")
 		}
-		frags = append(frags, f)
-		if total += len(f) - 1; total > MaxMessage {
-			return nil, newProtocolError(ProtoMalformed, "a message of over %d bytes", MaxMessage)
-		}
-		if f[0]&fragmentFlagMore == 0 {
-			return JoinFragments(frags)
+		wire = append(wire, f[1:]...)
+		if f[0] == 0 {
+			return wire, nil
 		}
 	}
 }
@@ -461,7 +458,7 @@ func (s *Server) Open(link Link) (lost <-chan struct{}, err error) {
 	s.mu.Lock()
 	s.offset = offset
 	s.mu.Unlock()
-	return s.attach(link, 0, 0, false)
+	return s.attach(link, 1, 0, false)
 }
 
 // Attach brings the mount back on a new stream (§6.5): HELLO, the daemon's PROVE, then ACCEPT or
@@ -532,13 +529,18 @@ func (s *Server) attach(link Link, epoch, daemonSeq uint64, again bool) (<-chan 
 	s.out, s.outBytes, s.pings, s.pingsWaiting = nil, 0, nil, 0
 	if again && daemonSeq < s.seq {
 		if len(s.log) == 0 || s.log[0].seq > daemonSeq+1 {
-			// The daemon is further behind than the log reaches. Nothing can tell it which
-			// entries have vanished since, so its tree is never trusted again: every request
-			// comes to the runner (§6.3.8: slower, never staler).
-			if _, off := s.untrusted[""]; !off {
-				s.untrusted[""] = 0
-				s.emitTrustLocked(nil, false)
+			// The gap makes the daemon discard its tree. Republish the watched
+			// entries and every outstanding trust exception (§10.9).
+			s.emitTrustLocked(nil, false)
+			for key := range s.untrusted {
+				if key != "" {
+					s.emitTrustLocked(splitKey(key), false)
+				}
 			}
+			for key := range s.pending {
+				s.emitTrustLocked(splitKey(key), false)
+			}
+			s.scan = &scan{queue: []string{""}, rescan: true, full: true}
 		} else {
 			for _, e := range s.log {
 				if e.seq > daemonSeq {
@@ -615,7 +617,11 @@ func (s *Server) encodeReply(req *Message, body *ReplyBody, more bool) []byte {
 }
 
 func (s *Server) reply(epoch uint64, req *Message, body *ReplyBody, more bool) {
-	s.send(epoch, s.encodeReply(req, body, more))
+	wire := s.encodeReply(req, body, more)
+	if (req.Op == OpListdir || req.Op == OpTree) && s.lim.read(s.ctx, len(wire)) != nil {
+		return
+	}
+	s.send(epoch, wire)
 }
 
 // waitRoom holds a listing back while the stream has over 4 MiB queued.
@@ -819,13 +825,13 @@ func (s *Server) request(st *stream, m *Message, wire []byte) error {
 	if m.Op == OpTree {
 		// One TREE per mount (§4). The daemon may ask it again under the same id after a
 		// reattach, as it asks any unanswered request again.
-		second := s.treeAsked && (s.treeID != m.ID || s.treeRunning)
+		second := s.treeAsked && (s.treeID != m.ID || s.treeEpoch == st.epoch)
 		if err := CheckTreeAllowed(second, m.Body.(*RequestBody).Path); err != nil {
 			s.mu.Unlock()
 			release()
 			return err
 		}
-		s.treeAsked, s.treeID, s.treeRunning = true, m.ID, true
+		s.treeAsked, s.treeID, s.treeEpoch = true, m.ID, st.epoch
 	}
 	ctx, cancel := context.WithCancel(st.ctx)
 	f := &flight{cancel: cancel}
@@ -845,9 +851,6 @@ func (s *Server) request(st *stream, m *Message, wire []byte) error {
 		s.mu.Lock()
 		if s.flying[m.ID] == f {
 			delete(s.flying, m.ID)
-		}
-		if m.Op == OpTree {
-			s.treeRunning = false
 		}
 		s.mu.Unlock()
 	}()
@@ -936,7 +939,10 @@ func (s *Server) runMutating(ctx context.Context, m *Message) {
 			s.send(asked, wire)
 		}
 	}
-	if s.tokens(ctx, m) != nil || !s.ids.begin(m.ID, ctx) {
+	err := s.tokens(ctx, m)
+	s.mutateMu.Lock()
+	defer s.mutateMu.Unlock()
+	if err != nil || !s.ids.begin(m.ID, ctx) {
 		finish(fail(EINTR)) // cancelled before it was applied (§6.4.4), or the mount ended
 		return
 	}
@@ -1071,6 +1077,15 @@ func (s *Server) loop() {
 				s.mu.Unlock()
 			}
 			s.applyEvents(s.w.drain())
+			s.mu.Lock()
+			overflow := s.wantRescan && produce
+			if overflow {
+				s.wantRescan = false
+			}
+			s.mu.Unlock()
+			if overflow {
+				s.startScan(true)
+			}
 			if readable {
 				readable, coalesceAt = false, time.Time{}
 				select {
@@ -1237,7 +1252,7 @@ func (s *Server) ClockOffset() time.Duration {
 
 // ClockNote is the sentence the mount's result carries when the two clocks are over 2 s apart.
 func ClockNote(offset time.Duration) string {
-	if offset > -skewNoteOver && offset < skewNoteOver {
+	if offset >= -skewNoteOver && offset <= skewNoteOver {
 		return ""
 	}
 	side := "ahead of this machine's"
